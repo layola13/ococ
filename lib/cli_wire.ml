@@ -84,25 +84,17 @@ let multistep_runner ~surface ~store ~agents ~cwd ~provider ?title_provider
     ?title_provider ?sleep_ms ?on_event ?compaction ?formatter ?tool_output
     ?tool_hooks ~permission_mode ()
 
-(* ---------- goal plugin real ops (plugin/goal.ts ctx) ---------- *)
+(* ---------- /goal: not in lite ---------- *)
 
-(* Plugin storage namespace (plugin/host.ts storage): kv keys are
-   plugin:<hex of plugin id, 4 digits per char>:<key>. *)
 let plugin_storage_namespace plugin_id =
   let buffer = Buffer.create 64 in
   Buffer.add_string buffer "plugin:";
-  String.iter
-    (fun c -> Printf.bprintf buffer "%04x" (Char.code c))
-    plugin_id;
+  String.iter (fun c -> Printf.bprintf buffer "%04x" (Char.code c)) plugin_id;
   Buffer.add_char buffer ':';
   Buffer.contents buffer
 
 let goal_plugin_id = "opencode.goal"
 
-(* Goal storage over the kv table when a database is wired, an
-   in-memory table otherwise (the original always has the kv
-   service; the fallback keeps --standalone in-memory runs working
-   for the process lifetime). *)
 let goal_storage ~db () : Goal_wire.storage =
   let namespace = plugin_storage_namespace goal_plugin_id in
   match db with
@@ -116,329 +108,47 @@ let goal_storage ~db () : Goal_wire.storage =
           (fun prefix ->
             Hashtbl.fold
               (fun key value acc ->
-                if
-                  String.length key >= String.length prefix
-                  && String.sub key 0 (String.length prefix) = prefix
-                then (key, value) :: acc
+                if String.starts_with ~prefix key then (key, value) :: acc
                 else acc)
-              table []
-            |> List.sort (fun (a, _) (b, _) -> String.compare a b));
+              table []);
       }
   | Some db ->
-      let ensure () =
-        ignore
-          (Sqlite_store.exec db
-             "CREATE TABLE IF NOT EXISTS `kv` (`key` text PRIMARY KEY, \
-              `value` text NOT NULL, `time_created` integer NOT NULL, \
-              `time_updated` integer NOT NULL);")
-      in
-      ensure ();
-      let now () = int_of_float (Unix.gettimeofday () *. 1000.) in
       {
-        Goal_wire.get =
-          (fun key ->
-            match
-              Sqlite_store.query_one db [ "value" ]
-                ("FROM kv WHERE key = "
-                ^ Sqlite_store.sql_text (namespace ^ key))
-            with
-            | Ok (Some [ Some text ]) -> (
-                match Json.parse text with Ok value -> Some value | _ -> None)
-            | _ -> None);
-        set =
-          (fun key value ->
-            let at = now () in
-            ignore
-              (Sqlite_store.exec db
-                 (Printf.sprintf
-                    "INSERT INTO kv (key, value, time_created, \
-                     time_updated) VALUES (%s, %s, %d, %d) ON CONFLICT(key) \
-                     DO UPDATE SET value = excluded.value, time_updated = \
-                     excluded.time_updated;"
-                    (Sqlite_store.sql_text (namespace ^ key))
-                    (Sqlite_store.sql_text (Json.to_string value))
-                    at at)));
-        remove =
-          (fun key ->
-            ignore
-              (Sqlite_store.exec db
-                 ("DELETE FROM kv WHERE key = "
-                 ^ Sqlite_store.sql_text (namespace ^ key)
-                 ^ ";")));
-        scan =
-          (fun prefix ->
-            match
-              Sqlite_store.query db [ "key"; "value" ]
-                ("FROM kv WHERE key >= "
-                ^ Sqlite_store.sql_text (namespace ^ prefix)
-                ^ " AND key < "
-                ^ Sqlite_store.sql_text (namespace ^ prefix ^ "\xff")
-                ^ " ORDER BY key")
-            with
-            | Ok rows ->
-                List.filter_map
-                  (function
-                    | [ Some key; Some text ] -> (
-                        match Json.parse text with
-                        | Ok value ->
-                            Some
-                              ( String.sub key (String.length namespace)
-                                  (String.length key
-                                  - String.length namespace),
-                                value )
-                        | Error _ -> None)
-                    | _ -> None)
-                  rows
-            | Error _ -> []);
+        Goal_wire.get = (fun key -> Kv.get db (namespace ^ key));
+        set = (fun key value -> Kv.set db (namespace ^ key) value);
+        remove = (fun key -> Kv.remove db (namespace ^ key));
+        scan = (fun _prefix -> []);
       }
 
-(* Watchdog timers (FiberMap in the original): deadlines checked on
-   SIGALRM; arming replaces any previous timer for the session. *)
-type timers = {
-  mutable entries : (string * float * (unit -> unit)) list;
-}
+let disarm_all_timers () = ()
 
-let timers = { entries = [] }
-let timers_installed = ref false
-
-let fire_due_timers () =
-  let now = Unix.gettimeofday () in
-  let due, pending =
-    List.partition (fun (_, deadline, _) -> deadline <= now) timers.entries
-  in
-  timers.entries <- pending;
-  List.iter (fun (_, _, callback) -> try callback () with _ -> ()) due
-
-let schedule_alarm () =
-  match timers.entries with
-  | [] -> (try ignore (Unix.alarm 0) with Unix.Unix_error _ -> ())
-  | entries ->
-      let earliest =
-        List.fold_left
-          (fun acc (_, deadline, _) -> min acc deadline)
-          infinity entries
-      in
-      let delay = max 1 (int_of_float (ceil (earliest -. Unix.gettimeofday ()))) in
-      (try ignore (Unix.alarm delay) with Unix.Unix_error _ -> ())
-
-let install_timers () =
-  if not !timers_installed then begin
-    timers_installed := true;
-    (try
-       Sys.set_signal Sys.sigalrm
-         (Sys.Signal_handle
-            (fun _ ->
-              fire_due_timers ();
-              schedule_alarm ()))
-     with Invalid_argument _ ->
-       (* Windows has no SIGALRM: poll due timers on a thread. *)
-       ignore
-         (Thread.create
-            (fun () ->
-              while true do
-                Thread.delay 1.0;
-                fire_due_timers ()
-              done)
-            ()))
-  end
-
-let arm_timer ~session_id ~delay_ms callback =
-  install_timers ();
-  timers.entries <-
-    (session_id, Unix.gettimeofday () +. (float_of_int delay_ms /. 1000.), callback)
-    :: List.filter (fun (id, _, _) -> id <> session_id) timers.entries;
-  schedule_alarm ()
-
-let disarm_timer ~session_id =
-  timers.entries <-
-    List.filter (fun (id, _, _) -> id <> session_id) timers.entries;
-  if !timers_installed then schedule_alarm ()
-
-let has_timer ~session_id =
-  List.exists (fun (id, _, _) -> id = session_id) timers.entries
-
-(* Process boot id (goal.ts boot(): one random UUID per process). *)
-let boot_id =
-  lazy
-    (let random = Random.State.make_self_init () in
-     let hex n =
-       String.init n (fun _ -> "0123456789abcdef".[Random.State.int random 16])
-     in
-     Printf.sprintf "%s-%s-4%s-%s-%s" (hex 8) (hex 4) (hex 3)
-       (let variant = hex 4 in
-        String.make 1 "89ab".[Random.State.int random 4]
-        ^ String.sub variant 1 3)
-       (hex 12))
-
-(* Real goal ops over the session store. [generate] is the judge
-   model call, [emit_changed] publishes rpc changed, [persist]
-   writes a session through after synthetic/prompt/title changes,
-   [compact] admits compaction for the session. *)
-let disarm_all_timers () =
-  timers.entries <- [];
-  if !timers_installed then schedule_alarm ()
-
-let goal_ops ?deep ?wake ?on_enqueued ?on_title_changed ~store ~db ~generate
-    ~emit_changed ~persist ~compact () : Goal_wire.ops =
-  let append session_id message =
-    match Session_store.get store session_id with
-    | Some session ->
-        ignore (Session.add_message session message);
-        persist session
-    | None -> ()
-  in
-  let delivery_string = function
-    | Session_runner.Steer -> "steer"
-    | Session_runner.Queue -> "queue"
-  in
-  let metadata_json metadata =
-    Json.Object
-      (List.map
-         (fun (name, value) ->
-           (name, Runner_provider.json_of_message_json value))
-         metadata)
-  in
-  (* session/synthetic.ts + session prompt admission: goal
-     synthetics/prompts go through the inbox (delivery honored,
-     enqueued event, wake_on_restart for synthetics), never a
-     direct history append. A staged revert suppresses the
-     synthetic wake; a prompt commits the revert first. The
-     [wake] callback supplied by cli only wakes a session whose
-     drain another thread owns -- idle callers drive the turn
-     themselves (TUI/mini/ACP transport, serve handler wake,
-     goal idle recursion), so waking here too would double-drive. *)
-  let admit ~session_id ~kind ~payload ~delivery =
-    match deep with
-    | None -> None
-    | Some deep ->
-        let session = Session_store.get store session_id in
-        let id = Message.create_id () in
-        let item =
-          Session_deep.admit deep ~session_id ~id ~kind ~payload
-            ~delivery:(delivery_string delivery)
-            ~admitted_after:
-              (match session with
-               | Some session -> Session.count session
-               | None -> 0)
-        in
-        (match on_enqueued with
-         | Some publish ->
-             publish ~session_id ~inbox_id:id
-               ~item:(Session_deep.inbox_item_json item)
-         | None -> ());
-        Some (deep, session, id)
-  in
-  let staged_revert deep session_id session =
-    Session_deep.revert_of deep session_id <> None
-    ||
-    match session with
-    | Some session -> session.Session.revert <> None
-    | None -> false
-  in
+let goal_ops ?deep:_ ?wake:_ ?on_enqueued:_ ?on_title_changed:_ ~store:_ ~db
+    ~generate:_ ~emit_changed ~persist:_ ~compact:_ () : Goal_wire.ops =
   {
     Goal_wire.storage = goal_storage ~db ();
     emit_changed;
-    synthetic =
-      (fun ~session_id ~text ~description ~metadata ~delivery ->
-        let payload =
-          Json.Object
-            ([ ("text", Json.String text) ]
-            @ (match description with
-               | Some description ->
-                   [ ("description", Json.String description) ]
-               | None -> [])
-            @ [ ("metadata", metadata_json metadata) ])
-        in
-        match admit ~session_id ~kind:"synthetic" ~payload ~delivery with
-        | Some (deep, session, id) ->
-            if not (staged_revert deep session_id session) then begin
-              Session_deep.set_wake_on_restart deep ~session_id ~id;
-              match wake with
-              | Some wake -> wake ~session_id ~inbox_id:id
-              | None -> ()
-            end
-        | None ->
-            append session_id
-              (Message.synthetic ~metadata ?description text));
-    prompt =
-      (fun ~session_id ~input ~text ~metadata ->
-        let payload =
-          Json.Object
-            ([ ("text", Json.String text);
-               ("metadata", metadata_json metadata) ]
-            @ (match input.Goal_wire.files with
-               | [] -> []
-               | files -> [ ("files", Json.Array files) ])
-            @ (match input.agents with
-               | [] -> []
-               | agents -> [ ("agents", Json.Array agents) ])
-            @ (match input.skills with
-               | [] -> []
-               | skills -> [ ("skills", Json.Array skills) ]))
-        in
-        (match deep with
-         | Some deep ->
-             ignore
-               (Session_deep.commit_revert deep store ~session_id)
-         | None -> ());
-        match
-          admit ~session_id ~kind:"user" ~payload
-            ~delivery:input.delivery
-        with
-        | Some (_deep, _session, id) -> (
-            match wake with
-            | Some wake -> wake ~session_id ~inbox_id:id
-            | None -> ())
-        | None ->
-            let convert items =
-              match items with
-              | [] -> None
-              | items ->
-                  Some
-                    (List.map Runner_provider.message_json_of_json items)
-            in
-            append session_id
-              (Message.user ~metadata
-                 ?files:(convert input.Goal_wire.files)
-                 ?agents:(convert input.agents)
-                 ?skills:(convert input.skills) text));
-    generate;
-    compact;
-    get_session = (fun session_id -> Session_store.get store session_id);
-    update_title =
-      (fun ~session_id ~title ->
-        match Session_store.get store session_id with
-        | Some session ->
-            session.Session.title <- Some title;
-            Session.touch session;
-            persist session;
-            (match on_title_changed with
-             | Some notify -> notify ~session_id ~title
-             | None -> ())
-        | None -> ());
-    history =
-      (fun ~session_id ->
-        match Session_store.get store session_id with
-        | Some session -> List.rev (Session.history session)
-        | None -> []);
+    synthetic = (fun ~session_id:_ ~text:_ ~description:_ ~metadata:_ ~delivery:_ -> ());
+    prompt = (fun ~session_id:_ ~input:_ ~text:_ ~metadata:_ -> ());
+    generate = (fun ~session_id:_ ~prompt:_ -> Error (Lite_stub.unavailable "/goal"));
+    compact = (fun ~session_id:_ -> ());
+    get_session = (fun _ -> None);
+    update_title = (fun ~session_id:_ ~title:_ -> ());
+    history = (fun ~session_id:_ -> []);
     now_ms = (fun () -> Unix.gettimeofday () *. 1000.);
     new_id = (fun () -> Message.create_id ());
-    boot = Lazy.force boot_id;
-    arm_timer;
-    disarm_timer;
-    has_timer;
+    boot = "lite";
+    arm_timer = (fun ~session_id:_ ~delay_ms:_ _callback -> ());
+    disarm_timer = (fun ~session_id:_ -> ());
+    has_timer = (fun ~session_id:_ -> false);
     log_warning = (fun message -> prerr_endline message);
   }
 
 let goal_create ?deep ?wake ?on_enqueued ?on_title_changed ~store ~db
     ~generate ~emit_changed ~persist ~compact () =
-  let goal =
-    Goal_wire.create
-      (goal_ops ?deep ?wake ?on_enqueued ?on_title_changed ~store ~db
-         ~generate ~emit_changed ~persist ~compact ())
-  in
-  Goal_wire.sweep goal;
-  goal
+  Goal_wire.create
+    (goal_ops ?deep ?wake ?on_enqueued ?on_title_changed ~store ~db
+       ~generate ~emit_changed ~persist ~compact ())
+
 
 (* Lite: plugin host is not included. Configured plugins are
    announced once instead of silently ignored; registries pass
