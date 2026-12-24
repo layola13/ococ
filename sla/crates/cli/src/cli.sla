@@ -4565,11 +4565,11 @@ fn cl_prepare_files(st: &ClState, options: &RcOptions,
             first = false;
             files_json = cl_cat4(files_json,
                 cl_s("{\"uri\":"),
-                cl_quote(cl_cat4(cl_s("data:"), mime,
+                cl_j_quote(cl_cat4(cl_s("data:"), mime,
                     cl_s(";base64,"),
                     cl_attach_base64(bytes))),
                 cl_cat3(cl_s(",\"name\":"),
-                    cl_quote(name), cl_s("}")));
+                    cl_j_quote(name), cl_s("}")));
         };
         fi = fi + 1;
     }
