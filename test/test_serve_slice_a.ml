@@ -4998,4 +4998,53 @@ let () =
      && not (Session_runner.interrupted runner48 "ses_d48_unknown")
      && not (Session_runner.is_active runner48 "ses_d48_unknown"));
 
+  (* D49 (muse 90585): Session_runner default_jitter /
+     not_sent_codes / one_shot_retries / truncate_title
+     remainder. Jitter stays in [0.8, 1.2); not-sent codes are
+     exactly the pre-connection trio; one-shot retries cap at
+     3; title truncation is the Message alias. *)
+  let jitter_min49 = ref infinity in
+  let jitter_max49 = ref neg_infinity in
+  let jitter_ok49 = ref true in
+  for _ = 1 to 10000 do
+    let sample = Session_runner.default_jitter () in
+    if Float.is_nan sample || sample < 0.8 || sample >= 1.2 then
+      jitter_ok49 := false;
+    if sample < !jitter_min49 then jitter_min49 := sample;
+    if sample > !jitter_max49 then jitter_max49 := sample
+  done;
+  check "D49 jitter range" !jitter_ok49;
+  check "D49 jitter spread" (!jitter_min49 < 0.9 && !jitter_max49 > 1.1);
+  check "D49 not_sent_codes exact"
+    (Session_runner.not_sent_codes
+     = [ "ECONNREFUSED"; "ENOTFOUND"; "EAI_AGAIN" ]);
+  check "D49 not_sent_codes exclusions"
+    (List.for_all
+       (fun code -> not (List.mem code Session_runner.not_sent_codes))
+       [ "ENETUNREACH"; "ENETDOWN"; "ECONNRESET"; "ETIMEDOUT" ]);
+  check "D49 one_shot_retries exact"
+    (Session_runner.one_shot_retries = 3);
+  check "D49 truncate_title short"
+    (Session_runner.truncate_title "short" = "short");
+  check "D49 truncate_title empty"
+    (Session_runner.truncate_title "" = "");
+  let ascii100_49 = String.make 100 'a' in
+  check "D49 truncate_title at limit"
+    (Session_runner.truncate_title ascii100_49 = ascii100_49);
+  check "D49 truncate_title over limit"
+    (Session_runner.truncate_title (String.make 101 'a')
+     = String.make 97 'a' ^ "...");
+  let cjk49 = String.concat "" (List.init 101 (fun _ -> "\228\184\173")) in
+  check "D49 truncate_title alias cjk"
+    (Session_runner.truncate_title cjk49 = Message.truncate_title cjk49
+     && Session_runner.truncate_title cjk49
+        = String.concat "" (List.init 97 (fun _ -> "\228\184\173"))
+          ^ "...");
+  let emoji49 =
+    String.concat "" (List.init 51 (fun _ -> "\240\159\152\128"))
+  in
+  check "D49 truncate_title alias emoji"
+    (Session_runner.truncate_title emoji49
+     = Message.truncate_title emoji49);
+
   print_endline "test_serve_slice_a ok"
