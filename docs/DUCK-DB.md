@@ -11217,3 +11217,95 @@ create 已有 owned 行、create replace、新 directory
   静默读、project_directory/workspace 接线点、其余
   fk_project 探针）、增量压实、重复强制键双文档语
   义、doclist index 页性能。
+
+## 第一百一十六阶段（2026-12-24，permission_saved/env_secret 调用方改线）
+
+选题理由：phase115 后余下有真实调用方的 store 族
+permission_saved（cli permission list/insert、server_gap
+list/update/remove）与 env_secret（cli env_secret
+rows/set/remove、server_gap secret persist/delete/load）
+仍走 plain 吞错面。classified 双子早已备好（permission
+phase91/101、env_secret phase89/105），但调用方从未改
+线：permission list 把损坏段静默读成 []（已存权限重问
+且无痕），env_secret list_all 静默读成 Ok []（secret
+从解析环境消失且无痕），set_preserving/set_full 的
+get_key/all 探针吞掉读失败、只靠 put 物化整表兜底才
+没盲插，两族 fk_project 探针把 project 段损坏误报成
+普通 FK 失败。只合成数据（secret 全假值），未碰真实
+opencode.db/真实密钥。
+
+### 复现（修前，合成数据）
+
+200 行 project + prj00001 下 200 行 permission + 200
+行 env_secret（奇 global、偶 project）的 duck 文件：
+翻转 permission 行一字节后 list 静默 []（stderr 无
+声）；翻转 env_secret 行一字节后 list_all 静默 Ok
+[]；翻转 project 行一字节后 env set_preserving/
+set_full 误报 FK 约束失败、permission insert 的
+stderr 同样误报 FK。写面修前本已拒绝损坏段
+（permission 写是 classified 包装、env put 物化整
+表），零写。修前新测试 17/22，五处危险形全红（静默
+读×2、FK 误报×3，stderr 捕获断言）。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/permission_saved.ml 全部 duck 调用改 classified
+  双子：list/insert_ignore/update/remove，无一处再走
+  plain 吞错面；fk_project 改 classified 父检查（真
+  缺失 FK 消息逐字不变，父表损坏报损坏本身）。
+- lib/env_secret_store.ml 同：list_all（list_for_
+  project 经它）、set_preserving 的 get_key/all 探针、
+  set_full 的 all 探针、put、remove、delete_project
+  全改 classified 双子，探针读失败即拒绝、不再靠 put
+  兜底；fk_project 改 classified 父检查；PK 冲突
+  UNIQUE 消息逐字不变（Other_error 包装）。
+- 形状不变：permission list 仍 []、env list_all 仍
+  Ok []、unit 写 dropped 措辞逐字不变、env 写仍
+  Error (Invalid msg) 且消息逐字不变、broken 后端历
+  史形状不变；区别是损坏读现在 stderr 报分类失败、
+  写拒绝零写。sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 permission_saved/env_secret 两族调用方；
+  project_directory_store/workspace 接线点（无 OCaml
+  调用方）、其余 fk_project 探针（project_directory/
+  session_v2 写面）仍走旧面，须逐族改线才消除。
+- list 失败仍以 []/Ok [] 返回（API 形状所限），只是
+  不再静默：stderr 有分类消息，调用方仍无法程序化
+  区分；写拒绝后须修复损坏重试。
+- 单行写只查 keyed 读：损坏 chunk 之外的行写入仍可
+  成功（journal 追加），同既有 classified 双子口径。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase116 22/22 ok（干净 duck
+  permission list 200 升序/insert 落盘与重复 id 忽
+  略/缺父丢弃/update/remove、env list_all 200 排序
+  与 list_for_project 过滤/set_preserving 保 id 与
+  created/set_full 换 id 与 created/PK 冲突与缺父
+  FK 消息逐字/remove/delete_project 范围；损坏
+  permission list 形状不变且 stderr 报失败、写零
+  写；损坏 env list_all Ok [] 且 stderr 报失败、
+  set/remove/delete_project 拒绝零写；损坏 project
+  两族报损坏本身零写；显式 sqlite 两族语义不变）。
+  修前同 fixture 17/22（见复现）。
+- phase19–115 基线 2930 逐个亲跑全过（phase77 计时
+  项首轮红、单独复跑 18/18，次轮全量内亦过）；加
+  phase116 共 2952。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）；
+  test_permission/test_server_gap 亦过。TMPDIR 钉工
+  作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百一十五阶段清单不变；本阶段只改
+  permission_saved/env_secret 调用方改线，无格式与
+  覆盖面变化。候选尾巴余：project_directory/
+  workspace 接线点、其余 fk_project 探针、增量压
+  实、重复强制键双文档语义、doclist index 页性能。

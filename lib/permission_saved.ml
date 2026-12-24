@@ -2,17 +2,44 @@
 
    Dispatches on the shared [--db duck|sqlite] backend like
    kv/machine/account_state: explicit sqlite SQL unchanged,
-   [--db duck] stores rows in the shared duck file.  FK to
-   project ON DELETE CASCADE is not enforced on the duck path
-   (project stays in sqlite; known gap, docs/DUCK-DB.md). *)
+   [--db duck] stores rows in the shared duck file.
+
+   Phase 116: every duck call goes through the classified
+   twins (phases 91/101) -- a corrupt permission segment no
+   longer reads as a silent [] (saved permissions
+   re-prompting with no trace) and the FK probe is a
+   classified parent check, so a corrupt project segment
+   reports its corruption instead of a plain FK failure.
+   Read shape kept ([]), unit writes keep their historical
+   dropped-message wording, failures log to stderr, a
+   classified refusal persists nothing. *)
 
 type row = Duck_db.permission_row
+
+(* classified FK parent check: a corrupt parent table
+   reports its corruption, a truly missing parent keeps
+   the historical FK message verbatim *)
+let fk_project_classified duck id =
+  match Duck_db.project_get_classified duck id with
+  | Ok (Some _) -> Ok ()
+  | Ok None ->
+      Duck_db.fk_error_classified "permission" "project_id" "project"
+  | Error _ as e -> e
 
 let list (db : Sqlite_store.t) project_id =
   if Duck_backend.enabled () then
     Duck_backend.with_duck "permission" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then []
-        else Duck_db.permission_list state.duck project_id)
+        else
+          match
+            Duck_db.permission_list_classified state.duck project_id
+          with
+          | Ok rows -> rows
+          | Error e ->
+              Printf.eprintf
+                "permission duck backend: list failed: %s\n%!"
+                e.Duck_db.message;
+              [])
   else
     match
       Sqlite_store.query db
@@ -46,14 +73,16 @@ let insert_ignore (db : Sqlite_store.t) row =
         if state.broken = None then
           match
             Result.bind
-              (Duck_db.fk_project state.duck "permission"
+              (fk_project_classified state.duck
                  row.Duck_db.p_project_id)
-              (fun () -> Duck_db.permission_insert_ignore state.duck row)
+              (fun () ->
+                Duck_db.permission_insert_ignore_classified state.duck
+                  row)
           with
           | Ok () -> Duck_backend.persist "permission" state
-          | Error msg ->
+          | Error e ->
               Printf.eprintf "permission duck backend: insert dropped: %s\n%!"
-                msg)
+                e.Duck_db.message)
   else
     ignore
       (Sqlite_store.exec db
@@ -73,13 +102,13 @@ let update (db : Sqlite_store.t) ~id ~action ~resource =
     Duck_backend.with_duck "permission" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken = None then
           match
-            Duck_db.permission_update state.duck ~id ~action ~resource
-              ~now_ms
+            Duck_db.permission_update_classified state.duck ~id ~action
+              ~resource ~now_ms
           with
           | Ok () -> Duck_backend.persist "permission" state
-          | Error msg ->
+          | Error e ->
               Printf.eprintf "permission duck backend: update dropped: %s\n%!"
-                msg)
+                e.Duck_db.message)
   else
     ignore
       (Sqlite_store.exec db
@@ -94,11 +123,11 @@ let remove (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     Duck_backend.with_duck "permission" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken = None then
-          match Duck_db.permission_delete state.duck id with
+          match Duck_db.permission_delete_classified state.duck id with
           | Ok _ -> Duck_backend.persist "permission" state
-          | Error msg ->
+          | Error e ->
               Printf.eprintf "permission duck backend: delete dropped: %s\n%!"
-                msg)
+                e.Duck_db.message)
   else
     ignore
       (Sqlite_store.exec db

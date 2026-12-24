@@ -21,7 +21,20 @@
    legacy import, pre-existing sqlite rows are copied into
    duck on first [--db duck] start; rollback is deleting the
    duck file and starting with [--db sqlite] (the sqlite file
-   is never written by the import). *)
+   is never written by the import).
+
+   Phase 116: every duck call goes through the classified
+   twins (phases 89/105) -- a corrupt env_secret segment no
+   longer reads as a silent Ok [] (secrets vanishing from
+   the resolved environment with no trace), the
+   set_preserving/set_full probes (get_key/all) refuse on a
+   failed read instead of swallowing it and leaning on the
+   put's materialize backstop, and the FK probe is a
+   classified parent check, so a corrupt project segment
+   reports its corruption instead of a plain FK failure.
+   Shapes kept (Ok [] / result with verbatim message),
+   failures log to stderr, a classified refusal persists
+   nothing. *)
 
 type row = Duck_db.env_secret_row
 
@@ -31,6 +44,9 @@ let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "env_secret" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
+(* [f] returns a classified result; the caller-facing
+   shape keeps the historical [Invalid msg] with the
+   message verbatim *)
 let duck_write (db : Sqlite_store.t) f =
   with_duck db (fun state ->
       if state.broken <> None then
@@ -40,7 +56,35 @@ let duck_write (db : Sqlite_store.t) f =
         | Ok v ->
             Duck_backend.persist "env_secret" state;
             Ok v
-        | Error msg -> Error (Sqlite_store.Invalid msg))
+        | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
+
+(* classified FK parent check: a corrupt parent table
+   reports its corruption, a truly missing parent keeps
+   the historical FK message verbatim *)
+let fk_project_classified duck id =
+  match Duck_db.project_get_classified duck id with
+  | Ok (Some _) -> Ok ()
+  | Ok None ->
+      Duck_db.fk_error_classified "env_secret" "project_id" "project"
+  | Error _ as e -> e
+
+let put_with_fk duck (r : row) =
+  match r.es_project_id with
+  | None -> Duck_db.env_secret_put_classified duck r
+  | Some project_id ->
+      Result.bind (fk_project_classified duck project_id) (fun () ->
+          Duck_db.env_secret_put_classified duck r)
+
+(* a different row already holding this id is a PK conflict
+   in sqlite; report it instead of replacing *)
+let pk_conflict rows (row : row) =
+  List.exists
+    (fun (o : row) ->
+      o.es_id = row.es_id
+      && not
+           (o.es_scope_key = row.es_scope_key
+           && o.es_name = row.es_name))
+    rows
 
 let exec_ok (db : Sqlite_store.t) sql =
   match Sqlite_store.exec db sql with
@@ -73,7 +117,14 @@ let list_all (db : Sqlite_store.t) =
     Ok
       (with_duck db (fun state ->
            if state.broken <> None then []
-           else sort_rows (Duck_db.env_secret_all state.duck)))
+           else
+             match Duck_db.env_secret_all_classified state.duck with
+             | Ok rows -> sort_rows rows
+             | Error e ->
+                 Printf.eprintf
+                   "env_secret duck backend: list_all failed: %s\n%!"
+                   e.Duck_db.message;
+                 []))
   else
     match
       Sqlite_store.query db columns
@@ -119,34 +170,26 @@ let values_sql (r : row) =
 let set_preserving (db : Sqlite_store.t) (r : row) =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
-        let row =
-          match Duck_db.env_secret_get_key duck r.es_scope_key r.es_name with
-          | Some old ->
-              { old with
-                Duck_db.es_value = r.es_value;
-                es_updated = r.es_updated }
-          | None -> r
-        in
-        (* a different row already holding this id is a PK
-           conflict in sqlite; report it instead of replacing *)
-        match
-          List.find_opt
-            (fun (o : row) ->
-              o.es_id = row.es_id
-              && not
-                   (o.es_scope_key = row.es_scope_key
-                   && o.es_name = row.es_name))
-            (Duck_db.env_secret_all duck)
-        with
-        | Some _ ->
-            Error ("UNIQUE constraint failed: env_secret.id: " ^ row.es_id)
-        | None -> (
-            match row.es_project_id with
-            | None -> Duck_db.env_secret_put duck row
-            | Some project_id ->
-                Result.bind
-                  (Duck_db.fk_project duck "env_secret" project_id)
-                  (fun () -> Duck_db.env_secret_put duck row)))
+        Result.bind
+          (Duck_db.env_secret_get_key_classified duck r.es_scope_key
+             r.es_name)
+          (fun old ->
+            let row =
+              match old with
+              | Some old ->
+                  { old with
+                    Duck_db.es_value = r.es_value;
+                    es_updated = r.es_updated }
+              | None -> r
+            in
+            Result.bind (Duck_db.env_secret_all_classified duck)
+              (fun rows ->
+                if pk_conflict rows row then
+                  Error
+                    (Duck_db.classified Duck_db.Other_error
+                       ("UNIQUE constraint failed: env_secret.id: "
+                       ^ row.es_id))
+                else put_with_fk duck row)))
   else
     exec_ok db
       ("INSERT INTO env_secret (id, name, scope, scope_key, \
@@ -161,24 +204,14 @@ let set_preserving (db : Sqlite_store.t) (r : row) =
 let set_full (db : Sqlite_store.t) (r : row) =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
-        match
-          List.find_opt
-            (fun (o : row) ->
-              o.es_id = r.es_id
-              && not
-                   (o.es_scope_key = r.es_scope_key
-                   && o.es_name = r.es_name))
-            (Duck_db.env_secret_all duck)
-        with
-        | Some _ ->
-            Error ("UNIQUE constraint failed: env_secret.id: " ^ r.es_id)
-        | None -> (
-            match r.es_project_id with
-            | None -> Duck_db.env_secret_put duck r
-            | Some project_id ->
-                Result.bind
-                  (Duck_db.fk_project duck "env_secret" project_id)
-                  (fun () -> Duck_db.env_secret_put duck r)))
+        Result.bind (Duck_db.env_secret_all_classified duck)
+          (fun rows ->
+            if pk_conflict rows r then
+              Error
+                (Duck_db.classified Duck_db.Other_error
+                   ("UNIQUE constraint failed: env_secret.id: "
+                   ^ r.es_id))
+            else put_with_fk duck r))
   else
     exec_ok db
       ("INSERT INTO env_secret (id, name, scope, scope_key, \
@@ -194,7 +227,7 @@ let set_full (db : Sqlite_store.t) (r : row) =
 let remove (db : Sqlite_store.t) ~scope_key ~name =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
-        Duck_db.env_secret_delete duck scope_key name)
+        Duck_db.env_secret_delete_classified duck scope_key name)
   else
     let matched =
       match
@@ -219,7 +252,7 @@ let remove (db : Sqlite_store.t) ~scope_key ~name =
 let delete_project (db : Sqlite_store.t) project_id =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
-        Duck_db.env_secret_delete_project duck project_id)
+        Duck_db.env_secret_delete_project_classified duck project_id)
   else
     match
       exec_ok db
