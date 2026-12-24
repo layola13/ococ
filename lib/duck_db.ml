@@ -464,6 +464,36 @@
    read slack files unchanged.  See docs/DUCK-DB.md
    phase 138.
 
+   Phase 139: incremental compaction, fourth substep.
+   The preserving rewrite kept reused frames at their
+   old offsets but still physically wrote every reused
+   byte into the temp file.  It now first copies the
+   whole snapshot range from the base file into the
+   temp file with copy_file_range ([duck_stubs.c]):
+   reused frames are already at their offsets, so only
+   the header, directory and changed frames are then
+   written from userspace, and on reflink filesystems
+   (btrfs, xfs, overlayfs over either) the aligned
+   range shares extents with the base -- copy-on-write
+   leaves the base inode untouched -- so the reused
+   bytes are not physically rewritten at all.  Reused
+   frames are still read and checksum-verified before
+   the rename, so a corrupt reused frame fails exactly
+   as in phase 136; any copy failure (unsupported
+   filesystem, cross-device, non-Linux) truncates the
+   temp and falls back to the verbatim frame copy.
+   [last_compaction_stats] reports the kernel-copied
+   share of the reused bytes (0 on the fallback and on
+   full rewrites).  Honest bound: verification still
+   reads every reused byte; where the filesystem has
+   no reflink the kernel copy still writes the bytes
+   (dead frames included, where the frame copy left
+   holes), and where it does, dead frames' extents are
+   shared into the new file, so their physical space
+   is reclaimed only at the next full rebuild -- the
+   dead-byte threshold bounds both.  No format change.
+   See docs/DUCK-DB.md phase 139.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -767,12 +797,19 @@ type change = {
    written (header, directory, changed tables' segment
    and index frames), plus dead bytes left inside the
    snapshot by superseded frames (0 on a contiguous
-   full rewrite). *)
+   full rewrite).  Phase 139: [cs_kernel_copied_bytes]
+   is the share of the reused bytes carried by the
+   kernel copy of the snapshot range instead of a
+   userspace write -- all of them when that copy
+   succeeded (extent-shared where the filesystem
+   reflinks, kernel-copied where it does not), 0 on
+   the frame-copy fallback and on full rewrites. *)
 type compaction_stats = {
   cs_reused_tables : int;
   cs_reused_bytes : int;
   cs_rebuilt_bytes : int;
   cs_dead_bytes : int;
+  cs_kernel_copied_bytes : int;
 }
 
 type db = {
@@ -10190,6 +10227,25 @@ let read_frame_at format fd offset payload_len =
     raise (Corrupt "frame checksum mismatch");
   payload
 
+(* Phase 139: checksum-verify a DUCKDB7 frame, returning
+   its raw frame bytes (length prefix and trailer
+   included) without materializing the payload as a
+   separate string; same checks and messages as
+   [read_frame_at] at format 7.  Used for reused
+   frames: the kernel-copy path discards the bytes, the
+   fallback writes them verbatim. *)
+let verify_frame_at fd offset payload_len =
+  if payload_len < 1 || payload_len > max_record_bytes then
+    raise (Corrupt "frame length out of range");
+  let raw = read_exact_at fd offset (4 + payload_len + 8) in
+  if u32_of_string raw 0 <> payload_len then
+    raise (Corrupt "frame length mismatch");
+  if
+    lane64_sub raw 4 payload_len
+    <> String.get_int64_be raw (4 + payload_len)
+  then raise (Corrupt "frame checksum mismatch");
+  raw
+
 (* Parse a segment payload into rows (insertion order) with
    their payload-relative spans. *)
 let parse_segment payload n_cols expected_rows =
@@ -16601,6 +16657,30 @@ let () =
         Some (lookup_meta_by_classified db table column key)
       else None
 
+(* Phase 139: copy [len] bytes at [offset] from [src]
+   to the same offset in [dst] with copy_file_range;
+   returns the bytes copied (possibly short, loop) or
+   -1 on any failure, the caller falls back to copying
+   frames.  See lib/duck_stubs.c. *)
+external copy_range :
+  Unix.file_descr -> Unix.file_descr -> int -> int -> int
+  = "ocaml_duck_copy_range"
+
+(* Phase 139: kernel-copy the whole snapshot range
+   [0, len) of the base file into the temp file, so
+   reused frames are already at their offsets; false
+   (with the temp possibly partially copied -- the
+   caller truncates it) on any failure or stall. *)
+let kernel_copy_snapshot old_fd fd len =
+  let rec go done_ =
+    if done_ >= len then true
+    else
+      let chunk = min (256 * 1024 * 1024) (len - done_) in
+      let n = copy_range old_fd fd done_ chunk in
+      if n <= 0 then false else go (done_ + n)
+  in
+  go 0
+
 let write_all fd data =
   let written = ref 0 in
   while !written < String.length data do
@@ -16915,6 +16995,7 @@ let save_snapshot db path =
     let tmp_name, fd = open_unique_tmp path in
     tmp := Some tmp_name;
     let snapshot_end = ref 0 in
+    let kernel_copied = ref false in
     let index_segments = ref [] in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
@@ -16939,19 +17020,45 @@ let save_snapshot db path =
           write_frame_at !pos payload;
           pos := !pos + 4 + String.length payload + 8
         in
+        (* phase 139: on the preserving layout, first
+           kernel-copy the whole snapshot range into the
+           temp file: reused frames keep their offsets
+           either way, so a successful copy already holds
+           them (extent-shared where the filesystem
+           reflinks, base inode untouched by the
+           copy-on-write overwrites below) and only the
+           header, directory and changed frames are
+           written from userspace.  Any copy failure
+           falls back to the phase-136 verbatim frame
+           copy; the temp is truncated first in case a
+           failed copy left a partial range behind *)
+        kernel_copied :=
+          preserving
+          && (match reuse_ctx with
+              | Some (old_fd, _, _) ->
+                  kernel_copy_snapshot old_fd fd db.snapshot_len
+              | None -> false);
+        if preserving && not !kernel_copied then
+          Unix.ftruncate fd 0;
+        ignore (Unix.lseek fd 0 Unix.SEEK_SET);
         (* phase 136: copy a base frame verbatim at its old
            offset, verifying its checksum first; a corrupt
            reused frame fails with the same classified
            message materializing it raised, and the temp
-           file is discarded by the handler below *)
+           file is discarded by the handler below.
+           Phase 139: after a successful kernel copy the
+           frame is already in place, so only the
+           verification runs -- it is not skipped, a
+           corrupt reused frame must still fail before
+           the rename *)
         let copy_frame offset len =
           let old_fd =
             match reuse_ctx with
             | Some (old_fd, _, _) -> old_fd
             | None -> assert false
           in
-          let payload =
-            try read_frame_at 7 old_fd offset len with
+          let raw =
+            try verify_frame_at old_fd offset len with
             | Corrupt msg ->
                 raise
                   (Classified_error
@@ -16963,7 +17070,10 @@ let save_snapshot db path =
                      (classified Io_error
                         ("load: " ^ Unix.error_message e)))
           in
-          write_frame_at offset payload
+          if not !kernel_copied then begin
+            ignore (Unix.lseek fd offset Unix.SEEK_SET);
+            write_all fd raw
+          end
         in
         write_all fd magic_v7;
         write_all fd plan.pl_header_frame;
@@ -17028,6 +17138,13 @@ let save_snapshot db path =
         snapshot_end := !pos;
         write_frame_at plan.pl_dir_offset
           (directory_payload plan !snapshot_end index_offsets);
+        (* phase 139: the kernel copy carried exactly the
+           snapshot range (never the journal tail), and
+           appended frames extended the temp to the new
+           snapshot end; truncate to it before the fsync
+           as a safeguard so the renamed file ends there
+           exactly as the frame-copy path's does *)
+        if !kernel_copied then Unix.ftruncate fd !snapshot_end;
         Unix.fsync fd);
     Unix.rename tmp_name path;
     fsync_dir path;
@@ -17099,7 +17216,9 @@ let save_snapshot db path =
               0 plan.pl_tables;
           cs_reused_bytes = plan.pl_reused_bytes;
           cs_rebuilt_bytes = !snapshot_end - plan.pl_reused_bytes;
-          cs_dead_bytes = dead_bytes };
+          cs_dead_bytes = dead_bytes;
+          cs_kernel_copied_bytes =
+            (if !kernel_copied then plan.pl_reused_bytes else 0) };
     close_old ();
     Hashtbl.clear db.chunk_cache;
     db.last_packed_seg <- None;

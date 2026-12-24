@@ -13420,3 +13420,113 @@ append、物化后 append、新建表（目录条目增长）
   压实第三子步（目录变长部分复用），无格式
   变化。候选尾巴余：增量压实后续子步（物理
   写放大消除）。
+
+## 第一百三十九阶段（2026-12-25，增量压实第四子步：copy_file_range 内核拷贝消除物理写放大）
+
+选题理由：phase136–138 后候选尾巴只余物理写放大
+消除。切法评估：整文件 FICLONE 在本机
+overlay/tmpfs 上一律 EPERM、克隆分支不可测，不
+落地不可测分支；逐帧 copy_file_range 帧偏移未
+对齐、实测走通用拷贝（物理写不减）；整段
+[0, snapshot_len) copy_file_range 偏移对齐，本机
+overlay（底层 btrfs）实测共享 extent（64MiB 拷贝
+write_bytes 增量 245,760B，未对齐尾部循环补齐），
+且无 reflink 的文件系统上仍是内核拷贝、失败回
+退旧帧拷贝，故选整段内核拷贝。格式级段共享
+（双目录槽/DUCKDB8）一阶段安全闭合风险过高，
+不做。本阶段无格式变更（DUCKDB7），只合成
+数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 同 phase138 形（big 8000 行居首、mid
+1000、small 10、plain 2000，snapshot
+4,135,673B）。冷重开只改 small 一行压实：修前
+reused_tables=3、reused 3,979,066B、rebuilt
+179,000B，但 /proc/self/io write_bytes 增量
+4,169,728B——复用字节全量物理重写；二次压实、
+物化后、目录变长三轮增量 4,190,208 /
+4,239,360 / 4,263,936B 同病。新测试修前首版
+18/22，四处红全是物理写增量，正确性不变量
+（懒加载、基 inode 不变、数据完整、journal 尾
+截断、损坏帧失败原文件/journal 不动、全量
+回退）全绿。
+
+### 机制（lib/duck_db.ml + lib/duck_stubs.c，无格式变更）
+
+- preserving 布局先把基文件整段 [0, snapshot_len)
+  以 copy_file_range 内核拷贝进临时文件（新 C
+  stub，短拷贝循环、单次上限 256MiB）：复用帧
+  本就保旧偏移，拷贝后已在位；随后只从用户态
+  写 magic/header、目录与变更帧（append 区），
+  reflink 文件系统上覆盖走 CoW、基 inode 不动。
+  journal 尾不在拷贝范围内，不带入新文件；写
+  毕截断至 snapshot_end 再 fsync+rename，原子性
+  不变。
+- 复用帧仍逐帧读回校验 lane64（新 verify_frame_at
+  只验不物化 payload，校验/分类/措辞同
+  phase136），损坏帧仍在 rename 前失败、临时
+  文件丢弃、原文件与 journal 不动。内核拷贝
+  任一失败/停滞（不支持、跨设备、非 Linux）：
+  截断临时文件回退 phase136 逐帧校验拷贝，
+  语义不变。stats 新增 cs_kernel_copied_bytes
+  （复用字节中经内核拷贝携带的份额，全有或
+  回退/全量时为 0）。sqlite 路径逐字不变。
+
+### 读数（合成 fixture）
+
+- 小改压实：kernel_copied=3,979,066B（=reused），
+  物理写增量 188,416B（≈rebuilt 179,000B），
+  修前 4,169,728B，降约 22 倍；二次/物化/
+  目录变长三轮增量 204,800 / 204,800 /
+  483,328B，kernel_copied 均等于 reused。
+- 长 journal 尾（600 次 save，文件 5,359,673B）
+  压实后 4,156,040B，尾不带入、数据完整、
+  journal 清零；基 inode 硬链字节压实前后
+  逐字不变。
+
+### 诚实界
+
+- 校验仍须读全部复用字节（页缓存），省的是
+  物理写与用户态写拷贝，不是读。无 reflink
+  的文件系统（ext4 等）上内核拷贝仍物理写
+  整段，且含 dead 字节（帧拷贝时是稀疏洞）；
+  有 reflink 时 dead 帧 extent 共享进新文件、
+  物理空间待下次全量重建才回收——两种情形
+  都由 dead 字节回收阈（>1MiB 且 >复用/4 回
+  退全量）界定。物理写增量读数依赖文件系统
+  reflink 支持，测试只断言 kernel_copied 份额、
+  增量打印留证，不断言增量数值。格式级段共享
+  未做。未在 bear 真实图验证；真实
+  opencode.db 未碰，只合成数据；不声称 lion
+  合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase139 23/23 ok（小改/二次/
+  物化/目录变长四轮 kernel_copied=reused、big
+  保持懒、基 inode 不变、数据/lookup 完整、长
+  journal 尾不带入、段损坏失败原文件/journal
+  不动且不记 stats、全量回退与 tiny
+  kernel_copied=0）。修前首版同 fixture 18/22
+  （见复现）。
+- phase19–138 基线 3277 逐个亲跑全过（phase77
+  计时偶发 17/18 一次，单独复跑 18/18、全量
+  序列内 18/18）；加 phase139 共 3300 ok/0
+  fail。显式 sqlite 子集
+  10/10（OPENCODE_KV_BACKEND=sqlite，第十九
+  阶段清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、无 reflink 文件系统上
+  的回退分支（本机内核拷贝成功，帧拷贝回退
+  即 phase136 路径）；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增量
+  压实第四子步（物理写放大消除，reflink 文件
+  系统上），无格式变化。候选尾巴余：格式级
+  段共享（双目录槽，DUCKDB8 级变更）与合并
+  门槛项。
