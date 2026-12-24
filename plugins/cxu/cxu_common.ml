@@ -2088,6 +2088,245 @@ let stats_path () =
   | Some path when path <> "" -> path
   | _ -> Filename.concat (config_dir ()) "cxu-requests.jsonl"
 
+(* ---- gateway stats charts ----
+   Text rendering of the analytics semantics (dimension share
+   + time trend): request share per provider/group and per
+   model, and request volume over time buckets. Bars scale
+   to the largest row at a fixed width; '#' is the success
+   (2xx) segment and 'x' the error segment, split in
+   proportion to the row's own success/error counts. *)
+
+let stats_chart_width = 30
+let stats_chart_max_rows = 15
+let stats_chart_max_buckets = 24
+
+let stats_bar ~max_count ~count ~success =
+  if count <= 0 || max_count <= 0 then ""
+  else
+    let cells =
+      max 1
+        (int_of_float
+           (Float.round
+              (float_of_int stats_chart_width
+               *. float_of_int count
+               /. float_of_int max_count)))
+    in
+    let success = max 0 (min count success) in
+    let errors = count - success in
+    let success_cells =
+      if success = 0 then 0
+      else if errors = 0 then cells
+      else if cells = 1 then if success >= errors then 1 else 0
+      else
+        (* keep both segments visible when both are present *)
+        let raw =
+          int_of_float
+            (Float.round
+               (float_of_int cells *. float_of_int success
+                /. float_of_int count))
+        in
+        max 1 (min (cells - 1) raw)
+    in
+    String.make success_cells '#'
+    ^ String.make (cells - success_cells) 'x'
+
+(* [entries] is (name, count, success) per dimension value.
+   Rows sort by count descending (name ascending on ties);
+   past [stats_chart_max_rows] the tail folds into one
+   "(other)" row so shares still add up to the total. *)
+let stats_dimension_chart_lines ~title ~total entries =
+  let sorted =
+    List.sort
+      (fun (a_name, a_count, _) (b_name, b_count, _) ->
+        if a_count <> b_count then compare b_count a_count
+        else String.compare a_name b_name)
+      entries
+  in
+  let rows =
+    if List.length sorted <= stats_chart_max_rows then sorted
+    else
+      let rec take n = function
+        | [] -> ([], [])
+        | x :: rest ->
+            if n <= 0 then ([], x :: rest)
+            else
+              let head, tail = take (n - 1) rest in
+              (x :: head, tail)
+      in
+      let head, tail = take stats_chart_max_rows sorted in
+      let other_count, other_success =
+        List.fold_left
+          (fun (count, success) (_, c, s) -> (count + c, success + s))
+          (0, 0) tail
+      in
+      head @ [ ("(other)", other_count, other_success) ]
+  in
+  let max_count =
+    List.fold_left (fun m (_, count, _) -> max m count) 0 rows
+  in
+  let name_width =
+    List.fold_left
+      (fun m (name, _, _) -> max m (String.length name))
+      0 rows
+  in
+  title
+  :: List.map
+       (fun (name, count, success) ->
+         Printf.sprintf "  %-*s |%-*s| %d (%.1f%%)" name_width
+           name stats_chart_width
+           (stats_bar ~max_count ~count ~success)
+           count
+           (if total > 0 then
+              100.0 *. float_of_int count /. float_of_int total
+            else 0.0))
+       rows
+
+(* [samples] is (at_ms, success) for entries that carry a
+   usable timestamp; [total] counts every entry so the
+   untimestamped remainder is reported, not dropped.
+   Bucket size is an hour when that fits the bucket cap,
+   else a day, else whole multiples of a day. Empty buckets
+   between the first and last sample stay as zero rows so
+   gaps in traffic are visible. Bucket starts align to the
+   epoch; labels render in local time. *)
+let stats_trend_chart_lines ~total samples =
+  match samples with
+  | [] ->
+      [ "requests over time:"; "  (no timestamps logged)" ]
+  | _ ->
+      let min_at, max_at =
+        List.fold_left
+          (fun (lo, hi) (at, _) -> (min lo at, max hi at))
+          (Float.infinity, Float.neg_infinity)
+          samples
+      in
+      let hour_ms = 3600000.0 in
+      let day_ms = 86400000.0 in
+      let bucket_count size =
+        int_of_float (floor (max_at /. size) -. floor (min_at /. size))
+        + 1
+      in
+      let size, size_label =
+        if bucket_count hour_ms <= stats_chart_max_buckets then
+          (hour_ms, "hour")
+        else if bucket_count day_ms <= stats_chart_max_buckets then
+          (day_ms, "day")
+        else
+          let days =
+            int_of_float
+              (ceil
+                 (float_of_int (bucket_count day_ms)
+                  /. float_of_int stats_chart_max_buckets))
+          in
+          (float_of_int days *. day_ms,
+           Printf.sprintf "%d-day" days)
+      in
+      let first_bucket = floor (min_at /. size) in
+      let buckets = bucket_count size in
+      let counts = Array.make buckets 0 in
+      let successes = Array.make buckets 0 in
+      List.iter
+        (fun (at, success) ->
+          let index =
+            int_of_float (floor (at /. size) -. first_bucket)
+          in
+          if index >= 0 && index < buckets then begin
+            counts.(index) <- counts.(index) + 1;
+            if success then
+              successes.(index) <- successes.(index) + 1
+          end)
+        samples;
+      let max_count = Array.fold_left max 0 counts in
+      let bucket_label index =
+        let start_s =
+          (first_bucket +. float_of_int index) *. size /. 1000.0
+        in
+        let tm = Unix.localtime start_s in
+        if size < day_ms then
+          Printf.sprintf "%04d-%02d-%02d %02d:00"
+            (tm.Unix.tm_year + 1900)
+            (tm.Unix.tm_mon + 1) tm.Unix.tm_mday tm.Unix.tm_hour
+        else
+          Printf.sprintf "%04d-%02d-%02d" (tm.Unix.tm_year + 1900)
+            (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
+      in
+      Printf.sprintf
+        "requests over time (%s buckets, # success 2xx, x \
+         error):"
+        size_label
+      :: List.init buckets (fun index ->
+             Printf.sprintf "  %s |%-*s| %d" (bucket_label index)
+               stats_chart_width
+               (stats_bar ~max_count ~count:counts.(index)
+                  ~success:successes.(index))
+               counts.(index))
+      @ (let missing = total - List.length samples in
+         if missing > 0 then
+           [
+             Printf.sprintf
+               "  (%d requests without timestamp not shown)"
+               missing;
+           ]
+         else [])
+
+(* Chart section for parsed stats entries; [] when there is
+   nothing to chart. Missing fields degrade the same way as
+   the text summary: provider/group/model default to "?",
+   a missing status counts as an error, a missing or
+   non-positive [at] only excludes the entry from the trend. *)
+let stats_chart_lines entries =
+  match entries with
+  | [] -> []
+  | _ ->
+      let total = List.length entries in
+      let is_success json =
+        let status =
+          Option.value (get_int "status" json) ~default:0
+        in
+        status >= 200 && status < 300
+      in
+      let aggregate key_of =
+        let table = Hashtbl.create 16 in
+        List.iter
+          (fun json ->
+            let key = key_of json in
+            let count, success =
+              Option.value (Hashtbl.find_opt table key)
+                ~default:(0, 0)
+            in
+            Hashtbl.replace table key
+              (count + 1, success + if is_success json then 1 else 0))
+          entries;
+        Hashtbl.fold
+          (fun name (count, success) acc ->
+            (name, count, success) :: acc)
+          table []
+      in
+      let samples =
+        List.filter_map
+          (fun json ->
+            match get_float "at" json with
+            | Some at when at > 0.0 -> Some (at, is_success json)
+            | _ -> None)
+          entries
+      in
+      "charts:"
+      :: stats_dimension_chart_lines
+           ~title:
+             "requests by provider/group (# success 2xx, x \
+              error):"
+           ~total
+           (aggregate (fun json ->
+                get_string_default "provider" "?" json
+                ^ "/"
+                ^ get_string_default "group" "?" json))
+      @ stats_dimension_chart_lines
+          ~title:"requests by model (# success 2xx, x error):"
+          ~total
+          (aggregate (fun json ->
+               get_string_default "model" "?" json))
+      @ stats_trend_chart_lines ~total samples
+
 let suppress_gateway_start = ref false
 
 let gateway_enabled store =
@@ -8700,10 +8939,12 @@ let exec_args name args =
           in
           let total = List.length lines in
           let by_group = Hashtbl.create 16 in
+          let entries = ref [] in
           List.iter
             (fun line ->
               match Json.parse line with
               | Ok json ->
+                  entries := json :: !entries;
                   let key =
                     get_string_default "provider" "?" json
                     ^ "/"
@@ -8792,7 +9033,9 @@ let exec_args name args =
           in
           Ok
             ((Printf.sprintf "cxu requests: %d total" total)
-            :: summary @ ("recent:" :: recent))
+            :: summary
+            @ stats_chart_lines (List.rev !entries)
+            @ ("recent:" :: recent))
     | "cxu-stats-reset", _ ->
         let path = stats_path () in
         if Sys.file_exists path then Sys.remove path;
