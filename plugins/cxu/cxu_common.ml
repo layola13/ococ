@@ -1652,7 +1652,7 @@ let sync store =
                                 Json.String
                                   ("claude-cli/"
                                   ^ get_string_default
-                                      "claudeCodeVersion" "2.0.0"
+                                      "claudeCodeVersion" "2.1.223"
                                       group
                                   ^ " (external, cli)") );
                             ] );
@@ -1988,31 +1988,65 @@ let parse_headers lines =
       | None -> None)
     lines
 
+(* upstreamHeaders auth (relayProtocolGateway.ts): bearer
+   for bearer/inherit/openai protocols; anthropic and
+   google add their native header ON TOP of Authorization
+   (dual headers), authType=none sends nothing *)
 let auth_headers provider group key =
-  let protocol =
-    get_string_default "responseProtocol" "openai" group
-  in
+  let protocol = group_protocol group in
   let auth_type =
-    match get_string_default "authType" "inherit" group with
-    | "inherit" ->
-        if protocol = "anthropic" then "anthropic"
-        else if protocol = "gemini" then "google_api_key"
-        else "bearer"
-    | other -> other
+    get_string_default "authType" "inherit" group
   in
   ignore provider;
   if key = "" || auth_type = "none" then ([], None)
+  else if auth_type = "google_query_key" then ([], Some key)
   else
-    match auth_type with
-    | "anthropic" ->
-        ( [
+    let bearer = [ ("Authorization", "Bearer " ^ key) ] in
+    let headers =
+      if
+        auth_type = "bearer" || auth_type = "inherit"
+        || protocol = "openai" || protocol = "openai-response"
+      then bearer
+      else []
+    in
+    let headers =
+      if
+        auth_type = "anthropic"
+        || (auth_type = "inherit" && protocol = "anthropic")
+      then
+        headers
+        @ [
             ("x-api-key", key);
             ("anthropic-version", "2023-06-01");
-          ],
-          None )
-    | "google_api_key" -> ([ ("x-goog-api-key", key) ], None)
-    | "google_query_key" -> ([], Some key)
-    | _ -> ([ ("Authorization", "Bearer " ^ key) ], None)
+            ("Authorization", "Bearer " ^ key);
+          ]
+      else headers
+    in
+    let headers =
+      if
+        auth_type = "google_api_key"
+        || (auth_type = "inherit" && protocol = "gemini")
+      then
+        headers
+        @ [
+            ("x-goog-api-key", key);
+            ("Authorization", "Bearer " ^ key);
+          ]
+      else headers
+    in
+    (* dedup header names, last wins *)
+    let headers =
+      List.fold_left
+        (fun acc (name, value) ->
+          List.filter
+            (fun (other, _) ->
+              String.lowercase_ascii other
+              <> String.lowercase_ascii name)
+            acc
+          @ [ (name, value) ])
+        [] headers
+    in
+    (headers, None)
 
 let rewrite_model body upstream_model =
   match Json.parse body with
@@ -2882,15 +2916,17 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
         match gateway_token store with
         | None | Some "" -> true
         | Some token ->
+            (* exact match only: Bearer <token> or the raw
+               token in x-api-key / x-goog-api-key *)
             List.exists
-              (fun (_name, value) ->
-                let rec contains i =
-                  i + String.length token <= String.length value
-                  && (String.sub value i (String.length token)
-                      = token
-                      || contains (i + 1))
-                in
-                contains 0)
+              (fun (name, value) ->
+                let name = String.lowercase_ascii name in
+                let value = String.trim value in
+                (name = "authorization"
+                 && value = "Bearer " ^ token)
+                || ((name = "x-api-key"
+                     || name = "x-goog-api-key")
+                    && value = token))
               headers
       in
       if not authorized then
@@ -2982,6 +3018,61 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                   (error_body
                      ("cxu: no group " ^ group_name))
             | Some group ->
+                let rest_path =
+                  "/" ^ String.concat "/" rest
+                in
+                if
+                  meth = "GET"
+                  && (rest_path = "/v1/models"
+                      || rest_path = "/models")
+                then
+                  (* local model list, no upstream spend *)
+                  send_json sock 200
+                    (Json.to_string
+                       (Json.Object
+                          [
+                            ("object", Json.String "list");
+                            ( "data",
+                              Json.Array
+                                (List.map
+                                   (fun model ->
+                                     Json.Object
+                                       [
+                                         ( "id",
+                                           Json.String model );
+                                         ( "object",
+                                           Json.String "model" );
+                                         ( "owned_by",
+                                           Json.String
+                                             (provider_id
+                                                provider) );
+                                       ])
+                                   (sync_models group)) );
+                          ]))
+                else if
+                  not
+                    (List.exists
+                       (fun suffix ->
+                         rest_path = suffix
+                         || Filename.check_suffix rest_path
+                              suffix)
+                       [
+                         "/chat/completions";
+                         "/responses";
+                         "/responses/compact";
+                         "/messages";
+                         ":generateContent";
+                         ":streamGenerateContent";
+                         "/embeddings";
+                         "/images/generations";
+                         "/images/edits";
+                       ])
+                then
+                  send_json sock 404
+                    (error_body
+                       ("cxu gateway: route not allowed: "
+                        ^ meth ^ " " ^ rest_path))
+                else
                 (* One dispatch = quota/rate gate, mapping,
                    key rotation, streaming reply. A retryable
                    final failure (429/5xx after the key pool,
@@ -3144,17 +3235,42 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                       if
                         get_bool "claudeCodeHeadersEnabled" group
                         = Some true
+                        && group_protocol group = "anthropic"
                       then
-                        ( "User-Agent",
-                          "claude-cli/"
-                          ^ get_string_default
-                              "claudeCodeVersion" "2.0.0" group
-                          ^ " (external, cli)" )
-                        :: List.filter
-                             (fun (name, _) ->
-                               String.lowercase_ascii name
-                               <> "user-agent")
-                             pass_headers
+                        let beta =
+                          match
+                            header_value pass_headers
+                              "anthropic-beta"
+                          with
+                          | Some existing
+                            when not
+                                   (contains_sub existing
+                                      "claude-code-20250219") ->
+                              existing
+                              ^ ",claude-code-20250219"
+                          | Some existing -> existing
+                          | None -> "claude-code-20250219"
+                        in
+                        [
+                          ( "User-Agent",
+                            "claude-cli/"
+                            ^ get_string_default
+                                "claudeCodeVersion" "2.1.223"
+                                group
+                            ^ " (external, cli)" );
+                          ("X-App", "cli");
+                          ("Anthropic-Beta", beta);
+                        ]
+                        @ List.filter
+                            (fun (name, _) ->
+                              not
+                                (List.mem
+                                   (String.lowercase_ascii name)
+                                   [
+                                     "user-agent"; "x-app";
+                                     "anthropic-beta";
+                                   ]))
+                            pass_headers
                       else pass_headers
                     in
                     let attempts =
