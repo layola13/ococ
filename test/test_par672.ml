@@ -107,8 +107,8 @@ let () =
     (Tui_message.is_transcript_hover_key "subagent:child672");
   check "error toggle does not hover"
     (not (Tui_message.is_transcript_hover_key "error part672"));
-  check "shell toggle does not hover"
-    (not (Tui_message.is_transcript_hover_key "shell part672"));
+  check "shell block hovers (par712)"
+    (Tui_message.is_transcript_hover_key "shell part672");
   check "bare details prefix does not hover"
     (not (Tui_message.is_transcript_hover_key "details "));
   check "bare execute-dialog prefix does not hover"

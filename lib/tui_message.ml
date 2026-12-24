@@ -7168,8 +7168,17 @@ let inline_tool_row ?(color = true) ?(theme = Tui_theme.default)
    2 horizontal, optional "# Title" or "label path" header. *)
 let block_tool_lines ?(color = true) ?(theme = Tui_theme.default)
     ?(animations = not (Gc_policy.minimal_ui ())) ?(frame = 0) ~width
-    ?header ?header_path ?(header_spinner = false) ?(header_fg) body =
-  let bg = theme.Tui_theme.background_raised_base in
+    ?header ?header_path ?(header_spinner = false) ?(header_fg)
+    ?(hovered = false) body =
+  (* BlockTool: backgroundColor hover() ? decrease(raised) :
+     raised, hover only armed when onClick is passed (the shell
+     display's expandable toggle); other block tools never pass
+     onClick, so their callers leave [hovered] false *)
+  let bg =
+    if hovered then
+      Tui_theme.decrease theme theme.Tui_theme.background_raised_base 1
+    else theme.Tui_theme.background_raised_base
+  in
   let inner = max 1 (width - 1 - 4) in
   let line visible rendered =
     styled ~color theme.Tui_theme.background_base "┃"
@@ -8147,7 +8156,9 @@ let tool_part_lines ?(color = true) ?(theme = Tui_theme.default)
                          (wrap_plain (width - 5) (Tui_util.strip_ansi message)))
              | _ -> body
            in
-           block_tool_lines ~color ~theme ~width body
+           block_tool_lines ~color ~theme ~width
+             ~hovered:(hovered_key = Some (tool_shell_key part_id))
+             body
        | "read" ->
            let path = str "path" in
            (* Read: the range shows when offset or limit is present
@@ -9171,7 +9182,7 @@ let user_text_rendered ~color ~theme ~bg segment =
 
 let user_lines ?(color = true) ?(theme = Tui_theme.default)
     ?(agent_colors = []) ?(session_agent = "build") ?(new_designs = true)
-    ?(pending = false) ?find ~width (message : Message.t) =
+    ?(pending = false) ?(hovered = false) ?find ~width (message : Message.t) =
   match message with
   | Message.User { base; text; files; skills; _ } ->
       (* UserMessage: files = deduplicateVisibleImages(files) --
@@ -9224,7 +9235,15 @@ let user_lines ?(color = true) ?(theme = Tui_theme.default)
       let skills = Option.value skills ~default:[] in
       if js_trim text = "" && files = [] && skills = [] then []
       else
-        let bg = theme.Tui_theme.background_raised_base in
+        (* UserMessage: the inner padded box deepens on hover
+           (theme.decrease(background.raised)); the outer box and
+           its left border keep the raised surface *)
+        let bg =
+          if hovered then
+            Tui_theme.decrease theme
+              theme.Tui_theme.background_raised_base 1
+          else theme.Tui_theme.background_raised_base
+        in
         let border_fg =
           if pending then theme.Tui_theme.border_base
           else
@@ -9579,8 +9598,10 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
     ?(subagent_running = []) ?directory ?terminal_width ~width
     (message : Message.t) =
   match message with
-  | Message.User _ ->
-      user_lines ~color ~theme ~agent_colors ~session_agent ~new_designs ~pending ?find ~width message
+  | Message.User { base; _ } ->
+      user_lines ~color ~theme ~agent_colors ~session_agent ~new_designs
+        ~pending ~hovered:(hovered_key = Some ("user:" ^ base.id)) ?find
+        ~width message
   | Message.Assistant
       { content; base; time_completed; finish; error; retry; _ } ->
       let text_ordinal = ref 0 in
@@ -9900,6 +9921,7 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
                  (wrap (max 1 (width - 5)) message)
       in
       block_tool_lines ~color ~theme ~width
+        ~hovered:(hovered_key = Some ("shellmsg " ^ base.id))
         (append_tail (append_tail command_lines output_lines) error_lines)
   | Message.Compaction { base; status; _ } ->
       (* CompactionMessage: centered divider with label, usage,
@@ -10056,12 +10078,18 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
    count, changed files (statusLabel A/M/D, FilePath, +add/-del),
    redo hint. [files] is (file, status, additions, deletions). *)
 let revert_message_lines ?(color = true) ?(theme = Tui_theme.default)
-    ?(redo_key = "ctrl+x r") ~width ~count ~files () =
-  let bg = theme.Tui_theme.background_raised_base in
+    ?(redo_key = "ctrl+x r") ?(hovered = false) ~width ~count ~files () =
+  (* RevertMessage: the padded panel deepens on hover
+     (theme.decrease(background.raised)); the left border keeps
+     background.raised *)
+  let raised = theme.Tui_theme.background_raised_base in
+  let bg =
+    if hovered then Tui_theme.decrease theme raised 1 else raised
+  in
   let muted = theme.Tui_theme.text_muted in
   let inner = max 1 (width - 1 - 4) in
   let line visible rendered =
-    styled ~color bg "┃"
+    styled ~color raised "┃"
     ^ Tui_theme.style ~enabled:color ~bg
         ("  " ^ rendered
         ^ String.make (max 0 (inner - Tui.text_width visible)) ' ' ^ "  ")
@@ -10888,8 +10916,50 @@ let subagent_hover_child key =
          (String.length key - String.length prefix))
   else None
 
+(* Raised-panel rows whose whole box deepens under the pointer:
+   UserMessage's inner box (key names the message), ShellDisplay's
+   BlockTool (the shell tool's disclosure key, present only while
+   expandable, and the shell message's), and RevertMessage's
+   panel (not a chunk: the app carries it as the bare "revert"
+   hover key, which no chunk's external digest claims) *)
+let user_hover_message key =
+  let prefix = "user:" in
+  if
+    String.length key > String.length prefix
+    && String.sub key 0 (String.length prefix) = prefix
+  then
+    Some
+      (String.sub key (String.length prefix)
+         (String.length key - String.length prefix))
+  else None
+
+let shell_hover_part key =
+  let prefix = "shell " in
+  if
+    String.length key > String.length prefix
+    && String.sub key 0 (String.length prefix) = prefix
+  then
+    Some
+      (String.sub key (String.length prefix)
+         (String.length key - String.length prefix))
+  else None
+
+let shellmsg_hover_message key =
+  let prefix = "shellmsg " in
+  if
+    String.length key > String.length prefix
+    && String.sub key 0 (String.length prefix) = prefix
+  then
+    Some
+      (String.sub key (String.length prefix)
+         (String.length key - String.length prefix))
+  else None
+
 let is_transcript_hover_key key =
   is_group_hover_key key
+  || user_hover_message key <> None
+  || shell_hover_part key <> None
+  || shellmsg_hover_message key <> None
   || (String.length key > 11 && String.sub key 0 11 = "compaction:")
   || (String.length key > 11 && String.sub key 0 11 = "turn-usage:")
   || (String.length key > 7 && String.sub key 0 7 = "notice:")
@@ -10910,6 +10980,9 @@ let is_transcript_hover_range_key key =
   execute_call_hover_part key <> None
   || inline_tool_hover_part key <> None
   || subagent_hover_child key <> None
+  || user_hover_message key <> None
+  || shell_hover_part key <> None
+  || shellmsg_hover_message key <> None
 
 (* The message a hover key's row belongs to: the chunk that
    paints it (a nested group's owner reaches it through the
@@ -10932,6 +11005,12 @@ let hover_owner_message key =
   match strip_prefix "instructions:" with
   | Some message_id -> Some message_id
   | None -> (
+      match user_hover_message key with
+      | Some message_id -> Some message_id
+      | None -> (
+      match shellmsg_hover_message key with
+      | Some message_id -> Some message_id
+      | None -> (
       match strip_prefix "compaction:" with
       | Some message_id -> Some message_id
       | None -> (
@@ -10947,6 +11026,9 @@ let hover_owner_message key =
              the painting message: by entry, like execute-call *)
           | None when inline_tool_hover_part key <> None -> None
           | None when subagent_hover_child key <> None -> None
+          (* a shell tool key names its part, not the painting
+             message: by entry, like execute-call *)
+          | None when shell_hover_part key <> None -> None
           | None ->
       let rest =
         match strip_prefix "activity:" with
@@ -10962,7 +11044,7 @@ let hover_owner_message key =
       Option.bind rest (fun rest ->
           match String.rindex_opt rest ':' with
           | Some i when i > 0 -> Some (String.sub rest 0 i)
-          | _ -> None)))
+          | _ -> None)))))
 
 (* Tail-recursive: recursion depth must not scale with history
    length. The previous non-tail form overflowed the stack on
@@ -11851,6 +11933,19 @@ let rec render_node ?(level = 0) ctx node =
            | _ -> [])
         @
         (match entry.te_message with
+         | Message.User { base; _ } when lines <> [] ->
+             (* UserMessage's inner box hovers as a whole; the
+                span is hover-only (group_summary_rows leaves it
+                out, so a click still opens DialogMessage) *)
+             [
+               {
+                 span_key = "user:" ^ base.id;
+                 span_offset = 0;
+                 span_height = List.length lines;
+                 span_expanded = false;
+                 span_level = level + 1;
+               };
+             ]
          | Message.Shell { base; _ } when lines <> [] ->
              let key = "shellmsg " ^ base.id in
              [
@@ -12485,6 +12580,7 @@ let group_summary_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reaso
     Array.of_list (List.rev starts)
   in
   summaries
+  |> List.filter (fun (span, _) -> user_hover_message span.span_key = None)
   |> concat_map_tail (fun (span, chunk_index) ->
          let first = starts.(chunk_index) + span.span_offset in
          let tool_key =
@@ -13492,7 +13588,10 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
                (let part_id =
                   match execute_call_hover_part key with
                   | Some _ as part -> part
-                  | None -> inline_tool_hover_part key
+                  | None -> (
+                      match inline_tool_hover_part key with
+                      | Some _ as part -> part
+                      | None -> shell_hover_part key)
                 in
                 match part_id with
                 | Some part_id ->

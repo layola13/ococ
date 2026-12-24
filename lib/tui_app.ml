@@ -5002,6 +5002,10 @@ let message_row_starts_for state messages =
     ~subagent_running:(subagent_running_of state)
     ~pending_tools:(Tui_live.pending_permission_tools state.live)
         ~directory:tui.Tui.directory
+    (* same copy-icons variant as the painted body: the footer
+       wraps on the icon at narrow widths, so row starts counted
+       without it drift from the body rows they index *)
+    ~copy_icons:true
     ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
@@ -5010,6 +5014,27 @@ let message_row_starts_for state messages =
 
 let message_row_starts_of state =
   message_row_starts_for state (fst (Tui_live.visible_history (tui state)))
+
+(* RevertMessage panel rows in history-body coordinates (the
+   marginTop blank above it excluded): it paints after every
+   history chunk, before the live tail.  Only asked while a
+   revert is staged. *)
+let revert_row_range_of state =
+  let tui = tui state in
+  match snd (Tui_live.visible_history tui) with
+  | None -> None
+  | Some revert ->
+      let hist_rows =
+        List.fold_left
+          (fun acc (_, _, height) -> acc + height)
+          0 (message_row_starts_of state)
+      in
+      let len =
+        List.length
+          (Tui_live.revert_lines ~color:false
+             ~width:(transcript_width_of state) tui (Some revert))
+      in
+      if len <= 1 then None else Some (hist_rows + 1, len - 1)
 
 let group_summary_rows_of state =
   let tui = tui state in
@@ -24867,17 +24892,29 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
           then None
           else
             let history_row = offset + (y - strip) - 1 in
-            group_summary_spans_of state
-            |> List.find_opt (fun (span : Tui_message.summary_span) ->
-                   Tui_message.is_transcript_hover_key span.span_key
-                   && (span.span_offset = history_row
-                      || (Tui_message.is_transcript_hover_range_key
-                            span.span_key
-                         && span.span_offset <= history_row
-                         && history_row
-                            < span.span_offset + span.span_height)))
-            |> Option.map (fun (span : Tui_message.summary_span) ->
-                   span.span_key)
+            match
+              group_summary_spans_of state
+              |> List.find_opt (fun (span : Tui_message.summary_span) ->
+                     Tui_message.is_transcript_hover_key span.span_key
+                     && (span.span_offset = history_row
+                        || (Tui_message.is_transcript_hover_range_key
+                              span.span_key
+                           && span.span_offset <= history_row
+                           && history_row
+                              < span.span_offset + span.span_height)))
+              |> Option.map (fun (span : Tui_message.summary_span) ->
+                     span.span_key)
+            with
+            | Some _ as key -> key
+            | None -> (
+                (* RevertMessage's panel is not a history chunk:
+                   its rows follow the history, and the bare
+                   "revert" key deepens it (no chunk claims it) *)
+                match revert_row_range_of state with
+                | Some (start, len)
+                  when history_row >= start && history_row < start + len ->
+                    Some "revert"
+                | _ -> None)
       in
       let state =
         if kind = `Drag && state.mouse_press = None then
@@ -24929,6 +24966,29 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 | _ -> None)
             | None -> None
         else None
+      in
+      (* routes/session RevertMessage onMouseUp: a plain click
+         on the staged-revert panel clears the revert (the
+         session.redo arm: busy rejects with a toast, the
+         restored prompt leaves the composer); a click ending
+         a selection does nothing *)
+      let revert_click =
+        plain_click && state.dialog = None && state.panel = None
+        && state.connect_view = None && state.text_selection = None
+        && not (is_home state)
+        &&
+        let layout = layout_of ~width:w state in
+        let strip = if layout.tabs_horizontal then 1 else 0 in
+        let _, view, _, offset = transcript_metrics state in
+        x >= layout.tabs_width
+        && x < layout.tabs_width + layout.content_width
+        && y >= strip && y < strip + view
+        &&
+        let history_row = offset + (y - strip) - 1 in
+        match revert_row_range_of state with
+        | Some (start, len) ->
+            history_row >= start && history_row < start + len
+        | None -> false
       in
       let goal_click =
         plain_click && state.dialog = None && state.panel = None
@@ -27555,6 +27615,8 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                        else toggle_group state key
                      in
                      (state, Continue)
+               | None when revert_click ->
+                   dispatch_command state "session.redo"
                | None -> (
                match user_click with
                | Some message_id ->
