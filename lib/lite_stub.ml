@@ -2782,8 +2782,12 @@ type dialog_request = {
   description : string option;
   placeholder : string option;
   value : string option;
+  secret : bool;
   confirm_label : string option;
   cancel_label : string option;
+  danger : bool;
+  filter : string option;
+  return_filter : bool;
   options : dialog_option list;
   current_index : int option;
   actions : dialog_action list;
