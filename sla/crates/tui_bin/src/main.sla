@@ -777,6 +777,41 @@ fn main() -> i64 {
     // project worktrees view and
     // Open_selected side effects stay
     // unwired, disclosed.
+    // Bgwire (TUI106):
+    // hw.bg = 1 below -- the hw
+    // layer backgrounds on ctrl+b
+    // (plain 0x02, kitty
+    // ESC[98;5u / ESC[66;5u; lib
+    // session.background =
+    // tui_keybind.ml:90, global chain
+    // after open.menu and before
+    // interrupt, guarded by
+    // autocomplete=None and
+    // is_running tui_app.ml:
+    // 15257-15262, execution
+    // background_all + synthetic
+    // queued :6827-6855) only when
+    // ac is hidden and a job is
+    // running; the bin has no
+    // running/jobs input yet, so
+    // bg_running stays 0 and every
+    // ctrl+b here keeps the
+    // input.move.left route
+    // (tui_keybind.ml:169): cursor
+    // left, no literal insert, no ac
+    // complete, no refresh beyond
+    // the Left route. Ac-visible
+    // ctrl+b is the same Left,
+    // palette/open menu open ctrl+b
+    // is modal swallowed, leader
+    // pending ctrl+b is
+    // leader-consume, paste bytes
+    // stay plain literal, line mode
+    // never paints. Running/jobs
+    // real source, background_all
+    // side effects, synthetic
+    // queued and footer/toast paint
+    // stay unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -812,6 +847,7 @@ fn main() -> i64 {
     hw.homeend = 1;
     hw.palette = 1;
     hw.openmenu = 1;
+    hw.bg = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
@@ -847,6 +883,7 @@ fn main() -> i64 {
     dec.homeend = 1;
     dec.palette = 1;
     dec.openmenu = 1;
+    dec.bg = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the

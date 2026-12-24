@@ -7787,3 +7787,334 @@ precedent) and concatenates in oracle
 order. Pty --script openmenuwire preset
 added. Mini Kit untouched; AJ2 not
 executed; nothing added to 25027.
+
+Bgwire wiring landed (TUI106, parent
+60d6d74699a3 TUI105 openmenuwire,
+cumulative 860, WIP not PASS, native
+serial rerun after TUI105, merge
+review via muse): segment bgwire,
+tui_bin + tui_host orchestration only,
+no lib module re-ported, no new
+extern, payload/root untouched. Delta:
+lib binds session.background to ctrl+b
+(tui_keybind.ml:90) and
+input.move.left to left,ctrl+b (:169);
+the global key chain after open.menu
+and before interrupt/exit/paste
+dispatches Background only when
+autocomplete=None and is_running
+(tui_app.ml:15257-15262, :684),
+otherwise step_input moves the cursor
+left, and execution is background_all
+plus a synthetic queued message
+(:6827-6855); but SLA ctrl+b (plain
+0x02 and kitty kind1 mods4 code 98/66)
+always fell into the Left route and
+the bin had no running/jobs input.
+ThHw gains a bg switch plus
+bgjobs_csv, bg_running and bg_done,
+default off/empty/0/0 so every prior
+entry stays frozen and prior oracle
+lines stay byte-identical; the bin
+entry and the bgwire script turn it
+on (legacy/alt/fnkey/x10/urxvt/
+altctrl/keypad/visual/acmove/
+ctrlshift/undo/graphe/wide/shiftab/
+ctrltab/alttab/unread/tabselect/
+reopen/tabhist/leader/variant/
+modelcycle/scrollkey/homeend/palette/
+openmenu stay 1). Bg on, ctrl+b
+(plain 0x02, kitty ESC[98;5u /
+ESC[66;5u, colon event forms
+ESC[98;5:1u press and ESC[98;5:2u
+repeat decode the same, ESC[98;5:3u
+release drops) backgrounds only when
+ac is hidden and a job is running
+over the script bgjobs table, the
+fixture job-a,job-b running,
+labelling session-background:<ids>
+with every job id and turning
+backgrounded (bg_running 0, bg_done
+1); a second ctrl+b then falls
+through to the input.move.left route,
+as does ac-visible ctrl+b (ac
+visible/query/selected state
+untouched by the Left step beyond the
+prior route, esc hide then ctrl+b
+backgrounds) and not-running ctrl+b.
+The bgjobs|<id,...> script injection
+replaces the table and its running
+state (non-empty is running and not
+backgrounded, empty clears and is not
+running, empty entries skipped, a
+script-only state rule disclosed);
+re-injecting after backgrounding arms
+ctrl+b again. The bin running/jobs
+input stays empty until its jobs face
+wires, so every bin ctrl+b is the
+Left route: cursor left, no literal
+insert, no ac complete, and the
+background label is unreachable in
+the bin until then (backgrounding is
+script/oracle/native covered only,
+disclosed). No ac move, no complete,
+no refresh and no literal insert on
+backgrounding, and the input
+text/cursor/selection and the scroll
+offset are untouched; the visual goal
+clears as for any other key. Palette/
+open menu interaction: an open
+palette modal-swallows ctrl+b
+(command-palette-continue) and an
+open menu modal-swallows it
+(open-menu-continue), and after either
+closes ctrl+b backgrounds as above;
+closed ctrl+p/ctrl+o keep palette/
+open menu exactly. Ctrl+shift ctrl+b
+(mods 5), ctrl+alt ctrl+b (mods 6,
+the scrollkey session page-up; the
+diff viewer diff.page.up ctrl+b
+binding stays unwired, below) and
+super ctrl+b (the decoder folds super
+into meta, wire 9 mods 2) keep their
+existing routes, as do alt+b
+word-backward (ESC b and kitty mods
+2), plain/shift b, left/right arrows
+and ctrl+z/ctrl+v/ctrl+r while closed
+(terminal.suspend, prompt.paste and
+session.rename unwired, below).
+Leader arm/pending resolves first
+(ctrl+x arms, leader pending ctrl+b
+while closed is leader-consume and an
+expired leader falls through so ctrl+b
+backgrounds, matching the lib global
+chain order), ctrl+c keeps the
+interrupt/clear route, release events
+keep release-drop, mouse/caps/focus/
+resize/toast routes are unchanged,
+and a drive-phase ctrl+b is
+drive-consume while a submit drive
+runs. Bracketed-paste state is never
+intercepted for ctrl+b (plain ctrl+b
+bytes inside paste stay literal and
+the decoder bg paste guard keeps
+kitty ctrl+b plain literal inside
+paste, where the kitty CSI path
+previously extracted it; shift up/down
+and other kitty forms inside paste
+keep the prior extraction, disclosed),
+paste after backgrounding inserts
+literally, a split kitty tail waits
+in pending while a lone ESC is a
+plain Escape immediately (the
+following [D bytes then insert
+literally; alt split disclosed), plain
+chunks flush before the extracted key
+so arrival order is kept and a plain
+chunk is routed byte by byte against
+the live bg state (ab ctrl+b cd
+inserts ab, backgrounds, inserts cd;
+ctrl+b ctrl+b in one chunk
+backgrounds then moves left),
+caps/SGR/paste/kitty/legacy/fnkey/
+x10/urxvt/alt/altctrl/keypad/shiftab/
+ctrltab/alttab/unread/tabselect/
+reopen/tabhist/leader/variant/
+modelcycle/scrollkey/homeend/palette/
+openmenu priority outside the bg
+intercept is unchanged, and line mode
+never paints, selects, or copies, as
+before. Not wired, disclosed per
+item: running/bgjobs real source in
+the bin (empty/not-running until the
+jobs face wires session status and
+the background job table; the
+injected ids are taken as given, bare
+ids only, no job kind/title/status/
+session binding, dedupe or cap, and
+is_running is the injected flag only,
+not derived from a live session),
+background_all real side effects (the
+label flips bg_running/bg_done only;
+no job is detached, no session state
+changes beyond the flags),
+synthetic queued message (no queued
+prompt/message is synthesized or
+shown), footer/toast paint for the
+backgrounded state (no footer badge,
+toast or dialog follows the label
+here), diff.page.up ctrl+b in the
+diff viewer (ctrl+alt+b keeps the
+scrollkey page-up route and plain
+ctrl+b has no diff-view route here),
+terminal.suspend ctrl+z (suspend
+label route only, no SIGTSTP),
+prompt.paste ctrl+v (ctrl-continue
+while closed, no clipboard read
+spawn), session.rename ctrl+r
+(ctrl-continue while closed, no
+rename panel), recents real source
+in the bin (empty until the recents
+face wires session.list/projects/
+worktrees; bare ids only, no kind/
+title/directory/attention/archived/
+child/dedupe/recency/cap), dialog
+filter input/paint, project ->
+worktrees second-level view and
+new-worktree dialog, dialog
+pageup/pagedown/home/end,
+Open_selected real switching side
+effects, commands real source in the
+bin (empty until the commands face
+wires), palette dialog filter input/
+paint, command real dispatch side
+effects, kphome and kpend keypad
+forms, messages real source in the
+bin, messages_last_user real
+positioning and jump-to-message
+offsets, transcript real total/view/
+offset source and paint sync in the
+bin, diff viewer home/end/first/last,
+which-key ctrl+alt+home/end/pageup/
+pagedown, session.message.next/
+previous and session.message.user.
+next/previous (lib default none),
+mouse wheel/scrollbar offset sync
+with the keyboard offset, models real
+source in the bin, recent_rank
+persistence and ordering,
+model.cycle_favorite and
+model.cycle_favorite_reverse (lib
+default none), model.list dialog,
+provider switching side effects and
+Model_selected sync, dialog/modal
+f2/shift+f2, model variants real
+source in the bin, variant.list
+dialog, variant preference
+persistence, agent.cycle.reverse (lib
+default none), ac reverse move,
+dialog shift-tab reverse step, agent
+color sync and paint agent name,
+agents real source in the bin, dialog/
+modal ctrl+t, 1005 utf8 mouse (byte
+ambiguity with X10, not enabled on
+enter), modifyOtherKeys ESC[27;mods;
+code~, CSI E center, CSI letter forms
+with a non-1 first field, private-
+marker CSI bodies, super+z and
+super+shift+z undo/redo and super+a
+Select_all (the decoder folds super
+into meta, so super+ctrl+b is the
+meta route), legacy 0x1f ctrl+- byte
+on its own, alt split across reads,
+ESC+NUL plain verbatim, kitty
+meta+shift a/e select variants,
+pasted/mentions/files chip snapshot
+restore, drive-phase background key
+poll-consumed while a submit drive
+runs, full UAX #29 segmentation,
+word-step grapheme classes,
+transcript off-screen stitch +
+sidebar/tab clip, dialog/tab/
+scrollbar/transcript mouse targets
+beyond the toast box, edge
+autoscroll, host clipboard spawn (no
+spawn extern; OSC52 only), editor
+real-exec, system theme generation,
+save_setting write-back, dialog-
+theme-list, theme toggle/ac dispatch,
+oklch full migration and the full
+token set (subset only). Script
+injections disclosed per item: reply|
+raw decoder bytes (the bgwire cases
+feed real plain/kitty/legacy/SS3
+bytes through th_decoder_feed, not
+ev| key injection, except the named
+ev| forms) plus bgjobs|<id,...> jobs
+injection and recents|<id,...>
+recents injection and cmds|<id,...>
+commands injection and
+msgs|<id:role:text,...> messages
+injection and scroll|<total>,<view>,
+<offset>,<sticky> transcript
+injection and models|/model| and
+variants|/variant| and now|<ms>
+leader clock and tabs|/tab|/unread|/
+closed|/hist|/histidx| table/current/
+stack/history injection and agents|/
+agent| and edit|<key>/cursor|<n> and
+resize|<cols>x<rows> and tdirs|/
+tfile|/tclear/tdisc and cfg|/tui|/
+envc|/mux|/speed|/accel|/show|/
+dismiss/activate/tick and tp|
+transport settle as openmenuwire.
+Caps/theme/paint/settle/mouse/
+selection/scroll/toast/manual/
+multiclick/themedisc/builtin/v2/wide/
+graphe/edit/undo/legacy/alt/ctrlshift/
+acmove/visual/fnkey/x10/urxvt/altctrl/
+keypad/shiftab/ctrltab/alttab/unread/
+tabselect/reopen/tabhist/leader/
+variant/modelcycle/scrollkey/homeend/
+palette/openmenu semantics unchanged:
+caps scheme recorded only, theme
+cli.json semantics, focus-in/resize
+invalidate, sync/truecolor disclosure,
+mouse status facts, enter 1003h +
+1015h, selwire OSC52 copy, scrollwire
+speed/acceleration, toastwire queue/
+overlay, manualwire right/Ctrl+C copy
++ selection-key clear, multiclickwire
+word/line selection, themediscwire
+custom discovery, builtinwire 32
+builtin v1 themes, v2wire opencode-
+classic + custom v2 paint subset,
+widewire display-width cells,
+graphewire grapheme paint/selection/
+multiclick/toast, editwire grapheme
+edit step/delete, undowire ctrl+-/
+ctrl+. undo/redo + ctrl+d Delete,
+legacywire legacy CSI/SS3 key decode,
+altwire alt/meta ESC-prefix decode,
+ctrlshiftwire ctrl+shift select/
+delete-line + ctrl letter lowercasing,
+acmovewire ctrl+p/n autocomplete
+move, visualwire visual-row home/end
++ shift+up/down select, fnkeywire
+F13-F20/linux/SS3 key decode, x10wire
+legacy X10 mouse decode, urxvt 1015
+mouse decode, altctrlwire ESC+ctrl/
+CR/LF/TAB/BS decode, keypadwire SS3
+keypad operator/enter decode,
+shiftabwire shift-tab agent.cycle,
+ctrltabwire ctrl+tab session tab
+cycle, alttabwire alt+down/up session
+tab cycle, unreadwire alt+shift+down/
+up unread tab cycle, tabselectwire
+ctrl+digit session tab select,
+reopenwire ctrl+shift+t session tab
+reopen, tabhistwire ctrl+i session
+tab history forward, leaderwire
+ctrl+x leader pending layer,
+variantwire ctrl+t variant.cycle,
+modelcyclewire f2/shift+f2 model.
+cycle_recent/reverse, scrollkeywire
+session transcript scroll keys,
+homeendwire session first/last/last-
+user keys, palettewire ctrl+p command
+palette, openmenuwire ctrl+o open
+menu. Validation is native only:
+oracle double-run (byte mirror) +
+dump-sa + build-asm (SA_NO_INLINE=1,
+--fn-size-error 5000) + as/ld
+segmented run 0 diff; run-file
+disabled. The whole-harness native
+run exhausts the static 256 MiB heap
+arena, so the runner executes the
+prior segments plus bgwire/bgwire2
+(two 64-case TH_SEGMENT sub-segments,
+palettewire precedent) and
+concatenates in oracle order. Pty
+--script bgwire preset added. Mini
+Kit untouched; AJ2 not executed;
+nothing added to 25027.
