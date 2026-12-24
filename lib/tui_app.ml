@@ -3063,10 +3063,13 @@ let split_queued_texts state other_id =
    the in-flight assistant message (streaming text + tool
    activity), then prompts queued for the session. *)
 let split_lines_of ~session ~live ~queued_texts =
+  let history = Session.history session in
   let live_lines =
     match live with
     | Some live when Tui_live.is_running live -> (
-        match Tui_live.live_message live with
+        (* unsettled only: a step that just settled into history
+           must not paint again as the live tail (ghost duplicate) *)
+        match Tui_live.live_message_unsettled live history with
         | Some message -> split_message_lines message
         | None -> [])
     | _ -> []
@@ -3089,8 +3092,8 @@ let split_lines_of ~session ~live ~queued_texts =
           collect (lines :: acc) (count + List.length lines) rest
   in
   let history_lines =
-    collect [] 0 (List.rev (Session.history session))
-    |> List.concat |> split_take_last budget
+    collect [] 0 (List.rev history) |> List.concat
+    |> split_take_last budget
   in
   split_take_last split_tail_line_cap
     (history_lines @ live_lines @ queued_lines)

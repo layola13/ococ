@@ -1167,21 +1167,30 @@ let diff_frame_output ?cursor_style diff ~width ~height image ~cursor =
 
 (* One frame, one write loop: a partial Unix.write of a large
    frame truncates it mid-row and leaves the rest as ghost
-   residue until the next repaint. *)
+   residue until the next repaint.  Returns whether the whole
+   frame reached the terminal: diff_frame_output already
+   committed prev_rows to the new frame, so a truncated write
+   (EINTR from SIGWINCH, EAGAIN, write returning 0) must make
+   the caller invalidate the diff and repaint in full, or the
+   unwritten rows are never redrawn and stale text lingers. *)
 let write_frame text =
-  if text <> "" then
+  if text = "" then true
+  else
     try
       let bytes = Bytes.of_string text in
       let rec go offset =
-        if offset < Bytes.length bytes then
-          let written =
+        if offset >= Bytes.length bytes then true
+        else
+          match
             Unix.write Unix.stdout bytes offset
               (Bytes.length bytes - offset)
-          in
-          if written > 0 then go (offset + written)
+          with
+          | written when written > 0 -> go (offset + written)
+          | _ -> false
+          | exception Unix.Unix_error (Unix.EINTR, _, _) -> go offset
       in
       go 0
-    with Unix.Unix_error _ -> ()
+    with Unix.Unix_error _ -> false
 
 (* --- notty events -> Tui / Tui_dialog keys --- *)
 
