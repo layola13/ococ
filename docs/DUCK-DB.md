@@ -10084,3 +10084,108 @@ directory`——两吞错入口此处靠 FK 父读拦下未盲
   覆盖面变化。候选尾巴余：其余域写与
   sqlite_file 分类、增量压实、重复强制键双
   文档语义、doclist index 页性能。
+
+## 第一百零四阶段（2026-12-24，session_part 域写错误分类）
+
+选题理由：四个候选中边际最高。全表核对剩余域
+写：p15 族（artifact/automation/blob/blob_ref/
+blob_v2/blob_ref_v2/credential/env_secret 约 25
+个 put/delete）已走 classified 核心、只缺域表面；
+session_part 七写是会话核心数据且含两个吞错形：
+insert_unchecked 不物化本表、段损坏盲追加重复
+PK 仍报 Ok，replace_message 经吞错 list 计数。
+本阶段收 session_part 七写并补 p15_insert
+classified 核心（最后一个字符串面 p15 核心）；
+sqlite_file 分类面仍大于本组、增量压实要动快照
+格式与崩溃恢复、重复强制键双文档 phase81 已评
+面过大。只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+session_part 200 行落盘（全挂 msg00001/ses00001、
+ordinal 1..200、data=prt%05d）：翻转 prt00042
+段行字节后 all 报 0 行、get 报 None，
+insert_unchecked 已有 PK 报 Ok 盲追加；insert/
+put/delete/delete_message/delete_session/
+replace_message 全报裸字符串 `corrupt db file:
+frame checksum mismatch`（replace 的旧行计数经
+吞错 list 读成 0，靠 delete 步才拒绝）。无表七写
+报裸 `no such table: session_part`，唯
+replace_message 先验 FK 父行、报裸 `FOREIGN KEY
+constraint failed: session_part.message_id ->
+session_message`。删基文件后七写全报裸 `load:
+No such file or directory`。调用方只能匹配英文
+前缀区分损坏/io/无表，unchecked 盲追加更无信号。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 7 个：
+  `session_part_insert/insert_unchecked/put/
+  delete/delete_message/delete_session/
+  replace_message_classified`，加核心
+  `p15_insert_classified`（p15_insert 改为其字符
+  串包装，blob_v2_insert 等既有调用方消息逐字
+  不变）。kind 复用 phase71 的 error_kind（不
+  新增构造子）。corrupt=段校验失败，io=懒读 OS
+  拒绝，other=无表/单元格界/FK 拒绝/UNIQUE 重
+  复/message_id 不匹配/基文件被替换。分类在失
+  败产生处定，不事后解析消息；消息与旧面逐字
+  相同（测试逐形钉死，含单元格界、FK、UNIQUE、
+  mismatch 四条）。
+- 两个吞错双子内部读改走 classified 且失败即
+  拒绝、什么都不写：insert_unchecked 双子先物
+  化本表再追加（insert_classified 本身不物化本
+  表、只进懒 overlay，故双子显式物化），段损坏
+  不再盲追加重复 PK；replace_message 双子旧行
+  计数走 classified list、删除/重插走 classified
+  形，校验顺序与旧面一致（mismatch/重复
+  ordinal/单元格界/FK 先于无表）。旧面行为逐字
+  不变（含吞错：旧 unchecked 段损坏盲 Ok、旧
+  replace 吞错计数形测试钉死）——安全形是双
+  子，调用方改线不在本阶段，不静默重定义旧
+  面。其余五个旧面改为双子的字符串包装，消息
+  逐字不变。
+- 新 db-first 入口按 phase84 规矩同步加
+  per-db 锁包装（7 个双子 + p15_insert 核心）。
+
+### 诚实界
+
+- 其余域写入口（p15 族 artifact/automation/
+  blob/blob_ref/blob_v2/blob_ref_v2/credential/
+  env_secret 的 put/delete 等）与 sqlite_file 的
+  MATCH/导入导出错误仍未分类；p15 族核心已
+  classified、只缺域双子表面。本阶段只收
+  session_part 七个写入口与 p15_insert 核心。
+- 旧面两个吞错入口的危险形状仍在，须调用方改
+  用双子才消除；本阶段不改旧面语义。
+- 未在 bear 真实图上验证；真实
+  opencode.db 未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase104 12/12 ok（成功等价
+  含 UNIQUE other 且消息=旧面、put 替换保行
+  数、replace 200→3、七写无表 other 且旧面形
+  状不变含 replace FK 先验、单元格界/FK/
+  mismatch/重复 ordinal other 且消息=旧面、段
+  损坏七双子拒绝零写而旧 unchecked 盲 Ok 形钉
+  死、删基文件七双子 io 且旧面七写裸 io、基
+  文件替换 other、4 线程 classified insert
+  hammer 干净至 600 行）。修前同 fixture：
+  unchecked 盲 Ok、其余六写裸字符串（见复现）。
+- phase19-103 基线 2707 逐个亲跑全过；加
+  phase104 共 2719。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite）。TMPDIR 钉工
+  作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门
+  槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百零三阶段清单不变；本阶段只补
+  session_part 域写与 p15_insert 核心错误分
+  类，无格式与覆盖面变化。候选尾巴余：p15 族
+  域写表面与 sqlite_file 分类、增量压实、重复
+  强制键双文档语义、doclist index 页性能。

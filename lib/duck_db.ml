@@ -6254,19 +6254,31 @@ let p15_put db table cells same_key =
   Result.map_error classified_error_to_string
     (p15_put_classified db table cells same_key)
 
-let p15_insert db table cells same_key what =
-  match check_cells cells with
+(* Phase 104: classified core for p15_insert (the last
+   string-only p15 core); bound/no-table/UNIQUE/FK refusals
+   are [Other_error], a lazy materialize keeps its
+   corrupt/io kind.  The string form is a wrapper returning
+   the historical message byte-identically. *)
+let p15_insert_classified db table cells same_key what =
+  match check_cells_classified cells with
   | Error _ as e -> e
   | Ok () -> (
       match find_table db table with
-      | None -> Error ("no such table: " ^ table)
+      | None ->
+          Error (classified Other_error ("no such table: " ^ table))
       | Some t -> (
-          match materialize t with
+          match materialize_classified t with
           | Error _ as e -> e
           | Ok () ->
               if List.exists same_key t.rows then
-                Error ("UNIQUE constraint failed: " ^ what)
-              else insert db table cells))
+                Error
+                  (classified Other_error
+                     ("UNIQUE constraint failed: " ^ what))
+              else insert_classified db table cells))
+
+let p15_insert db table cells same_key what =
+  Result.map_error classified_error_to_string
+    (p15_insert_classified db table cells same_key what)
 
 let p15_delete_classified db table pred =
   Result.map (fun n -> n > 0) (delete_where_classified db table pred)
@@ -7439,40 +7451,84 @@ let session_part_list db =
   | Ok rows -> rows
   | Error _ -> []
 
+(* Phase 104: session_part domain-write classified twins.
+   Kind at the raise site, historical message verbatim.
+   Two plain forms keep swallowing shapes the twins refuse:
+   [session_part_insert_unchecked] appends to the lazy
+   overlay without materializing its own table, so a
+   corrupt segment (or a duplicate PK) still answers Ok;
+   [session_part_replace_message] counts old rows through
+   the swallowing list getter.  Their twins materialize /
+   read classified first and write nothing on failure.
+   The other five plain forms are string wrappers of the
+   twins, byte-identical messages. *)
+
 (* plain INSERT (part_insert_sql): duplicate PK is an honest
    error, over-bound data errors and writes nothing *)
-let session_part_insert db row =
-  p15_insert db session_part_table (session_part_cells row)
-    (session_part_same_pk row)
+let session_part_insert_classified db row =
+  p15_insert_classified db session_part_table
+    (session_part_cells row) (session_part_same_pk row)
     "session_part.message_id, session_part.ordinal"
 
+let session_part_insert db row =
+  Result.map_error classified_error_to_string
+    (session_part_insert_classified db row)
+
 (* Insert without the duplicate scan; caller has pre-validated
-   PK uniqueness and the row bound (append/save rewrite). *)
+   PK uniqueness and the row bound (append/save rewrite).
+   The twin still materializes the table first, so corrupt /
+   unreadable segments refuse instead of blind-appending. *)
+let session_part_insert_unchecked_classified db row =
+  match check_cells_classified (session_part_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match materialize_table_classified db session_part_table with
+      | Error _ as e -> e
+      | Ok () ->
+          insert_classified db session_part_table
+            (session_part_cells row))
+
 let session_part_insert_unchecked db row =
   match check_cells (session_part_cells row) with
   | Error _ as e -> e
   | Ok () -> insert db session_part_table (session_part_cells row)
 
 (* INSERT OR REPLACE by PK; over-bound data keeps the old row *)
-let session_part_put db row =
-  p15_put db session_part_table (session_part_cells row)
+let session_part_put_classified db row =
+  p15_put_classified db session_part_table (session_part_cells row)
     (session_part_same_pk row)
 
-let session_part_delete db message_id ordinal =
-  p15_delete db session_part_table (function
+let session_part_put db row =
+  Result.map_error classified_error_to_string
+    (session_part_put_classified db row)
+
+let session_part_delete_classified db message_id ordinal =
+  p15_delete_classified db session_part_table (function
     | Text m :: _ :: Int o :: _ ->
         m = message_id && Int64.to_int o = ordinal
     | _ -> false)
 
+let session_part_delete db message_id ordinal =
+  Result.map_error classified_error_to_string
+    (session_part_delete_classified db message_id ordinal)
+
 (* FK CASCADE compensation: message delete *)
-let session_part_delete_message db message_id =
-  delete_where db session_part_table (function
+let session_part_delete_message_classified db message_id =
+  delete_where_classified db session_part_table (function
     | Text m :: _ -> m = message_id | _ -> false)
 
+let session_part_delete_message db message_id =
+  Result.map_error classified_error_to_string
+    (session_part_delete_message_classified db message_id)
+
 (* FK CASCADE compensation: session delete *)
-let session_part_delete_session db session_id =
-  delete_where db session_part_table (function
+let session_part_delete_session_classified db session_id =
+  delete_where_classified db session_part_table (function
     | _ :: Text s :: _ -> s = session_id | _ -> false)
+
+let session_part_delete_session db session_id =
+  Result.map_error classified_error_to_string
+    (session_part_delete_session_classified db session_id)
 
 (* update_message shape: replace every part row of one message.
    All rows are validated (cells, duplicate ordinals, row
@@ -7520,6 +7576,69 @@ let session_part_replace_message db ~message_id rows =
                 Result.bind acc (fun () ->
                     session_part_insert_unchecked db row))
               (Ok ()) rows)
+
+(* Classified twin of the replace above: same validation
+   order (mismatch / duplicate ordinal / cell bound / FK,
+   all [Other_error] except a corrupt/io parent read), but
+   the old-row count comes from the classified list getter
+   and the delete/reinsert steps are the classified forms,
+   so a corrupt or unreadable segment refuses before any
+   row is touched.  The plain form keeps its historical
+   swallowing count. *)
+let session_part_replace_message_classified db ~message_id rows =
+  let rec validate seen = function
+    | [] -> Ok ()
+    | row :: rest ->
+        if row.sp_message_id <> message_id then
+          Error
+            (classified Other_error
+               "session_part row message_id mismatch")
+        else if List.mem row.sp_ordinal seen then
+          Error
+            (classified Other_error
+               "UNIQUE constraint failed: session_part.message_id, \
+                session_part.ordinal")
+        else (
+          match
+            Result.bind
+              (check_cells_classified (session_part_cells row))
+              (fun () ->
+                fk_check_row_classified db session_part_table
+                  session_part_columns (session_part_cells row))
+          with
+          | Error _ as e -> e
+          | Ok () -> validate (row.sp_ordinal :: seen) rest)
+  in
+  match validate [] rows with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db session_part_table with
+      | None ->
+          Error
+            (classified Other_error
+               ("no such table: " ^ session_part_table))
+      | Some t -> (
+          match session_part_list_message_classified db message_id with
+          | Error _ as e -> e
+          | Ok old_rows ->
+              if
+                t.row_count - List.length old_rows + List.length rows
+                > max_rows
+              then
+                Error
+                  (classified Other_error
+                     ("over " ^ string_of_int max_rows ^ " rows"))
+              else
+                let ( let* ) = Result.bind in
+                let* _ =
+                  session_part_delete_message_classified db message_id
+                in
+                List.fold_left
+                  (fun acc row ->
+                    Result.bind acc (fun () ->
+                        session_part_insert_unchecked_classified db
+                          row))
+                  (Ok ()) rows))
 
 (* ---- credential / env_secret semantics (phase 19) ----
 
@@ -18052,6 +18171,9 @@ let p15_put_classified db a1 a2 a3 =
 let p15_insert db a1 a2 a3 a4 =
   with_db_lock db (fun () -> p15_insert db a1 a2 a3 a4)
 
+let p15_insert_classified db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> p15_insert_classified db a1 a2 a3 a4)
+
 let p15_delete db a1 a2 =
   with_db_lock db (fun () -> p15_delete db a1 a2)
 
@@ -18391,23 +18513,45 @@ let session_part_list_classified db =
 let session_part_insert db a1 =
   with_db_lock db (fun () -> session_part_insert db a1)
 
+let session_part_insert_classified db a1 =
+  with_db_lock db (fun () -> session_part_insert_classified db a1)
+
 let session_part_insert_unchecked db a1 =
   with_db_lock db (fun () -> session_part_insert_unchecked db a1)
+
+let session_part_insert_unchecked_classified db a1 =
+  with_db_lock db (fun () -> session_part_insert_unchecked_classified db a1)
 
 let session_part_put db a1 =
   with_db_lock db (fun () -> session_part_put db a1)
 
+let session_part_put_classified db a1 =
+  with_db_lock db (fun () -> session_part_put_classified db a1)
+
 let session_part_delete db a1 a2 =
   with_db_lock db (fun () -> session_part_delete db a1 a2)
+
+let session_part_delete_classified db a1 a2 =
+  with_db_lock db (fun () -> session_part_delete_classified db a1 a2)
 
 let session_part_delete_message db a1 =
   with_db_lock db (fun () -> session_part_delete_message db a1)
 
+let session_part_delete_message_classified db a1 =
+  with_db_lock db (fun () -> session_part_delete_message_classified db a1)
+
 let session_part_delete_session db a1 =
   with_db_lock db (fun () -> session_part_delete_session db a1)
 
+let session_part_delete_session_classified db a1 =
+  with_db_lock db (fun () -> session_part_delete_session_classified db a1)
+
 let session_part_replace_message db ~message_id a2 =
   with_db_lock db (fun () -> session_part_replace_message db ~message_id a2)
+
+let session_part_replace_message_classified db ~message_id a2 =
+  with_db_lock db
+    (fun () -> session_part_replace_message_classified db ~message_id a2)
 
 let credential_init db =
   with_db_lock db (fun () -> credential_init db)
