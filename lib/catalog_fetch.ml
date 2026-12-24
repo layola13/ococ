@@ -1187,6 +1187,16 @@ let release_transient t =
       t.pending <- None;
       t.bundled_cache <- None)
 
+(* Drop the decoded copies this fetch object retains (raw cached
+   base + bundled decode) once the caller has derived its working
+   catalog from them (lite stage3): steady state keeps one model
+   set (the caller's), not two. A later [get] re-populates from
+   cache/bundled -- a re-decode, not a correctness change. *)
+let release_decoded_copies t =
+  with_state_lock t (fun () ->
+      t.cached <- None;
+      t.bundled_cache <- None)
+
 (* --- refresh --- *)
 
 type refresh_outcome =

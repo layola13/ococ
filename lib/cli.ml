@@ -2328,6 +2328,9 @@ type context = {
      took ~0.5s before any paint. The startup thread runs this;
      a turn submitted before it lands waits in ensure_catalog. *)
   deferred_catalog_load : (unit -> unit) option ref;
+  (* Expand a snapshot-filtered catalog to the full decode (lite:
+     a provider outside the usable set just connected). *)
+  expand_catalog_load : (unit -> unit) option ref;
   catalog_mutex : Mutex.t;
   (* Session deep state (inbox/fork/move/revert/form), shared by
      the server handlers and the goal plugin's compact admission,
@@ -2593,6 +2596,10 @@ let load_catalog ?on_refresh (paths : Platform.Paths.t) =
   match Catalog_fetch.get fetch with
   | Error _ -> []
   | Ok base ->
+      (* caller derives its working catalog from [base] and holds
+         the reference; the fetch object's retained decoded copies
+         are duplicates from here on (lite stage3) *)
+      Catalog_fetch.release_decoded_copies fetch;
       if
         options.file = None && options.fetch_enabled && base <> []
         && not singleton.thread_started
@@ -2681,7 +2688,9 @@ let load_catalog_cached (paths : Platform.Paths.t) =
     let singleton = catalog_fetch_of paths in
     match Catalog_fetch.get singleton.fetch with
     | Error _ -> []
-    | Ok base -> base
+    | Ok base ->
+        Catalog_fetch.release_decoded_copies singleton.fetch;
+        base
 
 (* Config discovery/load only, without store/catalog/plugins:
    for flag checks the original resolves before starting or
@@ -4498,8 +4507,16 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     in
     Claude_agent.inject_catalog ?price_source overlaid saved
   in
-  (* --mem 32 and below: only usable providers are decoded *)
-  if Gc_policy.minimal_ui () then begin
+  (* Lite: only usable providers are decoded (free + configured
+     + connected + env-keyed), as --mem 32 did. The full catalog
+     is ~10.5k models; retaining it after first use cost ~6.5 MiB
+     anon at idle (measured stage3). The /connect list itself
+     comes from known_provider_ids + configured + credentials, so
+     the long tail stays listed (names fall back to ids); when a
+     connection lands for a provider outside the decoded set,
+     refresh_connected expands to the full catalog (see
+     expand_catalog below) so its models appear without restart. *)
+  begin
     let configured =
       List.map fst (Option.value config.Config.providers ~default:[])
     in
@@ -4631,11 +4648,27 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
      models enable on sign-in, disable on sign-out). *)
   let merged_base = ref !catalog_base in
   let ctx_ref = ref None in
+  let expand_catalog_hook = ref (fun () -> ()) in
   let refresh_connected () =
     let ids = connected_ids_of () in
     if ids <> !connected_ids then begin
       connected_ids := ids;
       connected := List.mem Free_models.provider_id ids;
+      (* a newly connected provider outside the snapshot-filtered
+         decode: expand to the full catalog first, or its models
+         stay missing until restart (lite stage3) *)
+      if
+        !Models_catalog.snapshot_filter <> None
+        && List.exists
+             (fun id ->
+               not
+                 (List.exists
+                    (fun (snap : Models_catalog.snapshot) ->
+                      snap.provider.id = id
+                      || snap.provider.integration_id = Some id)
+                    !merged_base))
+             ids
+      then (try !expand_catalog_hook () with _ -> ());
       match !ctx_ref with
       | Some ctx ->
           ctx.connected <- !connected;
@@ -4664,6 +4697,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
       plugin_wiring = None;
       deferred_plugin_load = ref None;
       deferred_catalog_load = ref None;
+      expand_catalog_load = ref None;
       catalog_mutex = Mutex.create ();
       deep;
       compaction_executor = ref None;
@@ -4836,6 +4870,31 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     plugins_applied := true;
     integrations_activated := true
   in
+  (* Expand the snapshot-filtered decode to the full catalog
+     (lite stage3): clear the filter, drop any filtered pending/
+     cached copies so populate re-decodes unfiltered, recompute
+     and re-apply plugin transforms. Idempotent once expanded. *)
+  let expand_catalog () =
+    if !Models_catalog.snapshot_filter <> None then begin
+      Models_catalog.snapshot_filter := None;
+      let singleton = catalog_fetch_of paths in
+      Catalog_fetch.release_transient singleton.fetch;
+      Catalog_fetch.invalidate singleton.fetch;
+      Catalog_fetch.release_decoded_copies singleton.fetch;
+      let base = compute_catalog () in
+      catalog_base := base;
+      ctx.config_entries <- insert_console_entry ctx.config_entries;
+      if !plugins_applied then apply_server_plugins ()
+      else begin
+        merged_base := base;
+        ctx.catalog <- finalize_catalog base
+      end;
+      catalog_base := [];
+      Gc_policy.request_compact ()
+    end
+  in
+  expand_catalog_hook := expand_catalog;
+  ctx.expand_catalog_load := Some expand_catalog;
   if defer_catalog then
     ctx.deferred_catalog_load :=
       Some
@@ -4853,6 +4912,9 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
             merged_base := base;
             ctx.catalog <- finalize_catalog base
           end;
+          (* pre-plugin base is dead once applied (merged_base is
+             the retained copy; refresh replaces both) *)
+          catalog_base := [];
           (match !catalog_loaded_hook with
            | Some hook -> (try hook ctx with _ -> ())
            | None -> ()));
