@@ -310,3 +310,4 @@
   S183 mini bool uppercase ON/OFF dispatch segment coverage (zero production increment).
   S184 mini bool replay uppercase ON/OFF dispatch segment coverage (zero production increment).
   S185 mini bool mixed-case On/Off dispatch segment coverage (zero production increment).
+  S186 mini bool replay mixed-case On/Off dispatch segment coverage (zero production increment).
