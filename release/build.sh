@@ -8,6 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="$ROOT/dist"
 VERSION="${VERSION:-}"
 REQUESTED_TARGET=""
+NO_PIE=""
 
 usage() {
     cat <<EOF
@@ -18,6 +19,11 @@ Options:
     -v, --version <version> Release version (default: aligned version in lib/cli_wire.ml)
         --out <dir>         Output directory (default: dist/)
         --target <target>   Build target suffix (default: host; see --list-targets)
+        --no-pie            Linux x64 only: also-name the asset
+                            linux-x64-nopie and link -no-pie (idle
+                            RSS ~13MiB vs ~21MiB PIE; loses ASLR).
+                            Default remains PIE; this is an extra
+                            variant, never a replacement.
         --list-targets      List the 12 release targets and exit
 EOF
 }
@@ -28,6 +34,7 @@ while [[ $# -gt 0 ]]; do
         -v|--version) VERSION="${2:?--version requires a version argument}"; shift 2 ;;
         --out) OUT_DIR="${2:?--out requires a directory argument}"; shift 2 ;;
         --target) REQUESTED_TARGET="${2:?--target requires a target argument}"; shift 2 ;;
+        --no-pie) NO_PIE=1; shift ;;
         --list-targets)
             # build.ts allTargets order; triple is the OCaml cross plan.
             cat <<'TARGETS'
@@ -99,6 +106,21 @@ if [ -z "$REQUESTED_TARGET" ] && [ "$os" = "linux" ]; then
     fi
 fi
 
+# OCC_NO_PIE in the environment selects the same variant as
+# --no-pie, so a no-pie binary can never ship under the plain
+# linux-x64 asset name (or vice versa; ELF type asserted below).
+if [ -n "${OCC_NO_PIE:-}" ] && [ "$OCC_NO_PIE" != "0" ]; then
+    NO_PIE=1
+fi
+if [ -n "$NO_PIE" ]; then
+    if [ "$target" != "linux-x64" ]; then
+        echo "Error: --no-pie variant is linux-x64 only (target is $target); Android needs PIE, other platforms keep ASLR" >&2
+        exit 1
+    fi
+    target="linux-x64-nopie"
+    export OCC_NO_PIE=1
+fi
+
 cd "$ROOT"
 if [ "$os" = "linux" ]; then
     # ocamlopt links -Wl,-E (export-dynamic, for Dynlink) into a PIE
@@ -112,7 +134,12 @@ if [ "$os" = "linux" ]; then
     # is overridden by the executable's own (link_flags (:include
     # ...)) and silently stopped applying in 0.1.77, growing the
     # stripped asset from ~22MB to ~30.5MB.
-    OCC_NO_EXPORT_DYNAMIC=1 dune build --profile release bin/main.exe sqrequest/sqrequest.exe
+    # --force: link flags come from env via bin/sqrequest
+        # link_flags.ml, which dune does not track; switching
+        # PIE <-> no-pie in the same _build would silently keep
+        # the old link (observed: sqrequest stayed DYN).  The
+        # ELF-type assertion below is the backstop.
+        OCC_NO_EXPORT_DYNAMIC=1 dune build --force --profile release bin/main.exe sqrequest/sqrequest.exe
 else
     dune build --profile release bin/main.exe sqrequest/sqrequest.exe
 fi
@@ -130,6 +157,22 @@ sq_binary="$ROOT/_build/default/sqrequest/sqrequest.exe"
 if [ ! -f "$sq_binary" ]; then
     echo "Error: built sqrequest not found at $sq_binary" >&2
     exit 1
+fi
+
+# ELF type must match the variant: no-pie assets are ET_EXEC,
+# default Linux assets ET_DYN (PIE).  Catches a silently dropped
+# -no-pie (or a stray OCC_NO_PIE) before packaging.
+if [ "$os" = "linux" ] && command -v readelf >/dev/null 2>&1; then
+    want_type="DYN"
+    [ -n "$NO_PIE" ] && want_type="EXEC"
+    for check_binary in "$binary" "$sq_binary"; do
+        got_type=$(readelf -h "$check_binary" | sed -n 's/.*Type:[[:space:]]*\([A-Z]*\).*/\1/p')
+        if [ "$got_type" != "$want_type" ]; then
+            echo "Error: $check_binary ELF type is $got_type, want $want_type for target $target" >&2
+            exit 1
+        fi
+        echo "ELF type ($(basename "$check_binary")): $got_type (target $target)"
+    done
 fi
 
 # glibc 2.31 (Ubuntu 20.04 / Debian 11, the original's floor):

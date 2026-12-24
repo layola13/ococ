@@ -34,6 +34,11 @@ let () =
         | _ -> false
       in
       let flags = ref [] in
+      (* OCC_NO_PIE=1: linux-x64 no-pie release variant, same
+         lever as bin/link_flags.ml (no .rela.dyn, .data pages
+         stay clean/shareable; loses ASLR).  Default PIE. *)
+      if enabled "OCC_NO_PIE" then
+        flags := "-ccopt -no-pie" :: !flags;
       if enabled "OCC_EXCLUDE_ALL_SYMBOLS" then
         flags := "-ccopt -- -ccopt -Wl,--exclude-all-symbols" :: !flags;
       if enabled "OCC_DEAD_STRIP" then
