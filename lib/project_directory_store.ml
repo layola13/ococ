@@ -19,7 +19,13 @@
    inserts or, on PK (project_id, directory) conflict, updates
    type+strategy only, keeping the first time_created;
    [insert_ignore] is INSERT OR IGNORE by PK; [remove]
-   returns whether a row was deleted. *)
+   returns whether a row was deleted.
+
+   Phase 133: classified twins throughout -- a corrupt
+   project_directory segment no longer reads as a silent
+   None / [], and a corrupt project parent is reported
+   as corruption, not a missing FK parent.  Read shapes
+   kept, write drops keep their verbatim message. *)
 
 type row = Duck_db.project_directory_row
 
@@ -29,6 +35,17 @@ let with_pd (db : Sqlite_store.t) f =
 
 let columns =
   [ "project_id"; "directory"; "type"; "strategy"; "time_created" ]
+
+(* classified FK parent check: a corrupt project segment
+   reports its corruption, a truly missing parent keeps
+   the historical FK message verbatim *)
+let fk_project_classified duck project_id =
+  match Duck_db.project_get_classified duck project_id with
+  | Ok (Some _) -> Ok ()
+  | Ok None ->
+      Duck_db.fk_error_classified "project_directory" "project_id"
+        "project"
+  | Error _ as e -> e
 
 let row_of_sql = function
   | [ Some project_id; Some directory; type_; strategy; created ] ->
@@ -46,7 +63,17 @@ let list (db : Sqlite_store.t) project_id =
   if Duck_backend.enabled () then
     with_pd db (fun state ->
         if state.broken <> None then []
-        else Duck_db.project_directory_list state.duck project_id)
+        else
+          match
+            Duck_db.project_directory_list_classified state.duck
+              project_id
+          with
+          | Ok rows -> rows
+          | Error e ->
+              Printf.eprintf
+                "project_directory duck backend: list failed: %s\n%!"
+                e.Duck_db.message;
+              [])
   else
     match
       Sqlite_store.query db columns
@@ -62,8 +89,16 @@ let get (db : Sqlite_store.t) project_id directory =
     with_pd db (fun state ->
         if state.broken <> None then None
         else
-          Duck_db.project_directory_get state.duck project_id
-            directory)
+          match
+            Duck_db.project_directory_get_classified state.duck
+              project_id directory
+          with
+          | Ok row -> row
+          | Error e ->
+              Printf.eprintf
+                "project_directory duck backend: get failed: %s\n%!"
+                e.Duck_db.message;
+              None)
   else
     match
       Sqlite_store.query_one db columns
@@ -80,18 +115,20 @@ let upsert (db : Sqlite_store.t) row =
         if state.broken = None then
           match
             Result.bind
-              (Duck_db.fk_project state.duck "project_directory"
+              (fk_project_classified state.duck
                  row.Duck_db.pd_project_id)
-              (fun () -> Duck_db.project_directory_upsert state.duck row)
+              (fun () ->
+                Duck_db.project_directory_upsert_classified state.duck
+                  row)
           with
           | Ok () ->
               Duck_backend.persist "project_directory" state
-          | Error msg ->
+          | Error e ->
               Printf.eprintf
                 "project_directory duck backend: upsert dropped: \
                  %s\n\
                  %!"
-                msg)
+                e.Duck_db.message)
   else
     ignore
       (Sqlite_store.exec db
@@ -112,19 +149,20 @@ let insert_ignore (db : Sqlite_store.t) row =
         if state.broken = None then
           match
             Result.bind
-              (Duck_db.fk_project state.duck "project_directory"
+              (fk_project_classified state.duck
                  row.Duck_db.pd_project_id)
               (fun () ->
-                Duck_db.project_directory_insert_ignore state.duck row)
+                Duck_db.project_directory_insert_ignore_classified
+                  state.duck row)
           with
           | Ok () ->
               Duck_backend.persist "project_directory" state
-          | Error msg ->
+          | Error e ->
               Printf.eprintf
                 "project_directory duck backend: insert dropped: \
                  %s\n\
                  %!"
-                msg)
+                e.Duck_db.message)
   else
     ignore
       (Sqlite_store.exec db
@@ -144,18 +182,18 @@ let remove (db : Sqlite_store.t) project_id directory =
         if state.broken <> None then false
         else
           match
-            Duck_db.project_directory_delete state.duck project_id
-              directory
+            Duck_db.project_directory_delete_classified state.duck
+              project_id directory
           with
           | Ok deleted ->
               Duck_backend.persist "project_directory" state;
               deleted
-          | Error msg ->
+          | Error e ->
               Printf.eprintf
                 "project_directory duck backend: delete dropped: \
                  %s\n\
                  %!"
-                msg;
+                e.Duck_db.message;
               false)
   else
     (* RETURNING encoded like worktree_remove: a returned row

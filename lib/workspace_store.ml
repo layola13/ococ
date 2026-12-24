@@ -8,7 +8,12 @@
    plain SQL below; [--db duck] stores rows in the shared duck
    file.  The current workspace schema has no FK; session_v2
    workspace_id is a plain text column with no REFERENCES, so
-   nothing cascades either way (docs/DUCK-DB.md). *)
+   nothing cascades either way (docs/DUCK-DB.md).
+
+   Phase 133: classified twins throughout -- a corrupt
+   workspace segment no longer reads as a silent None /
+   []; read shapes kept, failures log to stderr, write
+   drops keep their verbatim message. *)
 
 type row = Duck_db.workspace_row
 
@@ -35,7 +40,14 @@ let get (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     with_workspace db (fun state ->
         if state.broken <> None then None
-        else Duck_db.workspace_get state.duck id)
+        else
+          match Duck_db.workspace_get_classified state.duck id with
+          | Ok row -> row
+          | Error e ->
+              Printf.eprintf
+                "workspace duck backend: get failed: %s\n%!"
+                e.Duck_db.message;
+              None)
   else
     match
       Sqlite_store.query_one db columns
@@ -48,7 +60,14 @@ let all (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_workspace db (fun state ->
         if state.broken <> None then []
-        else Duck_db.workspace_all state.duck)
+        else
+          match Duck_db.workspace_all_classified state.duck with
+          | Ok rows -> rows
+          | Error e ->
+              Printf.eprintf
+                "workspace duck backend: all failed: %s\n%!"
+                e.Duck_db.message;
+              [])
   else
     match Sqlite_store.query db columns "FROM workspace" with
     | Ok rows -> List.filter_map row_of_sql rows
@@ -60,11 +79,12 @@ let upsert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     with_workspace db (fun state ->
         if state.broken = None then
-          match Duck_db.workspace_upsert state.duck row with
+          match Duck_db.workspace_upsert_classified state.duck row with
           | Ok () -> Duck_backend.persist "workspace" state
-          | Error msg ->
+          | Error e ->
               Printf.eprintf
-                "workspace duck backend: upsert dropped: %s\n%!" msg)
+                "workspace duck backend: upsert dropped: %s\n%!"
+                e.Duck_db.message)
   else
     ignore
       (Sqlite_store.exec db
@@ -84,11 +104,14 @@ let touch (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     with_workspace db (fun state ->
         if state.broken = None then
-          match Duck_db.workspace_touch state.duck id now_ms with
+          match
+            Duck_db.workspace_touch_classified state.duck id now_ms
+          with
           | Ok _ -> Duck_backend.persist "workspace" state
-          | Error msg ->
+          | Error e ->
               Printf.eprintf
-                "workspace duck backend: touch dropped: %s\n%!" msg)
+                "workspace duck backend: touch dropped: %s\n%!"
+                e.Duck_db.message)
   else
     ignore
       (Sqlite_store.exec db
@@ -100,11 +123,12 @@ let remove (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     with_workspace db (fun state ->
         if state.broken = None then
-          match Duck_db.workspace_delete state.duck id with
+          match Duck_db.workspace_delete_classified state.duck id with
           | Ok _ -> Duck_backend.persist "workspace" state
-          | Error msg ->
+          | Error e ->
               Printf.eprintf
-                "workspace duck backend: delete dropped: %s\n%!" msg)
+                "workspace duck backend: delete dropped: %s\n%!"
+                e.Duck_db.message)
   else
     ignore
       (Sqlite_store.exec db

@@ -12,7 +12,13 @@
    blob_id -> blob_v2 SET NULL are not enforced on the duck
    side; remove_session deletes duck asset rows explicitly.
    List order: seq ASC, position ASC, id ASC (the sqlite
-   readers order by seq, position; id breaks ties). *)
+   readers order by seq, position; id breaks ties).
+
+   Phase 133: classified twins throughout -- a corrupt
+   session_asset segment no longer reads as a silent
+   None / [], and corrupt FK parents report as
+   corruption, not missing parents.  Read shapes kept,
+   write results keep their verbatim message. *)
 
 type row = Duck_db.session_asset_row
 
@@ -84,20 +90,48 @@ let duck_write (db : Sqlite_store.t) f =
         | Ok v ->
             Duck_backend.persist "session_asset" state;
             Ok v
-        | Error msg -> Error (Sqlite_store.Invalid msg))
+        | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
+
+let duck_read (db : Sqlite_store.t) label f default =
+  with_duck db (fun state ->
+      if state.broken <> None then default
+      else
+        match f state.duck with
+        | Ok v -> v
+        | Error e ->
+            Printf.eprintf
+              "session_asset duck backend: %s failed: %s\n%!" label
+              e.Duck_db.message;
+            default)
+
+(* classified FK parent checks *)
+let fk_session_classified duck session_id =
+  match Duck_db.session_v2_exists_classified duck session_id with
+  | Ok true -> Ok ()
+  | Ok false ->
+      Duck_db.fk_error_classified "session_asset" "session_id"
+        "session_v2"
+  | Error _ as e -> e
+
+let fk_blob_v2_classified duck blob_id =
+  match Duck_db.blob_v2_get_classified duck blob_id with
+  | Ok (Some _) -> Ok ()
+  | Ok None ->
+      Duck_db.fk_error_classified "session_asset" "blob_id" "blob_v2"
+  | Error _ as e -> e
 
 let put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
         Result.bind
-          (Duck_db.fk_session duck "session_asset" row.Duck_db.sa_session_id)
+          (fk_session_classified duck row.Duck_db.sa_session_id)
           (fun () ->
             match row.sa_blob_id with
-            | None -> Duck_db.session_asset_put duck row
+            | None -> Duck_db.session_asset_put_classified duck row
             | Some blob_id ->
-                Result.bind
-                  (Duck_db.fk_blob_v2 duck "session_asset" blob_id)
-                  (fun () -> Duck_db.session_asset_put duck row)))
+                Result.bind (fk_blob_v2_classified duck blob_id)
+                  (fun () ->
+                    Duck_db.session_asset_put_classified duck row)))
   else
     match Sqlite_store.exec db (put_sql row ^ ";") with
     | Ok _ -> Ok ()
@@ -105,9 +139,9 @@ let put (db : Sqlite_store.t) row =
 
 let get (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then None
-        else Duck_db.session_asset_get state.duck id)
+    duck_read db "get"
+      (fun duck -> Duck_db.session_asset_get_classified duck id)
+      None
   else
     match
       Sqlite_store.query_one db columns
@@ -119,10 +153,10 @@ let get (db : Sqlite_store.t) id =
 
 let list_by_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else
-          Duck_db.session_asset_list_session state.duck session_id)
+    duck_read db "list"
+      (fun duck ->
+        Duck_db.session_asset_list_session_classified duck session_id)
+      []
   else
     match
       Sqlite_store.query db columns
@@ -135,7 +169,8 @@ let list_by_session (db : Sqlite_store.t) session_id =
 
 let delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
-    duck_write db (fun duck -> Duck_db.session_asset_delete duck id)
+    duck_write db (fun duck ->
+        Duck_db.session_asset_delete_classified duck id)
   else
     let matched = get db id <> None in
     match
@@ -149,7 +184,8 @@ let delete (db : Sqlite_store.t) id =
 let delete_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
-        Duck_db.session_asset_delete_session duck session_id)
+        Duck_db.session_asset_delete_session_classified duck
+          session_id)
   else
     let matched = List.length (list_by_session db session_id) in
     match
@@ -163,7 +199,8 @@ let delete_session (db : Sqlite_store.t) session_id =
 let delete_message (db : Sqlite_store.t) message_id =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
-        Duck_db.session_asset_delete_message duck message_id)
+        Duck_db.session_asset_delete_message_classified duck
+          message_id)
   else
     match
       Sqlite_store.query db [ "count(*)" ]

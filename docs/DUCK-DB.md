@@ -12780,3 +12780,103 @@ old 非前缀行各一：干净 prune 谓词全对；翻转 kv 段
   project_directory/workspace 等无调用方接线点、
   增量压实、重复强制键双文档语义、doclist index
   页性能。
+
+## 第一百三十三阶段（2026-12-25，剩余接线 store 改线）
+
+选题理由：phase132 后 grep 全仓 plain 面核候选现状——
+增量压实要动 snapshot_plan 的全表物化与段/索引重建
+（未变表段帧可原样拷贝，但索引段含绝对行偏移、
+前缀尺寸一变就要重建，手术深、崩溃恢复面大）；
+重复强制键双文档须同时改 duck MATCH、导出写者与
+派生三面（bm25 docsize 后写胜、averages 计两份），
+面过大；doclist index 页纯 sqlite 侧寻道性能，
+phase76 已探针删页全正常。边际最高是把 phase132
+点名的剩余 plain 面一次收完：event/job/
+account_state/project_directory/workspace/
+session_asset/session_part/account(+control) 八个
+接线 store（无 OCaml 调用方、只有测试，是上游
+parity 的接线点，未来调用方不该继承静默吞错）与
+Sqlite_store.exists 的 workspace 分支。八 store 的
+classified 双子 phase87/92/95/105 已全齐，改线
+机械、低风险，且收完后 store 层无 plain 吞错面
+残留（grep 核实）。只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+每表 200 行（marker *val00042）+ FK 父行，逐表翻转
+一字节后：八 store 的 get/list/all 与 exists
+workspace 均静默答 None/[]/Ok false，stderr 无声，
+与真缺行不可区分；损坏 project/account/
+session_message 父段时 project_directory upsert、
+account_state set 静默以「FOREIGN KEY constraint
+failed」误报缺父行被丢、session_part put 以同一
+误报拒绝。修前新测试 5/17，干净读写、真缺父行
+FK 措辞与 sqlite 全过，损坏十二处全红（损坏
+account_state 时 account_delete 修前已由 raw 层
+FK 级联触表拒绝、零写，本阶段改由 preflight
+先行拒绝并传播 clear_active 结果）。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 八 store 全部改 classified 双子：读面形状不变
+  （option/list/bool），存储失败 stderr 报分类
+  失败行（<family> duck backend: <op> failed:
+  ...）；写面 result/unit/bool 形状与 dropped
+  措辞逐字不变，消息取 classified e.message。
+  broken 后端历史默认不变，sqlite 路径逐字不变。
+- FK 父查改 classified（account/project/
+  event_sequence/session_message/blob_v2 父段读
+  行校验，session_v2 父查走 exists_classified
+  同 blob_family 口径）：损坏父段报损坏本身，
+  真缺父行保留历史 FK 措辞逐字。
+- Account_store.account_delete 先 preflight
+  account_state 全表、再删、再传播
+  account_state_clear_active_classified 结果，
+  不再 ignore：拒绝零写、不 persist 部分级联。
+- Sqlite_store.exists 的 workspace 分支改
+  workspace_get_classified，与 project/session_v2
+  分支同形（损坏答 Ok false 加 stderr）。
+
+### 诚实界
+
+- 八 store 仍无 OCaml 调用方，本阶段消除的是
+  接线点本身的静默吞错，不声称有真实调用方
+  受益；dump_sql 的 select_all 本就把 Error 写进
+  dump 注释、非静默，未动。
+- session_v2 父查的 covering meta 路径不读行
+  字节（phase88 可见性界），session_v2 行字节
+  损坏对 FK 检查仍不可见，同 blob_family 既有
+  口径。
+- 未在 bear 真实图上验证；真实 opencode.db 未
+  碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase133 17/17 ok（干净八
+  store 读写静默；损坏 account/control_account/
+  account_state/workspace/project_directory/
+  event/job/session_asset/session_part 九段读
+  形状不变加 stderr 加零写，exists workspace
+  同形；损坏 account_state 时 account_delete
+  拒绝零写；损坏 project/account/message 父段
+  报损坏非 FK 误报；真缺父行 FK 措辞逐字；
+  显式 sqlite 八 store 语义不变）。修前同
+  fixture 5/17（见复现）。
+- phase19–132 基线 3157 逐个亲跑全过（phase77
+  计时偶发 17/18，单独复跑 18/18）；加 phase133
+  共 3174。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段
+  清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛
+  满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十二阶段清单不变；本阶段只改剩余
+  接线 store 与 exists workspace 分支改线，无
+  格式与覆盖面变化，store 层 plain 吞错面至此
+  收完。候选尾巴余：增量压实、重复强制键双
+  文档语义、doclist index 页性能。

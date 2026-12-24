@@ -11,7 +11,12 @@
    nothing cascades on either path; remove_session still
    deletes duck job rows for the removed session explicitly.
    List order is defined here (no caller defines one):
-   time_created ASC, notification_id ASC on both paths. *)
+   time_created ASC, notification_id ASC on both paths.
+
+   Phase 133: classified twins throughout -- a corrupt
+   job segment no longer reads as a silent None / [].
+   Read shapes kept, write results keep their verbatim
+   message. *)
 
 type row = Duck_db.job_row
 
@@ -23,6 +28,28 @@ let columns =
 let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "job" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
+
+let duck_write (db : Sqlite_store.t) f =
+  with_duck db (fun state ->
+      if state.broken <> None then
+        Error (Sqlite_store.Invalid "duck backend broken")
+      else
+        match f state.duck with
+        | Ok v ->
+            Duck_backend.persist "job" state;
+            Ok v
+        | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
+
+let duck_read (db : Sqlite_store.t) label f default =
+  with_duck db (fun state ->
+      if state.broken <> None then default
+      else
+        match f state.duck with
+        | Ok v -> v
+        | Error e ->
+            Printf.eprintf "job duck backend: %s failed: %s\n%!"
+              label e.Duck_db.message;
+            default)
 
 let row_of_sql = function
   | [ Some notification_id; Some id; Some session_id; child;
@@ -61,15 +88,7 @@ let insert_sql r =
 (* Plain INSERT: duplicate notification_id errors, both paths. *)
 let insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then
-          Error (Sqlite_store.Invalid "duck backend broken")
-        else
-          match Duck_db.job_insert state.duck row with
-          | Ok () ->
-              Duck_backend.persist "job" state;
-              Ok ()
-          | Error msg -> Error (Sqlite_store.Invalid msg))
+    duck_write db (fun duck -> Duck_db.job_insert_classified duck row)
   else
     match Sqlite_store.exec db (insert_sql row ^ ";") with
     | Ok _ -> Ok ()
@@ -79,15 +98,7 @@ let insert (db : Sqlite_store.t) row =
    except the PK and time_created (first write wins). *)
 let upsert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then
-          Error (Sqlite_store.Invalid "duck backend broken")
-        else
-          match Duck_db.job_upsert state.duck row with
-          | Ok () ->
-              Duck_backend.persist "job" state;
-              Ok ()
-          | Error msg -> Error (Sqlite_store.Invalid msg))
+    duck_write db (fun duck -> Duck_db.job_upsert_classified duck row)
   else
     match
       Sqlite_store.exec db
@@ -105,9 +116,9 @@ let upsert (db : Sqlite_store.t) row =
 
 let get (db : Sqlite_store.t) notification_id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then None
-        else Duck_db.job_get state.duck notification_id)
+    duck_read db "get"
+      (fun duck -> Duck_db.job_get_classified duck notification_id)
+      None
   else
     match
       Sqlite_store.query_one db columns
@@ -119,9 +130,10 @@ let get (db : Sqlite_store.t) notification_id =
 
 let list_by_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else Duck_db.job_list_session state.duck session_id)
+    duck_read db "list"
+      (fun duck ->
+        Duck_db.job_list_session_classified duck session_id)
+      []
   else
     match
       Sqlite_store.query db columns
@@ -138,18 +150,9 @@ let list_by_session (db : Sqlite_store.t) session_id =
 let update (db : Sqlite_store.t) notification_id ~status ~output ~error =
   let now = Sqlite_store.now_ms () in
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then
-          Error (Sqlite_store.Invalid "duck backend broken")
-        else
-          match
-            Duck_db.job_update state.duck notification_id ~status
-              ~output ~error ~now_ms:now
-          with
-          | Ok matched ->
-              Duck_backend.persist "job" state;
-              Ok matched
-          | Error msg -> Error (Sqlite_store.Invalid msg))
+    duck_write db (fun duck ->
+        Duck_db.job_update_classified duck notification_id ~status
+          ~output ~error ~now_ms:now)
   else
     let matched = get db notification_id <> None in
     match
@@ -166,15 +169,8 @@ let update (db : Sqlite_store.t) notification_id ~status ~output ~error =
 
 let delete (db : Sqlite_store.t) notification_id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then
-          Error (Sqlite_store.Invalid "duck backend broken")
-        else
-          match Duck_db.job_delete state.duck notification_id with
-          | Ok matched ->
-              Duck_backend.persist "job" state;
-              Ok matched
-          | Error msg -> Error (Sqlite_store.Invalid msg))
+    duck_write db (fun duck ->
+        Duck_db.job_delete_classified duck notification_id)
   else
     let matched = get db notification_id <> None in
     match

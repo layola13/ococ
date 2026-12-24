@@ -8,7 +8,13 @@
    shared [--db duck|sqlite] backend.  The FK aggregate_id ->
    event_sequence ON DELETE CASCADE is not enforced on the
    duck side; delete_aggregate is the explicit compensation.
-   List order is defined here: seq ASC, id ASC on both paths. *)
+   List order is defined here: seq ASC, id ASC on both paths.
+
+   Phase 133: classified twins throughout -- a corrupt
+   event segment no longer reads as a silent None / [],
+   and a corrupt event_sequence parent is reported as
+   corruption, not a missing FK parent.  Read shapes
+   kept, write results keep their verbatim message. *)
 
 type row = Duck_db.event_row
 
@@ -48,14 +54,35 @@ let duck_write (db : Sqlite_store.t) f =
         | Ok v ->
             Duck_backend.persist "event" state;
             Ok v
-        | Error msg -> Error (Sqlite_store.Invalid msg))
+        | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
+
+let duck_read (db : Sqlite_store.t) label f default =
+  with_duck db (fun state ->
+      if state.broken <> None then default
+      else
+        match f state.duck with
+        | Ok v -> v
+        | Error e ->
+            Printf.eprintf "event duck backend: %s failed: %s\n%!"
+              label e.Duck_db.message;
+            default)
+
+(* classified FK parent check *)
+let fk_event_sequence_classified duck aggregate_id =
+  match Duck_db.event_sequence_get_classified duck aggregate_id with
+  | Ok (Some _) -> Ok ()
+  | Ok None ->
+      Duck_db.fk_error_classified "event" "aggregate_id"
+        "event_sequence"
+  | Error _ as e -> e
 
 let insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
         Result.bind
-          (Duck_db.fk_event_sequence duck row.Duck_db.ev_aggregate_id)
-          (fun () -> Duck_db.event_insert duck row))
+          (fk_event_sequence_classified duck
+             row.Duck_db.ev_aggregate_id)
+          (fun () -> Duck_db.event_insert_classified duck row))
   else
     match Sqlite_store.exec db (insert_sql row ^ ";") with
     | Ok _ -> Ok ()
@@ -63,9 +90,9 @@ let insert (db : Sqlite_store.t) row =
 
 let get (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then None
-        else Duck_db.event_get state.duck id)
+    duck_read db "get"
+      (fun duck -> Duck_db.event_get_classified duck id)
+      None
   else
     match
       Sqlite_store.query_one db columns
@@ -76,9 +103,10 @@ let get (db : Sqlite_store.t) id =
 
 let list_by_aggregate (db : Sqlite_store.t) aggregate_id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else Duck_db.event_list_aggregate state.duck aggregate_id)
+    duck_read db "list"
+      (fun duck ->
+        Duck_db.event_list_aggregate_classified duck aggregate_id)
+      []
   else
     match
       Sqlite_store.query db columns
@@ -91,7 +119,8 @@ let list_by_aggregate (db : Sqlite_store.t) aggregate_id =
 
 let delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
-    duck_write db (fun duck -> Duck_db.event_delete duck id)
+    duck_write db (fun duck ->
+        Duck_db.event_delete_classified duck id)
   else
     let matched = get db id <> None in
     match
@@ -105,7 +134,7 @@ let delete (db : Sqlite_store.t) id =
 let delete_aggregate (db : Sqlite_store.t) aggregate_id =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
-        Duck_db.event_delete_aggregate duck aggregate_id)
+        Duck_db.event_delete_aggregate_classified duck aggregate_id)
   else
     let matched =
       List.length (list_by_aggregate db aggregate_id)

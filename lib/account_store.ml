@@ -16,7 +16,17 @@
    inter-read gate.  account_state's ON DELETE SET NULL is
    not enforced on the duck side.  List order is defined here:
    account time_created ASC, id ASC; control_account email
-   ASC, url ASC -- same ORDER BY on both paths. *)
+   ASC, url ASC -- same ORDER BY on both paths.
+
+   Phase 133: classified twins throughout -- a corrupt
+   account/control_account segment no longer reads as a
+   silent None / [], and account_delete preflights
+   account_state and propagates the clear_active result
+   instead of ignoring it, so a corrupt account_state
+   segment refuses the delete whole (zero writes) rather
+   than persisting it with a stale active pointer.  Read
+   shapes kept, write results keep their verbatim
+   message. *)
 
 type account_row = Duck_db.account_row
 type control_row = Duck_db.control_account_row
@@ -94,7 +104,18 @@ let duck_write (db : Sqlite_store.t) label f =
         | Ok v ->
             Duck_backend.persist label state;
             Ok v
-        | Error msg -> Error (Sqlite_store.Invalid msg))
+        | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
+
+let duck_read (db : Sqlite_store.t) family label f default =
+  with_duck db (fun state ->
+      if state.broken <> None then default
+      else
+        match f state.duck with
+        | Ok v -> v
+        | Error e ->
+            Printf.eprintf "%s duck backend: %s failed: %s\n%!" family
+              label e.Duck_db.message;
+            default)
 
 let exec_ok (db : Sqlite_store.t) sql =
   match Sqlite_store.exec db sql with
@@ -106,13 +127,13 @@ let exec_ok (db : Sqlite_store.t) sql =
 let account_insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "account" (fun duck ->
-        Duck_db.account_insert duck row)
+        Duck_db.account_insert_classified duck row)
   else exec_ok db (account_insert_sql row ^ ";")
 
 let account_upsert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "account" (fun duck ->
-        Duck_db.account_upsert duck row)
+        Duck_db.account_upsert_classified duck row)
   else
     exec_ok db
       (account_insert_sql row
@@ -125,9 +146,9 @@ let account_upsert (db : Sqlite_store.t) row =
 
 let account_get (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then None
-        else Duck_db.account_get state.duck id)
+    duck_read db "account" "get"
+      (fun duck -> Duck_db.account_get_classified duck id)
+      None
   else
     match
       Sqlite_store.query_one db account_columns
@@ -138,9 +159,9 @@ let account_get (db : Sqlite_store.t) id =
 
 let account_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else Duck_db.account_list state.duck)
+    duck_read db "account" "list"
+      (fun duck -> Duck_db.account_list_classified duck)
+      []
   else
     match
       Sqlite_store.query db account_columns
@@ -152,12 +173,17 @@ let account_list (db : Sqlite_store.t) =
 let account_delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_write db "account" (fun duck ->
-        (* FK ON DELETE SET NULL compensation (phase 20) *)
-        match Duck_db.account_delete duck id with
-        | Ok matched ->
-            ignore (Duck_db.account_state_clear_active duck id);
-            Ok matched
-        | Error _ as e -> e)
+        (* FK ON DELETE SET NULL compensation (phase 20);
+           phase 133: preflight account_state and propagate
+           clear_active, never persist a delete whose
+           active-pointer clearing failed *)
+        let ( let* ) = Result.bind in
+        let* _ = Duck_db.account_state_get_classified duck in
+        let* matched = Duck_db.account_delete_classified duck id in
+        let* _ =
+          Duck_db.account_state_clear_active_classified duck id
+        in
+        Ok matched)
   else
     let matched = account_get db id <> None in
     match
@@ -173,13 +199,13 @@ let account_delete (db : Sqlite_store.t) id =
 let control_insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "control_account" (fun duck ->
-        Duck_db.control_account_insert duck row)
+        Duck_db.control_account_insert_classified duck row)
   else exec_ok db (control_insert_sql row ^ ";")
 
 let control_upsert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "control_account" (fun duck ->
-        Duck_db.control_account_upsert duck row)
+        Duck_db.control_account_upsert_classified duck row)
   else
     exec_ok db
       (control_insert_sql row
@@ -191,9 +217,10 @@ let control_upsert (db : Sqlite_store.t) row =
 
 let control_get (db : Sqlite_store.t) email url =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then None
-        else Duck_db.control_account_get state.duck email url)
+    duck_read db "control_account" "get"
+      (fun duck ->
+        Duck_db.control_account_get_classified duck email url)
+      None
   else
     match
       Sqlite_store.query_one db control_columns
@@ -206,9 +233,9 @@ let control_get (db : Sqlite_store.t) email url =
 
 let control_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else Duck_db.control_account_list state.duck)
+    duck_read db "control_account" "list"
+      (fun duck -> Duck_db.control_account_list_classified duck)
+      []
   else
     match
       Sqlite_store.query db control_columns
@@ -221,7 +248,7 @@ let control_list (db : Sqlite_store.t) =
 let control_set_active (db : Sqlite_store.t) email url =
   if Duck_backend.enabled () then
     duck_write db "control_account" (fun duck ->
-        Duck_db.control_account_set_active duck email url)
+        Duck_db.control_account_set_active_classified duck email url)
   else
     let matched = control_get db email url <> None in
     if not matched then Ok false
@@ -243,7 +270,7 @@ let control_set_active (db : Sqlite_store.t) email url =
 let control_delete (db : Sqlite_store.t) email url =
   if Duck_backend.enabled () then
     duck_write db "control_account" (fun duck ->
-        Duck_db.control_account_delete duck email url)
+        Duck_db.control_account_delete_classified duck email url)
   else
     let matched = control_get db email url <> None in
     match

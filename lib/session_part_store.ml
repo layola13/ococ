@@ -27,7 +27,13 @@
    delete_session are the explicit compensations.
    stats_tools dispatches to a duck scan since phase 19; the
    FTS view/triggers still read sqlite (known gap; the duck
-   degraded search scan reads part rows directly). *)
+   degraded search scan reads part rows directly).
+
+   Phase 133: classified twins throughout -- a corrupt
+   session_part segment no longer reads as a silent
+   None / [], and corrupt FK parents report as
+   corruption, not missing parents.  Read shapes kept,
+   write results keep their verbatim message. *)
 
 type row = Duck_db.session_part_row
 
@@ -44,11 +50,36 @@ let duck_write (db : Sqlite_store.t) f =
         | Ok v ->
             Duck_backend.persist "session_part" state;
             Ok v
-        | Error msg -> Error (Sqlite_store.Invalid msg))
+        | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
 
-let duck_read (db : Sqlite_store.t) f =
+let duck_read (db : Sqlite_store.t) label f default =
   with_duck db (fun state ->
-      if state.broken <> None then None else f state.duck)
+      if state.broken <> None then default
+      else
+        match f state.duck with
+        | Ok v -> v
+        | Error e ->
+            Printf.eprintf
+              "session_part duck backend: %s failed: %s\n%!" label
+              e.Duck_db.message;
+            default)
+
+(* classified FK parent checks *)
+let fk_message_classified duck message_id =
+  match Duck_db.session_message_get_classified duck message_id with
+  | Ok (Some _) -> Ok ()
+  | Ok None ->
+      Duck_db.fk_error_classified "session_part" "message_id"
+        "session_message"
+  | Error _ as e -> e
+
+let fk_session_classified duck session_id =
+  match Duck_db.session_v2_exists_classified duck session_id with
+  | Ok true -> Ok ()
+  | Ok false ->
+      Duck_db.fk_error_classified "session_part" "session_id"
+        "session_v2"
+  | Error _ as e -> e
 
 let exec_ok (db : Sqlite_store.t) sql =
   match Sqlite_store.exec db sql with
@@ -95,11 +126,12 @@ let insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
         Result.bind
-          (Duck_db.fk_message duck "session_part" row.Duck_db.sp_message_id)
+          (fk_message_classified duck row.Duck_db.sp_message_id)
           (fun () ->
             Result.bind
-              (Duck_db.fk_session duck "session_part" row.sp_session_id)
-              (fun () -> Duck_db.session_part_insert duck row)))
+              (fk_session_classified duck row.sp_session_id)
+              (fun () ->
+                Duck_db.session_part_insert_classified duck row)))
   else exec_ok db (insert_sql "INSERT" row)
 
 (* INSERT OR REPLACE by (message_id, ordinal) *)
@@ -107,17 +139,20 @@ let put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
         Result.bind
-          (Duck_db.fk_message duck "session_part" row.Duck_db.sp_message_id)
+          (fk_message_classified duck row.Duck_db.sp_message_id)
           (fun () ->
             Result.bind
-              (Duck_db.fk_session duck "session_part" row.sp_session_id)
-              (fun () -> Duck_db.session_part_put duck row)))
+              (fk_session_classified duck row.sp_session_id)
+              (fun () ->
+                Duck_db.session_part_put_classified duck row)))
   else exec_ok db (insert_sql "INSERT OR REPLACE" row)
 
 let get (db : Sqlite_store.t) message_id ordinal =
   if Duck_backend.enabled () then
-    duck_read db (fun duck ->
-        Duck_db.session_part_get duck message_id ordinal)
+    duck_read db "get"
+      (fun duck ->
+        Duck_db.session_part_get_classified duck message_id ordinal)
+      None
   else
     match
       Sqlite_store.query_one db columns
@@ -130,10 +165,10 @@ let get (db : Sqlite_store.t) message_id ordinal =
 
 let list_message (db : Sqlite_store.t) message_id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else
-          Duck_db.session_part_list_message state.duck message_id)
+    duck_read db "list"
+      (fun duck ->
+        Duck_db.session_part_list_message_classified duck message_id)
+      []
   else
     match
       Sqlite_store.query db columns
@@ -146,10 +181,10 @@ let list_message (db : Sqlite_store.t) message_id =
 
 let list_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else
-          Duck_db.session_part_list_session state.duck session_id)
+    duck_read db "list"
+      (fun duck ->
+        Duck_db.session_part_list_session_classified duck session_id)
+      []
   else
     match
       Sqlite_store.query db columns
@@ -162,9 +197,9 @@ let list_session (db : Sqlite_store.t) session_id =
 
 let list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else Duck_db.session_part_list state.duck)
+    duck_read db "list"
+      (fun duck -> Duck_db.session_part_list_classified duck)
+      []
   else
     match
       Sqlite_store.query db columns
@@ -177,7 +212,8 @@ let list (db : Sqlite_store.t) =
 let delete (db : Sqlite_store.t) message_id ordinal =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
-        Duck_db.session_part_delete duck message_id ordinal)
+        Duck_db.session_part_delete_classified duck message_id
+          ordinal)
   else
     let matched = get db message_id ordinal <> None in
     match
@@ -193,7 +229,8 @@ let delete (db : Sqlite_store.t) message_id ordinal =
 let delete_message (db : Sqlite_store.t) message_id =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
-        Duck_db.session_part_delete_message duck message_id)
+        Duck_db.session_part_delete_message_classified duck
+          message_id)
   else
     let n = List.length (list_message db message_id) in
     match
@@ -208,7 +245,8 @@ let delete_message (db : Sqlite_store.t) message_id =
 let delete_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
-        Duck_db.session_part_delete_session duck session_id)
+        Duck_db.session_part_delete_session_classified duck
+          session_id)
   else
     let n = List.length (list_session db session_id) in
     match
@@ -225,7 +263,8 @@ let delete_session (db : Sqlite_store.t) session_id =
 let replace_message (db : Sqlite_store.t) ~message_id rows =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
-        Duck_db.session_part_replace_message duck ~message_id rows)
+        Duck_db.session_part_replace_message_classified duck
+          ~message_id rows)
   else
     exec_ok db
       ("BEGIN IMMEDIATE;\nDELETE FROM session_part WHERE message_id = "

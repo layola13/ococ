@@ -1224,7 +1224,16 @@ let exists store table id =
                    "project duck backend: exists failed: %s\n%!"
                    e.Duck_db.message;
                  false
-           else Duck_db.workspace_get state.duck id <> None))
+           else
+             (* phase 133: classified probe, same shape as
+                the project branch above *)
+             match Duck_db.workspace_get_classified state.duck id with
+             | Ok row -> row <> None
+             | Error e ->
+                 Printf.eprintf
+                   "workspace duck backend: exists failed: %s\n%!"
+                   e.Duck_db.message;
+                 false))
   else if table = "session_v2" && Duck_backend.enabled () then
     Ok
       (Duck_backend.with_duck "session_v2" store.path store.duck_token
