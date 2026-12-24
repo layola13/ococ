@@ -1371,12 +1371,21 @@ let entry_lines ~width ~mono entry =
   if body = "" then []
   else
     let enabled = (not mono) && Sys.getenv_opt "NO_COLOR" = None in
+    (* scrollback.shared.ts entryLook over theme.ts entry tones:
+       user text.base, assistant markdown.text, reasoning/tool/
+       system (incl. the final summary) text.muted, error
+       feedback.error + BOLD. Tool start shares the muted body
+       tone; a failed tool commit is bold error in the original
+       but the entry model here carries no toolState, so it stays
+       muted tool text. *)
     let fg =
       match entry.kind with
       | Error_entry -> mini_theme.text_feedback_error.base
-      | Reasoning | System | Summary -> mini_theme.text_muted
-      | User | Assistant | Tool -> mini_theme.text_base
+      | Reasoning | System | Summary | Tool -> mini_theme.text_muted
+      | Assistant -> mini_theme.markdown.text
+      | User -> mini_theme.text_base
     in
+    let bold = entry.kind = Error_entry in
     (* scrollback word-wraps long lines instead of truncating
        them (split-footer scrollback reflows at terminal width) *)
     String.split_on_char '\n' body
@@ -1392,7 +1401,7 @@ let entry_lines ~width ~mono entry =
              then mono_snapshot_text line
              else line
            in
-           pad width (Tui_theme.style ~enabled ~fg line))
+           pad width (Tui_theme.style ~enabled ~fg ~bold line))
 
 let scrollback_lines ~width state =
   entry_splash_lines ~width state
