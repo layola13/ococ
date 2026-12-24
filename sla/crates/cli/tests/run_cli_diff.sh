@@ -48,7 +48,8 @@ step "build-asm whole"
 timeout 280 "$SA" build-asm "$WORK/unit.sa" -o "$WORK/unit.s" 2> "$WORK/build.err" \
   || { echo "BUILD FAILED"; tail -10 "$WORK/build.err"; exit 1; }
 sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 1900000000/' "$WORK/unit.s"
-timeout 280 as -o "$WORK/unit.o" "$WORK/unit.s" && ld -o "$WORK/unit.bin" "$WORK/unit.o" \
+# chunked assembly: GNU as OOMs on the whole ~310MB unit.s
+timeout 600 python3 "$SCRIPT_DIR/split_as.py" "$WORK/unit.s" "$WORK/unit.bin" \
   || { echo "LINK FAILED"; exit 1; }
 
 step "sla run"
@@ -79,7 +80,7 @@ sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 1900000000/' "$WORK/
 timeout 600 "$SA" build-asm "$WORK/unit.sa" --object -o "$WORK/unit_object.s" 2> "$WORK/build_object.err" \
   || { echo "OBJECT BUILD FAILED"; tail -10 "$WORK/build_object.err"; exit 1; }
 sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 1900000000/' "$WORK/unit_object.s"
-timeout 280 as -o "$WORK/runtime.o" "$WORK/runtime.s" && timeout 280 as -o "$WORK/unit_object.o" "$WORK/unit_object.s" && ld -o "$WORK/unit_object.bin" "$WORK/unit_object.o" "$WORK/runtime.o" \
+timeout 280 as -o "$WORK/runtime.o" "$WORK/runtime.s" && timeout 600 python3 "$SCRIPT_DIR/split_as.py" "$WORK/unit_object.s" "$WORK/unit_object.o" && ld -o "$WORK/unit_object.bin" "$WORK/unit_object.o" "$WORK/runtime.o" \
   || { echo "OBJECT LINK FAILED"; exit 1; }
 step "sla run object"
 (ulimit -s unlimited; timeout 280 "$WORK/unit_object.bin" > "$WORK/sla_object.txt" 2> "$WORK/sla_object_err.log") \
