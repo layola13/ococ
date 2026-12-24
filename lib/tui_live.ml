@@ -210,6 +210,47 @@ let live_message state =
         (Message.assistant ~agent:state.turn_agent ~model:state.turn_model
            (Turn.content turn))
 
+(* The live tail to paint beside [history]: [None] when the
+   fold's terminal step already settled into history as its
+   last assistant message.  The runner settles an intermediate
+   step into the session and only then starts the next step;
+   the boundary Step_start resets the fold, but a frame can
+   still land between the settle and the event, painting the
+   step twice (history copy + live tail -- the ghost duplicate
+   that lingered until the next step's first token).  Tool call
+   ids are the identity: a verbatim text repeat carrying a new
+   call still paints. *)
+let live_message_unsettled state history =
+  match state.turn with
+  | Some turn when turn.Turn.terminal <> None ->
+      let content = Turn.content turn in
+      let has_tool =
+        List.exists
+          (function Message.Tool _ -> true | _ -> false)
+          content
+      in
+      if not has_tool then live_message state
+      else
+        let rec last_assistant = function
+          | [] -> None
+          | Message.Assistant { content; _ } :: _ -> Some content
+          | _ :: rest -> last_assistant rest
+        in
+        let part_same a b =
+          match (a, b) with
+          | Message.Text x, Message.Text y -> x.text = y.text
+          | Message.Reasoning x, Message.Reasoning y -> x.text = y.text
+          | Message.Tool x, Message.Tool y -> x.id = y.id && x.name = y.name
+          | _ -> false
+        in
+        (match last_assistant (List.rev history) with
+         | Some settled
+           when List.length settled = List.length content
+                && List.for_all2 part_same settled content ->
+             None
+         | _ -> live_message state)
+  | _ -> live_message state
+
 let started_ms state =
   Option.map (fun started -> Int64.of_float (started *. 1000.)) state.started_at
 
@@ -1855,7 +1896,7 @@ let transcript_lines ?color ?diff_view ?diff_wrap ?hovered_key ?find ?subagent_c
     List.rev_append
       (List.rev
          (history_lines @ revert_lines ?hovered_key ~color ~width tui revert))
-      (match live_message state with
+      (match live_message_unsettled state history with
        | None -> []
        | Some message ->
            (* live parts only; the agent/model footer settles
@@ -1920,7 +1961,7 @@ let transcript_total ?color ?diff_view ?diff_wrap ?hovered_key ?find ?subagent_c
         history
     in
     let live_len =
-      match live_message state with
+      match live_message_unsettled state history with
       | None -> 0
       | Some message ->
           let lines =
@@ -1953,7 +1994,7 @@ let transcript_body_window ?color ?copied_id ?diff_view ?diff_wrap ?(pending_lin
   let color = Option.value color ~default:tui.color_enabled in
   let history, revert = visible_history tui in
   let live =
-    match live_message state with
+    match live_message_unsettled state history with
     | None -> []
     | Some message ->
         let lines =
@@ -2274,9 +2315,12 @@ let run ?agent ?model ?provider ?variant ?directory ?theme ?color_enabled
     let frame_diff = Tui_notty.create_frame_diff () in
     let draw () =
       let width, height = Notty_unix.Term.size term in
-      Tui_notty.write_frame
-        (Tui_notty.diff_frame_output frame_diff ~width ~height
-           (image_of_state !state) ~cursor:(cursor_of_state !state))
+      if
+        not
+          (Tui_notty.write_frame
+             (Tui_notty.diff_frame_output frame_diff ~width ~height
+                (image_of_state !state) ~cursor:(cursor_of_state !state)))
+      then Tui_notty.invalidate_frame frame_diff
     in
     let cleanup () = Tui_notty.release_term term in
     (try

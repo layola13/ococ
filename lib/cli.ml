@@ -12485,7 +12485,20 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
   (* Whether the attempt that just failed had produced output;
      overflow recovery is barred once it has (step.ts). *)
   let last_attempt_output = ref false in
-  let rec step_loop step =
+  let rec step_loop ?(boundary = false) step =
+    (* A continuation entry means the previous step just settled
+       into history (tool continuation, length/empty-stop rerun).
+       Emit Step_start at the boundary, not lazily with the next
+       provider event: the surface fold still holds the settled
+       step, and until it resets the transcript paints history
+       plus the same step again as the live tail -- the duplicate
+       block that lingered for the whole next-step TTFT and then
+       vanished (ghost duplicate, user screenshot 2026-12-24).
+       The original creates the next step's assistant message at
+       step start, so the boundary is its step-start point; the
+       first step stays lazy so a model-resolution failure prints
+       no header. *)
+    if boundary then emit (Turn.Step_start { index = step });
     (* Step boundary after the first: a compaction control
        admitted during the previous step, and the auto check,
        own this boundary before the model runs again. *)
@@ -12601,11 +12614,13 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
       }
     in
     let events = ref [] in
-    (* Step_start is emitted lazily with the first provider event:
-       a model that fails resolution (unknown provider/model)
-       errors before any step starts, so run prints no
-       "> agent · model" header for it, matching the original. *)
-    let step_started = ref false in
+    (* Step_start is emitted lazily with the first provider event
+       on the first step: a model that fails resolution (unknown
+       provider/model) errors before any step starts, so run
+       prints no "> agent · model" header for it, matching the
+       original.  Continuation entries already emitted it at the
+       boundary above. *)
+    let step_started = ref boundary in
     let output_started = ref false in
     let emit_step event =
       (match event with
@@ -12763,7 +12778,6 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                                usage = None;
                                native = None;
                              });
-                        step_started := false;
                         load_history ()
                       end
                       else history
@@ -12774,6 +12788,16 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                           ~error:(session_error error.error)
                           ~fresh_assistant)
                       on_retry;
+                    (* Fresh-assistant retry: the partial step just
+                       settled into history; start the fresh step
+                       now (after on_retry rotated the publisher
+                       assistant) so the surface fold resets before
+                       the retry wait, instead of painting the
+                       partial twice for the whole delay. *)
+                    if fresh_assistant then begin
+                      emit (Turn.Step_start { index = step });
+                      step_started := true
+                    end;
                     (* runner/llm.ts Retry wait: an interrupt during
                        the wait settles the step instead of running
                        the next attempt (a retry-after can be
@@ -13037,7 +13061,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                  the final step, which the caller settles. *)
               ignore (Session.add_message session assistant);
               persist_session ctx session;
-              step_loop (step + 1)
+              step_loop ~boundary:true (step + 1)
             else if turn.finish.reason = Turn.Length then
               (* runner/llm.ts OutputLimit: length without tool
                  continuation injects the synthetic continue prompt
@@ -13087,7 +13111,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                          recap, or repeat yourself. Break the \
                          remaining work into smaller pieces."));
                 persist_session ctx session;
-                step_loop step
+                step_loop ~boundary:true step
               end
             else if
               turn.finish.reason = Turn.Stop
@@ -13114,7 +13138,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                   (Session.add_message session
                      (Message.synthetic Session_runner.empty_stop_text));
                 persist_session ctx session;
-                step_loop step
+                step_loop ~boundary:true step
               end
             else Ok ())
   in

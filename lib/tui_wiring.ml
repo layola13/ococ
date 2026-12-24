@@ -2930,12 +2930,20 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         Tui_notty.invalidate_frame frame_diff;
       prev_input_empty := empty;
       prev_size := size;
-      Tui_notty.write_frame
-        (Tui_notty.diff_frame_output
-           ?cursor_style:(Tui_app.cursor_style_param !state)
-           frame_diff ~width:(fst size) ~height:(snd size)
-           (Tui_app.image_of_state !state)
-           ~cursor:(Tui_app.cursor_of_state !state));
+      if
+        not
+          (Tui_notty.write_frame
+             (Tui_notty.diff_frame_output
+                ?cursor_style:(Tui_app.cursor_style_param !state)
+                frame_diff ~width:(fst size) ~height:(snd size)
+                (Tui_app.image_of_state !state)
+                ~cursor:(Tui_app.cursor_of_state !state)))
+      then begin
+        (* truncated frame: prev_rows already committed to it, so
+           force a full repaint of the same state next draw *)
+        Tui_notty.invalidate_frame frame_diff;
+        last_drawn_state := None
+      end;
       (* Kitty/Sixel image preview rides over the cell frame; the
          Kitty image is deleted when the preview closes. *)
       (match Tui_app.graphics_overlay !state with
