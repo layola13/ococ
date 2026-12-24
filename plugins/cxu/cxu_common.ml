@@ -4632,54 +4632,58 @@ let exec_args name args =
              ^ slug new_name)
             :: warnings)
     | "cxu-catalog", provider_name :: rest ->
-        (* new-api style capability catalog: creates one
-           model group per usable_group, models assigned by
-           enable_groups, ratio from group_ratio. Merge
-           preserves keys/quota/priority/weight/keyMode and
-           user mappings (mergeCatalogGroupDrafts). *)
+        (* relayCatalog.ts: fetch (no Authorization, 2MB cap,
+           success=true), parse+normalize, derive one group
+           per usable_group (id catalog:<name>), preview
+           counts/changes, merge|replace import; the full
+           capabilityCatalog is stored on the provider *)
         let* provider = require_provider store provider_name in
+        let preview = List.mem "preview" rest in
+        let mode =
+          if List.mem "replace" rest then "replace" else "merge"
+        in
+        let rest =
+          List.filter
+            (fun arg ->
+              not (List.mem arg [ "preview"; "merge"; "replace" ]))
+            rest
+        in
         let base = get_string_default "baseUrl" "" provider in
         let origin =
-          match String.index_opt base '/' with
-          | _ -> (
-              (* scheme://host[:port] *)
-              let rec slash_from index count =
-                if index >= String.length base then
-                  String.length base
-                else if base.[index] = '/' then
-                  if count = 2 then index
-                  else slash_from (index + 1) (count + 1)
-                else slash_from (index + 1) count
-              in
-              String.sub base 0 (slash_from 0 0))
+          let rec slash_from index count =
+            if index >= String.length base then String.length base
+            else if base.[index] = '/' then
+              if count = 2 then index
+              else slash_from (index + 1) (count + 1)
+            else slash_from (index + 1) count
+          in
+          String.sub base 0 (slash_from 0 0)
         in
         let url =
           match rest with
           | [ url ] -> url
-          | _ ->
+          | _ -> (
               match get_string "capabilityCatalogUrl" provider with
               | Some url when url <> "" -> url
-              | _ -> origin ^ "/api/pricing"
+              | _ -> origin ^ "/api/pricing")
         in
-        let key = get_string_default "apiKey" "" provider in
         let ic, oc, _ec =
           Unix.open_process_args_full "curl"
-            [| "curl"; "-sS"; "-m"; "20"; "-K"; "-" |]
+            [|
+              "curl"; "-sS"; "-m"; "15"; "-K"; "-"; "-w";
+              "\nCXU_HTTP_STATUS:%{http_code}";
+            |]
             (Unix.environment ())
         in
         let config_escape text =
-          String.concat "\\\""
-            (String.split_on_char '"' text)
+          String.concat "\\\"" (String.split_on_char '"' text)
         in
+        (* catalog is public: never send Authorization *)
         output_string oc
           ("header = \"Accept: application/json\"\n"
-           ^ (if key = "" then ""
-              else
-                "header = \"Authorization: Bearer "
-                ^ config_escape key ^ "\"\n")
            ^ "url = \"" ^ config_escape url ^ "\"\n");
         close_out oc;
-        let body =
+        let raw_body =
           let buf = Buffer.create 8192 in
           (try
              while true do
@@ -4689,209 +4693,683 @@ let exec_args name args =
           Buffer.contents buf
         in
         let status = Unix.close_process_full (ic, oc, _ec) in
+        let body, http_status =
+          let marker = "\nCXU_HTTP_STATUS:" in
+          let rec find i =
+            if i + String.length marker > String.length raw_body
+            then None
+            else if
+              String.sub raw_body i (String.length marker)
+              = marker
+            then Some i
+            else find (i + 1)
+          in
+          match find 0 with
+          | Some index ->
+              ( String.sub raw_body 0 index,
+                int_of_string_opt
+                  (String.trim
+                     (String.sub raw_body
+                        (index + String.length marker)
+                        (String.length raw_body - index
+                         - String.length marker))) )
+          | None -> (raw_body, None)
+        in
         if status <> Unix.WEXITED 0 then
           Error ("catalog fetch failed: " ^ redact_url url)
+        else if
+          match http_status with
+          | Some code -> code < 200 || code >= 300
+          | None -> false
+        then
+          Error
+            (Printf.sprintf
+               "Capability catalog request failed (%d)"
+               (Option.value http_status ~default:0))
+        else if String.length body > 2 * 1024 * 1024 then
+          Error "Capability catalog response exceeds 2 MB"
         else
           let* catalog =
             match Json.parse body with
             | Ok json -> Ok json
-            | Error error ->
+            | Error _ ->
                 Error
-                  ("catalog is not JSON: "
-                  ^ Json.error_to_string error)
+                  "Capability catalog response is not valid JSON"
           in
-          let models =
-            match get "data" catalog with
-            | Some (Json.Array items) -> items
-            | _ -> []
-          in
-          if models = [] then
-            Error ("no catalog models at " ^ redact_url url)
+          if get_bool "success" catalog <> Some true then
+            Error "Capability catalog success must be true"
           else
-            let group_ratio =
-              match get "group_ratio" catalog with
-              | Some (Json.Object fields) -> fields
-              | _ -> []
+            let warnings = ref (get_strings "warnings" catalog) in
+            let warn message = warnings := message :: !warnings in
+            let canonical_endpoint value =
+              match
+                String.lowercase_ascii (String.trim value)
+              with
+              | "vidoes" -> "videos"
+              | "openai-responses-compact" ->
+                  "openai-response-compact"
+              | "openai-responses-compaction-v2" ->
+                  "openai-response-compaction-v2"
+              | other -> other
             in
-            let usable =
-              match get "usable_group" catalog with
-              | Some (Json.Object fields) -> fields
-              | _ -> []
+            let raw_models =
+              match get "data" catalog with
+              | Some (Json.Array items) -> Some items
+              | _ -> None
             in
-            let auto_groups = get_strings "auto_groups" catalog in
-            let group_names =
-              (List.map fst usable
-              @ List.map fst group_ratio @ auto_groups
-              @ List.concat_map
-                  (fun model -> get_strings "enable_groups" model)
-                  models)
-              |> List.sort_uniq String.compare
-            in
-            let protocol_of endpoints =
-              if List.mem "openai-response" endpoints then
-                "openai-response"
-              else if List.mem "openai" endpoints then "openai"
-              else if List.mem "anthropic" endpoints then
-                "anthropic"
-              else if List.mem "gemini" endpoints then "gemini"
-              else "openai-response"
-            in
-            let imported =
-              List.mapi
-                (fun index group_name ->
-                  let group_models =
-                    List.filter
-                      (fun model ->
-                        List.mem group_name
-                          (get_strings "enable_groups" model))
-                      models
-                  in
-                  let endpoints =
-                    List.concat_map
-                      (fun model ->
-                        get_strings "supported_endpoint_types"
-                          model)
-                      group_models
-                    |> List.sort_uniq String.compare
-                  in
-                  let ratio =
-                    match List.assoc_opt group_name group_ratio with
-                    | Some (Json.Number text) ->
-                        Option.value (float_of_string_opt text)
-                          ~default:1.0
-                    | _ -> 1.0
-                  in
-                  let existing =
-                    List.find_opt
-                      (fun group ->
-                        get_string "catalogGroupName" group
-                        = Some group_name
-                        || get_string_default "name" "" group
-                           = group_name)
-                      (groups_of provider)
-                  in
-                  let common_endpoints =
-                    match group_models with
-                    | [] -> []
-                    | first :: rest ->
-                        List.fold_left
-                          (fun acc model ->
-                            List.filter
-                              (fun endpoint ->
-                                List.mem endpoint
-                                  (get_strings
-                                     "supported_endpoint_types"
-                                     model))
-                              acc)
-                          (get_strings "supported_endpoint_types"
-                             first)
-                          rest
-                  in
-                  let fresh =
-                    default_group ~name:group_name
-                      ~protocol:
-                        (protocol_of
-                           (if common_endpoints = [] then endpoints
-                            else common_endpoints))
-                      ~keys:[]
-                    |> set_field "responseProtocolMode"
-                         (Json.String
-                            (if
-                               common_endpoints = []
-                               && group_models <> []
-                             then "model_auto"
-                             else "fixed"))
-                    |> set_field "groupRatio" (num_float ratio)
-                    |> set_field "priority" (num_int (index + 1))
-                    |> set_field "models"
-                         (strings_json
-                            (List.filter_map
-                               (fun model ->
-                                 get_string "model_name" model)
-                               group_models))
-                    |> set_field "supportedEndpointTypes"
-                         (strings_json endpoints)
-                    |> set_field "catalogGroupName"
-                         (Json.String group_name)
-                    |> set_field "catalogManaged" (Json.Bool true)
-                    |> set_field "autoBan" (Json.Bool true)
-                    |> set_field "remark"
-                         (Json.String
-                            (match
-                               List.assoc_opt group_name usable
-                             with
-                             | Some (Json.String text) -> text
-                             | _ -> group_name))
-                  in
-                  match existing with
-                  | None -> fresh
-                  | Some existing ->
-                      (* preserve user-owned fields *)
-                      List.fold_left
-                        (fun acc field ->
-                          match get field existing with
-                          | Some value -> set_field field value acc
-                          | None -> acc)
-                        (set_field "id"
-                           (Json.String (group_id existing))
-                           fresh)
-                        [
-                          "status";
-                          "quotaUsd";
-                          "usedQuotaUsd";
-                          "priority";
-                          "weight";
-                          "keyMode";
-                          "keys";
-                          "credentialMode";
-                          "endpointPathOverride";
-                          "modelMapping";
-                          "advancedModelMapping";
-                          "statusCodeMapping";
-                          "tag";
-                          "requestLimit";
-                          "requestIntervalSeconds";
-                          "contextWindow";
-                          "enableFallback";
-                          "fallbackChannelId";
-                          "fallbackGroupName";
-                          "enableTieredContext";
-                          "tieredContextRatios";
-                          "baseUrl";
-                        ])
-                group_names
-            in
-            let kept =
-              List.filter
-                (fun group ->
-                  get_bool "catalogManaged" group <> Some true
-                  && not
-                       (List.exists
-                          (fun imported_group ->
-                            group_id imported_group
-                            = group_id group)
-                          imported))
-                (groups_of provider)
-            in
-            let provider =
-              provider
-              |> set_field "groups"
-                   (Json.Array (kept @ imported))
-              |> set_field "capabilityCatalogUrl"
-                   (Json.String url)
-              |> set_field "updatedAt" (num_int (now_ms ()))
-            in
-            let store = replace_provider store provider in
-            save_store store;
-            let* _entries, warnings = sync store in
-            Ok
-              ((Printf.sprintf
-                  "cxu: catalog %s -> %d model groups, %d models \
-                   (%s)"
-                  (provider_id provider)
-                  (List.length imported) (List.length models)
-                  (String.concat ", " group_names))
-              :: warnings)
+            (match raw_models with
+             | None ->
+                 Error "Capability catalog is missing data[]"
+             | Some raw_models ->
+                 let seen = ref [] in
+                 let models =
+                   List.filter_map
+                     (fun model ->
+                       match get_string "model_name" model with
+                       | None ->
+                           warn
+                             "Skipped model because model_name \
+                              is missing.";
+                           None
+                       | Some name when List.mem name !seen ->
+                           warn
+                             ("Skipped duplicate model_name "
+                              ^ name ^ ".");
+                           None
+                       | Some name ->
+                           seen := name :: !seen;
+                           let endpoints =
+                             get_strings
+                               "supported_endpoint_types" model
+                             |> List.map canonical_endpoint
+                             |> dedup_strings
+                           in
+                           Some
+                             (model
+                              |> set_field
+                                   "supported_endpoint_types"
+                                   (strings_json endpoints)
+                              |> set_field "enable_groups"
+                                   (strings_json
+                                      (dedup_strings
+                                         (get_strings
+                                            "enable_groups" model)))
+                              |> set_field "quota_type"
+                                   (num_int
+                                      (if
+                                         get_int "quota_type" model
+                                         = Some 1
+                                       then 1
+                                       else 0))))
+                     raw_models
+                 in
+                 if models = [] then
+                   Error
+                     "Capability catalog contains no valid models"
+                 else
+                   let number_fields field =
+                     match get field catalog with
+                     | Some (Json.Object fields) ->
+                         List.filter_map
+                           (fun (name, value) ->
+                             match value with
+                             | Json.Number text -> (
+                                 match float_of_string_opt text with
+                                 | Some number ->
+                                     Some (name, number)
+                                 | None -> None)
+                             | _ -> None)
+                           fields
+                     | _ -> []
+                   in
+                   let group_ratio = ref (number_fields "group_ratio") in
+                   let usable =
+                     ref
+                       (match get "usable_group" catalog with
+                        | Some (Json.Object fields) ->
+                            List.filter_map
+                              (fun (name, value) ->
+                                match value with
+                                | Json.String text ->
+                                    Some (name, text)
+                                | _ -> None)
+                              fields
+                        | _ -> [])
+                   in
+                   let auto_groups =
+                     dedup_strings
+                       (get_strings "auto_groups" catalog)
+                   in
+                   let referenced =
+                     List.concat_map
+                       (fun model ->
+                         get_strings "enable_groups" model)
+                       models
+                     |> dedup_strings
+                   in
+                   List.iter
+                     (fun name ->
+                       if not (List.mem_assoc name !usable) then begin
+                         usable := (name, name) :: !usable;
+                         warn
+                           ("Group " ^ name
+                            ^ " is referenced by a model but \
+                               missing from usable_group.")
+                       end;
+                       if not (List.mem_assoc name !group_ratio)
+                       then begin
+                         group_ratio := (name, 1.0) :: !group_ratio;
+                         warn
+                           ("Group " ^ name
+                            ^ " is missing group_ratio; \
+                               defaulted to 1.")
+                       end)
+                     referenced;
+                   let group_names =
+                     dedup_strings
+                       (List.map fst !usable
+                        @ List.map fst !group_ratio @ auto_groups
+                        @ referenced)
+                   in
+                   List.iter
+                     (fun name ->
+                       if not (List.mem_assoc name !usable) then
+                         usable := (name, name) :: !usable;
+                       if not (List.mem_assoc name !group_ratio)
+                       then
+                         group_ratio := (name, 1.0) :: !group_ratio;
+                       if not (List.mem name referenced) then
+                         warn
+                           ("Group " ^ name
+                            ^ " has no model membership."))
+                     group_names;
+                   let vendors =
+                     match get "vendors" catalog with
+                     | Some (Json.Array items) -> items
+                     | _ ->
+                         warn "vendors is missing or is not an array.";
+                         []
+                   in
+                   let endpoints_obj =
+                     match get "supported_endpoint" catalog with
+                     | Some (Json.Object fields) -> fields
+                     | _ -> []
+                   in
+                   let normalized_catalog =
+                     Json.Object
+                       [
+                         ( "schema",
+                           Json.String
+                             "codex-react-ui.relay-catalog.v1" );
+                         ("success", Json.Bool true);
+                         ( "auto_groups",
+                           strings_json auto_groups );
+                         ("data", Json.Array models);
+                         ( "group_ratio",
+                           Json.Object
+                             (List.map
+                                (fun (name, ratio) ->
+                                  (name, num_float ratio))
+                                !group_ratio) );
+                         ( "usable_group",
+                           Json.Object
+                             (List.map
+                                (fun (name, text) ->
+                                  (name, Json.String text))
+                                !usable) );
+                         ( "supported_endpoint",
+                           Json.Object endpoints_obj );
+                         ("vendors", Json.Array vendors);
+                         ( "imported_at",
+                           num_int
+                             (Option.value
+                                (get_int "imported_at" catalog)
+                                ~default:(now_ms ())) );
+                         ( "source_hash",
+                           Json.String
+                             (match
+                                get_string "source_hash" catalog
+                              with
+                              | Some hash -> hash
+                              | None ->
+                                  Digest.to_hex
+                                    (Digest.string body)) );
+                         ( "warnings",
+                           strings_json
+                             (dedup_strings
+                                (List.rev !warnings)) );
+                       ]
+                   in
+                   (* deriveCatalogGroups *)
+                   let imported =
+                     List.mapi
+                       (fun index group_name ->
+                         let group_models =
+                           List.filter
+                             (fun model ->
+                               List.mem group_name
+                                 (get_strings "enable_groups"
+                                    model))
+                             models
+                         in
+                         let endpoints =
+                           List.concat_map
+                             (fun model ->
+                               get_strings
+                                 "supported_endpoint_types" model)
+                             group_models
+                           |> dedup_strings
+                         in
+                         let common =
+                           match group_models with
+                           | [] -> []
+                           | first :: rest ->
+                               List.fold_left
+                                 (fun acc model ->
+                                   List.filter
+                                     (fun endpoint ->
+                                       List.mem endpoint
+                                         (get_strings
+                                            "supported_endpoint_types"
+                                            model))
+                                     acc)
+                                 (get_strings
+                                    "supported_endpoint_types"
+                                    first)
+                                 rest
+                         in
+                         let common_protocols =
+                           preferred_protocols group_name common
+                         in
+                         let union_protocols =
+                           preferred_protocols group_name
+                             endpoints
+                         in
+                         let protocol =
+                           match
+                             common_protocols @ union_protocols
+                           with
+                           | first :: _ -> first
+                           | [] -> "openai-response"
+                         in
+                         let lower_name =
+                           String.lowercase_ascii group_name
+                         in
+                         let image_group =
+                           contains_sub lower_name "image"
+                           || contains_sub lower_name "banana"
+                           || contains_sub lower_name "video"
+                           || (group_models <> []
+                               && List.for_all
+                                    (fun model ->
+                                      get_int "quota_type" model
+                                      = Some 1
+                                      && List.exists
+                                           (fun endpoint ->
+                                             List.mem endpoint
+                                               (get_strings
+                                                  "supported_endpoint_types"
+                                                  model))
+                                           [
+                                             "image-generation";
+                                             "image-edits";
+                                             "videos";
+                                           ])
+                                    group_models)
+                         in
+                         let generation =
+                           List.mem "image-generation" endpoints
+                           || List.mem lower_name
+                                [ "gpt-image"; "gpt-image-adobe";
+                                  "gpt-azure" ]
+                         in
+                         let edits =
+                           List.mem "image-edits" endpoints
+                           || List.mem lower_name
+                                [ "gpt-image"; "gpt-image-adobe";
+                                  "gpt-azure" ]
+                         in
+                         let image_config =
+                           if not (generation || edits) then None
+                           else
+                             let default_model =
+                               if
+                                 List.mem lower_name
+                                   [ "gpt-image";
+                                     "gpt-image-adobe" ]
+                               then "gpt-image-2-count"
+                               else if lower_name = "gpt-azure"
+                               then "gpt-image-2"
+                               else
+                                 Option.value
+                                   (List.find_map
+                                      (fun model ->
+                                        if
+                                          List.mem
+                                            "image-generation"
+                                            (get_strings
+                                               "supported_endpoint_types"
+                                               model)
+                                        then
+                                          get_string "model_name"
+                                            model
+                                        else None)
+                                      group_models)
+                                   ~default:""
+                             in
+                             Some
+                               (Json.Object
+                                  ([
+                                     ( "generations",
+                                       Json.Bool generation );
+                                     ("edits", Json.Bool edits);
+                                     ( "defaultModel",
+                                       Json.String default_model );
+                                     ( "protocols",
+                                       strings_json
+                                         ((if generation then
+                                             [ "openaiImages" ]
+                                           else [])
+                                          @
+                                          if edits then
+                                            [ "openaiImageEdits" ]
+                                          else []) );
+                                     ( "defaultProtocol",
+                                       Json.String
+                                         (if generation then
+                                            "openaiImages"
+                                          else "openaiImageEdits") );
+                                   ]
+                                  @
+                                  if lower_name = "gpt-image"
+                                  then
+                                    [
+                                      ( "billing",
+                                        Json.Object
+                                          [
+                                            ( "mode",
+                                              Json.String
+                                                "per_image" );
+                                            ( "usdPerImage",
+                                              num_float 0.08 );
+                                            ( "currency",
+                                              Json.String "USD" );
+                                          ] );
+                                    ]
+                                  else if
+                                    lower_name = "gpt-image-adobe"
+                                  then
+                                    [
+                                      ( "billing",
+                                        Json.Object
+                                          [
+                                            ( "mode",
+                                              Json.String
+                                                "per_image" );
+                                            ( "usdPerImage",
+                                              num_float 0.12 );
+                                            ( "currency",
+                                              Json.String "USD" );
+                                          ] );
+                                    ]
+                                  else if lower_name = "gpt-azure"
+                                  then
+                                    [
+                                      ( "billing",
+                                        Json.Object
+                                          [
+                                            ( "mode",
+                                              Json.String
+                                                "token_multiplier" );
+                                            ( "multiplier",
+                                              num_float 1.2 );
+                                            ( "currency",
+                                              Json.String "USD" );
+                                          ] );
+                                      ( "availability",
+                                        Json.String "constrained" );
+                                    ]
+                                  else []))
+                         in
+                         let has_text =
+                           List.exists
+                             (fun model ->
+                               List.exists
+                                 (fun endpoint ->
+                                   List.mem endpoint protocols)
+                                 (get_strings
+                                    "supported_endpoint_types"
+                                    model))
+                             group_models
+                         in
+                         let ratio =
+                           Option.value
+                             (List.assoc_opt group_name
+                                !group_ratio)
+                             ~default:1.0
+                         in
+                         let fresh =
+                           default_group ~name:group_name
+                             ~protocol ~keys:[]
+                           |> set_field "id"
+                                (Json.String
+                                   ("catalog:" ^ group_name))
+                           |> set_field "kind"
+                                (Json.String
+                                   (if image_group then "image"
+                                    else "text"))
+                           |> set_field "capabilities"
+                                (Json.Object
+                                   [
+                                     ( "text",
+                                       Json.Bool
+                                         (if image_group then
+                                            false
+                                          else
+                                            has_text
+                                            || not image_group) );
+                                     ( "imageGeneration",
+                                       Json.Bool
+                                         (generation
+                                          || image_group) );
+                                     ( "imageEdits",
+                                       Json.Bool
+                                         (edits || image_group) );
+                                   ])
+                           |> set_field "responseProtocolMode"
+                                (Json.String
+                                   (if
+                                      common_protocols <> []
+                                      || group_models = []
+                                    then "fixed"
+                                    else "model_auto"))
+                           |> set_field "groupRatio"
+                                (num_float ratio)
+                           |> set_field "priority"
+                                (num_int (index + 1))
+                           |> set_field "models"
+                                (strings_json
+                                   (List.filter_map
+                                      (fun model ->
+                                        get_string "model_name"
+                                          model)
+                                      group_models))
+                           |> set_field "supportedEndpointTypes"
+                                (strings_json endpoints)
+                           |> set_field "catalogGroupName"
+                                (Json.String group_name)
+                           |> set_field "catalogManaged"
+                                (Json.Bool true)
+                           |> set_field "credentialMode"
+                                (Json.String "provider")
+                           |> set_field "autoBan" (Json.Bool true)
+                           |> set_field "remark"
+                                (Json.String
+                                   (Option.value
+                                      (List.assoc_opt group_name
+                                         !usable)
+                                      ~default:group_name))
+                         in
+                         let fresh =
+                           match image_config with
+                           | Some config ->
+                               set_field "image" config fresh
+                           | None -> fresh
+                         in
+                         let existing =
+                           List.find_opt
+                             (fun group ->
+                               get_string "catalogGroupName"
+                                 group
+                               = Some group_name
+                               || get_string_default "name" ""
+                                    group
+                                  = group_name)
+                             (groups_of provider)
+                         in
+                         match existing with
+                         | None -> fresh
+                         | Some existing ->
+                             List.fold_left
+                               (fun acc field ->
+                                 match get field existing with
+                                 | Some value ->
+                                     set_field field value acc
+                                 | None -> acc)
+                               (set_field "id"
+                                  (Json.String
+                                     (group_id existing))
+                                  fresh)
+                               [
+                                 "status"; "quotaUsd";
+                                 "usedQuotaUsd"; "priority";
+                                 "weight"; "keyMode"; "keys";
+                                 "credentialMode";
+                                 "endpointPathOverride";
+                                 "modelMapping";
+                                 "advancedModelMapping";
+                                 "statusCodeMapping"; "tag";
+                                 "requestLimit";
+                                 "requestIntervalSeconds";
+                                 "contextWindow";
+                                 "enableFallback";
+                                 "fallbackChannelId";
+                                 "fallbackGroupName";
+                                 "enableTieredContext";
+                                 "tieredContextRatios"; "baseUrl";
+                                 "authType";
+                               ])
+                       group_names
+                   in
+                   let existing_groups = groups_of provider in
+                   let incoming_names = group_names in
+                   let add_count =
+                     List.length
+                       (List.filter
+                          (fun name ->
+                            not
+                              (List.exists
+                                 (fun group ->
+                                   get_string
+                                     "catalogGroupName" group
+                                   = Some name
+                                   || get_string_default "name"
+                                        "" group
+                                      = name)
+                                 existing_groups))
+                          incoming_names)
+                   in
+                   let remove_count =
+                     List.length
+                       (List.filter
+                          (fun group ->
+                            get_bool "catalogManaged" group
+                            = Some true
+                            && not
+                                 (List.mem
+                                    (Option.value
+                                       (get_string
+                                          "catalogGroupName" group)
+                                       ~default:
+                                         (get_string_default
+                                            "name" "" group))
+                                    incoming_names))
+                          existing_groups)
+                   in
+                   let update_count =
+                     List.length incoming_names - add_count
+                   in
+                   if preview then
+                     Ok
+                       ([
+                         Printf.sprintf
+                           "cxu catalog preview %s: %d models, \
+                            %d groups, %d vendors, %d endpoints; \
+                            add %d update %d remove %d unchanged \
+                            0 (%s)"
+                           (provider_id provider)
+                           (List.length models)
+                           (List.length imported)
+                           (List.length vendors)
+                           (List.length endpoints_obj) add_count
+                           update_count remove_count
+                           (String.concat ", " group_names);
+                       ]
+                       @ List.map
+                           (fun warning -> "warning: " ^ warning)
+                           (dedup_strings (List.rev !warnings)))
+                   else
+                     let kept =
+                       List.filter
+                         (fun group ->
+                           let name =
+                             Option.value
+                               (get_string "catalogGroupName"
+                                  group)
+                               ~default:
+                                 (get_string_default "name" ""
+                                    group)
+                           in
+                           if List.mem name incoming_names then
+                             false
+                           else if
+                             mode = "replace"
+                             && get_bool "catalogManaged" group
+                                = Some true
+                           then false
+                           else true)
+                         existing_groups
+                     in
+                     let provider =
+                       provider
+                       |> set_field "groups"
+                            (Json.Array (kept @ imported))
+                       |> set_field "capabilityCatalog"
+                            normalized_catalog
+                       |> set_field "capabilityCatalogUrl"
+                            (Json.String url)
+                       |> set_field "updatedAt"
+                            (num_int (now_ms ()))
+                     in
+                     let store = replace_provider store provider in
+                     save_store store;
+                     let* _entries, sync_warnings = sync store in
+                     Ok
+                       ((Printf.sprintf
+                           "cxu: catalog %s -> %d model groups, \
+                            %d models, %d vendors, %d endpoints \
+                            (%s, %s)"
+                           (provider_id provider)
+                           (List.length imported)
+                           (List.length models)
+                           (List.length vendors)
+                           (List.length endpoints_obj) mode
+                           (String.concat ", " group_names))
+                        :: List.map
+                             (fun warning ->
+                               "warning: " ^ warning)
+                             (dedup_strings (List.rev !warnings))
+                        @ sync_warnings))
     | "cxu-blacklist",
       provider_name :: group_name :: "check" :: command_parts ->
         let* provider = require_provider store provider_name in
