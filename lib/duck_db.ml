@@ -569,6 +569,27 @@
    reports the prefix-reused segment bytes.  No format
    change.  See docs/DUCK-DB.md phase 142.
 
+   Phase 143: incremental compaction, eighth substep.
+   An append-only table's indexes no longer rebuild
+   whole: old index blocks entirely before the first
+   appended key's insertion point splice verbatim into
+   the new payload (prefix row offsets never move, so
+   they are already byte-identical to the canonical
+   rebuild's blocks), and only the remaining old
+   entries are decoded and merge-sorted with the
+   appended entries and re-encoded, in the same
+   'P'/'U' form, so the payload is byte-identical to
+   the canonical rebuild.  The old frame is located
+   through the base directory (a live insert may have
+   cleared [ki_snap]) and verified before use, so a
+   corrupt old index fails the compaction instead of
+   being masked; any doubt (mode would change, no
+   whole block before the insertion point, tail entry
+   over the packed bound) rebuilds canonical.
+   [last_compaction_stats] reports the spliced block
+   bytes.  No format change.  See docs/DUCK-DB.md
+   phase 143.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -896,7 +917,13 @@ type change = {
    bytes that are prefix segment frames of tables that
    only grew by appends since the base snapshot (their
    indexes are rebuilt, so they do not count in
-   [cs_reused_tables]); 0 when no table qualified. *)
+   [cs_reused_tables]); 0 when no table qualified.
+   Phase 143: [cs_index_merged_bytes] is the old index
+   block bytes copied verbatim into the rebuilt index
+   payloads of such append-only tables (the index frame
+   is still rewritten whole at its new offset, so these
+   bytes stay inside [cs_rebuilt_bytes], not
+   [cs_reused_bytes]); 0 when no index merged. *)
 type compaction_stats = {
   cs_reused_tables : int;
   cs_reused_bytes : int;
@@ -906,6 +933,7 @@ type compaction_stats = {
   cs_verify_skipped_bytes : int;
   cs_hole_punched_bytes : int;
   cs_partial_reused_bytes : int;
+  cs_index_merged_bytes : int;
 }
 
 type db = {
@@ -17130,6 +17158,422 @@ let record_verified_base db path =
            else None)
      with Unix.Unix_error _ -> None)
 
+(* Phase 143: index incremental merge for an append-only
+   (phase 142 prefix-reuse) table.  The old index blocks
+   entirely before the first appended key's insertion
+   point are already byte-identical to the corresponding
+   blocks of the canonical rebuild -- prefix row offsets
+   never move, and a block's encoding depends only on
+   its own entries -- so they splice verbatim into the
+   new payload; the remaining old entries are decoded
+   (covering metadata carried as its raw encoded bytes)
+   and merge-sorted with the appended entries (old
+   before appended on equal keys: appended sequence
+   numbers are all larger), then re-encoded in the same
+   'P'/'U' form.  The result is byte-identical to
+   [build_index_payload] over all rows; only the sort
+   and re-encode of the spliced blocks is saved.  Any
+   doubt returns [None] and the caller rebuilds
+   canonical: old payload not 'P'/'U', the mode would
+   change under the canonical decision (packed table
+   with a 'U' index may now fit 'P', unpacked with a
+   'P' index), entry count or block shape not the
+   canonical grouping, no whole block before the
+   insertion point, a tail entry over the packed u8
+   bound, or a tail 'U' block over the u16 offset
+   bound.  The caller verifies the old frame's checksum
+   before calling, so a corrupt old index fails the
+   compaction instead of being masked by the rebuild,
+   exactly like a corrupt prefix segment (phase 142).
+   Returns the payload and the spliced block bytes. *)
+exception Merge_fallback
+
+type merge_entry = {
+  me_key : cell;
+  me_offset : int;
+  me_len : int;
+  me_checksum : int64; (* 'U' only; 0 in 'P' *)
+  me_meta : string; (* raw compact metadata bytes *)
+}
+
+let merge_index_payload ki col n_cols tp old_payload base_rows =
+  try
+    let n = Array.length tp.tp_rows in
+    let mode = if old_payload = "" then '\000' else old_payload.[0] in
+    if
+      base_rows <= 0 || base_rows >= n
+      || (mode <> 'P' && mode <> 'U')
+      || (mode = 'P') <> tp.tp_packed
+      || Array.length tp.tp_span_offsets <> n
+      || Array.length tp.tp_span_lens <> n
+      || (mode = 'U' && Bytes.length tp.tp_span_checksums <> 8 * n)
+    then raise Merge_fallback;
+    let si, blocks_start =
+      try parse_sorted_header old_payload ki (String.length old_payload)
+      with Corrupt _ -> raise Merge_fallback
+    in
+    let old_blocks = si.si_blocks in
+    let n_old_blocks = Array.length old_blocks in
+    if
+      si.si_n <> base_rows
+      || si.si_meta_cols <> n_cols - 1
+      || si.si_packed <> (mode = 'P')
+      || n_old_blocks
+         <> (base_rows + index_block_entries - 1)
+            / index_block_entries
+    then raise Merge_fallback;
+    (* canonical block layout: contiguous from
+       [blocks_start] to the payload end, full blocks of
+       [index_block_entries] except the last *)
+    let expect_offset = ref blocks_start in
+    Array.iteri
+      (fun b blk ->
+        let count =
+          if b < n_old_blocks - 1 then index_block_entries
+          else base_rows - (b * index_block_entries)
+        in
+        if
+          blk.blk_offset <> !expect_offset
+          || blk.blk_len < 4
+          || u32_of_string old_payload blk.blk_offset <> count
+        then raise Merge_fallback;
+        expect_offset := blk.blk_offset + blk.blk_len)
+      old_blocks;
+    if !expect_offset <> String.length old_payload then
+      raise Merge_fallback;
+    (* appended entries in canonical (key, seq) order *)
+    let appended =
+      Array.init (n - base_rows) (fun k ->
+          let seq = base_rows + k in
+          let row = tp.tp_rows.(seq) in
+          let meta = Buffer.create 32 in
+          List.iteri
+            (fun j cell ->
+              if j <> col then put_cell_meta_compact meta cell)
+            row;
+          ( seq,
+            { me_key = List.nth row col;
+              me_offset = tp.tp_span_offsets.(seq);
+              me_len = tp.tp_span_lens.(seq);
+              me_checksum =
+                (if mode = 'U' then
+                   Bytes.get_int64_be tp.tp_span_checksums (8 * seq)
+                 else 0L);
+              me_meta = Buffer.contents meta } ))
+    in
+    Array.sort
+      (fun (sa, a) (sb, b) ->
+        let c = compare_cell a.me_key b.me_key in
+        if c <> 0 then c else compare sa sb)
+      appended;
+    let appended = Array.map snd appended in
+    (* whole old blocks whose last key the first appended
+       key cannot reach (equal old keys sort before
+       appended ones) splice verbatim *)
+    let first_key = appended.(0).me_key in
+    let full_blocks = base_rows / index_block_entries in
+    let copy_blocks = ref 0 in
+    while
+      !copy_blocks < full_blocks
+      && compare_cell old_blocks.(!copy_blocks).blk_last first_key
+         <= 0
+    do
+      incr copy_blocks
+    done;
+    let copy_blocks = !copy_blocks in
+    if copy_blocks = 0 then raise Merge_fallback;
+    (* decode the remaining old entries *)
+    let suffix = ref [] in
+    let prev_key = ref None in
+    for b = copy_blocks to n_old_blocks - 1 do
+      let blk = old_blocks.(b) in
+      let base = blk.blk_offset in
+      let limit = base + blk.blk_len in
+      let count = u32_of_string old_payload base in
+      let rels =
+        if mode = 'P' then begin
+          let rels = Array.make count 0 in
+          let pos = ref (4 + count) in
+          for k = 0 to count - 1 do
+            rels.(k) <- !pos;
+            pos := !pos + Char.code old_payload.[base + 4 + k]
+          done;
+          if !pos <> blk.blk_len then raise Merge_fallback;
+          rels
+        end
+        else
+          Array.init count (fun i ->
+              (Char.code old_payload.[base + 4 + (2 * i)] lsl 8)
+              lor Char.code old_payload.[base + 5 + (2 * i)])
+      in
+      let rel_of i = rels.(i) in
+      let prev_offset = ref 0 in
+      for i = 0 to count - 1 do
+        let rel = rel_of i in
+        let entry_end =
+          if i + 1 < count then base + rel_of (i + 1) else limit
+        in
+        let pos = base + rel in
+        if pos < base || pos >= entry_end || entry_end > limit then
+          raise Merge_fallback;
+        let cur = { data = old_payload; pos } in
+        let key =
+          try
+            if mode = 'P' && old_payload.[pos] = '\010' then begin
+              cur.pos <- pos + 1;
+              match blk.blk_first with
+              | Int base_key ->
+                  Int (Int64.add base_key (get_zigzag cur))
+              | _ -> raise Merge_fallback
+            end
+            else get_cell_compact cur
+          with Corrupt _ -> raise Merge_fallback
+        in
+        (match !prev_key with
+         | Some prev when compare_cell prev key > 0 ->
+             raise Merge_fallback
+         | _ -> ());
+        prev_key := Some key;
+        let p = cur.pos in
+        if p > entry_end then raise Merge_fallback;
+        let row_offset, p =
+          try
+            if i mod 16 = 0 then uvarint_at old_payload p entry_end
+            else begin
+              let d, p = zigzag_at old_payload p entry_end in
+              (!prev_offset + d, p)
+            end
+          with Corrupt _ -> raise Merge_fallback
+        in
+        prev_offset := row_offset;
+        let row_len, p =
+          try uvarint_at old_payload p entry_end
+          with Corrupt _ -> raise Merge_fallback
+        in
+        if row_offset < 0 || row_len < 1 then raise Merge_fallback;
+        let checksum, p =
+          if mode = 'U' then begin
+            if p + 8 > entry_end then raise Merge_fallback;
+            (String.get_int64_be old_payload p, p + 8)
+          end
+          else (0L, p)
+        in
+        suffix :=
+          { me_key = key;
+            me_offset = row_offset;
+            me_len = row_len;
+            me_checksum = checksum;
+            me_meta = String.sub old_payload p (entry_end - p) }
+          :: !suffix
+      done
+    done;
+    let suffix = Array.of_list (List.rev !suffix) in
+    if Array.length suffix <> base_rows - (copy_blocks * index_block_entries)
+    then raise Merge_fallback;
+    (* stable merge: old entries before appended on equal
+       keys, matching the canonical (key, seq) order *)
+    let tail =
+      Array.make (Array.length suffix + Array.length appended)
+        appended.(0)
+    in
+    let i = ref 0 and j = ref 0 and k = ref 0 in
+    while !k < Array.length tail do
+      if
+        !j >= Array.length appended
+        || (!i < Array.length suffix
+            && compare_cell suffix.(!i).me_key appended.(!j).me_key
+               <= 0)
+      then begin
+        tail.(!k) <- suffix.(!i);
+        incr i
+      end
+      else begin
+        tail.(!k) <- appended.(!j);
+        incr j
+      end;
+      incr k
+    done;
+    let n_tail = Array.length tail in
+    let n_tail_blocks =
+      (n_tail + index_block_entries - 1) / index_block_entries
+    in
+    let n_blocks = copy_blocks + n_tail_blocks in
+    (* exact tail entry lengths, canonical form *)
+    let entry_len b i e =
+      let start = b * index_block_entries in
+      let base_key = tail.(start).me_key in
+      let key_len =
+        if mode = 'P' then
+          match (base_key, e.me_key) with
+          | Int base_v, Int cur ->
+              1 + zigzag_len64 (Int64.sub cur base_v)
+          | _ -> cell_compact_size e.me_key
+        else cell_compact_size e.me_key
+      in
+      let offset_len =
+        if i mod 16 = 0 then uvarint_len e.me_offset
+        else
+          zigzag_len64
+            (Int64.of_int (e.me_offset - tail.(start + i - 1).me_offset))
+      in
+      key_len + offset_len + uvarint_len e.me_len
+      + (if mode = 'U' then 8 else 0)
+      + String.length e.me_meta
+    in
+    let tail_lengths = Array.make n_tail 0 in
+    let tail_block_lens =
+      Array.init n_tail_blocks (fun b ->
+          let start = b * index_block_entries in
+          let count = min index_block_entries (n_tail - start) in
+          let entries = ref 0 in
+          for i = 0 to count - 1 do
+            let len = entry_len b i tail.(start + i) in
+            if mode = 'P' && len > 255 then raise Merge_fallback;
+            tail_lengths.(start + i) <- len;
+            entries := !entries + len
+          done;
+          let block_len =
+            4 + ((if mode = 'P' then 1 else 2) * count) + !entries
+          in
+          if mode = 'U' && block_len >= 65536 then
+            raise Merge_fallback;
+          block_len)
+    in
+    let copied_bytes =
+      let acc = ref 0 in
+      for b = 0 to copy_blocks - 1 do
+        acc := !acc + old_blocks.(b).blk_len
+      done;
+      !acc
+    in
+    let dir_len =
+      let acc = ref 0 in
+      for b = 0 to copy_blocks - 1 do
+        acc :=
+          !acc + cell_compact_size old_blocks.(b).blk_first
+          + cell_compact_size old_blocks.(b).blk_last + 16
+      done;
+      for b = 0 to n_tail_blocks - 1 do
+        let start = b * index_block_entries in
+        let count = min index_block_entries (n_tail - start) in
+        acc :=
+          !acc + cell_compact_size tail.(start).me_key
+          + cell_compact_size tail.(start + count - 1).me_key + 16
+      done;
+      !acc
+    in
+    let header = Buffer.create 128 in
+    Buffer.add_char header mode;
+    put_str header ki.ki_table;
+    put_str header ki.ki_column;
+    put_u32 header n;
+    put_u32 header index_block_entries;
+    put_u32 header n_blocks;
+    put_u32 header dir_len;
+    put_u32 header (n_cols - 1);
+    let header_prefix = Buffer.contents header in
+    let header_len = String.length header_prefix in
+    let new_blocks_start = header_len + 16 + dir_len in
+    let total =
+      new_blocks_start + copied_bytes
+      + Array.fold_left ( + ) 0 tail_block_lens
+    in
+    let buf = Bytes.create total in
+    Bytes.blit_string header_prefix 0 buf 0 header_len;
+    let block_offsets = Array.make n_blocks 0 in
+    let block_lens = Array.make n_blocks 0 in
+    let block_pos = ref new_blocks_start in
+    for b = 0 to copy_blocks - 1 do
+      let blk = old_blocks.(b) in
+      block_offsets.(b) <- !block_pos;
+      block_lens.(b) <- blk.blk_len;
+      Bytes.blit_string old_payload blk.blk_offset buf !block_pos
+        blk.blk_len;
+      block_pos := !block_pos + blk.blk_len
+    done;
+    for b = 0 to n_tail_blocks - 1 do
+      let start = b * index_block_entries in
+      let count = min index_block_entries (n_tail - start) in
+      let base = !block_pos in
+      block_offsets.(copy_blocks + b) <- base;
+      block_lens.(copy_blocks + b) <- tail_block_lens.(b);
+      Bytes.set_int32_be buf base (Int32.of_int count);
+      let header_bytes = 4 + ((if mode = 'P' then 1 else 2) * count) in
+      let rel = ref header_bytes in
+      for i = 0 to count - 1 do
+        let len = tail_lengths.(start + i) in
+        if mode = 'P' then
+          Bytes.set buf (base + 4 + i) (Char.chr len)
+        else
+          Bytes.set_uint16_be buf (base + 4 + (2 * i)) !rel;
+        rel := !rel + len
+      done;
+      let base_key = tail.(start).me_key in
+      let prev_offset = ref 0 in
+      let pos = ref (base + header_bytes) in
+      for i = 0 to count - 1 do
+        let e = tail.(start + i) in
+        let entry_start = !pos in
+        (if mode = 'P' then
+           match (base_key, e.me_key) with
+           | Int base_v, Int cur ->
+               Bytes.set buf !pos '\010';
+               pos :=
+                 write_zigzag_bytes buf (!pos + 1)
+                   (Int64.sub cur base_v)
+           | _ -> pos := write_cell_compact_bytes buf !pos e.me_key
+         else pos := write_cell_compact_bytes buf !pos e.me_key);
+        if i mod 16 = 0 then
+          pos := write_uvarint_bytes buf !pos e.me_offset
+        else
+          pos :=
+            write_zigzag_bytes buf !pos
+              (Int64.of_int (e.me_offset - !prev_offset));
+        prev_offset := e.me_offset;
+        pos := write_uvarint_bytes buf !pos e.me_len;
+        if mode = 'U' then begin
+          Bytes.set_int64_be buf !pos e.me_checksum;
+          pos := !pos + 8
+        end;
+        Bytes.blit_string e.me_meta 0 buf !pos
+          (String.length e.me_meta);
+        pos := !pos + String.length e.me_meta;
+        assert (!pos - entry_start = tail_lengths.(start + i))
+      done;
+      assert (!pos = base + tail_block_lens.(b));
+      block_pos := base + tail_block_lens.(b)
+    done;
+    assert (!block_pos = total);
+    let pos = ref (header_len + 16) in
+    for b = 0 to n_blocks - 1 do
+      let first_key, last_key =
+        if b < copy_blocks then
+          (old_blocks.(b).blk_first, old_blocks.(b).blk_last)
+        else begin
+          let start = (b - copy_blocks) * index_block_entries in
+          let count = min index_block_entries (n_tail - start) in
+          (tail.(start).me_key, tail.(start + count - 1).me_key)
+        end
+      in
+      pos := write_cell_compact_bytes buf !pos first_key;
+      pos := write_cell_compact_bytes buf !pos last_key;
+      Bytes.set_int32_be buf !pos (Int32.of_int block_offsets.(b));
+      Bytes.set_int32_be buf (!pos + 4) (Int32.of_int block_lens.(b));
+      if b < copy_blocks then
+        Bytes.blit_string old_blocks.(b).blk_checksum 0 buf (!pos + 8) 8
+      else
+        Bytes.set_int64_be buf (!pos + 8)
+          (lane64_sub_bytes buf block_offsets.(b) block_lens.(b));
+      pos := !pos + 16
+    done;
+    assert (!pos = new_blocks_start);
+    let dir_bytes = Bytes.sub_string buf (header_len + 16) dir_len in
+    Bytes.blit_string
+      (Digest.string (header_prefix ^ dir_bytes))
+      0 buf header_len 16;
+    Some (Bytes.unsafe_to_string buf, copied_bytes)
+  with Merge_fallback -> None
+
 (* Phase 136 reuse candidates for a snapshot rewrite of
    the base file itself: verify the file on disk is still
    the base this db loaded (inode, size, magic, header
@@ -17218,6 +17662,47 @@ let reuse_candidates db path =
             && len <= max_record_bytes
             && offset + 4 + len + 8 <= db.snapshot_len
           in
+          (* phase 143: the directory's index frames, so an
+             append-only table's old index can merge even
+             when a live insert already cleared [ki_snap]
+             (which must keep meaning "describes the
+             current table" for lookups).  A directory
+             that does not parse cleanly simply offers no
+             merge; reuse decisions are unchanged *)
+          let index_frames = Hashtbl.create 16 in
+          (try
+             let cur = { data = directory; pos = 1 + 8 } in
+             let n_tables = get_u32 cur in
+             for _ = 1 to n_tables do
+               ignore (get_str cur);
+               let n_cols = get_u32 cur in
+               for _ = 1 to n_cols do
+                 ignore (get_str cur)
+               done;
+               ignore (get_u32 cur);
+               let n_segments = get_u32 cur in
+               for _ = 1 to n_segments do
+                 ignore (get_u64 cur);
+                 ignore (get_u32 cur);
+                 ignore (get_u32 cur);
+                 let n_chunks = get_u32 cur in
+                 need cur (n_chunks * 8);
+                 cur.pos <- cur.pos + (n_chunks * 8)
+               done
+             done;
+             let n_indexes = get_u32 cur in
+             for _ = 1 to n_indexes do
+               let table = get_str cur in
+               let column = get_str cur in
+               let offset = get_u64 cur in
+               let len = get_u32 cur in
+               if frame_inside offset len then
+                 Hashtbl.replace index_frames (table, column)
+                   (offset, len)
+             done;
+             if cur.pos <> String.length directory then
+               Hashtbl.clear index_frames
+           with Corrupt _ -> Hashtbl.clear index_frames);
           let reuse t =
             let layout, append_only =
               match t.snap with
@@ -17309,7 +17794,7 @@ let reuse_candidates db path =
                 && fctime = st.Unix.st_ctime
             | None -> false
           in
-          Some (fd, old_dir_len, reuse, verify_skippable)
+          Some (fd, old_dir_len, reuse, verify_skippable, index_frames)
         with _ ->
           (match !fd_ref with
            | Some fd -> (try Unix.close fd with Unix.Unix_error _ -> ())
@@ -17326,7 +17811,7 @@ let save_snapshot db path =
   let reuse_ctx = reuse_candidates db path in
   let close_old () =
     match reuse_ctx with
-    | Some (fd, _, _, _) ->
+    | Some (fd, _, _, _, _) ->
         (try Unix.close fd with Unix.Unix_error _ -> ())
     | None -> ()
   in
@@ -17343,7 +17828,7 @@ let save_snapshot db path =
        fallback re-reserves slack *)
     let plan, dead_bytes =
       match reuse_ctx with
-      | Some (_, _old_dir_len, reuse, _) ->
+      | Some (_, _old_dir_len, reuse, _, _) ->
           let plan =
             snapshot_plan_gen db ~reuse
               ~preserve_from:(Some db.snapshot_len)
@@ -17396,6 +17881,9 @@ let save_snapshot db path =
        checksums of prefix segments; subtracted from
        the verify-skipped share *)
     let verify_read_bytes = ref 0 in
+    (* phase 143: old index block bytes spliced verbatim
+       into rebuilt index payloads of append-only tables *)
+    let index_merged_bytes = ref 0 in
     let hole_punched = ref 0 in
     let index_segments = ref [] in
     Fun.protect
@@ -17436,7 +17924,7 @@ let save_snapshot db path =
         kernel_copied :=
           preserving
           && (match reuse_ctx with
-              | Some (old_fd, _, _, _) ->
+              | Some (old_fd, _, _, _, _) ->
                   kernel_copy_snapshot old_fd fd db.snapshot_len
               | None -> false);
         if preserving && not !kernel_copied then
@@ -17465,7 +17953,7 @@ let save_snapshot db path =
           !kernel_copied
           &&
           match reuse_ctx with
-          | Some (_, _, _, skippable) -> skippable
+          | Some (_, _, _, skippable, _) -> skippable
           | None -> false
         in
         verify_skipped := skip_verify;
@@ -17485,7 +17973,7 @@ let save_snapshot db path =
                 !verify_read_bytes + 4 + len + 8;
             let old_fd =
               match reuse_ctx with
-              | Some (old_fd, _, _, _) -> old_fd
+              | Some (old_fd, _, _, _, _) -> old_fd
               | None -> assert false
             in
             let raw =
@@ -17575,20 +18063,74 @@ let save_snapshot db path =
                   index_segments := (ki, (offset, len)) :: !index_segments;
                   (offset, len)
               | None ->
-              let rows =
-                match !rows_cache with
-                | Some (cached_tp, rows) when cached_tp == tp ->
-                    rows
-                | _ ->
-                    let rows =
-                      Array.map Array.of_list tp.tp_rows
-                    in
-                    rows_cache := Some (tp, rows);
-                    rows
+              let n_cols = List.length tp.tp_table.columns in
+              (* phase 143: an append-only table's index
+                 merges from its old frame (directory
+                 entry, since a live insert may have
+                 cleared [ki_snap]) when the splice is
+                 provably byte-identical to the canonical
+                 rebuild; the old frame is verified first,
+                 so corruption fails here instead of being
+                 masked.  The read is not charged against
+                 the verify-skipped share: the index frame
+                 is rebuilt bytes, not reused bytes *)
+              let merged =
+                if tp.tp_prefix_reuse = [||] then None
+                else
+                  match reuse_ctx with
+                  | Some (old_fd, _, _, _, index_frames) -> (
+                      match
+                        Hashtbl.find_opt index_frames
+                          (ki.ki_table, ki.ki_column)
+                      with
+                      | None -> None
+                      | Some (old_offset, old_len) ->
+                          let raw =
+                            try
+                              verify_frame_at old_fd old_offset
+                                old_len
+                            with
+                            | Corrupt msg ->
+                                raise
+                                  (Classified_error
+                                     (classified Corrupt_file
+                                        ("corrupt db file: " ^ msg)))
+                            | Unix.Unix_error (e, _, _) ->
+                                raise
+                                  (Classified_error
+                                     (classified Io_error
+                                        ("load: "
+                                        ^ Unix.error_message e)))
+                          in
+                          let base_rows =
+                            Array.fold_left
+                              (fun acc seg -> acc + seg.seg_rows)
+                              0 tp.tp_prefix_reuse
+                          in
+                          merge_index_payload ki col n_cols tp
+                            (String.sub raw 4 old_len) base_rows)
+                  | None -> None
               in
               let payload =
-                build_index_payload ~packed_allowed:tp.tp_packed
-                  ki col (List.length tp.tp_table.columns) rows tp
+                match merged with
+                | Some (payload, spliced) ->
+                    index_merged_bytes :=
+                      !index_merged_bytes + spliced;
+                    payload
+                | None ->
+                    let rows =
+                      match !rows_cache with
+                      | Some (cached_tp, rows) when cached_tp == tp ->
+                          rows
+                      | _ ->
+                          let rows =
+                            Array.map Array.of_list tp.tp_rows
+                          in
+                          rows_cache := Some (tp, rows);
+                          rows
+                    in
+                    build_index_payload ~packed_allowed:tp.tp_packed
+                      ki col n_cols rows tp
               in
               let offset = !pos in
               write_frame payload;
@@ -17746,7 +18288,8 @@ let save_snapshot db path =
                plan.pl_reused_bytes - !verify_read_bytes
              else 0);
           cs_hole_punched_bytes = !hole_punched;
-          cs_partial_reused_bytes = plan.pl_partial_reused_bytes
+          cs_partial_reused_bytes = plan.pl_partial_reused_bytes;
+          cs_index_merged_bytes = !index_merged_bytes
         };
     (* phase 140: every frame in the new snapshot was
        freshly built, verified while reusing, or carried

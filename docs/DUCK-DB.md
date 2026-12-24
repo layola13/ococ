@@ -13911,3 +13911,123 @@ append 修前整轮全量（reused=0）。append 后
   复用），无格式变化。候选尾巴余：格式级
   段共享（双目录槽，DUCKDB8 级变更）、变更
   表索引增量合并与合并门槛项。
+
+## 第一百四十三阶段（2026-12-25，增量压实第八子步：变更表索引增量合并）
+
+选题理由：phase142 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）、目录 chunk 表整帧重写（目录本身小、
+边际低）与合并门槛项（真实 opencode.db 本机
+为空壳不可做、FTS 无真实语料、断电不可真断、
+全量 runtest 9 个上游错误归 main）。phase142
+诚实界点名的索引增量合并边际最高且可无格式
+变更闭合：append-only 表的索引仍整表重排序
+重编码，而新键够不到的旧索引块与 canonical
+重建的对应块逐字相同（前缀行偏移不动、块
+编码只依赖块内条目）。本阶段无格式变更
+（DUCKDB7），只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 三表（big 4000 行、mid 3000、small 10，
+均带 id 索引，mid 索引五满块 512 条+440 条
+尾块）。往 mid append 10 行压实：修前 partial
+617,923B、rebuilt 144,775B、dead 44,678B，
+mid 索引 3010 条全量重排序重编码，index_merged
+无此口径（恒 0 桩）。append 后把盘上 mid 索引
+帧改坏一字节，修前凭内存行静默重写成功、损坏
+被掩盖。新测试修前 14/23，红处全是合并未发生
+与损坏掩盖，正确性不变量全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- 前缀复用表的索引改走增量合并：旧索引帧由
+  基础目录条目定位（live insert 已清 ki_snap，
+  其「描述当前表」语义不动），先整帧校验——
+  损坏即压实失败、文件与 journal 不动，同
+  phase142 前缀段口径。目录解析失败只失去
+  合并机会，复用判定不变。
+- 拼接：末键 ≤ 首个 appended 键的整旧块逐字
+  拷入新 payload（等键旧条目序在 appended
+  之前，与 canonical (key, seq) 序一致）；其余
+  旧条目解码（covering metadata 带原始编码
+  字节、'U' 带逐行 checksum）与 appended 条目
+  稳定归并后同形（'P'/'U'）重编码。产物与
+  canonical 整表重建逐字相同：同 fixture 修后
+  rebuilt/dead 与修前逐字同数（144,775/
+  44,678B），文件形状、消息、sqlite 路径不变。
+- 任一存疑回 canonical 整表重建：旧索引非
+  'P'/'U'、模式与 canonical 决策不一致
+  （packed 表 'U' 索引可能已能进 'P'、unpacked
+  表 'P' 索引）、条目数/块形非 canonical 分组、
+  插入点前无整块、尾条目超 packed u8 界、尾
+  'U' 块超 u16 偏移界。stats 新增
+  cs_index_merged_bytes（拼入的旧块字节；索引
+  帧仍整帧重写，该字节仍计 rebuilt、不计
+  reused；旧帧校验读不扣 verify_skipped，
+  它不是 reused 字节）。
+
+### 读数（合成 fixture）
+
+- mid tail append 10 行：index_merged 22,945B
+  （五满块拼接，只解码归并 440 条尾块+10 条
+  新条目），rebuilt 144,775B、dead 44,678B 与
+  修前逐字同；二轮 append、冷载 append 同
+  22,945B，big 保持懒。append 2000 行跨多新块
+  同 22,945B。
+- 交错 append（重复键 2000–2004 落索引中段）：
+  index_merged 13,740B（三块拼接），等键保持
+  插入序。prepend append（键全在最前）与
+  append+update：index_merged=0，canonical
+  重建、数据完整。
+- wide 表（'U' 索引带逐行 checksum）append：
+  index_merged 20,423B（两满块），旧 checksum
+  随解码尾条目携带、新行 checksum 取新段，
+  verify_skipped 2,237B（仅 small，同
+  phase142）。text 键单调 append index_merged
+  24,684B（三块）；appended 键长 300B 超 packed
+  条目界：index_merged=0 回 canonical 'U'，
+  数据完整。
+- append 后旧索引帧损坏：校验失败、压实报错
+  frame checksum mismatch，文件逐字不动。
+
+### 诚实界
+
+- 省的是索引排序与拼接块的条目重编码，不是
+  物理写：索引帧仍整帧重写、rebuilt/dead/文件
+  增长不变，变更表仍物化、目录 chunk 表仍整
+  帧重写。旧索引帧每轮多一次整帧读+校验
+  （页缓存）；插入点越靠前拼接越少、无整块
+  在插入点前则全量 canonical。'V'/'W' 等旧
+  模式不合并。未在 bear 真实图验证；真实
+  opencode.db 未碰，只合成数据；不声称 lion
+  合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase143 23/23 ok（tail/二轮/
+  冷载/大 append 拼接、交错 append 少拼接与
+  等键序、prepend 与 append+update 回退、wide
+  'U' 合并、text 键合并与 packed 界溢出回退、
+  旧索引损坏失败文件不动）。修前同 fixture
+  14/23（见复现）。
+- phase19–142 基线 3362 逐个亲跑全过，含
+  phase143 合计 3385 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、无 reflink 文件系统
+  上的帧拷贝回退分支（本机内核拷贝成功）；
+  不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第八子步（变更表索引增量合并），无
+  格式变化。候选尾巴余：格式级段共享（双目
+  录槽，DUCKDB8 级变更）、目录 chunk 表整帧
+  重写与合并门槛项。
