@@ -2378,40 +2378,53 @@ let hooks_of_env (env : Tui_data.env) =
   {
     default_hooks with
     on_migration_status =
-      (let cached_db = ref None in
-       fun () ->
-        (* experimental.migration.v1.status over the real database;
-           a missing db is completed, sqlite contention while the
-           migration fork writes is the transient 503 case. The
-           store is opened once and reused across polls. *)
+      (fun () ->
+        (* Lite: v1->v2 migration is not included in this lite
+           build. A legacy v1 "session" table without a completed
+           migration marker reports that explicitly instead of
+           silently pretending the data migrated. *)
         let db_path = env.paths.db in
         if db_path = ":memory:" || not (Sys.file_exists db_path) then
           `Status Tui_screens.Migration_completed
         else
-          let opened =
-            match !cached_db with
-            | Some db -> Ok db
-            | None -> (
-                match Sqlite_store.open_store ~schema:false db_path with
-                | Ok db ->
-                    cached_db := Some db;
-                    Ok db
-                | Error _ as error -> error)
-          in
-          match opened with
+          match Sqlite_store.open_store ~schema:false db_path with
           | Error error -> `Transient (Sqlite_store.error_to_string error)
-          | Ok db -> (
-              match V1_migration.status db with
-              | Ok status ->
-                  if status = V1_migration.Completed then begin
-                    Sqlite_store.close db;
-                    cached_db := None
-                  end;
-                  `Status
-                    (Tui_screens.migration_status_of_json
-                       (V1_migration.status_to_json status))
-              | Error error ->
-                  `Transient (Sqlite_store.error_to_string error)));
+          | Ok db ->
+              let has_table name =
+                match
+                  Sqlite_store.query_one db [ "name" ]
+                    ("FROM sqlite_master WHERE type = 'table' AND name = "
+                    ^ Sqlite_store.sql_text name)
+                with
+                | Ok (Some _) -> true
+                | _ -> false
+              in
+              let legacy = has_table "session" in
+              let completed =
+                if not legacy then true
+                else if not (has_table "kv") then false
+                else
+                  match
+                    Sqlite_store.query_one db [ "value" ]
+                      ("FROM kv WHERE key = "
+                      ^ Sqlite_store.sql_text "migration.v1-v2")
+                  with
+                  | Ok (Some [ Some text ]) -> (
+                      match Json.parse text with
+                      | Ok value ->
+                          Json.find "phase" value
+                          = Some (Json.String "completed")
+                      | Error _ -> false)
+                  | _ -> false
+              in
+              Sqlite_store.close db;
+              if completed then `Status Tui_screens.Migration_completed
+              else
+                `Status
+                  (Tui_screens.Migration_error
+                     (Lite_stub.unavailable
+                        "v1 data migration (run the full build once to \
+                         migrate, then lite can use the same database)")));
     on_session_delete =
       (fun id ->
         match Session_store.remove env.store id with

@@ -1112,9 +1112,10 @@ let pair_lines ~width = function
       let qr =
         match info.links with
         | [] -> []
-        | first :: _ ->
+        | _ :: _ ->
             "" :: String.split_on_char '\n'
-                    (Qr.render_unicode_compact ~border:1 first)
+                    (Lite_stub.unavailable
+                       "QR code rendering (use the link above)")
       in
       intro @ device @ links @ hint @ qr
 

@@ -519,29 +519,10 @@ let snippet text terms =
    if needed. Without a database the in-memory scan below answers. *)
 let search_db : Sqlite_store.t option ref = ref None
 
-let session_search_fts env input =
-  match !search_db with
-  | None -> None
-  | Some db -> (
-      match Session_search.build_all db with
-      | Error message -> Some (fail message)
-      | Ok () -> (
-          let scope_all = string_field input "scope" = Some "all" in
-          match
-            Session_search.search db
-              {
-                Session_search.query = string_field input "query";
-                project_id =
-                  (if scope_all then None else Some env.project_id);
-                session_id = string_field input "sessionID";
-                directory = string_field input "directory";
-                subagents = bool_field input "subagents";
-                limit = int_field input "limit";
-                offset = int_field input "offset";
-              }
-          with
-          | Ok output -> Some (output_only output)
-          | Error message -> Some (fail message)))
+let session_search_fts _env _input =
+  (* Lite: the FTS5 session-search index is not included; the
+     in-memory scan below answers with the same output shape. *)
+  None
 
 (* SessionSearch over the in-memory store when no database is wired:
    same output shape, ranking by matching messages then recency. *)

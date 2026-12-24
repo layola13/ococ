@@ -485,75 +485,6 @@ let worktree_project ~db ~id ~worktree : Worktree.project =
   in
   { Worktree.id; worktree; start_command }
 
-(* ---------- v1 migration startup (V1Migration.layer) ---------- *)
-
-let resolve_directory directory : V1_migration.resolved_directory option =
-  if not (Sys.file_exists directory && Sys.is_directory directory) then None
-  else
-    let canonical, vcs =
-      match Worktree.git_discover directory with
-      | Some (top, _) -> (top, Some "git")
-      | None -> (directory, None)
-    in
-    Some
-      {
-        V1_migration.project_id = Project_id.resolve directory;
-        project_canonical = canonical;
-        project_vcs = vcs;
-        path = directory;
-      }
-
-let v1_options ~data_dir =
-  {
-    (V1_migration.default_options ~data_dir) with
-    V1_migration.resolve_directory;
-    on_warning =
-      (fun message -> prerr_endline ("V1 migration warning: " ^ message));
-  }
-
-(* Synchronous run (tests, and the forked child below). *)
-let run_v1_migration ~db_path ~data_dir =
-  if db_path = ":memory:" then Ok V1_migration.Completed
-  else
-    match Sqlite_store.open_store ~schema:false db_path with
-    | Error _ as error -> error
-    | Ok db ->
-        let result = V1_migration.run_layer db (v1_options ~data_dir) in
-        Sqlite_store.close db;
-        result
-
-(* Server-start fork (Layer.effectDiscard + forkScoped): migration
-   runs beside the server; failure is logged, never fatal.
-   [Platform.Process.fork_detached] double-forks on Unix so the migration
-   grandchild is reparented and reaped by init: ignoring SIGCHLD
-   here would auto-reap every later child of the server process and
-   make all subsequent waitpid calls fail with ECHILD (git
-   discovery, curl, sqlite3, shell tools).  On Windows it runs the
-   migration on a thread in-process instead. *)
-let start_v1_migration ~db_path ~data_dir =
-  if db_path <> ":memory:" && Sys.file_exists db_path then
-    Platform.Process.fork_detached (fun () ->
-        try ignore (run_v1_migration ~db_path ~data_dir) with _ -> ())
-
-(* experimental.migration.v1.status over the real database. *)
-let v1_status_json ~db_path =
-  if db_path = ":memory:" || not (Sys.file_exists db_path) then
-    V1_migration.status_to_json V1_migration.Completed
-  else
-    match Sqlite_store.open_store ~schema:false db_path with
-    | Error error ->
-        V1_migration.status_to_json
-          (V1_migration.Error (Sqlite_store.error_to_string error))
-    | Ok db ->
-        let status =
-          match V1_migration.status db with
-          | Ok status -> status
-          | Error error ->
-              V1_migration.Error (Sqlite_store.error_to_string error)
-        in
-        Sqlite_store.close db;
-        V1_migration.status_to_json status
-
 (* ---------- experimental.machine_relays (handlers/machine.ts) ---------- *)
 
 (* schema/machine.ts isRelayUrl: http(s) URL, no controls/backslash,
@@ -744,17 +675,20 @@ let pty_handoff_warning =
    the branch name, preview version 0.0.0-<channel>-<build>).
    Defaults are the aligned release: latest / 2.6.6. *)
 let release_identity ?env_channel ?env_version ?(branch = "latest")
-    ?run_number ?run_attempt ?(now_iso = "") () =
+    ?run_number:_ ?run_attempt:_ ?(now_iso = "") () =
+  ignore now_iso;
+  (* Lite: no preview-channel version synthesis; the embedded
+     identity is the aligned release unless the environment
+     overrides channel/version explicitly. *)
   let channel =
-    Release.channel_of ~env_channel ~env_version ~branch
-  in
-  let build_number =
-    Release.preview_build_number ~run_number ~run_attempt ~now_iso
+    match env_channel with
+    | Some channel when channel <> "" -> channel
+    | _ -> branch
   in
   let version =
-    match Release.version_of ~env_version ~channel ~build_number with
-    | Ok version -> version
-    | Error _ -> "2.6.6"
+    match env_version with
+    | Some version when version <> "" -> version
+    | _ -> "2.6.6"
   in
   (channel, version)
 

@@ -199,33 +199,29 @@ let curl_fetch url =
    returns {version, package?}; same version = current, newer =
    available, fetch/parse failure = check-failed wording. *)
 let update_state_of_check check =
-  (* services/updater.ts inspect: OPENCODE_DISABLE_AUTOUPDATE
-     1/true skips the check entirely (no notification). *)
   if
     match Sys.getenv_opt "OPENCODE_DISABLE_AUTOUPDATE" with
     | Some value -> List.mem (String.lowercase_ascii value) [ "1"; "true" ]
     | None -> false
   then Tui_screens.Update_current
   else
-  let url =
-    Stats_debug.release_url ~channel:check.channel ~artifact:"cli"
-      ~method_:None ~current:check.current ~brew_core:false
-  in
-  match check.fetch url with
-  | Error message -> Tui_screens.Update_check_failed message
-  | Ok body -> (
-      match Json.parse body with
-      | Ok json -> (
-          match Json.find "version" json with
-          | Some (Json.String latest) ->
-              if
-                Stats_debug.update_action ~current:check.current ~latest
-                  Stats_debug.Policy_notify
-                = Stats_debug.Action_notify
-              then Tui_screens.Update_available_version latest
-              else Tui_screens.Update_current
-          | _ -> Tui_screens.Update_check_failed "Invalid update response")
-      | Error _ -> Tui_screens.Update_check_failed "Invalid update response")
+    let url =
+      Printf.sprintf "https://opencode.ai/update/api/%s/cli/npm?current=%s"
+        check.channel check.current
+    in
+    match check.fetch url with
+    | Error message -> Tui_screens.Update_check_failed message
+    | Ok body -> (
+        match Json.parse body with
+        | Ok json -> (
+            match Json.find "version" json with
+            | Some (Json.String latest) ->
+                if latest <> check.current && latest > check.current then
+                  Tui_screens.Update_available_version latest
+                else Tui_screens.Update_current
+            | _ -> Tui_screens.Update_check_failed "Invalid update response")
+        | Error _ ->
+            Tui_screens.Update_check_failed "Invalid update response")
 
 (* Updater check runs off the first frame (services/updater.ts
    inspect is async; the home slot appears when it lands). The
@@ -1394,63 +1390,6 @@ let stats_number value =
     format (value /. 1_000_000_000.) "B"
   else format (value /. 1_000_000_000_000.) "T"
 
-let stats_lines_of store =
-  let sessions = Session_store.list store ~limit:100000 () in
-  let tokens = ref 0. in
-  let days = Hashtbl.create 64 in
-  List.iter
-    (fun (listed : Session.t) ->
-      (* listed may be metadata; scan history uncached, one
-         session at a time, without pinning it in the store *)
-      let session =
-        Option.value
-          (Session_store.load_uncached store listed.Session.id)
-          ~default:listed
-      in
-      List.iter
-        (function
-          | Message.Assistant message ->
-              (match message.tokens with
-               | Some t ->
-                   tokens :=
-                     !tokens +. t.Message.input +. t.output
-                     +. t.reasoning +. t.cache_read +. t.cache_write
-               | None -> ());
-              let day =
-                Int64.to_float message.base.time_created
-                /. 86_400_000.
-                |> int_of_float
-              in
-              Hashtbl.replace days day ()
-          | _ -> ())
-        (Session.history session))
-    sessions;
-  if sessions = [] then []
-  else
-    let sorted_days =
-      Hashtbl.fold (fun day () acc -> day :: acc) days []
-      |> List.sort compare
-    in
-    let best_streak =
-      let rec go best current = function
-        | [] -> max best current
-        | [ _ ] -> max best current
-        | a :: (b :: _ as rest) ->
-            if b = a + 1 then go best (current + 1) rest
-            else go (max best current) 1 rest
-      in
-      match sorted_days with [] -> 0 | _ -> go 1 1 sorted_days
-    in
-    [
-      "TOKENS " ^ stats_number !tokens;
-      Printf.sprintf "best streak %d" best_streak;
-      Printf.sprintf "active days %d" (List.length sorted_days);
-      Printf.sprintf "sessions %d" (List.length sessions);
-    ]
-
-(* diff-viewer working source: git diff HEAD in the session
-   directory (vcs.diff mode working, context 12). Empty outside
-   a repository. *)
 let diff_files_of_directory directory =
   let command =
     Printf.sprintf
@@ -2091,31 +2030,6 @@ let turn_diff_files ~history ~active ~snapshot () =
         None )
   | Error _ -> ([], Some "Diff unavailable")
 
-(* stats page: experimental.session.stats from Jan 1 local,
-   tools none. *)
-let stats_input_of_store store =
-  let now = Unix.localtime (Unix.gettimeofday ()) in
-  let jan1 =
-    Unix.mktime
-      {
-        now with
-        Unix.tm_mon = 0;
-        tm_mday = 1;
-        tm_hour = 0;
-        tm_min = 0;
-        tm_sec = 0;
-      }
-  in
-  let from_ms = fst jan1 *. 1000. in
-  let to_ms = Unix.gettimeofday () *. 1000. in
-  Tui_feature.stats_of_sessions
-    ~load_history:(fun (listed : Session.t) ->
-      Session_store.load_uncached store listed.Session.id)
-    ~from_ms ~to_ms
-    (Session_store.list store ~limit:100000 ())
-
-(* config/index.tsx leader.timeout / v1 leader_timeout:
-   Schema.Int > 0, default 2000; invalid values fall back *)
 let leader_timeout_of_config config =
   let valid = function
     | Some (Json.Number n) -> (
@@ -2198,13 +2112,9 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
           git_cached ("diff_lines:" ^ env.directory) (fun () ->
               diff_lines_of ~directory:env.directory))
   in
-  let stats_lines =
-    if light then [] else timed "screens.stats_lines" (fun () -> stats_lines_of env.store)
-  in
-  let stats_input =
-    if light then None
-    else timed "screens.stats_input" (fun () -> Some (stats_input_of_store env.store))
-  in
+  (* Lite: the stats poster is not included. *)
+  let stats_lines = [] in
+  let stats_input = None in
   let diff_branches =
     if light then []
     else

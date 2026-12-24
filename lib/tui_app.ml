@@ -21502,29 +21502,16 @@ let plugins_panel_lines ~width ~height state =
             pad_line width "")
 
 let stats_panel_lines ~width ~height state =
+  ignore state;
   let lines =
-    match state.screens.stats_input with
-    | Some stats ->
-        let logo_lines =
-          List.mapi
-            (fun index _ ->
-              Tui.logo_line ~color:false ~width (tui state) index)
-            Tui.logo_left
-        in
-        Tui_feature.stats_poster_lines ~terminal_width:width
-          ~terminal_height:height ~logo_lines stats
-    | None ->
-        if state.screens.stats_lines <> [] then state.screens.stats_lines
-        else if state.usage_lines <> [] then state.usage_lines
-        else [ "opencode / stats"; ""; "Gathering your stats…" ]
+    [
+      "opencode / stats";
+      "";
+      Lite_stub.unavailable "the stats poster";
+    ]
   in
-  let max_scroll = max 0 (List.length lines - height) in
-  let scroll = max 0 (min state.screen_scroll max_scroll) in
-  let window =
-    List.filteri (fun i _ -> i >= scroll && i < scroll + height) lines
-  in
-  List.map (pad_line width) window
-  @ List.init (max 0 (height - List.length window)) (fun _ ->
+  List.map (pad_line width) lines
+  @ List.init (max 0 (height - List.length lines)) (fun _ ->
         pad_line width "")
 
 let terminal_panel_lines ~width ~height state =

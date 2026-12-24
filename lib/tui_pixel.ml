@@ -604,7 +604,7 @@ let pair_content_image ~theme ~terminal_width ~width info =
     match info.links with
     | [] -> blank ~width:0 ~height:0
     | first :: _ ->
-        Qr.render_unicode_compact ~border:1 first
+        Lite_stub.unavailable "QR code rendering (use the link above)"
         |> String.split_on_char '\n'
         |> List.map (fun line ->
                text ~fg:theme.text_base ~bg
