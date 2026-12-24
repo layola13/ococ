@@ -4425,6 +4425,53 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
               state := Tui_app.apply_palette_lookup !state id entry)
       | None -> ()
     in
+    (* session-link.ts data.session.sync: render queues unknown
+       mentioned ids; drain them into one lookup thread (sync
+       dedupes in-flight/finished in the label resolver), a miss
+       marks the id missing so it stays a plain ID. *)
+    let session_link_slot :
+        (string * Tui_dialog.session_entry option) list option ref =
+      ref None
+    in
+    let apply_session_link_sync () =
+      (match !session_link_slot with
+       | Some results ->
+           session_link_slot := None;
+           Tui_app.with_state_lock (fun () ->
+               state := Tui_app.apply_session_link_sync !state results)
+       | None -> ());
+      let queue = !(!state.Tui_app.session_link_queue) in
+      if queue <> [] then begin
+        !state.Tui_app.session_link_queue := [];
+        let ids =
+          List.filter
+            (fun id ->
+              not (List.mem id !state.Tui_app.session_link_inflight))
+            queue
+        in
+        if ids <> [] then begin
+          Tui_app.with_state_lock (fun () ->
+              state :=
+                {
+                  !state with
+                  Tui_app.session_link_inflight =
+                    ids @ !state.Tui_app.session_link_inflight;
+                });
+          ignore
+            (Thread.create
+               (fun () ->
+                 session_link_slot :=
+                   Some
+                     (List.map
+                        (fun id ->
+                          ( id,
+                            try hooks.on_session_lookup id
+                            with _ -> None ))
+                        ids))
+               ())
+        end
+      end
+    in
     let rec refresh () =
       Mutex.lock refresh_mutex;
       if !refresh_running then begin
@@ -7103,6 +7150,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                 when it arrives instead of waiting for a keypress *)
              apply_pending_refresh ();
              apply_palette_lookup ();
+             apply_session_link_sync ();
              (* dialog-model.tsx discovering: model options are
                 reactive in the original, so while the 10s window
                 runs, re-feed data on the idle tick and the open
