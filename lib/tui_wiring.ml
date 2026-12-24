@@ -1827,17 +1827,30 @@ let refresh_data state data =
         (match fresh.Tui_screens.diff_base with
          | Some _ as base -> base
          | None -> old.Tui_screens.diff_base);
+      (* diff-viewer.tsx memory.source: a source the user
+         switched to is remembered over the config-seeded
+         fresh snapshot, so only a same-source fresh load
+         replaces the shown files *)
       diff_source =
-        (if fresh.Tui_screens.diff_files = [] then
-           old.Tui_screens.diff_source
+        (if
+           fresh.Tui_screens.diff_files = []
+           || old.Tui_screens.diff_source
+              <> fresh.Tui_screens.diff_source
+         then old.Tui_screens.diff_source
          else fresh.Tui_screens.diff_source);
       diff_source_detail =
-        (if fresh.Tui_screens.diff_files = [] then
-           old.Tui_screens.diff_source_detail
+        (if
+           fresh.Tui_screens.diff_files = []
+           || old.Tui_screens.diff_source
+              <> fresh.Tui_screens.diff_source
+         then old.Tui_screens.diff_source_detail
          else fresh.Tui_screens.diff_source_detail);
       diff_files =
-        (if fresh.Tui_screens.diff_files = [] then
-           old.Tui_screens.diff_files
+        (if
+           fresh.Tui_screens.diff_files = []
+           || old.Tui_screens.diff_source
+              <> fresh.Tui_screens.diff_source
+         then old.Tui_screens.diff_files
          else fresh.Tui_screens.diff_files);
       diff_loading =
         fresh.Tui_screens.diff_loading
