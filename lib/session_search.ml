@@ -980,39 +980,307 @@ let codepoints text =
   done;
   List.rev !points
 
+(* Token characters, mirroring FTS5 unicode61 (phase 70):
+   letters/numbers/private-use are token characters and
+   punctuation, symbols, format characters and combining
+   marks are separators.  SQLite's table is block-shaped
+   (unassigned code points inside letter blocks stay token
+   characters), so this is an exclusion table over the
+   punctuation/symbol/mark blocks rather than a category
+   table; probed against sqlite3 3.45 FTS5.  The previous
+   [cp >= 0xc0] rule joined tokens across Chinese
+   punctuation, emoji and symbols (database<emoji>test and
+   the Chinese full stop were single duck tokens). *)
+let token_separator_ranges =
+  [|
+    (0x00a1, 0x00a9); (0x00ab, 0x00b1); (0x00b4, 0x00b4);
+    (0x00b6, 0x00b8); (0x00bb, 0x00bb); (0x00d7, 0x00d7);
+    (0x00f7, 0x00f7); (0x02c2, 0x02c5); (0x02c7, 0x02cb);
+    (0x02cd, 0x02cf); (0x02d2, 0x02df); (0x02e5, 0x02eb);
+    (0x02ed, 0x02ed); (0x02ef, 0x02ff); (0x0300, 0x036f);
+    (0x037e, 0x037e); (0x0384, 0x0385); (0x0387, 0x0387);
+    (0x0483, 0x0489); (0x055a, 0x055f); (0x0589, 0x058a);
+    (0x0591, 0x05bd); (0x05be, 0x05c7); (0x05f3, 0x05f4);
+    (0x0600, 0x0604); (0x0606, 0x060f); (0x0610, 0x061a);
+    (0x061b, 0x061b); (0x061e, 0x061f); (0x064b, 0x065f);
+    (0x066a, 0x066d); (0x0670, 0x0670); (0x06d6, 0x06ed);
+    (0x06fd, 0x06fe); (0x0700, 0x070d); (0x070f, 0x070f);
+    (0x0711, 0x0711); (0x0730, 0x074a); (0x07a6, 0x07b0);
+    (0x07eb, 0x07f3); (0x07f6, 0x07f9); (0x0816, 0x082d);
+    (0x0830, 0x083e); (0x0859, 0x085b); (0x085e, 0x085e);
+    (0x08d3, 0x0902); (0x093a, 0x093a); (0x093c, 0x093c);
+    (0x0941, 0x0948); (0x094d, 0x094d); (0x0951, 0x0957);
+    (0x0962, 0x0965); (0x0970, 0x0970); (0x0981, 0x0981);
+    (0x09bc, 0x09bc); (0x09c1, 0x09c4); (0x09cd, 0x09cd);
+    (0x09e2, 0x09e3); (0x0a01, 0x0a02); (0x0a3c, 0x0a3c);
+    (0x0a41, 0x0a42); (0x0a47, 0x0a48); (0x0a4b, 0x0a4d);
+    (0x0a51, 0x0a51); (0x0a70, 0x0a71); (0x0a75, 0x0a75);
+    (0x0a81, 0x0a82); (0x0abc, 0x0abc); (0x0ac1, 0x0ac5);
+    (0x0ac7, 0x0ac8); (0x0acd, 0x0acd); (0x0ae2, 0x0ae3);
+    (0x0b01, 0x0b01); (0x0b3c, 0x0b3c); (0x0b3f, 0x0b3f);
+    (0x0b41, 0x0b44); (0x0b4d, 0x0b4d); (0x0b56, 0x0b56);
+    (0x0b62, 0x0b63); (0x0b82, 0x0b82); (0x0bc0, 0x0bc0);
+    (0x0bcd, 0x0bcd); (0x0c3e, 0x0c40); (0x0c46, 0x0c48);
+    (0x0c4a, 0x0c4d); (0x0c55, 0x0c56); (0x0c62, 0x0c63);
+    (0x0c81, 0x0c81); (0x0cbc, 0x0cbc); (0x0cbf, 0x0cbf);
+    (0x0cc6, 0x0cc6); (0x0ccc, 0x0ccd); (0x0ce2, 0x0ce3);
+    (0x0d01, 0x0d01); (0x0d41, 0x0d44); (0x0d4d, 0x0d4d);
+    (0x0d62, 0x0d63); (0x0dca, 0x0dca); (0x0dd2, 0x0dd4);
+    (0x0dd6, 0x0dd6); (0x0e2f, 0x0e2f); (0x0e31, 0x0e31);
+    (0x0e34, 0x0e3a); (0x0e47, 0x0e4f); (0x0e5a, 0x0e5b);
+    (0x0eb1, 0x0eb1); (0x0eb4, 0x0eb9); (0x0ebb, 0x0ebc);
+    (0x0ec8, 0x0ecd); (0x0f01, 0x0f17); (0x0f18, 0x0f19);
+    (0x0f1a, 0x0f1f); (0x0f34, 0x0f36); (0x0f38, 0x0f39);
+    (0x0f3a, 0x0f3d); (0x0f71, 0x0f7e); (0x0f80, 0x0f84);
+    (0x0f86, 0x0f87); (0x0f8d, 0x0f97); (0x0f99, 0x0fbc);
+    (0x0fc6, 0x0fc6); (0x0fbe, 0x0fcf); (0x0fd0, 0x0fd4);
+    (0x0fd9, 0x0fda); (0x102d, 0x1030); (0x1032, 0x1037);
+    (0x1039, 0x103a); (0x103d, 0x103e); (0x104a, 0x104f);
+    (0x1058, 0x1059); (0x105e, 0x1060); (0x1071, 0x1074);
+    (0x1082, 0x1082); (0x1085, 0x1086); (0x108d, 0x108d);
+    (0x109d, 0x109f); (0x10fb, 0x10fb); (0x135d, 0x135f);
+    (0x1360, 0x1368); (0x1390, 0x1399); (0x1400, 0x1400);
+    (0x166d, 0x166e); (0x169b, 0x169c); (0x16eb, 0x16ed);
+    (0x1712, 0x1714); (0x1732, 0x1736); (0x1752, 0x1753);
+    (0x1772, 0x1773); (0x17b4, 0x17b5); (0x17b7, 0x17bd);
+    (0x17c6, 0x17c6); (0x17c9, 0x17d3); (0x17d4, 0x17d6);
+    (0x17d8, 0x17da); (0x17dd, 0x17dd); (0x1800, 0x180e);
+    (0x18a9, 0x18a9); (0x1920, 0x1922); (0x1927, 0x1928);
+    (0x1932, 0x1932); (0x1939, 0x193b); (0x1944, 0x1945);
+    (0x19de, 0x19ff); (0x1a17, 0x1a18); (0x1a1b, 0x1a1b);
+    (0x1a1e, 0x1a1f); (0x1a56, 0x1a56); (0x1a58, 0x1a5e);
+    (0x1a60, 0x1a60); (0x1a62, 0x1a62); (0x1a65, 0x1a6c);
+    (0x1a73, 0x1a7c); (0x1a7f, 0x1a7f); (0x1aa0, 0x1aa6);
+    (0x1aa8, 0x1aad); (0x1ab0, 0x1abe); (0x1b00, 0x1b03);
+    (0x1b34, 0x1b34); (0x1b36, 0x1b3a); (0x1b3c, 0x1b3c);
+    (0x1b42, 0x1b42); (0x1b5a, 0x1b60); (0x1b6b, 0x1b73);
+    (0x1b80, 0x1b81); (0x1ba2, 0x1ba5); (0x1ba8, 0x1ba9);
+    (0x1bab, 0x1bab); (0x1be6, 0x1be6); (0x1be8, 0x1be9);
+    (0x1bed, 0x1bed); (0x1bef, 0x1bf1); (0x1bfc, 0x1bff);
+    (0x1c2c, 0x1c33); (0x1c36, 0x1c37); (0x1c3b, 0x1c3f);
+    (0x1c7e, 0x1c7f); (0x1cc0, 0x1cc7); (0x1cd0, 0x1cd2);
+    (0x1cd4, 0x1ce0); (0x1ce2, 0x1ce8); (0x1ced, 0x1ced);
+    (0x1cf4, 0x1cf4); (0x1cf8, 0x1cf9); (0x1cfa, 0x1cfa);
+    (0x1dc0, 0x1df5); (0x1dfc, 0x1dff); (0x1fbd, 0x1fbd);
+    (0x1fbf, 0x1fc1); (0x1fcd, 0x1fcf); (0x1fdd, 0x1fdf);
+    (0x1fed, 0x1fef); (0x1ffd, 0x1ffe); (0x2000, 0x2065);
+    (0x206a, 0x206f); (0x207a, 0x207f); (0x208a, 0x208f);
+    (0x20a0, 0x20b9); (0x20d0, 0x20f0); (0x2100, 0x2101);
+    (0x2103, 0x2106); (0x2108, 0x2109); (0x2114, 0x2114);
+    (0x2116, 0x2117); (0x211e, 0x2123); (0x2125, 0x2125);
+    (0x2127, 0x2127); (0x2129, 0x2129); (0x212e, 0x212e);
+    (0x2132, 0x2132); (0x213a, 0x213b); (0x2140, 0x2144);
+    (0x214a, 0x214a); (0x214c, 0x214d); (0x214f, 0x214f);
+    (0x215f, 0x215f); (0x218c, 0x218f); (0x2190, 0x23f3);
+    (0x23fb, 0x23ff); (0x2400, 0x2426); (0x2440, 0x244a);
+    (0x2500, 0x2bff); (0x2ce5, 0x2cea); (0x2cef, 0x2cf1);
+    (0x2d7f, 0x2d7f); (0x2de0, 0x2dff); (0x2e00, 0x2e3b);
+    (0x2e40, 0x2e40); (0x2e42, 0x2e42); (0x2e46, 0x2e4f);
+    (0x2e52, 0x2e54); (0x2e5d, 0x2e5d); (0x2e80, 0x2e99);
+    (0x2e9b, 0x2ef3); (0x2f00, 0x2fd5); (0x2ff0, 0x2ffb);
+    (0x3000, 0x3004); (0x3006, 0x3006); (0x3008, 0x3020);
+    (0x302a, 0x3037); (0x303b, 0x303f); (0x3040, 0x3040);
+    (0x3099, 0x309a); (0x30a0, 0x30a0); (0x30fb, 0x30fb);
+    (0x31c0, 0x31ef); (0x3200, 0x32ff); (0x3300, 0x33ff);
+    (0xd800, 0xdfff); (0xfdd0, 0xfdef); (0xfe00, 0xfe0f);
+    (0xfe10, 0xfe1f); (0xfe20, 0xfe2f); (0xfe30, 0xfe4f);
+    (0xfe50, 0xfe6f); (0xfeff, 0xfeff); (0xff00, 0xff0f);
+    (0xff1a, 0xff20); (0xff3b, 0xff40); (0xff5b, 0xff65);
+    (0xffe0, 0xffef); (0xfff0, 0xffff); (0x1f000, 0x1faff);
+    (0x1fb00, 0x1fbff);
+  |]
+
+let in_ranges ranges cp =
+  let lo = ref 0 and hi = ref (Array.length ranges - 1) in
+  let found = ref false in
+  while !lo <= !hi && not !found do
+    let mid = (!lo + !hi) / 2 in
+    let a, b = ranges.(mid) in
+    if cp < a then hi := mid - 1
+    else if cp > b then lo := mid + 1
+    else found := true
+  done;
+  !found
+
 let is_letter_or_number cp =
   (cp >= 0x30 && cp <= 0x39)
   || (cp >= 0x41 && cp <= 0x5a)
   || (cp >= 0x61 && cp <= 0x7a)
-  || cp >= 0xc0
+  || cp = 0xaa || cp = 0xb2 || cp = 0xb3 || cp = 0xb5
+  || cp = 0xb9 || cp = 0xba || (cp >= 0xbc && cp <= 0xbe)
+  || (cp >= 0xc0 && not (in_ranges token_separator_ranges cp))
 
-(* Diacritic stripping for the common Latin-1 / Latin Extended-A
-   range (NFD + \p{Diacritic} in the original); combining marks are
-   dropped. *)
-let strip_diacritic cp =
-  if cp >= 0x300 && cp <= 0x36f then None
-  else if cp >= 0xc0 && cp <= 0xc5 then Some 'a'
-  else if cp = 0xc6 then Some 'a'
-  else if cp = 0xc7 then Some 'c'
-  else if cp >= 0xc8 && cp <= 0xcb then Some 'e'
-  else if cp >= 0xcc && cp <= 0xcf then Some 'i'
-  else if cp >= 0xd2 && cp <= 0xd6 then Some 'o'
-  else if cp >= 0xd9 && cp <= 0xdc then Some 'u'
-  else if cp = 0xdd then Some 'y'
-  else if cp >= 0xe0 && cp <= 0xe5 then Some 'a'
-  else if cp = 0xe6 then Some 'a'
-  else if cp = 0xe7 then Some 'c'
-  else if cp >= 0xe8 && cp <= 0xeb then Some 'e'
-  else if cp >= 0xec && cp <= 0xef then Some 'i'
-  else if cp >= 0xf2 && cp <= 0xf6 then Some 'o'
-  else if cp >= 0xf9 && cp <= 0xfc then Some 'u'
-  else if cp = 0xfd || cp = 0xff then Some 'y'
-  else if cp = 0xf1 then Some 'n'
-  else if cp = 0xd1 then Some 'n'
-  else None
+(* Phase 70: remove_diacritics 2 strips Latin-script
+   diacritics well past Latin-1 (Latin Extended-A/B and
+   Latin Extended Additional: a-macron, o-double-acute,
+   s-comma, c-caron, g-breve, dotted capital I, ...), and
+   unicode61 case-folds non-ASCII scripts (Greek, Cyrillic,
+   Armenian, Georgian, fullwidth, ...; final sigma and
+   micro sign fold too).  Tables generated from the
+   canonical-decomposition / single-char case-fold rules
+   and probed against sqlite3 3.45 FTS5 token by token;
+   code points sqlite's older table leaves alone (newer
+   Cherokee/Georgian/Cyrillic additions, A-dot-macron)
+   are excluded. *)
+let latin_strip_ranges =
+  [|
+     (192, 197, 'a'); (199, 199, 'c'); (200, 203, 'e'); (204, 207, 'i');
+     (209, 209, 'n'); (210, 214, 'o'); (217, 220, 'u'); (221, 221, 'y');
+     (224, 229, 'a'); (231, 231, 'c'); (232, 235, 'e'); (236, 239, 'i');
+     (241, 241, 'n'); (242, 246, 'o'); (249, 252, 'u'); (253, 253, 'y');
+     (255, 255, 'y'); (256, 261, 'a'); (262, 269, 'c'); (270, 271, 'd');
+     (274, 283, 'e'); (284, 291, 'g'); (292, 293, 'h'); (296, 304, 'i');
+     (308, 309, 'j'); (310, 311, 'k'); (313, 318, 'l'); (323, 328, 'n');
+     (332, 337, 'o'); (340, 345, 'r'); (346, 353, 's'); (354, 357, 't');
+     (360, 371, 'u'); (372, 373, 'w'); (374, 376, 'y'); (377, 382, 'z');
+     (416, 417, 'o'); (431, 432, 'u'); (461, 462, 'a'); (463, 464, 'i');
+     (465, 466, 'o'); (467, 476, 'u'); (478, 479, 'a'); (486, 487, 'g');
+     (488, 489, 'k'); (490, 493, 'o'); (496, 496, 'j'); (500, 501, 'g');
+     (504, 505, 'n'); (506, 507, 'a'); (512, 515, 'a'); (516, 519, 'e');
+     (520, 523, 'i'); (524, 527, 'o'); (528, 531, 'r'); (532, 535, 'u');
+     (536, 537, 's'); (538, 539, 't'); (542, 543, 'h'); (550, 551, 'a');
+     (552, 553, 'e'); (554, 561, 'o'); (562, 563, 'y'); (7680, 7681, 'a');
+     (7682, 7687, 'b'); (7688, 7689, 'c'); (7690, 7699, 'd'); (7700, 7709, 'e');
+     (7710, 7711, 'f'); (7712, 7713, 'g'); (7714, 7723, 'h'); (7724, 7727, 'i');
+     (7728, 7733, 'k'); (7734, 7741, 'l'); (7742, 7747, 'm'); (7748, 7755, 'n');
+     (7756, 7763, 'o'); (7764, 7767, 'p'); (7768, 7775, 'r'); (7776, 7785, 's');
+     (7786, 7793, 't'); (7794, 7803, 'u'); (7804, 7807, 'v'); (7808, 7817, 'w');
+     (7818, 7821, 'x'); (7822, 7823, 'y'); (7824, 7829, 'z'); (7830, 7830, 'h');
+     (7831, 7831, 't'); (7832, 7832, 'w'); (7833, 7833, 'y'); (7840, 7863, 'a');
+     (7864, 7879, 'e'); (7880, 7883, 'i'); (7884, 7907, 'o'); (7908, 7921, 'u');
+     (7922, 7929, 'y'); (8491, 8491, 'a')
+  |]
 
-(* foldText + NFD diacritic strip + lowercase, keeping a map back to
-   original byte offsets. ASCII '^' and '`' are Diacritic and go. *)
+let case_fold_ranges =
+  [|
+     (198, 198, 32); (208, 208, 32); (216, 216, 32); (222, 222, 32);
+     (272, 272, 1); (294, 294, 1); (306, 306, 1); (319, 319, 1);
+     (321, 321, 1); (330, 330, 1); (338, 338, 1); (358, 358, 1);
+     (383, 383, -268); (385, 385, 210); (386, 386, 1); (388, 388, 1);
+     (390, 390, 206); (391, 391, 1); (393, 394, 205); (395, 395, 1);
+     (398, 398, 79); (399, 399, 202); (400, 400, 203); (401, 401, 1);
+     (403, 403, 205); (404, 404, 207); (406, 406, 211); (407, 407, 209);
+     (408, 408, 1); (412, 412, 211); (413, 413, 213); (415, 415, 214);
+     (418, 418, 1); (420, 420, 1); (422, 422, 218); (423, 423, 1);
+     (425, 425, 218); (428, 428, 1); (430, 430, 218); (433, 434, 217);
+     (435, 435, 1); (437, 437, 1); (439, 439, 219); (440, 440, 1);
+     (444, 444, 1); (452, 452, 2); (453, 453, 1); (455, 455, 2);
+     (456, 456, 1); (458, 458, 2); (459, 459, 1); (480, 480, 1);
+     (482, 482, 1); (484, 484, 1); (494, 494, 1); (497, 497, 2);
+     (498, 498, 1); (502, 502, -97); (503, 503, -56); (508, 508, 1);
+     (510, 510, 1); (540, 540, 1); (544, 544, -130); (546, 546, 1);
+     (548, 548, 1); (570, 570, 10795); (571, 571, 1); (573, 573, -163);
+     (574, 574, 10792); (577, 577, 1); (579, 579, -195); (580, 580, 69);
+     (581, 581, 71); (582, 582, 1); (584, 584, 1); (586, 586, 1);
+     (588, 588, 1); (590, 590, 1); (837, 837, 116); (880, 880, 1);
+     (882, 882, 1); (886, 886, 1); (902, 902, 38); (904, 906, 37);
+     (908, 908, 64); (910, 911, 63); (913, 929, 32); (931, 939, 32);
+     (962, 962, 1); (975, 975, 8); (976, 976, -30); (977, 977, -25);
+     (981, 981, -15); (982, 982, -22); (984, 984, 1); (986, 986, 1);
+     (988, 988, 1); (990, 990, 1); (992, 992, 1); (994, 994, 1);
+     (996, 996, 1); (998, 998, 1); (1000, 1000, 1); (1002, 1002, 1);
+     (1004, 1004, 1); (1006, 1006, 1); (1008, 1008, -54); (1009, 1009, -48);
+     (1012, 1012, -60); (1013, 1013, -64); (1015, 1015, 1); (1017, 1017, -7);
+     (1018, 1018, 1); (1021, 1023, -130); (1024, 1039, 80); (1040, 1071, 32);
+     (1120, 1120, 1); (1122, 1122, 1); (1124, 1124, 1); (1126, 1126, 1);
+     (1128, 1128, 1); (1130, 1130, 1); (1132, 1132, 1); (1134, 1134, 1);
+     (1136, 1136, 1); (1138, 1138, 1); (1140, 1140, 1); (1142, 1142, 1);
+     (1144, 1144, 1); (1146, 1146, 1); (1148, 1148, 1); (1150, 1150, 1);
+     (1152, 1152, 1); (1162, 1162, 1); (1164, 1164, 1); (1166, 1166, 1);
+     (1168, 1168, 1); (1170, 1170, 1); (1172, 1172, 1); (1174, 1174, 1);
+     (1176, 1176, 1); (1178, 1178, 1); (1180, 1180, 1); (1182, 1182, 1);
+     (1184, 1184, 1); (1186, 1186, 1); (1188, 1188, 1); (1190, 1190, 1);
+     (1192, 1192, 1); (1194, 1194, 1); (1196, 1196, 1); (1198, 1198, 1);
+     (1200, 1200, 1); (1202, 1202, 1); (1204, 1204, 1); (1206, 1206, 1);
+     (1208, 1208, 1); (1210, 1210, 1); (1212, 1212, 1); (1214, 1214, 1);
+     (1216, 1216, 15); (1217, 1217, 1); (1219, 1219, 1); (1221, 1221, 1);
+     (1223, 1223, 1); (1225, 1225, 1); (1227, 1227, 1); (1229, 1229, 1);
+     (1232, 1232, 1); (1234, 1234, 1); (1236, 1236, 1); (1238, 1238, 1);
+     (1240, 1240, 1); (1242, 1242, 1); (1244, 1244, 1); (1246, 1246, 1);
+     (1248, 1248, 1); (1250, 1250, 1); (1252, 1252, 1); (1254, 1254, 1);
+     (1256, 1256, 1); (1258, 1258, 1); (1260, 1260, 1); (1262, 1262, 1);
+     (1264, 1264, 1); (1266, 1266, 1); (1268, 1268, 1); (1270, 1270, 1);
+     (1272, 1272, 1); (1274, 1274, 1); (1276, 1276, 1); (1278, 1278, 1);
+     (1280, 1280, 1); (1282, 1282, 1); (1284, 1284, 1); (1286, 1286, 1);
+     (1288, 1288, 1); (1290, 1290, 1); (1292, 1292, 1); (1294, 1294, 1);
+     (1296, 1296, 1); (1298, 1298, 1); (1300, 1300, 1); (1302, 1302, 1);
+     (1304, 1304, 1); (1306, 1306, 1); (1308, 1308, 1); (1310, 1310, 1);
+     (1312, 1312, 1); (1314, 1314, 1); (1316, 1316, 1); (1318, 1318, 1);
+     (1329, 1366, 48); (4256, 4293, 7264); (4295, 4295, 7264); (4301, 4301, 7264);
+     (7930, 7930, 1); (7932, 7932, 1); (7934, 7934, 1); (7944, 7951, -8);
+     (7960, 7965, -8); (7976, 7983, -8); (7992, 7999, -8); (8008, 8013, -8);
+     (8025, 8025, -8); (8027, 8027, -8); (8029, 8029, -8); (8031, 8031, -8);
+     (8040, 8047, -8); (8120, 8121, -8); (8122, 8123, -74); (8126, 8126, -7173);
+     (8136, 8139, -86); (8152, 8153, -8); (8154, 8155, -100); (8168, 8169, -8);
+     (8170, 8171, -112); (8172, 8172, -7); (8184, 8185, -128); (8186, 8187, -126);
+     (8486, 8486, -7517); (8490, 8490, -8383); (8498, 8498, 28); (8544, 8559, 16);
+     (8579, 8579, 1); (9398, 9423, 26); (11264, 11310, 48); (11360, 11360, 1);
+     (11362, 11362, -10743); (11363, 11363, -3814); (11364, 11364, -10727); (11367, 11367, 1);
+     (11369, 11369, 1); (11371, 11371, 1); (11373, 11373, -10780); (11374, 11374, -10749);
+     (11375, 11375, -10783); (11376, 11376, -10782); (11378, 11378, 1); (11381, 11381, 1);
+     (11390, 11391, -10815); (11392, 11392, 1); (11394, 11394, 1); (11396, 11396, 1);
+     (11398, 11398, 1); (11400, 11400, 1); (11402, 11402, 1); (11404, 11404, 1);
+     (11406, 11406, 1); (11408, 11408, 1); (11410, 11410, 1); (11412, 11412, 1);
+     (11414, 11414, 1); (11416, 11416, 1); (11418, 11418, 1); (11420, 11420, 1);
+     (11422, 11422, 1); (11424, 11424, 1); (11426, 11426, 1); (11428, 11428, 1);
+     (11430, 11430, 1); (11432, 11432, 1); (11434, 11434, 1); (11436, 11436, 1);
+     (11438, 11438, 1); (11440, 11440, 1); (11442, 11442, 1); (11444, 11444, 1);
+     (11446, 11446, 1); (11448, 11448, 1); (11450, 11450, 1); (11452, 11452, 1);
+     (11454, 11454, 1); (11456, 11456, 1); (11458, 11458, 1); (11460, 11460, 1);
+     (11462, 11462, 1); (11464, 11464, 1); (11466, 11466, 1); (11468, 11468, 1);
+     (11470, 11470, 1); (11472, 11472, 1); (11474, 11474, 1); (11476, 11476, 1);
+     (11478, 11478, 1); (11480, 11480, 1); (11482, 11482, 1); (11484, 11484, 1);
+     (11486, 11486, 1); (11488, 11488, 1); (11490, 11490, 1); (11499, 11499, 1);
+     (11501, 11501, 1); (11506, 11506, 1); (65313, 65338, 32); (66560, 66599, 40);
+     (66736, 66771, 40); (71840, 71871, 32); (93760, 93791, 32); (125184, 125217, 34)
+  |]
+
+let range_lookup ranges cp =
+  let lo = ref 0 and hi = ref (Array.length ranges - 1) in
+  let found = ref None in
+  while !lo <= !hi && !found = None do
+    let mid = (!lo + !hi) / 2 in
+    let a, b, value = ranges.(mid) in
+    if cp < a then hi := mid - 1
+    else if cp > b then lo := mid + 1
+    else found := Some value
+  done;
+  !found
+
+(* Combining marks remove_diacritics drops (joining the
+   token), probed: the rest of 0300-036F are separators. *)
+let dropped_combining cp =
+  (cp >= 0x300 && cp <= 0x304)
+  || (cp >= 0x306 && cp <= 0x30c)
+  || cp = 0x30f || cp = 0x311 || cp = 0x31b
+  || (cp >= 0x323 && cp <= 0x328)
+  || (cp >= 0x32d && cp <= 0x32e)
+  || (cp >= 0x330 && cp <= 0x331)
+
+let add_utf8 buffer cp =
+  if cp < 0x80 then Buffer.add_char buffer (Char.chr cp)
+  else if cp < 0x800 then begin
+    Buffer.add_char buffer (Char.chr (0xc0 lor (cp lsr 6)));
+    Buffer.add_char buffer (Char.chr (0x80 lor (cp land 0x3f)))
+  end
+  else if cp < 0x10000 then begin
+    Buffer.add_char buffer (Char.chr (0xe0 lor (cp lsr 12)));
+    Buffer.add_char buffer
+      (Char.chr (0x80 lor ((cp lsr 6) land 0x3f)));
+    Buffer.add_char buffer (Char.chr (0x80 lor (cp land 0x3f)))
+  end
+  else begin
+    Buffer.add_char buffer (Char.chr (0xf0 lor (cp lsr 18)));
+    Buffer.add_char buffer
+      (Char.chr (0x80 lor ((cp lsr 12) land 0x3f)));
+    Buffer.add_char buffer
+      (Char.chr (0x80 lor ((cp lsr 6) land 0x3f)));
+    Buffer.add_char buffer (Char.chr (0x80 lor (cp land 0x3f)))
+  end
+
+(* foldText + diacritic strip + case fold, keeping a map
+   back to original byte offsets.  ASCII '^' and '`' are
+   Diacritic and go. *)
 let normalize_with_offsets value =
   let folded = fold_text value in
   let buffer = Buffer.create (String.length folded) in
@@ -1023,18 +1291,24 @@ let normalize_with_offsets value =
         if cp <> 94 && cp <> 96 then (
           Buffer.add_char buffer (Char.lowercase_ascii (Char.chr cp));
           offsets := offset :: !offsets))
+      else if dropped_combining cp then ()
       else
-        match strip_diacritic cp with
+        match range_lookup latin_strip_ranges cp with
         | Some ascii ->
             Buffer.add_char buffer ascii;
             offsets := offset :: !offsets
         | None ->
-            if cp >= 0x300 && cp <= 0x36f then ()
-            else (
-              Buffer.add_substring buffer folded offset len;
-              for _ = 1 to len do
-                offsets := offset :: !offsets
-              done))
+            let cp =
+              match range_lookup case_fold_ranges cp with
+              | Some delta -> cp + delta
+              | None -> cp
+            in
+            let before = Buffer.length buffer in
+            add_utf8 buffer cp;
+            for _ = before + 1 to Buffer.length buffer do
+              offsets := offset :: !offsets
+            done;
+            ignore len)
     (codepoints folded);
   (Buffer.contents buffer, Array.of_list (List.rev !offsets))
 
@@ -1099,11 +1373,12 @@ let stem_prefix term =
   String.sub base 0 (max 3 (String.length base) |> min (String.length base))
 
 (* Porter stemmer (the algorithm behind FTS5's porter
-   tokenizer), for the duck scan (phase 20): ASCII-letter
-   tokens stem exactly as the sqlite index stems them, so
-   term matching stops being the light suffix approximation
-   above.  Non-ASCII / alphanumeric tokens keep the light
-   path in [token_matches]. *)
+   tokenizer), for the duck scan (phase 20).  Phase 70:
+   FTS5 stems every token byte-wise (non-ASCII bytes and
+   digits are consonants), so [token_matches] is porter
+   equality for all tokens -- abc123s stems to abc123 and
+   a CJK prefix plus [running] stems to CJK plus [run],
+   both probed against sqlite3 3.45. *)
 let porter_stem word =
   let n = String.length word in
   if n <= 2 then word
@@ -1281,10 +1556,6 @@ let porter_stem word =
       if m > 1 then stem else word
     else word
 
-let ascii_alpha text =
-  text <> ""
-  && String.for_all (fun c -> c >= 'a' && c <= 'z') text
-
 let make_snippet text terms =
   let normalized, offsets = normalize_with_offsets text in
   let find term =
@@ -1391,11 +1662,20 @@ let trim_query query =
 
 (* Indexed text of one message row, as extractIndexedText: user
    text, completed compaction summary, assistant text parts. *)
+(* [max_text] characters, as sqlite substr counts them
+   (phase 70: the byte cap cut a long Chinese doc at a
+   third of the sqlite length, and could split UTF-8). *)
+let cap_text value =
+  if String.length value <= max_text then value
+  else
+    let points = codepoints value in
+    if List.length points <= max_text then value
+    else
+      let offset, _, _ = List.nth points max_text in
+      String.sub value 0 offset
+
 let extract_indexed_text type_ data =
-  let cap value =
-    if String.length value > max_text then String.sub value 0 max_text
-    else value
-  in
+  let cap = cap_text in
   match Json.parse data with
   | Error _ -> ""
   | Ok json -> (
@@ -1440,8 +1720,10 @@ let extract_indexed_text type_ data =
    phrase / prefix / boolean / column-filter FTS syntax is
    parsed and scored per leaf since phase 22 (see below), but
    non-ASCII stemming and diacritic handling only as far as
-   the snippet normalization goes, and exact-score ties break
-   by updated/id where sqlite leaves them unspecified.  Since
+   the snippet normalization goes.  Since phase 70 the
+   tokenizer/folding/plain-query/tie-order shapes below
+   mirror FTS5 on a realistic-shape corpus
+   (test_duck_phase70).  Since
    phase 23 the query path runs on an in-memory inverted
    index (see below) and marks [searchBackend: duck-index];
    the scan remains as the duplicate-id fallback and behind
@@ -1587,12 +1869,7 @@ let scan_tokens text =
   List.rev !tokens
 
 let token_matches token term =
-  token = term
-  || (ascii_alpha token && ascii_alpha term
-      && porter_stem token = porter_stem term)
-  || ((not (ascii_alpha token && ascii_alpha term))
-      && stem_prefix (stem_prefix token)
-         = stem_prefix (stem_prefix term))
+  porter_stem token = porter_stem term
 
 (* --- duck FTS query syntax (phase 22, extended phase 61) ---
 
@@ -2220,14 +2497,10 @@ let fts_leaf_intervals leaf doc_type tokens =
               if token_matches token term then Some (i, i) else None)
             (List.mapi (fun i token -> (i, token)) tokens)
       | Fts_prefix term ->
-          let base =
-            if ascii_alpha term then porter_stem term else term
-          in
+          let base = porter_stem term in
           List.filter_map
             (fun (i, token) ->
-              let stemmed =
-                if ascii_alpha token then porter_stem token else token
-              in
+              let stemmed = porter_stem token in
               if
                 String.length stemmed >= String.length base
                 && String.sub stemmed 0 (String.length base) = base
@@ -2358,10 +2631,7 @@ let duck_docs duck sessions =
                 dd_source = session.ds_id;
                 dd_type = "title";
                 dd_time = session.ds_created;
-                dd_text =
-                  (if String.length title > max_text then
-                     String.sub title 0 max_text
-                   else title);
+                dd_text = cap_text title;
                 dd_weight = 3.0;
               }
         | _ -> None)
@@ -2385,7 +2655,7 @@ let duck_docs duck sessions =
                        ~default:[]
                    in
                    Hashtbl.replace part_texts p.sp_message_id
-                     (text :: cur)
+                     (cap_text text :: cur)
                | _ -> ())
            | Error _ -> ());
   let message_docs =
@@ -2426,9 +2696,7 @@ let duck_docs duck sessions =
                            (parts
                            @ if inline = "" then [] else [ inline ])
                        in
-                       if String.length joined > max_text then
-                         String.sub joined 0 max_text
-                       else joined
+                       cap_text joined
                    in
                    if trim_query text = "" then None
                    else
@@ -2449,27 +2717,29 @@ let duck_docs duck sessions =
   title_docs @ message_docs
 
 (* Sort, truncate, group and render scored duck docs; shared by
-   the scan and the index so ordering and grouping cannot drift.
-   The final tiebreak (title before message) only fires when
-   score, updated and source all tie -- a message whose id
-   equals a session id -- where the scan's corpus order (titles
-   first) already puts the title first. *)
+   the scan and the index so ordering and grouping cannot drift. *)
 let render_duck_results raw limit snippet_terms backend =
   let scored =
     raw
+    (* Phase 70: exact-score ties follow the sqlite built
+       index's rowid order -- title docs first (built in
+       ascending session-id order), then message docs
+       (built in descending message-id order) -- instead
+       of updated-desc, which reversed every equal-title
+       run on a realistic corpus.  Docs appended by
+       triggers after a build keep sqlite's order
+       unspecified; this matches the built index. *)
     |> List.stable_sort (fun (a, da) (b, db_) ->
            match compare b a with
            | 0 -> (
                match
-                 compare db_.dd_session.ds_updated
-                   da.dd_session.ds_updated
+                 compare (da.dd_type <> "title")
+                   (db_.dd_type <> "title")
                with
-               | 0 -> (
-                   match compare da.dd_source db_.dd_source with
-                   | 0 ->
-                       compare (da.dd_type <> "title")
-                         (db_.dd_type <> "title")
-                   | order -> order)
+               | 0 ->
+                   if da.dd_type = "title" then
+                     compare da.dd_source db_.dd_source
+                   else compare db_.dd_source da.dd_source
                | order -> order)
            | order -> order)
     (* same hit truncation as the sqlite MATCH query *)
@@ -2621,9 +2891,7 @@ let idx_token_keys index token =
   match Hashtbl.find_opt index.ix_token_keys token with
   | Some keys -> keys
   | None ->
-      let stem =
-        if ascii_alpha token then porter_stem token else token
-      in
+      let stem = porter_stem token in
       let keys = (stem, idx_light_key token) in
       Hashtbl.replace index.ix_token_keys token keys;
       keys
@@ -2694,11 +2962,7 @@ let idx_refresh_title index session_id =
   | Some session -> (
       match session.ds_title with
       | Some title when trim_query title <> "" ->
-          let text =
-            if String.length title > max_text then
-              String.sub title 0 max_text
-            else title
-          in
+          let text = cap_text title in
           let uid =
             idx_add_doc index ~session_id ~source:session_id
               ~type_:"title" ~time:session.ds_created ~text
@@ -2738,7 +3002,7 @@ let idx_message_text index (row : Duck_db.session_message_row) =
                         match Json.find "text" json with
                         | Some (Json.String text)
                           when trim_query text <> "" ->
-                            Some text
+                            Some (cap_text text)
                         | _ -> None)
                     | Error _ -> None)
                 !entries
@@ -2747,9 +3011,7 @@ let idx_message_text index (row : Duck_db.session_message_row) =
           String.concat "\n\n"
             (parts @ if inline = "" then [] else [ inline ])
         in
-        if String.length joined > max_text then
-          String.sub joined 0 max_text
-        else joined
+        cap_text joined
     in
     if trim_query text = "" then None else Some text
 
@@ -3070,11 +3332,10 @@ let idx_term_positions index term =
         end)
       positions
   in
-  (if ascii_alpha term then
-     add
-       (Option.value
-          (StringMap.find_opt (porter_stem term) index.ix_stem)
-          ~default:[]));
+  add
+    (Option.value
+       (StringMap.find_opt (porter_stem term) index.ix_stem)
+       ~default:[]);
   add
     (Option.value
        (Hashtbl.find_opt index.ix_light (idx_light_key term))
@@ -3147,7 +3408,7 @@ let idx_leaf_intervals index (leaf : fts_leaf) =
             && token_matches doc.xd_tokens.(pos) term)
           1
     | Fts_prefix term ->
-        let base = if ascii_alpha term then porter_stem term else term in
+        let base = porter_stem term in
         idx_intervals_of_positions index leaf.fl_columns
           (idx_prefix_positions index base)
           (fun _ pos -> not leaf.fl_anchor || pos = 0)
@@ -3579,13 +3840,56 @@ let search_sessions_duck_index duck input expr terms snippet_terms limit =
 let duck_fts_forced_scan () =
   Sys.getenv_opt "OPENCODE_DUCK_FTS" = Some "scan"
 
+(* Phase 70: a plain (non-syntax) query mirrors the sqlite
+   plain fallback exactly: whitespace chunks are quoted
+   phrases OR-ed together, so [snake_case], [error-code]
+   and [node.js] are adjacent-token phrases, lowercase
+   [and]/[or]/[not] are ordinary terms, and a repeated
+   chunk counts per occurrence in bm25.  The old duck
+   plain path OR-ed deduped snippet terms and dropped
+   and/or/not, which reordered realistic queries. *)
+let plain_fts_expr query =
+  let chunks =
+    String.split_on_char ' ' query
+    |> List.concat_map (String.split_on_char '\t')
+    |> List.concat_map (String.split_on_char '\n')
+  in
+  let leaves =
+    List.filter_map
+      (fun raw ->
+        let cleaned = replace_all raw "\"" "" in
+        match scan_tokens cleaned with
+        | [] -> None
+        | [ token ] -> Some (Fts_term token)
+        | tokens -> Some (Fts_phrase tokens))
+      chunks
+  in
+  match leaves with
+  | [] -> None
+  | first :: rest ->
+      let leaf id kind =
+        {
+          fl_id = id;
+          fl_columns = None;
+          fl_anchor = false;
+          fl_kind = kind;
+        }
+      in
+      let _, expr =
+        List.fold_left
+          (fun (id, acc) kind -> (id + 1, Fts_or (acc, Fts_leaf (leaf id kind))))
+          (2, Fts_leaf (leaf 1 first))
+          rest
+      in
+      Some expr
+
 let search_sessions_duck db input query =
   let parsed =
     if duck_fts_syntax query then
       match parse_fts_query query with
       | Ok expr -> Ok (Some expr)
       | Error _ as error -> error
-    else Ok None
+    else Ok (plain_fts_expr query)
   in
   match parsed with
   | Error _ as error -> error
@@ -3713,6 +4017,40 @@ let search_sessions db input query =
               | _ -> None)
             message_rows
         in
+        (* Phase 70: a part-row assistant's indexed text
+           lives in session_part, not the message envelope;
+           rendering from the envelope alone dropped its
+           match (the FTS hit existed, the match vanished). *)
+        let* part_rows =
+          if message_ids = [] then Ok []
+          else
+            query_rows db
+              [ "message_id"; "ordinal"; "data" ]
+              (Printf.sprintf
+                 "FROM session_part WHERE message_id IN (%s) AND \
+                  type = 'text' ORDER BY message_id, ordinal"
+                 (in_list message_ids))
+        in
+        let part_texts =
+          List.fold_left
+            (fun acc -> function
+              | [ Some mid; _; Some data ] -> (
+                  match Json.parse data with
+                  | Ok json -> (
+                      match Json.find "text" json with
+                      | Some (Json.String text)
+                        when trim_query text <> "" ->
+                          let cur =
+                            Option.value (List.assoc_opt mid acc)
+                              ~default:[]
+                          in
+                          (mid, cur @ [ cap_text text ])
+                          :: List.remove_assoc mid acc
+                      | _ -> acc)
+                  | Error _ -> acc)
+              | _ -> acc)
+            [] part_rows
+        in
         let terms = parse_snippet_terms query in
         let results =
           List.filter_map
@@ -3745,7 +4083,23 @@ let search_sessions db input query =
                           match List.assoc_opt source message_map with
                           | None -> None
                           | Some (type_, created, data) ->
-                              let text = extract_indexed_text type_ data in
+                              let inline =
+                                extract_indexed_text type_ data
+                              in
+                              let text =
+                                if type_ <> "assistant" then inline
+                                else
+                                  let parts =
+                                    Option.value
+                                      (List.assoc_opt source part_texts)
+                                      ~default:[]
+                                  in
+                                  cap_text
+                                    (String.concat "\n\n"
+                                       (parts
+                                       @ if inline = "" then []
+                                         else [ inline ]))
+                              in
                               if text = "" then None
                               else
                                 Some

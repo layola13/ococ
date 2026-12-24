@@ -6462,3 +6462,117 @@ batch100 297,151 不变；DAG 闭包
   fsync 耐久口径差为已定性不降级项；稀疏散布
   gap >1MiB 超稀疏与前两探针随机读未消（phase51
   边界）。
+
+## 第七十阶段（2026-12-24，FTS 真实语料形态同序扩）
+
+合成真实形态语料差分（test_duck_phase70）：153 会话
+（140 生成 + 13 专项；title/summary/user/assistant
+多列、长文档至 220 句、Zipf 词频、代码/中文/标点/
+变音符/希腊西里尔/emoji 混合、重复词频、part 行、
+流式未完成、纯标点、>64K 字符长中文/英文文档），
+69 查询（普通多词、chunk 短语、重复词、小写
+and/or、中文、代码标识、变音符平写、短语/前缀/
+布尔、目录过滤、limit 2/20）比 session 序与
+per-session match 序，index 路径全比、scan 路径
+抽 23 查询。初跑 20/92，修后 92/92。只合成数据，
+未碰真实 opencode.db；无 duck 格式变更
+（DUCKDB7），未动 duck_db.ml（与 defgraph bench
+副本逐字相同 cmp 核实）。
+
+### 修的六处不同序（lib/session_search.ml）
+
+- 分词：旧 `cp >= 0xc0` 把中文标点、emoji、符号
+  当 token 字符（`数据库。迁移`、`database😀test`
+  是单个 duck token）。改 unicode61 形排除表
+  （标点/符号/格式/combining 块为分隔符，未分配
+  码点在字母块内仍为 token，同 sqlite 块状表；
+  sqlite3 3.45 逐码点探针定表）。
+- 归一化：remove_diacritics 2 剥离扩到 Latin
+  Extended-A/B 与 Extended Additional（ā/ő/ș/č/ž/
+  ğ/İ 等，旧只 Latin-1 子集），unicode61 大小写
+  折叠扩到希腊/西里尔/亚美尼亚/格鲁吉亚/全角等
+  （含词尾 sigma、µ→μ）；表由规范分解/单字
+  case-fold 规则生成、逐码点探针核对，sqlite
+  旧表不折的新增码点（Cherokee/格鲁吉亚/西里尔
+  新段、Ǡ）排除。combining marks 只删
+  remove_diacritics 删的那组，其余为分隔符
+  （旧全删会把 a+034F+b 并成一 token）。
+- porter：FTS5 对每个 token 逐字节词干（非 ASCII
+  字节与数字作辅音），旧只词干 ASCII 字母 token、
+  其余走轻词干。改全 token porter 等值
+  （abc123s→abc123、中文+running→中文+run、
+  test123ing→test123，探针核实），前缀与索引
+  stem key 同步。
+- 普通查询：对齐 sqlite plain fallback——空白
+  chunk 引号短语 OR（snake_case/error-code/
+  node.js 是相邻短语）、小写 and/or/not 是普通
+  词、重复 chunk 按次计 bm25。旧 duck OR 去重
+  snippet 词并丢 and/or/not（查 `and` 直接空）。
+- 64K 截断按字符（同 sqlite substr）：旧按字节
+  把长中文文档截到 sqlite 的三分之一且可劈
+  UTF-8；part 行逐 part 截断补齐（scan/index
+  两路 + extract）。
+- tie 序与 part match 渲染：等分 tie 改建索引
+  rowid 形（title 在前、title 按 session id 升、
+  message 按 source id 降；旧 updated 降把等长
+  title 串整体反序）；sqlite 侧 part-row
+  assistant 的 match 渲染改读 session_part 文本
+  （旧只读 envelope，FTS 命中但 match 消失）。
+
+### 诚实界
+
+- 语料是合成真实形态，不是真实 opencode.db；
+  真实库本体差分仍未验，不声称 lion 合并门槛
+  满足。tie 序只对齐建好的索引，触发器后追加
+  的 doc 在 sqlite 侧序未定。duck 独有语法面
+  （列过滤/NEAR/括号等 sqlite dispatch 仍作
+  普通文本）是 phase61 明记偏离，未动。
+  unicode 表以 sqlite3 3.45 为准，新版 Unicode
+  新增段（Cherokee 小写等）不折、与该版一致。
+
+defgraph 复测（REPORT phase70 节）：large/DAG
+文件逐字不变（109,996,075B / 3,198,824B，cmp
+核实），meta 0.0081 / 全行批量 0.0148 / 单查
+0.0149s（6 轮首轮不计中位，phase69
+0.0073/0.0144/0.0143，差异在噪声；全行批量有
+0.0658/0.0187 两慢轮明记），校验和 3,060,878 /
+batch100 297,151 不变；DAG 闭包
+（changed=24000，n=136，sum=4,003,320）full 冷
+约 0.0007、热约 0.00021s，meta 冷约 0.0006、热
+约 0.00017s。无回归（本阶段未动 duck_db.ml）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase70 92/92 ok（69 查询 index
+  + 23 查询 scan，session 序与 match 序全同）。
+- phase19-69 基线 1914 ok 全过，加 phase70 共
+  2006 ok/0 fail（逐个亲跑计数，TMPDIR 钉
+  工作区防 tmpfs 塞满）。显式 sqlite 子集
+  （OPENCODE_KV_BACKEND=sqlite）10/10；
+  test_tools2 显式 sqlite 通过（duck 默认下其
+  build 状态断言是既有后端假设、非本阶段引入）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者/写者
+  覆盖面同第六十九阶段（rowid/WOR、UTF-8/16、
+  WAL、overflow、生成列、FLOAT、FTS5
+  contentful/external/contentless 逻辑行重建、
+  rtree/rtree_i32 影子重建；写者产声明类型、
+  索引、WOR、约束、FTS5 与 rtree 虚拟表本体，
+  选项可由源库 schema 派生）；duck FTS 现含
+  标准语法面与真实形态合成语料同序（本阶段）。
+  仍缺 geopoly 等其他虚拟表本体、contentless
+  detail column/none 与 columnsize=0 重建、
+  contentless trigram 带空格词重建、unicode61
+  categories/tokenchars/separators 形、真实
+  opencode.db 本体差分、列级 COLLATE/UNIQUE
+  原形、MATCH PARTIAL、AST 外表达式函数。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在显式
+  --db sqlite、stray/legacy SQL 读者与 v1/next
+  legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久未验；逐次
+  fsync 耐久口径差为已定性不降级项；稀疏散布
+  gap >1MiB 超稀疏与前两探针随机读未消（phase51
+  边界）。
