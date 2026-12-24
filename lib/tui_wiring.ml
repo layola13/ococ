@@ -6761,6 +6761,24 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
            ~getenv:Sys.getenv_opt
            ~home:(Platform.Paths.current ()).Platform.Paths.home
        in
+       Tui_app.set_editor_hooks
+         ~preserve:(fun () ->
+           Editor_transport.preserve_selection_from_new_session
+             editor_transport)
+         ~clear:(fun () -> Editor_transport.clear_selection editor_transport);
+       (* routes/home.tsx onMount clearSelection +
+          routes/session/index.tsx editor.reconnect(directory) on
+          session mount: tracked as route transitions on the idle
+          tick. A home submit preserves the selection first
+          (preserveSelectionFromNewSession), so the reconnect into
+          the fresh session keeps it; any other session entry
+          clears it, and returning home clears it too. *)
+       let editor_was_home = ref (Tui_app.is_home !state) in
+       let editor_session_id =
+         ref (Session.id (Tui_app.tui !state).Tui.session)
+       in
+       if !editor_was_home then
+         Editor_transport.clear_selection editor_transport;
        let apply_editor_transport () =
          List.iter
            (fun event ->
@@ -6774,7 +6792,22 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                      ~directory:(Sys.getcwd ()) mention;
                  needs_draw := true
              | Editor_transport.Server _ | Editor_transport.Status _ -> ())
-           (Editor_transport.drain editor_transport)
+           (Editor_transport.drain editor_transport);
+         let home = Tui_app.is_home !state in
+         let session_id = Session.id (Tui_app.tui !state).Tui.session in
+         if home && not !editor_was_home then begin
+           state := Tui_app.set_editor_selection !state None;
+           Editor_transport.clear_selection editor_transport;
+           needs_draw := true
+         end
+         else if
+           (not home)
+           && (!editor_was_home || session_id <> !editor_session_id)
+         then
+           Editor_transport.reconnect editor_transport
+             ~directory:(Tui_app.tui !state).Tui.directory;
+         editor_was_home := home;
+         editor_session_id := session_id
        in
        let rec loop () =
          (* Input priority (first-key lag, gate warmup 372ms vs

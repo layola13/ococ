@@ -2322,6 +2322,22 @@ let editor_context_visible state =
   Editor_context.visible_selection state.editor_context
     ~enabled:(editor_context_enabled state)
 
+(* prompt/index.tsx submitInner pendingEditorSelection *)
+let editor_pending_selection state =
+  Editor_context.pending_selection state.editor_context
+    ~enabled:(editor_context_enabled state)
+
+(* context/editor.ts preserveSelectionFromNewSession /
+   clearSelection transport side effects (the Zed poll key reset
+   and the reconnect preserve flag live in editor_transport.ml);
+   the wiring installs these once the transport starts. *)
+let editor_preserve_hook : (unit -> unit) ref = ref (fun () -> ())
+let editor_clear_hook : (unit -> unit) ref = ref (fun () -> ())
+
+let set_editor_hooks ~preserve ~clear =
+  editor_preserve_hook := preserve;
+  editor_clear_hook := clear
+
 (* context/editor.ts setSelection, the transport's entry point *)
 let set_editor_selection state selection =
   {
@@ -10531,6 +10547,30 @@ let admit_user ?id ?files ?time_created state text =
             ?files:(Prompt_attach.files_json (Option.value files ~default:[]))
             text))
 
+(* prompt/index.tsx submitInner editor admission: a pending
+   selection admits its hidden system-update synthetic (resume
+   false, no description so rows.ts drops it) BEFORE the user
+   prompt, then markSelectionSent flips the footer label to
+   sent; a home submit also preserves the selection across the
+   session route's reconnect. Shell and server-command submits
+   never reach here, and queue delivery is rejected earlier. *)
+let admit_editor_context state =
+  match editor_pending_selection state with
+  | None -> state
+  | Some selection ->
+      let home = is_home state in
+      let session = (tui state).Tui.session in
+      commit_staged_revert session;
+      ignore
+        (Session.add_message session
+           (Message.synthetic (Editor_context.format_context selection)));
+      if home then !editor_preserve_hook ();
+      {
+        state with
+        editor_context =
+          Editor_context.mark_selection_sent state.editor_context;
+      }
+
 (* Admit a mid-turn prompt: pending entry for the UI (steer row /
    queued dock) plus host inbox admission, so a steer promotes
    before the next model call and a queue stays parked. *)
@@ -12024,6 +12064,12 @@ and dispatch_command state command =
             (Tui_screens.toast_make ~variant:Tui_screens.Toast_warning
                "This prompt cannot be queued"),
           Continue )
+      else if editor_pending_selection state <> None then
+        (* submitInner: a pending editor selection cannot queue *)
+        ( show_toast state
+            (Tui_screens.toast_make ~variant:Tui_screens.Toast_warning
+               "Editor context cannot be queued"),
+          Continue )
       else if (tui state).Tui.agent = "" then
         (* submitInner: no current agent returns silently, the
            draft stays in the composer *)
@@ -12556,7 +12602,9 @@ and dispatch_command state command =
   | "prompt.editor" ->
       (state, Open_editor (Tui_input.expanded_text state.input))
   | "prompt.editor_context.clear" ->
-      (* prompt/index.tsx: dismissEditorContext + dialog.clear *)
+      (* prompt/index.tsx: dismissEditorContext (remember the key,
+         editor.clearSelection) + dialog.clear *)
+      !editor_clear_hook ();
       ( close_dialog
           {
             state with
@@ -14065,7 +14113,8 @@ let open_after_sign_in state integration_id =
 
 (* --- submit / turn passthrough --- *)
 
-let submit_prompt_inner ?(files = []) ?(mentions = []) ?(admit = true) state text =
+let submit_prompt_inner ?(files = []) ?(mentions = []) ?(admit = true)
+    ?(editor_context = true) state text =
   (* /secret <NAME> [discarded...]: masked write-only entry; only
      the name token is read so a typed value is never echoed or
      stored. /secret remove <NAME> removes. *)
@@ -14099,13 +14148,19 @@ let submit_prompt_inner ?(files = []) ?(mentions = []) ?(admit = true) state tex
     (* prompt/index.tsx submit() defaults to steer: admitted at
        once as a pending row, delivered before the agent's next
        model call even mid-work -- not a parallel turn, and not
-       parked until the turn ends (that is leader+return queue) *)
+       parked until the turn ends (that is leader+return queue);
+       a pending editor selection admits its synthetic first,
+       exactly like the idle path *)
+    let state = if editor_context then admit_editor_context state else state in
     (admit_pending ~mentions state ~delivery:Steer ~text ~files, Continue)
   else begin
     (* home submit navigates to the new session route, remounting
        the Prompt with a fresh placeholder pick; a submit inside
        a session keeps the mounted composer's example *)
     let home = is_home state in
+    let state =
+      if admit && editor_context then admit_editor_context state else state
+    in
     commit_model_selection state;
     if admit then admit_user ~files state text;
     let app = state.live.app in
@@ -14313,7 +14368,9 @@ let submit_prompt ?(files = []) ?(mentions = []) state text =
                   ~name ~args:raw_args
               with
               | Some (Ok (Some expanded)) ->
-                  submit_prompt_inner ~files state expanded
+                  (* session.command branch: no editor admission *)
+                  submit_prompt_inner ~files ~editor_context:false state
+                    expanded
               | Some (Ok None) -> (state, Continue)
               | Some (Error message) ->
                   ( show_toast state
@@ -14352,7 +14409,9 @@ let submit_prompt ?(files = []) ?(mentions = []) state text =
                                    ~variant:Tui_screens.Toast_error
                                    message),
                               Continue ))
-                    | None -> submit_prompt_inner ~files state text
+                    | None ->
+                        submit_prompt_inner ~files ~editor_context:false
+                          state text
                   else begin
                     stash_goal_submit
                       ~session_id:(Session.id (tui state).Tui.session)

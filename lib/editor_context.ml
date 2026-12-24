@@ -8,7 +8,9 @@
    (selection / selectionSent / dismissed key, dismiss/clear, the
    composer footer label). Transport (websocket MCP client to
    CLAUDE_CODE_SSE_PORT / OPENCODE_EDITOR_SSE_PORT, Zed polling)
-   and submit-time admission are NOT wired yet. *)
+   lives in editor_transport.ml; submit-time admission (hidden
+   synthetic before the user prompt, markSelectionSent, queue
+   rejection, preserve-from-new-session) is wired in tui_app.ml. *)
 
 type position = { line : int; character : int }
 
@@ -237,6 +239,15 @@ let mark_selection_sent store =
    dismissed/config-filtered one. *)
 let store_label_state store =
   label_state ~selection:store.selection ~sent:store.selection_sent
+
+(* prompt/index.tsx submitInner pendingEditorSelection: the
+   visible (config gate + dismissed key applied) selection, but
+   only while labelState is "pending" -- an already-sent or
+   dismissed selection admits nothing on the next submit, and a
+   pending selection blocks queue delivery. *)
+let pending_selection store ~enabled =
+  if store_label_state store <> Pending then None
+  else visible_selection store ~enabled
 
 (* prompt/index.tsx editorFileLabelDisplay budget:
    max(12, min(48, floor(terminal width / 3))). *)

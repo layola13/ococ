@@ -1,9 +1,11 @@
 (* par718: editor context vs opencode v2.6.6 context/editor.ts +
    component/prompt/index.tsx (text only). Probe pins for the pure
-   slice, then the dismiss/clear + composer-label wiring leg:
-   store state machine, palette gating, prompt.footer.file label,
-   prompt.editor_context.clear dispatch. Transport (websocket
-   MCP / Zed polling) and submit admission remain unwired. *)
+   slice, then the dismiss/clear + composer-label wiring leg
+   (store state machine, palette gating, prompt.footer.file
+   label, prompt.editor_context.clear dispatch), the transport
+   leg (websocket MCP / Zed polling), and the submit-admission
+   leg (hidden synthetic before the user prompt,
+   markSelectionSent, queue rejection, preserve-from-new-session). *)
 
 open Ocaml_opencode_lib
 
@@ -216,6 +218,120 @@ let () =
     (Tui_app.editor_context_visible gated = None
     && not (palette_has_clear gated)
     && not (contains (render gated) "b.ml#3"));
+  (* --- leg 3: submit admission (prompt/index.tsx submitInner) --- *)
+  check "pending selection pure"
+    (Editor_context.pending_selection
+       (Editor_context.set_selection Editor_context.empty_store (Some sel))
+       ~enabled:true
+     = Some sel
+    && Editor_context.pending_selection
+         (Editor_context.mark_selection_sent
+            (Editor_context.set_selection Editor_context.empty_store
+               (Some sel)))
+         ~enabled:true
+       = None
+    && Editor_context.pending_selection
+         (Editor_context.set_selection Editor_context.empty_store (Some sel))
+         ~enabled:false
+       = None);
+  let history_types session =
+    Session.history session |> List.map Message.type_name
+  in
+  let synthetic_texts session =
+    Session.history session
+    |> List.filter_map (function
+         | Message.Synthetic { text; description; _ } ->
+             Some (text, description)
+         | _ -> None)
+  in
+  (* idle submit in a session: hidden synthetic lands before the
+     user prompt, label flips to sent, a second submit admits no
+     second synthetic *)
+  let session3 = Session.create_new ~title:"par718-leg3" () in
+  Session.add_user session3 "earlier718";
+  let tui3 =
+    Tui.create ~model:"mod718" ~provider:"prov718"
+      ~directory:"/tmp/proj718" session3
+  in
+  let state3 =
+    Tui_app.create ~width:140 ~height:40 tui3
+    |> fun state -> Tui_app.set_editor_selection state (Some sel)
+  in
+  let state3, action3 = Tui_app.submit_prompt state3 "hello718" in
+  check "submit action" (action3 = Tui_app.Submit "hello718");
+  check "synthetic before user"
+    (history_types session3 = [ "user"; "synthetic"; "user" ]
+    || history_types session3
+       = [ "user"; "synthetic"; "model-switched"; "user" ]);
+  check "synthetic hidden system-update"
+    (synthetic_texts session3
+     = [ (Editor_context.format_context sel, None) ]);
+  check "label sent after submit"
+    (contains (render state3) "b.ml#3"
+    && Tui_app.editor_pending_selection state3 = None);
+  let state3, _ = Tui_app.submit_prompt state3 "again718" in
+  check "second submit no second synthetic"
+    (List.length (synthetic_texts session3) = 1
+    && Tui_app.editor_pending_selection state3 = None);
+  (* dismissed selection admits nothing *)
+  let session4 = Session.create_new ~title:"par718-dismissed" () in
+  Session.add_user session4 "earlier718";
+  let tui4 =
+    Tui.create ~model:"mod718" ~provider:"prov718"
+      ~directory:"/tmp/proj718" session4
+  in
+  let state4 =
+    Tui_app.create ~width:140 ~height:40 tui4
+    |> fun state -> Tui_app.set_editor_selection state (Some sel)
+    |> fun state ->
+    fst (Tui_app.dispatch_command state "prompt.editor_context.clear")
+  in
+  let _state4, _ = Tui_app.submit_prompt state4 "hello718" in
+  check "dismissed admits nothing" (synthetic_texts session4 = []);
+  (* queue delivery with a pending selection is rejected, draft kept *)
+  let session5 = Session.create_new ~title:"par718-queue" () in
+  Session.add_user session5 "earlier718";
+  let tui5 =
+    Tui.create ~model:"mod718" ~provider:"prov718"
+      ~directory:"/tmp/proj718" session5
+  in
+  let state5 =
+    Tui_app.create ~width:140 ~height:40 tui5
+    |> fun state -> Tui_app.set_editor_selection state (Some sel)
+  in
+  let state5 = { state5 with input = Tui_input.of_text "queue718" } in
+  let state5, _ = Tui_app.dispatch_command state5 "prompt.queue" in
+  check "queue rejected with pending editor context"
+    (state5.Tui_app.queued = []
+    && state5.Tui_app.input.Tui_input.text = "queue718"
+    && synthetic_texts session5 = []
+    && Tui_app.editor_pending_selection state5 = Some sel);
+  (* home submit preserves the selection across the session
+     reconnect, synthetic still first *)
+  let preserved = ref 0 in
+  let cleared = ref 0 in
+  Tui_app.set_editor_hooks
+    ~preserve:(fun () -> incr preserved)
+    ~clear:(fun () -> incr cleared);
+  let session6 = Session.create_new () in
+  let tui6 =
+    Tui.create ~model:"mod718" ~provider:"prov718"
+      ~directory:"/tmp/proj718" session6
+  in
+  let state6 =
+    Tui_app.create ~width:140 ~height:40 tui6
+    |> fun state -> Tui_app.set_editor_selection state (Some sel)
+  in
+  let _state6, _ = Tui_app.submit_prompt state6 "home718" in
+  check "home submit preserves" (!preserved = 1);
+  check "home synthetic admitted"
+    (synthetic_texts session6
+     = [ (Editor_context.format_context sel, None) ]);
+  check "home synthetic first"
+    (match history_types session6 with
+     | "synthetic" :: _ -> true
+     | _ -> false);
+  Tui_app.set_editor_hooks ~preserve:(fun () -> ()) ~clear:(fun () -> ());
   (* --- leg 2: transport (context/editor.ts + editor.ts +
      editor-zed.ts) --- *)
   check "backoff 1s..10s"
