@@ -8745,3 +8745,94 @@ job_get None、event_list_aggregate 0 行。调用方无法
   候选尾巴余：其余域 getter/域写与 sqlite_file
   分类、增量压实、重复强制键双文档语义、doclist
   index 页性能。
+
+## 第九十一阶段（2026-12-24，会话内容/权限/事件序列域 getter 错误分类）
+
+选题理由：四个候选中边际最高。域 getter 分类是
+phase85-90 诚实界点名的直接续作；本阶段收
+session_part/session_asset/permission/event_sequence
+四表，其中 session_part 是消息正文、损坏吞成空正文
+会静默截断会话，session_asset 吞成无附件，
+permission 吞成无已授权限，event_sequence 吞成
+None 会令 append 序列归零、出重复 seq（phase90
+诚实界点名 event_sequence_get 未随 event 域分类）。
+增量压实要动快照格式与崩溃恢复、重复强制键双文档
+phase81 已评面过大、sqlite_file 分类面仍大于本组。
+只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+四表各 200 行落盘：session_part 段行字节翻转后
+session_part_get 报 None、list_message/all 报 0 行
+（select_all 同期报 `corrupt db file: frame checksum
+mismatch`），session_asset_get None、list_session
+0 行，permission_list 0 行，event_sequence_get
+None；删基文件后四表 getter 全 None/0 行；无表与
+真缺失同为 None/0 行。调用方无法区分文件损坏、
+OS 拒绝、形状拒绝与真缺失。session_part_count
+在损坏/删基后仍报 200（表头计数，不读段）。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 11 个：`session_part_all/
+  count/get/list_message/list_session/list_classified`、
+  `session_asset_all/get/list_session_classified`、
+  `permission_list_classified`、
+  `event_sequence_get_classified`，kind 复用 phase71
+  的 error_kind（不新增构造子）。corrupt=段/索引
+  校验失败，io=懒读 OS 拒绝，other=无表/基文件被
+  替换；缺失行是 Ok None/[]、与错误严格分开。分类
+  在失败产生处定，不事后解析消息；option/list 版
+  一律包装、吞错行为逐字不变（复现 fixture 修后
+  重跑读数与修前逐字相同）。排序/过滤（part
+  ordinal、asset seq+position+id、permission
+  created）在 Result.map 内与旧面同序。
+- get/list 复用 phase88 的 keyed_first_classified/
+  keyed_list_classified/scan_list_by_classified，
+  permission/event_sequence 复用 phase87 的
+  keyed_rows_classified_opt + select_all_classified
+  回退，all 走 select_all_classified/p15_all_
+  classified，无新内部核。
+- session_part_count_classified 只读表头 row_count：
+  仅无表是 other，段损坏/删基文件仍 Ok 计数（与
+  旧面同读数，测试钉死此界）。
+- 新 db-first 入口按 phase84 规矩同步加 per-db 锁
+  包装（11 个双子）。
+
+### 诚实界
+
+- 其余域 getter（artifact/automation/blob*/
+  codemode_* 等）与 sqlite_file 的 MATCH/导入导出
+  错误仍未分类；域写入口（session_part_insert/
+  permission_insert_ignore/event_sequence_append
+  等）仍是字符串面，其内部 getter 吞错语义不变
+  （event_sequence_claim/release/append/upsert
+  内部仍走旧面 get，损坏时仍按无行处理）。
+- session_part_count 不验段：计数 Ok 不证明正文
+  可读，须与 get/list 的 classified 结果并用。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase91 17/17 ok（成功等价、缺失
+  Ok None/[]、无表 other 且旧面仍吞、四表段行
+  corrupt 含 count 仍 Ok 200、删基文件 io、基文件
+  替换 other、4 线程 classified session_part_get+
+  event_sequence_get hammer 干净）。修前同
+  fixture：吞错同形（见复现）。
+- phase19-90 基线 2489 逐个亲跑全过（phase77 序列
+  内全过）；加 phase91 共 2506。显式 sqlite 子集
+  10/10（OPENCODE_KV_BACKEND=sqlite）。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛
+  满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第九十阶段清单不变；本阶段只补会话内容/权限/
+  事件序列域 getter 错误分类，无格式与覆盖面变化。
+  候选尾巴余：其余域 getter/域写与 sqlite_file
+  分类、增量压实、重复强制键双文档语义、doclist
+  index 页性能。

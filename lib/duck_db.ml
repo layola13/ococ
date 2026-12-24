@@ -2251,27 +2251,41 @@ type permission_row = {
   p_updated : int64;
 }
 
-let permission_list db project_id =
-  let rows =
-    match keyed_rows_opt db permission_table "project_id" (Text project_id) with
-    | Some (Ok rows) -> rows
-    | Some (Error _) -> []
-    | None -> (
-        match select_all db permission_table with
-        | Error _ -> []
-        | Ok rows -> rows)
+(* Phase 91: classified twins for the session-content /
+   permission / event-sequence domain getters, same pattern
+   as phase 88-90: kind at the raise site, historical forms
+   swallow exactly as before, missing rows stay [Ok None] /
+   [Ok []].  A corrupt session_part table no longer reads as
+   an empty message body, a corrupt session_asset as no
+   attachments, a corrupt permission table as no granted
+   permissions, a corrupt event_sequence as seq reset to
+   -1/0 (duplicate seqs on append). *)
+let permission_list_classified db project_id =
+  let parse rows =
+    rows
+    |> List.filter_map (function
+         | [ Text id; Text project; Text action; Text resource;
+             Int created; Int updated ]
+           when project = project_id ->
+             Some
+               { p_id = id; p_project_id = project; p_action = action;
+                 p_resource = resource; p_created = created;
+                 p_updated = updated }
+         | _ -> None)
+    |> List.stable_sort (fun a b -> Int64.compare a.p_created b.p_created)
   in
-  rows
-      |> List.filter_map (function
-           | [ Text id; Text project; Text action; Text resource;
-               Int created; Int updated ]
-             when project = project_id ->
-               Some
-                 { p_id = id; p_project_id = project; p_action = action;
-                   p_resource = resource; p_created = created;
-                   p_updated = updated }
-           | _ -> None)
-      |> List.stable_sort (fun a b -> Int64.compare a.p_created b.p_created)
+  match
+    keyed_rows_classified_opt db permission_table "project_id"
+      (Text project_id)
+  with
+  | Some result -> Result.map parse result
+  | None ->
+      Result.map parse (select_all_classified db permission_table)
+
+let permission_list db project_id =
+  match permission_list_classified db project_id with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* INSERT OR IGNORE: existing id is a no-op *)
 let permission_insert_ignore db row =
@@ -2320,7 +2334,7 @@ let event_sequence_init db =
   | Error _ when find_table db event_sequence_table <> None -> Ok ()
   | Error _ as e -> e
 
-let event_sequence_get db aggregate_id =
+let event_sequence_get_classified db aggregate_id =
   let find rows =
     List.find_map
       (function
@@ -2332,14 +2346,18 @@ let event_sequence_get db aggregate_id =
       rows
   in
   match
-    keyed_rows_opt db event_sequence_table "aggregate_id" (Text aggregate_id)
+    keyed_rows_classified_opt db event_sequence_table "aggregate_id"
+      (Text aggregate_id)
   with
-  | Some (Ok rows) -> find rows
-  | Some (Error _) -> None
-  | None -> (
-      match select_all db event_sequence_table with
-      | Error _ -> None
-      | Ok rows -> find rows)
+  | Some result -> Result.map find result
+  | None ->
+      Result.map find
+        (select_all_classified db event_sequence_table)
+
+let event_sequence_get db aggregate_id =
+  match event_sequence_get_classified db aggregate_id with
+  | Ok v -> v
+  | Error _ -> None
 
 let event_sequence_put db aggregate_id seq owner =
   match find_table db event_sequence_table with
@@ -4765,33 +4783,53 @@ let session_asset_row_of_cells = function
           sa_created = created; sa_updated = updated }
   | _ -> None
 
-let session_asset_all db =
-  match select_all db session_asset_table with
-  | Error _ -> []
-  | Ok rows -> List.filter_map session_asset_row_of_cells rows
+let session_asset_all_classified db =
+  Result.map
+    (List.filter_map session_asset_row_of_cells)
+    (select_all_classified db session_asset_table)
 
-let session_asset_get db id =
-  keyed_first db session_asset_table "id" (Text id)
+let session_asset_all db =
+  match session_asset_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let session_asset_get_classified db id =
+  keyed_first_classified db session_asset_table "id" (Text id)
     (fun cells ->
       match session_asset_row_of_cells cells with
       | Some r when r.sa_id = id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.sa_id = id) (session_asset_all db))
+      Result.map
+        (List.find_opt (fun r -> r.sa_id = id))
+        (session_asset_all_classified db))
+
+let session_asset_get db id =
+  match session_asset_get_classified db id with
+  | Ok v -> v
+  | Error _ -> None
+
+let session_asset_list_session_classified db session_id =
+  Result.map
+    (fun rows ->
+      rows
+      |> List.filter (fun r -> r.sa_session_id = session_id)
+      |> List.sort (fun a b ->
+             match Int64.compare a.sa_seq b.sa_seq with
+             | 0 -> (
+                 match Int64.compare a.sa_position b.sa_position with
+                 | 0 -> String.compare a.sa_id b.sa_id
+                 | n -> n)
+             | n -> n))
+    (keyed_list_classified db session_asset_table "session_id"
+       (Text session_id) session_asset_row_of_cells (fun () ->
+         scan_list_by_classified db session_asset_table "session_id"
+           session_id session_asset_row_of_cells))
 
 let session_asset_list_session db session_id =
-  keyed_list db session_asset_table "session_id" (Text session_id) session_asset_row_of_cells
-    (fun () ->
-      scan_list_by db session_asset_table "session_id" session_id
-        session_asset_row_of_cells)
-  |> List.filter (fun r -> r.sa_session_id = session_id)
-  |> List.sort (fun a b ->
-         match Int64.compare a.sa_seq b.sa_seq with
-         | 0 -> (
-             match Int64.compare a.sa_position b.sa_position with
-             | 0 -> String.compare a.sa_id b.sa_id
-             | n -> n)
-         | n -> n)
+  match session_asset_list_session_classified db session_id with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* INSERT OR REPLACE by id, like the asset_rows_sql scripts. *)
 let session_asset_put db row =
@@ -5702,13 +5740,30 @@ let session_part_row_of_cells = function
           sp_updated = updated; sp_data = data }
   | _ -> None
 
+let session_part_all_classified db =
+  p15_all_classified db session_part_table session_part_row_of_cells
+
 let session_part_all db =
-  p15_all db session_part_table session_part_row_of_cells
+  match session_part_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+(* Header row count only: no segment is read, so segment
+   corruption / a deleted base file stay invisible here
+   (the count still answers); the classified form only
+   separates a missing table from a genuinely empty one. *)
+let session_part_count_classified db =
+  match find_table db session_part_table with
+  | None ->
+      Error
+        (classified Other_error
+           ("no such table: " ^ session_part_table))
+  | Some t -> Ok t.row_count
 
 let session_part_count db =
-  match find_table db session_part_table with
-  | None -> 0
-  | Some t -> t.row_count
+  match session_part_count_classified db with
+  | Ok n -> n
+  | Error _ -> 0
 
 let session_part_same_pk row = function
   | Text message_id :: _ :: Int ordinal :: _ ->
@@ -5716,45 +5771,79 @@ let session_part_same_pk row = function
       && Int64.to_int ordinal = row.sp_ordinal
   | _ -> false
 
-let session_part_get db message_id ordinal =
-  keyed_first db session_part_table "message_id" (Text message_id)
+let session_part_get_classified db message_id ordinal =
+  keyed_first_classified db session_part_table "message_id"
+    (Text message_id)
     (fun cells ->
       match session_part_row_of_cells cells with
-      | Some r when r.sp_message_id = message_id && r.sp_ordinal = ordinal -> Some r
+      | Some r
+        when r.sp_message_id = message_id && r.sp_ordinal = ordinal ->
+          Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.sp_message_id = message_id && r.sp_ordinal = ordinal) (session_part_all db))
+      Result.map
+        (List.find_opt
+           (fun r ->
+             r.sp_message_id = message_id && r.sp_ordinal = ordinal))
+        (session_part_all_classified db))
+
+let session_part_get db message_id ordinal =
+  match session_part_get_classified db message_id ordinal with
+  | Ok v -> v
+  | Error _ -> None
 
 (* decode order: ordinal ASC for one message *)
+let session_part_list_message_classified db message_id =
+  Result.map
+    (fun rows ->
+      rows
+      |> List.filter (fun r -> r.sp_message_id = message_id)
+      |> List.sort (fun a b -> compare a.sp_ordinal b.sp_ordinal))
+    (keyed_list_classified db session_part_table "message_id"
+       (Text message_id) session_part_row_of_cells (fun () ->
+         scan_list_by_classified db session_part_table "message_id"
+           message_id session_part_row_of_cells))
+
 let session_part_list_message db message_id =
-  keyed_list db session_part_table "message_id" (Text message_id) session_part_row_of_cells
-    (fun () ->
-      scan_list_by db session_part_table "message_id" message_id
-        session_part_row_of_cells)
-  |> List.filter (fun r -> r.sp_message_id = message_id)
-  |> List.sort (fun a b -> compare a.sp_ordinal b.sp_ordinal)
+  match session_part_list_message_classified db message_id with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* index order (session_id, message_id, ordinal) *)
-let session_part_list_session db session_id =
-  keyed_list db session_part_table "session_id" (Text session_id) session_part_row_of_cells
-    (fun () ->
-      scan_list_by db session_part_table "session_id" session_id
-        session_part_row_of_cells)
-  |> List.filter (fun r -> r.sp_session_id = session_id)
-  |> List.sort (fun a b ->
-         match String.compare a.sp_message_id b.sp_message_id with
-         | 0 -> compare a.sp_ordinal b.sp_ordinal
-         | n -> n)
+let session_part_list_session_classified db session_id =
+  Result.map
+    (fun rows ->
+      rows
+      |> List.filter (fun r -> r.sp_session_id = session_id)
+      |> List.sort (fun a b ->
+             match String.compare a.sp_message_id b.sp_message_id with
+             | 0 -> compare a.sp_ordinal b.sp_ordinal
+             | n -> n))
+    (keyed_list_classified db session_part_table "session_id"
+       (Text session_id) session_part_row_of_cells (fun () ->
+         scan_list_by_classified db session_part_table "session_id"
+           session_id session_part_row_of_cells))
 
-let session_part_list db =
-  session_part_all db
-  |> List.sort (fun a b ->
+let session_part_list_session db session_id =
+  match session_part_list_session_classified db session_id with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let session_part_list_classified db =
+  Result.map
+    (List.sort (fun a b ->
          match String.compare a.sp_session_id b.sp_session_id with
          | 0 -> (
              match String.compare a.sp_message_id b.sp_message_id with
              | 0 -> compare a.sp_ordinal b.sp_ordinal
              | n -> n)
-         | n -> n)
+         | n -> n))
+    (session_part_all_classified db)
+
+let session_part_list db =
+  match session_part_list_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* plain INSERT (part_insert_sql): duplicate PK is an honest
    error, over-bound data errors and writes nothing *)
@@ -15519,6 +15608,9 @@ let permission_init db =
 let permission_list db a1 =
   with_db_lock db (fun () -> permission_list db a1)
 
+let permission_list_classified db a1 =
+  with_db_lock db (fun () -> permission_list_classified db a1)
+
 let permission_insert_ignore db a1 =
   with_db_lock db (fun () -> permission_insert_ignore db a1)
 
@@ -15533,6 +15625,9 @@ let event_sequence_init db =
 
 let event_sequence_get db a1 =
   with_db_lock db (fun () -> event_sequence_get db a1)
+
+let event_sequence_get_classified db a1 =
+  with_db_lock db (fun () -> event_sequence_get_classified db a1)
 
 let event_sequence_put db a1 a2 a3 =
   with_db_lock db (fun () -> event_sequence_put db a1 a2 a3)
@@ -16033,11 +16128,20 @@ let session_asset_init db =
 let session_asset_all db =
   with_db_lock db (fun () -> session_asset_all db)
 
+let session_asset_all_classified db =
+  with_db_lock db (fun () -> session_asset_all_classified db)
+
 let session_asset_get db a1 =
   with_db_lock db (fun () -> session_asset_get db a1)
 
+let session_asset_get_classified db a1 =
+  with_db_lock db (fun () -> session_asset_get_classified db a1)
+
 let session_asset_list_session db a1 =
   with_db_lock db (fun () -> session_asset_list_session db a1)
+
+let session_asset_list_session_classified db a1 =
+  with_db_lock db (fun () -> session_asset_list_session_classified db a1)
 
 let session_asset_put db a1 =
   with_db_lock db (fun () -> session_asset_put db a1)
@@ -16264,20 +16368,38 @@ let session_part_init db =
 let session_part_all db =
   with_db_lock db (fun () -> session_part_all db)
 
+let session_part_all_classified db =
+  with_db_lock db (fun () -> session_part_all_classified db)
+
 let session_part_count db =
   with_db_lock db (fun () -> session_part_count db)
+
+let session_part_count_classified db =
+  with_db_lock db (fun () -> session_part_count_classified db)
 
 let session_part_get db a1 a2 =
   with_db_lock db (fun () -> session_part_get db a1 a2)
 
+let session_part_get_classified db a1 a2 =
+  with_db_lock db (fun () -> session_part_get_classified db a1 a2)
+
 let session_part_list_message db a1 =
   with_db_lock db (fun () -> session_part_list_message db a1)
+
+let session_part_list_message_classified db a1 =
+  with_db_lock db (fun () -> session_part_list_message_classified db a1)
 
 let session_part_list_session db a1 =
   with_db_lock db (fun () -> session_part_list_session db a1)
 
+let session_part_list_session_classified db a1 =
+  with_db_lock db (fun () -> session_part_list_session_classified db a1)
+
 let session_part_list db =
   with_db_lock db (fun () -> session_part_list db)
+
+let session_part_list_classified db =
+  with_db_lock db (fun () -> session_part_list_classified db)
 
 let session_part_insert db a1 =
   with_db_lock db (fun () -> session_part_insert db a1)
