@@ -6572,4 +6572,155 @@ let () =
           ~max_values:(Some (fun _ -> Some 2)) ~model_id:"m" []
         = []);
 
+  (* D63 (muse 91273, D62 rerun PASS merged): Ai_llm_request
+     remainder -- zero direct test coverage. Pin recursive tool
+     entry codec, tool-choice modes, tool-result typing, message
+     constructors, and make_request normalization. *)
+  check "D63 tool entry json async present and absent"
+    (Ai_llm_request.tool_entry_to_json
+       (Ai_llm_request.Tool
+          { name = "read"; description = "Read file";
+            input_schema = Json.Object [ ("type", Json.String "object") ];
+            async_ = Some true })
+     = Json.Object
+         [ ("type", Json.String "tool"); ("name", Json.String "read");
+           ("description", Json.String "Read file");
+           ("inputSchema", Json.Object [ ("type", Json.String "object") ]);
+           ("async", Json.Bool true) ]
+     && Ai_llm_request.tool_entry_to_json
+          (Ai_llm_request.Tool
+             { name = "x"; description = ""; input_schema = Json.Object [];
+               async_ = None })
+        = Json.Object
+            [ ("type", Json.String "tool"); ("name", Json.String "x");
+              ("description", Json.String "");
+              ("inputSchema", Json.Object []) ]);
+  check "D63 namespace entry json recursive description optional"
+    (Ai_llm_request.tool_entry_to_json
+       (Ai_llm_request.Namespace
+          { name = "fs"; description = None;
+            tools =
+              [ Ai_llm_request.Tool
+                  { name = "read"; description = "r";
+                    input_schema = Json.Object []; async_ = Some false } ] })
+     = Json.Object
+         [ ("type", Json.String "namespace"); ("name", Json.String "fs");
+           ( "tools",
+             Json.Array
+               [ Json.Object
+                   [ ("type", Json.String "tool");
+                     ("name", Json.String "read");
+                     ("description", Json.String "r");
+                     ("inputSchema", Json.Object []);
+                     ("async", Json.Bool false) ] ] ) ]);
+  check "D63 tool entry roundtrip namespace nested"
+    (let e =
+       Ai_llm_request.Namespace
+         { name = "outer"; description = Some "d";
+           tools =
+             [ Ai_llm_request.Namespace
+                 { name = "inner"; description = None; tools = [] };
+               Ai_llm_request.Tool
+                 { name = "t"; description = "td";
+                   input_schema = Json.Object [ ("k", Json.Number "1") ];
+                   async_ = None } ] }
+     in
+     Ai_llm_request.tool_entry_of_json
+       (Ai_llm_request.tool_entry_to_json e)
+     = e);
+  check "D63 tool entry of_json defaults missing and non-object"
+    (Ai_llm_request.tool_entry_of_json (Json.Object [])
+     = Ai_llm_request.Tool
+         { name = ""; description = ""; input_schema = Json.Object [];
+           async_ = None }
+     && Ai_llm_request.tool_entry_of_json (Json.String "junk")
+        = Ai_llm_request.Tool
+            { name = ""; description = ""; input_schema = Json.Object [];
+              async_ = None }
+     && Ai_llm_request.tool_entry_of_json
+          (Json.Object [ ("type", Json.String "namespace") ])
+        = Ai_llm_request.Namespace
+            { name = ""; description = None; tools = [] });
+  check "D63 generation option fields schema order"
+    (Ai_llm_request.generation_option_fields
+     = [ "maxTokens"; "temperature"; "topP"; "topK"; "frequencyPenalty";
+         "presencePenalty"; "seed"; "stop" ]);
+  check "D63 tool choice string modes and named rejected"
+    (Ai_llm_request.tool_choice_of_string "auto" = Ok Ai_llm_request.Auto
+     && Ai_llm_request.tool_choice_of_string "none"
+        = Ok Ai_llm_request.None_choice
+     && Ai_llm_request.tool_choice_of_string "required"
+        = Ok Ai_llm_request.Required
+     && Ai_llm_request.tool_choice_of_string "read"
+        = Error "force a tool with { type: \"tool\", name: \"read\" }");
+  check "D63 tool choice to json all modes"
+    (Ai_llm_request.tool_choice_to_json Ai_llm_request.Auto
+     = Json.Object [ ("type", Json.String "auto") ]
+     && Ai_llm_request.tool_choice_to_json Ai_llm_request.None_choice
+        = Json.Object [ ("type", Json.String "none") ]
+     && Ai_llm_request.tool_choice_to_json Ai_llm_request.Required
+        = Json.Object [ ("type", Json.String "required") ]
+     && Ai_llm_request.tool_choice_to_json
+          (Ai_llm_request.Tool_named "read")
+        = Json.Object
+            [ ("type", Json.String "tool"); ("name", Json.String "read") ]);
+  check "D63 tool result value typed by shape explicit wins"
+    (Ai_llm_request.tool_result_value (Json.String "hi")
+     = Json.Object [ ("type", Json.String "text"); ("value", Json.String "hi") ]
+     && Ai_llm_request.tool_result_value (Json.Object [])
+        = Json.Object [ ("type", Json.String "json"); ("value", Json.Object []) ]
+     && Ai_llm_request.tool_result_value ~result_type:"json" (Json.String "hi")
+        = Json.Object
+            [ ("type", Json.String "json"); ("value", Json.String "hi") ]);
+  check "D63 tool result part shape"
+    (Ai_llm_request.tool_result_part ~id:"c1" ~name:"read" (Json.String "ok")
+     = Json.Object
+         [ ("type", Json.String "tool-result"); ("id", Json.String "c1");
+           ("name", Json.String "read");
+           ( "result",
+             Json.Object
+               [ ("type", Json.String "text"); ("value", Json.String "ok") ] ) ]);
+  check "D63 text part cache and message roles"
+    (Ai_llm_request.text_part ~cache:"ephemeral" "sys"
+     = Json.Object
+         [ ("type", Json.String "text"); ("text", Json.String "sys");
+           ("cache", Json.Object [ ("type", Json.String "ephemeral") ]) ]
+     && (Ai_llm_request.user_message "u").Ai_llm_request.role = "user"
+     && (Ai_llm_request.assistant_message "a").Ai_llm_request.content
+        = [ Ai_llm_request.text_part "a" ]
+     && (Ai_llm_request.system_message []).Ai_llm_request.role = "system"
+     && (Ai_llm_request.tool_message []).Ai_llm_request.role = "tool");
+  check "D63 make_request prompt appended system part defaults"
+    (let r =
+       Ai_llm_request.make_request ~model_id:"m1" ~provider:"p1"
+         ~system:"be terse" ~prompt:"hello"
+         ~messages:[ Ai_llm_request.assistant_message "prev" ] ()
+     in
+     r.Ai_llm_request.kind = "language"
+     && r.Ai_llm_request.system = [ Ai_llm_request.text_part "be terse" ]
+     && List.map (fun m -> m.Ai_llm_request.role) r.Ai_llm_request.messages
+        = [ "assistant"; "user" ]
+     && r.Ai_llm_request.tools = []
+     && r.Ai_llm_request.tool_choice = None
+     && r.Ai_llm_request.max_tokens = None
+     && r.Ai_llm_request.temperature = None
+     && r.Ai_llm_request.native = None && r.Ai_llm_request.http = None
+     && r.Ai_llm_request.model_options = None
+     && r.Ai_llm_request.model_compatibility = None);
+  check "D63 make_request options carried not defaulted"
+    (let r =
+       Ai_llm_request.make_request ~model_id:"m" ~provider:"p"
+         ~tool_choice:Ai_llm_request.Required ~max_tokens:128
+         ~temperature:0.5 ~native:(Json.Object [ ("n", Json.Bool true) ])
+         ~model_options:(Json.Object [ ("o", Json.Number "2") ]) ()
+     in
+     r.Ai_llm_request.system = [] && r.Ai_llm_request.messages = []
+     && r.Ai_llm_request.tool_choice = Some Ai_llm_request.Required
+     && r.Ai_llm_request.max_tokens = Some 128
+     && r.Ai_llm_request.temperature = Some 0.5
+     && r.Ai_llm_request.native
+        = Some (Json.Object [ ("n", Json.Bool true) ])
+     && r.Ai_llm_request.model_options
+        = Some (Json.Object [ ("o", Json.Number "2") ]));
+
   print_endline "test_serve_slice_a ok"
