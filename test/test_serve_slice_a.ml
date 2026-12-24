@@ -5154,4 +5154,172 @@ let () =
           [ empty_asst50 ~finish:"tool-calls" () ]
         = 1);
 
+  (* D51 (muse 90932): interrupt settle remainder.
+     Message.fail_unsettled_tools shared by every interrupt/abort
+     settle face; assistant_content_type feeds the sqlite
+     part-type column. Pin exact legs. *)
+  let tool51 ?(executed = Some true)
+      ?(native = Some [ ("k51", Message.String "v51") ])
+      ?(time_ran = Some 7L) ?(time_completed = None) id state :
+      Message.assistant_content =
+    Message.Tool
+      {
+        id;
+        name = "read51";
+        executed;
+        native;
+        state;
+        time_created = 3L;
+        time_ran;
+        time_completed;
+      }
+  in
+  let is_aborted51 = function
+    | Message.Tool
+        {
+          state =
+            Message.Error
+              { input; error; content = None; metadata };
+          time_completed = Some _;
+          _;
+        } ->
+        Some (input, error, metadata)
+    | _ -> None
+  in
+  check "D51 fail unsettled empty"
+    (Message.fail_unsettled_tools [] = []);
+  let streaming51 =
+    tool51 "call51s"
+      (Message.Streaming { input = "{\"partial\":" })
+  in
+  (match Message.fail_unsettled_tools [ streaming51 ] with
+   | [
+       Message.Tool
+         {
+           id = "call51s";
+           name = "read51";
+           executed = Some true;
+           native = Some [ ("k51", Message.String "v51") ];
+           state =
+             Message.Error
+               {
+                 input = [];
+                 error;
+                 content = None;
+                 metadata = None;
+               };
+           time_created = 3L;
+           time_ran = Some 7L;
+           time_completed = Some _;
+         };
+     ] ->
+       check "D51 streaming settled exact"
+         (error = Message.tools_interrupted_error)
+   | _ -> check "D51 streaming settled exact" false);
+  let running51 input metadata =
+    tool51 "call51r"
+      (Message.Running
+         { input; metadata; data = Some (Message.Int 9) })
+  in
+  (match
+     Message.fail_unsettled_tools
+       [ running51 [ ("path", Message.String "a.txt") ] [] ]
+   with
+   | [ settled ] -> (
+       match is_aborted51 settled with
+       | Some (input, error, None) ->
+           check "D51 running empty metadata none"
+             (input = [ ("path", Message.String "a.txt") ]
+              && error = Message.tools_interrupted_error)
+       | _ -> check "D51 running empty metadata none" false)
+   | _ -> check "D51 running empty metadata none" false);
+  (match
+     Message.fail_unsettled_tools
+       [
+         running51
+           [ ("n", Message.Int 2) ]
+           [ ("m", Message.Bool true) ];
+       ]
+   with
+   | [ settled ] -> (
+       match is_aborted51 settled with
+       | Some (input, _, Some metadata) ->
+           check "D51 running metadata preserved"
+             (input = [ ("n", Message.Int 2) ]
+              && metadata = [ ("m", Message.Bool true) ])
+       | _ -> check "D51 running metadata preserved" false)
+   | _ -> check "D51 running metadata preserved" false);
+  let completed51 =
+    tool51 ~time_completed:(Some 11L) "call51c"
+      (Message.Completed
+         {
+           input = [ ("path", Message.String "b.txt") ];
+           content = [ Message.ToolText { text = "done" } ];
+           metadata = Some [ ("m", Message.Int 1) ];
+         })
+  in
+  check "D51 completed passthrough"
+    (Message.fail_unsettled_tools [ completed51 ] = [ completed51 ]);
+  let error51 =
+    tool51 ~time_completed:(Some 12L) "call51e"
+      (Message.Error
+         {
+           input = [];
+           error =
+             {
+               Message.type_ = "tool.boom";
+               message = "boom";
+               status = Some 500;
+               retryAfterMs = None;
+             };
+           content = Some [ Message.ToolText { text = "partial" } ];
+           metadata = Some [];
+         })
+  in
+  check "D51 error passthrough"
+    (Message.fail_unsettled_tools [ error51 ] = [ error51 ]);
+  let text51 : Message.assistant_content =
+    Message.Text { text = "hi51"; native = None }
+  in
+  let reasoning51 : Message.assistant_content =
+    Message.Reasoning
+      {
+        text = "why51";
+        native = None;
+        time_created = Some 1L;
+        time_completed = Some 2L;
+      }
+  in
+  let compaction51 : Message.assistant_content =
+    Message.Compaction_part
+      {
+        provider = "p51";
+        id = Some "c51";
+        encrypted = None;
+        text = Some "sum51";
+      }
+  in
+  check "D51 non-tool passthrough"
+    (Message.fail_unsettled_tools [ text51; reasoning51; compaction51 ]
+     = [ text51; reasoning51; compaction51 ]);
+  let mixed51 =
+    Message.fail_unsettled_tools
+      [ text51; streaming51; completed51; running51 [] []; error51 ]
+  in
+  check "D51 mixed order preserved"
+    (List.map Message.assistant_content_type mixed51
+     = [ "text"; "tool"; "tool"; "tool"; "tool" ]
+     && List.nth mixed51 2 = completed51
+     && List.nth mixed51 4 = error51
+     && is_aborted51 (List.nth mixed51 1) <> None
+     && is_aborted51 (List.nth mixed51 3) <> None);
+  check "D51 content type text"
+    (Message.assistant_content_type text51 = "text");
+  check "D51 content type reasoning"
+    (Message.assistant_content_type reasoning51 = "reasoning");
+  check "D51 content type compaction"
+    (Message.assistant_content_type compaction51 = "compaction");
+  check "D51 content type tool"
+    (Message.assistant_content_type completed51 = "tool");
+
   print_endline "test_serve_slice_a ok"
