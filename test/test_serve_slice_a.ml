@@ -8874,4 +8874,129 @@ let () =
    Sys.remove (Filename.concat root ".npmrc");
    Unix.rmdir root);
 
+
+  (* D84 (muse 91641, D83 PASS merged): Git_executable -- win32
+     relative, darwin non-shim/shim resolve, relative-dir and
+     root-dir fallback, custom/selected/default developer dirs,
+     linux and win32-unresolved were pinned before this face
+     (test_ut_core5/16). Pins the remainder: constants, posix
+     normalize/join/is_absolute edges, host_resolve forms,
+     disguised shim paths, candidate order and short-circuit,
+     explicit-vs-env DEVELOPER_DIR trimming, xcode-select link
+     reading, and git_executable laziness/platform case. *)
+  check "D84 constants"
+    (Git_executable.darwin_shim = "/usr/bin/git"
+     && Git_executable.xcode_select_link = "/var/db/xcode_select_link"
+     && Git_executable.default_developer_dirs
+        = [ "/Applications/Xcode.app/Contents/Developer";
+            "/Library/Developer/CommandLineTools" ]);
+  check "D84 posix_normalize empty dot root"
+    (Git_executable.posix_normalize "" = "."
+     && Git_executable.posix_normalize "." = "."
+     && Git_executable.posix_normalize "/" = "/"
+     && Git_executable.posix_normalize "./" = ".");
+  check "D84 posix_normalize collapses segments"
+    (Git_executable.posix_normalize "/a//b/./c/../d" = "/a/b/d"
+     && Git_executable.posix_normalize "a/b/../../c" = "c"
+     && Git_executable.posix_normalize "/../a" = "/a"
+     && Git_executable.posix_normalize "a/../../b" = "b");
+  check "D84 posix_is_absolute and join"
+    (Git_executable.posix_is_absolute "/x"
+     && not (Git_executable.posix_is_absolute "x")
+     && not (Git_executable.posix_is_absolute "")
+     && Git_executable.posix_join "/opt/dev/" "usr/bin/git"
+        = "/opt/dev/usr/bin/git"
+     && Git_executable.posix_join "/opt/dev" "../git" = "/opt/git"
+     && Git_executable.posix_join "/" "usr/bin/git" = "/usr/bin/git");
+  check "D84 host_resolve absolute and relative"
+    (Git_executable.host_resolve "/opt/./bin/../bin/git" = "/opt/bin/git"
+     && Git_executable.host_resolve "../git.exe"
+        = Filename.dirname (Sys.getcwd ()) ^ "/git.exe"
+     && Git_executable.host_resolve "" = Sys.getcwd ());
+  check "D84 win32 absolute normalized empty is cwd"
+    (Git_executable.resolve_git_executable "win32"
+       (Some "/tools/./git/../git.exe")
+     = "/tools/git.exe"
+     && Git_executable.resolve_git_executable "win32" (Some "")
+        = Sys.getcwd ());
+  check "D84 darwin disguised shim resolves via developer dirs"
+    (Git_executable.resolve_git_executable
+       ~developer_dirs:[ "/Library/Developer/CommandLineTools" ]
+       ~exists:(fun _ -> true) "darwin" (Some "/usr/./bin/git")
+     = "/Library/Developer/CommandLineTools/usr/bin/git"
+     && Git_executable.resolve_git_executable
+          ~developer_dirs:[ "/Library/Developer/CommandLineTools" ]
+          ~exists:(fun _ -> true) "darwin" (Some "/opt/../usr/bin/git")
+        = "/Library/Developer/CommandLineTools/usr/bin/git");
+  check "D84 darwin non-shim returned normalized"
+    (Git_executable.resolve_git_executable "darwin"
+       (Some "/opt/./homebrew/../homebrew/bin/git")
+     = "/opt/homebrew/bin/git");
+  (let seen = ref [] in
+   check "D84 candidate order first existing short-circuits"
+     (Git_executable.resolve_git_executable
+        ~developer_dirs:[ ""; "/first"; "/second"; "/third" ]
+        ~exists:(fun candidate ->
+          seen := candidate :: !seen;
+          candidate = "/second/usr/bin/git")
+        "darwin" (Some "/usr/bin/git")
+      = "/second/usr/bin/git"
+      && List.rev !seen
+         = [ "/first/usr/bin/git"; "/second/usr/bin/git" ]));
+  check "D84 explicit developer_dir kept verbatim untrimmed"
+    (Git_executable.darwin_developer_dirs
+       ~developer_dir:"  /Custom/Developer  "
+       ~read_link:(fun _ -> Some "/selected") ()
+     = [ "  /Custom/Developer  " ]);
+  (let saved = Sys.getenv_opt "DEVELOPER_DIR" in
+   Unix.putenv "DEVELOPER_DIR" "  /Env/Developer  ";
+   let from_env = Git_executable.darwin_developer_dirs () in
+   Unix.putenv "DEVELOPER_DIR" "   ";
+   let blank_env =
+     Git_executable.darwin_developer_dirs
+       ~read_link:(fun _ -> Some "/selected") ()
+   in
+   (match saved with
+    | Some value -> Unix.putenv "DEVELOPER_DIR" value
+    | None -> Unix.putenv "DEVELOPER_DIR" "");
+   check "D84 env developer_dir trimmed blank falls through"
+     (from_env = [ "/Env/Developer" ]
+      && blank_env
+         = "/selected" :: Git_executable.default_developer_dirs));
+  (let root = Filename.temp_file "d84-git" "" in
+   Sys.remove root;
+   Unix.mkdir root 0o755;
+   let target = Filename.concat root "developer" in
+   Unix.mkdir target 0o755;
+   let link = Filename.concat root "xcode_select_link" in
+   check "D84 read link missing is none"
+     (Git_executable.read_xcode_select_link link = None);
+   Unix.symlink target link;
+   check "D84 read link resolves symlink target"
+     (Git_executable.read_xcode_select_link link
+      = Some (Unix.realpath target));
+   Sys.remove link;
+   Unix.symlink (Filename.concat root "gone") link;
+   check "D84 read link broken symlink is none"
+     (Git_executable.read_xcode_select_link link = None);
+   Sys.remove link;
+   Unix.rmdir target;
+   Unix.rmdir root);
+  (let calls = ref 0 in
+   let which () =
+     incr calls;
+     Some "/opt/homebrew/bin/git"
+   in
+   check "D84 git_executable lazy off win32 darwin"
+     (Git_executable.git_executable "linux" which = "git"
+      && Git_executable.git_executable "freebsd" which = "git"
+      && Git_executable.git_executable "Darwin" which = "git"
+      && Git_executable.git_executable "" which = "git"
+      && !calls = 0);
+   check "D84 git_executable consults which on darwin win32"
+     (Git_executable.git_executable "darwin" which
+      = "/opt/homebrew/bin/git"
+      && Git_executable.git_executable "win32" (fun () -> None) = "git"
+      && !calls = 1));
+
   print_endline "test_serve_slice_a ok"
