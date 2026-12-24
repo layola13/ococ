@@ -4212,3 +4212,143 @@ prior segments plus urxvt (TH_SEGMENT) and
 concatenates in oracle order. Pty --script
 urxvt preset added. Mini Kit untouched; AJ2 not
 executed; nothing added to 25027.
+
+Altctrlwire wiring landed (TUI90, parent
+0a2b2446f1ff TUI89 urxvt, cumulative 620):
+segment altctrlwire, tui_bin + tui_host
+orchestration only, no lib module re-ported, no
+new extern, payload/root untouched. Delta:
+th_alt_scan returns none for ESC+ctrl/CR/LF/
+TAB/BS, so the ESC fell into the plain chunk
+(an Escape step) and the control byte then
+dispatched bare: on a non-kitty terminal
+alt+Enter was Escape+submit (lib is_return is
+ctrl-M alone and a modified return is
+Enter/Newline, tui_notty.ml:1271-75), alt+Tab
+was Escape+Tab, alt+BS was Escape+single-char
+backspace (lib Backspace+Meta is
+Delete_word_backward, tui_app.ml:7104-07), and
+ESC+ctrl+c was Escape+interrupt. The
+downstream kind4 Newline / kind5 Tab / kind6
+meta delete-word and ke ctrl mappings already
+exist. ThDecoder gains an altctrl switch and
+ThKe an altctrl switch, both default off so
+every prior entry stays frozen and prior
+oracle lines stay byte-identical; the bin
+entry and the altctrlwire script turn both on
+(legacy/alt/fnkey/x10/urxvt/visual/acmove/
+ctrlshift/undo/graphe/wide stay 1). Altctrl
+on, ESC+CR and ESC+LF decode as key:4:0:2
+(kind4 meta) and the ke kind4 arm treats a
+meta/ctrl-modified return as Newline like
+shift+return (never submit, and the hw ac
+arm skips ac select for a modified return);
+ESC+TAB decodes as key:5:0:2 (kind5 meta, the
+existing Tab arm, ac complete included);
+ESC+BS decodes as key:6:0:2 (kind6 meta,
+Delete_word_backward); ESC+ctrl byte for
+bytes 1-26 and 28-31 decodes as kind1 with
+code 64+byte (A-Z, then 92-95 for
+ctrl-backslash/]/^/_) and mods meta|ctrl (6),
+the kitty ctrl-letter convention, routing
+through the existing ke ctrl path (lib is_ctrl
+lowercases: a/e line home/end, b/f left/right,
+k/u/w kills, d Delete or empty-normal exit, c
+interrupt/Ctrl_c, g editor, z suspend, l
+repaint, p/n ac move via the acmove arm, other
+letters ctrl-continue). Byte-shape disclosure:
+ESC+ctrl+h/i/j/m arrive as the BS/TAB/LF/CR
+bytes and take the kind6/5/4 meta arms, ESC+
+ctrl+[ is the existing ESC ESC meta-escape,
+ESC+ctrl+? is the existing ESC+DEL
+meta-backspace, and ESC+NUL (0) stays plain
+verbatim (Escape + NUL plain). Plain chunks
+flush before every extracted key so arrival
+order is kept; bracketed-paste state is never
+intercepted (pasted ESC+control bytes insert
+literally, CR/LF folding to newline inserts as
+before), caps/SGR/paste/kitty/legacy/fnkey/
+x10/urxvt/alt priority is unchanged (the
+altctrl scan runs only when the alt scan
+leaves the ESC form plain), and line mode
+never paints, selects, or copies, as before.
+Kitty modified-return forms (ESC[13;3u meta,
+ESC[13;5u ctrl) now also reach Newline through
+the gated ke arm in the new entry only; prior
+entries keep their frozen behavior. Not wired,
+disclosed per item: 1005 utf8 mouse (byte
+ambiguity with X10, not enabled on enter),
+modifyOtherKeys ESC[27;mods;code~, CSI E
+center, CSI letter forms with a non-1 first
+field, private-marker CSI bodies, SS3 keypad
+operators m/l/n/o/j/k and keypad enter M,
+shift-tab agent.cycle / autocomplete reverse
+move, super+z and super+shift+z undo/redo and
+super+a Select_all (the decoder folds super
+into meta), legacy 0x1f ctrl+- byte on its own
+(ctrl-continue; ESC+0x1f is kind1 code 95
+meta|ctrl ctrl-continue, not undo), alt split
+across reads (a lone ESC at the end of a read
+is a plain Escape immediately and the next
+read's control byte dispatches bare; only a
+truncated utf8 tail after ESC is held in
+pending), kitty meta+shift a/e select variants
+(the decoder drops the shift bit for non-ctrl
+ascii CSI-u), pasted/mentions/files chip
+snapshot restore, drive-phase altctrl
+poll-consumed while a submit drive runs, full
+UAX #29 segmentation (same host subset as
+graphewire/editwire/undowire), word-step
+grapheme classes, transcript off-screen stitch
++ sidebar/tab clip, dialog/tab/scrollbar/
+transcript mouse targets beyond the toast box,
+edge autoscroll, host clipboard spawn (no spawn
+extern; OSC52 only), editor real-exec, system
+theme generation, save_setting write-back,
+dialog-theme-list, theme toggle/ac dispatch,
+oklch full migration and the full token set
+(subset only). Script injections disclosed per
+item: reply| raw decoder bytes (the altctrlwire
+cases feed real ESC+control bytes through
+th_decoder_feed, not ev| key injection, except
+the named ev| forms) plus edit|<key>/cursor|<n>
+and resize|<cols>x<rows> and tdirs|/tfile|/
+tclear/tdisc and cfg|/tui|/envc|/mux|/speed|/
+accel|/now|/show|/dismiss/activate/tick and tp|
+transport settle as urxvt. Caps/theme/paint/
+settle/mouse/selection/scroll/toast/manual/
+multiclick/themedisc/builtin/v2/wide/graphe/
+edit/undo/legacy/alt/ctrlshift/acmove/visual/
+fnkey/x10/urxvt semantics unchanged: caps
+scheme recorded only, theme cli.json semantics,
+focus-in/resize invalidate, sync/truecolor
+disclosure, mouse status facts, enter 1003h +
+1015h, selwire OSC52 copy, scrollwire
+speed/acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy + selection-key
+clear, multiclickwire word/line selection,
+themediscwire custom discovery, builtinwire 32
+builtin v1 themes, v2wire opencode-classic +
+custom v2 paint subset, widewire display-width
+cells, graphewire grapheme
+paint/selection/multiclick/toast, editwire
+grapheme edit step/delete, undowire
+ctrl+-/ctrl+. undo/redo + ctrl+d Delete,
+legacywire legacy CSI/SS3 key decode, altwire
+alt/meta ESC-prefix decode, ctrlshiftwire
+ctrl+shift select/delete-line + ctrl letter
+lowercasing, acmovewire ctrl+p/n autocomplete
+move, visualwire visual-row home/end +
+shift+up/down select, fnkeywire F13-F20/linux/
+SS3 key decode, x10wire legacy X10 mouse
+decode, urxvt 1015 mouse decode. Validation is
+native only: oracle double-run (byte mirror) +
+dump-sa + build-asm (SA_NO_INLINE=1,
+--fn-size-error 5000) + as/ld segmented run 0
+diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap
+arena, so the runner executes the prior
+segments plus altctrlwire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+altctrlwire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.

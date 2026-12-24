@@ -44,7 +44,8 @@
              // shift+up/down select, TUI87 fnkeywire
              // F13-F20/linux/SS3 key decode, TUI88
              // x10wire legacy X10 mouse decode,
-             // TUI89 urxvt mouse decode + 1015h).
+             // TUI89 urxvt mouse decode + 1015h,
+             // TUI90 altctrlwire ESC+ctrl decode).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -371,6 +372,21 @@ fn main() -> i64 {
     // unchanged; line mode never paints.
     // 1005 utf8 mouse stays plain verbatim
     // (byte ambiguity with X10), disclosed.
+    // Altctrlwire (TUI90): dec.altctrl = 1
+    // and hw.ke.altctrl = 1 below -- ESC+CR/LF
+    // decode as kind4 meta (modified return,
+    // Newline, no submit, no ac select),
+    // ESC+TAB as kind5 meta (Tab), ESC+BS as
+    // kind6 meta (Delete_word_backward),
+    // ESC+ctrl byte (1-26/28-31) as kind1
+    // meta|ctrl through the ke ctrl path (lib
+    // is_ctrl lowercases), plain flushed
+    // first (arrival order); bracketed-paste
+    // bytes stay plain literal; caps/SGR/
+    // paste/kitty/legacy/fnkey/x10/urxvt/alt
+    // priority unchanged; line mode never
+    // paints. ESC+NUL stays plain verbatim,
+    // disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -389,6 +405,7 @@ fn main() -> i64 {
     hw.ke.undo = 1;
     hw.ke.alt = 1;
     hw.ke.ctrlshift = 1;
+    hw.ke.altctrl = 1;
     hw.acmove = 1;
     hw.visual = 1;
     th_tw_apply_pw(&tw, &pw);
@@ -412,6 +429,7 @@ fn main() -> i64 {
     dec.fnkey = 1;
     dec.x10 = 1;
     dec.urxvt = 1;
+    dec.altctrl = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the
