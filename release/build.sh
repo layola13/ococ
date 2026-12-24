@@ -228,6 +228,16 @@ if [ "$os" = "windows" ]; then
 fi
 cp "$sq_binary" "$stage/package/bin/$sq_installed"
 chmod 755 "$stage/package/bin/$sq_installed"
+# lite-split-16M: bundled catalog is an external file beside the
+# binary (catalog_external.ml); without it the bundled catalog is
+# unavailable and only cache/fetch remain.
+if [ -f "$ROOT/catalog/catalog.bin" ]; then
+    cp "$ROOT/catalog/catalog.bin" "$stage/package/bin/catalog.bin"
+    echo "Including external catalog.bin ($(wc -c < "$ROOT/catalog/catalog.bin" | tr -d ' ') bytes)"
+else
+    echo "Error: catalog/catalog.bin missing (regenerate: release/make_catalog_bin.py)" >&2
+    exit 1
+fi
 # Web UI bundle (serve mode): ship beside the binary as web/ when
 # a bundle is available (OPENCODE_WEB_DIR or ./web in the repo).
 # The same bundle is embedded in the binary (lib/web_bundle.ml,
@@ -320,7 +330,7 @@ case "$target" in
     linux-*)
         archive="opencode-$target.tar.gz"
         touch -d '1980-01-01T00:00:00Z' "$stage/package/bin/$installed_binary" "$stage/package/bin/$sq_installed" 2>/dev/null || true
-        archive_members="$installed_binary $sq_installed"
+        archive_members="$installed_binary $sq_installed catalog.bin"
         if [ -d "$stage/package/bin/web" ]; then
             archive_members="$archive_members web"
         fi
@@ -330,7 +340,7 @@ case "$target" in
     *)
         archive="opencode-$target.zip"
         if command -v zip >/dev/null 2>&1; then
-            (cd "$stage/package/bin" && zip -X -q "$OUT_DIR/$archive" "$installed_binary" "$sq_installed")
+            (cd "$stage/package/bin" && zip -X -q "$OUT_DIR/$archive" "$installed_binary" "$sq_installed" catalog.bin)
         else
             archive=""
             echo "Warning: no zip found, skipping standalone archive" >&2

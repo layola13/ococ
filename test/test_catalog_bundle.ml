@@ -17,8 +17,10 @@ let provider_ids catalog =
 
 let () =
   check "raw length" (Catalog_snapshot.raw_length = 10989488);
-  check "embedded is compressed"
-    (String.length Catalog_snapshot.gzip_base64 < Catalog_snapshot.raw_length / 4);
+  check "external is compressed"
+    (match Catalog_snapshot.gzip_bytes () with
+     | Some gz -> String.length gz < Catalog_snapshot.raw_length / 4
+     | None -> false);
   let cache_dir = temp_dir () in
   let opts =
     {

@@ -54,3 +54,25 @@ idle 投影（模型，非实测 lite）：被砍子系统 idle 不执行，text
 按文档「不达标就停」本应停；但用户已下令按阶梯推进，故 16M 档改道：
 非 PIE lite 包（已有 nopie 变体 idle 17–18.8 实测）+ catalog 外置 +
 data dirty 压降 + heap 懒加载，逐项实测挤 3–4 MiB。每阶段提交 + hi 闸门。
+
+## 阶段 1：catalog 外置（2026-12-24 实测）
+
+- 去 embed 实验（stub 两模块，nopile）：strip 29.86→27.18MB，
+  idle RSS 18.87→16.60MB（160×45 新 HOME 静置 15s，两测一致）。
+  收益大头是模块 init 的 String.concat 堆字符串（anon -2.18MB），
+  不是文件页——catalog 懒解码救不了 concat。
+- 实现：catalog/catalog.bin（1,478,451B，gzip snapshot + Marshal
+  payload，header 带 schema/摘要/计数）随包发在二进制旁；
+  lib/catalog_external.ml 懒加载、解码后 release；
+  catalog_snapshot/marshal 缩为 loader；缺失/损坏大声报错并回退
+  cache/fetch。release/build.sh 打包 catalog.bin（tar/zip/tgz）。
+- 外置版实测：strip 27,187,048B，包 11,153,857B，
+  idle RSS 16.85MB（16.45MiB）/ PSS 15.44MB，两测一致。
+  离 16MiB RSS 还差 ~0.45MiB（PSS 已达标）。
+- 验证：test_catalog_bundle 332 providers/10568 models；
+  fresh HOME models 出 18 个 nvidia 模型；真实 TUI iceman hi
+  真推理回复；stabcheck ALL PASS。
+- idle 构成（smaps）：exe 文件页 7.78MB（.data 12.18MB 中脏页）、
+  anon heap 6.85MB、libc 1.35MB。下一刀候选：§4.2 砍模块
+  （frametable/data）、heap 懒加载/压缩、openapi/web embed 懒化。
+  --mem 16/32 实测 idle 反 +0.8MB，不用。
