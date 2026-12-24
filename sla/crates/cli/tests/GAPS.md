@@ -460,3 +460,4 @@
   managed-owner errors, installer spawn) unmodeled
   POSTPARSE, method detection host surface beyond
   unknown unmodeled, version stub 2.5.1.
+  S161-S166 upgrade dispatch segment cases verified native against mainline production code (1150 lines 0 diff, zero production increment; segment harness kept out of tree).
