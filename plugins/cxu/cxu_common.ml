@@ -2248,24 +2248,21 @@ let stats_metric_chart_lines ~title ~format_value entries =
              (100.0 *. value /. total))
          rows
 
-(* [samples] is (at_ms, success) for entries that carry a
-   usable timestamp; [total] counts every entry so the
-   untimestamped remainder is reported, not dropped.
-   Bucket size is an hour when that fits the bucket cap,
-   else a day, else whole multiples of a day. Empty buckets
-   between the first and last sample stay as zero rows so
-   gaps in traffic are visible. Bucket starts align to the
-   epoch; labels render in local time. *)
-let stats_trend_chart_lines ~total samples =
-  match samples with
-  | [] ->
-      [ "requests over time:"; "  (no timestamps logged)" ]
+(* Shared bucket plan for the trend charts: bucket size is
+   an hour when that fits the bucket cap, else a day, else
+   whole multiples of a day. Empty buckets between the
+   first and last sample stay as zero rows so gaps in
+   traffic are visible. Bucket starts align to the epoch;
+   labels render in local time. *)
+let stats_trend_plan ats =
+  match ats with
+  | [] -> None
   | _ ->
       let min_at, max_at =
         List.fold_left
-          (fun (lo, hi) (at, _) -> (min lo at, max hi at))
+          (fun (lo, hi) at -> (min lo at, max hi at))
           (Float.infinity, Float.neg_infinity)
-          samples
+          ats
       in
       let hour_ms = 3600000.0 in
       let day_ms = 86400000.0 in
@@ -2289,14 +2286,37 @@ let stats_trend_chart_lines ~total samples =
            Printf.sprintf "%d-day" days)
       in
       let first_bucket = floor (min_at /. size) in
-      let buckets = bucket_count size in
+      Some (size, size_label, first_bucket, bucket_count size)
+
+let stats_bucket_index ~size ~first_bucket at =
+  int_of_float (floor (at /. size) -. first_bucket)
+
+let stats_bucket_label ~size ~first_bucket index =
+  let start_s =
+    (first_bucket +. float_of_int index) *. size /. 1000.0
+  in
+  let tm = Unix.localtime start_s in
+  if size < 86400000.0 then
+    Printf.sprintf "%04d-%02d-%02d %02d:00"
+      (tm.Unix.tm_year + 1900)
+      (tm.Unix.tm_mon + 1) tm.Unix.tm_mday tm.Unix.tm_hour
+  else
+    Printf.sprintf "%04d-%02d-%02d" (tm.Unix.tm_year + 1900)
+      (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
+
+(* [samples] is (at_ms, success) for entries that carry a
+   usable timestamp; [total] counts every entry so the
+   untimestamped remainder is reported, not dropped. *)
+let stats_trend_chart_lines ~total samples =
+  match stats_trend_plan (List.map fst samples) with
+  | None ->
+      [ "requests over time:"; "  (no timestamps logged)" ]
+  | Some (size, size_label, first_bucket, buckets) ->
       let counts = Array.make buckets 0 in
       let successes = Array.make buckets 0 in
       List.iter
         (fun (at, success) ->
-          let index =
-            int_of_float (floor (at /. size) -. first_bucket)
-          in
+          let index = stats_bucket_index ~size ~first_bucket at in
           if index >= 0 && index < buckets then begin
             counts.(index) <- counts.(index) + 1;
             if success then
@@ -2304,25 +2324,13 @@ let stats_trend_chart_lines ~total samples =
           end)
         samples;
       let max_count = Array.fold_left max 0 counts in
-      let bucket_label index =
-        let start_s =
-          (first_bucket +. float_of_int index) *. size /. 1000.0
-        in
-        let tm = Unix.localtime start_s in
-        if size < day_ms then
-          Printf.sprintf "%04d-%02d-%02d %02d:00"
-            (tm.Unix.tm_year + 1900)
-            (tm.Unix.tm_mon + 1) tm.Unix.tm_mday tm.Unix.tm_hour
-        else
-          Printf.sprintf "%04d-%02d-%02d" (tm.Unix.tm_year + 1900)
-            (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
-      in
       Printf.sprintf
         "requests over time (%s buckets, # success 2xx, x \
          error):"
         size_label
       :: List.init buckets (fun index ->
-             Printf.sprintf "  %s |%-*s| %d" (bucket_label index)
+             Printf.sprintf "  %s |%-*s| %d"
+               (stats_bucket_label ~size ~first_bucket index)
                stats_chart_width
                (stats_bar ~max_count ~count:counts.(index)
                   ~success:successes.(index))
@@ -2335,6 +2343,58 @@ let stats_trend_chart_lines ~total samples =
                missing;
            ]
          else [])
+
+(* Metric trend (tokens, cost over time): the multi-metric
+   half of the reference daily combo chart, where count,
+   tokens and cost each scale to their own maximum.
+   [samples] is (at_ms, value) for timestamped entries
+   carrying the metric, values clamped non-negative by the
+   caller; [missing] counts metric-carrying entries with
+   no usable timestamp. Returns [] when there is nothing
+   positive to chart, so logs without the metric keep the
+   previous output unchanged. *)
+let stats_metric_trend_chart_lines ~title ~format_value ~missing
+    samples =
+  let total =
+    List.fold_left (fun acc (_, value) -> acc +. value) 0.0 samples
+  in
+  if total <= 0.0 then []
+  else
+    match stats_trend_plan (List.map fst samples) with
+    | None -> []
+    | Some (size, size_label, first_bucket, buckets) ->
+        let sums = Array.make buckets 0.0 in
+        List.iter
+          (fun (at, value) ->
+            let index = stats_bucket_index ~size ~first_bucket at in
+            if index >= 0 && index < buckets then
+              sums.(index) <- sums.(index) +. value)
+          samples;
+        let max_value = Array.fold_left max 0.0 sums in
+        let bar value =
+          if value <= 0.0 || max_value <= 0.0 then ""
+          else
+            String.make
+              (max 1
+                 (int_of_float
+                    (Float.round
+                       (float_of_int stats_chart_width *. value
+                        /. max_value))))
+              '#'
+        in
+        Printf.sprintf "%s (%s buckets):" title size_label
+        :: List.init buckets (fun index ->
+               Printf.sprintf "  %s |%-*s| %s"
+                 (stats_bucket_label ~size ~first_bucket index)
+                 stats_chart_width (bar sums.(index))
+                 (format_value sums.(index)))
+        @ (if missing > 0 then
+             [
+               Printf.sprintf
+                 "  (%d requests without timestamp not shown)"
+                 missing;
+             ]
+           else [])
 
 (* Chart section for parsed stats entries; [] when there is
    nothing to chart. Missing fields degrade the same way as
@@ -2479,6 +2539,51 @@ let stats_chart_lines entries =
                (fun json -> get_float "costUsd" json <> None)
                "cost")
       @ stats_trend_chart_lines ~total samples
+      @ (let metric_samples present value_of =
+           let samples, missing =
+             List.fold_left
+               (fun (samples, missing) json ->
+                 if not (present json) then (samples, missing)
+                 else
+                   match get_float "at" json with
+                   | Some at when at > 0.0 ->
+                       ((at, value_of json) :: samples, missing)
+                   | _ -> (samples, missing + 1))
+               ([], 0) entries
+           in
+           (List.rev samples, missing)
+         in
+         let token_samples, token_missing =
+           metric_samples
+             (fun json ->
+               get_int "inputTokens" json <> None
+               || get_int "outputTokens" json <> None)
+             (fun json ->
+               float_of_int
+                 (max 0
+                    (Option.value (get_int "inputTokens" json)
+                       ~default:0)
+                  + max 0
+                      (Option.value (get_int "outputTokens" json)
+                         ~default:0)))
+         in
+         let cost_samples, cost_missing =
+           metric_samples
+             (fun json -> get_float "costUsd" json <> None)
+             (fun json ->
+               max 0.0
+                 (Option.value (get_float "costUsd" json)
+                    ~default:0.0))
+         in
+         stats_metric_trend_chart_lines
+           ~title:"tokens over time (in+out)"
+           ~format_value:(fun value ->
+             string_of_int (int_of_float (Float.round value)))
+           ~missing:token_missing token_samples
+         @ stats_metric_trend_chart_lines
+             ~title:"cost over time (USD)"
+             ~format_value:(Printf.sprintf "$%.4f")
+             ~missing:cost_missing cost_samples)
 
 let suppress_gateway_start = ref false
 

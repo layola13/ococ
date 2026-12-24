@@ -188,6 +188,38 @@ let () =
     (contains
        (List.nth lines (List.length lines - 1))
        "(3 requests without timestamp not shown)");
+  (* metric trend: tokens/cost over time, own-max scaling,
+     gap bucket kept, untimestamped metric rows reported,
+     zero/absent metric omitted *)
+  let lines =
+    Cxu_common.stats_metric_trend_chart_lines
+      ~title:"tokens over time (in+out)"
+      ~format_value:(fun v -> string_of_int (int_of_float v))
+      ~missing:2
+      [ (base, 750.0); (base +. 1000.0, 250.0);
+        (base +. (2.0 *. hour), 500.0) ]
+  in
+  check "metric trend hour buckets with gap"
+    (List.length lines = 1 + 3 + 1
+     && contains (List.hd lines)
+          "tokens over time (in+out) (hour buckets):"
+     && contains (List.nth lines 1)
+          ("|" ^ String.make 30 '#' ^ "| 1000")
+     && contains (List.nth lines 2) "| 0"
+     && contains (List.nth lines 3)
+          ("|" ^ String.make 15 '#' ^ String.make 15 ' '
+           ^ "| 500")
+     && contains (List.nth lines 4)
+          "(2 requests without timestamp not shown)");
+  check "metric trend zero total omitted"
+    (Cxu_common.stats_metric_trend_chart_lines ~title:"t"
+       ~format_value:string_of_float ~missing:0
+       [ (base, 0.0) ]
+     = []);
+  check "metric trend no samples omitted"
+    (Cxu_common.stats_metric_trend_chart_lines ~title:"t"
+       ~format_value:string_of_float ~missing:3 []
+     = []);
   (* whole chart section over parsed entries *)
   check "charts empty entries" (Cxu_common.stats_chart_lines [] = []);
   let entries =
@@ -255,6 +287,9 @@ let () =
      && contains text "| $0.7500 (75.0%)"
      && contains text "cost by model (USD):"
      && contains text "| $0.2500 (25.0%)");
+  check "charts metric trend omitted without timestamps"
+    (not (contains text "tokens over time")
+     && not (contains text "cost over time"));
   check "charts missing usage/cost reported"
     (contains text "(1 requests without token usage not shown)"
      && contains text "(1 requests without cost not shown)");
@@ -351,5 +386,9 @@ let () =
     (contains out "tokens by provider/group (in+out):"
      && contains out "| 750 (75.0%)"
      && contains out "cost by model (USD):"
-     && contains out "| $0.2500 (25.0%)");
+     && contains out "| $0.2500 (25.0%)"
+     && contains out "tokens over time (in+out) (hour buckets):"
+     && contains out "| 1000"
+     && contains out "cost over time (USD) (hour buckets):"
+     && contains out "| $1.0000");
   print_endline "test_cxustatschart ok"
