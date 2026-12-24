@@ -14,6 +14,43 @@
    every entry point below is already a no-op returning false/0.
    No _WIN32 code needed; keep it that way. */
 #include <caml/mlvalues.h>
+
+/* Lite embedded runtime parameter: OCaml 4.14's ocamlopt has no
+   -runtime-param (that arrived later), so set OCAMLRUNPARAM from a
+   constructor, which runs before main/caml_startup allocates the
+   initial major heap. h=16384 (128k words initial heap instead of
+   the default) measured idle anon/RSS -~510kB: one fewer ~512kB
+   heap chunk stays resident for the process lifetime. A user
+   OCAMLRUNPARAM wins: an explicit h= is respected, other params
+   get h= appended. OPENCODE_NO_LITE_RUNTIME_PARAM=1 opts out
+   (A/B measurement). Linux/macOS only; other platforms keep the
+   runtime default heap. */
+#if defined(__linux__) || defined(__APPLE__)
+#include <stdlib.h>
+#include <string.h>
+__attribute__((constructor)) static void lite_runtime_param(void) {
+  const char *opt_out = getenv("OPENCODE_NO_LITE_RUNTIME_PARAM");
+  if (opt_out && strcmp(opt_out, "1") == 0) return;
+  const char *cur = getenv("OCAMLRUNPARAM");
+  if (!cur || !*cur) {
+    setenv("OCAMLRUNPARAM", "h=16384", 1);
+    return;
+  }
+  /* explicit h= anywhere in the comma list: respect it */
+  for (const char *p = cur; *p; p++) {
+    if ((*p == 'h' || *p == 'H') && p[1] == '=' &&
+        (p == cur || p[-1] == ','))
+      return;
+  }
+  size_t len = strlen(cur);
+  char *merged = malloc(len + sizeof(",h=16384"));
+  if (!merged) return;
+  memcpy(merged, cur, len);
+  memcpy(merged + len, ",h=16384", sizeof(",h=16384"));
+  setenv("OCAMLRUNPARAM", merged, 1);
+  free(merged);
+}
+#endif
 #if defined(__GLIBC__)
 #include <malloc.h>
 #endif
