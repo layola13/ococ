@@ -1421,13 +1421,298 @@ let console_sso_message organization =
     (Option.value organization
        ~default:"your OpenCode Console organization")
 
+(* WHATWG domain-to-ASCII, the host half of the `new URL()`
+   behind normalizeServer: the host is percent-decoded, UTF-8
+   decoded, mapped (UTS #46 nontransitional -- case folds,
+   fullwidth forms and the ideographic/fullwidth dots take
+   their ASCII spellings, soft hyphens and variation selectors
+   drop, deviation characters like sharp s and final sigma
+   stand), and each non-ASCII label is punycode-encoded
+   (RFC 3492) behind the xn-- prefix. ASCII labels stand as
+   mapped, empty labels and a trailing dot stand, and an xn--
+   label must be a real A-label: its punycode decodes to a
+   non-ASCII label that maps to itself and re-encodes to the
+   same spelling. A forbidden domain code point, a disallowed
+   code point (the replacement character an invalid UTF-8 byte
+   sequence decodes to, C1 controls, bidi controls,
+   noncharacters), or an empty result fails. Subset: the full
+   UTS #46 mapping/disallowed tables and NFC composition are
+   not reproduced, so a combining sequence encodes as written
+   instead of composing first and enclosed/halfwidth forms
+   keep their code points. *)
+let punycode_adapt delta numpoints first =
+  let delta = if first then delta / 700 else delta / 2 in
+  let delta = delta + (delta / numpoints) in
+  let rec loop k delta =
+    if delta > 455 then loop (k + 36) (delta / 35)
+    else k + ((36 * delta) / (delta + 38))
+  in
+  loop 0 delta
+
+let punycode_encode cps =
+  let output = Buffer.create 32 in
+  let digit d =
+    if d < 26 then Char.chr (Char.code 'a' + d)
+    else Char.chr (Char.code '0' + d - 26)
+  in
+  let basic = List.filter (fun cp -> cp < 0x80) cps in
+  List.iter (fun cp -> Buffer.add_char output (Char.chr cp)) basic;
+  let basic_count = List.length basic in
+  if basic_count > 0 then Buffer.add_char output '-';
+  let total = List.length cps in
+  let rec loop n delta handled bias =
+    if handled >= total then Some (Buffer.contents output)
+    else if delta < 0 then None
+    else
+      let m =
+        List.fold_left
+          (fun acc cp -> if cp >= n && cp < acc then cp else acc)
+          max_int cps
+      in
+      let delta = delta + ((m - n) * (handled + 1)) in
+      let rec scan delta handled bias = function
+        | [] -> (delta, handled, bias)
+        | cp :: rest ->
+            if cp < m then scan (delta + 1) handled bias rest
+            else if cp = m then begin
+              let rec emit q k =
+                let t =
+                  if k <= bias then 1
+                  else if k >= bias + 26 then 26
+                  else k - bias
+                in
+                if q < t then Buffer.add_char output (digit q)
+                else begin
+                  Buffer.add_char output
+                    (digit (t + ((q - t) mod (36 - t))));
+                  emit ((q - t) / (36 - t)) (k + 36)
+                end
+              in
+              emit delta 36;
+              let bias =
+                punycode_adapt delta (handled + 1)
+                  (handled = basic_count)
+              in
+              scan 0 (handled + 1) bias rest
+            end
+            else scan delta handled bias rest
+      in
+      let delta, handled, bias = scan delta handled bias cps in
+      loop (m + 1) (delta + 1) handled bias
+  in
+  loop 0x80 0 basic_count 72
+
+let punycode_decode text =
+  let digit_value c =
+    if c >= 'a' && c <= 'z' then Char.code c - Char.code 'a'
+    else if c >= '0' && c <= '9' then Char.code c - Char.code '0' + 26
+    else -1
+  in
+  let basic, rest =
+    match String.rindex_opt text '-' with
+    | Some index ->
+        ( String.sub text 0 index,
+          String.sub text (index + 1) (String.length text - index - 1) )
+    | None -> ("", text)
+  in
+  if not (String.for_all (fun c -> Char.code c < 0x80) basic) then None
+  else
+    let output =
+      ref
+        (List.init (String.length basic) (fun i -> Char.code basic.[i]))
+    in
+    let rec loop index n i bias =
+      if index >= String.length rest then Some !output
+      else
+        let old_i = i in
+        let rec read index w k i =
+          if index >= String.length rest then None
+          else
+            let digit = digit_value rest.[index] in
+            if digit < 0 then None
+            else
+              let i = i + (digit * w) in
+              if i < 0 || i > 0x3fffffff then None
+              else
+                let t =
+                  if k <= bias then 1
+                  else if k >= bias + 26 then 26
+                  else k - bias
+                in
+                if digit < t then Some (index + 1, i)
+                else read (index + 1) (w * (36 - t)) (k + 36) i
+        in
+        match read index 1 36 i with
+        | None -> None
+        | Some (index, i) ->
+            let length = List.length !output + 1 in
+            let bias = punycode_adapt (i - old_i) length (old_i = 0) in
+            let n = n + (i / length) in
+            let i = i mod length in
+            if n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff) then None
+            else begin
+              let rec insert at acc = function
+                | [] -> List.rev (n :: acc)
+                | cp :: rest ->
+                    if at = 0 then List.rev_append acc (n :: cp :: rest)
+                    else insert (at - 1) (cp :: acc) rest
+              in
+              output := insert i [] !output;
+              loop index n (i + 1) bias
+            end
+    in
+    loop 0 0x80 0 72
+
+let domain_to_ascii host =
+  let hex_value c =
+    match c with
+    | '0' .. '9' -> Char.code c - Char.code '0'
+    | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+    | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+    | _ -> -1
+  in
+  let bytes = Buffer.create (String.length host) in
+  let rec scan i =
+    if i < String.length host then begin
+      if
+        host.[i] = '%'
+        && i + 2 < String.length host
+        && hex_value host.[i + 1] >= 0
+        && hex_value host.[i + 2] >= 0
+      then begin
+        Buffer.add_char bytes
+          (Char.chr ((hex_value host.[i + 1] * 16) + hex_value host.[i + 2]));
+        scan (i + 3)
+      end
+      else begin
+        Buffer.add_char bytes host.[i];
+        scan (i + 1)
+      end
+    end
+  in
+  scan 0;
+  let cps = List.map fst (Tui_util.codepoints (Buffer.contents bytes)) in
+  let map_cp cp =
+    if cp = 0x3002 || cp = 0xff0e || cp = 0xff61 then [ 0x2e ]
+    else if cp >= 0xff01 && cp <= 0xff5e then [ cp - 0xfee0 ]
+    else if
+      cp = 0xad || cp = 0x1806 || cp = 0xfeff
+      || (cp >= 0xfe00 && cp <= 0xfe0f)
+      || (cp >= 0xe0100 && cp <= 0xe01ef)
+    then []
+    else
+      match cp with
+      | 0xaa -> [ 0x61 ]
+      | 0xba -> [ 0x6f ]
+      | 0xb5 -> [ 0x3bc ]
+      | 0x345 -> [ 0x3b9 ]
+      | 0x1fbe -> [ 0x3b9 ]
+      | 0x3d0 -> [ 0x3b2 ]
+      | 0x3d1 -> [ 0x3b8 ]
+      | 0x3d5 -> [ 0x3c6 ]
+      | 0x3d6 -> [ 0x3c0 ]
+      | 0x3f0 -> [ 0x3ba ]
+      | 0x3f1 -> [ 0x3c1 ]
+      | 0x3f5 -> [ 0x3b5 ]
+      | 0xfb00 -> [ 0x66; 0x66 ]
+      | 0xfb01 -> [ 0x66; 0x69 ]
+      | 0xfb02 -> [ 0x66; 0x6c ]
+      | 0xfb03 -> [ 0x66; 0x66; 0x69 ]
+      | 0xfb04 -> [ 0x66; 0x66; 0x6c ]
+      | 0xfb05 | 0xfb06 -> [ 0x73; 0x74 ]
+      | _ -> [ cp ]
+  in
+  (* UTS #46 mapping is context-free: capital sigma maps to
+     medial sigma even word-finally, unlike JS toLowerCase *)
+  let fold_case cps = List.concat_map Fuzzy.lowercase_cp cps in
+  let mapped = fold_case (List.concat_map map_cp cps) in
+  let forbidden cp =
+    cp <= 0x20 || cp = 0x7f
+    || List.mem cp
+         [ 0x23; 0x25; 0x2f; 0x3a; 0x3c; 0x3e; 0x3f; 0x40; 0x5b; 0x5c;
+           0x5d; 0x5e; 0x7c ]
+  in
+  let disallowed cp =
+    cp = 0xfffd
+    || (cp >= 0x80 && cp <= 0x9f)
+    || (cp >= 0xfdd0 && cp <= 0xfdef)
+    || cp land 0xfffe = 0xfffe
+    || cp = 0x61c
+    || (cp >= 0x202a && cp <= 0x202e)
+    || (cp >= 0x2066 && cp <= 0x2069)
+  in
+  if
+    mapped = []
+    || List.exists (fun cp -> forbidden cp || disallowed cp) mapped
+  then None
+  else
+    let labels =
+      let rec split acc label = function
+        | [] -> List.rev (List.rev label :: acc)
+        | 0x2e :: rest -> split (List.rev label :: acc) [] rest
+        | cp :: rest -> split acc (cp :: label) rest
+      in
+      split [] [] mapped
+    in
+    let ascii_text cps =
+      String.of_seq (List.to_seq (List.map Char.chr cps))
+    in
+    let convert label =
+      match label with
+      | 0x78 :: 0x6e :: 0x2d :: 0x2d :: suffix ->
+          if
+            suffix = []
+            || not
+                 (List.for_all
+                    (fun cp ->
+                      (cp >= 0x61 && cp <= 0x7a)
+                      || (cp >= 0x30 && cp <= 0x39)
+                      || cp = 0x2d)
+                    suffix)
+          then None
+          else
+            let suffix = ascii_text suffix in
+            (match punycode_decode suffix with
+             | None -> None
+             | Some decoded ->
+                 if List.for_all (fun cp -> cp < 0x80) decoded then None
+                 else if
+                   fold_case (List.concat_map map_cp decoded)
+                   <> decoded
+                   || List.exists
+                        (fun cp ->
+                          cp = 0x2e || forbidden cp || disallowed cp)
+                        decoded
+                 then None
+                 else
+                   match punycode_encode decoded with
+                   | Some encoded when encoded = suffix ->
+                       Some ("xn--" ^ suffix)
+                   | _ -> None)
+      | _ ->
+          if List.for_all (fun cp -> cp < 0x80) label then
+            Some (ascii_text label)
+          else
+            match punycode_encode label with
+            | Some encoded -> Some ("xn--" ^ encoded)
+            | None -> None
+    in
+    let rec convert_all acc = function
+      | [] -> Some (String.concat "." (List.rev acc))
+      | label :: rest -> (
+          match convert label with
+          | None -> None
+          | Some text -> convert_all (text :: acc) rest)
+    in
+    convert_all [] labels
+
 (* normalizeServer: `new URL(input)`, http(s) only, origin +
    pathname without trailing slashes. WHATWG parsing: scheme and
    host lowercase, userinfo/query/fragment dropped, default port
    dropped (a port's leading zeros do not count against it),
    backslashes are slashes, dot segments resolve, and the path
-   is percent-encoded. The host is percent-decoded before the
-   forbidden-domain-code-point check, an ends-in-a-number host
+   is percent-encoded. The host goes through domain-to-ASCII
+   (above), an ends-in-a-number host
    is an IPv4 address (shorthand, octal and hex pieces
    serialize dotted-decimal, anything else there fails), and a
    bracketed host must be an IPv6 address, serialized with its
@@ -1563,11 +1848,10 @@ let normalize_server input =
               else Error ()
         in
         (* WHATWG host parser: a bracketed host is IPv6, anything
-           else is percent-decoded, checked for forbidden domain
-           code points, and read as IPv4 when it ends in a
-           number. A percent-encoded non-ASCII byte keeps its
-           spelling (domain-to-ASCII punycode is not done here),
-           as a literal non-ASCII host already did. *)
+           else goes through domain-to-ASCII (percent-decoding,
+           UTS #46 mapping, punycode labels, forbidden domain
+           code points) and is then read as IPv4 when the ASCII
+           result ends in a number. *)
         let normalized_host =
           let hex_value c =
             match c with
@@ -1718,59 +2002,9 @@ let normalize_server input =
                        ^ join (!best_start + !best_len) 8)
                   ^ "]")
           else
-            let decoded =
-              let buffer = Buffer.create (String.length host) in
-              let rec scan i =
-                if i < String.length host then
-                  if
-                    host.[i] = '%'
-                    && i + 2 < String.length host
-                    && hex_value host.[i + 1] >= 0
-                    && hex_value host.[i + 2] >= 0
-                  then begin
-                    let byte =
-                      (hex_value host.[i + 1] * 16)
-                      + hex_value host.[i + 2]
-                    in
-                    if byte < 0x80 then
-                      Buffer.add_char buffer (Char.chr byte)
-                    else Buffer.add_substring buffer host i 3;
-                    scan (i + 3)
-                  end
-                  else begin
-                    Buffer.add_char buffer host.[i];
-                    scan (i + 1)
-                  end
-              in
-              scan 0;
-              Buffer.contents buffer
-            in
-            let forbidden =
-              let rec scan i =
-                if i >= String.length decoded then false
-                else
-                  let c = decoded.[i] in
-                  if
-                    c = '%'
-                    && i + 2 < String.length decoded
-                    && hex_value decoded.[i + 1] >= 0
-                    && hex_value decoded.[i + 2] >= 0
-                    && (hex_value decoded.[i + 1] * 16)
-                       + hex_value decoded.[i + 2]
-                       >= 0x80
-                  then scan (i + 3)
-                  else if
-                    Char.code c <= 0x20 || Char.code c = 0x7f
-                    || List.mem c
-                         [ '%'; '#'; '/'; ':'; '<'; '>'; '?'; '@'; '[';
-                           '\\'; ']'; '^'; '|' ]
-                  then true
-                  else scan (i + 1)
-              in
-              scan 0
-            in
-            if decoded = "" || forbidden then None
-            else
+            match domain_to_ascii host with
+            | None -> None
+            | Some decoded ->
               (* IPv4 number: 0x hex, a leading 0 octal, else
                  decimal; an empty digit run after the prefix
                  reads as 0 *)
@@ -1816,7 +2050,7 @@ let normalize_server input =
                    || ipv4_number candidate <> None)
               in
               if not ends_in_number then
-                Some (String.lowercase_ascii decoded)
+                Some decoded
               else
                 let parts =
                   match List.rev parts with

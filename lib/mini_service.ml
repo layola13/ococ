@@ -2480,9 +2480,12 @@ let entry_color theme = function
    colors (footer.menu.tsx), statusline muted with the running /
    permission / error accents. [enabled:false] returns plain text. *)
 let paint_entry ?(enabled = true) theme (entry : Mini.entry) line =
-  (* scrollback.shared.ts entryLook: error entries are BOLD *)
-  Tui_theme.style ~enabled ~fg:(entry_color theme entry.kind)
-    ~bold:(entry.kind = Mini.Error_entry) line
+  (* scrollback.shared.ts entryLook: error entries and failed
+     tool commits (entryFailed) are feedback.error + BOLD *)
+  let failed = Mini.entry_failed entry in
+  Tui_theme.style ~enabled
+    ~fg:(if failed then theme.entry_error else entry_color theme entry.kind)
+    ~bold:(failed || entry.kind = Mini.Error_entry) line
 
 let paint_menu_item ?(enabled = true) theme ~selected line =
   if selected then
