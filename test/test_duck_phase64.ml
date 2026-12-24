@@ -11,7 +11,13 @@
    (Sqlite_file.write_options_of_sqlite_file), native
    writer export, and re-import, with per-table row
    counts and full select_all equality between the
-   two duck snapshots.  The exported file is left in
+   two duck snapshots.  Phase 65: the external-content
+   session_search now rebuilds as a logical duck table
+   and its shadows are consumed (derivation mirrors
+   the import plan), so the round trip is 35 duck
+   tables (33 + document + session_search), not 38;
+   expectations below follow that semantics.  The
+   exported file is left in
    the temp dir (paths printed) for the Python sqlite3
    cell-for-cell differential recorded in
    docs/DUCK-DB.md phase 64.  A small second fixture
@@ -46,13 +52,6 @@ let temp_dir label =
   in
   (try Unix.mkdir dir 0o700 with Unix.Unix_error _ -> ());
   dir
-
-let contains s needle =
-  let n = String.length s and m = String.length needle in
-  let rec go i =
-    i + m <= n && (String.sub s i m = needle || go (i + 1))
-  in
-  m = 0 || go 0
 
 let open_sqlite ?(schema = true) path =
   Duck_backend.set_backend (Some Duck_backend.Sqlite);
@@ -165,9 +164,7 @@ let expected_imported =
     ("session_part", 2); ("session_v2", 3);
     ("space", 2); ("workspace", 1); ("worktree", 1);
     ("session_search_document", 6);
-    ("session_search_data", 8); ("session_search_idx", 6);
-    ("session_search_docsize", 6);
-    ("session_search_config", 1) ]
+    ("session_search", 6) ]
 
 let differing_cells db1 db2 names =
   List.fold_left
@@ -197,15 +194,15 @@ let () =
   Printf.printf "FIXTURE %s\nEXPORTED %s\n%!" fixture exported;
   (* import *)
   let duck, report = die (S.import_to_duck fixture) in
-  check "main imported 38 tables with exact row counts"
+  check "main imported 35 tables with exact row counts"
     (report.S.ir_imported = expected_imported);
-  check "main skipped is session_search external only"
-    (match report.S.ir_skipped with
-     | [ ("session_search", reason) ] ->
-         contains reason "external content"
-     | _ -> false);
-  check "main no shadow tables consumed"
-    (report.S.ir_shadow_tables = []);
+  check "main nothing skipped (external rebuilt)"
+    (report.S.ir_skipped = []);
+  check "main session_search shadows consumed"
+    (report.S.ir_shadow_tables
+     = [ "session_search_data"; "session_search_idx";
+         "session_search_docsize";
+         "session_search_config" ]);
   (* cost 0.0 is stored by sqlite as an integer serial
      in the REAL column (typeof still reads real), so
      only the two non-integral costs land as float
@@ -236,7 +233,8 @@ let () =
     (String.concat "," sor.S.sor_converted_uniques)
     (String.concat ","
        (List.map (fun (o, r) -> o ^ ":" ^ r) sor.S.sor_skipped));
-  check "derivation tables=38" (sor.S.sor_tables = 38);
+  check "derivation tables=34 (33 + document)"
+    (sor.S.sor_tables = 34);
   check "derivation indexes=39 (38 + converted unique)"
     (sor.S.sor_indexes = 39);
   check "derivation unique=7 partial=5"
@@ -247,9 +245,11 @@ let () =
   check "derivation converted unique named"
     (sor.S.sor_converted_uniques
      = [ "session_search_document(source_id)" ]);
-  check "derivation skipped = virtual + 2 triggers"
+  check "derivation skipped = virtual + shadows + triggers"
     (List.map fst sor.S.sor_skipped
-     = [ "session_search";
+     = [ "session_search"; "session_search_data";
+         "session_search_idx"; "session_search_docsize";
+         "session_search_config";
          "session_search_document_insert";
          "session_search_document_delete" ]);
   let constraints_of name =
@@ -280,12 +280,19 @@ let () =
      = "integer"
      && (constraints_of "account_state").S.wtc_primary_key
         = [ "id" ]);
-  check "fts shadows derive WITHOUT ROWID keys"
-    (List.assoc "session_search_idx" options.S.wo_without_rowid
-     = [ "segid"; "term" ]
-     && List.assoc "session_search_config"
-          options.S.wo_without_rowid
-        = [ "k" ]);
+  check "fts shadows derive nothing (consumed)"
+    (not
+       (List.mem_assoc "session_search_idx"
+          options.S.wo_without_rowid)
+     && not
+          (List.mem_assoc "session_search_config"
+             options.S.wo_without_rowid)
+     && not
+          (List.mem_assoc "session_search_data"
+             options.S.wo_column_types)
+     && not
+          (List.mem_assoc "session_search"
+             options.S.wo_constraints));
   check "partial index predicate derived"
     (let ix =
        List.find
@@ -306,17 +313,18 @@ let () =
     wr.S.wr_indexes wr.S.wr_affinity_conversions
     wr.S.wr_without_rowid wr.S.wr_constraints
     wr.S.wr_partial_indexes;
-  check "export tables=38 indexes=39 partial=5 wor=2"
-    (wr.S.wr_tables = 38 && wr.S.wr_indexes = 39
+  check "export tables=35 indexes=39 partial=5 wor=0"
+    (wr.S.wr_tables = 35 && wr.S.wr_indexes = 39
      && wr.S.wr_partial_indexes = 5
-     && wr.S.wr_without_rowid = 2);
-  check "export constraints=233 (36 pk + 161 nn + 15 dflt + 21 fk)"
-    (wr.S.wr_constraints = 233);
+     && wr.S.wr_without_rowid = 0
+     && wr.S.wr_rows = 64);
+  check "export constraints=231 (34 pk + 161 nn + 15 dflt + 21 fk)"
+    (wr.S.wr_constraints = 231);
   check "export affinity conversions = 3 float cells back to real"
     (wr.S.wr_affinity_conversions = 3);
   let duck2, report2 = die (S.import_to_duck exported) in
-  check "re-import 38 tables, nothing skipped, float=3"
-    (List.length report2.S.ir_imported = 38
+  check "re-import 35 tables, nothing skipped, float=3"
+    (List.length report2.S.ir_imported = 35
      && report2.S.ir_skipped = []
      && report2.S.ir_float_cells = 3);
   check "integral REAL cell becomes %.17g text on re-import"
@@ -334,7 +342,7 @@ let () =
     die (S.write_options_of_sqlite_file exported)
   in
   check "exported schema derives clean (no skip/convert)"
-    (sor2.S.sor_tables = 38 && sor2.S.sor_indexes = 39
+    (sor2.S.sor_tables = 35 && sor2.S.sor_indexes = 39
      && sor2.S.sor_foreign_keys = 21
      && sor2.S.sor_converted_uniques = []
      && sor2.S.sor_skipped = []);

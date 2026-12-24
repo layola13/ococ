@@ -28,12 +28,13 @@
    tables as virtual tables (the scan refusal names the
    module; [import_to_duck] phase 63 rebuilds a
    contentful FTS5 table's logical rows from its
-   <name>_content shadow and consumes the shadow set,
-   while contentless / external-content FTS5, rtree
-   and other modules skip by name with their shadow
-   tables imported as ordinary tables so no data is
-   silently dropped -- the rebuilt table is logical
-   rows, not an FTS index), VIRTUAL generated
+   <name>_content shadow and phase 65 rebuilds an
+   external-content FTS5 table's logical rows from its
+   content table, both consuming the shadow set, while
+   contentless FTS5, rtree and other modules skip by
+   name with their shadow tables imported as ordinary
+   tables so no data is silently dropped -- the rebuilt
+   table is logical rows, not an FTS index), VIRTUAL generated
    column values (filled NULL and flagged), expression
    defaults, index btrees (schema indexes are listed in
    the schema but not scanned; table scan is the read
@@ -107,8 +108,8 @@ type import_report = {
   ir_skipped : (string * string) list; (* table, reason *)
   (* FLOAT cells landed as "%.17g" Text (phase 53) *)
   ir_float_cells : int;
-  (* shadow tables consumed by a rebuilt contentful
-     FTS5 table (phase 63), in schema order: they are
+  (* shadow tables consumed by a rebuilt FTS5 table
+     (phases 63/65), in schema order: they are
      not imported as separate duck tables.  Shadows of
      a skipped virtual table are imported as ordinary
      tables and appear in [ir_imported], not here. *)
@@ -1591,178 +1592,465 @@ let parse_fts5_decl sql =
                           (fun (k, _) -> k = "content")
                           options
                       in
+                      let rowid_opts =
+                        List.filter
+                          (fun (k, _) ->
+                            k = "content_rowid")
+                          options
+                      in
                       if List.length content_opts > 1 then
                         Error "duplicate content option"
+                      else if List.length rowid_opts > 1
+                      then
+                        Error
+                          "duplicate content_rowid option"
                       else Ok (columns, options)))
 
-(* Phase 63: shadow-aware import.  A contentful FTS5
+(* Phases 63/65: shadow-aware import planning, shared
+   by [import_to_duck] and the phase-64 schema
+   derivation so both agree on which shadow tables a
+   rebuilt virtual table consumes.  A contentful FTS5
    table (no content= option, a <name>_content shadow
    of shape id, c0..cN-1 matching the N declared
    columns) is rebuilt as a duck table of its logical
    rows -- declared column names, values from
-   _content in id (= rowid) order, rowid values
-   themselves not stored, like an ordinary table
-   import -- and its shadow set (_data/_idx/_content/
-   _docsize/_config, whichever exist) is consumed and
-   reported in [ir_shadow_tables] instead of polluting
-   duck as separate tables.  This rebuilds logical
-   rows, not the FTS index: no MATCH/bm25 state is
-   carried over.  Every other virtual table
-   (contentless or external-content FTS5, rtree, other
+   _content in id (= rowid) order.  An external-content
+   FTS5 table (content='<table>', phase 65 -- the
+   session_search Text layout) is rebuilt the same way
+   from its content table: declared columns are read
+   from the content table's like-named columns (extra
+   content columns stay only in the content table,
+   which also imports as an ordinary table), rows are
+   ordered by the content_rowid column's values, or by
+   the content table's rowid when no content_rowid is
+   given; rowid values themselves are not stored, like
+   an ordinary table import.  Either rebuild consumes
+   its shadow set (contentful: _data/_idx/_content/
+   _docsize/_config; external: the same minus _content,
+   which sqlite does not create for it, so an ordinary
+   <name>_content table is never swallowed) and reports
+   it in [ir_shadow_tables] instead of polluting duck
+   as separate tables.  This rebuilds logical rows, not
+   the FTS index: no MATCH/bm25 state is carried over,
+   and a stale index (content rows inserted without
+   the layout triggers) rebuilds to the content truth,
+   not to what MATCH would have answered.  Every other
+   virtual table (contentless FTS5 -- its text lives
+   only in the index and is not recoverable as rows,
+   the session_search Compact layout -- rtree, other
    modules, unparseable declaration, _content shape
-   mismatch) skips by name with the reason, and its
-   shadow tables are imported as ordinary tables so
-   their data is not silently dropped.  An ordinary
+   mismatch, external content that is missing, a view,
+   virtual, sqlite-internal, its own shadow, missing a
+   declared or content_rowid column, WITHOUT ROWID
+   with no content_rowid, or holding a declared column
+   as VIRTUAL generated, whose values this reader
+   cannot compute) skips by name with the reason, and
+   its shadow tables are imported as ordinary tables
+   so their data is not silently dropped.  An ordinary
    table that merely ends in _content (no matching
    virtual table) imports as usual.  The legacy stock
    import in sqlite_store.ml goes through
    [with_tables] and is untouched: a virtual table
    among its 33 still fails that import by name. *)
+
+type fts_rebuild =
+  | Fts_contentful of string list * table_info
+  (* declared columns, content table, declared-column
+     indices into the content table, content_rowid
+     column index (None = the content table's rowid) *)
+  | Fts_external of
+      string list * table_info * int list * int option
+
+let contentful_shadow_suffixes =
+  [ "_data"; "_idx"; "_content"; "_docsize"; "_config" ]
+
+let external_shadow_suffixes =
+  [ "_data"; "_idx"; "_docsize"; "_config" ]
+
+(* Plan per virtual table, keyed by lowercased name:
+   rebuild or skip with this reason; plus the set of
+   shadow table names (lowercased) the rebuilds
+   consume.  Schema-level only: [import_to_duck]
+   additionally validates external content_rowid
+   values row by row and can demote a plan there. *)
+let plan_virtual_tables entries tis =
+  let view_names =
+    List.filter_map
+      (fun e ->
+        if e.se_type = "view" then
+          Some (lowercase e.se_name)
+        else None)
+      entries
+  in
+  let find_ti name =
+    List.find_opt
+      (fun ti -> lowercase ti.ti_name = lowercase name)
+      tis
+  in
+  let plans = Hashtbl.create 8 in
+  let consumed = Hashtbl.create 16 in
+  let claim ti suffixes rebuild =
+    let shadows =
+      List.filter
+        (fun other ->
+          (not other.ti_virtual)
+          && List.exists
+               (fun suffix ->
+                 lowercase other.ti_name
+                 = lowercase (ti.ti_name ^ suffix))
+               suffixes)
+        tis
+    in
+    if
+      List.exists
+        (fun other ->
+          Hashtbl.mem consumed (lowercase other.ti_name))
+        shadows
+    then
+      Error
+        "virtual table (module fts5): shadow tables \
+         already consumed by another rebuilt table"
+    else begin
+      List.iter
+        (fun other ->
+          Hashtbl.replace consumed
+            (lowercase other.ti_name) ())
+        shadows;
+      Ok rebuild
+    end
+  in
+  let external_plan ti columns options ext_name =
+    let skip detail =
+      Error
+        ("virtual table (module fts5): external \
+          content (content='"
+         ^ ext_name ^ "') " ^ detail
+         ^ "; shadow tables imported as ordinary tables")
+    in
+    if lowercase ext_name = lowercase ti.ti_name then
+      skip "names the virtual table itself, not rebuilt"
+    else if
+      List.exists
+        (fun suffix ->
+          lowercase ext_name
+          = lowercase (ti.ti_name ^ suffix))
+        contentful_shadow_suffixes
+    then
+      skip "names its own shadow table, not rebuilt"
+    else if
+      String.length ext_name >= 7
+      && lowercase (String.sub ext_name 0 7) = "sqlite_"
+    then
+      skip
+        "names a sqlite internal table, not rebuilt"
+    else
+      match find_ti ext_name with
+      | None ->
+          if List.mem (lowercase ext_name) view_names
+          then
+            skip "content is a view, not rebuilt"
+          else
+            skip "content table not found, not rebuilt"
+      | Some content_ti ->
+          if content_ti.ti_virtual then
+            skip
+              "content is a virtual table, not rebuilt"
+          else
+            let col_index name =
+              let rec go i = function
+                | [] -> None
+                | c :: rest ->
+                    if lowercase c = lowercase name then
+                      Some i
+                    else go (i + 1) rest
+              in
+              go 0 content_ti.ti_columns
+            in
+            let generated name =
+              List.exists
+                (fun g -> lowercase g = lowercase name)
+                content_ti.ti_virtual_generated
+            in
+            (match
+               List.find_opt
+                 (fun c -> col_index c = None)
+                 columns
+             with
+             | Some missing ->
+                 skip
+                   ("declared column " ^ missing
+                    ^ " not in content table, not \
+                       rebuilt")
+             | None ->
+                 if List.exists generated columns then
+                   skip
+                     "declared column is VIRTUAL \
+                      generated in content table, not \
+                      rebuilt"
+                 else
+                   let indices =
+                     List.map
+                       (fun c ->
+                         Option.get (col_index c))
+                       columns
+                   in
+                   (match
+                      List.assoc_opt "content_rowid"
+                        options
+                    with
+                    | None ->
+                        if
+                          content_ti.ti_without_rowid
+                        then
+                          skip
+                            "content table is WITHOUT \
+                             ROWID and no \
+                             content_rowid given, not \
+                             rebuilt"
+                        else
+                          claim ti
+                            external_shadow_suffixes
+                            (Fts_external
+                               ( columns, content_ti,
+                                 indices, None ))
+                    | Some rowid_col ->
+                        if generated rowid_col then
+                          skip
+                            "content_rowid column is \
+                             VIRTUAL generated in \
+                             content table, not \
+                             rebuilt"
+                        else
+                          (match col_index rowid_col with
+                           | Some i ->
+                               claim ti
+                                 external_shadow_suffixes
+                                 (Fts_external
+                                    ( columns,
+                                      content_ti,
+                                      indices, Some i ))
+                           | None ->
+                               if
+                                 lowercase rowid_col
+                                 = "rowid"
+                                 && not
+                                      content_ti
+                                        .ti_without_rowid
+                               then
+                                 claim ti
+                                   external_shadow_suffixes
+                                   (Fts_external
+                                      ( columns,
+                                        content_ti,
+                                        indices, None ))
+                               else
+                                 skip
+                                   ("content_rowid \
+                                     column "
+                                    ^ rowid_col
+                                    ^ " not in content \
+                                       table, not \
+                                       rebuilt"))))
+  in
+  List.iter
+    (fun ti ->
+      if ti.ti_virtual then begin
+        let module_name =
+          Option.value ti.ti_virtual_module
+            ~default:"unknown"
+        in
+        let plan =
+          if lowercase module_name <> "fts5" then
+            Error
+              ("virtual table (module " ^ module_name
+               ^ ")")
+          else
+            match parse_fts5_decl ti.ti_sql with
+            | Error detail ->
+                Error
+                  ("virtual table (module fts5): \
+                    unparseable declaration (" ^ detail
+                   ^ "); shadow tables imported as \
+                      ordinary tables")
+            | Ok (columns, options) -> (
+                match
+                  List.assoc_opt "content" options
+                with
+                | Some "" ->
+                    Error
+                      "virtual table (module fts5): \
+                       contentless (content='') not \
+                       rebuilt; shadow tables imported \
+                       as ordinary tables"
+                | Some ext_name ->
+                    external_plan ti columns options
+                      ext_name
+                | None -> (
+                    let content_name =
+                      ti.ti_name ^ "_content"
+                    in
+                    match find_ti content_name with
+                    | None ->
+                        Error
+                          ("virtual table (module \
+                            fts5): no " ^ content_name
+                           ^ " shadow table (not \
+                              contentful); shadow \
+                              tables imported as \
+                              ordinary tables")
+                    | Some content_ti ->
+                        let expected =
+                          "id"
+                          :: List.mapi
+                               (fun i _ ->
+                                 "c" ^ string_of_int i)
+                               columns
+                        in
+                        let actual =
+                          List.map lowercase
+                            content_ti.ti_columns
+                        in
+                        if
+                          content_ti.ti_virtual
+                          || content_ti.ti_without_rowid
+                          || actual <> expected
+                          || (match
+                                content_ti
+                                  .ti_rowid_alias
+                              with
+                              | Some alias ->
+                                  lowercase alias <> "id"
+                              | None -> true)
+                        then
+                          Error
+                            ("virtual table (module \
+                              fts5): " ^ content_name
+                             ^ " shape does not match "
+                             ^ string_of_int
+                                 (List.length columns)
+                             ^ " declared columns; \
+                                shadow tables imported \
+                                as ordinary tables")
+                        else
+                          claim ti
+                            contentful_shadow_suffixes
+                            (Fts_contentful
+                               (columns, content_ti))))
+        in
+        Hashtbl.replace plans (lowercase ti.ti_name) plan
+      end)
+    tis;
+  (plans, consumed)
+
 let import_to_duck path =
   with_image path (fun img ->
-      let entries =
-        schema_of_image img
+      let entries = schema_of_image img in
+      let tis =
+        entries
         |> List.filter (fun e -> e.se_type = "table")
+        |> List.map table_info_of_entry
       in
-      let tis = List.map table_info_of_entry entries in
-      let find_ti name =
-        List.find_opt
-          (fun ti -> lowercase ti.ti_name = lowercase name)
-          tis
+      let plans, consumed =
+        plan_virtual_tables entries tis
       in
-      let shadow_suffixes =
-        [ "_data"; "_idx"; "_content"; "_docsize";
-          "_config" ]
-      in
-      (* plan per virtual table, keyed by lowercased
-         name: rebuild (columns, content shadow) or
-         skip with this reason *)
-      let plans = Hashtbl.create 8 in
-      let consumed = Hashtbl.create 16 in
+      (* Phase 65 row-level validation of external
+         plans: sqlite's own select drops content rows
+         whose content_rowid value is NULL or text and
+         truncates a float one, so a key that is not an
+         integer has no faithful logical-row form here;
+         demote such a plan to a named skip (shadows
+         back to ordinary import) rather than guess.
+         Logical rows are cached in content_rowid
+         order, stable for duplicate keys (sqlite keeps
+         duplicate-key rows).  A content table this
+         reader cannot scan demotes the same way; its
+         own ordinary import then skips by name too. *)
+      let external_rows = Hashtbl.create 8 in
       List.iter
         (fun ti ->
-          if ti.ti_virtual then begin
-            let module_name =
-              Option.value ti.ti_virtual_module
-                ~default:"unknown"
-            in
-            let skip reason =
-              Hashtbl.replace plans
-                (lowercase ti.ti_name) (Error reason)
-            in
-            if lowercase module_name <> "fts5" then
-              skip
-                ("virtual table (module " ^ module_name
-                 ^ ")")
-            else
-              match parse_fts5_decl ti.ti_sql with
-              | Error detail ->
-                  skip
-                    ("virtual table (module fts5): \
-                      unparseable declaration (" ^ detail
-                     ^ "); shadow tables imported as \
-                        ordinary tables")
-              | Ok (columns, options) -> (
-                  match List.assoc_opt "content" options with
-                  | Some "" ->
-                      skip
-                        "virtual table (module fts5): \
-                         contentless (content='') not \
-                         rebuilt; shadow tables imported \
-                         as ordinary tables"
-                  | Some ext_name ->
-                      skip
-                        ("virtual table (module fts5): \
-                          external content (content='"
-                         ^ ext_name
-                         ^ "') not rebuilt; shadow tables \
-                            imported as ordinary tables")
-                  | None -> (
-                      let content_name =
-                        ti.ti_name ^ "_content"
-                      in
-                      match find_ti content_name with
-                      | None ->
-                          skip
-                            ("virtual table (module \
-                              fts5): no " ^ content_name
-                             ^ " shadow table (not \
-                                contentful); shadow tables \
-                                imported as ordinary \
-                                tables")
-                      | Some content_ti ->
-                          let expected =
-                            "id"
-                            :: List.mapi
-                                 (fun i _ ->
-                                   "c" ^ string_of_int i)
-                                 columns
-                          in
-                          let actual =
-                            List.map lowercase
-                              content_ti.ti_columns
-                          in
-                          if
-                            content_ti.ti_virtual
-                            || content_ti.ti_without_rowid
-                            || actual <> expected
-                            || (match
-                                  content_ti.ti_rowid_alias
-                                with
-                                | Some alias ->
-                                    lowercase alias <> "id"
-                                | None -> true)
-                          then
-                            skip
-                              ("virtual table (module \
-                                fts5): " ^ content_name
-                               ^ " shape does not match "
-                               ^ string_of_int
-                                   (List.length columns)
-                               ^ " declared columns; shadow \
-                                  tables imported as \
-                                  ordinary tables")
-                          else
-                            let shadows =
-                              List.filter
-                                (fun other ->
-                                  (not other.ti_virtual)
-                                  && List.exists
-                                       (fun suffix ->
-                                         lowercase
-                                           other.ti_name
-                                         = lowercase
-                                             (ti.ti_name
-                                              ^ suffix))
-                                       shadow_suffixes)
-                                tis
-                            in
-                            if
-                              List.exists
-                                (fun other ->
-                                  Hashtbl.mem consumed
-                                    (lowercase
-                                       other.ti_name))
-                                shadows
-                            then
-                              skip
-                                "virtual table (module \
-                                 fts5): shadow tables \
-                                 already consumed by \
-                                 another rebuilt table"
-                            else begin
-                              List.iter
-                                (fun other ->
-                                  Hashtbl.replace consumed
-                                    (lowercase
-                                       other.ti_name)
-                                    ())
-                                shadows;
-                              Hashtbl.replace plans
-                                (lowercase ti.ti_name)
-                                (Ok (columns, content_ti))
-                            end))
-          end)
+          if ti.ti_virtual then
+            match
+              Hashtbl.find_opt plans
+                (lowercase ti.ti_name)
+            with
+            | Some
+                (Ok
+                   (Fts_external
+                      ( _columns, content_ti, indices,
+                        rowid_index ))) ->
+                let demote detail =
+                  List.iter
+                    (fun other ->
+                      if
+                        List.exists
+                          (fun suffix ->
+                            lowercase other.ti_name
+                            = lowercase
+                                (ti.ti_name ^ suffix))
+                          external_shadow_suffixes
+                      then
+                        Hashtbl.remove consumed
+                          (lowercase other.ti_name))
+                    tis;
+                  Hashtbl.replace plans
+                    (lowercase ti.ti_name)
+                    (Error
+                       ("virtual table (module fts5): \
+                         external content (content='"
+                        ^ content_ti.ti_name ^ "') "
+                        ^ detail
+                        ^ "; shadow tables imported \
+                           as ordinary tables"))
+                in
+                (try
+                   let rows =
+                     scan_table_image img content_ti
+                   in
+                   let keyed =
+                     List.map
+                       (fun (rowid, values) ->
+                         let key =
+                           match rowid_index with
+                           | None -> Some rowid
+                           | Some i -> (
+                               match
+                                 List.nth_opt values i
+                               with
+                               | Some (Int k) -> Some k
+                               | _ -> None)
+                         in
+                         ( key,
+                           List.map
+                             (fun i ->
+                               Option.value
+                                 (List.nth_opt values i)
+                                 ~default:Null)
+                             indices ))
+                       rows
+                   in
+                   if
+                     List.exists
+                       (fun (key, _) -> key = None)
+                       keyed
+                   then
+                     demote
+                       "content_rowid values are not \
+                        all integers, not rebuilt"
+                   else
+                     Hashtbl.replace external_rows
+                       (lowercase ti.ti_name)
+                       (keyed
+                        |> List.stable_sort
+                             (fun (a, _) (b, _) ->
+                               Int64.compare
+                                 (Option.get a)
+                                 (Option.get b))
+                        |> List.map snd)
+                 with Bad msg ->
+                   demote
+                     ("content table not readable ("
+                      ^ msg ^ "), not rebuilt"))
+            | _ -> ())
         tis;
       let db = Duck_db.open_db () in
       let imported = ref [] in
@@ -1806,15 +2094,26 @@ let import_to_duck path =
             with
             | Some (Error reason) ->
                 skipped := (ti.ti_name, reason) :: !skipped
-            | Some (Ok (columns, content_ti)) ->
-                let rows = scan_table_image img content_ti in
-                let logical =
-                  List.map
-                    (fun (_, values) ->
-                      match values with
-                      | _id :: rest -> rest
-                      | [] -> [])
-                    rows
+            | Some (Ok rebuild) ->
+                let columns, logical =
+                  match rebuild with
+                  | Fts_contentful (columns, content_ti) ->
+                      let rows =
+                        scan_table_image img content_ti
+                      in
+                      ( columns,
+                        List.map
+                          (fun (_, values) ->
+                            match values with
+                            | _id :: rest -> rest
+                            | [] -> [])
+                          rows )
+                  | Fts_external (columns, _, _, _) ->
+                      ( columns,
+                        Option.value
+                          (Hashtbl.find_opt external_rows
+                             (lowercase ti.ti_name))
+                          ~default:[] )
                 in
                 count_floats logical;
                 create_and_import ti.ti_name columns
@@ -5775,7 +6074,19 @@ let write_sqlite_file db path =
    silently dropped: virtual tables, views and
    triggers (the writer produces none of them; a
    skipped virtual table's shadow tables are ordinary
-   tables and derive as such), sqlite-internal tables
+   tables and derive as such, while a rebuilt
+   contentful/external FTS5 table's shadow tables are
+   consumed by the import plan -- phase 65 shares
+   [plan_virtual_tables] with [import_to_duck] -- and
+   derive nothing, so the derived options never name a
+   table the imported duck snapshot does not hold; the
+   rebuilt logical table itself derives no options and
+   exports as an ordinary table, its virtual shape not
+   restored.  Derivation is schema-level: an external
+   plan [import_to_duck] later demotes over
+   non-integer content_rowid values keeps its shadows
+   as ordinary duck tables, which then export plain,
+   without derived types or constraints), sqlite-internal tables
    (sqlite_sequence is recreated by AUTOINCREMENT),
    column COLLATE outside a primary key, generated
    columns (exported as plain columns holding the
@@ -7032,6 +7343,17 @@ let write_options_of_sqlite_file path =
             if e.se_type = "table" then Some e.se_name
             else None)
           entries;
+      (* phase 65: mirror the import plan, so options
+         never name shadow tables a rebuilt virtual
+         table consumes out of the duck snapshot *)
+      let tis =
+        entries
+        |> List.filter (fun e -> e.se_type = "table")
+        |> List.map table_info_of_entry
+      in
+      let plans, consumed =
+        plan_virtual_tables entries tis
+      in
       let table_columns = ref [] in
       List.iter
         (fun e ->
@@ -7044,13 +7366,31 @@ let write_options_of_sqlite_file path =
               then
                 dskip st ti.ti_name
                   "sqlite internal table not derived"
+              else if
+                Hashtbl.mem consumed
+                  (lowercase ti.ti_name)
+              then
+                dskip st ti.ti_name
+                  "fts5 shadow table consumed by \
+                   rebuilt virtual table, not derived"
               else if ti.ti_virtual then
                 dskip st ti.ti_name
-                  ("virtual table (module "
-                   ^ Option.value ti.ti_virtual_module
-                       ~default:"unknown"
-                   ^ ") not derived; shadow tables derive \
-                      as ordinary tables")
+                  (match
+                     Hashtbl.find_opt plans
+                       (lowercase ti.ti_name)
+                   with
+                   | Some (Ok _) ->
+                       "virtual table (module fts5) not \
+                        derived; logical rows import as \
+                        ordinary table, shadow tables \
+                        consumed not derived"
+                   | _ ->
+                       "virtual table (module "
+                       ^ Option.value
+                           ti.ti_virtual_module
+                           ~default:"unknown"
+                       ^ ") not derived; shadow tables \
+                          derive as ordinary tables")
               else
                 (try
                    dderive_table st ti;
