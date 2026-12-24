@@ -6753,6 +6753,29 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             | _ -> None)
        in
        let stash_watch_last = ref 0. in
+       (* context/editor.ts EditorContextProvider onMount: the
+          websocket MCP / Zed poll transport starts with the TUI;
+          events drain on the idle tick below *)
+       let editor_transport =
+         Editor_transport.start ~directory:(Sys.getcwd ())
+           ~getenv:Sys.getenv_opt
+           ~home:(Platform.Paths.current ()).Platform.Paths.home
+       in
+       let apply_editor_transport () =
+         List.iter
+           (fun event ->
+             match event with
+             | Editor_transport.Selection_changed selection ->
+                 state := Tui_app.set_editor_selection !state selection;
+                 needs_draw := true
+             | Editor_transport.Mention mention ->
+                 state :=
+                   Tui_app.insert_editor_mention !state
+                     ~directory:(Sys.getcwd ()) mention;
+                 needs_draw := true
+             | Editor_transport.Server _ | Editor_transport.Status _ -> ())
+           (Editor_transport.drain editor_transport)
+       in
        let rec loop () =
          (* Input priority (first-key lag, gate warmup 372ms vs
             2ms steady): periodic/startup work at the loop top
@@ -6765,6 +6788,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
            try Tui_notty.reader_pending !reader with _ -> false
          in
          if not input_pending then begin
+         apply_editor_transport ();
          (* OSC 7501 sync + stash watch poll: both ride the idle
             loop cadence (<=1s idle, faster while animating) *)
          (try sync_tab_attention () with _ -> ());

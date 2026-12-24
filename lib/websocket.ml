@@ -180,3 +180,83 @@ let feed parser chunk =
         end
   in
   go 0 []
+
+(* --- client side (par718 editor MCP): RFC 6455 §5.3 client frames
+   MUST be masked; server frames MUST NOT be. [encode_client_frame]
+   masks with the caller's 4-byte key; [feed_client] parses server
+   frames and rejects masked ones as a protocol error. --- *)
+
+let encode_client_frame ~mask opcode payload =
+  let len = String.length payload in
+  let buf = Buffer.create (len + 14) in
+  Buffer.add_char buf (Char.chr (0x80 lor int_of_opcode opcode));
+  if len < 126 then Buffer.add_char buf (Char.chr (0x80 lor len))
+  else if len <= 0xffff then begin
+    Buffer.add_char buf (Char.chr (0x80 lor 126));
+    Buffer.add_char buf (Char.chr (len lsr 8));
+    Buffer.add_char buf (Char.chr (len land 0xff))
+  end
+  else begin
+    Buffer.add_char buf (Char.chr (0x80 lor 127));
+    for i = 7 downto 0 do
+      Buffer.add_char buf (Char.chr ((len lsr (8 * i)) land 0xff))
+    done
+  end;
+  Buffer.add_string buf mask;
+  String.iteri
+    (fun i c ->
+      Buffer.add_char buf
+        (Char.chr (Char.code c lxor Char.code mask.[i mod 4])))
+    payload;
+  Buffer.contents buf
+
+let feed_client parser chunk =
+  let data = parser.pending ^ chunk in
+  let len = String.length data in
+  let rec go offset acc =
+    if len - offset < 2 then begin
+      parser.pending <- String.sub data offset (len - offset);
+      Frames (List.rev acc)
+    end
+    else
+      let b0 = Char.code data.[offset] in
+      let b1 = Char.code data.[offset + 1] in
+      let fin = b0 land 0x80 <> 0 in
+      let opcode = opcode_of_int (b0 land 0x0f) in
+      let masked = b1 land 0x80 <> 0 in
+      let short_len = b1 land 0x7f in
+      let header_len, payload_len =
+        if short_len < 126 then (2, short_len)
+        else if short_len = 126 then
+          if len - offset < 4 then (-1, 0)
+          else
+            ( 4,
+              (Char.code data.[offset + 2] lsl 8)
+              lor Char.code data.[offset + 3] )
+        else if len - offset < 10 then (-1, 0)
+        else
+          let value = ref 0 in
+          for i = 0 to 7 do
+            value := (!value lsl 8) lor Char.code data.[offset + 2 + i]
+          done;
+          (10, !value)
+      in
+      if header_len < 0 then begin
+        parser.pending <- String.sub data offset (len - offset);
+        Frames (List.rev acc)
+      end
+      else if masked then Protocol_error "masked server frame"
+      else if payload_len < 0 || payload_len > 64 * 1024 * 1024 then
+        Protocol_error "frame too large"
+      else
+        let payload_offset = offset + header_len in
+        if len < payload_offset + payload_len then begin
+          parser.pending <- String.sub data offset (len - offset);
+          Frames (List.rev acc)
+        end
+        else begin
+          let payload = String.sub data payload_offset payload_len in
+          go (payload_offset + payload_len) ({ fin; opcode; payload } :: acc)
+        end
+  in
+  go 0 []

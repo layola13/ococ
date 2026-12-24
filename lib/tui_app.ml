@@ -3477,6 +3477,21 @@ let sync_input state =
   let tui = { app.tui with Tui.input = state.input.text; mode } in
   { state with live = { state.live with app = { app with tui } } }
 
+(* autocomplete.tsx onMention -> insertFileMention -> insertPart:
+   "@" + filename#lineStart[-lineEnd] at the cursor, plus a space
+   unless one already follows. The file part/extmark bookkeeping
+   rides the same mention text the submit path resolves. *)
+let insert_editor_mention state ~directory (mention : Editor_transport.mention) =
+  let filename = Editor_transport.mention_filename ~directory mention in
+  let text = state.input.Tui_input.text in
+  let cursor = state.input.Tui_input.cursor in
+  let needs_space =
+    cursor >= String.length text || text.[cursor] <> ' '
+  in
+  let append = "@" ^ filename ^ (if needs_space then " " else "") in
+  sync_input
+    { state with input = Tui_input.insert_text state.input append }
+
 let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
     ?(candidates = Tui_input.no_candidates)
     ?(commands = Tui_dialog.default_commands) ?(models = []) ?(agents = [])
