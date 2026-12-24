@@ -3181,152 +3181,12 @@ let table_delimiter line =
     in
     match cells with [] -> None | _ -> go [] cells
 
-let render_table ~color ~theme ~mode ~base_fg ~width header aligns rows =
-  let md = theme.Tui_theme.markdown in
-  let cols = List.length aligns in
-  let normalize cells =
-    let rec go i acc = function
-      | [] -> if i >= cols then List.rev acc else go (i + 1) ("" :: acc) []
-      | cell :: rest ->
-          if i >= cols then List.rev acc else go (i + 1) (cell :: acc) rest
-    in
-    go 0 [] cells
-  in
-  let header = normalize header in
-  let rows = map_tail normalize rows in
-  let plain cell =
-    inline_markdown ~color:false ~theme ~mode ~base_fg cell
-  in
-  let natural =
-    Array.init cols (fun i ->
-        List.fold_left
-          (fun acc row -> max acc (Tui.text_width (plain (List.nth row i))))
-          (Tui.text_width (plain (List.nth header i)))
-          rows)
-  in
-  (* inner column width includes cellPaddingX 1 on both sides;
-     the grid fills the available width: extra space is shared
-     equally (first columns take the remainder), a too-wide table
-     shrinks columns proportionally to their natural width *)
-  let borders = cols + 1 in
-  let available = max (cols * 3 + borders) width in
-  let inner_total = available - borders in
-  let natural_inner =
-    Array.map (fun w -> w + 2) natural
-  in
-  let natural_total = Array.fold_left ( + ) 0 natural_inner in
-  let inner =
-    if natural_total <= inner_total then begin
-      let extra = inner_total - natural_total in
-      let share = extra / cols and rem = extra mod cols in
-      Array.mapi
-        (fun i w -> w + share + if i < rem then 1 else 0)
-        natural_inner
-    end
-    else begin
-      let scaled =
-        Array.map
-          (fun w -> max 3 (w * inner_total / natural_total))
-          natural_inner
-      in
-      (* fix rounding drift on the widest columns *)
-      let total = ref (Array.fold_left ( + ) 0 scaled) in
-      let guard = ref 0 in
-      while !total > inner_total && !guard < 10000 do
-        incr guard;
-        let widest = ref 0 in
-        Array.iteri
-          (fun i w -> if w > scaled.(!widest) then widest := i)
-          scaled;
-        if scaled.(!widest) > 3 then begin
-          scaled.(!widest) <- scaled.(!widest) - 1;
-          decr total
-        end
-        else total := inner_total
-      done;
-      let guard = ref 0 in
-      while !total < inner_total && !guard < 10000 do
-        incr guard;
-        let widest = ref 0 in
-        Array.iteri
-          (fun i w -> if w > scaled.(!widest) then widest := i)
-          scaled;
-        scaled.(!widest) <- scaled.(!widest) + 1;
-        incr total
-      done;
-      scaled
-    end
-  in
-  let border_fg = theme.Tui_theme.border_base in
-  let border_line left mid right =
-    styled ~color border_fg
-      (left
-      ^ String.concat mid
-          (Array.to_list
-             (Array.map
-                (fun w -> String.concat "" (List.init w (fun _ -> "─")))
-                inner))
-      ^ right)
-  in
-  let render_row ~header_row cells =
-    let wrapped_cells =
-      mapi_tail
-        (fun i cell ->
-          let content_w = max 1 (inner.(i) - 2) in
-          let rendered =
-            if header_row then
-              inline_markdown ~bold_base:true ~color ~theme ~mode
-                ~base_fg:md.heading cell
-            else inline_markdown ~color ~theme ~mode ~base_fg cell
-          in
-          wrap_styled content_w rendered)
-        cells
-    in
-    let height =
-      List.fold_left (fun acc l -> max acc (List.length l)) 1 wrapped_cells
-    in
-    List.init height (fun r ->
-        let parts =
-          mapi_tail
-            (fun i lines ->
-              let content_w = max 1 (inner.(i) - 2) in
-              let text =
-                if r < List.length lines then List.nth lines r else ""
-              in
-              let visible = visible_width text in
-              let pad = max 0 (content_w - visible) in
-              let left_pad, right_pad =
-                match List.nth aligns i with
-                | Align_left -> (0, pad)
-                | Align_right -> (pad, 0)
-                | Align_center -> (pad / 2, pad - pad / 2)
-              in
-              " " ^ String.make left_pad ' ' ^ text
-              ^ String.make right_pad ' ' ^ " ")
-            wrapped_cells
-        in
-        styled ~color border_fg "│"
-        ^ String.concat (styled ~color border_fg "│") parts
-        ^ styled ~color border_fg "│")
-  in
-  let separator = border_line "├" "┼" "┤" in
-  [ border_line "┌" "┬" "┐" ]
-  @ render_row ~header_row:true header
-  (* the grid separator under the header shows even with no body
-     rows; with rows it is the separator before the first row *)
-  @ (match rows with [] -> [ separator ] | _ -> [])
-  @ concat_map_tail
-      (fun row -> separator :: render_row ~header_row:false row)
-      rows
-  @ [ border_line "└" "┴" "┘" ]
+(* Lite: markdown tables render as plain pipe rows. *)
+let render_table ~color:_ ~theme:_ ~mode:_ ~base_fg:_ ~width header _aligns rows =
+  List.map
+    (fun cells -> Tui.truncate width (String.concat " | " cells))
+    (header :: rows)
 
-(* Block markdown: headings, blockquote, hr, lists, fenced code,
-   paragraphs. [fg] overrides the base text color (reasoning body
-   renders in text.muted). *)
-(* Per-source-line render cache: block rendering is line-local
-   apart from fence state, so a streaming reply reuses every
-   completed line and only re-renders the growing tail line.
-   Bounded: LRU eviction past 16384 entries / 8MB. *)
 type markdown_line_entry = {
   ml_theme : Tui_theme.t;
   ml_lines : string list;
@@ -5399,184 +5259,23 @@ let parse_diff patch =
                Some row
              end)
 
-let diff_lines ?(color = true) ?(theme = Tui_theme.default) ?(view = Auto)
-    ?(wrap = Wrap_word) ~width patch =
-  let patch = normalize_line_endings patch in
+(* Lite: split diff view is not included; unified +/- rows only. *)
+let diff_lines ?(color = true) ?(theme = Tui_theme.default) ?view:_
+    ?wrap:_ ~width patch =
   let d = theme.Tui_theme.diff in
-  let view =
-    match view with
-    | Auto -> if width > 120 then Split else Unified
-    | v -> v
-  in
-  let rows =
-    (* patch-diff.tsx: only hunks after the first get a header
-       row; DiffRenderable does not render @@ itself *)
-    let seen_hunk = ref false in
-    parse_diff patch
-    |> List.filter (function
-         | Hunk _ ->
-             if !seen_hunk then true
-             else begin
-               seen_hunk := true;
-               false
-             end
-         | _ -> true)
-  in
-  (* patch-diff.tsx gutter minDigits: widest line number any hunk
-     header reaches (start + count - 1 on both sides, at least
-     1), so every hunk/split side shares one gutter width even
-     when the last rows of the widest hunk are on the other
-     side. Body rows past a header's declared counts do not
-     widen it: the gutter reads the headers only. *)
-  let digits = Tui_util.diff_gutter_digits patch in
-  let gutter no bg =
-    let label =
-      if no <= 0 then String.make digits ' '
-      else Printf.sprintf "%*d" digits no
-    in
-    Tui_theme.style ~enabled:color ~fg:d.line_number_text ~bg
-      (" " ^ label ^ " ")
-  in
-  (* wrapMode="word": break at spaces, hard-break over-long words,
-     preserve leading indentation (wrap_rows ranges); "none" is
-     the old single truncated row *)
-  let segments avail text =
-    if avail <= 0 then [ "" ]
-    else
-      match wrap with
-      | Wrap_none -> [ Tui.truncate avail text ]
-      | Wrap_word ->
-          Tui_util.wrap_rows avail text
-          |> map_tail (fun (start, stop) ->
-                 let seg = String.sub text start (stop - start) in
-                 (* break space stays at row end in wrap_rows; the
-                    rendered row is padded anyway *)
-                 let len = ref (String.length seg) in
-                 while !len > 0 && seg.[!len - 1] = ' ' do
-                   decr len
-                 done;
-                 if !len = String.length seg then seg
-                 else String.sub seg 0 !len)
-  in
-  (* one logical row -> visual rows; wrapped continuations keep
-     the row background with a blank gutter and blank sign *)
-  let unified_rows row =
-    let body no text fg bg sign sign_fg line_bg =
-      let avail = max 0 (width - digits - 3) in
-      segments avail text
-      |> List.mapi (fun i visible ->
-             let first = i = 0 in
-             gutter (if first then no else 0) line_bg
-             ^ Tui_theme.style ~enabled:color ~fg:sign_fg ~bg
-                 (if first then sign else " ")
-             ^ pad_to avail visible
-                 (Tui_theme.style ~enabled:color ~fg ~bg visible))
-    in
-    match row with
-    | Hunk header ->
-        (* patch-diff: hunk header row on lineNumberBg, " " prefix;
-           the first hunk header is part of the diff body. *)
-        let visible = Tui.truncate width (" " ^ header) in
-        [
-          pad_to width visible
-            (Tui_theme.style ~enabled:color ~fg:d.text_hunk_header
-               ~bg:d.background_context visible);
-        ]
-    | Meta line -> [ styled ~color d.text_context (Tui.truncate width line) ]
-    | Added (no, text) ->
-        body no text d.text_added d.background_added "+"
-          d.highlight_added d.line_number_background_added
-    | Removed (no, text) ->
-        body no text d.text_removed d.background_removed "-"
-          d.highlight_removed d.line_number_background_removed
-    | Context (_, no, text) ->
-        body no text d.text_context d.background_context " "
-          d.text_context d.background_context
-  in
-  match view with
-  | Unified | Auto -> concat_map_tail unified_rows rows
-  | Split ->
-      (* Pair consecutive removed/added runs side by side. Each
-         cell wraps independently; the pair is as tall as the
-         taller cell, the shorter side blank below. *)
-      let half = max 10 (width / 2) in
-      let cell_rows sign text fg bg sign_fg no line_bg =
-        let avail = max 0 (half - digits - 3) in
-        segments avail text
-        |> List.mapi (fun i visible ->
-               let first = i = 0 in
-               let shown_sign = if first then sign else " " in
-               (* gutter (digits+2) + sign + avail = half exactly;
-                  an outer pad_to half double-padded short cells *)
-               gutter (if first then no else 0) line_bg
-               ^ Tui_theme.style ~enabled:color ~fg:sign_fg ~bg
-                   shown_sign
-               ^ pad_to avail visible
-                   (Tui_theme.style ~enabled:color ~fg ~bg visible))
-      in
-      let empty_cell =
-        pad_to half (String.make half ' ')
-          (Tui_theme.style ~enabled:color ~bg:d.background_context
-             (String.make half ' '))
-      in
-      let join_cells left right =
-        let count = max (List.length left) (List.length right) in
-        List.init count (fun i ->
-            Option.value (List.nth_opt left i) ~default:empty_cell
-            ^ Option.value (List.nth_opt right i) ~default:empty_cell)
-      in
-      let context_cell no text =
-        cell_rows " " text d.text_context d.background_context
-          d.text_context no d.background_context
-      in
-      let rec go acc = function
-        | [] -> List.rev acc
-        | (Removed _ | Added _) :: _ as rows ->
-            let rec take removed added = function
-              | Removed (no, text) :: rest ->
-                  take ((no, text) :: removed) added rest
-              | Added (no, text) :: rest ->
-                  take removed ((no, text) :: added) rest
-              | rest -> (List.rev removed, List.rev added, rest)
-            in
-            let removed, added, rest = take [] [] rows in
-            let count = max (List.length removed) (List.length added) in
-            let paired =
-              List.init count (fun i ->
-                  let left =
-                    match List.nth_opt removed i with
-                    | Some (no, text) ->
-                        cell_rows "-" text d.text_removed
-                          d.background_removed d.highlight_removed no
-                          d.line_number_background_removed
-                    | None -> [ empty_cell ]
-                  in
-                  let right =
-                    match List.nth_opt added i with
-                    | Some (no, text) ->
-                        cell_rows "+" text d.text_added d.background_added
-                          d.highlight_added no
-                          d.line_number_background_added
-                    | None -> [ empty_cell ]
-                  in
-                  join_cells left right)
-              |> concat_tail
-            in
-            go (List.rev_append paired acc) rest
-        | Context (old_no, new_no, text) :: rest ->
-            (* context appears in both columns, each with its
-               own line number *)
-            go
-              (List.rev_append
-                 (join_cells (context_cell old_no text)
-                    (context_cell new_no text))
-                 acc)
-              rest
-        | row :: rest -> go (List.rev_append (unified_rows row) acc) rest
-      in
-      go [] rows
-
-(* --- message parts --- *)
+  parse_diff patch
+  |> List.filter_map (function
+       | Hunk _ -> None
+       | Meta text -> Some (Tui.truncate width text)
+       | Added (_, text) ->
+           Some
+             (Tui_theme.style ~enabled:color ~fg:d.text_added
+                ~bg:d.background_added (Tui.truncate width ("+ " ^ text)))
+       | Removed (_, text) ->
+           Some
+             (Tui_theme.style ~enabled:color ~fg:d.text_removed
+                ~bg:d.background_removed (Tui.truncate width ("- " ^ text)))
+       | Context (_, _, text) -> Some (Tui.truncate width ("  " ^ text)))
 
 let indent3 lines = map_tail (fun l -> "   " ^ l) lines
 
