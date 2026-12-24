@@ -205,7 +205,8 @@ fn cl_quote(s: Str) -> Str {
 
 struct ClFsEntry {
     path: Str,
-    // 0 = file, 1 = dir, 2 = symlink (content = target)
+    // 0 = file, 1 = dir, 2 = symlink (content = target),
+    // 3 = special (char/block device, fifo)
     kind: i64,
     content: Str,
     mtime_ms: i64,
@@ -394,6 +395,49 @@ fn cl_fs_read(st: &ClState, path: Str) -> Option<Str> {
     if i < 0 { return None; };
     if st.fs[i].kind != 0 { return None; };
     return Some(st.fs[i].content);
+}
+
+fn cl_fs_add_link(st: &ClState, path: Str, target: Str) {
+    if cl_fs_find(st, path) >= 0 { return; };
+    st.fs.push(ClFsEntry {
+        path: path, kind: 2, content: target,
+        mtime_ms: st.clock_ms, mode: 511,
+    });
+}
+
+fn cl_fs_add_special(st: &ClState, path: Str) {
+    if cl_fs_find(st, path) >= 0 { return; };
+    st.fs.push(ClFsEntry {
+        path: path, kind: 3, content: cl_s(""),
+        mtime_ms: st.clock_ms, mode: 438,
+    });
+}
+
+// AE12-S43: stat-style symlink resolution (relative
+// target against the link's dirname, absolute as-is,
+// 40-hop cap); empty string = missing / dangling /
+// loop, matching Unix.stat failure faces.
+fn cl_fs_resolve(st: &ClState, path: Str) -> Str {
+    let cur: Str = path;
+    let hops: i64 = 0;
+    while hops < 40 {
+        let i: i64 = cl_fs_find(st, cur);
+        if i < 0 { return cl_s(""); };
+        if st.fs[i].kind != 2 { return cur; };
+        let target: Str = st.fs[i].content;
+        if cl_starts_with(target, cl_s("/")) {
+            cur = target;
+        } else {
+            let dir: Str = cl_fs_dirname(cur);
+            if cl_eq(dir, cl_s("/")) {
+                cur = cl_cat(cl_s("/"), target);
+            } else {
+                cur = cl_cat3(dir, cl_s("/"), target);
+            };
+        };
+        hops = hops + 1;
+    }
+    return cl_s("");
 }
 
 fn cl_fs_append(st: &ClState, path: Str, text: Str) {
@@ -4130,8 +4174,9 @@ fn cl_run_remote_exec(st: &ClState, options: &RcOptions,
 // always attachment, non-binary valid-utf8 text inline
 // as <file name=".."> merged into prompt text, other
 // detected mime as data: URI base64 files entry.
-// >10MiB, special file, symlink, unreadable and local
-// attachment success turn stay POSTPARSE (GAPS).
+// >10MiB, fifo special, unreadable and local
+// attachment success turn stay POSTPARSE (GAPS);
+// AE12-S43 adds symlink + /dev/null special faces.
 struct ClAttachResult {
     ok: bool,
     error: Str,
@@ -4278,18 +4323,23 @@ fn cl_prepare_files(st: &ClState, options: &RcOptions,
         } else {
             cl_cat3(st.cwd, cl_s("/"), input)
         };
-        if !cl_fs_exists(st, path) {
+        // AE12-S43: symlink attachment resolves like
+        // stat (dangling/loop = not found, link-to-dir/
+        // special = special-file error, name/mime from
+        // the link name below).
+        let resolved: Str = cl_fs_resolve(st, path);
+        if cl_len(resolved) == 0 {
             return ClAttachResult { ok: false,
                 error: cl_cat(cl_s("File not found: "), input),
                 prompt_text: prompt, files_json: files_json };
         };
-        if cl_fs_is_dir(st, path)
-            || !cl_fs_is_file(st, path) {
+        if cl_fs_is_dir(st, resolved)
+            || !cl_fs_is_file(st, resolved) {
             return ClAttachResult { ok: false,
                 error: cl_cat(cl_s("Cannot attach a directory, special file, or file larger than 10 MiB: "), input),
                 prompt_text: prompt, files_json: files_json };
         };
-        let bytes: Str = match cl_fs_read(st, path) {
+        let bytes: Str = match cl_fs_read(st, resolved) {
             Some(c) => { c },
             None => { cl_s("") }
         };
@@ -4382,8 +4432,32 @@ fn cl_run_exec(st: &ClState, options: &RcOptions) -> ClFlow {
         let paths: GlobalPaths = cl_global_paths(st);
         let prefix: Str = cl_sub(svc_sha1_hex(cl_cat(
             cl_s("directory:"), st.cwd)), 0, 6);
-        cl_fs_mkdir_p(st, cl_cat4(paths.data,
-            cl_s("/worktree/"), prefix, cl_s("")));
+        let base: Str = cl_cat4(paths.data,
+            cl_s("/worktree/"), prefix, cl_s(""));
+        cl_fs_mkdir_p(st, base);
+        if options.worktree_kind == 2 {
+            // AE12-S43 destination selection precedes
+            // the git check: candidates name, name-2
+            // .. name-10; all taken = Destination_
+            // exists on the last candidate, otherwise
+            // the first free candidate is picked and
+            // the non-git error follows (no creation).
+            let cand: Str = cl_cat3(base, cl_s("/"),
+                options.worktree_name);
+            let suffix: i64 = 2;
+            while cl_fs_exists(st, cand)
+                && suffix <= 10 {
+                cand = cl_cat4(base, cl_s("/"),
+                    cl_cat(options.worktree_name,
+                        cl_s("-")),
+                    cl_i64_s(suffix));
+                suffix = suffix + 1;
+            }
+            if cl_fs_exists(st, cand) {
+                return cl_run_report_error(st, options,
+                    cl_cat(cl_s("Worktree destination already exists: "), cand));
+            };
+        };
         return cl_run_report_error(st, options, cl_cat(
             cl_s("Worktree directory unavailable: "),
             st.cwd));

@@ -1391,6 +1391,15 @@ let setups : (string * setup) list = [
   ("run-worktree-named-server", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-worktree-file-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-worktree-empty-message", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-link-file", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/real.txt", "note body\n")]; links = [("cwd/note.txt", "real.txt")]; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-link-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = [("cwd/note.txt", "nope.txt")]; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-link-dir", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"; "cwd/subdir"]; files = []; links = [("cwd/note.txt", "subdir")]; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-link-loop", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = [("cwd/note.txt", "note.txt")]; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-link-png", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/real.txt", "PNGDATA")]; links = [("cwd/pic.png", "real.txt")]; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-devnull", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-link-devnull", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = [("cwd/note.txt", "/dev/null")]; stdin = ""; cwd_sub = "cwd" });
+  ("run-worktree-dest-exists", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/share/opencode/worktree/036ceb/feat"; "home/.local/share/opencode/worktree/036ceb/feat-2"; "home/.local/share/opencode/worktree/036ceb/feat-3"; "home/.local/share/opencode/worktree/036ceb/feat-4"; "home/.local/share/opencode/worktree/036ceb/feat-5"; "home/.local/share/opencode/worktree/036ceb/feat-6"; "home/.local/share/opencode/worktree/036ceb/feat-7"; "home/.local/share/opencode/worktree/036ceb/feat-8"; "home/.local/share/opencode/worktree/036ceb/feat-9"; "home/.local/share/opencode/worktree/036ceb/feat-10"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-worktree-dest-feat-only", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/share/opencode/worktree/036ceb/feat"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6437,5 +6446,32 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("run-worktree-empty-message", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["run"; "--worktree"]))
+  );
+  ("run-remote-file-link-file", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "note.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-link-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "note.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-link-dir", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "note.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-link-loop", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "note.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-link-png", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "pic.png"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-devnull", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "/dev/null"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-link-devnull", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "note.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-worktree-dest-exists", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--worktree=feat"; "hello"]))
+  );
+  ("run-worktree-dest-feat-only", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--worktree=feat"; "hello"]))
   );
 ]

@@ -666,3 +666,21 @@ unmodeled (POSTPARSE). Heap legs
 SA_HEAP_BYTES=2000000000 ratified caliber;
 1377-case single process segfaults ~case 1364
 (2^31 arena offset), legs split two processes.
+
+AE12-S43 symlink/worktree-destination deterministic
+subset (9 cases): symlink attachment stat resolution
+(link->file/png code0 mime by link name, dangling/
+loop File not found, link->dir special-file error),
+/dev/null special attachment direct and via link
+(SLA virtual kind=3 seed, oracle real device),
+worktree named destination selection name..name-10
+(all taken Destination_exists feat-10, feat only
+picks feat-2 then non-git unavailable, no creation);
+fifo special (fs_dump blocks), >10MiB sparse
+(canonical blowup), unreadable (uid0 bypass), real
+git worktree success, local attachment success
+turn, signal/poll multi-round, http real-socket/
+auth headers, unscripted real network unmodeled
+(POSTPARSE). Heap SA_HEAP_BYTES=2000000000 split
+two processes; single-process ~case1364 segfault
+disclosed, no default-basis PASS claim.

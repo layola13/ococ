@@ -8000,3 +8000,32 @@ whole/object legs run split two processes
 (cases 0-688 / 689-1376) concatenated, 0 diff;
 default-arena exhaustion is known debt, not a
 diff.
+
+AE12-S43 symlink/worktree-destination deterministic
+subset (9 new cases, 1386 total): cl_fs_resolve
+stat-style symlink resolution in prepare_files
+(relative/absolute target, 40-hop cap; dangling/
+loop = File not found, link->dir = special-file
+error, link->file text inline, pic.png->real.txt
+mime by link name), /dev/null special-file face
+direct and via link (oracle real char device, SLA
+scripted kind=3 entry outside FIX), worktree named
+destination selection (candidates name, name-2..
+name-10 before git check; feat..feat-10 seeded =
+Worktree destination already exists feat-10, feat
+only = picks feat-2, non-git unavailable, nothing
+created).
+Disclosed: fifo special (oracle double-run timeout,
+fs_dump blocks on read), >10MiB sparse (canonical
+41.9MB), unreadable chmod0 (uid0 bypass), worktree
+real git success (index timestamps, Random slug),
+local attachment success turn, signal interrupt,
+poll retry/multi-round, http real-socket health,
+unscripted real-network payloads, auth headers/
+password env on the wire unmodeled (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000 split
+two processes (S42b ratified caliber); single
+process segfaults case ~1364 (arena offset crosses
+2^31, 2100000000 same point), oracle 1-line
+discovery-probe clog ordering flake known; no
+default-basis PASS claim.

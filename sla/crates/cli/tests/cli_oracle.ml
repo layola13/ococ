@@ -410,12 +410,17 @@ let rec mkdir_p path =
   end
 
 let rec rm_rf path =
-  if Sys.file_exists path then
-    match (Unix.lstat path).Unix.st_kind with
-    | Unix.S_DIR ->
-        Array.iter (fun name -> rm_rf (Filename.concat path name)) (Sys.readdir path);
-        Unix.rmdir path
-    | _ -> Unix.unlink path
+  (* AE12-S43: lstat-based existence so dangling/loop
+     symlinks are unlinked (Sys.file_exists follows
+     links and left them, breaking rmdir). *)
+  match (try Some (Unix.lstat path) with Unix.Unix_error _ -> None) with
+  | None -> ()
+  | Some st ->
+      (match st.Unix.st_kind with
+       | Unix.S_DIR ->
+           Array.iter (fun name -> rm_rf (Filename.concat path name)) (Sys.readdir path);
+           Unix.rmdir path
+       | _ -> Unix.unlink path)
 
 let fs_dump () =
   let lines = ref [] in
