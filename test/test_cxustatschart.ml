@@ -144,6 +144,51 @@ let () =
          "  a/g1 |" ^ String.make 30 '#' ^ "| 750 (75.0%)";
          "  b/g2 |" ^ String.make 10 '#' ^ String.make 20 ' '
          ^ "| 250 (25.0%)" ]);
+  (* grouped token bars: in/out/cached scaled to the
+     largest single series value, total/share input+output *)
+  check "grouped zero omitted"
+    (Cxu_common.stats_grouped_token_chart_lines ~title:"t:"
+       ~show_cached:true [ ("a/g1", 0, 0, 0) ]
+     = []);
+  let lines =
+    Cxu_common.stats_grouped_token_chart_lines ~title:"t:"
+      ~show_cached:true
+      [ ("b/g2", 200, 50, 0); ("a/g1", 600, 150, 300) ]
+  in
+  check "grouped sorted desc, series scale + share"
+    (lines
+     = [ "t:";
+         "  a/g1 total 750 (75.0%)";
+         "    in     |" ^ String.make 30 '#' ^ "| 600";
+         "    out    |" ^ String.make 8 '=' ^ String.make 22 ' '
+         ^ "| 150";
+         "    cached |" ^ String.make 15 '.' ^ String.make 15 ' '
+         ^ "| 300";
+         "  b/g2 total 250 (25.0%)";
+         "    in     |" ^ String.make 10 '#' ^ String.make 20 ' '
+         ^ "| 200";
+         "    out    |" ^ String.make 3 '=' ^ String.make 27 ' '
+         ^ "| 50";
+         "    cached |" ^ String.make 30 ' ' ^ "| 0" ]);
+  let lines =
+    Cxu_common.stats_grouped_token_chart_lines ~title:"t:"
+      ~show_cached:false [ ("a/g1", 600, 150, 300) ]
+  in
+  check "grouped cached hidden when field never logged"
+    (List.length lines = 1 + 3
+     && not (contains (String.concat "\n" lines) "cached"));
+  let many =
+    List.init 20 (fun i ->
+        (Printf.sprintf "n%02d" i, 20 - i, 1, 1))
+  in
+  let lines =
+    Cxu_common.stats_grouped_token_chart_lines ~title:"t:"
+      ~show_cached:true many
+  in
+  check "grouped capped at 15 + other sums series"
+    (List.length lines = 1 + (16 * 4)
+     && contains (List.nth lines 61) "(other) total 20"
+     && contains (List.nth lines 64) "| 5");
   (* trend: hour buckets, empty gap bucket kept *)
   let base = 1735689600000.0 in
   let hour = 3600000.0 in
@@ -257,31 +302,38 @@ let () =
      && contains text "(no timestamps logged)");
   (* tokens/cost charts from usage fields; missing usage
      reported, absent metric omitted entirely *)
-  let usage_entry provider group model status in_tok out_tok cost =
+  let usage_entry provider group model status in_tok cached_tok
+      out_tok cost =
     Json.Object
       [ ("provider", Json.String provider);
         ("group", Json.String group);
         ("model", Json.String model);
         ("status", Json.Number (string_of_int status));
         ("inputTokens", Json.Number (string_of_int in_tok));
+        ("cachedInputTokens",
+         Json.Number (string_of_int cached_tok));
         ("outputTokens", Json.Number (string_of_int out_tok));
         ("costUsd", Json.Number (Printf.sprintf "%.4f" cost)) ]
   in
   let text =
     String.concat "\n"
       (Cxu_common.stats_chart_lines
-         [ usage_entry "a" "g1" "m1" 200 600 150 0.75;
-           usage_entry "b" "g2" "m2" 200 200 50 0.25;
+         [ usage_entry "a" "g1" "m1" 200 600 300 150 0.75;
+           usage_entry "b" "g2" "m2" 200 200 0 50 0.25;
            entry ~provider:"b" ~group:"g2" ~model:"m2"
              ~status:503 () ])
   in
-  check "charts tokens by group + share"
-    (contains text "tokens by provider/group (in+out):"
+  check "charts grouped tokens by group + share"
+    (contains text
+       "tokens by provider/group (in/out/cached, # in, = out, \
+        . cached):"
+     && contains text "a/g1 total 750 (75.0%)"
      && contains text
-          ("a/g1 |" ^ String.make 30 '#' ^ "| 750 (75.0%)"));
-  check "charts tokens by model"
-    (contains text "tokens by model (in+out):"
-     && contains text "| 250 (25.0%)");
+          ("    cached |" ^ String.make 15 '.' ^ String.make 15 ' '
+           ^ "| 300"));
+  check "charts grouped tokens by model"
+    (contains text "tokens by model (in/out/cached"
+     && contains text "m2 total 250 (25.0%)");
   check "charts cost by group + model"
     (contains text "cost by provider/group (USD):"
      && contains text "| $0.7500 (75.0%)"
@@ -372,19 +424,21 @@ let () =
     (contains out "requests over time (hour buckets"
      && contains out "(5 requests without timestamp not shown)");
   (* CLI with usage/cost fields: metric charts present *)
-  let usage_line provider group model in_tok out_tok cost =
+  let usage_line provider group model in_tok cached_tok out_tok
+      cost =
     Printf.sprintf
-      "{\"at\":%d,\"provider\":\"%s\",\"group\":\"%s\",\"model\":\"%s\",\"key\":\"sk-***\",\"status\":200,\"ms\":12,\"inputTokens\":%d,\"outputTokens\":%d,\"costUsd\":%.2f}"
-      base provider group model in_tok out_tok cost
+      "{\"at\":%d,\"provider\":\"%s\",\"group\":\"%s\",\"model\":\"%s\",\"key\":\"sk-***\",\"status\":200,\"ms\":12,\"inputTokens\":%d,\"cachedInputTokens\":%d,\"outputTokens\":%d,\"costUsd\":%.2f}"
+      base provider group model in_tok cached_tok out_tok cost
   in
   write_file stats
-    (usage_line "a" "g1" "m1" 600 150 0.75 ^ "\n"
-     ^ usage_line "b" "g2" "m2" 200 50 0.25 ^ "\n");
+    (usage_line "a" "g1" "m1" 600 300 150 0.75 ^ "\n"
+     ^ usage_line "b" "g2" "m2" 200 0 50 0.25 ^ "\n");
   let out, ok = cli "stats" in
   check ("stats cli usage ok: " ^ out) ok;
   check ("stats cli tokens/cost charts: " ^ out)
-    (contains out "tokens by provider/group (in+out):"
-     && contains out "| 750 (75.0%)"
+    (contains out "tokens by provider/group (in/out/cached"
+     && contains out "a/g1 total 750 (75.0%)"
+     && contains out "| 300"
      && contains out "cost by model (USD):"
      && contains out "| $0.2500 (25.0%)"
      && contains out "tokens over time (in+out) (hour buckets):"

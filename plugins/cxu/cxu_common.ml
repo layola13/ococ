@@ -2248,6 +2248,105 @@ let stats_metric_chart_lines ~title ~format_value entries =
              (100.0 *. value /. total))
          rows
 
+(* Grouped token bars, the reference TokenGroupedBars
+   semantics in text: per dimension value, input/output/
+   cached as separate bars all scaled to the largest
+   single series value across rows (not to the row total),
+   series told apart by fill character where the web chart
+   uses opacity steps of one colour. Cached input is a
+   subset of input, plotted alongside for comparison, so
+   the row total and share stay input+output. [entries]
+   is (name, input, output, cached), values clamped
+   non-negative by the caller; rows sort by input+output
+   descending (name ascending on ties) and fold past
+   [stats_chart_max_rows] into "(other)" like the other
+   dimension charts. The cached series only renders when
+   [show_cached] (some entry actually logged the field),
+   and [] comes back when nothing is positive so logs
+   without usage keep the previous output unchanged. *)
+let stats_grouped_token_chart_lines ~title ~show_cached entries =
+  let grand =
+    List.fold_left
+      (fun acc (_, input, output, _) -> acc + input + output)
+      0 entries
+  in
+  let any_positive =
+    List.exists
+      (fun (_, input, output, cached) ->
+        input > 0 || output > 0 || cached > 0)
+      entries
+  in
+  if not any_positive then []
+  else
+    let sorted =
+      List.sort
+        (fun (a_name, a_in, a_out, a_cached)
+             (b_name, b_in, b_out, b_cached) ->
+          let a_total = a_in + a_out and b_total = b_in + b_out in
+          if a_total <> b_total then compare b_total a_total
+          else if a_cached <> b_cached then
+            compare b_cached a_cached
+          else String.compare a_name b_name)
+        entries
+    in
+    let rows =
+      if List.length sorted <= stats_chart_max_rows then sorted
+      else
+        let rec take n = function
+          | [] -> ([], [])
+          | x :: rest ->
+              if n <= 0 then ([], x :: rest)
+              else
+                let head, tail = take (n - 1) rest in
+                (x :: head, tail)
+        in
+        let head, tail = take stats_chart_max_rows sorted in
+        let other =
+          List.fold_left
+            (fun (_, i, o, c) (_, i', o', c') ->
+              ("(other)", i + i', o + o', c + c'))
+            ("(other)", 0, 0, 0) tail
+        in
+        head @ [ other ]
+    in
+    let max_value =
+      List.fold_left
+        (fun m (_, input, output, cached) ->
+          max m (max input (max output cached)))
+        0 rows
+    in
+    let bar fill value =
+      if value <= 0 || max_value <= 0 then ""
+      else
+        String.make
+          (max 1
+             (int_of_float
+                (Float.round
+                   (float_of_int stats_chart_width
+                    *. float_of_int value
+                    /. float_of_int max_value))))
+          fill
+    in
+    let series label fill value =
+      Printf.sprintf "    %-6s |%-*s| %d" label
+        stats_chart_width (bar fill value) value
+    in
+    title
+    :: List.concat_map
+         (fun (name, input, output, cached) ->
+           Printf.sprintf "  %s total %d (%.1f%%)" name
+             (input + output)
+             (if grand > 0 then
+                100.0
+                *. float_of_int (input + output)
+                /. float_of_int grand
+              else 0.0)
+           :: series "in" '#' input
+           :: series "out" '=' output
+           :: (if show_cached then [ series "cached" '.' cached ]
+               else []))
+         rows
+
 (* Shared bucket plan for the trend charts: bucket size is
    an hour when that fits the bucket cap, else a day, else
    whole multiples of a day. Empty buckets between the
@@ -2475,15 +2574,6 @@ let stats_chart_lines entries =
          let model_key json =
            get_string_default "model" "?" json
          in
-         let tokens_of json =
-           float_of_int
-             (max 0
-                (Option.value (get_int "inputTokens" json)
-                   ~default:0)
-              + max 0
-                  (Option.value (get_int "outputTokens" json)
-                     ~default:0))
-         in
          let cost_of json =
            max 0.0
              (Option.value (get_float "costUsd" json) ~default:0.0)
@@ -2501,17 +2591,51 @@ let stats_chart_lines entries =
              ]
            else []
          in
+         let aggregate_grouped key_of =
+           let table = Hashtbl.create 16 in
+           let field name json =
+             max 0
+               (Option.value (get_int name json) ~default:0)
+           in
+           List.iter
+             (fun json ->
+               let key = key_of json in
+               let input, output, cached =
+                 Option.value (Hashtbl.find_opt table key)
+                   ~default:(0, 0, 0)
+               in
+               Hashtbl.replace table key
+                 ( input + field "inputTokens" json,
+                   output + field "outputTokens" json,
+                   cached + field "cachedInputTokens" json ))
+             entries;
+           Hashtbl.fold
+             (fun name (input, output, cached) acc ->
+               (name, input, output, cached) :: acc)
+             table []
+         in
+         let show_cached =
+           List.exists
+             (fun json -> get_int "cachedInputTokens" json <> None)
+             entries
+         in
+         let grouped_title dimension =
+           if show_cached then
+             Printf.sprintf
+               "tokens by %s (in/out/cached, # in, = out, . \
+                cached):"
+               dimension
+           else
+             Printf.sprintf
+               "tokens by %s (in/out, # in, = out):" dimension
+         in
          let token_lines =
-           stats_metric_chart_lines
-             ~title:"tokens by provider/group (in+out):"
-             ~format_value:(fun value ->
-               string_of_int (int_of_float (Float.round value)))
-             (aggregate_metric group_key tokens_of)
-           @ stats_metric_chart_lines
-               ~title:"tokens by model (in+out):"
-               ~format_value:(fun value ->
-                 string_of_int (int_of_float (Float.round value)))
-               (aggregate_metric model_key tokens_of)
+           stats_grouped_token_chart_lines
+             ~title:(grouped_title "provider/group") ~show_cached
+             (aggregate_grouped group_key)
+           @ stats_grouped_token_chart_lines
+               ~title:(grouped_title "model") ~show_cached
+               (aggregate_grouped model_key)
          in
          let cost_lines =
            stats_metric_chart_lines
