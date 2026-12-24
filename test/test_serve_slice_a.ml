@@ -3844,4 +3844,123 @@ let () =
   check "D36-anchor-earlier-than-prior expiry"
     (decide_d36 state_d36 unreachable_d36 = None);
 
+  (* ===== D37 jitter-sequence consumption by refusal arms =====
+     Face: jitter consumption, policy-level, test-only, no
+     product change (muse 90127 approved; recon sent
+     90123). Source retry_policy_decision: cert refusal
+     returns None before any delay computation; unreachable
+     expiry returns None before unreachable_delay_ms;
+     general>=10 returns None before retry_delay_ms. Each
+     served arm calls state.jitter exactly once, including
+     when the retry-after floor wins the max. D31/D35 pin
+     refusal arms leave counters/window untouched with
+     constant jitter 1.0; D33 pins exact scaling.
+     Unpinned: whether refusals consume a jitter draw
+     (observable only with a sequence jitter), and
+     exactly-once consumption on the floor leg.
+     Legs: fresh_retry_state, sequence jitter popped per
+     call (default 1.0 when exhausted), injected now.
+     (D37-cert-no-consume) seq [1.2;1.0]; cert ENOTFOUND
+     None; provider (2400,T) idx0 2000x1.2; provider
+     (4000,T) idx1 4000x1.0. Falsifier: cert drawing
+     jitter -> first provider 2000.
+     (D37-expiry-no-consume) seq [1.2;1.0;1.2]; ENOTFOUND
+     t0 (2400,T); t0+3600000 None; t0+3599999 ENOTFOUND
+     (4000,T) count1 4000x1.0. Falsifier: expiry drawing
+     -> 4800.
+     (D37-floor-exactly-one) seq [1.2;0.8;1.0] rate-limit
+     retryAfterMs=60000 (60000,T); provider (3200,T) idx1
+     4000x0.8. Falsifiers: zero draws on floor leg ->
+     4800; two draws -> 4000.
+     (D37-cap-no-consume) seq ten 1.0 then [1.2;1.0]:
+     provider x10 2000/4000/8000/10000x7; provider None
+     at cap; ENOTFOUND (2400,T) count0 2000x1.2.
+     Falsifier: cap refusal drawing -> ENOTFOUND 2000. *)
+  let decide_d37 state error =
+    match Session_runner.retry_policy_decision state error with
+    | Some d -> Some (d.Session_runner.delay_ms, d.Session_runner.retry)
+    | None -> None
+  in
+  let seq_jitter_d37 seq =
+    let rest = ref seq in
+    fun () ->
+      match !rest with
+      | x :: xs ->
+          rest := xs;
+          x
+      | [] -> 1.0
+  in
+  let cert_d37 =
+    Session_runner.provider_error ~retryable:true
+      ~code:"ENOTFOUND"
+      {
+        Message.type_ = "network";
+        message = "self-signed certificate in chain";
+        status = None;
+        retryAfterMs = None;
+      }
+  in
+  let provider_d37 = failing_error "provider" "boom" in
+  let unreachable_d37 =
+    unreachable_error ~retryable:true "ENOTFOUND"
+  in
+  let rate_limit_d37 =
+    Session_runner.provider_error ~retryable:true
+      {
+        Message.type_ = "rate-limit";
+        message = "slow down";
+        status = None;
+        retryAfterMs = Some 60_000;
+      }
+  in
+  let now_d37 = ref 1_000_000 in
+  let fresh_d37 seq =
+    Session_runner.fresh_retry_state
+      ~jitter:(seq_jitter_d37 seq)
+      ~now_ms:(fun () -> !now_d37) ()
+  in
+  let state_d37 = fresh_d37 [ 1.2; 1.0 ] in
+  check "D37-cert-no-consume cert none"
+    (decide_d37 state_d37 cert_d37 = None);
+  check "D37-cert-no-consume provider first draw"
+    (decide_d37 state_d37 provider_d37 = Some (2400, true));
+  check "D37-cert-no-consume provider second draw"
+    (decide_d37 state_d37 provider_d37 = Some (4000, true));
+  now_d37 := 1_000_000;
+  let state_d37 = fresh_d37 [ 1.2; 1.0; 1.2 ] in
+  check "D37-expiry-no-consume first gap"
+    (decide_d37 state_d37 unreachable_d37 = Some (2400, true));
+  now_d37 := 1_000_000 + 3_600_000;
+  check "D37-expiry-no-consume expiry none"
+    (decide_d37 state_d37 unreachable_d37 = None);
+  now_d37 := 1_000_000 + 3_599_999;
+  check "D37-expiry-no-consume second draw intact"
+    (decide_d37 state_d37 unreachable_d37 = Some (4000, true));
+  now_d37 := 1_000_000;
+  let state_d37 = fresh_d37 [ 1.2; 0.8; 1.0 ] in
+  check "D37-floor-exactly-one floor wins"
+    (decide_d37 state_d37 rate_limit_d37 = Some (60_000, true));
+  check "D37-floor-exactly-one one draw spent"
+    (decide_d37 state_d37 provider_d37 = Some (3200, true));
+  let state_d37 =
+    fresh_d37
+      [ 1.0; 1.0; 1.0; 1.0; 1.0; 1.0; 1.0; 1.0; 1.0; 1.0; 1.2; 1.0 ]
+  in
+  check "D37-cap-no-consume gap0"
+    (decide_d37 state_d37 provider_d37 = Some (2000, true));
+  check "D37-cap-no-consume gap1"
+    (decide_d37 state_d37 provider_d37 = Some (4000, true));
+  check "D37-cap-no-consume gap2"
+    (decide_d37 state_d37 provider_d37 = Some (8000, true));
+  List.iter
+    (fun i ->
+      check
+        ("D37-cap-no-consume capped gap " ^ string_of_int i)
+        (decide_d37 state_d37 provider_d37 = Some (10_000, true)))
+    [ 3; 4; 5; 6; 7; 8; 9 ];
+  check "D37-cap-no-consume cap none"
+    (decide_d37 state_d37 provider_d37 = None);
+  check "D37-cap-no-consume unreachable draw intact"
+    (decide_d37 state_d37 unreachable_d37 = Some (2400, true));
+
   print_endline "test_serve_slice_a ok"
