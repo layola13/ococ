@@ -130,7 +130,7 @@ def main():
     ap.add_argument("--keys", default=None,
                     help="hex keys; overrides --script")
     ap.add_argument("--script", default="basic",
-                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell", "unigitfm", "logwatch", "pxcache", "fuzzydbg", "evmp", "loccmd", "fmtfs", "oauthpkg", "livecfg", "provcfg", "cfgauth", "discws", "refcache", "ximgturn", "toolreq", "driveloop", "keyedit", "histwire", "fuzzywire", "argvwire", "optwire", "visualrow", "settlewire", "paintwire", "capsreply", "themewire", "mousewire", "selwire", "scrollwire", "toastwire", "manualwire", "multiclickwire", "themediscwire", "builtinwire", "v2wire", "widewire", "graphewire", "editwire", "undowire", "legacywire", "altwire", "ctrlshiftwire", "acmovewire", "visualwire", "fnkeywire", "x10wire", "urxvt", "altctrlwire"),
+                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell", "unigitfm", "logwatch", "pxcache", "fuzzydbg", "evmp", "loccmd", "fmtfs", "oauthpkg", "livecfg", "provcfg", "cfgauth", "discws", "refcache", "ximgturn", "toolreq", "driveloop", "keyedit", "histwire", "fuzzywire", "argvwire", "optwire", "visualrow", "settlewire", "paintwire", "capsreply", "themewire", "mousewire", "selwire", "scrollwire", "toastwire", "manualwire", "multiclickwire", "themediscwire", "builtinwire", "v2wire", "widewire", "graphewire", "editwire", "undowire", "legacywire", "altwire", "ctrlshiftwire", "acmovewire", "visualwire", "fnkeywire", "x10wire", "urxvt", "altctrlwire", "keypadwire"),
                     help="named key script for orig capture/compare: "
                          "basic=hi CR !ls ESC Ctrl-C, paste=bracketed "
                          "paste with newline, mouse=SGR press/drag/"
@@ -317,6 +317,8 @@ def main():
         "altctrlwire": (
             b"hello world\x1b\x08\x1b\rX\x1b\t"
             b"\x1b\x01Y\x05\x03"),
+        "keypadwire": (
+            b"1\x1bOk2\x1bOm3\x1bOX4\x1bOM\x03"),
     }
     keys = bytes.fromhex(a.keys) if a.keys else scripts[a.script]
     wait_for = a.wait_for.encode()

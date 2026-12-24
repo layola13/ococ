@@ -4352,3 +4352,127 @@ segments plus altctrlwire (TH_SEGMENT) and
 concatenates in oracle order. Pty --script
 altctrlwire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Keypadwire wiring landed (TUI91, parent
+27ca4c7aab09 TUI90 altctrlwire, cumulative
+620): segment keypadwire, tui_bin + tui_host
+orchestration only, no lib module re-ported, no
+new extern, payload/root untouched. Delta: the
+SS3 branch decoded legacy arrows/home/end/F1-F4
+and, since fnkeywire, rxvt SS3 a-d ctrl arrows
+and keypad digits p-y, but the application-
+keypad (DECKPAM) operator finals m/l/n/o/j/k/X
+and keypad enter M fell plain verbatim, so on
+an application-keypad terminal the bin inserted
+the ESC O bytes as text and keypad Enter never
+submitted, while downstream kind1 ascii insert
+and kind4 Enter (ac select like plain Enter)
+already exist. ThDecoder gains a keypad switch,
+default off so every prior entry stays frozen
+and prior oracle lines stay byte-identical; the
+bin entry and the keypadwire script turn it on
+(legacy/alt/fnkey/x10/urxvt/altctrl/visual/
+acmove/ctrlshift/undo/graphe/wide stay 1).
+Keypad on, ESC O m decodes as key:1:45:0 (-),
+l as key:1:44:0 (,), n as key:1:46:0 (.), o as
+key:1:47:0 (/), j as key:1:42:0 (*), k as
+key:1:43:0 (+), X as key:1:61:0 (=), all kind1
+ascii inserts through the existing edit path,
+and ESC O M decodes as key:4:0:0 (kind4 Enter,
+mods 0: submit, and ac-visible select exactly
+like plain Enter; alt/ctrl-modified return
+Newline stays with altctrlwire). Keypad digits
+p-y stay with fnkeywire (kind1 0-9); kitty
+keypad codepoints stay with the kitty decoder.
+Plain chunks flush before every extracted key so
+arrival order is kept; a split SS3 tail (ESC O
+at the end of a read) waits in pending like a
+split CSI, while a lone ESC is a plain Escape
+immediately and the following O<final> bytes
+insert as plain text (alt split disclosed);
+bracketed-paste state is never intercepted
+(pasted ESC O operator/enter bytes insert
+literally), caps/SGR/paste/kitty/legacy/fnkey/
+x10/urxvt/alt/altctrl priority is unchanged
+(the keypad table runs only when the legacy and
+fnkey SS3 tables leave the final unmapped), and
+line mode never paints, selects, or copies, as
+before. Unmapped SS3 finals (Z, e-i, space,
+tilde, and the rest) stay plain verbatim. Not
+wired, disclosed per item: 1005 utf8 mouse
+(byte ambiguity with X10, not enabled on
+enter), modifyOtherKeys ESC[27;mods;code~, CSI
+E center, CSI letter forms with a non-1 first
+field, private-marker CSI bodies, shift-tab
+agent.cycle / autocomplete reverse move,
+super+z and super+shift+z undo/redo and super+a
+Select_all (the decoder folds super into meta),
+legacy 0x1f ctrl+- byte on its own
+(ctrl-continue; ESC+0x1f is kind1 code 95
+meta|ctrl ctrl-continue, not undo), alt split
+across reads (a lone ESC at the end of a read
+is a plain Escape immediately and the next
+read's bytes dispatch bare; only a truncated
+utf8 tail after ESC and a split SS3/CSI tail
+are held in pending), ESC+NUL plain verbatim,
+kitty meta+shift a/e select variants (the
+decoder drops the shift bit for non-ctrl ascii
+CSI-u), pasted/mentions/files chip snapshot
+restore, drive-phase keypad poll-consumed while
+a submit drive runs, full UAX #29 segmentation
+(same host subset as graphewire/editwire/
+undowire), word-step grapheme classes,
+transcript off-screen stitch + sidebar/tab
+clip, dialog/tab/scrollbar/transcript mouse
+targets beyond the toast box, edge autoscroll,
+host clipboard spawn (no spawn extern; OSC52
+only), editor real-exec, system theme
+generation, save_setting write-back,
+dialog-theme-list, theme toggle/ac dispatch,
+oklch full migration and the full token set
+(subset only). Script injections disclosed per
+item: reply| raw decoder bytes (the keypadwire
+cases feed real ESC O bytes through
+th_decoder_feed, not ev| key injection, except
+the named ev| forms) plus edit|<key>/cursor|<n>
+and resize|<cols>x<rows> and tdirs|/tfile|/
+tclear/tdisc and cfg|/tui|/envc|/mux|/speed|/
+accel|/now|/show|/dismiss/activate/tick and tp|
+transport settle as altctrlwire. Caps/theme/
+paint/settle/mouse/selection/scroll/toast/
+manual/multiclick/themedisc/builtin/v2/wide/
+graphe/edit/undo/legacy/alt/ctrlshift/acmove/
+visual/fnkey/x10/urxvt/altctrl semantics
+unchanged: caps scheme recorded only, theme
+cli.json semantics, focus-in/resize invalidate,
+sync/truecolor disclosure, mouse status facts,
+enter 1003h + 1015h, selwire OSC52 copy,
+scrollwire speed/acceleration, toastwire
+queue/overlay, manualwire right/Ctrl+C copy +
+selection-key clear, multiclickwire word/line
+selection, themediscwire custom discovery,
+builtinwire 32 builtin v1 themes, v2wire
+opencode-classic + custom v2 paint subset,
+widewire display-width cells, graphewire
+grapheme paint/selection/multiclick/toast,
+editwire grapheme edit step/delete, undowire
+ctrl+-/ctrl+. undo/redo + ctrl+d Delete,
+legacywire legacy CSI/SS3 key decode, altwire
+alt/meta ESC-prefix decode, ctrlshiftwire
+ctrl+shift select/delete-line + ctrl letter
+lowercasing, acmovewire ctrl+p/n autocomplete
+move, visualwire visual-row home/end +
+shift+up/down select, fnkeywire F13-F20/linux/
+SS3 key decode (keypad digits p-y included),
+x10wire legacy X10 mouse decode, urxvt 1015
+mouse decode, altctrlwire ESC+ctrl/CR/LF/TAB/
+BS decode. Validation is native only: oracle
+double-run (byte mirror) + dump-sa + build-asm
+(SA_NO_INLINE=1, --fn-size-error 5000) + as/ld
+segmented run 0 diff; run-file disabled. The
+whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes the
+prior segments plus keypadwire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+keypadwire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.

@@ -45,7 +45,8 @@
              // F13-F20/linux/SS3 key decode, TUI88
              // x10wire legacy X10 mouse decode,
              // TUI89 urxvt mouse decode + 1015h,
-             // TUI90 altctrlwire ESC+ctrl decode).
+             // TUI90 altctrlwire ESC+ctrl decode,
+             // TUI91 keypadwire SS3 keypad decode).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -387,6 +388,18 @@ fn main() -> i64 {
     // priority unchanged; line mode never
     // paints. ESC+NUL stays plain verbatim,
     // disclosed.
+    // Keypadwire (TUI91): dec.keypad = 1
+    // below -- SS3 keypad operators decode
+    // as kind1 ascii (ESC O m=- l=, n=. o=/
+    // j=* k=+ X==) and SS3 M as kind4 Enter
+    // (ac select like plain Enter), plain
+    // flushed first (arrival order);
+    // bracketed-paste bytes stay plain
+    // literal; caps/SGR/paste/kitty/legacy/
+    // fnkey/x10/urxvt/alt/altctrl priority
+    // unchanged; line mode never paints.
+    // Unmapped SS3 finals stay plain
+    // verbatim, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -430,6 +443,7 @@ fn main() -> i64 {
     dec.x10 = 1;
     dec.urxvt = 1;
     dec.altctrl = 1;
+    dec.keypad = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the
