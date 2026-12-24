@@ -10370,3 +10370,80 @@ database file (bad magic)`、缺文件报裸
   sqlite_file 错误分类，无格式与覆盖面变化。候选
   尾巴余：增量压实、重复强制键双文档语义、
   doclist index 页性能。
+
+## 第一百零七阶段（2026-12-24，Kv/Leader_lease 调用方改线）
+
+选题理由：四个候选中边际最高。增量压实动快照格式
+与崩溃恢复、重复强制键双文档面过大、doclist index
+页只是性能；classified 双子（phase87/95）已备，但
+lib/kv.ml 的真实调用方仍走旧吞错面——损坏时 lease
+会被抢占、Kv.set 会盲插重复键，属活的数据丢失形，
+且 lease 原子语义是合并门槛相关面。只合成数据，
+未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 kv + 一行 owner-a 活租约的 duck 文件，翻转
+lease 值内一字节（DUCKDB7 256B 子块校验，只坏该
+子块）：Leader_lease.claim（owner-b）报 true 抢占成
+功并落盘——kv_get 把损坏读成无租约、kv_set 盲插
+重复键。翻转 kvval00042 一字节：Kv.set 报成功并
+persist，文件被改（重复键行入 journal）；get/scan
+静默 miss/空，与真缺失不可区分。set_many/remove/
+remove_many 旧面已报裸字符串 corrupt 拒绝。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/kv.ml 全部 duck 调用改 classified 双子：
+  get/set/set_many/remove/remove_many/scan 与
+  Leader_lease claim/release 的读+写共十处，无一处
+  再走 plain 吞错面。
+- 形状不变：get 仍 option、scan 仍空表、写仍
+  dropped + stderr 注记且消息逐字不变（e.message）；
+  区别是损坏读现在 stderr 报失败（不再静默 miss），
+  Kv.set 损坏时拒绝零写（不再盲插重复键+落盘）。
+- lease claim 读到 classified Error 直接 false 并
+  stderr 拒绝——不可读不等于无租约，永不抢占；
+  release 读/写失败同样 stderr 拒绝、不删行。
+  sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 Kv 一族调用方；其余 store（codemode_repl
+  GC/copy、instruction copy、blob 等）仍走旧面，
+  其吞错危险形（GC 据损坏 ref 表删 blob、copy
+  静默拷 0 等）须逐族改线才消除。
+- get/scan 失败仍以 miss/空返回（API 形状所限），
+  只是不再静默：stderr 有分类消息，调用方仍无法
+  程序化区分。
+- 未在 bear 真实图上验证；真实 opencode.db 未
+  碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase107 20/20 ok（干净 duck
+  get/set/set_many/remove/remove_many/scan 与
+  lease 抢占拒绝/同主重抢/过期可抢/释放可抢；
+  损坏 lease 行 claim 拒绝零写、release no-op 文件
+  逐字不变；损坏 kv 行 get miss/scan 空形状不变、
+  set/set_many/remove/remove_many 全 dropped 文件
+  逐字不变、直载仍 classified corrupt；显式
+  sqlite lease/Kv 语义不变）。修前同 fixture
+  claim 抢占 true 并落盘、Kv.set 改文件（见复现）。
+- phase19-106 基线 2753 逐个亲跑全过（phase77
+  本轮序列内亦过）；加 phase107 共 2773。显式
+  sqlite 子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录并
+  清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满
+  足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百零六阶段清单不变；本阶段只改 Kv 调用
+  方改线，无格式与覆盖面变化。候选尾巴余：其余
+  store 调用方改线（codemode/instruction/blob
+  等）、增量压实、重复强制键双文档语义、
+  doclist index 页性能。

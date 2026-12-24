@@ -65,7 +65,15 @@ let prefix_end prefix =
    Duck_backend (kv, machine and account_state share one duck
    file); see that module and docs/DUCK-DB.md for the trial
    boundaries.  Duck_db bounds apply (4096 keys, 64 KiB values;
-   over-bound sets are dropped with a stderr note). *)
+   over-bound sets are dropped with a stderr note).
+   Phase 107: every duck call below goes through the
+   classified twins (phases 87/95), never the plain
+   swallowing forms -- a corrupt kv segment must not read
+   as a miss that Leader_lease.claim steals, nor let
+   Kv.set blind-insert a duplicate key row.  Read shapes
+   (option/list) are kept, failures log to stderr;
+   write shapes (dropped + stderr note, verbatim
+   message) are kept. *)
 
 type backend = Duck_backend.backend = Sqlite | Duck
 
@@ -83,12 +91,16 @@ let get (db : Sqlite_store.t) ?on_invalid key =
     with_duck db (fun state ->
         if state.broken <> None then None
         else
-          match Duck_db.kv_get state.duck key with
-          | Some raw -> (
+          match Duck_db.kv_get_classified state.duck key with
+          | Ok (Some raw) -> (
               match Json.parse raw with
               | Ok value -> Some value
               | Error _ -> on_invalid)
-          | None -> None)
+          | Ok None -> None
+          | Error e ->
+              Printf.eprintf "kv duck backend: get %S failed: %s\n%!"
+                key e.Duck_db.message;
+              None)
   else
   match
     Sqlite_store.query_one db [ "value" ]
@@ -105,13 +117,14 @@ let set (db : Sqlite_store.t) key value =
     with_duck db (fun state ->
         if state.broken = None then
           match
-            Duck_db.kv_set state.duck ~now_ms:(Sqlite_store.now_ms ())
-              key (Json.to_string value)
+            Duck_db.kv_set_classified state.duck
+              ~now_ms:(Sqlite_store.now_ms ()) key
+              (Json.to_string value)
           with
           | Ok () -> duck_persist state
-          | Error msg ->
+          | Error e ->
               Printf.eprintf "kv duck backend: set %S dropped: %s\n%!"
-                key msg)
+                key e.Duck_db.message)
   else
   let now = Sqlite_store.now_ms () in
   ignore
@@ -147,17 +160,17 @@ let set_many (db : Sqlite_store.t) pairs =
         with_duck db (fun state ->
             if state.broken = None then
               match
-                Duck_db.kv_set_many state.duck
+                Duck_db.kv_set_many_classified state.duck
                   ~now_ms:(Sqlite_store.now_ms ())
                   (List.map
                      (fun (key, value) -> (key, Json.to_string value))
                      pairs)
               with
               | Ok () -> duck_persist state
-              | Error msg ->
+              | Error e ->
                   Printf.eprintf
                     "kv duck backend: set_many of %d dropped: %s\n%!"
-                    (List.length pairs) msg)
+                    (List.length pairs) e.Duck_db.message)
       else
         let now = Sqlite_store.now_ms () in
         let insert (key, value) =
@@ -183,11 +196,11 @@ let remove (db : Sqlite_store.t) key =
   if duck_enabled () then
     with_duck db (fun state ->
         if state.broken = None then
-          match Duck_db.kv_delete state.duck key with
+          match Duck_db.kv_delete_classified state.duck key with
           | Ok _ -> duck_persist state
-          | Error msg ->
+          | Error e ->
               Printf.eprintf "kv duck backend: remove %S dropped: %s\n%!"
-                key msg)
+                key e.Duck_db.message)
   else
     ignore
       (Sqlite_store.exec db
@@ -209,12 +222,12 @@ let remove_many (db : Sqlite_store.t) keys =
       if duck_enabled () then
         with_duck db (fun state ->
             if state.broken = None then
-              match Duck_db.kv_delete_many state.duck keys with
+              match Duck_db.kv_delete_many_classified state.duck keys with
               | Ok _ -> duck_persist state
-              | Error msg ->
+              | Error e ->
                   Printf.eprintf
                     "kv duck backend: remove_many of %d dropped: %s\n%!"
-                    (List.length keys) msg)
+                    (List.length keys) e.Duck_db.message)
       else
         ignore
           (Sqlite_store.exec db
@@ -242,7 +255,13 @@ let scan (db : Sqlite_store.t) ~prefix ?after ?limit () =
           if state.broken <> None then []
           else
             let end_ = prefix_end prefix in
-            Duck_db.kv_scan_prefix state.duck ""
+            (match Duck_db.kv_scan_prefix_classified state.duck "" with
+             | Ok rows -> rows
+             | Error e ->
+                 Printf.eprintf
+                   "kv duck backend: scan %S failed: %s\n%!" prefix
+                   e.Duck_db.message;
+                 [])
             |> List.filter (fun (key, _) ->
                    (prefix = "" || key >= prefix)
                    && (match end_ with
@@ -344,9 +363,15 @@ module Leader_lease = struct
                lock + reload; a sqlite process holds a different
                kv store and is not coordinated. *)
             let allowed =
-              match Duck_db.kv_get state.duck lease.key with
-              | None -> true
-              | Some raw -> (
+              match Duck_db.kv_get_classified state.duck lease.key with
+              | Error e ->
+                  (* unreadable is not "no lease": never steal *)
+                  Printf.eprintf
+                    "kv duck backend: lease claim refused: %s\n%!"
+                    e.Duck_db.message;
+                  false
+              | Ok None -> true
+              | Ok (Some raw) -> (
                   match Json.parse raw with
                   | Ok (Json.Object fields) ->
                       lease_owner raw = Some lease.owner
@@ -362,15 +387,16 @@ module Leader_lease = struct
             if not allowed then false
             else
               match
-                Duck_db.kv_set state.duck
+                Duck_db.kv_set_classified state.duck
                   ~now_ms:(Int64.of_int now) lease.key value
               with
               | Ok () ->
                   duck_persist state;
                   true
-              | Error msg ->
+              | Error e ->
                   Printf.eprintf
-                    "kv duck backend: lease claim dropped: %s\n%!" msg;
+                    "kv duck backend: lease claim dropped: %s\n%!"
+                    e.Duck_db.message;
                   false)
     else
     match
@@ -397,11 +423,18 @@ module Leader_lease = struct
     if duck_enabled () then
       with_duck lease.db (fun state ->
           if state.broken = None then
-            match Duck_db.kv_get state.duck lease.key with
-            | Some raw when lease_owner raw = Some lease.owner -> (
-                match Duck_db.kv_delete state.duck lease.key with
+            match Duck_db.kv_get_classified state.duck lease.key with
+            | Ok (Some raw) when lease_owner raw = Some lease.owner -> (
+                match Duck_db.kv_delete_classified state.duck lease.key with
                 | Ok _ -> duck_persist state
-                | Error _ -> ())
+                | Error e ->
+                    Printf.eprintf
+                      "kv duck backend: lease release dropped: %s\n%!"
+                      e.Duck_db.message)
+            | Error e ->
+                Printf.eprintf
+                  "kv duck backend: lease release refused: %s\n%!"
+                  e.Duck_db.message
             | _ -> ())
     else
       ignore
