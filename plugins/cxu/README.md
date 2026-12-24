@@ -275,7 +275,14 @@ size/n/response_format with the reference defaults), poll
 `/videos/<task_id>` every 2s for up to 300s, and normalize
 the completed task the same way; a submit without a task
 id is a 502 and a failed task surfaces its error text.
-`/images/edits` passes through as-is.
+`/images/edits` passes through as-is. Forwarded Responses
+requests get the reference tool-pairing normalization:
+each `function_call`/`custom_tool_call` group is
+immediately followed by its outputs (intervening items
+deferred until the group closes) and unanswered calls
+receive a placeholder output, so strict upstreams do not
+reject interleaved histories with `Missing
+function_call_output`.
 Check-in toggles are stored/round-tripped only, matching
 the reference (it records them without executing). Command-blacklist
 enforcement at tool-execution time is not possible from a

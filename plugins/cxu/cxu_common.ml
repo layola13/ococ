@@ -3931,6 +3931,148 @@ let rewrite_model body upstream_model =
         (set_field "model" (Json.String upstream_model) json)
   | _ -> body
 
+(* normalizeResponsesToolPairing (reference
+   relayProtocolGateway): strict Responses upstreams close a
+   function_call group at the first non-tool item and then
+   reject with 400 Missing function_call_output when that
+   call's output appears later; an interrupted turn can also
+   leave a call with no output at all. Reorder the input so
+   each call group is immediately followed by its outputs:
+   intervening items are deferred until the group closes,
+   and calls that were never answered get a placeholder
+   output right after the group. *)
+let synthetic_tool_result =
+  "[No result was returned for this tool call before the \
+   turn ended.]"
+
+let normalize_responses_tool_pairing input =
+  let item_type item = get_string "type" item in
+  let item_call_id item =
+    match get_string "call_id" item with
+    | Some id when id <> "" -> Some id
+    | _ -> None
+  in
+  let is_call item =
+    match item_type item with
+    | Some ("function_call" | "custom_tool_call") -> true
+    | _ -> false
+  in
+  let is_output item =
+    match item_type item with
+    | Some ("function_call_output" | "custom_tool_call_output") ->
+        true
+    | _ -> false
+  in
+  if not (List.exists is_call input) then input
+  else begin
+    let remaining = Hashtbl.create 16 in
+    List.iter
+      (fun item ->
+        if is_output item then
+          match item_call_id item with
+          | Some id ->
+              let count =
+                Option.value (Hashtbl.find_opt remaining id)
+                  ~default:0
+              in
+              Hashtbl.replace remaining id (count + 1)
+          | None -> ())
+      input;
+    let result = ref [] in
+    let deferred = ref [] in
+    let pending = ref [] in
+    let emit item = result := item :: !result in
+    let flush_deferred () =
+      List.iter emit (List.rev !deferred);
+      deferred := []
+    in
+    let emit_placeholder (id, output_type) =
+      emit
+        (Json.Object
+           [
+             ("type", Json.String output_type);
+             ("call_id", Json.String id);
+             ("output", Json.String synthetic_tool_result);
+           ])
+    in
+    let drop_pending id =
+      let rec go = function
+        | [] -> []
+        | (entry_id, _) :: rest when entry_id = id -> rest
+        | entry :: rest -> entry :: go rest
+      in
+      pending := go !pending
+    in
+    List.iter
+      (fun item ->
+        if is_call item then begin
+          emit item;
+          match item_call_id item with
+          | Some id ->
+              let output_type =
+                if item_type item = Some "custom_tool_call" then
+                  "custom_tool_call_output"
+                else "function_call_output"
+              in
+              pending := !pending @ [ (id, output_type) ]
+          | None -> ()
+        end
+        else if is_output item then begin
+          (match item_call_id item with
+           | Some id ->
+               let count =
+                 Option.value (Hashtbl.find_opt remaining id)
+                   ~default:0
+               in
+               Hashtbl.replace remaining id (max 0 (count - 1));
+               drop_pending id
+           | None -> ());
+          emit item;
+          if !pending = [] then flush_deferred ()
+        end
+        else if !pending = [] then emit item
+        else begin
+          let unanswered =
+            List.filter
+              (fun (id, _) ->
+                Option.value (Hashtbl.find_opt remaining id)
+                  ~default:0
+                <= 0)
+              !pending
+          in
+          List.iter
+            (fun entry ->
+              emit_placeholder entry;
+              drop_pending (fst entry))
+            unanswered;
+          if !pending = [] then begin
+            flush_deferred ();
+            emit item
+          end
+          else deferred := item :: !deferred
+        end)
+      input;
+    List.iter emit_placeholder !pending;
+    flush_deferred ();
+    List.rev !result
+  end
+
+(* Apply the pairing normalization to a forwarded Responses
+   body; bodies without a call-bearing input array pass
+   through byte-identical. *)
+let normalize_responses_body body =
+  match Json.parse body with
+  | Ok (Json.Object _ as json) -> (
+      match get "input" json with
+      | Some (Json.Array input) ->
+          let normalized = normalize_responses_tool_pairing input in
+          if normalized = input then body
+          else
+            Json.to_string
+              (set_field "input" (Json.Array normalized) json)
+      | _ -> body)
+  | _ -> body
+
 let body_model body =
   match Json.parse body with
   | Ok json -> get_string_default "model" "" json
@@ -6737,6 +6879,11 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             if
                               upstream_model <> model && model <> ""
                             then rewrite_model body upstream_model
+                            else body
+                          in
+                          let body =
+                            if inbound = "openai-response" then
+                              normalize_responses_body body
                             else body
                           in
                           let base = group_base_url provider group in
