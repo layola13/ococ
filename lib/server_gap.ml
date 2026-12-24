@@ -162,7 +162,6 @@ type state = {
   (* Client-hosted MCP servers attached over mcp.client sockets,
      stacked by name; the most recent live one serves the name
      (core/mcp/index.ts attach). *)
-  mcp_attached : (string, Mcp.socket_attach list ref) Hashtbl.t;
   (* Automation scheduler (automation.ts): leader lease owner,
      leadership, RUN_CONCURRENCY slots, in-flight counts (the
      [running] info flag), Run-now exclusivity, watch delivery
@@ -394,7 +393,6 @@ let make_state ?(password = None) ?(machines_enabled = false)
     automation_prompt = None;
     browser_tickets = Hashtbl.create 16;
     browser_reserved_ports = Hashtbl.create 4;
-    mcp_attached = Hashtbl.create 8;
     automation_owner = random_uuid ();
     automation_leadership = `Unchecked;
     automation_mutex = Mutex.create ();
@@ -2607,145 +2605,23 @@ let connect_browser_tunnel state ~password request fd =
    handshake runs on its own thread (the serve loop keeps reading
    frames, buffered until the transport starts); a failed attach
    closes 1011 "attach failed" unless the client already left. *)
-let connect_mcp_client state ~password request fd =
-  (* Order (par170, dual-serve): auth first when no ticket is
-     presented, then the name query decode (missing, duplicate,
-     RegExp), then origin and ticket checks, then the upgrade. *)
-  let ticket = Http_server.query_param request "ticket" in
-  let name_error message =
-    Error
-      (Http_server.json_response ~status:400
-         (Json.Object
-            [
-              ("_tag", Json.String "InvalidRequestError");
-              ("message", Json.String message);
-              ("kind", Json.String "Query");
-            ]))
-  in
-  if
-    ticket = None
-    && password <> None
-    && not (Http_server.authorized ?password request)
-  then Error (Http_server.unauthorized request)
-  else if
-    List.length (List.filter (fun (n, _) -> n = "name") request.query) > 1
-  then name_error "Expected string\n  at [\"name\"]"
-  else
-    match Http_server.query_param request "name" with
-    | None -> name_error "Missing key\n  at [\"name\"]"
-    | Some name
-      when not
-             (name <> ""
-             && String.for_all
-                  (fun c ->
-                    (c >= 'a' && c <= 'z')
-                    || (c >= 'A' && c <= 'Z')
-                    || (c >= '0' && c <= '9') || c = '_' || c = '-')
-                  name) ->
-        name_error
-          "Expected a string matching the RegExp ^[a-zA-Z0-9_-]+$\n  at [\"name\"]"
-    | Some name ->
-        if not (Pty_socket.origin_allowed request) then
-          Error (ws_empty 403)
-        else
-          let directory = ws_directory state request in
-          let ticket_ok =
-            match ticket with
-            | Some ticket ->
-                Pty.Ticket.consume state.tickets
-                  {
-                    Pty.Ticket.pty_id = None;
-                    mcp_client = Some name;
-                    directory = Some directory;
-                    workspace_id = None;
-                  }
-                  ticket
-            | None -> false
-          in
-          if ticket <> None && not ticket_ok then Error (ws_empty 403)
-          else
-      match Http_server.header request "sec-websocket-key" with
-      | None -> Error (ws_empty 400)
-      | Some key ->
-          Http_server.write_all fd (Websocket.handshake_response key);
-          let conn_ref = ref None in
-          let pending_frames = ref [] in
-          let buffered = ref [] in
-          let attach_ref = ref None in
-          let deliver_ref = ref None in
-          let disconnected = ref false in
-          let enqueue frame =
-            match !conn_ref with
-            | Some conn -> Pty_socket.queue conn frame
-            | None -> pending_frames := !pending_frames @ [ frame ]
-          in
-          let stack =
-            match Hashtbl.find_opt state.mcp_attached name with
-            | Some stack -> stack
-            | None ->
-                let stack = ref [] in
-                Hashtbl.replace state.mcp_attached name stack;
-                stack
-          in
-          let detach () =
-            disconnected := true;
-            match !attach_ref with
-            | Some attach ->
-                stack :=
-                  List.filter (fun other -> other != attach) !stack;
-                attach.Mcp.ended ()
-            | None -> ()
-          in
-          let conn =
-            Pty_socket.make ~fd ~detach
-              ~on_message:(fun text ->
-                match !deliver_ref with
-                | Some deliver -> deliver text
-                | None -> buffered := !buffered @ [ text ])
-              ~tick:(fun () -> ()) ~keepalive:None
-          in
-          conn_ref := Some conn;
-          List.iter (Pty_socket.queue conn) !pending_frames;
-          ignore
-            (Thread.create
-               (fun () ->
-                 match
-                   Mcp.attach_socket ~directory ~name
-                     ~timeout_ms:30_000
-                     ~on_transport:(fun deliver _ended ->
-                       deliver_ref := Some deliver;
-                       let frames = !buffered in
-                       buffered := [];
-                       List.iter deliver frames)
-                     ~send:(fun text ->
-                       enqueue (Websocket.text_frame text))
-                     ()
-                 with
-                 | Ok attach ->
-                     if !disconnected then attach.Mcp.ended ()
-                     else begin
-                       attach_ref := Some attach;
-                       stack := attach :: !stack
-                     end
-                 | Error _ ->
-                     if not !disconnected then
-                       Pty_socket.queue_close conn 1011 "attach failed")
-               ());
-          Ok conn
+let connect_mcp_client _state ~password:_ request fd =
+  (* Lite: client-hosted MCP attach is not included. *)
+  match Http_server.header request "sec-websocket-key" with
+  | None -> Error (ws_empty 400)
+  | Some key ->
+      Http_server.write_all fd (Websocket.handshake_response key);
+      let conn =
+        Pty_socket.make ~fd ~detach:(fun () -> ()) ~on_message:(fun _ -> ())
+          ~tick:(fun () -> ()) ~keepalive:None
+      in
+      Pty_socket.queue_close conn 1011 (Lite_stub.unavailable "MCP servers");
+      Ok conn
 
-(* Attached client MCP tools for [name]: most recent live attach
-   serves the name; internal, never listed as a server. *)
-let mcp_attached_tools state name =
-  match Hashtbl.find_opt state.mcp_attached name with
-  | Some ({ contents = attach :: _ }) -> attach.Mcp.client.Mcp.listed_tools
-  | _ -> []
+let mcp_attached_tools _state _name = []
 
-let mcp_attached_call state name ~tool ~arguments =
-  match Hashtbl.find_opt state.mcp_attached name with
-  | Some ({ contents = attach :: _ }) ->
-      Mcp.tools_call ~timeout_ms:30_000 attach.Mcp.client ~name:tool
-        ~arguments
-  | _ -> Error ("MCP server not found: " ^ name)
+let mcp_attached_call _state name ~tool:_ ~arguments:_ =
+  Error ("MCP server not found: " ^ name)
 
 (* Websocket connect entry for the serve loop. Returns the live
    connection, or the HTTP response to send instead. *)

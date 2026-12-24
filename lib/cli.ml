@@ -14,16 +14,32 @@ let app_channel, version = Cli_wire.release_identity ()
    extra headers (the server's configured headers when the
    token endpoint shares its origin, computed by the wiring). *)
 let mcp_refresh_send (request : Oauth_refresh.token_request) =
+  (* Lite: generic form POST over Http_engine (was
+     Mcp_remote.http_request); retained OAuth refresh paths use it. *)
+  let curl_argv _config =
+    [
+      "curl"; "-sS"; "-i"; "--max-time"; "30"; "-X"; "POST";
+      "--data-binary"; "@-"; request.url;
+    ]
+  in
   match
-    Mcp_remote.http_request ~method_name:"POST" ~url:request.url
+    Http_engine.request ~method_:"POST" ~url:request.url
       ~headers:
         (("Content-Type", request.content_type)
         :: ("Accept", "application/json")
         :: request.headers)
-      ~body:request.body ~timeout_ms:30_000 ()
+      ~body:(Some request.body) ~redirects:0 ~curl_argv
+      ~deadline:(Unix.gettimeofday () +. 30.0)
+      ()
   with
-  | Ok response -> Ok (response.status, response.body)
-  | Error error -> Error (Mcp_remote.error_to_string error)
+  | Error message -> Error message
+  | Ok collected -> (
+      match collected.status with
+      | Unix.WEXITED 0 -> (
+          match Http_engine.split_head collected.raw with
+          | Some (status, _headers, body) -> Ok (status, body)
+          | None -> Error "OAuth refresh request failed")
+      | _ -> Error "OAuth refresh request failed")
 
 let global_flags =
   String.concat "\n"
@@ -5927,54 +5943,15 @@ let reference_service_of ?directory ctx =
       end;
       service
 
-let namespace_mcp_registry : Mcp_wiring.t option ref = ref None
+let namespace_mcp_registry : Lite_stub.Mcp_wiring.t option ref = ref None
 
 (* ---------- skill resolution ---------- *)
 
 (* MCP-origin skills (plugin/mcp-skill.ts) over the connected MCP
    registry, when one exists: listed skills register as
    server:name, confirmed ones resolve by SKILL.md URI. *)
-let mcp_skill_registry_cache :
-    (Mcp_wiring.t * Mcp_skill.registry) option ref =
-  ref None
-
-let mcp_skill_registry () =
-  match !namespace_mcp_registry with
-  | None -> None
-  | Some registry -> (
-      match !mcp_skill_registry_cache with
-      | Some (owner, cached) when owner == registry -> Some cached
-      | _ ->
-          let created =
-            Mcp_skill.create
-           ~read_skill:(fun ~server ~entry ~file ->
-             match
-               Mcp_wiring.read_skill registry ~server entry ?ref:file ()
-             with
-             | Ok (file : Mcp.skill_file) ->
-                 let bytes =
-                   match (file.text, file.blob) with
-                   | Some text, _ -> text
-                   | None, Some blob -> blob
-                   | None, None -> ""
-                 in
-                 Ok { Mcp_skill.body = file.text; bytes }
-             | Error (`Mismatch mismatch) ->
-                 Error
-                   (`Mismatch
-                      ( (match mismatch.Mcp.check with
-                        | `Unlisted -> "unlisted"
-                        | `Size -> "size"
-                        | `Digest -> "digest"
-                        | `Frontmatter -> "frontmatter"),
-                        mismatch.Mcp.message ))
-             | Error (`Failed message) -> Error (`Failed message))
-              ~get_skill:(fun ~server ~uri ->
-                Mcp_wiring.get_skill registry ~server ~uri)
-              (Mcp_wiring.skills registry)
-          in
-          mcp_skill_registry_cache := Some (registry, created);
-          Some created)
+(* Lite: no MCP-origin skills. *)
+let mcp_skill_registry () = None
 
 (* Builtin skills (plugin/skill.ts, codemode-agents.ts): registered
    first, config/MCP skills override by id keeping position. *)
@@ -6221,19 +6198,7 @@ let skills_of ?directory ctx =
                 (Managed_policy.statements_of_entries ctx.config_entries)
                 "skill.use" skill.id))
   in
-  match mcp_skill_registry () with
-  | None -> local
-  | Some registry ->
-      let local_ids = List.map (fun (s : Instructions.skill) -> s.id) local in
-      local
-      @ List.filter
-          (fun (s : Instructions.skill) ->
-            not (List.mem s.id local_ids)
-            && not
-                 (Managed_policy.denied
-                    (Managed_policy.statements_of_entries ctx.config_entries)
-                    "skill.use" s.id))
-          (Mcp_skill.skills registry)
+  local
 
 let system_parts_for ?directory ?session ctx agent =
   let paths = Platform.Paths.current () in
@@ -6257,7 +6222,7 @@ let system_parts_for ?directory ?session ctx agent =
     | None -> []
     | Some registry -> (
         match
-          Mcp_wiring.guidance_summaries
+          Lite_stub.Mcp_wiring.guidance_summaries
             ~policy:
               (match session with
                | Some session -> policy_of agent session
@@ -6601,7 +6566,7 @@ let acp_command_hook :
 let tui_server_command_hook :
     (context ->
      directory:string ->
-     mcp_registry:Mcp_wiring.t ->
+     mcp_registry:Lite_stub.Mcp_wiring.t ->
      session_id:string ->
      name:string ->
      args:string ->
@@ -6948,50 +6913,6 @@ let form_ask ctx = form_ask_deep ctx.deep
    terminal prompt, or a server client poll. Without this the
    elicitation only registered and polled, so a TUI user never
    saw the URL/form request and the tool call hung. *)
-let () =
-  Mcp_wiring.elicitation_present_hook :=
-    Some
-      (fun deep (request : Mcp.form_request) ->
-        let fields =
-          List.map
-            (fun (field : Auth_login.form_field) ->
-              Form_present.make_field ~key:field.key ?title:field.title
-                ?description:field.description ~required:field.required
-                ~custom:field.custom ~hidden:field.hidden
-                ~has_options:field.has_options
-                ?default:field.default
-                ~options:
-                  (List.map
-                     (fun (value, label) ->
-                       ( value,
-                         label,
-                         List.assoc_opt value field.option_descriptions ))
-                     field.options)
-                ?format:field.format ?min_length:field.min_length
-                ?max_length:field.max_length ?pattern:field.pattern
-                ?placeholder:field.placeholder ?minimum:field.minimum
-                ?maximum:field.maximum ?min_items:field.min_items
-                ?max_items:field.max_items
-                ~when_:
-                  (List.map
-                     (fun (key, op, value) ->
-                       {
-                         Form_present.when_key = key;
-                         when_op = op;
-                         when_value = value;
-                       })
-                     field.when_)
-                ?url:field.url field.field_type)
-            request.fields
-        in
-        match
-          form_ask_deep deep ~session_id:request.session_id
-            ~title:request.title ~metadata:request.metadata ~fields
-            ?form_id:request.id ()
-        with
-        | Form_answered answer -> Mcp.Answered answer
-        | Form_cancelled _ -> Mcp.Not_answered)
-
 let question_ask_of ctx =
   fun (request : Tool_task.Question.form_request) ->
     let fields =
@@ -7874,19 +7795,7 @@ let skill_resolve_of ctx ~session =
     with
     | Some _ as found -> Ok found
     | None -> (
-        (* server:SKILL.md-uri addresses confirm through skills/get. *)
-        match mcp_skill_registry () with
-        | None -> Ok None
-        | Some registry -> (
-            match Mcp_skill.resolve registry id with
-            | Error message -> Error message
-            | Ok None -> Ok None
-            | Ok (Some resolved) ->
-                Ok
-                  (List.find_opt
-                     (fun (skill : Instructions.skill) ->
-                       skill.id = resolved)
-                     (Mcp_skill.skills registry))))
+        Ok None)
 
 (* SessionInstructions.discover: after a successful read, nearby
    AGENTS.md/CLAUDE.md (below the cwd/location, already covered
@@ -8848,7 +8757,7 @@ let namespace_handler_of ctx ~session ~run_child =
           | Some registry -> registry
           | None ->
               let registry =
-                Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+                Lite_stub.Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
                   ~directory:(session_directory session) ~version
                   ~managed:
                     (Managed_policy.statements_of_entries ctx.config_entries)
@@ -8863,7 +8772,7 @@ let namespace_handler_of ctx ~session ~run_child =
                        (Cli_wire.entries_configs ctx.config_entries))
                   ctx.config
               in
-              ignore (Mcp_wiring.connect_all registry);
+              ignore (Lite_stub.Mcp_wiring.connect_all registry);
               namespace_mcp_registry := Some registry;
               registry);
     }
@@ -10572,19 +10481,7 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
                   (skills_of ~directory ctx)
               with
               | Some _ as found -> Ok found
-              | None -> (
-                  match mcp_skill_registry () with
-                  | None -> Ok None
-                  | Some registry -> (
-                      match Mcp_skill.resolve registry id with
-                      | Error message -> Error message
-                      | Ok None -> Ok None
-                      | Ok (Some resolved) ->
-                          Ok
-                            (List.find_opt
-                               (fun (skill : Instructions.skill) ->
-                                 skill.id = resolved)
-                               (Mcp_skill.skills registry)))))
+              | None -> Ok None)
             ~config_entries:(Server_seed.entries_json ctx.config_entries)
             ~persist_session:(persist_session ctx)
             ctx.store
@@ -15150,7 +15047,7 @@ let mini_live_terminal ?(plugin_frontend = false) ?layout ?renderer ctx
                     | Some registry -> registry
                     | None ->
                         let registry =
-                          Mcp_wiring.of_config
+                          Lite_stub.Mcp_wiring.of_config
                             ~refresh_send:mcp_refresh_send ~directory
                             ~version
                             ~managed:
@@ -15504,7 +15401,7 @@ let mini_live_terminal ?(plugin_frontend = false) ?layout ?renderer ctx
                       ~entries:ctx.config_entries
                       ~mcp_prompts:
                         (match !mini_mcp_registry with
-                         | Some registry -> Mcp_wiring.prompts registry
+                         | Some registry -> Lite_stub.Mcp_wiring.prompts registry
                          | None -> [])
                       ctx.config
                     |> List.filter_map (fun command ->
@@ -18409,7 +18306,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
       | Some registry -> registry
       | None ->
           let registry =
-            Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+            Lite_stub.Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
               ~directory ~version
               ~managed:(Managed_policy.statements_of_entries ctx.config_entries)
               ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
@@ -18425,13 +18322,13 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
           (* location MCP connects off the first frame; the home
              footer/sidebar read configured rows now and connected
              statuses after the startup refresh *)
-          if registry.Mcp_wiring.servers <> [] && not !mcp_connect_started
+          if registry.Lite_stub.Mcp_wiring.servers <> [] && not !mcp_connect_started
           then begin
             mcp_connect_started := true;
             ignore
               (Thread.create
                  (fun () ->
-                   (try ignore (Mcp_wiring.connect_all registry)
+                   (try ignore (Lite_stub.Mcp_wiring.connect_all registry)
                     with _ -> ());
                    mcp_connected := true)
                  ())
@@ -18440,17 +18337,17 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
           registry
     in
     List.map
-      (fun (server : Mcp_wiring.server_state) ->
+      (fun (server : Lite_stub.Mcp_wiring.server_state) ->
         {
           Tui_dialogs.name = server.name;
-          status = Mcp.status_to_string server.status;
+          status = Lite_stub.Mcp.status_to_string server.status;
           error =
             (match server.status with
-             | Mcp.Failed error | Mcp.Needs_auth error -> Some error
+             | Lite_stub.Mcp.Failed error | Lite_stub.Mcp.Needs_auth error -> Some error
              | _ -> None);
           integration_id = server.integration_id;
         })
-      registry.Mcp_wiring.servers
+      registry.Lite_stub.Mcp_wiring.servers
   in
   (* typed server commands (/review, /init, /automation, config,
      MCP prompt, plugin transform) execute like session.command *)
@@ -18650,7 +18547,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
            ~entries:ctx.config_entries
            ~mcp_prompts:
              (match !mcp_registry_cache with
-              | Some registry -> Mcp_wiring.prompts registry
+              | Some registry -> Lite_stub.Mcp_wiring.prompts registry
               | None -> [])
            ctx.config
          |> List.filter_map (fun command ->
@@ -19096,10 +18993,10 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
               match !mcp_registry_cache with
               | None -> done_ None
               | Some registry -> (
-                  match Mcp_wiring.find registry name with
+                  match Lite_stub.Mcp_wiring.find registry name with
                   | None -> done_ None
                   | Some server ->
-                      let connected = server.Mcp_wiring.status = Mcp.Connected in
+                      let connected = server.Lite_stub.Mcp_wiring.status = Lite_stub.Mcp.Connected in
                       ignore
                         (Thread.create
                            (fun () ->
@@ -19107,13 +19004,13 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                                (try
                                   if connected then begin
                                     ignore
-                                      (Mcp_wiring.disconnect_one registry
+                                      (Lite_stub.Mcp_wiring.disconnect_one registry
                                          name);
                                     None
                                   end
                                   else
                                     match
-                                      Mcp_wiring.connect_one registry name
+                                      Lite_stub.Mcp_wiring.connect_one registry name
                                     with
                                     | Ok () -> None
                                     | Error message -> Some message
@@ -23071,7 +22968,7 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
   Server_gap.set_skill_provider Server_gap.default_state (fun directory ->
       Server_seed.skills (skills_of ~directory ctx));
   let mcp_registry =
-    Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+    Lite_stub.Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
       ~directory ~version
       ~managed:(Managed_policy.statements_of_entries ctx.config_entries)
       ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
@@ -23086,7 +22983,7 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
   in
   (* Location load connects MCP servers; failures are statuses,
      prompts then feed command.list. *)
-  ignore (Mcp_wiring.connect_all mcp_registry);
+  ignore (Lite_stub.Mcp_wiring.connect_all mcp_registry);
   namespace_mcp_registry := Some mcp_registry;
   (* handlers/mcp.ts over the live registry: add/remove/connect/
      disconnect mutate it, the resource catalog and MCP Apps calls
@@ -23116,7 +23013,7 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
             in
             let entries = insert_remote_entries loaded.Config_load.entries in
             let registry =
-              Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+              Lite_stub.Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
                 ~directory:requested ~version
                 ~managed:(Managed_policy.statements_of_entries entries)
                 ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
@@ -23128,10 +23025,10 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
                      (Cli_wire.entries_configs entries))
                 loaded.Config_load.config
             in
-            ignore (Mcp_wiring.connect_all registry);
+            ignore (Lite_stub.Mcp_wiring.connect_all registry);
             registry
           with _ ->
-            Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+            Lite_stub.Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
               ~directory:requested ~version
               ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
               ?kv_db:(Option.map Store_wiring.db ctx.wired)
@@ -23147,41 +23044,41 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
         (fun requested ->
           Server_seed.mcp_servers
             (List.map
-               (fun (server : Mcp_wiring.server_state) ->
+               (fun (server : Lite_stub.Mcp_wiring.server_state) ->
                  ( {
-                     Mcp.name = server.name;
+                     Lite_stub.Mcp.name = server.name;
                      status = server.status;
                      title = server.title;
                    },
                    server.integration_id ))
                (registry_for requested).servers));
       mcp_add =
-        (fun requested -> Mcp_wiring.add_server (registry_for requested));
+        (fun requested -> Lite_stub.Mcp_wiring.add_server (registry_for requested));
       mcp_remove =
-        (fun requested -> Mcp_wiring.remove_server (registry_for requested));
+        (fun requested -> Lite_stub.Mcp_wiring.remove_server (registry_for requested));
       mcp_connect =
         (fun requested name ->
           let registry = registry_for requested in
-          match Mcp_wiring.connect_one registry name with
+          match Lite_stub.Mcp_wiring.connect_one registry name with
           | Ok () -> true
-          | Error _ -> Mcp_wiring.find registry name <> None);
+          | Error _ -> Lite_stub.Mcp_wiring.find registry name <> None);
       mcp_disconnect =
         (fun requested ->
-          Mcp_wiring.disconnect_one (registry_for requested));
+          Lite_stub.Mcp_wiring.disconnect_one (registry_for requested));
       mcp_catalog =
         (fun requested ->
-          Mcp_wiring.catalog_json
-            (Mcp_wiring.resource_catalog (registry_for requested)));
+          Lite_stub.Mcp_wiring.catalog_json
+            (Lite_stub.Mcp_wiring.resource_catalog (registry_for requested)));
       mcp_app_resource =
         (fun requested server uri ->
-          Mcp_wiring.app_resource (registry_for requested)
+          Lite_stub.Mcp_wiring.app_resource (registry_for requested)
             ~authorize:(fun ~action:_ ~resources:_ ~save:_ ~metadata:_ ->
               `Allow)
             ~server ~uri
-          |> Result.map Mcp_wiring.resource_content_json);
+          |> Result.map Lite_stub.Mcp_wiring.resource_content_json);
       mcp_app_call =
         (fun requested server name arguments ->
-          Mcp_wiring.app_call (registry_for requested)
+          Lite_stub.Mcp_wiring.app_call (registry_for requested)
             ~authorize:(fun ~action:_ ~resources:_ ~save:_ ~metadata:_ ->
               `Allow)
             ~server ~name ~input:arguments);
@@ -23189,9 +23086,9 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
   let skills = skills_of ~directory ctx in
   let mcp_statuses =
     List.map
-      (fun (server : Mcp_wiring.server_state) ->
+      (fun (server : Lite_stub.Mcp_wiring.server_state) ->
         ( {
-            Mcp.name = server.name;
+            Lite_stub.Mcp.name = server.name;
             status = server.status;
             title = server.title;
           },
@@ -23309,7 +23206,7 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
            metadata.source=mcp (core mcp/index.ts register) *)
         (let mcp_rows =
           List.filter_map
-            (fun ((server : Mcp.server_status), integration_id) ->
+            (fun ((server : Lite_stub.Mcp.server_status), integration_id) ->
               Option.map
                 (fun id ->
                   {
@@ -23341,7 +23238,7 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
       shells = [];
       ptys = [];
     }
-    (Mcp_wiring.prompts mcp_registry);
+    (Lite_stub.Mcp_wiring.prompts mcp_registry);
   Server_gap.set_migration_status Server_gap.default_state (fun () ->
       Cli_wire.v1_status_json ~db_path:paths.db);
   mcp_registry
@@ -23390,7 +23287,7 @@ type server_command =
       subagent : bool option;
       description : string option;
     }
-  | Command_mcp_prompt of Mcp.prompt
+  | Command_mcp_prompt of Lite_stub.Mcp.prompt
   | Command_plugin
 
 let command_model_of_json value =
@@ -23478,8 +23375,8 @@ let server_command_registry ctx ~directory ~mcp_registry =
          });
   List.iter
     (fun prompt ->
-      add (Mcp_wiring.prompt_command_name prompt) (Command_mcp_prompt prompt))
-    (Mcp_wiring.prompts mcp_registry);
+      add (Lite_stub.Mcp_wiring.prompt_command_name prompt) (Command_mcp_prompt prompt))
+    (Lite_stub.Mcp_wiring.prompts mcp_registry);
   List.iter
     (function
       | Config_load.Document { info; _ } ->
@@ -23664,10 +23561,10 @@ let execute_server_command ctx ~directory ~mcp_registry ~session_id ~name
          host registry snapshot; admission is the observable part. *)
       admit_command_prompt ctx ~session_id ~text ~payload
   | Some (Command_mcp_prompt prompt) -> (
-      let args = Mcp_wiring.parse_arguments text in
+      let args = Lite_stub.Mcp_wiring.parse_arguments text in
       let missing =
         List.filteri
-          (fun index (argument : Mcp.prompt_argument) ->
+          (fun index (argument : Lite_stub.Mcp.prompt_argument) ->
             argument.required = Some true
             && List.nth_opt args index = None)
           prompt.arguments
@@ -23678,12 +23575,12 @@ let execute_server_command ctx ~directory ~mcp_registry ~session_id ~name
             Printf.sprintf "/%s needs %s. Usage: /%s %s" name
               (String.concat ", "
                  (List.map
-                    (fun (argument : Mcp.prompt_argument) -> argument.name)
+                    (fun (argument : Lite_stub.Mcp.prompt_argument) -> argument.name)
                     missing))
               name
               (String.concat " "
                  (List.map
-                    (fun (argument : Mcp.prompt_argument) ->
+                    (fun (argument : Lite_stub.Mcp.prompt_argument) ->
                       if argument.required = Some true then
                         "<" ^ argument.name ^ ">"
                       else "[" ^ argument.name ^ "]")
@@ -23691,7 +23588,7 @@ let execute_server_command ctx ~directory ~mcp_registry ~session_id ~name
       else
         let supplied =
           List.filter_map
-            (fun (index, (argument : Mcp.prompt_argument)) ->
+            (fun (index, (argument : Lite_stub.Mcp.prompt_argument)) ->
               Option.map
                 (fun value -> (argument.name, value))
                 (List.nth_opt args index))
@@ -23699,7 +23596,7 @@ let execute_server_command ctx ~directory ~mcp_registry ~session_id ~name
                prompt.arguments)
         in
         match
-          Mcp_wiring.prompt mcp_registry ~server:prompt.server
+          Lite_stub.Mcp_wiring.prompt mcp_registry ~server:prompt.server
             ~name:prompt.name ~args:supplied
         with
         | Error error ->
@@ -23715,7 +23612,7 @@ let execute_server_command ctx ~directory ~mcp_registry ~session_id ~name
         | Ok (Some result) ->
             let text =
               result.messages
-              |> List.map (fun (message : Mcp.prompt_message) ->
+              |> List.map (fun (message : Lite_stub.Mcp.prompt_message) ->
                      match Json.find "type" message.content with
                      | Some (Json.String "text") ->
                          Option.value
@@ -23837,7 +23734,7 @@ let () =
               (match !namespace_mcp_registry with
                | Some registry -> registry
                | None ->
-                   Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+                   Lite_stub.Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
                      ~directory ~version
                      ~managed:
                        (Managed_policy.statements_of_entries
@@ -24024,25 +23921,25 @@ let configure_automation_hooks ctx ~mcp_registry =
                      ("Permission opencode_watch_mcp_event needs approval                        for " ^ server)));
   Server_gap.set_automation_event_source Server_gap.default_state
     (fun server event_name arguments cursor on_update ->
-      match Mcp_wiring.events_list mcp_registry ~server with
+      match Lite_stub.Mcp_wiring.events_list mcp_registry ~server with
       | Error _ | Ok [] ->
           Error
             (Printf.sprintf
                "MCP server %s is not connected or offers no events" server)
       | Ok _ -> (
           match
-            Mcp_wiring.events_stream mcp_registry ~server ~name:event_name
+            Lite_stub.Mcp_wiring.events_stream mcp_registry ~server ~name:event_name
               ?arguments ~cursor:cursor
               ~on_message:(fun message ->
                 ignore
                   (match message with
-                | Mcp.Event_active { cursor; truncated } ->
+                | Lite_stub.Mcp.Event_active { cursor; truncated } ->
                     ignore truncated;
                     on_update
                       (Server_gap.Watch_position { cursor })
-                | Mcp.Event_heartbeat { cursor } ->
+                | Lite_stub.Mcp.Event_heartbeat { cursor } ->
                     on_update (Server_gap.Watch_position { cursor })
-                | Mcp.Event_event { event_id; timestamp; data; cursor; _ } ->
+                | Lite_stub.Mcp.Event_event { event_id; timestamp; data; cursor; _ } ->
                     on_update
                       (Server_gap.Watch_event
                          {
@@ -24056,12 +23953,12 @@ let configure_automation_hooks ctx ~mcp_registry =
                            cursor;
                            truncated = false;
                          })
-                   | Mcp.Event_error_message _ -> false))
+                   | Lite_stub.Mcp.Event_error_message _ -> false))
               ()
           with
           | Ok () -> Ok ()
           | Error error ->
-              Error (Mcp.event_stream_error_to_string error)))
+              Error (Lite_stub.Mcp.event_stream_error_to_string error)))
 
 let configure_server_hooks ctx ~directory ~mcp_registry =
   configure_automation_hooks ctx ~mcp_registry;
@@ -24384,19 +24281,7 @@ let serve_command args =
                   (skills_of ~directory ctx)
               with
               | Some _ as found -> Ok found
-              | None -> (
-                  match mcp_skill_registry () with
-                  | None -> Ok None
-                  | Some registry -> (
-                      match Mcp_skill.resolve registry id with
-                      | Error message -> Error message
-                      | Ok None -> Ok None
-                      | Ok (Some resolved) ->
-                          Ok
-                            (List.find_opt
-                               (fun (skill : Instructions.skill) ->
-                                 skill.id = resolved)
-                               (Mcp_skill.skills registry)))))
+              | None -> Ok None)
                      ~prompt_hook:(fun ~session_id:_ ~message_id:_ ~event ->
                        match ctx.plugin_wiring with
                        | None -> event
@@ -24469,748 +24354,21 @@ result)
 
 (* --- mcp --- *)
 
-let mcp_list_command args =
+let mcp_lite_command help args =
   if has_help args then begin
-    print_string mcp_list_help;
+    print_string help;
     0
   end
   else if has_version args then print_version ()
-  else
-    match
-      parse_spec ~command:"opencode mcp list" ~value_flags:[] ~bool_flags:[]
-        args
-    with
-    | Error message -> error_exit mcp_list_help message
-    | Ok parsed ->
-        require_positionals ~help:mcp_list_help ~max:0 parsed;
-        match explicit_server_endpoint parsed with
-        | Error message ->
-            raise
-              (server_connection_error ~handler:"mcp.list"
-                 ~chunk:"chunk-0kyyhqd9.js" ~resolve_at:"2:1022"
-                 ~definition_at:"2:969" message)
-        | Ok (Some endpoint) -> (
-            match remote_data endpoint ~method_:"GET" "/api/mcp" None with
-            | Error message -> prerr_endline message; 1
-            | Ok (Json.Array rows) ->
-                let servers =
-                  List.filter_map
-                    (fun row ->
-                      match remote_string row "name" with
-                      | None -> None
-                      | Some name ->
-                          let status =
-                            match Json.find "status" row with
-                            | Some (Json.Object _ as st) -> (
-                                match remote_string st "status" with
-                                | Some "connected" -> Mcp.Connected
-                                | Some "disabled" -> Mcp.Disabled
-                                | Some "failed" ->
-                                    Mcp.Failed
-                                      (Option.value
-                                         (remote_string st "error")
-                                         ~default:"")
-                                | Some "needs_auth" ->
-                                    Mcp.Needs_auth
-                                      (Option.value
-                                         (remote_string st "error")
-                                         ~default:"")
-                                | _ -> Mcp.Pending)
-                            | Some (Json.String "connected") -> Mcp.Connected
-                            | Some (Json.String "disabled") -> Mcp.Disabled
-                            | _ -> Mcp.Pending
-                          in
-                          Some
-                            {
-                              Mcp.name;
-                              status;
-                              title = remote_string row "title";
-                            })
-                    rows
-                in
-                print_string (Mcp.render_list servers);
-                0
-            | Ok _ -> prerr_endline "Invalid response from server"; 1)
-        | Ok None ->
-        let ctx = load_context () in
-        let config = Mcp.of_config ctx.config in
-        let servers =
-          List.map
-            (fun (name, server) ->
-              {
-                Mcp.name;
-                status =
-                  (if Mcp.server_disabled server then Mcp.Disabled
-                   else Mcp.Pending);
-                title = None;
-              })
-            config.servers
-        in
-        print_string (Mcp.render_list servers);
-        close_context ctx;
-        0
-
-let split_key_value text =
-  match String.index_opt text '=' with
-  | Some i ->
-      Some
-        ( String.sub text 0 i,
-          String.sub text (i + 1) (String.length text - i - 1) )
-  | None -> None
-
-let mcp_add_command args =
-  if has_help args then begin
-    print_string mcp_add_help;
-    0
+  else begin
+    prerr_endline (Lite_stub.unavailable "MCP servers");
+    1
   end
-  else if has_version args then print_version ()
-  else
-    match
-      parse_spec ~server_flags:false ~command:"opencode mcp add"
-        ~value_flags:
-          [
-            ("--url", "--url"); ("--header", "--header");
-            ("--env", "--env");
-          ]
-        ~bool_flags:[ "--global" ] args
-    with
-    | Error message -> error_exit mcp_add_help message
-    | Ok parsed -> (
-        match parsed.positionals with
-        | [] -> error_exit mcp_add_help "Missing required argument: name"
-        | name :: command ->
-            let collect flag =
-              let values =
-                List.filter_map
-                  (fun (n, v) -> if n = flag then Some v else None)
-                  parsed.values
-              in
-              match values with
-              | [] -> None
-              | _ -> Some (List.filter_map split_key_value values)
-            in
-            let input =
-              {
-                Mcp.name;
-                command;
-                url = value_of parsed "--url";
-                headers = collect "--header";
-                environment = collect "--env";
-                global = has_bool parsed "--global";
-              }
-            in
-            (match Mcp.add_server input with
-             | Error message ->
-                 let site =
-                   if String.length message >= 11 && String.sub message 0 11 = "Invalid URL" then "2:733"
-                   else if message = "Provide either --url <url> or a command after --, not both" then "2:542"
-                   else if message = "--env is only valid for local MCP servers" then "2:784"
-                   else if message = "--header is only valid for remote MCP servers" then "2:859"
-                   else "2:636"
-                 in
-                 raise
-                   (handler_fail message
-                        [ "at <anonymous> (/$bunfs/root/chunk-8zpbk6kj.js:"
-                          ^ site ^ ")";
-                          "at cli.mcp.add \
-                           (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-                          "at cli.mcp.add (definition) \
-                           (/$bunfs/root/chunk-8zpbk6kj.js:2:352)" ])
-             | Ok server ->
-                 let directory =
-                   if input.global then (Platform.Paths.current ()).config
-                   else Sys.getcwd ()
-                 in
-                 let config_path = Mcp.resolve_config_path directory in
-                 let existing =
-                   (* add.ts: only ENOENT means start from {}; any
-                      other read error propagates instead of
-                      truncating the existing config. *)
-                   try read_file config_path
-                   with Sys_error message ->
-                     if Sys.file_exists config_path then
-                       raise
-                         (handler_fail
-                            ("Failed to read config: " ^ message)
-                            [ "at cli.mcp.add \
-                               (/$bunfs/root/chunk-q3t3fa98.js:7:24446)" ])
-                     else "{}"
-                 in
-                 (try
-                    let channel = open_out_bin config_path in
-                    output_string channel
-                      (Mcp.add_to_config_text existing name server);
-                    close_out channel;
-                    print_string (Mcp.added_message name config_path);
-                    0
-                  with Sys_error message ->
-                    prerr_endline message;
-                    1)))
 
-(* --- mcp auth / logout (handlers/mcp/auth.ts, logout.ts) --- *)
-
-let interactive_terminal () = Unix.isatty Unix.stdin && Unix.isatty Unix.stdout
-
-(* clack intro/outro/log rendering as the original prints it. *)
-let clack_intro message = Printf.printf "┌  %s\n│\n%!" message
-let clack_outro message = Printf.printf "│\n└  %s\n\n%!" message
-let clack_log symbol message = Printf.printf "%s  %s\n%!" symbol message
-
-let mcp_registry ctx =
-  Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
-    ~directory:(Sys.getcwd ()) ~version
-    ~managed:(Managed_policy.statements_of_entries ctx.config_entries)
-    ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
-    ?kv_db:(Option.map Store_wiring.db ctx.wired)
-    ?workspace_id:None (* local location: workspaceID undefined *)
-    ~credentials:ctx.credentials
-    ?identity_service:(identity_service_of ctx)
-    ~identities:
-      (Identity_wire.configured
-         (Cli_wire.entries_configs ctx.config_entries))
-    ctx.config
-
-(* Mcp_wiring mutates the in-memory credential store; write the
-   difference through to sqlite so logout/re-auth persist. Any
-   failed write is returned: reporting a saved/removed credential
-   the database does not reflect is the failure being fixed. *)
-let sync_credentials ctx before =
-  match ctx.wired with
-  | None -> Ok ()
-  | Some wired ->
-      let after = Credential.all ctx.credentials in
-      let result = ref (Ok ()) in
-      let run operation =
-        match !result with
-        | Error _ -> ()
-        | Ok () ->
-            result :=
-              operation ()
-              |> Result.map_error Store_wiring.error_to_string
-              |> Result.map ignore
-      in
-      let after_ids = List.map (fun (e : Credential.entry) -> e.id) after in
-      List.iter
-        (fun (entry : Credential.entry) ->
-          if not (List.mem entry.id after_ids) then
-            run (fun () -> Store_wiring.credential_remove wired entry.id))
-        before;
-      List.iter
-        (fun (entry : Credential.entry) ->
-          match
-            List.find_opt
-              (fun (old : Credential.entry) -> old.id = entry.id)
-              before
-          with
-          | None ->
-              run (fun () ->
-                  Store_wiring.credential_create wired ~id:entry.id
-                    ~label:entry.label ~activate:entry.active
-                    ~integration_id:entry.integration_id entry.value)
-          | Some old ->
-              if old.label <> entry.label || old.value <> entry.value then
-                run (fun () ->
-                    Store_wiring.credential_update wired entry.id
-                      ~label:entry.label ~value:entry.value ());
-              if entry.active && not old.active then
-                run (fun () ->
-                    Store_wiring.credential_activate wired entry.id))
-        after;
-      !result
-
-let http_json ~method_name ~url ~headers ~body =
-  match
-    Mcp_remote.http_request ~method_name ~url ~headers ~body
-      ~timeout_ms:30_000 ()
-  with
-  | Error error -> Error (Mcp_remote.error_to_string error)
-  | Ok response -> Ok response
-
-(* Discovery fetches go through oauth_headers: the server's
-   configured headers ride only to its own origin. *)
-let fetch_json ~server_url ~configured url =
-  match
-    http_json ~method_name:"GET" ~url
-      ~headers:
-        (Mcp_remote.oauth_headers ~server_url ~configured ~url
-           [ ("Accept", "application/json") ])
-      ~body:""
-  with
-  | Ok response when response.status >= 200 && response.status < 300 -> (
-      match Json.parse response.body with
-      | Ok json -> Some json
-      | Error _ -> None)
-  | _ -> None
-
-(* authorize steps over real HTTP: RFC 9728 protected-resource
-   metadata, RFC 8414/OpenID authorization-server metadata, static /
-   CIMD / dynamic client registration, browser open, loopback
-   callback listener, token exchange. *)
-let mcp_authorize ctx (plan : Mcp_wiring.auth_plan) =
-  match plan.server.config with
-  | Mcp.Remote { identity = Some identity_id; _ } -> (
-      let entries = Cli_wire.entries_configs ctx.config_entries in
-      match
-        List.assoc_opt identity_id (Identity_wire.configured entries)
-      with
-      | Some (Identity.Oidc identity) -> (
-          match
-            Identity.authorize (oauth_env ctx) ~id:identity_id ~identity
-          with
-          | Error message -> Error message
-          | Ok authorization ->
-              Printf.printf "Sign in: %s\n%!" authorization.url;
-              let rec poll () =
-                match authorization.poll () with
-                | Some (Oauth_exec.Settled (_, value)) -> Ok value
-                | Some (Oauth_exec.Failed message) -> Error message
-                | None ->
-                    Unix.sleepf 0.5;
-                    poll ()
-              in
-              poll ())
-      | _ -> Error (Mcp_remote.auth_not_oauth_capable plan.server.name))
-  | _ -> (
-      match plan.server.config with
-  | Mcp.Local _ -> Error (Mcp_remote.auth_not_oauth_capable plan.server.name)
-  | Mcp.Remote remote ->
-      let oauth =
-        match remote.oauth with
-        | Mcp.Oauth_config config -> config
-        | Mcp.Oauth_default | Mcp.Oauth_disabled ->
-            {
-              Mcp.client_id = None;
-              client_secret = None;
-              scope = None;
-              callback_port = None;
-              redirect_uri = None;
-              auth_server_metadata_url = None;
-            }
-      in
-      let port = Option.value oauth.callback_port ~default:19876 in
-      let redirect_uri =
-        Option.value oauth.redirect_uri
-          ~default:(Printf.sprintf "http://127.0.0.1:%d/callback" port)
-      in
-      let state = Mcp_remote.new_state () in
-      let verifier = Mcp_remote.new_code_verifier () in
-      let configured_headers = Option.value remote.headers ~default:[] in
-      let fetch_json =
-        fetch_json ~server_url:remote.url ~configured:configured_headers
-      in
-      let oauth_headers ~url headers =
-        Mcp_remote.oauth_headers ~server_url:remote.url
-          ~configured:configured_headers ~url headers
-      in
-      let listener = ref None in
-      let steps : Mcp_remote.authorize_steps =
-        {
-          discover =
-            (fun () ->
-              let resource_meta =
-                match Mcp_remote.protected_resource_metadata_url remote.url with
-                | None -> None
-                | Some url ->
-                    fetch_json url
-                    |> Option.fold ~none:None
-                         ~some:Mcp_remote.decode_resource_metadata
-              in
-              let issuer =
-                match oauth.auth_server_metadata_url with
-                | Some _ -> None
-                | None -> (
-                    match resource_meta with
-                    | Some { authorization_servers = first :: _; _ } ->
-                        Some first
-                    | _ -> (
-                        match Mcp_remote.parse_url remote.url with
-                        | Some parts -> Some (Mcp_remote.origin_of parts)
-                        | None -> None))
-              in
-              let metadata_urls =
-                match oauth.auth_server_metadata_url with
-                | Some url -> [ url ]
-                | None -> (
-                    match issuer with
-                    | Some issuer ->
-                        Mcp_remote.authorization_server_metadata_urls issuer
-                    | None -> [])
-              in
-              let metadata =
-                List.find_map
-                  (fun url ->
-                    fetch_json url
-                    |> Option.fold ~none:None
-                         ~some:Mcp_remote.decode_server_metadata)
-                  metadata_urls
-              in
-              match (issuer, metadata) with
-              | None, None ->
-                  Error
-                    (Printf.sprintf
-                       "Could not discover OAuth authorization server for %s"
-                       plan.server.name)
-              | Some expected, Some metadata -> (
-                  (* RFC 8414 section 3.3, with Entra's
-                     {tenantid} template forgiven. *)
-                  match
-                    Mcp_remote.validate_metadata_issuer ~expected metadata
-                  with
-                  | Error _ as error -> error
-                  | Ok () ->
-                      Ok
-                        {
-                          Mcp_remote.authorization_server = expected;
-                          metadata = Some metadata;
-                          resource =
-                            Option.bind resource_meta (fun meta ->
-                                meta.resource);
-                        })
-              | _ ->
-                  Ok
-                    {
-                      Mcp_remote.authorization_server =
-                        (match (issuer, metadata) with
-                        | Some issuer, _ -> issuer
-                        | None, Some { issuer = Some issuer; _ } -> issuer
-                        | None, _ -> remote.url);
-                      metadata;
-                      resource =
-                        Option.bind resource_meta (fun meta -> meta.resource);
-                    });
-          register =
-            (fun discovery ->
-              match
-                Mcp_remote.registration_kind ~oauth:remote.oauth
-                  ~metadata:discovery.metadata
-              with
-              | `Static ->
-                  Ok
-                    {
-                      Mcp_remote.client_id = Option.get oauth.client_id;
-                      client_secret = oauth.client_secret;
-                      redirect_uris = Some [ redirect_uri ];
-                      raw = Json.Object [];
-                    }
-              | `Cimd ->
-                  Ok
-                    {
-                      Mcp_remote.client_id = Mcp_remote.client_metadata_url;
-                      client_secret = None;
-                      redirect_uris = None;
-                      raw = Json.Object [];
-                    }
-              | `Dynamic -> (
-                  let endpoint =
-                    match discovery.metadata with
-                    | Some { registration_endpoint = Some endpoint; _ } ->
-                        Some endpoint
-                    | _ -> None
-                  in
-                  match endpoint with
-                  | None ->
-                      Error
-                        "OAuth server does not support dynamic client registration"
-                  | Some endpoint -> (
-                      let body =
-                        Json.to_string
-                          (Mcp_remote.client_metadata
-                             ~redirect_uris:
-                               (Mcp_remote.loopback_redirects ~port
-                                  ~path:"/callback")
-                             ~scope:oauth.scope
-                             ~has_secret:(oauth.client_secret <> None))
-                      in
-                      match
-                        http_json ~method_name:"POST" ~url:endpoint
-                          ~headers:
-                            (oauth_headers ~url:endpoint
-                               [ ("Content-Type", "application/json");
-                                 ("Accept", "application/json") ])
-                          ~body
-                      with
-                      | Error _ as error -> error
-                      | Ok response -> (
-                          match Json.parse response.body with
-                          | Ok json -> (
-                              match Mcp_remote.decode_client_information json with
-                              | Some client -> Ok client
-                              | None ->
-                                  Error
-                                    "OAuth client registration did not return a client_id")
-                          | Error _ ->
-                              Error "OAuth client registration failed"))));
-          open_url =
-            (fun url ->
-              (* Bind the loopback listener before opening the browser
-                 so the redirect cannot race past us. *)
-              (match Mcp_remote.parse_url redirect_uri with
-              | Some parts
-                when String.starts_with ~prefix:"127.0.0.1" parts.authority
-                     || String.starts_with ~prefix:"localhost" parts.authority ->
-                  let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
-                  Unix.set_close_on_exec sock;
-                  Unix.setsockopt sock Unix.SO_REUSEADDR true;
-                  Unix.bind sock
-                    (Unix.ADDR_INET (Unix.inet_addr_loopback, port));
-                  Unix.listen sock 4;
-                  listener := Some sock
-              | _ -> ());
-              clack_log "◇" (Mcp_remote.authorize_instructions plan.server.name);
-              Printf.printf "│  %s\n%!" url;
-              ignore
-                (match Platform.Open.argv url with
-                 | None -> -1
-                 | Some argv -> (
-                     try
-                       Platform.Process.create_process argv.(0) argv Unix.stdin
-                         Unix.stdout Unix.stderr
-                     with _ -> -1));
-              Ok ());
-          wait_callback =
-            (fun () ->
-              match !listener with
-              | None ->
-                  Error
-                    "OAuth callback listener is not available for this redirect_uri"
-              | Some sock -> (
-                  match Platform.Process.select [ sock ] [] [] 300.0 with
-                  | [], _, _ -> Error "OAuth authorization timed out"
-                  | _ ->
-                      let client, _ = Unix.accept ~cloexec:true sock in
-                      let buf = Bytes.create 8192 in
-                      let count = Unix.read client buf 0 (Bytes.length buf) in
-                      let request = Bytes.sub_string buf 0 count in
-                      let target =
-                        match String.split_on_char ' ' request with
-                        | _ :: target :: _ -> target
-                        | _ -> "/"
-                      in
-                      let html =
-                        "<!doctype html><html><body><p>Authorization complete. You can close this window.</p></body></html>"
-                      in
-                      let response =
-                        Printf.sprintf
-                          "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
-                          (String.length html) html
-                      in
-                      ignore
-                        (Unix.write client (Bytes.of_string response) 0
-                           (String.length response));
-                      Unix.close client;
-                      Ok
-                        (Mcp_remote.parse_callback ~state
-                           ~host:(Some "127.0.0.1")
-                           ("http://127.0.0.1" ^ target))));
-          exchange =
-            (fun discovery client ~code ~redirect_uri ~verifier ->
-              let endpoint =
-                match discovery.metadata with
-                | Some { token_endpoint = Some endpoint; _ } -> endpoint
-                | _ -> discovery.authorization_server ^ "/token"
-              in
-              let resource =
-                match
-                  Mcp_remote.select_resource ~configured:remote.url
-                    ~published:discovery.resource
-                with
-                | Ok resource -> Some resource
-                | Error _ -> None
-              in
-              let body =
-                Mcp_remote.token_request_body ~grant:"authorization_code"
-                  ~client ~redirect_uri:(Some redirect_uri) ~code:(Some code)
-                  ~verifier:(Some verifier) ~refresh_token:None
-                  ~scope:oauth.scope ~resource
-              in
-              match
-                http_json ~method_name:"POST" ~url:endpoint
-                  ~headers:
-                    (oauth_headers ~url:endpoint
-                       [ ("Content-Type", "application/x-www-form-urlencoded");
-                         ("Accept", "application/json") ])
-                  ~body
-              with
-              | Error _ as error -> error
-              | Ok response -> (
-                  match Json.parse response.body with
-                  | Ok json -> Mcp_remote.decode_tokens json
-                  | Error _ -> Error "OAuth token response was not JSON"));
-        }
-      in
-      let result =
-        Mcp_remote.run_authorize ~name:plan.server.name ~server_url:remote.url
-          ~method_id:plan.method_id ~scope:oauth.scope ~redirect_uri ~state
-          ~verifier
-          ~now_ms:(int_of_float (Unix.gettimeofday () *. 1000.))
-          steps
-      in
-      (match !listener with
-      | Some sock -> ( try Unix.close sock with _ -> ())
-      | None -> ());
-      Result.map (fun (r : Mcp_remote.authorize_result) -> r.credential) result)
-
-let pick_mcp_server choices =
-  List.iteri
-    (fun index (choice : Mcp_remote.auth_choice) ->
-      Printf.printf "│  %d. %s%s%s\n%!" (index + 1) choice.label
-        (if choice.connected then " (connected)" else "")
-        (match choice.hint with Some hint -> " (" ^ hint ^ ")" | None -> ""))
-    choices;
-  Printf.printf "│  Select MCP server: %!";
-  match read_line () with
-  | exception End_of_file -> Error "Cancelled"
-  | line -> (
-      match int_of_string_opt (String.trim line) with
-      | Some n when n >= 1 && n <= List.length choices ->
-          Ok (List.nth choices (n - 1)).label
-      | _ ->
-          let name = String.trim line in
-          if
-            List.exists
-              (fun (c : Mcp_remote.auth_choice) -> c.label = name)
-              choices
-          then Ok name
-          else Error "Cancelled")
-
-let mcp_auth_command args =
-  if has_help args then begin
-    print_string mcp_auth_help;
-    0
-  end
-  else if has_version args then print_version ()
-  else
-    match
-      parse_spec ~command:"opencode mcp auth" ~value_flags:[] ~bool_flags:[]
-        args
-    with
-    | Error message -> error_exit mcp_auth_help message
-    | Ok parsed -> (
-        require_positionals ~help:mcp_auth_help ~max:1 parsed;
-        let name =
-          match parsed.positionals with [] -> None | name :: _ -> Some name
-        in
-        let interactive = interactive_terminal () in
-        if name = None && not interactive then begin
-          Printf.printf "│\n■  %s\n" Mcp_remote.auth_pass_name;
-          clack_outro "Failed";
-          1
-        end
-        else begin
-          clack_intro Mcp_remote.auth_intro;
-          let ctx = load_context () in
-          let before = Credential.all ctx.credentials in
-          let registry = mcp_registry ctx in
-          let finish code =
-            let synced = sync_credentials ctx before in
-            close_context ctx;
-            match synced with
-            | Ok () -> code
-            | Error message ->
-                prerr_endline
-                  ("failed to save credential changes: " ^ message);
-                if code = 0 then 1 else code
-          in
-          let fail message =
-            clack_log "■" message;
-            clack_outro "Failed";
-            finish 1
-          in
-          let run_plan (plan : Mcp_wiring.auth_plan) =
-            (match plan.warning with
-            | Some warning -> clack_log "▲" warning
-            | None -> ());
-            let proceed =
-              match plan.confirm with
-              | None -> Ok true
-              | Some question ->
-                  Printf.printf "│  %s (y/N) %!" question;
-                  (match read_line () with
-                  | exception End_of_file -> Ok false
-                  | line ->
-                      let answer = String.lowercase_ascii (String.trim line) in
-                      Ok (answer = "y" || answer = "yes"))
-            in
-            match proceed with
-            | Error message -> fail message
-            | Ok false ->
-                clack_outro "Cancelled";
-                finish 0
-            | Ok true -> (
-                match
-                  Mcp_wiring.complete_auth registry plan
-                    ~authorize:(mcp_authorize ctx)
-                with
-                | Ok _ ->
-                    clack_outro "Done";
-                    finish 0
-                | Error message -> fail message)
-          in
-          match
-            Mcp_wiring.start_auth ~interactive registry name
-          with
-          | Error message -> fail message
-          | Ok (Mcp_wiring.Auth_no_servers message) ->
-              clack_log "▲" Mcp_remote.auth_no_servers;
-              clack_log "●"
-                (String.sub message
-                   (String.length Mcp_remote.auth_no_servers + 1)
-                   (String.length message
-                   - String.length Mcp_remote.auth_no_servers - 1));
-              clack_outro "Done";
-              finish 0
-          | Ok (Mcp_wiring.Auth_plan plan) -> run_plan plan
-          | Ok (Mcp_wiring.Auth_pick choices) -> (
-              match pick_mcp_server choices with
-              | Error _ ->
-                  clack_outro "Cancelled";
-                  finish 0
-              | Ok picked -> (
-                  match Mcp_wiring.plan_auth ~interactive registry picked with
-                  | Error message -> fail message
-                  | Ok plan -> run_plan plan))
-        end)
-
-let mcp_logout_command args =
-  if has_help args then begin
-    print_string mcp_logout_help;
-    0
-  end
-  else if has_version args then print_version ()
-  else
-    match
-      parse_spec ~command:"opencode mcp logout" ~value_flags:[]
-        ~bool_flags:[] args
-    with
-    | Error message -> error_exit mcp_logout_help message
-    | Ok parsed -> (
-        require_positionals ~help:mcp_logout_help ~max:1 parsed;
-        match parsed.positionals with
-        | [] -> error_exit mcp_logout_help "Missing required argument: name"
-        | name :: _ ->
-            let ctx = load_context () in
-            let before = Credential.all ctx.credentials in
-            let registry = mcp_registry ctx in
-            let result = Mcp_wiring.logout registry name in
-            let synced = sync_credentials ctx before in
-            close_context ctx;
-            (match (result, synced) with
-            | Ok _, Error message ->
-                prerr_endline
-                  ("failed to save credential changes: " ^ message);
-                1
-            | Ok message, Ok () ->
-                print_endline message;
-                0
-            | Error message, _ ->
-                raise
-                  (handler_fail message
-                     [ "at <anonymous> \
-                        (/$bunfs/root/chunk-c44mwh5r.js:2:1066)";
-                       "at cli.mcp.logout \
-                        (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-                       "at cli.mcp.logout (definition) \
-                        (/$bunfs/root/chunk-c44mwh5r.js:2:1303)" ])))
+let mcp_list_command args = mcp_lite_command mcp_list_help args
+let mcp_add_command args = mcp_lite_command mcp_add_help args
+let mcp_auth_command args = mcp_lite_command mcp_auth_help args
+let mcp_logout_command args = mcp_lite_command mcp_logout_help args
 
 let mcp_command args =
   parent_dispatch ~help:mcp_help ~command:"opencode mcp"
@@ -25832,7 +24990,7 @@ let plugin_add_command args =
                         1
                     | Some Plugin.Server_config -> (
                         let config_path =
-                          Mcp.resolve_config_path paths.config
+                          Lite_stub.Mcp.resolve_config_path paths.config
                         in
                         match write_plugin_config config_path package with
                         | Error message ->
@@ -25873,7 +25031,7 @@ let plugin_remove_command args =
             error_exit plugin_remove_help "Missing required argument: package"
         | package :: _ -> (
             let paths = Platform.Paths.current () in
-            let config_path = Mcp.resolve_config_path paths.config in
+            let config_path = Lite_stub.Mcp.resolve_config_path paths.config in
             match remove_plugin_config config_path package with
             | Error message ->
                 prerr_endline ("Error: " ^ message);

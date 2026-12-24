@@ -85,9 +85,6 @@ let auth_integrations ~entries ~credentials integrations =
     (List.map Connect.of_auth_login integrations)
   |> List.map Connect.to_auth_login
 
-(* MCP identity auth provider (mcp/oauth.ts identityProvider). *)
-let mcp_identity_provider = Mcp_wiring.identity_provider
-
 (* ---------- formatter feed (formatter.ts service) ---------- *)
 
 let formatter_of_config ~directory config =

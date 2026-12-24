@@ -3515,7 +3515,7 @@ type mcp_summary = {
   mcp_codemode : bool option;
 }
 
-(* tool/runtime.ts normalizedName, as Mcp.namespace computes it;
+(* tool/runtime.ts normalizedName, as the MCP namespace computes it;
    duplicated here because Mcp_skill already depends on this module. *)
 let mcp_namespace server =
   String.map

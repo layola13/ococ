@@ -34,7 +34,7 @@ type env = {
   interrupt_session : string -> unit;
   worktree : unit -> Worktree.service * Worktree.project;
   server_state : Server_gap.state;
-  mcp : unit -> Mcp_wiring.t;
+  mcp : unit -> Lite_stub.Mcp_wiring.t;
 }
 
 type outcome =
@@ -2518,7 +2518,7 @@ let machine env path input =
 (* ---------- MCP resources / events ---------- *)
 
 let mcp env path input =
-  let registry = env.mcp () in
+  let _registry = env.mcp () in
   let assert_leaf action resources save metadata =
     Permission.assert_leaf
       { Permission.action; resources; save; metadata }
@@ -2528,10 +2528,7 @@ let mcp env path input =
       let servers =
         match string_field input "server" with
         | Some server -> [ server ]
-        | None ->
-            List.map
-              (fun (state : Mcp_wiring.server_state) -> state.name)
-              registry.servers
+        | None -> []
       in
       match
         assert_leaf "opencode_list_mcp_resources" servers (Some servers) []
@@ -2540,42 +2537,13 @@ let mcp env path input =
       | Ok () -> (
           match string_field input "server" with
           | None ->
-              let catalog = Mcp_wiring.resource_catalog registry in
-              let catalog =
-                {
-                  Mcp_wiring.resources =
-                    List.filter
-                      (fun (resource : Mcp.resource) ->
-                        Tool_namespace.mcp_visible resource.uri)
-                      catalog.resources;
-                  templates =
-                    List.filter
-                      (fun (template : Mcp.resource_template) ->
-                        Tool_namespace.mcp_visible template.uri_template)
-                      catalog.templates;
-                }
-              in
-              output_only (Mcp_wiring.catalog_json catalog)
-          | Some server -> (
-              match Mcp_wiring.resources registry ~server with
-              | Error message -> fail message
-              | Ok catalog ->
-                  let catalog =
-                    {
-                      Mcp_wiring.resources =
-                        List.filter
-                          (fun (resource : Mcp.resource) ->
-                            Tool_namespace.mcp_visible resource.uri)
-                          catalog.resources;
-                      templates =
-                        List.filter
-                          (fun (template : Mcp.resource_template) ->
-                            Tool_namespace.mcp_visible
-                              template.uri_template)
-                          catalog.templates;
-                    }
-                  in
-                  output_only (Mcp_wiring.catalog_json catalog))))
+              output_only
+                (Json.Object
+                   [
+                     ("resources", Json.Array []);
+                     ("templates", Json.Array []);
+                   ])
+          | Some server -> fail (Tool_namespace.mcp_not_connected server)))
   | "opencode.read_mcp_resource" -> (
       let server = Option.value (string_field input "server") ~default:"" in
       let uri = Option.value (string_field input "uri") ~default:"" in
@@ -2609,100 +2577,7 @@ let mcp env path input =
               ]
           with
           | Error message -> fail message
-          | Ok () -> (
-              match Mcp_wiring.read_resource registry ~server ~uri with
-              | Error message ->
-                  fail
-                    (Printf.sprintf "Unable to read MCP resource %s:%s: %s"
-                       server uri message)
-              | Ok None -> fail (Tool_namespace.mcp_not_connected server)
-              | Ok (Some content) ->
-                  let json = Mcp_wiring.resource_content_json content in
-                  (* _meta is for MCP App hosts, not the model. *)
-                  let strip_meta json =
-                    match Json.find "contents" json with
-                    | Some (Json.Array parts) ->
-                        let parts =
-                          List.map
-                            (function
-                              | Json.Object fields ->
-                                  Json.Object
-                                    (List.remove_assoc "_meta" fields)
-                              | other -> other)
-                            parts
-                        in
-                        (match json with
-                        | Json.Object fields ->
-                            Json.Object
-                              (List.map
-                                 (fun (key, value) ->
-                                   if key = "contents" then
-                                     (key, Json.Array parts)
-                                   else (key, value))
-                                 fields)
-                        | other -> other)
-                    | _ -> json
-                  in
-                  let output = strip_meta json in
-                  (* Model content: text parts prefixed, media
-                     blobs as file parts, other blobs omitted.
-                     With no file part the runtime stringifies the
-                     output; with one, content is the parts. *)
-                  let parts =
-                    List.concat_map
-                      (function
-                        | Mcp.Resource_text { uri; text; _ } ->
-                            [
-                              Message.ToolText
-                                {
-                                  text =
-                                    Printf.sprintf "[Resource %s]\n%s" uri
-                                      text;
-                                };
-                            ]
-                        | Mcp.Resource_blob { uri; blob; mime_type; _ } -> (
-                            match mime_type with
-                            | Some mime
-                              when List.mem
-                                     (String.trim
-                                        (match String.index_opt mime ';' with
-                                         | Some i -> String.sub mime 0 i
-                                         | None -> mime))
-                                     [
-                                       "image/png";
-                                       "image/jpeg";
-                                       "image/gif";
-                                       "image/webp";
-                                       "application/pdf";
-                                     ] ->
-                                [
-                                  Message.ToolText
-                                    {
-                                      text =
-                                        Printf.sprintf "[Resource %s (%s)]"
-                                          uri mime;
-                                    };
-                                  Message.ToolFile
-                                    {
-                                      uri =
-                                        "data:" ^ mime ^ ";base64," ^ blob;
-                                      mime;
-                                      name = None;
-                                    };
-                                ]
-                            | _ -> []))
-                      content.contents
-                  in
-                  let has_file =
-                    List.exists
-                      (function Message.ToolFile _ -> true | _ -> false)
-                      parts
-                  in
-                  if has_file then begin
-                    Permission.pending_tool_content := Some parts;
-                    ok ~output:(message_of_json output) ""
-                  end
-                  else output_only output)))
+          | Ok () -> fail (Tool_namespace.mcp_not_connected server)))
   | "opencode.list_mcp_events" ->
       let server = Option.value (string_field input "server") ~default:"" in
       (match
@@ -2710,17 +2585,7 @@ let mcp env path input =
            []
        with
        | Error message -> fail message
-       | Ok () ->
-           (* The replica's MCP client does not carry the events
-              capability yet; an unconnected/unknown server gets
-              the original refusal, a connected one an empty
-              push list. *)
-           (match Mcp_wiring.find registry server with
-            | None -> fail (Tool_namespace.mcp_events_not_connected server)
-            | Some entry ->
-                if entry.Mcp_wiring.connection = None then
-                  fail (Tool_namespace.mcp_events_not_connected server)
-                else output_only (Json.Object [ ("events", Json.Array []) ])))
+       | Ok () -> fail (Tool_namespace.mcp_events_not_connected server))
   | _ -> fail ("Unknown MCP tool: " ^ path)
 
 (* ---------- dispatch ---------- *)

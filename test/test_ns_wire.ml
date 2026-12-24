@@ -171,7 +171,7 @@ let () =
       server_state = Server_gap.make_state ~directory:tmp ~project_id:"proj" ();
       mcp =
         (fun () ->
-          Mcp_wiring.of_config ~directory:tmp ~version:"test"
+          Lite_stub.Mcp_wiring.of_config ~directory:tmp ~version:"test"
             ~credentials:(Credential.create_store ()) Config.empty);
     }
   in
