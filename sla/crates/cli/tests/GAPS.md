@@ -746,3 +746,20 @@ unmodeled (POSTPARSE). Heap SA_HEAP_BYTES=
 2000000000 split two processes; single-process
 ~case1364 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S48 attachment path normalization deterministic
+subset (8 cases): ./note.txt, sub/../note.txt,
+../cwd/note.txt, ./pic.png, linkdir/../cwd/note.txt
+(linkdir->../home, physical .. after symlink) code0;
+note.txt/ and missing/../note.txt File not found,
+subdir/ Cannot attach directory code1. SLA
+cl_fs_resolve now walks components like Unix.stat
+(dot/dotdot/trailing-slash/intermediate symlink).
+Blk special (mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock real read,
+worktree real git, local attachment success turn,
+signal, poll timing, http real-socket/auth headers,
+unscripted real network, service spawn unmodeled
+(POSTPARSE). Heap SA_HEAP_BYTES=2000000000 split
+two processes; single-process ~case1364 segfault
+disclosed, no default-basis PASS claim.

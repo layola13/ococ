@@ -436,27 +436,108 @@ fn cl_fs_sparse_size(st: &ClState, path: Str) -> i64 {
     return n;
 }
 
-// AE12-S43: stat-style symlink resolution (relative
-// target against the link's dirname, absolute as-is,
-// 40-hop cap); empty string = missing / dangling /
-// loop, matching Unix.stat failure faces.
+// AE12-S43/S48: stat-style path resolution. Components
+// are walked like Unix.stat: empty and "." components
+// are skipped, ".." moves to the physical parent (so a
+// symlink intermediate is resolved before ".." applies),
+// a missing intermediate or a non-directory intermediate
+// fails, and a trailing slash requires a directory.
+// Symlink targets resolve relative to the link's dirname
+// (absolute as-is), 40-hop cap; empty string = missing /
+// dangling / loop / ENOTDIR, matching Unix.stat failures.
 fn cl_fs_resolve(st: &ClState, path: Str) -> Str {
-    let cur: Str = path;
+    let cur_path: Str = path;
     let hops: i64 = 0;
     while hops < 40 {
-        let i: i64 = cl_fs_find(st, cur);
-        if i < 0 { return cl_s(""); };
-        if st.fs[i].kind != 2 { return cur; };
-        let target: Str = st.fs[i].content;
-        if cl_starts_with(target, cl_s("/")) {
-            cur = target;
-        } else {
-            let dir: Str = cl_fs_dirname(cur);
-            if cl_eq(dir, cl_s("/")) {
-                cur = cl_cat(cl_s("/"), target);
-            } else {
-                cur = cl_cat3(dir, cl_s("/"), target);
+        let trailing: bool = cl_len(cur_path) > 1
+            && cl_byte(cur_path, cl_len(cur_path) - 1) == 47;
+        let parts: Vec<Str> = cl_split_char(cur_path, 47);
+        let cur: Str = cl_s("");
+        let restarted: bool = false;
+        let idx: i64 = 0;
+        while idx < parts.len() as i64 && !restarted {
+            let comp: Str = parts[idx];
+            if cl_len(comp) == 0 || cl_eq(comp, cl_s(".")) {
+                idx = idx + 1;
+                continue;
             };
+            if cl_eq(comp, cl_s("..")) {
+                if cl_len(cur) > 0 {
+                    let parent: Str = cl_fs_dirname(cur);
+                    cur = if cl_eq(parent, cl_s("/")) {
+                        cl_s("")
+                    } else { parent };
+                };
+                idx = idx + 1;
+                continue;
+            };
+            let cand: Str = if cl_len(cur) == 0 {
+                cl_cat(cl_s("/"), comp)
+            } else {
+                cl_cat3(cur, cl_s("/"), comp)
+            };
+            let i: i64 = cl_fs_find(st, cand);
+            if i < 0 {
+                // Virtual fs may seed an absolute special
+                // (/dev/null, /dev/zero) without its parent
+                // directory entries; a candidate with seeded
+                // descendants is an implicit directory.
+                let prefix: Str = cl_cat(cand, cl_s("/"));
+                let has_child: bool = false;
+                let k: i64 = 0;
+                while k < st.fs.len() as i64 {
+                    if cl_starts_with(st.fs[k].path, prefix) {
+                        has_child = true;
+                    };
+                    k = k + 1;
+                }
+                if !has_child { return cl_s(""); };
+                cur = cand;
+                idx = idx + 1;
+                continue;
+            };
+            if st.fs[i].kind == 2 {
+                let target: Str = st.fs[i].content;
+                let base: Str = if cl_starts_with(target, cl_s("/")) {
+                    target
+                } else {
+                    let dir: Str = cl_fs_dirname(cand);
+                    if cl_eq(dir, cl_s("/")) {
+                        cl_cat(cl_s("/"), target)
+                    } else {
+                        cl_cat3(dir, cl_s("/"), target)
+                    }
+                };
+                let rest: Str = cl_s("");
+                let j: i64 = idx + 1;
+                while j < parts.len() as i64 {
+                    if cl_len(parts[j]) > 0 {
+                        rest = if cl_len(rest) == 0 {
+                            parts[j]
+                        } else {
+                            cl_cat3(rest, cl_s("/"), parts[j])
+                        };
+                    };
+                    j = j + 1;
+                }
+                cur_path = if cl_len(rest) > 0 {
+                    cl_cat3(base, cl_s("/"), rest)
+                } else if trailing {
+                    cl_cat(base, cl_s("/"))
+                } else { base };
+                restarted = true;
+                continue;
+            };
+            if st.fs[i].kind != 1
+                && (idx + 1 < parts.len() as i64 || trailing) {
+                return cl_s("");
+            };
+            cur = cand;
+            idx = idx + 1;
+        }
+        if !restarted {
+            if cl_len(cur) == 0 { return cl_s("/"); };
+            return cur;
         };
         hops = hops + 1;
     }

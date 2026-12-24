@@ -8140,3 +8140,30 @@ process segfaults case ~1364 (arena offset crosses
 2^31, 2100000000 same point), oracle 1-line
 discovery-probe clog ordering flake known; no
 default-basis PASS claim.
+
+AE12-S48 attachment path normalization deterministic
+subset (8 new cases, 1422 total): run-remote-file-
+dot/dotdot/parent/dot-png/linkdir-dotdot code0
+payloads (physical .. resolution after intermediate
+symlink linkdir->../home), trailing-file and
+missing-dotdot File not found, trailing-dir Cannot
+attach directory code1. SLA cl_fs_resolve rewritten
+component-wise like Unix.stat (empty/dot skipped,
+dotdot physical parent, missing/non-dir intermediate
+fails, trailing slash requires directory, symlink
+restart with remaining components, 40-hop cap).
+Disclosed: blk special (mknod EPERM in this
+container, no /dev/loop), exact-boundary 10485760
+success, non-root unreadable, fifo/sock real
+read/connect, worktree real git success, local
+attachment success turn, signal interrupt, poll real
+timing/backoff, http real-socket health,
+unscripted real-network payloads, auth
+headers/password env on the wire, service spawn
+(POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000 split
+two processes (S42b ratified caliber); single
+process segfaults case ~1364 (arena offset crosses
+2^31, 2100000000 same point), oracle 1-line
+discovery-probe clog ordering flake known; no
+default-basis PASS claim.
