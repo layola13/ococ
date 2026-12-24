@@ -1429,6 +1429,11 @@ let dialog_key_of_event (event : Notty.Unescape.event) : Tui_dialog.key =
   else if is_ctrl 'c' event then Tui_dialog.Ctrl_c
   else if is_ctrl 'r' event then Tui_dialog.Ctrl_r
   else if is_ctrl 'd' event then Tui_dialog.Ctrl_d
+  else if is_ctrl 'a' event then Tui_dialog.Ctrl_a
+  else if is_ctrl 'e' event then Tui_dialog.Ctrl_e
+  else if is_ctrl 'u' event then Tui_dialog.Ctrl_u
+  else if is_ctrl 'w' event then Tui_dialog.Ctrl_w
+  else if is_ctrl 'k' event then Tui_dialog.Ctrl_k
   else
     match event with
     | `Key (`Tab, _) -> Tui_dialog.Tab
@@ -1442,6 +1447,7 @@ let dialog_key_of_event (event : Notty.Unescape.event) : Tui_dialog.key =
     | `Key (`Home, _) -> Tui_dialog.Home
     | `Key (`End, _) -> Tui_dialog.End
     | `Key (`Backspace, _) -> Tui_dialog.Backspace
+    | `Key (`Delete, _) -> Tui_dialog.Delete
     | _ -> (
         match text_of_event event with
         | Some text -> Tui_dialog.Char text

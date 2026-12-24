@@ -708,8 +708,12 @@ type dialog_option = {
 let dialog_option ?description ?category ?(disabled = false) title =
   { title; description; category; disabled }
 
-(* Returns selected index, None on esc/cancel. *)
-let dialog_select ~title ?placeholder ?current options =
+(* Returns (selected index, filter text): the filter the user
+   typed comes back so a toggle/reopen loop can keep the
+   search and the selection (dialog_select_full); the plain
+   dialog_select drops it. [filter] presets the search box,
+   [current] the initially selected option index. *)
+let dialog_select_full ~title ?placeholder ?current ?filter options =
   let fields =
     [
       ("kind", Json.String "select");
@@ -734,14 +738,27 @@ let dialog_select ~title ?placeholder ?current options =
     @ (match placeholder with
        | Some p -> [ ("placeholder", Json.String p) ]
        | None -> [])
-    @
-    match current with
-    | Some i -> [ ("currentIndex", Json.Number (string_of_int i)) ]
-    | None -> []
+    @ (match current with
+       | Some i -> [ ("currentIndex", Json.Number (string_of_int i)) ]
+       | None -> [])
+    @ (match filter with
+       | Some text -> [ ("filter", Json.String text) ]
+       | None -> [])
+    @ [ ("returnFilter", Json.Bool true) ]
   in
   match dialog_request fields with
-  | Json.Number n -> int_of_string_opt n
-  | _ -> None
+  | Json.Number n -> (int_of_string_opt n, Option.value filter ~default:"")
+  | Json.Object fields ->
+      ( (match List.assoc_opt "index" fields with
+         | Some (Json.Number n) -> int_of_string_opt n
+         | _ -> None),
+        Option.value (string_field "filter" (Json.Object fields))
+          ~default:"" )
+  | _ -> (None, Option.value filter ~default:"")
+
+(* Returns selected index, None on esc/cancel. *)
+let dialog_select ~title ?placeholder ?current ?filter options =
+  fst (dialog_select_full ~title ?placeholder ?current ?filter options)
 
 (* Returns entered text, None on esc/cancel. *)
 let dialog_prompt ~title ?description ?placeholder ?value
@@ -764,9 +781,17 @@ let dialog_prompt ~title ?description ?placeholder ?value
   | Json.String s -> Some s
   | _ -> None
 
-let dialog_confirm ~title ?message ?confirm_label ?cancel_label () =
+(* Confirm defaults to Cancel (danger): Enter must never
+   destroy by reflex. Pass ~danger:false only for a benign
+   proceed/cancel choice where Confirm is the safe default. *)
+let dialog_confirm ~title ?message ?confirm_label ?cancel_label
+    ?(danger = true) () =
   let fields =
-    [ ("kind", Json.String "confirm"); ("title", Json.String title) ]
+    [
+      ("kind", Json.String "confirm");
+      ("title", Json.String title);
+      ("danger", Json.Bool danger);
+    ]
     @ (match message with
        | Some m -> [ ("message", Json.String m) ]
        | None -> [])
@@ -789,6 +814,22 @@ let dialog_alert ~title ?message () =
     | None -> []
   in
   ignore (dialog_request fields)
+
+(* Fire-and-forget success/info toast: shown by the host
+   when the command settles, instead of a blocking alert
+   for a short success message. *)
+let dialog_toast ?title ?(variant = "success") message =
+  emit
+    (Json.Object
+       ([
+          ("type", Json.String "toast");
+          ("message", Json.String message);
+          ("variant", Json.String variant);
+        ]
+        @
+        match title with
+        | Some title -> [ ("title", Json.String title) ]
+        | None -> []))
 
 type tui_plugin = {
   id : string;
@@ -902,7 +943,13 @@ let serve_tui (plugin : tui_plugin) =
                             ("slotTexts", slot_texts_json);
                           ])
                  | Some command -> (
-                     match command.run input with
+                     match
+                       (try command.run input
+                        with exn ->
+                          Error
+                            ("plugin command failed: "
+                             ^ Printexc.to_string exn))
+                     with
                      | Ok toasts ->
                          emit
                            (Json.Object

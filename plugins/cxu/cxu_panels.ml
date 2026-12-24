@@ -10,16 +10,53 @@ open Plugin_sdk
 let opt ?description ?category title =
   dialog_option ?description ?category title
 
+(* Panel copy i18n (r33a): existing cxu locale-pack keys via
+   Cxu_lang_common.t; a missing key returns the key itself,
+   so fall back to the English source string. Strings with
+   no pack key stay English (listed in the round report). *)
+let tr key fallback =
+  let text = Cxu_lang_common.t key in
+  if text = key then fallback else text
+
+let trv key values fallback =
+  let text = Cxu_lang_common.t ~values key in
+  if text = key then fallback else text
+
+let back_label () = tr "settings.back" "Back"
+let actions_category () = tr "settings.members.actions" "Actions"
+
 (* Errors must be visible in-panel: returning Error here was
    swallowed by every [|> ignore] call site, making failures
    look like success. Alert and settle Ok. *)
+(* short success = toast (non-blocking), long output
+   (diff/history/stats/list) = scrollable alert, errors
+   always alert *)
 let show_result title = function
   | Ok lines ->
-      dialog_alert ~title ~message:(String.concat "\n" lines) ();
+      let message = String.concat "\n" lines in
+      if List.length lines <= 2 && String.length message <= 160
+      then dialog_toast ~title message
+      else dialog_alert ~title ~message ();
       Ok []
   | Error message ->
       dialog_alert ~title:(title ^ " failed") ~message ();
       Ok []
+
+(* panel exec is argv-shaped everywhere: values with spaces
+   (names, paths, models, keys) must never be word-split.
+   Cxu_common has a real exec_args; the other commons take a
+   single input string, so their adapters join argv where
+   every argument is a single token by construction (theme
+   id/mode, lang code, git branch/flag) or the whole tail is
+   one path. Explorer open reads directly instead. *)
+let git_exec_args name args =
+  Cxu_git_common.exec name (String.concat " " args)
+
+let theme_exec_args name args =
+  Cxu_theme_common.exec name (String.concat " " args)
+
+let lang_exec_args name args =
+  Cxu_lang_common.exec name (String.concat " " args)
 
 let prompt_required ~title ?description ?placeholder ?value
     ?(secret = false) () =
@@ -188,56 +225,745 @@ let provider_fields =
   @ Cxu_common.provider_bool_fields
   @ Cxu_common.provider_list_fields
 
+(* ---------- Add relay: quick create / advanced wizard ----------
+   Original (SettingsDrawer new-channel dialogs): a chooser,
+   Quick create (connection form, models auto-fetched), and
+   Advanced setup in three steps -- 1 Connection (vendor
+   directory + instance name/base URL/API key/protocol, Next
+   fetches models and only advances on success), 2 Advanced
+   (group name/ratio/priority/weight/model mapping/status
+   mapping/remark), 3 Review (service provider, channel name,
+   base URL, group, fetched model count, protocol) then
+   Create relay. Esc goes back one step and every entered
+   value is kept in the draft. The vendor directory is the
+   configured providers merged into one list (cxu relays
+   merge into the existing provider; opencode-config
+   providers preset name/base/protocol) plus Custom manual
+   entry, until a template exec exists to source it from. *)
+
+type add_draft = {
+  mutable target_pid : string option;
+  mutable service_name : string;
+  mutable name : string;
+  mutable base_url : string;
+  mutable api_key : string;
+  mutable protocol : string;
+  mutable group_name : string;
+  mutable ratio : string;
+  mutable priority : string;
+  mutable weight : string;
+  mutable model_mapping : string;
+  mutable status_mapping : string;
+  mutable remark : string;
+  mutable models : string list;
+}
+
+let new_draft () =
+  {
+    target_pid = None;
+    service_name = "";
+    name = "";
+    base_url = "";
+    api_key = "";
+    protocol = "openai-response";
+    group_name = "default";
+    ratio = "1";
+    priority = "1";
+    weight = "0";
+    model_mapping = "";
+    status_mapping = "";
+    remark = "";
+    models = [];
+  }
+
+type vendor = {
+  vendor_label : string;
+  vendor_category : string;
+  vendor_description : string;
+  vendor_target : string option;
+  vendor_service : string;
+  vendor_name : string;
+  vendor_base_url : string;
+  vendor_api_key : string;
+  vendor_protocol : string;
+}
+
+let protocol_of_npm = function
+  | "@ai-sdk/openai" -> "openai-response"
+  | "@ai-sdk/anthropic" -> "anthropic"
+  | "@ai-sdk/google" -> "gemini"
+  | _ -> "openai"
+
+let vendor_directory () =
+  let store = Cxu_common.load_store () in
+  let cxu_vendors =
+    List.map
+      (fun provider ->
+        let pid = Cxu_common.provider_id provider in
+        let service =
+          match Cxu_common.get "serviceProvider" provider with
+          | Some service ->
+              Cxu_common.get_string_default "name" pid service
+          | None -> pid
+        in
+        let protocol =
+          match Cxu_common.groups_of provider with
+          | group :: _ ->
+              Cxu_common.get_string_default "responseProtocol"
+                "openai-response" group
+          | [] -> "openai-response"
+        in
+        {
+          vendor_label = service;
+          vendor_category = "Configured relays (merge)";
+          vendor_description =
+            pid ^ " · "
+            ^ Cxu_common.get_string_default "baseUrl" "" provider;
+          vendor_target = Some pid;
+          vendor_service = service;
+          vendor_name =
+            Cxu_common.get_string_default "name" pid provider;
+          vendor_base_url =
+            Cxu_common.get_string_default "baseUrl" "" provider;
+          vendor_api_key =
+            Cxu_common.get_string_default "apiKey" "" provider;
+          vendor_protocol = protocol;
+        })
+      (Cxu_common.active_providers store)
+  in
+  let config_vendors =
+    let path = Cxu_common.opencode_config_path () in
+    let providers =
+      if Sys.file_exists path then
+        match Json.parse (Cxu_common.read_file path) with
+        | Ok json -> (
+            match Cxu_common.get "provider" json with
+            | Some (Json.Object fields) -> fields
+            | _ -> [])
+        | Error _ -> []
+      else []
+    in
+    List.filter_map
+      (fun (id, entry) ->
+        if
+          String.length id >= 4 && String.sub id 0 4 = "cxu-"
+        then None
+        else
+          let options =
+            Option.value (Cxu_common.get "options" entry)
+              ~default:Json.Null
+          in
+          let base_url =
+            match Cxu_common.get_string "baseURL" options with
+            | Some url -> url
+            | None ->
+                Cxu_common.get_string_default "baseUrl" "" options
+          in
+          let label =
+            Cxu_common.get_string_default "name" id entry
+          in
+          Some
+            {
+              vendor_label = label;
+              vendor_category = "Configured in opencode";
+              vendor_description =
+                id ^ if base_url = "" then "" else " · " ^ base_url;
+              vendor_target = None;
+              vendor_service = label;
+              vendor_name = label;
+              vendor_base_url = base_url;
+              vendor_api_key = "";
+              vendor_protocol =
+                protocol_of_npm
+                  (Cxu_common.get_string_default "npm" "" entry);
+            })
+      providers
+  in
+  cxu_vendors @ config_vendors
+  @ [
+      {
+        vendor_label = tr "settings.relay.customProvider" "Custom provider";
+        vendor_category = "Manual";
+        vendor_description = "Enter service provider by hand";
+        vendor_target = None;
+        vendor_service = "";
+        vendor_name = "";
+        vendor_base_url = "";
+        vendor_api_key = "";
+        vendor_protocol = "openai-response";
+      };
+    ]
+
+let apply_vendor draft vendor =
+  draft.target_pid <- vendor.vendor_target;
+  draft.service_name <- vendor.vendor_service;
+  draft.name <- vendor.vendor_name;
+  draft.base_url <- vendor.vendor_base_url;
+  draft.api_key <- vendor.vendor_api_key;
+  draft.protocol <- vendor.vendor_protocol;
+  draft.models <- []
+
+(* one wizard field row: label, current display, edit action
+   returning the new value (None = Esc, keep old) *)
+type wizard_field = {
+  field_label : string;
+  field_display : string;
+  field_edit : unit -> string option;
+}
+
+let prompt_field ~title ?description ?placeholder ?(secret = false)
+    value =
+  dialog_prompt ~title ?description ?placeholder ~secret
+    ~value:(if secret then "" else value) ()
+
+let protocol_field draft =
+  {
+    field_label = "Response protocol";
+    field_display = draft.protocol;
+    field_edit =
+      (fun () ->
+        let current =
+          let rec go i = function
+            | [] -> None
+            | p :: _ when p = draft.protocol -> Some i
+            | _ :: rest -> go (i + 1) rest
+          in
+          go 0 Cxu_common.protocols
+        in
+        match
+          dialog_select ~title:"Response protocol" ?current
+            (List.map
+               (fun p ->
+                 opt
+                   ~description:
+                     (match p with
+                      | "openai-response" -> "OpenAI Responses"
+                      | "openai" -> "OpenAI Chat Completions"
+                      | "anthropic" -> "Anthropic Messages"
+                      | _ -> "Gemini Native")
+                   p)
+               Cxu_common.protocols)
+        with
+        | Some i -> Some (List.nth Cxu_common.protocols i)
+        | None -> None);
+  }
+
+(* field-list step: returns `Next / `Back (Esc or Back row);
+   edits write through [apply] immediately so Esc at any
+   point keeps every entered value *)
+(* display translation for wizard field labels; the label
+   itself stays the English apply key *)
+let field_label_text = function
+  | "Instance name" -> tr "settings.relay.instanceName" "Instance name"
+  | "Service provider" ->
+      tr "settings.relay.serviceProvider" "Service provider"
+  | "Base URL" -> tr "settings.relay.baseUrl" "Base URL"
+  | "API key" -> tr "settings.relay.apiKey" "API Key"
+  | "Response protocol" ->
+      tr "settings.relay.responseProtocol" "Response protocol"
+  | "Group name" -> tr "settings.relay.groupName" "Group Name / ID"
+  | "Group ratio" -> tr "settings.relay.groupRatio" "Group Ratio"
+  | "Priority" -> tr "settings.relay.priority" "Priority"
+  | "Weight" -> tr "settings.relay.weight" "Weight"
+  | "Model mapping" ->
+      tr "settings.relay.groupModelMapping" "Model mapping"
+  | "Status-code mapping" ->
+      tr "settings.relay.groupStatusCodeMapping"
+        "Status-code mapping"
+  | "Remark" -> tr "settings.relay.remark" "Remark"
+  | "Channel name" -> tr "settings.relay.channelName" "Channel name"
+  | "Models" -> tr "settings.relay.models" "Models"
+  | other -> other
+
+let wizard_step ~title ~fields ~next_label ~apply =
+  let rec loop () =
+    let options =
+      List.map
+        (fun field ->
+          opt ~category:"Fields"
+            ~description:
+              (if field.field_display = "" then "(empty)"
+               else field.field_display)
+            (field_label_text field.field_label))
+        fields
+      @ [
+          opt ~category:(actions_category ()) next_label;
+          opt ~category:(actions_category ()) (back_label ());
+        ]
+    in
+    match dialog_select ~title options with
+    | None -> `Back
+    | Some i when i < List.length fields ->
+        let field = List.nth fields i in
+        (match field.field_edit () with
+         | Some value -> apply field.field_label value
+         | None -> ());
+        loop ()
+    | Some i when i = List.length fields -> `Next
+    | Some _ -> `Back
+  in
+  loop ()
+
+let valid_base_url url =
+  String.length url > 7
+  && (String.sub url 0 7 = "http://"
+      || (String.length url > 8
+          && String.sub url 0 8 = "https://"))
+
+let wizard_alert title message =
+  dialog_alert ~title ~message ()
+
+(* step 1 gate: name + base URL + API key required, then the
+   upstream model fetch must succeed before step 2 (the
+   original advanceAdvancedChannel); failure stays on
+   step 1 with the draft intact *)
+let fetch_gate draft =
+  if String.trim draft.name = "" then
+    Error "Enter a channel name before creating or saving."
+  else if not (valid_base_url (String.trim draft.base_url)) then
+    Error "Enter Base URL before fetching models"
+  else if String.trim draft.api_key = "" then
+    Error "Enter API Key before fetching models"
+  else
+    let provider =
+      Cxu_common.default_provider ~name:draft.name
+        ~provider_name:draft.service_name
+        ~base_url:(String.trim draft.base_url)
+        ~api_key:(String.trim draft.api_key)
+        ~protocol:draft.protocol
+    in
+    let group =
+      Cxu_common.default_group ~name:draft.group_name
+        ~protocol:draft.protocol
+        ~keys:[ String.trim draft.api_key ]
+    in
+    match Cxu_common.fetch_models provider group with
+    | Ok models when models <> [] ->
+        draft.models <- models;
+        Ok ()
+    | Ok _ -> Error "The upstream returned no models."
+    | Error message -> Error ("Failed to fetch models: " ^ message)
+
+let valid_mapping text =
+  String.trim text = ""
+  || List.for_all
+       (fun pair ->
+         match String.split_on_char ':' (String.trim pair) with
+         | [ from_; to_ ] ->
+             String.trim from_ <> "" && String.trim to_ <> ""
+         | _ -> false)
+       (String.split_on_char ',' text)
+
+let valid_status_mapping text =
+  String.trim text = ""
+  || List.for_all
+       (fun pair ->
+         match String.split_on_char ':' (String.trim pair) with
+         | [ from_; to_ ] ->
+             int_of_string_opt (String.trim from_) <> None
+             && int_of_string_opt (String.trim to_) <> None
+         | _ -> false)
+       (String.split_on_char ',' text)
+
+let advanced_settings_error draft =
+  let number text = float_of_string_opt (String.trim text) in
+  if String.trim draft.group_name = "" then
+    Some "Group name must not be empty"
+  else
+    match number draft.ratio with
+    | None -> Some "Group ratio must be a number >= 0"
+    | Some ratio when ratio < 0.0 ->
+        Some "Group ratio must be a number >= 0"
+    | Some _ -> (
+        match number draft.priority with
+        | Some p when p >= 0.0 && p = Float.floor p -> (
+            match number draft.weight with
+            | Some w when w >= 0.0 && w = Float.floor w ->
+                if not (valid_mapping draft.model_mapping) then
+                  Some
+                    "Model mapping must be from:to pairs separated                      by commas"
+                else if not (valid_status_mapping draft.status_mapping)
+                then
+                  Some
+                    "Status-code mapping must be code:code pairs                      separated by commas"
+                else None
+            | _ -> Some "Weight must be an integer >= 0")
+        | _ -> Some "Priority must be an integer >= 0")
+
+(* create from the review step: merge into the configured
+   provider when one was picked, else a new provider whose
+   first group carries the wizard parameters and the fetched
+   models (channelMode advanced, as the original) *)
+let create_advanced draft =
+  let group_name = String.trim draft.group_name in
+  let assignments =
+    [
+      "groupRatio=" ^ String.trim draft.ratio;
+      "priority=" ^ String.trim draft.priority;
+      "weight=" ^ String.trim draft.weight;
+      "responseProtocol=" ^ draft.protocol;
+    ]
+    @ (if String.trim draft.model_mapping = "" then []
+       else [ "modelMapping=" ^ String.trim draft.model_mapping ])
+    @ (if String.trim draft.status_mapping = "" then []
+       else
+         [ "statusCodeMapping=" ^ String.trim draft.status_mapping ])
+    @
+    if String.trim draft.remark = "" then []
+    else [ "remark=" ^ String.trim draft.remark ]
+  in
+  let set_models_keys pid gid =
+    let store = Cxu_common.load_store () in
+    match Cxu_common.find_provider store pid with
+    | None -> Error ("no such provider: " ^ pid)
+    | Some provider -> (
+        match Cxu_common.find_group provider gid with
+        | None -> Error ("no such group: " ^ gid)
+        | Some group ->
+            let group =
+              group
+              |> Cxu_common.set_field "models"
+                   (Cxu_common.strings_json draft.models)
+              |> Cxu_common.set_field "keys"
+                   (Cxu_common.strings_json
+                      [ String.trim draft.api_key ])
+            in
+            let provider =
+              Cxu_common.replace_group provider group
+            in
+            Cxu_common.save_store
+              (Cxu_common.replace_provider store provider);
+            Ok ())
+  in
+  let finish pid gid =
+    match
+      Cxu_common.exec_args "cxu-group-set" (pid :: gid :: assignments)
+    with
+    | Error _ as error -> error
+    | Ok _ -> (
+        match set_models_keys pid gid with
+        | Error _ as error -> error
+        | Ok () -> (
+            match Cxu_common.exec_args "cxu-sync" [] with
+            | Error _ as error -> error
+            | Ok lines ->
+                Ok
+                  (Printf.sprintf
+                     "cxu: created %s / %s (%d models, ratio %s,                      priority %s, weight %s)"
+                     pid gid
+                     (List.length draft.models)
+                     (String.trim draft.ratio)
+                     (String.trim draft.priority)
+                     (String.trim draft.weight)
+                   :: lines)))
+  in
+  match draft.target_pid with
+  | Some pid -> (
+      let store = Cxu_common.load_store () in
+      match Cxu_common.find_provider store pid with
+      | None -> Error ("no such provider: " ^ pid)
+      | Some provider
+        when Cxu_common.find_group provider group_name <> None ->
+          Error ("group already exists: " ^ group_name)
+      | Some _ -> (
+          match
+            Cxu_common.exec_args "cxu-group-add" [ pid; group_name ]
+          with
+          | Error _ as error -> error
+          | Ok _ -> (
+              match
+                Cxu_common.exec_args "cxu-set"
+                  [
+                    pid;
+                    "baseUrl=" ^ String.trim draft.base_url;
+                    "apiKey=" ^ String.trim draft.api_key;
+                  ]
+              with
+              | Error _ as error -> error
+              | Ok _ ->
+                  finish pid
+                    (Cxu_common.slug group_name))))
+  | None -> (
+      let store = Cxu_common.load_store () in
+      if Cxu_common.find_provider store draft.name <> None then
+        Error ("provider already exists: " ^ draft.name)
+      else
+        let provider =
+          Cxu_common.default_provider ~name:draft.name
+            ~provider_name:
+              (if String.trim draft.service_name = "" then
+                 draft.name
+               else draft.service_name)
+            ~base_url:(String.trim draft.base_url)
+            ~api_key:(String.trim draft.api_key)
+            ~protocol:draft.protocol
+        in
+        let group =
+          Cxu_common.default_group ~name:group_name
+            ~protocol:draft.protocol
+            ~keys:[ String.trim draft.api_key ]
+          |> Cxu_common.set_field "models"
+               (Cxu_common.strings_json draft.models)
+        in
+        let provider =
+          provider
+          |> Cxu_common.set_field "groups" (Json.Array [ group ])
+          |> Cxu_common.set_field "nativeModels"
+               (Cxu_common.strings_json draft.models)
+          |> Cxu_common.set_field "defaultModel"
+               (Json.String
+                  (match draft.models with
+                   | first :: _ -> first
+                   | [] -> ""))
+        in
+        Cxu_common.save_store
+          (Cxu_common.with_providers store
+             (Cxu_common.providers_of store @ [ provider ]));
+        finish
+          (Cxu_common.provider_id provider)
+          (Cxu_common.group_id group))
+
+let connection_fields draft =
+  [
+    {
+      field_label = "Instance name";
+      field_display = draft.name;
+      field_edit =
+        (fun () ->
+          prompt_field ~title:"Instance name"
+            ~description:
+              (match draft.target_pid with
+               | Some pid -> "Merging into configured relay " ^ pid
+               | None -> "Provider instance name")
+            ~placeholder:"myrelay" draft.name);
+    };
+    {
+      field_label = "Service provider";
+      field_display = draft.service_name;
+      field_edit =
+        (fun () ->
+          prompt_field ~title:"Service provider"
+            ~placeholder:"Custom provider" draft.service_name);
+    };
+    {
+      field_label = "Base URL";
+      field_display = draft.base_url;
+      field_edit =
+        (fun () ->
+          prompt_field ~title:"Base URL"
+            ~placeholder:"https://relay.example/v1" draft.base_url);
+    };
+    {
+      field_label = "API key";
+      field_display =
+        (if draft.api_key = "" then ""
+         else Cxu_common.mask_key draft.api_key);
+      field_edit =
+        (fun () ->
+          prompt_field ~title:"API key" ~secret:true
+            ~description:
+              "Stored in ~/.config/opencode/cxu.json (0600),                shown masked only. Empty submit keeps the                current key."
+            ~placeholder:"sk-..." draft.api_key
+          |> Option.map (fun entered ->
+                 if String.trim entered = "" then draft.api_key
+                 else String.trim entered));
+    };
+    protocol_field draft;
+  ]
+
+let apply_connection draft label value =
+  (match label with
+   | "Instance name" -> draft.name <- String.trim value
+   | "Service provider" -> draft.service_name <- String.trim value
+   | "Base URL" -> draft.base_url <- String.trim value
+   | "API key" -> draft.api_key <- value
+   | "Response protocol" -> draft.protocol <- value
+   | _ -> ());
+  (* connection changed: fetched models no longer prove the
+     gate, Next fetches again *)
+  draft.models <- []
+
+let group_fields_wizard draft =
+  let text_field label value placeholder =
+    {
+      field_label = label;
+      field_display = value;
+      field_edit =
+        (fun () ->
+          prompt_field ~title:label ~placeholder value);
+    }
+  in
+  [
+    text_field "Group name" draft.group_name "default";
+    text_field "Group ratio" draft.ratio "1";
+    text_field "Priority" draft.priority "1";
+    text_field "Weight" draft.weight "0";
+    text_field "Model mapping" draft.model_mapping
+      "from:to, from2:to2 (optional)";
+    text_field "Status-code mapping" draft.status_mapping
+      "429:503 (optional)";
+    text_field "Remark" draft.remark "optional";
+  ]
+
+let apply_group draft label value =
+  match label with
+  | "Group name" -> draft.group_name <- String.trim value
+  | "Group ratio" -> draft.ratio <- String.trim value
+  | "Priority" -> draft.priority <- String.trim value
+  | "Weight" -> draft.weight <- String.trim value
+  | "Model mapping" -> draft.model_mapping <- String.trim value
+  | "Status-code mapping" ->
+      draft.status_mapping <- String.trim value
+  | "Remark" -> draft.remark <- String.trim value
+  | _ -> ()
+
+let advanced_wizard draft =
+  let rec vendor_step () =
+    let vendors = vendor_directory () in
+    match
+      dialog_select ~title:(tr "settings.relay.advancedCreate" "Advanced setup" ^ " · " ^ tr "settings.relay.vendorDirectory" "Service providers")
+        ~placeholder:(tr "settings.relay.vendorSearch" "Search providers")
+        (List.map
+           (fun vendor ->
+             opt ~category:vendor.vendor_category
+               ~description:vendor.vendor_description
+               vendor.vendor_label)
+           vendors
+        @ [ opt ~category:(actions_category ()) (back_label ()) ])
+    with
+    | None -> Ok []
+    | Some i when i < List.length vendors ->
+        apply_vendor draft (List.nth vendors i);
+        connection_step ()
+    | Some _ -> Ok []
+  and connection_step () =
+    match
+      wizard_step
+        ~title:(trv "settings.relay.advancedWizardTitle" [ ("step", "1") ] "Advanced relay setup · Step 1" ^ " · " ^ tr "settings.relay.advancedStep1" "Connection")
+        ~fields:(connection_fields draft) ~next_label:(tr "settings.relay.next" "Next")
+        ~apply:(apply_connection draft)
+    with
+    | `Back -> vendor_step ()
+    | `Next -> (
+        match fetch_gate draft with
+        | Error message ->
+            wizard_alert "Advanced relay setup" message;
+            connection_step ()
+        | Ok () -> group_step ())
+  and group_step () =
+    match
+      wizard_step ~title:(trv "settings.relay.advancedWizardTitle" [ ("step", "2") ] "Advanced relay setup · Step 2" ^ " · " ^ tr "settings.relay.advancedStep2" "Advanced")
+        ~fields:(group_fields_wizard draft) ~next_label:(tr "settings.relay.next" "Next")
+        ~apply:(apply_group draft)
+    with
+    | `Back -> connection_step ()
+    | `Next -> (
+        match advanced_settings_error draft with
+        | Some message ->
+            wizard_alert "Advanced relay setup" message;
+            group_step ()
+        | None -> review_step ())
+  and review_step () =
+    let rows =
+      [
+        ("Service provider", draft.service_name);
+        ("Channel name", draft.name);
+        ("Base URL", draft.base_url);
+        ("Group name", draft.group_name);
+        ( "Models",
+          trv "settings.relay.fetchModelsSuccess"
+            [ ("count", string_of_int (List.length draft.models)) ]
+            (Printf.sprintf "Fetched %d models"
+               (List.length draft.models)) );
+        ("Response protocol", draft.protocol);
+        ("Group ratio", draft.ratio);
+        ("Priority", draft.priority);
+        ("Weight", draft.weight);
+        ("API key", Cxu_common.mask_key draft.api_key);
+      ]
+    in
+    match
+      dialog_select ~title:(trv "settings.relay.advancedWizardTitle" [ ("step", "3") ] "Advanced relay setup · Step 3" ^ " · " ^ tr "settings.relay.advancedStep3" "Review")
+        (List.map
+           (fun (label, value) ->
+             opt ~category:"Review" ~description:value
+               (field_label_text label))
+           rows
+        @ [
+            opt ~category:(actions_category ()) (tr "settings.relay.createChannel" "Create relay");
+            opt ~category:(actions_category ()) (back_label ());
+          ])
+    with
+    | None -> group_step ()
+    | Some i when i = List.length rows -> (
+        match create_advanced draft with
+        | Ok lines ->
+            dialog_alert ~title:"Relay created"
+              ~message:(String.concat "\n" lines) ();
+            Ok []
+        | Error message ->
+            wizard_alert "Create relay failed" message;
+            review_step ())
+    | Some i when i < List.length rows -> review_step ()
+    | Some _ -> group_step ()
+  in
+  vendor_step ()
+
+let quick_create draft =
+  let rec loop () =
+    match
+      wizard_step ~title:(tr "settings.relay.quickCreate" "Quick create")
+        ~fields:(connection_fields draft)
+        ~next_label:(tr "settings.relay.createChannel" "Create relay")
+        ~apply:(apply_connection draft)
+    with
+    | `Back -> Ok []
+    | `Next ->
+        if String.trim draft.name = "" then begin
+          wizard_alert "Quick create"
+            "Enter a channel name before creating or saving.";
+          loop ()
+        end
+        else if not (valid_base_url (String.trim draft.base_url))
+        then begin
+          wizard_alert "Quick create"
+            "Enter Base URL before fetching models";
+          loop ()
+        end
+        else
+          let api_key = String.trim draft.api_key in
+          (match
+             Cxu_common.exec_args "cxu-add"
+               (draft.name :: String.trim draft.base_url
+                ::
+                if api_key = "" then [ draft.protocol ]
+                else [ api_key; draft.protocol ])
+           with
+           | Ok lines ->
+               dialog_alert ~title:"Relay created"
+                 ~message:(String.concat "\n" lines) ();
+               Ok []
+           | Error message ->
+               wizard_alert "Quick create failed" message;
+               loop ())
+  in
+  loop ()
+
 let replay_add () =
+  let draft = new_draft () in
   match
-    prompt_required ~title:"Add relay · name"
-      ~description:"Provider instance name (web UI: 名称)"
-      ~placeholder:"myrelay" ()
+    dialog_select ~title:(tr "settings.relay.newChannelModeTitle" "New relay channel")
+      [
+        opt ~description:(tr "settings.relay.quickCreateDescription" "Enter the essentials; models are fetched automatically and saved into the default group.")
+          (tr "settings.relay.quickCreate" "Quick create");
+        opt ~description:(tr "settings.relay.advancedCreateDescription" "Configure groups, mappings, catalogs, quotas, image capabilities, and fallback rules.")
+          (tr "settings.relay.advancedCreate" "Advanced setup");
+        opt (back_label ());
+      ]
   with
-  | None -> Ok []
-  | Some name -> (
-      match
-        prompt_required ~title:"Add relay · base URL"
-          ~description:"Upstream base URL (web UI: 接口地址)"
-          ~placeholder:"https://relay.example/v1" ()
-      with
-      | None -> Ok []
-      | Some base_url -> (
-          match
-            dialog_prompt ~secret:true
-              ~title:"Add relay · API key"
-              ~description:
-                "Stored in ~/.config/opencode/cxu.json (0600), \
-                 shown masked only. Empty = add keys later. \
-                 Esc cancels."
-              ~placeholder:"sk-..." ()
-          with
-          | None -> Ok []
-          | Some api_key ->
-          let api_key = String.trim api_key in
-          match
-            dialog_select ~title:"Add relay · protocol"
-              (List.map
-                 (fun p ->
-                   opt
-                     ~description:
-                       (match p with
-                        | "openai-response" -> "OpenAI Responses"
-                        | "openai" -> "OpenAI compatible"
-                        | "anthropic" -> "Anthropic Messages"
-                        | _ -> "Google Gemini")
-                     p)
-                 Cxu_common.protocols)
-          with
-          | None -> Ok []
-          | Some index ->
-              let protocol = List.nth Cxu_common.protocols index in
-              show_result "Relay created"
-                (Cxu_common.exec_args "cxu-add"
-                   (name :: base_url
-                    ::
-                    if api_key = "" then [ protocol ]
-                    else [ api_key; protocol ]))))
+  | Some 0 -> quick_create draft
+  | Some 1 -> advanced_wizard draft
+  | _ -> Ok []
 
 (* Web fetched-models panel: fetch, then toggle selection
    (search via dialog filter), apply only on confirm.
@@ -264,11 +990,16 @@ let fetch_models_panel pid gid =
                   List.filter
                     (fun model -> List.mem model current)
                     fetched;
+              (* toggle loop keeps the search filter and the
+                 selected row across reopens (SDK
+                 current/filter round-trip) *)
+              let filter = ref "" in
+              let current = ref None in
               let rec loop () =
                 let options =
                   List.map
                     (fun model ->
-                      opt ~category:"Fetched models"
+                      opt ~category:(tr "settings.relay.fetchedModels" "Fetched models")
                         ~description:
                           (if List.mem model !selected then
                              "selected"
@@ -279,21 +1010,24 @@ let fetch_models_panel pid gid =
                          ^ model))
                     fetched
                   @ [
-                      opt ~category:"Actions" "Select all";
-                      opt ~category:"Actions" "Select none";
-                      opt ~category:"Actions"
-                        (Printf.sprintf "Apply (%d selected)"
-                           (List.length !selected));
-                      opt ~category:"Actions" "Cancel";
+                      opt ~category:(actions_category ()) (tr "settings.relay.selectAll" "Select all");
+                      opt ~category:(actions_category ()) (tr "settings.relay.deselectAll" "Select none");
+                      opt ~category:(actions_category ())
+                        (tr "settings.relay.confirmSelection" "Apply selection" ^ Printf.sprintf " (%d)" (List.length !selected));
+                      opt ~category:(actions_category ()) (tr "settings.cancel" "Cancel");
                     ]
                 in
-                match
-                  dialog_select
-                    ~title:"Fetch models · toggle selection"
-                    ~placeholder:"Search fetched models" options
-                with
+                let choice, typed =
+                  dialog_select_full
+                    ~title:(tr "settings.relay.fetchModels" "Fetch models")
+                    ~placeholder:(tr "settings.relay.fetchedModelsSearch" "Search fetched models")
+                    ?current:!current ~filter:!filter options
+                in
+                filter := typed;
+                match choice with
                 | None -> Ok []
                 | Some i when i < List.length fetched ->
+                    current := Some i;
                     let model = List.nth fetched i in
                     selected :=
                       (if List.mem model !selected then
@@ -303,6 +1037,7 @@ let fetch_models_panel pid gid =
                        else !selected @ [ model ]);
                     loop ()
                 | Some i -> (
+                    current := Some i;
                     match i - List.length fetched with
                     | 0 ->
                         selected := fetched;
@@ -346,7 +1081,7 @@ let replay_group_menu provider group =
             ~description:
               (Printf.sprintf "%d models: %s" (List.length models)
                  (String.concat ", " models))
-            "Models";
+            (tr "settings.relay.models" "Models");
           opt
             ~description:
               (Printf.sprintf "%d keys · mode %s · %s"
@@ -356,21 +1091,21 @@ let replay_group_menu provider group =
                  (String.concat ", "
                     (List.map Cxu_common.mask_key keys)))
             "Key rotation pool";
-          opt "Fetch models from upstream";
+          opt (tr "settings.relay.fetchModels" "Fetch models");
           opt "Edit group fields";
-          opt "Model mapping";
-          opt "Command blacklist";
+          opt (tr "settings.relay.groupModelMapping" "Model mapping");
+          opt (tr "settings.relay.commandBlacklist" "Dangerous command blacklist");
           opt "Clone group";
-          opt "Remove group";
-          opt "Back";
+          opt (trv "settings.relay.deleteGroup" [ ("name", gid) ] "Remove group");
+          opt (back_label ());
         ]
     with
     | None | Some 8 -> Ok []
     | Some 0 -> (
         match
-          dialog_select ~title:"Models"
+          dialog_select ~title:(tr "settings.relay.models" "Models")
             (List.map opt models
-            @ [ opt "＋ Add model…"; opt "Back" ])
+            @ [ opt "＋ Add model…"; opt (back_label ()) ])
         with
         | None -> loop ()
         | Some i when i < List.length models ->
@@ -417,28 +1152,38 @@ let replay_group_menu provider group =
                     "polling" group)
                  (List.length keys))
             (key_options
-            @ [ opt ~category:"Actions" "＋ Add key…";
-                opt ~category:"Actions" "Key mode…";
-                opt ~category:"Actions" "Next key (rotate)";
-                opt ~category:"Actions" "Test all keys";
-                opt ~category:"Actions" "Clear pool";
-                opt ~category:"Actions" "Back" ])
+            @ [ opt ~category:(actions_category ()) "＋ Add key…";
+                opt ~category:(actions_category ()) (tr "settings.relay.groupKeyMode" "Key mode" ^ "…");
+                opt ~category:(actions_category ()) "Next key (rotate)";
+                opt ~category:(actions_category ()) "Test all keys";
+                opt ~category:(actions_category ()) "Clear pool";
+                opt ~category:(actions_category ()) (back_label ()) ])
         with
-        | Some i when i < List.length keys ->
-            if
-              dialog_confirm ~title:"Remove key"
-                ~message:
-                  ("Remove "
-                  ^ Cxu_common.mask_key (List.nth keys i)
-                  ^ " from the pool?")
-                ()
-            then
-              show_result "Keys"
-                (Cxu_common.exec "cxu-keys"
-                   (Printf.sprintf "%s %s remove %d" pid gid
-                      (i + 1)))
-              |> ignore;
-            loop ()
+        | Some i when i < List.length keys -> (
+            (* key row opens a submenu; removal is an explicit
+               menu choice plus danger confirm, never one
+               accidental Enter on the row *)
+            match
+              dialog_select
+                ~title:(Cxu_common.mask_key (List.nth keys i))
+                [ opt "Remove key…"; opt (back_label ()) ]
+            with
+            | Some 0 ->
+                if
+                  dialog_confirm ~danger:true ~title:"Remove key"
+                    ~message:
+                      ("Remove "
+                      ^ Cxu_common.mask_key (List.nth keys i)
+                      ^ " from the pool?")
+                    ()
+                then
+                  show_result "Keys"
+                    (Cxu_common.exec_args "cxu-keys"
+                       [ pid; gid; "remove";
+                         string_of_int (i + 1) ])
+                  |> ignore;
+                loop ()
+            | _ -> loop ())
         | Some i -> (
             match i - List.length keys with
             | 0 -> (
@@ -458,33 +1203,33 @@ let replay_group_menu provider group =
                     loop ())
             | 1 -> (
                 match
-                  dialog_select ~title:"Key mode"
+                  dialog_select ~title:(tr "settings.relay.groupKeyMode" "Key mode")
                     [ opt ~description:"rotate per request"
-                        "polling";
+                        (tr "settings.relay.groupKeyModePolling" "Polling");
                       opt ~description:"random per request"
-                        "random";
-                      opt ~description:"first key only" "single" ]
+                        (tr "settings.relay.groupKeyModeRandom" "Random");
+                      opt ~description:"first key only" (tr "settings.relay.groupKeyModeSingle" "Single key") ]
                 with
                 | None -> loop ()
                 | Some mode ->
                     show_result "Key mode"
-                      (Cxu_common.exec "cxu-group-set"
-                         (Printf.sprintf "%s %s keyMode=%s" pid
-                            gid
-                            [| "polling"; "random"; "single" |]
-                              .(mode)))
+                      (Cxu_common.exec_args "cxu-group-set"
+                         [
+                           pid;
+                           gid;
+                           "keyMode="
+                           ^ [| "polling"; "random"; "single" |].(mode);
+                         ])
                     |> ignore;
                     loop ())
             | 2 ->
                 show_result "Next key"
-                  (Cxu_common.exec "cxu-keys"
-                     (Printf.sprintf "%s %s rotate" pid gid))
+                  (Cxu_common.exec_args "cxu-keys" [ pid; gid; "rotate" ])
                 |> ignore;
                 loop ()
             | 3 ->
                 show_result "Test keys"
-                  (Cxu_common.exec "cxu-keys"
-                     (Printf.sprintf "%s %s test" pid gid))
+                  (Cxu_common.exec_args "cxu-keys" [ pid; gid; "test" ])
                 |> ignore;
                 loop ()
             | 4 ->
@@ -494,8 +1239,7 @@ let replay_group_menu provider group =
                     ()
                 then
                   show_result "Keys"
-                    (Cxu_common.exec "cxu-keys"
-                       (Printf.sprintf "%s %s clear" pid gid))
+                    (Cxu_common.exec_args "cxu-keys" [ pid; gid; "clear" ])
                   |> ignore;
                 loop ()
             | _ -> loop ())
@@ -536,20 +1280,22 @@ let replay_group_menu provider group =
           | _ -> []
         in
         let save rules =
-          Cxu_common.exec "cxu-group-set"
-            (Printf.sprintf "%s %s modelMapping=%s" pid gid
-               (String.concat ","
-                  (List.map
-                     (fun (a, b) -> a ^ ":" ^ b)
-                     rules)))
+          Cxu_common.exec_args "cxu-group-set"
+            [
+              pid;
+              gid;
+              "modelMapping="
+              ^ String.concat ","
+                  (List.map (fun (a, b) -> a ^ ":" ^ b) rules);
+            ]
         in
         match
-          dialog_select ~title:"Model mapping"
+          dialog_select ~title:(tr "settings.relay.groupModelMapping" "Model mapping")
             (List.map
                (fun (a, b) ->
                  opt ~description:("→ " ^ b) a)
                rules
-            @ [ opt "＋ Add mapping…"; opt "Back" ])
+            @ [ opt "＋ Add mapping…"; opt (back_label ()) ])
         with
         | Some i when i < List.length rules ->
             if
@@ -584,13 +1330,12 @@ let replay_group_menu provider group =
         | _ -> loop ())
     | Some 5 -> (
         match
-          dialog_select ~title:"Command blacklist"
-            [ opt "Rules"; opt "Check a command…"; opt "Back" ]
+          dialog_select ~title:(tr "settings.relay.commandBlacklist" "Dangerous command blacklist")
+            [ opt "Rules"; opt "Check a command…"; opt (back_label ()) ]
         with
         | Some 0 ->
             show_result "Blacklist rules"
-              (Cxu_common.exec "cxu-blacklist"
-                 (Printf.sprintf "%s %s rules" pid gid))
+              (Cxu_common.exec_args "cxu-blacklist" [ pid; gid; "rules" ])
             |> ignore;
             loop ()
         | Some 1 -> (
@@ -624,8 +1369,7 @@ let replay_group_menu provider group =
             ()
         then
           show_result "Group removed"
-            (Cxu_common.exec "cxu-group-remove"
-               (Printf.sprintf "%s %s" pid gid))
+            (Cxu_common.exec_args "cxu-group-remove" [ pid; gid ])
         else loop ()
     | Some _ -> loop ()
   in
@@ -642,7 +1386,7 @@ let replay_provider_menu provider =
         let group_options =
           List.map
             (fun group ->
-              opt ~category:"Groups"
+              opt ~category:(tr "settings.relay.groups" "Relay Groups")
                 ~description:
                   (Printf.sprintf "%s · %d models · %d keys"
                      (Cxu_common.get_string_default
@@ -656,13 +1400,13 @@ let replay_provider_menu provider =
         in
         let actions =
           [
-            opt ~category:"Provider" "Add group";
-            opt ~category:"Provider" "Edit provider fields";
-            opt ~category:"Provider" "Sync to opencode config";
-            opt ~category:"Provider" "Use a model from this relay";
-            opt ~category:"Provider" "Import catalog (new-api)";
-            opt ~category:"Provider" "Remove provider";
-            opt ~category:"Provider" "Back";
+            opt ~category:(tr "settings.relay.provider" "Provider") (tr "settings.relay.addGroup" "Add Group");
+            opt ~category:(tr "settings.relay.provider" "Provider") (trv "settings.relay.editProvider" [ ("name", pid) ] "Edit provider fields");
+            opt ~category:(tr "settings.relay.provider" "Provider") "Sync to opencode config";
+            opt ~category:(tr "settings.relay.provider" "Provider") "Use a model from this relay";
+            opt ~category:(tr "settings.relay.provider" "Provider") (tr "settings.relay.importCatalog" "Import capability catalog");
+            opt ~category:(tr "settings.relay.provider" "Provider") (trv "settings.relay.deleteProvider" [ ("name", pid) ] "Remove provider");
+            opt ~category:(tr "settings.relay.provider" "Provider") (back_label ());
           ]
         in
         (match
@@ -708,7 +1452,7 @@ let replay_provider_menu provider =
                  loop ()
              | 2 ->
                  show_result "Sync"
-                   (Cxu_common.exec "cxu-sync" "")
+                   (Cxu_common.exec_args "cxu-sync" [])
                  |> ignore;
                  loop ()
              | 3 -> (
@@ -739,7 +1483,7 @@ let replay_provider_menu provider =
                      loop ())
              | 4 ->
                  show_result "Catalog"
-                   (Cxu_common.exec "cxu-catalog" pid)
+                   (Cxu_common.exec_args "cxu-catalog" [ pid ])
                  |> ignore;
                  loop ()
              | 5 ->
@@ -749,7 +1493,7 @@ let replay_provider_menu provider =
                      ()
                  then
                    show_result "Provider removed"
-                     (Cxu_common.exec "cxu-remove" pid)
+                     (Cxu_common.exec_args "cxu-remove" [ pid ])
                  else loop ()
              | _ -> Ok []))
   in
@@ -762,7 +1506,7 @@ let replay_panel () =
     let provider_options =
       List.map
         (fun provider ->
-          opt ~category:"Relays"
+          opt ~category:(tr "settings.permissions.relays" "Relays")
             ~description:
               (Printf.sprintf "%s · %d groups"
                  (Cxu_common.get_string_default "baseUrl" ""
@@ -773,19 +1517,19 @@ let replay_panel () =
     in
     let actions =
       [
-        opt ~category:"Actions" "＋ Add relay";
-        opt ~category:"Actions" "Sync all to opencode config";
-        opt ~category:"Actions" "Gateway…";
-        opt ~category:"Actions" "Request stats…";
-        opt ~category:"Actions" "Trash…";
-        opt ~category:"Actions" "Export profile…";
-        opt ~category:"Actions" "Import profile…";
-        opt ~category:"Actions" "Remove synced cxu-* entries";
+        opt ~category:(actions_category ()) ("＋ " ^ tr "settings.relay.addChannel" "Add channel");
+        opt ~category:(actions_category ()) "Sync all to opencode config";
+        opt ~category:(actions_category ()) (tr "settings.nav.gateway" "Gateway Stats" ^ "…");
+        opt ~category:(actions_category ()) "Request stats…";
+        opt ~category:(actions_category ()) "Trash…";
+        opt ~category:(actions_category ()) (tr "settings.profile.export" "Export profile" ^ "…");
+        opt ~category:(actions_category ()) (tr "settings.profile.import" "Import profile" ^ "…");
+        opt ~category:(actions_category ()) "Remove synced cxu-* entries";
       ]
     in
     match
-      dialog_select ~title:"cxu replay · 中转站"
-        ~placeholder:"Search relays"
+      dialog_select ~title:("cxu replay · " ^ tr "settings.nav.relay" "Relay")
+        ~placeholder:(tr "topbar.relay.searchPlaceholder" "Search relays or groups...")
         (provider_options @ actions)
     with
     | None -> Ok []
@@ -799,16 +1543,16 @@ let replay_panel () =
             ignore (replay_add ());
             loop ()
         | 1 ->
-            show_result "Sync" (Cxu_common.exec "cxu-sync" "")
+            show_result "Sync" (Cxu_common.exec_args "cxu-sync" [])
             |> ignore;
             loop ()
         | 2 -> (
             match
-              dialog_select ~title:"Gateway"
+              dialog_select ~title:(tr "settings.nav.gateway" "Gateway Stats")
                 [
-                  opt "Status"; opt "Start"; opt "Stop";
+                  opt (tr "chat.status" "Status"); opt "Start"; opt "Stop";
                   opt "Enable (on)"; opt "Disable (off)";
-                  opt "Back";
+                  opt (back_label ());
                 ]
             with
             | Some i when i < 5 ->
@@ -822,11 +1566,11 @@ let replay_panel () =
         | 3 -> (
             match
               dialog_select ~title:"Request stats"
-                [ opt "Show stats"; opt "Reset stats…"; opt "Back" ]
+                [ opt "Show stats"; opt "Reset stats…"; opt (back_label ()) ]
             with
             | Some 0 ->
                 show_result "Stats"
-                  (Cxu_common.exec "cxu-stats" "")
+                  (Cxu_common.exec_args "cxu-stats" [])
                 |> ignore;
                 loop ()
             | Some 1 ->
@@ -835,53 +1579,59 @@ let replay_panel () =
                     ~message:"Delete the request log?" ()
                 then
                   show_result "Stats"
-                    (Cxu_common.exec "cxu-stats-reset" "")
+                    (Cxu_common.exec_args "cxu-stats-reset" [])
                   |> ignore;
                 loop ()
             | _ -> loop ())
-        | 4 -> (
-            let trashed =
-              List.filter Cxu_common.provider_trashed
-                (Cxu_common.providers_of
-                   (Cxu_common.load_store ()))
-            in
-            match
-              dialog_select ~title:"Trash"
-                (List.map
-                   (fun provider ->
-                     opt ~category:"Trashed relays"
-                       (Cxu_common.provider_id provider))
-                   trashed
-                 @ [ opt "Back" ])
-            with
-            | Some i when i < List.length trashed -> (
-                let pid =
-                  Cxu_common.provider_id (List.nth trashed i)
-                in
-                match
-                  dialog_select ~title:pid
-                    [ opt "Restore"; opt "Delete forever…";
-                      opt "Back" ]
-                with
-                | Some 0 ->
-                    show_result "Trash"
-                      (Cxu_common.exec_args "cxu-restore" [ pid ])
-                    |> ignore;
-                    loop ()
-                | Some 1 ->
-                    if
-                      dialog_confirm ~title:"Delete forever"
-                        ~message:
-                          ("Permanently delete " ^ pid
-                           ^ "? This cannot be undone.")
-                        ()
-                    then
+        | 4 ->
+            (* Esc in a trashed item menu returns to the trash
+               list, Esc there returns to the relay panel *)
+            let rec trash_loop () =
+              let trashed =
+                List.filter Cxu_common.provider_trashed
+                  (Cxu_common.providers_of
+                     (Cxu_common.load_store ()))
+              in
+              match
+                dialog_select ~title:"Trash"
+                  (List.map
+                     (fun provider ->
+                       opt ~category:"Trashed relays"
+                         (Cxu_common.provider_id provider))
+                     trashed
+                   @ [ opt (back_label ()) ])
+              with
+              | Some i when i < List.length trashed -> (
+                  let pid =
+                    Cxu_common.provider_id (List.nth trashed i)
+                  in
+                  match
+                    dialog_select ~title:pid
+                      [ opt "Restore"; opt "Delete forever…";
+                        opt (back_label ()) ]
+                  with
+                  | Some 0 ->
                       show_result "Trash"
-                        (Cxu_common.exec_args "cxu-purge" [ pid ])
+                        (Cxu_common.exec_args "cxu-restore" [ pid ])
                       |> ignore;
-                    loop ()
-                | _ -> loop ())
-            | _ -> loop ())
+                      trash_loop ()
+                  | Some 1 ->
+                      if
+                        dialog_confirm ~danger:true
+                          ~title:"Delete forever"
+                          ~message:
+                            ("Permanently delete " ^ pid
+                             ^ "? This cannot be undone.")
+                          ()
+                      then
+                        show_result "Trash"
+                          (Cxu_common.exec_args "cxu-purge" [ pid ])
+                        |> ignore;
+                      trash_loop ()
+                  | _ -> trash_loop ())
+              | _ -> loop ()
+            in
+            trash_loop ()
         | 5 -> (
             match
               dialog_select ~title:"Export"
@@ -892,7 +1642,7 @@ let replay_panel () =
                   opt
                     ~description:"relay-config.v1, includes                                   secrets"
                     "Export WITH keys…";
-                  opt "Back";
+                  opt (back_label ());
                 ]
             with
             | Some kind when kind < 2 -> (
@@ -935,7 +1685,7 @@ let replay_panel () =
                 ()
             then
               show_result "Unsync"
-                (Cxu_common.exec "cxu-unsync" "")
+                (Cxu_common.exec_args "cxu-unsync" [])
               |> ignore;
             loop ()
         | _ -> Ok [])
@@ -998,15 +1748,15 @@ let git_panel () =
       in
       let actions =
         [
-          opt ~category:"Actions" "Commit staged…";
-          opt ~category:"Actions" "Stage all";
-          opt ~category:"Actions" "Unstage all";
-          opt ~category:"Actions" "Branches…";
-          opt ~category:"Actions" "History";
-          opt ~category:"Actions" "Stash…";
-          opt ~category:"Actions" "Fetch";
-          opt ~category:"Actions" "Pull (ff-only)";
-          opt ~category:"Actions" "Push";
+          opt ~category:(actions_category ()) "Commit staged…";
+          opt ~category:(actions_category ()) "Stage all";
+          opt ~category:(actions_category ()) "Unstage all";
+          opt ~category:(actions_category ()) "Branches…";
+          opt ~category:(actions_category ()) (tr "settings.codex.segment.history" "History");
+          opt ~category:(actions_category ()) "Stash…";
+          opt ~category:(actions_category ()) "Fetch";
+          opt ~category:(actions_category ()) "Pull (ff-only)";
+          opt ~category:(actions_category ()) "Push";
         ]
       in
       match
@@ -1027,7 +1777,7 @@ let git_panel () =
               opt (if staged_row then "Unstage" else "Stage") ]
             @ (if staged_row then []
                else [ opt "Discard changes" ])
-            @ [ opt "Back" ]
+            @ [ opt (back_label ()) ]
           in
           match dialog_select ~title:e.path menu with
           | Some 0 ->
@@ -1113,7 +1863,7 @@ let git_panel () =
               match
                 dialog_select ~title:"Commit"
                   [ opt "Commit staged…"; opt "Amend last commit…";
-                    opt "Back" ]
+                    opt (back_label ()) ]
               with
               | Some amend_index when amend_index < 2 -> (
                   let amend = amend_index = 1 in
@@ -1154,186 +1904,238 @@ let git_panel () =
               | _ -> loop ())
           | 1 ->
               show_result "Git"
-                (Cxu_git_common.exec "cxu-git-stage-all" "")
+                (git_exec_args "cxu-git-stage-all" [])
               |> ignore;
               loop ()
           | 2 ->
               show_result "Git"
-                (Cxu_git_common.exec "cxu-git-unstage-all" "")
+                (git_exec_args "cxu-git-unstage-all" [])
               |> ignore;
               loop ()
-          | 3 -> (
+          | 3 ->
               (* web: local+remote list, current marked,
-                 checkout/delete only where allowed *)
+                 checkout/delete only where allowed. Esc in a
+                 branch menu returns to the branch list, Esc
+                 there returns to the git panel. *)
               let dir = Cxu_git_common.cwd () in
-              let branches =
-                match Cxu_git_common.read_branches dir with
-                | Ok (_, branches) -> branches
-                | Error _ -> []
-              in
-              match
-                dialog_select ~title:"Branches"
-                  ~placeholder:"Search branches"
-                  (List.map
-                     (fun (b : Cxu_git_common.branch) ->
-                       opt
-                         ~category:
-                           (if b.remote then "Remote" else "Local")
-                         ~description:
-                           (Printf.sprintf "%s%s%s" b.short_sha
-                              (if b.current then " · current"
-                               else "")
-                              (if b.upstream <> "" then
-                                 " → " ^ b.upstream
-                               else ""))
-                         ((if b.current then "● " else "  ")
-                         ^ b.name))
-                     branches
-                  @ [ opt ~category:"Actions" "＋ Create branch…";
-                      opt ~category:"Actions" "Back" ])
-              with
-              | Some i when i < List.length branches -> (
-                  let b = List.nth branches i in
-                  let menu =
-                    (if b.current || b.remote then []
-                     else [ opt "Checkout" ])
-                    @ (if b.current || b.remote then []
-                       else [ opt "Delete"; opt "Force delete" ])
-                    @ [ opt "Back" ]
-                  in
-                  match dialog_select ~title:b.name menu with
-                  | Some 0 when not (b.current || b.remote) ->
-                      show_result "Checkout"
-                        (Cxu_git_common.exec "cxu-git-checkout"
-                           b.name)
-                      |> ignore;
-                      loop ()
-                  | Some action
-                    when (not (b.current || b.remote))
-                         && action < 3 ->
-                      let force = action = 2 in
-                      if
-                        dialog_confirm ~title:"Delete branch"
-                          ~message:
-                            (Printf.sprintf "Delete %s%s?" b.name
-                               (if force then " (force)" else ""))
-                          ()
-                      then
+              let rec branches_loop () =
+                let branches =
+                  match Cxu_git_common.read_branches dir with
+                  | Ok (_, branches) -> branches
+                  | Error _ -> []
+                in
+                match
+                  dialog_select ~title:"Branches"
+                    ~placeholder:"Search branches"
+                    (List.map
+                       (fun (b : Cxu_git_common.branch) ->
+                         opt
+                           ~category:
+                             (if b.remote then "Remote" else "Local")
+                           ~description:
+                             (Printf.sprintf "%s%s%s" b.short_sha
+                                (if b.current then " · current"
+                                 else "")
+                                (if b.upstream <> "" then
+                                   " → " ^ b.upstream
+                                 else ""))
+                           ((if b.current then "● " else "  ")
+                           ^ b.name))
+                       branches
+                    @ [ opt ~category:(actions_category ())
+                          "＋ Create branch…";
+                        opt ~category:(actions_category ())
+                          (back_label ()) ])
+                with
+                | Some i when i < List.length branches -> (
+                    let b = List.nth branches i in
+                    let menu =
+                      (if b.current || b.remote then []
+                       else [ opt "Checkout" ])
+                      @ (if b.current || b.remote then []
+                         else [ opt "Delete"; opt "Force delete" ])
+                      @ [ opt (back_label ()) ]
+                    in
+                    match dialog_select ~title:b.name menu with
+                    | Some 0 when not (b.current || b.remote) ->
+                        show_result "Checkout"
+                          (git_exec_args "cxu-git-checkout" [ b.name ])
+                        |> ignore;
+                        branches_loop ()
+                    | Some action
+                      when (not (b.current || b.remote))
+                           && action < 3 ->
+                        let force = action = 2 in
+                        if
+                          dialog_confirm ~danger:true
+                            ~title:"Delete branch"
+                            ~message:
+                              (Printf.sprintf "Delete %s%s?" b.name
+                                 (if force then " (force)" else ""))
+                            ()
+                        then
+                          show_result "Branch"
+                            (match
+                               Cxu_git_common.mutate dir
+                                 [ "branch";
+                                   (if force then "-D" else "-d");
+                                   b.name ]
+                             with
+                             | Ok result ->
+                                 Ok
+                                   (Cxu_git_common.status_result
+                                      result)
+                             | Error _ as error -> error)
+                          |> ignore;
+                        branches_loop ()
+                    | _ -> branches_loop ())
+                | Some i when i = List.length branches -> (
+                    match
+                      prompt_required ~title:"New branch name" ()
+                    with
+                    | None -> branches_loop ()
+                    | Some branch ->
                         show_result "Branch"
+                          (git_exec_args "cxu-git-branch-create"
+                             [ branch ])
+                        |> ignore;
+                        branches_loop ())
+                | _ -> loop ()
+              in
+              branches_loop ()
+          | 4 ->
+              (* web: limit 80, select commit to view its diff;
+                 Esc after a diff returns to the history list *)
+              let rec history_loop () =
+                match
+                  Cxu_git_common.read_history
+                    (Cxu_git_common.cwd ()) 80
+                with
+                | Error message ->
+                    dialog_alert
+                      ~title:
+                        (tr "settings.codex.segment.history"
+                           "History")
+                      ~message ();
+                    loop ()
+                | Ok commits -> (
+                    match
+                      dialog_select
+                        ~title:
+                          (tr "settings.codex.segment.history"
+                             "History")
+                        ~placeholder:"Search commits"
+                        (List.map
+                           (fun (c : Cxu_git_common.commit) ->
+                             opt
+                               ~description:
+                                 (Printf.sprintf "%s · %s · %s"
+                                    c.short_sha c.author
+                                    (Cxu_git_common.format_time
+                                       c.timestamp))
+                               c.subject)
+                           commits
+                        @ [ opt (back_label ()) ])
+                    with
+                    | Some i when i < List.length commits ->
+                        let c = List.nth commits i in
+                        show_result
+                          (c.short_sha ^ " · " ^ c.subject)
                           (match
-                             Cxu_git_common.mutate dir
-                               [ "branch";
-                                 (if force then "-D" else "-d");
-                                 b.name ]
+                             Cxu_git_common.read_show
+                               (Cxu_git_common.cwd ()) c.sha
                            with
-                           | Ok result ->
+                           | Ok patch ->
                                Ok
-                                 (Cxu_git_common.status_result
-                                    result)
+                                 (Cxu_git_common.patch_lines patch
+                                    "No commit diff available.")
                            | Error _ as error -> error)
                         |> ignore;
-                      loop ()
-                  | _ -> loop ())
-              | Some i when i = List.length branches -> (
-                  match
-                    prompt_required ~title:"New branch name" ()
-                  with
-                  | None -> loop ()
-                  | Some branch ->
-                      show_result "Branch"
-                        (Cxu_git_common.exec
-                           "cxu-git-branch-create" branch)
-                      |> ignore;
-                      loop ())
-              | _ -> loop ())
-          | 4 -> (
-              (* web: limit 80, select commit to view its diff *)
-              match
-                Cxu_git_common.read_history
-                  (Cxu_git_common.cwd ()) 80
-              with
-              | Error message ->
-                  dialog_alert ~title:"History" ~message ();
-                  loop ()
-              | Ok commits -> (
-                  match
-                    dialog_select ~title:"History"
-                      ~placeholder:"Search commits"
-                      (List.map
-                         (fun (c : Cxu_git_common.commit) ->
-                           opt
-                             ~description:
-                               (Printf.sprintf "%s · %s · %s"
-                                  c.short_sha c.author
-                                  (Cxu_git_common.format_time
-                                     c.timestamp))
-                             c.subject)
-                         commits
-                      @ [ opt "Back" ])
-                  with
-                  | Some i when i < List.length commits ->
-                      let c = List.nth commits i in
-                      show_result
-                        (c.short_sha ^ " · " ^ c.subject)
-                        (match
-                           Cxu_git_common.read_show
-                             (Cxu_git_common.cwd ()) c.sha
-                         with
-                         | Ok patch ->
-                             Ok
-                               (Cxu_git_common.patch_lines patch
-                                  "No commit diff available.")
-                         | Error _ as error -> error)
-                      |> ignore;
-                      loop ()
-                  | _ -> loop ()))
-          | 5 -> (
-              (* web: per-entry Apply/Pop/Drop by index;
-                 cancelling the push prompt must not stash *)
-              let dir = Cxu_git_common.cwd () in
-              let entries =
-                match Cxu_git_common.read_stash dir with
-                | Ok entries -> entries
-                | Error _ -> []
+                        history_loop ()
+                    | _ -> loop ())
               in
-              match
-                dialog_select ~title:"Stash"
-                  (List.map
-                     (fun (e : Cxu_git_common.stash_entry) ->
-                       opt ~category:"Stash entries"
-                         ~description:e.subject e.ref_)
-                     entries
-                  @ [ opt ~category:"Actions" "Push…";
-                      opt ~category:"Actions"
-                        "Push incl. untracked…";
-                      opt ~category:"Actions" "Back" ])
-              with
-              | Some i when i < List.length entries -> (
-                  let e = List.nth entries i in
-                  match
-                    dialog_select ~title:e.ref_
-                      [ opt "Apply"; opt "Pop"; opt "Drop";
-                        opt "Back" ]
-                  with
-                  | Some action when action < 3 ->
-                      let verb =
-                        [| "apply"; "pop"; "drop" |].(action)
-                      in
-                      if
-                        action < 2
-                        || dialog_confirm ~title:"Drop stash"
-                             ~message:
-                               (Printf.sprintf
-                                  "Drop %s? This cannot be undone."
-                                  e.ref_)
-                             ()
-                      then
+              history_loop ()
+          | 5 ->
+              (* web: per-entry Apply/Pop/Drop by index;
+                 cancelling the push prompt must not stash.
+                 Esc in an entry menu returns to the stash
+                 list. *)
+              let dir = Cxu_git_common.cwd () in
+              let rec stash_loop () =
+                let entries =
+                  match Cxu_git_common.read_stash dir with
+                  | Ok entries -> entries
+                  | Error _ -> []
+                in
+                match
+                  dialog_select ~title:"Stash"
+                    (List.map
+                       (fun (e : Cxu_git_common.stash_entry) ->
+                         opt ~category:"Stash entries"
+                           ~description:e.subject e.ref_)
+                       entries
+                    @ [ opt ~category:(actions_category ()) "Push…";
+                        opt ~category:(actions_category ())
+                          "Push incl. untracked…";
+                        opt ~category:(actions_category ())
+                          (back_label ()) ])
+                with
+                | Some i when i < List.length entries -> (
+                    let e = List.nth entries i in
+                    match
+                      dialog_select ~title:e.ref_
+                        [ opt "Apply"; opt "Pop"; opt "Drop";
+                          opt (back_label ()) ]
+                    with
+                    | Some action when action < 3 ->
+                        let verb =
+                          [| "apply"; "pop"; "drop" |].(action)
+                        in
+                        if
+                          action < 2
+                          || dialog_confirm ~danger:true
+                               ~title:"Drop stash"
+                               ~message:
+                                 (Printf.sprintf
+                                    "Drop %s? This cannot be undone."
+                                    e.ref_)
+                               ()
+                        then
+                          show_result "Stash"
+                            (match
+                               Cxu_git_common.mutate dir
+                                 [ "stash"; verb;
+                                   Printf.sprintf "stash@{%d}"
+                                     e.index ]
+                             with
+                             | Ok result ->
+                                 Ok
+                                   (Cxu_git_common.status_result
+                                      result)
+                             | Error _ as error -> error)
+                          |> ignore;
+                        stash_loop ()
+                    | _ -> stash_loop ())
+                | Some i when i < List.length entries + 2 -> (
+                    let include_untracked =
+                      i = List.length entries + 1
+                    in
+                    match
+                      dialog_prompt ~title:"Stash message"
+                        ~placeholder:"wip (empty = no message)" ()
+                    with
+                    | None -> stash_loop ()
+                    | Some message ->
+                        let message = String.trim message in
                         show_result "Stash"
                           (match
                              Cxu_git_common.mutate dir
-                               [ "stash"; verb;
-                                 Printf.sprintf "stash@{%d}"
-                                   e.index ]
+                               ([ "stash"; "push" ]
+                                @ (if include_untracked then [ "-u" ]
+                                   else [])
+                                @
+                                if message = "" then []
+                                else [ "-m"; message ])
                            with
                            | Ok result ->
                                Ok
@@ -1341,45 +2143,18 @@ let git_panel () =
                                     result)
                            | Error _ as error -> error)
                         |> ignore;
-                      loop ()
-                  | _ -> loop ())
-              | Some i when i < List.length entries + 2 -> (
-                  let include_untracked =
-                    i = List.length entries + 1
-                  in
-                  match
-                    dialog_prompt ~title:"Stash message"
-                      ~placeholder:"wip (empty = no message)" ()
-                  with
-                  | None -> loop ()
-                  | Some message ->
-                      let message = String.trim message in
-                      show_result "Stash"
-                        (match
-                           Cxu_git_common.mutate dir
-                             ([ "stash"; "push" ]
-                              @ (if include_untracked then [ "-u" ]
-                                 else [])
-                              @
-                              if message = "" then []
-                              else [ "-m"; message ])
-                         with
-                         | Ok result ->
-                             Ok
-                               (Cxu_git_common.status_result
-                                  result)
-                         | Error _ as error -> error)
-                      |> ignore;
-                      loop ())
-              | _ -> loop ())
+                        stash_loop ())
+                | _ -> loop ()
+              in
+              stash_loop ()
           | 6 ->
               show_result "Fetch"
-                (Cxu_git_common.exec "cxu-git-fetch" "")
+                (git_exec_args "cxu-git-fetch" [])
               |> ignore;
               loop ()
           | 7 ->
               show_result "Pull"
-                (Cxu_git_common.exec "cxu-git-pull" "")
+                (git_exec_args "cxu-git-pull" [])
               |> ignore;
               loop ()
           | 8 -> (
@@ -1387,16 +2162,16 @@ let git_panel () =
                 dialog_select ~title:"Push"
                   [ opt "Push";
                     opt "Push and set upstream (-u origin HEAD)";
-                    opt "Back" ]
+                    opt (back_label ()) ]
               with
               | Some 0 ->
                   show_result "Push"
-                    (Cxu_git_common.exec "cxu-git-push" "")
+                    (git_exec_args "cxu-git-push" [])
                   |> ignore;
                   loop ()
               | Some 1 ->
                   show_result "Push"
-                    (Cxu_git_common.exec "cxu-git-push" "-u")
+                    (git_exec_args "cxu-git-push" [ "-u" ])
                   |> ignore;
                   loop ()
               | _ -> loop ())
@@ -1433,26 +2208,36 @@ let explorer_panel () =
               !lines
           in
           let actions =
-            [ opt ~category:"Actions" "＋ Insert line at end…";
-              opt ~category:"Actions"
-                (if !dirty then "Save (unsaved changes)"
-                 else "Save");
-              opt ~category:"Actions" "Close" ]
+            [ opt ~category:(actions_category ()) "＋ Insert line at end…";
+              opt ~category:(actions_category ())
+                (if !dirty then tr "settings.workspace.files.save" "Save" ^ " (" ^ tr "settings.workspace.files.unsavedChanges" "Unsaved changes" ^ ")"
+                 else tr "settings.workspace.files.save" "Save");
+              opt ~category:(actions_category ()) (tr "settings.close" "Close") ]
           in
           match
             dialog_select
               ~title:
-                (rel ^ if !dirty then " · unsaved" else " · saved")
+                (rel ^ " · " ^ if !dirty then tr "settings.workspace.files.unsavedChanges" "Unsaved changes" else tr "settings.workspace.files.saved" "Saved")
               ~placeholder:"Search lines" (numbered @ actions)
           with
-          | None -> ()
+          | None ->
+              (* Esc on a dirty buffer must not silently drop
+                 edits: confirm (Cancel default) first *)
+              if
+                (not !dirty)
+                || dialog_confirm ~danger:true ~title:"Close"
+                     ~message:
+                       "Unsaved changes. Close without saving?"
+                     ()
+              then ()
+              else loop ()
           | Some i when i < List.length !lines -> (
               match
                 dialog_select
                   ~title:
                     (Printf.sprintf "%s:%d" rel (i + 1))
                   [ opt "Edit line…"; opt "Insert line after…";
-                    opt "Delete line"; opt "Back" ]
+                    opt "Delete line"; opt (back_label ()) ]
               with
               | Some 0 -> (
                   match
@@ -1503,7 +2288,7 @@ let explorer_panel () =
                   | Ok () ->
                       dirty := false;
                       dialog_alert ~title:rel
-                        ~message:"Saved" ();
+                        ~message:(tr "settings.workspace.files.saved" "Saved") ();
                       loop ()
                   | Error message ->
                       dialog_alert ~title:"Save failed" ~message ();
@@ -1511,7 +2296,7 @@ let explorer_panel () =
               | _ ->
                   if
                     (not !dirty)
-                    || dialog_confirm ~title:"Close"
+                    || dialog_confirm ~danger:true ~title:"Close"
                          ~message:
                            "Unsaved changes. Close without saving?"
                          ()
@@ -1522,16 +2307,27 @@ let explorer_panel () =
   and entry_menu rel (e : Explorer_common.entry) =
     let menu =
       (if e.is_dir then [ opt "Open folder" ]
-       else [ opt "Open (preview)"; opt "Edit" ])
-      @ [ opt "Rename…"; opt "Copy"; opt "Move to…";
-          opt "Delete"; opt "Back" ]
+       else [ opt "Open (preview)"; opt (tr "settings.theme.edit" "Edit") ])
+      @ [ opt (tr "history.rename" "Rename" ^ "…"); opt (tr "splitView.copy" "Copy"); opt "Move to…";
+          opt (tr "history.delete" "Delete"); opt (back_label ()) ]
     in
     let base = if e.is_dir then 1 else 2 in
     match dialog_select ~title:e.rel menu with
     | Some 0 when e.is_dir -> browse e.rel
     | Some 0 ->
         show_result e.rel
-          (Explorer_common.exec "cxu-explorer-open" e.rel)
+          (match Explorer_common.read_file e.rel with
+           | Error _ as error -> error
+           | Ok content ->
+               let lines = String.split_on_char '\n' content in
+               Ok
+                 ((Printf.sprintf "%s · Saved · %d lines · %s"
+                     e.rel (List.length lines)
+                     (Explorer_common.language_of_path e.rel))
+                  :: List.mapi
+                       (fun i line ->
+                         Printf.sprintf "%4d %s" (i + 1) line)
+                       (List.filteri (fun i _ -> i < 200) lines)))
         |> ignore;
         browse rel
     | Some 1 when not e.is_dir ->
@@ -1587,34 +2383,43 @@ let explorer_panel () =
           List.map
             (fun (e : Explorer_common.entry) ->
               opt
-                ~category:(if rel = "" then "Workspace" else rel)
+                ~category:(if rel = "" then tr "settings.nav.workspace" "Workspace" else rel)
                 ~description:(if e.is_dir then "folder" else "file")
                 ((if e.is_dir then "▸ " else "  ") ^ e.name))
             entries
         in
         let actions =
-          [ opt ~category:"Actions" "＋ New file…";
-            opt ~category:"Actions" "＋ New folder…";
-            opt ~category:"Actions" "Search…";
-            opt ~category:"Actions"
+          [ opt ~category:(actions_category ()) "＋ New file…";
+            opt ~category:(actions_category ()) "＋ New folder…";
+            opt ~category:(actions_category ()) (tr "settings.codex.segment.search" "Search" ^ "…");
+            opt ~category:(actions_category ())
               (if !hidden then "Hide hidden files"
                else "Show hidden files");
-            opt ~category:"Actions" "Refresh" ]
+            opt ~category:(actions_category ()) (tr "app.refresh" "Refresh") ]
           @ (match !clipboard with
              | Some (source, _) ->
-                 [ opt ~category:"Actions"
-                     ("Paste " ^ source ^ " here") ]
+                 [ opt ~category:(actions_category ())
+                     (tr "splitView.paste" "Paste" ^ " " ^ source) ]
              | None -> [])
-          @ [ opt ~category:"Actions" "Up" ]
+          @ [ opt ~category:(actions_category ()) "Up" ]
         in
         (match
            dialog_select
              ~title:
-               ("cxu explorer · "
+               ("cxu " ^ tr "settings.workspace.files.explorer" "File explorer" ^ " · "
                ^ if rel = "" then Explorer_common.root () else rel)
              ~placeholder:"Search files" (entry_options @ actions)
          with
-         | None -> Ok []
+         | None ->
+             (* Esc = Up: parent folder, exit only at root *)
+             if rel = "" then Ok []
+             else
+               let parent =
+                 match String.rindex_opt rel '/' with
+                 | Some i -> String.sub rel 0 i
+                 | None -> ""
+               in
+               browse parent
          | Some index when index < List.length entries ->
              entry_menu rel (List.nth entries index)
          | Some index -> (
@@ -1666,7 +2471,7 @@ let explorer_panel () =
                                        else "file")
                                     e.rel)
                                 hits
-                             @ [ opt "Back" ])
+                             @ [ opt (back_label ()) ])
                          with
                          | Some i when i < List.length hits ->
                              let hit = List.nth hits i in
@@ -1714,27 +2519,37 @@ let theme_panel () =
           opt ~category:t.source ~description:t.description
             t.name)
         themes
-      @ [ opt ~category:"Actions" "Show palette…";
-          opt ~category:"Actions" "System theme (dark/light)";
-          opt ~category:"Actions" "Mode: cli / web…";
-          opt ~category:"Actions" "Import themes…";
-          opt ~category:"Actions" "Export themes…";
-          opt ~category:"Actions" "Delete custom theme…";
-          opt ~category:"Actions" "Restore previous theme";
-          opt ~category:"Actions" "Install theme files";
-          opt ~category:"Actions" "Remove installed theme files";
-          opt ~category:"Actions" "Theme status" ]
+      @ [ opt ~category:(actions_category ()) "Show palette…";
+          opt ~category:(actions_category ()) "System theme (dark/light)";
+          opt ~category:(actions_category ()) "Mode: cli / web…";
+          opt ~category:(actions_category ()) (tr "settings.theme.importTheme" "Import theme" ^ "…");
+          opt ~category:(actions_category ()) "Export themes…";
+          opt ~category:(actions_category ()) "Delete custom theme…";
+          opt ~category:(actions_category ()) "Restore previous theme";
+          opt ~category:(actions_category ()) (tr "settings.theme.install" "Install");
+          opt ~category:(actions_category ()) (tr "settings.theme.remove" "Remove");
+          opt ~category:(actions_category ()) "Theme status" ]
+    in
+    (* pending host theme request is set only after the exec
+       succeeds; a failed apply must not repaint the host *)
+    let apply_theme name arg =
+      match theme_exec_args name [ arg ] with
+      | Ok lines ->
+          pending_theme_request :=
+            Cxu_theme_common.theme_request name arg;
+          Ok lines
+      | Error message ->
+          dialog_alert ~title:"Theme failed" ~message ();
+          loop ()
     in
     match
-      dialog_select ~title:"cxu theme"
+      dialog_select ~title:("cxu " ^ tr "settings.appearance.theme" "Theme")
         ~placeholder:"Search themes" options
     with
     | None -> Ok []
     | Some index when index < List.length themes ->
         let theme = List.nth themes index in
-        pending_theme_request :=
-          Cxu_theme_common.theme_request "cxu-theme" theme.id;
-        Cxu_theme_common.exec "cxu-theme" theme.id
+        apply_theme "cxu-theme" theme.id
     | Some index -> (
         let pick_theme title =
           match
@@ -1753,15 +2568,10 @@ let theme_panel () =
             | None -> loop ()
             | Some theme ->
                 show_result theme.name
-                  (Cxu_theme_common.exec "cxu-theme-show"
-                     theme.id)
+                  (theme_exec_args "cxu-theme-show" [ theme.id ])
                 |> ignore;
                 loop ())
-        | 1 ->
-            pending_theme_request :=
-              Cxu_theme_common.theme_request "cxu-theme-system"
-                "";
-            Cxu_theme_common.exec "cxu-theme-system" ""
+        | 1 -> apply_theme "cxu-theme-system" ""
         | 2 -> (
             match
               dialog_select ~title:"Theme mode"
@@ -1771,16 +2581,13 @@ let theme_panel () =
             | None -> loop ()
             | Some mode ->
                 let mode = [| "cli"; "web" |].(mode) in
-                pending_theme_request :=
-                  Cxu_theme_common.theme_request "cxu-theme-mode"
-                    mode;
-                Cxu_theme_common.exec "cxu-theme-mode" mode)
+                apply_theme "cxu-theme-mode" mode)
         | 3 -> (
             match prompt_required ~title:"Import themes from" () with
             | None -> loop ()
             | Some path ->
                 show_result "Import themes"
-                  (Cxu_theme_common.exec "cxu-theme-import" path)
+                  (theme_exec_args "cxu-theme-import" [ path ])
                 |> ignore;
                 loop ())
         | 4 -> (
@@ -1791,8 +2598,8 @@ let theme_panel () =
             | None -> loop ()
             | Some path ->
                 show_result "Export themes"
-                  (Cxu_theme_common.exec "cxu-theme-export"
-                     ("all " ^ path))
+                  (theme_exec_args "cxu-theme-export"
+                     [ "all"; path ])
                 |> ignore;
                 loop ())
         | 5 -> (
@@ -1804,18 +2611,14 @@ let theme_panel () =
                     ~message:("Delete " ^ theme.name ^ "?") ()
                 then
                   show_result "Delete theme"
-                    (Cxu_theme_common.exec "cxu-theme-delete"
-                       theme.id)
+                    (theme_exec_args "cxu-theme-delete"
+                       [ theme.id ])
                   |> ignore;
                 loop ())
-        | 6 ->
-            pending_theme_request :=
-              Cxu_theme_common.theme_request "cxu-theme-restore"
-                "";
-            Cxu_theme_common.exec "cxu-theme-restore" ""
+        | 6 -> apply_theme "cxu-theme-restore" ""
         | 7 ->
             show_result "Install themes"
-              (Cxu_theme_common.exec "cxu-theme-install" "")
+              (theme_exec_args "cxu-theme-install" [])
             |> ignore;
             loop ()
         | 8 ->
@@ -1824,12 +2627,12 @@ let theme_panel () =
                 ~message:"Remove installed cxu theme files?" ()
             then
               show_result "Remove themes"
-                (Cxu_theme_common.exec "cxu-theme-remove" "")
+                (theme_exec_args "cxu-theme-remove" [])
               |> ignore;
             loop ()
         | _ ->
             show_result "Theme status"
-              (Cxu_theme_common.exec "cxu-theme-status" "")
+              (theme_exec_args "cxu-theme-status" [])
             |> ignore;
             loop ())
   in
@@ -1844,7 +2647,7 @@ let lang_panel () =
       (fun (code, label) ->
         opt
           ~description:
-            (code ^ if code = current then " · current" else "")
+            (code ^ if code = current then " · " ^ tr "settings.relay.active" "Active" else "")
           label)
       Cxu_lang_common.locale_options
   in
@@ -1857,7 +2660,7 @@ let lang_panel () =
     go 0 Cxu_lang_common.locale_options
   in
   match
-    dialog_select ~title:"cxu lang · UI language" ?current:current_index
+    dialog_select ~title:("cxu lang · " ^ tr "app.language" "Language") ?current:current_index
       options
   with
   | None -> Ok []
@@ -1865,7 +2668,7 @@ let lang_panel () =
       let code, _label =
         List.nth Cxu_lang_common.locale_options index
       in
-      Cxu_lang_common.exec "cxu-lang" code
+      lang_exec_args "cxu-lang" [ code ]
 
 (* ---------- /cxu-splitview: split panel (cxu builtin) ---------- *)
 
@@ -1885,32 +2688,37 @@ let split_layout value =
                   "frontend") );
          ])
 
-let split_actions =
+let split_actions () =
   [
-    ("Split right · choose conversation", "pick-right");
-    ("Split left · choose conversation", "pick-left");
-    ("Split up · choose conversation", "pick-up");
-    ("Split down · choose conversation", "pick-down");
+    (tr "splitView.splitRight" "Split right"
+     ^ " · choose conversation", "pick-right");
+    (tr "splitView.splitLeft" "Split left"
+     ^ " · choose conversation", "pick-left");
+    (tr "splitView.splitUp" "Split up" ^ " · choose conversation",
+     "pick-up");
+    (tr "splitView.splitDown" "Split down"
+     ^ " · choose conversation", "pick-down");
     ("Toggle split", "toggle");
     ("Focus other pane", "focus");
-    ("Maximize pane", "maximize");
-    ("Restore pane", "restore");
-    ("Reverse views", "reverse");
-    ("Two columns", "preset-columns");
-    ("Two rows", "preset-rows");
+    (tr "splitView.maximizePane" "Maximize pane", "maximize");
+    (tr "splitView.restorePane" "Restore pane", "restore");
+    (tr "splitView.reverse" "Reverse Views", "reverse");
+    (tr "splitView.presetColumns" "Two columns", "preset-columns");
+    (tr "splitView.presetRows" "Two rows", "preset-rows");
     ("Grow main pane", "resize-grow");
     ("Shrink main pane", "resize-shrink");
-    ("Close pane", "close-live");
-    ("Separate view (close split)", "close");
+    (tr "splitView.closePane" "Close pane", "close-live");
+    (tr "splitView.separate" "Separate View" ^ " (close split)",
+     "close");
   ]
 
 let splitview_panel () =
   match
     dialog_select ~title:"cxu splitview"
-      (List.map (fun (label, _) -> opt label) split_actions)
+      (List.map (fun (label, _) -> opt label) (split_actions ()))
   with
   | None -> Ok []
   | Some index ->
-      let label, value = List.nth split_actions index in
+      let label, value = List.nth (split_actions ()) index in
       split_layout value;
       Ok [ label ]

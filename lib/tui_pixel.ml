@@ -3457,7 +3457,7 @@ let select_image ?base ?(new_designs = true) ?(frame = 0)
     let shown_text =
       if state.filter = "" then placeholder
       else if state.mask_filter then
-        String.make (String.length state.filter) '*'
+        "********"
       else state.filter
     in
     let fg =
@@ -3505,9 +3505,11 @@ let select_image ?base ?(new_designs = true) ?(frame = 0)
                (* search input below the title, esc stays in header *)
                (let input_bg = theme.background_formfield.focused in
                 let shown_text =
-                  if state.filter = "" then state.title_placeholder
-                  else if state.mask_filter then
-                    String.make (String.length state.filter) '*'
+                  if state.hide_list then
+                    Tui_dialog.prompt_display state
+                  else if state.filter = "" then
+                    state.title_placeholder
+                  else if state.mask_filter then "********"
                   else state.filter
                 in
                 let fg =
@@ -3784,11 +3786,15 @@ let select_image ?base ?(new_designs = true) ?(frame = 0)
   in
   let list =
     if state.hide_list then
-      match Tui_dialog.body_message state with
-      | Some text ->
+      match Tui_dialog.body_window ~width ~height state with
+      | [] -> fill ~width:bw ~height:0 bg
+      | lines ->
           inset_row
-            (paragraph ~fg:theme.text_muted ~bg ~width:inner text)
-      | None -> fill ~width:bw ~height:0 bg
+            (I.vcat
+               (List.map
+                  (fun line ->
+                    text ~fg:theme.text_muted ~bg ~width:inner line)
+                  lines))
     else if entry_images = [] then
       let message =
         (* dialogs/model.rs empty view spinner, as the line

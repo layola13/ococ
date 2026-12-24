@@ -10,7 +10,15 @@ let command ~slash ~title ~description ?run_theme ?run_layout run =
     description = Some description;
     slash_name = Some slash;
     slash_arguments = false;
-    run = (fun _ -> run ());
+    run =
+      (fun _ ->
+        (* a panel exception must surface in-panel, never kill
+           the plugin process / vanish silently *)
+        try run ()
+        with exn ->
+          dialog_alert ~title:(title ^ " failed")
+            ~message:(Printexc.to_string exn) ();
+          Ok []);
     run_theme =
       Option.value run_theme ~default:(fun _ -> None);
     run_layout =
