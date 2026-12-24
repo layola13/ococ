@@ -196,9 +196,51 @@ type import_report = {
   ir_shadow_tables : string list;
 }
 
-exception Bad of string
+(* Phase 106: classified errors for every public
+   sqlite_file entry point, reusing Duck_db.error_kind
+   (phase 71).  The internal [Bad] carries the kind
+   decided where the failure is raised, never parsed
+   from the message afterwards:
 
-let bad msg = raise (Bad msg)
+   - [Corrupt_file]: the sqlite bytes fail validation
+     (bad magic, truncated file / varint / record,
+     wal header checksum, btree / overflow / shadow
+     index structure inconsistent).
+   - [Unsupported_file]: the file is intact but this
+     reader honestly does not read that shape
+     (unknown text encoding, reserved serial types,
+     a virtual table scanned directly, a WITHOUT
+     ROWID key order that cannot be determined).
+   - [Io_error]: the OS refused (missing file /
+     directory, permission, short write).
+   - [Other_error]: honest refusals that are none of
+     the above (rollback journal present, export
+     target exists, writer validation / bounds, MATCH
+     query syntax, duck-side bound refusals on
+     import).  Duck_db failures re-raised here keep
+     their own kind via the classified cores.
+   - [Incomplete_tail] / [Lock_timeout] never arise:
+     a torn WAL tail stops replay at the last commit
+     exactly as sqlite recovers (not an error), and
+     these entry points take no sidecar lock (the
+     db-first twins take Duck_db's per-db lock, which
+     waits, never times out).
+
+   The plain entry points are string wrappers over the
+   [_classified] cores; messages are verbatim. *)
+exception Bad of Duck_db.classified_error
+
+let bad msg =
+  raise (Bad (Duck_db.classified Duck_db.Other_error msg))
+
+let bad_corrupt msg =
+  raise (Bad (Duck_db.classified Duck_db.Corrupt_file msg))
+
+let bad_unsupported msg =
+  raise
+    (Bad (Duck_db.classified Duck_db.Unsupported_file msg))
+
+let bad_classified e = raise (Bad e)
 
 (* ---- low-level readers ---- *)
 
@@ -220,7 +262,7 @@ let read_whole_file path =
    8 bits.  Returns value and next position. *)
 let varint s pos =
   let rec go i acc =
-    if pos + i >= String.length s then bad "truncated varint";
+    if pos + i >= String.length s then bad_corrupt "truncated varint";
     let b = Char.code s.[pos + i] in
     if i = 8 then
       (Int64.logor (Int64.shift_left acc 8) (Int64.of_int b),
@@ -292,22 +334,22 @@ let load_wal path page_size =
   else begin
     let data = read_whole_file wal_path in
     if String.length data < 32 then
-      bad "wal file too short";
+      bad_corrupt "wal file too short";
     let magic = u32be data 0 in
     let big_endian =
       if magic = 0x377f0683L then true
       else if magic = 0x377f0682L then false
-      else bad "bad wal magic"
+      else bad_corrupt "bad wal magic"
     in
     let wal_page_size = Int64.to_int (u32be data 8) in
     if wal_page_size <> page_size then
-      bad "wal page size mismatch";
+      bad_corrupt "wal page size mismatch";
     let salt1 = u32be data 16 and salt2 = u32be data 20 in
     let hdr_s1, hdr_s2 =
       wal_checksum ~big_endian (String.sub data 0 24) 0L 0L
     in
     if hdr_s1 <> u32be data 24 || hdr_s2 <> u32be data 28
-    then bad "wal header checksum mismatch";
+    then bad_corrupt "wal header checksum mismatch";
     let frame_size = 24 + page_size in
     let n_frames = (String.length data - 32) / frame_size in
     (* first pass: find last valid commit frame *)
@@ -360,18 +402,18 @@ let load_image path =
       "rollback journal present: main file may be \
        mid-transaction, refusing to guess";
   let base = read_whole_file path in
-  if String.length base < 100 then bad "file too short";
+  if String.length base < 100 then bad_corrupt "file too short";
   if String.sub base 0 16 <> "SQLite format 3\000" then
-    bad "not a sqlite database file (bad magic)";
+    bad_corrupt "not a sqlite database file (bad magic)";
   let page_size =
     let v = u16be base 16 in
     if v = 1 then 65536 else v
   in
   if page_size < 512 || page_size > 65536
      || page_size land (page_size - 1) <> 0
-  then bad "bad page size";
+  then bad_corrupt "bad page size";
   if String.length base mod page_size <> 0 then
-    bad "truncated file (not a whole number of pages)";
+    bad_corrupt "truncated file (not a whole number of pages)";
   let wal_pages = load_wal path page_size in
   (* header fields come from the effective page 1: in WAL
      mode the base file's first page may predate the
@@ -383,7 +425,7 @@ let load_image path =
   in
   let encoding = Int64.to_int (u32be header_page 56) in
   if encoding < 1 || encoding > 3 then
-    bad
+    bad_unsupported
       (Printf.sprintf
          "unsupported text encoding %d (only UTF-8 / \
           UTF-16le / UTF-16be read)"
@@ -402,13 +444,13 @@ let load_image path =
     write_version = Char.code header_page.[18] }
 
 let page img pgno =
-  if pgno < 1 then bad "bad page number";
+  if pgno < 1 then bad_corrupt "bad page number";
   match Hashtbl.find_opt img.wal_pages pgno with
   | Some p -> p
   | None ->
       let off = (pgno - 1) * img.page_size in
       if off + img.page_size > String.length img.base then
-        bad
+        bad_corrupt
           (Printf.sprintf "page %d out of range" pgno);
       String.sub img.base off img.page_size
 
@@ -425,11 +467,11 @@ let serial_len = function
   | 7L -> 8
   | 8L -> 0
   | 9L -> 0
-  | 10L | 11L -> bad "reserved serial type"
+  | 10L | 11L -> bad_unsupported "reserved serial type"
   | n when n >= 12L ->
       Int64.to_int
         (Int64.div (Int64.sub n 12L) 2L)
-  | _ -> bad "bad serial type"
+  | _ -> bad_corrupt "bad serial type"
 
 (* Decode UTF-16 text (encoding 2 = le, 3 = be) to
    UTF-8.  Odd length and lone surrogates are corrupt
@@ -437,7 +479,7 @@ let serial_len = function
    character (no silent downgrade). *)
 let decode_utf16 ~big_endian s =
   let n = String.length s in
-  if n mod 2 <> 0 then bad "odd-length UTF-16 text";
+  if n mod 2 <> 0 then bad_corrupt "odd-length UTF-16 text";
   let unit i =
     if big_endian then
       (Char.code s.[i] lsl 8) lor Char.code s.[i + 1]
@@ -451,15 +493,15 @@ let decode_utf16 ~big_endian s =
     i := !i + 2;
     let cp =
       if u >= 0xd800 && u <= 0xdbff then begin
-        if !i >= n then bad "lone UTF-16 high surrogate";
+        if !i >= n then bad_corrupt "lone UTF-16 high surrogate";
         let u2 = unit !i in
         if u2 < 0xdc00 || u2 > 0xdfff then
-          bad "lone UTF-16 high surrogate";
+          bad_corrupt "lone UTF-16 high surrogate";
         i := !i + 2;
         0x10000 + ((u - 0xd800) lsl 10) + (u2 - 0xdc00)
       end
       else if u >= 0xdc00 && u <= 0xdfff then
-        bad "lone UTF-16 low surrogate"
+        bad_corrupt "lone UTF-16 low surrogate"
       else u
     in
     Buffer.add_utf_8_uchar buf (Uchar.of_int cp)
@@ -470,7 +512,7 @@ let parse_record ~encoding payload =
   let header_len, pos = varint payload 0 in
   let header_len = Int64.to_int header_len in
   if header_len < 1 || header_len > String.length payload
-  then bad "record header out of range";
+  then bad_corrupt "record header out of range";
   let rec types acc pos =
     if pos >= header_len then List.rev acc
     else
@@ -484,7 +526,7 @@ let parse_record ~encoding payload =
     (fun t ->
       let len = serial_len t in
       if !pos + len > String.length payload then
-        bad "record value out of range";
+        bad_corrupt "record value out of range";
       let v =
         match t with
         | 0L -> Null
@@ -548,9 +590,9 @@ let read_overflow img first_page total_len =
   let rec go pgno remaining visited =
     if remaining <= 0 then ()
     else begin
-      if pgno < 1 then bad "overflow chain truncated";
+      if pgno < 1 then bad_corrupt "overflow chain truncated";
       if List.mem pgno visited then
-        bad "overflow chain cycle";
+        bad_corrupt "overflow chain cycle";
       let p = page img pgno in
       let next = Int64.to_int (u32be p 0) in
       let take = min remaining (usable - 4) in
@@ -566,15 +608,15 @@ let read_overflow img first_page total_len =
 let scan_btree img rootpage =
   let rows = ref [] in
   let rec walk pgno depth =
-    if depth > 64 then bad "btree too deep";
+    if depth > 64 then bad_corrupt "btree too deep";
     let p = page img pgno in
     let hdr = if pgno = 1 then 100 else 0 in
-    if hdr + 8 > String.length p then bad "page too short";
+    if hdr + 8 > String.length p then bad_corrupt "page too short";
     let page_type = Char.code p.[hdr] in
     let n_cells = u16be p (hdr + 3) in
     let ptr_array = hdr + if page_type = 0x05 then 12 else 8 in
     if ptr_array + (2 * n_cells) > String.length p then
-      bad "cell pointer array out of range";
+      bad_corrupt "cell pointer array out of range";
     let cell_ptr i = u16be p (ptr_array + (2 * i)) in
     match page_type with
     | 0x05 ->
@@ -582,7 +624,7 @@ let scan_btree img rootpage =
         for i = 0 to n_cells - 1 do
           let off = cell_ptr i in
           if off + 4 > String.length p then
-            bad "interior cell out of range";
+            bad_corrupt "interior cell out of range";
           let child = Int64.to_int (u32be p off) in
           walk child (depth + 1)
         done;
@@ -597,16 +639,16 @@ let scan_btree img rootpage =
           let payload_len = Int64.to_int payload_len in
           let rowid, pos = varint p pos in
           if payload_len < 0 || payload_len > 1_073_741_824
-          then bad "payload length out of range";
+          then bad_corrupt "payload length out of range";
           let local = local_payload_len img payload_len in
           if pos + local > String.length p then
-            bad "leaf cell out of range";
+            bad_corrupt "leaf cell out of range";
           let payload =
             if local = payload_len then
               String.sub p pos local
             else begin
               if pos + local + 4 > String.length p then
-                bad "overflow pointer out of range";
+                bad_corrupt "overflow pointer out of range";
               let overflow_page =
                 Int64.to_int (u32be p (pos + local))
               in
@@ -620,9 +662,9 @@ let scan_btree img rootpage =
             :: !rows
         done
     | 0x02 | 0x0a ->
-        bad "index btree where table btree expected"
+        bad_corrupt "index btree where table btree expected"
     | _ ->
-        bad
+        bad_corrupt
           (Printf.sprintf "bad btree page type 0x%02x"
              page_type)
   in
@@ -649,13 +691,13 @@ let local_payload_len_index img payload_len =
 
 let read_cell_payload img p pos payload_len local =
   if payload_len < 0 || payload_len > 1_073_741_824 then
-    bad "payload length out of range";
+    bad_corrupt "payload length out of range";
   if pos + local > String.length p then
-    bad "index cell out of range";
+    bad_corrupt "index cell out of range";
   if local = payload_len then String.sub p pos local
   else begin
     if pos + local + 4 > String.length p then
-      bad "overflow pointer out of range";
+      bad_corrupt "overflow pointer out of range";
     let overflow_page =
       Int64.to_int (u32be p (pos + local))
     in
@@ -673,15 +715,15 @@ let read_cell_payload img p pos payload_len local =
 let scan_index_btree img rootpage =
   let rows = ref [] in
   let rec walk pgno depth =
-    if depth > 64 then bad "btree too deep";
+    if depth > 64 then bad_corrupt "btree too deep";
     let p = page img pgno in
     let hdr = if pgno = 1 then 100 else 0 in
-    if hdr + 8 > String.length p then bad "page too short";
+    if hdr + 8 > String.length p then bad_corrupt "page too short";
     let page_type = Char.code p.[hdr] in
     let n_cells = u16be p (hdr + 3) in
     let ptr_array = hdr + if page_type = 0x02 then 12 else 8 in
     if ptr_array + (2 * n_cells) > String.length p then
-      bad "cell pointer array out of range";
+      bad_corrupt "cell pointer array out of range";
     let cell_ptr i = u16be p (ptr_array + (2 * i)) in
     let cell_record off =
       let payload_len, pos = varint p off in
@@ -695,7 +737,7 @@ let scan_index_btree img rootpage =
         for i = 0 to n_cells - 1 do
           let off = cell_ptr i in
           if off + 4 > String.length p then
-            bad "interior cell out of range";
+            bad_corrupt "interior cell out of range";
           let child = Int64.to_int (u32be p off) in
           walk child (depth + 1);
           rows := cell_record (off + 4) :: !rows
@@ -709,9 +751,9 @@ let scan_index_btree img rootpage =
           rows := cell_record (cell_ptr i) :: !rows
         done
     | 0x05 | 0x0d ->
-        bad "table btree where index btree expected"
+        bad_corrupt "table btree where index btree expected"
     | _ ->
-        bad
+        bad_corrupt
           (Printf.sprintf "bad btree page type 0x%02x"
              page_type)
   in
@@ -1189,22 +1231,37 @@ let table_info_of_entry entry =
           else None)
         columns }
 
-let with_image path f =
+let with_image_classified path f =
   try Ok (f (load_image path))
   with
-  | Bad msg -> Error msg
-  | Sys_error msg -> Error msg
+  | Bad e -> Error e
+  | Sys_error msg ->
+      Error (Duck_db.classified Duck_db.Io_error msg)
   | Unix.Unix_error (e, _, _) ->
-      Error (Unix.error_message e)
+      Error
+        (Duck_db.classified Duck_db.Io_error
+           (Unix.error_message e))
+
+let with_image path f =
+  Result.map_error Duck_db.classified_error_to_string
+    (with_image_classified path f)
+
+let read_schema_classified path =
+  with_image_classified path (fun img -> schema_of_image img)
 
 let read_schema path =
-  with_image path (fun img -> schema_of_image img)
+  Result.map_error Duck_db.classified_error_to_string
+    (read_schema_classified path)
 
-let read_tables path =
-  with_image path (fun img ->
+let read_tables_classified path =
+  with_image_classified path (fun img ->
       schema_of_image img
       |> List.filter (fun e -> e.se_type = "table")
       |> List.map table_info_of_entry)
+
+let read_tables path =
+  Result.map_error Duck_db.classified_error_to_string
+    (read_tables_classified path)
 
 (* Scan one table: (rowid, values aligned to
    [ti_columns]).  Rowid tables scan in rowid order;
@@ -1225,7 +1282,7 @@ let read_tables path =
    module. *)
 let scan_table_image img ti =
   if ti.ti_virtual then
-    bad
+    bad_unsupported
       (Printf.sprintf
          "virtual table not read: %s (module %s); its \
           shadow tables are ordinary tables and do read"
@@ -1266,7 +1323,7 @@ let scan_table_image img ti =
       match parse_primary_key ti.ti_sql column_defs with
       | Some pk -> pk
       | None ->
-          bad
+          bad_unsupported
             ("WITHOUT ROWID table not read: " ^ ti.ti_name
              ^ " (cannot determine primary key order)")
     in
@@ -1281,7 +1338,7 @@ let scan_table_image img ti =
           with
           | Some cd -> cd
           | None ->
-              bad
+              bad_unsupported
                 ("WITHOUT ROWID table not read: "
                  ^ ti.ti_name ^ " (primary key column "
                  ^ name ^ " is not a stored column)"))
@@ -1293,7 +1350,7 @@ let scan_table_image img ti =
            (List.sort_uniq compare
               (List.map (fun c -> c.cd_name) pk_defs))
     then
-      bad
+      bad_unsupported
         ("WITHOUT ROWID table not read: " ^ ti.ti_name
          ^ " (duplicate primary key column)");
     let record_order =
@@ -1310,12 +1367,12 @@ let scan_table_image img ti =
       (fun values ->
         let n = List.length values in
         if n > List.length record_order then
-          bad
+          bad_corrupt
             ("WITHOUT ROWID table not read: " ^ ti.ti_name
              ^ " (record has more fields than stored \
                 columns)");
         if n < List.length pk_defs then
-          bad
+          bad_corrupt
             ("WITHOUT ROWID table not read: " ^ ti.ti_name
              ^ " (record too short to hold the primary \
                 key)");
@@ -1337,8 +1394,13 @@ let scan_table_image img ti =
         (rowid, aligned))
       (scan_btree img ti.ti_rootpage)
 
+let scan_table_classified path ti =
+  with_image_classified path (fun img ->
+      scan_table_image img ti)
+
 let scan_table path ti =
-  with_image path (fun img -> scan_table_image img ti)
+  Result.map_error Duck_db.classified_error_to_string
+    (scan_table_classified path ti)
 
 (* Load the image once and hand [f] the table list plus
    a per-table scan over that same image (phase 53: the
@@ -1349,6 +1411,17 @@ let scan_table path ti =
    [Error msg] for that table; a file-level refusal
    (bad magic, journal present, ...) is the outer
    [Error]. *)
+let with_tables_classified path f =
+  with_image_classified path (fun img ->
+      let tables =
+        schema_of_image img
+        |> List.filter (fun e -> e.se_type = "table")
+        |> List.map table_info_of_entry
+      in
+      f tables (fun ti ->
+          try Ok (scan_table_image img ti)
+          with Bad e -> Error e))
+
 let with_tables path f =
   with_image path (fun img ->
       let tables =
@@ -1358,7 +1431,7 @@ let with_tables path f =
       in
       f tables (fun ti ->
           try Ok (scan_table_image img ti)
-          with Bad msg -> Error msg))
+          with Bad { Duck_db.message = msg; _ } -> Error msg))
 
 (* ---- import into duck ---- *)
 
@@ -1967,7 +2040,7 @@ let reconstruct_rtree img ti decl find_ti =
                 not rebuilt")
         else
           try Ok (scan_table_image img shadow_ti)
-          with Bad msg ->
+          with Bad { Duck_db.message = msg; _ } ->
             Error
               (ti.ti_name ^ suffix ^ " not readable ("
                ^ msg ^ "), not rebuilt")
@@ -2229,8 +2302,8 @@ let reconstruct_rtree img ti decl find_ti =
     Hashtbl.length expected_parents
     <> Hashtbl.length parent_map
     || Hashtbl.fold
-         (fun child parent bad ->
-           bad
+         (fun child parent badflag ->
+           badflag
            || Hashtbl.find_opt parent_map child
               <> Some parent)
          expected_parents false
@@ -2566,7 +2639,7 @@ let reconstruct_contentless img ti decl_columns options
                   try
                     let blob_of = function
                       | Blob s | Text s -> s
-                      | _ -> bad "shadow cell is not a blob"
+                      | _ -> bad_corrupt "shadow cell is not a blob"
                     in
                     let varint_opt s pos =
                       try Some (varint s pos)
@@ -2579,14 +2652,14 @@ let reconstruct_contentless img ti decl_columns options
                      else
                        match docsize_ti with
                        | None ->
-                           bad "missing _docsize shadow"
+                           bad_corrupt "missing _docsize shadow"
                        | Some docsize_ti ->
                            List.iter
                              (fun (rowid, values) ->
                                let sz =
                                  match values with
                                  | _ :: sz :: _ -> blob_of sz
-                                 | _ -> bad "bad _docsize row"
+                                 | _ -> bad_corrupt "bad _docsize row"
                                in
                                let origin =
                                  match values with
@@ -2603,17 +2676,17 @@ let reconstruct_contentless img ti decl_columns options
                                        count < 0L
                                        || count > 100000000L
                                      then
-                                       bad "bad _docsize count";
+                                       bad_corrupt "bad _docsize count";
                                      counts :=
                                        Int64.to_int count
                                        :: !counts;
                                      pos := next
-                                 | None -> bad "bad _docsize blob"
+                                 | None -> bad_corrupt "bad _docsize blob"
                                done;
                                if
                                  !pos <> String.length sz
                                then
-                                 bad
+                                 bad_corrupt
                                    "trailing _docsize bytes";
                                Hashtbl.replace docs rowid
                                  (List.rev !counts, origin))
@@ -2632,7 +2705,7 @@ let reconstruct_contentless img ti decl_columns options
                                 | _ :: block :: _ ->
                                     averages :=
                                       Some (blob_of block)
-                                | _ -> bad "bad _data row");
+                                | _ -> bad_corrupt "bad _data row");
                              let segid =
                                Int64.shift_right_logical id
                                  37
@@ -2653,7 +2726,7 @@ let reconstruct_contentless img ti decl_columns options
                                      ( segid, pgno,
                                        blob_of block )
                                | _ ->
-                                   bad "bad _data row")
+                                   bad_corrupt "bad _data row")
                       |> List.sort
                            (fun (a, b, _) (c, d, _) ->
                              match Int64.compare a c with
@@ -2690,7 +2763,7 @@ let reconstruct_contentless img ti decl_columns options
                               bytes :: parts )
                             :: rest
                       | [] ->
-                          bad
+                          bad_corrupt
                             "split doclist with no \
                              previous leaf"
                     in
@@ -2706,7 +2779,7 @@ let reconstruct_contentless img ti decl_columns options
                           when next <= stop ->
                             pos := next;
                             v
-                        | _ -> bad "truncated doclist"
+                        | _ -> bad_corrupt "truncated doclist"
                       in
                       while !pos < stop do
                         rowid :=
@@ -2764,7 +2837,7 @@ let reconstruct_contentless img ti decl_columns options
                           in
                           let pos_stop = !pos + byte_len in
                           if pos_stop > stop then
-                            bad "doclist overruns leaf";
+                            bad_corrupt "doclist overruns leaf";
                           let positions = ref [] in
                           let col = ref 0 in
                           let prev_pos = ref 0 in
@@ -2789,7 +2862,7 @@ let reconstruct_contentless img ti decl_columns options
                                       -> true
                                     | _ -> false)
                               then
-                                bad
+                                bad_corrupt
                                   "bad detail=column \
                                    doclist column";
                               positions :=
@@ -2805,7 +2878,7 @@ let reconstruct_contentless img ti decl_columns options
                                 !col < 0
                                 || !col >= n_columns
                               then
-                                bad
+                                bad_corrupt
                                   "doclist column out \
                                    of range";
                               prev_pos := 0
@@ -2816,17 +2889,17 @@ let reconstruct_contentless img ti decl_columns options
                                 + Int64.to_int v - 2
                               in
                               if p < 0 then
-                                bad "bad doclist position";
+                                bad_corrupt "bad doclist position";
                               positions :=
                                 (!col, p) :: !positions;
                               prev_pos := p
                             end
                             else
-                              bad "bad doclist position \
+                              bad_corrupt "bad doclist position \
                                    varint"
                           done;
                           if !pos <> pos_stop then
-                            bad "doclist length mismatch";
+                            bad_corrupt "doclist length mismatch";
                           (match token with
                            | Some token ->
                                events :=
@@ -2841,7 +2914,7 @@ let reconstruct_contentless img ti decl_columns options
                     List.iter
                       (fun (segid, _pgno, leaf) ->
                         let len = String.length leaf in
-                        if len < 4 then bad "short segment leaf";
+                        if len < 4 then bad_corrupt "short segment leaf";
                         let footer32 =
                           Int64.to_int (u32be leaf 0)
                         in
@@ -2851,14 +2924,14 @@ let reconstruct_contentless img ti decl_columns options
                           else
                             let footer = u16be leaf 2 in
                             if footer < 4 || footer > len
-                            then bad "bad segment leaf header";
+                            then bad_corrupt "bad segment leaf header";
                             let word0 = u16be leaf 0 in
                             ( footer,
                               if word0 = 0 then None
                               else if word0 >= 4 then
                                 Some word0
                               else
-                                bad
+                                bad_corrupt
                                   "bad segment leaf \
                                    header" )
                         in
@@ -2875,10 +2948,10 @@ let reconstruct_contentless img ti decl_columns options
                                 !prev < 4
                                 || !prev >= footer
                               then
-                                bad "bad leaf entry offset";
+                                bad_corrupt "bad leaf entry offset";
                               offsets := !prev :: !offsets;
                               pos := next
-                          | None -> bad "bad leaf footer"
+                          | None -> bad_corrupt "bad leaf footer"
                         done;
                         let offsets = List.rev !offsets in
                         let first_offset =
@@ -2926,11 +2999,11 @@ let reconstruct_contentless img ti decl_columns options
                                    (String.sub leaf start
                                       (first_offset - start))
                              | _ ->
-                                 bad
+                                 bad_corrupt
                                    "split doclist with no \
                                     previous leaf")
                          | Some _ ->
-                             bad "bad split-doclist leaf"
+                             bad_corrupt "bad split-doclist leaf"
                          | None ->
                              if first_offset > 4 then
                                match !last_term with
@@ -2940,11 +3013,11 @@ let reconstruct_contentless img ti decl_columns options
                                      (String.sub leaf 4
                                         (first_offset - 4))
                                | _ ->
-                                   bad
+                                   bad_corrupt
                                      "split doclist with \
                                       no previous leaf"
                              else if offsets = [] then
-                               bad "empty segment leaf");
+                               bad_corrupt "empty segment leaf");
                         (* entries *)
                         let prev_term = ref None in
                         let spans =
@@ -2966,7 +3039,7 @@ let reconstruct_contentless img ti decl_columns options
                                 when next <= stop ->
                                   pos := next;
                                   v
-                              | _ -> bad "truncated leaf entry"
+                              | _ -> bad_corrupt "truncated leaf entry"
                             in
                             let term =
                               match !prev_term with
@@ -2978,7 +3051,7 @@ let reconstruct_contentless img ti decl_columns options
                                     term_len < 1
                                     || !pos + term_len > stop
                                   then
-                                    bad "bad leaf term";
+                                    bad_corrupt "bad leaf term";
                                   let term =
                                     String.sub leaf !pos
                                       term_len
@@ -3000,7 +3073,7 @@ let reconstruct_contentless img ti decl_columns options
                                     || !pos + suffix_len
                                        > stop
                                   then
-                                    bad "bad leaf term";
+                                    bad_corrupt "bad leaf term";
                                   let term =
                                     String.sub prev 0 common
                                     ^ String.sub leaf !pos
@@ -3011,7 +3084,7 @@ let reconstruct_contentless img ti decl_columns options
                             in
                             prev_term := Some term;
                             if term = "" then
-                              bad "empty leaf term";
+                              bad_corrupt "empty leaf term";
                             let lead = term.[0] in
                             if lead = '0' then begin
                               let token =
@@ -3024,7 +3097,7 @@ let reconstruct_contentless img ti decl_columns options
                                 || String.contains token
                                      '\000'
                               then
-                                bad
+                                bad_corrupt
                                   "indexed term has no \
                                    pseudo-text form";
                               add_chunk segid (Some token)
@@ -3037,7 +3110,7 @@ let reconstruct_contentless img ti decl_columns options
                               add_chunk segid None
                                 (String.sub leaf !pos
                                    (stop - !pos))
-                            else bad "bad leaf term lead byte")
+                            else bad_corrupt "bad leaf term lead byte")
                           spans;
                         (match !prev_term with
                          | Some term ->
@@ -3141,7 +3214,7 @@ let reconstruct_contentless img ti decl_columns options
                     in
                     let row_of rowid counts_opt postings =
                       let mismatch col =
-                        bad
+                        bad_corrupt
                           (Printf.sprintf
                              "recovered terms for \
                               rowid %Ld column %d do \
@@ -3181,7 +3254,7 @@ let reconstruct_contentless img ti decl_columns options
                                 && (count <> 0
                                     || here <> [])
                               then
-                                bad
+                                bad_corrupt
                                   "UNINDEXED column has \
                                    a docsize";
                               if
@@ -3220,7 +3293,7 @@ let reconstruct_contentless img ti decl_columns options
                                   if unindexed
                                      && distinct <> []
                                   then
-                                    bad
+                                    bad_corrupt
                                       "UNINDEXED column \
                                        has postings";
                                   cell_of distinct
@@ -3230,7 +3303,7 @@ let reconstruct_contentless img ti decl_columns options
                                   in
                                   if unindexed && count <> 0
                                   then
-                                    bad
+                                    bad_corrupt
                                       "UNINDEXED column \
                                        has a docsize";
                                   if
@@ -3277,7 +3350,7 @@ let reconstruct_contentless img ti decl_columns options
                                  distinct <> []
                                  && not !placed
                                then
-                                 bad
+                                 bad_corrupt
                                    "postings with no \
                                     indexed column";
                                row
@@ -3302,7 +3375,7 @@ let reconstruct_contentless img ti decl_columns options
                                      unindexed
                                      && count <> 0
                                    then
-                                     bad
+                                     bad_corrupt
                                        "UNINDEXED \
                                         column has a \
                                         docsize")
@@ -3409,13 +3482,13 @@ let reconstruct_contentless img ti decl_columns options
                               | Some (v, next) when v >= 0L ->
                                   pos := next
                               | _ ->
-                                  bad "bad averages blob"
+                                  bad_corrupt "bad averages blob"
                             done;
                             if !pos <> String.length blob
-                            then bad "bad averages blob"
+                            then bad_corrupt "bad averages blob"
                           end;
                           blob
-                      | None -> bad "no averages row in _data"
+                      | None -> bad_corrupt "no averages row in _data"
                     in
                     Ok
                       ( delete_flag, rows, averages,
@@ -3423,7 +3496,7 @@ let reconstruct_contentless img ti decl_columns options
                           external_shadow_suffixes
                         else
                           [ "_data"; "_idx"; "_config" ] )
-                  with Bad msg ->
+                  with Bad { Duck_db.message = msg; _ } ->
                     skip
                       ("index not rebuilt (" ^ msg ^ ")"))
               | _ ->
@@ -3749,8 +3822,8 @@ let plan_virtual_tables img entries tis =
     tis;
   (plans, consumed)
 
-let import_to_duck path =
-  with_image path (fun img ->
+let import_to_duck_classified path =
+  with_image_classified path (fun img ->
       let entries = schema_of_image img in
       let tis =
         entries
@@ -3845,7 +3918,7 @@ let import_to_duck path =
                            (fun (a, _) (b, _) ->
                              Int64.compare a b)
                       |> List.map snd)
-                 with Bad msg ->
+                 with Bad { Duck_db.message = msg; _ } ->
                    demote
                      ("content table not readable ("
                       ^ msg ^ "), not rebuilt"))
@@ -3867,9 +3940,11 @@ let import_to_duck path =
           rows
       in
       let create_and_import name columns duck_rows n_rows =
-        (match Duck_db.create_table db name columns with
+        (match
+           Duck_db.create_table_classified db name columns
+         with
          | Ok () -> ()
-         | Error msg -> bad msg);
+         | Error e -> bad_classified e);
         (match Duck_db.import_rows db name duck_rows with
          | Ok () -> ()
          | Error msg -> bad msg);
@@ -3945,7 +4020,7 @@ let import_to_duck path =
             let rows_opt =
               if ti.ti_without_rowid then
                 try Some (scan_table_image img ti)
-                with Bad msg ->
+                with Bad { Duck_db.message = msg; _ } ->
                   skipped := (ti.ti_name, msg) :: !skipped;
                   None
               else Some (scan_table_image img ti)
@@ -3971,6 +4046,10 @@ let import_to_duck path =
           ir_shadow_tables = List.rev !shadow_tables } ))
 
 (* ---- SQL dump export (duck -> sqlite) ---- *)
+
+let import_to_duck path =
+  Result.map_error Duck_db.classified_error_to_string
+    (import_to_duck_classified path)
 
 let quote_ident name =
   "\""
@@ -8767,13 +8846,18 @@ type fts_match_expr =
   | Fm_not of fts_match_expr * fts_match_expr
   | Fm_near of int * fts_match_leaf list
 
-exception Fts_match_error of string
+exception Fts_match_error of Duck_db.classified_error
 
-let fts_match_query db name spec ?weights
+let fts_match_query_classified db name spec ?weights
     ?(column_types = []) query =
+  Duck_db.with_lock db (fun () ->
   let error fmt =
     Printf.ksprintf
-      (fun message -> raise (Fts_match_error message))
+      (fun message ->
+        raise
+          (Fts_match_error
+             (Duck_db.classified Duck_db.Other_error
+                message)))
       fmt
   in
   try
@@ -8791,9 +8875,9 @@ let fts_match_query db name spec ?weights
     in
     (* ---- documents, mirroring emit_fts_table ---- *)
     let rows_of tname =
-      match Duck_db.select_all db tname with
+      match Duck_db.select_all_classified db tname with
       | Ok rows -> rows
-      | Error msg -> error "%s" msg
+      | Error e -> raise (Fts_match_error e)
     in
     let tokenize_value unindexed value =
       if unindexed then []
@@ -9557,8 +9641,14 @@ let fts_match_query db name spec ?weights
            | order -> order)
          hits)
   with
-  | Fts_match_error msg -> Error msg
-  | Bad msg -> Error msg
+  | Fts_match_error e -> Error e
+  | Bad e -> Error e)
+
+let fts_match_query db name spec ?weights
+    ?(column_types = []) query =
+  Result.map_error Duck_db.classified_error_to_string
+    (fts_match_query_classified db name spec ?weights
+       ~column_types query)
 
 (* character-length prefix of a token, [None] when the
    token has fewer characters than the prefix length *)
@@ -10667,7 +10757,7 @@ let rtree_emit ps add_schema_row name decl entries =
               record_of_values [ WNull; WInt parent ] )));
   3
 
-let write_sqlite_file_with_options db options path =
+let write_sqlite_file_with_options_classified_core db options path =
   let check_name kind name =
     if name = "" then bad ("empty " ^ kind ^ " name in sqlite export");
     if String.contains name '\000' then
@@ -11601,9 +11691,9 @@ let write_sqlite_file_with_options db options path =
            ^ name);
       List.iter (check_name "column") (rtree_columns decl);
       let rows =
-        match Duck_db.select_all db name with
+        match Duck_db.select_all_classified db name with
         | Ok rows -> rows
-        | Error msg -> bad msg
+        | Error e -> bad_classified e
       in
       let n_coords = List.length decl.rt_coord_columns in
       let seen_ids = Hashtbl.create 64 in
@@ -11694,9 +11784,9 @@ let write_sqlite_file_with_options db options path =
         (fun (cname, _) -> check_name "column" cname)
         spec.wf_columns;
       let rows_of tname =
-        match Duck_db.select_all db tname with
+        match Duck_db.select_all_classified db tname with
         | Ok rows -> rows
-        | Error msg -> bad msg
+        | Error e -> bad_classified e
       in
       let tokenize_value unindexed value =
         if unindexed then []
@@ -11882,9 +11972,9 @@ let write_sqlite_file_with_options db options path =
         in
         let affinities = List.map affinity_of_decl col_decls in
         let rows =
-          match Duck_db.select_all db name with
+          match Duck_db.select_all_classified db name with
           | Ok rows -> rows
-          | Error msg -> bad msg
+          | Error e -> bad_classified e
         in
         total_rows := !total_rows + List.length rows;
         (* stored values: duck cells under column affinity *)
@@ -12852,14 +12942,34 @@ let write_sqlite_file_with_options db options path =
         wr_fts5_tables = List.length options.wo_fts5;
         wr_rtree_tables = List.length options.wo_rtree }
   with
-  | Bad msg -> Error msg
-  | Sys_error msg -> Error msg
-  | Unix.Unix_error (e, _, _) -> Error (Unix.error_message e)
+  | Bad e -> Error e
+  | Sys_error msg ->
+      Error (Duck_db.classified Duck_db.Io_error msg)
+  | Unix.Unix_error (e, _, _) ->
+      Error
+        (Duck_db.classified Duck_db.Io_error
+           (Unix.error_message e))
+
+let write_sqlite_file_with_options_classified db options
+    path =
+  Duck_db.with_lock db (fun () ->
+      write_sqlite_file_with_options_classified_core db
+        options path)
+
+let write_sqlite_file_with_options db options path =
+  Result.map_error Duck_db.classified_error_to_string
+    (write_sqlite_file_with_options_classified db options
+       path)
 
 (* phase-54 entry point: no declared types, no indexes;
    output byte-for-byte as before phase 55 *)
+let write_sqlite_file_classified db path =
+  write_sqlite_file_with_options_classified db
+    no_write_options path
+
 let write_sqlite_file db path =
-  write_sqlite_file_with_options db no_write_options path
+  Result.map_error Duck_db.classified_error_to_string
+    (write_sqlite_file_classified db path)
 
 (* ---- schema -> write_options derivation (phase 64) ----
 
@@ -13726,7 +13836,7 @@ let dderive_table st ti =
         { wc_name = name;
           wc_expr = dexpr_full toks table columns }
         :: !checks
-    with Bad msg ->
+    with Bad { Duck_db.message = msg; _ } ->
       dskip st
         (table
          ^ (match name with
@@ -13738,7 +13848,7 @@ let dderive_table st ti =
     try
       foreign_keys :=
         dfk_tail sub fk_columns ref_table :: !foreign_keys
-    with Bad msg ->
+    with Bad { Duck_db.message = msg; _ } ->
       dskip st table ("foreign key not derived: " ^ msg)
   in
   let derive_column item =
@@ -14494,8 +14604,8 @@ let dderive_fts5_spec decl_columns options content =
           wf_averages = None })
 
 
-let write_options_of_sqlite_file path =
-  with_image path (fun img ->
+let write_options_of_sqlite_file_classified path =
+  with_image_classified path (fun img ->
       let entries = schema_of_image img in
       let st =
         { ds_types = []; ds_indexes = []; ds_wor = [];
@@ -14696,7 +14806,7 @@ let write_options_of_sqlite_file path =
                    table_columns :=
                      (ti.ti_name, ti.ti_columns)
                      :: !table_columns
-                 with Bad msg ->
+                 with Bad { Duck_db.message = msg; _ } ->
                    dskip st ti.ti_name
                      ("table not derived: " ^ msg))
           | "view" ->
@@ -14710,7 +14820,7 @@ let write_options_of_sqlite_file path =
         (fun e ->
           if e.se_type = "index" then
             try dderive_index st e tables
-            with Bad msg ->
+            with Bad { Duck_db.message = msg; _ } ->
               dskip st e.se_name
                 ("index not derived: " ^ msg))
         entries;
@@ -14779,3 +14889,7 @@ let write_options_of_sqlite_file path =
           sor_rtree_tables = List.length st.ds_rtree }
       in
       (options, report))
+
+let write_options_of_sqlite_file path =
+  Result.map_error Duck_db.classified_error_to_string
+    (write_options_of_sqlite_file_classified path)

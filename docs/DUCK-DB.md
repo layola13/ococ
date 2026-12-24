@@ -10280,3 +10280,93 @@ update 更无任何信号。
   域写错误分类，无格式与覆盖面变化。候选尾巴
   余：sqlite_file 分类、增量压实、重复强制键双
   文档语义、doclist index 页性能。
+
+## 第一百零六阶段（2026-12-24，sqlite_file 错误分类）
+
+选题理由：三个候选中边际最高、风险可控。sqlite_file
+的 MATCH/导入导出错误是 phase71–105 分类主线唯一剩
+下的表面，且九个公开入口共用内部 `Bad` 异常，改它
+携带 kind 即可一阶段闭合；增量压实要动快照格式与
+崩溃恢复、重复强制键双文档面过大。只合成数据，
+未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+自有写者造的合成 sqlite 文件上：坏 magic 的
+read_schema/import_to_duck 报裸字符串 `not a sqlite
+database file (bad magic)`、缺文件报裸
+`<path>: No such file or directory`、编码字段改 9 报
+裸 `unsupported text encoding 9 ...`、-journal 在场
+报裸 `rollback journal present: ...`、导出目标已存
+报裸 `sqlite export target exists, ...`、导出到缺
+失目录报裸 `No such file or directory`。损坏/io/
+不支持/拒绝四形不可区分，调用方只能匹配英文前缀。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 九个返回 result 的公开入口全加 classified 双子：
+  read_schema/read_tables/scan_table/with_tables（内层
+  scan 亦 classified）/import_to_duck/
+  write_options_of_sqlite_file/write_sqlite_file/
+  write_sqlite_file_with_options/fts_match_query，kind
+  复用 phase71 的 error_kind（不新增构造子）。旧面改
+  为双子的字符串包装，消息逐字不变（diff 核对消息
+  字符串集合不变，测试逐形钉死）。
+- 分类在失败产生处定：内部 `Bad` 改携带
+  classified_error，读者区校验失败（坏 magic、截断、
+  WAL 头校验和、btree/overflow/影子索引结构不一致
+  等 87 处）标 corrupt；完整但不读的形状（未知文本
+  编码、保留 serial type、直扫虚拟表、WITHOUT ROWID
+  键序不可定）标 unsupported；OS 拒绝（Sys_error/
+  Unix_error）标 io；诚实拒绝（-journal 在场、导出
+  目标已存、写者校验/界、MATCH 语法/权重）标
+  other。incomplete-tail/lock-timeout 不产生：撕裂
+  WAL 尾按 sqlite 恢复口径停在最后 commit（非错
+  误），本组入口不取 sidecar 锁。
+- 内部重抛的 Duck_db 失败保 kind：导出/MATCH 的
+  select_all 与导入的 create_table 改走 classified
+  核心（损坏 duck 段经 MATCH/写者双子仍报 corrupt，
+  测试钉死）；import_rows 的界/形状拒绝为 other。
+  虚拟表重建失败仍降级为 import_report 的命名
+  skip、派生失败仍进 sor_skipped，理由字符串不变。
+- db-first 双子（write_sqlite_file(_with_options)、
+  fts_match_query）按 phase84 规矩加 per-db 锁包装；
+  失败拒绝零写（校验失败/损坏 duck 不落导出文件，
+  测试钉死）。
+
+### 诚实界
+
+- sqlite_file 分类至此闭合；调用方改线不在本阶段
+  （sqlite_store 存量导入仍走旧面 with_tables）。
+- dump_sql 返回字符串、无错误通道，未分类；其内
+  select_all 失败仍以注释行写入 dump（既有形状）。
+- 未在 bear 真实图上验证；真实 opencode.db 未
+  碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase106 18/18 ok（九双子成功等
+  价含写者字节相同、坏 magic/截断/WAL 损坏 corrupt
+  且消息=旧面逐字、缺文件 io、编码/虚拟表直扫
+  unsupported 含 with_tables 内层、-journal other、
+  写者目标已存/校验 other 且零写、写者缺目录 io、
+  MATCH 语法/权重/无表 other、损坏 duck 段经
+  MATCH+写者双子 corrupt 且零写、4 线程 classified
+  写者+MATCH hammer 干净）。修前同 fixture 全裸字
+  符串（见复现）。
+- phase19-105 基线 2735 逐个亲跑全过（phase77
+  计时序列内 17/18、单独复跑 18/18）；加
+  phase106 共 2753。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite）。TMPDIR 钉工作
+  区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满
+  足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百零五阶段清单不变；本阶段只补
+  sqlite_file 错误分类，无格式与覆盖面变化。候选
+  尾巴余：增量压实、重复强制键双文档语义、
+  doclist index 页性能。
