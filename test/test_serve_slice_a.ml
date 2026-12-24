@@ -5322,4 +5322,92 @@ let () =
   check "D51 content type tool"
     (Message.assistant_content_type completed51 = "tool");
 
+  (* D52 (muse 90942 self-select): model-ref parse/render and
+     legacy error-type normalization remainder. parse_model_ref
+     feeds serve model selection (server_handlers); normalize_error
+     feeds every recorded/reported session error surface. Pin
+     exact legs incl. invalid forms. *)
+  let ref52 = Message.parse_model_ref "anthropic/claude-x" in
+  check "D52 parse plain"
+    (ref52.providerID = "anthropic" && ref52.id = "claude-x"
+     && ref52.variant = None);
+  let ref52v = Message.parse_model_ref "openai/gpt-5#high" in
+  check "D52 parse variant"
+    (ref52v.providerID = "openai" && ref52v.id = "gpt-5"
+     && ref52v.variant = Some "high");
+  let ref52s = Message.parse_model_ref "prov/a/b/c" in
+  check "D52 parse slash in id"
+    (ref52s.providerID = "prov" && ref52s.id = "a/b/c"
+     && ref52s.variant = None);
+  check "D52 render plain"
+    (Message.model_ref_to_string ref52 = "anthropic/claude-x");
+  check "D52 render variant"
+    (Message.model_ref_to_string ref52v = "openai/gpt-5#high");
+  check "D52 roundtrip slash id"
+    (Message.model_ref_to_string ref52s = "prov/a/b/c");
+  let invalid52 input =
+    try
+      ignore (Message.parse_model_ref input);
+      false
+    with Invalid_argument msg ->
+      msg = "Invalid model reference: " ^ input
+  in
+  check "D52 invalid no slash" (invalid52 "claude-x");
+  check "D52 invalid empty provider" (invalid52 "/claude-x");
+  check "D52 invalid empty id" (invalid52 "anthropic/");
+  check "D52 invalid empty variant" (invalid52 "anthropic/claude-x#");
+  check "D52 invalid hash in variant"
+    (invalid52 "anthropic/claude-x#a#b");
+  check "D52 invalid hash in provider" (invalid52 "anth#ropic/claude-x");
+  check "D52 invalid empty" (invalid52 "");
+  let err52 type_ : Message.error =
+    { type_; message = "m52"; status = Some 429; retryAfterMs = Some 5 }
+  in
+  let norm52 type_ = (Message.normalize_error (err52 type_)).type_ in
+  check "D52 norm passthrough provider"
+    (norm52 "provider.rate-limit" = "provider.rate-limit");
+  check "D52 norm passthrough compaction"
+    (norm52 "compaction.failed" = "compaction.failed");
+  check "D52 norm passthrough tool"
+    (norm52 "tool.boom" = "tool.boom");
+  check "D52 norm passthrough unknown" (norm52 "unknown" = "unknown");
+  check "D52 norm passthrough aborted" (norm52 "aborted" = "aborted");
+  check "D52 norm passthrough output-limit"
+    (norm52 "output-limit" = "output-limit");
+  check "D52 norm rate-limit" (norm52 "rate-limit" = "provider.rate-limit");
+  check "D52 norm quota" (norm52 "quota" = "provider.quota");
+  check "D52 norm context-overflow"
+    (norm52 "context-overflow" = "provider.invalid-request");
+  check "D52 norm payload-too-large"
+    (norm52 "payload-too-large" = "provider.invalid-request");
+  check "D52 norm media-limit"
+    (norm52 "media-limit" = "provider.invalid-request");
+  check "D52 norm invalid-reasoning"
+    (norm52 "invalid-reasoning" = "provider.invalid-request");
+  check "D52 norm invalid-request"
+    (norm52 "invalid-request" = "provider.invalid-request");
+  check "D52 norm auth" (norm52 "auth" = "provider.auth");
+  check "D52 norm content-policy"
+    (norm52 "content-policy" = "provider.content-filter");
+  check "D52 norm content-filter"
+    (norm52 "content-filter" = "provider.content-filter");
+  check "D52 norm internal" (norm52 "internal" = "provider.internal");
+  check "D52 norm unknown-provider"
+    (norm52 "unknown-provider" = "provider.unknown");
+  check "D52 norm invalid-output"
+    (norm52 "invalid-output" = "provider.invalid-output");
+  check "D52 norm incomplete-stream"
+    (norm52 "incomplete-stream" = "provider.invalid-output");
+  check "D52 norm timeout" (norm52 "timeout" = "provider.transport");
+  check "D52 norm network" (norm52 "network" = "provider.transport");
+  check "D52 norm unsupported"
+    (norm52 "unsupported" = "provider.unsupported-operation");
+  check "D52 norm provider-configuration"
+    (norm52 "provider-configuration" = "unknown");
+  check "D52 norm other prefixed" (norm52 "weird-kind" = "provider.weird-kind");
+  let kept52 = Message.normalize_error (err52 "quota") in
+  check "D52 norm keeps fields"
+    (kept52.message = "m52" && kept52.status = Some 429
+     && kept52.retryAfterMs = Some 5);
+
   print_endline "test_serve_slice_a ok"
