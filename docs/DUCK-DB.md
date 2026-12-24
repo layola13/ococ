@@ -6972,3 +6972,149 @@ duck_db.ml 未动。
 - sqlite3 CLI 子进程：仍在显式 --db sqlite、
   stray/legacy SQL 读者与 v1/next legacy 源，
   未动。
+
+## 第七十五阶段（2026-12-24，unicode61 categories/tokenchars/separators 分词器选项）
+
+自选 (a)：(b) geopoly 本机 python sqlite3 3.45.1
+亲核无此模块（no such module: geopoly），不可
+差分，不选；(c) contentless detail=column/none 与
+columnsize=0 信息论上丢位置/列归属/计数与空文档，
+无法忠实重建（第六十七阶段已定点名降级），边际
+低且易造假行，不选。(a) 此前派生点名 skip、整表
+降级普通表导出，是还剩清单明记缺口，且可全差分。
+只合成数据，无 duck 格式变更（DUCKDB7），未动
+duck_db.ml。
+
+### 机制（lib/sqlite_file.ml）
+
+- 写者规格新增 Wfts_unicode61_opts（rd +
+  categories 条目表 option + tokenchars/separators
+  组序表），无此三参数时派生仍产旧 Wfts_unicode61
+  形。声明渲染 tokenize='[porter ]unicode61
+  remove_diacritics N categories ''..'' tokenchars
+  ''..'' separators ''..'''，组序原样保留（后组
+  逐字胜，sqlite 构造器语义亲核）。
+- 分类表由逐码点差分探针生成：0..0x10FFFF
+  （除代理区）每码点单独成档，分别在 30 个精确
+  categories 与 categories 'XX' 下索引
+  fts5vocab instance，差集即 sqlite 类别表收录
+  码点及其类别（2716 区间）。语义亲核：无
+  categories 参数时 token 集恰为第六十六阶段
+  区间（= L* N* + 收录 Co + 全部未收录码点，
+  0..0x2FFFF 独立文档集逐字相等核实）；有
+  categories 时收录码点按条目匹配（'L*' 大类、
+  'Lu' 精确、'XX'/'LC' 等不匹配任何收录类别），
+  未收录码点（Cn/Co 大部，含私用区内部；仅
+  0xE000/0xF8FF/0xF0000/0x10FFFD 四个 Co 端点
+  收录）当且仅当条目表非空时为 token 字符
+  （categories '' 使其亦为分隔符）。
+  tokenchars/separators 按精确码点覆盖、后组胜、
+  大小写敏感（separators 'A' 只切大写），折叠
+  照旧。变音标记（fts_dropped_marks 25 个）不受
+  overrides 影响：附着进行中 token，独立时仅当
+  Mn 在 categories 集内才起 token（rd>=1 时索引
+  为空词，亲核），否则分隔符；顺带修正旧行为
+  独立标记 rd0 误成词（真 sqlite 不成词）。NUL
+  恒分隔符。
+- 派生解析保大小写、解内层引号：categories 值
+  按空格/tab 切词、每词取前两字符余忽略
+  （'L*,N*' 即 L*、'Lu*' 即 Lu，亲核），重复
+  categories/remove_diacritics 后者胜，
+  tokenchars/separators 累积保序。点名 skip：
+  单字符 categories 词、构造器拒绝的条目
+  （大类 C/L/M/N/P/S/Z 下非法子类，如 'Lx'；
+  全字母/数字对亲核）、categories 值含换行/
+  回车（解析行为过分 exotic，不镜像）、
+  override 含单/双引号（tokenize 指令内不可
+  携带，亲核构造器 parse error）。手动规格同
+  界点名拒绝（另 rd 越界）。
+- 采样差分暴露既有写者界并收紧：单 term
+  doclist 不拆叶（第六十六阶段），叶头 restart/
+  footer 各 16 位，叶 >65535 字节时 sqlite 读出
+  垃圾 restart 报 malformed（120228 字节叶亲核；
+  60KB 叶此前验过可读）。写者改为点名拒绝
+  （65535-byte leaf bound），不再静默产 malformed
+  文件；doclist 跨叶拆分仍未实现，明记未验清单。
+
+### 差分读数（Python sqlite3 3.45.1，合成 fixture）
+
+- phase75 fixture 12 张派生 FTS（tokenchars
+  '_-.'+prefix+UNINDEXED、separators 'aA' rd0、
+  categories 'L*'、'Lu Ll'+tokenchars、categories
+  ''+tokenchars、porter+tokenchars、'Mn L*' rd1
+  空词、重复参数后胜、categories 'XX'、external
+  tokenchars、contentless tokenchars、300 文档
+  'L* N*'+tokenchars）：源/导出 integrity_check
+  ok、FK 空，12 张 fts integrity-check 双过；
+  fts5vocab instance（term/doc 映射/col/offset）
+  逐项全同共 2504 行；MATCH 50/50 rowid 映射
+  同序且 bm25 同分（短语/前缀/列过滤/布尔/
+  中文/变音/标识符词）。
+- 采样全码点分类差分：三组规格（'L* N*'+
+  tokenchars/separators、'P* S* Zs' rd2、
+  categories ''+tokenchars）各 30056 档
+  q<cp>q（cp 每 37 取一至 0x10FFFF）手动规格
+  导出 vs 真 sqlite 同档建表，vocab instance
+  前两组逐项全同（30276/29556 行）；第三组
+  导出叶 120228 字节触发上条 malformed 界，
+  改点名拒绝后不再产出（其 docsize/averages
+  与真库逐字相同，分类本身无差）。
+- 往返：导出再导入表集相同、duck 快照逐格
+  相等、导出 schema 再派生得同一 FTS 集与同一
+  tokenizer 规格。contentless tokenchars ' '
+  词含空格仍点名降级、影子普通导入。
+- 旧测试随新语义更新：phase66 ft_cats 由点名
+  skip 改派生（14→15 张，计数不变 16 ok）。
+
+### 诚实界
+
+- duck 侧 session_search 分词未动：导入的
+  categories/tokenchars 表在 duck 内 MATCH 仍走
+  既有 duck FTS 语义，不声称与 sqlite 同序；
+  本阶段同序只在导出文件经真 sqlite 查询时成立。
+- categories 值含换行/回车、override 含引号/
+  NUL 点名 skip/拒绝，不镜像。无效 UTF-8 字节
+  恒分隔符（第六十六阶段既有界）。
+- 单 term doclist 叶 >65535 字节点名拒绝，
+  跨叶拆分未实现：超大共词表（约 2.2 万档同
+  词起）导出被拒而非降级，调用方须知。
+- 真实 opencode.db 未碰，只合成 fixture；不
+  声称 lion 合并门槛满足。geopoly 本机无模块
+  未验；contentless detail column/none 与
+  columnsize=0 维持点名降级。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase75 17/17 ok（派生规格
+  exact 十形、contentless 伪文本与空格词降级、
+  往返快照与再派生规格全同、手动规格、三类
+  点名拒绝、oversized leaf 拒绝）。
+- phase19-74 基线 2128 ok 全过，加 phase75 共
+  2145 ok/0 fail（逐个亲跑计数）。显式 sqlite
+  子集（OPENCODE_KV_BACKEND=sqlite，同第二十七
+  阶段 10 个清单）10/10。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、doclist 跨叶拆分、
+  geopoly（本机无模块）；不声称 lion 合并门槛
+  满足。defgraph 未抽查（duck_db.ml 未动）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足。原生读者/
+  写者覆盖面同第七十一阶段，另 FTS5 写者现产
+  unicode61 全参数（rd/categories/tokenchars/
+  separators）/ascii/trigram、porter、prefix、
+  detail 三形、columnsize、UNINDEXED、
+  contentful/external/contentless（含
+  contentless_delete），派生镜像导入计划，真
+  sqlite vocab/MATCH/bm25 同序同分合成差分已钉。
+  仍缺 rtree/geopoly 等虚拟表本体（rtree 已产，
+  geopoly 本机无模块不可差分）、contentless
+  detail column/none 与 columnsize=0 重建、
+  doclist 跨叶拆分（超大共词叶点名拒绝）、真实
+  opencode.db 本体差分、列级 COLLATE/UNIQUE
+  原形、MATCH PARTIAL、AST 外表达式函数。
+- sqlite3 CLI 子进程：仍在显式 --db sqlite、
+  stray/legacy SQL 读者与 v1/next legacy 源，
+  未动。
