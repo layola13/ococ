@@ -10622,3 +10622,99 @@ blob_ref_v2 行字节时修前已不释放（hashes 读空）。
   余：其余 store 调用方改线（codemode/instruction
   等）、增量压实、重复强制键双文档语义、doclist
   index 页性能。
+
+## 第一百一十阶段（2026-12-24，codemode_repl 调用方改线）
+
+选题理由：其余 store 调用方改线中数据丢失形最重的一
+族。phase94 已备 classified 双子并钉住 plain 吞错形，
+但真实调用方仍走 plain：sqlite_store remove_session
+的 duck 清理 ignore ref 删除错误后跑 plain GC——ref
+表损坏读成「无引用」、删全部活 codemode blob 并落
+盘；Codemode_repl_store 的 delete_persisted/fork 以
+Result.bind 串联，中途失败虽不写文件、部分删除却留
+在内存泄漏进下一次成功 persist；blob_ref_put 盲插
+重复键、fork copy 静默拷 0。instruction copy 只是静
+默拷 0；增量压实动快照格式与崩溃恢复、重复强制键
+双文档面过大、doclist index 页只是性能。只合成数
+据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 codemode session/blob、refs 全归 ses00002 的
+duck 文件，翻转 ref 行一字节后 remove_session
+ses00001 报 Ok 并把 200 行活 blob 全删落盘。refs 归
+ses00001 时 delete_persisted/fork 文件当下不变，但
+随后一次无关 blob_put persist 后 ses00001 行/fork
+目标行已消失（部分删除泄漏）。同 fixture blob_ref_put
+已有键对报 Ok 并落盘重复行。修前新测试 17/21，四
+处危险形全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/codemode_repl_store.ml 全部 duck 调用改
+  classified 双子（phase93/94）：session/blob/ref 的
+  get/list/commit/put/delete/ref_put/delete_session
+  与 delete_persisted/fork/release_from，共十余处，
+  无一处再走 plain 吞错面；fk_session 改 classified
+  父检查（真缺失 FK 消息逐字不变，父表损坏报损坏
+  本身）。
+- delete_persisted/fork 先预检 session/blob/ref 三
+  表 classified，任一失败 stderr 拒绝、零变异——不
+  写文件，也不留部分删除进下一次 persist；fork 的
+  copy 走 classified，不再静默拷 0 报 Ok。
+- lib/sqlite_store.ml 两处 remove 清理（duck 分支与
+  sqlite 分支的 duck 块）codemode session/ref 删除与
+  GC 改 classified 助手：GC 拒绝保全部 blob（泄漏
+  方向），失败 stderr 不再 ignore 静默。
+- 形状不变：get/list 仍 miss/空、写仍 result 且消息
+  逐字不变（e.message）、delete_persisted/fork/
+  release_from/remove_session 形状逐字不变；区别是
+  损坏读现在 stderr 报失败。sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 codemode_repl 一族调用方；instruction
+  （copy 静默拷 0、state/blob 旧面，含 sqlite_store
+  内联双份）等其余 store 仍走旧面，须逐族改线才
+  消除。remove_session 外层其余 ignore 删除
+  （instruction/inbox/job/session_asset 等）仍旧面，
+  本阶段未动。
+- get/list 失败仍以 miss/空返回（API 形状所限），
+  只是不再静默：stderr 有分类消息，调用方仍无法
+  程序化区分；GC/复合拒绝是泄漏方向，须修复损坏
+  后重试删除才回收。
+- 预检消除的是损坏形部分删除；预检后仍可能中途
+  失败的非损坏形（如 copy 插入界）部分变异仍在
+  内存，同既有复合面口径。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase110 21/21 ok（干净 duck
+  session get/list、commit 单调+FK 消息逐字、blob
+  get/list/put/delete、ref put-ignore/list、fork 拷
+  快照+refs、release_from keep/drop、delete_persisted
+  GC 只保共享 blob；损坏 ref remove_session 保 200
+  活 blob、delete_persisted/fork 零写且无部分删除
+  泄漏、ref_put 拒绝文件逐字不变、ref_list 形状不
+  变；损坏 blob/session get/list 形状不变、put/
+  commit 拒绝零写、release_from 不删；显式 sqlite
+  codemode 语义不变）。修前同 fixture 17/21（见
+  复现）。
+- phase19-109 基线 2817 逐个亲跑全过（ok 行计数
+  2817、FAIL 0；phase77 本轮序列内亦过）；加
+  phase110 共 2838。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百零九阶段清单不变；本阶段只改
+  codemode_repl 调用方改线，无格式与覆盖面变化。
+  候选尾巴余：其余 store 调用方改线（instruction
+  等）、增量压实、重复强制键双文档语义、doclist
+  index 页性能。

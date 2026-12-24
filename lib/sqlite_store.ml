@@ -5675,6 +5675,40 @@ let create_session store ?id ?parentID ?agent ?model ?title ~location () =
 
 (* Recursive delete like Session_store.remove: parent row first, then
    descendants; message/part rows cascade by foreign key. *)
+(* Phase 110: codemode_repl cleanup in the remove paths
+   goes through the classified twins.  The plain GC read a
+   corrupt blob_ref table as "no references" and deleted
+   every live codemode blob, then persisted; the
+   classified GC refuses and keeps them (leak direction).
+   Shapes stay unit; failures log to stderr. *)
+let duck_codemode_delete_session duck id =
+  (match
+     Duck_db.codemode_repl_session_delete_classified duck id
+   with
+   | Ok _ -> ()
+   | Error e ->
+       Printf.eprintf
+         "codemode_repl duck backend: session delete failed: %s\n%!"
+         e.Duck_db.message);
+  match
+    Duck_db.codemode_repl_blob_ref_delete_session_classified duck id
+  with
+  | Ok _ -> ()
+  | Error e ->
+      Printf.eprintf
+        "codemode_repl duck backend: ref delete failed: %s\n%!"
+        e.Duck_db.message
+
+let duck_codemode_gc duck =
+  match
+    Duck_db.codemode_repl_blob_delete_unreferenced_classified duck
+  with
+  | Ok _ -> ()
+  | Error e ->
+      Printf.eprintf
+        "codemode_repl duck backend: gc refused, blobs kept: %s\n%!"
+        e.Duck_db.message
+
 let remove_session_sqlite store session_id =
   let* present = exists store "session_v2" session_id in
   if not present then Error (Not_found session_id)
@@ -5750,16 +5784,9 @@ let remove_session_sqlite store session_id =
                 (* codemode_repl FK CASCADE not enforced on
                    duck (phase 16); delete rows explicitly,
                    GC unreferenced blobs after the loop. *)
-                ignore
-                  (Duck_db.codemode_repl_session_delete state.duck
-                     id);
-                ignore
-                  (Duck_db.codemode_repl_blob_ref_delete_session
-                     state.duck id))
+                duck_codemode_delete_session state.duck id)
               (session_id :: descendant_ids);
-            ignore
-              (Duck_db.codemode_repl_blob_delete_unreferenced
-                 state.duck);
+            duck_codemode_gc state.duck;
             Duck_backend.persist "session_message" state
           end);
     List.iter
@@ -5836,17 +5863,10 @@ let remove_session store session_id =
                 ignore
                   (Duck_db.session_inbox_delete_session state.duck id);
                 ignore (Duck_db.job_delete_session state.duck id);
-                ignore
-                  (Duck_db.codemode_repl_session_delete state.duck
-                     id);
-                ignore
-                  (Duck_db.codemode_repl_blob_ref_delete_session
-                     state.duck id);
+                duck_codemode_delete_session state.duck id;
                 ignore (Duck_db.blob_ref_delete_session state.duck id))
               ids;
-            ignore
-              (Duck_db.codemode_repl_blob_delete_unreferenced
-                 state.duck);
+            duck_codemode_gc state.duck;
             Duck_backend.persist "session_v2" state
           end);
       List.iter
