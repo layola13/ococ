@@ -73,7 +73,9 @@ let help_lines =
     "  cxu explorer [tree [path] [--hidden]|search <query>|";
     "    open <path>|new-file <path>|new-folder <path>|";
     "    rename <path> <new-name>|delete <path> --yes|";
-    "    copy <path> <dest-dir>|move <path> <dest-dir>|help]";
+    "    copy <path> <dest-dir>|move <path> <dest-dir>|";
+    "    clipboard-copy <path>|clipboard-cut <path>|";
+    "    paste [dest-dir]|clipboard-clear|help]";
     "";
     "Split view:";
     "  cxu splitview [status|left|right|up|down|toggle|close|";
@@ -129,7 +131,9 @@ let area_subcommands = function
   | _ ->
       [
         "tree"; "search"; "open"; "new-file"; "new-folder";
-        "rename"; "delete"; "copy"; "move"; "help";
+        "rename"; "delete"; "copy"; "move"; "paste";
+        "clipboard-copy"; "clipboard-cut"; "clipboard-clear";
+        "help";
       ]
 
 let splitview rest =
@@ -210,23 +214,32 @@ let () =
         then String.sub area 4 (String.length area - 4)
         else area
       in
-      let exec, prefix =
+      let prefix =
         match area with
-        | "theme" -> (Cxu_theme_common.exec, "cxu-theme")
-        | "lang" -> (Cxu_lang_common.exec, "cxu-lang")
-        | "git" -> (Cxu_git_common.exec, "cxu-git")
-        | _ -> (Explorer_common.exec, "cxu-explorer")
+        | "theme" -> "cxu-theme"
+        | "lang" -> "cxu-lang"
+        | "git" -> "cxu-git"
+        | _ -> "cxu-explorer"
       in
       let name, args =
         match rest with
-        | [] -> (prefix, "")
-        | ("--help" | "-h") :: _ -> (prefix ^ "-help", "")
+        | [] -> (prefix, [])
+        | ("--help" | "-h") :: _ -> (prefix ^ "-help", [])
         | sub :: args
           when List.mem sub (area_subcommands area) ->
-            (prefix ^ "-" ^ sub, String.concat " " args)
-        | _ -> (prefix, String.concat " " rest)
+            (prefix ^ "-" ^ sub, args)
+        | _ -> (prefix, rest)
       in
-      print_result (exec name args)
+      (* git/explorer take argv so paths with spaces survive;
+         theme/lang values are single tokens *)
+      print_result
+        (match area with
+         | "theme" ->
+             Cxu_theme_common.exec name (String.concat " " args)
+         | "lang" ->
+             Cxu_lang_common.exec name (String.concat " " args)
+         | "git" -> Cxu_git_common.exec_args name args
+         | _ -> Explorer_common.exec_args name args)
   | _ :: command :: rest ->
       let command =
         if
