@@ -5676,16 +5676,16 @@ let free_retry_delay headers retry_index =
           | _ -> [| 2.0; 5.0; 10.0 |].(min retry_index 2))
       | None -> [| 2.0; 5.0; 10.0 |].(min retry_index 2))
 
-(* Gemini image protocol translation (reference
+(* Image protocol translation (reference
    imageProtocols.ts selectImageGenerationProtocol +
-   runGeminiChatCompletions / runGeminiGenerateContent +
+   runGeminiChatCompletions / runGeminiGenerateContent /
+   runAsyncVideoImageGeneration +
    extractImagesFromUnknown): an OpenAI-shaped
    /images/generations request for a gemini-*-image-preview
-   model (or a provider whose image.defaultProtocol /
-   image.protocols select a Gemini protocol) is translated
-   upstream and the result normalized back to the OpenAI
-   images shape. The async-video (nano_banana) protocol is
-   not translated yet and passes through as-is. *)
+   or nano_banana model (or a provider whose
+   image.defaultProtocol / image.protocols select a
+   translated protocol) is translated upstream and the
+   result normalized back to the OpenAI images shape. *)
 let is_gemini_image_preview_model model =
   let lower = String.lowercase_ascii model in
   let prefix = "gemini-" and suffix = "-image-preview" in
@@ -5704,6 +5704,36 @@ let is_gemini_image_preview_model model =
       || (c >= '0' && c <= '9')
       || c = '_' || c = '.' || c = '-')
     middle
+
+(* isAsyncGeminiImageModel:
+   ^nano_banana(?:_[\w-]+)?(?:-\dK)?$ case-insensitive *)
+let is_async_gemini_image_model model =
+  let lower = String.lowercase_ascii model in
+  let prefix = "nano_banana" in
+  let len = String.length lower in
+  if
+    len < String.length prefix
+    || String.sub lower 0 (String.length prefix) <> prefix
+  then false
+  else
+    let rest =
+      String.sub lower (String.length prefix)
+        (len - String.length prefix)
+    in
+    if rest = "" then true
+    else if rest.[0] = '_' then
+      String.length rest > 1
+      && String.for_all
+           (fun c ->
+             (c >= 'a' && c <= 'z')
+             || (c >= '0' && c <= '9')
+             || c = '_' || c = '-')
+           (String.sub rest 1 (String.length rest - 1))
+    else
+      String.length rest = 3
+      && rest.[0] = '-'
+      && rest.[1] >= '0' && rest.[1] <= '9'
+      && rest.[2] = 'k'
 
 let should_use_gemini_generate_content base =
   contains_sub (String.lowercase_ascii base)
@@ -5728,8 +5758,11 @@ let gemini_native_base_url base =
   else base ^ "/v1beta"
 
 (* Some protocol when the image generation request must be
-   translated; None passes through as OpenAI images *)
-let gemini_image_protocol provider model base =
+   translated; None passes through as OpenAI images.
+   Selection order mirrors selectImageGenerationProtocol:
+   defaultProtocol, async model, Gemini preview model,
+   openaiImages, then configured[0]. *)
+let image_generation_protocol provider model base =
   let image = Option.value (get "image" provider) ~default:Json.Null in
   let configured =
     List.filter
@@ -5738,6 +5771,12 @@ let gemini_image_protocol provider model base =
   in
   let allowed protocol =
     configured = [] || List.mem protocol configured
+  in
+  let translated = function
+    | ("geminiGenerateContent" | "geminiChatCompletions"
+      | "deepkeyAsyncVideos") as protocol ->
+        Some protocol
+    | _ -> None
   in
   let gemini_choice () =
     if
@@ -5751,39 +5790,71 @@ let gemini_image_protocol provider model base =
     else None
   in
   match get_string "defaultProtocol" image with
-  | Some ("geminiGenerateContent" | "geminiChatCompletions" as p)
-    when allowed p ->
-      Some p
-  | Some _ when configured <> [] && not (allowed "openaiImages") ->
-      (* configured[0] wins in the reference when openaiImages
-         is not allowed; only Gemini protocols translate here *)
-      (match configured with
-       | ("geminiGenerateContent" | "geminiChatCompletions") as p
-         :: _ ->
-           Some p
-       | _ -> None)
+  | Some protocol when protocol <> "openaiImageEdits" && allowed protocol
+    ->
+      translated protocol
   | _ ->
-      if is_gemini_image_preview_model model then gemini_choice ()
-      else if configured <> [] && not (allowed "openaiImages") then
+      if is_async_gemini_image_model model && allowed "deepkeyAsyncVideos"
+      then Some "deepkeyAsyncVideos"
+      else if is_gemini_image_preview_model model then
+        match gemini_choice () with
+        | Some _ as choice -> choice
+        | None ->
+            if allowed "openaiImages" then None
+            else
+              (match configured with
+               | first :: _ -> translated first
+               | [] -> None)
+      else if allowed "openaiImages" then None
+      else
         match configured with
-        | ("geminiGenerateContent" | "geminiChatCompletions") as p
-          :: _ ->
-            Some p
-        | _ -> None
-      else None
+        | first :: _ -> translated first
+        | [] -> None
 
-(* (url, body, protocol) for a translated Gemini image
+(* (url, body, protocol) for a translated image
    request, or None to pass the request through unchanged
    (no prompt to translate) *)
-let gemini_image_translation provider model base body =
-  match gemini_image_protocol provider model base with
+let image_translation provider model base body =
+  match image_generation_protocol provider model base with
   | None -> None
   | Some protocol -> (
       match Json.parse body with
       | Ok json -> (
           match get_string "prompt" json with
           | Some prompt when prompt <> "" ->
-              if protocol = "geminiGenerateContent" then
+              if protocol = "deepkeyAsyncVideos" then
+                (* runAsyncVideoImageGeneration submit body:
+                   size/n/response_format options with the
+                   reference defaults *)
+                let string_option name default =
+                  match get_string name json with
+                  | Some value when String.trim value <> "" -> value
+                  | _ -> default
+                in
+                Some
+                  ( base
+                    ^ (if Filename.check_suffix base "/v1" then
+                         "/videos"
+                       else "/v1/videos"),
+                    Json.to_string
+                      (Json.Object
+                         [
+                           ("model", Json.String model);
+                           ("prompt", Json.String prompt);
+                           ( "size",
+                             Json.String
+                               (string_option "size" "1024x1024") );
+                           ( "n",
+                             num_float
+                               (Option.value (get_float "n" json)
+                                  ~default:1.0) );
+                           ( "response_format",
+                             Json.String
+                               (string_option "response_format" "url")
+                           );
+                         ]),
+                    protocol )
+              else if protocol = "geminiGenerateContent" then
                 Some
                   ( gemini_native_base_url base ^ "/models/"
                     ^ encode_path_segment model
@@ -6039,6 +6110,167 @@ let normalize_gemini_image_body text =
                 ("data", Json.Array (extract_image_data json));
               ]))
   | Error _ -> None
+
+(* errorText: error.message, else error, else message *)
+let image_error_text json =
+  match get "error" json with
+  | Some error -> (
+      match get_string "message" error with
+      | Some message -> message
+      | None -> (
+          match error with
+          | Json.String message -> message
+          | _ -> Option.value (get_string "message" json) ~default:""))
+  | None -> Option.value (get_string "message" json) ~default:""
+
+(* readJson: unparseable bodies become {error: text} *)
+let image_read_json text =
+  match Json.parse text with
+  | Ok json -> json
+  | Error _ ->
+      Json.Object
+        [ ("error", Json.String (if text = "" then "empty upstream body" else text)) ]
+
+let buffer_upstream_body up =
+  let buffer = Buffer.create 8192 in
+  let chunk = Bytes.create 16384 in
+  (try
+     while true do
+       let count = read_upstream up chunk 0 16384 in
+       if count = 0 then raise End_of_file;
+       Buffer.add_subbytes buffer chunk 0 count
+     done
+   with End_of_file -> ());
+  Buffer.contents buffer
+
+(* runAsyncVideoImageGeneration after a 2xx submit: task_id
+   (else id) is required, then pollAsyncImageTask GETs
+   /videos/<task> every 2s for up to 300s until completed /
+   succeeded / success; failed / error / cancelled /
+   canceled and query failures surface the reference error
+   text (400, or 504 when it reads as a timeout, matching
+   imageRequestErrorResponse). Returns (status, body). *)
+let async_image_result ~submit_url ~headers ~query_key ~submit_status
+    submitted_text =
+  let submitted = image_read_json submitted_text in
+  let task_id =
+    match get_string "task_id" submitted with
+    | Some _ as value -> value
+    | None -> get_string "id" submitted
+  in
+  match task_id with
+  | None | Some "" ->
+      ( 502,
+        Json.to_string
+          (Json.Object
+             [
+               ( "error",
+                 Json.String "Async image API returned no task id" );
+               ("statusCode", num_int submit_status);
+               ("endpoint", Json.String "videos");
+               ("raw", submitted);
+             ]) )
+  | Some task_id ->
+      let poll_url =
+        submit_url ^ "/" ^ uri_encode_component task_id
+        ^
+        match query_key with
+        | Some query_key ->
+            "?key=" ^ uri_encode_component query_key
+        | None -> ""
+      in
+      let deadline = Unix.gettimeofday () +. 300.0 in
+      let last = ref (Json.Object []) in
+      let error_result message =
+        let lower = String.lowercase_ascii message in
+        if contains_sub lower "timed out" || contains_sub lower "timeout"
+        then
+          ( 504,
+            Json.to_string
+              (Json.Object
+                 [ ("error", Json.String "Image request timed out") ]) )
+        else
+          ( 400,
+            Json.to_string
+              (Json.Object [ ("error", Json.String message) ]) )
+      in
+      let rec poll () =
+        if Unix.gettimeofday () >= deadline then
+          let message = image_error_text !last in
+          error_result
+            (if message <> "" then message
+             else "Async image task timed out")
+        else begin
+          Unix.sleepf 2.0;
+          match
+            try
+              Ok
+                (upstream_attempt ~timeout:0 ~meth:"GET" ~url:poll_url
+                   ~headers ~body:"")
+            with
+            | End_of_file -> Error "upstream closed"
+            | Upstream_error message -> Error message
+            | Unix.Unix_error (error, _, _) ->
+                Error (Unix.error_message error)
+          with
+          | Error message -> error_result message
+          | Ok up ->
+              let status = up.status in
+              let text = buffer_upstream_body up in
+              close_upstream up;
+              let body = image_read_json text in
+              last := body;
+              if status < 200 || status >= 300 then
+                let message = image_error_text body in
+                error_result
+                  (if message <> "" then message
+                   else
+                     Printf.sprintf
+                       "Async image task query failed (%d)" status)
+              else
+                let task_status =
+                  String.lowercase_ascii
+                    (get_string_default "status" "" body)
+                in
+                if
+                  List.mem task_status
+                    [ "completed"; "succeeded"; "success" ]
+                then
+                  (* normalizeAsyncImageTask: extracted images
+                     plus the top-level url, deduped by
+                     extract_image_data; created from
+                     created_at / created when present *)
+                  let created =
+                    match get_float "created_at" body with
+                    | Some _ as value -> value
+                    | None -> get_float "created" body
+                  in
+                  ( 200,
+                    Json.to_string
+                      (Json.Object
+                         [
+                           ( "created",
+                             num_int
+                               (match created with
+                                | Some value -> int_of_float value
+                                | None ->
+                                    int_of_float
+                                      (Unix.gettimeofday ())) );
+                           ( "data",
+                             Json.Array (extract_image_data body) );
+                         ]) )
+                else if
+                  List.mem task_status
+                    [ "failed"; "error"; "cancelled"; "canceled" ]
+                then
+                  let message = image_error_text body in
+                  error_result
+                    (if message <> "" then message
+                     else "Async image task failed: " ^ task_status)
+                else poll ()
+        end
+      in
+      poll ()
 
 let forward_request sock ~meth ~path ~query ~headers ~body =
   let started = Unix.gettimeofday () in
@@ -6538,7 +6770,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             ^ (if query = "" then ""
                                else "?" ^ query)
                           in
-                          (* Gemini image translation replaces
+                          (* Image translation replaces
                              url+body for /images/generations
                              (never /images/edits, never with an
                              explicit endpoint override); the
@@ -6557,7 +6789,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                       override = ""
                                   | None -> true)
                             then
-                              gemini_image_translation provider
+                              image_translation provider
                                 upstream_model base body
                             else None
                           in
@@ -6673,7 +6905,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                     let auth, query_key =
                                       auth_headers provider group key
                                     in
-                                    (* translated Gemini image
+                                    (* translated image
                                        calls always carry Bearer
                                        (plus X-Goog-Api-Key for
                                        generateContent), as in
@@ -6699,6 +6931,11 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                           else []
                                       | _ -> auth
                                     in
+                                    let upstream_headers =
+                                      dedup_headers
+                                        (pass_headers @ auth)
+                                    in
+                                    let submit_url = url in
                                     let url =
                                       match query_key with
                                       | Some query_key ->
@@ -6715,10 +6952,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                         Ok
                                           (upstream_attempt ~timeout:0 ~meth
                                              ~url
-                                             ~headers:
-                                               (dedup_headers
-                                                  (pass_headers
-                                                   @ auth))
+                                             ~headers:upstream_headers
                                              ~body)
                                       with
                                       | End_of_file ->
@@ -6878,42 +7112,42 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                             && status >= 200
                                             && status < 300
                                           then begin
-                                            (* translated Gemini
-                                               image success: buffer
-                                               and normalize to the
-                                               OpenAI images shape;
-                                               errors keep streaming
-                                               through untouched so
+                                            (* translated image
+                                               success: buffer and
+                                               normalize to the
+                                               OpenAI images shape
+                                               (async-video polls
+                                               the task first);
+                                               submit errors keep
+                                               streaming through
+                                               untouched so
                                                rotation/fallback and
                                                status mapping behave
                                                as on every route *)
-                                            let buffer =
-                                              Buffer.create 8192
-                                            in
-                                            let chunk =
-                                              Bytes.create 16384
-                                            in
-                                            (try
-                                               while true do
-                                                 let count =
-                                                   read_upstream up
-                                                     chunk 0 16384
-                                                 in
-                                                 if count = 0 then
-                                                   raise End_of_file;
-                                                 Buffer.add_subbytes
-                                                   buffer chunk 0 count
-                                               done
-                                             with End_of_file -> ());
-                                            close_upstream up;
                                             let raw =
-                                              Buffer.contents buffer
+                                              buffer_upstream_body up
                                             in
-                                            let out_body =
-                                              Option.value
-                                                (normalize_gemini_image_body
-                                                   raw)
-                                                ~default:raw
+                                            close_upstream up;
+                                            let out_status, out_body =
+                                              match image_translation with
+                                              | Some
+                                                  ( _,
+                                                    _,
+                                                    "deepkeyAsyncVideos"
+                                                  ) ->
+                                                  async_image_result
+                                                    ~submit_url
+                                                    ~headers:
+                                                      upstream_headers
+                                                    ~query_key
+                                                    ~submit_status:status
+                                                    raw
+                                              | _ ->
+                                                  ( mapped_status,
+                                                    Option.value
+                                                      (normalize_gemini_image_body
+                                                         raw)
+                                                      ~default:raw )
                                             in
                                             let out_headers =
                                               List.filter
@@ -6938,12 +7172,22 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                   application/json\r\nContent-Length: \
                                                   %d\r\nConnection: \
                                                   close\r\n\r\n%s"
-                                                 mapped_status
-                                                 header_text
+                                                 out_status header_text
                                                  (String.length
                                                     out_body)
                                                  out_body);
-                                            log_status := Some status;
+                                            log_status :=
+                                              Some
+                                                (match
+                                                   image_translation
+                                                 with
+                                                 | Some
+                                                     ( _,
+                                                       _,
+                                                       "deepkeyAsyncVideos"
+                                                     ) ->
+                                                     out_status
+                                                 | _ -> status);
                                             (match usage_of_body raw with
                                              | Some usage ->
                                                  log_usage :=

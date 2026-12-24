@@ -125,11 +125,39 @@ class H(http.server.BaseHTTPRequestHandler):
             uri='https://img.example'+self.path+'?prompt='+prompt+'&mods='+','.join(req['generationConfig']['responseModalities'])+'&goog='+('1' if self.headers.get('X-Goog-Api-Key')=='sk-native' else '0')
             body=json.dumps({'candidates':[{'content':{'parts':[{'inlineData':{'data':'aGVsbG8=','mimeType':'image/png'}},{'fileData':{'fileUri':uri}}]}}]}).encode()
             self.reply(200,body)
+        elif self.path.startswith('/asyncvid'):
+            if self.command=='POST':
+                req=json.loads(raw or b'{}')
+                if req.get('prompt')=='notask':
+                    self.reply(200,b'{"status":"queued"}')
+                elif req.get('prompt')=='failtask':
+                    self.reply(200,b'{"task_id":"fail1"}')
+                else:
+                    info={'size':req.get('size'),'n':req.get('n'),'fmt':req.get('response_format'),'model':req.get('model'),'auth':'1' if self.headers.get('Authorization')=='Bearer sk-async' else '0','path':self.path}
+                    open(%S,'w').write(json.dumps(info))
+                    self.reply(200,b'{"task_id":"task1"}')
+            elif self.path.endswith('/videos/fail1'):
+                self.reply(200,b'{"status":"failed","error":{"message":"async boom"}}')
+            elif self.path.endswith('/videos/task1'):
+                try: n=int(open(%S).read())
+                except Exception: n=0
+                open(%S,'w').write(str(n+1))
+                if n<1:
+                    self.reply(200,b'{"status":"processing"}')
+                else:
+                    info=json.load(open(%S))
+                    url='https://img.example'+info['path']+'?size='+str(info['size'])+'&n='+str(info['n'])+'&fmt='+str(info['fmt'])+'&model='+str(info['model'])+'&auth='+info['auth']
+                    body=json.dumps({'status':'completed','created_at':123,'url':url,'result':{'images':[url]}}).encode()
+                    self.reply(200,body)
+            else:
+                self.reply(404,b'{"error":"no task"}')
         else:
             self.reply(200,usage)
 http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
 |}
-       counter counter upstream_port);
+       counter counter (counter ^ "-async")
+       (counter ^ "-poll") (counter ^ "-poll")
+       (counter ^ "-async") upstream_port);
   let group id base extra =
     Printf.sprintf
       {|{"id":"%s","name":"%s","kind":"text","status":"enabled","baseUrl":"http://127.0.0.1:%d%s","groupRatio":2,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["m1"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-test"],"commandBlacklistEnabled":true,"commandBlacklist":["dropme"],"networkAllowlist":["*.example.com"]%s}|}
@@ -137,7 +165,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
   in
   let store =
     Printf.sprintf
-      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]}]}|}
+      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"asyncprov","name":"asyncprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"nano_banana_2","protocols":["openaiImages"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oainano","name":"oainano","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"deepprov","name":"deepprov","baseUrl":"http://127.0.0.1:%d/asyncvid","apiKey":"sk-async","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"img-async-x","protocols":["deepkeyAsyncVideos"],"defaultProtocol":"deepkeyAsyncVideos"},"groups":[{"id":"deepimg","name":"deepimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img-async-x"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}]}]}|}
       upstream_port
       (group "main" "/bad"
          {|,"enableFallback":true,"fallbackGroupName":"good"|})
@@ -168,7 +196,10 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (Printf.sprintf
          {|{"id":"gemimg","name":"gemimg","kind":"image","status":"enabled","baseUrl":"http://127.0.0.1:%d/gemchat","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-gem"]}|}
          upstream_port)
-      upstream_port upstream_port
+      (Printf.sprintf
+         {|{"id":"asyncimg","name":"asyncimg","kind":"image","status":"enabled","baseUrl":"http://127.0.0.1:%d/asyncvid","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2-2K"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}|}
+         upstream_port)
+      upstream_port upstream_port upstream_port upstream_port
   in
   let store_path = Filename.concat config "cxu.json" in
   write_file store_path store;
@@ -484,6 +515,93 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      in
      check "openaiImages protocol passthrough"
        (contains reply "/echo/v1/images/generations");
+     (* async-video translation: nano_banana model submits to
+        /v1/videos with size/n/response_format defaults, polls
+        the task (processing then completed), result url
+        normalized + deduped, created from created_at *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/asyncimg/v1/images/generations"
+            (Filename.quote
+               {|{"model":"nano_banana_2-2K","prompt":"cat","size":"2048x2048"}|})
+            gateway_port)
+     in
+     check "async video submitted and polled"
+       (contains reply
+          "/asyncvid/v1/videos?size=2048x2048&n=1&fmt=url&model=nano_banana_2-2K&auth=1");
+     check "async video created from task"
+       (contains reply {|"created":123|});
+     check "async video url deduped"
+       (let needle = "img.example/asyncvid" in
+        let rec count index acc =
+          if index + String.length needle > String.length reply
+          then acc
+          else if
+            String.sub reply index (String.length needle) = needle
+          then count (index + 1) (acc + 1)
+          else count (index + 1) acc
+        in
+        count 0 0 = 1);
+     (* submit without a task id: reference 502 shape *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-i -X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/asyncimg/v1/images/generations"
+            (Filename.quote
+               {|{"model":"nano_banana_2-2K","prompt":"notask"}|})
+            gateway_port)
+     in
+     check "async no task id 502"
+       (contains reply "502"
+        && contains reply "Async image API returned no task id"
+        && contains reply {|"endpoint":"videos"|});
+     (* failed task surfaces the reference error text *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-i -X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/asyncimg/v1/images/generations"
+            (Filename.quote
+               {|{"model":"nano_banana_2-2K","prompt":"failtask"}|})
+            gateway_port)
+     in
+     check "async failed task error"
+       (contains reply "400" && contains reply "async boom");
+     (* image.protocols=[openaiImages] keeps a nano_banana
+        model on the OpenAI images route untouched *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/asyncprov/oainano/v1/images/generations"
+            (Filename.quote
+               {|{"model":"nano_banana_2","prompt":"cat"}|})
+            gateway_port)
+     in
+     check "nano openaiImages passthrough"
+       (contains reply "/echo/v1/images/generations");
+     (* provider defaultProtocol=deepkeyAsyncVideos translates
+        even a non-nano model *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/deepprov/deepimg/v1/images/generations"
+            (Filename.quote
+               {|{"model":"img-async-x","prompt":"dog"}|})
+            gateway_port)
+     in
+     check "defaultProtocol async translated"
+       (contains reply
+          "/asyncvid/v1/videos?size=1024x1024&n=1&fmt=url&model=img-async-x&auth=1");
      (* header/query leak guards *)
      let reply =
        curl

@@ -268,10 +268,14 @@ reference UI: `chat/completions` with `modalities`
 bases or when `geminiGenerateContent` is selected; the
 result (`image_url`, `inlineData`, `fileData`, embedded
 URLs, deduped) is normalized back to the OpenAI images
-shape (`data: [{url}|{b64_json}]`). The async-video
-(`nano_banana`, `deepkeyAsyncVideos`) protocol translation
-is not ported yet: those requests pass through as-is, as
-do `/images/edits`.
+shape (`data: [{url}|{b64_json}]`). Async-video models
+(`nano_banana*`, or a provider selecting
+`deepkeyAsyncVideos`) submit to `/videos` (model, prompt,
+size/n/response_format with the reference defaults), poll
+`/videos/<task_id>` every 2s for up to 300s, and normalize
+the completed task the same way; a submit without a task
+id is a 502 and a failed task surfaces its error text.
+`/images/edits` passes through as-is.
 Check-in toggles are stored/round-tripped only, matching
 the reference (it records them without executing). Command-blacklist
 enforcement at tool-execution time is not possible from a
