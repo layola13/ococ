@@ -3771,3 +3771,144 @@ prior segments plus visualwire (TH_SEGMENT) and
 concatenates in oracle order. Pty --script
 visualwire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Fnkeywire wiring landed (TUI87, parent
+3796643dc059 TUI86 visualwire, cumulative
+620): segment fnkeywire, tui_bin + tui_host
+orchestration only, no lib module re-ported, no
+new extern, payload/root untouched. Delta: the
+legacy decoder th_tilde_key stopped at F12
+(24~), so F13-F20 tildes 25/26/28/29/31/32/33/
+34~ (including the modifier field) fell into
+the plain chunk and the bin inserted the
+ESC[25~ bytes as text; linux-console ESC[[A-E
+(F1-F5), rxvt SS3 lowercase a-d (ctrl arrows)
+and SS3 keypad p-y likewise fell plain and
+inserted literally. Lib decoder_feed feeds
+non-kitty bytes to Notty.Unescape, which
+produces Function/Arrow/ASCII events for these
+forms, and the host already had the kind13
+F-key, kind9 arrow and kind1 ascii mapping
+primitives (th_event_key_string f13..f20,
+th_input_key ctrl-arrow word moves). ThDecoder
+gains a fnkey switch, default off so every
+prior entry stays frozen and prior oracle lines
+stay byte-identical; the bin entry and the
+fnkeywire script turn it on
+(legacy/alt/visual/acmove/ctrlshift/undo/
+graphe/wide stay 1). Fnkey on, the decoder
+maps F13-F20 tildes with an optional modifier
+field through th_kitty_mods into kind13 (the
+kitty :event subfield on the modifier field is
+accepted for press/repeat; :3 release is
+dropped by the existing kitty sentinel before
+the fnkey attempt), linux-console ESC[[A-E
+into kind13 F1-F5 with no modifiers (a split
+ESC[[ tail at the end of a read waits in
+pending like a split CSI/SS3, and ESC[[ plus a
+non-A-E byte stays plain verbatim), rxvt SS3
+a-d into kind9 ctrl arrows (a up, b down,
+c right, d left; ctrl+left/right are the
+existing word moves, ctrl+up/down keep the
+existing Up/Down ac/history route exactly as
+kitty ctrl arrows do), and SS3 keypad p-y into
+kind1 ascii digits 0-9 inserting as text.
+Strict body discipline mirrors the legacy CSI
+forms: private markers, empty fields, a colon
+in the first field, a second colon, or more
+than two fields stay plain verbatim, as do the
+tilde gaps 16~/22~/27~/30~/35~. Plain chunks
+flush before every extracted event so arrival
+order is kept, bracketed-paste state is never
+intercepted (pasted F13/linux/SS3 bytes insert
+literally), caps/mouse/paste/kitty/legacy/alt
+priority is unchanged (the fnkey attempt runs
+after caps, SGR mouse, paste markers, the
+kitty parser and the legacy CSI mapping), and
+line mode never paints, selects, or copies, as
+before. Not wired, disclosed per item: CSI E
+center (notty has no Center key type, semantics
+uncertain), CSI letter forms with a non-1 first
+field (ESC[5A, ESC[;5D), modifyOtherKeys
+ESC[27;mods;code~, X10 mouse ESC[M + three
+bytes (SGR mouse only), private-marker CSI
+bodies (? < > = $), SS3 keypad operators
+m/l/n/o/j/k and keypad enter M (digits p-y
+only), shift-tab agent.cycle / autocomplete
+reverse move (existing kind5 tab arm, no
+reverse ac move), super+z and super+shift+z
+undo/redo and super+a Select_all (the decoder
+folds super/hyper/meta into the meta bit, so
+super+a is meta Visual_line_home,
+super+shift+a Select_visual_line_home, and
+super+z meta-continue), legacy 0x1f ctrl+- byte
+(ctrl-continue; kitty CSI-u 45;5u/46;5u/100;5u
+wired), alt split across reads (a lone ESC at
+the end of a read is a plain Escape immediately
+and the next read's char inserts plain; only a
+truncated utf8 tail after ESC is held in
+pending), ESC+ctrl-char / ESC+CR / ESC+LF /
+ESC+TAB meta-enter/meta-tab forms and ESC+BS
+(0x08) meta-backspace (plain Escape + the
+control byte; ESC+DEL is wired), kitty
+meta+shift a/e select variants (the decoder
+drops the shift bit for non-ctrl ascii CSI-u,
+mods & 6, so 97;4u/65;4u arrive as meta a/e
+home/end without selection; the ESC A/E form
+carries shift and selects), pasted/mentions/
+files chip snapshot restore (text+cursor only),
+drive-phase fnkey keys poll-consumed while a
+submit drive runs, full UAX #29 segmentation
+(same host subset as
+graphewire/editwire/undowire), word-step
+grapheme classes, transcript off-screen stitch
++ sidebar/tab clip, dialog/tab/scrollbar/
+transcript mouse targets beyond the toast box,
+edge autoscroll, host clipboard spawn (no spawn
+extern; OSC52 only), editor real-exec, system
+theme generation, save_setting write-back,
+dialog-theme-list, theme toggle/ac dispatch,
+oklch full migration and the full token set
+(subset only). Script injections disclosed per
+item: reply| raw decoder bytes (the fnkeywire
+cases feed real F13-F20 tilde, linux ESC[[A-E
+and SS3 bytes through th_decoder_feed, not ev|
+key injection, except the named ev| form) plus
+edit|<key>/cursor|<n> and resize|<cols>x<rows>
+and tdirs|/tfile|/tclear/tdisc and cfg|/tui|/
+envc|/mux|/speed|/accel|/now|/show|/dismiss/
+activate/tick and tp| transport settle as
+visualwire. Caps/theme/paint/settle/mouse/
+selection/scroll/toast/manual/multiclick/
+themedisc/builtin/v2/wide/graphe/edit/undo/
+legacy/alt/ctrlshift/acmove/visual semantics
+unchanged: caps scheme recorded only, theme
+cli.json semantics, focus-in/resize invalidate,
+sync/truecolor disclosure, mouse status facts,
+enter 1003h, selwire OSC52 copy, scrollwire
+speed/acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy + selection-key
+clear, multiclickwire word/line selection,
+themediscwire custom discovery, builtinwire 32
+builtin v1 themes, v2wire opencode-classic +
+custom v2 paint subset, widewire display-width
+cells, graphewire grapheme
+paint/selection/multiclick/toast, editwire
+grapheme edit step/delete, undowire
+ctrl+-/ctrl+. undo/redo + ctrl+d Delete,
+legacywire legacy CSI/SS3 key decode, altwire
+alt/meta ESC-prefix decode, ctrlshiftwire
+ctrl+shift select/delete-line + ctrl letter
+lowercasing, acmovewire ctrl+p/n autocomplete
+move, visualwire visual-row home/end +
+shift+up/down select. Validation is native
+only: oracle double-run (byte mirror) +
+dump-sa + build-asm (SA_NO_INLINE=1,
+--fn-size-error 5000) + as/ld segmented run
+0 diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap
+arena, so the runner executes the prior
+segments plus fnkeywire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+fnkeywire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.

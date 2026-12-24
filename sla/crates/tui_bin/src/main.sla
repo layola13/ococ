@@ -41,7 +41,8 @@
 // ctrl+shift select/delete-line, TUI85
 // acmovewire ctrl+p/n autocomplete move,
              // TUI86 visualwire visual-row home/end +
-             // shift+up/down select).
+             // shift+up/down select, TUI87 fnkeywire
+             // F13-F20/linux/SS3 key decode).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -314,7 +315,25 @@ fn main() -> i64 {
     // line mode never paints. Goal_col clear
     // timing is approximated (key/plain paths
     // clear it, mouse/sel/drive-consumed do
-    // not), disclosed.
+    // not), disclosed. Fnkeywire (TUI87):
+    // dec.fnkey = 1 below -- F13-F20 tildes
+    // 25/26/28/29/31/32/33/34~ with an
+    // optional modifier field (kitty :event
+    // subfield press/repeat, release dropped
+    // by the kitty sentinel) decode to kind13
+    // F keys, linux-console ESC[[A-E to
+    // F1-F5 (a split ESC[[ tail waits in
+    // pending), rxvt SS3 a-d to ctrl arrows
+    // and SS3 keypad p-y to ascii digits,
+    // through the same key: queue with plain
+    // flushed first (arrival order);
+    // bracketed-paste bytes stay plain
+    // literal; caps/mouse/paste/kitty/
+    // legacy/alt priority unchanged; line
+    // mode never paints. SS3 keypad
+    // operators (m/l/n/o/j/k/M), CSI E,
+    // modifyOtherKeys and X10 mouse stay
+    // plain verbatim, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -352,6 +371,7 @@ fn main() -> i64 {
     let dec: ThDecoder = th_decoder_new();
     dec.legacy = 1;
     dec.alt = 1;
+    dec.fnkey = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the
