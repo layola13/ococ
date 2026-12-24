@@ -3512,6 +3512,263 @@ let ( let* ) = Result.bind
 
 (* argv form: panel inputs (names/models/keys/paths with
    spaces) must not be re-split on spaces *)
+(* testProvider (providerModels.ts): minimal pong request
+   on the group's own wire protocol; responses relays are
+   never probed through /chat/completions *)
+let test_group provider group model_opt =
+  let started = Unix.gettimeofday () in
+  let protocol = group_protocol group in
+  let base = group_base_url provider group in
+  if base = "" then Error "Base URL is required"
+  else
+    let default_model =
+      match protocol with
+      | "anthropic" -> "claude-sonnet-4-5"
+      | "gemini" -> "gemini-2.5-flash"
+      | _ -> "gpt-4o-mini"
+    in
+    let model =
+      match model_opt with
+      | Some model when model <> "" -> model
+      | _ -> (
+          match get_strings "models" group with
+          | first :: _ -> first
+          | [] -> (
+              match fetch_models provider group with
+              | Ok (first :: _) -> first
+              | _ -> default_model))
+    in
+    let strip_hash text =
+      let text = strip_trailing_slash text in
+      if Filename.check_suffix text "#" then
+        strip_trailing_slash
+          (String.sub text 0 (String.length text - 1))
+      else text
+    in
+    let versioned text =
+      Filename.check_suffix text "/v1"
+      || Filename.check_suffix text "/v1beta"
+      ||
+      let lower = String.lowercase_ascii text in
+      let rec go i =
+        i + 2 < String.length lower
+        && (lower.[i] = '/' && lower.[i + 1] = 'v'
+            && lower.[i + 2] >= '0' && lower.[i + 2] <= '9'
+            || go (i + 1))
+      in
+      go 0
+    in
+    let override = get_string "endpointPathOverride" group in
+    let endpoint, body, label =
+      match protocol with
+      | "anthropic" ->
+          ( join_relay_endpoint base
+              (match override with
+               | Some path when path <> "" ->
+                   expand_endpoint_template path model
+               | _ -> "/v1/messages"),
+            Json.to_string
+              (Json.Object
+                 [
+                   ("model", Json.String model);
+                   ("max_tokens", num_int 24);
+                   ( "messages",
+                     Json.Array
+                       [
+                         Json.Object
+                           [
+                             ("role", Json.String "user");
+                             ( "content",
+                               Json.String
+                                 "Reply with exactly: pong" );
+                           ];
+                       ] );
+                 ]),
+            "Anthropic Messages" )
+      | "gemini" ->
+          ( join_relay_endpoint base
+              (expand_endpoint_template
+                 (match override with
+                  | Some path when path <> "" -> path
+                  | _ -> "/v1beta/models/{model}:generateContent")
+                 model),
+            Json.to_string
+              (Json.Object
+                 [
+                   ( "contents",
+                     Json.Array
+                       [
+                         Json.Object
+                           [
+                             ("role", Json.String "user");
+                             ( "parts",
+                               Json.Array
+                                 [
+                                   Json.Object
+                                     [
+                                       ( "text",
+                                         Json.String
+                                           "Reply with exactly: \
+                                            pong" );
+                                     ];
+                                 ] );
+                           ];
+                       ] );
+                   ( "generationConfig",
+                     Json.Object
+                       [
+                         ("maxOutputTokens", num_int 24);
+                         ("temperature", num_int 0);
+                       ] );
+                 ]),
+            "Gemini generateContent" )
+      | "openai" ->
+          let base = strip_hash base in
+          ( (if Filename.check_suffix base "/chat/completions"
+             then base
+             else if versioned base then base ^ "/chat/completions"
+             else base ^ "/v1/chat/completions"),
+            Json.to_string
+              (Json.Object
+                 [
+                   ("model", Json.String model);
+                   ( "messages",
+                     Json.Array
+                       [
+                         Json.Object
+                           [
+                             ("role", Json.String "user");
+                             ( "content",
+                               Json.String
+                                 "Reply with exactly: pong" );
+                           ];
+                       ] );
+                   ("max_tokens", num_int 24);
+                   ("temperature", num_int 0);
+                 ]),
+            "Chat Completions" )
+      | _ ->
+          let base = strip_hash base in
+          ( (if Filename.check_suffix base "/responses" then base
+             else if versioned base then base ^ "/responses"
+             else base ^ "/v1/responses"),
+            Json.to_string
+              (Json.Object
+                 [
+                   ("model", Json.String model);
+                   ( "input",
+                     Json.String "Reply with exactly: pong" );
+                   ("max_output_tokens", num_int 24);
+                 ]),
+            "Responses" )
+    in
+    let key =
+      match group_keys provider group with
+      | first :: _ -> first
+      | [] -> ""
+    in
+    if
+      key = ""
+      && get_string_default "authType" "inherit" group <> "none"
+      && not (is_free_group provider group)
+    then
+      Error
+        "Relay provider and group have no upstream credential"
+    else
+      let auth, query_key = auth_headers provider group key in
+      let endpoint =
+        match query_key with
+        | Some query_key ->
+            endpoint
+            ^ (if String.contains endpoint '?' then "&key="
+               else "?key=")
+            ^ query_key
+        | None -> endpoint
+      in
+      let headers =
+        [
+          ("Accept", "application/json");
+          ("Content-Type", "application/json");
+          ("User-Agent", "claude-cli/1.0.0 (external, cli)");
+        ]
+        @ auth
+      in
+      match
+        try
+          Ok
+            (upstream_attempt ~meth:"POST" ~url:endpoint ~headers
+               ~body)
+        with
+        | End_of_file -> Error "upstream closed"
+        | Unix.Unix_error (error, _, _) ->
+            Error (Unix.error_message error)
+      with
+      | Error message ->
+          Error
+            (Printf.sprintf "%s test failed: %s" label message)
+      | Ok (status, _response_headers, ic) ->
+          let text =
+            let buf = Buffer.create 4096 in
+            (try
+               while true do
+                 Buffer.add_channel buf ic 4096
+               done
+             with End_of_file -> ());
+            (try close_in ic with Sys_error _ -> ());
+            Buffer.contents buf
+          in
+          let elapsed_ms =
+            int_of_float
+              ((Unix.gettimeofday () -. started) *. 1000.)
+          in
+          if status < 200 || status >= 300 then
+            Error
+              (Printf.sprintf "%s test failed: HTTP %d - %s"
+                 label status
+                 (String.sub text 0
+                    (min 240 (String.length text))))
+          else
+            (* assistant content present? text/output_text/
+               content parts across the four protocols *)
+            let content =
+              match Json.parse text with
+              | Ok json ->
+                  let rec find_text json =
+                    match json with
+                    | Json.Object fields ->
+                        List.find_map
+                          (fun (name, value) ->
+                            match (name, value) with
+                            | ("text" | "output_text" | "content"),
+                              Json.String value
+                              when String.trim value <> "" ->
+                                Some (String.trim value)
+                            | _, Json.Array items ->
+                                List.find_map find_text items
+                            | _, Json.Object _ -> find_text value
+                            | _ -> None)
+                          fields
+                    | Json.Array items ->
+                        List.find_map find_text items
+                    | _ -> None
+                  in
+                  find_text json
+              | Error _ -> None
+            in
+            (match content with
+             | None ->
+                 Error
+                   (label
+                    ^ " test returned no assistant content")
+             | Some content ->
+                 Ok
+                   (Printf.sprintf
+                      "ok %dms %s/%s %s model %s: %s" elapsed_ms
+                      (provider_id provider) (group_id group)
+                      label model
+                      (String.sub content 0
+                         (min 120 (String.length content)))))
+
 let exec_args name args =
   try
     let store = load_store () in
@@ -4595,6 +4852,42 @@ let exec_args name args =
                   | [] -> "(none; private hosts only)"
                   | entries -> String.concat ", " entries);
              ])
+    | "cxu-test", provider_name :: rest ->
+        let* provider = require_provider store provider_name in
+        let* targets =
+          match rest with
+          | [] ->
+              Ok
+                (List.filter
+                   (fun group ->
+                     group_enabled group
+                     && not (group_is_image group))
+                   (groups_of provider)
+                |> List.map (fun group -> (group, None)))
+          | [ group_name ] ->
+              Result.map
+                (fun group -> [ (group, None) ])
+                (require_group provider group_name)
+          | [ group_name; model ] ->
+              Result.map
+                (fun group -> [ (group, Some model) ])
+                (require_group provider group_name)
+          | _ ->
+              Error "usage: cxu-test <provider> [group] [model]"
+        in
+        if targets = [] then
+          Error "cxu-test: no enabled text groups"
+        else
+          Ok
+            (List.map
+               (fun (group, model) ->
+                 match test_group provider group model with
+                 | Ok line -> line
+                 | Error message ->
+                     Printf.sprintf "FAIL %s/%s %s"
+                       (provider_id provider) (group_id group)
+                       message)
+               targets)
     | "cxu-console", rest -> Cxu_console.exec rest
     | "cxu-stats", rest ->
         let limit =
@@ -4794,5 +5087,6 @@ let command_names =
     ("cxu-stats", "Gateway request statistics");
     ("cxu-blacklist", "Command blacklist check/rules for a group");
     ("cxu-console", "System monitor CPU/GPU/APP/RAM/Disk/FPS");
+    ("cxu-test", "Test provider/group with a real pong request");
     ("cxu-help", "cxu command help");
   ]
