@@ -8431,4 +8431,106 @@ let () =
           .Provider_options_v1.compatible_body
         = None);
 
+
+  (* D80 (muse 91591, D79 PASS merged): Fs_util -- denied/Unknown-EIO
+     resolve+read legs were pinned before this face (test_ut_core5,
+     test_ut_core16). Pins the remainder: the access-denied and
+     recoverable tables, path_resolve normalization (absolute and
+     relative), resolve Ok / win32 case-only spelling, NotFound
+     fallback on a normalized path, the exact fatal message with
+     and without a code, read_file_string_safe propagation, and
+     exists_safe / is_dir / is_file failure and case behavior. *)
+  let d80_failure tag code : Fs_util.failure =
+    { Fs_util.tag; code; method_ = "realPath"; path = "/x" }
+  in
+  check "D80 access-denied table"
+    (Fs_util.is_access_denied (d80_failure "PermissionDenied" None)
+     && Fs_util.is_access_denied (d80_failure "PermissionDenied" (Some "EIO"))
+     && Fs_util.is_access_denied (d80_failure "Unknown" (Some "EPERM"))
+     && not (Fs_util.is_access_denied (d80_failure "Unknown" (Some "EACCES")))
+     && not (Fs_util.is_access_denied (d80_failure "Unknown" None))
+     && not (Fs_util.is_access_denied (d80_failure "NotFound" (Some "EPERM"))));
+  check "D80 recoverable table"
+    (Fs_util.recoverable (d80_failure "NotFound" None)
+     && Fs_util.recoverable (d80_failure "PermissionDenied" None)
+     && not (Fs_util.recoverable (d80_failure "Unknown" (Some "EIO")))
+     && not (Fs_util.recoverable (d80_failure "AlreadyExists" (Some "EEXIST"))));
+  check "D80 path-resolve absolute"
+    (Fs_util.path_resolve "/a//b/./c/../d" = "/a/b/d"
+     && Fs_util.path_resolve "/../a" = "/a"
+     && Fs_util.path_resolve "/" = "/"
+     && Fs_util.path_resolve "/a/../../b" = "/b"
+     && Fs_util.path_resolve "/a/b/" = "/a/b");
+  check "D80 path-resolve relative"
+    (Fs_util.path_resolve "." = Sys.getcwd ()
+     && Fs_util.path_resolve "" = Sys.getcwd ()
+     && Fs_util.path_resolve "x/../y" = Sys.getcwd () ^ "/y");
+  check "D80 resolve ok and win32 case"
+    (Fs_util.resolve ~real_path:(fun _ -> Fs_util.Ok "/real/target") "/a/b"
+     = "/real/target"
+     && Fs_util.resolve ~platform:"win32"
+          ~real_path:(fun _ -> Fs_util.Ok "/A/B") "/a/b"
+        = "/a/b"
+     && Fs_util.resolve ~platform:"win32"
+          ~real_path:(fun _ -> Fs_util.Ok "/a/c") "/a/b"
+        = "/a/c"
+     && Fs_util.resolve ~real_path:(fun _ -> Fs_util.Ok "/A/B") "/a/b" = "/A/B");
+  check "D80 resolve notfound fallback normalized"
+    (Fs_util.resolve
+       ~real_path:(fun _ -> Fs_util.Failed (d80_failure "NotFound" (Some "ENOENT")))
+       "/a/./b/../c"
+     = "/a/c");
+  check "D80 resolve fatal message with code"
+    ((try
+        ignore
+          (Fs_util.resolve
+             ~real_path:(fun _ -> Fs_util.Failed (d80_failure "Unknown" (Some "EIO")))
+             "/x");
+        "no"
+      with Failure m -> m)
+     = "Filesystem operation failed: realPath: EIO");
+  check "D80 resolve fatal message without code"
+    ((try
+        ignore
+          (Fs_util.resolve
+             ~real_path:(fun _ -> Fs_util.Failed (d80_failure "Unknown" None))
+             "/x");
+        "no"
+      with Failure m -> m)
+     = "Filesystem operation failed: realPath");
+  check "D80 read safe"
+    (Fs_util.read_file_string_safe ~read_file:(fun _ -> Fs_util.Ok "hi") "/x"
+     = Some "hi"
+     && Fs_util.read_file_string_safe
+          ~read_file:(fun _ -> Fs_util.Failed (d80_failure "NotFound" None))
+          "/x"
+        = None
+     && (try
+           ignore
+             (Fs_util.read_file_string_safe
+                ~read_file:(fun _ -> Fs_util.Failed (d80_failure "Unknown" (Some "EIO")))
+                "/x");
+           "no"
+         with Failure m -> m)
+        = "Unknown");
+  check "D80 exists dir file safe"
+    (Fs_util.exists_safe ~exists:(fun _ -> Fs_util.Ok true) "/x"
+     && not (Fs_util.exists_safe ~exists:(fun _ -> Fs_util.Ok false) "/x")
+     && not
+          (Fs_util.exists_safe
+             ~exists:(fun _ -> Fs_util.Failed (d80_failure "Unknown" None))
+             "/x")
+     && Fs_util.is_dir ~stat:(fun _ -> Fs_util.Ok "Directory") "/x"
+     && not (Fs_util.is_dir ~stat:(fun _ -> Fs_util.Ok "directory") "/x")
+     && not
+          (Fs_util.is_dir
+             ~stat:(fun _ -> Fs_util.Failed (d80_failure "NotFound" None))
+             "/x")
+     && Fs_util.is_file ~stat:(fun _ -> Fs_util.Ok "File") "/x"
+     && not (Fs_util.is_file ~stat:(fun _ -> Fs_util.Ok "Directory") "/x")
+     && not
+          (Fs_util.is_file
+             ~stat:(fun _ -> Fs_util.Failed (d80_failure "PermissionDenied" None))
+             "/x"));
+
   print_endline "test_serve_slice_a ok"
