@@ -4057,21 +4057,458 @@ let normalize_responses_tool_pairing input =
     List.rev !result
   end
 
-(* Apply the pairing normalization to a forwarded Responses
-   body; bodies without a call-bearing input array pass
-   through byte-identical. *)
+(* Namespace tool compatibility (reference
+   relayProtocolGateway prepareResponsesRequestForRelay /
+   buildRelayToolCompatibility / flattenResponsesTools /
+   restoreRelayToolNamespaces): strict Responses upstreams
+   do not accept namespace tool groups, so a forwarded
+   request flattens each group into its member tools under
+   transport names -- the plain member name when it is
+   unique across all seeds, namespace__name when the same
+   member name appears in more than one seed, with __2,
+   __3, ... suffixes on transport-name collisions in seed
+   insertion order. Input function/custom tool calls and
+   tool_choice are rewritten to the transport name with
+   their namespace field deleted, and replies restore
+   name + namespace from the compatibility built out of
+   the forwarded request. Empty strings are falsy in the
+   reference and never resolve as a name or namespace. *)
+type relay_tool_identity = {
+  rt_name : string;
+  rt_namespace : string option;
+  rt_transport : string;
+}
+
+type relay_tool_compatibility = {
+  rt_identities : relay_tool_identity list;
+}
+
+let empty_relay_tool_compatibility = { rt_identities = [] }
+
+let truthy_string = function
+  | Some value when value <> "" -> Some value
+  | _ -> None
+
+(* Order-preserving field write, mirroring JS spread /
+   assignment: an existing key keeps its position, a new
+   key is appended. *)
+let replace_field name value = function
+  | Json.Object fields ->
+      if List.exists (fun (key, _) -> key = name) fields then
+        Json.Object
+          (List.map
+             (fun (key, entry) ->
+               if key = name then (key, value) else (key, entry))
+             fields)
+      else Json.Object (fields @ [ (name, value) ])
+  | other -> other
+
+(* responsesToolName: name, else function.name; a present
+   but empty/non-string name only falls through when it is
+   not a string at all (JS ??), and the empty string then
+   fails the truthiness checks at the call sites. *)
+let responses_tool_name tool =
+  match get_string "name" tool with
+  | Some _ as name -> name
+  | None -> (
+      match get "function" tool with
+      | Some fn -> get_string "name" fn
+      | None -> None)
+
+(* Namespace group name: name, else namespace field. *)
+let responses_namespace_name tool =
+  match get_string "name" tool with
+  | Some _ as name -> name
+  | None -> get_string "namespace" tool
+
+(* responsesRequestTools: top-level tools plus the tools
+   of every input additional_tools item, in order. *)
+let responses_request_tools record =
+  let tools =
+    match get "tools" record with
+    | Some (Json.Array tools) -> tools
+    | _ -> []
+  in
+  match get "input" record with
+  | Some (Json.Array input) ->
+      tools
+      @ List.concat_map
+          (fun item ->
+            if
+              get_string "type" item = Some "additional_tools"
+            then
+              match get "tools" item with
+              | Some (Json.Array tools) -> tools
+              | _ -> []
+            else [])
+          input
+  | _ -> tools
+
+let build_relay_tool_compatibility tools =
+  (* Seeds keyed by (namespace, name); re-seeding an
+     existing key keeps its original insertion position,
+     like a JS Map. *)
+  let seeds = ref [] in
+  let seed namespace name =
+    if
+      not
+        (List.exists
+           (fun (seed_namespace, seed_name) ->
+             seed_namespace = namespace && seed_name = name)
+           !seeds)
+    then seeds := !seeds @ [ (namespace, name) ]
+  in
+  List.iter
+    (fun tool ->
+      if get_string "type" tool = Some "namespace" then begin
+        match
+          ( truthy_string (responses_namespace_name tool),
+            get "tools" tool )
+        with
+        | Some namespace, Some (Json.Array members) ->
+            List.iter
+              (fun member ->
+                match
+                  truthy_string (responses_tool_name member)
+                with
+                | Some name -> seed (Some namespace) name
+                | None -> ())
+              members
+        | _ -> ()
+      end
+      else
+        match truthy_string (responses_tool_name tool) with
+        | Some name -> seed None name
+        | None -> ())
+    tools;
+  let name_count name =
+    List.length
+      (List.filter (fun (_, seed_name) -> seed_name = name) !seeds)
+  in
+  let used = ref [] in
+  (* Fold, not map: transport names are claimed in seed
+     insertion order, and List.map evaluation order is
+     unspecified. *)
+  let identities =
+    List.rev
+      (List.fold_left
+         (fun identities (namespace, name) ->
+           let base =
+             match namespace with
+             | Some namespace when name_count name > 1 ->
+                 namespace ^ "__" ^ name
+             | _ -> name
+           in
+           let rec claim transport suffix =
+             if List.mem transport !used then
+               claim
+                 (base ^ "__" ^ string_of_int suffix)
+                 (suffix + 1)
+             else transport
+           in
+           let transport = claim base 2 in
+           used := transport :: !used;
+           {
+             rt_name = name;
+             rt_namespace = namespace;
+             rt_transport = transport;
+           }
+           :: identities)
+         [] !seeds)
+  in
+  { rt_identities = identities }
+
+(* resolveRelayToolIdentity: with a (truthy) namespace,
+   exact source match only; without one, transport name
+   first, then a unique namespaced response name. *)
+let resolve_relay_tool_identity name namespace compatibility =
+  match truthy_string namespace with
+  | Some namespace ->
+      List.find_opt
+        (fun identity ->
+          identity.rt_namespace = Some namespace
+          && identity.rt_name = name)
+        compatibility.rt_identities
+  | None -> (
+      match
+        List.find_opt
+          (fun identity -> identity.rt_transport = name)
+          compatibility.rt_identities
+      with
+      | Some _ as identity -> identity
+      | None -> (
+          match
+            List.filter
+              (fun identity ->
+                identity.rt_namespace <> None
+                && identity.rt_name = name)
+              compatibility.rt_identities
+          with
+          | [ identity ] -> Some identity
+          | _ -> None))
+
+(* rewriteResponsesToolName: a function object carries
+   the transport name, otherwise the top-level name. *)
+let rewrite_responses_tool_name tool name =
+  match get "function" tool with
+  | Some (Json.Object _ as fn) ->
+      replace_field "function"
+        (replace_field "name" (Json.String name) fn)
+        tool
+  | _ -> replace_field "name" (Json.String name) tool
+
+(* flattenResponsesTools: non-namespace tools pass
+   through unchanged; namespace groups without a name or
+   a tools array, and members without a resolvable
+   identity, are dropped. *)
+let flatten_responses_tools tools compatibility =
+  List.concat_map
+    (fun tool ->
+      if get_string "type" tool <> Some "namespace" then [ tool ]
+      else
+        match
+          ( truthy_string (responses_namespace_name tool),
+            get "tools" tool )
+        with
+        | Some namespace, Some (Json.Array members) ->
+            List.filter_map
+              (fun member ->
+                match
+                  truthy_string (responses_tool_name member)
+                with
+                | None -> None
+                | Some name -> (
+                    match
+                      List.find_opt
+                        (fun identity ->
+                          identity.rt_namespace = Some namespace
+                          && identity.rt_name = name)
+                        compatibility.rt_identities
+                    with
+                    | Some identity ->
+                        Some
+                          (rewrite_responses_tool_name member
+                             identity.rt_transport)
+                    | None -> None))
+              members
+        | _ -> [])
+    tools
+
+(* prepareResponsesInputItem *)
+let prepare_responses_input_item item compatibility =
+  match item with
+  | Json.Object [] -> item
+  | Json.Object _ -> (
+      match get_string "type" item with
+      | Some "additional_tools" -> (
+          match get "tools" item with
+          | Some (Json.Array tools) ->
+              replace_field "tools"
+                (Json.Array
+                   (flatten_responses_tools tools compatibility))
+                item
+          | _ -> item)
+      | Some ("function_call" | "custom_tool_call") -> (
+          match truthy_string (get_string "name" item) with
+          | None -> item
+          | Some name -> (
+              match
+                resolve_relay_tool_identity name
+                  (get_string "namespace" item)
+                  compatibility
+              with
+              | None -> item
+              | Some identity ->
+                  remove_field "namespace"
+                    (replace_field "name"
+                       (Json.String identity.rt_transport)
+                       item)))
+      | _ -> item)
+  | _ -> item
+
+(* prepareResponsesToolChoice *)
+let prepare_responses_tool_choice choice compatibility =
+  let name =
+    match get_string "name" choice with
+    | Some _ as name -> name
+    | None -> (
+        match get "function" choice with
+        | Some fn -> get_string "name" fn
+        | None -> None)
+  in
+  match truthy_string name with
+  | None -> choice
+  | Some name -> (
+      match
+        resolve_relay_tool_identity name
+          (get_string "namespace" choice)
+          compatibility
+      with
+      | None -> choice
+      | Some identity ->
+          let prepared =
+            if get_string "name" choice <> None then
+              replace_field "name"
+                (Json.String identity.rt_transport)
+                choice
+            else choice
+          in
+          let prepared =
+            match get "function" prepared with
+            | Some (Json.Object _ as fn) ->
+                replace_field "function"
+                  (replace_field "name"
+                     (Json.String identity.rt_transport)
+                     fn)
+                  prepared
+            | _ -> prepared
+          in
+          remove_field "namespace" prepared)
+
+(* prepareResponsesRequestForRelay, with the tool-pairing
+   normalization still applied after input-item
+   preparation. Returns the forwarded body and the
+   compatibility replies are restored with; a request
+   with no namespace tools and no rewrites (and no
+   pairing change) passes through byte-identical. *)
 let normalize_responses_body body =
   match Json.parse body with
-  | Ok (Json.Object _ as json) -> (
-      match get "input" json with
-      | Some (Json.Array input) ->
-          let normalized = normalize_responses_tool_pairing input in
-          if normalized = input then body
-          else
-            Json.to_string
-              (set_field "input" (Json.Array normalized) json)
-      | _ -> body)
-  | _ -> body
+  | Ok (Json.Object _ as json) ->
+      let compatibility =
+        build_relay_tool_compatibility
+          (responses_request_tools json)
+      in
+      let prepared =
+        match get "tools" json with
+        | Some (Json.Array tools) ->
+            replace_field "tools"
+              (Json.Array
+                 (flatten_responses_tools tools compatibility))
+              json
+        | _ -> json
+      in
+      let prepared =
+        match get "input" prepared with
+        | Some (Json.Array input) ->
+            replace_field "input"
+              (Json.Array
+                 (normalize_responses_tool_pairing
+                    (List.map
+                       (fun item ->
+                         prepare_responses_input_item item
+                           compatibility)
+                       input)))
+              prepared
+        | _ -> prepared
+      in
+      let prepared =
+        match get "tool_choice" prepared with
+        | Some (Json.Object _ as choice) ->
+            replace_field "tool_choice"
+              (prepare_responses_tool_choice choice compatibility)
+              prepared
+        | _ -> prepared
+      in
+      ( (if prepared = json then body
+         else Json.to_string prepared),
+        compatibility )
+  | _ -> (body, empty_relay_tool_compatibility)
+
+(* restoreRelayToolNamespaces: recursive; function/custom
+   tool call names first get the reference sa_vm_run /
+   mcp__sa_vm__ / mcp__sa-vm__ / __<name> suffix fixups
+   (first transport name in seed order wins), then, when
+   no namespace string is already present, a resolved
+   namespaced identity restores name + namespace. *)
+let rec restore_relay_tool_namespaces compatibility = function
+  | Json.Array items ->
+      Json.Array
+        (List.map
+           (restore_relay_tool_namespaces compatibility)
+           items)
+  | Json.Object fields ->
+      let restored =
+        Json.Object
+          (List.map
+             (fun (key, entry) ->
+               ( key,
+                 restore_relay_tool_namespaces compatibility
+                   entry ))
+             fields)
+      in
+      (match get_string "type" restored with
+       | Some ("function_call" | "custom_tool_call") -> (
+           match truthy_string (get_string "name" restored) with
+           | None -> restored
+           | Some name ->
+               let ends_with text suffix =
+                 let text_len = String.length text in
+                 let suffix_len = String.length suffix in
+                 text_len >= suffix_len
+                 && String.sub text (text_len - suffix_len)
+                      suffix_len
+                    = suffix
+               in
+               let fixed =
+                 if name = "sa_vm_run" then
+                   match
+                     List.find_opt
+                       (fun identity ->
+                         identity.rt_transport
+                         = "mcp__sa_vm__sa_vm_run"
+                         || identity.rt_transport
+                            = "mcp__sa-vm__sa_vm_run")
+                       compatibility.rt_identities
+                   with
+                   | Some identity -> identity.rt_transport
+                   | None -> name
+                 else if
+                   List.exists
+                     (fun identity ->
+                       identity.rt_transport = name)
+                     compatibility.rt_identities
+                 then name
+                 else
+                   match
+                     List.find_opt
+                       (fun identity ->
+                         identity.rt_transport
+                         = "mcp__sa_vm__" ^ name
+                         || identity.rt_transport
+                            = "mcp__sa-vm__" ^ name
+                         || ends_with identity.rt_transport
+                              ("__" ^ name))
+                       compatibility.rt_identities
+                   with
+                   | Some identity -> identity.rt_transport
+                   | None -> name
+               in
+               let restored =
+                 if fixed = name then restored
+                 else
+                   replace_field "name" (Json.String fixed)
+                     restored
+               in
+               if get_string "namespace" restored <> None then
+                 restored
+               else
+                 match
+                   resolve_relay_tool_identity fixed None
+                     compatibility
+                 with
+                 | Some
+                     {
+                       rt_name;
+                       rt_namespace = Some namespace;
+                       _;
+                     } ->
+                     replace_field "namespace"
+                       (Json.String namespace)
+                       (replace_field "name"
+                          (Json.String rt_name) restored)
+                 | _ -> restored)
+       | _ -> restored)
+  | other -> other
 
 (* normalizeCustomToolInputs / unwrapCustomToolInput
    (reference relayProtocolGateway): some upstreams wrap a
@@ -4116,11 +4553,17 @@ let rec normalize_custom_tool_inputs = function
        | _ -> json)
   | other -> other
 
-(* Unchanged payloads pass through byte-identical. *)
-let normalize_custom_tool_body body =
+(* normalizeRelayResponsePayload: custom-tool input
+   unwrapping first, then namespace restore with the
+   compatibility built from the forwarded request.
+   Unchanged payloads pass through byte-identical. *)
+let normalize_custom_tool_body compatibility body =
   match Json.parse body with
   | Ok json ->
-      let normalized = normalize_custom_tool_inputs json in
+      let normalized =
+        restore_relay_tool_namespaces compatibility
+          (normalize_custom_tool_inputs json)
+      in
       if normalized = json then body
       else Json.to_string normalized
   | Error _ -> body
@@ -4128,7 +4571,7 @@ let normalize_custom_tool_body body =
 (* One SSE line (without its newline): only data: payloads
    are normalized; [DONE], comments and other fields pass
    through untouched. *)
-let normalize_custom_tool_sse_line line =
+let normalize_custom_tool_sse_line compatibility line =
   let len = String.length line in
   let body, suffix =
     if len > 0 && line.[len - 1] = '\r' then
@@ -4143,7 +4586,9 @@ let normalize_custom_tool_sse_line line =
     in
     if payload = "" || payload = "[DONE]" then line
     else
-      let normalized = normalize_custom_tool_body payload in
+      let normalized =
+        normalize_custom_tool_body compatibility payload
+      in
       if normalized = payload then line
       else "data: " ^ normalized ^ suffix
   else line
@@ -6956,10 +7401,12 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             then rewrite_model body upstream_model
                             else body
                           in
-                          let body =
+                          let body, tool_compatibility =
                             if inbound = "openai-response" then
                               normalize_responses_body body
-                            else body
+                            else
+                              ( body,
+                                empty_relay_tool_compatibility )
                           in
                           let base = group_base_url provider group in
                           let rest_path =
@@ -7439,12 +7886,13 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                success: buffer so
                                                wrapped custom-tool
                                                inputs can be
-                                               unwrapped
-                                               (normalizeCustomToolInputs);
+                                               unwrapped and tool
+                                               namespaces restored
+                                               (normalizeRelayResponsePayload);
                                                SSE successes take
                                                the streaming branch
                                                below with per-line
-                                               unwrapping, errors
+                                               normalization, errors
                                                stream through
                                                untouched *)
                                             let raw =
@@ -7453,6 +7901,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                             close_upstream up;
                                             let out_body =
                                               normalize_custom_tool_body
+                                                tool_compatibility
                                                 raw
                                             in
                                             send_all sock
@@ -7498,12 +7947,14 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                             (* Responses SSE
                                                success: unwrap
                                                custom-tool inputs
-                                               per data: line,
-                                               buffering partial
-                                               lines across chunk
-                                               boundaries; every
-                                               other stream passes
-                                               through byte-exact *)
+                                               and restore tool
+                                               namespaces per
+                                               data: line, buffering
+                                               partial lines across
+                                               chunk boundaries;
+                                               every other stream
+                                               passes through
+                                               byte-exact *)
                                             let sse_unwrap =
                                               inbound
                                               = "openai-response"
@@ -7584,6 +8035,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                               - 1);
                                                          emit_text
                                                            (normalize_custom_tool_sse_line
+                                                              tool_compatibility
                                                               line
                                                            ^ "\n");
                                                          drain ()
@@ -7607,6 +8059,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                             then
                                               emit_text
                                                 (normalize_custom_tool_sse_line
+                                                   tool_compatibility
                                                    !pending);
                                             close_upstream up;
                                             send_all sock "0\r\n\r\n";

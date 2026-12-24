@@ -4,7 +4,8 @@
    failover, in-memory polling cursor, free-channel delayed
    retry, redirects, 204 framing, /models shape, method and
    /v2 routing, header/query leak guards, one log line per
-   request, keys commands, health auth, and the command
+   request, keys commands, health auth, Responses
+   namespace-tool flatten/restore, and the command
    blacklist policy table. Local 127.0.0.1 mock only. *)
 
 let check name condition =
@@ -129,6 +130,42 @@ class H(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             for i in range(0,len(body),7):
                 self.wfile.write(body[i:i+7]); self.wfile.flush()
+        elif self.path.startswith('/nsfwd'):
+            req=json.loads(raw or b'{}')
+            def tname(t):
+                if not isinstance(t,dict): return repr(t)
+                f=t.get('function') if isinstance(t.get('function'),dict) else {}
+                return t.get('name') or f.get('name') or t.get('type') or '?'
+            def isum(it):
+                if not isinstance(it,dict): return repr(it)
+                if it.get('type')=='additional_tools':
+                    return 'additional_tools['+'|'.join(tname(t) for t in it.get('tools') or [])+']'
+                return str(it.get('type') or it.get('role') or '?')+':'+str(it.get('name') or '')+':'+str(it.get('namespace') or '-')
+            tools='|'.join(tname(t) for t in req.get('tools') or [])
+            inp='|'.join(isum(it) for it in req.get('input') or []) if isinstance(req.get('input'),list) else str(req.get('input'))
+            ch=req.get('tool_choice')
+            if isinstance(ch,dict):
+                f=ch.get('function') if isinstance(ch.get('function'),dict) else {}
+                choice=str(ch.get('name') or f.get('name') or '')+':'+str(ch.get('namespace') or '-')
+            else: choice=str(ch)
+            self.reply(200,json.dumps({'tools':tools,'input':inp,'choice':choice}).encode())
+        elif self.path.startswith('/nsraw'):
+            self.reply(200,raw)
+        elif self.path.startswith('/nsjson'):
+            body=json.dumps({'id':'r2','output':[{'type':'function_call','call_id':'a1','name':'alpha__read','arguments':'{}'},{'type':'function_call','call_id':'g1','name':'search','arguments':'{}'},{'type':'function_call','call_id':'p1','name':'calc','arguments':'{}'},{'type':'function_call','call_id':'s1','name':'read','arguments':'{}'},{'type':'function_call','call_id':'v1','name':'sa_vm_run','arguments':'{}'},{'type':'custom_tool_call','call_id':'b1','name':'beta__read','input':'{"input": "diff-body"}'},{'type':'function_call','call_id':'k1','name':'beta__read','namespace':'preset','arguments':'{}'},{'type':'function_call','call_id':'c9','name':'alpha__read__2','arguments':'{}'}],'usage':{'input_tokens':10,'output_tokens':5}},separators=(',',':')).encode()
+            self.reply(200,body)
+        elif self.path.startswith('/nssse'):
+            ev1=json.dumps({'type':'response.output_item.done','item':{'type':'function_call','call_id':'a1','name':'alpha__read','arguments':'{}'}},separators=(',',':'))
+            ev2=json.dumps({'type':'response.completed','response':{'output':[{'type':'custom_tool_call','call_id':'b1','name':'beta__read','input':'{"input": "sse-diff"}'}]}},separators=(',',':'))
+            body=('data: '+ev1+'\n\ndata: '+ev2+'\n\ndata: [DONE]\n\n').encode()
+            self.send_response(200)
+            self.send_header('Content-Type','text/event-stream')
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            for i in range(0,len(body),7):
+                self.wfile.write(body[i:i+7]); self.wfile.flush()
+        elif self.path.startswith('/nserr'):
+            self.reply(500,b'{"type":"function_call","name":"alpha__read","error":"boom"}')
         elif self.path.startswith('/echo'):
             body=json.dumps({'path':self.path,'cookie':self.headers.get('Cookie'),'auth':self.headers.get('Authorization')}).encode()
             self.reply(200,body)
@@ -184,7 +221,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
   in
   let store =
     Printf.sprintf
-      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"asyncprov","name":"asyncprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"nano_banana_2","protocols":["openaiImages"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oainano","name":"oainano","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"deepprov","name":"deepprov","baseUrl":"http://127.0.0.1:%d/asyncvid","apiKey":"sk-async","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"img-async-x","protocols":["deepkeyAsyncVideos"],"defaultProtocol":"deepkeyAsyncVideos"},"groups":[{"id":"deepimg","name":"deepimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img-async-x"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}]}]}|}
+      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"asyncprov","name":"asyncprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"nano_banana_2","protocols":["openaiImages"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oainano","name":"oainano","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"deepprov","name":"deepprov","baseUrl":"http://127.0.0.1:%d/asyncvid","apiKey":"sk-async","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"img-async-x","protocols":["deepkeyAsyncVideos"],"defaultProtocol":"deepkeyAsyncVideos"},"groups":[{"id":"deepimg","name":"deepimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img-async-x"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}]}]}|}
       upstream_port
       (group "main" "/bad"
          {|,"enableFallback":true,"fallbackGroupName":"good"|})
@@ -206,6 +243,11 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (group "pair1" "/pairing" "")
       (group "customjson1" "/customjson" "")
       (group "customsse1" "/customsse" "")
+      (group "nsfwd1" "/nsfwd" "")
+      (group "nsraw1" "/nsraw" "")
+      (group "nsjson1" "/nsjson" "")
+      (group "nssse1" "/nssse" "")
+      (group "nserr1" "/nserr" "")
       (group "erru" "/errusage" "")
       (group "bl1" "/good"
          {|,"networkAllowlist":["*.example.com","example.com/api/"]|})
@@ -707,6 +749,156 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
         && not (contains reply "sse-diff\\\"}"));
      check "custom tool sse done preserved"
        (contains reply "data: [DONE]");
+     (* Responses namespace tools
+        (prepareResponsesRequestForRelay /
+        restoreRelayToolNamespaces): groups flatten to
+        member tools under transport names on forward,
+        calls/tool_choice rewrite and drop namespace,
+        replies restore name + namespace *)
+     let post_ns group_name body =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s/v1/responses"
+            (Filename.quote body) gateway_port group_name)
+     in
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"},{"type":"function","name":"write"}]},{"type":"function","name":"calc"},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"search"}]}],"input":[{"role":"user","content":"hi"}],"tool_choice":{"type":"function","name":"search","namespace":"beta"}}|}
+     in
+     check "namespace unique members plain transport names"
+       (contains reply "\"tools\": \"read|write|calc|search\"");
+     check "namespace tool_choice namespace dropped"
+       (contains reply "\"choice\": \"search:-\"");
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]},{"type":"function","name":"read"}],"input":[{"type":"function_call","call_id":"c1","name":"read","namespace":"beta","arguments":"{}"},{"type":"function_call","call_id":"c2","name":"read","namespace":"alpha","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"one"},{"type":"function_call_output","call_id":"c2","output":"two"}],"tool_choice":{"type":"function","function":{"name":"read"},"namespace":"alpha"}}|}
+     in
+     check "namespace duplicate members prefixed"
+       (contains reply
+          "\"tools\": \"alpha__read|beta__read|read\"");
+     check "namespace input calls rewritten"
+       (contains reply
+          "\"input\": \
+           \"function_call:beta__read:-|function_call:alpha__read:-|function_call_output::-|function_call_output::-\"");
+     check "namespace tool_choice function rewritten"
+       (contains reply "\"choice\": \"alpha__read:-\"");
+     (* the plain tool definition passes through unchanged
+        (reference flattenResponsesTools), but its identity
+        transport name takes the collision suffix, which a
+        call already using that name resolves through *)
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]},{"type":"function","name":"alpha__read"}],"input":[{"type":"function_call","call_id":"c1","name":"alpha__read__2","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"one"}]}|}
+     in
+     check "namespace transport collision suffix"
+       (contains reply
+          "\"tools\": \"alpha__read|beta__read|alpha__read\""
+        && contains reply "function_call:alpha__read__2:-");
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"function","name":"alpha__read__2"},{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]},{"type":"function","name":"alpha__read"}],"input":[{"type":"function_call","call_id":"c1","name":"alpha__read__3","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"one"}]}|}
+     in
+     check "namespace transport collision suffix skips taken"
+       (contains reply
+          "\"tools\": \
+           \"alpha__read__2|alpha__read|beta__read|alpha__read\""
+        && contains reply "function_call:alpha__read__3:-");
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"epsilon","tools":[{"type":"function","name":"fetch"}]}],"input":[{"type":"additional_tools","tools":[{"type":"namespace","name":"delta","tools":[{"type":"function","name":"fetch"}]},{"type":"function","name":"ping"}]},{"type":"function_call","call_id":"c1","name":"fetch","namespace":"delta","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"one"}]}|}
+     in
+     check "namespace additional_tools flattened"
+       (contains reply "\"tools\": \"epsilon__fetch\""
+        && contains reply
+             "additional_tools[delta__fetch|ping]|function_call:delta__fetch:-");
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","tools":[{"type":"function","name":"x"}]},{"type":"namespace","name":"empty"},{"type":"namespace","name":"alpha","tools":[{"type":"function","description":"no name"},{"type":"function","name":"ok"}]},{"type":"namespace","namespace":"zeta","tools":[{"type":"function","name":"zap"},{"type":"function","function":{"name":"zip"}}]},{"type":"web_search"}],"input":"hi"}|}
+     in
+     check "namespace invalid groups and members dropped"
+       (contains reply "\"tools\": \"ok|zap|zip|web_search\"");
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]}],"input":[{"type":"function_call","call_id":"c1","name":"nope","namespace":"nowhere","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"one"}],"tool_choice":{"type":"function","name":"nope","namespace":"nowhere"}}|}
+     in
+     check "namespace unresolvable call and choice unchanged"
+       (contains reply "function_call:nope:nowhere"
+        && contains reply "\"choice\": \"nope:nowhere\"");
+     let plain_body =
+       {|{ "model" : "m1", "input" : [ {"role":"user","content":"hi"}, {"type":"function_call","call_id":"c1","name":"read","arguments":"{}"}, {"type":"function_call_output","call_id":"c1","output":"one"} ], "tools" : [ {"type":"function","name":"read"} ] }|}
+     in
+     check "no-namespace request byte-identical"
+       (post_ns "nsraw1" plain_body = plain_body);
+     let reply =
+       post_ns "nsjson1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"gamma","tools":[{"type":"function","name":"search"}]},{"type":"function","name":"calc"},{"type":"namespace","name":"mcp__sa_vm","tools":[{"type":"function","name":"sa_vm_run"}]},{"type":"namespace","name":"other","tools":[{"type":"function","name":"sa_vm_run"}]},{"type":"function","name":"alpha__read"}],"input":"hi"}|}
+     in
+     check "namespace reply json restored"
+       (contains reply
+          "\"name\":\"read\",\"arguments\":\"{}\",\"namespace\":\"alpha\""
+        && not (contains reply "\"name\":\"alpha__read\""));
+     check "namespace reply unique member restored"
+       (contains reply
+          "\"name\":\"search\",\"arguments\":\"{}\",\"namespace\":\"gamma\"");
+     check "namespace reply plain tool untouched"
+       (contains reply "\"name\":\"calc\",\"arguments\":\"{}\"}");
+     check "namespace reply suffix fixup first match"
+       (contains reply
+          "\"call_id\":\"s1\",\"name\":\"read\",\"arguments\":\"{}\",\"namespace\":\"alpha\"");
+     check "namespace reply sa_vm_run special case"
+       (contains reply
+          "\"call_id\":\"v1\",\"name\":\"sa_vm_run\",\"arguments\":\"{}\",\"namespace\":\"mcp__sa_vm\"");
+     check "namespace reply custom tool unwrap and restore"
+       (contains reply "\"input\":\"diff-body\""
+        && contains reply "\"name\":\"read\",\"namespace\":\"beta\"");
+     check "namespace reply collision identity plain"
+       (contains reply
+          "\"call_id\":\"c9\",\"name\":\"alpha__read__2\",\"arguments\":\"{}\"}");
+     check "namespace reply preset namespace kept"
+       (contains reply
+          "\"name\":\"beta__read\",\"namespace\":\"preset\"");
+     let reply =
+       post_ns "nssse1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]}],"input":"hi"}|}
+     in
+     check "namespace reply sse restored"
+       (contains reply
+          "\"name\":\"read\",\"arguments\":\"{}\",\"namespace\":\"alpha\""
+        && contains reply
+             "\"name\":\"read\",\"namespace\":\"beta\""
+        && contains reply "\"input\":\"sse-diff\""
+        && contains reply "data: [DONE]"
+        && not (contains reply "alpha__read")
+        && not (contains reply "beta__read"));
+     let reply =
+       post_ns "nserr1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]}],"input":"hi"}|}
+     in
+     check "namespace error reply untouched"
+       (contains reply "\"name\":\"alpha__read\""
+        && not (contains reply "namespace"));
+     let post_chat_ns group_name body =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s/v1/chat/completions"
+            (Filename.quote body) gateway_port group_name)
+     in
+     let reply =
+       post_chat_ns "nsfwd1"
+         {|{"model":"m1","messages":[],"tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]}]}|}
+     in
+     check "non-responses forward not flattened"
+       (contains reply "\"tools\": \"alpha\"");
+     let reply =
+       post_chat_ns "nsjson1"
+         {|{"model":"m1","messages":[],"tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]}]}|}
+     in
+     check "non-responses reply not restored"
+       (contains reply "\"name\":\"alpha__read\"");
      (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");

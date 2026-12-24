@@ -276,10 +276,18 @@ size/n/response_format with the reference defaults), poll
 the completed task the same way; a submit without a task
 id is a 502 and a failed task surfaces its error text.
 `/images/edits` passes through as-is. Forwarded Responses
-requests get the reference tool-pairing normalization:
-each `function_call`/`custom_tool_call` group is
-immediately followed by its outputs (intervening items
-deferred until the group closes) and unanswered calls
+requests get the reference namespace-tool flattening:
+namespace tool groups (top-level and in `additional_tools`
+input items) become their member tools under transport
+names (the plain member name when unique, `namespace__name`
+when the member name repeats across seeds, `__2`/`__3`
+suffixes on collisions), and input calls and `tool_choice`
+are rewritten to the transport name with `namespace`
+dropped. They also get the reference tool-pairing
+normalization: each `function_call`/`custom_tool_call`
+group is immediately followed by its outputs (intervening
+items deferred until the group closes) and unanswered
+calls
 receive a placeholder output, so strict upstreams do not
 reject interleaved histories with `Missing
 function_call_output`. Responses replies (JSON and SSE)
@@ -288,7 +296,12 @@ get the reference custom-tool input normalization: a
 `{"input": "..."}` object is unwrapped back to the raw
 string (also on `response.custom_tool_call_input.done`
 events); multi-field or free-form inputs pass through
-unchanged.
+unchanged. The same replies get the reference namespace
+restore: `function_call`/`custom_tool_call` names are
+mapped back through the forwarded request's tool
+compatibility (including the `sa_vm_run` / `mcp__sa_vm__`
+name fixups) and regain their `namespace`; error replies
+and non-Responses traffic pass through untouched.
 Check-in toggles are stored/round-tripped only, matching
 the reference (it records them without executing). Command-blacklist
 enforcement at tool-execution time is not possible from a
