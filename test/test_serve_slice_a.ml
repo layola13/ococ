@@ -7755,4 +7755,127 @@ let () =
    check "D73 empty bin ignored, no dot segment appended"
      (empty_bin = None));
 
+  (* D74 (muse 91521, D73 PASS merged): Bun_path -- PATH-first,
+     ~/.bun/bin, BUN_INSTALL and non-executable rejection were
+     pinned before this face (test_bun_path). Pins the remainder:
+     common_dirs exact order and empty HOME/BUN_INSTALL handling,
+     path_dirs splitting, empty PATH segment meaning dot,
+     first PATH match wins, non-executable PATH entry skipped for
+     a later match, .bun/bin before .local/bin before
+     .opencode/bin, BUN_INSTALL before home locations, symlink
+     following, a directory named bun counting as executable
+     (access X_OK), and present false when nothing matches. *)
+  check "D74 common_dirs exact order"
+    (Bun_path.common_dirs
+       ~getenv:(function
+         | "HOME" -> Some "/h"
+         | "BUN_INSTALL" -> Some "/opt/bun"
+         | _ -> None)
+       ()
+     = [ "/opt/bun/bin"; "/h/.bun/bin"; "/h/.local/bin";
+         "/usr/local/bin"; "/opt/homebrew/bin"; "/h/.opencode/bin" ]);
+  check "D74 common_dirs empty HOME and BUN_INSTALL ignored"
+    (Bun_path.common_dirs
+       ~getenv:(function "HOME" -> Some "" | "BUN_INSTALL" -> Some "" | _ -> None)
+       ()
+     = [ "/usr/local/bin"; "/opt/homebrew/bin" ]
+     && Bun_path.common_dirs ~getenv:(fun _ -> None) ()
+        = [ "/usr/local/bin"; "/opt/homebrew/bin" ]);
+  check "D74 path_dirs splitting"
+    (Bun_path.path_dirs None = []
+     && Bun_path.path_dirs (Some "") = [ "" ]
+     && Bun_path.path_dirs (Some "/a::/b:") = [ "/a"; ""; "/b"; "" ]);
+  (let root = Filename.temp_file "d74-bun" "" in
+   Sys.remove root;
+   Unix.mkdir root 0o755;
+   let mkdir_p dir =
+     let rec go d =
+       if d <> "" && d <> "." && not (Sys.file_exists d) then begin
+         go (Filename.dirname d);
+         Unix.mkdir d 0o755
+       end
+     in
+     go dir
+   in
+   let mk dir exec =
+     mkdir_p dir;
+     let path = Filename.concat dir "bun" in
+     let oc = open_out path in
+     output_string oc "#!/bin/sh\n";
+     close_out oc;
+     Unix.chmod path (if exec then 0o755 else 0o644);
+     path
+   in
+   let noenv _ = None in
+   let a = Filename.concat root "a" in
+   let b = Filename.concat root "b" in
+   let bun_a = mk a true in
+   let bun_b = mk b true in
+   check "D74 first PATH match wins"
+     (Bun_path.find ~path:(a ^ ":" ^ b) ~getenv:noenv () = Some bun_a);
+   let c = Filename.concat root "c" in
+   ignore (mk c false);
+   check "D74 non-executable PATH entry skipped for later match"
+     (Bun_path.find ~path:(c ^ ":" ^ b) ~getenv:noenv () = Some bun_b);
+   check "D74 executable direct"
+     (Bun_path.executable bun_a = Some bun_a
+      && Bun_path.executable (Filename.concat c "bun") = None
+      && Bun_path.executable (Filename.concat root "missing") = None);
+   let linkdir = Filename.concat root "link" in
+   mkdir_p linkdir;
+   Unix.symlink bun_a (Filename.concat linkdir "bun");
+   check "D74 symlink to executable counts"
+     (Bun_path.find ~path:linkdir ~getenv:noenv ()
+      = Some (Filename.concat linkdir "bun"));
+   let badlink = Filename.concat root "badlink" in
+   mkdir_p badlink;
+   Unix.symlink (Filename.concat root "missing")
+     (Filename.concat badlink "bun");
+   check "D74 broken symlink skipped for later match"
+     (Bun_path.find ~path:(badlink ^ ":" ^ b) ~getenv:noenv ()
+      = Some bun_b);
+   let dirdir = Filename.concat root "dirdir" in
+   mkdir_p (Filename.concat dirdir "bun");
+   check "D74 directory named bun counts as executable"
+     (Bun_path.find ~path:dirdir ~getenv:noenv ()
+      = Some (Filename.concat dirdir "bun"));
+   let home = Filename.concat root "home" in
+   let local_bun = mk (Filename.concat home ".local/bin") true in
+   let opencode_bun = mk (Filename.concat home ".opencode/bin") true in
+   let home_env = function "HOME" -> Some home | _ -> None in
+   check "D74 .local/bin before .opencode/bin"
+     (Bun_path.find ~path:"/nonexistent" ~getenv:home_env ()
+      = Some local_bun);
+   let dotbun = mk (Filename.concat home ".bun/bin") true in
+   check "D74 .bun/bin before .local/bin"
+     (Bun_path.find ~path:"/nonexistent" ~getenv:home_env ()
+      = Some dotbun);
+   ignore opencode_bun;
+   let alt = Filename.concat root "alt" in
+   let alt_bun = mk (Filename.concat alt "bin") true in
+   check "D74 BUN_INSTALL before home locations"
+     (Bun_path.find ~path:"/nonexistent"
+        ~getenv:(function
+          | "HOME" -> Some home
+          | "BUN_INSTALL" -> Some alt
+          | _ -> None)
+        ()
+      = Some alt_bun);
+   let cwd = Sys.getcwd () in
+   Sys.chdir a;
+   let empty_seg = Bun_path.find ~path:"/nonexistent:" ~getenv:noenv () in
+   let empty_path = Bun_path.find ~path:"" ~getenv:noenv () in
+   Sys.chdir cwd;
+   check "D74 empty PATH segment means dot, later segment"
+     (empty_seg = Some (Filename.concat "." "bun"));
+   check "D74 empty PATH searches dot only"
+     (empty_path = Some (Filename.concat "." "bun"));
+   check "D74 present false when nothing matches"
+     (not
+        (Bun_path.present ~path:"/nonexistent"
+           ~getenv:(function
+             | "HOME" -> Some (Filename.concat root "nohome")
+             | _ -> None)
+           ())));
+
   print_endline "test_serve_slice_a ok"
