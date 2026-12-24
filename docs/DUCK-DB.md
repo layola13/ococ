@@ -11842,3 +11842,86 @@ attach 静默重载 []、persist row/key/delete 拒写但只
   workspace 等接线点、video_generation kv 条件更
   新、增量压实、重复强制键双文档语义、doclist
   index 页性能。
+
+## 第一百二十三阶段（2026-12-25，session_search 调用方改线）
+
+选题理由：phase122 后 grep lib/ 核 plain 吞错面，边际
+最高是 Session_search——真实调用方 tool_namespace_wire
+session_search_fts（空查询列会话、否则 FTS），
+classified 双子早已备好但调用方从未改线：
+duck_sessions 的 session_v2_all plain 读把损坏段静默
+读成无会话（list 与 search 全空），duck_docs（scan）
+与 idx_build（index）的 session_message_all /
+session_part_list plain 读把损坏 message/part 段静默
+读成空语料，且空 index 还会被缓存。event/job/
+account_state/project_directory/workspace 等接线点无
+OCaml 调用方、video_generation kv 条件更新面更小，
+边际次之；session_message/session_part/session_asset
+内联面更大须分族。只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 session_v2（title sestitleNNNNN）翻转
+sestitle00042 一字节后 list/index/scan 全静默 Ok 空；
+200 行 session_message 翻转 msgval00042、200 行
+session_part 翻转 partval00042 后 index/scan 静默 Ok
+空（stderr 均无声）。修前新测试 7/15，干净与 sqlite
+7/7、损坏八处全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/session_search.ml 全部 duck 读改 classified 双
+  子：duck_sessions（session_v2_all）、duck_docs 的
+  session_part_list/session_message_all、idx_build
+  三读，无一处再走 plain 面；get_duck_index 改收
+  result，构建失败不入缓存、重复查询仍报错。
+- 形状不变：result Json 形状保留，损坏读回 Error
+  index_unavailable（本模块 broken 后端/sqlite FTS
+  失败的历史消息逐字）并 stderr 报分类失败
+  （session_search duck backend: <label> failed:
+  ...），不再静默空 list/空语料；broken 后端历史
+  行为不变。sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 Session_search 一族调用方；
+  session_message/session_part/session_asset 内联
+  面、event/job/account_state/project_directory/
+  workspace 等接线点（无 OCaml 调用方）、
+  video_generation 的 kv 条件更新仍走旧面，须逐族
+  改线才消除。
+- list 只读 session_v2：message/part 段损坏时 list
+  仍答（局部性），search 才报错；API 错误消息只
+  index_unavailable，分类细节在 stderr。
+- index 已缓存后同进程内磁盘再损坏不重读（只跟
+  change feed）；重载为新 db 值时重建并报错。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase123 15/15 ok（干净 duck list
+  顺序/index 与 scan 命中/part 文本可搜；损坏
+  session_v2 list/index/重复 index/scan 均 Error
+  index_unavailable 且 stderr 报失败；损坏 message
+  list 仍答、index/scan Error；损坏 part index/
+  scan Error；显式 sqlite search/list 语义不变）。
+  修前同 fixture 7/15（见复现）。
+- phase19–122 基线 3038 逐个亲跑全过（phase77 本轮
+  序列内 18/18）；加 phase123 共 3053。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，第十九阶
+  段清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百二十二阶段清单不变；本阶段只改
+  session_search 调用方改线，无格式与覆盖面变化。
+  候选尾巴余：session_message/session_part/
+  session_asset 内联面、event/job/account_state/
+  project_directory/workspace 等接线点、
+  video_generation kv 条件更新、增量压实、重复强
+  制键双文档语义、doclist index 页性能。

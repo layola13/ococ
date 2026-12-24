@@ -1772,8 +1772,19 @@ let duck_session_of_cells cells =
               Option.value (duck_cell_int cells 28) ~default:0L;
           }
 
+(* Phase 123: classified twins throughout the duck search
+   reads; a corrupt segment is Error index_unavailable (the
+   broken-backend message verbatim) plus a stderr line,
+   never a silent empty list / empty corpus. *)
+let duck_read_error label (e : Duck_db.classified_error) =
+  Printf.eprintf "session_search duck backend: %s failed: %s\n%!" label
+    e.Duck_db.message;
+  Error index_unavailable
+
 let duck_sessions duck =
-  Duck_db.session_v2_all duck |> List.filter_map duck_session_of_cells
+  match Duck_db.session_v2_all_classified duck with
+  | Ok rows -> Ok (List.filter_map duck_session_of_cells rows)
+  | Error e -> duck_read_error "session_v2_all" e
 
 let duck_session_passes input ~subagents session =
   (match input.session_id with
@@ -1826,8 +1837,9 @@ let list_sessions_duck db input =
         if input.session_id <> None then true
         else Option.value input.subagents ~default:false
       in
+      let* all_sessions = duck_sessions duck in
       let sessions =
-        duck_sessions duck
+        all_sessions
         |> List.filter (duck_session_passes input ~subagents)
         |> List.stable_sort (fun a b ->
                match compare b.ds_updated a.ds_updated with
@@ -2642,8 +2654,13 @@ let duck_docs duck sessions =
      the FTS source view order -- part rows in ordinal order
      first, then inline content *)
   let part_texts = Hashtbl.create 64 in
-  Duck_db.session_part_list duck
-  |> List.iter (fun p ->
+  let* part_rows =
+    match Duck_db.session_part_list_classified duck with
+    | Ok rows -> Ok rows
+    | Error e -> duck_read_error "session_part_list" e
+  in
+  List.iter
+    (fun p ->
          if p.Duck_db.sp_type = "text" then
            match Json.parse p.sp_data with
            | Ok json -> (
@@ -2657,10 +2674,16 @@ let duck_docs duck sessions =
                    Hashtbl.replace part_texts p.sp_message_id
                      (cap_text text :: cur)
                | _ -> ())
-           | Error _ -> ());
+           | Error _ -> ())
+    part_rows;
+  let* message_rows =
+    match Duck_db.session_message_all_classified duck with
+    | Ok rows -> Ok rows
+    | Error e -> duck_read_error "session_message_all" e
+  in
   let message_docs =
-    Duck_db.session_message_all duck
-    |> List.filter_map (fun (row : Duck_db.session_message_row) ->
+    List.filter_map
+      (fun (row : Duck_db.session_message_row) ->
            match List.assoc_opt row.sm_session_id by_id with
            | None -> None
            | Some session ->
@@ -2713,8 +2736,9 @@ let duck_docs duck sessions =
                            | "user" -> 1.5
                            | _ -> 1.0);
                        })
+      message_rows
   in
-  title_docs @ message_docs
+  Ok (title_docs @ message_docs)
 
 (* Sort, truncate, group and render scored duck docs; shared by
    the scan and the index so ordering and grouping cannot drift. *)
@@ -3141,12 +3165,18 @@ let idx_empty () =
 
 let idx_build duck =
   let index = idx_empty () in
+  let* sessions = duck_sessions duck in
   List.iter
     (fun session ->
       if Hashtbl.mem index.ix_sessions session.ds_id then
         index.ix_duplicate <- true
       else Hashtbl.replace index.ix_sessions session.ds_id session)
-    (duck_sessions duck);
+    sessions;
+  let* message_rows =
+    match Duck_db.session_message_all_classified duck with
+    | Ok rows -> Ok rows
+    | Error e -> duck_read_error "session_message_all" e
+  in
   List.iter
     (fun (row : Duck_db.session_message_row) ->
       if Hashtbl.mem index.ix_messages row.sm_id then
@@ -3155,13 +3185,16 @@ let idx_build duck =
         Hashtbl.replace index.ix_messages row.sm_id row;
         idx_link_message index row.sm_session_id row.sm_id
       end)
-    (Duck_db.session_message_all duck);
-  List.iter
-    (fun row -> idx_add_part index ~append:true row)
-    (Duck_db.session_part_list duck);
+    message_rows;
+  let* part_rows =
+    match Duck_db.session_part_list_classified duck with
+    | Ok rows -> Ok rows
+    | Error e -> duck_read_error "session_part_list" e
+  in
+  List.iter (fun row -> idx_add_part index ~append:true row) part_rows;
   idx_rebuild_postings index;
   index.ix_last_seq <- Duck_db.change_seq duck;
-  index
+  Ok index
 
 let idx_apply_change index pending_parts (change : Duck_db.change) =
   match change.ch_table with
@@ -3291,21 +3324,26 @@ let get_duck_index duck =
         duck_index_cache := take 4 !duck_index_cache;
         index
       in
+      let rebuild () =
+        match idx_build duck with
+        | Ok index -> Ok (replace index)
+        | Error _ as error -> error
+      in
       match
         List.find_opt (fun (db, _) -> db == duck) !duck_index_cache
       with
-      | None -> replace (idx_build duck)
+      | None -> rebuild ()
       | Some (_, index) -> (
           match Duck_db.changes_since duck index.ix_last_seq with
-          | Error () -> replace (idx_build duck)
-          | Ok [] -> replace index
+          | Error () -> rebuild ()
+          | Ok [] -> Ok (replace index)
           | Ok changes ->
               if
                 index.ix_duplicate
                 && List.exists
                      (fun (c : Duck_db.change) -> c.ch_old <> None)
                      changes
-              then replace (idx_build duck)
+              then rebuild ()
               else begin
                 let pending_parts = Hashtbl.create 16 in
                 List.iter (idx_apply_change index pending_parts) changes;
@@ -3317,7 +3355,7 @@ let get_duck_index duck =
                 if index.ix_dead > 1024
                    && index.ix_dead > index.ix_live
                 then idx_rebuild_postings index;
-                replace index
+                Ok (replace index)
               end))
 
 let idx_term_positions index term =
@@ -3462,7 +3500,8 @@ let search_sessions_duck_scan duck input expr terms snippet_terms limit =
                index in sqlite, whatever the WHERE filters, so the
                corpus is every session's docs and only scoring is
                restricted to sessions passing the filters *)
-            let all_docs = duck_docs duck (duck_sessions duck) in
+            let* sessions = duck_sessions duck in
+            let* all_docs = duck_docs duck sessions in
             let total = max 1 (List.length all_docs) in
             let corpus =
               List.map (fun doc -> (doc, scan_tokens doc.dd_text)) all_docs
@@ -3652,7 +3691,7 @@ let search_sessions_duck_scan duck input expr terms snippet_terms limit =
                 "duck-scan-degraded"
 
 let search_sessions_duck_index duck input expr terms snippet_terms limit =
-  let index = get_duck_index duck in
+  let* index = get_duck_index duck in
   if index.ix_duplicate then
     search_sessions_duck_scan duck input expr terms snippet_terms limit
   else
