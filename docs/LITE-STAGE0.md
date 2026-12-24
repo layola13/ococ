@@ -445,3 +445,100 @@ test_store_wiring、test_tui_live 全过；stabcheck ALL PASS
 回合 1.6s settle、无崩溃，回 free-limit 提示（今日免费
 额度已尽），非真推理，如实标注。系统提示词/工具定义/
 描述零 diff（未触 prompt/tool_wire/sla/版本文件）。
+
+## lite10 基线冻结 + anon 归因 + 验收（2026-12-24 实测，eb4f2711）
+
+口径：nopie+compact strip 18,814,536B + catalog.bin 同目录；
+pty 160×45、新 HOME（iceman 配置）、空项目目录、
+OPENCODE_DISABLE_AUTOUPDATE=1；主进程 smaps_rollup/smaps，
+t=15/30s 采样，各 5 测。冻结数不带 memstat——实测
+OPENCODE_MEMSTAT_FULL 本身扰动 RSS：行式中位 +604kB、
+完整 TUI +248kB（每秒 Gc.stat + 线程栈 fault）；Gc 数取
+单独 memstat 组（live/heap 不受此扰动量级影响）。
+
+### 冻结基线（中位，括号内 5 测范围，kB）
+
+| 入口 | t | RSS | PSS | anon |
+|---|---|---|---|---|
+| 行式 home | 15s | 6,344（5,936–6,420）=6.20MiB | 5,208 | 4,460 |
+| 行式 home | 30s | 6,344（6,020–6,420） | 5,184 | 4,460 |
+| 完整 TUI | 15s | 9,904（9,720–9,980）=9.67MiB | 8,562 | 4,836 |
+| 完整 TUI | 30s | 9,900（9,656–9,916） | 8,493 | 4,836 |
+
+RSS 波动来自共享页（libc/text）驻留与否；anon 5 测极差
+≤8kB、PSS 极差 ~200kB，是更稳的冻结指标。两入口 t=15/30
+均无子进程（sqlite 空闲退出已生效）。Gc（memstat 组）：
+行式 heap 0.9/live 0.6/free 0.3/top 1.9 MiB、chunks 2、
+minors 10/majors 3/compactions 1；完整 TUI heap 1.4/
+live 0.9/free 0.5/top 1.9 MiB、chunks 3、minors ~173/
+majors ~23/compactions 2。
+
+smaps 分类（t=30 中位 RSS，kB）：
+
+| 类 | 行式 | 完整 TUI |
+|---|---|---|
+| anon_other（frame 表+heap 映射+线程） | 3,220 | 3,496 |
+| exe .text | 480 | 2,380 |
+| exe .data（其中 anon COW 1,024） | 1,024 | 2,024 |
+| libc 等共享（PSS 239/274） | 1,396 | 1,676 |
+| brk（malloc arena） | 112 | 156 |
+| 主栈 | 28 | 84 |
+| .rodata+其他+vdso | 84 | 84 |
+| 合计 | 6,344 | 9,900 |
+
+行式与完整 TUI 的 idle 差 ~3.5MiB 几乎全在文件页
+（text +1,900、data +1,000、libc +280），anon 只差
+376kB——行式省的是「不触碰 TUI 代码/数据页」，不是堆。
+
+### anon 归因（idle 逐项对账，kB）
+
+行式 anon 4,460 = frame 表映射 2,064 + heap 映射 1,100
++ .data COW 脏页 1,024 + brk 112 + 主栈 28 + libc anon
+64 + 线程栈/arena 顶 ~56 + 杂项 12。
+完整 TUI anon 4,836 = frame 表 2,280 + heap 映射 1,100
++ .data COW 1,024 + brk 156 + 主栈 84 + libc anon 64
++ 线程栈等 ~116 + 杂项 12。两式均与 rollup anon 精确
+闭合。live（0.6/0.9MiB）住在 heap 映射 1,100kB 内
+（heap words 0.9/1.4MiB + minor 128kB；TUI 侧 heap
+chunks 部分被 trim 成非驻留，故映射 RSS 小于 heap
+words）。即 idle anon 里非 live 的大头是 frame 表
+（~2.1–2.3MiB，runtime descriptor 哈希表，行式不执行
+TUI 代码也全驻留）与 .data COW 恒定 1,024kB，两项
+合计 ~3.1–3.3MiB；malloc arena（brk）仅 112–156kB、
+全部栈 ~0.1–0.2MiB、缓存都在 live 内计账，无未解释项。
+
+ember 回合 anon 8.34MiB/live 1.0MiB 的「未解释
+4–5MiB」同理对账（本机 ember/iceman 今日均 free-limit，
+以 free-limit 回合 + mock 工具轮的衰减曲线核）：回合组装
+峰值 anon 12,064kB（heap 8.0/live 4.7/free 3.3MiB，
+t+2–4s），idle compaction 后 anon 5,504–5,716kB
+（heap 1.9/live 1.3–1.5）；mock 工具轮峰值 anon
+12,296（heap 8.5/live 4.6）→ idle+20s anon 5,700
+（heap 1.8/live 1.5）。8.34 落在峰值→compaction 的
+衰减途中：frame 表 ~2.2 + .data COW 1.0 + heap 驻留
+~4.3（live 1.0 + 空置/碎片 ~3.3，compaction 前 chunks
+未还）+ minor 0.13 + brk/arena ~0.25 + 栈 ~0.3 +
+libc 0.06 ≈ 8.34MiB。结论：未解释项 = heap 空置
+（最大、瞬态，idle compaction 后消失）+ frame 表 +
+.data COW（恒定、与 live 无关）；不是泄漏，anon 每次
+都回落到 idle 4,836（home）/ ~5.5–5.7MiB（回合后
+transcript 驻留）。附带观测：回合后 idle 仍有 ~2
+minors/s 分配 churn，anon 45s 内 5,700→6,124kB 缓涨；
+且 sqlite3（RSS ~5.5MiB）+ sqrequest（4.6–7.8MiB）
+子进程回合后 ≥45s 未退出——进程树口径远超主进程，
+home idle 的 sqlite 空闲退出在回合后未触发（待查，
+本次只测量不改）。
+
+### 验收清单
+
+- stabcheck：ALL PASS（echo/python/sleep/curl/flood/
+  daemon 6/6，本地 mock 工具轮）。
+- 真实 TUI hi：iceman-free 与 muse-ember-1.1-free 均
+  1.1s/876ms settle、无崩溃，回 free-limit 提示
+  （"You've used today's free messages"）——非真推理，
+  如实标注，待额度恢复复验。
+- 工具轮：行式 home 提交 `CMD:echo tui-tool-ok` 进
+  transcript，shell 工具执行、DONE-OK 可见、回合 settle。
+- sessions 可见：回合后 `session list` 列出新 ses_ 会话；
+  同 HOME 重启完整 TUI，home 屏可见该 session。
+- 系统提示词/工具定义/描述零改动；未动 sla/版本/main。
