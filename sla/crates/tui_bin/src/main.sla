@@ -645,6 +645,39 @@ fn main() -> i64 {
     // source, recent_rank persistence,
     // model.favorite and model.list dialog
     // stay unwired, disclosed.
+    // Scrollkeywire (TUI102):
+    // hw.scrollkey = 1 below -- the hw
+    // layer intercepts kind10 mods0
+    // pageup/pagedown (ESC[5~ / ESC[6~,
+    // kitty ESC[57354u / ESC[57355u) as
+    // session.page.up/down, kind1 mods6
+    // b/f/y/e/u/d/g (kitty ESC[98;7u
+    // family, ESC+ctrl byte) as
+    // page/line/half.page/last and
+    // kind1 mods4 g plus plain byte 0x07
+    // (ctrl+g) as session.first (lib
+    // tui_keybind.ml:140-147, tui_app.ml
+    // move_transcript clamp/sticky:
+    // max_offset = max 0 (total - view),
+    // set clamps [0, max_offset] and
+    // re-sticks at the bottom, page
+    // delta max 1 (view/2), half max 1
+    // (view/4), line 1), instead of the
+    // key-continue / altctrl / ke ctrl
+    // routes; the bin has no transcript
+    // scroll input yet, so total/view
+    // are empty and every scroll key is
+    // the sticky no-op here: no
+    // complete, no refresh, ac
+    // unchanged, no literal insert.
+    // Shift/alt/ctrl page and home/end
+    // keep their routes; leader pending
+    // scroll keys are leader-consume;
+    // paste bytes stay plain literal;
+    // line mode never paints. Transcript
+    // real total/view/offset, home/end/
+    // kp forms and paint sync stay
+    // unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -676,6 +709,7 @@ fn main() -> i64 {
     hw.leader = 1;
     hw.variant = 1;
     hw.modelcycle = 1;
+    hw.scrollkey = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
@@ -707,6 +741,7 @@ fn main() -> i64 {
     dec.leader = 1;
     dec.variant = 1;
     dec.modelcycle = 1;
+    dec.scrollkey = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the
