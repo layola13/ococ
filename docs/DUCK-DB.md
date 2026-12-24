@@ -12004,3 +12004,93 @@ caller-shape 一处全红。
   session_asset 内联面、event/job/account_state/
   project_directory/workspace 等接线点、增量压实、
   重复强制键双文档语义、doclist index 页性能。
+
+## 第一百二十五阶段（2026-12-25，session_message 读面调用方改线）
+
+选题理由：phase124 后 grep lib/ 核 plain 吞错面，
+event/job/account_state/project_directory/workspace/
+session_part_store/session_asset_store 无 OCaml 调用
+方（只有接线点），mcp_resilience prune 损坏时只是
+漏删过期 kv、边际低；增量压实动格式与崩溃恢复风
+险高，重复强制键面过大，doclist index 只是性能。
+边际最高是 sqlite_store 内联 session_message 核心
+历史读面：messages（真实调用方 Store_wiring.
+messages）、get_message（message_owner）、
+message_seq（acp/run_cmd/session_deep fork 边界）
+仍直走 plain session_message_list/
+session_part_list_session/session_message_get/
+session_part_list_message/session_message_seq_of：
+损坏段被 plain 读成 Ok [] 空历史、Ok None、无
+part 消息与静默 None seq（fork 调用方随即退回
+copy index），全程 stderr 无声。只合成数据，未碰
+真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 session_message（msgvalNNNNN）+ 一 session，
+翻转 msgval00042 一字节后：messages 静默 Ok []、
+get_message 静默 Ok None、message_seq 静默 None；
+另 200 行 session_part 翻转 partval00042 一字节
+后：messages 静默丢 part 仍 Ok、get_message 静
+默无 part 仍 Ok。修前新测试 4/9，干净与 sqlite
+全过、损坏五处全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/sqlite_store.ml messages/get_message/
+  message_seq 与 decode_duck_message_row 改
+  classified 双子：session_part_list_session_
+  classified、session_message_list_classified、
+  session_message_get_classified、
+  session_part_list_message_classified，无一处再走
+  plain 面。
+- 形状不变：messages/get_message 的 result 形、
+  message_seq 的 option 形、missing 的 Not_found/
+  Ok None/None、broken 后端历史默认逐字不变；
+  classified 存储失败 stderr 报失败
+  （session_message/session_part duck backend:
+  ... failed: ...）并回 Error (Sqlite_error msg)
+  （message_seq 保持 None 只加 stderr），零写。
+  sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 session_message 读面一族；
+  append/update/delete/save_session/catch_up 等
+  内联写面与 session_asset 内联面、event/job/
+  account_state/project_directory/workspace 等接
+  线点（无 OCaml 调用方）仍走旧面，须逐族改线才
+  消除。
+- message_seq 损坏时仍回 None（形状不变），fork
+  调用方仍退回 copy index，只是 stderr 有声。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase125 9/9 ok（干净 duck
+  messages asc 200 首尾、desc limit/type 过滤、
+  missing Not_found、get_message some/missing、
+  message_seq 三形；损坏 message 段 messages/
+  get_message Error 且 stderr 报失败、message_seq
+  None 形且 stderr 有声、文件零写；损坏 part 段
+  messages/get_message Error 且 stderr 报失败、
+  零写；显式 sqlite create/append/messages/get/
+  seq 语义不变）。修前同 fixture 4/9（见复现）。
+- phase19–124 基线 3067 逐个亲跑全过；加 phase125
+  共 3076。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百二十四阶段清单不变；本阶段只改
+  session_message 读面调用方改线，无格式与覆盖面
+  变化。候选尾巴余：session_message 写面/
+  session_part/session_asset 内联面、event/job/
+  account_state/project_directory/workspace 等接
+  线点、增量压实、重复强制键双文档语义、doclist
+  index 页性能。

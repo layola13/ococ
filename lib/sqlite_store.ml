@@ -3461,15 +3461,29 @@ let decode_message_row store = function
       decode_message_cells parts_data row
   | _ -> Error (Decode_error "bad session_message row")
 
+(* phase 125: classified twins on the core history read
+   face (messages / get_message / message_seq); a corrupt
+   session_message or session_part segment is an Error
+   (or the historical plain-shape default) plus a stderr
+   line, never a silent Ok [] empty history, Ok None, or
+   partless message. *)
+let session_message_read_error family label
+    (e : Duck_db.classified_error) =
+  Printf.eprintf "%s duck backend: %s failed: %s\n%!" family label
+    e.Duck_db.message;
+  Error (Sqlite_error e.Duck_db.message)
+
 (* duck decode: part rows come from the shared duck file, never
    sqlite (a stale sqlite part row for the same message id
    must not leak into a duck message) *)
 let decode_duck_message_row duck (r : Duck_db.session_message_row) =
-  let parts_data =
-    Duck_db.session_part_list_message duck r.sm_id
-    |> List.map (fun p -> p.Duck_db.sp_data)
-  in
-  decode_message_cells parts_data (duck_row_cells r)
+  match Duck_db.session_part_list_message_classified duck r.sm_id with
+  | Error e ->
+      session_message_read_error "session_part" "get_message" e
+  | Ok parts ->
+      decode_message_cells
+        (List.map (fun p -> p.Duck_db.sp_data) parts)
+        (duck_row_cells r)
 
 (* session/asset.ts catchUp/indexSession: reindex the whole
    session from its messages (correct for sessions from before
@@ -4043,30 +4057,51 @@ let messages store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
     let* present = exists store "session_v2" session_id in
     if not present then Error (Not_found session_id)
     else
-      let rows =
+      let* rows =
         duck_with store (fun state ->
-            if state.broken <> None then []
+            if state.broken <> None then Ok []
             else
-              let parts_by_message = Hashtbl.create 64 in
-              Duck_db.session_part_list_session state.duck session_id
-              |> List.iter (fun p ->
-                     let cur =
-                       Option.value
-                         (Hashtbl.find_opt parts_by_message
-                            p.Duck_db.sp_message_id)
-                         ~default:[]
-                     in
-                     Hashtbl.replace parts_by_message
-                       p.sp_message_id (p.sp_data :: cur));
-              Duck_db.session_message_list state.duck session_id
-                ~desc:(order = Session_store.Desc) ?limit ?type_ ()
-              |> List.map (fun row ->
-                     ( row,
-                       List.rev
-                         (Option.value
-                            (Hashtbl.find_opt parts_by_message
-                               row.Duck_db.sm_id)
-                            ~default:[]) )))
+              match
+                Duck_db.session_part_list_session_classified
+                  state.duck session_id
+              with
+              | Error e ->
+                  session_message_read_error "session_part"
+                    "messages" e
+              | Ok parts -> (
+                  let parts_by_message = Hashtbl.create 64 in
+                  List.iter
+                    (fun p ->
+                      let cur =
+                        Option.value
+                          (Hashtbl.find_opt parts_by_message
+                             p.Duck_db.sp_message_id)
+                          ~default:[]
+                      in
+                      Hashtbl.replace parts_by_message
+                        p.sp_message_id (p.sp_data :: cur))
+                    parts;
+                  match
+                    Duck_db.session_message_list_classified
+                      state.duck session_id
+                      ~desc:(order = Session_store.Desc) ?limit
+                      ?type_ ()
+                  with
+                  | Error e ->
+                      session_message_read_error
+                        "session_message" "messages" e
+                  | Ok rows ->
+                      Ok
+                        (List.map
+                           (fun row ->
+                             ( row,
+                               List.rev
+                                 (Option.value
+                                    (Hashtbl.find_opt
+                                       parts_by_message
+                                       row.Duck_db.sm_id)
+                                    ~default:[]) ))
+                           rows)))
       in
       List.fold_right
         (fun (row, parts_data) acc ->
@@ -4080,24 +4115,22 @@ let messages store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
 let get_message store message_id =
   if not (Duck_backend.enabled ()) then get_message_sqlite store message_id
   else
-    let decoded =
-      duck_with store (fun state ->
-          if state.broken <> None then None
-          else
-            match
-              Duck_db.session_message_get state.duck message_id
-            with
-            | None -> None
-            | Some row ->
-                Some
-                  ( row.sm_session_id,
-                    decode_duck_message_row state.duck row ))
-    in
-    match decoded with
-    | None -> Ok None
-    | Some (session_id, decoded) ->
-        let* message = decoded in
-        Ok (Some (session_id, message))
+    duck_with store (fun state ->
+        if state.broken <> None then Ok None
+        else
+          match
+            Duck_db.session_message_get_classified state.duck
+              message_id
+          with
+          | Error e ->
+              session_message_read_error "session_message"
+                "get_message" e
+          | Ok None -> Ok None
+          | Ok (Some row) -> (
+              match decode_duck_message_row state.duck row with
+              | Error _ as e -> e
+              | Ok message ->
+                  Ok (Some (row.sm_session_id, message))))
 
 let update_message store session_id message =
   if not (Duck_backend.enabled ()) then
@@ -7550,7 +7583,24 @@ let message_seq store session_id message_id =
   else
     duck_with store (fun state ->
         if state.broken <> None then None
-        else Duck_db.session_message_seq_of state.duck session_id message_id)
+        else
+          (* phase 125: classified probe; a corrupt segment
+             keeps the None shape but is not silent, so fork
+             callers falling back to a copy index leave a
+             trace *)
+          match
+            Duck_db.session_message_get_classified state.duck
+              message_id
+          with
+          | Error e ->
+              Printf.eprintf
+                "session_message duck backend: message_seq \
+                 failed: %s\n%!"
+                e.Duck_db.message;
+              None
+          | Ok (Some row) when row.sm_session_id = session_id ->
+              Some row.sm_seq
+          | Ok _ -> None)
 
 let instruction_epoch_start store session_id =
   Option.map
