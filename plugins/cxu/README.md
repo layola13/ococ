@@ -258,9 +258,20 @@ Image groups serve `POST /v1/images/generations` and
 quota, mapping and fallback dispatch as chat; chat routes
 to an image group are refused, `/models` lists its models,
 and the `auto` entry picks image groups on image routes).
-The reference UI's Gemini/async-video image protocol
-translation and result normalization are not ported: the
-OpenAI-shaped request/response pass through as-is.
+Gemini image models (`gemini-*-image-preview`, or a
+provider `image.defaultProtocol`/`image.protocols`
+selecting a Gemini protocol) are translated like the
+reference UI: `chat/completions` with `modalities`
+[text, image] on relay bases, native
+`/v1beta/models/<model>:generateContent` (Bearer +
+`X-Goog-Api-Key`) on `generativelanguage.googleapis.com`
+bases or when `geminiGenerateContent` is selected; the
+result (`image_url`, `inlineData`, `fileData`, embedded
+URLs, deduped) is normalized back to the OpenAI images
+shape (`data: [{url}|{b64_json}]`). The async-video
+(`nano_banana`, `deepkeyAsyncVideos`) protocol translation
+is not ported yet: those requests pass through as-is, as
+do `/images/edits`.
 Check-in toggles are stored/round-tripped only, matching
 the reference (it records them without executing). Command-blacklist
 enforcement at tool-execution time is not possible from a

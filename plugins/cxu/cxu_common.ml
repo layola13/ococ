@@ -5676,6 +5676,370 @@ let free_retry_delay headers retry_index =
           | _ -> [| 2.0; 5.0; 10.0 |].(min retry_index 2))
       | None -> [| 2.0; 5.0; 10.0 |].(min retry_index 2))
 
+(* Gemini image protocol translation (reference
+   imageProtocols.ts selectImageGenerationProtocol +
+   runGeminiChatCompletions / runGeminiGenerateContent +
+   extractImagesFromUnknown): an OpenAI-shaped
+   /images/generations request for a gemini-*-image-preview
+   model (or a provider whose image.defaultProtocol /
+   image.protocols select a Gemini protocol) is translated
+   upstream and the result normalized back to the OpenAI
+   images shape. The async-video (nano_banana) protocol is
+   not translated yet and passes through as-is. *)
+let is_gemini_image_preview_model model =
+  let lower = String.lowercase_ascii model in
+  let prefix = "gemini-" and suffix = "-image-preview" in
+  let len = String.length lower in
+  len > String.length prefix + String.length suffix
+  && String.sub lower 0 (String.length prefix) = prefix
+  && Filename.check_suffix lower suffix
+  &&
+  let middle =
+    String.sub lower (String.length prefix)
+      (len - String.length prefix - String.length suffix)
+  in
+  String.for_all
+    (fun c ->
+      (c >= 'a' && c <= 'z')
+      || (c >= '0' && c <= '9')
+      || c = '_' || c = '.' || c = '-')
+    middle
+
+let should_use_gemini_generate_content base =
+  contains_sub (String.lowercase_ascii base)
+    "generativelanguage.googleapis.com"
+  && not (Filename.check_suffix base "/openai")
+
+(* geminiNativeBaseUrl: strip /models and /openai tails,
+   /v1 becomes /v1beta, otherwise append /v1beta *)
+let gemini_native_base_url base =
+  let strip_suffix suffix text =
+    if Filename.check_suffix text suffix then
+      String.sub text 0 (String.length text - String.length suffix)
+    else text
+  in
+  let base =
+    base |> strip_suffix "/" |> strip_suffix "/models"
+    |> strip_suffix "/openai"
+  in
+  if Filename.check_suffix base "/v1beta" then base
+  else if Filename.check_suffix base "/v1" then
+    strip_suffix "/v1" base ^ "/v1beta"
+  else base ^ "/v1beta"
+
+(* Some protocol when the image generation request must be
+   translated; None passes through as OpenAI images *)
+let gemini_image_protocol provider model base =
+  let image = Option.value (get "image" provider) ~default:Json.Null in
+  let configured =
+    List.filter
+      (fun protocol -> protocol <> "openaiImageEdits")
+      (get_strings "protocols" image)
+  in
+  let allowed protocol =
+    configured = [] || List.mem protocol configured
+  in
+  let gemini_choice () =
+    if
+      should_use_gemini_generate_content base
+      && allowed "geminiGenerateContent"
+    then Some "geminiGenerateContent"
+    else if allowed "geminiChatCompletions" then
+      Some "geminiChatCompletions"
+    else if allowed "geminiGenerateContent" then
+      Some "geminiGenerateContent"
+    else None
+  in
+  match get_string "defaultProtocol" image with
+  | Some ("geminiGenerateContent" | "geminiChatCompletions" as p)
+    when allowed p ->
+      Some p
+  | Some _ when configured <> [] && not (allowed "openaiImages") ->
+      (* configured[0] wins in the reference when openaiImages
+         is not allowed; only Gemini protocols translate here *)
+      (match configured with
+       | ("geminiGenerateContent" | "geminiChatCompletions") as p
+         :: _ ->
+           Some p
+       | _ -> None)
+  | _ ->
+      if is_gemini_image_preview_model model then gemini_choice ()
+      else if configured <> [] && not (allowed "openaiImages") then
+        match configured with
+        | ("geminiGenerateContent" | "geminiChatCompletions") as p
+          :: _ ->
+            Some p
+        | _ -> None
+      else None
+
+(* (url, body, protocol) for a translated Gemini image
+   request, or None to pass the request through unchanged
+   (no prompt to translate) *)
+let gemini_image_translation provider model base body =
+  match gemini_image_protocol provider model base with
+  | None -> None
+  | Some protocol -> (
+      match Json.parse body with
+      | Ok json -> (
+          match get_string "prompt" json with
+          | Some prompt when prompt <> "" ->
+              if protocol = "geminiGenerateContent" then
+                Some
+                  ( gemini_native_base_url base ^ "/models/"
+                    ^ encode_path_segment model
+                    ^ ":generateContent",
+                    Json.to_string
+                      (Json.Object
+                         [
+                           ( "contents",
+                             Json.Array
+                               [
+                                 Json.Object
+                                   [
+                                     ( "parts",
+                                       Json.Array
+                                         [
+                                           Json.Object
+                                             [
+                                               ( "text",
+                                                 Json.String prompt
+                                               );
+                                             ];
+                                         ] );
+                                   ];
+                               ] );
+                           ( "generationConfig",
+                             Json.Object
+                               [
+                                 ( "responseModalities",
+                                   strings_json [ "TEXT"; "IMAGE" ]
+                                 );
+                               ] );
+                         ]),
+                    protocol )
+              else
+                Some
+                  ( base
+                    ^ (if Filename.check_suffix base "/v1" then
+                         "/chat/completions"
+                       else "/v1/chat/completions"),
+                    Json.to_string
+                      (Json.Object
+                         [
+                           ("model", Json.String model);
+                           ( "messages",
+                             Json.Array
+                               [
+                                 Json.Object
+                                   [
+                                     ("role", Json.String "user");
+                                     ( "content",
+                                       Json.Array
+                                         [
+                                           Json.Object
+                                             [
+                                               ( "type",
+                                                 Json.String "text" );
+                                               ( "text",
+                                                 Json.String prompt );
+                                             ];
+                                         ] );
+                                   ];
+                               ] );
+                           ( "modalities",
+                             strings_json [ "text"; "image" ] );
+                         ]),
+                    protocol )
+          | _ -> None)
+      | Error _ -> None)
+
+(* extractUrlValue: bare http(s)/data:image values, else
+   every such URL embedded in the text *)
+let extract_image_urls text =
+  let trimmed = String.trim text in
+  let lower = String.lowercase_ascii trimmed in
+  if
+    String.length lower >= 11
+    && String.sub lower 0 11 = "data:image/"
+    || String.length lower >= 7
+       && String.sub lower 0 7 = "http://"
+    || String.length lower >= 8
+       && String.sub lower 0 8 = "https://"
+  then [ trimmed ]
+  else begin
+    let len = String.length text in
+    let lower_text = String.lowercase_ascii text in
+    let starts_at index needle =
+      index + String.length needle <= len
+      && String.sub lower_text index (String.length needle)
+         = needle
+    in
+    let rec scan index acc =
+      if index >= len then List.rev acc
+      else if
+        starts_at index "https://" || starts_at index "http://"
+        || starts_at index "data:image/"
+      then begin
+        let stop = ref index in
+        while
+          !stop < len
+          && not
+               (List.mem text.[!stop]
+                  [ ' '; '\t'; '\n'; '\r'; '\''; '"'; '<'; '>';
+                    ')' ])
+        do
+          incr stop
+        done;
+        scan !stop (String.sub text index (!stop - index) :: acc)
+      end
+      else scan (index + 1) acc
+    in
+    scan 0 []
+  end
+
+(* normalizeImageData + extractImagesFromUnknown, emitted in
+   the OpenAI images shape ({url} / {b64_json}) *)
+let extract_image_data json =
+  let found = ref [] in
+  let push entry = found := entry :: !found in
+  let push_url url =
+    push (Json.Object [ ("url", Json.String url) ])
+  in
+  let rec visit = function
+    | Json.String text ->
+        List.iter push_url (extract_image_urls text)
+    | Json.Array items -> List.iter visit items
+    | Json.Object _ as record ->
+        let b64 =
+          match get_string "b64_json" record with
+          | Some _ as value -> value
+          | None -> (
+              match get_string "b64Json" record with
+              | Some _ as value -> value
+              | None -> get_string "data" record)
+        in
+        let raw_url =
+          match get_string "url" record with
+          | Some _ as value -> value
+          | None -> get_string "image_url" record
+        in
+        let url =
+          match raw_url with
+          | Some url
+            when not
+                   (String.length url >= 5
+                   && String.lowercase_ascii (String.sub url 0 5)
+                      = "data:") ->
+              Some url
+          | _ -> None
+        in
+        (match (url, b64) with
+         | None, None -> ()
+         | _ ->
+             let fields =
+               (match url with
+                | Some url -> [ ("url", Json.String url) ]
+                | None -> [])
+               @ (match b64 with
+                  | Some b64 -> [ ("b64_json", Json.String b64) ]
+                  | None -> [])
+               @
+               match
+                 match get_string "revised_prompt" record with
+                 | Some _ as value -> value
+                 | None -> get_string "revisedPrompt" record
+               with
+               | Some revised ->
+                   [ ("revised_prompt", Json.String revised) ]
+               | None -> []
+             in
+             push (Json.Object fields));
+        (match get "image_url" record with
+         | Some (Json.String url) ->
+             List.iter push_url (extract_image_urls url)
+         | Some nested -> (
+             match get_string "url" nested with
+             | Some url -> List.iter push_url (extract_image_urls url)
+             | None -> ())
+         | None -> ());
+        let inline =
+          match get "inlineData" record with
+          | Some _ as value -> value
+          | None -> get "inline_data" record
+        in
+        (match inline with
+         | Some inline -> (
+             match get_string "data" inline with
+             | Some data ->
+                 push
+                   (Json.Object [ ("b64_json", Json.String data) ])
+             | None -> ())
+         | None -> ());
+        let file_data =
+          match get "fileData" record with
+          | Some _ as value -> value
+          | None -> get "file_data" record
+        in
+        (match file_data with
+         | Some file_data -> (
+             match
+               match get_string "fileUri" file_data with
+               | Some _ as value -> value
+               | None -> get_string "file_uri" file_data
+             with
+             | Some uri -> push_url uri
+             | None -> ())
+         | None -> ());
+        List.iter
+          (fun key ->
+            match get key record with
+            | Some nested -> visit nested
+            | None -> ())
+          [ "content"; "parts"; "candidates"; "message";
+            "images"; "output"; "result" ]
+    | _ -> ()
+  in
+  (* geminiChatCompletions: choices[].message first, then the
+     whole body (uniqueImageData dedups by url/b64) *)
+  (match get "choices" json with
+   | Some (Json.Array choices) ->
+       List.iter
+         (fun choice ->
+           match get "message" choice with
+           | Some message -> visit message
+           | None -> ())
+         choices
+   | _ -> ());
+  visit json;
+  let seen = ref [] in
+  List.rev !found
+  |> List.filter (fun entry ->
+         let key =
+           match get_string "url" entry with
+           | Some _ as value -> value
+           | None -> get_string "b64_json" entry
+         in
+         match key with
+         | Some key when not (List.mem key !seen) ->
+             seen := key :: !seen;
+             true
+         | _ -> false)
+
+(* normalized OpenAI images result for a translated Gemini
+   response body; None when the body is not JSON *)
+let normalize_gemini_image_body text =
+  match Json.parse text with
+  | Ok json ->
+      Some
+        (Json.to_string
+           (Json.Object
+              [
+                ( "created",
+                  num_int (int_of_float (Unix.gettimeofday ())) );
+                ("data", Json.Array (extract_image_data json));
+              ]))
+  | Error _ -> None
+
 let forward_request sock ~meth ~path ~query ~headers ~body =
   let started = Unix.gettimeofday () in
   let model = body_model body in
@@ -6116,6 +6480,15 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                       || List.mem
                                            "openaiImageEdits"
                                            supported
+                                      || List.mem
+                                           "geminiChatCompletions"
+                                           supported
+                                      || List.mem
+                                           "geminiGenerateContent"
+                                           supported
+                                      || List.mem
+                                           "deepkeyAsyncVideos"
+                                           supported
                                       || List.mem inbound supported)
                                else
                                  not (List.mem inbound supported)
@@ -6164,6 +6537,36 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                              | _ -> base ^ rest_path)
                             ^ (if query = "" then ""
                                else "?" ^ query)
+                          in
+                          (* Gemini image translation replaces
+                             url+body for /images/generations
+                             (never /images/edits, never with an
+                             explicit endpoint override); the
+                             response is buffered and normalized
+                             in try_keys below *)
+                          let image_translation =
+                            if
+                              is_image_route
+                              && Filename.check_suffix rest_path
+                                   "/images/generations"
+                              && (match
+                                    get_string
+                                      "endpointPathOverride" group
+                                  with
+                                  | Some override ->
+                                      override = ""
+                                  | None -> true)
+                            then
+                              gemini_image_translation provider
+                                upstream_model base body
+                            else None
+                          in
+                          let url, body =
+                            match image_translation with
+                            | Some (translated_url, translated_body, _)
+                              ->
+                                (translated_url, translated_body)
+                            | None -> (url, body)
                           in
                           let pass_headers =
                             inbound_pass_headers headers
@@ -6269,6 +6672,32 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                     log_key := key;
                                     let auth, query_key =
                                       auth_headers provider group key
+                                    in
+                                    (* translated Gemini image
+                                       calls always carry Bearer
+                                       (plus X-Goog-Api-Key for
+                                       generateContent), as in
+                                       the reference; authType=none
+                                       still sends nothing *)
+                                    let auth =
+                                      match image_translation with
+                                      | Some (_, _, protocol)
+                                        when key <> ""
+                                             && get_string_default
+                                                  "authType" "inherit"
+                                                  group
+                                                <> "none" ->
+                                          auth
+                                          @ [ ( "Authorization",
+                                                "Bearer " ^ key ) ]
+                                          @
+                                          if
+                                            protocol
+                                            = "geminiGenerateContent"
+                                          then
+                                            [ ("X-Goog-Api-Key", key) ]
+                                          else []
+                                      | _ -> auth
                                     in
                                     let url =
                                       match query_key with
@@ -6443,6 +6872,88 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                  header_text framing);
                                             close_upstream up;
                                             log_status := Some status
+                                          end
+                                          else if
+                                            image_translation <> None
+                                            && status >= 200
+                                            && status < 300
+                                          then begin
+                                            (* translated Gemini
+                                               image success: buffer
+                                               and normalize to the
+                                               OpenAI images shape;
+                                               errors keep streaming
+                                               through untouched so
+                                               rotation/fallback and
+                                               status mapping behave
+                                               as on every route *)
+                                            let buffer =
+                                              Buffer.create 8192
+                                            in
+                                            let chunk =
+                                              Bytes.create 16384
+                                            in
+                                            (try
+                                               while true do
+                                                 let count =
+                                                   read_upstream up
+                                                     chunk 0 16384
+                                                 in
+                                                 if count = 0 then
+                                                   raise End_of_file;
+                                                 Buffer.add_subbytes
+                                                   buffer chunk 0 count
+                                               done
+                                             with End_of_file -> ());
+                                            close_upstream up;
+                                            let raw =
+                                              Buffer.contents buffer
+                                            in
+                                            let out_body =
+                                              Option.value
+                                                (normalize_gemini_image_body
+                                                   raw)
+                                                ~default:raw
+                                            in
+                                            let out_headers =
+                                              List.filter
+                                                (fun (name, _) ->
+                                                  String.lowercase_ascii
+                                                    name
+                                                  <> "content-type")
+                                                out_headers
+                                            in
+                                            let header_text =
+                                              String.concat ""
+                                                (List.map
+                                                   (fun (name, value) ->
+                                                     name ^ ": " ^ value
+                                                     ^ "\r\n")
+                                                   out_headers)
+                                            in
+                                            send_all sock
+                                              (Printf.sprintf
+                                                 "HTTP/1.1 %d \
+                                                  Status\r\n%sContent-Type: \
+                                                  application/json\r\nContent-Length: \
+                                                  %d\r\nConnection: \
+                                                  close\r\n\r\n%s"
+                                                 mapped_status
+                                                 header_text
+                                                 (String.length
+                                                    out_body)
+                                                 out_body);
+                                            log_status := Some status;
+                                            (match usage_of_body raw with
+                                             | Some usage ->
+                                                 log_usage :=
+                                                   Some usage;
+                                                 log_cost :=
+                                                   record_usage
+                                                     provider group
+                                                     upstream_model
+                                                     usage
+                                             | None -> ())
                                           end
                                           else begin
                                             send_all sock

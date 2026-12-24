@@ -89,7 +89,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self): self.handle_req()
     def do_POST(self): self.handle_req()
     def handle_req(self):
-        self.rfile.read(int(self.headers.get('Content-Length') or 0))
+        raw=self.rfile.read(int(self.headers.get('Content-Length') or 0))
         usage=b'{"id":"x","choices":[],"usage":{"prompt_tokens":250000,"completion_tokens":250000}}'
         if self.path.startswith('/bad'):
             self.reply(500,b'{"error":"boom"}')
@@ -113,6 +113,18 @@ class H(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/echo'):
             body=json.dumps({'path':self.path,'cookie':self.headers.get('Cookie'),'auth':self.headers.get('Authorization')}).encode()
             self.reply(200,body)
+        elif self.path.startswith('/gemchat'):
+            req=json.loads(raw or b'{}')
+            prompt=req['messages'][0]['content'][0]['text']
+            url='https://img.example'+self.path+'?prompt='+prompt+'&modalities='+','.join(req.get('modalities') or [])+'&auth='+('1' if self.headers.get('Authorization')=='Bearer sk-gem' else '0')
+            body=json.dumps({'choices':[{'message':{'content':[{'type':'image_url','image_url':{'url':url}},{'type':'text','text':'see '+url}]}}]}).encode()
+            self.reply(200,body)
+        elif self.path.startswith('/gemnative'):
+            req=json.loads(raw or b'{}')
+            prompt=req['contents'][0]['parts'][0]['text']
+            uri='https://img.example'+self.path+'?prompt='+prompt+'&mods='+','.join(req['generationConfig']['responseModalities'])+'&goog='+('1' if self.headers.get('X-Goog-Api-Key')=='sk-native' else '0')
+            body=json.dumps({'candidates':[{'content':{'parts':[{'inlineData':{'data':'aGVsbG8=','mimeType':'image/png'}},{'fileData':{'fileUri':uri}}]}}]}).encode()
+            self.reply(200,body)
         else:
             self.reply(200,usage)
 http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
@@ -125,7 +137,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
   in
   let store =
     Printf.sprintf
-      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]}]}|}
+      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]}]}|}
       upstream_port
       (group "main" "/bad"
          {|,"enableFallback":true,"fallbackGroupName":"good"|})
@@ -153,6 +165,10 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (Printf.sprintf
          {|{"id":"imggrp","name":"imggrp","kind":"image","status":"enabled","baseUrl":"http://127.0.0.1:%d/echo","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img1"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-img"]}|}
          upstream_port)
+      (Printf.sprintf
+         {|{"id":"gemimg","name":"gemimg","kind":"image","status":"enabled","baseUrl":"http://127.0.0.1:%d/gemchat","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-gem"]}|}
+         upstream_port)
+      upstream_port upstream_port
   in
   let store_path = Filename.concat config "cxu.json" in
   write_file store_path store;
@@ -409,6 +425,65 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      check "auto image route picks image group"
        (contains reply "/echo/v1/images/generations"
         && contains reply "Bearer sk-img");
+     (* Gemini image translation: gemini-*-image-preview on a
+        relay base goes to chat/completions with modalities,
+        result normalized to OpenAI images data (deduped) *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/gemimg/v1/images/generations"
+            (Filename.quote
+               {|{"model":"gemini-3-pro-image-preview","prompt":"cat"}|})
+            gateway_port)
+     in
+     check "gemini chat image translated"
+       (contains reply
+          "/gemchat/v1/chat/completions?prompt=cat&modalities=text,image&auth=1");
+     check "gemini chat image deduped"
+       (let needle = "img.example/gemchat" in
+        let rec count index acc =
+          if index + String.length needle > String.length reply
+          then acc
+          else if
+            String.sub reply index (String.length needle) = needle
+          then count (index + 1) (acc + 1)
+          else count (index + 1) acc
+        in
+        count 0 0 = 1);
+     (* provider image.defaultProtocol=geminiGenerateContent:
+        native /v1beta/models/<model>:generateContent with
+        X-Goog-Api-Key, inlineData -> b64_json, fileData -> url *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/gemprov/gemnative/v1/images/generations"
+            (Filename.quote
+               {|{"model":"gemini-3-pro-image-preview","prompt":"dog"}|})
+            gateway_port)
+     in
+     check "gemini generateContent translated"
+       (contains reply
+          "/gemnative/v1beta/models/gemini-3-pro-image-preview:generateContent?prompt=dog&mods=TEXT,IMAGE&goog=1");
+     check "gemini inlineData b64_json"
+       (contains reply {|"b64_json":"aGVsbG8="|});
+     (* image.protocols=[openaiImages] keeps a Gemini model on
+        the OpenAI images route untouched *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/oaiprov/oaiimg/v1/images/generations"
+            (Filename.quote
+               {|{"model":"gemini-3-pro-image-preview","prompt":"cat"}|})
+            gateway_port)
+     in
+     check "openaiImages protocol passthrough"
+       (contains reply "/echo/v1/images/generations");
      (* header/query leak guards *)
      let reply =
        curl
