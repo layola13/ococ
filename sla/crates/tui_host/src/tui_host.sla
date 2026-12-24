@@ -1850,6 +1850,7 @@ fn th_osc52_sequences(tmux: bool, sty: bool, text: Str) -> Str {
 // focus:1/0, da1, kitty:<flags>, scheme:<rest>,
 // mode:<mode;ps>, xtcap:<body>, xtver:<body>, kgfx, dcs0.
 struct ThDecoder {
+    unread: i64,
     alttab: i64,
     keypad: i64,
     altctrl: i64,
@@ -1868,7 +1869,7 @@ struct ThDecoder {
 
 fn th_decoder_new() -> ThDecoder {
     return ThDecoder {
-        alttab: 0, keypad: 0, altctrl: 0, urxvt: 0, x10: 0, fnkey: 0, alt: 0, legacy: 0, pasting: false,
+        unread: 0, alttab: 0, keypad: 0, altctrl: 0, urxvt: 0, x10: 0, fnkey: 0, alt: 0, legacy: 0, pasting: false,
         pending: th_s(""), queue: Vec::new(), caps_notes: 0, focused: true,
         caps_q: Vec::new(),
     };
@@ -2031,14 +2032,19 @@ fn th_decoder_feed(d: &ThDecoder, bytes: Str) {
                         if true { let pev: Str = th_plain_event(plain); if pev.len > 0 { th_decoder_enqueue(d, pev); }; plain = Vec::new(); };
                         handled = true;
                     } else if key.kind != 0
-                            && (d.alttab == 0
-                                || d.pasting == false
+                            && (d.pasting == false
                                 || key.kind != 9
-                                || key.mods != 2
                                 || (key.code != 0
-                                    && key.code != 1)) {
-                        // Alttabwire (TUI94): kitty
-                        // alt+down/up inside
+                                    && key.code != 1)
+                                || ((d.alttab == 0
+                                        || key.mods != 2)
+                                    && (d.unread == 0
+                                        || key.mods
+                                            != 3))) {
+                        // Alttabwire (TUI94) /
+                        // unreadwire (TUI95): kitty
+                        // alt+down/up and
+                        // alt+shift+down/up inside
                         // bracketed paste stays
                         // plain literal (falls
                         // through to the plain
@@ -55871,6 +55877,8 @@ struct ThHw {
     tabs_csv: Str,
     tab_cur: Str,
     alttab: i64,
+    unread: i64,
+    unread_csv: Str,
     ke: ThKe,
     hist: ThHist,
     ac: ThAc,
@@ -55954,7 +55962,8 @@ fn th_hw_new() -> ThHw {
         visual: 0, visual_goal: 0 - 1,
         acmove: 0, shiftab: 0, agent_cur: th_s(""),
         ctrltab: 0, tabs_csv: th_s(""), tab_cur: th_s(""),
-        alttab: 0,
+        alttab: 0, unread: 0,
+        unread_csv: th_s(""),
         ke: th_ke_new(), hist: th_hist_new(th_s("")),
         ac: th_ac_new(), mentions: th_mentions_new(),
         opts: th_ac_opt_new(), n_skills: 0, n_refs: 0,
@@ -56290,6 +56299,64 @@ fn th_hw_ctrltab(h: &ThHw, dir: i64) -> Str {
     return th_cat(th_s("session-tab:"), h.tab_cur);
 }
 
+// Unreadwire (TUI95): session.tab.
+// next_unread / previous_unread over the
+// tabs csv with the unread csv as the
+// matches set (lib cycle_tab
+// ~matches:(unread <> None): scan offset
+// 1..len wrapping, active outside the list
+// starts before the first entry going next
+// and at the first going previous, a sole
+// unread current tab cycles back onto
+// itself, no match is a silent no-op). No
+// ac complete, no refresh, ac state
+// untouched either way.
+fn th_hw_unread(h: &ThHw, dir: i64) -> Str {
+    if h.tabs_csv.len <= 0
+            || h.unread_csv.len <= 0 {
+        return th_s("session-tab-unread-empty");
+    };
+    let ids: Vec<Str> = th_dl_split(h.tabs_csv, 44);
+    let n: i64 = len(ids) as i64;
+    if n <= 0 {
+        return th_s("session-tab-unread-empty");
+    };
+    let unread: Vec<Str> = th_dl_split(
+        h.unread_csv, 44);
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < n {
+        if th_eq(ids[i as u64], h.tab_cur) {
+            found = i;
+        };
+        i = i + 1;
+    }
+    let start: i64 = 0;
+    if found >= 0 {
+        start = found;
+    } else if dir > 0 {
+        start = 0 - 1;
+    };
+    let offset: i64 = 1;
+    while offset <= n {
+        let idx: i64 = start + dir * offset;
+        idx = idx % n;
+        if idx < 0 { idx = idx + n; };
+        let j: u64 = 0;
+        while j < len(unread) {
+            if th_eq(unread[j], ids[idx as u64]) {
+                h.tab_cur = ids[idx as u64];
+                return th_cat(
+                    th_s("session-tab-unread:"),
+                    h.tab_cur);
+            };
+            j = j + 1;
+        }
+        offset = offset + 1;
+    }
+    return th_s("session-tab-unread-empty");
+}
+
 // Visualwire (TUI86): meta a/e visual row
 // home/end at h.width (th_visual_row row =
 // start, col = stop); shift select variant
@@ -56428,6 +56495,28 @@ fn th_hw_plain(h: &ThHw, loop: &ThLoop, session: &ThSession,
 fn th_hw_key(h: &ThHw, loop: &ThLoop, session: &ThSession,
              event: Str, kind: i64, code: i64,
              mods: i64) -> Str {
+    if h.unread != 0 && kind == 9 && mods == 3
+            && (code == 0 || code == 1) {
+        // Unreadwire (TUI95): alt+shift+down
+        // / alt+shift+up is session.tab.
+        // next_unread / previous_unread,
+        // never visual-row select, ac move
+        // or history recall; plain (mods 0),
+        // shift (mods 1, visual select
+        // below), alt (mods 2, session tab
+        // cycle below), ctrl (mods 4),
+        // ctrl+shift (mods 5, visual route
+        // below) and alt+ctrl (mods 6)
+        // arrows keep their routes. Visual
+        // goal clears as for any other key.
+        if h.visual != 0 {
+            h.visual_goal = 0 - 1;
+        };
+        if code == 1 {
+            return th_hw_unread(h, 1);
+        };
+        return th_hw_unread(h, 0 - 1);
+    };
     if h.visual != 0 && kind == 9
             && (code == 0 || code == 1)
             && mods & 1 != 0 {
@@ -59285,6 +59374,45 @@ fn th_alttab_trace(td: &ThTd, t: &ThToast,
         label);
     out = th_cat(out, th_s(":"));
     out = th_cat(out, th_dl_i(h.alttab));
+    return out;
+}
+
+// ---------- unreadwire (TUI95) ----------
+// ThHw.unread default 0 (prior entries
+// frozen); the bin entry and
+// th_unread_script turn it on. The hw layer
+// then intercepts kind9 mods==3 code1/code0
+// (alt+shift+down / alt+shift+up:
+// ESC[1;4B / ESC[1;4A, kitty 57353;4u /
+// 57352;4u) as session.tab.next_unread /
+// previous_unread before the visual shift
+// intercept, cycling the tabs table with
+// the lib cycle_tab matches-unread rule
+// over the unread table instead of the
+// visual-row select; plain/shift arrows
+// (visual row move), alt arrows (session
+// tab cycle), ctrl arrows and alt+ctrl
+// arrows keep their routes, paste state is
+// never intercepted and line mode never
+// paints. Empty table or no unread match
+// (the bin today) is a no-op. Unread real
+// source/mark-read, tab select/close/
+// reopen/history and dialog alt+shift
+// arrows stay unwired, disclosed in
+// docs/TUI-HOST.md.
+fn th_unread_trace(td: &ThTd, t: &ThToast,
+                sel: &ThSel, mw: &ThMw, tw: &ThTw,
+                cw: &ThCw, pw: &ThPw, h: &ThHw,
+                sw: &ThSw, loop: &ThLoop,
+                dec: &ThDecoder,
+                idx: i64, label: Str) -> Str {
+    let out: Str = th_alttab_trace(td, t, sel,
+        mw, tw, cw, pw, h, sw, loop, dec, idx,
+        label);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(h.unread));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, h.unread_csv);
     return out;
 }
 
@@ -74131,6 +74259,477 @@ fn th_alttab_script(spec: Str) -> Str {
             th_pw_paint(&pw, &h, &sw, &loop);
         };
         th_push_str(&trace, th_alttab_trace(&td, &toast, &sel, &mw, &tw,
+            &cw, &pw, &h, &sw, &loop, &dec, oi as i64 + 1,
+            label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+// Script ops as th_alttab_script
+// (unreadwire TUI95):
+// pw.wide = 1, pw.graphe = 1,
+// edit.graphe = 1, ke.undo = 1,
+// dec.legacy = 1, dec.alt = 1,
+// dec.fnkey = 1, dec.x10 = 1,
+// dec.urxvt = 1, dec.altctrl = 1,
+// dec.keypad = 1, dec.alttab = 1,
+// ke.alt = 1, ke.ctrlshift = 1,
+// ke.altctrl = 1,
+// h.acmove = 1, h.visual = 1,
+// h.shiftab = 1, h.ctrltab = 1,
+// h.alttab = 1, h.unread = 1;
+// tabs fixture tab-a,tab-b,
+// unread fixture tab-b;
+// tabs|<csv>, tab|<id> and
+// unread|<csv> script injections;
+// trace95 appends hw unread +
+// unread table (tab current in
+// trace93).
+fn th_unread_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 48;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(48, 6, cw.sync, cw.tc, 1, 0);
+    pw.wide = 1;
+    pw.graphe = 1;
+    h.ke.edit.graphe = 1;
+    h.ke.undo = 1;
+    let dec: ThDecoder = th_decoder_new();
+    dec.legacy = 1;
+    dec.alt = 1;
+    dec.fnkey = 1;
+    dec.x10 = 1;
+    dec.urxvt = 1;
+    dec.altctrl = 1;
+    dec.keypad = 1;
+    dec.alttab = 1;
+    dec.unread = 1;
+    h.ke.altctrl = 1;
+    h.ke.alt = 1;
+    h.ke.ctrlshift = 1;
+    h.acmove = 1;
+    h.visual = 1;
+    h.shiftab = 1;
+    h.ctrltab = 1;
+    // Alttabwire (TUI94): alt+down/up
+    // session tab cycle, see trace note.
+    h.alttab = 1;
+    // Unreadwire (TUI95):
+    // alt+shift+down/up unread tab
+    // cycle, see trace note.
+    h.unread = 1;
+    h.tabs_csv = th_s("tab-a,tab-b");
+    h.unread_csv = th_s("tab-b");
+    let tw: ThTw = th_tw_new();
+    let mw: ThMw = th_mw_new(0);
+    let sel: ThSel = th_sel_new(0, 0, 0, 0);
+    let toast: ThToast = th_toast_new(0);
+    let td: ThTd = th_td_new();
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    let envc_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_unread_trace(&td, &toast, &sel, &mw, &tw,
+        &cw, &pw, &h, &sw, &loop, &dec, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_multi_event(&toast, &sel,
+                    &mw, &cw, &pw, &sw, &h, &loop,
+                    &session, &dec, event, 0);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3),
+                    th_s("ev|")) {
+            label = th_multi_event(&toast, &sel, &mw,
+                &cw, &pw, &sw, &h, &loop, &session,
+                &dec, str_sub(raw, 3, raw.len - 3), 0);
+            th_tw_note_scheme(&tw, cw.scheme);
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tui|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                tui_has = 0;
+                tui_text = th_s("");
+            } else {
+                tui_has = 1;
+                tui_text = text;
+            };
+            label = th_s("tui");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("envc|")) {
+            let text: Str = str_sub(raw, 5, raw.len - 5);
+            if th_eq(text, th_s("-")) {
+                envc_text = th_s("");
+            } else {
+                envc_text = text;
+            };
+            label = th_s("envc");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("tdirs|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 6, raw.len - 6), 44);
+            td.config = th_dl_f(&f, 0);
+            if th_eq(td.config, th_s("-")) {
+                td.config = th_s("");
+            };
+            td.cwd = th_dl_f(&f, 1);
+            if th_eq(td.cwd, th_s("-")) {
+                td.cwd = th_s("");
+            };
+            label = th_s("tdirs");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("tfile|")) {
+            let rest: Str = str_sub(raw, 6,
+                raw.len - 6);
+            let c1: i64 = 0 - 1;
+            let c2: i64 = 0 - 1;
+            let c3: i64 = 0 - 1;
+            let ci: i64 = 0;
+            while ci < rest.len as i64 {
+                if str_byte(rest, ci as u64) == 44 {
+                    if c1 < 0 { c1 = ci; }
+                    else if c2 < 0 { c2 = ci; }
+                    else if c3 < 0 { c3 = ci; };
+                };
+                ci = ci + 1;
+            }
+            if c3 >= 0 {
+                th_push_str(&td.inj_dir,
+                    str_sub(rest, 0, c1 as u64));
+                th_push_str(&td.inj_name, str_sub(rest,
+                    (c1 + 1) as u64,
+                    (c2 - c1 - 1) as u64));
+                let kind: Str = str_sub(rest,
+                    (c2 + 1) as u64,
+                    (c3 - c2 - 1) as u64);
+                let kv: i64 = 0;
+                if th_eq(kind, th_s("d")) { kv = 1; };
+                if th_eq(kind, th_s("x")) { kv = 2; };
+                th_push_i64(&td.inj_kind, kv);
+                th_push_str(&td.inj_text, str_sub(rest,
+                    (c3 + 1) as u64,
+                    rest.len - (c3 + 1) as u64));
+            };
+            label = th_s("tfile");
+        } else if th_eq(raw, th_s("tclear")) {
+            td.inj_dir = Vec::new();
+            td.inj_name = Vec::new();
+            td.inj_kind = Vec::new();
+            td.inj_text = Vec::new();
+            label = th_s("tclear");
+        } else if th_eq(raw, th_s("tdisc")) {
+            th_td_discover(&td);
+            th_v2_apply(&td, &tw, &pw);
+            th_toast_apply_pw(&toast, &pw);
+            if td.state == 1 {
+                label = th_s("v2-applied");
+            } else if td.state == 2 {
+                label = th_s("v2-fallback");
+            } else if td.state == 4 {
+                label = th_s("v2-v2");
+            } else if td.state == 6 {
+                label = th_s("v2-error");
+            } else if td.state == 5 {
+                label = th_s("v2-invalid");
+            } else {
+                label = th_s("v2-notfound");
+            };
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text,
+                tui_has, tui_text, envc_text);
+            sel.manual = tw.copy_manual;
+            mw.speed_milli = tw.scroll_speed_milli;
+            mw.accel = tw.scroll_accel;
+            let tw_changed: i64 =
+                th_tw_apply_pw(&tw, &pw);
+            th_td_discover(&td);
+            let td_changed: i64 =
+                th_v2_apply(&td, &tw, &pw);
+            th_toast_apply_pw(&toast, &pw);
+            if tw_changed != 0 || td_changed != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("mux|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 4, raw.len - 4), 44);
+            sel.tmux = th_dl_int(th_dl_f(&f, 0));
+            sel.sty = th_dl_int(th_dl_f(&f, 1));
+            label = th_s("mux");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("speed|")) {
+            mw.speed_milli = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("speed");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("accel|")) {
+            mw.accel = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("accel");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("now|")) {
+            mw.now_ms = th_dl_int(
+                str_sub(raw, 4, raw.len - 4));
+            toast.now_ms = mw.now_ms;
+            label = th_s("now");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("show|")) {
+            th_toast_tick(&toast);
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 5, raw.len - 5), 44);
+            let msg: Str = th_s("");
+            let fi: i64 = 6;
+            while fi < len(f) as i64 {
+                if fi > 6 {
+                    msg = th_cat(msg, th_s(","));
+                };
+                msg = th_cat(msg, th_dl_f(&f, fi));
+                fi = fi + 1;
+            }
+            let rc: i64 = th_toast_show(&toast,
+                th_dl_int(th_dl_f(&f, 2)),
+                th_dl_f(&f, 3), msg,
+                th_dl_int(th_dl_f(&f, 0)),
+                th_dl_int(th_dl_f(&f, 1)),
+                th_dl_int(th_dl_f(&f, 4)),
+                th_dl_f(&f, 5));
+            th_toast_apply_pw(&toast, &pw);
+            if rc == 1 {
+                label = th_s("toast-coalesce");
+            } else if rc == 2 {
+                label = th_s("toast-queue");
+            } else {
+                label = th_s("toast-show");
+            };
+        } else if th_eq(raw, th_s("dismiss")) {
+            th_toast_dismiss(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-dismiss");
+        } else if th_eq(raw, th_s("activate")) {
+            th_toast_activate(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-activate-op");
+        } else if th_eq(raw, th_s("tick")) {
+            if th_toast_tick(&toast) != 0 {
+                label = th_s("toast-expire");
+            } else {
+                label = th_s("toast-tick");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            th_toast_tick(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            mw.line = 1;
+            sel.line = 1;
+            toast.line = 1;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            mw.line = 0;
+            sel.line = 0;
+            toast.line = 0;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("edit|")) {
+            label = th_edit_step(&h.ke.edit,
+                str_sub(raw, 5, raw.len - 5),
+                th_s(""));
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("cursor|")) {
+            let pos: i64 = th_dl_int(
+                str_sub(raw, 7, raw.len - 7));
+            if pos < 0 { pos = 0; };
+            if pos > h.ke.edit.text.len as i64 {
+                pos = h.ke.edit.text.len as i64;
+            };
+            h.ke.edit.cursor = pos;
+            label = th_s("cursor-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("agents|")) {
+            // Shiftabwire (TUI92) script
+            // injection: agents table csv
+            // (empty clears, the bin shape).
+            th_hw_agents_set(&h,
+                str_sub(raw, 7, raw.len - 7));
+            label = th_s("agents-set");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("agent|")) {
+            // Shiftabwire (TUI92) script
+            // injection: current agent id.
+            h.agent_cur = str_sub(raw, 6,
+                raw.len - 6);
+            label = th_s("agent-set");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("tabs|")) {
+            // Ctrltabwire (TUI93) script
+            // injection: tabs table csv
+            // (empty clears, the bin shape).
+            h.tabs_csv = str_sub(raw, 5,
+                raw.len - 5);
+            label = th_s("tabs-set");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tab|")) {
+            // Ctrltabwire (TUI93) script
+            // injection: current tab id.
+            h.tab_cur = str_sub(raw, 4,
+                raw.len - 4);
+            label = th_s("tab-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("unread|")) {
+            // Unreadwire (TUI95) script
+            // injection: unread table csv
+            // (empty clears, the bin shape).
+            h.unread_csv = str_sub(raw, 7,
+                raw.len - 7);
+            label = th_s("unread-set");
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_unread_trace(&td, &toast, &sel, &mw, &tw,
             &cw, &pw, &h, &sw, &loop, &dec, oi as i64 + 1,
             label));
         oi = oi + 1;
