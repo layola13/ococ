@@ -42,7 +42,8 @@
 // acmovewire ctrl+p/n autocomplete move,
              // TUI86 visualwire visual-row home/end +
              // shift+up/down select, TUI87 fnkeywire
-             // F13-F20/linux/SS3 key decode).
+             // F13-F20/linux/SS3 key decode, TUI88
+             // x10wire legacy X10 mouse decode).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -331,9 +332,23 @@ fn main() -> i64 {
     // literal; caps/mouse/paste/kitty/
     // legacy/alt priority unchanged; line
     // mode never paints. SS3 keypad
-    // operators (m/l/n/o/j/k/M), CSI E,
-    // modifyOtherKeys and X10 mouse stay
-    // plain verbatim, disclosed.
+    // operators (m/l/n/o/j/k/M), CSI E and
+    // modifyOtherKeys stay plain verbatim,
+    // disclosed. X10wire (TUI88): dec.x10 = 1
+    // below -- legacy X10 ESC[M + three bytes
+    // (button/x/y each +32) decode through
+    // th_x10_mouse into the same mouse:/hover:
+    // queue as SGR (press/release/drag/hover/
+    // wheel+mods), plain flushed first
+    // (arrival order); a split ESC[M tail
+    // waits in pending, invalid coordinate
+    // bytes (< 32) stay plain verbatim;
+    // bracketed-paste bytes stay plain
+    // literal; caps/SGR/paste/kitty/legacy/
+    // fnkey/alt priority unchanged; line mode
+    // never paints. X10 coordinates cap at
+    // 223 (protocol), 1015 urxvt / 1005 utf8
+    // mouse stay plain verbatim, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -372,6 +387,7 @@ fn main() -> i64 {
     dec.legacy = 1;
     dec.alt = 1;
     dec.fnkey = 1;
+    dec.x10 = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the

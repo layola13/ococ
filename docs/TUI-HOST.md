@@ -3912,3 +3912,145 @@ segments plus fnkeywire (TH_SEGMENT) and
 concatenates in oracle order. Pty --script
 fnkeywire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+X10wire wiring landed (TUI88, parent
+186cb1606ab6 TUI87 fnkeywire, cumulative
+620): segment x10wire, tui_bin + tui_host
+orchestration only, no lib module re-ported, no
+new extern, payload/root untouched. Delta: the
+pure core th_x10_mouse already existed but the
+decoder never called it; th_decoder_feed
+extracted only SGR mouse (CSI <button;x;y M/m),
+so a legacy X10 report ESC[M + three bytes
+(button/x/y each +32) fell into the plain chunk
+verbatim and the bin inserted the bytes as text.
+Enter already sends 1000+1006+1003, so a
+terminal without SGR support falls back to X10
+reporting and mouse, wheel and selection all
+break (literal ESC[M bytes in the prompt). Lib
+decoder_feed feeds non-kitty bytes to
+Notty.Unescape, which produces Mouse events for
+the X10 form, and the downstream mouse:/hover:
+consumers (mousewire status, selwire selection,
+scrollwire wheel, toastwire hover, manualwire,
+multiclickwire) already exist. ThDecoder gains
+an x10 switch, default off so every prior entry
+stays frozen and prior oracle lines stay
+byte-identical; the bin entry and the x10wire
+script turn it on (legacy/alt/fnkey/visual/
+acmove/ctrlshift/undo/graphe/wide stay 1). X10
+on, ESC[M with an empty CSI body plus the next
+three bytes decode through th_x10_mouse (button
+bits low2/shift/meta/ctrl/motion/wheel/extra,
+release = low2 3 with no motion/wheel, 0-based
+coords) into the same mouse:<kind>:<button>:<x>:
+<y>:<mods> and hover:<x>,<y> queue as SGR,
+including trailing-hover coalescing, so press/
+release/drag/hover/wheel+mods all reach the
+existing consumers unchanged. Plain chunks flush
+before every extracted event so arrival order is
+kept; a split ESC[M tail at the end of a read
+(0-2 of the three bytes present) waits in
+pending like a split CSI/SS3/linux form and
+completes on the next read; if any of the three
+bytes is < 32 the report is invalid and ESC[M
+stays plain verbatim with the following bytes
+processed normally (th_x10_mouse kind 0 is the
+sole validator, so a coordinate byte of exactly
+32 yields x/y -1 downstream, pinned by case);
+bracketed-paste state is never intercepted
+(pasted X10 bytes insert literally), caps/SGR/
+paste/kitty/legacy/fnkey/alt priority is
+unchanged (the X10 attempt runs after caps, SGR
+mouse, paste markers, the kitty parser, the
+legacy CSI mapping and the fnkey attempt), and
+line mode never paints, selects, or copies, as
+before. Not wired, disclosed per item: X10
+coordinate ceiling 223 (protocol itself, one
+byte per coordinate; SGR has no such cap), 1015
+urxvt mouse (CSI button;x;y M decimal) and 1005
+utf8 mouse, modifyOtherKeys ESC[27;mods;code~,
+CSI E center (notty has no Center key type,
+semantics uncertain), CSI letter forms with a
+non-1 first field (ESC[5A, ESC[;5D),
+private-marker CSI bodies (? < > = $), SS3
+keypad operators m/l/n/o/j/k and keypad enter M
+(digits p-y only), shift-tab agent.cycle /
+autocomplete reverse move (existing kind5 tab
+arm, no reverse ac move), super+z and
+super+shift+z undo/redo and super+a Select_all
+(the decoder folds super/hyper/meta into the
+meta bit, so super+a is meta Visual_line_home,
+super+shift+a Select_visual_line_home, and
+super+z meta-continue), legacy 0x1f ctrl+- byte
+(ctrl-continue; kitty CSI-u 45;5u/46;5u/100;5u
+wired), alt split across reads (a lone ESC at
+the end of a read is a plain Escape immediately
+and the next read's char inserts plain; only a
+truncated utf8 tail after ESC is held in
+pending), ESC+ctrl-char / ESC+CR / ESC+LF /
+ESC+TAB meta-enter/meta-tab forms and ESC+BS
+(0x08) meta-backspace (plain Escape + the
+control byte; ESC+DEL is wired), kitty
+meta+shift a/e select variants (the decoder
+drops the shift bit for non-ctrl ascii CSI-u,
+mods & 6, so 97;4u/65;4u arrive as meta a/e
+home/end without selection; the ESC A/E form
+carries shift and selects), pasted/mentions/
+files chip snapshot restore (text+cursor only),
+drive-phase X10 mouse poll-consumed while a
+submit drive runs, full UAX #29 segmentation
+(same host subset as
+graphewire/editwire/undowire), word-step
+grapheme classes, transcript off-screen stitch
++ sidebar/tab clip, dialog/tab/scrollbar/
+transcript mouse targets beyond the toast box,
+edge autoscroll, host clipboard spawn (no spawn
+extern; OSC52 only), editor real-exec, system
+theme generation, save_setting write-back,
+dialog-theme-list, theme toggle/ac dispatch,
+oklch full migration and the full token set
+(subset only). Script injections disclosed per
+item: reply| raw decoder bytes (the x10wire
+cases feed real ESC[M three-byte reports
+through th_decoder_feed, not ev| mouse
+injection, except the named ev| form) plus
+edit|<key>/cursor|<n> and resize|<cols>x<rows>
+and tdirs|/tfile|/tclear/tdisc and cfg|/tui|/
+envc|/mux|/speed|/accel|/now|/show|/dismiss/
+activate/tick and tp| transport settle as
+fnkeywire. Caps/theme/paint/settle/mouse/
+selection/scroll/toast/manual/multiclick/
+themedisc/builtin/v2/wide/graphe/edit/undo/
+legacy/alt/ctrlshift/acmove/visual/fnkey
+semantics unchanged: caps scheme recorded only,
+theme cli.json semantics, focus-in/resize
+invalidate, sync/truecolor disclosure, mouse
+status facts, enter 1003h, selwire OSC52 copy,
+scrollwire speed/acceleration, toastwire
+queue/overlay, manualwire right/Ctrl+C copy +
+selection-key clear, multiclickwire word/line
+selection, themediscwire custom discovery,
+builtinwire 32 builtin v1 themes, v2wire
+opencode-classic + custom v2 paint subset,
+widewire display-width cells, graphewire
+grapheme paint/selection/multiclick/toast,
+editwire grapheme edit step/delete, undowire
+ctrl+-/ctrl+. undo/redo + ctrl+d Delete,
+legacywire legacy CSI/SS3 key decode, altwire
+alt/meta ESC-prefix decode, ctrlshiftwire
+ctrl+shift select/delete-line + ctrl letter
+lowercasing, acmovewire ctrl+p/n autocomplete
+move, visualwire visual-row home/end +
+shift+up/down select, fnkeywire F13-F20/linux/
+SS3 key decode. Validation is native only:
+oracle double-run (byte mirror) + dump-sa +
+build-asm (SA_NO_INLINE=1, --fn-size-error
+5000) + as/ld segmented run 0 diff; run-file
+disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner
+executes the prior segments plus x10wire
+(TH_SEGMENT) and concatenates in oracle order.
+Pty --script x10wire preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to
+25027.
