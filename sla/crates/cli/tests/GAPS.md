@@ -299,3 +299,4 @@
   S172 mini bool replay uppercase TRUE/FALSE dispatch segment coverage (zero production increment on mainline).
   S173 mini bool mixed-case True/False dispatch segment coverage (zero production increment on mainline).
   S174 mini bool replay mixed-case True/False dispatch segment coverage (zero production increment).
+  S175 mini bool uppercase Y/N dispatch segment coverage (zero production increment).
