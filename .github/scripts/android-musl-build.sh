@@ -2,6 +2,42 @@
 set -e
 # Alpine musl static-pie build (see android.yml).  lld is
 # required: it emits PT_PHDR for static-pie, GNU ld does not.
+#
+# LITE_TIER=full|16|10 (android.yml matrix, default full):
+# lite legs run this script inside a lite-split-<tier>M
+# checkout (modules cut at the source level, catalog
+# externalized) with OCC_LITE_COMPACT=1 in the environment;
+# the tier only changes packaging here -- catalog.bin ships
+# beside the binary, tarball gets a -lite<tier>m suffix.
+# Static-pie for every tier: Android/termux-exec rejects
+# ET_EXEC ("unexpected e_type: 2"), so the linux-x64 lite
+# -no-pie lever must never reach this build.  That is a
+# real footgun, not a hypothetical: lite-split-10M
+# bin/link_flags.ml turns OCC_STATIC+OCC_NO_PIE into a
+# plain -static ET_EXEC.  Refuse OCC_NO_PIE outright and
+# let the ET_DYN/PT_PHDR assertions below backstop it.
+LITE_TIER=${LITE_TIER:-full}
+case "$LITE_TIER" in
+  full) TIER_SUFFIX="" ;;
+  16|10) TIER_SUFFIX="-lite${LITE_TIER}m" ;;
+  *) echo "FAIL: LITE_TIER must be full, 16 or 10 (got '$LITE_TIER')"; exit 1 ;;
+esac
+export LITE_TIER
+if [ -n "${OCC_NO_PIE:-}" ] && [ "$OCC_NO_PIE" != "0" ]; then
+  echo "FAIL: OCC_NO_PIE=$OCC_NO_PIE on Android: ET_EXEC is rejected by termux-exec; static-pie only"
+  exit 1
+fi
+unset OCC_NO_PIE
+echo "Android musl tier=$LITE_TIER suffix='${TIER_SUFFIX:-none}' OCC_LITE_COMPACT=${OCC_LITE_COMPACT:-unset}"
+# Fail before the long apk/opam build if a lite checkout
+# has no externalized catalog to ship beside the binary
+# (catalog_external.ml looks in the exe directory first;
+# without it the lite binary falls back to a bundled
+# snapshot that the lite cut removed).
+if [ "$LITE_TIER" != "full" ] && [ ! -f /work/catalog/catalog.bin ]; then
+  echo "FAIL: lite tier $LITE_TIER but /work/catalog/catalog.bin missing (wrong checkout? lite legs need lite-split-${LITE_TIER}M)"
+  exit 1
+fi
 export CFLAGS=-std=gnu17
 apk add --no-cache ocaml dune opam musl-dev gcc build-base linux-headers curl unzip \
   sqlite zstd git python3 ca-certificates brotli-dev brotli-static zstd-dev zstd-static lld clang
@@ -53,6 +89,17 @@ cp _build/default/sqrequest/sqrequest.exe stage-musl/opencode/bin/sqrequest
 cp sqlite3-static stage-musl/opencode/bin/sqlite3
 cp zstd-static stage-musl/opencode/bin/zstd
 cp /etc/ssl/certs/ca-certificates.crt stage-musl/opencode/bin/ca-certificates.crt
+# Lite tiers: catalog.bin beside the binary (bin/), so both
+# extract-and-run (bin/opencode-fast) and the install.sh
+# layout ($PREFIX/bin/opencode-fast + catalog.bin copied
+# alongside) hit catalog_external.ml's exe-dir lookup.
+# Staged before the linker-sim / android-sim gates below,
+# so those mock turns run with the catalog in place.
+if [ "$LITE_TIER" != "full" ]; then
+  cp /work/catalog/catalog.bin stage-musl/opencode/bin/catalog.bin
+  chmod 644 stage-musl/opencode/bin/catalog.bin
+  ls -l stage-musl/opencode/bin/catalog.bin
+fi
 strip --strip-all stage-musl/opencode/bin/opencode-fast \
       stage-musl/opencode/bin/sqrequest \
       stage-musl/opencode/bin/sqlite3 \
@@ -159,16 +206,33 @@ cat > stage-musl/opencode/install.sh <<'EOF'
 set -e
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
 dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-for f in opencode-fast sqrequest sqlite3 zstd ca-certificates.crt; do
+# catalog.bin is lite-tier only (externalized model
+# catalog); it must land beside opencode-fast in
+# $PREFIX/bin, where the exe-dir lookup finds it.  The
+# -f guard keeps this same install.sh correct for the
+# full package, which has no catalog.bin.
+for f in opencode-fast sqrequest sqlite3 zstd ca-certificates.crt catalog.bin; do
+[ -f "$dir/bin/$f" ] || continue
 install -m755 "$dir/bin/$f" "$PREFIX/bin/$f" 2>/dev/null || cp "$dir/bin/$f" "$PREFIX/bin/$f"
 done
 chmod 644 "$PREFIX/bin/ca-certificates.crt" || true
+if [ -f "$PREFIX/bin/catalog.bin" ]; then chmod 644 "$PREFIX/bin/catalog.bin" || true; fi
 cp "$dir/opencode" "$PREFIX/bin/opencode"
 chmod +x "$PREFIX/bin/opencode"
 echo "Installed (no pkg needed). Run: opencode"
 EOF
 chmod +x stage-musl/opencode/opencode stage-musl/opencode/install.sh
 cp docs/ANDROID.md stage-musl/opencode/README-ANDROID.md
-tar -cf - -C stage-musl opencode | gzip -9 > opencode-fast-android-termux-musl-arm64.tar.gz
-ls -lh opencode-fast-android-termux-musl-arm64.tar.gz
-tar tzf opencode-fast-android-termux-musl-arm64.tar.gz
+TARBALL="opencode-fast-android-termux-musl-arm64${TIER_SUFFIX}.tar.gz"
+tar -cf - -C stage-musl opencode | gzip -9 > "$TARBALL"
+ls -lh "$TARBALL"
+tar tzf "$TARBALL"
+if [ "$LITE_TIER" != "full" ]; then
+  # A lite tarball without catalog.bin beside the binary
+  # is a broken package, not a smaller one.
+  if ! tar tzf "$TARBALL" | grep -qx 'opencode/bin/catalog.bin'; then
+    echo "FAIL: $TARBALL has no opencode/bin/catalog.bin"
+    exit 1
+  fi
+  echo "lite catalog.bin packaged: opencode/bin/catalog.bin"
+fi

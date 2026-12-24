@@ -3,11 +3,49 @@ on:
   push:
     branches: [main, windows]
   workflow_dispatch:
+# Three tiers on the same native Windows runner shape:
+#   full  triggering ref (main/windows), the shipped default
+#   16    lite-split-16M tree (modules cut at source level,
+#         catalog.bin beside the exe), idle target <16MiB
+#   10    lite-split-10M tree (dialogue+tools, line home by
+#         default), idle target <10MiB
+# The workflow definition always comes from the triggering ref;
+# lite legs only check out their lite branch as source. The lite
+# branches are kept merged up to main (release/build.sh --mem),
+# so a lite leg builds main-minus-nothing plus the tier cuts.
+# Pushes to the lite branches themselves do not trigger this
+# workflow (they would build all three tiers, with the "full"
+# leg silently building the lite tree); lite is built from main.
 jobs:
   build:
+    name: windows-x64 tier=${{ matrix.tier }}
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tier: full
+            artifact: special-opencode-fast-windows-x64
+          - tier: '16'
+            artifact: special-opencode-fast-windows-x64-lite16m
+          - tier: '10'
+            artifact: special-opencode-fast-windows-x64-lite10m
+    env:
+      OCC_TIER: ${{ matrix.tier }}
+      OCC_ARTIFACT: ${{ matrix.artifact }}
     steps:
       - uses: actions/checkout@v4
+        if: matrix.tier == 'full'
+      - uses: actions/checkout@v4
+        if: matrix.tier != 'full'
+        with:
+          ref: lite-split-${{ matrix.tier }}M
+      - name: Show tier source
+        shell: pwsh
+        run: |
+          Write-Host "tier=$env:OCC_TIER artifact=$env:OCC_ARTIFACT"
+          git rev-parse HEAD
+          git log --oneline -1
       # Native mingw64 OCaml via opam-repository-mingw (setup-ocaml
       # picks the mingw variant of 4.14.1 on Windows).
       - uses: ocaml/setup-ocaml@v3
@@ -22,7 +60,18 @@ jobs:
       # exclude-all-symbols tried three flexlink spellings
       # (-Wl,, -Xlinker, -- forms) and flexlink/gcc reject all;
       # strip is the Windows size lever.
+      # Lite legs add OCC_LITE_COMPACT=1 (ocamlopt -compact via
+      # lib/bin ocamlopt_flags.ml env_var rule; wired on the 10M
+      # tree today, a no-op on the 16M tree until it grows the
+      # same rule -- set on both so the legs stay symmetric).
+      # PE ASLR stays ON for every tier: no -Wl,--disable-dynamicbase
+      # / OCC_NO_PIE equivalent. The Linux lite tiers lean on
+      # -no-pie to fit; on Windows that trade is untested and drops
+      # ASLR, so idle may land above the tier line here. The idle
+      # step below reports the number, it does not fail the leg.
       - name: Build (release, size-trimmed)
+        env:
+          OCC_LITE_COMPACT: ${{ matrix.tier == 'full' && '' || '1' }}
         run: opam exec -- dune build --profile release bin/main.exe sqrequest/sqrequest.exe test/test_spawn.exe test/test_win_tui.exe
       - run: ./_build/default/bin/main.exe --version
       - run: ./_build/default/bin/main.exe --help
@@ -45,6 +94,12 @@ jobs:
       # falls back to plain). CI fetches both via Chocolatey and
       # copies the standalone exes next to opencode-fast.exe;
       # discovery finds them in the executable directory / PATH.
+      # Lite legs also stage catalog.bin flat beside the exe
+      # (source catalog/catalog.bin in the lite tree; the lite
+      # catalog loader looks for <exe-dir>\catalog.bin first and
+      # the bundled catalog is cut from the binary, so a lite zip
+      # without it ships a degraded provider list). Full legs
+      # must not carry it: their catalog is embedded.
       - name: Fetch bundled dependencies
         shell: pwsh
         run: |
@@ -52,6 +107,13 @@ jobs:
           New-Item -ItemType Directory -Force stage | Out-Null
           Copy-Item _build/default/bin/main.exe stage/opencode-fast.exe
           Copy-Item _build/default/sqrequest/sqrequest.exe stage/sqrequest.exe
+          if ($env:OCC_TIER -ne 'full') {
+            if (-not (Test-Path catalog/catalog.bin)) {
+              throw "lite tier $env:OCC_TIER tree has no catalog/catalog.bin to stage beside the exe"
+            }
+            Copy-Item catalog/catalog.bin stage/catalog.bin
+            Write-Host "staged catalog.bin ($((Get-Item stage/catalog.bin).Length) bytes) beside opencode-fast.exe"
+          }
           # Chocolatey's bin/*.exe are 24KB shims pointing at
           # ..\lib\<pkg>\tools\*.exe relative to the shim; copying a
           # shim into the zip breaks it (real-hardware + gate found
@@ -86,17 +148,150 @@ jobs:
       # under ConPTY, render, and answer hi on screen, (4) run
       # free-model hi (reply or free-limit proves sqrequest).
       # Timeouts/silence are failures. No artifact if this fails.
+      # Lite10 gate env: OPENCODE_LITE_LINE_HOME=0. The shipped
+      # lite10 default is the cooked-mode line home, but the gate
+      # TUI case asserts a rendered frame (ESC[ + >200B), input
+      # echo probes, focus/mouse flood and resize storm before it
+      # types hi -- a line prompt renders none of that, so the
+      # gate would fail on shape, not on function, and the flood
+      # bytes would land in the first submitted line. =0 makes
+      # the gate prove the full TUI/dialogue/tool/free path the
+      # line home hands off to. The line-home default itself is
+      # therefore NOT gate-covered on Windows; its read loop also
+      # waits with Unix.select on stdin (lib/lite_line_home.ml),
+      # which on Win32 only works on sockets -- treat the shipped
+      # default as unverified on Windows until that is routed
+      # through Spawn.select and a ConPTY line-home case exists.
+      # The gate inherits this step's env (dict(os.environ)).
       - name: Windows real-test gate
         shell: pwsh
+        env:
+          OPENCODE_LITE_LINE_HOME: ${{ matrix.tier == '10' && '0' || '' }}
         run: |
           python bench/windows_gate.py stage/opencode-fast.exe
           if ($LASTEXITCODE -ne 0) { throw "windows gate failed" }
+      # Idle measure, report-only (never fails the leg): the tier
+      # numbers were measured on Linux with -no-pie; Windows keeps
+      # PE ASLR/dynamicbase, so a lite leg may sit above its tier
+      # line here and that is a number to report, not a release
+      # blocker. Caliber, honestly: staged exe, isolated cold
+      # profile per run, stdin/stdout/stderr are pipes held open
+      # (no console -- a hidden-console start on a session-0
+      # runner is not a reliable idle surface). Non-tty
+      # stdio skips the lite10 line home, so this measures the
+      # root TUI on pipes, NOT the shipped line-home idle and NOT
+      # a ConPTY TUI idle; if the TUI refuses non-tty stdio the
+      # run exits before settle and the step says so with the
+      # stderr tail instead of inventing a number. Main process
+      # only (sqlite/sqrequest children excluded), settle 15s,
+      # WorkingSet64 + PrivateMemorySize64, 3 runs, median.
+      - name: Idle measure (report-only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $exe = (Resolve-Path stage/opencode-fast.exe).Path
+          $tier = $env:OCC_TIER
+          $target = switch ($tier) { '16' { 16 } '10' { 10 } default { $null } }
+          Write-Host "IDLE caliber: pipes held open, no console (non-tty: lite10 line home skipped, root TUI on pipes); cold isolated profile per run; settle 15s; main process WorkingSet64+PrivateMemorySize64; 3 runs median; report-only"
+          function Median($values) {
+            $s = @($values | Sort-Object)
+            $n = $s.Count
+            if ($n % 2 -eq 1) { return $s[[int][math]::Floor($n / 2)] }
+            return ($s[$n / 2 - 1] + $s[$n / 2]) / 2
+          }
+          $wsAll = @()
+          $privAll = @()
+          foreach ($run in 1..3) {
+            $root = Join-Path $env:RUNNER_TEMP ("occ-idle-$tier-$run-" + [guid]::NewGuid().ToString('N'))
+            $homeDir = Join-Path $root 'home'
+            $proj = Join-Path $root 'proj'
+            New-Item -ItemType Directory -Force $homeDir, $proj | Out-Null
+            $envKeys = 'HOME','USERPROFILE','APPDATA','LOCALAPPDATA','OPENCODE_CONFIG_DIR','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_CACHE_HOME','XDG_STATE_HOME','OPENCODE_LITE_LINE_HOME'
+            $saved = @{}
+            foreach ($k in $envKeys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
+            $env:HOME = $homeDir
+            $env:USERPROFILE = $homeDir
+            $env:APPDATA = Join-Path $homeDir 'AppData\Roaming'
+            $env:LOCALAPPDATA = Join-Path $homeDir 'AppData\Local'
+            $env:OPENCODE_CONFIG_DIR = Join-Path $root 'config'
+            $env:XDG_CONFIG_HOME = Join-Path $root 'xdg-config'
+            $env:XDG_DATA_HOME = Join-Path $root 'xdg-data'
+            $env:XDG_CACHE_HOME = Join-Path $root 'xdg-cache'
+            $env:XDG_STATE_HOME = Join-Path $root 'xdg-state'
+            # Shipped default surface: no line-home opt-out here
+            # (non-tty stdio skips it anyway; see caliber note).
+            Remove-Item Env:OPENCODE_LITE_LINE_HOME -ErrorAction SilentlyContinue
+            $psi = [System.Diagnostics.ProcessStartInfo]::new()
+            $psi.FileName = $exe
+            $psi.WorkingDirectory = $proj
+            $psi.UseShellExecute = $false
+            $psi.CreateNoWindow = $true
+            $psi.RedirectStandardInput = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $p = [System.Diagnostics.Process]::new()
+            $p.StartInfo = $psi
+            try {
+              [void]$p.Start()
+              # Drain both pipes so a chatty TUI cannot block on a
+              # full pipe buffer; stdin stays open (no EOF).
+              $outTask = $p.StandardOutput.ReadToEndAsync()
+              $errTask = $p.StandardError.ReadToEndAsync()
+              Start-Sleep -Seconds 15
+              if ($p.HasExited) {
+                Write-Host "::warning::IDLE tier=$tier run=$run exited before 15s settle (exit=$($p.ExitCode)); pipe caliber did not hold an idle process"
+                $errDone = $false
+                try { $errDone = $errTask.Wait(2000) } catch { }
+                if ($errDone -and $errTask.Result) {
+                  $tail = (($errTask.Result -split "`r?`n") | Where-Object { $_ } | Select-Object -Last 5) -join ' | '
+                  Write-Host "IDLE tier=$tier run=$run stderr-tail: $tail"
+                }
+              } else {
+                $p.Refresh()
+                $wsMiB = [math]::Round($p.WorkingSet64 / 1MB, 2)
+                $privMiB = [math]::Round($p.PrivateMemorySize64 / 1MB, 2)
+                $wsAll += $wsMiB
+                $privAll += $privMiB
+                Write-Host "IDLE tier=$tier run=$run working-set-MiB=$wsMiB private-MiB=$privMiB"
+              }
+            } catch {
+              Write-Host "::warning::IDLE tier=$tier run=$run measure failed: $($_.Exception.Message)"
+            } finally {
+              try { if (-not $p.HasExited) { $p.Kill($true) } } catch {
+                try { $p.Kill() } catch { }
+              }
+              try { [void]$p.WaitForExit(5000) } catch { }
+              $p.Dispose()
+              foreach ($k in $envKeys) {
+                [Environment]::SetEnvironmentVariable($k, $saved[$k])
+              }
+              Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+            }
+          }
+          if ($wsAll.Count -gt 0) {
+            $wsMed = [math]::Round((Median $wsAll), 2)
+            $privMed = [math]::Round((Median $privAll), 2)
+            $targetText = if ($null -ne $target) { $target } else { 'none' }
+            Write-Host "IDLE-SUMMARY tier=$tier runs=$($wsAll.Count)/3 median-working-set-MiB=$wsMed median-private-MiB=$privMed target-MiB=$targetText caliber=pipe-non-tty-cold-profile-main-process report-only"
+            if ($null -ne $target -and $wsMed -gt $target) {
+              Write-Host "::warning::IDLE tier=$tier median working set $wsMed MiB exceeds the ${target}MiB tier on Windows (PE ASLR/dynamicbase kept, pipe caliber; report-only, leg not failed)"
+            }
+          } else {
+            Write-Host "::warning::IDLE tier=$tier no run survived the settle; no idle number claimed (the ConPTY gate above is the startup proof; a ConPTY idle measure is the follow-up for a real Windows tier number)"
+          }
+          exit 0
       - name: Package
         shell: pwsh
         run: |
-          7z a -tzip -mx=9 special-opencode-fast-windows-x64.zip ./stage/* | Out-Null; if ($LASTEXITCODE -ne 0) { throw '7z package failed' }
+          $zip = "$env:OCC_ARTIFACT.zip"
+          7z a -tzip -mx=9 $zip ./stage/* | Out-Null; if ($LASTEXITCODE -ne 0) { throw '7z package failed' }
+          $listing = 7z l $zip
+          $listing | ForEach-Object { Write-Host $_ }
+          if ($env:OCC_TIER -ne 'full' -and -not ($listing -match 'catalog\.bin')) {
+            throw "lite zip $zip is missing catalog.bin beside opencode-fast.exe"
+          }
           Get-ChildItem stage
       - uses: actions/upload-artifact@v4
         with:
-          name: special-opencode-fast-windows-x64
-          path: special-opencode-fast-windows-x64.zip
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}.zip
