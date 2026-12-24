@@ -841,61 +841,214 @@ let redact_url url =
   | Some i -> String.sub url 0 i ^ "?key=***"
   | None -> url
 
-let fetch_models provider group =
-  let base = group_base_url provider group in
-  if base = "" then Error "no base URL"
-  else
-    let url =
-      if
-        Filename.check_suffix base "/v1"
-        || Filename.check_suffix base "/v1beta"
-      then base ^ "/models"
-      else base ^ "/v1/models"
+(* prepareModelsEndpoint (providerModels.ts, axonhub
+   convention): trailing # = raw base + /models; anthropic
+   strips /anthropic|/claude; gemini /v1beta (or /openai);
+   bigmodel paas v4; default /v1/models unless versioned *)
+let prepare_models_endpoint protocol raw_base =
+  let lower = String.lowercase_ascii raw_base in
+  let contains needle =
+    let n = String.length needle in
+    let rec go i =
+      i + n <= String.length lower
+      && (String.sub lower i n = needle || go (i + 1))
     in
+    go 0
+  in
+  let base = strip_trailing_slash (String.trim raw_base) in
+  let base, raw =
+    if Filename.check_suffix base "#" then
+      ( strip_trailing_slash
+          (String.sub base 0 (String.length base - 1)),
+        true )
+    else (base, false)
+  in
+  let strip_suffix_ci suffix text =
+    let lt = String.lowercase_ascii text in
+    if Filename.check_suffix lt suffix then
+      String.sub text 0 (String.length text - String.length suffix)
+    else text
+  in
+  let anthropic =
+    protocol = "anthropic" || contains "anthropic"
+    || contains "claude"
+  in
+  let gemini =
+    protocol = "gemini" || contains "generativelanguage.googleapis.com"
+    || contains "gemini"
+  in
+  if anthropic then
+    let base =
+      base |> strip_suffix_ci "/anthropic"
+      |> strip_suffix_ci "/claude"
+    in
+    if raw || Filename.check_suffix base "/v1" then base ^ "/models"
+    else base ^ "/v1/models"
+  else if gemini then
+    if
+      Filename.check_suffix base "/v1"
+      || Filename.check_suffix base "/v1beta"
+      || Filename.check_suffix (String.lowercase_ascii base) "/openai"
+      || contains "/v1/"
+      || contains "/v1beta/"
+    then base ^ "/models"
+    else base ^ "/v1beta/models"
+  else if contains "bigmodel.cn" || contains "open.bigmodel" then
+    if contains "/paas/v4" || contains "/v4" then base ^ "/models"
+    else
+      let trimmed =
+        base |> strip_suffix_ci "/v4" |> strip_suffix_ci "/paas/v4"
+      in
+      trimmed ^ "/api/paas/v4/models"
+  else if raw then base ^ "/models"
+  else if
+    contains "/v1/"
+    || Filename.check_suffix base "/v1"
+    ||
+    let rec versioned i =
+      (* /v<digits> segment *)
+      i + 2 < String.length lower
+      && (lower.[i] = '/' && lower.[i + 1] = 'v'
+          && lower.[i + 2] >= '0' && lower.[i + 2] <= '9'
+          || versioned (i + 1))
+    in
+    versioned 0
+  then base ^ "/models"
+  else base ^ "/v1/models"
+
+(* parseModelDescriptors + modelCapabilities: reasoning
+   efforts / context window / max output from the many
+   upstream spellings, nested capabilities/metadata too *)
+let descriptor_capabilities entry =
+  let nested name =
+    match get name entry with
+    | Some (Json.Object _ as json) -> json
+    | _ -> Json.Object []
+  in
+  let caps = nested "capabilities" in
+  let meta = nested "metadata" in
+  let efforts =
+    List.concat_map
+      (fun (json, field) -> get_strings field json)
+      [
+        (entry, "supportedReasoningEfforts");
+        (entry, "supported_reasoning_efforts");
+        (entry, "reasoningEfforts");
+        (entry, "reasoning_efforts");
+        (entry, "reasoningLevels");
+        (entry, "reasoning_levels");
+        (entry, "efforts");
+        (caps, "supportedReasoningEfforts");
+        (caps, "supported_reasoning_efforts");
+        (caps, "reasoningEfforts");
+        (caps, "reasoning_efforts");
+        (meta, "supportedReasoningEfforts");
+        (meta, "supported_reasoning_efforts");
+      ]
+    |> List.map String.lowercase_ascii
+    |> dedup_strings
+  in
+  let first_positive fields =
+    List.find_map
+      (fun (json, field) ->
+        match get_int field json with
+        | Some value when value > 0 -> Some value
+        | _ -> None)
+      fields
+  in
+  let context =
+    first_positive
+      [
+        (entry, "contextWindow");
+        (entry, "context_window");
+        (entry, "maxContextWindow");
+        (entry, "max_context_window");
+        (caps, "contextWindow");
+        (caps, "context_window");
+        (meta, "contextWindow");
+        (meta, "context_window");
+      ]
+  in
+  let max_output =
+    first_positive
+      [
+        (entry, "maxOutputTokens");
+        (entry, "max_output_tokens");
+        (entry, "maxTokens");
+        (entry, "max_tokens");
+        (caps, "maxOutputTokens");
+        (caps, "max_output_tokens");
+        (meta, "maxOutputTokens");
+        (meta, "max_output_tokens");
+      ]
+  in
+  let fields =
+    (if efforts = [] then []
+     else [ ("reasoningEfforts", strings_json efforts) ])
+    @ (match context with
+       | Some value -> [ ("contextWindow", num_int value) ]
+       | None -> [])
+    @ (match max_output with
+       | Some value -> [ ("maxOutputTokens", num_int value) ]
+       | None -> [])
+  in
+  if fields = [] then None
+  else
+    Some
+      (Json.Object (fields @ [ ("source", Json.String "upstream") ]))
+
+let fetch_models_full provider group =
+  let base = group_base_url provider group in
+  if base = "" then Error "Base URL is required"
+  else
+    let protocol = group_protocol group in
+    let url = prepare_models_endpoint protocol base in
     let key =
       match group_keys provider group with
       | first :: _ -> first
       | [] -> ""
     in
-    let protocol =
-      get_string_default "responseProtocol" "openai" group
-    in
     let auth_type =
-      match get_string_default "authType" "inherit" group with
-      | "inherit" ->
-          if protocol = "anthropic" then "anthropic"
-          else if protocol = "gemini" then "google_api_key"
-          else "bearer"
-      | other -> other
+      get_string_default "authType" "inherit" group
     in
     let headers, url =
       if key = "" || auth_type = "none" then ([], url)
+      else if auth_type = "google_query_key" then
+        ([], url ^ "?key=" ^ key)
       else
-        match auth_type with
-        | "anthropic" ->
-            ( [
-                "x-api-key: " ^ key;
-                "anthropic-version: 2023-06-01";
-              ],
-              url )
-        | "google_api_key" -> ([ "x-goog-api-key: " ^ key ], url)
-        | "google_query_key" ->
-            ([], url ^ "?key=" ^ key)
-        | _ -> ([ "Authorization: Bearer " ^ key ], url)
+        let bearer = [ "Authorization: Bearer " ^ key ] in
+        if
+          auth_type = "anthropic"
+          || (auth_type = "inherit" && protocol = "anthropic")
+        then
+          ( [
+              "x-api-key: " ^ key;
+              "anthropic-version: 2023-06-01";
+            ]
+            @ bearer,
+            url )
+        else if
+          auth_type = "google_api_key"
+          || (auth_type = "inherit" && protocol = "gemini")
+        then ([ "x-goog-api-key: " ^ key ] @ bearer, url)
+        else (bearer, url)
     in
     (* headers/url (may carry the key) go via curl config on
        stdin, never argv where ps would show them *)
     let ic, oc, _ec =
       Unix.open_process_args_full "curl"
-        [| "curl"; "-sS"; "-m"; "20"; "-K"; "-" |]
+        [|
+          "curl"; "-sS"; "-m"; "12"; "-K"; "-"; "-w";
+          "\nCXU_HTTP_STATUS:%{http_code}";
+        |]
         (Unix.environment ())
     in
     let config_escape text =
-      String.concat "\\\""
-        (String.split_on_char '"' text)
+      String.concat "\\\"" (String.split_on_char '"' text)
     in
     output_string oc
       ("header = \"Accept: application/json\"\n"
+       ^ "header = \"User-Agent: claude-cli/1.0.0 (external, cli)\"\n"
        ^ String.concat ""
            (List.map
               (fun header ->
@@ -903,7 +1056,7 @@ let fetch_models provider group =
               headers)
        ^ "url = \"" ^ config_escape url ^ "\"\n");
     close_out oc;
-    let body =
+    let raw_body =
       let buf = Buffer.create 4096 in
       (try
          while true do
@@ -913,38 +1066,120 @@ let fetch_models provider group =
       Buffer.contents buf
     in
     let status = Unix.close_process_full (ic, oc, _ec) in
+    let body, http_status =
+      let marker = "\nCXU_HTTP_STATUS:" in
+      let rec find i =
+        if i + String.length marker > String.length raw_body then
+          None
+        else if
+          String.sub raw_body i (String.length marker) = marker
+        then Some i
+        else find (i + 1)
+      in
+      match find 0 with
+      | Some index ->
+          ( String.sub raw_body 0 index,
+            int_of_string_opt
+              (String.trim
+                 (String.sub raw_body
+                    (index + String.length marker)
+                    (String.length raw_body - index
+                     - String.length marker))) )
+      | None -> (raw_body, None)
+    in
     match status with
     | Unix.WEXITED 0 -> (
-        match Json.parse body with
-        | Error _ ->
+        match http_status with
+        | Some code when code < 200 || code >= 300 ->
             Error
-              ("model list is not JSON from " ^ redact_url url ^ ": "
-              ^ String.sub body 0 (min 120 (String.length body)))
-        | Ok json ->
-            let items =
-              match get "data" json with
-              | Some (Json.Array items) -> items
-              | _ -> (
-                  match get "models" json with
-                  | Some (Json.Array items) -> items
-                  | _ -> [])
-            in
-            let models =
-              List.filter_map
-                (fun item ->
-                  match item with
-                  | Json.String name -> Some name
-                  | _ -> (
-                      match get_string "id" item with
-                      | Some id -> Some id
-                      | None -> get_string "name" item))
-                items
-            in
-            if models = [] then
-              Error ("no models returned from " ^ redact_url url)
-            else Ok models)
+              (Printf.sprintf
+                 "Failed to fetch models: HTTP %d%s" code
+                 (if body = "" then ""
+                  else
+                    " — "
+                    ^ String.sub body 0
+                        (min 200 (String.length body))))
+        | _ -> (
+            match Json.parse body with
+            | Error _ ->
+                Error
+                  ("model list is not JSON from "
+                   ^ redact_url url ^ ": "
+                   ^ String.sub body 0
+                       (min 120 (String.length body)))
+            | Ok json ->
+                let items =
+                  match json with
+                  | Json.Array items -> items
+                  | _ ->
+                      let from field =
+                        match get field json with
+                        | Some (Json.Array items) -> items
+                        | _ -> []
+                      in
+                      let nested =
+                        match get "data" json with
+                        | Some data -> (
+                            match get "models" data with
+                            | Some (Json.Array items) -> items
+                            | _ -> [])
+                        | None -> []
+                      in
+                      from "data" @ from "models" @ nested
+                in
+                let strip_models_prefix name =
+                  let name = String.trim name in
+                  if
+                    String.length name > 7
+                    && String.sub name 0 7 = "models/"
+                  then
+                    String.sub name 7 (String.length name - 7)
+                  else name
+                in
+                let descriptors =
+                  List.filter_map
+                    (fun item ->
+                      let name =
+                        match item with
+                        | Json.String name -> Some name
+                        | _ ->
+                            List.find_map
+                              (fun field -> get_string field item)
+                              [
+                                "id"; "model"; "name";
+                                "baseModelId"; "displayName";
+                              ]
+                      in
+                      match name with
+                      | Some name
+                        when String.trim name <> "" ->
+                          Some
+                            ( strip_models_prefix name,
+                              descriptor_capabilities item )
+                      | _ -> None)
+                    items
+                in
+                let models =
+                  descriptors |> List.map fst |> dedup_strings
+                  |> List.sort (fun a b ->
+                         String.compare
+                           (String.lowercase_ascii a)
+                           (String.lowercase_ascii b))
+                in
+                if models = [] then
+                  Error "No models found in provider response"
+                else
+                  let capabilities =
+                    List.filter_map
+                      (fun (model, caps) ->
+                        Option.map (fun caps -> (model, caps)) caps)
+                      descriptors
+                  in
+                  Ok (models, Json.Object capabilities)))
     | _ -> Error ("curl failed fetching " ^ redact_url url)
 
+let fetch_models provider group =
+  Result.map fst (fetch_models_full provider group)
 
 (* ---- local gateway (per-request key rotation) ----
 
@@ -3343,10 +3578,12 @@ let exec_args name args =
             (* quick create: fetch models into default group *)
             let group = List.hd (groups_of provider) in
             let fetch_note, store =
-              match fetch_models provider group with
-              | Ok models ->
+              match fetch_models_full provider group with
+              | Ok (models, capabilities) ->
                   let group =
-                    set_field "models" (strings_json models) group
+                    group
+                    |> set_field "models" (strings_json models)
+                    |> set_field "modelCapabilities" capabilities
                   in
                   let provider = replace_group provider group in
                   let store = replace_provider store provider in
@@ -3532,30 +3769,40 @@ let exec_args name args =
         let* groups = groups in
         let provider = ref provider in
         let lines = ref [] in
-        let failed = ref None in
+        let successes = ref 0 in
+        let failures = ref [] in
+        (* all-group fetch: partial success is kept, failures
+           are reported per group instead of discarding *)
         List.iter
           (fun group ->
-            if !failed = None then
-              match fetch_models !provider group with
-              | Ok models ->
-                  let group =
-                    set_field "models" (strings_json models) group
-                  in
-                  provider := replace_group !provider group;
-                  lines :=
-                    Printf.sprintf "%s/%s: %d models"
-                      (provider_id !provider) (group_id group)
-                      (List.length models)
-                    :: !lines
-              | Error message -> failed := Some message)
+            match fetch_models_full !provider group with
+            | Ok (models, capabilities) ->
+                incr successes;
+                let group =
+                  group
+                  |> set_field "models" (strings_json models)
+                  |> set_field "modelCapabilities" capabilities
+                in
+                provider := replace_group !provider group;
+                lines :=
+                  Printf.sprintf "%s/%s: %d models"
+                    (provider_id !provider) (group_id group)
+                    (List.length models)
+                  :: !lines
+            | Error message ->
+                failures :=
+                  Printf.sprintf "%s/%s: %s"
+                    (provider_id !provider) (group_id group)
+                    message
+                  :: !failures)
           groups;
-        (match !failed with
-         | Some message -> Error message
-         | None ->
-             let store = replace_provider store !provider in
-             save_store store;
-             let* _entries, warnings = sync store in
-             Ok (List.rev !lines @ warnings))
+        if !successes = 0 then
+          Error (String.concat "; " (List.rev !failures))
+        else
+          let store = replace_provider store !provider in
+          save_store store;
+          let* _entries, warnings = sync store in
+          Ok (List.rev !lines @ List.rev !failures @ warnings)
     | "cxu-sync", _ ->
         let* entries, warnings = sync store in
         Ok
