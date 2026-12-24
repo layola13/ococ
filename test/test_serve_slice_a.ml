@@ -8533,4 +8533,122 @@ let () =
              ~stat:(fun _ -> Fs_util.Failed (d80_failure "PermissionDenied" None))
              "/x"));
 
+  (* D81 (muse 91595, D80 PASS merged): Location_watcher_policy --
+     batched registration/disposal and reentrant-transform latest
+     value were pinned before this face (test_ut_core8). Pins the
+     remainder: initial empty with no immediate observer call,
+     add order/duplicates with editor.list mid-transform, empty
+     add still notifying, transform dispose removing only its
+     patterns (double dispose silent), reload replaying transforms
+     and notifying, observer dispose idempotent and scoped,
+     disposing one registration of a twice-registered listener
+     removing both (physical-equality filter), late observer
+     getting no replay but the full current on next transform,
+     policy independence, and a raising listener propagating
+     after the transform has landed. *)
+  let d81_p = Location_watcher_policy.create () in
+  let d81_seen = ref [] in
+  let _d81_obs =
+    Location_watcher_policy.observe d81_p (fun v -> d81_seen := v :: !d81_seen)
+  in
+  check "D81 initial empty no immediate notify"
+    (Location_watcher_policy.current d81_p = [] && !d81_seen = []);
+  let d81_lists = ref [] in
+  let _d81_t1 =
+    Location_watcher_policy.transform d81_p (fun editor ->
+        editor.Location_watcher_policy.add [ "a"; "b" ];
+        d81_lists := editor.Location_watcher_policy.list () :: !d81_lists;
+        editor.Location_watcher_policy.add [ "a" ])
+  in
+  check "D81 add order duplicates list notify"
+    (Location_watcher_policy.current d81_p = [ "a"; "b"; "a" ]
+     && List.rev !d81_seen = [ [ "a"; "b"; "a" ] ]
+     && !d81_lists = [ [ "a"; "b" ] ]);
+  let d81_before = List.length !d81_seen in
+  let _d81_t2 =
+    Location_watcher_policy.transform d81_p (fun editor ->
+        editor.Location_watcher_policy.add [])
+  in
+  check "D81 empty add still notifies"
+    (List.length !d81_seen = d81_before + 1
+     && Location_watcher_policy.current d81_p = [ "a"; "b"; "a" ]);
+  let d81_t3 =
+    Location_watcher_policy.transform d81_p (fun editor ->
+        editor.Location_watcher_policy.add [ "c" ])
+  in
+  d81_t3 ();
+  let d81_before = List.length !d81_seen in
+  d81_t3 ();
+  check "D81 transform dispose scoped double silent"
+    (Location_watcher_policy.current d81_p = [ "a"; "b"; "a" ]
+     && List.length !d81_seen = d81_before);
+  let d81_before = List.length !d81_seen in
+  Location_watcher_policy.reload d81_p;
+  check "D81 reload replays and notifies"
+    (Location_watcher_policy.current d81_p = [ "a"; "b"; "a" ]
+     && List.length !d81_seen = d81_before + 1
+     && List.hd !d81_seen = [ "a"; "b"; "a" ]);
+  let d81_p2 = Location_watcher_policy.create () in
+  let d81_s1 = ref [] in
+  let d81_s2 = ref [] in
+  let d81_d1 =
+    Location_watcher_policy.observe d81_p2 (fun v -> d81_s1 := v :: !d81_s1)
+  in
+  let _d81_d2 =
+    Location_watcher_policy.observe d81_p2 (fun v -> d81_s2 := v :: !d81_s2)
+  in
+  d81_d1 ();
+  d81_d1 ();
+  let _d81_t =
+    Location_watcher_policy.transform d81_p2 (fun editor ->
+        editor.Location_watcher_policy.add [ "x" ])
+  in
+  check "D81 observer dispose idempotent scoped"
+    (!d81_s1 = [] && !d81_s2 = [ [ "x" ] ]);
+  let d81_p3 = Location_watcher_policy.create () in
+  let d81_calls = ref 0 in
+  let d81_listener _ = incr d81_calls in
+  let d81_da = Location_watcher_policy.observe d81_p3 d81_listener in
+  let _d81_db = Location_watcher_policy.observe d81_p3 d81_listener in
+  d81_da ();
+  let _d81_t =
+    Location_watcher_policy.transform d81_p3 (fun editor ->
+        editor.Location_watcher_policy.add [ "y" ])
+  in
+  check "D81 same listener dispose removes both" (!d81_calls = 0);
+  let d81_p4 = Location_watcher_policy.create () in
+  let _d81_t =
+    Location_watcher_policy.transform d81_p4 (fun editor ->
+        editor.Location_watcher_policy.add [ "m" ])
+  in
+  let d81_s4 = ref [] in
+  let _d81_d =
+    Location_watcher_policy.observe d81_p4 (fun v -> d81_s4 := v :: !d81_s4)
+  in
+  let d81_no_replay = !d81_s4 = [] in
+  let _d81_t =
+    Location_watcher_policy.transform d81_p4 (fun editor ->
+        editor.Location_watcher_policy.add [ "n" ])
+  in
+  check "D81 late observer no replay then full current"
+    (d81_no_replay && !d81_s4 = [ [ "m"; "n" ] ]);
+  check "D81 policies independent"
+    (Location_watcher_policy.current d81_p = [ "a"; "b"; "a" ]
+     && Location_watcher_policy.current d81_p2 = [ "x" ]
+     && Location_watcher_policy.current d81_p4 = [ "m"; "n" ]);
+  let d81_p5 = Location_watcher_policy.create () in
+  let _d81_d =
+    Location_watcher_policy.observe d81_p5 (fun _ -> failwith "boom")
+  in
+  check "D81 raising listener propagates transform landed"
+    ((try
+        let _dispose =
+          Location_watcher_policy.transform d81_p5 (fun editor ->
+              editor.Location_watcher_policy.add [ "z" ])
+        in
+        "no"
+      with Failure message -> message)
+     = "boom"
+     && Location_watcher_policy.current d81_p5 = [ "z" ]);
+
   print_endline "test_serve_slice_a ok"
