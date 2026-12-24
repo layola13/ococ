@@ -7240,3 +7240,91 @@ duck_db.ml。
 - sqlite3 CLI 子进程：仍在显式 --db sqlite、
   stray/legacy SQL 读者与 v1/next legacy 源，
   未动。
+
+## 第七十七阶段（2026-12-24，journal 压实延迟）
+
+bear slope caveat：50 个改定义 rebuild-all 场景中
+duck journal compaction 约 1s 同步阻塞。根因亲核：
+软阈值（1024 帧/8 MiB，phase35）在带 op 的 save
+里跨过时，该 save 当场整快照重写。合成复现
+（32000 行 × 3 KiB、快照 97,147,595B，60 次 save
+每次改 50 行约 152 KiB 帧）：优化前 save56 跨
+8 MiB 用 0.6263s（普通 save 约 0.015s，约 42 倍），
+journal 清零、文件由 105,513,292B 压回
+97,158,345B，阻塞点确认为同步压实。
+
+### 机制
+
+- 跨软阈值且 save 带 op：只 append 帧，压实
+  欠账（`Duck_db.compaction_pending` 可查），
+  批量更新中途不再被整快照重写阻塞。优化后
+  同复现 save56 约 0.032s（与普通 save 同量级），
+  60 次 save 后 journal 60 帧/9,126,287B 欠账。
+- 压实最终触发三路，先到先行：无 pending op 的
+  idle save（phase35 no-op 语义保留）、显式
+  `Duck_db.compact`/`compact_classified`（批量
+  结束点调用，干净 journal 上亦可）、硬界
+  4× 任一软阈值时在跨界 save 内同步压实。
+- 旧 journal-outgrows-snapshot 规则退役为触发
+  条件：软阈值下 idle save 保持零写（phase47
+  unchanged save 零写保证不破），journal 大于
+  小快照本身不再触发重写。
+- 延迟帧是普通 journal 帧，压实仍是同一原子
+  快照重写：phase36 批帧原子、phase42 不完整
+  尾丢弃/完整无效尾报错不自动丢弃、旁车锁
+  按操作持，语义不变。格式不变（DUCKDB7）。
+
+### 诚实界
+
+- 文件膨胀界：默认下 journal 不超过 4096 帧/
+  32 MiB 加跨硬界的那一帧；重启 replay 界随之
+  为硬界而非软界。永不 idle save/compact 的
+  调用方每硬界区间付一次同步重写（频率为
+  软界的 1/4），不是永不付。阈值调大即自愿
+  放宽此界（硬界恒为所设软界 4 倍）。
+- 压实本身未变快：idle/显式/硬界触发时仍是
+  整快照重写（复现 idle 压实量级同优化前
+  save56）；本阶段只挪时机，不做分段/增量
+  压实。bear 侧若在 rebuild 结束显式 compact，
+  约 1s 落在批间；不调用则落在 idle save 或
+  硬界 save。
+- 旧测试随新语义更新（计数不变）：phase35
+  帧/字节阈值、phase47 第四帧由同步压实改
+  延迟 + idle 压实；phase25 outgrow 压实改
+  显式 compact。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase77 18/18 ok（批量跨软界
+  不压实且最差 save 远低于压实耗时、idle 压实
+  数据完好、显式 compact、帧/字节硬界同步
+  压实、延迟态批帧撕裂整批丢弃/完整无效尾
+  报错不丢/撕裂恢复后 idle 压实）。亲跑读数：
+  快照 18,210,057B，pending_at=56，最差 bulk
+  save 0.0022s，idle 压实 0.0965s，字节硬界
+  第 7 次 save 压实。
+- phase19-76 基线 2158 ok 全过，加 phase77
+  共 2176 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集 10/10。
+- defgraph 抽查（bench77，duck_db.ml 副本同步
+  本阶段 lib 版；large/DAG 自 phase71 复制，
+  109,996,075B/3,198,824B 逐字不变，复测后
+  cmp 再核）：key1000 6 轮首轮不计中位 meta
+  0.0078、全行批量 0.0140、全行单查 0.0141s
+  （phase71 0.0073/0.0142/0.0145，同量级；
+  校验和 3,060,878/batch100 297,151 不变）。
+  full-batch 首组在机器负载下多轮慢
+  （0.086–0.43s），重跑干净组中位 0.0140s，
+  慢轮明记。DAG 闭包 full 冷 0.0007/热
+  0.00020s、meta 冷 0.0006/热 0.00016s，
+  n=136 sum=4,003,320 不变。
+- 未验证：bear 真实图与 slope harness 本体
+  复测、断电耐久、真实 opencode.db 本体
+  差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第七十六阶段，未动。sqlite3 CLI 子进程
+  仍在显式 --db sqlite、stray/legacy SQL
+  读者与 v1/next legacy 源。

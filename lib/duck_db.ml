@@ -884,9 +884,10 @@ let max_rows = 262144
    allocate fresh). *)
 let max_cell_bytes = 16 * 1024 * 1024
 
-(* Phase 35 journal auto-compaction defaults: [save]
-   rewrites the snapshot once the accumulated journal
-   reaches either bound (see [set_journal_compaction]). *)
+(* Phase 35 journal auto-compaction soft defaults: once
+   the accumulated journal reaches either bound,
+   compaction is owed but deferred out of saves carrying
+   ops (phase 77; see [set_journal_compaction]). *)
 let default_compact_max_frames = 1024
 let default_compact_max_bytes = 8 * 1024 * 1024
 let max_name_bytes = 63
@@ -5489,7 +5490,6 @@ let chunk_bytes_of_format format =
    checksums; larger rows keep per-entry checksums. *)
 let packed_max_avg_row = 1024
 let max_record_bytes = 256 * 1024 * 1024
-let compact_min_bytes = 64 * 1024
 (* Phase 25 segment shape: at most 1024 rows and ~4 MiB of
    payload per segment frame (a single row may exceed the
    byte cap: 40 columns x 1 MiB cells). *)
@@ -13688,23 +13688,70 @@ let save_append db path =
   with Corrupt msg ->
     Error (classified Other_error ("save: " ^ msg))
 
-(* Phase 35 journal auto-compaction.  Accumulated journal
-   = frames/bytes already appended past the snapshot in
-   the base file plus the pending in-memory journal
-   (pending bytes are the journal accounting estimate;
-   on-disk bytes are exact).  [save] rewrites the snapshot
-   once either threshold is reached, bounding replay work
-   after a restart; the older rule (journal outgrows the
-   snapshot and 64 KiB) still applies below the
-   thresholds.  Thresholds are per-db and not persisted:
-   set them after [load] to override the defaults
-   ([default_compact_max_frames] /
+(* Phase 35 journal auto-compaction, phase 77 deferral.
+   Accumulated journal = frames/bytes already appended
+   past the snapshot in the base file plus the pending
+   in-memory journal (pending bytes are the journal
+   accounting estimate; on-disk bytes are exact).
+   Crossing a configured threshold no longer rewrites
+   the snapshot inside a save that carries new ops:
+   that save appends its frame like any other, so a
+   bulk-update run (bear's 50-definition rebuild-all on
+   defgraph large) is not blocked mid-run by a ~1s
+   whole-snapshot rewrite.  The older
+   journal-outgrows-snapshot rule is retired as a
+   trigger: under the soft thresholds an idle save
+   stays zero-write even when the journal is larger
+   than a small snapshot (phase 47), and the hard bound
+   below still caps replay.  Compaction then happens at
+   the first of: a save with no pending ops (the idle /
+   flush point, phase 35 no-op semantics), an explicit
+   [compact], or the hard bound -- 4x either configured
+   threshold -- which still compacts synchronously
+   inside the crossing save.  Honest bound: under the
+   defaults the journal therefore never exceeds
+   4096 frames / 32 MiB plus the one frame that crosses
+   the hard bound, and replay work after a restart is
+   bounded by that, not by the soft thresholds; a caller
+   that never idle-saves or compacts pays the rewrite
+   once per hard-bound interval instead of once per
+   soft interval.  Thresholds are per-db and not
+   persisted: set them after [load] to override the
+   defaults ([default_compact_max_frames] /
    [default_compact_max_bytes]).  Compaction is the same
-   atomic snapshot rewrite as before; no data semantics
-   change, only when the rewrite happens. *)
+   atomic snapshot rewrite as before and deferred frames
+   are ordinary journal frames, so batch atomicity
+   (phase 36) and torn-tail / complete-invalid-tail
+   handling (phase 42) are unchanged; only when the
+   rewrite happens changes. *)
 let journal_stats db =
   ( db.journal_base_frames + List.length db.journal,
     max 0 (db.base_len - db.snapshot_len) + db.journal_bytes )
+
+(* phase 47 real-frame total (one batch frame per save)
+   plus accumulated journal bytes; the pending journal
+   is one frame unless it is so large that [save_append]
+   would fall back to per-op frames *)
+let journal_totals db =
+  let pending_frames =
+    match db.journal with
+    | [] -> 0
+    | _ when db.journal_bytes > max_record_bytes ->
+        List.length db.journal
+    | _ -> 1
+  in
+  ( db.journal_base_real_frames + pending_frames,
+    max 0 (db.base_len - db.snapshot_len) + db.journal_bytes )
+
+let compaction_due db =
+  let total_frames, total_bytes = journal_totals db in
+  total_frames >= db.compact_max_frames
+  || total_bytes >= db.compact_max_bytes
+
+(* phase 77: true once the accumulated journal crosses
+   a soft threshold and compaction is owed at the next
+   idle save / explicit [compact] / hard-bound save *)
+let compaction_pending db = compaction_due db
 
 let set_journal_compaction db ~max_frames ~max_bytes =
   if max_frames < 1 || max_bytes < 1 then
@@ -13718,18 +13765,18 @@ let set_journal_compaction db ~max_frames ~max_bytes =
 let journal_compaction_thresholds db =
   (db.compact_max_frames, db.compact_max_bytes)
 
+let appendable_base db path =
+  (not db.journal_overflow) && db.base_path = Some path
+  && db.base_format = 7
+  &&
+  match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
+  | Some st ->
+      st.Unix.st_size = db.base_len
+      || (db.base_torn && st.Unix.st_size > db.base_len)
+  | None -> false
+
 let save_classified db path =
-  let appendable =
-    (not db.journal_overflow) && db.base_path = Some path
-    && db.base_format = 7
-    &&
-    match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
-    | Some st ->
-        st.Unix.st_size = db.base_len
-        || (db.base_torn && st.Unix.st_size > db.base_len)
-    | None -> false
-  in
-  if not appendable then begin
+  if not (appendable_base db path) then begin
     (* Format upgrade (DUCKDB1/2 base): keep the original
        bytes as the rollback copy before the first DUCKDB3
        rewrite, mirroring the schema-migration .bak-v<old>
@@ -13771,31 +13818,19 @@ let save_classified db path =
           }
   end
   else begin
-    let _total_ops, total_bytes = journal_stats db in
-    (* phase 47: the frame threshold counts real journal
-       frames (one batch frame per save), not ops; the
-       pending journal is one frame unless it is so large
-       that [save_append] would fall back to per-op frames *)
-    let pending_frames =
-      match db.journal with
-      | [] -> 0
-      | _ when db.journal_bytes > max_record_bytes ->
-          List.length db.journal
-      | _ -> 1
+    let total_frames, total_bytes = journal_totals db in
+    let over_soft = compaction_due db in
+    (* phase 77 hard bound: 4x either configured
+       threshold compacts synchronously even inside a
+       save carrying ops, bounding journal growth (and
+       restart replay) when no idle save ever comes *)
+    let over_hard =
+      total_frames >= 4 * db.compact_max_frames
+      || total_bytes >= 4 * db.compact_max_bytes
     in
-    let total_frames =
-      db.journal_base_real_frames + pending_frames
-    in
-    let over_threshold =
-      total_frames >= db.compact_max_frames
-      || total_bytes >= db.compact_max_bytes
-    in
-    if db.journal = [] && not db.base_torn && not over_threshold
+    if db.journal = [] && not db.base_torn && not over_soft
     then Ok ()
-    else if
-      over_threshold
-      || (total_bytes > db.snapshot_len
-          && total_bytes > compact_min_bytes)
+    else if over_hard || (db.journal = [] && over_soft)
     then save_snapshot db path
     else save_append db path
   end
@@ -13804,6 +13839,21 @@ let save_classified db path =
 let save db path =
   Result.map_error classified_error_to_string
     (save_classified db path)
+
+(* Phase 77: force the owed snapshot rewrite now -- the
+   explicit end-of-batch point a bulk updater calls so
+   compaction lands between runs, not inside one.  On an
+   appendable base this is exactly the compaction
+   [save] would run at an idle save; on any other base
+   it is [save_classified], which already rewrites the
+   snapshot (format upgrade keeps its rollback copy). *)
+let compact_classified db path =
+  if appendable_base db path then save_snapshot db path
+  else save_classified db path
+
+let compact db path =
+  Result.map_error classified_error_to_string
+    (compact_classified db path)
 
 (* ---- schema migration (phase 21) ----
 

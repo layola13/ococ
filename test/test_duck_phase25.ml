@@ -197,6 +197,10 @@ let () =
            Text (String.make 2000 'y') ])
   done;
   die (Duck_db.save db5 path);
+  (* phase 77: journal outgrowing the snapshot no
+     longer compacts inside the op save; compact
+     explicitly at the batch end *)
+  die (Duck_db.compact db5 path);
   let db6 = die (Duck_db.load path) in
   check "after compaction load is lazy again"
     (not (Duck_db.table_materialized db6 "defs")

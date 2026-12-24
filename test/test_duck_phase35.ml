@@ -215,8 +215,13 @@ let () =
     (fst (Duck_db.journal_stats db) = 3 && file_size jpath > size0);
   die (Duck_db.insert db "j" [ int_cell 4; Text "v4" ]);
   die (Duck_db.save db jpath);
-  check "frame threshold triggers snapshot rewrite"
-    (Duck_db.journal_stats db = (0, 0));
+  (* phase 77: crossing the soft frame threshold inside
+     an op-carrying save defers compaction; the next
+     idle save performs the snapshot rewrite *)
+  let deferred = Duck_db.compaction_pending db in
+  die (Duck_db.save db jpath);
+  check "frame threshold defers, idle save rewrites snapshot"
+    (deferred && Duck_db.journal_stats db = (0, 0));
   let db = die (Duck_db.load jpath) in
   check "compacted file reloads all rows"
     (Duck_db.table_row_count db "j" = 5
@@ -229,8 +234,12 @@ let () =
   die
     (Duck_db.insert db "j" [ int_cell 5; Text (String.make 500 'x') ]);
   die (Duck_db.save db jpath);
-  check "byte threshold triggers snapshot rewrite"
-    (Duck_db.journal_stats db = (0, 0));
+  (* phase 77: byte threshold likewise defers out of the
+     op-carrying save; idle save rewrites *)
+  let deferred = Duck_db.compaction_pending db in
+  die (Duck_db.save db jpath);
+  check "byte threshold defers, idle save rewrites snapshot"
+    (deferred && Duck_db.journal_stats db = (0, 0));
   (* loaded over-threshold journal compacts on a no-op save *)
   die
     (Duck_db.set_journal_compaction db ~max_frames:1_000_000

@@ -213,8 +213,13 @@ let () =
     (fst (Duck_db.journal_stats db) = 12);
   die (Duck_db.insert db "j" [ Duck_db.Int 13L; Duck_db.Text "x" ]);
   die (Duck_db.save db jpath);
-  check "fourth real frame compacts"
-    (Duck_db.journal_stats db = (0, 0)
+  (* phase 77: fourth real frame crosses the soft
+     threshold and defers; the idle save compacts *)
+  let deferred = Duck_db.compaction_pending db in
+  die (Duck_db.save db jpath);
+  check "fourth real frame defers, idle save compacts"
+    (deferred
+     && Duck_db.journal_stats db = (0, 0)
      && Duck_db.table_row_count (die (Duck_db.load jpath)) "j" = 14);
 
   (* ---- Duck_db direct: mutation stamp + sm_index ---- *)
