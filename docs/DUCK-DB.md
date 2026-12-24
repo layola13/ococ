@@ -12410,3 +12410,113 @@ session_unchecked_message_ids 静默 []。修前新测试
   account_state/project_directory/workspace 等接
   线点、增量压实、重复强制键双文档语义、doclist
   index 页性能。
+
+## 第一百二十九阶段（2026-12-25，save_session 同步族调用方改线）
+
+选题理由：phase128 后 grep lib/ 核 plain 吞错面与
+真实调用方，save_session 三路径（fast/slow/full，
+真实调用方 store_wiring/session_deep）是剩余边际
+最高的一族：其分类读（message list/get、part
+count/list）、写面（keyed batch、delete/insert/
+replace、asset delete/put、blob_ref put、seq-only
+asset/ref 戳）与 plain duck_asset_rows/duck_insert_
+parts、ignore 掉的 delete、只报 stderr 的 release
+全走旧面。增量压实动快照格式与崩溃恢复、风险高；
+重复强制键双文档面过大；doclist index 只是性能，
+三者排后。本阶段三路径一次收完。只合成数据，未碰
+真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 session_message + 200 行 session_part +
+200 行 blob_v2 + 400 行 blob_ref_v2 + 200 行
+session_asset，逐表翻转一字节
+（msgval00042/partval00042/assetval00042/
+refmsg00042/bv2val00042）后以同 id 历史
+save_session：损坏 session_message 静默 Ok 且
+文件已写（零读分类后盲重写）；损坏 session_part
+静默 Error（corrupt db file: frame checksum
+mismatch，stderr 无声）且文件已写；损坏
+session_asset/blob_ref_v2/blob_v2 均 Ok 且文件
+已写（delete 被 ignore、release 只报 stderr、
+message 相照样 persist 部分同步）。修前新测试
+5/10，干净、损坏 blob_v2 纯文本新增与 sqlite
+全过、损坏五处全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/sqlite_store.ml 新增 save_session_write_error
+  与 duck_save_second_phase_preflight：存储失败
+  （kind <> Other_error）stderr 报分类失败行
+  （<family> duck backend: save_session failed:
+  ...）并置 store 标记，phase46 错误出口据此跳过
+  persist，拒绝零写；caller-shape 拒绝
+  （Other_error）保留历史静默 Invalid 措辞，
+  broken 后端历史默认不变。duck_release_refs 拆出
+  result 形 classified 双子（unit 形历史 stderr
+  模板逐字保留）。
+- save 入口在 session 行 journal 前 preflight 本
+  会话 message/part 段（list_classified）；fast
+  probe、slow snapshot/foreign 探针/downgrade part
+  读、full 全表读改 classified（table_row_count
+  是内存元数据、不载段，保留）。
+- duck_save_apply（fast/slow 共用）按实际触表
+  preflight 二相：deleted/changed、seq-only、
+  blob refs/asset drafts 才查 asset/ref，blob_v2
+  仅当 refs/带 hash draft/被释放 ref 命名 catalog
+  时查，纯文本新增 save 不碰 blob 表、历史 Ok
+  形不变；part 预检、keyed batch（Other_error
+  仍历史 fallback、存储失败拒绝）、touched
+  delete/release/part replace/insert、asset
+  delete/put、duck_asset_rows_classified、
+  seq-only asset/ref 列表与 put 全改 classified，
+  无 ignore。full 路径 asset 准备提前到首个
+  persist 前并先 preflight 二相，其余 delete/
+  insert/parts/asset 面同改 classified。sqlite
+  路径逐字不变。
+
+### 诚实界
+
+- 只改 save_session 同步族；event/job/
+  account_state/project_directory/workspace 等
+  接线点（无 OCaml 调用方）仍走旧面，须逐族改线
+  才消除。
+- 拒绝时 session 行已 journal 在内存（入口
+  preflight 拒绝的 message/part 除外），可能被
+  后续成功 persist 带出；文件在拒绝当下零写。
+  preflight 后竞态下写面仍失败时不 persist，但
+  内存态已 journal 的部分行可能被后续 persist
+  带出；duck_blob_refs 与 asset prepare 的
+  preserved 扫描仍是 shape-bound（失败 stderr
+  有声），靠 preflight 在损坏段情形先拒绝。
+- 入口 preflight 每 save 列本会话 message/part
+  行（fast 路径亦然），长会话多一次线性读；
+  未在 bear 真实图上验证；真实 opencode.db 未
+  碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase129 10/10 ok（干净 duck
+  save/fast append/slow truncation；损坏
+  session_message/session_part/session_asset/
+  blob_ref_v2/blob_v2 五段 save 均 Error 且
+  stderr 报失败、文件零写；损坏 blob_v2 时纯
+  文本新增 save 仍 Ok；显式 sqlite save/append/
+  list 语义不变）。修前同 fixture 5/10（见复现）。
+- phase19–128 基线 3111 逐个亲跑全过（phase77
+  计时偶发 17/18，单独复跑 18/18）；加 phase129
+  共 3121。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百二十八阶段清单不变；本阶段只改
+  save_session 同步族调用方改线，无格式与覆盖
+  面变化。候选尾巴余：event/job/account_state/
+  project_directory/workspace 等接线点、增量
+  压实、重复强制键双文档语义、doclist index
+  页性能。
