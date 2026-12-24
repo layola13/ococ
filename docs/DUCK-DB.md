@@ -12094,3 +12094,104 @@ get_message 静默 Ok None、message_seq 静默 None；
   account_state/project_directory/workspace 等接
   线点、增量压实、重复强制键双文档语义、doclist
   index 页性能。
+
+## 第一百二十六阶段（2026-12-25，session_message 写面调用方改线）
+
+选题理由：phase125 后 grep lib/ 核 plain 吞错面，
+event/job/account_state/project_directory/workspace/
+session_part_store/session_asset_store 无 OCaml 调用
+方（只有接线点），mcp_resilience prune 损坏时只是
+漏删过期 kv、边际低；save_session/catch_up 是更大
+的同步族须单独分族；增量压实动格式与崩溃恢复风
+险高，重复强制键面过大，doclist index 只是性能。
+边际最高是 sqlite_store 内联 session_message 核心
+历史写面：append_message（真实调用方 Store_wiring/
+Session_store/cli）、update_message/delete_message
+仍直走 plain session_message_get/
+session_part_list_message/session_part_count/
+session_message_append/update/delete/
+session_part_replace_message/delete_message 与
+part insert：损坏 message 段被 plain get 读成无此
+消息，update/delete 静默 Ok false（编辑/删除丢失
+且与 id 不存在无从区分）；损坏 part 段被读成无
+part 行、计数 0，append 盲过检查进写面，delete
+忽略 part 段错误、删 message 行并 persist。只合
+成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 session_message + 200 行 session_part，
+翻转 msgval00042 一字节后：append 静默 Error
+Invalid（stderr 无声）、update/delete 静默 Ok
+false；翻转 partval00042 一字节后：append/update
+静默 Error Invalid、delete 静默 Ok true 且文件
+被 persist 改写。修前新测试 5/11，干净与 sqlite
+全过、损坏六处全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/sqlite_store.ml append_message/update_message/
+  delete_message 的 message+part 面改 classified 双
+  子：session_part_list_message_classified、
+  session_part_count_classified、
+  session_message_append_classified、
+  session_message_get_classified、
+  session_message_update_classified、
+  session_part_replace_message_classified、
+  session_message_delete_classified、
+  session_part_delete_message_classified 与新增
+  duck_insert_parts_classified（save_session 仍用
+  plain duck_insert_parts），无一处再走 plain 面；
+  delete 先 preflight part 段再删。
+- 形状不变：result/seq/bool 形、missing 的 Ok
+  false、part 行已存在/行界的 Invalid 措辞、broken
+  后端历史默认（append Error、update/delete Ok
+  false）逐字不变；classified 存储失败 stderr 报
+  失败（session_message/session_part duck backend:
+  <op> failed: ...）并回 Error (Invalid msg)、零
+  写不 persist；caller-shape 拒绝（Other_error，如
+  重复 id）保留历史静默 Invalid 措辞。sqlite 路
+  径逐字不变。
+
+### 诚实界
+
+- 只改 session_message 写面一族的 message+part
+  面；update/delete 的 asset/blob_ref 第二相、
+  save_session/catch_up 同步族、session_asset 内
+  联面、event/job/account_state/project_directory/
+  workspace 等接线点（无 OCaml 调用方）仍走旧面，
+  须逐族改线才消除。
+- append part insert 失败回滚 message 行（classified
+  delete，失败 stderr 报 rollback failed）；delete
+  preflight 后 part delete 仍失败时不 persist，但
+  内存态已删 message 行，后续 persist 可能带出。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase126 11/11 ok（干净 duck
+  append seq 200/get、重复 append 历史 Invalid 且
+  stderr 无失败行、update true、update/delete
+  missing false、delete true 后 get None；损坏
+  message 段 append/update/delete 均 Error 且
+  stderr 报失败、文件零写；损坏 part 段三者同；
+  显式 sqlite create/append/update/delete 语义不
+  变）。修前同 fixture 5/11（见复现）。
+- phase19–125 基线 3076 逐个亲跑全过；加 phase126
+  共 3087。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百二十五阶段清单不变；本阶段只改
+  session_message 写面调用方改线，无格式与覆盖面
+  变化。候选尾巴余：save_session/catch_up 同步族、
+  update/delete asset 第二相、session_part/
+  session_asset 内联面、event/job/account_state/
+  project_directory/workspace 等接线点、增量压实、
+  重复强制键双文档语义、doclist index 页性能。

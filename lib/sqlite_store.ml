@@ -2896,6 +2896,29 @@ let duck_insert_parts duck rows =
           Duck_db.session_part_insert_unchecked duck row))
     (Ok ()) rows
 
+(* phase 126: classified twins on the core history write
+   face (append_message / update_message /
+   delete_message); a corrupt session_message or
+   session_part segment refuses with a stderr line and
+   zero writes, never a silent Ok false, a blind append
+   past the part checks, or a persisted delete that
+   ignored the part segment.  Caller-shape refusals
+   (Other_error: duplicate id, cell bound) keep their
+   historical silent Invalid wording. *)
+let session_message_write_error family label
+    (e : Duck_db.classified_error) =
+  if e.Duck_db.kind <> Duck_db.Other_error then
+    Printf.eprintf "%s duck backend: %s failed: %s\n%!" family
+      label e.Duck_db.message;
+  Error (Invalid e.Duck_db.message)
+
+let duck_insert_parts_classified duck rows =
+  List.fold_left
+    (fun acc row ->
+      Result.bind acc (fun () ->
+          Duck_db.session_part_insert_unchecked_classified duck row))
+    (Ok ()) rows
+
 let duck_row_cells (r : Duck_db.session_message_row) =
   [ Some r.sm_id; Some r.sm_session_id; Some r.sm_type;
     Some (string_of_int r.sm_seq); Some r.sm_data ]
@@ -3335,48 +3358,78 @@ let append_message store session_id message =
             else if not (duck_parts_valid part_rows) then
               Error
                 (Invalid "session_part data over duck cell bound")
-            else if
-              Duck_db.session_part_list_message state.duck
-                (Message.id stored)
-              <> []
-            then
-              Error
-                (Invalid
-                   ("session_part rows exist: " ^ Message.id stored))
-            else if
-              Duck_db.session_part_count state.duck
-              + List.length part_rows
-              > Duck_db.max_rows
-            then Error (Invalid "session_part over duck row bound")
             else
               match
-                Duck_db.session_message_append state.duck
-                  ~id:(Message.id stored) ~session_id
-                  ~type_:(Message.type_name stored) ~created ~data
+                Duck_db.session_part_list_message_classified
+                  state.duck (Message.id stored)
               with
-              | Ok seq -> (
-                  match duck_insert_parts state.duck part_rows with
-                  | Ok () ->
-                      (match
-                         Duck_db.session_v2_touch_classified state.duck
-                           session_id (now_ms ())
-                       with
-                       | Ok _ -> ()
-                       | Error e ->
-                           Printf.eprintf
-                             "session_v2 duck backend: touch failed: \
-                              %s\n%!"
-                             e.Duck_db.message);
-                      Duck_backend.persist "session_message" state;
-                      Ok seq
-                  | Error msg ->
-                      (* pre-validated above; roll the message
-                         row back rather than leave it partless *)
-                      ignore
-                        (Duck_db.session_message_delete state.duck
-                           (Message.id stored));
-                      Error (Invalid msg))
-              | Error msg -> Error (Invalid msg))
+              | Error e ->
+                  session_message_write_error "session_part"
+                    "append_message" e
+              | Ok (_ :: _) ->
+                  Error
+                    (Invalid
+                       ("session_part rows exist: "
+                        ^ Message.id stored))
+              | Ok [] -> (
+                  match
+                    Duck_db.session_part_count_classified state.duck
+                  with
+                  | Error e ->
+                      session_message_write_error "session_part"
+                        "append_message" e
+                  | Ok count
+                    when count + List.length part_rows
+                         > Duck_db.max_rows ->
+                      Error
+                        (Invalid "session_part over duck row bound")
+                  | Ok _ -> (
+                      match
+                        Duck_db.session_message_append_classified
+                          state.duck ~id:(Message.id stored)
+                          ~session_id
+                          ~type_:(Message.type_name stored) ~created
+                          ~data
+                      with
+                      | Error e ->
+                          session_message_write_error
+                            "session_message" "append_message" e
+                      | Ok seq -> (
+                          match
+                            duck_insert_parts_classified state.duck
+                              part_rows
+                          with
+                          | Ok () ->
+                              (match
+                                 Duck_db.session_v2_touch_classified
+                                   state.duck session_id (now_ms ())
+                               with
+                               | Ok _ -> ()
+                               | Error e ->
+                                   Printf.eprintf
+                                     "session_v2 duck backend: touch \
+                                      failed: %s\n%!"
+                                     e.Duck_db.message);
+                              Duck_backend.persist "session_message"
+                                state;
+                              Ok seq
+                          | Error e ->
+                              (* pre-validated above; roll the
+                                 message row back rather than
+                                 leave it partless *)
+                              (match
+                                 Duck_db.session_message_delete_classified
+                                   state.duck (Message.id stored)
+                               with
+                               | Ok _ -> ()
+                               | Error re ->
+                                   Printf.eprintf
+                                     "session_message duck backend: \
+                                      append_message rollback \
+                                      failed: %s\n%!"
+                                     re.Duck_db.message);
+                              session_message_write_error
+                                "session_part" "append_message" e))))
       in
       let* seq = allocated in
       (* phase 19: blob_ref/asset indexes on duck rows, not the
@@ -4138,12 +4191,21 @@ let update_message store session_id message =
   else
     let existing =
       duck_with store (fun state ->
-          if state.broken <> None then None
-          else Duck_db.session_message_get state.duck (Message.id message))
+          if state.broken <> None then Ok None
+          else
+            match
+              Duck_db.session_message_get_classified state.duck
+                (Message.id message)
+            with
+            | Error e ->
+                session_message_write_error "session_message"
+                  "update_message" e
+            | Ok row -> Ok row)
     in
     match existing with
-    | None -> Ok false
-    | Some row ->
+    | Error _ as e -> e
+    | Ok None -> Ok false
+    | Ok (Some row) ->
         let* stored, blobs = externalize_for_store store message in
         let old_hashes =
           duck_referenced_hashes store
@@ -4164,35 +4226,46 @@ let update_message store session_id message =
                    and part rows stay whole *)
                 Error
                   (Invalid "session_part data over duck cell bound")
-              else if
-                Duck_db.session_part_count state.duck
-                - List.length
-                    (Duck_db.session_part_list_message state.duck
-                       (Message.id stored))
-                + List.length part_rows
-                > Duck_db.max_rows
-              then Error (Invalid "session_part over duck row bound")
               else
                 match
-                  Duck_db.session_message_update state.duck ~session_id
-                    ~id:(Message.id stored)
-                    ~type_:(Message.type_name stored) ~updated:now
-                    ~data
+                  ( Duck_db.session_part_count_classified state.duck,
+                    Duck_db.session_part_list_message_classified
+                      state.duck (Message.id stored) )
                 with
-                | Ok changed -> (
-                    if not changed then Ok changed
-                    else
-                      match
-                        Duck_db.session_part_replace_message
-                          state.duck
-                          ~message_id:(Message.id stored) part_rows
-                      with
-                      | Ok () ->
-                          Duck_backend.persist "session_message"
-                            state;
-                          Ok changed
-                      | Error msg -> Error (Invalid msg))
-                | Error msg -> Error (Invalid msg))
+                | Error e, _ | _, Error e ->
+                    session_message_write_error "session_part"
+                      "update_message" e
+                | Ok count, Ok existing_parts
+                  when count - List.length existing_parts
+                       + List.length part_rows
+                       > Duck_db.max_rows ->
+                    Error (Invalid "session_part over duck row bound")
+                | Ok _, Ok _ -> (
+                    match
+                      Duck_db.session_message_update_classified
+                        state.duck ~session_id
+                        ~id:(Message.id stored)
+                        ~type_:(Message.type_name stored) ~updated:now
+                        ~data
+                    with
+                    | Error e ->
+                        session_message_write_error "session_message"
+                          "update_message" e
+                    | Ok changed -> (
+                        if not changed then Ok changed
+                        else
+                          match
+                            Duck_db.session_part_replace_message_classified
+                              state.duck
+                              ~message_id:(Message.id stored) part_rows
+                          with
+                          | Ok () ->
+                              Duck_backend.persist "session_message"
+                                state;
+                              Ok changed
+                          | Error e ->
+                              session_message_write_error
+                                "session_part" "update_message" e)))
         in
         let* _changed = updated in
         let prepared = duck_asset_prepare store session_id stored in
@@ -4238,12 +4311,21 @@ let delete_message store message_id =
   else
     let existing =
       duck_with store (fun state ->
-          if state.broken <> None then None
-          else Duck_db.session_message_get state.duck message_id)
+          if state.broken <> None then Ok None
+          else
+            match
+              Duck_db.session_message_get_classified state.duck
+                message_id
+            with
+            | Error e ->
+                session_message_write_error "session_message"
+                  "delete_message" e
+            | Ok row -> Ok row)
     in
     match existing with
-    | None -> Ok false
-    | Some _ ->
+    | Error _ as e -> e
+    | Ok None -> Ok false
+    | Ok (Some _) ->
         let hashes =
           duck_referenced_hashes store
             (fun (r : Duck_db.blob_ref_v2_row) ->
@@ -4253,16 +4335,40 @@ let delete_message store message_id =
           duck_with store (fun state ->
               if state.broken <> None then Error (Invalid "duck backend broken")
               else
-                match Duck_db.session_message_delete state.duck message_id with
-                | Ok changed ->
-                    (* FK CASCADE compensation (phase 17) *)
-                    ignore
-                      (Duck_db.session_part_delete_message
-                         state.duck message_id);
-                    if changed then
-                      Duck_backend.persist "session_message" state;
-                    Ok changed
-                | Error msg -> Error (Invalid msg))
+                (* preflight the part segment before any
+                   mutation: a corrupt segment refuses the
+                   whole delete instead of being ignored
+                   while the message row is deleted and
+                   persisted *)
+                match
+                  Duck_db.session_part_list_message_classified
+                    state.duck message_id
+                with
+                | Error e ->
+                    session_message_write_error "session_part"
+                      "delete_message" e
+                | Ok _ -> (
+                    match
+                      Duck_db.session_message_delete_classified
+                        state.duck message_id
+                    with
+                    | Error e ->
+                        session_message_write_error "session_message"
+                          "delete_message" e
+                    | Ok changed -> (
+                        (* FK CASCADE compensation (phase 17) *)
+                        match
+                          Duck_db.session_part_delete_message_classified
+                            state.duck message_id
+                        with
+                        | Error e ->
+                            session_message_write_error
+                              "session_part" "delete_message" e
+                        | Ok _ ->
+                            if changed then
+                              Duck_backend.persist "session_message"
+                                state;
+                            Ok changed)))
         in
         let* _changed = deleted in
         duck_with store (fun state ->
