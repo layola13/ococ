@@ -917,6 +917,37 @@ fn main() -> i64 {
     // clamp口径 and the other
     // dialogs stay unwired,
     // disclosed.
+    // Dialoggrapheme (TUI110):
+    // hw.dialoggrapheme = 1 below --
+    // open palette/open menu filter
+    // backspace drops one grapheme
+    // cluster (lib drop_last_char,
+    // tui_dialog.ml:1108-1111) by the
+    // graphewire th_graphe_next
+    // cluster bounds (combining/VS
+    // extenders, ZWJ chain, regional
+    // pairs, skin-tone/keycap
+    // extenders), sel reset 0, labels
+    // along the filter/nomatch state;
+    // the bin cmds/recents tables stay
+    // empty until their faces wire, so
+    // neither dialog opens here and
+    // the open-state cluster drop is
+    // unreachable in the bin: closed
+    // backspace keeps its prior route,
+    // ctrl+p/ctrl+o stay the empty
+    // no-ops, no literal, no ac
+    // complete, no refresh. Shift/ctrl
+    // +backspace keeps its route,
+    // leader pending is leader-
+    // consume, paste bytes stay plain
+    // literal, line mode never paints.
+    // Full UAX29 beyond the existing
+    // subset, fuzzysort full scoring,
+    // filter editor cursor/ctrl+w/u/k,
+    // scroll_reveal paint, plugins
+    // clamp and the other dialogs stay
+    // unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -956,6 +987,7 @@ fn main() -> i64 {
     hw.pastewire = 1;
     hw.dialognav = 1;
     hw.dialogfilter = 1;
+    hw.dialoggrapheme = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
