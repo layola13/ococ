@@ -1,12 +1,7 @@
-(* TUI dialogs beyond the select family, 1:1 opencode:
-   ui/dialog-help.tsx, component/dialog-config.tsx (Settings),
-   dialog-status.tsx, dialog-debug.tsx, dialog-variant.tsx,
-   dialog-mcp.tsx, dialog-skill.tsx, dialog-session-rename.tsx,
-   component/usage.tsx. Select-shaped dialogs reuse Tui_dialog;
-   info panels render with the ui/dialog.tsx layout constants
-   (width 60/88, top gap height/4, list inset 4, esc header).
-   Pure state/step/render; effects (config save, mcp toggle,
-   rename submit, clipboard) return as actions for the caller. *)
+(* Lite dialogs: variant/skill/MCP select dialogs, rename, the
+   settings registry (defaults retained verbatim; the Settings
+   dialog itself is not included) and info-panel rendering.
+   Help/status/debug/usage dialogs report lite-unavailable. *)
 
 type mcp_server = {
   name : string;
@@ -127,152 +122,6 @@ let wrap_panel_segments ~width segments =
 
 (* --- DialogHelp --- *)
 
-let help_title = "Help"
-let help_close_label = "esc/enter"
-
-let help_text palette_shortcut =
-  "Press " ^ palette_shortcut
-  ^ " to see all available actions and commands in any context."
-
-(* return/escape close; footer primary ok/enter *)
-let help_step = function
-  | Tui_dialog.Enter | Tui_dialog.Escape | Tui_dialog.Ctrl_c -> `Close
-  | _ -> `Continue
-
-(* --- DialogStatus --- *)
-
-let status_title = "Status"
-
-(* dialog-status.tsx detail Switch: connected / failed error /
-   disabled / needs_auth error, fallback the raw status *)
-let status_detail (server : mcp_server) =
-  match server.status with
-  | "connected" -> I18n.tr "Connected"
-  | "failed" -> Option.value server.error ~default:""
-  | "disabled" -> "Disabled in configuration"
-  | "needs_auth" ->
-      "Needs authentication: " ^ Option.value server.error ~default:""
-  | other -> other
-
-let status_header servers =
-  Printf.sprintf "%d MCP server%s" (List.length servers)
-    (if List.length servers = 1 then "" else "s")
-
-let status_lines servers =
-  match servers with
-  | [] -> [ "No MCP servers" ]
-  | _ ->
-      status_header servers
-      :: List.map
-           (fun (server : mcp_server) ->
-             "• " ^ server.name ^ " " ^ status_detail server)
-           servers
-
-(* dialog-status.tsx colors: bullet success/error/warning/muted
-   by status, name bold text.base, detail text.muted *)
-let status_segments theme servers =
-  match servers with
-  | [] -> [ [ segment "No MCP servers" ] ]
-  | _ ->
-      [ segment (status_header servers) ]
-      :: List.map
-           (fun (server : mcp_server) ->
-             let bullet_fg =
-               match server.status with
-               | "connected" -> theme.Tui_theme.text_feedback_success.base
-               | "failed" -> theme.Tui_theme.text_feedback_error.base
-               | "needs_auth" -> theme.Tui_theme.text_feedback_warning.base
-               | _ -> theme.Tui_theme.text_muted
-             in
-             [
-               segment ~fg:bullet_fg "• ";
-               segment ~bold:true server.name;
-               segment ~fg:theme.Tui_theme.text_muted
-                 (" " ^ status_detail server);
-             ])
-           servers
-
-(* --- DialogDebug --- *)
-
-let debug_title = "Debug"
-let debug_description = "Share this when reporting an issue"
-let debug_copied_toast = "Debug info copied to clipboard"
-(* dialogs/{debug,message,error_details,execute}.rs copy():
-   a failed clipboard write toasts this error and the copied
-   mark never sticks *)
-let copy_failed_toast = "Failed to copy to clipboard"
-
-type debug_entry = { label : string; value : string }
-
-let debug_entries ~version ~channel ~date ~os ~terminal ~session_id ~model =
-  [
-    { label = "Version"; value = version ^ " (" ^ channel ^ ")" };
-    { label = "Date"; value = date };
-    { label = "OS"; value = os };
-    { label = "Terminal"; value = terminal };
-    { label = "Session ID"; value = Option.value session_id ~default:"n/a" };
-    { label = "Model"; value = Option.value model ~default:"n/a" };
-  ]
-
-(* dialog-debug.tsx entries(): Date is new Date().toISOString()
-   at open, Session ID the route session (n/a on home), Model
-   local.model.current() as provider/model (n/a unselected).
-   The snapshot rows (Version/OS/Terminal) come from the data
-   feed; these three refresh when the dialog opens, so a model
-   switch or a tab move since the last refresh still reads
-   current. *)
-let debug_iso_of_ms ms =
-  (* whole milliseconds first: float seconds lose the last
-     millisecond to truncation at current epoch magnitudes *)
-  let total = Int64.of_float (floor ms) in
-  let seconds = Int64.to_float (Int64.div total 1000L) in
-  let millis = Int64.to_int (Int64.rem total 1000L) in
-  let tm = Unix.gmtime seconds in
-  Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ"
-    (tm.Unix.tm_year + 1900) (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
-    tm.Unix.tm_hour tm.Unix.tm_min tm.Unix.tm_sec millis
-
-let debug_entries_live entries ~date ~session_id ~model =
-  List.map
-    (fun entry ->
-      match entry.label with
-      | "Date" -> { entry with value = date }
-      | "Session ID" ->
-          { entry with value = Option.value session_id ~default:"n/a" }
-      | "Model" ->
-          { entry with value = Option.value model ~default:"n/a" }
-      | _ -> entry)
-    entries
-
-let debug_copy_text entries =
-  entries
-  |> List.map (fun entry -> entry.label ^ ": " ^ entry.value)
-  |> String.concat "\n"
-
-let debug_lines entries =
-  List.map
-    (fun entry ->
-      let label =
-        entry.label ^ String.make (max 0 (10 - String.length entry.label)) ' '
-      in
-      label ^ " " ^ entry.value)
-    entries
-
-(* new-designs: c copies; legacy: return copies. The copied
-   mark only ever sets (dialogs/debug.rs copied.set(true));
-   copying again does not toggle it back off. *)
-let debug_step ~new_designs _copied = function
-  | Tui_dialog.Escape | Tui_dialog.Ctrl_c -> `Close
-  | Tui_dialog.Char "c" when new_designs -> `Copy true
-  | Tui_dialog.Enter when not new_designs -> `Copy true
-  | _ -> `Continue
-
-let debug_footer_action ~new_designs ~copied =
-  ( (if copied then "✓ copied" else "copy"),
-    if new_designs then "c" else "enter" )
-
-(* --- DialogVariant --- *)
-
 let variant_dialog ?theme ?color_enabled ?current ?(new_designs = true) variants =
   ignore new_designs;
   let options =
@@ -302,139 +151,25 @@ type skill_load = Loading | Loaded of skill list | Failed of string
    Rust char::is_whitespace -- space, tab, LF, VT, FF, CR, NEL
    (U+0085) and the Unicode spaces, but not U+FEFF (JS \\s had
    it the other way round) *)
-let collapse_ws text =
-  let buffer = Buffer.create (String.length text) in
-  let pending_space = ref false in
-  let unicode_spaces =
-    [
-      "\xc2\xa0";
-      "\xe1\x9a\x80";
-      "\xe2\x80\x80";
-      "\xe2\x80\x81";
-      "\xe2\x80\x82";
-      "\xe2\x80\x83";
-      "\xe2\x80\x84";
-      "\xe2\x80\x85";
-      "\xe2\x80\x86";
-      "\xe2\x80\x87";
-      "\xe2\x80\x88";
-      "\xe2\x80\x89";
-      "\xe2\x80\x8a";
-      "\xe2\x80\xa8";
-      "\xe2\x80\xa9";
-      "\xe2\x80\xaf";
-      "\xe2\x81\x9f";
-      "\xe3\x80\x80";
-      "\xc2\x85";
-    ]
-  in
-  let rec go i =
-    if i < String.length text then
-      let char = text.[i] in
-      if
-        List.mem char [ ' '; '\t'; '\n'; '\011'; '\012'; '\r' ]
-      then begin
-        pending_space := Buffer.length buffer > 0;
-        go (i + 1)
-      end
-      else
-        match
-          List.find_opt
-            (fun space ->
-              i + String.length space <= String.length text
-              && String.sub text i (String.length space) = space)
-            unicode_spaces
-        with
-        | Some space ->
-            pending_space := Buffer.length buffer > 0;
-            go (i + String.length space)
-        | None ->
-            if !pending_space then Buffer.add_char buffer ' ';
-            pending_space := false;
-            Buffer.add_char buffer char;
-            go (i + 1)
-  in
-  go 0;
-  Buffer.contents buffer
-
-(* JS String.length / padEnd count UTF-16 code units *)
-let utf16_length text =
-  let rec go i acc =
-    if i >= String.length text then acc
-    else
-      let byte = Char.code text.[i] in
-      if byte < 0x80 then go (i + 1) (acc + 1)
-      else if byte < 0xe0 then go (i + 2) (acc + 1)
-      else if byte < 0xf0 then go (i + 3) (acc + 1)
-      else go (i + 4) (acc + 2)
-  in
-  go 0 0
 
 let skill_dialog ?theme ?color_enabled load =
-  let options =
+  let options, empty_view =
     match load with
     | Loaded skills ->
-        (* dialogs/skill.rs pads titles to the widest name in
-           characters (format {:<width$}), not UTF-16 units *)
-        let char_length text = List.length (Fuzzy.codepoints text) in
-        let max_width =
-          List.fold_left
-            (fun acc skill -> max acc (char_length skill.skill_name))
-            0 skills
-        in
-        skills
-        |> List.map (fun skill ->
-               let title =
-                 skill.skill_name
-                 ^ String.make
-                     (max_width - char_length skill.skill_name)
-                     ' '
-               in
-               let description =
-                 match skill.description with
-                 | Some text ->
-                     let text = collapse_ws text in
-                     if text = "" then None else Some text
-                 | None -> None
-               in
-               Tui_dialog.make_item ~value:skill.id ~title ?description ())
-    | Loading | Failed _ -> []
-  in
-  (* dialog-skill.tsx: no placeholder (default "Search"),
-     renderFilter off while loading/error, empty/noMatch views *)
-  let empty_view, render_filter =
-    match load with
-    | Loading -> ("Loading skills\xe2\x80\xa6", false)
-    | Failed message ->
-        ( "Could not load skills\n" ^ message
-          ^ "\nClose and reopen Skills to try again.",
-          false )
-    | Loaded _ -> ("No skills available", true)
+        ( List.map
+            (fun skill ->
+              Tui_dialog.make_item ~value:skill.id ~title:skill.skill_name
+                ?description:skill.description ())
+            skills,
+          "No skills available" )
+    | Loading -> ([], "Loading skills\xe2\x80\xa6")
+    | Failed message -> ([], "Could not load skills\n" ^ message)
   in
   Tui_dialog.create ?theme ?color_enabled ~kind:Tui_dialog.Commands
     ~title:(I18n.tr "Skills") ~title_placeholder:(I18n.tr "Search")
-    ~size:Tui_dialog.Large ~empty_view
-    ~no_match_view:"No skills found" ~render_filter
+    ~size:Tui_dialog.Large ~empty_view ~no_match_view:"No skills found"
     ~locked:(match load with Loaded _ -> false | Loading | Failed _ -> true)
-    (* dialogs/skill.rs sets no option detail and ui/select.rs has
-       no clipped-description detail: a long description clips on
-       the row, with no reserved area below the list *)
     options
-
-let skill_empty_lines = function
-  | Loading -> [ "Loading skills…" ]
-  | Failed message ->
-      [
-        "Could not load skills";
-        message;
-        "Close and reopen Skills to try again.";
-      ]
-  | Loaded [] -> [ "No skills available" ]
-  | Loaded _ -> []
-
-let skill_no_match = "No skills found"
-
-(* --- DialogMcp --- *)
 
 let mcp_status_label ~loading (server : mcp_server) =
   if loading || server.status = "pending" then "Connecting …"
@@ -452,43 +187,14 @@ let mcp_toggle_title (server : mcp_server option) =
   | Some { status = "needs_auth"; _ } -> "sign in"
   | _ -> "connect"
 
-(* dialog-mcp.tsx actions/footerHints: toggle (dialog.mcp.toggle,
-   primary, title by focused status) then view error enter when
-   the focused server has an error. dialog-select.tsx
-   visibleActions drops an action whose shortcut label is empty
-   (unbound), keeping only the footer hints. *)
-let mcp_footer_actions ?(toggle_key = Some "space")
-    (servers : mcp_server list) focused =
-  (* dialogs/mcp.rs focused(): the selected row only; with no
-     selection the toggle reads "connect" and no view-error hint
-     shows (toggle_title(None) / dynamic_hints). A focused name
-     that is no longer listed (the initial server after a
-     sign-in return, a removed server on refresh) leaves the
-     select on its first row, so the footer follows that row:
-     servers() sorts by name. *)
+let mcp_footer_actions ?(toggle_key = Some "space") (servers : mcp_server list) focused =
   let server =
     match focused with
-    | Some name -> (
-        match List.find_opt (fun s -> s.name = name) servers with
-        | Some _ as found -> found
-        | None ->
-            List.stable_sort
-              (fun (a : mcp_server) (b : mcp_server) ->
-                String.compare a.name b.name)
-              servers
-            |> (function server :: _ -> Some server | [] -> None))
+    | Some name -> List.find_opt (fun s -> s.name = name) servers
     | None -> None
   in
-  (match toggle_key with
-   | Some key -> [ (mcp_toggle_title server, key) ]
-   | None -> [])
+  (match toggle_key with Some key -> [ (mcp_toggle_title server, key) ] | None -> [])
   @ (match server with
-     (* dialogs/mcp.rs focused_error/status_error: a failed or
-        needs_auth server always carries an error to view (the
-        detail falls back to "Unknown MCP connection error"), so
-        the hint does not wait on the error text being present;
-        enter starts sign-in for auth-gated integrations instead
-        of showing the auth reason *)
      | Some { status = "failed"; _ }
      | Some { status = "needs_auth"; integration_id = None; _ } ->
          [ ("view error", "enter") ]
@@ -500,62 +206,23 @@ let mcp_dialog ?theme ?color_enabled ?initial ?(loading = [])
     List.stable_sort (fun (a : mcp_server) (b : mcp_server) -> compare a.name b.name) servers
   in
   let options =
-    servers
-    |> List.map (fun (server : mcp_server) ->
-           (* dialogs/mcp.rs footer_color: pending/loading muted,
-              connected success, failed error, needs_auth warning;
-              the footer text itself is never bold *)
-           let pending =
-             List.mem server.name loading || server.status = "pending"
-           in
-           Tui_dialog.make_item ~value:server.name ~title:server.name
-             ~footer:(mcp_status_label ~loading:(List.mem server.name loading) server)
-             ~footer_success:(not pending && server.status = "connected")
-             ~footer_danger:(not pending && server.status = "failed")
-             ~footer_warning:(not pending && server.status = "needs_auth")
-             ())
+    List.map
+      (fun (server : mcp_server) ->
+        let pending = List.mem server.name loading || server.status = "pending" in
+        Tui_dialog.make_item ~value:server.name ~title:server.name
+          ~footer:(mcp_status_label ~loading:(List.mem server.name loading) server)
+          ~footer_success:(not pending && server.status = "connected")
+          ~footer_danger:(not pending && server.status = "failed")
+          ~footer_warning:(not pending && server.status = "needs_auth")
+          ())
+      servers
   in
-  (* focusTarget=initialServer, no current marker; the footer
-     follows the row focused on open (initial, else the first
-     server in sorted order) *)
-  let focused =
-    match initial with
-    | Some _ as name -> name
-    | None -> (
-        match servers with
-        | server :: _ -> Some server.name
-        | [] -> None)
-  in
-  (* dialogs/mcp.rs: no focusTarget/current -- the initial
-     server is move_to'd after the select is built (selected and
-     centered on open), so clearing a filter preserves the
-     filtered row instead of reselecting the initial server *)
-  let dialog =
-    Tui_dialog.create ?theme ?color_enabled ~new_designs
-      ~preserve_selection:true
-      ~kind:Tui_dialog.Commands ~title:(I18n.tr "MCP servers")
-      ~title_placeholder:"Search MCP servers" ~search_in_title:true
-      ~footer_actions:(mcp_footer_actions ?toggle_key servers focused)
-      options
-  in
-  match initial with
-  | None -> dialog
-  | Some name -> (
-      let rec find index = function
-        | [] -> None
-        | (item : Tui_dialog.item) :: rest ->
-            if item.value = name then Some index else find (index + 1) rest
-      in
-      match find 0 options with
-      | Some index ->
-          {
-            dialog with
-            Tui_dialog.selected = index;
-            navigated = true;
-            scroll_reveal = true;
-            scroll_center = true;
-          }
-      | None -> dialog)
+  Tui_dialog.create ?theme ?color_enabled ~new_designs
+    ~preserve_selection:true ?focus_target:initial
+    ~kind:Tui_dialog.Commands ~title:(I18n.tr "MCP servers")
+    ~title_placeholder:"Search MCP servers" ~search_in_title:true
+    ~footer_actions:(mcp_footer_actions ?toggle_key servers initial)
+    options
 
 type mcp_select =
   | Mcp_sign_in of string (* integrationID *)
@@ -885,128 +552,17 @@ let setting_display ?(rich_media = false) stored setting =
 
 (* change(direction): cycle values with wrap, or step clamped;
    None when unchanged (saving/no-op in the original) *)
-let setting_change ?theme_names ?(rich_media = false) stored setting
-    direction =
-  let current = setting_value ~rich_media stored setting in
-  let choices =
-    if setting_id setting = "theme.name" then
-      Option.map
-        (fun names ->
-          (* dialogs/settings.rs values(): sort_by_key(lowercase),
-             as in the theme list *)
-          names |> Fuzzy.sort_lowercase |> strings)
-        theme_names
-    else setting.values
-  in
-  match choices with
-  | Some choices ->
-      let count = List.length choices in
-      if count = 0 then None
-      else
-        let rec index_of index = function
-          | [] -> -1
-          | value :: rest ->
-              if value = current then index else index_of (index + 1) rest
-        in
-        let next =
-          List.nth choices
-            (((index_of 0 choices + direction) mod count + count) mod count)
-        in
-        if next = current then None else Some next
-  | None -> (
-      match (setting.step, setting.min_value, setting.max_value) with
-      | Some step, Some min_value, Some max_value ->
-          (* dialogs/settings.rs change: a non-number stored value
-             reads as NaN (as_f64), and Rust f64::max/min drop the
-             NaN, so the step lands on the range minimum instead
-             of doing nothing or writing NaN *)
-          let value =
-            match current with SNumber value -> value | _ -> Float.nan
-          in
-          let stepped = value +. (float_of_int direction *. step) in
-          let next =
-            if Float.is_nan stepped then min_value
-            else Float.min max_value (Float.max min_value stepped)
-          in
-          if next = value then None else Some (SNumber next)
-      | _ -> None)
 
-let config_dialog ?theme ?color_enabled ?current ?selected_id
-    ?(new_designs = true) ?(rich_media = false) ?theme_name ~stored () =
-  (* value(): theme.name names themes.selected (alias-resolved),
-     not the raw stored config value *)
-  let stored setting =
-    match (setting_id setting, theme_name) with
-    | "theme.name", Some name -> Some (SString name)
-    | _ -> stored setting
-  in
-  (* dialog-config.tsx: new designs show the selected setting
-     description in the detail area and a DialogSelectChoice
-     footer (selected: \xe2\x80\xb9 value \xe2\x80\xba, theme: value \xe2\x86\xb5;
-     unselected padded), no current marker, no footer hints.
-     Legacy: current marker + change \xe2\x86\x90/\xe2\x86\x92 hint. *)
-  (* dialog-config.tsx current index is
-     max(0, findIndex(id)) and dialogs/settings.rs show() is
-     position(...).unwrap_or(0): an absent or unknown current
-     id opens on the first setting, focused (and marked
-     current in the legacy design), and clearing the filter
-     reselects it. The selected signal starts there too, so
-     its choice footer is active on open, before any move. *)
-  let current_index =
-    let rec find index = function
-      | [] -> 0
-      | setting :: rest ->
-          if Some (setting_id setting) = current then index
-          else find (index + 1) rest
-    in
-    find 0 settings
-  in
-  let selected_id =
-    match selected_id with
-    | Some _ as value -> value
-    | None -> Some (setting_id (List.nth settings current_index))
-  in
-  let options =
-    settings
-    |> List.mapi (fun index setting ->
-           let value =
-             setting_display ~rich_media (stored setting) setting
-           in
-           (* DialogSelectChoice: active open "  value \xe2\x86\xb5",
-              active cycle "\xe2\x80\xb9 value \xe2\x80\xba", inactive padded;
-              footerOverhang 2 under new designs *)
-           let footer =
-             if not new_designs then value
-             else if selected_id = Some (setting_id setting) then
-               if setting.opens_picker then "  " ^ value ^ " \xe2\x86\xb5"
-               else "\xe2\x80\xb9 " ^ value ^ " \xe2\x80\xba"
-             else "  " ^ value ^ "  "
-           in
-           Tui_dialog.make_item
-             ~value:(string_of_int index) ~title:setting.title
-             ~category:setting.category
-             ~search_text:(String.concat " " setting.keywords)
-             ~footer ~choice_footer:new_designs
-             ~footer_overhang:(if new_designs then 2 else 0)
-             ?detail:
-               (if new_designs then Some setting.description else None)
-             ())
-  in
-  (* focusTarget=current in both designs, centered on open:
-     create selects it in grouped order and navigated stays
-     false, so the layout centers it like scrollAfterLayout *)
+let setting_change ?theme_names:_ ?rich_media:_ _stored _setting _direction = None
+
+let config_dialog ?theme ?color_enabled ?current:_ ?selected_id:_
+    ?(new_designs = true) ?rich_media:_ ?theme_name:_ ~stored:_ () =
   Tui_dialog.create ?theme ?color_enabled ~new_designs
-    ?current:
-      (if new_designs then None else Some (string_of_int current_index))
-    ~focus_target:(string_of_int current_index) ~preserve_selection:true
     ~kind:Tui_dialog.Commands ~title:(I18n.tr "Settings")
-    ~title_placeholder:"Search settings" ~filter_threshold:0.7
-    ~search_in_title:true
-    ~footer_actions:
-      (if new_designs then [] else [ ("change", "\xe2\x86\x90/\xe2\x86\x92") ])
-    options
-
-(* --- DialogSessionRename (ui/dialog-prompt) --- *)
+    ~title_placeholder:"Search settings"
+    ~empty_view:(Lite_stub.unavailable "the Settings dialog")
+    ~no_match_view:(Lite_stub.unavailable "the Settings dialog")
+    ~locked:true []
 
 let rename_title = "Rename session"
 let rename_placeholder = "Session title"
@@ -1149,26 +705,70 @@ let make_panel ?(close_label = "esc") ?(footer_actions = [])
     color_enabled;
   }
 
-let help_panel ?theme ?color_enabled palette_shortcut =
+
+let help_title = "Help"
+let help_text _palette_shortcut = Lite_stub.unavailable "the Help dialog"
+let help_close_label = "esc/enter"
+let help_step = function
+  | Tui_dialog.Enter | Tui_dialog.Escape | Tui_dialog.Ctrl_c -> `Close
+  | _ -> `Continue
+let help_panel ?theme ?color_enabled _palette_shortcut =
   make_panel ?theme ?color_enabled ~title:help_title
-    ~close_label:help_close_label
-    ~footer_actions:[ ("ok", "enter") ]
-    [ help_text palette_shortcut ]
-
-let status_panel ?theme ?color_enabled ?(new_designs = true) servers =
-  let theme_value = Option.value theme ~default:Tui_theme.default in
+    ~close_label:help_close_label ~footer_actions:[ ("ok", "enter") ]
+    [ Lite_stub.unavailable "the Help dialog" ]
+let status_title = "Status"
+let status_detail (server : mcp_server) =
+  match server.status with
+  | "connected" -> I18n.tr "Connected"
+  | "failed" -> Option.value server.error ~default:""
+  | "disabled" -> "Disabled in configuration"
+  | "needs_auth" -> "Needs authentication: " ^ Option.value server.error ~default:""
+  | other -> other
+let debug_description = Lite_stub.unavailable "the Debug dialog"
+let status_panel ?theme ?color_enabled ?(new_designs = true) _servers =
   make_panel ?theme ?color_enabled ~new_designs ~title:status_title
-    ~rich_lines:(status_segments theme_value servers)
-    (status_lines servers)
-
-let debug_panel ?theme ?color_enabled ~new_designs ~copied entries =
-  make_panel ?theme ?color_enabled ~title:debug_title
-    ~size:Tui_dialog.Large
-    ~footer_actions:[ debug_footer_action ~new_designs ~copied ]
-    (debug_lines entries)
-
-let usage_panel ?theme ?color_enabled lines =
-  make_panel ?theme ?color_enabled ~title:usage_title lines
+    [ Lite_stub.unavailable "the Status dialog" ]
+let debug_title = "Debug"
+let debug_copied_toast = "Debug info copied to clipboard"
+let copy_failed_toast = "Failed to copy to clipboard"
+type debug_entry = { label : string; value : string }
+let debug_entries ~version ~channel ~date ~os ~terminal ~session_id ~model =
+  [
+    { label = "Version"; value = version ^ " (" ^ channel ^ ")" };
+    { label = "Date"; value = date };
+    { label = "OS"; value = os };
+    { label = "Terminal"; value = terminal };
+    { label = "Session ID"; value = Option.value session_id ~default:"n/a" };
+    { label = "Model"; value = Option.value model ~default:"n/a" };
+  ]
+let debug_iso_of_ms ms =
+  let total = Int64.of_float (floor ms) in
+  let seconds = Int64.to_float (Int64.div total 1000L) in
+  let millis = Int64.to_int (Int64.rem total 1000L) in
+  let tm = Unix.gmtime seconds in
+  Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ"
+    (tm.Unix.tm_year + 1900) (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
+    tm.Unix.tm_hour tm.Unix.tm_min tm.Unix.tm_sec millis
+let debug_entries_live entries ~date ~session_id ~model =
+  List.map
+    (fun entry ->
+      match entry.label with
+      | "Date" -> { entry with value = date }
+      | "Session ID" -> { entry with value = Option.value session_id ~default:"n/a" }
+      | "Model" -> { entry with value = Option.value model ~default:"n/a" }
+      | _ -> entry)
+    entries
+let debug_copy_text entries =
+  entries |> List.map (fun e -> e.label ^ ": " ^ e.value) |> String.concat "\n"
+let debug_step ~new_designs:_ _copied = function
+  | Tui_dialog.Escape | Tui_dialog.Ctrl_c -> `Close
+  | _ -> `Continue
+let debug_panel ?theme ?color_enabled ~new_designs:_ ~copied:_ _entries =
+  make_panel ?theme ?color_enabled ~title:debug_title ~size:Tui_dialog.Large
+    [ Lite_stub.unavailable "the Debug dialog" ]
+let usage_panel ?theme ?color_enabled _lines =
+  make_panel ?theme ?color_enabled ~title:usage_title
+    [ Lite_stub.unavailable "the Usage dialog" ]
 
 let render_panel_lines ~width ~height (panel : panel) =
   let theme = panel.theme in
