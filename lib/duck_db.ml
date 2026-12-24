@@ -494,6 +494,30 @@
    dead-byte threshold bounds both.  No format change.
    See docs/DUCK-DB.md phase 139.
 
+   Phase 140: incremental compaction, fifth substep.
+   Verification still read every reused byte at every
+   preserving compaction.  The db value now records a
+   stat fingerprint (inode, size, mtime, ctime) of the
+   base file whenever it has itself written the
+   snapshot or verified every reused frame in it, and
+   refreshes the fingerprint across its own journal
+   appends, which only extend the file past the
+   snapshot.  A preserving compaction whose base file
+   still matches the fingerprint -- any in-place
+   rewrite moves mtime, and restoring mtime with
+   utimes moves ctime -- skips the verification read
+   of reused frames the kernel copy already carried.
+   A cold load records no fingerprint (lazy frames
+   were never verified), so the first compaction after
+   load verifies exactly as phase 136/137, and any
+   stat mismatch falls back to verification, so a
+   corrupt reused frame still fails before the rename
+   with the same classified message.  The frame-copy
+   fallback still verifies (it needs the bytes).
+   [last_compaction_stats] reports the verify-skipped
+   share of the reused bytes.  No format change.
+   See docs/DUCK-DB.md phase 140.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -803,13 +827,20 @@ type change = {
    userspace write -- all of them when that copy
    succeeded (extent-shared where the filesystem
    reflinks, kernel-copied where it does not), 0 on
-   the frame-copy fallback and on full rewrites. *)
+   the frame-copy fallback and on full rewrites.
+   Phase 140: [cs_verify_skipped_bytes] is the share
+   of the reused bytes whose checksum verification
+   read was skipped under a matching base-file stat
+   fingerprint -- all of them when the kernel copy
+   carried the frames and the fingerprint matched,
+   0 otherwise. *)
 type compaction_stats = {
   cs_reused_tables : int;
   cs_reused_bytes : int;
   cs_rebuilt_bytes : int;
   cs_dead_bytes : int;
   cs_kernel_copied_bytes : int;
+  cs_verify_skipped_bytes : int;
 }
 
 type db = {
@@ -958,6 +989,16 @@ type db = {
   (* phase 136: last successful snapshot rewrite split;
      [None] until this db value rewrites a snapshot *)
   mutable last_compaction : compaction_stats option;
+  (* phase 140: stat fingerprint (inode, size, mtime,
+     ctime) of the base file as this db value last
+     wrote its snapshot or verified every reused frame
+     in it, refreshed across its own journal appends.
+     [None] after a cold load -- lazy frames were never
+     verified -- and whenever recording failed.  A
+     preserving compaction may skip the verification
+     read of kernel-copied reused frames only while
+     the base file still matches this fingerprint *)
+  mutable verified_base : (int * int * float * float) option;
 }
 
 type error = string
@@ -1092,7 +1133,7 @@ let open_db () =
     read_buf = Bytes.empty;
     lock_mutex = Mutex.create (); lock_owner = None;
     lock_depth = 0; lock_pid = Unix.getpid ();
-    last_compaction = None }
+    last_compaction = None; verified_base = None }
 
 (* Phase 84: run [f] under [db]'s recursive lock.  One db
    value may be shared by threads of one process: every
@@ -16784,6 +16825,44 @@ let write_atomic path data =
       unlink_tmp ();
       Error (classified Other_error msg)
 
+(* Phase 140: record the base file's stat fingerprint
+   after this db value wrote its snapshot (every frame
+   freshly built or verified while reusing) or appended
+   a journal frame past a snapshot it had already
+   verified.  One byte is read first so a relatime
+   mount settles the atime (and with it ctime) update
+   the next reader would otherwise cause, which would
+   void the fingerprint before it is ever used; on a
+   strictatime mount later reads still move ctime and
+   the next compaction simply verifies, as before.
+   Best-effort: any failure records [None] and
+   verification runs exactly as phase 136/137. *)
+let record_verified_base db path =
+  db.verified_base <-
+    (try
+       let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+       Fun.protect
+         ~finally:(fun () -> Unix.close fd)
+         (fun () ->
+           let buf = Bytes.create 1 in
+           ignore (Unix.read fd buf 0 1);
+           let st = Unix.fstat fd in
+           (* only fingerprint the file this db value
+              believes is its base: a foreign rename in
+              the window since the write must not lend
+              its stat to unverified frames *)
+           if
+             db.base_ino = Some st.Unix.st_ino
+             && st.Unix.st_size = db.base_len
+           then
+             Some
+               ( st.Unix.st_ino,
+                 st.Unix.st_size,
+                 st.Unix.st_mtime,
+                 st.Unix.st_ctime )
+           else None)
+     with Unix.Unix_error _ -> None)
+
 (* Phase 136 reuse candidates for a snapshot rewrite of
    the base file itself: verify the file on disk is still
    the base this db loaded (inode, size, magic, header
@@ -16920,7 +16999,22 @@ let reuse_candidates db path =
                 else None
             | _ -> None
           in
-          Some (fd, old_dir_len, reuse)
+          (* phase 140: the verification read of reused
+             frames may be skipped only while the base
+             file is stat-identical to the file whose
+             snapshot this db value wrote or verified;
+             size must also be exactly [base_len], so a
+             torn tail or a foreign append voids it *)
+          let verify_skippable =
+            match db.verified_base with
+            | Some (fino, fsize, fmtime, fctime) ->
+                fino = ino && fsize = st.Unix.st_size
+                && fsize = db.base_len
+                && fmtime = st.Unix.st_mtime
+                && fctime = st.Unix.st_ctime
+            | None -> false
+          in
+          Some (fd, old_dir_len, reuse, verify_skippable)
         with _ ->
           (match !fd_ref with
            | Some fd -> (try Unix.close fd with Unix.Unix_error _ -> ())
@@ -16937,7 +17031,7 @@ let save_snapshot db path =
   let reuse_ctx = reuse_candidates db path in
   let close_old () =
     match reuse_ctx with
-    | Some (fd, _, _) ->
+    | Some (fd, _, _, _) ->
         (try Unix.close fd with Unix.Unix_error _ -> ())
     | None -> ()
   in
@@ -16954,7 +17048,7 @@ let save_snapshot db path =
        fallback re-reserves slack *)
     let plan, dead_bytes =
       match reuse_ctx with
-      | Some (_, _old_dir_len, reuse) ->
+      | Some (_, _old_dir_len, reuse, _) ->
           let plan =
             snapshot_plan_gen db ~reuse
               ~preserve_from:(Some db.snapshot_len)
@@ -16996,6 +17090,7 @@ let save_snapshot db path =
     tmp := Some tmp_name;
     let snapshot_end = ref 0 in
     let kernel_copied = ref false in
+    let verify_skipped = ref false in
     let index_segments = ref [] in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
@@ -17035,7 +17130,7 @@ let save_snapshot db path =
         kernel_copied :=
           preserving
           && (match reuse_ctx with
-              | Some (old_fd, _, _) ->
+              | Some (old_fd, _, _, _) ->
                   kernel_copy_snapshot old_fd fd db.snapshot_len
               | None -> false);
         if preserving && not !kernel_copied then
@@ -17048,31 +17143,51 @@ let save_snapshot db path =
            file is discarded by the handler below.
            Phase 139: after a successful kernel copy the
            frame is already in place, so only the
-           verification runs -- it is not skipped, a
-           corrupt reused frame must still fail before
-           the rename *)
+           verification runs.  Phase 140: that
+           verification itself is skipped only under a
+           matching base-file fingerprint (below); a
+           corrupt reused frame otherwise still fails
+           before the rename *)
+        (* phase 140: with a matching fingerprint the
+           kernel-copied frame is already in place and
+           stat-proven identical to the frame this db
+           value wrote or verified, so neither the read
+           nor the checksum runs; any mismatch (or the
+           frame-copy fallback, which needs the bytes)
+           verifies exactly as phase 136 *)
+        let skip_verify =
+          !kernel_copied
+          &&
+          match reuse_ctx with
+          | Some (_, _, _, skippable) -> skippable
+          | None -> false
+        in
+        verify_skipped := skip_verify;
         let copy_frame offset len =
-          let old_fd =
-            match reuse_ctx with
-            | Some (old_fd, _, _) -> old_fd
-            | None -> assert false
-          in
-          let raw =
-            try verify_frame_at old_fd offset len with
-            | Corrupt msg ->
-                raise
-                  (Classified_error
-                     (classified Corrupt_file
-                        ("corrupt db file: " ^ msg)))
-            | Unix.Unix_error (e, _, _) ->
-                raise
-                  (Classified_error
-                     (classified Io_error
-                        ("load: " ^ Unix.error_message e)))
-          in
-          if not !kernel_copied then begin
-            ignore (Unix.lseek fd offset Unix.SEEK_SET);
-            write_all fd raw
+          if skip_verify then ()
+          else begin
+            let old_fd =
+              match reuse_ctx with
+              | Some (old_fd, _, _, _) -> old_fd
+              | None -> assert false
+            in
+            let raw =
+              try verify_frame_at old_fd offset len with
+              | Corrupt msg ->
+                  raise
+                    (Classified_error
+                       (classified Corrupt_file
+                          ("corrupt db file: " ^ msg)))
+              | Unix.Unix_error (e, _, _) ->
+                  raise
+                    (Classified_error
+                       (classified Io_error
+                          ("load: " ^ Unix.error_message e)))
+            in
+            if not !kernel_copied then begin
+              ignore (Unix.lseek fd offset Unix.SEEK_SET);
+              write_all fd raw
+            end
           end
         in
         write_all fd magic_v7;
@@ -17218,7 +17333,16 @@ let save_snapshot db path =
           cs_rebuilt_bytes = !snapshot_end - plan.pl_reused_bytes;
           cs_dead_bytes = dead_bytes;
           cs_kernel_copied_bytes =
-            (if !kernel_copied then plan.pl_reused_bytes else 0) };
+            (if !kernel_copied then plan.pl_reused_bytes else 0);
+          cs_verify_skipped_bytes =
+            (if !verify_skipped then plan.pl_reused_bytes else 0)
+        };
+    (* phase 140: every frame in the new snapshot was
+       freshly built, verified while reusing, or carried
+       under a matching fingerprint, so the new base
+       file's fingerprint is recordable; chmod above has
+       already settled its ctime *)
+    record_verified_base db path;
     close_old ();
     Hashtbl.clear db.chunk_cache;
     db.last_packed_seg <- None;
@@ -17384,6 +17508,14 @@ let save_append_inner db path =
         db.base_len <- db.base_len + String.length frames;
         db.base_torn <- false;
         db.base_torn_bytes <- 0;
+        (* phase 140: our own append only extended the
+           file past the verified snapshot (a torn tail
+           it truncated was likewise past [base_len]), so
+           refresh the fingerprint instead of voiding it;
+           a db value that never verified the snapshot
+           records nothing *)
+        if db.verified_base <> None then
+          record_verified_base db path;
         Ok ()
   with
   | Unix.Unix_error (e, _, _) ->

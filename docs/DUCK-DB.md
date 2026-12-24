@@ -13530,3 +13530,133 @@ reused_tables=3、reused 3,979,066B、rebuilt
   系统上），无格式变化。候选尾巴余：格式级
   段共享（双目录槽，DUCKDB8 级变更）与合并
   门槛项。
+
+## 第一百四十阶段（2026-12-25，增量压实第五子步：校验读消除）
+
+选题理由：phase139 后候选尾巴余格式级段共享
+（DUCKDB8 级变更，一阶段安全闭合风险高）与
+合并门槛项（真实 opencode.db 本机为空壳不可
+做、FTS 真实语料无真实语料、断电耐久不可真
+断电、全量 runtest 9 个上游测试文件归 main
+不在 duck-db 修），均不可一阶段闭合；增量
+压实内尚有 phase139 明示的诚实界「校验仍读
+全部复用字节」——长驻进程每轮压实都把未触
+大表整段读回校验，与 phase136–139 省下的
+物化/重编码/物理写同量级，是边际最高可安
+全闭合的一件。本阶段无格式变更（DUCKDB7），
+只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 同 phase138/139 形（big 8000 行居首、
+mid 1000、small 10、plain 2000，big/mid/small
+带 id 索引，snapshot 4,135,673B）。同进程建
+库保存后只改 small 一行压实：修前
+reused_tables=3、reused 3,979,066B，但
+/proc/self/io rchar 增量 8,223,854B（内核拷
+贝计入约 snapshot 长 + 校验读回全部复用字
+节）；append 后、物化后、目录变长、冷载第
+二轮四轮增量 8,246,252 / 8,272,700 /
+8,114,642 / 8,246,256B 同病。新测试首版
+15/20，五处红全是校验读增量，正确性不变
+量（冷载首轮校验、损坏帧失败原文件/journal
+不动、mtime 恢复的损坏仍失败、chmod 回退
+校验成功、数据完整）全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- db 值新增 verified_base 指纹（inode、尺寸、
+  mtime、ctime）：本 db 值亲手写出 snapshot
+  （全量帧新建、复用帧校验过、或指纹下携带）
+  后记录；自身 journal append 只在 snapshot
+  之后延长文件（撕裂尾截断亦在 base_len 之
+  后），append 成功后刷新指纹而非作废。记录
+  前先读一字节 settle relatime 的 atime/ctime
+  更新，免得下个读者把指纹作废；且只记录与
+  base_ino/base_len 相符的文件，窗口内被外
+  来 rename 换掉的文件不借 stat。记录失败
+  记 None，校验照旧。
+- 冷载不记录指纹（懒帧从未校验）：冷载首轮
+  压实逐帧校验同 phase136/137，成功后才记
+  录。preserving 压实仅当基文件与指纹逐项
+  相符（尺寸须恰为 base_len，撕裂尾/外来
+  append 即作废）且内核拷贝成功时，跳过复
+  用帧的校验读（帧已在位）；任一不符回退逐
+  帧校验，损坏帧分类/措辞、临时文件丢弃、
+  原文件与 journal 不动、原子性（临时文件
+  +fsync+rename）全同 phase136。原地改写移
+  mtime，utimes 恢复 mtime 移 ctime，两形
+  均回退校验并失败（测试亲核）。帧拷贝回
+  退路径需要字节本身，仍校验。stats 新增
+  cs_verify_skipped_bytes（复用字节中跳过校
+  验读的份额，全有或 0）。sqlite 路径逐字
+  不变。
+
+### 读数（合成 fixture）
+
+- 同进程小改压实：verify_skipped=3,979,066B
+  （=reused=kernel_copied），rchar 增量
+  4,244,786B（内核拷贝计入 + 目录读），修
+  前 8,223,854B；append 后/物化后/目录变
+  长/冷载第二轮增量 4,267,186 / 4,293,633
+  / 4,322,105 / 4,267,191B，verify_skipped
+  均等于 reused。冷载首轮 verify_skipped=0、
+  增量 8,243,950B（全校验）；chmod 后
+  verify_skipped=0、校验通过；损坏与
+  mtime 恢复损坏两形均校验失败、文件与
+  journal 不动。
+
+### 诚实界
+
+- 指纹是 stat 级证据不是密码学完整性：同
+  尺寸原地改写若同时把 mtime/ctime 都恢复
+  到记录值（需特权或文件系统级操作，普通
+  utimes 做不到，ctime 不可设定）可绕过跳
+  过检查；能写文件者本就能重算 lane64 校
+  验和，校验防的是位腐/撕裂/误写，不是蓄
+  意篡改。mtime/ctime 经 OCaml float 表示，
+  约 0.24µs 分辨率内同桶的改写不可分辨；
+  粗粒度时间戳文件系统（秒级）上记录后同
+  秒内的同尺寸改写同理。strictatime 挂载
+  上读者移动 ctime，指纹常不命中、回退校
+  验（正确性不变，只是无收益）；relatime
+  靠记录前读一字节 settle。指纹核查与内核
+  拷贝之间外来改写的窗口与既有校验-rename
+  窗口同级，支持的多进程路径由
+  Duck_backend 锁串行。每次 append 多一次
+  open+读一字节+stat（相对 fsync 可忽略）。
+  未在 bear 真实图验证；真实 opencode.db
+  未碰，只合成数据；不声称 lion 合并门槛
+  满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase140 20/20 ok（同进程/
+  append 后/物化/目录变长/冷载第二轮跳过
+  校验读 + verify_skipped=reused、冷载首轮
+  全校验、损坏与 mtime 恢复损坏失败原文件
+  /journal 不动、chmod 回退校验成功、数据
+  /lookup 完整、tiny verify_skipped=0）。修
+  前首版同 fixture 15/20（见复现）。
+- phase19–139 基线 3300 逐个亲跑全过
+  （phase77 计时偶发
+  序列内 17/18，单独复跑 18/18）；加 phase140 共 3320
+  ok/0 fail。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段
+  清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、无 reflink 文件系
+  统上的帧拷贝回退分支（本机内核拷贝成
+  功，该分支仍校验）；不声称 lion 合并门
+  槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第五子步（校验读消除，指纹命中且
+  内核拷贝成功时），无格式变化。候选尾巴
+  余：格式级段共享（双目录槽，DUCKDB8 级
+  变更）、dead 字节 hole punching 与合并门
+  槛项。
