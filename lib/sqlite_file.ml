@@ -2296,15 +2296,20 @@ let external_shadow_suffixes =
    offset is the header's low 16 bits (sqlite leaves
    are ~4052 bytes), or the whole 32 bits for the
    oversized single-doclist leaves this writer
-   produces.  When a doclist splits across leaves
-   (at any byte boundary, even inside one document
-   entry) the next leaf's header high word is the
-   restart offset (>= 5): bytes [4, restart)
-   complete the previous leaf's last doclist entry
-   and a fresh doclist for the same term, absolute
-   rowid first, runs from restart to the first
-   footer entry.  Entries are prefix-compressed
-   terms
+   used to produce.  When a doclist splits across
+   leaves (at any byte boundary, even inside one
+   document entry) the continuation leaf carries a
+   completion region completing the previous leaf's
+   last doclist entry, then a fresh doclist for the
+   same term, absolute rowid first, up to the first
+   footer entry: with a fresh doclist present the
+   header high word is the restart offset where it
+   starts (>= 4; 4 is an empty completion), and
+   with none (one huge entry still completing, or
+   the doclist ending in the completion) the high
+   word is 0 and the completion runs to the first
+   footer entry or the leaf end.  Entries are
+   prefix-compressed terms
    ('0' ^ token for the main index, a higher lead
    byte for prefix indexes, skipped) followed by a
    doclist: signed rowid deltas, each with a position
@@ -2663,7 +2668,7 @@ let reconstruct_contentless img ti decl_columns options
                             let word0 = u16be leaf 0 in
                             ( footer,
                               if word0 = 0 then None
-                              else if word0 >= 5 then
+                              else if word0 >= 4 then
                                 Some word0
                               else
                                 bad
@@ -2694,13 +2699,26 @@ let reconstruct_contentless img ti decl_columns options
                           | first :: _ -> first
                           | [] -> footer
                         in
-                        (* split-doclist resume: bytes
-                           [4, resume_at) complete the
-                           previous leaf's last doclist
-                           entry; a fresh doclist for the
+                        (* split-doclist resume: the
+                           completion region completes
+                           the previous leaf's last
+                           doclist entry.  With a
+                           restart offset, bytes
+                           [4, resume_at) complete it
+                           and a fresh doclist for the
                            same term (absolute rowid
                            first) runs [resume_at,
-                           first_offset) *)
+                           first_offset); without one,
+                           a first entry past offset 4
+                           (or no entry at all) means
+                           the completion alone runs
+                           [4, first_offset) -- one
+                           huge entry still completing
+                           across pure-completion
+                           leaves, or the doclist
+                           ending in the completion
+                           before the next term's
+                           entries. *)
                         (match resume_at with
                          | Some start
                            when start <= first_offset -> (
@@ -2727,10 +2745,19 @@ let reconstruct_contentless img ti decl_columns options
                          | Some _ ->
                              bad "bad split-doclist leaf"
                          | None ->
-                             if first_offset <> 4 then
-                               bad
-                                 "leaf entries do not \
-                                  start at offset 4");
+                             if first_offset > 4 then
+                               match !last_term with
+                               | Some (last_segid, _)
+                                 when last_segid = segid ->
+                                   resume_chunk
+                                     (String.sub leaf 4
+                                        (first_offset - 4))
+                               | _ ->
+                                   bad
+                                     "split doclist with \
+                                      no previous leaf"
+                             else if offsets = [] then
+                               bad "empty segment leaf");
                         (* entries *)
                         let prev_term = ref None in
                         let spans =
@@ -6018,12 +6045,12 @@ and eval_arith _table op a b =
    prefix length; phase 68 corrected the phase-66
    length-based lead, which only coincided for
    prefix='2 3'), packed into segment leaves of about
-   4050 bytes split between terms -- a single term's
-   doclist is never split, so a very common term gets
-   one oversized leaf, which sqlite reads, merges and
-   integrity-checks fine (verified against 3.45.1 with
-   a 60KB leaf) even though sqlite itself would split
-   the doclist across leaves with interior pages.
+   4050 bytes split between terms; a doclist longer
+   than one leaf body splits across leaves with
+   completion/fresh regions like sqlite's own
+   (phase 76, see fts_build_segment), minus the
+   doclist index page sqlite adds past a size
+   threshold, which is optional for readers.
    Leaf format, structure/averages records, docsize
    and _idx rows replicate the state sqlite reaches
    after one insert transaction / one rebuild:
@@ -8245,11 +8272,16 @@ let fts_token_prefix token chars =
    values give []). *)
 type fts_doc = int64 * string list list
 
-(* Encode one term's doclist.  [postings] is
-   (rowid, column, position) in rowid/column/position
-   order. *)
-let fts_encode_doclist detail postings =
-  let buf = Buffer.create 64 in
+(* Encode one term's doclist as per-document
+   entries: (rowid, tail) where tail is the
+   position-list part after the rowid delta varint
+   (empty for detail=none).  Keeping entries apart
+   lets the leaf packer split a large doclist
+   across leaves: the first entry of a fresh chunk
+   carries its absolute rowid, later entries carry
+   deltas.  [postings] is (rowid, column, position)
+   in rowid/column/position order. *)
+let fts_doclist_entries detail postings =
   let rec group_docs acc = function
     | [] -> List.rev acc
     | (rowid, col, pos) :: rest ->
@@ -8261,57 +8293,67 @@ let fts_encode_doclist detail postings =
         let here, rest = collect [ (col, pos) ] rest in
         group_docs ((rowid, here) :: acc) rest
   in
-  let prev_rowid = ref 0L in
-  List.iter
+  List.map
     (fun (rowid, col_positions) ->
-      Buffer.add_string buf
-        (fts_varint_encode (Int64.sub rowid !prev_rowid));
-      prev_rowid := rowid;
-      match detail with
-      | Wfts_detail_none -> ()
-      | Wfts_detail_column ->
-          let cols =
-            List.sort_uniq compare
-              (List.map fst col_positions)
-          in
-          let content = Buffer.create 8 in
-          List.iter
-            (fun col ->
-              Buffer.add_string content
-                (fts_varint_encode
-                   (Int64.of_int (col + 2))))
-            cols;
-          let content = Buffer.contents content in
-          Buffer.add_string buf
-            (fts_varint_encode
-               (Int64.of_int (2 * String.length content)));
-          Buffer.add_string buf content
-      | Wfts_detail_full ->
-          let content = Buffer.create 16 in
-          let cur_col = ref 0 in
-          let prev_pos = ref 0 in
-          List.iter
-            (fun (col, pos) ->
-              if col <> !cur_col then begin
-                Buffer.add_string content
-                  (fts_varint_encode 1L);
+      let tail =
+        match detail with
+        | Wfts_detail_none -> ""
+        | Wfts_detail_column ->
+            let cols =
+              List.sort_uniq compare
+                (List.map fst col_positions)
+            in
+            let content = Buffer.create 8 in
+            List.iter
+              (fun col ->
                 Buffer.add_string content
                   (fts_varint_encode
-                     (Int64.of_int (col - !cur_col)));
-                cur_col := col;
-                prev_pos := 0
-              end;
-              Buffer.add_string content
-                (fts_varint_encode
-                   (Int64.of_int (pos - !prev_pos + 2)));
-              prev_pos := pos)
-            col_positions;
-          let content = Buffer.contents content in
-          Buffer.add_string buf
-            (fts_varint_encode
-               (Int64.of_int (2 * String.length content)));
-          Buffer.add_string buf content)
-    (group_docs [] postings);
+                     (Int64.of_int (col + 2))))
+              cols;
+            let content = Buffer.contents content in
+            fts_varint_encode
+              (Int64.of_int (2 * String.length content))
+            ^ content
+        | Wfts_detail_full ->
+            let content = Buffer.create 16 in
+            let cur_col = ref 0 in
+            let prev_pos = ref 0 in
+            List.iter
+              (fun (col, pos) ->
+                if col <> !cur_col then begin
+                  Buffer.add_string content
+                    (fts_varint_encode 1L);
+                  Buffer.add_string content
+                    (fts_varint_encode
+                       (Int64.of_int (col - !cur_col)));
+                  cur_col := col;
+                  prev_pos := 0
+                end;
+                Buffer.add_string content
+                  (fts_varint_encode
+                     (Int64.of_int (pos - !prev_pos + 2)));
+                prev_pos := pos)
+              col_positions;
+            let content = Buffer.contents content in
+            fts_varint_encode
+              (Int64.of_int (2 * String.length content))
+            ^ content
+      in
+      (rowid, tail))
+    (group_docs [] postings)
+
+(* A whole doclist in one string, absolute rowid
+   first, deltas after. *)
+let fts_encode_doclist doc_entries =
+  let buf = Buffer.create 64 in
+  let prev_rowid = ref 0L in
+  List.iter
+    (fun (rowid, tail) ->
+      Buffer.add_string buf
+        (fts_varint_encode (Int64.sub rowid !prev_rowid));
+      Buffer.add_string buf tail;
+      prev_rowid := rowid)
+    doc_entries;
   Buffer.contents buf
 
 (* Build the segment leaves and _idx rows for [docs]
@@ -8363,14 +8405,30 @@ let fts_build_segment spec docs =
           let plist =
             List.rev (Hashtbl.find postings term)
           in
-          (term, fts_encode_doclist spec.wf_detail plist))
+          (term, fts_doclist_entries spec.wf_detail plist))
         terms
     in
-    (* pack entries into leaves; an entry is encoded
+    (* Pack entries into leaves; an entry is encoded
        against the previous term in its leaf, the
-       first entry of a leaf carries its full term *)
-    let encode_entry prev_term term doclist =
-      let buf = Buffer.create (String.length doclist + 16) in
+       first entry of a leaf carries its full term.
+       A doclist longer than one leaf body splits
+       across leaves (phase 76) the way sqlite splits
+       it: leaves fill to [body_capacity] body bytes,
+       splitting a document entry at any byte
+       boundary; the next leaf starts with the
+       completion of that entry, then a fresh doclist
+       for the same term (absolute rowid first), and
+       term entries resume after it with a truncated
+       separator term in _idx.  One huge document
+       entry completes across pure-completion leaves
+       (restart word 0, footer at leaf end, no _idx
+       row).  No doclist index page is written: the
+       _idx pgno stays even, which sqlite reads,
+       merges and integrity-checks fine (its own
+       split doclists below the index threshold have
+       the same shape). *)
+    let encode_header prev_term term =
+      let buf = Buffer.create (String.length term + 8) in
       (match prev_term with
        | None ->
            Buffer.add_string buf
@@ -8397,15 +8455,46 @@ let fts_build_segment spec docs =
            Buffer.add_string buf
              (String.sub term !common
                 (String.length term - !common)));
-      Buffer.add_string buf doclist;
       Buffer.contents buf
     in
+    let body_capacity = 4046 in
     let leaves = ref [] in
     let idx_rows = ref [] in
     let body = Buffer.create 4096 in
     let offsets = ref [] in
     let prev_term = ref None in
-    let first_term = ref "" in
+    (* restart offset of the current leaf's fresh
+       doclist region, 0 for a normal or
+       pure-completion leaf; the term whose doclist
+       continues into this leaf, if any; and this
+       leaf's _idx term once an entry lands in it
+       (a leaf with no entry gets no _idx row) *)
+    let restart = ref 0 in
+    let continuation_term = ref None in
+    let idx_term = ref None in
+    (* shortest prefix of [term] greater than [prev],
+       sqlite's separator for a leaf where entries
+       resume after a split doclist *)
+    let separator prev term =
+      let limit =
+        min (String.length prev) (String.length term)
+      in
+      let i = ref 0 in
+      while !i < limit && prev.[!i] = term.[!i] do
+        incr i
+      done;
+      String.sub term 0 (!i + 1)
+    in
+    let note_entry term =
+      if !idx_term = None then
+        idx_term :=
+          Some
+            (if !leaves = [] then ""
+             else
+               match !continuation_term with
+               | Some cont -> separator cont term
+               | None -> term)
+    in
     let flush_leaf () =
       if Buffer.length body > 0 then begin
         let footer = Buffer.create 64 in
@@ -8418,11 +8507,21 @@ let fts_build_segment spec docs =
             prev_offset := offset)
           (List.rev !offsets);
         let footer_offset = 4 + Buffer.length body in
+        let first_offset =
+          match List.rev !offsets with
+          | [] -> footer_offset
+          | first :: _ -> first
+        in
+        (* an empty fresh region is a completion-only
+           leaf: restart word 0, as sqlite writes it *)
+        let restart_word =
+          if !restart >= first_offset then 0 else !restart
+        in
         let header = Bytes.create 4 in
         Bytes.set header 0
-          (Char.chr ((footer_offset lsr 24) land 0xff));
+          (Char.chr ((restart_word lsr 8) land 0xff));
         Bytes.set header 1
-          (Char.chr ((footer_offset lsr 16) land 0xff));
+          (Char.chr (restart_word land 0xff));
         Bytes.set header 2
           (Char.chr ((footer_offset lsr 8) land 0xff));
         Bytes.set header 3
@@ -8432,40 +8531,145 @@ let fts_build_segment spec docs =
            ^ Buffer.contents body
            ^ Buffer.contents footer)
           :: !leaves;
-        idx_rows :=
-          ( !first_term,
-            2 * (List.length !leaves) )
-          :: !idx_rows;
+        (match !idx_term with
+         | Some term ->
+             idx_rows :=
+               (term, 2 * List.length !leaves)
+               :: !idx_rows
+         | None -> ());
         Buffer.clear body;
         offsets := [];
-        prev_term := None
+        prev_term := None;
+        restart := 0;
+        continuation_term := None;
+        idx_term := None
       end
     in
-    List.iter
-      (fun (term, doclist) ->
-        let encoded = encode_entry !prev_term term doclist in
+    (* begin a continuation leaf for [term] with the
+       completion of the entry split at the previous
+       leaf's end (possibly empty, possibly spanning
+       pure-completion leaves); the fresh doclist
+       region follows it *)
+    let start_continuation term completion =
+      let len = String.length completion in
+      let rec go off =
+        continuation_term := Some term;
+        let chunk = min body_capacity (len - off) in
+        Buffer.add_substring body completion off chunk;
+        if off + chunk < len then begin
+          restart := 0;
+          flush_leaf ();
+          go (off + chunk)
+        end
+        else restart := 4 + chunk
+      in
+      go 0
+    in
+    let write_entry term doc_entries =
+      let doclist = fts_encode_doclist doc_entries in
+      if String.length doclist <= body_capacity then begin
+        let header = encode_header !prev_term term in
         if
           Buffer.length body > 0
-          && 4 + Buffer.length body + String.length encoded
+          && 4 + Buffer.length body
+             + String.length header
+             + String.length doclist
              + List.length !offsets + 8
              > 4050
         then begin
           flush_leaf ();
-          let encoded = encode_entry None term doclist in
-          first_term := term;
+          note_entry term;
           offsets := [ 4 ];
-          Buffer.add_string body encoded;
+          Buffer.add_string body (encode_header None term);
+          Buffer.add_string body doclist;
           prev_term := Some term
         end
         else begin
-          if Buffer.length body = 0 then
-            first_term :=
-              if !leaves = [] then "" else term;
+          note_entry term;
           offsets :=
             (4 + Buffer.length body) :: !offsets;
-          Buffer.add_string body encoded;
+          Buffer.add_string body header;
+          Buffer.add_string body doclist;
           prev_term := Some term
-        end)
+        end
+      end
+      else begin
+        (* split doclist: start the entry here unless
+           the header alone fills the leaf *)
+        let header = encode_header !prev_term term in
+        if
+          Buffer.length body > 0
+          && Buffer.length body + String.length header
+             >= body_capacity
+        then flush_leaf ();
+        note_entry term;
+        offsets := (4 + Buffer.length body) :: !offsets;
+        Buffer.add_string body
+          (encode_header !prev_term term);
+        prev_term := Some term;
+        let prev_rowid = ref 0L in
+        let rec write_docs = function
+          | [] -> ()
+          | (rowid, tail) :: rest ->
+              let bytes =
+                fts_varint_encode
+                  (Int64.sub rowid !prev_rowid)
+                ^ tail
+              in
+              let remaining =
+                body_capacity - Buffer.length body
+              in
+              (* A split may only fall inside the
+                 position-list content, never between
+                 the rowid delta and its header varint
+                 (or inside either): sqlite's reader
+                 drops the split document then, probed
+                 phase 76 (completion holding the
+                 whole tail).  Its own writer keeps
+                 delta and header on one leaf. *)
+              let min_prefix =
+                String.length bytes - String.length tail
+                +
+                if tail = "" then 0
+                else begin
+                  let i = ref 0 in
+                  while
+                    Char.code tail.[!i] land 0x80 <> 0
+                  do
+                    incr i
+                  done;
+                  !i + 1
+                end
+              in
+              if String.length bytes <= remaining then begin
+                Buffer.add_string body bytes;
+                prev_rowid := rowid;
+                write_docs rest
+              end
+              else if remaining >= min_prefix then begin
+                Buffer.add_substring body bytes 0 remaining;
+                let completion =
+                  String.sub bytes remaining
+                    (String.length bytes - remaining)
+                in
+                flush_leaf ();
+                start_continuation term completion;
+                prev_rowid := 0L;
+                write_docs rest
+              end
+              else begin
+                flush_leaf ();
+                start_continuation term "";
+                prev_rowid := 0L;
+                write_docs ((rowid, tail) :: rest)
+              end
+        in
+        write_docs doc_entries
+      end
+    in
+    List.iter
+      (fun (term, doc_entries) ->
+        write_entry term doc_entries)
       entries;
     flush_leaf ();
     (List.rev !leaves, List.rev !idx_rows)
@@ -8679,24 +8883,22 @@ let fts_create_sql name spec =
 let fts_emit ps add_schema_row name spec docs content_rows =
   let n_columns = List.length spec.wf_columns in
   let leaves, idx_rows = fts_build_segment spec docs in
-  (* A single term's doclist is never split across
-     leaves (phase 66), so a very common term makes
-     one oversized leaf.  The leaf header packs the
-     restart offset and footer offset into 16 bits
-     each, so past 65535 bytes sqlite reads a garbage
-     restart and calls the index malformed (phase 75
-     sample: a 120228-byte leaf).  Refuse by name
-     instead of writing a malformed file; splitting
-     doclists across leaves is not implemented. *)
+  (* Doclists split across leaves (phase 76), so a
+     leaf past the header's 16-bit restart/footer
+     offsets can now only come from a single term
+     name too long for one leaf (sqlite truncates
+     tokens far below this; this writer does not).
+     Refuse by name instead of writing a file sqlite
+     would call malformed (phase 75 sample: a
+     120228-byte leaf). *)
   List.iter
     (fun leaf ->
       if String.length leaf > 65535 then
         bad
           (Printf.sprintf
              "sqlite export fts5 table %s: a term \
-              doclist needs a %d-byte segment leaf, \
-              over the 65535-byte leaf bound (doclist \
-              splitting not implemented)"
+              name needs a %d-byte segment leaf, \
+              over the 65535-byte leaf bound"
              name (String.length leaf)))
     leaves;
   add_schema_row "table" name name 0

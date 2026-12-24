@@ -7118,3 +7118,125 @@ duck_db.ml。
 - sqlite3 CLI 子进程：仍在显式 --db sqlite、
   stray/legacy SQL 读者与 v1/next legacy 源，
   未动。
+
+## 第七十六阶段（2026-12-24，FTS5 doclist 跨叶拆分）
+
+收第七十五阶段残留。亲核拒绝点：导出写者单
+term doclist 不拆叶、叶 >65535 字节点名拒绝；
+导入侧第六十七阶段已能读 restart>=5 的拆分形，
+但 sqlite 自产的另外两形仍被降级——optimize
+后 restart=4（空补全区）报 bad segment leaf
+header、单文档巨型条目的纯补全叶（restart=0、
+footer 在叶尾）报 leaf entries do not start at
+offset 4，本阶段 fixture 修前亲核两表 skipped。
+只合成数据，无 duck 格式变更（DUCKDB7），未动
+duck_db.ml。
+
+### 机制（lib/sqlite_file.ml）
+
+- 导出：doclist 改按文档条目编码（rowid +
+  位置表 tail），doclist 长于一叶 body
+  （4046 字节）时跨叶拆分，镜像 sqlite 形：
+  叶填满至 body 界，条目可在位置表内容内任意
+  字节拆分；下一叶先补全被拆条目、再接同词
+  fresh doclist（首条目绝对 rowid、后接
+  delta），条目恢复处 _idx 用截断分隔词（首
+  条目词的最短大于被拆词的前缀，如 '0u'）。
+  纯续叶无 _idx 行、footer 空；单文档巨型
+  条目跨纯补全叶补全（restart=0、footer 在
+  叶尾），fresh 区为空时叶头 restart 写 0
+  （补全后直接接条目或叶尾，同 sqlite）。
+  detail full/column/none、prefix 索引词同法
+  拆分；长 term 名可独占一叶、doclist 在续叶
+  fresh 区。拆分点绝不落在 rowid delta 与
+  位置表 header 之间或其内部：差分亲核该形
+  （补全区恰为整条 tail）sqlite 读时静默丢
+  被拆文档，sqlite 自产叶亦恒把 delta 与
+  header 放同叶；不够放整条目移续叶。
+- 不写 doclist index 页（sqlite 超过尺寸阈值
+  后为长 doclist 加的 interior 页，_idx pgno
+  奇数标记）：探针删真库该页并改 pgno 偶数
+  后 MATCH/bm25/integrity-check/删除/插入/
+  optimize 全正常，它是寻道优化非正确性
+  必需；本写者 _idx pgno 恒偶数。
+- 导入：contentless 重建接受全部 sqlite 拆分
+  形——restart>=4（含 4 空补全）、restart=0
+  且首条目在 offset 4 之后或无条目（补全区
+  至首条目/footer）。旧写者超大单叶的 32 位
+  footer 读法保留。
+- 仍点名拒绝：单个 term 名本身需 >65535
+  字节叶（sqlite 把 token 截断到远小于此，
+  本写者不截断），拒绝信息改指 term 名。
+
+### 差分读数（Python sqlite3 3.45.1，合成 fixture）
+
+- phase76 fixture 5 张派生 FTS（contentful
+  prefix='2' 30002 文档共词、contentless
+  30000 文档、contentless optimize 后、
+  contentful/contentless 单文档 common×50000）：
+  源/导出 integrity_check ok、FK 空，5 张
+  fts integrity-check 双过；MATCH 25/25 全量
+  rowid+bm25 逐项全同（含 common 30001 行、
+  前缀 co*/uni*、短语、布尔）；fts5vocab
+  instance ft_big 60004 行、ft_cl_big 60000
+  行逐项全同。导出叶最大 4158 字节（长
+  term 手动表 5008），restart 集 {0,4,5} 与
+  纯补全叶 11 张（巨型文档表）同 sqlite 形。
+- 手动规格 5 表导出真 sqlite 全过
+  integrity-check：prefix 共词 30000、
+  detail=none 100000 文档共词、detail=column
+  30000、5000 字符 term 名 2000 文档、巨型
+  单文档；MATCH 计数/rowid 全对。
+- 导出副本增删改：contentful 两表删
+  1/15000/30000、插新词行后 MATCH 计数与
+  新词 rowid 全对，5 表 integrity-check 过，
+  optimize 后再过且计数不变。
+- 往返：导出再导入表集相同、duck 快照逐格
+  相等、导出 schema 再派生得同一 FTS 集；
+  手动导出再导入快照逐格相等。
+- 旧测试随新语义更新：phase75 oversized
+  doclist 由点名拒绝改拆分成功（17 ok 不变）。
+
+### 诚实界
+
+- 单 term 名 >65535 字节叶仍点名拒绝，不
+  镜像 sqlite 的 token 截断。无 doclist
+  index 页：超长 doclist 在 sqlite 侧寻道
+  走顺序扫续叶，正确性差分已钉、性能未测。
+- duck 侧 session_search 分词与 MATCH 语义
+  未动；同序只在导出文件经真 sqlite 查询与
+  导入重建逻辑行时成立。真实 opencode.db
+  未碰，只合成 fixture；不声称 lion 合并
+  门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase76 13/13 ok（拆分表
+  导入无 skip、contentless 伪文本 exact 三形、
+  派生/导出/往返快照、手动五规格、长 term
+  名拒绝）。
+- phase19-75 基线 2145 ok 全过，加 phase76
+  共 2158 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集（OPENCODE_KV_BACKEND=sqlite，
+  同第二十七阶段 10 个清单）10/10。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、geopoly（本机无
+  模块）、doclist index 页性能面；不声称
+  lion 合并门槛满足。defgraph 未抽查
+  （duck_db.ml 未动，git diff 名单核实）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足。原生读者/
+  写者覆盖面同第七十五阶段，另 FTS5 doclist
+  现跨叶拆分导出、导入读全部 sqlite 拆分形，
+  超大共词表不再拒绝。仍缺 geopoly 等虚拟表
+  本体（rtree 已产，geopoly 本机无模块不可
+  差分）、contentless detail column/none 与
+  columnsize=0 重建、真实 opencode.db 本体
+  差分、列级 COLLATE/UNIQUE 原形、MATCH
+  PARTIAL、AST 外表达式函数。
+- sqlite3 CLI 子进程：仍在显式 --db sqlite、
+  stray/legacy SQL 读者与 v1/next legacy 源，
+  未动。

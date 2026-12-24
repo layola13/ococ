@@ -334,18 +334,22 @@ let () =
                     wf_tokenizer = opts 3 None [] } ) ] }
           (manual_duck ()))
        "remove_diacritics 3");
-  check "oversized term doclist leaf refuses named"
+  check "oversized term doclist splits across leaves"
+    (* phase 76: the phase-75 named refusal is gone;
+       the doclist splits across segment leaves *)
     (let d = Duck_db.open_db () in
      die (Duck_db.create_table d "docs" [ "a" ]);
      die
        (Duck_db.import_rows d "docs"
           (List.init 30000 (fun _ ->
                [ Duck_db.Text "common" ])));
-     contains
-       (refusal "bigleaf"
-          { S.no_write_options with
-            wo_fts5 = [ ("docs", base_spec) ] }
-          d)
-       "65535-byte leaf bound");
+     match
+       S.write_sqlite_file_with_options d
+         { S.no_write_options with
+           wo_fts5 = [ ("docs", base_spec) ] }
+         (manual_path "bigleaf.db")
+     with
+     | Ok wr -> wr.S.wr_fts5_tables = 1
+     | Error _ -> false);
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1
