@@ -6696,3 +6696,104 @@ batch100 297,151 不变；DAG 闭包
   逐次 fsync 耐久口径差为已定性不降级项；
   稀疏散布 gap >1MiB 超稀疏与前两探针随机
   读未消（phase51 边界）。
+
+## 第七十二阶段（2026-12-24，instruction_state FK 丢弃修复）
+
+真实运行抓到的 bug：本地 main.exe --db duck
+--standalone run 建新 session 时 stderr 每轮报
+`instruction duck backend: state save dropped:
+FOREIGN KEY constraint failed:
+instruction_state.session_id -> session_v2`，
+instruction_state 行被丢弃。只合成数据，未跑
+模型、未联网、未碰真实 opencode.db；无 duck
+格式变更（DUCKDB7）。
+
+### 根因定层（合成复现亲核）
+
+- 不是 session_v2_exists 漏看：Duck_db 层亲核
+  刚 upsert 未 save 的 overlay 行、save 后 journal
+  重放行，exists 与 fk_session 均看得见
+  （phase42 covering metadata 无此病，同类
+  fk_* 检查同理不漏 overlay/journal）。
+- 是顺序问题：run 的 resolve_target 用
+  Session_store.create 建 session，只进内存缓存；
+  session_v2 行要到首轮 settle 的 persist_session
+  才落盘，而 catalog 组装在每轮模型调用前就经
+  on_catalog_state ->
+  Sqlite_store.instruction_values_save 保存
+  instruction_state，父行尚不存在，FK 检查
+  （phase20）拒写并打印 dropped。instruction_entry
+  （catalog_state_on_change）同病、错误被 ignore
+  吞掉。活路径是 sqlite_store 内联版
+  instruction_state_save_current_row；
+  lib/instruction_store.ml 同形代码仅测试/其他
+  调用方用（头注已更新说明）。
+- sqlite 路径同病且更早存在：foreign_keys=ON
+  同样拒孤儿行，只是 exec 结果被 ignore、静默
+  丢弃；duck 的 stderr 只是把旧 bug 暴露出来。
+  复现测试双后端亲核：未落盘 session 的 state
+  保存双双被丢、落盘后同保存双双落地，duck
+  stderr 与真实运行逐字相同。
+
+### 修法
+
+- 不删 FK 检查、不造孤儿行：Store_wiring 新增
+  ensure_session_row——保存 instruction_entry /
+  instruction_state 前先探 session_v2 行，
+  不存在则 put_session 先落父行（与 settle
+  同一写、只是提前；含已入内存的消息）。
+  instruction_entry_put 改收 session 对象，
+  新增 instruction_values_save/load 的
+  Store_wiring 版，cli 的 catalog_state_for 与
+  runner_config on_catalog_state 改走之。
+  直连 Sqlite_store 的孤儿保存仍被 FK 拒
+  （测试钉死），诚实界不变。
+- 行为变化明记：新 session 的行（及首条用户
+  消息）自首轮 catalog 组装起即落盘，不再等
+  settle；进程在首轮中途被杀会留下一个已建
+  session（此前 settle 前被杀则全无）。已删
+  session 若仍在内存被 catalog 保存触及会
+  复活行——settle 的 persist_session 本就有
+  此行为，只是提前，未新造语义。
+
+### 诚实界 / 未验证
+
+- fork seed 同族残留未修：Session_deep.fork 的
+  child 亦内存新建，instruction_fork_seed /
+  entries_copy 在 child 行落盘前执行、seed 被
+  FK 丢弃（persist_fork/persist_location 是
+  update-only、无行则 no-op）。child 首轮
+  catalog 保存经本阶段 ensure 落地的是当前
+  catalog 基线，fork 的 epoch/initial 保真
+  仍丢；修它要定 child 何时落盘（fork 后
+  不 prompt 是否应出现在 session 列表），
+  属行为决策，未在本阶段擅自定。
+- 未以真实二进制跑 run 复验（不跑模型口径）；
+  证据为合成复现 + 修后同路径断言。bear
+  真实图、断电耐久未验，不声称 lion 合并
+  门槛满足。
+
+### 测试
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase72 21/21 ok：exists
+  overlay/journal 双形、duck/sqlite 未落盘
+  丢弃复现与落盘后落地、Store_wiring 修后
+  entry/state 双后端落地+父行存在+第二轮
+  更新、直连孤儿仍拒。
+- phase19-71 基线 2037 ok 全过，加 phase72
+  共 2058 ok/0 fail（逐个亲跑计数，TMPDIR
+  钉工作区）。显式 sqlite 子集
+  （OPENCODE_KV_BACKEND=sqlite，同第十九
+  阶段清单）10/10。触及面
+  test_instructions/test_run_cmd/
+  test_catalog_bundle 亦过。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足，覆盖面同
+  第七十一阶段，本阶段未动。fork seed
+  同族残留见上。
+- sqlite3 CLI 子进程：仍在显式 --db sqlite、
+  stray/legacy SQL 读者与 v1/next legacy 源，
+  未动。

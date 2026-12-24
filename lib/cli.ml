@@ -4975,7 +4975,7 @@ let catalog_state_for ctx session =
             List.iter
               (fun (key, value) ->
                 ignore
-                  (Store_wiring.instruction_entry_put wired session.id key
+                  (Store_wiring.instruction_entry_put wired session key
                      value))
               delta;
             (* instruction-state commit + message-updater
@@ -5110,16 +5110,19 @@ let runner_config ?session ?tools ?kind ?output_cap ctx =
        | Some (session : Session.t), Some wired ->
            Some
              (ref
-                (Sqlite_store.instruction_values_load
-                   (Store_wiring.db wired) session.id))
+                (Store_wiring.instruction_values_load wired session.id))
        | _ -> None)
     ?on_catalog_state:
       (match (session, ctx.wired) with
        | Some (session : Session.t), Some wired ->
            Some
              (fun values ->
-               Sqlite_store.instruction_values_save
-                 (Store_wiring.db wired) session.id values)
+               (* phase 72: Store_wiring persists a fresh
+                  session's row first, so the instruction_state
+                  FK no longer drops the save *)
+               ignore
+                 (Store_wiring.instruction_values_save wired session
+                    values))
        | _ -> None)
     ?request_kind:kind ?output_cap ~config_entries:ctx.config_entries ()
 

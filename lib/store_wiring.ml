@@ -568,9 +568,37 @@ let instruction_entries store session_id =
   let* () = ensure_open store in
   lift (Sqlite_store.instruction_entries store.db session_id)
 
-let instruction_entry_put store session_id key value =
+(* Phase 72: a fresh session lives only in the in-memory
+   Session_store cache until the first settle persist, but
+   catalog assembly already saves instruction_entry /
+   instruction_state rows whose session_id FK-references
+   session_v2 -- every round dropped the state row with an FK
+   error on duck (and silently on sqlite, foreign_keys=ON +
+   ignored exec result).  Ensure the parent row first: persist
+   the session (the same write settle would do, just earlier)
+   when no session_v2 row exists yet.  An exists-probe error
+   falls through to the save, which reports as before. *)
+let ensure_session_row store (session : Session.t) =
+  match Sqlite_store.exists store.db "session_v2" session.Session.id with
+  | Ok true -> Ok ()
+  | Ok false -> Result.map ignore (put_session store session)
+  | Error _ -> Ok ()
+
+let instruction_entry_put store (session : Session.t) key value =
   let* () = ensure_open store in
-  lift (Sqlite_store.instruction_entry_put store.db session_id key value)
+  let* () = ensure_session_row store session in
+  lift
+    (Sqlite_store.instruction_entry_put store.db session.Session.id key
+       value)
+
+let instruction_values_load store session_id =
+  Sqlite_store.instruction_values_load store.db session_id
+
+let instruction_values_save store (session : Session.t) values =
+  let* () = ensure_open store in
+  let* () = ensure_session_row store session in
+  Sqlite_store.instruction_values_save store.db session.Session.id values;
+  Ok ()
 
 let messages store session_id ?order ?limit ?type_ () =
   let* () = ensure_open store in

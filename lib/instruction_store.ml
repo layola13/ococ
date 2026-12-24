@@ -7,8 +7,13 @@
    a duck instruction_state row now dereferences through duck
    blobs (the phase-12 cross-backend gap is closed; blobs
    written to sqlite before the switch are not migrated and
-   miss on the duck path).  FK to session_v2 ON DELETE CASCADE
-   is not enforced on the duck path; remove_session deletes
+   miss on the duck path).  FK to session_v2 is enforced on
+   insert since phase 20 (fk_session below), so callers must
+   persist the session row first -- the live catalog path does
+   so via Store_wiring.ensure_session_row (phase 72); this
+   module is the row-level dispatch for tests/other callers
+   and cannot ensure the parent from a bare session_id.
+   remove_session deletes
    duck entry/state rows explicitly.  instruction_blob has no
    FK and no session scope (content-addressed, shared), so
    remove_session never deletes blobs, same as sqlite. *)
