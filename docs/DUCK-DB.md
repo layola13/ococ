@@ -11660,3 +11660,91 @@ persist_epoch/write_batch/purge 盲写（stderr 均无
   面、machine_link、project_directory/workspace
   接线点、增量压实、重复强制键双文档语义、
   doclist index 页性能。
+
+## 第一百二十一阶段（2026-12-25，v1_migration 调用方改线）
+
+选题理由：phase120 后 grep lib/ 核 plain 吞错面，边际
+最高是 V1_migration——真实调用方 cli_wire
+run_v1_migration（启动路径）/v1_status_json，classified
+双子早已备好但调用方从未改线：read_state 把损坏 kv 段
+里的 completed 状态静默读成 None，status 误报
+Required，启动 run 随之在活数据上重跑整个迁移
+（event_delete_all 清事件、write_state 盲插重复状态
+行、session/message 重抄），且游标状态写不落地、
+session 循环永不推进（死循环盲写）；session/message
+insert-ignore 探针把损坏段读成不存在、盲写覆盖已有
+行。session_search 只读静默、machine_link 边际次之，
+session_message/session_part/session_asset 内联面更
+大须分族。只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+completed 状态 + 200 行 kv filler 的 duck 文件翻转
+kvval00042 一字节后：status 静默 Ok Required、
+write_state 盲写 Ok（stderr 均无声），run 重跑迁移
+不终止（90 秒超时杀掉，临时目录持续增长）；200 行
+session_v2 翻转 sestitle00042 后 exists/insert-ignore
+静默误报/盲写，200 行 session_message 翻转
+msgval00042 后 insert-ignore 盲写。修前新测试干净段
+3/3、损坏五处全红、run 死循环未达终局。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/v1_migration.ml 全部 duck 调用改 classified 双
+  子：read_state（kv_get）、write_state（kv_set）、
+  duck_session_exists、duck_session_insert_ignore
+  （exists 探针 + upsert）、duck_message_insert_ignore
+  （get 探针 + insert）、event clear、copied session
+  读、delete session messages、transformed message
+  insert、session update（get + upsert），无一处再走
+  plain 面。with_duck/duck_read 改收 classified
+  result 并带 label。
+- 形状不变：result 型 API 损坏读/写回 Error
+  (Sqlite_error 分类消息) 逐字不变并 stderr 报分类
+  失败（v1_migration duck backend: <label> failed:
+  ...），写拒绝零写、不再重跑迁移/盲插重复行；
+  caller-shape 拒绝（Other_error，含 Failed to copy
+  V1 session 逐字）保留历史静默 Error；broken 后端
+  历史消息不变。sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 V1_migration 一族调用方；session_search/
+  machine_link 的 plain 调用、session_message/
+  session_part/session_asset 内联面、project_
+  directory/workspace 接线点（无 OCaml 调用方）仍走
+  旧面，须逐族改线才消除。
+- 写拒绝后须修复损坏重试；keyed 读只查所涉 chunk：
+  损坏 chunk 之外的行写入仍可成功（journal 追加），
+  同既有 classified 双子口径。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase121 10/10 ok（干净 duck status
+  Required→run Completed→status Completed→rerun
+  no-op；损坏 kv status/write_state/run 均 Error 且
+  stderr 报失败、零写；损坏 session_v2 exists/
+  insert-ignore 与 session_message insert-ignore 拒
+  绝零写；显式 sqlite run/status Completed）。修前
+  同 fixture 干净 3/3、损坏五处全红、run 死循环
+  90 秒超时（见复现）。
+- phase19–120 基线 3012 逐个亲跑全过（phase77 本轮
+  序列内 18/18）；加 phase121 共 3022。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，第十九阶
+  段清单）；test_v1mig 显式 sqlite 过（默认 duck 下
+  其 sqlite 形状断言红，属既有 sqlite 专属假设）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百二十阶段清单不变；本阶段只改
+  v1_migration 调用方改线，无格式与覆盖面变化。候
+  选尾巴余：session_search/machine_link 的 plain 调
+  用、session_message/session_part/session_asset 内
+  联面、project_directory/workspace 接线点、增量压
+  实、重复强制键双文档语义、doclist index 页性能。

@@ -1525,8 +1525,25 @@ let query_one db columns rest = Sqlite_store.query_one db columns rest
 
 let duck_enabled () = Duck_backend.enabled ()
 
-let with_duck (db : Sqlite_store.t)
-    (f : Duck_db.db -> ('a, string) result) :
+(* Phase 121: classified twins throughout V1_migration.
+   The plain forms swallow a corrupt segment as absent:
+   read_state read the completed state as None, so a startup
+   run re-executed the whole migration over live data (event
+   clear, duplicate state row, session loop never advancing
+   because the cursor write never landed), and the
+   insert-ignore probes blind-wrote over existing
+   session/message rows.  Storage failures now return Error
+   (Sqlite_error classified message, verbatim) plus a stderr
+   classified-failure line and writes refuse with zero
+   writes; caller-shape refusals (Other_error) keep the
+   historical silent Error with the message verbatim. *)
+let report_failure label (e : Duck_db.classified_error) =
+  if e.Duck_db.kind <> Duck_db.Other_error then
+    Printf.eprintf "v1_migration duck backend: %s failed: %s\n%!"
+      label e.Duck_db.message
+
+let with_duck label (db : Sqlite_store.t)
+    (f : Duck_db.db -> ('a, Duck_db.classified_error) result) :
     ('a, Sqlite_store.error) result =
   Duck_backend.with_duck "v1_migration" db.Sqlite_store.path
     db.Sqlite_store.duck_token (fun state ->
@@ -1537,15 +1554,23 @@ let with_duck (db : Sqlite_store.t)
         | Ok value ->
             Duck_backend.persist "v1_migration" state;
             Ok value
-        | Error msg -> Result.Error (Sqlite_store.Sqlite_error msg))
+        | Error e ->
+            report_failure label e;
+            Result.Error (Sqlite_store.Sqlite_error e.Duck_db.message))
 
-let duck_read (db : Sqlite_store.t) (f : Duck_db.db -> 'a) :
+let duck_read label (db : Sqlite_store.t)
+    (f : Duck_db.db -> ('a, Duck_db.classified_error) result) :
     ('a, Sqlite_store.error) result =
   Duck_backend.with_duck "v1_migration" db.Sqlite_store.path
     db.Sqlite_store.duck_token (fun state ->
       if state.Duck_backend.broken <> None then
         Result.Error (Sqlite_store.Sqlite_error "v1_migration duck backend broken")
-      else Ok (f state.Duck_backend.duck))
+      else
+        match f state.Duck_backend.duck with
+        | Ok value -> Ok value
+        | Error e ->
+            report_failure label e;
+            Result.Error (Sqlite_store.Sqlite_error e.Duck_db.message))
 
 (* One session_v2 duck row (37 cells, Duck_db.session_v2_columns
    order) from a name -> text-option association, as read from a
@@ -1578,23 +1603,33 @@ let session_v2_cells values =
     Duck_db.session_v2_columns
 
 let duck_session_exists db session_id =
-  duck_read db (fun duck -> Duck_db.session_v2_exists duck session_id)
+  duck_read "session exists" db (fun duck ->
+      Duck_db.session_v2_exists_classified duck session_id)
 
 (* Insert-or-ignore one session_v2 row; true when this call
    inserted it. *)
 let duck_session_insert_ignore db values =
-  with_duck db (fun duck ->
+  with_duck "session insert-ignore" db (fun duck ->
+      let insert () =
+        Result.map
+          (fun () -> true)
+          (Duck_db.session_v2_upsert_classified duck
+             (session_v2_cells values))
+      in
       match List.assoc_opt "id" values with
-      | Some (Some id) when Duck_db.session_v2_exists duck id -> Ok false
-      | _ ->
-          Result.map
-            (fun () -> true)
-            (Duck_db.session_v2_upsert duck (session_v2_cells values)))
+      | Some (Some id) ->
+          Result.bind
+            (Duck_db.session_v2_exists_classified duck id)
+            (fun present -> if present then Ok false else insert ())
+      | _ -> insert ())
 
 let duck_message_insert_ignore db (row : Duck_db.session_message_row) =
-  with_duck db (fun duck ->
-      if Duck_db.session_message_get duck row.sm_id <> None then Ok ()
-      else Duck_db.session_message_insert duck row)
+  with_duck "message insert-ignore" db (fun duck ->
+      Result.bind
+        (Duck_db.session_message_get_classified duck row.sm_id)
+        (fun existing ->
+          if existing <> None then Ok ()
+          else Duck_db.session_message_insert_classified duck row))
 
 let table_exists db name =
   let* row =
@@ -1625,7 +1660,8 @@ let read_state db =
        sqlite source by an earlier sqlite-path run was carried
        over by the phase 19 stock import when it applied *)
     let* text =
-      duck_read db (fun duck -> Duck_db.kv_get duck migration_state_key)
+      duck_read "read state" db (fun duck ->
+          Duck_db.kv_get_classified duck migration_state_key)
     in
     match text with
     | Some text -> (
@@ -1658,9 +1694,9 @@ let write_state db ~now state =
            @ opt_field "cursor" (fun s -> Json.String s) cursor)
   in
   if duck_enabled () then
-    with_duck db (fun duck ->
-        Duck_db.kv_set duck ~now_ms:(Int64.of_int now) migration_state_key
-          (Json.to_string value))
+    with_duck "write state" db (fun duck ->
+        Duck_db.kv_set_classified duck ~now_ms:(Int64.of_int now)
+          migration_state_key (Json.to_string value))
   else
     exec db
       (Printf.sprintf
@@ -2204,7 +2240,8 @@ let run db options =
           (* clear duck events, then record the cursor; a crash
              between the two just clears again on rerun *)
           let* _ =
-            with_duck db (fun duck -> Duck_db.event_delete_all duck)
+            with_duck "clear events" db (fun duck ->
+                Duck_db.event_delete_all_classified duck)
           in
           write_state db ~now (Sessions None)
         else
@@ -2467,10 +2504,11 @@ let run db options =
               in
               let* copied =
                 if duck_enabled () then
-                  duck_read db (fun duck ->
-                      match Duck_db.session_v2_get duck id with
-                      | None -> None
-                      | Some cells ->
+                  duck_read "copied session" db (fun duck ->
+                      Result.map
+                        (function
+                          | None -> None
+                          | Some cells ->
                           let cell name =
                             let rec find i = function
                               | [] -> None
@@ -2484,12 +2522,13 @@ let run db options =
                             in
                             find 0 Duck_db.session_v2_columns
                           in
-                          Some
-                            [
-                              cell "agent";
-                              cell "model";
-                              cell "time_updated";
-                            ])
+                              Some
+                                [
+                                  cell "agent";
+                                  cell "model";
+                                  cell "time_updated";
+                                ])
+                        (Duck_db.session_v2_get_classified duck id))
                 else
                   query_one db
                     [ "agent"; "model"; "time_updated" ]
@@ -2677,9 +2716,11 @@ let run db options =
                     let* () =
                       if duck_enabled () then
                         let* _ =
-                          with_duck db (fun duck ->
-                              Duck_db.session_message_delete_session duck
-                                id)
+                          with_duck "delete session messages" db
+                            (fun duck ->
+                              Duck_db
+                              .session_message_delete_session_classified
+                                duck id)
                         in
                         Ok ()
                       else
@@ -2692,8 +2733,9 @@ let run db options =
                         (fun acc (message : projected) ->
                           let* () = acc in
                           if duck_enabled () then
-                            with_duck db (fun duck ->
-                                Duck_db.session_message_insert duck
+                            with_duck "insert message" db (fun duck ->
+                                Duck_db.session_message_insert_classified
+                                  duck
                                   {
                                     Duck_db.sm_id = message.id;
                                     sm_session_id = message.session_id;
@@ -2725,12 +2767,18 @@ let run db options =
                     let update = transformed.session in
                     let* () =
                       if duck_enabled () then
-                        with_duck db (fun duck ->
-                            match Duck_db.session_v2_get duck id with
-                            | None ->
-                                Error
-                                  ("Failed to copy V1 session " ^ id)
-                            | Some cells ->
+                        with_duck "update session" db (fun duck ->
+                            Result.bind
+                              (Duck_db.session_v2_get_classified duck
+                                 id)
+                              (function
+                                | None ->
+                                    Error
+                                      (Duck_db.classified
+                                         Duck_db.Other_error
+                                         ("Failed to copy V1 session "
+                                          ^ id))
+                                | Some cells ->
                                 let sets =
                                   [
                                     ( "agent",
@@ -2782,7 +2830,8 @@ let run db options =
                                       | None -> List.nth cells i)
                                     Duck_db.session_v2_columns
                                 in
-                                Duck_db.session_v2_upsert duck cells)
+                                Duck_db.session_v2_upsert_classified
+                                  duck cells))
                       else
                         exec db
                           (Printf.sprintf
