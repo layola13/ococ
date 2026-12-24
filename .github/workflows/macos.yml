@@ -9,15 +9,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # ref '' = the triggering commit (full build);
+          # lite legs check out the lite-split-<tier>M branch
+          # tree instead (kept merged up to main), so the lite
+          # source cuts are what actually gets built.  lite ''
+          # = full; compact = OCC_LITE_COMPACT; idle_max is the
+          # idle-RSS sanity bound in MiB (tier * 1.3), '' =
+          # print only.
           - os: macos-15
             artifact: special-opencode-fast-darwin-arm64
             nopie: ''
+            ref: ''
+            lite: ''
+            compact: ''
+            idle_max: ''
           - os: ubuntu-24.04-arm
             artifact: special-opencode-fast-linux-arm64
             nopie: ''
+            ref: ''
+            lite: ''
+            compact: ''
+            idle_max: ''
           - os: ubuntu-22.04
             artifact: special-opencode-fast-linux-x64
             nopie: ''
+            ref: ''
+            lite: ''
+            compact: ''
+            idle_max: ''
           # Extra linux-x64 no-pie variant (never replaces the
           # PIE default): -no-pie drops .rela.dyn and keeps .data
           # pages clean, TUI idle ~13MiB vs ~21MiB PIE, at the
@@ -25,9 +44,76 @@ jobs:
           - os: ubuntu-22.04
             artifact: special-opencode-fast-linux-x64-nopie
             nopie: '1'
+            ref: ''
+            lite: ''
+            compact: ''
+            idle_max: ''
+          # Lite tiers (user: all 5 platforms lite16/10).
+          # Linux lite links -no-pie (EXEC asserted in Stage):
+          # the relocation-dirtied .data is most of the idle
+          # gap.  macOS lite cannot: bin/link_flags.ml emits
+          # -ccopt -no-pie, which ld64 spells -no_pie and
+          # rejects, and that file lives in the lite tree, so
+          # a main-side fix would not apply to this checkout.
+          # macOS lite therefore keeps PIE + OCC_DEAD_STRIP
+          # and its idle number is print-only (no tier bound)
+          # until measured on a real runner.
+          - os: ubuntu-22.04
+            artifact: special-opencode-fast-linux-x64-lite16m
+            nopie: '1'
+            ref: lite-split-16M
+            lite: '16'
+            compact: '1'
+            idle_max: '20.8'
+          - os: ubuntu-22.04
+            artifact: special-opencode-fast-linux-x64-lite10m
+            nopie: '1'
+            ref: lite-split-10M
+            lite: '10'
+            compact: '1'
+            idle_max: '13.0'
+          - os: ubuntu-24.04-arm
+            artifact: special-opencode-fast-linux-arm64-lite16m
+            nopie: '1'
+            ref: lite-split-16M
+            lite: '16'
+            compact: '1'
+            idle_max: '20.8'
+          - os: ubuntu-24.04-arm
+            artifact: special-opencode-fast-linux-arm64-lite10m
+            nopie: '1'
+            ref: lite-split-10M
+            lite: '10'
+            compact: '1'
+            idle_max: '13.0'
+          - os: macos-15
+            artifact: special-opencode-fast-darwin-arm64-lite16m
+            nopie: ''
+            ref: lite-split-16M
+            lite: '16'
+            compact: '1'
+            idle_max: ''
+          - os: macos-15
+            artifact: special-opencode-fast-darwin-arm64-lite10m
+            nopie: ''
+            ref: lite-split-10M
+            lite: '10'
+            compact: '1'
+            idle_max: ''
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref || github.sha }}
+      # bench/lite_idle.py lives on main; a lite checkout
+      # replaces the whole tree, so fetch just that script
+      # from the triggering commit into ci-tools/.
+      - uses: actions/checkout@v4
+        if: matrix.lite != ''
+        with:
+          ref: ${{ github.sha }}
+          path: ci-tools
+          sparse-checkout: bench
       - name: Linux gate dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y sqlite3 zstd
@@ -48,6 +134,11 @@ jobs:
           OCC_NO_EXPORT_DYNAMIC: ${{ runner.os == 'Linux' && '1' || '' }}
           OCC_NO_PIE: ${{ matrix.nopie }}
           OCC_DEAD_STRIP: ${{ runner.os == 'macOS' && '1' || '' }}
+          # Lite codegen: -compact (no large-function
+          # inlining) shrinks .text; read by the lite trees'
+          # ocamlopt_flags (release/build.sh defaults it on
+          # there too), empty on full legs.
+          OCC_LITE_COMPACT: ${{ matrix.compact }}
         run: opam exec -- dune build --profile release bin/main.exe sqrequest/sqrequest.exe test/test_platform.exe test/test_spawn.exe test/test_win_tui.exe test/test_sqfind.exe
       - run: ./_build/default/bin/main.exe --version
       - run: ./_build/default/bin/main.exe --help
@@ -61,11 +152,21 @@ jobs:
       - name: Stage
         env:
           OCC_NO_PIE: ${{ matrix.nopie }}
+          LITE: ${{ matrix.lite }}
         run: |
           mkdir -p stage
           cp _build/default/bin/main.exe stage/opencode-fast
           cp _build/default/sqrequest/sqrequest.exe stage/sqrequest
           cp docs/PLATFORM.md stage/README-PLATFORM.md
+          # Lite trees externalize the bundled catalog: it
+          # must sit beside the binary as catalog.bin
+          # (catalog_external.ml; release/build.sh stages it
+          # the same way).  Missing file = broken lite build,
+          # fail here rather than ship a catalog-less binary.
+          if [ -n "$LITE" ]; then
+            cp catalog/catalog.bin stage/catalog.bin
+            ls -la stage/catalog.bin
+          fi
           chmod u+w stage/opencode-fast stage/sqrequest
           if [ "$(uname -s)" = "Darwin" ]; then
             strip -x -S stage/opencode-fast stage/sqrequest
@@ -99,8 +200,34 @@ jobs:
       # Same real-test gate as Windows: serve-stdio, mock hi,
       # shell tool round, PTY TUI render + input-echo + hi reply,
       # free-model hi. No artifact if this fails.
+      # Lite legs gate with OPENCODE_LITE_LINE_HOME=0: the
+      # lite10 default entry is a cooked-mode line prompt (no
+      # ESC sequences, no focus-mode 1004), so the gate's TUI
+      # screen assertions cannot pass against it by design.
+      # The default entry is still exercised right after by
+      # the idle step, which runs with the default env and
+      # fails if the binary dies or prints nothing.
       - name: Real-test gate
+        env:
+          OPENCODE_LITE_LINE_HOME: ${{ matrix.lite != '' && '0' || '' }}
         run: python3 bench/windows_gate.py stage/opencode-fast
+      # Idle RSS of the shipped shape (staged, stripped,
+      # catalog.bin beside it, default entry point): fresh
+      # HOME, pty 160x45, 15s settle, 3 runs median/max.
+      # Linux lite fails above tier*1.3 MiB (sanity bound,
+      # not the tier itself); macOS lite is print-only
+      # (PIE kept, see matrix note) until a runner number
+      # exists to bound against.
+      - name: Lite idle RSS
+        if: matrix.lite != ''
+        env:
+          IDLE_MAX: ${{ matrix.idle_max }}
+        run: |
+          if [ -n "$IDLE_MAX" ]; then
+            python3 ci-tools/bench/lite_idle.py stage/opencode-fast --tier ${{ matrix.lite }} --max-mib "$IDLE_MAX"
+          else
+            python3 ci-tools/bench/lite_idle.py stage/opencode-fast --tier ${{ matrix.lite }}
+          fi
       - name: Package
         run: |
           tar -cf - -C stage . | gzip -9 > ${{ matrix.artifact }}.tar.gz
