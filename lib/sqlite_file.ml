@@ -2317,7 +2317,8 @@ let external_shadow_suffixes =
    header is a 'delete' command entry for that term
    and document, no position bytes).  Position bytes
    are varints: 1 switches column (next varint is the
-   column delta), otherwise position delta + 2.
+   absolute column index, phase 79), otherwise
+   position delta + 2.
    Events apply in (segid, pgno) order; a delete
    event removes the term's postings in the document.
    With contentless_delete the _docsize origin column
@@ -2611,9 +2612,10 @@ let reconstruct_contentless img ti decl_columns options
                           while !pos < pos_stop do
                             let v = read () in
                             if v = 1L then begin
-                              let delta = read () in
-                              col :=
-                                !col + Int64.to_int delta;
+                              (* absolute column index,
+                                 not a delta (phase 79) *)
+                              let column = read () in
+                              col := Int64.to_int column;
                               if
                                 !col < 0
                                 || !col >= n_columns
@@ -4506,6 +4508,19 @@ let affinity_of_decl = function
       else if has "REAL" || has "FLOA" || has "DOUB" then
         Aff_real
       else Aff_numeric
+
+(* Case-insensitive association, sqlite identifier
+   sense: an FTS5 declaration may name its columns
+   (or its content table) in a different case than
+   the content table declares them (TITLE over
+   Title), and affinity lookup must still find the
+   declared type (phase 79). *)
+let assoc_ci key pairs =
+  List.find_map
+    (fun (k, v) ->
+      if lowercase k = lowercase key then Some v
+      else None)
+    pairs
 
 (* A declared type must be a plain type name: words of
    [A-Za-z_][A-Za-z0-9_]* separated by spaces, with an
@@ -8291,9 +8306,23 @@ let fts_tokenize spec text =
    order (an imported table's original rowid gaps
    are not retained in duck), external rows take
    the content_rowid column (or 1..N).  External
-   documents tokenize the duck cells as stored;
-   the export writer's column-affinity conversion
-   is not mirrored here. *)
+   documents tokenize the post-affinity stored
+   values when the caller passes [?column_types]
+   (the derived [wo_column_types] shape, phase
+   79), mirroring the export writer and sqlite's
+   rebuild: a duck cell holding a pre-affinity
+   value (Text '00123' in an INTEGER column, Int
+   7 or imported Text '2' in a REAL column)
+   matches as the stored value (123, 7.0, 2.0)
+   does.  Table and column lookup in
+   [column_types] is case-insensitive, as an FTS5
+   declaration may spell TITLE over a content
+   column Title.  Without [column_types] external
+   documents tokenize the duck cells as stored.
+   A non-integer content_rowid cell refuses by
+   name even under an INTEGER declared type
+   (sqlite coerces '7' to 7 and 'x' to 0; the
+   export writer refuses the same way). *)
 type fts_match_hit = { fm_rowid : int64; fm_bm25 : float }
 
 type fts_match_leaf_kind =
@@ -8318,7 +8347,8 @@ type fts_match_expr =
 
 exception Fts_match_error of string
 
-let fts_match_query db name spec ?weights query =
+let fts_match_query db name spec ?weights
+    ?(column_types = []) query =
   let error fmt =
     Printf.ksprintf
       (fun message -> raise (Fts_match_error message))
@@ -8343,10 +8373,10 @@ let fts_match_query db name spec ?weights query =
       | Ok rows -> rows
       | Error msg -> error "%s" msg
     in
-    let tokenize_value unindexed cell =
+    let tokenize_value unindexed value =
       if unindexed then []
       else if spec.wf_pretokenized then
-        match value_of_cell (ref 0) cell with
+        match value with
         | WNull -> []
         | WInt i -> [ Int64.to_string i ]
         | WFloat f -> [ sqlite_float_text f ]
@@ -8355,7 +8385,7 @@ let fts_match_query db name spec ?weights query =
               (fun token -> token <> "")
               (String.split_on_char ' ' s)
       else
-        match value_of_cell (ref 0) cell with
+        match value with
         | WNull -> []
         | WInt i -> fts_tokenize spec (Int64.to_string i)
         | WFloat f -> fts_tokenize spec (sqlite_float_text f)
@@ -8374,7 +8404,8 @@ let fts_match_query db name spec ?weights query =
               ( Int64.of_int (i + 1),
                 List.map2
                   (fun (_, unindexed) cell ->
-                    tokenize_value unindexed cell)
+                    tokenize_value unindexed
+                      (value_of_cell (ref 0) cell))
                   spec.wf_columns cells ))
             (rows_of name)
       | Wfts_external (content_table, rowid_column) ->
@@ -8396,6 +8427,16 @@ let fts_match_query db name spec ?weights query =
             in
             go 0 content_columns
           in
+          (* declared types of the content table, for
+             the affinity mirror (phase 79); lookup is
+             case-insensitive on table and column, as
+             the FTS declaration may spell them in a
+             different case than the content table *)
+          let decls =
+            Option.value
+              (assoc_ci content_table column_types)
+              ~default:[]
+          in
           let docs =
             List.mapi
               (fun i cells ->
@@ -8416,8 +8457,20 @@ let fts_match_query db name spec ?weights query =
                 ( rowid,
                   List.map
                     (fun (cname, unindexed) ->
-                      tokenize_value unindexed
-                        (List.nth cells (col_index cname)))
+                      let cell =
+                        List.nth cells (col_index cname)
+                      in
+                      (* tokenize the stored value, as
+                         sqlite's rebuild and the export
+                         writer do: column affinity
+                         first *)
+                      let stored, _converted =
+                        apply_affinity
+                          (affinity_of_decl
+                             (assoc_ci cname decls))
+                          (value_of_cell (ref 0) cell)
+                      in
+                      tokenize_value unindexed stored)
                     spec.wf_columns ))
               (rows_of content_table)
           in
@@ -9138,9 +9191,16 @@ let fts_doclist_entries detail postings =
                 if col <> !cur_col then begin
                   Buffer.add_string content
                     (fts_varint_encode 1L);
+                  (* the column varint is the absolute
+                     column index, not a delta (phase
+                     79: with two columns delta and
+                     absolute coincide, so earlier
+                     fixtures never exposed this; a
+                     term in columns 1 and 8 exported
+                     as columns 1 and 7) *)
                   Buffer.add_string content
                     (fts_varint_encode
-                       (Int64.of_int (col - !cur_col)));
+                       (Int64.of_int col));
                   cur_col := col;
                   prev_pos := 0
                 end;
@@ -11261,9 +11321,16 @@ let write_sqlite_file_with_options db options path =
               in
               go 0 content_columns
             in
+            (* case-insensitive lookup (phase 79): the
+               FTS declaration may spell the content
+               table or its columns in a different case
+               than wo_column_types declares them, and
+               an exact miss would export an index
+               tokenized pre-affinity against a content
+               table stored post-affinity *)
             let decls =
               Option.value
-                (List.assoc_opt content_table
+                (assoc_ci content_table
                    options.wo_column_types)
                 ~default:[]
             in
@@ -11300,7 +11367,7 @@ let write_sqlite_file_with_options db options path =
                         let stored, _converted =
                           apply_affinity
                             (affinity_of_decl
-                               (List.assoc_opt cname decls))
+                               (assoc_ci cname decls))
                             (value_of_cell (ref 0) cell)
                         in
                         tokenize_value unindexed stored)

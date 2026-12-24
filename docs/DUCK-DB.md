@@ -7456,3 +7456,132 @@ duck_db.ml 与 session_search 本体（其规格本就
 - sqlite3 CLI 子进程：仍在显式 --db sqlite、
   stray/legacy SQL 读者与 v1/next legacy 源，
   未动。
+
+## 第七十九阶段（2026-12-24，external FTS5 列亲和镜像 + doclist 列号修正）
+
+选题 D（external-content FTS5 列亲和镜像）：
+第七十八阶段诚实界明记 duck 内 MATCH 对
+external 文档按 duck 单元格原样分词、导出
+写者的列亲和转换未镜像，是现成可差分残留；
+候选 C（geopoly）本机无模块不可差分，A
+（压实）第七十七阶段刚做，B（contentless
+detail/columnsize 界固化）边际低于 D 的真
+不一致。合成 fixture：11 列内容表一列一
+亲和（INTEGER/REAL/TEXT/NUMERIC/BLOB/无
+类型/VARCHAR/DECIMAL/DOUBLE PRECISION/
+POINT（INT 子串故 INTEGER 亲和）/BOOLEAN
+（NUMERIC））6 行预亲和值（'00123'、'1e3'、
+'+42'、' 42 '、'1.50'、'0x10'、'-0.0' 等），
+external ft + 大小写变体声明 ft_case
+（TITLE/BODY over Title INTEGER/Body REAL）
++ 五列 contentless ft_cl5。修前读数：导入
+duck MATCH 34 查询 8 条与 sqlite 不同序
+（REAL 值以 Text '2' 导入、词流缺 0），手工
+预亲和 cell 18 条不同序，ft_case 红；导出
+文件 ft_case `"2 0"` 空（fixture [1]）——
+导出写者按 FTS 声明列名精确查声明类型，
+TITLE 查不到 Title 的 INTEGER、BODY 查不
+到 REAL，索引与内容表不一致（FTS5
+integrity-check 不抓此不一致，MATCH 差分
+才暴露）。十一列 fixture 还暴露第三件：
+detail=full doclist 列标记后的 varint 是
+绝对列号、不是增量（sqlite 段字节亲核：
+词 0 在列 1/8 编码 1,1 与 1,8；我们写
+1,1 与 1,7，sqlite 读作列 1/7），导出编码
+与 contentless 导入解码同病；两列时增量
+与绝对相等，故此前 fixture 全未暴露，导出
+ft 修前仅 22/34 查询与 fixture 同。只合成
+数据，无 duck 格式变更（DUCKDB7），未动
+duck_db.ml。
+
+### 机制（lib/sqlite_file.ml）
+
+- `Sqlite_file.fts_match_query` 新增可选
+  `?column_types`（派生 `wo_column_types`
+  同形）：external 文档先过
+  `apply_affinity (affinity_of_decl decl)`
+  再分词，镜像导出写者与 sqlite rebuild；
+  表名/列名查表大小写不敏感（新
+  `assoc_ci`）。不传则保持原样分词旧界，
+  调用方须传派生类型（同导出调用方）。
+- 导出写者 external decls 查表改
+  `assoc_ci`（表+列），大小写变体声明不再
+  漏亲和。
+- detail=full doclist 列标记后写绝对列号
+  （`fts_doclist_entries`），contentless
+  重建解码按绝对列号读；detail=column 的
+  col+2 本就是绝对、未动。
+
+### 差分读数（Python sqlite3 3.45.1，合成 fixture）
+
+- duck MATCH（导入路径与手工预亲和路径
+  各 34 查询）均 34/34 与 sqlite 同序，
+  bm25 逐项差最大 2.2e-16。导出文件 ft
+  34/34 与 fixture 逐字同（rowid+bm25）、
+  ft_case 5/5、ft_cl5 8/8；两文件
+  integrity_check ok、三表 FTS5
+  integrity-check 均过，内容表 typeof
+  逐列同。
+
+### 诚实界
+
+- 不传 `column_types` 时 external 文档仍
+  按 cell 原样分词（'00123' 命中、'123'
+  不中），测试固化此界；传派生类型才与
+  sqlite 同序。
+- content_rowid 非整数 cell 在 MATCH 与
+  导出仍点名拒绝（sqlite 会强制转换
+  '7'→7、'x'→0，亲核），亲和镜像只覆盖
+  索引列、不覆盖 rowid 列。
+- TEXT 亲和下 Float cell 不转文本是
+  第五十五阶段既有 apply_affinity 形态，
+  分词同为 sqlite_float_text、无词流差。
+  真实 opencode.db 未碰，只合成 fixture；
+  不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase79 12/12 ok（导入/
+  手工双路径 34 查询 sqlite 序、大小写
+  变体 MATCH+导出再导入、五列
+  contentless 重建列位、无 column_types
+  旧界、content_rowid 双侧拒绝）。
+- phase19-78 基线 2205 + phase79 共
+  2217：逐个亲跑序列内 2216/2217，唯一
+  红是 phase77 计时断言（worst bulk save
+  0.148s vs 压实 0.119s，负载抖动；
+  duck_db.ml 未动），单独复跑 18/18
+  （worst 0.028–0.039s）。显式 sqlite
+  子集 10/10。
+- defgraph 无回归：bench79（duck_db.ml
+  副本与 lib 逐字同），large/DAG 自
+  phase77 复制 109,996,075B/3,198,824B
+  逐字不变（复测后 cmp 再核）；key1000
+  中位（6 轮首轮不计）meta 0.0075、
+  全行批量 0.0147、全行单查 0.0144s
+  （phase77 0.0078/0.0140/0.0141，同
+  量级，校验和 3,060,878/297,151 不变）；
+  DAG 闭包 full 冷约 0.0007–0.0010/热约
+  0.00020、meta 冷约 0.0006/热约
+  0.00016s，n=136/sum=4,003,320 不变。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、geopoly（本机无
+  模块）；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足。原生
+  读者/写者覆盖面同第七十八阶段，另
+  external MATCH 现按派生声明类型做亲和
+  镜像、doclist 列号绝对编码修正（十一
+  列/五列差分全同）。仍缺 geopoly 等
+  虚拟表本体（rtree 已产，geopoly 本机
+  无模块不可差分）、contentless detail
+  column/none 与 columnsize=0 重建、真实
+  opencode.db 本体差分、列级
+  COLLATE/UNIQUE 原形、MATCH PARTIAL、
+  AST 外表达式函数。
+- sqlite3 CLI 子进程：仍在显式 --db
+  sqlite、stray/legacy SQL 读者与
+  v1/next legacy 源，未动。
