@@ -39,7 +39,9 @@
 // key decode, TUI83 altwire alt/meta ESC
 // prefix decode, TUI84 ctrlshiftwire
 // ctrl+shift select/delete-line, TUI85
-// acmovewire ctrl+p/n autocomplete move).
+// acmovewire ctrl+p/n autocomplete move,
+             // TUI86 visualwire visual-row home/end +
+             // shift+up/down select).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -288,7 +290,31 @@ fn main() -> i64 {
     // recall); paste state stays literal;
     // line mode never paints. Shift-tab
     // agent.cycle / ac reverse move stays
-    // unwired, disclosed.
+    // unwired, disclosed. Visualwire
+    // (TUI86): hw.visual = 1 below -- the hw
+    // layer intercepts meta a/e (alt ESC form
+    // and kitty CSI-u, ESC A/E shift select
+    // variants (kitty meta+shift shift bit
+    // dropped by the decoder, disclosed), ctrl
+    // alongside still ctrl first, lib
+    // tui_app.ml Visual_line_home/end +
+    // Select_visual_line_home/end) moving to
+    // the visual row start/stop at hw.width
+    // (terminal cols, same basis as
+    // th_hw_sync_rows, not the lib textarea
+    // inner width, disclosed), and
+    // shift+up/down (shift bit only, legacy
+    // ESC[1;2A/B and kitty arrow forms, lib
+    // Select_up/Select_down) extending the
+    // selection by th_visual_move with
+    // visual_goal as goal_col, never touching
+    // the ac selection or history; plain
+    // up/down and the other alt keys
+    // unchanged; paste state stays literal;
+    // line mode never paints. Goal_col clear
+    // timing is approximated (key/plain paths
+    // clear it, mouse/sel/drive-consumed do
+    // not), disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -308,6 +334,7 @@ fn main() -> i64 {
     hw.ke.alt = 1;
     hw.ke.ctrlshift = 1;
     hw.acmove = 1;
+    hw.visual = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);

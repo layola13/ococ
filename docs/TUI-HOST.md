@@ -3611,3 +3611,163 @@ prior segments plus acmovewire (TH_SEGMENT) and
 concatenates in oracle order. Pty --script
 acmovewire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Visualwire wiring landed (TUI86, parent
+ceafcc3bd765 TUI85 acmovewire, cumulative
+620): segment visualwire, tui_bin + tui_host
+orchestration only, no lib module re-ported, no
+new extern, payload/root untouched. Delta: the
+pure core th_visual_row / th_visual_move /
+th_offset_at_visual_col already existed (lib
+tui_input.ml visual_row / Select_up /
+Select_down over tui_util wrap_rows) but the
+bin hw path never used it: meta a/e and the
+meta+shift select variants fell through
+th_ke_key to th_edit_step, which degraded
+Visual_line_home/end and
+Select_visual_line_home/end to the logical
+line because ThEdit carries no wrap width, and
+shift+up/down (legacy ESC[1;2A/B and kitty
+arrow forms) fell into th_hw_up/down ignoring
+mods, so they moved the autocomplete selection
+or recalled history instead of extending the
+selection by visual rows. ThHw gains a visual
+switch plus visual_goal, default off/-1 so
+every prior entry stays frozen and prior oracle
+lines stay byte-identical; the bin entry and
+the visualwire script turn it on
+(acmove/ctrlshift/alt/legacy/undo/graphe/wide
+stay 1). Visual on, the hw layer intercepts
+meta a/e (alt ESC form and kitty CSI-u;
+the shift select variants reach through
+the ESC A/E uppercase form and ev| key
+injection, ctrl
+alongside meta still dispatches the ctrl route
+first: ctrl+meta a/e stay Line_home/Line_end
+and ctrl+meta+shift a/e stay
+Select_line_home/Select_line_end) moving the
+cursor to the visual row start (alt+a) or stop
+(alt+e) at h.width via th_visual_row, the
+shift variants keeping the selection anchor,
+goal cleared and ac refreshed exactly as the
+continue label did through th_ke_key. It also
+intercepts shift+up/down (shift bit only, ctrl
+or meta alongside still Select_up/Select_down
+as lib input_key_of_event, legacy and kitty
+arrow forms and ev| key injection alike)
+extending the selection by th_visual_move with
+visual_goal as goal_col: first visual row up
+lands at offset 0, last visual row down lands
+at end of text, the goal column is remembered
+across short rows and cleared at the boundary,
+and neither the autocomplete selection nor
+history is touched (ac refresh follows the
+continue label, so a visible ac re-queries at
+the new cursor and resets its selection, as
+other cursor moves do). Plain up/down keep ac
+move / history, the other alt keys (b/f/d and
+the shift word variants) are unchanged, paste
+state stays literal (pasted ESC a and
+shift-arrow bytes insert verbatim), and line
+mode never paints, selects, or copies, as
+before. Not wired, disclosed per item:
+h.width is the terminal cols (the same basis
+th_hw_sync_rows already used for first/last
+row facts), not the lib textarea inner width
+(state.width set from the textarea layout), so
+wrap rows can differ from lib when the prompt
+chrome narrows the textarea; kitty meta+shift a/e select variants (the
+decoder drops the shift bit for non-ctrl
+ascii CSI-u, mods & 6, so 97;4u/65;4u
+arrive as meta a/e home/end without
+selection, and super+shift+a likewise;
+the ESC A/E form carries shift and
+selects); goal_col clear
+timing is approximated (any other key event
+except release, and any plain payload including
+paste, clears it in the hw layer, but script
+cursor|/edit|/resize| ops and mouse/selection/
+drive-consumed paths do not, where lib
+move_to/insert/submit clear it); shift-tab
+agent.cycle / autocomplete reverse move
+(existing kind5 tab arm, no reverse ac move);
+super+z and super+shift+z undo/redo and
+super+a Select_all (the decoder folds
+super/hyper/meta into the meta bit, so super+a
+is now meta Visual_line_home and
+super+shift+a Select_visual_line_home, not
+Select_all, and super+z is meta-continue);
+legacy 0x1f ctrl+- byte (ctrl-continue; kitty
+CSI-u 45;5u/46;5u/100;5u wired);
+modifyOtherKeys ESC[27;mods;code~,
+linux-console ESC[[A..E F1-F5, X10 mouse
+ESC[M + three bytes (SGR mouse only), rxvt SS3
+lowercase ctrl arrows and SS3 keypad finals,
+F13-F20 tildes 25~..34~, CSI E (center), CSI
+letter forms with a non-1 first field (ESC[5A,
+ESC[;5D), private-marker CSI bodies
+(? < > = $), alt split across reads (a lone
+ESC at the end of a read is a plain Escape
+immediately and the next read's char inserts
+plain; only a truncated utf8 tail after ESC is
+held in pending), ESC+ctrl-char / ESC+CR /
+ESC+LF / ESC+TAB meta-enter/meta-tab forms and
+ESC+BS (0x08) meta-backspace (plain Escape +
+the control byte; ESC+DEL is wired), pasted/
+mentions/files chip snapshot restore
+(text+cursor only), drive-phase meta a/e and
+shift+up/down keys poll-consumed while a
+submit drive runs, full UAX #29 segmentation
+(same host subset as
+graphewire/editwire/undowire), word-step
+grapheme classes, transcript off-screen stitch
++ sidebar/tab clip, dialog/tab/scrollbar/
+transcript mouse targets beyond the toast box,
+edge autoscroll, host clipboard spawn (no spawn
+extern; OSC52 only), editor real-exec, system
+theme generation, save_setting write-back,
+dialog-theme-list, theme toggle/ac dispatch,
+oklch full migration and the full token set
+(subset only). Script injections disclosed per
+item: reply| raw decoder bytes (the visualwire
+cases feed real ESC a/e/A/E, kitty CSI-u and
+legacy/kitty shift-arrow bytes through
+th_decoder_feed, not ev| key injection, except
+the named ev| forms) plus edit|<key>/cursor|<n>
+and resize|<cols>x<rows> (which syncs h.width
+to the paint cols) and tdirs|/tfile|/tclear/
+tdisc and cfg|/tui|/envc|/mux|/speed|/accel|/
+now|/show|/dismiss/activate/tick and tp|
+transport settle as acmovewire.
+Caps/theme/paint/settle/mouse/selection/scroll/
+toast/manual/multiclick/themedisc/builtin/v2/
+wide/graphe/edit/undo/legacy/alt/ctrlshift/
+acmove semantics unchanged: caps scheme
+recorded only, theme cli.json semantics,
+focus-in/resize invalidate, sync/truecolor
+disclosure, mouse status facts, enter 1003h,
+selwire OSC52 copy, scrollwire
+speed/acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy + selection-key
+clear, multiclickwire word/line selection,
+themediscwire custom discovery, builtinwire 32
+builtin v1 themes, v2wire opencode-classic +
+custom v2 paint subset, widewire display-width
+cells, graphewire grapheme
+paint/selection/multiclick/toast, editwire
+grapheme edit step/delete, undowire
+ctrl+-/ctrl+. undo/redo + ctrl+d Delete,
+legacywire legacy CSI/SS3 key decode, altwire
+alt/meta ESC-prefix decode, ctrlshiftwire
+ctrl+shift select/delete-line + ctrl letter
+lowercasing, acmovewire ctrl+p/n autocomplete
+move. Validation is native only: oracle
+double-run (byte mirror) + dump-sa + build-asm
+(SA_NO_INLINE=1, --fn-size-error 5000) + as/ld
+segmented run 0 diff; run-file disabled. The
+whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes the
+prior segments plus visualwire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+visualwire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.
