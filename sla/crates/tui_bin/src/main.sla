@@ -882,6 +882,41 @@ fn main() -> i64 {
     // clamp口径 and the other
     // dialogs stay unwired,
     // disclosed.
+    // Dialogfilterwire (TUI109):
+    // hw.dialogfilter = 1 below --
+    // the hw layer edits an open
+    // palette/open menu filter on
+    // plain Char/backspace (sel
+    // reset 0), ctrl+c clears a
+    // non-empty filter or closes on
+    // empty, and nav/page/home/end/
+    // return act on the fuzzy-lite
+    // visible subset (lib tui_dialog
+    // step_bound/step +
+    // visible_options); the bin cmds/
+    // recents tables stay empty
+    // until their faces wire, so
+    // neither dialog opens here and
+    // dialog filter is unreachable
+    // in the bin: closed typing/
+    // backspace/ctrl+c keep their
+    // prior routes, ctrl+p/ctrl+o
+    // stay the empty no-ops, no
+    // literal, no ac complete, no
+    // refresh. Shift/ctrl/alt Char
+    // keeps its route, leader
+    // pending is leader-consume,
+    // paste bytes stay plain
+    // literal, line mode never
+    // paints. Fuzzysort full
+    // scoring/threshold/title/
+    // category/searchText, grapheme
+    // cluster deletion, filter
+    // editor cursor/ctrl+w/u/k,
+    // scroll_reveal paint, plugins
+    // clamp口径 and the other
+    // dialogs stay unwired,
+    // disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -920,6 +955,7 @@ fn main() -> i64 {
     hw.bg = 1;
     hw.pastewire = 1;
     hw.dialognav = 1;
+    hw.dialogfilter = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
