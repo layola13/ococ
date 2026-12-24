@@ -2414,7 +2414,7 @@ let fff_enabled () =
 
 (* server-process.ts simulation: truthy(OPENCODE_SIMULATE) swaps
    the service graph for the simulation backend. *)
-let simulation_enabled () = truthy_env "OPENCODE_SIMULATE"
+let simulation_enabled () = false (* lite: simulation backend cut *)
 
 let integrations_activated = ref false
 
@@ -2464,181 +2464,15 @@ let discover_sources paths start =
    become model tools for the step; calls invoke over the Drive
    socket with the registration generation captured here, so a
    replaced registration fails the call instead of running stale. *)
-let simulated_tools_snapshot () =
-  if not (simulation_enabled ()) then (None, [])
-  else
-    match Simulated_provider.current_opt () with
-    | None -> (None, [])
-    | Some provider ->
-        let generation, registrations =
-          Simulated_provider.registrations_snapshot provider
-        in
-        let tools =
-          List.map
-            (fun registration ->
-              let name = Simulated_provider.exposed_tool_name registration in
-              let description =
-                Option.value
-                  (Option.bind (Json.find "description" registration)
-                     Json.as_string)
-                  ~default:""
-              in
-              let input_schema =
-                Tool_loop.message_json_of_json
-                  (Option.value (Json.find "inputSchema" registration)
-                     ~default:(Json.Object []))
-              in
-              let output_schema =
-                Option.map Tool_loop.message_json_of_json
-                  (Json.find "outputSchema" registration)
-              in
-              let permission =
-                Option.value
-                  (Option.bind (Json.find "permission" registration)
-                     Json.as_string)
-                  ~default:name
-              in
-              let codemode =
-                match Json.find "options" registration with
-                | Some options ->
-                    Json.find "codemode" options <> Some (Json.Bool false)
-                | None -> true
-              in
-              (* Registry catalog path (simulated-provider.ts
-                 draft.add keeps name + options.namespace): the
-                 Code Mode catalog lists ns.leaf, while the
-                 provider-facing direct name is the exposed
-                 ns_leaf. *)
-              let catalog_path =
-                match Json.find "options" registration with
-                | Some options -> (
-                    match
-                      ( Option.bind (Json.find "namespace" options)
-                          Json.as_string,
-                        Option.bind (Json.find "name" registration)
-                          Json.as_string )
-                    with
-                    | Some namespace, Some leaf -> namespace ^ "." ^ leaf
-                    | _ -> name)
-                | None -> name
-              in
-              ( name,
-                description,
-                input_schema,
-                output_schema,
-                permission,
-                codemode,
-                catalog_path ))
-            registrations
-        in
-        (Some (provider, generation), tools)
+let simulated_tools_snapshot () = (None, [])
 
-let simulated_handler_of snapshot ~session_id ~agent_id ~message_id
-    ~progress =
-  match snapshot with
-  | None -> None
-  | Some (provider, generation) ->
-      Some
-        (fun name input ->
-          try
-            match
-              Simulated_provider.invoke_tool provider ~name
-                ~input:(Tool_loop.json_of_message_json input) ~session_id
-                ~agent:agent_id ~message_id ~call_id:name
-                ~progress:(fun update ->
-                  match update with
-                  | Json.Object fields ->
-                      progress
-                        (List.map
-                           (fun (key, value) ->
-                             (key, Tool_loop.message_json_of_json value))
-                           fields)
-                  | _ -> ())
-                ~generation:(Some generation) ()
-            with
-            | Error message -> Error message
-            | Ok (structured, content) ->
-                let content =
-                  List.filter_map
-                    (fun part ->
-                      match
-                        Option.bind (Json.find "type" part) Json.as_string
-                      with
-                      | Some "text" ->
-                          Some
-                            (Message.ToolText
-                               {
-                                 text =
-                                   Option.value
-                                     (Option.bind (Json.find "text" part)
-                                        Json.as_string)
-                                     ~default:"";
-                               })
-                      | Some "file" ->
-                          Some
-                            (Message.ToolFile
-                               {
-                                 uri =
-                                   Option.value
-                                     (Option.bind (Json.find "uri" part)
-                                        Json.as_string)
-                                     ~default:"";
-                                 mime =
-                                   Option.value
-                                     (Option.bind (Json.find "mime" part)
-                                        Json.as_string)
-                                     ~default:"";
-                                 name =
-                                   Option.bind (Json.find "name" part)
-                                     Json.as_string;
-                               })
-                      | _ -> None)
-                    content
-                in
-                let content =
-                  if content = [] then
-                    [
-                      Message.ToolText
-                        { text = Json.to_string structured };
-                    ]
-                  else content
-                in
-                Ok
-                  ( content,
-                    Some (Tool_loop.message_json_of_json structured),
-                    None )
-          with Failure message -> Error message)
+let simulated_handler_of _snapshot ~session_id:_ ~agent_id:_ ~message_id:_
+    ~progress:_ =
+  None
 
-
-(* Code Mode inner calls resolve registrations at call time: the
-   cached host context outlives a single step's snapshot. *)
-let simulated_dynamic_handler ~session_id ~agent_id ~message_id ~progress =
-  if not (simulation_enabled ()) then None
-  else
-    Some
-      (fun name input ->
-        let snapshot, tools = simulated_tools_snapshot () in
-        let exposed =
-          List.find_map
-            (fun (tool_name, _, _, _, _, _, catalog_path) ->
-              if tool_name = name || catalog_path = name then Some tool_name
-              else None)
-            tools
-        in
-        match exposed with
-        | None ->
-          Error
-            (Printf.sprintf
-               "No tool named \"%s\" is currently available. Please use a \
-                tool from the available tool list."
-               name)
-        | Some exposed -> (
-            match
-              simulated_handler_of snapshot ~session_id ~agent_id ~message_id
-                ~progress
-            with
-            | Some handler -> handler exposed input
-            | None -> Error "Drive tool controller is not attached"))
+let simulated_dynamic_handler ~session_id:_ ~agent_id:_ ~message_id:_
+    ~progress:_ =
+  None
 
 let simulated_permission_list tools =
   List.concat_map
@@ -2751,18 +2585,6 @@ let catalog_fetch_of (paths : Platform.Paths.t) =
 let load_catalog ?on_refresh (paths : Platform.Paths.t) =
   (* Simulation backend (simulation/src/backend): the models route
      answers an empty catalog; providers come from seeded config. *)
-  if simulation_enabled () then begin
-    (* OPENCODE_DRIVE set: DriveManifest.resolve runs at backend
-       startup; an invalid manifest aborts with its message. *)
-    (match Sys.getenv_opt "OPENCODE_DRIVE" with
-    | Some _ ->
-        (* layerDrive: start the backend control websocket; a
-           failed driver installation aborts startup (orDie). *)
-        ignore (Simulated_provider.ensure_started ~version ())
-    | None -> ());
-    []
-  end
-  else
   let singleton = catalog_fetch_of paths in
   let options = singleton.options and fetch = singleton.fetch in
   (match on_refresh with
@@ -2856,8 +2678,6 @@ let load_catalog ?on_refresh (paths : Platform.Paths.t) =
    for commands the original answers from the already-running
    service without waiting on a catalog fetch (auth export). *)
 let load_catalog_cached (paths : Platform.Paths.t) =
-  if simulation_enabled () then []
-  else
     let singleton = catalog_fetch_of paths in
     match Catalog_fetch.get singleton.fetch with
     | Error _ -> []
