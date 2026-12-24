@@ -3849,8 +3849,98 @@ let go_upsell_should_show ~now_ms store =
   match store.last_seen_at with
   | None -> true
   | Some seen -> seen <= 0. || now_ms -. seen >= 86_400_000.
-let go_upsell_store_of_json = function
+(* dialogs/go_upsell.rs reads and rewrites the store through
+   local/storage.rs: the file parses as a serde_json Value (a
+   number past the f64 range fails the whole read, so the draft
+   starts from the initial {}) and writes back through
+   jsonc::stringify, whose number_text keeps an i64/u64 integer
+   exact -- a saved 9007199254740993 or u64 maximum does not
+   round through a double -- while every other number reads as
+   its f64 in JS spelling (1e2 and 1.50 write 100 and 1.5, -0
+   writes 0, an integer past u64/i64 writes its double). Object
+   keys keep insertion order (serde preserve_order, no JS
+   array-index reordering), a duplicate keeping its first
+   position and its last value. *)
+let go_upsell_number_text raw =
+  let integer =
+    let body =
+      if String.length raw > 0 && raw.[0] = '-' then
+        String.sub raw 1 (String.length raw - 1)
+      else raw
+    in
+    body <> ""
+    && String.for_all (fun c -> c >= '0' && c <= '9') body
+  in
+  let raw =
+    if integer then
+      let sign, body =
+        if String.length raw > 0 && raw.[0] = '-' then
+          ("-", String.sub raw 1 (String.length raw - 1))
+        else ("", raw)
+      in
+      let rec strip text =
+        if String.length text > 1 && text.[0] = '0' then
+          strip (String.sub text 1 (String.length text - 1))
+        else text
+      in
+      let body = strip body in
+      if body = "0" then "0" else sign ^ body
+    else raw
+  in
+  if integer && raw <> "0" then
+    if Int64.of_string_opt raw <> None then Some raw
+    else if
+      raw.[0] <> '-'
+      && (String.length raw < 20
+         || (String.length raw = 20 && raw <= "18446744073709551615"))
+    then Some raw
+    else
+      match float_of_string_opt raw with
+      | Some value when Float.is_finite value ->
+          Some (Json.js_number_text value)
+      | _ -> None
+  else
+    match float_of_string_opt raw with
+    | Some value when Float.is_finite value ->
+        Some (Json.js_number_text value)
+    | _ -> None
+
+let rec go_upsell_normalize_json = function
+  | Json.Number raw ->
+      Option.map (fun text -> Json.Number text) (go_upsell_number_text raw)
+  | Json.Array items ->
+      let rec go acc = function
+        | [] -> Some (Json.Array (List.rev acc))
+        | item :: rest -> (
+            match go_upsell_normalize_json item with
+            | Some item -> go (item :: acc) rest
+            | None -> None)
+      in
+      go [] items
   | Json.Object fields ->
+      let rec go acc = function
+        | [] -> Some (Json.Object acc)
+        | (name, item) :: rest -> (
+            match go_upsell_normalize_json item with
+            | None -> None
+            | Some item ->
+                let acc =
+                  if List.mem_assoc name acc then
+                    List.map
+                      (fun (other, value) ->
+                        if other = name then (other, item)
+                        else (other, value))
+                      acc
+                  else acc @ [ (name, item) ]
+                in
+                go acc rest)
+      in
+      go [] fields
+  | value -> Some value
+
+let go_upsell_store_of_json json =
+  match go_upsell_normalize_json json with
+  | Some (Json.Object fields) ->
       {
         last_seen_at =
           (match List.assoc_opt "lastSeenAt" fields with
@@ -3885,9 +3975,15 @@ let go_upsell_store_to_json store =
    "don't show again" sets only dontShow, so the other field --
    and any field this build does not know -- survives the write,
    and dontShow does not refresh lastSeenAt. A non-object draft
-   starts over from {} in both. *)
+   starts over from {} in both, as does a draft the serde read
+   rejects (a number past the f64 range anywhere in it); the
+   surviving fields write back normalized as above. *)
 let go_upsell_store_set json key value =
-  let fields = match json with Json.Object fields -> fields | _ -> [] in
+  let fields =
+    match go_upsell_normalize_json json with
+    | Some (Json.Object fields) -> fields
+    | _ -> []
+  in
   let rec go = function
     | [] -> [ (key, value) ]
     | (name, _) :: rest when name = key ->
