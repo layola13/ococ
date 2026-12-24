@@ -3129,4 +3129,75 @@ let () =
      | "failed", Some error -> error.Message.type_ = "timeout"
      | _ -> false);
 
+  (* ===== D28 timeouts counter gating unreachable arm =====
+     Face: the timeouts counter crossing into the
+     unreachable arm, test-only, no product change
+     (muse 89804 approved, light test queued).
+     retry_policy_decision checks cert, then retryable
+     unreachable, then general; the unreachable arm
+     proposes retry = (timeouts <= max_timeout_retries
+     = 3), and timeouts only increments in the general
+     arm on type timeout. timeouts=4 cannot be reached
+     before an unreachable failure in one drain (the
+     fourth timeout settles first, D15-timeout), so the
+     observable boundary is exactly 3.
+     (D28-gate-at-three) timeout x3, ENOTFOUND, success:
+     5 calls, sleeps jittered [2000;4000;8000 general
+     idx0-2; 2000 unreachable count0], Succeeded.
+     Falsifier: a gate of timeouts<3 settles on the
+     unreachable failure (4 calls, Failed network).
+     (D28-count-persists) ENOTFOUND, timeout x3,
+     ENOTFOUND, success: 6 calls, sleeps jittered
+     [2000 u-count0; 2000;4000;8000 general; 4000
+     u-count1] -- the unreachable count persists across
+     the timeouts and the gate still passes at 3,
+     Succeeded. Falsifier: a count reset gives a last
+     gap of 2000; a gate of <3 settles at the fifth
+     failure. *)
+  let timeout_d28 = failing_error "timeout" "timed out" in
+  let unreachable_d28 =
+    unreachable_error ~retryable:true "ENOTFOUND"
+  in
+  let session, runner, requests, sleeps =
+    d15_leg
+      [ timeout_d28; timeout_d28; timeout_d28; unreachable_d28 ]
+  in
+  check "D28-gate-at-three outcome"
+    (prompt runner session "d28-gate-at-three"
+     = Session_runner.Succeeded);
+  check "D28-gate-at-three five calls"
+    (List.length !requests = 5);
+  check "D28-gate-at-three schedule"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3; s4 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 8000 s3 && in_jitter 2000 s4
+     | _ -> false);
+  check "D28-gate-at-three idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d15_leg
+      [
+        unreachable_d28;
+        timeout_d28;
+        timeout_d28;
+        timeout_d28;
+        unreachable_d28;
+      ]
+  in
+  check "D28-count-persists outcome"
+    (prompt runner session "d28-count-persists"
+     = Session_runner.Succeeded);
+  check "D28-count-persists six calls"
+    (List.length !requests = 6);
+  check "D28-count-persists schedule"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3; s4; s5 ] ->
+         in_jitter 2000 s1 && in_jitter 2000 s2
+         && in_jitter 4000 s3 && in_jitter 8000 s4
+         && in_jitter 4000 s5
+     | _ -> false);
+  check "D28-count-persists idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+
   print_endline "test_serve_slice_a ok"
