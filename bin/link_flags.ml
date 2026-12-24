@@ -1,8 +1,11 @@
 (* Link flags for bin/main.exe, selected by environment:
    - OCC_NO_PIE=1 links occ as a position-dependent executable: no
-     7 MB .rela.dyn to apply at exec, no ~8 MB of .data dirtied by
-     relocation (static OCaml data is full of pointers). Low-memory
-     release builds; the default stays PIE.
+     7.5 MB .rela.dyn to apply at exec, no ~9.7 MB of .data dirtied
+     by relocation (static OCaml data is full of pointers).
+     Measured 2026-12-24: idle 21.2 MiB PIE -> 13.3 MiB no-pie
+     (160x45, 15s). Set by release/build.sh on Linux x64 (user
+     decision: idle <=16 MiB; loses ASLR there). Other arches and
+     Android stay PIE/static-pie.
    - OCC_NO_EXPORT_DYNAMIC=1 (set by release/build.sh on Linux)
      links without exported symbols: ocamlopt's default -Wl,-E
      exports ~46k dynamic symbols, costing ~7.7 MB of

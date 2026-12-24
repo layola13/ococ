@@ -1,4 +1,9 @@
-(* OCC_STATIC=1: musl-static arm64 Android build (Alpine CI),
+(* OCC_NO_PIE=1: Linux x64 release no-pie, mirroring
+   bin/link_flags.ml (user decision 2026-12-24: idle <=16 MiB;
+   sqrequest is a short-lived helper, no-pie keeps its shape
+   consistent with the main binary).
+
+   OCC_STATIC=1: musl-static arm64 Android build (Alpine CI),
    static-pie + lld + -z norelro like bin/link_flags.ml
    (ET_DYN + PT_PHDR for bionic linker64 under Play Termux,
    norelro so musl's entry re-relocation does not write into
@@ -34,6 +39,7 @@ let () =
         | _ -> false
       in
       let flags = ref [] in
+      if enabled "OCC_NO_PIE" then flags := "-ccopt -no-pie" :: !flags;
       if enabled "OCC_EXCLUDE_ALL_SYMBOLS" then
         flags := "-ccopt -- -ccopt -Wl,--exclude-all-symbols" :: !flags;
       if enabled "OCC_DEAD_STRIP" then

@@ -32,10 +32,13 @@ jobs:
       # profile + no-export-dynamic on Linux (188 CI missed it,
       # ~7.7MB dynsym), dead_strip on macOS; staged binaries
       # stripped below before the gate, so the gate proves the
-      # shipped shape.
+      # shipped shape. Linux x64 additionally no-pie (2026-12-24
+      # idle <=16 MiB decision, mirrors release/build.sh); the
+      # arm64 legs stay PIE.
       - name: Build (release, size-trimmed)
         env:
           OCC_NO_EXPORT_DYNAMIC: ${{ runner.os == 'Linux' && '1' || '' }}
+          OCC_NO_PIE: ${{ (runner.os == 'Linux' && matrix.os == 'ubuntu-22.04') && '1' || '' }}
           OCC_DEAD_STRIP: ${{ runner.os == 'macOS' && '1' || '' }}
         run: opam exec -- dune build --profile release bin/main.exe sqrequest/sqrequest.exe test/test_platform.exe test/test_spawn.exe test/test_win_tui.exe test/test_sqfind.exe
       - run: ./_build/default/bin/main.exe --version

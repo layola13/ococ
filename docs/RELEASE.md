@@ -41,10 +41,12 @@
 - release 体积：dune release profile 仍带 -g（ocamlopt 4.14 无 flambda
   -O2，C stub 走 gcc -O2，inline 默认 1.25），产物 36.8MB 中 debug_info+
   symtab/strtab 约 12MB、export-dynamic 的 dynsym/dynstr 与 PIE 的
-  193k 条 RELATIVE 重定位约 7.7MB。build.sh linux release 改
-  -no-pie + --no-export-dynamic（应用不用 Dynlink）并 strip 暂存产物
-  （debug 分离为 dist/opencode-<target>.debug）：17.1MB，tgz 6.2MB，
-  --help 启动约快 25%。catalog 快照已 gzip+base64 嵌入（589KB）。
+  约 193k 条 RELATIVE 重定位约 7.7MB。build.sh linux-x64 release 改
+  -no-pie + --no-export-dynamic（应用不用 Dynlink，2026-12-24 用户决定
+  idle ≤16 MiB，实测 PIE idle 21.2 MiB → 非 PIE 13.3 MiB，160×45 静置 15s；
+  代价是 Linux x64 失去 ASLR）并 strip 暂存产物
+  （debug 分离为 dist/opencode-<target>.debug）；其余 Linux 架构保持 PIE。
+  catalog 快照已 gzip+base64 嵌入（589KB）。
 - `release/install.sh`：选项、安装目录、shim、PATH 处理、banner
   与原版一致；`--binary` 本地安装与原版一致。下载路径从
   `OPENCODE_RELEASE_BASE_URL` 取 `cli-<target>-<version>.tgz`，
@@ -141,5 +143,8 @@
      checksums.txt 与 .debug 分离，CI artifact 缺失已补
      （.tar.gz.sha256 + Linux debuginfo artifact）。签名/
      attestation 仍未做（需证书/发布渠道决策）。
-  6. PIE 重定位膨胀（既定取舍）：保留 PIE/ASLR；非 PIE 省
-     ~4.7MB 的 OCC_NO_PIE 开关已存在，默认不启用。
+  6. PIE 重定位膨胀（2026-12-24 已决）：Linux x64 release 改非 PIE
+     （省 ~7.5MB `.rela.dyn`、idle -7.9 MiB，失去 ASLR）；arm64/macOS/
+     Windows 保持 PIE，Android musl static-pie 不变（bionic 拒绝 ET_EXEC）。
+     `OCC_NO_PIE` 开关在 `bin/link_flags.ml` + `sqrequest/link_flags.ml`，
+     `release/build.sh` 与 CI（`macos.yml` 的 ubuntu-22.04 leg）同步设置。

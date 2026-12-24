@@ -100,18 +100,27 @@ if [ -z "$REQUESTED_TARGET" ] && [ "$os" = "linux" ]; then
 fi
 
 cd "$ROOT"
-if [ "$os" = "linux" ]; then
-    # ocamlopt links -Wl,-E (export-dynamic, for Dynlink) into a PIE
-    # by default: ~46k dynamic symbols plus their relocations cost
-    # ~7.7MB and startup time. The app never uses Dynlink (plugins
-    # are out-of-process), so link without exported symbols for
-    # release builds, keeping PIE/ASLR (non-PIE would save ~4.7MB
-    # more; revisit when mature). GNU-ld specific, hence
-    # linux-only. The flag goes through bin/link_flags.ml via this
-    # env var: a dune workspace (env (release (link_flags ...)))
-    # is overridden by the executable's own (link_flags (:include
-    # ...)) and silently stopped applying in 0.1.77, growing the
-    # stripped asset from ~22MB to ~30.5MB.
+if [ "$os" = "linux" ] && [ "$arch" = "x64" ]; then
+    # Linux x64 release: no-export-dynamic + no-pie (user decision
+    # 2026-12-24: idle RSS target <=16 MiB). ocamlopt links -Wl,-E
+    # (export-dynamic, for Dynlink) into a PIE by default: ~46k
+    # dynamic symbols plus their relocations cost ~7.7MB and startup
+    # time. The app never uses Dynlink (plugins are out-of-process),
+    # so link without exported symbols. -no-pie additionally drops
+    # the ~7.5MB .rela.dyn table and stops PIE RELATIVE relocations
+    # from dirtying ~9.7MB of .data into private RSS (measured
+    # 2026-12-24: idle 21.2 MiB PIE -> 13.3 MiB no-pie, 160x45 15s;
+    # strip 36.0 -> 28.5 MiB). Trade-off: loses ASLR on Linux x64;
+    # low-spec machines are the target. Other Linux arches stay PIE
+    # (arm64 unmeasured; Android musl static-pie is a separate path
+    # and must not take -no-pie). GNU-ld specific, hence linux-only.
+    # The flags go through bin/link_flags.ml via these env vars: a
+    # dune workspace (env (release (link_flags ...))) is overridden
+    # by the executable's own (link_flags (:include ...)) and
+    # silently stopped applying in 0.1.77, growing the stripped
+    # asset from ~22MB to ~30.5MB.
+    OCC_NO_EXPORT_DYNAMIC=1 OCC_NO_PIE=1 dune build --profile release bin/main.exe sqrequest/sqrequest.exe
+elif [ "$os" = "linux" ]; then
     OCC_NO_EXPORT_DYNAMIC=1 dune build --profile release bin/main.exe sqrequest/sqrequest.exe
 else
     dune build --profile release bin/main.exe sqrequest/sqrequest.exe
