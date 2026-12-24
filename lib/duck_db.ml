@@ -1672,18 +1672,34 @@ let kv_get db key =
       | Ok rows -> find rows)
 
 let kv_set db ~now_ms key value =
-  (* validate first: a rejected replace must not lose the old row *)
+  (* validate first: a rejected replace must not lose the old row.
+     Phase 73: an update preserves time_created and bumps only
+     time_updated, matching the sqlite ON CONFLICT DO UPDATE
+     SET value/time_updated shape (identity row equivalence);
+     the previous delete+insert reset time_created to now. *)
   match check_cells [ Text key; Text value ] with
   | Error _ as e -> e
   | Ok () -> (
+      let existing_created =
+        match select_all db kv_table with
+        | Ok rows ->
+            List.find_map
+              (function
+                | [ Text k; _; Int created; _ ] when k = key ->
+                    Some created
+                | _ -> None)
+              rows
+        | Error _ -> None
+      in
       match kv_get db key with
       | Some _ ->
+          let created = Option.value existing_created ~default:now_ms in
           let _ =
             delete_where db kv_table (function
               | Text k :: _ -> k = key | _ -> false)
           in
           insert db kv_table
-            [ Text key; Text value; Int now_ms; Int now_ms ]
+            [ Text key; Text value; Int created; Int now_ms ]
       | None ->
           insert db kv_table
             [ Text key; Text value; Int now_ms; Int now_ms ])

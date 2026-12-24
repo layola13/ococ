@@ -194,6 +194,38 @@ let persist_revert state session_id revert =
         (Sqlite_store.session_v2_update_columns db session_id
            [ ("revert", value) ])
 
+(* Phase 73: the fork child is created in memory only, but
+   persist_fork/persist_location are update-only and
+   instruction_fork_seed FK-references session_v2 -- the seed
+   (entries + epoch/initial state) was dropped on both backends
+   (phase 72 residual).  Mirror Store_wiring.ensure_session_row:
+   persist the child row (with its copied history, the same
+   write the first settle would do, just earlier) before any
+   fork/seed write.  No FK is removed and no orphan row is
+   fabricated; a failed ensure leaves the old dropped-seed
+   behaviour, reported by the seed path itself. *)
+let ensure_forked_row state (forked : Session.t) (location : location) =
+  match !(state.db) with
+  | None -> ()
+  | Some db -> (
+      match Sqlite_store.exists db "session_v2" forked.Session.id with
+      | Ok true -> ()
+      | Ok false ->
+          ignore
+            (Sqlite_store.upsert_project db ~id:location.project_id
+               ~worktree:location.directory ());
+          ignore
+            (Sqlite_store.save_session db
+               ~location:
+                 { Sqlite_store.project_id = location.project_id;
+                   directory = location.directory;
+                   slug = Filename.basename location.directory;
+                   version = "2.5.1";
+                   workspace_id = location.workspace_id;
+                   path = location.subpath }
+               forked)
+      | Error _ -> ())
+
 let persist_fork state session_id (parent_id, boundary_type, boundary_id) =
   match !(state.db) with
   | None -> ()
@@ -702,6 +734,23 @@ let fork state store ~session_id ~before ~default_location =
           ignore (Session_store.put store forked);
           Hashtbl.replace state.forks (Session.id forked)
             (session_id, boundary_type, boundary_id);
+          let location =
+            Option.value (location_of state session_id)
+              ~default:
+                {
+                  directory = parent.Session.location.directory;
+                  workspace_id = parent.Session.location.workspaceID;
+                  project_id =
+                    (if
+                       parent.Session.projectID
+                       = Session.global_project_id
+                     then default_location.project_id
+                     else parent.Session.projectID);
+                  subpath = parent.Session.subpath;
+                }
+          in
+          set_location state (Session.id forked) location;
+          ensure_forked_row state forked location;
           persist_fork state (Session.id forked)
             (session_id, boundary_type, boundary_id);
           (match !(state.db) with
@@ -725,18 +774,6 @@ let fork state store ~session_id ~before ~default_location =
                repl_fork_sql db ~source_id:session_id
                  ~target_id:(Session.id forked) ~through_seq:copied_seq
            | None -> ());
-          let location =
-            Option.value (location_of state session_id)
-              ~default:
-                {
-                  directory = parent.Session.location.directory;
-                  workspace_id = parent.Session.location.workspaceID;
-                  project_id = parent.Session.projectID;
-                  subpath = parent.Session.subpath;
-                }
-          in
-          ignore default_location;
-          set_location state (Session.id forked) location;
           persist_location state (Session.id forked) location;
           Ok forked)
 

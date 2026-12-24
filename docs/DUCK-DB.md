@@ -6797,3 +6797,96 @@ instruction_state 行被丢弃。只合成数据，未跑
 - sqlite3 CLI 子进程：仍在显式 --db sqlite、
   stray/legacy SQL 读者与 v1/next legacy 源，
   未动。
+
+## 第七十三阶段（2026-12-24，fork seed FK 丢弃修复 + identity 行等价）
+
+phase72 残留收口 + 用户要求核对 duck 与 sqlite 内容一样
+（identity 相关）。只合成数据（credential/account 全合成
+假值），未跑模型、未联网、未碰真实 opencode.db；无 duck
+格式变更（DUCKDB7）。
+
+### fork seed 根因与修法
+
+- 根因（合成复现双后端亲核，修前 test_duck_phase73
+  fork 段 12 项全红）：Session_deep.fork 的 child 只建在
+  内存，persist_fork/persist_location 是 update-only
+  （无行 no-op），instruction_fork_seed 在 child
+  session_v2 行落盘前执行，entries 拷贝与
+  instruction_state（epoch/initial）被 FK 丢弃——duck
+  stderr 报 fork copy/seed dropped，sqlite 静默同丢；
+  fork 列、location、复制消息亦全未落盘。
+- 修法照 phase72 ensure_session_row：session_deep 新增
+  ensure_forked_row，fork 内先定 location、探 child 行，
+  不存在则 upsert_project + save_session 先落父行
+  （含复制历史，与首轮 settle 同一写、只是提前），再
+  persist_fork / instruction_fork_seed / repl fork /
+  persist_location。不删 FK、不造孤儿行；ensure 失败
+  时退回旧丢弃行为并由 seed 路径报错。
+- 行为变化明记：fork 的 child（含复制消息）自 fork
+  时起即落盘、出现在 session 列表，不再等首轮
+  prompt/settle；fork 后不 prompt 也留一行（phase72
+  挂起的行为决策，本阶段按派单定为落盘）。slug 取
+  目录 basename、version 2.5.1（同
+  Store_wiring.default_location 口径），settle 的
+  put_session 仍可覆盖。parent projectID 为 global
+  时 project_id 取 default_location 的。
+- 残留明记：run（run_cmd.fork_session）与 ACP
+  （acp.fork_session）两条 fork 路径根本不调
+  instruction_fork_seed（只 repl_fork，ACP 先 persist
+  child、run 靠首轮 catalog ensure 落当前基线），
+  epoch/initial 保真在那两条路径仍无 seed 可保；
+  本阶段未动，属既有语义缺口、非 FK 丢弃。
+
+### identity 行等价（kv/account_state/machine/credential）
+
+- 差分固化进 test_duck_phase73：同一组合成行分别经
+  duck 与 sqlite 后端公开写路径写入（kv set/更新/
+  remove、account 行 + account_state set、machine
+  镜像 Machine_link persist dispatch、credential
+  create 两行 active 切换 + update），原始行转储
+  逐格比对（sqlite typeof()+值、duck cell 类型+值）；
+  空表形与有行形各一份。时间戳格只比形状
+  （integer epoch-ms，两次运行不可能同钟），其余格
+  逐字相等。读数：四表空形 4/4 相等、有行形 4/4
+  相等（kv 3 行、account_state 1 行、machine 1 行、
+  credential 2 行，含 NULL connector/method、active
+  1/0、value JSON 文本逐字同）。
+- 发现一处不等价并已修：duck kv_set 更新走
+  delete+insert，把 time_created 重置为更新时刻；
+  sqlite ON CONFLICT 只改 value/time_updated、保留
+  time_created。kv_set（kv_set_many 经它）改为保留
+  原 time_created；显式时钟单测钉死（1000 建、
+  2000/3000 更新后 created 仍 1000）。
+- 诚实界：machine 无 registry-free 公开写 API，
+  测试镜像 persist_machine_row/persist_key 的
+  dispatch（duck Duck_db.machine_*、sqlite
+  INSERT/UPDATE），未走 invite/join 全流程；
+  account_state 的 FK 父行 account 一并合成写入，
+  account 表本身不在本阶段四表口径内。行序不属
+  等价口径（无 ORDER BY 的原始序双后端均不保证，
+  转储排序后比对）。
+
+### 测试
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase73 36/36 ok：fork 双后端
+  各 7 项（父行/entries/state/epoch/fork 列/复制
+  消息）、kv time_created 保留 2 项、identity
+  双后端读回 12 项 + 空/有行转储等价 8 项。
+- phase19-72 基线 2058 ok 全过（逐个亲跑计数，
+  TMPDIR 钉工作区），加 phase73 共 2094 ok/0 fail。
+  显式 sqlite 子集（OPENCODE_KV_BACKEND=sqlite，
+  同第二十七阶段 10 个清单）10/10。触及面
+  test_instructions/test_run_cmd 亦过。
+- 未验证：真实二进制 fork 复验（不跑模型口径）、
+  bear 真实图、断电耐久、真实 opencode.db 本体
+  差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足，覆盖面同
+  第七十一阶段，本阶段未动。run/ACP fork 无
+  instruction seed 见上。
+- sqlite3 CLI 子进程：仍在显式 --db sqlite、
+  stray/legacy SQL 读者与 v1/next legacy 源，
+  未动。
