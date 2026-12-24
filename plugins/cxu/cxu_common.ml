@@ -88,44 +88,24 @@ let secure_random_hex bytes =
 
 let write_file ~perm path text =
   mkdir_p (Filename.dirname path);
-<<<<<<< HEAD
   (* random O_EXCL temp in the target directory: a fixed
      [path ^ ".tmp"] name is symlink-plantable and races
-     concurrent writers (export/store/config all share this) *)
+     concurrent writers (export/store/config all share this);
+     Fun.protect removes the temp on every path *)
   let tmp, oc =
     Filename.open_temp_file ~mode:[ Open_wronly ]
       ~temp_dir:(Filename.dirname path) ".cxu-" ".tmp"
   in
-  (try
-     Unix.chmod tmp perm;
-     output_string oc text;
-     close_out oc;
-     Unix.rename tmp path
-   with error ->
-     (try close_out oc with Sys_error _ -> ());
-     (try Sys.remove tmp with Sys_error _ -> ());
-     raise error);
-  (try Unix.chmod path perm with Unix.Unix_error _ -> ())
-=======
-  (* unique tmp per writer: concurrent writers must not
-     truncate each other's tmp and rename a torn file *)
-  let tmp =
-    Printf.sprintf "%s.tmp.%d.%s" path (Unix.getpid ())
-      (secure_random_hex 6)
-  in
   Fun.protect
     ~finally:(fun () ->
+      (try close_out oc with Sys_error _ -> ());
       try Sys.remove tmp with Sys_error _ -> ())
     (fun () ->
-      let oc =
-        open_out_gen [ Open_wronly; Open_creat; Open_excl ] perm tmp
-      in
-      Fun.protect
-        ~finally:(fun () -> close_out_noerr oc)
-        (fun () -> output_string oc text);
+      Unix.chmod tmp perm;
+      output_string oc text;
+      close_out oc;
       Unix.rename tmp path;
       try Unix.chmod path perm with Unix.Unix_error _ -> ())
->>>>>>> cxu100-b
 
 (* ---- JSON field helpers ---- *)
 
@@ -1025,62 +1005,10 @@ let assign_group group assignment =
             set_field key (model_mapping_json pairs) group)
           (parse_model_mapping_text value)
       else if key = "statusCodeMapping" then
-<<<<<<< HEAD
         Result.map
           (fun pairs ->
             set_field key (status_mapping_json pairs) group)
           (parse_status_mapping_text value)
-=======
-        (* every entry must be from:to with both codes in
-           200..599; malformed entries are an error, never
-           silently dropped *)
-        let entries =
-          if String.trim value = "" then []
-          else String.split_on_char ',' value
-        in
-        let parsed =
-          List.map
-            (fun entry ->
-              match String.split_on_char ':' (String.trim entry) with
-              | [ from_; to_ ] -> (
-                  match
-                    ( int_of_string_opt (String.trim from_),
-                      int_of_string_opt (String.trim to_) )
-                  with
-                  | Some from_, Some to_
-                    when from_ >= 200 && from_ <= 599 && to_ >= 200
-                         && to_ <= 599 ->
-                      Ok (from_, to_)
-                  | _ -> Error entry)
-              | _ -> Error entry)
-            entries
-        in
-        (match
-           List.find_map
-             (function Error entry -> Some entry | Ok _ -> None)
-             parsed
-         with
-         | Some entry ->
-             Error
-               ("statusCodeMapping: invalid entry " ^ entry
-                ^ " (expected from:to, both 200-599)")
-         | None ->
-             Ok
-               (set_field key
-                  (Json.Array
-                     (List.filter_map
-                        (function
-                          | Ok (from_, to_) ->
-                              Some
-                                (Json.Object
-                                   [
-                                     ("from", num_int from_);
-                                     ("to", num_int to_);
-                                   ])
-                          | Error _ -> None)
-                        parsed))
-                  group))
->>>>>>> cxu100-b
       else if key = "advancedModelMapping" then
         let existing =
           match get "advancedModelMapping" group with
@@ -1932,11 +1860,7 @@ let fetch_models_full provider group =
         auth_type = "google_query_key" && protocol = "gemini"
       then ([], url ^ "?key=" ^ uri_encode_component key)
       else if auth_type = "google_query_key" then
-<<<<<<< HEAD
-        ([], url ^ "?key=" ^ uri_encode_component key)
-=======
         ([ "x-goog-api-key: " ^ key ], url)
->>>>>>> cxu100-b
       else
         let bearer = [ "Authorization: Bearer " ^ key ] in
         if
@@ -1960,12 +1884,8 @@ let fetch_models_full provider group =
     let ic, oc, _ec =
       Unix.open_process_args_full "curl"
         [|
-<<<<<<< HEAD
-          "curl"; "-sS"; "-L"; "--max-filesize"; "10485760";
+          "curl"; "-s"; "-L"; "--max-filesize"; "10485760";
           "-m"; "12"; "-K"; "-"; "-w";
-=======
-          "curl"; "-s"; "-m"; "12"; "-K"; "-"; "-w";
->>>>>>> cxu100-b
           "\nCXU_HTTP_STATUS:%{http_code}";
         |]
         (Unix.environment ())
@@ -3026,12 +2946,6 @@ let auth_headers provider group key =
   let auth_type =
     get_string_default "authType" "inherit" group
   in
-<<<<<<< HEAD
-  ignore provider;
-  if key = "" || auth_type = "none" then ([], None)
-  else if auth_type = "google_query_key" then
-    ([], Some (uri_encode_component key))
-=======
   if key = "" then ([], None)
   else if is_freebuff_group provider group then
     ( [
@@ -3042,7 +2956,6 @@ let auth_headers provider group key =
   else if auth_type = "none" then ([], None)
   else if auth_type = "google_query_key" && protocol = "gemini"
   then ([], Some key)
->>>>>>> cxu100-b
   else
     let key =
       if is_cline_group provider group then format_cline_token key
@@ -3379,15 +3292,11 @@ let read_upstream up buf offset length =
 
 exception Upstream_error of string
 
-<<<<<<< HEAD
-(* One upstream attempt via curl -i; returns status,
-   response headers, and a body reader channel. *)
 let upstream_attempt ~timeout ~meth ~url ~headers ~body =
   (* auth headers + url via a 0600 curl config file, never
-     argv (ps-visible); deleted once curl has read it *)
-=======
-let upstream_attempt ~meth ~url ~headers ~body =
->>>>>>> cxu100-b
+     argv (ps-visible); [timeout] (cxu-test) caps the whole
+     attempt via curl -m, gateway attempts leave it unset so
+     only the 30s headers deadline applies *)
   let config_path, config_oc =
     Filename.open_temp_file ~mode:[ Open_wronly ] "cxu-curl" ".conf"
   in
@@ -3402,92 +3311,12 @@ let upstream_attempt ~meth ~url ~headers ~body =
           headers)
      ^ "url = \"" ^ config_escape url ^ "\"\n");
   close_out config_oc;
-<<<<<<< HEAD
-  let args =
-    [ "curl"; "-sS"; "-L"; "-N"; "-i"; "-m";
-      string_of_int timeout; "-X"; meth; "-K"; config_path ]
-    @ (if body = "" then [] else [ "--data-binary"; "@-" ])
-  in
-  let ic, oc, _ec =
-    Unix.open_process_args_full "curl"
-      (Array.of_list args) (Unix.environment ())
-  in
-  if body <> "" then begin
-    output_string oc body;
-    flush oc
-  end;
-  close_out oc;
-  (* parse header blocks (skip 100-continue) *)
-  let rec read_block () =
-    let status_line = input_line ic in
-    let rec read_headers acc =
-      let line = input_line ic in
-      if line = "" || line = "\r" then List.rev acc
-      else read_headers (String.trim line :: acc)
-    in
-    let header_lines = read_headers [] in
-    let status =
-      match String.split_on_char ' ' (String.trim status_line) with
-      | _ :: code :: _ ->
-          Option.value (int_of_string_opt code) ~default:502
-      | _ -> 502
-    in
-    if status >= 100 && status < 200 && status <> 101 then
-      read_block ()
-    else (status, parse_headers header_lines)
-  in
-  let status, response_headers = read_block () in
-  (try Sys.remove config_path with Sys_error _ -> ());
-  (status, response_headers, ic)
-
-(* ---- usage accounting / tiered ratios / auto-ban ---- *)
-
-(* Largest integer following any of [keys] in a response body
-   (plain JSON or SSE): the final usage block carries the
-   totals, Anthropic splits input (message_start) and output
-   (message_delta), so max-per-key is the right aggregate. *)
-let max_token_field keys text =
-  List.fold_left
-    (fun acc key ->
-      let needle = "\"" ^ key ^ "\"" in
-      let nlen = String.length needle in
-      let tlen = String.length text in
-      let rec scan i acc =
-        if i + nlen > tlen then acc
-        else if String.sub text i nlen = needle then begin
-          let j = ref (i + nlen) in
-          while
-            !j < tlen
-            && (text.[!j] = ' ' || text.[!j] = ':' || text.[!j] = '\t')
-          do
-            incr j
-          done;
-          let start = !j in
-          while
-            !j < tlen && text.[!j] >= '0' && text.[!j] <= '9'
-          do
-            incr j
-          done;
-          let acc =
-            if !j > start then
-              max acc
-                (Option.value
-                   (int_of_string_opt
-                      (String.sub text start (!j - start)))
-                   ~default:0)
-            else acc
-          in
-          scan (i + nlen) acc
-        end
-        else scan (i + 1) acc
-=======
   let body_path =
     if body = "" || meth = "HEAD" || meth = "GET" then None
     else begin
       let path, oc =
         Filename.open_temp_file ~mode:[ Open_wronly ] "cxu-body"
           ".bin"
->>>>>>> cxu100-b
       in
       Unix.chmod path 0o600;
       output_string oc body;
@@ -3498,6 +3327,8 @@ let max_token_field keys text =
   let args =
     [ "curl"; "-s"; "-N"; "-i"; "-L"; "--max-redirs"; "20";
       "--connect-timeout"; "30" ]
+    @ (if timeout > 0 then [ "-m"; string_of_int timeout ]
+       else [])
     @ (if meth = "HEAD" then [ "--head" ] else [ "-X"; meth ])
     @ [ "-K"; config_path ]
     @ (match body_path with
@@ -3546,7 +3377,12 @@ let max_token_field keys text =
   try
     close_out oc;
     (* buffered header reader with a 30s deadline *)
-    let deadline = Unix.gettimeofday () +. 30.0 in
+    let deadline =
+      Unix.gettimeofday ()
+      +. (if timeout > 0 then
+            min 30.0 (float_of_int timeout)
+          else 30.0)
+    in
     let pending = ref "" in
     let fill () =
       let remaining = deadline -. Unix.gettimeofday () in
@@ -4944,11 +4780,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
   let segments =
     String.split_on_char '/' path
     |> List.filter (fun part -> part <> "")
-<<<<<<< HEAD
     |> List.map url_decode_segment
-=======
-    |> List.map percent_decode
->>>>>>> cxu100-b
   in
   (match segments with
    | "cxu" :: provider_name :: group_name :: rest ->
@@ -5142,242 +4974,6 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                    ~default:0))
                             min_int pool
                         in
-<<<<<<< HEAD
-                        [
-                          ( "User-Agent",
-                            "claude-cli/"
-                            ^ get_string_default
-                                "claudeCodeVersion" "2.1.223"
-                                group
-                            ^ " (external, cli)" );
-                          ("X-App", "cli");
-                          ("Anthropic-Beta", beta);
-                        ]
-                        @ List.filter
-                            (fun (name, _) ->
-                              not
-                                (List.mem
-                                   (String.lowercase_ascii name)
-                                   [
-                                     "user-agent"; "x-app";
-                                     "anthropic-beta";
-                                   ]))
-                            pass_headers
-                      else pass_headers
-                    in
-                    let attempts =
-                      match key_attempts provider group with
-                      | [] when is_free_group provider group ->
-                          [ "" ]
-                      | attempts -> attempts
-                    in
-                    if attempts = [] then
-                      send_json sock 400
-                        (error_body
-                           (Printf.sprintf
-                              "cxu: Relay provider and group                                have no upstream credential                                (%s/%s); add a key or set                                authType=none"
-                              (provider_id provider)
-                              (group_id group)))
-                    else
-                    let rec try_keys = function
-                      | [] ->
-                          send_json sock 502
-                            (error_body
-                               "cxu: all keys failed upstream")
-                      | key :: remaining ->
-                          if budget_exhausted () then
-                            send_json sock 502
-                              (error_body
-                                 "cxu: Relay key failover                                   budget exhausted")
-                          else begin
-                          decr attempts_left;
-                          let auth, query_key =
-                            auth_headers provider group key
-                          in
-                          let url =
-                            match query_key with
-                            | Some query_key ->
-                                url
-                                ^ (if String.contains url '?'
-                                   then "&key="
-                                   else "?key=")
-                                ^ query_key
-                            | None -> url
-                          in
-                          (match
-                             try
-                               Ok
-                                 (upstream_attempt ~timeout:600 ~meth ~url
-                                    ~headers:
-                                      (pass_headers @ auth)
-                                    ~body)
-                             with
-                             | End_of_file ->
-                                 Error "upstream closed"
-                             | Unix.Unix_error (error, _, _) ->
-                                 Error (Unix.error_message error)
-                           with
-                           | Error message ->
-                               if remaining <> [] then
-                                 try_keys remaining
-                               else begin
-                                 log_request provider group model
-                                   key 502 started;
-                                 match fallback () with
-                                 | Some (fb_provider, fb_group) ->
-                                     dispatch visited fb_provider
-                                       fb_group
-                                 | None ->
-                                     send_json sock 502
-                                       (error_body
-                                          ("cxu upstream: "
-                                          ^ message))
-                               end
-                           | Ok (status, response_headers, ic) ->
-                               if
-                                 status >= 400 && remaining <> []
-                                 && not (budget_exhausted ())
-                               then begin
-                                 (* rotate to next key *)
-                                 (try close_in ic
-                                  with Sys_error _ -> ());
-                                 log_request provider group model
-                                   key status started;
-                                 try_keys remaining
-                               end
-                               else if
-                                 status >= 400
-                                 && fallback () <> None
-                                 && not (budget_exhausted ())
-                               then begin
-                                 (* drain + discard, re-dispatch
-                                    to the fallback group *)
-                                 (try
-                                    let chunk =
-                                      Bytes.create 16384
-                                    in
-                                    while
-                                      input ic chunk 0 16384 > 0
-                                    do
-                                      ()
-                                    done
-                                  with End_of_file -> ());
-                                 (try close_in ic
-                                  with Sys_error _ -> ());
-                                 log_request provider group model
-                                   key status started;
-                                 match fallback () with
-                                 | Some (fb_provider, fb_group) ->
-                                     dispatch visited fb_provider
-                                       fb_group
-                                 | None -> ()
-                               end
-                               else begin
-                                 auto_ban provider group status;
-                                 let status =
-                                   match
-                                     get "statusCodeMapping" group
-                                   with
-                                   | Some (Json.Array rules) ->
-                                       List.find_map
-                                         (fun rule ->
-                                           if
-                                             get_int "from" rule
-                                             = Some status
-                                           then get_int "to" rule
-                                           else None)
-                                         rules
-                                       |> Option.value
-                                            ~default:status
-                                   | _ -> status
-                                 in
-                                 let out_headers =
-                                   List.filter
-                                     (fun (name, _) ->
-                                       let lower =
-                                         String.lowercase_ascii
-                                           name
-                                       in
-                                       not
-                                         (List.mem lower
-                                            [
-                                              "content-length";
-                                              "transfer-encoding";
-                                              "connection";
-                                            ]))
-                                     response_headers
-                                 in
-                                 send_all sock
-                                   (Printf.sprintf
-                                      "HTTP/1.1 %d Status\r\n%s\
-                                       Transfer-Encoding: chunked\r\n\
-                                       Connection: close\r\n\r\n"
-                                      status
-                                      (String.concat ""
-                                         (List.map
-                                            (fun (name, value) ->
-                                              name ^ ": " ^ value
-                                              ^ "\r\n")
-                                            out_headers)));
-                                 (* tee the tail for usage
-                                    accounting (final SSE usage
-                                    block / JSON usage) *)
-                                 let tail = Buffer.create 8192 in
-                                 let chunk = Bytes.create 16384 in
-                                 (try
-                                    while true do
-                                      let count =
-                                        input ic chunk 0 16384
-                                      in
-                                      if count = 0 then
-                                        raise End_of_file;
-                                      Buffer.add_subbytes tail
-                                        chunk 0 count;
-                                      if Buffer.length tail > 1048576
-                                      then begin
-                                        let text =
-                                          Buffer.contents tail
-                                        in
-                                        Buffer.clear tail;
-                                        Buffer.add_string tail
-                                          (String.sub text
-                                             (String.length text
-                                             - 524288)
-                                             524288)
-                                      end;
-                                      send_all sock
-                                        (Printf.sprintf "%x\r\n"
-                                           count);
-                                      ignore
-                                        (Unix.write sock chunk 0
-                                           count);
-                                      send_all sock "\r\n"
-                                    done
-                                  with End_of_file -> ());
-                                 (try close_in ic
-                                  with Sys_error _ -> ());
-                                 send_all sock "0\r\n\r\n";
-                                 let usage =
-                                   match
-                                     usage_of_body
-                                       (Buffer.contents tail)
-                                   with
-                                   | Some (input, output) ->
-                                       Some
-                                         ( input,
-                                           output,
-                                           record_usage provider
-                                             group input output )
-                                   | None -> None
-                                 in
-                                 log_request ?usage provider group
-                                   model key status started
-                               end)
-                          end
-                    in
-                    try_keys attempts
-                    end
-=======
                         let bucket =
                           List.filter
                             (fun group ->
@@ -5411,7 +5007,6 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                               else choose (acc + weight) tail
                         in
                         Some (choose 0 bucket)
->>>>>>> cxu100-b
                   end
                   else find_group provider group_name
                 in
@@ -5737,7 +5332,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                     match
                                       try
                                         Ok
-                                          (upstream_attempt ~meth
+                                          (upstream_attempt ~timeout:0 ~meth
                                              ~url
                                              ~headers:
                                                (dedup_headers
@@ -6381,30 +5976,20 @@ let test_group provider group model_opt =
                  ]),
             "Responses" )
     in
-<<<<<<< HEAD
-    let keys = group_keys provider group in
-    if
-      keys = []
-=======
-    let key =
-      match effective_keys provider group with
-      | first :: _ -> first
-      | [] -> ""
-    in
-    if key = "" && local_token_missing provider group <> None then
+    let keys = effective_keys provider group in
+    if keys = [] && local_token_missing provider group <> None
+    then
       Error
         (Option.value (local_token_missing provider group)
            ~default:"no local token")
     else if
-      key = ""
->>>>>>> cxu100-b
+      keys = []
       && get_string_default "authType" "inherit" group <> "none"
       && not (is_free_group provider group)
     then
       Error
         "Relay provider and group have no upstream credential"
     else
-<<<<<<< HEAD
       let attempts = if keys = [] then [ "" ] else keys in
       let rec try_keys = function
         | [] -> Error (label ^ " test failed: all keys failed")
@@ -6416,94 +6001,8 @@ let test_group provider group model_opt =
                   endpoint
                   ^ (if String.contains endpoint '?' then "&key="
                      else "?key=")
-                  ^ query_key
+                  ^ uri_encode_component query_key
               | None -> endpoint
-=======
-      let auth, query_key = auth_headers provider group key in
-      let endpoint =
-        match query_key with
-        | Some query_key ->
-            endpoint
-            ^ (if String.contains endpoint '?' then "&key="
-               else "?key=")
-            ^ uri_encode_component query_key
-        | None -> endpoint
-      in
-      let headers =
-        [
-          ("Accept", "application/json");
-          ("Content-Type", "application/json");
-          ("User-Agent", "claude-cli/1.0.0 (external, cli)");
-        ]
-        @ auth
-      in
-      match
-        try
-          Ok
-            (upstream_attempt ~meth:"POST" ~url:endpoint ~headers
-               ~body)
-        with
-        | End_of_file -> Error "upstream closed"
-        | Upstream_error message -> Error message
-        | Unix.Unix_error (error, _, _) ->
-            Error (Unix.error_message error)
-      with
-      | Error message ->
-          Error
-            (Printf.sprintf "%s test failed: %s" label message)
-      | Ok up ->
-          let status = up.status in
-          let text =
-            let buf = Buffer.create 4096 in
-            let chunk = Bytes.create 4096 in
-            (try
-               while true do
-                 let count = read_upstream up chunk 0 4096 in
-                 if count = 0 then raise End_of_file;
-                 Buffer.add_subbytes buf chunk 0 count
-               done
-             with End_of_file -> ());
-            close_upstream up;
-            Buffer.contents buf
-          in
-          let elapsed_ms =
-            int_of_float
-              ((Unix.gettimeofday () -. started) *. 1000.)
-          in
-          if status < 200 || status >= 300 then
-            Error
-              (Printf.sprintf "%s test failed: HTTP %d - %s"
-                 label status
-                 (String.sub text 0
-                    (min 240 (String.length text))))
-          else
-            (* assistant content present? text/output_text/
-               content parts across the four protocols *)
-            let content =
-              match Json.parse text with
-              | Ok json ->
-                  let rec find_text json =
-                    match json with
-                    | Json.Object fields ->
-                        List.find_map
-                          (fun (name, value) ->
-                            match (name, value) with
-                            | ("text" | "output_text" | "content"),
-                              Json.String value
-                              when String.trim value <> "" ->
-                                Some (String.trim value)
-                            | _, Json.Array items ->
-                                List.find_map find_text items
-                            | _, Json.Object _ -> find_text value
-                            | _ -> None)
-                          fields
-                    | Json.Array items ->
-                        List.find_map find_text items
-                    | _ -> None
-                  in
-                  find_text json
-              | Error _ -> None
->>>>>>> cxu100-b
             in
             let headers =
               [
@@ -6521,6 +6020,7 @@ let test_group provider group model_opt =
                         ~url:endpoint ~headers ~body)
                  with
                  | End_of_file -> Error "upstream closed"
+                 | Upstream_error message -> Error message
                  | Unix.Unix_error (error, _, _) ->
                      Error (Unix.error_message error))
               with
@@ -6528,15 +6028,21 @@ let test_group provider group model_opt =
                   Error
                     (Printf.sprintf "%s test failed: %s" label
                        message)
-              | Ok (status, _response_headers, ic) ->
+              | Ok up ->
+                  let status = up.status in
                   let text =
                     let buf = Buffer.create 4096 in
+                    let chunk = Bytes.create 4096 in
                     (try
                        while true do
-                         Buffer.add_channel buf ic 4096
+                         let count =
+                           read_upstream up chunk 0 4096
+                         in
+                         if count = 0 then raise End_of_file;
+                         Buffer.add_subbytes buf chunk 0 count
                        done
                      with End_of_file -> ());
-                    (try close_in ic with Sys_error _ -> ());
+                    close_upstream up;
                     Buffer.contents buf
                   in
                   let elapsed_ms =
@@ -8260,15 +7766,9 @@ let exec_args name args =
         let ic, oc, _ec =
           Unix.open_process_args_full "curl"
             [|
-<<<<<<< HEAD
-              "curl"; "-sS"; "-L"; "--max-filesize"; "2097152";
+              "curl"; "-s"; "-L"; "--max-filesize"; "2097152";
               "-m"; "15"; "-K"; "-"; "-w";
-              "
-CXU_HTTP_STATUS:%{http_code}";
-=======
-              "curl"; "-s"; "-m"; "15"; "-K"; "-"; "-w";
               "\nCXU_HTTP_STATUS:%{http_code}";
->>>>>>> cxu100-b
             |]
             (Unix.environment ())
         in
