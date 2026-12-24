@@ -7974,3 +7974,113 @@ segment/index 区；懒加载表在文件被换后首次
 
 - 同第八十一阶段清单不变；本阶段只修并发
   写损坏与错误定位，无格式与覆盖面变化。
+
+## 第八十三阶段（2026-12-24，fork 共享 snap_fd 偏移竞态：C1 确认与修复）
+
+bear 专家轮称 C1 duck 损坏根因是 fork 共享
+snap_fd 的 lseek 偏移竞态（非文件损坏），他加
+drop_snap_fd + after_fork 重开后基线 3/6 损坏
+变 0/8。本阶段亲核确认：结论成立，且与
+第八十二阶段的并发 compact 共用固定 temp
+是两个独立根因、可以并存——bear 两次损坏
+可能各属其一、也可能叠加（fork 子进程并发
+compact 时两条路径同时在场）。phase82 修
+的是写侧真损坏（混合 temp rename 成正式
+文件）；本阶段修的是读侧假损坏（文件完好、
+读错位报 checksum mismatch）。
+
+### 根因（亲核）
+
+lib/duck_db.ml 唯一缓存 fd 是 db.snap_fd
+（base_fd 按 path 复用），所有懒加载读
+（index block/row、packed segment、span
+读）都走 read_exact_at /
+read_exact_into_at_off = Unix.lseek +
+Unix.read（OCaml 4.14 Unix 无 pread）。
+materialize_impl 与 save_append 每次新开
+fd，不受影响。fork 后子进程继承 snap_fd，
+父子共享同一 open file description 的文件
+偏移：并发 lseek+read 互相挪偏移，读到
+错位字节，报 index row/block checksum
+mismatch 假损坏（或静默错行）。db 注释原
+声明非线程安全、调用者串行，但 fork 是进
+程级，调用者无从串行父子两进程。
+
+### 复现（修前，合成数据）
+
+defs 4000 行×2KB body（body 编码自身 id，
+错行可检）、id 索引；父进程 load 后先
+lookup_by 一次打开 snap_fd，再 fork 4 子
+进程，5 进程并发各 2000 次伪随机 key 的
+lookup_by 并逐行校验 body。修前 3 轮：
+10000 次查询分别错 2684 / 2541 / 2048
+次，全部是 `corrupt db file: index row/
+block checksum mismatch`，父进程与子进程
+同样中招（每进程错 332-662 次）；文件本
+身完好（单进程重开全对）。
+
+### 修复（无格式变更，DUCKDB7）
+
+- snap_fd 改记 (path, 打开者 pid, fd)。
+  base_fd 发现 pid 不是本进程时，先关掉继
+  承来的 fd（子进程关自己的副本不影响父
+  进程的 fd 与偏移），再开自己的——自动
+  after-fork，调用者什么都不用做，孙进程
+  同样逐代触发。
+- 另导出与 bear 命名对齐的显式 API：
+  Duck_db.drop_snap_fd（无条件关缓存 fd，
+  下次懒加载读重开）与 Duck_db.after_fork
+  （仅当 snap_fd 是别的 pid 打开的才 drop，
+  在打开者进程里是 no-op，fork 后无条件调
+  用安全）。
+- save_snapshot 替换文件后关 snap_fd 处同
+  步新类型。
+
+### fork 后子进程写（核查固化）
+
+journal 是内存副本、fork 后父子各自独立；
+append 新开 fd 并有 phase82 inode/size +
+lockf 守卫；compact 走唯一 temp + rename。
+测试固化两条：子进程 append 落盘后父进程
+save 走 snapshot 后 rename 胜（文件完整、
+父行在、子 append 行丢——phase82 已文档
+化的并发直连写丢更新界，不是损坏；要不
+丢更新走 Duck_backend 锁或 reload 后再
+写）；子进程 compact 后父进程仍按自己
+snap_fd 读旧快照正确、父 save 明确拒绝
+（replaced/changed under us）、文件完整
+含子行。
+
+### 诚实界
+
+- 同进程多线程共用一个 db 值仍非线程安
+  全（lseek+read 非原子、chunk_cache 等
+  共享结构），调用者串行，口径不变；本
+  阶段只解决 fork 跨进程。
+- 并发直连写丢更新（后 rename 胜）仍是
+  已知不支持语义，见上。
+- 未在 bear 的真实 fork 形态/真实文件上
+  验证；根因按合成复现与症状（checksum
+  mismatch、文件完好）吻合判定，与 bear
+  3/6 -> 0/8 的方向一致。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase83 14/14 ok（5 进程
+  ×2000 lookup hammer 修后 0 错误、连跑
+  3 轮全 0；显式 after_fork/drop_snap_fd；
+  子+孙+父三代 hammer；子 append 父后胜
+  文件完整；子 compact 父读旧快照+save
+  明确拒绝）。修前同 hammer 3 轮错
+  2684/2541/2048（见复现节）。
+- phase19-82 基线 2275 全过（逐个亲跑；
+  phase77 首跑撞 /tmp 被各阶段测试残留塞
+  满报 No space，清理后单独复跑 18/18，
+  非计时抖动）；加 phase83 共 2289。
+  显式 sqlite 子集 10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第八十二阶段清单不变；本阶段只修
+  fork 读侧假损坏，无格式与覆盖面变化。

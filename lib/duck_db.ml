@@ -756,8 +756,16 @@ type db = {
      index / row fetches).  One per db value; a reload
      replaces the db and the old fd is left to process exit
      (reloads are rare, one fd each).  The db value itself
-     is not thread-safe, as before; callers serialize. *)
-  mutable snap_fd : (string * Unix.file_descr) option;
+     is not thread-safe, as before; callers serialize.
+     Phase 83: the middle component is the pid that opened
+     the fd.  Every lazy read is lseek+read on this fd, and
+     a fork child inheriting it would share the parent's
+     open file description -- one offset for two processes,
+     so concurrent reads shift each other and report
+     phantom checksum corruption on an intact file.
+     [base_fd] detects a foreign pid, closes the inherited
+     fd (harmless to the parent) and opens its own. *)
+  mutable snap_fd : (string * int * Unix.file_descr) option;
   (* phase 38: verified segment chunks for packed-row
      fetches, keyed by (segment frame offset, chunk
      index); cleared wholesale past a cap and whenever
@@ -7739,10 +7747,37 @@ let init_domain_indexes db =
       Result.bind acc (fun () -> create_index db table column))
     (Ok ()) domain_indexes
 
+(* Phase 83: drop the cached read fd, whoever opened it.
+   The next lazy read reopens it.  In a fork child this
+   closes only the child's copy of the inherited fd; the
+   parent's fd and offset are unaffected. *)
+let drop_snap_fd db =
+  match db.snap_fd with
+  | Some (_, _, fd) ->
+      db.snap_fd <- None;
+      (try Unix.close fd with Unix.Unix_error _ -> ())
+  | None -> ()
+
+(* Phase 83: call in a child right after [Unix.fork] to
+   drop a snap fd inherited from the parent before it is
+   ever used.  Optional: [base_fd] does the same check
+   automatically on first use.  A no-op in the process
+   that opened the fd, so calling it unconditionally
+   after a fork (or not at all) is safe. *)
+let after_fork db =
+  match db.snap_fd with
+  | Some (_, pid, _) when pid <> Unix.getpid () -> drop_snap_fd db
+  | _ -> ()
+
 let base_fd db path =
   match db.snap_fd with
-  | Some (p, fd) when p = path -> fd
+  | Some (p, pid, fd) when p = path && pid = Unix.getpid () -> fd
   | _ ->
+      (* Phase 83: an fd opened by another pid was inherited
+         across fork and shares that process's file offset;
+         never read through it.  Close our copy and open
+         our own below. *)
+      after_fork db;
       let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
       (* Phase 82: a cached fd keeps reading the inode this
          db loaded even after a concurrent rename, which is
@@ -7763,7 +7798,7 @@ let base_fd db path =
                         ino found)))
            end
        | _ -> ());
-      db.snap_fd <- Some (path, fd);
+      db.snap_fd <- Some (path, Unix.getpid (), fd);
       fd
 
 (* Phase 31 reused cold-read buffer.  [ensure_read_buf]
@@ -13715,7 +13750,7 @@ let save_snapshot db path =
     (* the file was replaced: the cached read fd and the
        snapshot mapping describe the old inode *)
     (match db.snap_fd with
-     | Some (_, fd) ->
+     | Some (_, _, fd) ->
          (try Unix.close fd with Unix.Unix_error _ -> ());
          db.snap_fd <- None
      | None -> ());
