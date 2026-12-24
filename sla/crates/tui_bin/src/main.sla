@@ -31,7 +31,8 @@
 // builtin v1 themes paint subset, TUI77 v2wire
 // opencode-classic + custom v2 paint subset,
 // TUI78 widewire display-width paint/selection/
-// multiclick).
+// multiclick, TUI79 graphewire grapheme-cluster
+// paint/selection/multiclick/toast).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -190,12 +191,21 @@ fn main() -> i64 {
     // highlight_selection_line), multiclick
     // word/line spans by occupied cells, toast
     // wrap/trunc/prefix by display width.
-    // Grapheme cluster segmentation unwired
-    // disclosed (per-codepoint width sum;
-    // combining 0 for paint/toast, max(1,w)
-    // occupancy for selection/multiclick;
-    // ZWJ/keycap/VS16/regional not collapsed);
-    // line mode never paints.
+    // Graphewire (TUI79): pw.graphe = 1
+    // below (wide stays 1, mode 2) -- paint
+    // pad/truncate, cursor x, selection_text,
+    // highlight, multiclick classes and toast
+    // wrap/trunc/prefix iterate grapheme
+    // clusters reusing th_grapheme_next/width
+    // plus keycap/skin-tone/VS16 wrapper (lib
+    // grapheme_width: ZWJ/keycap/regional = 2,
+    // VS16 pictographic = 2, half-selected
+    // cluster included whole). Not full
+    // UAX29 disclosed (no jamo/SpacingMark/
+    // Prepend/Indic-virama/tag/full Extend
+    // tables, ZWJ joins any next codepoint,
+    // edit step/delete stay codepoint); line
+    // mode never paints.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -209,6 +219,7 @@ fn main() -> i64 {
     let pw: ThPw = th_pw_new(face.cols, face.rows,
         cw.sync, cw.tc, tw.mode, line_flag);
     pw.wide = 1;
+    pw.graphe = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);

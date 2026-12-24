@@ -130,7 +130,7 @@ def main():
     ap.add_argument("--keys", default=None,
                     help="hex keys; overrides --script")
     ap.add_argument("--script", default="basic",
-                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell", "unigitfm", "logwatch", "pxcache", "fuzzydbg", "evmp", "loccmd", "fmtfs", "oauthpkg", "livecfg", "provcfg", "cfgauth", "discws", "refcache", "ximgturn", "toolreq", "driveloop", "keyedit", "histwire", "fuzzywire", "argvwire", "optwire", "visualrow", "settlewire", "paintwire", "capsreply", "themewire", "mousewire", "selwire", "scrollwire", "toastwire", "manualwire", "multiclickwire", "themediscwire", "builtinwire", "v2wire", "widewire"),
+                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell", "unigitfm", "logwatch", "pxcache", "fuzzydbg", "evmp", "loccmd", "fmtfs", "oauthpkg", "livecfg", "provcfg", "cfgauth", "discws", "refcache", "ximgturn", "toolreq", "driveloop", "keyedit", "histwire", "fuzzywire", "argvwire", "optwire", "visualrow", "settlewire", "paintwire", "capsreply", "themewire", "mousewire", "selwire", "scrollwire", "toastwire", "manualwire", "multiclickwire", "themediscwire", "builtinwire", "v2wire", "widewire", "graphewire"),
                     help="named key script for orig capture/compare: "
                          "basic=hi CR !ls ESC Ctrl-C, paste=bracketed "
                          "paste with newline, mouse=SGR press/drag/"
@@ -268,6 +268,12 @@ def main():
                      " hello".encode()
                      + b"\x1b[<0;3;6M\x1b[<32;10;6M"
                      + b"\x1b[<0;10;6m\x03"),
+        "graphewire": (
+            ("\U0001F468\u200d\U0001F469\u200d"
+             "\U0001F467\U0001F1E8\U0001F1F3"
+             "1\ufe0f\u20e3 hello").encode()
+            + b"\x1b[<0;3;24M\x1b[<32;9;24M"
+            + b"\x1b[<0;9;24m\x03"),
     }
     keys = bytes.fromhex(a.keys) if a.keys else scripts[a.script]
     wait_for = a.wait_for.encode()

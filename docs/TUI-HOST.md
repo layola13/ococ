@@ -2813,3 +2813,89 @@ executes the prior segments plus widewire
 Pty --script widewire preset added. Mini Kit
 untouched; AJ2 not executed; nothing added to
 25027.
+
+Graphewire wiring landed (TUI79, parent
+c27192f4 TUI78 widewire, cumulative 580):
+segment graphewire, tui_bin + tui_host
+orchestration only, no lib module re-ported,
+payload/root untouched. Delta: widewire width
+was a per-codepoint th_cp_width sum, so ZWJ,
+keycap, VS16, regional-indicator and
+skin-tone clusters measured 3-8 cells and
+selection/highlight/multiclick could slice
+inside a cluster. ThPw gains a graphe switch,
+default off so every prior entry stays frozen
+and prior oracle lines stay byte-identical;
+the bin entry and the graphewire script turn
+it on (wide stays 1, th_pw_wmode mode 2).
+Graphe on, paint pad/truncate, cursor x,
+selection_text, reverse-video highlight,
+multiclick cell classes and toast
+wrap/truncate/overlay prefix iterate grapheme
+clusters reusing the host th_grapheme_next /
+th_grapheme_width subset (base + zero-width
+extenders + ZWJ chain + regional pairs;
+ZWJ/keycap/regional width 2) with a wrapper
+for the extenders that subset misses: keycap
+U+20E3 and skin-tone modifiers join the
+cluster and count 0, VS16 over an
+extended-pictographic base counts 2 (lib
+tui_util.ml graphemes/grapheme_width, tui_app.ml
+line_cells/highlight_selection_line/
+line_cell_spans: a cluster occupies
+max(1,width) cells, a half-selected cluster
+is included whole, cell_class is taken on
+the whole cluster so a multi-byte cluster is
+Word; a cluster straddling the paint right
+edge is dropped whole and the cell
+space-filled). Line mode never paints,
+selects, or copies, as before. Not wired,
+disclosed per item: full UAX #29 segmentation
+(host subset has no Hangul-jamo, SpacingMark,
+Prepend, Indic-virama conjunct, tag-sequence
+or full Extend tables, so those split where
+lib joins; ZWJ joins any next codepoint where
+lib GB11 joins pictographic only; th_cp_width
+subset ranges vs lib wide/extend tables),
+edit cursor step/delete by grapheme (host
+edit stays codepoint; cursor x measures the
+edit prefix as its own grapheme string, so a
+mid-cluster cursor measures the partial
+cluster), transcript off-screen stitch +
+sidebar/tab clip, dialog/tab/scrollbar/
+transcript mouse targets beyond the toast
+box, edge autoscroll, host clipboard spawn
+(no spawn extern; OSC52 only), editor
+real-exec, system theme generation,
+save_setting write-back, dialog-theme-list,
+theme toggle/ac dispatch, oklch full
+migration and the full token set (subset
+only). Script injections disclosed per item:
+tdirs|/tfile|/tclear/tdisc plus reply|/ev|/
+cfg|/tui|/envc|/mux|/speed|/accel|/now|/
+show|/dismiss/activate/tick as widewire
+(injected dirs/files; the bin reads the real
+fs). Caps/theme/paint/settle/mouse/selection/
+scroll/toast/manual/multiclick/themedisc/
+builtin/v2/wide semantics unchanged: caps
+scheme recorded only, theme cli.json
+semantics, focus-in/resize invalidate,
+sync/truecolor disclosure, mouse status
+facts, enter 1003h, selwire OSC52 copy,
+scrollwire speed/acceleration, toastwire
+queue/overlay, manualwire right/Ctrl+C copy +
+selection-key clear, multiclickwire word/line
+selection, themediscwire custom discovery,
+builtinwire 32 builtin v1 themes, v2wire
+opencode-classic + custom v2 paint subset,
+widewire display-width cells. Validation is
+native only: oracle double-run (byte mirror) +
+dump-sa + build-asm (SA_NO_INLINE=1,
+--fn-size-error 5000) + as/ld segmented run
+0 diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap
+arena, so the runner executes the prior
+segments plus graphewire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+graphewire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.
