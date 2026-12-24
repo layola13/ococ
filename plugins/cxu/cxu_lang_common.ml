@@ -19,14 +19,18 @@
      renamed zh-TW.json), loaded lazily: only the chosen
      pack plus en are read.
 
-   The choice persists in ~/.config/opencode/cxu-lang.json.
+   The choice persists in cxu-lang.json under the config
+   dir (OPENCODE_CONFIG_DIR, else $XDG_CONFIG_HOME/opencode,
+   else $HOME/.config/opencode, else ./.config/opencode);
+   OPENCODE_LOCALE overrides it for one process. The store
+   and the locale packs are re-read when their mtime+size
+   stamp changes, so a switch (or a pack edit) takes
+   effect without restarting the plugin process.
    No hooks: the system prompt and tool surface are never
-   touched; this only switches UI copy. Host core strings
-   stay as the host renders them until the host grows a
-   generic locale hook; everything this plugin renders
-   (picker, toasts, sidebar slot, CLI) follows the locale,
-   and other plugins/frontends can read the same store and
-   packs. *)
+   touched; this only switches UI copy. Everything this
+   plugin renders (picker, toasts, sidebar slot text, CLI)
+   follows the locale, and other plugins/frontends can
+   read the same store and packs. *)
 
 let storage_key = "codex-ultra.locale"
 
@@ -79,13 +83,21 @@ let normalize raw =
 
 (* ---- paths ---- *)
 
+(* Same resolution as the host (lib/platform.ml
+   Paths.config + lib/i18n.ml) and cxu-theme. *)
 let config_dir () =
-  match Sys.getenv_opt "XDG_CONFIG_HOME" with
-  | Some dir when dir <> "" -> Filename.concat dir "opencode"
-  | _ ->
-      Filename.concat
-        (Filename.concat (Sys.getenv "HOME") ".config")
-        "opencode"
+  match Sys.getenv_opt "OPENCODE_CONFIG_DIR" with
+  | Some dir when dir <> "" -> dir
+  | _ -> (
+      match Sys.getenv_opt "XDG_CONFIG_HOME" with
+      | Some dir when dir <> "" -> Filename.concat dir "opencode"
+      | _ -> (
+          match Sys.getenv_opt "HOME" with
+          | Some home when home <> "" ->
+              Filename.concat
+                (Filename.concat home ".config")
+                "opencode"
+          | _ -> ".config/opencode"))
 
 let store_path () =
   match Sys.getenv_opt "CXU_LANG_STORE" with
@@ -164,42 +176,107 @@ let get_string name json =
 
 (* ---- stored locale ---- *)
 
-let current_locale () =
-  let stored =
-    try
-      match Json.parse (read_file (store_path ())) with
-      | Ok json -> get_string "locale" json
-      | Error _ -> None
-    with _ -> None
-  in
-  match stored with
-  | Some raw -> Option.value (normalize raw) ~default:"en"
-  | None -> "en"
+(* (mtime, size) stamp: a rewrite inside the same mtime
+   tick still reloads when the size differs, and a
+   same-size rewrite reloads when the mtime moves. *)
+type stamp = (float * int) option
 
-let set_locale code =
-  let json =
-    Json.Object
-      [
-        ("locale", Json.String code);
-        ("storageKey", Json.String storage_key);
-        ("htmlLang", Json.String (html_lang code));
-      ]
-  in
-  write_file (store_path ()) (Json.to_string json ^ "\n")
+let stamp_of path : stamp =
+  try
+    let stat = Unix.stat path in
+    Some (stat.Unix.st_mtime, stat.Unix.st_size)
+  with Unix.Unix_error _ -> None
+
+let locale_cache : (string * stamp * string) option ref =
+  ref None
+
+let stored_locale () =
+  let path = store_path () in
+  let stamp = stamp_of path in
+  match !locale_cache with
+  | Some (cached_path, cached_stamp, code)
+    when cached_path = path && cached_stamp = stamp ->
+      code
+  | _ ->
+      let code =
+        let stored =
+          try
+            match Json.parse (read_file path) with
+            | Ok json -> get_string "locale" json
+            | Error _ -> None
+          with _ -> None
+        in
+        match stored with
+        | Some raw -> Option.value (normalize raw) ~default:"en"
+        | None -> "en"
+      in
+      locale_cache := Some (path, stamp, code);
+      code
+
+let current_locale () =
+  match Sys.getenv_opt "OPENCODE_LOCALE" with
+  | Some raw when raw <> "" ->
+      Option.value (normalize raw) ~default:"en"
+  | _ -> stored_locale ()
+
+(* Persist the choice (merging into any existing store
+   object so unknown fields survive) and refresh the
+   cache stamp. False when the code is unsupported or
+   the write fails -- never a silent in-memory-only
+   switch. *)
+let set_locale raw =
+  match normalize raw with
+  | None -> false
+  | Some code -> (
+      try
+        let existing =
+          try
+            match Json.parse (read_file (store_path ())) with
+            | Ok json -> fields_of json
+            | Error _ -> []
+          with _ -> []
+        in
+        let fields =
+          ("locale", Json.String code)
+          :: ("storageKey", Json.String storage_key)
+          :: ("htmlLang", Json.String (html_lang code))
+          :: List.filter
+               (fun (key, _) ->
+                 key <> "locale" && key <> "storageKey"
+                 && key <> "htmlLang")
+               existing
+        in
+        write_file (store_path ())
+          (Json.to_string (Json.Object fields) ^ "\n");
+        locale_cache :=
+          Some (store_path (), stamp_of (store_path ()), code);
+        true
+      with _ -> false)
 
 (* ---- packs + t() ---- *)
 
-let pack_cache : (string, (string, string) Hashtbl.t) Hashtbl.t =
+let pack_cache :
+    (string, string option * stamp * (string, string) Hashtbl.t)
+    Hashtbl.t =
   Hashtbl.create 4
 
 let load_pack code =
+  let path =
+    match locales_dir () with
+    | Some dir -> Some (Filename.concat dir (code ^ ".json"))
+    | None -> None
+  in
+  let stamp =
+    match path with Some path -> stamp_of path | None -> None
+  in
   match Hashtbl.find_opt pack_cache code with
-  | Some pack -> pack
-  | None ->
+  | Some (cached_path, cached_stamp, pack)
+    when cached_path = path && cached_stamp = stamp ->
+      pack
+  | _ ->
       let pack = Hashtbl.create 1024 in
-      (match locales_dir () with
-       | Some dir -> (
-           let path = Filename.concat dir (code ^ ".json") in
+      (match path with
+       | Some path -> (
            try
              match Json.parse (read_file path) with
              | Ok json ->
@@ -213,7 +290,7 @@ let load_pack code =
              | Error _ -> ()
            with _ -> ())
        | None -> ());
-      Hashtbl.replace pack_cache code pack;
+      Hashtbl.replace pack_cache code (path, stamp, pack);
       pack
 
 let replace_all text needle replacement =
@@ -441,10 +518,9 @@ let status_lines () =
 let help_lines () =
   let current = current_locale () in
   [
-    "/cxu-lang [code|label]  "
-    ^ ui current "choose";
-    "/cxu-lang | /cxu-lang";
-    "/cxu-lang <key> [name=value ...]";
+    "/cxu-lang [code|label]  " ^ ui current "choose";
+    "/cxu-lang-list | /cxu-lang-status";
+    "/cxu-lang-t <key> [name=value ...]";
     "codes: "
     ^ String.concat " "
         (List.map fst locale_options);
@@ -522,15 +598,18 @@ let exec name input =
       else
         match normalize input with
         | Some code ->
-            set_locale code;
-            Ok
+            if not (set_locale code) then
+              Error
+                ("failed to persist locale to " ^ store_path ())
+            else
+              Ok
               [
                 ui_t code "changed"
                   [ ("label", label_of code); ("code", code) ];
                 t ~locale:code "app.language" ^ ": "
                 ^ label_of code;
-                ui code "note";
-              ]
+                  ui code "note";
+                ]
         | None ->
             Error
               (ui_t (current_locale ()) "unknown"
@@ -540,6 +619,15 @@ let exec name input =
               ^ ")"))
   | other -> Error ("Unknown command: " ^ other)
 
+(* Sidebar slot text, computed fresh on every call from
+   the stamp-checked store, so it follows a language
+   switch as soon as the caller re-renders the slot.
+   [slot_texts] is the same value in the plugin SDK's
+   (placement, path, text) shape. *)
 let slot_text () =
   let current = current_locale () in
-  Printf.sprintf "cxu-lang: %s (/cxu-lang)" (label_of current)
+  Printf.sprintf "cxu-lang: %s (%s) (/cxu-lang)"
+    (label_of current) current
+
+let slot_texts () =
+  [ ("append", "sidebar.content", slot_text ()) ]
