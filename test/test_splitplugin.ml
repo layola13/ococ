@@ -720,7 +720,7 @@ let () =
         | Error message -> failwith ("dispatch right: " ^ message));
        (match
           Tui_plugin_js.dispatch
-            ~on_dialog:(fun _ -> Json.Number "4")
+            ~on_dialog:(fun _ -> Json.Number "5")
             loaded ~id:"cxu-splitview" ()
         with
         | Ok _ -> (
@@ -733,15 +733,15 @@ let () =
         | Error message -> failwith ("dispatch splitview: " ^ message));
        (match
           Tui_plugin_js.dispatch
-            ~on_dialog:(fun _ -> Json.Number "14")
+            ~on_dialog:(fun _ -> Json.Number "10")
             loaded ~id:"cxu-splitview" ()
         with
         | Ok _ -> (
             match loaded.pending_layout with
             | Some (Json.Object fields) ->
-                check "opencode layout close"
+                check "opencode layout preset-columns"
                   (List.assoc_opt "split" fields
-                   = Some (Json.String "close"))
+                   = Some (Json.String "preset-columns"))
             | _ -> failwith "pending_layout missing (opencode)")
         | Error message -> failwith ("dispatch opencode: " ^ message));
        Tui_plugin_js.deactivate loaded);

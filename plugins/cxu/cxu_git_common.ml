@@ -46,13 +46,21 @@ let read_file path =
    protocol stream: a credential prompt or pager reading it
    would eat host messages), prompt suppression in the
    environment, and a hard timeout with kill. *)
-let git_timeout_seconds () =
+(* network verbs get longer than local ones; CXU_GIT_TIMEOUT
+   overrides both *)
+let git_timeout_seconds args =
+  let default =
+    match args with
+    | ("fetch" | "pull" | "push" | "clone" | "ls-remote") :: _ ->
+        180.
+    | _ -> 60.
+  in
   match Sys.getenv_opt "CXU_GIT_TIMEOUT" with
   | Some value -> (
       match float_of_string_opt (String.trim value) with
       | Some seconds when seconds > 0. -> seconds
-      | _ -> 120.)
-  | None -> 120.
+      | _ -> default)
+  | None -> default
 
 let run_git ~dir args =
   let out_file = Filename.temp_file "cxu-git-out" ".txt" in
@@ -123,7 +131,7 @@ let run_git ~dir args =
           err_fd := None;
           close_quiet null;
           null_fd := None;
-          let timeout = git_timeout_seconds () in
+          let timeout = git_timeout_seconds args in
           let deadline = Unix.gettimeofday () +. timeout in
           let rec wait () =
             match Unix.waitpid [ Unix.WNOHANG ] pid with
@@ -160,9 +168,15 @@ let run_git ~dir args =
                {
                  stdout = read_file out_file;
                  stderr =
-                   Printf.sprintf "git %s timed out after %.0fs (killed)"
+                   Printf.sprintf
+                     "git %s timed out after %.0fs (killed)%s"
                      (match args with head :: _ -> head | [] -> "")
-                     timeout;
+                     timeout
+                     (match args with
+                      | ("fetch" | "pull" | "push" | "clone"
+                        | "ls-remote") :: _ ->
+                          "; check the network/remote and retry"
+                      | _ -> "");
                  code = 124;
                }
            | `Status status ->

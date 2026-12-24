@@ -800,7 +800,7 @@ let answer_pending_dialog loaded seq answer =
   if loaded.alive then
     try send_dialog_result loaded seq answer with Sys_error _ -> ()
 
-let request ?on_dialog loaded payload =
+let request ?on_dialog ?on_toast loaded payload =
   if not loaded.alive then Error "TUI plugin is not running"
   else
     try
@@ -821,10 +821,25 @@ let request ?on_dialog loaded payload =
             match Json.parse line with
             | Ok (Json.Object fields) -> (
                 match string_field fields "type" with
+                | Some "heartbeat" ->
+                    (* plugin command still running (long
+                       fetch/git): each heartbeat resets the
+                       120s read deadline, so the panel is
+                       not killed mid-operation *)
+                    read ()
                 | Some "toast" ->
-                    loaded.pending_toasts <-
-                      loaded.pending_toasts
-                      @ toasts_of_json (Json.Array [ Json.Object fields ]);
+                    let toasts =
+                      toasts_of_json (Json.Array [ Json.Object fields ])
+                    in
+                    (match on_toast with
+                     | Some show ->
+                         (* present now, while the panel loop
+                            is still open; do not also queue
+                            it for after dispatch *)
+                         List.iter show toasts
+                     | None ->
+                         loaded.pending_toasts <-
+                           loaded.pending_toasts @ toasts);
                     read ()
                 | Some "panel_open" ->
                     loaded.panel_state <-
@@ -1036,13 +1051,16 @@ let render_slots loaded (input : slot_input) =
       (match List.assoc_opt "slotTexts" fields with
        | Some texts -> loaded.slot_texts <- slot_texts_of_json texts
        | None -> ());
+      (match List.assoc_opt "commands" fields with
+       | Some commands -> loaded.commands <- commands_of_json commands
+       | None -> ());
       let events = loaded.panel_events in
       loaded.panel_events <- [];
       (loaded.slot_texts, events)
 
 (* keymap.dispatch: run a registered command in the plugin,
    returning toasts it showed and any error. *)
-let dispatch ?on_dialog loaded ~id ?input () =
+let dispatch ?on_dialog ?on_toast loaded ~id ?input () =
   let payload =
     Json.Object
       ([ ("type", Json.String "dispatch"); ("id", Json.String id) ]
@@ -1051,7 +1069,7 @@ let dispatch ?on_dialog loaded ~id ?input () =
       | Some input -> [ ("input", Json.String input) ]
       | None -> [])
   in
-  match request ?on_dialog loaded payload with
+  match request ?on_dialog ?on_toast loaded payload with
   | Error _ as error -> error
   | Ok fields ->
       (match List.assoc_opt "slotTexts" fields with

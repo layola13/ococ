@@ -603,8 +603,81 @@ let terminal_hue theme target =
   | Some (color, distance) when distance <= 30. -> color
   | _ -> hue_get theme.hue.accent 400
 
+(* cxu terminalMode (codex-react-ui terminalTheme.tsx):
+   "cli" keeps the fixed CLI colours (bg #101418, fg
+   #e7edf2, brightBlack #5b6570, xterm default ANSI), "web"
+   follows the cxu theme. Only consulted when the cxu theme
+   store exists, so users without the plugin keep the
+   original theme-derived palette untouched. *)
+let cxu_terminal_mode_cache :
+    (float * (float * int) option * string option) ref =
+  ref (0., None, None)
+
+let cxu_terminal_mode () =
+  let now = Unix.gettimeofday () in
+  let checked, stamp, mode = !cxu_terminal_mode_cache in
+  if now -. checked < 1. then mode
+  else
+    let path =
+      match Sys.getenv_opt "CXU_THEME_STORE" with
+      | Some path when path <> "" -> path
+      | _ -> Filename.concat (I18n.config_dir ()) "cxu-theme.json"
+    in
+    let stamp' =
+      try
+        let stat = Unix.stat path in
+        Some (stat.Unix.st_mtime, stat.Unix.st_size)
+      with Unix.Unix_error _ -> None
+    in
+    if stamp' = stamp then begin
+      cxu_terminal_mode_cache := (now, stamp, mode);
+      mode
+    end
+    else
+      let mode' =
+        match stamp' with
+        | None -> None
+        | Some _ -> (
+            try
+              let ic = open_in_bin path in
+              let text =
+                really_input_string ic (in_channel_length ic)
+              in
+              close_in ic;
+              match Json.parse text with
+              | Ok (Json.Object fields) -> (
+                  match List.assoc_opt "terminalMode" fields with
+                  | Some (Json.String ("cli" | "web" as mode)) ->
+                      Some mode
+                  | _ -> Some "cli")
+              | _ -> Some "cli"
+            with _ -> None)
+      in
+      cxu_terminal_mode_cache := (now, stamp', mode');
+      mode'
+
+let cli_terminal_palette =
+  let hex value =
+    let pair i = int_of_string ("0x" ^ String.sub value i 2) in
+    rgb (pair 1) (pair 3) (pair 5)
+  in
+  ( List.map hex
+      [
+        "#000000"; "#cd0000"; "#00cd00"; "#cdcd00"; "#0000ee";
+        "#cd00cd"; "#00cdcd"; "#e5e5e5"; "#5b6570"; "#ff0000";
+        "#00ff00"; "#ffff00"; "#5c5cff"; "#ff00ff"; "#00ffff";
+        "#ffffff";
+      ],
+    hex "#e7edf2",
+    hex "#101418" )
+
 (* Returns (ansi16, foreground, background). *)
-let terminal_palette theme =
+let rec terminal_palette theme =
+  match cxu_terminal_mode () with
+  | Some "cli" -> cli_terminal_palette
+  | _ -> terminal_palette_of_theme theme
+
+and terminal_palette_of_theme theme =
   let dark = theme.mode = Dark in
   let black = hue_get theme.hue.neutral (if dark then 800 else 200) in
   let white = hue_get theme.hue.neutral (if dark then 200 else 800) in

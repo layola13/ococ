@@ -7,8 +7,8 @@
    protocol/key-mode/ratio per group. *)
 open Plugin_sdk
 
-let opt ?description ?category title =
-  dialog_option ?description ?category title
+let opt ?description ?category ?(disabled = false) title =
+  dialog_option ?description ?category ~disabled title
 
 (* Panel copy i18n (r33a): existing cxu locale-pack keys via
    Cxu_lang_common.t; a missing key returns the key itself,
@@ -31,15 +31,37 @@ let actions_category () = tr "settings.members.actions" "Actions"
 (* short success = toast (non-blocking), long output
    (diff/history/stats/list) = scrollable alert, errors
    always alert *)
+(* commons result lines are English templates; the ones with
+   an existing cxu pack key are rendered through it (the
+   rest stay English until a key exists -- never invent a
+   key the packs do not carry). *)
+let translate_result_line line =
+  let exact =
+    [
+      ("Profile exported.", "settings.profile.exported");
+      ("Profile imported.", "settings.profile.imported");
+      ("Relay config exported.", "settings.relay.relayExported");
+      ("Profile export failed.", "settings.profile.exportFailed");
+      ("Profile import failed.", "settings.profile.importFailed");
+      ("Failed to fetch models", "settings.relay.fetchModelsFailed");
+    ]
+  in
+  match List.assoc_opt line exact with
+  | Some key -> tr key line
+  | None -> line
+
 let show_result title = function
   | Ok lines ->
+      let lines = List.map translate_result_line lines in
       let message = String.concat "\n" lines in
       if List.length lines <= 2 && String.length message <= 160
       then dialog_toast ~title message
       else dialog_alert ~title ~message ();
       Ok []
   | Error message ->
-      dialog_alert ~title:(title ^ " failed") ~message ();
+      dialog_alert
+        ~title:(title ^ " " ^ tr "settings.gateway.kpi.fail" "failed")
+        ~message ();
       Ok []
 
 (* panel exec is argv-shaped everywhere: values with spaces
@@ -49,14 +71,9 @@ let show_result title = function
    every argument is a single token by construction (theme
    id/mode, lang code, git branch/flag) or the whole tail is
    one path. Explorer open reads directly instead. *)
-let git_exec_args name args =
-  Cxu_git_common.exec name (String.concat " " args)
-
-let theme_exec_args name args =
-  Cxu_theme_common.exec name (String.concat " " args)
-
-let lang_exec_args name args =
-  Cxu_lang_common.exec name (String.concat " " args)
+let git_exec_args = Cxu_git_common.exec_args
+let theme_exec_args = Cxu_theme_common.exec_args
+let lang_exec_args = Cxu_lang_common.exec_args
 
 let prompt_required ~title ?description ?placeholder ?value
     ?(secret = false) () =
@@ -203,6 +220,30 @@ let enum_options = function
       Some [ "third_party"; "rich"; "charity"; "official" ]
   | _ -> None
 
+(* display translation for wizard field labels; the label
+   itself stays the English apply key *)
+let field_label_text = function
+  | "Instance name" -> tr "settings.relay.instanceName" "Instance name"
+  | "Service provider" ->
+      tr "settings.relay.serviceProvider" "Service provider"
+  | "Base URL" -> tr "settings.relay.baseUrl" "Base URL"
+  | "API key" -> tr "settings.relay.apiKey" "API Key"
+  | "Response protocol" ->
+      tr "settings.relay.responseProtocol" "Response protocol"
+  | "Group name" -> tr "settings.relay.groupName" "Group Name / ID"
+  | "Group ratio" -> tr "settings.relay.groupRatio" "Group Ratio"
+  | "Priority" -> tr "settings.relay.priority" "Priority"
+  | "Weight" -> tr "settings.relay.weight" "Weight"
+  | "Model mapping" ->
+      tr "settings.relay.groupModelMapping" "Model mapping"
+  | "Status-code mapping" ->
+      tr "settings.relay.groupStatusCodeMapping"
+        "Status-code mapping"
+  | "Remark" -> tr "settings.relay.remark" "Remark"
+  | "Channel name" -> tr "settings.relay.channelName" "Channel name"
+  | "Models" -> tr "settings.relay.models" "Models"
+  | other -> other
+
 let edit_fields_panel ~title ~fields ~bools ~provider
     ~readonly ~get_json ~apply =
   let rec loop () =
@@ -258,7 +299,7 @@ let edit_fields_panel ~title ~fields ~bools ~provider
             let value =
               if List.mem field bools then
                 match
-                  dialog_select ~title:field
+                  dialog_select ~title:(field_label_text field)
                     ?current:
                       (index_of current [ "true"; "false" ])
                     [ opt "true"; opt "false" ]
@@ -270,7 +311,7 @@ let edit_fields_panel ~title ~fields ~bools ~provider
                 match enum_options enum_field with
                 | Some choices -> (
                     match
-                      dialog_select ~title:field
+                      dialog_select ~title:(field_label_text field)
                         ?current:(index_of current choices)
                         (List.map opt choices)
                     with
@@ -280,7 +321,7 @@ let edit_fields_panel ~title ~fields ~bools ~provider
                     (* secret fields: never prefill (masked text
                        would be written back as a real key);
                        empty submit keeps the current value *)
-                    dialog_prompt ~title:field
+                    dialog_prompt ~title:(field_label_text field)
                       ~secret:(field = "apiKey" || field = "keys")
                       ~description:
                         (if field = "apiKey" || field = "keys"
@@ -504,8 +545,8 @@ type wizard_field = {
 
 let prompt_field ~title ?description ?placeholder ?(secret = false)
     value =
-  dialog_prompt ~title ?description ?placeholder ~secret
-    ~value:(if secret then "" else value) ()
+  dialog_prompt ~title:(field_label_text title) ?description
+    ?placeholder ~secret ~value:(if secret then "" else value) ()
 
 let protocol_field draft =
   {
@@ -522,7 +563,7 @@ let protocol_field draft =
           go 0 Cxu_common.protocols
         in
         match
-          dialog_select ~title:"Response protocol" ?current
+          dialog_select ~title:(field_label_text "Response protocol") ?current
             (List.map
                (fun p ->
                  opt
@@ -539,28 +580,9 @@ let protocol_field draft =
         | None -> None);
   }
 
-let field_label_text = function
-  | "Instance name" -> tr "settings.relay.instanceName" "Instance name"
-  | "Service provider" ->
-      tr "settings.relay.serviceProvider" "Service provider"
-  | "Base URL" -> tr "settings.relay.baseUrl" "Base URL"
-  | "API key" -> tr "settings.relay.apiKey" "API Key"
-  | "Response protocol" ->
-      tr "settings.relay.responseProtocol" "Response protocol"
-  | "Group name" -> tr "settings.relay.groupName" "Group Name / ID"
-  | "Group ratio" -> tr "settings.relay.groupRatio" "Group Ratio"
-  | "Priority" -> tr "settings.relay.priority" "Priority"
-  | "Weight" -> tr "settings.relay.weight" "Weight"
-  | "Model mapping" ->
-      tr "settings.relay.groupModelMapping" "Model mapping"
-  | "Status-code mapping" ->
-      tr "settings.relay.groupStatusCodeMapping"
-        "Status-code mapping"
-  | "Remark" -> tr "settings.relay.remark" "Remark"
-  | "Channel name" -> tr "settings.relay.channelName" "Channel name"
-  | "Models" -> tr "settings.relay.models" "Models"
-  | other -> other
-
+(* field-list step: returns `Next / `Back (Esc or Back row);
+   edits write through [apply] immediately so Esc at any
+   point keeps every entered value *)
 let wizard_step ~title ~fields ~next_label ~apply =
   let rec loop () =
     let options =
@@ -2693,7 +2715,11 @@ let explorer_panel () =
   and browse rel =
     match Explorer_common.list_dir ~hidden:!hidden rel with
     | Error message ->
-        dialog_alert ~title:"Explorer" ~message ();
+        dialog_alert
+          ~title:
+            (tr "settings.workspace.files.explorer"
+               "File explorer")
+          ~message ();
         if rel = "" then Ok []
         else browse (Explorer_common.parent_rel rel)
     | Ok entries ->
@@ -2864,127 +2890,394 @@ let explorer_panel () =
 let pending_theme_request : Json.t option ref = ref None
 
 let theme_panel () =
+  let keep_current = ref None in
+  let keep_filter = ref "" in
   let rec loop () =
+    let store = Cxu_theme_common.load_store () in
     let themes = Cxu_theme_common.all_themes () in
-    let options =
-      List.map
-        (fun (t : Cxu_theme_common.theme) ->
-          opt ~category:t.source ~description:t.description
-            t.name)
-        themes
-      @ [ opt ~category:(actions_category ()) "Show palette…";
-          opt ~category:(actions_category ()) "System theme (dark/light)";
-          opt ~category:(actions_category ()) "Mode: cli / web…";
-          opt ~category:(actions_category ()) (tr "settings.theme.importTheme" "Import theme" ^ "…");
-          opt ~category:(actions_category ()) "Export themes…";
-          opt ~category:(actions_category ()) "Delete custom theme…";
-          opt ~category:(actions_category ()) "Restore previous theme";
-          opt ~category:(actions_category ()) (tr "settings.theme.install" "Install");
-          opt ~category:(actions_category ()) (tr "settings.theme.remove" "Remove");
-          opt ~category:(actions_category ()) "Theme status" ]
+    let current_index =
+      let rec go i = function
+        | [] -> None
+        | (t : Cxu_theme_common.theme) :: _
+          when store.current = Some t.id ->
+            Some i
+        | _ :: rest -> go (i + 1) rest
+      in
+      go 0 themes
     in
-    (* pending host theme request is set only after the exec
-       succeeds; a failed apply must not repaint the host *)
+    let theme_option (t : Cxu_theme_common.theme) =
+      let active = store.current = Some t.id in
+      let installed = Cxu_theme_common.is_installed store t in
+      let marks =
+        (if active then
+           "✓ " ^ tr "themeQuickSwitcher.current" "Current"
+         else if installed then
+           tr "settings.plugins.installed" "installed"
+         else tr "settings.theme.notInstalled" "not installed")
+        ^ Printf.sprintf " · ●%s ●%s ●%s" t.preview_primary
+            t.preview_secondary t.preview_background
+      in
+      opt ~category:t.source
+        ~description:(marks ^ " — " ^ t.description) t.name
+    in
+    let options =
+      List.map theme_option themes
+      @ [
+          opt ~category:(actions_category ())
+            (tr "settings.theme.showPalette" "Show palette" ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.appearance.system" "System"
+             ^ " · "
+             ^ tr "settings.appearance.theme" "Theme"
+             ^ (if store.theme_mode = Some "system" then
+                  " ("
+                  ^ tr "themeQuickSwitcher.current" "Current"
+                  ^ ": "
+                  ^ Option.value store.current ~default:"?"
+                  ^ ")"
+                else ""));
+          opt ~category:(actions_category ())
+            (tr "themeQuickSwitcher.terminal" "Terminal"
+             ^ ": "
+             ^ (if store.terminal_mode = "web" then
+                  tr "themeQuickSwitcher.followWeb" "Follow WEB"
+                else tr "themeQuickSwitcher.cliDefault" "CLI default")
+             ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.importTheme" "Import theme" ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.exportThemes" "Export themes" ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.deleteCustomTheme"
+               "Delete custom theme"
+             ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.restorePrevious"
+               "Restore previous theme");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.install" "Install" ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.remove" "Remove" ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.themeStatus" "Theme status");
+        ]
+    in
+    (* Every theme action goes through here: the host theme
+       request is computed from the pre-exec state (restore
+       target, delete/remove-current fallback, import's last
+       theme), exec runs, and only on success is the pending
+       request set -- screen and cli.json can no longer
+       diverge, and a failed exec never repaints. *)
     let apply_theme name arg =
+      let request = Cxu_theme_common.theme_request name arg in
       match theme_exec_args name [ arg ] with
       | Ok lines ->
-          pending_theme_request :=
-            Cxu_theme_common.theme_request name arg;
+          pending_theme_request := request;
           Ok lines
       | Error message ->
-          dialog_alert ~title:"Theme failed" ~message ();
+          dialog_alert
+            ~title:(tr "settings.appearance.theme" "Theme")
+            ~message ();
           loop ()
     in
-    match
-      dialog_select ~title:("cxu " ^ tr "settings.appearance.theme" "Theme")
-        ~placeholder:"Search themes" options
-    with
+    let apply_theme_args name args =
+      let request =
+        Cxu_theme_common.theme_request name
+          (String.concat " " args)
+      in
+      match theme_exec_args name args with
+      | Ok lines ->
+          pending_theme_request := request;
+          show_result (tr "settings.appearance.theme" "Theme")
+            (Ok lines)
+          |> ignore;
+          loop ()
+      | Error message ->
+          dialog_alert
+            ~title:(tr "settings.appearance.theme" "Theme")
+            ~message ();
+          loop ()
+    in
+    let choice, typed =
+      dialog_select_full
+        ~title:("cxu " ^ tr "settings.appearance.theme" "Theme")
+        ~placeholder:(tr "settings.theme.searchThemes" "Search themes")
+        ?current:
+          (match !keep_current with
+           | Some _ as kept -> kept
+           | None -> current_index)
+        ~filter:!keep_filter options
+    in
+    keep_filter := typed;
+    (match choice with
+     | Some index -> keep_current := Some index
+     | None -> ());
+    match choice with
     | None -> Ok []
     | Some index when index < List.length themes ->
         let theme = List.nth themes index in
         apply_theme "cxu-theme" theme.id
     | Some index -> (
-        let pick_theme title =
+        let pick_theme title candidates =
+          let current =
+            let rec go i = function
+              | [] -> None
+              | (t : Cxu_theme_common.theme) :: _
+                when store.current = Some t.id ->
+                  Some i
+              | _ :: rest -> go (i + 1) rest
+            in
+            go 0 candidates
+          in
           match
-            dialog_select ~title
-              (List.map
-                 (fun (t : Cxu_theme_common.theme) ->
-                   opt ~description:t.source t.name)
-                 themes)
+            dialog_select ~title ?current
+              (List.map theme_option candidates)
           with
-          | Some i -> Some (List.nth themes i)
+          | Some i -> Some (List.nth candidates i)
           | None -> None
         in
         match index - List.length themes with
         | 0 -> (
-            match pick_theme "Show palette" with
+            match
+              pick_theme
+                (tr "settings.theme.showPalette" "Show palette")
+                themes
+            with
             | None -> loop ()
             | Some theme ->
                 show_result theme.name
                   (theme_exec_args "cxu-theme-show" [ theme.id ])
                 |> ignore;
                 loop ())
-        | 1 -> apply_theme "cxu-theme-system" ""
+        | 1 -> (
+            (* system sub-panel marks the current mode/value *)
+            let resolved =
+              Option.value store.current
+                ~default:"official-light"
+            in
+            let options =
+              [
+                opt
+                  ~description:
+                    (tr "settings.appearance.systemDescription"
+                       "Follow OS light/dark preference."
+                     ^ if store.theme_mode = Some "system" then
+                         " · "
+                         ^ tr "themeQuickSwitcher.current" "Current"
+                         ^ ": " ^ resolved
+                       else "")
+                  (tr "settings.appearance.system" "System");
+                opt
+                  ~description:
+                    (if store.current = Some "official-black" then
+                       tr "themeQuickSwitcher.current" "Current"
+                     else "")
+                  (tr "settings.appearance.dark" "Dark");
+                opt
+                  ~description:
+                    (if store.current = Some "official-light" then
+                       tr "themeQuickSwitcher.current" "Current"
+                     else "")
+                  (tr "settings.appearance.light" "Light");
+              ]
+            in
+            match
+              dialog_select
+                ~title:
+                  (tr "settings.appearance.system" "System"
+                   ^ " · "
+                   ^ tr "settings.appearance.theme" "Theme")
+                ?current:
+                  (if store.theme_mode = Some "system" then Some 0
+                   else current_index |> Option.map (fun _ -> 0)
+                        |> fun _ -> None)
+                options
+            with
+            | None -> loop ()
+            | Some 0 -> apply_theme "cxu-theme-system" ""
+            | Some 1 -> apply_theme "cxu-theme-system" "dark"
+            | Some _ -> apply_theme "cxu-theme-system" "light")
         | 2 -> (
             match
-              dialog_select ~title:"Theme mode"
-                [ opt ~description:"host CLI theme" "cli";
-                  opt ~description:"cxu web theme" "web" ]
+              dialog_select
+                ~title:
+                  (tr "themeQuickSwitcher.terminal" "Terminal")
+                ?current:
+                  (Some
+                     (if store.terminal_mode = "web" then 1 else 0))
+                [
+                  opt
+                    ~description:
+                      (tr "settings.theme.terminalCliHint"
+                         "embedded terminal keeps fixed CLI colours"
+                       ^ if store.terminal_mode = "cli" then
+                           " · "
+                           ^ tr "themeQuickSwitcher.current"
+                               "Current"
+                         else "")
+                    (tr "themeQuickSwitcher.cliDefault"
+                       "CLI default");
+                  opt
+                    ~description:
+                      (tr "settings.theme.terminalWebHint"
+                         "embedded terminal follows the cxu theme"
+                       ^ if store.terminal_mode = "web" then
+                           " · "
+                           ^ tr "themeQuickSwitcher.current"
+                               "Current"
+                         else "")
+                    (tr "themeQuickSwitcher.followWeb"
+                       "Follow WEB");
+                ]
             with
             | None -> loop ()
             | Some mode ->
                 let mode = [| "cli"; "web" |].(mode) in
                 apply_theme "cxu-theme-mode" mode)
         | 3 -> (
-            match prompt_required ~title:"Import themes from" () with
-            | None -> loop ()
-            | Some path ->
-                show_result "Import themes"
-                  (theme_exec_args "cxu-theme-import" [ path ])
-                |> ignore;
-                loop ())
-        | 4 -> (
             match
-              prompt_required ~title:"Export all themes to"
-                ~placeholder:"cxu-themes.json" ()
+              prompt_required
+                ~title:
+                  (tr "settings.theme.importTheme" "Import theme")
+                ~description:
+                  (tr "settings.theme.importSwitchHint"
+                     "The imported theme is installed and \
+                      switched to immediately.")
+                ~placeholder:"~/my-theme.json" ()
             with
             | None -> loop ()
             | Some path ->
-                show_result "Export themes"
-                  (theme_exec_args "cxu-theme-export"
-                     [ "all"; path ])
-                |> ignore;
-                loop ())
+                if
+                  dialog_confirm
+                    ~title:
+                      (tr "settings.theme.importTheme"
+                         "Import theme")
+                    ~message:
+                      (tr "settings.theme.importSwitchHint"
+                         "The imported theme is installed and \
+                          switched to immediately.")
+                    ()
+                then
+                  apply_theme_args "cxu-theme-import" [ path ]
+                else loop ())
+        | 4 -> (
+            (* export: pick one theme or all, confirm overwrite *)
+            let candidates = themes in
+            match
+              dialog_select
+                ~title:
+                  (tr "settings.theme.exportThemes"
+                     "Export themes")
+                (opt ~category:(actions_category ())
+                   (tr "settings.theme.exportAll" "Export all themes")
+                 :: List.map theme_option candidates)
+            with
+            | None -> loop ()
+            | Some choice -> (
+                let id =
+                  if choice = 0 then "all"
+                  else (List.nth candidates (choice - 1)).id
+                in
+                match
+                  prompt_required
+                    ~title:
+                      (tr "settings.theme.exportThemes"
+                         "Export themes")
+                    ~placeholder:"~/cxu-themes.json" ()
+                with
+                | None -> loop ()
+                | Some path ->
+                    let expanded =
+                      Cxu_theme_common.expand_home path
+                    in
+                    if
+                      (not (Sys.file_exists expanded))
+                      || dialog_confirm ~danger:true
+                           ~title:
+                             (tr "settings.theme.exportThemes"
+                                "Export themes")
+                           ~message:
+                             (Printf.sprintf "%s %s?"
+                                (tr "settings.theme.overwrite"
+                                   "Overwrite")
+                                expanded)
+                           ()
+                    then
+                      apply_theme_args "cxu-theme-export"
+                        [ id; path; "--force" ]
+                    else loop ()))
         | 5 -> (
-            match pick_theme "Delete custom theme" with
+            (* delete lists custom themes only *)
+            match
+              pick_theme
+                (tr "settings.theme.deleteCustomTheme"
+                   "Delete custom theme")
+                store.custom
+            with
             | None -> loop ()
             | Some theme ->
                 if
-                  dialog_confirm ~title:"Delete theme"
-                    ~message:("Delete " ^ theme.name ^ "?") ()
+                  dialog_confirm ~danger:true
+                    ~title:
+                      (tr "settings.theme.deleteCustomTheme"
+                         "Delete custom theme")
+                    ~message:
+                      (trv "settings.theme.deleteAria"
+                         [ ("name", theme.name) ]
+                         ("Delete " ^ theme.name ^ "?"))
+                    ()
                 then
-                  show_result "Delete theme"
-                    (theme_exec_args "cxu-theme-delete"
-                       [ theme.id ])
-                  |> ignore;
-                loop ())
+                  apply_theme_args "cxu-theme-delete" [ theme.id ]
+                else loop ())
         | 6 -> apply_theme "cxu-theme-restore" ""
-        | 7 ->
-            show_result "Install themes"
-              (theme_exec_args "cxu-theme-install" [])
-            |> ignore;
-            loop ()
-        | 8 ->
-            if
-              dialog_confirm ~title:"Remove theme files"
-                ~message:"Remove installed cxu theme files?" ()
-            then
-              show_result "Remove themes"
-                (theme_exec_args "cxu-theme-remove" [])
-              |> ignore;
-            loop ()
+        | 7 -> (
+            (* install: one not-yet-installed theme at a time *)
+            let candidates =
+              List.filter
+                (fun t ->
+                  not (Cxu_theme_common.is_installed store t))
+                themes
+            in
+            match
+              pick_theme
+                (tr "settings.theme.install" "Install")
+                candidates
+            with
+            | None -> loop ()
+            | Some theme ->
+                apply_theme_args "cxu-theme-install" [ theme.id ])
+        | 8 -> (
+            (* remove: one removable (non-default, installed)
+               theme at a time *)
+            let candidates =
+              List.filter
+                (fun t ->
+                  Cxu_theme_common.is_installed store t
+                  && not
+                       (List.mem t.id
+                          Cxu_theme_common.default_installed_ids))
+                themes
+            in
+            match
+              pick_theme (tr "settings.theme.remove" "Remove")
+                candidates
+            with
+            | None -> loop ()
+            | Some theme ->
+                if
+                  dialog_confirm ~danger:true
+                    ~title:(tr "settings.theme.remove" "Remove")
+                    ~message:
+                      (Printf.sprintf "%s %s?"
+                         (tr "settings.theme.remove" "Remove")
+                         theme.name)
+                    ()
+                then
+                  apply_theme_args "cxu-theme-remove" [ theme.id ]
+                else loop ())
         | _ ->
-            show_result "Theme status"
+            show_result
+              (tr "settings.theme.themeStatus" "Theme status")
               (theme_exec_args "cxu-theme-status" [])
             |> ignore;
             loop ())
@@ -2995,12 +3288,20 @@ let theme_panel () =
 
 let lang_panel () =
   let current = Cxu_lang_common.current_locale () in
+  let pinned = Cxu_lang_common.env_locale () in
   let options =
     List.map
       (fun (code, label) ->
         opt
           ~description:
-            (code ^ if code = current then " · " ^ tr "settings.relay.active" "Active" else "")
+            (code
+             ^ (if code = current then
+                  " · " ^ tr "settings.relay.active" "Active"
+                else "")
+             ^ match pinned with
+               | Some pinned when pinned = code ->
+                   " · OPENCODE_LOCALE"
+               | _ -> "")
           label)
       Cxu_lang_common.locale_options
   in
@@ -3013,65 +3314,140 @@ let lang_panel () =
     go 0 Cxu_lang_common.locale_options
   in
   match
-    dialog_select ~title:("cxu lang · " ^ tr "app.language" "Language") ?current:current_index
-      options
+    dialog_select
+      ~title:("cxu lang · " ^ tr "app.language" "Language")
+      ?current:current_index options
   with
   | None -> Ok []
   | Some index ->
       let code, _label =
         List.nth Cxu_lang_common.locale_options index
       in
+      (* exec reports the OPENCODE_LOCALE pin itself; the
+         panel must not claim a live switch it cannot make *)
       lang_exec_args "cxu-lang" [ code ]
 
 (* ---------- /cxu-splitview: split panel (cxu builtin) ---------- *)
 
 let pending_layout_request : Json.t option ref = ref None
 
-let split_layout value =
-  Split_common.record_action value;
+(* No state pre-write: the host applies the layout request
+   and writes split-view.json back from the layout it
+   actually reached (stateFile), so a no-op (preset with no
+   peer, pick cancelled, focus with no split) never leaves
+   the stored state claiming a split that is not on screen.
+   The label rides along so the host toasts only when the
+   layout really changed. *)
+let split_layout ?label value =
   pending_layout_request :=
     Some
       (Json.Object
-         [
-           ("split", Json.String value);
-           ( "frontendRenderer",
-             Json.String
-               (Filename.concat
-                  (Filename.dirname Sys.executable_name)
-                  "frontend") );
-         ])
+         ([
+            ("split", Json.String value);
+            ( "frontendRenderer",
+              Json.String
+                (Filename.concat
+                   (Filename.dirname Sys.executable_name)
+                   "frontend") );
+            ("stateFile", Json.String (Split_common.state_path ()));
+          ]
+         @
+         match label with
+         | Some label -> [ ("label", Json.String label) ]
+         | None -> []))
 
 let split_actions () =
+  let state = Split_common.read_state () in
+  let on = state.on in
+  let rows_layout =
+    state.direction = "up" || state.direction = "down"
+  in
   [
-    (tr "splitView.splitRight" "Split right"
-     ^ " · choose conversation", "pick-right");
-    (tr "splitView.splitLeft" "Split left"
-     ^ " · choose conversation", "pick-left");
-    (tr "splitView.splitUp" "Split up" ^ " · choose conversation",
-     "pick-up");
-    (tr "splitView.splitDown" "Split down"
-     ^ " · choose conversation", "pick-down");
-    ("Toggle split", "toggle");
-    ("Focus other pane", "focus");
-    (tr "splitView.maximizePane" "Maximize pane", "maximize");
-    (tr "splitView.restorePane" "Restore pane", "restore");
-    (tr "splitView.reverse" "Reverse Views", "reverse");
-    (tr "splitView.presetColumns" "Two columns", "preset-columns");
-    (tr "splitView.presetRows" "Two rows", "preset-rows");
-    ("Grow main pane", "resize-grow");
-    ("Shrink main pane", "resize-shrink");
-    (tr "splitView.closePane" "Close pane", "close-live");
-    (tr "splitView.separate" "Separate View" ^ " (close split)",
-     "close");
+    ( tr "splitView.splitRight" "Split right"
+      ^ " · "
+      ^ tr "splitView.chooseConversation" "choose conversation",
+      "pick-right", false );
+    ( tr "splitView.splitLeft" "Split left"
+      ^ " · "
+      ^ tr "splitView.chooseConversation" "choose conversation",
+      "pick-left", false );
+    ( tr "splitView.splitUp" "Split up"
+      ^ " · "
+      ^ tr "splitView.chooseConversation" "choose conversation",
+      "pick-up", false );
+    ( tr "splitView.splitDown" "Split down"
+      ^ " · "
+      ^ tr "splitView.chooseConversation" "choose conversation",
+      "pick-down", false );
+    (tr "splitView.toggle" "Toggle split", "toggle", false);
+    ( tr "splitView.focusOther" "Focus other pane",
+      "focus", not on );
+    ( tr "splitView.maximizePane" "Maximize pane",
+      "maximize", (not on) || state.maximized );
+    ( tr "splitView.restorePane" "Restore pane",
+      "restore", (not on) || not state.maximized );
+    (tr "splitView.reverse" "Reverse Views", "reverse", not on);
+    ( tr "splitView.presetColumns" "Two columns",
+      "preset-columns", false );
+    ( tr "splitView.presetRows" "Two rows",
+      "preset-rows", false );
+    ( tr "splitView.growMain" "Grow main pane",
+      "resize-grow", not on );
+    ( tr "splitView.shrinkMain" "Shrink main pane",
+      "resize-shrink", not on );
+    ( tr "splitView.scrollUp" "Scroll other pane up",
+      "scroll-up", not on );
+    ( tr "splitView.scrollDown" "Scroll other pane down",
+      "scroll-down", not on );
+    ( tr "splitView.closeLeft" "Close Left View",
+      "close-left", (not on) || rows_layout );
+    ( tr "splitView.closeRight" "Close Right View",
+      "close-right", (not on) || rows_layout );
+    (tr "splitView.closePane" "Close pane", "close-live", not on);
+    ( tr "splitView.separate" "Separate View"
+      ^ " ("
+      ^ tr "splitView.closeSplit" "close split"
+      ^ ")",
+      "close", not on );
   ]
 
 let splitview_panel () =
+  let state = Split_common.read_state () in
+  let status =
+    Printf.sprintf "%s: %s · %s · %s %d%% · %s%s"
+      (tr "splitView.status" "Split view")
+      (if state.on then tr "splitView.on" "on"
+       else tr "splitView.off" "off")
+      state.direction
+      (tr "splitView.ratio" "ratio") state.ratio
+      (if state.session = "" then
+         tr "splitView.noSession" "no other session"
+       else state.session)
+      (if state.maximized then
+         " · " ^ tr "splitView.maximizePane" "Maximize pane"
+       else "")
+  in
+  let actions = split_actions () in
   match
-    dialog_select ~title:"cxu splitview"
-      (List.map (fun (label, _) -> opt label) (split_actions ()))
+    dialog_select ~title:("cxu " ^ tr "splitView.status" "Split view")
+      (* status row stays visible (host dialog-select drops
+         disabled rows, original semantics); selecting it
+         is a no-op. Disabled actions below are dropped by
+         the host the same way. *)
+      (opt ~description:status status
+       :: List.map
+            (fun (label, _, disabled) -> opt ~disabled label)
+            actions)
   with
   | None -> Ok []
+  | Some 0 -> Ok []
   | Some index ->
-      let label, value = List.nth (split_actions ()) index in
-      split_layout value;
-      Ok [ label ]
+      let label, value, disabled =
+        List.nth actions (index - 1)
+      in
+      if disabled then Ok []
+      else begin
+        split_layout ~label value;
+        (* host toasts [label] only if the layout changed *)
+        Ok []
+      end

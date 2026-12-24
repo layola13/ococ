@@ -38,6 +38,10 @@ let help_lines =
     "  cxu export-keys <path>         relay config WITH keys";
     "  cxu import <path>";
     "  cxu gateway [status|start|stop|on|off]";
+    "  cxu templates [id]   vendor template directory";
+    "  cxu test <provider> [group] [model]   probe a relay";
+    "  cxu export-backup <path>   relay backup WITH keys";
+    "  cxu import-backup <path>   restore a relay backup";
     "  cxu stats [n] | cxu stats-reset";
     "  cxu blacklist <provider> <group> check <command...>|rules";
     "  cxu console [path] [json] [refresh] [fps=N]";
@@ -77,9 +81,15 @@ let help_lines =
     "    clipboard-copy <path>|clipboard-cut <path>|";
     "    paste [dest-dir]|clipboard-clear|help]";
     "";
-    "Split view:";
-    "  cxu splitview [status|left|right|up|down|toggle|close|";
-    "    pick-left|pick-right|pick-up|pick-down]";
+    "Split view (offline state; a running TUI applies its";
+    "  own layout and writes the state back):";
+    "  cxu splitview [status|<action>|key=value...]";
+    "  actions: left right up down pick-left pick-right";
+    "    pick-up pick-down toggle focus maximize restore";
+    "    reverse preset-columns preset-rows resize-grow";
+    "    resize-shrink close separate close-live close-other";
+    "    close-left close-right scroll-up scroll-down";
+    "    scroll-bottom";
     "";
     "  cxu --help | cxu help | cxu <area> --help";
   ]
@@ -137,37 +147,30 @@ let area_subcommands = function
       ]
 
 let splitview rest =
-  let print_state () =
-    let state = Split_common.read_state () in
-    print_endline
-      (Printf.sprintf "splitview: %s direction=%s%s"
-         (if state.on then "on" else "off")
-         state.direction
-         (if state.session = "" then ""
-          else " session=" ^ state.session))
-  in
   match rest with
-  | [] | [ "status" ] -> print_state ()
   | [ "help" ] | [ "--help" ] | [ "-h" ] ->
       List.iter print_endline
-        [
-          "cxu splitview [status|left|right|up|down|toggle|";
-          "  close|pick-left|pick-right|pick-up|pick-down]";
-          "records the split action for the TUI (same state";
-          "the /cxu-splitview panel writes)";
-        ]
-  | [ action ]
-    when List.mem action
-           [
-             "left"; "right"; "up"; "down"; "toggle"; "close";
-             "separate"; "pick-left"; "pick-right"; "pick-up";
-             "pick-down"; "preset-columns"; "preset-rows";
-           ] ->
-      Split_common.record_action action;
-      print_state ()
+        ([
+           "cxu splitview [status|<action>|key=value...]";
+           "actions: " ^ String.concat " " Split_common.actions;
+           "fields: on direction session ratio focused maximized";
+           "offline: records/reads split-view.json only; it";
+           "does not move panes in an already-running TUI";
+           "(the /cxu-splitview panel does that, and the host";
+           "writes the applied layout back to the same file)";
+         ]
+        @ Split_common.status_lines (Split_common.read_state ()))
   | _ ->
-      prerr_endline "cxu splitview: unknown action (try --help)";
-      exit 1
+      let input = String.concat " " rest in
+      (match Split_common.exec "cxu-splitview" input with
+       | Ok lines ->
+           List.iter print_endline lines;
+           print_endline
+             "note: offline state only; a running TUI is not \
+              affected (use /cxu-splitview inside opencode)"
+       | Error message ->
+           prerr_endline message;
+           exit 1)
 
 let () =
   let argv = Array.to_list Sys.argv in
@@ -214,12 +217,12 @@ let () =
         then String.sub area 4 (String.length area - 4)
         else area
       in
-      let prefix =
+      let exec_args, prefix =
         match area with
-        | "theme" -> "cxu-theme"
-        | "lang" -> "cxu-lang"
-        | "git" -> "cxu-git"
-        | _ -> "cxu-explorer"
+        | "theme" -> (Cxu_theme_common.exec_args, "cxu-theme")
+        | "lang" -> (Cxu_lang_common.exec_args, "cxu-lang")
+        | "git" -> (Cxu_git_common.exec_args, "cxu-git")
+        | _ -> (Explorer_common.exec_args, "cxu-explorer")
       in
       let name, args =
         match rest with
@@ -228,18 +231,19 @@ let () =
         | sub :: args
           when List.mem sub (area_subcommands area) ->
             (prefix ^ "-" ^ sub, args)
+        | sub :: _
+          when area = "git" ->
+            (* a typo'd git subcommand must not silently
+               print status *)
+            prerr_endline
+              (Printf.sprintf
+                 "cxu git: unknown subcommand %S (try: cxu git \
+                  --help)"
+                 sub);
+            exit 1
         | _ -> (prefix, rest)
       in
-      (* git/explorer take argv so paths with spaces survive;
-         theme/lang values are single tokens *)
-      print_result
-        (match area with
-         | "theme" ->
-             Cxu_theme_common.exec name (String.concat " " args)
-         | "lang" ->
-             Cxu_lang_common.exec name (String.concat " " args)
-         | "git" -> Cxu_git_common.exec_args name args
-         | _ -> Explorer_common.exec_args name args)
+      print_result (exec_args name args)
   | _ :: command :: rest ->
       let command =
         if

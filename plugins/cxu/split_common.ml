@@ -12,18 +12,48 @@
 (* Same resolution as the host (lib/platform.ml
    Paths.config + lib/i18n.ml) and the other cxu parts. *)
 let config_dir () =
-  match Sys.getenv_opt "OPENCODE_CONFIG_DIR" with
-  | Some dir when dir <> "" -> dir
-  | _ -> (
-      match Sys.getenv_opt "XDG_CONFIG_HOME" with
-      | Some dir when dir <> "" -> Filename.concat dir "opencode"
-      | _ -> (
-          match Sys.getenv_opt "HOME" with
-          | Some home when home <> "" ->
-              Filename.concat
-                (Filename.concat home ".config")
-                "opencode"
-          | _ -> ".config/opencode"))
+  (* Unified host/plugin resolution (lib/platform.ml
+     Paths.config): OPENCODE_CONFIG_DIR, then
+     $XDG_CONFIG_HOME/opencode, then on Win32
+     %APPDATA%\opencode (roaming; USERPROFILE\AppData\Roaming
+     when APPDATA is unset), then $HOME/.config/opencode,
+     and with no home at all a cwd-relative
+     .config/opencode instead of crashing. *)
+  let env name =
+    match Sys.getenv_opt name with
+    | Some value when value <> "" -> Some value
+    | _ -> None
+  in
+  match env "OPENCODE_CONFIG_DIR" with
+  | Some dir -> dir
+  | None -> (
+      match env "XDG_CONFIG_HOME" with
+      | Some dir -> Filename.concat dir "opencode"
+      | None ->
+          if Sys.os_type = "Win32" then
+            match env "APPDATA" with
+            | Some dir -> Filename.concat dir "opencode"
+            | None -> (
+                match env "USERPROFILE" with
+                | Some home ->
+                    Filename.concat
+                      (Filename.concat
+                         (Filename.concat home "AppData")
+                         "Roaming")
+                      "opencode"
+                | None -> (
+                    match env "HOME" with
+                    | Some home ->
+                        Filename.concat
+                          (Filename.concat home ".config")
+                          "opencode"
+                    | None -> ".config/opencode"))
+          else
+            match env "HOME" with
+            | Some home ->
+                Filename.concat
+                  (Filename.concat home ".config") "opencode"
+            | None -> ".config/opencode")
 
 let state_path () =
   match Sys.getenv_opt "CXU_SPLIT_VIEW_STORE" with
@@ -171,10 +201,10 @@ let record_action value =
   in
   match value with
   | "left" | "right" | "up" | "down" -> open_with value
-  | "pick-left" -> open_with "left"
-  | "pick-right" | "pick" -> open_with "right"
-  | "pick-up" -> open_with "up"
-  | "pick-down" -> open_with "down"
+  | "pick-left" -> open_with "right"
+  | "pick-right" | "pick" -> open_with "left"
+  | "pick-up" -> open_with "down"
+  | "pick-down" -> open_with "up"
   | "preset-columns" ->
       write_state
         {
@@ -234,7 +264,20 @@ let record_action value =
           focused = "main";
           maximized = false;
         }
+  | "scroll-up" | "scroll-down" | "scroll-bottom" -> ()
   | _ -> ()
+
+let actions =
+  [
+    "left"; "right"; "up"; "down"; "pick-left"; "pick-right";
+    "pick-up"; "pick-down"; "pick"; "toggle"; "focus";
+    "maximize"; "restore"; "reverse"; "preset-columns";
+    "preset-rows"; "resize-grow"; "resize-shrink"; "close";
+    "separate"; "close-live"; "close-other"; "close-left";
+    "close-right"; "scroll-up"; "scroll-down"; "scroll-bottom";
+  ]
+
+let valid_action value = List.mem value actions
 
 let status_lines state =
   [
@@ -344,9 +387,39 @@ let exec name input =
                 | None -> None)
               words
           in
-          Ok (status_lines (apply_pairs pairs))
-        else begin
+          let known =
+            [ "on"; "direction"; "session"; "ratio"; "focused";
+              "maximized" ]
+          in
+          let bad =
+            List.find_opt
+              (fun (key, value) ->
+                (not (List.mem key known))
+                || (key = "direction"
+                    && not
+                         (List.mem value
+                            [ "left"; "right"; "up"; "down" ]))
+                || (key = "focused"
+                    && not (List.mem value [ "main"; "other" ]))
+                || ((key = "on" || key = "maximized")
+                    && not (List.mem value [ "true"; "false" ]))
+                || (key = "ratio"
+                    && int_of_string_opt value = None))
+              pairs
+          in
+          (match bad with
+           | Some (key, value) ->
+               Error
+                 (Printf.sprintf
+                    "invalid split field %s=%s (fields: %s)" key
+                    value (String.concat " " known))
+           | None -> Ok (status_lines (apply_pairs pairs)))
+        else if valid_action input then begin
           record_action input;
           Ok (status_lines (read_state ()))
         end
+        else
+          Error
+            (Printf.sprintf "unknown split action %S (actions: %s)"
+               input (String.concat " " actions))
   | other -> Error ("unknown split command: " ^ other)
