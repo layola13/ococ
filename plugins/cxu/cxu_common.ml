@@ -701,6 +701,92 @@ let group_base_url provider group =
       strip_trailing_slash
         (get_string_default "baseUrl" "" provider)
 
+let group_enabled group =
+  get_string_default "status" "enabled" group = "enabled"
+
+(* image groups (kind=image, or text capability off while an
+   image capability is on) never serve text chat: sync and
+   the gateway must not offer them as chat providers *)
+let group_is_image group =
+  get_string_default "kind" "text" group = "image"
+  ||
+  match get "capabilities" group with
+  | Some caps ->
+      get_bool "text" caps = Some false
+      && (get_bool "imageGeneration" caps = Some true
+          || get_bool "imageEdits" caps = Some true)
+  | None -> false
+
+let replace_all text needle replacement =
+  let nlen = String.length needle in
+  if nlen = 0 then text
+  else
+    let buf = Buffer.create (String.length text) in
+    let rec go i =
+      if i + nlen <= String.length text
+         && String.sub text i nlen = needle
+      then begin
+        Buffer.add_string buf replacement;
+        go (i + nlen)
+      end
+      else if i < String.length text then begin
+        Buffer.add_char buf text.[i];
+        go (i + 1)
+      end
+    in
+    go 0;
+    Buffer.contents buf
+
+(* encodeURIComponent, as the reference expands {model} *)
+let uri_encode_component text =
+  let buf = Buffer.create (String.length text) in
+  String.iter
+    (fun c ->
+      if
+        (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || List.mem c [ '-'; '_'; '.'; '!'; '~'; '*'; '\''; '('; ')' ]
+      then Buffer.add_char buf c
+      else Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c)))
+    text;
+  Buffer.contents buf
+
+let expand_endpoint_template template model =
+  replace_all template "{model}" (uri_encode_component model)
+
+(* joinRelayEndpoint (relayProtocolGateway.ts): override /
+   catalog path is a complete path template replacing the
+   default endpoint path, never appended after it; a base
+   already ending /v1 (or /v1beta) is not duplicated *)
+let join_relay_endpoint base path =
+  let base = strip_trailing_slash (String.trim base) in
+  let suffix = String.trim path in
+  if
+    String.length suffix >= 7
+    && (String.sub suffix 0 7 = "http://"
+        || (String.length suffix >= 8
+            && String.sub suffix 0 8 = "https://"))
+  then suffix
+  else
+    let suffix =
+      if suffix = "" || suffix.[0] = '/' then suffix
+      else "/" ^ suffix
+    in
+    let ends suffix_of_base =
+      Filename.check_suffix base suffix_of_base
+    in
+    let starts prefix =
+      String.length suffix >= String.length prefix
+      && String.sub suffix 0 (String.length prefix) = prefix
+    in
+    if ends "/v1" && starts "/v1beta/" then
+      String.sub base 0 (String.length base - 3) ^ suffix
+    else if ends "/v1" && starts "/v1/" then
+      base ^ String.sub suffix 3 (String.length suffix - 3)
+    else if ends "/v1beta" && starts "/v1beta/" then
+      base ^ String.sub suffix 7 (String.length suffix - 7)
+    else base ^ suffix
+
 let group_keys provider group =
   let keys = get_strings "keys" group in
   match get_string_default "credentialMode" "group" group with
@@ -1101,9 +1187,7 @@ let sync store =
         (fun provider ->
           List.iter
             (fun group ->
-              if
-                get_string_default "status" "enabled" group
-                = "enabled"
+              if group_enabled group && not (group_is_image group)
               then begin
                 let models = get_strings "models" group in
                 if models = [] then
@@ -1131,13 +1215,64 @@ let sync store =
                           "http://127.0.0.1:%d/cxu/%s/%s" port
                           (provider_id provider) (group_id group)
                     | None ->
-                        group_base_url provider group
-                        ^
-                        match
-                          get_string "endpointPathOverride" group
-                        with
-                        | Some path when path <> "" -> path
-                        | _ -> ""
+                        (* direct sync: override is the
+                           complete endpoint path template;
+                           the SDK appends its own endpoint
+                           suffix to baseURL, so strip a known
+                           trailing endpoint segment (and any
+                           {model} segment) back to the prefix
+                           the template implies *)
+                        (match
+                           get_string "endpointPathOverride"
+                             group
+                         with
+                         | Some path when path <> "" ->
+                             let path =
+                               expand_endpoint_template path
+                                 (match models with
+                                  | first :: _ -> first
+                                  | [] -> "")
+                             in
+                             let strip_suffix suffix text =
+                               if
+                                 Filename.check_suffix text suffix
+                               then
+                                 String.sub text 0
+                                   (String.length text
+                                    - String.length suffix)
+                               else text
+                             in
+                             let path =
+                               List.fold_left
+                                 (fun acc suffix ->
+                                   strip_suffix suffix acc)
+                                 path
+                                 [
+                                   "/chat/completions";
+                                   "/responses";
+                                   "/messages";
+                                   ":generateContent";
+                                   ":streamGenerateContent";
+                                 ]
+                             in
+                             let path =
+                               (* drop a trailing /<model>
+                                  segment left by {model} *)
+                               match models with
+                               | first :: _
+                                 when Filename.check_suffix path
+                                        ("/"
+                                        ^ uri_encode_component
+                                            first) ->
+                                   String.sub path 0
+                                     (String.length path
+                                      - String.length first - 1)
+                               | _ -> path
+                             in
+                             join_relay_endpoint
+                               (group_base_url provider group)
+                               path
+                         | _ -> group_base_url provider group)
                   in
                   let headers =
                     if
@@ -1196,7 +1331,7 @@ let sync store =
                 end
               end)
             (groups_of provider))
-        (providers_of !store);
+        (active_providers !store);
       (* provider-wide auto entry: priority/weight routing
          across the provider's enabled groups per request *)
       (match gateway with
@@ -1206,8 +1341,8 @@ let sync store =
                let enabled =
                  List.filter
                    (fun group ->
-                     get_string_default "status" "enabled" group
-                     = "enabled"
+                     group_enabled group
+                     && not (group_is_image group)
                      && get_strings "models" group <> [])
                    (groups_of provider)
                in
@@ -1545,19 +1680,42 @@ let resolve_mapping store provider group model =
         match get_string "targetProviderId" rule with
         | Some id -> (
             match find_provider store id with
-            | Some found -> found
-            | None -> provider)
-        | None -> provider
+            | Some found when not (provider_trashed found) ->
+                Some found
+            | _ -> None)
+        | None -> Some provider
       in
       let target_group =
-        match get_string "targetGroupId" rule with
-        | Some id -> (
+        match (target_provider, get_string "targetGroupId" rule)
+        with
+        | Some target_provider, Some id -> (
             match find_group target_provider id with
-            | Some found -> found
-            | None -> group)
-        | None -> group
+            | Some found
+              when group_enabled found
+                   && not (group_is_image found) ->
+                Some found
+            | _ -> None)
+        | Some _, None -> Some group
+        | None, _ -> None
       in
-      (target_provider, target_group, target_model)
+      (match (target_provider, target_group) with
+       | Some target_provider, Some target_group ->
+           (target_provider, target_group, target_model)
+       | _ ->
+           (* trashed/disabled/image/missing target: the whole
+              advanced rule is ignored, plain mapping applies *)
+           let mapped =
+             match get "modelMapping" group with
+             | Some (Json.Array rules) ->
+                 List.find_map
+                   (fun rule ->
+                     if get_string "from" rule = Some model then
+                       get_string "to" rule
+                     else None)
+                   rules
+             | _ -> None
+           in
+           (provider, group, Option.value mapped ~default:model))
   | None ->
       let mapped =
         match get "modelMapping" group with
@@ -1878,13 +2036,14 @@ let fallback_target store provider group =
   else
     let target_provider =
       match get_string "fallbackChannelId" group with
-      | Some channel when channel <> "" ->
-          Option.value (find_provider store channel)
-            ~default:provider
+      | Some channel when channel <> "" -> (
+          match find_provider store channel with
+          | Some found when not (provider_trashed found) -> found
+          | _ -> provider)
       | _ -> provider
     in
     let enabled group =
-      get_string_default "status" "enabled" group = "enabled"
+      group_enabled group && not (group_is_image group)
     in
     let by_name =
       match get_string "fallbackGroupName" group with
@@ -2239,6 +2398,10 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
        | None ->
            send_json sock 404
              (error_body ("cxu: no provider " ^ provider_name))
+       | Some provider when provider_trashed provider ->
+           send_json sock 404
+             (error_body
+                ("cxu: provider in trash: " ^ provider_name))
        | Some provider ->
            let model = body_model body in
            let group_opt =
@@ -2246,8 +2409,8 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                let enabled =
                  List.filter
                    (fun group ->
-                     get_string_default "status" "enabled" group
-                     = "enabled")
+                     group_enabled group
+                     && not (group_is_image group))
                    (groups_of provider)
                in
                let matching =
@@ -2336,10 +2499,11 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                         Some (fb_provider, fb_group)
                     | _ -> None
                   in
-                  if
-                    get_string_default "status" "enabled" group
-                    <> "enabled"
-                  then
+                  if group_is_image group then
+                    send_json sock 400
+                      (error_body
+                         "cxu: image group does not serve chat")
+                  else if not (group_enabled group) then
                     send_json sock 503
                       (error_body
                          ("cxu: group disabled"
@@ -2379,14 +2543,17 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                       else rest_path
                     in
                     let url =
-                      base
-                      ^ (match
-                           get_string "endpointPathOverride" group
-                         with
-                         | Some override when override <> "" ->
-                             override
-                         | _ -> "")
-                      ^ rest_path
+                      (match
+                         get_string "endpointPathOverride" group
+                       with
+                       | Some override when override <> "" ->
+                           (* complete path template: replaces
+                              rest_path entirely, {model}
+                              expands to the upstream model *)
+                           join_relay_endpoint base
+                             (expand_endpoint_template override
+                                upstream_model)
+                       | _ -> base ^ rest_path)
                       ^ (if query = "" then "" else "?" ^ query)
                     in
                     let pass_headers =
