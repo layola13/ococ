@@ -322,7 +322,7 @@ let () =
     let root = Filename.temp_file "plugintui-split" "" in
     Sys.remove root;
     Unix.mkdir root 0o755;
-    let src = Filename.concat repo "plugins/split-view" in
+    let src = Filename.concat repo "plugins/cxu" in
     let command =
       Printf.sprintf
         "cp %s %s %s %s %s && cd %s && ocamlopt -thread -o frontend \

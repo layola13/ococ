@@ -152,7 +152,7 @@ and failed activations never lose a busy session's in-flight
 output, draft, or pane. Plugin slash names should
 be namespaced (e.g. `/splitview`, `/opencode` to return to
 the original layout) so they never clash with built-ins. In the OCaml SDK this is the `run_layout`
-field of `tui_command`. See `plugins/split-view/` for a
+field of `tui_command`. See `plugins/cxu/` for a
 complete independent plugin using both.
 A TUI plugin command may also return a permission-mode request
 in `dispatch_result`: `{"permission": "prompt" | "autoaccept"}`.
@@ -162,7 +162,7 @@ auto-approved once, while explicit denies and required
 requests still prompt. The host applies it to the live
 session immediately (the composer metadata shows `auto` in
 autoaccept). In the OCaml SDK this is the `run_permission`
-field of `tui_command`. See `plugins/cxu-permission/`.
+field of `tui_command`. See `plugins/cxu/`.
 
 A TUI plugin command may also request a frontend mode switch in
 `dispatch_result`: `{"mode": "mini" | "muse" | "opencode"}`.
@@ -262,4 +262,4 @@ geometry -- split rendering is the plugin's, the host is a
 generic frame client. SDK: `serve_frontend` capability hooks
 and `serve_layout` in `plugin_sdk.ml`. See
 `plugins/ocmini/waterfall_actions.ml` and
-`plugins/split-view/frontend.ml`.
+`plugins/cxu/frontend.ml`.

@@ -230,4 +230,7 @@ let entries : (string * (string * string) list) list = [
   ("Jobs", [("zh", "任务"); ("zh-TW", "工作"); ("ja", "ジョブ"); ("ko", "작업"); ("vi", "Công việc"); ("de", "Jobs"); ("fr", "Tâches"); ("es", "Trabajos"); ("pt", "Trabalhos")]);
   ("Scripts", [("zh", "脚本"); ("zh-TW", "指令碼"); ("ja", "スクリプト"); ("ko", "스크립트"); ("vi", "Script"); ("de", "Skripte"); ("fr", "Scripts"); ("es", "Scripts"); ("pt", "Scripts")]);
   ("Terminals", [("zh", "终端"); ("zh-TW", "終端機"); ("ja", "ターミナル"); ("ko", "터미널"); ("vi", "Terminal"); ("de", "Terminals"); ("fr", "Terminaux"); ("es", "Terminales"); ("pt", "Terminais")]);
+  ("Automations", [("zh", "自动化"); ("zh-TW", "自動化"); ("ja", "自動化"); ("ko", "자동화"); ("vi", "Tự động hóa"); ("de", "Automatisierungen"); ("fr", "Automatisations"); ("es", "Automatizaciones"); ("pt", "Automações")]);
+  ("Global memory", [("zh", "全局记忆"); ("zh-TW", "全域記憶"); ("ja", "グローバルメモリ"); ("ko", "전역 메모리"); ("vi", "Bộ nhớ toàn cục"); ("de", "Globaler Speicher"); ("fr", "Mémoire globale"); ("es", "Memoria global"); ("pt", "Memória global")]);
+  ("Show FPS", [("zh", "显示 FPS"); ("zh-TW", "顯示 FPS"); ("ja", "FPS を表示"); ("ko", "FPS 표시"); ("vi", "Hiển thị FPS"); ("de", "FPS anzeigen"); ("fr", "Afficher les FPS"); ("es", "Mostrar FPS"); ("pt", "Mostrar FPS")]);
 ]

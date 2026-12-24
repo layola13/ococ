@@ -37,55 +37,40 @@ jobs:
             lite: ''
             compact: ''
             idle_max: ''
-          # Extra linux-x64 no-pie variant (never replaces the
-          # PIE default): -no-pie drops .rela.dyn and keeps .data
-          # pages clean, TUI idle ~13MiB vs ~21MiB PIE, at the
-          # cost of ASLR.  Same gate, same runner.
-          - os: ubuntu-22.04
-            artifact: special-opencode-fast-linux-x64-nopie
-            nopie: '1'
-            ref: ''
-            lite: ''
-            compact: ''
-            idle_max: ''
           # Lite tiers (user: all 5 platforms lite16/10).
-          # Linux lite links -no-pie (EXEC asserted in Stage):
-          # the relocation-dirtied .data is most of the idle
-          # gap.  macOS lite cannot: bin/link_flags.ml emits
-          # -ccopt -no-pie, which ld64 spells -no_pie and
-          # rejects, and that file lives in the lite tree, so
-          # a main-side fix would not apply to this checkout.
-          # macOS lite therefore keeps PIE + OCC_DEAD_STRIP
-          # and its idle number is print-only (no tier bound)
-          # until measured on a real runner.
+          # No -no-pie anywhere (user 2026-12-24: size is
+          # down enough, keep ASLR): every lite leg is PIE
+          # like the full build. Idle numbers will sit above
+          # the old -no-pie measurements; idle step is
+          # print-only on all lite legs (no tier bound).
           - os: ubuntu-22.04
             artifact: special-opencode-fast-linux-x64-lite16m
-            nopie: '1'
+            nopie: ''
             ref: lite-split-16M
             lite: '16'
             compact: '1'
-            idle_max: '20.8'
+            idle_max: ''
           - os: ubuntu-22.04
             artifact: special-opencode-fast-linux-x64-lite10m
-            nopie: '1'
+            nopie: ''
             ref: lite-split-10M
             lite: '10'
             compact: '1'
-            idle_max: '13.0'
+            idle_max: ''
           - os: ubuntu-24.04-arm
             artifact: special-opencode-fast-linux-arm64-lite16m
-            nopie: '1'
+            nopie: ''
             ref: lite-split-16M
             lite: '16'
             compact: '1'
-            idle_max: '20.8'
+            idle_max: ''
           - os: ubuntu-24.04-arm
             artifact: special-opencode-fast-linux-arm64-lite10m
-            nopie: '1'
+            nopie: ''
             ref: lite-split-10M
             lite: '10'
             compact: '1'
-            idle_max: '13.0'
+            idle_max: ''
           - os: macos-15
             artifact: special-opencode-fast-darwin-arm64-lite16m
             nopie: ''

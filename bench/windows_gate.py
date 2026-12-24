@@ -28,6 +28,18 @@ CRASH = re.compile(
     r"Unix\.fork|Unix\.select|/dev/urandom|/dev/null|Sys_error|"
     r"missing required system dependencies|Fatal error|Segmentation")
 FAILED = []
+# Free-limit upsell case (user bug 2026-12-24, Windows lite16/10:
+# closing the Free limit reached dialog immediately errors; full
+# build fine, Linux lite fine). The mock answers a FREELIMIT
+# prompt with the gateway's 429 FreeUsageLimitError shape; the
+# TUI case then closes the dialog the way a user does -- Enter
+# on the default-selected subscribe -- and records whatever
+# error surface follows. Set by tui_posix/tui_windows.
+FREELIMIT = {}
+ANSI = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b.')
+ERROR_MARKERS = ('not included in this lite', 'Could not open',
+                 'Failed to', 'Sys_error', 'Fatal error',
+                 'Unix.Unix_error', 'Invalid_argument', 'Not_found')
 
 
 def check(name, ok, detail=""):
@@ -63,6 +75,16 @@ class Mock(BaseHTTPRequestHandler):
             user = ' '.join(str(p.get('text', '')) for p in user
                             if isinstance(p, dict))
         m = re.search(r'CMD:(.*)', user or '', re.S)
+        if 'FREELIMIT' in (user or ''):
+            body = json.dumps({"error": {
+                "type": "FreeUsageLimitError",
+                "message": "Free usage limit reached"}}).encode()
+            self.send_response(429)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
         def chunk(delta, finish=None):
             return ('data: ' + json.dumps({
@@ -222,6 +244,19 @@ def tui_posix(exe, cwd, env):
           flush=True)
     os.write(master, b'hi\r')
     replied = pump(60, b'hello from mock')
+    # Free-limit upsell: dialog, Enter (subscribe default), Esc.
+    os.write(master, b'FREELIMIT\r')
+    dialog = pump(60, b'Free limit reached')
+    offset = len(screen)
+    if dialog:
+        os.write(master, b'\r')
+        pump(8)
+        os.write(master, b'\x1b')
+        pump(3)
+    tail = ANSI.sub('', screen[offset:].decode(errors='replace'))
+    FREELIMIT.update(dialog=dialog, tail=tail)
+    print('FREELIMIT dialog=%s tail=%r' % (dialog, tail[-2000:]),
+          flush=True)
     try:
         os.write(master, b'\x03')
         pump(3)
@@ -459,6 +494,22 @@ def tui_windows(exe, cwd, env):
     written = wintypes.DWORD(0)
     k32.WriteFile(in_write, data, len(data), ctypes.byref(written), None)
     replied = wait_for(b'hello from mock', 60)
+    # Free-limit upsell: dialog, Enter (subscribe default), Esc.
+    write_all(b'FREELIMIT\r')
+    dialog = wait_for(b'Free limit reached', 60)
+    with lock:
+        offset = len(screen)
+    if dialog:
+        write_all(b'\r')
+        time.sleep(8)
+        write_all(b'\x1b')
+        time.sleep(3)
+    with lock:
+        tail = ANSI.sub('', bytes(screen[offset:]).decode(
+            errors='replace'))
+    FREELIMIT.update(dialog=dialog, tail=tail)
+    print('FREELIMIT dialog=%s tail=%r' % (dialog, tail[-2000:]),
+          flush=True)
     for _ in range(2):
         k32.WriteFile(in_write, b'\x03', 1, ctypes.byref(written), None)
         if k32.WaitForSingleObject(pi.hProcess, 3000) == 0:
@@ -603,6 +654,12 @@ def main():
         check('tui-render', rendered and not CRASH.search(screen),
               f'screen={len(screen)}B')
         check('tui-hi-reply', replied)
+        tail = FREELIMIT.get('tail', '')
+        bad = [m for m in ERROR_MARKERS if m in tail]
+        check('freelimit-dialog-close',
+              bool(FREELIMIT.get('dialog')) and not bad
+              and not CRASH.search(tail),
+              f"dialog={FREELIMIT.get('dialog')} errors={bad}")
         if echo_ms is not None:
             check('input-echo', echo_ms < 500, f'median={echo_ms}ms')
         check('focus-flood-echo', flood_echo_ms < 500,

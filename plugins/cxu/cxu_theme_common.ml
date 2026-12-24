@@ -24,7 +24,16 @@
      colours, web = follow the cxu theme palette;
    - apps/web/src/theme/theme-provider.tsx: system mode
      resolves to official-black when dark is preferred,
-     official-light otherwise.
+     official-light otherwise (unknown preference = light),
+     and "system" itself persists as the theme mode;
+   - useThemePluginActions.ts: installedThemePluginIds
+     (defaults always installed), install switches to the
+     theme, uninstalling the current theme falls back to
+     official-light, defaults cannot be uninstalled;
+   - SettingsDrawer normalizeImportedThemePlugin: import
+     regenerates the id (user-<slug>-import), forces
+     source user-defined, validates asset URLs, and
+     assets/layout pass through verbatim.
 
    Each cxu palette is mapped onto an opencode v1 theme
    document (the shape the host registers/applies for plugin
@@ -77,6 +86,11 @@ type theme = {
   preview_secondary : string;
   preview_background : string;
   palette : palette;
+  (* ThemePlugin assets/layout (theme/types.ts), kept as raw
+     JSON so custom themes round-trip without losing fields
+     this TUI does not render (background media, tuning). *)
+  assets : Json.t option;
+  layout : Json.t option;
 }
 
 let pal dark primary primary_light primary_dark secondary
@@ -110,6 +124,8 @@ let themes =
         "Clean Minimal/MUI-inspired default for daily work.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#1877F2";
       preview_secondary = "#8E33FF";
       preview_background = "#F4F6F8";
@@ -126,6 +142,8 @@ let themes =
          navigation and restrained Codex blue accents.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#339CFF";
       preview_secondary = "#5F6368";
       preview_background = "#FFFFFF";
@@ -142,6 +160,8 @@ let themes =
          controls, and compact neutral surfaces.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#339CFF";
       preview_secondary = "#5F6368";
       preview_background = "#FFFFFF";
@@ -158,6 +178,8 @@ let themes =
          text, and the same focused blue accent.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#339CFF";
       preview_secondary = "#A6ADB5";
       preview_background = "#181818";
@@ -174,6 +196,8 @@ let themes =
          code surfaces.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#61F3F3";
       preview_secondary = "#FFAB00";
       preview_background = "#070A0E";
@@ -190,6 +214,8 @@ let themes =
          restrained contrast inspired by Claude.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#C15F3C";
       preview_secondary = "#75675E";
       preview_background = "#F7F6F2";
@@ -207,6 +233,8 @@ let themes =
          inspired by Cursor.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#C58A2A";
       preview_secondary = "#6F6A63";
       preview_background = "#F3F2EE";
@@ -223,6 +251,8 @@ let themes =
          glassmorphic layers.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#00361a";
       preview_secondary = "#5a605d";
       preview_background = "#f8faf5";
@@ -240,6 +270,8 @@ let themes =
          traffic-console palette.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#35704A";
       preview_secondary = "#6E8461";
       preview_background = "#E9EEE5";
@@ -256,6 +288,8 @@ let themes =
          surfaces and shadows.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#d46b7a";
       preview_secondary = "#8e5e6e";
       preview_background = "#fbf2f4";
@@ -272,6 +306,8 @@ let themes =
          accents.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#d97736";
       preview_secondary = "#5a605d";
       preview_background = "#12100e";
@@ -288,6 +324,8 @@ let themes =
          neutral surfaces.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#8B5CF6";
       preview_secondary = "#C4B5FD";
       preview_background = "#121215";
@@ -303,6 +341,8 @@ let themes =
         "Deep blue-gray workbench with a clean cyan emphasis.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#38BDF8";
       preview_secondary = "#A5F3FC";
       preview_background = "#161B22";
@@ -319,6 +359,8 @@ let themes =
          and cyan accents.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#FF0080";
       preview_secondary = "#22D3EE";
       preview_background = "#030305";
@@ -335,6 +377,8 @@ let themes =
          controls for daily work.";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#2563EB";
       preview_secondary = "#64748B";
       preview_background = "#FFFFFF";
@@ -351,6 +395,8 @@ let themes =
          concepts.";
       source = "local-plugin";
       installed_by_default = false;
+      assets = None;
+      layout = None;
       preview_primary = "#D84F7A";
       preview_secondary = "#B76E79";
       preview_background = "#FFF7F8";
@@ -367,6 +413,8 @@ let themes =
          controls.";
       source = "local-plugin";
       installed_by_default = false;
+      assets = None;
+      layout = None;
       preview_primary = "#D6A85D";
       preview_secondary = "#8D6A3F";
       preview_background = "#080706";
@@ -383,6 +431,8 @@ let themes =
          customer themes.";
       source = "customer-slot";
       installed_by_default = false;
+      assets = None;
+      layout = None;
       preview_primary = "#38BDF8";
       preview_secondary = "#7DD3FC";
       preview_background = "#EEF8FF";
@@ -400,6 +450,8 @@ let themes =
          (reverse-engineered from the Codex desktop app).";
       source = "official";
       installed_by_default = true;
+      assets = None;
+      layout = None;
       preview_primary = "#10a37f";
       preview_secondary = "#6e6f80";
       preview_background = "#ffffff";
@@ -409,6 +461,43 @@ let themes =
           "#0d0d0d" "#6e6f80" "#e3e3e3" "#ffffff";
     };
   ]
+
+(* theme-config.ts layout blocks for the builtins that carry
+   one, verbatim, so export/import round-trips them too. *)
+let themes =
+  let layout_of text =
+    match Json.parse text with Ok json -> Some json | Error _ -> None
+  in
+  let flat tone =
+    layout_of
+      (Printf.sprintf
+         {|{"decorationIntensity":"none","backgroundLayerOpacity":0,"backgroundOverlayOpacity":0,"effectsLayerOpacity":0,"workspaceSurfaceOpacity":1,"heroOverlayOpacity":1,"panelSurfaceOpacity":1,"blurStrength":0,"toneColor":"%s","toneOpacity":0}|}
+         tone)
+  in
+  let soft tone opacity =
+    layout_of
+      (Printf.sprintf
+         {|{"backgroundOverlayOpacity":0,"effectsLayerOpacity":0,"workspaceSurfaceOpacity":0.96,"heroOverlayOpacity":0.92,"panelSurfaceOpacity":0.98,"blurStrength":2,"toneColor":"%s","toneOpacity":%s}|}
+         tone opacity)
+  in
+  List.map
+    (fun theme ->
+      let layout =
+        match theme.id with
+        | "codex" | "codex-light" | "codex-dark" ->
+            flat "#339CFF"
+        | "cursor-minimal" -> flat "#C58A2A"
+        | "violet-night" -> flat "#8B5CF6"
+        | "midnight-cyan" -> flat "#38BDF8"
+        | "neon-terminal" -> flat "#FF0080"
+        | "clean-dawn" -> flat "#2563EB"
+        | "chatgpt" -> flat "#10a37f"
+        | "claude-warm" -> soft "#C15F3C" "0.025"
+        | "dollar-green" -> soft "#35704A" "0.03"
+        | _ -> theme.layout
+      in
+      { theme with layout })
+    themes
 
 let host_name theme = "cxu-" ^ theme.id
 
@@ -491,9 +580,10 @@ let document theme =
   let info, success, warning, error = semantic theme in
   let str value = Json.String value in
   let border =
-    (* dividerBase is drawn at alpha 0.14 dark / 0.24 light
-       in cxu; pre-blend it over the background. *)
-    mix p.default_bg p.divider_base (if p.dark then 0.35 else 0.55)
+    (* create-theme.ts: divider = alpha(dividerBase,
+       dark ? 0.14 : 0.24); pre-blend it over the
+       background at exactly that ratio. *)
+    mix p.default_bg p.divider_base (if p.dark then 0.14 else 0.24)
   in
   Json.Object
     [
@@ -560,13 +650,24 @@ let document theme =
 
 (* ---- paths / store ---- *)
 
+(* Same resolution as the host (lib/platform.ml Paths.config
+   + lib/i18n.ml): OPENCODE_CONFIG_DIR wins, then
+   $XDG_CONFIG_HOME/opencode, then $HOME/.config/opencode,
+   and with no HOME at all a cwd-relative .config/opencode
+   instead of crashing on Sys.getenv. *)
 let config_dir () =
-  match Sys.getenv_opt "XDG_CONFIG_HOME" with
-  | Some dir when dir <> "" -> Filename.concat dir "opencode"
-  | _ ->
-      Filename.concat
-        (Filename.concat (Sys.getenv "HOME") ".config")
-        "opencode"
+  match Sys.getenv_opt "OPENCODE_CONFIG_DIR" with
+  | Some dir when dir <> "" -> dir
+  | _ -> (
+      match Sys.getenv_opt "XDG_CONFIG_HOME" with
+      | Some dir when dir <> "" -> Filename.concat dir "opencode"
+      | _ -> (
+          match Sys.getenv_opt "HOME" with
+          | Some home when home <> "" ->
+              Filename.concat
+                (Filename.concat home ".config")
+                "opencode"
+          | _ -> ".config/opencode"))
 
 let store_path () =
   match Sys.getenv_opt "CXU_THEME_STORE" with
@@ -620,9 +721,17 @@ let get_string name json =
   | _ -> None
 
 type store = {
-  current : string option;
-  terminal_mode : string; (* cli | web *)
-  previous : string option;
+  current : string option; (* resolved theme id *)
+  theme_mode : string option;
+      (* cxu ThemeMode: a theme id, or "system" (persisted;
+         resolved against the dark/light preference) *)
+  terminal_mode : string;
+      (* cli | web, independent of the applied theme:
+         terminalTheme.tsx keeps its own storage key *)
+  previous : string option; (* host theme name before cxu *)
+  previous_mode : string option; (* its dark|light mode *)
+  installed_ids : string list;
+      (* installedThemePluginIds: defaults always present *)
   custom : theme list; (* user-defined ThemePlugins *)
 }
 
@@ -631,8 +740,100 @@ let get_bool name json =
   | Some (Json.Bool value) -> Some value
   | _ -> None
 
+(* installedThemePluginDefaults(): catalogue entries with
+   installedByDefault, in catalogue order. *)
+let default_installed_ids =
+  themes
+  |> List.filter (fun theme -> theme.installed_by_default)
+  |> List.map (fun theme -> theme.id)
+
+(* readInstalledThemes(): defaults first, then stored ids
+   that are not defaults (user-defined ids are kept even
+   when unknown to the catalogue); absent/corrupt storage
+   is exactly the defaults. *)
+let normalize_installed_ids stored =
+  let seen = ref [] in
+  let keep id =
+    if id = "" || List.mem id !seen then false
+    else begin
+      seen := id :: !seen;
+      true
+    end
+  in
+  List.filter keep
+    (default_installed_ids
+    @ List.filter
+        (fun id -> not (List.mem id default_installed_ids))
+        stored)
+
+(* SettingsDrawer isSafeThemeImageUrl/isSafeThemeVideoUrl:
+   http(s), blob:, data:image/ (data:video/ for video),
+   and no quotes/parens/backslash; whitespace/control
+   characters are rejected too. *)
+let safe_asset_url ~video value =
+  let text = String.trim value in
+  let bad_char c =
+    c = '"' || c = '\'' || c = '(' || c = ')' || c = '\\'
+    || c <= ' ' || c = '\127'
+  in
+  let starts prefix =
+    String.length text >= String.length prefix
+    && String.sub text 0 (String.length prefix) = prefix
+  in
+  text <> ""
+  && (not (String.exists bad_char text))
+  && (starts "https://" || starts "http://" || starts "blob:"
+      || starts (if video then "data:video/" else "data:image/"))
+
+let asset_image_fields =
+  [
+    "appBackgroundImage";
+    "composerBackgroundImage";
+    "welcomeBackgroundImage";
+    "historyBackgroundImage";
+    "heroImage";
+    "cornerImage";
+    "petImage";
+  ]
+
+(* First unsafe asset field in a ThemePlugin JSON, if any.
+   Known fields plus any *Image/*Video field are checked;
+   the assets/layout objects themselves are otherwise kept
+   verbatim (unknown fields round-trip). *)
+let unsafe_asset_field json =
+  match List.assoc_opt "assets" (fields_of json) with
+  | Some (Json.Object fields) ->
+      List.find_map
+        (fun (name, value) ->
+          let video =
+            name = "appBackgroundVideo"
+            || (String.length name > 5
+                && String.sub name (String.length name - 5) 5
+                   = "Video")
+          in
+          let image =
+            List.mem name asset_image_fields
+            || (String.length name > 5
+                && String.sub name (String.length name - 5) 5
+                   = "Image")
+          in
+          if not (video || image) then None
+          else
+            match value with
+            | Json.String text when String.trim text = "" -> None
+            | Json.String text ->
+                if safe_asset_url ~video text then None
+                else Some name
+            | Json.Null -> None
+            | _ -> Some name)
+        fields
+  | Some Json.Null | None -> None
+  | Some _ -> Some "assets"
+
 (* ThemePlugin JSON (theme/types.ts) -> theme, palette
-   derived from preview. None when id/preview is invalid. *)
+   derived from preview, assets/layout kept verbatim.
+   None when id/preview is invalid or an asset URL is
+   unsafe. *)
 let theme_of_plugin_json json =
   let preview =
     match List.assoc_opt "preview" (fields_of json) with
@@ -649,9 +850,15 @@ let theme_of_plugin_json json =
     when id <> ""
          && parse_hex primary <> None
          && parse_hex secondary <> None
-         && parse_hex background <> None ->
+         && parse_hex background <> None
+         && unsafe_asset_field json = None ->
       let dark =
         Option.value (get_bool "dark" json) ~default:false
+      in
+      let object_field name =
+        match List.assoc_opt name (fields_of json) with
+        | Some (Json.Object _ as value) -> Some value
+        | _ -> None
       in
       Some
         {
@@ -674,27 +881,36 @@ let theme_of_plugin_json json =
           palette =
             palette_from_preview ~dark ~primary ~secondary
               ~background;
+          assets = object_field "assets";
+          layout = object_field "layout";
         }
   | _ -> None
 
 let plugin_json_of_theme theme =
   Json.Object
-    [
-      ("id", Json.String theme.id);
-      ("name", Json.String theme.name);
-      ("description", Json.String theme.description);
-      ("source", Json.String theme.source);
-      ( "installedByDefault",
-        Json.Bool theme.installed_by_default );
-      ( "preview",
-        Json.Object
-          [
-            ("primary", Json.String theme.preview_primary);
-            ("secondary", Json.String theme.preview_secondary);
-            ("background", Json.String theme.preview_background);
-          ] );
-      ("dark", Json.Bool theme.palette.dark);
-    ]
+    ([
+       ("id", Json.String theme.id);
+       ("name", Json.String theme.name);
+       ("description", Json.String theme.description);
+       ("source", Json.String theme.source);
+       ( "installedByDefault",
+         Json.Bool theme.installed_by_default );
+       ( "preview",
+         Json.Object
+           [
+             ("primary", Json.String theme.preview_primary);
+             ("secondary", Json.String theme.preview_secondary);
+             ("background", Json.String theme.preview_background);
+           ] );
+       ("dark", Json.Bool theme.palette.dark);
+     ]
+    @ (match theme.assets with
+       | Some assets -> [ ("assets", assets) ]
+       | None -> [])
+    @
+    match theme.layout with
+    | Some layout -> [ ("layout", layout) ]
+    | None -> [])
 
 let load_store () =
   let json =
@@ -707,11 +923,26 @@ let load_store () =
   in
   {
     current = get_string "current" json;
+    theme_mode = get_string "themeMode" json;
     terminal_mode =
       (match get_string "terminalMode" json with
        | Some "web" -> "web"
        | _ -> "cli");
     previous = get_string "previous" json;
+    previous_mode =
+      (match get_string "previousMode" json with
+       | Some ("dark" | "light") as mode -> mode
+       | _ -> None);
+    installed_ids =
+      normalize_installed_ids
+        (match List.assoc_opt "installedIds" (fields_of json) with
+         | Some (Json.Array items) ->
+             List.filter_map
+               (function
+                 | Json.String id when id <> "" -> Some id
+                 | _ -> None)
+               items
+         | _ -> []);
     custom =
       (match List.assoc_opt "customThemes" (fields_of json) with
        | Some (Json.Array items) ->
@@ -729,8 +960,15 @@ let save_store store =
        (Json.Object
           [
             ("current", opt store.current);
+            ("themeMode", opt store.theme_mode);
             ("terminalMode", Json.String store.terminal_mode);
             ("previous", opt store.previous);
+            ("previousMode", opt store.previous_mode);
+            ( "installedIds",
+              Json.Array
+                (List.map
+                   (fun id -> Json.String id)
+                   (normalize_installed_ids store.installed_ids)) );
             ( "customThemes",
               Json.Array
                 (List.map plugin_json_of_theme store.custom) );
@@ -750,6 +988,14 @@ let load_cli_config () =
 let cli_theme_name () =
   match List.assoc_opt "theme" (fields_of (load_cli_config ())) with
   | Some theme -> get_string "name" theme
+  | None -> None
+
+let cli_theme_mode () =
+  match List.assoc_opt "theme" (fields_of (load_cli_config ())) with
+  | Some theme -> (
+      match get_string "mode" theme with
+      | Some ("dark" | "light") as mode -> mode
+      | _ -> None)
   | None -> None
 
 let set_cli_theme name mode =
@@ -840,47 +1086,175 @@ let system_theme dark_preferred =
 
 (* ---- actions ---- *)
 
-let install_theme theme =
+let install_theme_file theme =
   write_file (theme_file theme)
     (Json.to_string_pretty (document theme) ^ "\n")
 
-let apply_theme theme =
-  install_theme theme;
+let is_installed store theme =
+  List.mem theme.id store.installed_ids
+
+let add_installed store id =
+  if List.mem id store.installed_ids then store
+  else
+    {
+      store with
+      installed_ids =
+        normalize_installed_ids (store.installed_ids @ [ id ]);
+    }
+
+(* Applying a theme never touches terminal_mode: the
+   terminal cli|web choice is a separate persisted setting
+   (terminalTheme.tsx), not a side effect of applying. *)
+let apply_theme ?theme_mode theme =
+  install_theme_file theme;
   let store = load_store () in
-  let previous =
+  (* previous = the host theme to restore to: capture a
+     non-cxu cli theme (with its mode); applying another
+     cxu theme does not overwrite it. A cxu cli theme is
+     captured only when nothing was recorded yet. *)
+  let is_cxu_host name =
+    match find_theme name with
+    | Some known -> host_name known = name
+    | None -> false
+  in
+  let previous, previous_mode =
     match cli_theme_name () with
-    | Some name when name <> host_name theme -> Some name
-    | _ -> store.previous
+    | Some name
+      when name <> host_name theme
+           && (store.previous = None || not (is_cxu_host name)) ->
+        (Some name, cli_theme_mode ())
+    | _ -> (store.previous, store.previous_mode)
   in
   set_cli_theme (host_name theme)
     (if theme.palette.dark then "dark" else "light");
+  let store = add_installed store theme.id in
   save_store
-    { store with current = Some theme.id; terminal_mode = "web"; previous };
+    {
+      store with
+      current = Some theme.id;
+      theme_mode =
+        Some (Option.value theme_mode ~default:theme.id);
+      previous;
+      previous_mode;
+    };
   [
     Printf.sprintf "cxu theme: %s (%s) applied"
       theme.name (host_name theme);
     Printf.sprintf "installed %s" (theme_file theme);
   ]
 
+(* useThemePluginActions installThemePlugin: add to the
+   installed set AND switch to it. *)
+let install_theme theme =
+  Printf.sprintf "cxu theme: %s installed" theme.id
+  :: apply_theme theme
+
+let official_light () = find_theme "official-light"
+
+(* uninstallThemePlugin / removeCustomThemePlugin: the
+   installedByDefault set can never be uninstalled; when
+   the uninstalled theme is current, fall back to
+   official-light. *)
+let uninstall_theme theme =
+  if List.mem theme.id default_installed_ids then
+    Error
+      (Printf.sprintf
+         "%s is installed by default and cannot be uninstalled"
+         theme.id)
+  else
+    let store = load_store () in
+    if not (is_installed store theme) then
+      Ok [ Printf.sprintf "cxu theme: %s is not installed" theme.id ]
+    else begin
+      let was_current =
+        store.current = Some theme.id
+        || store.theme_mode = Some theme.id
+      in
+      save_store
+        {
+          store with
+          installed_ids =
+            normalize_installed_ids
+              (List.filter
+                 (fun id -> id <> theme.id)
+                 store.installed_ids);
+        };
+      (try Sys.remove (theme_file theme) with Sys_error _ -> ());
+      if was_current then
+        match official_light () with
+        | Some fallback ->
+            Ok
+              (Printf.sprintf "cxu theme: %s uninstalled" theme.id
+               :: apply_theme fallback)
+        | None ->
+            Ok
+              [ Printf.sprintf "cxu theme: %s uninstalled" theme.id ]
+      else
+        Ok [ Printf.sprintf "cxu theme: %s uninstalled" theme.id ]
+    end
+
+(* Back to the host theme that was active before cxu, with
+   ITS dark/light mode (captured at apply time, or derived
+   when the previous theme is itself a cxu theme).
+   Terminal mode is left alone. *)
 let restore () =
   let store = load_store () in
   let previous = Option.value store.previous ~default:"opencode" in
-  set_cli_theme previous "dark";
-  save_store { store with terminal_mode = "cli" };
-  [ Printf.sprintf "cxu theme: restored %s (CLI default)" previous ]
+  let mode =
+    match store.previous_mode with
+    | Some mode -> mode
+    | None -> (
+        let id =
+          if
+            String.length previous > 4
+            && String.sub previous 0 4 = "cxu-"
+          then
+            String.sub previous 4 (String.length previous - 4)
+          else previous
+        in
+        match find_theme id with
+        | Some theme when host_name theme = previous ->
+            if theme.palette.dark then "dark" else "light"
+        | _ -> "dark")
+  in
+  set_cli_theme previous mode;
+  let current, theme_mode =
+    match find_theme previous with
+    | Some theme when host_name theme = previous ->
+        (Some theme.id, Some theme.id)
+    | _ -> (None, None)
+  in
+  save_store { store with current; theme_mode };
+  [
+    Printf.sprintf "cxu theme: restored %s (%s)" previous mode;
+  ]
+
+(* Terminal cli|web only: no theme switch either way. *)
+let set_terminal_mode mode =
+  let store = load_store () in
+  save_store { store with terminal_mode = mode };
+  [
+    Printf.sprintf "cxu terminal theme: %s (%s)" mode
+      (if mode = "web" then "Follow WEB" else "CLI default");
+  ]
 
 let list_lines () =
   let store = load_store () in
-  let current = store.current in
   ("Quick theme switcher"
+   :: (match store.theme_mode with
+       | Some "system" ->
+           "Theme mode: system (resolved: "
+           ^ Option.value store.current ~default:"official-light"
+           ^ ")"
+       | _ ->
+           "Theme mode: "
+           ^ Option.value store.current ~default:"(none)")
    :: Printf.sprintf "Terminal: %s"
         (if store.terminal_mode = "web" then "Follow WEB"
          else "CLI default")
    :: List.map
         (fun theme ->
-          let active =
-            store.terminal_mode = "web" && current = Some theme.id
-          in
+          let active = store.current = Some theme.id in
           let marker =
             if active then "✓"
             else
@@ -890,20 +1264,23 @@ let list_lines () =
           in
           Printf.sprintf "%s %s%s — %s" marker theme.name
             (if active then " (Current)"
-             else if not theme.installed_by_default then
-               " [not installed by default]"
+             else if not (is_installed store theme) then
+               " [not installed]"
              else "")
             theme.description)
         (all_themes ()))
   @ [ "use: /cxu-theme <id>   e.g. /cxu-theme sakura-pink" ]
 
 let show_lines theme =
+  let store = load_store () in
   let p = theme.palette in
   [
     Printf.sprintf "%s (%s) — %s" theme.name theme.id
       theme.description;
-    Printf.sprintf "source %s, installedByDefault %b, %s"
+    Printf.sprintf
+      "source %s, installedByDefault %b, installed %b, %s"
       theme.source theme.installed_by_default
+      (is_installed store theme)
       (if p.dark then "dark" else "light");
     Printf.sprintf "preview primary %s secondary %s background %s"
       theme.preview_primary theme.preview_secondary
@@ -916,6 +1293,9 @@ let show_lines theme =
     Printf.sprintf "text %s / %s, divider %s, contrast %s"
       p.text_primary p.text_secondary p.divider_base
       p.contrast_text;
+    Printf.sprintf "assets %s, layout %s"
+      (if theme.assets = None then "none" else "present")
+      (if theme.layout = None then "none" else "present");
     Printf.sprintf "host theme %s, file %s" (host_name theme)
       (theme_file theme);
   ]
@@ -925,29 +1305,37 @@ let status_lines () =
   [
     Printf.sprintf "cxu theme current: %s"
       (Option.value store.current ~default:"(none)");
+    Printf.sprintf "theme mode: %s"
+      (Option.value store.theme_mode ~default:"(none)");
     Printf.sprintf "terminal mode: %s (%s)" store.terminal_mode
       (if store.terminal_mode = "web" then "Follow WEB"
        else "CLI default");
+    Printf.sprintf "installed ids (%d): %s"
+      (List.length store.installed_ids)
+      (String.concat ", " store.installed_ids);
     Printf.sprintf "cli.json theme: %s"
       (Option.value (cli_theme_name ()) ~default:"(unset)");
     Printf.sprintf "themes in pack: %d builtin + %d user-defined"
-      (List.length themes)
-      (List.length (load_store ()).custom);
+      (List.length themes) (List.length store.custom);
   ]
 
-let help_lines =
+let help_lines () =
   [
-    "/cxu-theme [id]        list themes, or apply one";
-    "/cxu-theme-list        quick theme switcher list";
-    "/cxu-theme-show <id>   palette details";
-    "/cxu-theme-use <id>    apply (same as /cxu-theme <id>)";
-    "/cxu-theme-install [id|all]  write themes/cxu-*.json";
-    "/cxu-theme-remove [id|all]   delete installed theme files";
-    "/cxu-theme-restore     back to previous / CLI default";
-    "/cxu-theme-mode cli|web  terminal: CLI default / Follow WEB";
-    "/cxu-theme-status      current theme + terminal mode";
-    "/cxu-theme-system [dark|light]  system mode: official-black / official-light";
-    "/cxu-theme-import <path>  import user-defined ThemePlugin JSON";
+    "/cxu-theme [id]  list themes, or apply one";
+    "/cxu-theme-list  quick theme switcher list";
+    "/cxu-theme-show <id>  palette details";
+    "/cxu-theme-use <id>  apply a theme";
+    "/cxu-theme-install [id|all]  install (and apply) a theme";
+    "/cxu-theme-remove [id|all]  uninstall (defaults stay; \
+     current falls back to official-light)";
+    "/cxu-theme-restore  back to previous host theme";
+    "/cxu-theme-mode cli|web  terminal only: CLI default / \
+     Follow WEB";
+    "/cxu-theme-status  current theme, mode, installed ids";
+    "/cxu-theme-system [dark|light]  system mode (persisted; \
+     unknown preference = light)";
+    "/cxu-theme-import <path>  import ThemePlugin JSON \
+     (new id, applied immediately)";
     "/cxu-theme-export <id|all> <path>  export ThemePlugin JSON";
     "/cxu-theme-delete <id>  delete a user-defined theme";
     "ids: "
@@ -961,8 +1349,8 @@ let command_names =
     ("cxu-theme-list", "List cxu themes (quick switcher)");
     ("cxu-theme-show", "Show a cxu theme palette");
     ("cxu-theme-use", "Apply a cxu theme");
-    ("cxu-theme-install", "Install cxu theme files");
-    ("cxu-theme-remove", "Remove installed cxu theme files");
+    ("cxu-theme-install", "Install and apply a cxu theme");
+    ("cxu-theme-remove", "Uninstall a cxu theme");
     ("cxu-theme-restore", "Restore previous theme");
     ("cxu-theme-mode", "Terminal theme mode cli|web");
     ("cxu-theme-status", "cxu theme status");
@@ -975,20 +1363,21 @@ let command_names =
 
 let with_theme input f =
   let input = String.trim input in
-  if input = "" then Error "usage: /cxu-theme <id> (see /cxu-theme-list)"
+  if input = "" then Error "usage: /cxu-theme <id> (see /cxu-theme)"
   else
     match find_theme input with
     | Some theme -> Ok (f theme)
     | None ->
         Error
           (Printf.sprintf
-             "unknown cxu theme %S (see /cxu-theme-list)" input)
+             "unknown cxu theme %S (see /cxu-theme)" input)
 
 (* theme-provider.tsx useResolvedThemeMode: "system" ->
    official-black when dark is preferred, else
-   official-light. Preference order: explicit argument,
-   CXU_THEME_SYSTEM=dark|light, COLORFGBG background index
-   (0-6/8 = dark background), default dark (terminal). *)
+   official-light; an unknown preference is light (the
+   matchMedia default is false). Preference order:
+   explicit argument, CXU_THEME_SYSTEM=dark|light,
+   COLORFGBG background index (0-6/8 = dark background). *)
 let prefers_dark input =
   match normalize input with
   | "dark" -> Some true
@@ -1011,13 +1400,105 @@ let prefers_dark input =
           | None -> None))
 
 let system_resolved input =
-  system_theme (Option.value (prefers_dark input) ~default:true)
+  system_theme (Option.value (prefers_dark input) ~default:false)
 
-let split_words input =
-  String.split_on_char ' ' (String.trim input)
-  |> List.filter (fun word -> word <> "")
+(* System mode persists as themeMode="system"; the
+   resolved theme is applied now and re-resolved on the
+   next system command / restart check. *)
+let apply_system input =
+  match system_resolved input with
+  | Some theme ->
+      Ok
+        (Printf.sprintf
+           "system mode -> %s (%s preference)" theme.id
+           (if theme.palette.dark then "dark" else "light")
+         :: apply_theme ~theme_mode:"system" theme)
+  | None -> Error "system theme unavailable"
 
-let import_themes path =
+(* normalizeImportedThemePlugin: the imported id is never
+   trusted; a fresh user-<slug>-import id is generated
+   from the name, source is forced to user-defined and
+   installedByDefault to false. Assets/layout pass
+   through verbatim after the safe-URL check. *)
+let imported_theme json =
+  let bad_object_field =
+    List.find_opt
+      (fun name ->
+        match List.assoc_opt name (fields_of json) with
+        | Some (Json.Object _) | Some Json.Null | None -> false
+        | Some _ -> true)
+      [ "assets"; "layout" ]
+  in
+  match bad_object_field with
+  | Some name -> Error ("theme " ^ name ^ " must be an object")
+  | None -> (
+      match unsafe_asset_field json with
+      | Some field ->
+      Error
+        (Printf.sprintf
+           "unsafe theme asset URL in %s (http(s), blob: or \
+            data:image/ / data:video/ only)"
+           field)
+      | None -> (
+      (* give theme_of_plugin_json a placeholder id when the
+         file omits one; it is replaced below either way *)
+      let json =
+        match get_string "id" json with
+        | Some id when id <> "" -> json
+        | _ ->
+            Json.Object
+              (("id", Json.String "imported")
+               :: List.remove_assoc "id" (fields_of json))
+      in
+      match theme_of_plugin_json json with
+      | None ->
+          Error
+            "invalid ThemePlugin entry (need name/id + \
+             preview.primary/secondary/background hex)"
+      | Some theme ->
+          let slug =
+            (* slug: lowercase, [^a-z0-9]+ -> "-", trimmed *)
+            let buf = Buffer.create (String.length theme.name) in
+            let last_dash = ref true in
+            String.iter
+              (fun c ->
+                let c = Char.lowercase_ascii c in
+                if
+                  (c >= 'a' && c <= 'z')
+                  || (c >= '0' && c <= '9')
+                then begin
+                  Buffer.add_char buf c;
+                  last_dash := false
+                end
+                else if not !last_dash then begin
+                  Buffer.add_char buf '-';
+                  last_dash := true
+                end)
+              theme.name;
+            let raw = Buffer.contents buf in
+            let raw =
+              if String.length raw > 28 then
+                String.sub raw 0 28
+              else raw
+            in
+            let raw =
+              if
+                String.length raw > 0
+                && raw.[String.length raw - 1] = '-'
+              then String.sub raw 0 (String.length raw - 1)
+              else raw
+            in
+            if raw = "" then "theme" else raw
+          in
+          Ok
+            {
+              theme with
+              id = "user-" ^ slug ^ "-import";
+              source = "user-defined";
+              installed_by_default = false;
+            }))
+
+let read_import_file path =
   match read_file_opt path with
   | None -> Error ("cannot read " ^ path)
   | Some text -> (
@@ -1033,96 +1514,97 @@ let import_themes path =
             | Json.Object _ -> [ json ]
             | _ -> []
           in
-          let parsed = List.filter_map theme_of_plugin_json items in
-          if parsed = [] then
-            Error
-              "no valid ThemePlugin entries (need id +                preview.primary/secondary/background hex)"
+          if items = [] then
+            Error "no ThemePlugin entries in file"
           else
-            let builtin_ids = List.map (fun t -> t.id) themes in
-            let accepted, rejected =
-              List.partition
-                (fun theme ->
-                  not (List.mem theme.id builtin_ids))
-                parsed
+            let rec collect acc = function
+              | [] -> Ok (List.rev acc)
+              | item :: rest -> (
+                  match imported_theme item with
+                  | Ok theme -> collect (theme :: acc) rest
+                  | Error _ as error -> error)
             in
-            if accepted = [] then
-              Error
-                "theme id collides with a builtin cxu theme"
-            else begin
-              let store = load_store () in
-              let custom =
-                List.fold_left
-                  (fun acc theme ->
-                    theme
-                    :: List.filter
-                         (fun old -> old.id <> theme.id)
-                         acc)
-                  store.custom accepted
-              in
-              save_store { store with custom };
-              List.iter install_theme accepted;
-              Ok
-                (List.map
-                   (fun theme ->
-                     Printf.sprintf
-                       "imported user-defined theme %s (%s),                         installed %s"
-                       theme.name theme.id (theme_file theme))
-                   accepted
-                @
-                if rejected = [] then []
-                else
-                  [
-                    "rejected builtin id(s): "
-                    ^ String.concat ", "
-                        (List.map (fun t -> t.id) rejected);
-                  ])
-            end)
+            collect [] items)
+
+(* saveCustomThemePlugin semantics: importing installs
+   the theme(s) and applies the last one immediately. *)
+let import_themes path =
+  match read_import_file path with
+  | Error _ as error -> error
+  | Ok accepted ->
+      let store = load_store () in
+      let custom =
+        List.fold_left
+          (fun acc theme ->
+            theme
+            :: List.filter (fun old -> old.id <> theme.id) acc)
+          store.custom accepted
+      in
+      let store =
+        List.fold_left
+          (fun acc theme -> add_installed acc theme.id)
+          { store with custom } accepted
+      in
+      save_store store;
+      List.iter install_theme_file accepted;
+      let last = List.nth accepted (List.length accepted - 1) in
+      Ok
+        (List.map
+           (fun theme ->
+             Printf.sprintf
+               "imported user-defined theme %s (%s), installed %s"
+               theme.name theme.id (theme_file theme))
+           accepted
+        @ apply_theme last)
+
+(* First word + the rest of the string verbatim, so paths
+   containing spaces survive (import takes the whole
+   input as its path). *)
+let split_first input =
+  let input = String.trim input in
+  match String.index_opt input ' ' with
+  | None -> (input, "")
+  | Some index ->
+      ( String.sub input 0 index,
+        String.trim
+          (String.sub input (index + 1)
+             (String.length input - index - 1)) )
 
 let exec name input =
   let input = String.trim input in
   match name with
   | "cxu-theme" ->
       if input = "" then Ok (list_lines ())
-      else if normalize input = "system" then
-        match system_resolved "" with
-        | Some theme -> Ok (apply_theme theme)
-        | None -> Error "system theme unavailable"
+      else if normalize input = "system" then apply_system ""
       else with_theme input apply_theme
-  | "cxu-theme-system" -> (
-      match system_resolved input with
-      | Some theme ->
-          Ok
-            (Printf.sprintf
-               "system mode -> %s (%s preference)" theme.id
-               (if theme.palette.dark then "dark" else "light")
-             :: apply_theme theme)
-      | None -> Error "system theme unavailable")
-  | "cxu-theme-import" -> (
-      match split_words input with
-      | [ path ] -> import_themes path
-      | _ -> Error "usage: /cxu-theme-import <path>")
+  | "cxu-theme-system" -> apply_system input
+  | "cxu-theme-import" ->
+      if input = "" then
+        Error "usage: /cxu-theme-import <path>"
+      else import_themes input
   | "cxu-theme-export" -> (
-      match split_words input with
-      | [ "all"; path ] ->
-          write_file path
-            (Json.to_string_pretty
-               (Json.Array
-                  (List.map plugin_json_of_theme (all_themes ())))
-            ^ "\n");
-          Ok
-            [
-              Printf.sprintf "exported %d themes to %s"
-                (List.length (all_themes ()))
-                path;
-            ]
-      | [ id; path ] ->
-          with_theme id (fun theme ->
-              write_file path
-                (Json.to_string_pretty
-                   (plugin_json_of_theme theme)
-                ^ "\n");
-              [ Printf.sprintf "exported %s to %s" theme.id path ])
-      | _ -> Error "usage: /cxu-theme-export <id|all> <path>")
+      let id, path = split_first input in
+      if id = "" || path = "" then
+        Error "usage: /cxu-theme-export <id|all> <path>"
+      else if normalize id = "all" then begin
+        let all = all_themes () in
+        write_file path
+          (Json.to_string_pretty
+             (Json.Array (List.map plugin_json_of_theme all))
+          ^ "\n");
+        Ok
+          [
+            Printf.sprintf "exported %d themes to %s"
+              (List.length all) path;
+          ]
+      end
+      else
+        with_theme id (fun theme ->
+            write_file path
+              (Json.to_string_pretty
+                 (plugin_json_of_theme theme)
+              ^ "\n");
+            [ Printf.sprintf "exported %s to %s" theme.id path ]))
   | "cxu-theme-delete" ->
       let store = load_store () in
       (match
@@ -1137,6 +1619,10 @@ let exec name input =
              ("no user-defined theme: " ^ input
             ^ " (builtin themes cannot be deleted)")
        | Some theme ->
+           let was_current =
+             store.current = Some theme.id
+             || store.theme_mode = Some theme.id
+           in
            save_store
              {
                store with
@@ -1144,14 +1630,27 @@ let exec name input =
                  List.filter
                    (fun old -> old.id <> theme.id)
                    store.custom;
+               installed_ids =
+                 normalize_installed_ids
+                   (List.filter
+                      (fun id -> id <> theme.id)
+                      store.installed_ids);
              };
            (try Sys.remove (theme_file theme)
             with Sys_error _ -> ());
-           if store.current = Some theme.id then
-             Ok
-               (Printf.sprintf "deleted user-defined theme %s"
-                  theme.id
-                :: restore ())
+           if was_current then
+             match official_light () with
+             | Some fallback ->
+                 Ok
+                   (Printf.sprintf
+                      "deleted user-defined theme %s" theme.id
+                    :: apply_theme fallback)
+             | None ->
+                 Ok
+                   [
+                     Printf.sprintf
+                       "deleted user-defined theme %s" theme.id;
+                   ]
            else
              Ok
                [
@@ -1163,52 +1662,73 @@ let exec name input =
   | "cxu-theme-use" -> with_theme input apply_theme
   | "cxu-theme-install" ->
       if input = "" || normalize input = "all" then begin
+        (* bulk file install for the panel action: every
+           theme joins the installed set, current theme and
+           terminal mode are untouched *)
         let all = all_themes () in
-        List.iter install_theme all;
+        List.iter install_theme_file all;
+        let store = load_store () in
+        save_store
+          (List.fold_left
+             (fun acc theme -> add_installed acc theme.id)
+             store all);
         Ok
           [
             Printf.sprintf "installed %d cxu themes into %s"
               (List.length all) (themes_dir ());
           ]
       end
-      else
-        with_theme input (fun theme ->
-            install_theme theme;
-            [ Printf.sprintf "installed %s" (theme_file theme) ])
+      else with_theme input install_theme
   | "cxu-theme-remove" ->
-      let remove theme =
-        try Sys.remove (theme_file theme) with Sys_error _ -> ()
-      in
       if input = "" || normalize input = "all" then begin
-        List.iter remove (all_themes ());
-        Ok [ "removed installed cxu theme files" ]
+        (* uninstall everything removable; defaults stay *)
+        let store = load_store () in
+        let removable =
+          List.filter
+            (fun theme ->
+              is_installed store theme
+              && not
+                   (List.mem theme.id default_installed_ids))
+            (all_themes ())
+        in
+        let results =
+          List.map
+            (fun theme ->
+              match uninstall_theme theme with
+              | Ok lines -> lines
+              | Error message -> [ message ])
+            removable
+        in
+        Ok
+          (List.concat results
+          @ [
+              Printf.sprintf
+                "kept %d installed-by-default themes"
+                (List.length default_installed_ids);
+            ])
       end
-      else
-        with_theme input (fun theme ->
-            remove theme;
-            [ Printf.sprintf "removed %s" (theme_file theme) ])
+      else (
+        match find_theme input with
+        | Some theme -> uninstall_theme theme
+        | None ->
+            Error
+              (Printf.sprintf
+                 "unknown cxu theme %S (see /cxu-theme)" input))
   | "cxu-theme-restore" -> Ok (restore ())
   | "cxu-theme-mode" -> (
       match normalize input with
-      | "cli" -> Ok (restore ())
-      | "web" -> (
-          let store = load_store () in
-          match store.current with
-          | Some id -> (
-              match find_theme id with
-              | Some theme -> Ok (apply_theme theme)
-              | None -> Error "no cxu theme selected yet")
-          | None ->
-              Error
-                "no cxu theme selected yet: /cxu-theme <id> first")
+      | "cli" -> Ok (set_terminal_mode "cli")
+      | "web" -> Ok (set_terminal_mode "web")
       | _ -> Error "usage: /cxu-theme-mode cli|web")
   | "cxu-theme-status" -> Ok (status_lines ())
-  | "cxu-theme-help" -> Ok help_lines
+  | "cxu-theme-help" -> Ok (help_lines ())
   | _ -> Error ("unknown cxu-theme command: " ^ name)
 
-(* Host theme request for the TUI dispatch_result: apply
-   registers+paints immediately, restore returns to the
-   theme active before the plugin applied one. *)
+(* Host theme request for the TUI dispatch_result: apply /
+   install / import paint immediately, uninstalling or
+   deleting the current theme paints official-light,
+   restore returns to the pre-cxu theme. Terminal mode
+   changes paint nothing (decoupled). *)
 let theme_request name input =
   let input = String.trim input in
   let apply theme =
@@ -1219,6 +1739,17 @@ let theme_request name input =
            ("document", document theme);
          ])
   in
+  let fallback_if_current theme =
+    let store = load_store () in
+    if
+      store.current = Some theme.id
+      || store.theme_mode = Some theme.id
+    then
+      match official_light () with
+      | Some fallback -> apply fallback
+      | None -> None
+    else None
+  in
   match name with
   | "cxu-theme-system" -> (
       match system_resolved input with
@@ -1228,21 +1759,20 @@ let theme_request name input =
       match system_resolved "" with
       | Some theme -> apply theme
       | None -> None)
-  | "cxu-theme" | "cxu-theme-use" -> (
+  | "cxu-theme" | "cxu-theme-use" | "cxu-theme-install" -> (
       match find_theme input with
       | Some theme -> apply theme
       | None -> None)
+  | "cxu-theme-import" -> (
+      match read_import_file input with
+      | Ok accepted ->
+          apply
+            (List.nth accepted (List.length accepted - 1))
+      | Error _ -> None)
+  | "cxu-theme-remove" | "cxu-theme-delete" -> (
+      match find_theme input with
+      | Some theme -> fallback_if_current theme
+      | None -> None)
   | "cxu-theme-restore" ->
       Some (Json.Object [ ("restore", Json.Bool true) ])
-  | "cxu-theme-mode" -> (
-      match normalize input with
-      | "cli" -> Some (Json.Object [ ("restore", Json.Bool true) ])
-      | "web" -> (
-          match (load_store ()).current with
-          | Some id -> (
-              match find_theme id with
-              | Some theme -> apply theme
-              | None -> None)
-          | None -> None)
-      | _ -> None)
   | _ -> None
