@@ -8,16 +8,32 @@
    seq advance stay atomic across duck processes -- not degraded
    versus the sqlite upsert.  The event rows themselves stay in
    sqlite this phase; a sqlite insert failure after a duck seq
-   advance leaves a seq gap (known gap, docs/DUCK-DB.md). *)
+   advance leaves a seq gap (known gap, docs/DUCK-DB.md).
+
+   Phase 117: every duck call goes through the classified
+   twins (phase 101) -- a corrupt event_sequence segment no
+   longer reads as a silent None (watermark reset, owner
+   forgotten) and release no longer answers false silently.
+   Shapes kept (None / false / result with verbatim
+   message), failures log to stderr, a classified refusal
+   persists nothing. *)
 
 let latest_seq (db : Sqlite_store.t) aggregate_id =
   if Duck_backend.enabled () then
     Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then None
         else
-          match Duck_db.event_sequence_get state.duck aggregate_id with
-          | Some (seq, _) when seq >= 0 -> Some seq
-          | _ -> None)
+          match
+            Duck_db.event_sequence_get_classified state.duck
+              aggregate_id
+          with
+          | Ok (Some (seq, _)) when seq >= 0 -> Some seq
+          | Ok _ -> None
+          | Error e ->
+              Printf.eprintf
+                "event_sequence duck backend: latest_seq failed: %s\n%!"
+                e.Duck_db.message;
+              None)
   else Sqlite_store.event_latest_seq db aggregate_id
 
 let owner (db : Sqlite_store.t) aggregate_id =
@@ -25,9 +41,17 @@ let owner (db : Sqlite_store.t) aggregate_id =
     Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then None
         else
-          match Duck_db.event_sequence_get state.duck aggregate_id with
-          | Some (_, owner) -> owner
-          | None -> None)
+          match
+            Duck_db.event_sequence_get_classified state.duck
+              aggregate_id
+          with
+          | Ok (Some (_, owner)) -> owner
+          | Ok None -> None
+          | Error e ->
+              Printf.eprintf
+                "event_sequence duck backend: owner failed: %s\n%!"
+                e.Duck_db.message;
+              None)
   else
     match
       Sqlite_store.query_one db [ "owner_id" ]
@@ -46,14 +70,16 @@ let claim_owner (db : Sqlite_store.t) aggregate_id owner_id =
         if state.broken <> None then false
         else
           match
-            Duck_db.event_sequence_claim state.duck aggregate_id owner_id
+            Duck_db.event_sequence_claim_classified state.duck
+              aggregate_id owner_id
           with
           | Ok claimed ->
               if claimed then Duck_backend.persist "event_sequence" state;
               claimed
-          | Error msg ->
+          | Error e ->
               Printf.eprintf
-                "event_sequence duck backend: claim dropped: %s\n%!" msg;
+                "event_sequence duck backend: claim dropped: %s\n%!"
+                e.Duck_db.message;
               false)
   else
     match
@@ -77,12 +103,17 @@ let release_owner (db : Sqlite_store.t) aggregate_id owner_id =
         if state.broken <> None then false
         else
           match
-            Duck_db.event_sequence_release state.duck aggregate_id owner_id
+            Duck_db.event_sequence_release_classified state.duck
+              aggregate_id owner_id
           with
           | Ok released ->
               if released then Duck_backend.persist "event_sequence" state;
               released
-          | Error _ -> false)
+          | Error e ->
+              Printf.eprintf
+                "event_sequence duck backend: release dropped: %s\n%!"
+                e.Duck_db.message;
+              false)
   else
     match
       Sqlite_store.exec db
@@ -109,12 +140,14 @@ let append (db : Sqlite_store.t) ?owner ~aggregate_id ~type_ ~data () =
           if state.broken <> None then Error (Sqlite_store.Invalid "duck backend broken")
           else
             match
-              Duck_db.event_sequence_append state.duck aggregate_id owner
+              Duck_db.event_sequence_append_classified state.duck
+                aggregate_id owner
             with
             | Ok seq ->
                 Duck_backend.persist "event_sequence" state;
                 Ok seq
-            | Error msg -> Error (Sqlite_store.Invalid msg))
+            | Error e ->
+                Error (Sqlite_store.Invalid e.Duck_db.message))
     in
     match allocated with
     | Error _ as e -> e
@@ -147,13 +180,14 @@ let upsert (db : Sqlite_store.t) aggregate_id seq ~only_raise =
         if state.broken <> None then Error (Sqlite_store.Invalid "duck backend broken")
         else
           match
-            Duck_db.event_sequence_upsert state.duck aggregate_id seq
-              ~only_raise
+            Duck_db.event_sequence_upsert_classified state.duck
+              aggregate_id seq ~only_raise
           with
           | Ok () ->
               Duck_backend.persist "event_sequence" state;
               Ok ()
-          | Error msg -> Error (Sqlite_store.Invalid msg))
+          | Error e ->
+              Error (Sqlite_store.Invalid e.Duck_db.message))
   else
     let set =
       if only_raise then

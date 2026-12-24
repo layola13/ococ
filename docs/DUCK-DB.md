@@ -11309,3 +11309,92 @@ stderr 同样误报 FK。写面修前本已拒绝损坏段
   覆盖面变化。候选尾巴余：project_directory/
   workspace 接线点、其余 fk_project 探针、增量压
   实、重复强制键双文档语义、doclist index 页性能。
+
+## 第一百一十七阶段（2026-12-24，artifact_automation/event_sequence 调用方改线）
+
+选题理由：phase116 后 grep lib/ 全面核对 plain 吞错面：
+project_directory_store/workspace_store 核实确无
+OCaml 调用方（只有测试），但 artifact_automation_store
+（server_gap artifact/automation persist/delete/load）与
+event_sequence（server_gap/server_handlers latest_seq
+水位、server_gap append、v1_migration upsert）仍走
+plain 面。classified 双子早已备好（artifact/automation
+phase92/105、event_sequence phase101），但调用方从未
+改线：artifact_list/automation_list 把损坏段静默读成
+[]（artifact 消失、automation 连运行状态一起消失且
+无痕），latest_seq/owner 静默读成 None（事件水位重置、
+owner 被遗忘），release_owner 静默答 false。写面修前
+本已拒绝损坏段（plain 写是 classified 核心的字符串
+包装，event_sequence 读改写靠 put 物化兜底），零写。
+只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 artifact + 200 行 automation + 200 行
+event_sequence（aggNNNNN/seq=N/ownerNNNNN）的 duck
+文件：逐表翻转一行一字节后 artifact_list 静默 []、
+automation_list 静默 []、latest_seq 静默 None、owner
+静默 None、release_owner 静默 false（stderr 均无声）；
+put/delete/claim/append/upsert 修前已拒绝、零写。修前
+新测试 18/23，五处静默形全红（stderr 捕获断言）。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/artifact_automation_store.ml 全部 duck 调用改
+  classified 双子：artifact/automation put/delete/list，
+  无一处再走 plain 吞错面；duck_write 错误改取
+  classified message（与旧字符串包装逐字相同）。
+- lib/event_sequence.ml 同：latest_seq/owner 的 get、
+  claim/release/append/upsert 全改 classified 双子，
+  探针读失败即拒绝、不再靠 put 物化兜底，release 失败
+  新增 stderr 日志（形状 false 不变）。
+- 形状不变：list 仍 []、latest_seq/owner 仍 None、
+  claim/release 仍 bool、写仍 Error (Invalid msg) 且
+  消息逐字不变（含 foreign-owner 消息）、broken 后端
+  历史形状不变；区别是损坏读现在 stderr 报分类失败、
+  写拒绝零写。sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 artifact_automation/event_sequence 两族调用
+  方；project_directory/workspace 接线点（无 OCaml
+  调用方）、其余 fk_project 探针（project_directory/
+  session_v2 写面）、space/machine_link/session_search/
+  v1_migration 等其余 plain 调用方仍走旧面，须逐族改
+  线才消除。
+- list/latest/owner 失败仍以 []/None 返回（API 形状所
+  限），只是不再静默：stderr 有分类消息，调用方仍无
+  法程序化区分；写拒绝后须修复损坏重试。
+- 单行写只查 keyed 读：损坏 chunk 之外的行写入仍可
+  成功（journal 追加），同既有 classified 双子口径。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase117 23/23 ok（干净 duck
+  artifact list 200 updated 降序/put 替换/delete
+  true-false、automation list 200 created 升序/put/
+  delete、event_sequence latest/owner/claim 三形/
+  append 推进与 foreign-owner 消息逐字/新 aggregate
+  seq 0/release/upsert only_raise 双向；三表损坏读形
+  状不变且 stderr 报失败、写零写；显式 sqlite 两族
+  语义不变）。修前同 fixture 18/23（见复现）。
+- phase19–116 基线 2952 逐个亲跑全过（phase77 计时
+  项序列内 18/18）；加 phase117 共 2975。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，第十九阶
+  段清单）；test_server_gap 亦过。TMPDIR 钉工作区临
+  时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百一十六阶段清单不变；本阶段只改
+  artifact_automation/event_sequence 调用方改线，
+  无格式与覆盖面变化。候选尾巴余：project_directory/
+  workspace 接线点、其余 fk_project 探针、space/
+  machine_link/session_search/v1_migration 等其余
+  plain 调用方、增量压实、重复强制键双文档语义、
+  doclist index 页性能。

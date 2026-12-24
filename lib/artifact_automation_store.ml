@@ -11,7 +11,15 @@
    automation runtime state are untouched.  Over-bound cells
    (manifest/receipt/trigger/action/state JSON over the 1MiB
    duck cell bound) error on the duck path and keep the old
-   row; callers log and drop, never truncate. *)
+   row; callers log and drop, never truncate.
+
+   Phase 117: every duck call goes through the classified
+   twins (phases 92/105) -- a corrupt artifact/automation
+   segment no longer lists as a silent [] (artifacts and
+   automations with their run state vanishing with no
+   trace).  Read shape kept ([]), write results keep their
+   verbatim message, failures log to stderr, a classified
+   refusal persists nothing. *)
 
 type artifact_row = Duck_db.artifact_row
 type automation_row = Duck_db.automation_row
@@ -32,7 +40,7 @@ let duck_write (db : Sqlite_store.t) label f =
         | Ok v ->
             Duck_backend.persist label state;
             Ok v
-        | Error msg -> Error (Sqlite_store.Invalid msg))
+        | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
 
 let exec_ok (db : Sqlite_store.t) sql =
   match Sqlite_store.exec db sql with
@@ -84,7 +92,7 @@ let artifact_of_cells = function
 let artifact_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "artifact" (fun duck ->
-        Duck_db.artifact_put duck row)
+        Duck_db.artifact_put_classified duck row)
   else
     exec_ok db
       (insert_replace_sql "artifact" artifact_columns [ 12; 13 ]
@@ -93,7 +101,7 @@ let artifact_put (db : Sqlite_store.t) row =
 let artifact_delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_write db "artifact" (fun duck ->
-        Duck_db.artifact_delete duck id)
+        Duck_db.artifact_delete_classified duck id)
   else
     let matched =
       match
@@ -115,7 +123,14 @@ let artifact_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
-        else Duck_db.artifact_list state.duck)
+        else
+          match Duck_db.artifact_list_classified state.duck with
+          | Ok rows -> rows
+          | Error e ->
+              Printf.eprintf
+                "artifact duck backend: list failed: %s\n%!"
+                e.Duck_db.message;
+              [])
   else
     match
       Sqlite_store.query db artifact_columns
@@ -167,7 +182,7 @@ let automation_of_cells = function
 let automation_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "automation" (fun duck ->
-        Duck_db.automation_put duck row)
+        Duck_db.automation_put_classified duck row)
   else
     exec_ok db
       (insert_replace_sql "automation" automation_columns
@@ -177,7 +192,7 @@ let automation_put (db : Sqlite_store.t) row =
 let automation_delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_write db "automation" (fun duck ->
-        Duck_db.automation_delete duck id)
+        Duck_db.automation_delete_classified duck id)
   else
     let matched =
       match
@@ -199,7 +214,14 @@ let automation_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
-        else Duck_db.automation_list state.duck)
+        else
+          match Duck_db.automation_list_classified state.duck with
+          | Ok rows -> rows
+          | Error e ->
+              Printf.eprintf
+                "automation duck backend: list failed: %s\n%!"
+                e.Duck_db.message;
+              [])
   else
     match
       Sqlite_store.query db automation_columns
