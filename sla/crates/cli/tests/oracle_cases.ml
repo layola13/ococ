@@ -1476,6 +1476,14 @@ let setups : (string * setup) list = [
   ("run-remote-file-after-terminator", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/a.txt", "AAA\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-remote-file-eq-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/a.txt", "AAA\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-remote-file-mixed-forms", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/a.txt", "AAA\n"); ("cwd/b.txt", "BBB\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-msg-multi", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-msg-empty-middle", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-msg-empty-only", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-msg-dash-terminator", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-msg-newline-tab", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-msg-unicode-quote", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-msg-stdin-plus", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "piped text\n"; cwd_sub = "cwd" });
+  ("run-remote-msg-stdin-only", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "only piped\n"; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6777,5 +6785,29 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("run-remote-file-mixed-forms", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["run"; "-f"; "a.txt"; "--file=b.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-msg-multi", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"; "brave"; "new"; "world"]))
+  );
+  ("run-remote-msg-empty-middle", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"; ""; "world"]))
+  );
+  ("run-remote-msg-empty-only", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; ""]))
+  );
+  ("run-remote-msg-dash-terminator", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "--"; "-hello"; "world"]))
+  );
+  ("run-remote-msg-newline-tab", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "line1\nline2\tend"]))
+  );
+  ("run-remote-msg-unicode-quote", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "héllo \"quoted\" \\path"]))
+  );
+  ("run-remote-msg-stdin-plus", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-msg-stdin-only", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"]))
   );
 ]
