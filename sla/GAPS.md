@@ -7969,3 +7969,34 @@ Differential heap: 1353 cases in one native process
 exhaust the 1900000000 SA_HEAP arena (fatal at case
 ~1336); whole/object legs patch SA_HEAP_BYTES to
 2000000000 for S42a (2.2e9 exceeds i32 immediate).
+
+AE12-S42b worktree/attachment deterministic subset
+(24 new cases, 1377 total): attachment remote
+prepare_files mirror (extension mime table,
+image/pdf attachment, non-binary valid-utf8 text
+inline <file> prompt merge, unknown binary
+octet-stream, multi-file order, missing/dir
+preflight before health, -f/eqform/absolute/empty/
+json faces) over runremote-* scripted face;
+worktree validate combinations and ordering,
+non-git cwd create error (Worktree directory
+unavailable, <data>/worktree/<sha1 prefix> seeded)
+before server health.
+Disclosed: worktree success real git creation
+(slug/branch/subfolder location/start command/
+destination-exists in a real repo), attachment
+>10MiB, special file, symlink, unreadable file,
+local attachment success turn, signal interrupt,
+poll retry timing, http real-socket health,
+unscripted real-network payloads, auth
+headers/password env on the wire unmodeled
+(POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000 legs
+ratified rerun caliber (xiaomao 89418), explicit
+in verdict; 1377 cases in one native process
+segfault at case ~1364 (arena offset crosses
+2^31; raising heap to 2100000000 same point), so
+whole/object legs run split two processes
+(cases 0-688 / 689-1376) concatenated, 0 diff;
+default-arena exhaustion is known debt, not a
+diff.

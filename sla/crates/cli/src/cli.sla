@@ -4004,7 +4004,8 @@ fn cl_run_remote_poll(st: &ClState, url: Str,
 }
 
 fn cl_run_remote_exec(st: &ClState, options: &RcOptions,
-                      message: Str) -> ClFlow {
+                      message: Str,
+                      files_json: Str) -> ClFlow {
     // resolve_connection keeps a schemeless value as-is
     // (probed: notaurl, no health request), unlike
     // explicit_server_endpoint inference.
@@ -4109,7 +4110,8 @@ fn cl_run_remote_exec(st: &ClState, options: &RcOptions,
     let prompt_payload: Str = cl_cat3(
         cl_s("{\"id\":\"msg_00000000000000000000000000\",\"text\":"),
         cl_quote(message),
-        cl_s(",\"files\":[],\"delivery\":\"steer\"}"));
+        cl_cat3(cl_s(",\"files\":"), files_json,
+            cl_s(",\"delivery\":\"steer\"}")));
     cl_api_http_log(st, cl_s("POST"),
         cl_cat(session_url, cl_s("/prompt")),
         prompt_payload);
@@ -4119,6 +4121,220 @@ fn cl_run_remote_exec(st: &ClState, options: &RcOptions,
     };
     return cl_run_remote_poll(st, url, options, sid,
         mode);
+}
+
+
+// AE12-S42b attachment file parts (lib/run_cmd.ml
+// prepare_files/prepare_file + lib/cli.ml run_remote
+// prompt payload): extension mime table, image/pdf
+// always attachment, non-binary valid-utf8 text inline
+// as <file name=".."> merged into prompt text, other
+// detected mime as data: URI base64 files entry.
+// >10MiB, special file, symlink, unreadable and local
+// attachment success turn stay POSTPARSE (GAPS).
+struct ClAttachResult {
+    ok: bool,
+    error: Str,
+    prompt_text: Str,
+    files_json: Str,
+}
+
+fn cl_attach_mime(name: Str) -> Str {
+    let dot: i64 = -1;
+    let i: i64 = 0;
+    while i < cl_len(name) {
+        if cl_byte(name, i) == 46 { dot = i; };
+        i = i + 1;
+    }
+    if dot < 0 { return cl_s("application/octet-stream"); };
+    let ext: Str = cl_lower(cl_sub(name, dot + 1,
+        cl_len(name) - dot - 1));
+    if cl_eq(ext, cl_s("png")) { return cl_s("image/png"); };
+    if cl_eq(ext, cl_s("jpg")) || cl_eq(ext, cl_s("jpeg")) {
+        return cl_s("image/jpeg");
+    };
+    if cl_eq(ext, cl_s("gif")) { return cl_s("image/gif"); };
+    if cl_eq(ext, cl_s("webp")) { return cl_s("image/webp"); };
+    if cl_eq(ext, cl_s("avif")) { return cl_s("image/avif"); };
+    if cl_eq(ext, cl_s("heic")) { return cl_s("image/heic"); };
+    if cl_eq(ext, cl_s("heif")) { return cl_s("image/heif"); };
+    if cl_eq(ext, cl_s("pdf")) {
+        return cl_s("application/pdf");
+    };
+    if cl_eq(ext, cl_s("mp4")) { return cl_s("video/mp4"); };
+    if cl_eq(ext, cl_s("mov")) {
+        return cl_s("video/quicktime");
+    };
+    if cl_eq(ext, cl_s("webm")) { return cl_s("video/webm"); };
+    if cl_eq(ext, cl_s("mkv")) {
+        return cl_s("video/x-matroska");
+    };
+    if cl_eq(ext, cl_s("avi")) {
+        return cl_s("video/x-msvideo");
+    };
+    if cl_eq(ext, cl_s("mp3")) { return cl_s("audio/mpeg"); };
+    if cl_eq(ext, cl_s("m4a")) { return cl_s("audio/mp4"); };
+    if cl_eq(ext, cl_s("wav")) { return cl_s("audio/wav"); };
+    if cl_eq(ext, cl_s("ogg")) { return cl_s("audio/ogg"); };
+    if cl_eq(ext, cl_s("flac")) { return cl_s("audio/flac"); };
+    if cl_eq(ext, cl_s("aac")) { return cl_s("audio/aac"); };
+    if cl_eq(ext, cl_s("aif")) || cl_eq(ext, cl_s("aiff")) {
+        return cl_s("audio/aiff");
+    };
+    if cl_eq(ext, cl_s("txt")) { return cl_s("text/plain"); };
+    if cl_eq(ext, cl_s("md")) {
+        return cl_s("text/markdown");
+    };
+    if cl_eq(ext, cl_s("csv")) { return cl_s("text/csv"); };
+    return cl_s("application/octet-stream");
+}
+
+fn cl_attach_binary(bytes: Str) -> bool {
+    let len: i64 = cl_len(bytes);
+    if len == 0 { return false; };
+    let controls: i64 = 0;
+    let i: i64 = 0;
+    while i < len {
+        let c: i64 = cl_byte(bytes, i);
+        if c == 0 { return true; };
+        if c < 9 || (c > 13 && c < 32) {
+            controls = controls + 1;
+        };
+        i = i + 1;
+    }
+    return controls * 10 > len * 3;
+}
+
+fn cl_attach_utf8(bytes: Str) -> bool {
+    let len: i64 = cl_len(bytes);
+    let i: i64 = 0;
+    while i < len {
+        let c: i64 = cl_byte(bytes, i);
+        let extra: i64 = 0;
+        if c < 128 {
+            extra = 0;
+        } else if c >= 194 && c <= 223 {
+            extra = 1;
+        } else if c >= 224 && c <= 239 {
+            extra = 2;
+        } else if c >= 240 && c <= 244 {
+            extra = 3;
+        } else {
+            return false;
+        };
+        if extra > 0 && i + extra >= len { return false; };
+        let j: i64 = 1;
+        while j <= extra {
+            if cl_byte(bytes, i + j) / 64 != 2 {
+                return false;
+            };
+            j = j + 1;
+        }
+        i = i + extra + 1;
+    }
+    return true;
+}
+
+fn cl_attach_base64(bytes: Str) -> Str {
+    let alphabet: Str = cl_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+    let len: i64 = cl_len(bytes);
+    let out: Str = cl_s("");
+    let i: i64 = 0;
+    while i < len {
+        let b0: i64 = cl_byte(bytes, i);
+        let b1: i64 = 0;
+        let b2: i64 = 0;
+        if i + 1 < len { b1 = cl_byte(bytes, i + 1); };
+        if i + 2 < len { b2 = cl_byte(bytes, i + 2); };
+        out = cl_cat(out, cl_sub(alphabet, b0 / 4, 1));
+        out = cl_cat(out, cl_sub(alphabet,
+            (b0 % 4) * 16 + b1 / 16, 1));
+        if i + 1 < len {
+            out = cl_cat(out, cl_sub(alphabet,
+                (b1 % 16) * 4 + b2 / 64, 1));
+        } else {
+            out = cl_cat(out, cl_s("="));
+        };
+        if i + 2 < len {
+            out = cl_cat(out, cl_sub(alphabet, b2 % 64, 1));
+        } else {
+            out = cl_cat(out, cl_s("="));
+        };
+        i = i + 3;
+    }
+    return out;
+}
+
+fn cl_prepare_files(st: &ClState, options: &RcOptions,
+                    message: Str) -> ClAttachResult {
+    let prompt: Str = message;
+    let files_json: Str = cl_s("[");
+    let first: bool = true;
+    let fi: i64 = 0;
+    while fi < options.files.len() as i64 {
+        let input: Str = options.files[fi];
+        let path: Str = if cl_starts_with(input, cl_s("/")) {
+            input
+        } else {
+            cl_cat3(st.cwd, cl_s("/"), input)
+        };
+        if !cl_fs_exists(st, path) {
+            return ClAttachResult { ok: false,
+                error: cl_cat(cl_s("File not found: "), input),
+                prompt_text: prompt, files_json: files_json };
+        };
+        if cl_fs_is_dir(st, path)
+            || !cl_fs_is_file(st, path) {
+            return ClAttachResult { ok: false,
+                error: cl_cat(cl_s("Cannot attach a directory, special file, or file larger than 10 MiB: "), input),
+                prompt_text: prompt, files_json: files_json };
+        };
+        let bytes: Str = match cl_fs_read(st, path) {
+            Some(c) => { c },
+            None => { cl_s("") }
+        };
+        let slash: i64 = -1;
+        let i: i64 = 0;
+        while i < cl_len(path) {
+            if cl_byte(path, i) == 47 { slash = i; };
+            i = i + 1;
+        }
+        let name: Str = cl_sub(path, slash + 1,
+            cl_len(path) - slash - 1);
+        let detected: Str = cl_attach_mime(name);
+        let mime: Str = if cl_starts_with(detected,
+                cl_s("image/"))
+            || cl_eq(detected, cl_s("application/pdf")) {
+            detected
+        } else if !cl_attach_binary(bytes)
+            && cl_attach_utf8(bytes) {
+            cl_s("text/plain")
+        } else {
+            detected
+        };
+        if cl_eq(mime, cl_s("text/plain")) {
+            prompt = cl_cat4(prompt,
+                cl_s("\n\n<file name=\""),
+                cl_cat(name, cl_s("\">\n")),
+                cl_cat(bytes, cl_s("\n</file>")));
+        } else {
+            if !first {
+                files_json = cl_cat(files_json, cl_s(","));
+            };
+            first = false;
+            files_json = cl_cat4(files_json,
+                cl_s("{\"uri\":"),
+                cl_quote(cl_cat4(cl_s("data:"), mime,
+                    cl_s(";base64,"),
+                    cl_attach_base64(bytes))),
+                cl_cat3(cl_s(",\"name\":"),
+                    cl_quote(name), cl_s("}")));
+        };
+        fi = fi + 1;
+    }
+    return ClAttachResult { ok: true, error: cl_s(""),
+        prompt_text: prompt,
+        files_json: cl_cat(files_json, cl_s("]")) };
 }
 
 fn cl_run_exec(st: &ClState, options: &RcOptions) -> ClFlow {
@@ -4147,30 +4363,34 @@ fn cl_run_exec(st: &ClState, options: &RcOptions) -> ClFlow {
         return cl_run_typed_error(st, options, cl_s(""),
             prepared.error);
     };
-    let fi: i64 = 0;
-    while fi < options.files.len() as i64 {
-        let input: Str = options.files[fi];
-        let path: Str = if cl_starts_with(input, cl_s("/")) {
-            input
-        } else {
-            cl_cat3(st.cwd, cl_s("/"), input)
-        };
-        if !cl_fs_exists(st, path) {
-            return cl_run_typed_error(st, options, cl_s(""),
-                cl_cat(cl_s("File not found: "), input));
-        };
-        if cl_fs_is_dir(st, path) {
-            return cl_run_typed_error(st, options, cl_s(""),
-                cl_cat(cl_s("Cannot attach a directory, special file, or file larger than 10 MiB: "), input));
-        };
-        fi = fi + 1;
-    }
+    let attached: ClAttachResult = cl_prepare_files(
+        st, options, prepared.value);
+    if !attached.ok {
+        return cl_run_typed_error(st, options, cl_s(""),
+            attached.error);
+    };
     if options.worktree_kind != 0 {
-        return cl_post_parse(st, cl_s("run"));
+        // AE12-S42b worktree deterministic error face:
+        // non-git cwd create_location fails Directory_
+        // unavailable after seeding <data>/worktree/
+        // <sha1("directory:"+cwd) prefix 6>. Real git
+        // creation success stays POSTPARSE (GAPS).
+        if cl_fs_exists(st,
+                cl_cat(st.cwd, cl_s("/.git"))) {
+            return cl_post_parse(st, cl_s("run"));
+        };
+        let paths: GlobalPaths = cl_global_paths(st);
+        let prefix: Str = cl_sub(svc_sha1_hex(cl_cat(
+            cl_s("directory:"), st.cwd)), 0, 6);
+        cl_fs_mkdir_p(st, cl_cat4(paths.data,
+            cl_s("/worktree/"), prefix, cl_s("")));
+        return cl_run_report_error(st, options, cl_cat(
+            cl_s("Worktree directory unavailable: "),
+            st.cwd));
     };
     if options.has_server {
         return cl_run_remote_exec(st, options,
-            prepared.value);
+            attached.prompt_text, attached.files_json);
     };
     if options.has_agent && !cl_run_agent_known(options.agent) {
         return cl_run_typed_error(st, options, cl_s(""),

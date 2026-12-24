@@ -654,3 +654,15 @@ permission/form/idle over runremote-* scripted
 face; signal interrupt, poll retry timing,
 worktree, attachments, http real-socket,
 real-network payloads unmodeled (POSTPARSE).
+
+AE12-S42b worktree/attachment deterministic subset
+(24 cases): attachment remote prepare_files
+payload faces + worktree validate/non-git create
+error faces; real git worktree creation, >10MiB,
+special/symlink/unreadable attachments, local
+attachment success turn, signal, poll timing,
+http real-socket, real-network payloads
+unmodeled (POSTPARSE). Heap legs
+SA_HEAP_BYTES=2000000000 ratified caliber;
+1377-case single process segfaults ~case 1364
+(2^31 arena offset), legs split two processes.
