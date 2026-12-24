@@ -4762,4 +4762,151 @@ let () =
      model.Message.id = "m46" && model.Message.providerID = "p46"
      && model.Message.variant = Some "v46");
 
+  (* D47 (muse 90502): Session_runner settled_content /
+     append_idle / session_not_found remainder. Settled content
+     swaps in by call id (first duplicate wins), unmatched and
+     non-tool parts pass through; append_idle appends the idle
+     message and fires one Idle event; not-found wording exact. *)
+  let tool47 id text : Message.assistant_content =
+    Message.Tool
+      {
+        id;
+        name = "read";
+        executed = None;
+        native = None;
+        state =
+          Message.Completed
+            {
+              input = [];
+              content = [ Message.ToolText { text } ];
+              metadata = None;
+            };
+        time_created = 1L;
+        time_ran = None;
+        time_completed = None;
+      }
+  in
+  let settled47 id text : Tool_loop.settled =
+    let call = Tool_loop.call ~id ~name:"read" Message.Null in
+    let outcome =
+      Tool_loop.Completed
+        {
+          content = [ Message.ToolText { text } ];
+          metadata = None;
+          output = None;
+        }
+    in
+    {
+      Tool_loop.call;
+      outcome;
+      error_metadata = None;
+      content = tool47 id text;
+    }
+  in
+  let turn47 : Turn.result =
+    {
+      content =
+        [
+          Message.Text { text = "d47 text"; native = None };
+          tool47 "call47" "original";
+          tool47 "call47_other" "keep";
+          Message.Reasoning
+            {
+              text = "d47 why";
+              native = None;
+              time_created = None;
+              time_completed = None;
+            };
+        ];
+      usage = None;
+      tokens =
+        {
+          Message.input = 0.;
+          output = 0.;
+          reasoning = 0.;
+          cache_read = 0.;
+          cache_write = 0.;
+        };
+      finish = { Turn.reason = Turn.Stop; detail = None; raw = None };
+      invalid = [];
+      time_first_token = None;
+      time_streamed = None;
+    }
+  in
+  let tool_texts47 contents =
+    List.filter_map
+      (function
+        | Message.Tool { id; state; _ } -> Some (id, tool_text state)
+        | _ -> None)
+      contents
+  in
+  check "D47 settled empty identity"
+    (tool_texts47 (Session_runner.settled_content turn47 [])
+     = [ ("call47", "original"); ("call47_other", "keep") ]);
+  check "D47 settled match swaps by call id"
+    (tool_texts47
+       (Session_runner.settled_content turn47
+          [ settled47 "call47" "settled" ])
+     = [ ("call47", "settled"); ("call47_other", "keep") ]);
+  check "D47 settled duplicate first wins"
+    (tool_texts47
+       (Session_runner.settled_content turn47
+          [ settled47 "call47" "first"; settled47 "call47" "second" ])
+     = [ ("call47", "first"); ("call47_other", "keep") ]);
+  check "D47 settled unmatched keeps original"
+    (tool_texts47
+       (Session_runner.settled_content turn47
+          [ settled47 "call47_nope" "settled" ])
+     = [ ("call47", "original"); ("call47_other", "keep") ]);
+  check "D47 settled non-tool passthrough"
+    (match Session_runner.settled_content turn47
+             [ settled47 "call47" "settled" ] with
+     | Message.Text { text = "d47 text"; _ } :: _
+       :: _
+       :: [ Message.Reasoning { text = "d47 why"; _ } ] -> true
+     | _ -> false);
+  let store47 = Session_store.create_store () in
+  let events47 = ref [] in
+  let runner47 =
+    Session_runner.create ~store:store47
+      ~agents:(Agent.registry_of [ Agent.default_info "build" ])
+      ~cwd:(make_dir ())
+      ~provider:(fun _ -> Ok (text_turn "d47"))
+      ~sleep_ms:(fun _ -> ())
+      ~on_event:(fun event -> events47 := event :: !events47)
+      ()
+  in
+  let session47 = new_session store47 in
+  let sid47 = Session.id session47 in
+  Session_runner.append_idle runner47 session47 "succeeded" None;
+  check "D47 append_idle history none error"
+    (idle_outcome session47 = ("succeeded", None));
+  check "D47 append_idle event once none error"
+    (match !events47 with
+     | [ Session_runner.Idle { session_id; outcome; error } ] ->
+         session_id = sid47 && outcome = "succeeded" && error = None
+     | _ -> false);
+  let error47 : Message.error =
+    {
+      type_ = "provider.api";
+      message = "d47 boom";
+      status = None;
+      retryAfterMs = None;
+    }
+  in
+  Session_runner.append_idle runner47 session47 "failed" (Some error47);
+  check "D47 append_idle history with error"
+    (idle_outcome session47 = ("failed", Some error47));
+  check "D47 append_idle event with error"
+    (match !events47 with
+     | Session_runner.Idle { session_id; outcome; error } :: _ ->
+         session_id = sid47 && outcome = "failed"
+         && error = Some error47
+     | _ -> false);
+  check "D47 session_not_found exact"
+    (Session_runner.session_not_found "ses47"
+     = "Session not found: ses47");
+  check "D47 session_not_found empty id"
+    (Session_runner.session_not_found "" = "Session not found: ");
+
   print_endline "test_serve_slice_a ok"
