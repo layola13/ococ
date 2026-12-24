@@ -11925,3 +11925,82 @@ session_part 翻转 partval00042 后 index/scan 静默 Ok
   project_directory/workspace 等接线点、
   video_generation kv 条件更新、增量压实、重复强
   制键双文档语义、doclist index 页性能。
+
+## 第一百二十四阶段（2026-12-25，video_generation 调用方改线）
+
+选题理由：phase123 后 grep lib/ 核 plain 吞错面，
+event/job/account_state/project_directory/workspace/
+session_part_store/session_asset_store 无 OCaml 调用
+方，session_message/session_part/session_asset 内联面
+在 sqlite_store 内更大须分族；边际最高是
+Video_generation——真实调用方 generate_ops 的
+video create/wait/cancel/tick，load/store/remove/tick
+已走 phase107 classified 的 Kv 面，唯 finish 条件更
+新仍直走 plain Duck_db.kv_get/kv_set：损坏 kv 段被
+plain 读成无此 job，finish 与被取消无从区分，已下载
+的 completed blobs 随即被静默删除；kv_set 拒绝原因
+同样无声。只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 kv filler + video:jobc running 记录，翻转
+kvval00042 一字节后：finish completed/error 均静默
+false、completed blob 被删、stderr 无声；超界记录
+（17MiB model）finish 同样静默 false 只删 blob。修
+前新测试 10/14，干净与 sqlite 全过、损坏三处与
+caller-shape 一处全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/video_generation.ml finish 的 duck 条件更新改
+  classified 双子：kv_get_classified/kv_set_classified，
+  无一处再走 plain 面。
+- 形状不变：bool 返回、取消/不存在时的 blob 清理、
+  broken 后端历史行为逐字不变；classified 存储失败
+  stderr 报失败（video duck backend: finish ... failed:
+  ...）、零写且保留已下载 blobs（修复损坏后可再
+  finish，不再当取消删掉）；caller-shape 拒绝
+  （Other_error，如超界记录）stderr 报历史 write
+  dropped 措辞并保留历史 blob 清理（永不可能落盘）。
+  sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 Video_generation 一族调用方；
+  session_message/session_part/session_asset 内联面、
+  event/job/account_state/project_directory/workspace
+  等接线点（无 OCaml 调用方）仍走旧面，须逐族改线
+  才消除。
+- 存储失败保留的 blobs 在损坏修复前是孤儿（job 仍
+  running、public_job 读不到）；cancel 损坏时仍回
+  false（形状不变），只是 stderr 有声。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase124 14/14 ok（干净 duck
+  store/load、finish completed 落盘、重复 finish 拒
+  绝并清理 blob、cancel 记录 cancelled、cancel 不存
+  在 false；损坏 kv finish completed/error 均 false
+  且 stderr 报失败、blob 保留且文件零写，cancel 保
+  持 false 且 stderr 有声；caller-shape write dropped
+  逐字、历史 blob 清理、记录仍 running；显式 sqlite
+  finish/重复 finish/cancel 语义不变）。修前同
+  fixture 10/14（见复现）。
+- phase19–123 基线 3053 逐个亲跑全过；加 phase124
+  共 3067。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百二十三阶段清单不变；本阶段只改
+  video_generation 调用方改线，无格式与覆盖面变
+  化。候选尾巴余：session_message/session_part/
+  session_asset 内联面、event/job/account_state/
+  project_directory/workspace 等接线点、增量压实、
+  重复强制键双文档语义、doclist index 页性能。

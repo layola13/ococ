@@ -465,6 +465,22 @@ let finish service id (job : record) outcome now =
             created = created_of job;
           }
   in
+  (* Phase 124: the duck conditional update goes through
+     the classified twins, never the plain forms.  Plain
+     kv_get read a corrupt kv segment as "no such job", so
+     finish reported not-updated exactly as if the job had
+     been cancelled and the completed outcome's downloaded
+     blobs were deleted, silently; plain kv_set hid why
+     the write refused.  Shapes keep their historical
+     form (bool, cancelled/missing blob cleanup, broken
+     backend untouched): a classified storage failure
+     keeps the blobs -- zero destructive writes, the job
+     can finish once the segment is repaired -- and logs
+     a stderr failure line, while a caller-shape refusal
+     (Other_error, e.g. an oversize record) logs the
+     historical "write dropped" wording and keeps the
+     historical blob cleanup, since it can never land. *)
+  let storage_failed = ref false in
   let updated =
     if Duck_backend.enabled () then
       (* phase 19: conditional update as one locked
@@ -473,23 +489,42 @@ let finish service id (job : record) outcome now =
         service.db.Sqlite_store.duck_token (fun state ->
           if state.broken <> None then false
           else
-            match Duck_db.kv_get state.duck (prefix ^ id) with
-            | Some raw -> (
+            match
+              Duck_db.kv_get_classified state.duck (prefix ^ id)
+            with
+            | Error e ->
+                storage_failed := true;
+                Printf.eprintf
+                  "video duck backend: finish %S failed: %s\n%!" id
+                  e.Duck_db.message;
+                false
+            | Ok (Some raw) -> (
                 match Json.parse raw with
                 | Ok json
                   when Json.find "status" json
                        = Some (Json.String "running") -> (
                     match
-                      Duck_db.kv_set state.duck
+                      Duck_db.kv_set_classified state.duck
                         ~now_ms:(Int64.of_int now) (prefix ^ id)
                         (Json.to_string (encode record))
                     with
                     | Ok () ->
                         Duck_backend.persist "kv" state;
                         true
-                    | Error _ -> false)
+                    | Error e ->
+                        if e.Duck_db.kind = Duck_db.Other_error then
+                          Printf.eprintf
+                            "video duck backend: write dropped: %s\n%!"
+                            e.Duck_db.message
+                        else begin
+                          storage_failed := true;
+                          Printf.eprintf
+                            "video duck backend: finish %S failed: %s\n%!"
+                            id e.Duck_db.message
+                        end;
+                        false)
                 | _ -> false)
-            | None -> false)
+            | Ok None -> false)
     else
       match
         Sqlite_store.exec service.db
@@ -502,7 +537,9 @@ let finish service id (job : record) outcome now =
       | Ok lines -> List.exists (fun line -> String.trim line <> "") lines
       | Error _ -> false
   in
-  if (not updated) && match outcome with Completed_outcome _ -> true | _ -> false
+  if
+    (not updated) && (not !storage_failed)
+    && match outcome with Completed_outcome _ -> true | _ -> false
   then
     (match outcome with
      | Completed_outcome blobs ->
