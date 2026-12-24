@@ -1850,6 +1850,7 @@ fn th_osc52_sequences(tmux: bool, sty: bool, text: Str) -> Str {
 // focus:1/0, da1, kitty:<flags>, scheme:<rest>,
 // mode:<mode;ps>, xtcap:<body>, xtver:<body>, kgfx, dcs0.
 struct ThDecoder {
+    palette: i64,
     homeend: i64,
     scrollkey: i64,
     modelcycle: i64,
@@ -1877,7 +1878,7 @@ struct ThDecoder {
 
 fn th_decoder_new() -> ThDecoder {
     return ThDecoder {
-        homeend: 0, scrollkey: 0, modelcycle: 0, variant: 0, leader: 0, tabhist: 0, reopen: 0, tabselect: 0, unread: 0, alttab: 0, keypad: 0, altctrl: 0, urxvt: 0, x10: 0, fnkey: 0, alt: 0, legacy: 0, pasting: false,
+        palette: 0, homeend: 0, scrollkey: 0, modelcycle: 0, variant: 0, leader: 0, tabhist: 0, reopen: 0, tabselect: 0, unread: 0, alttab: 0, keypad: 0, altctrl: 0, urxvt: 0, x10: 0, fnkey: 0, alt: 0, legacy: 0, pasting: false,
         pending: th_s(""), queue: Vec::new(), caps_notes: 0, focused: true,
         caps_q: Vec::new(),
     };
@@ -2146,7 +2147,34 @@ fn th_decoder_feed(d: &ThDecoder, bytes: Str) {
                                         || (key.mods
                                                 != 0
                                             && key.mods
-                                                != 2)))) {
+                                                != 2))))
+                            && (d.pasting == false
+                                || d.palette == 0
+                                || ((key.kind != 1
+                                        || key.mods != 4
+                                        || (key.code
+                                                != 112
+                                            && key.code
+                                                != 80
+                                            && key.code
+                                                != 110
+                                            && key.code
+                                                != 78
+                                            && key.code
+                                                != 109
+                                            && key.code
+                                                != 77))
+                                    && (key.kind != 9
+                                        || key.mods != 0
+                                        || (key.code != 0
+                                            && key.code
+                                                != 1))
+                                    && ((key.kind != 3
+                                            && key.kind
+                                                != 4)
+                                        || key.mods != 0
+                                        || key.code
+                                            != 0))) {
                         // Alttabwire (TUI94) /
                         // unreadwire (TUI95) /
                         // tabselectwire (TUI96) /
@@ -2159,7 +2187,9 @@ fn th_decoder_feed(d: &ThDecoder, bytes: Str) {
                         // scrollkeywire
                         // (TUI102) /
                         // homeendwire
-                        // (TUI103): kitty
+                        // (TUI103) /
+                        // palettewire
+                        // (TUI104): kitty
                         // alt+down/up,
                         // alt+shift+down/up,
                         // ctrl+digit,
@@ -2171,7 +2201,9 @@ fn th_decoder_feed(d: &ThDecoder, bytes: Str) {
                         // ctrl+alt+b/f/y/e/u/
                         // d/g, ctrl+g) and
                         // home/alt+home/end/
-                        // alt+end inside
+                        // alt+end, ctrl+p/n,
+                        // plain up/down and
+                        // esc/return inside
                         // bracketed paste stays
                         // plain literal (falls
                         // through to the plain
@@ -2181,8 +2213,9 @@ fn th_decoder_feed(d: &ThDecoder, bytes: Str) {
                         // leader arm, variant
                         // cycle, model cycle,
                         // transcript scroll
-                        // or session first/
-                        // last/last-user;
+                        // session first/
+                        // last/last-user or
+                        // command palette;
                         // other kitty
                         // forms in paste keep
                         // the prior
@@ -56038,6 +56071,10 @@ struct ThHw {
     homeend: i64,
     msgs_csv: Str,
     msg_target: Str,
+    palette: i64,
+    cmds_csv: Str,
+    pal_sel: i64,
+    pal_open: i64,
     ke: ThKe,
     hist: ThHist,
     ac: ThAc,
@@ -56137,6 +56174,8 @@ fn th_hw_new() -> ThHw {
         scroll_sticky: 1,
         homeend: 0, msgs_csv: th_s(""),
         msg_target: th_s(""),
+        palette: 0, cmds_csv: th_s(""),
+        pal_sel: 0, pal_open: 0,
         ke: th_ke_new(), hist: th_hist_new(th_s("")),
         ac: th_ac_new(), mentions: th_mentions_new(),
         opts: th_ac_opt_new(), n_skills: 0, n_refs: 0,
@@ -57192,6 +57231,108 @@ fn th_hw_homeend(h: &ThHw, mode: i64) -> Str {
     return th_s("messages-last-user-empty");
 }
 
+// Palettewire (TUI104): command.palette
+// over the injected cmds table (lib
+// command.palette.show = ctrl+p,
+// dialog.select.prev = up,ctrl+p,
+// dialog.select.next = down,ctrl+n;
+// open resets the selection to the
+// first row, select wraps both ways,
+// esc closes keeping the selection,
+// return labels the run and closes).
+// Rows are bare command ids; empty
+// entries are skipped. An empty table
+// (the bin today) is the
+// command-palette-empty no-op and
+// never opens. No ac complete, no
+// refresh, ac state untouched; filter
+// input, paint and the command
+// dispatch side effects stay unwired,
+// disclosed.
+fn th_hw_palette_rows(h: &ThHw) -> Vec<Str> {
+    let all: Vec<Str> = th_dl_split(
+        h.cmds_csv, 44);
+    let rows: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(all) as i64 {
+        let v: Str = all[i as u64];
+        if v.len > 0 { rows.push(v); };
+        i = i + 1;
+    }
+    return rows;
+}
+
+fn th_hw_palette_open(h: &ThHw) -> Str {
+    let rows: Vec<Str> = th_hw_palette_rows(h);
+    if len(rows) as i64 <= 0 {
+        h.pal_open = 0;
+        h.pal_sel = 0;
+        return th_s("command-palette-empty");
+    };
+    h.pal_open = 1;
+    h.pal_sel = 0;
+    return th_cat(th_s("command-palette:"),
+        rows[0]);
+}
+
+fn th_hw_palette_move(h: &ThHw, dir: i64) -> Str {
+    let rows: Vec<Str> = th_hw_palette_rows(h);
+    let n: i64 = len(rows) as i64;
+    if n <= 0 {
+        h.pal_open = 0;
+        h.pal_sel = 0;
+        return th_s("command-palette-empty");
+    };
+    let sel: i64 = h.pal_sel + dir;
+    if sel >= n { sel = 0; };
+    if sel < 0 { sel = n - 1; };
+    h.pal_sel = sel;
+    return th_cat(th_s("command-palette:"),
+        rows[sel as u64]);
+}
+
+fn th_hw_palette_close(h: &ThHw) -> Str {
+    h.pal_open = 0;
+    return th_s("command-palette-close");
+}
+
+fn th_hw_palette_run(h: &ThHw) -> Str {
+    let rows: Vec<Str> = th_hw_palette_rows(h);
+    let n: i64 = len(rows) as i64;
+    if n <= 0 {
+        h.pal_open = 0;
+        h.pal_sel = 0;
+        return th_s("command-palette-empty");
+    };
+    let sel: i64 = h.pal_sel;
+    if sel < 0 { sel = 0; };
+    if sel >= n { sel = n - 1; };
+    h.pal_sel = sel;
+    h.pal_open = 0;
+    return th_cat(th_s("command-palette-run:"),
+        rows[sel as u64]);
+}
+
+// Palettewire (TUI104) script injection:
+// replace the cmds table; an open
+// palette clamps its selection into
+// the new table and closes when the
+// table empties (script-only state
+// rule, disclosed).
+fn th_hw_palette_cmds_set(h: &ThHw, csv: Str) {
+    h.cmds_csv = csv;
+    let rows: Vec<Str> = th_hw_palette_rows(h);
+    let n: i64 = len(rows) as i64;
+    if n <= 0 {
+        h.pal_open = 0;
+        h.pal_sel = 0;
+    } else if h.pal_sel >= n {
+        h.pal_sel = n - 1;
+    } else if h.pal_sel < 0 {
+        h.pal_sel = 0;
+    };
+}
+
 // Visualwire (TUI86): meta a/e visual row
 // home/end at h.width (th_visual_row row =
 // start, col = stop); shift select variant
@@ -57282,6 +57423,58 @@ fn th_hw_plain(h: &ThHw, loop: &ThLoop, session: &ThSession,
             // above and stay literal.
             label = leader_label;
             i = i + leader_clen;
+        } else if h.palette != 0
+                && h.pal_open != 0 && b != 3 {
+            // Palettewire (TUI104): open
+            // palette is modal in the hw
+            // layer: ctrl+p prev, ctrl+n
+            // next (dialog.select.prev/
+            // next), esc close, CR/LF run;
+            // every other plain byte is
+            // swallowed (filter input
+            // unwired, disclosed), never
+            // insert, ac complete or
+            // refresh. Ctrl+c (3) keeps
+            // the prior interrupt/clear
+            // route below and the palette
+            // stays open; leader arm/
+            // pending resolved first
+            // above; paste payloads
+            // delegate whole above and
+            // stay literal.
+            if b == 16 {
+                label = th_hw_palette_move(h, 0 - 1);
+            } else if b == 14 {
+                label = th_hw_palette_move(h, 1);
+            } else if b == 27 {
+                label = th_hw_palette_close(h);
+            } else if b == 13 || b == 10 {
+                label = th_hw_palette_run(h);
+            } else {
+                label = th_s(
+                    "command-palette-continue");
+            };
+            i = i + 1;
+        } else if h.palette != 0 && b == 16
+                && h.ac.visible == false {
+            // Palettewire (TUI104): plain
+            // ctrl+p (0x10) with ac hidden
+            // opens the command palette
+            // (lib command.palette.show,
+            // autocomplete None guard),
+            // never the acmove
+            // ctrl-continue route, ac
+            // complete or literal;
+            // ac-visible ctrl+p keeps
+            // ac-up below, leader pending
+            // resolves first above
+            // (leader-consume), leader
+            // expiry falls through to
+            // here, paste payloads
+            // delegate whole above and
+            // stay literal.
+            label = th_hw_palette_open(h);
+            i = i + 1;
         } else if h.scrollkey != 0 && b == 7 {
             // Scrollkeywire (TUI102): plain
             // ctrl+g (0x07) is session.first,
@@ -57435,6 +57628,86 @@ fn th_hw_key(h: &ThHw, loop: &ThLoop, session: &ThSession,
             };
             return th_hw_leader_arm(h);
         };
+    };
+    if h.palette != 0 && h.pal_open != 0
+            && kind != 14
+            && (kind != 1 || mods & 4 == 0
+                || (code != 99 && code != 67)) {
+        // Palettewire (TUI104): open
+        // palette is modal in the hw
+        // layer: ctrl+p/up select prev,
+        // ctrl+n/down select next
+        // (dialog.select.prev/next,
+        // wrapping), esc close, return
+        // (kind4 mods0 and kitty ctrl+m)
+        // run and close; every other
+        // key is swallowed
+        // (command-palette-continue,
+        // filter input and dialog page/
+        // home/end unwired, disclosed),
+        // never ac move, complete,
+        // refresh or literal. Release
+        // events keep release-drop and
+        // ctrl+c keeps the prior
+        // interrupt/clear route below,
+        // the palette stays open either
+        // way; leader pending resolves
+        // first above (leader-consume)
+        // and ctrl+x still arms there.
+        // Visual goal clears as for any
+        // other key.
+        if h.visual != 0 {
+            h.visual_goal = 0 - 1;
+        };
+        if kind == 1 && mods == 4
+                && (code == 112 || code == 80) {
+            return th_hw_palette_move(h, 0 - 1);
+        };
+        if kind == 1 && mods == 4
+                && (code == 110 || code == 78) {
+            return th_hw_palette_move(h, 1);
+        };
+        if kind == 9 && mods == 0 && code == 0 {
+            return th_hw_palette_move(h, 0 - 1);
+        };
+        if kind == 9 && mods == 0 && code == 1 {
+            return th_hw_palette_move(h, 1);
+        };
+        if kind == 3 && mods == 0 {
+            return th_hw_palette_close(h);
+        };
+        if kind == 4 && mods == 0 {
+            return th_hw_palette_run(h);
+        };
+        if kind == 1 && mods == 4
+                && (code == 109 || code == 77) {
+            return th_hw_palette_run(h);
+        };
+        return th_s("command-palette-continue");
+    };
+    if h.palette != 0 && h.pal_open == 0
+            && kind == 1 && mods == 4
+            && (code == 112 || code == 80)
+            && h.ac.visible == false {
+        // Palettewire (TUI104): kitty
+        // ctrl+p with ac hidden opens
+        // the command palette, never
+        // the acmove ctrl-continue
+        // route, ac complete or
+        // literal; ac-visible ctrl+p
+        // keeps ac-up below, ctrl+shift
+        // / ctrl+alt / super ctrl+p
+        // (mods 5/6/2) keep their
+        // routes, leader pending
+        // resolves first above
+        // (leader-consume), leader
+        // expiry falls through to here.
+        // Visual goal clears as for any
+        // other key.
+        if h.visual != 0 {
+            h.visual_goal = 0 - 1;
+        };
+        return th_hw_palette_open(h);
     };
     if h.homeend != 0 && code == 0
             && ((kind == 11
@@ -60890,6 +61163,49 @@ fn th_homeend_trace(td: &ThTd, t: &ThToast,
     out = th_cat(out, h.msgs_csv);
     out = th_cat(out, th_s(":"));
     out = th_cat(out, h.msg_target);
+    return out;
+}
+
+// ---------- palettewire (TUI104) ----------
+// ThHw.palette default 0 (prior entries
+// frozen); the bin entry and
+// th_palette_script turn it on. The hw
+// layer then opens the command palette
+// on ac-hidden ctrl+p (lib
+// command.palette.show, tui_keybind.ml:
+// 20, global chain before the leader
+// arm, autocomplete None guard
+// tui_app.ml:15199-15202) and, while
+// open, dialog.select.prev/next on
+// ctrl+p/up and ctrl+n/down wrapping
+// (tui_keybind.ml:220-221), esc close
+// and return run; ac-visible ctrl+p
+// stays ac-up, leader pending is
+// leader-consume, paste state is never
+// intercepted and line mode never
+// paints. Empty cmds table (the bin
+// today) is the command-palette-empty
+// no-op. Cmds real source, filter
+// input/paint and command dispatch
+// stay unwired, disclosed in
+// docs/TUI-HOST.md.
+fn th_palette_trace(td: &ThTd, t: &ThToast,
+                sel: &ThSel, mw: &ThMw, tw: &ThTw,
+                cw: &ThCw, pw: &ThPw, h: &ThHw,
+                sw: &ThSw, loop: &ThLoop,
+                dec: &ThDecoder,
+                idx: i64, label: Str) -> Str {
+    let out: Str = th_homeend_trace(td, t, sel,
+        mw, tw, cw, pw, h, sw, loop, dec, idx,
+        label);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(h.palette));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, h.cmds_csv);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(h.pal_sel));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(h.pal_open));
     return out;
 }
 
@@ -80769,6 +81085,692 @@ fn th_homeend_script(spec: Str) -> Str {
             th_pw_paint(&pw, &h, &sw, &loop);
         };
         th_push_str(&trace, th_homeend_trace(&td, &toast, &sel, &mw, &tw,
+            &cw, &pw, &h, &sw, &loop, &dec, oi as i64 + 1,
+            label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+// Script ops as th_homeend_script
+// (palettewire TUI104):
+// pw.wide = 1, pw.graphe = 1,
+// edit.graphe = 1, ke.undo = 1,
+// dec.legacy = 1, dec.alt = 1,
+// dec.fnkey = 1, dec.x10 = 1,
+// dec.urxvt = 1, dec.altctrl = 1,
+// dec.keypad = 1, dec.alttab = 1,
+// dec.unread = 1,
+// dec.tabselect = 1,
+// dec.reopen = 1,
+// dec.tabhist = 1,
+// dec.leader = 1,
+// dec.variant = 1,
+// dec.modelcycle = 1,
+// dec.scrollkey = 1,
+// dec.homeend = 1,
+// dec.palette = 1,
+// ke.alt = 1, ke.ctrlshift = 1,
+// ke.altctrl = 1,
+// h.acmove = 1, h.visual = 1,
+// h.shiftab = 1, h.ctrltab = 1,
+// h.alttab = 1, h.unread = 1,
+// h.tabselect = 1, h.reopen = 1,
+// h.tabhist = 1, h.leader = 1,
+// h.variant = 1,
+// h.modelcycle = 1,
+// h.scrollkey = 1,
+// h.homeend = 1,
+// h.palette = 1;
+// tabs fixture tab-a,tab-b,
+// unread fixture tab-b,
+// closed fixture tab-c@1,
+// history fixture
+// tab-a,tab-c,tab-b idx 0,
+// variants fixture
+// default,low,high cur empty,
+// models fixture
+// model-a,model-b,model-c
+// cur empty,
+// scroll fixture total 100
+// view 20 offset 80 sticky,
+// msgs fixture msg-u1:user:
+// hello,msg-a1:assistant:hi,
+// msg-u2:user:again,msg-a2:
+// assistant:done target empty,
+// cmds fixture cmd-new,
+// cmd-open,cmd-quit sel 0
+// closed;
+// cmds|<id,...> script
+// injection;
+// trace104 appends hw
+// palette, cmds table, pal
+// sel and pal open (tab
+// current in trace93, unread
+// table in trace95, tabselect
+// in trace96, closed stack/
+// tabs in trace97, history in
+// trace98, leader in trace99,
+// variant in trace100,
+// modelcycle in trace101,
+// scrollkey in trace102,
+// homeend in trace103).
+fn th_palette_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 48;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(48, 6, cw.sync, cw.tc, 1, 0);
+    pw.wide = 1;
+    pw.graphe = 1;
+    h.ke.edit.graphe = 1;
+    h.ke.undo = 1;
+    let dec: ThDecoder = th_decoder_new();
+    dec.legacy = 1;
+    dec.alt = 1;
+    dec.fnkey = 1;
+    dec.x10 = 1;
+    dec.urxvt = 1;
+    dec.altctrl = 1;
+    dec.keypad = 1;
+    dec.alttab = 1;
+    dec.unread = 1;
+    dec.tabselect = 1;
+    dec.reopen = 1;
+    dec.tabhist = 1;
+    dec.leader = 1;
+    dec.variant = 1;
+    dec.modelcycle = 1;
+    dec.scrollkey = 1;
+    dec.homeend = 1;
+    dec.palette = 1;
+    h.ke.altctrl = 1;
+    h.ke.alt = 1;
+    h.ke.ctrlshift = 1;
+    h.acmove = 1;
+    h.visual = 1;
+    h.shiftab = 1;
+    h.ctrltab = 1;
+    // Alttabwire (TUI94): alt+down/up
+    // session tab cycle, see trace note.
+    h.alttab = 1;
+    // Unreadwire (TUI95):
+    // alt+shift+down/up unread tab
+    // cycle, see trace note.
+    h.unread = 1;
+    // Tabselectwire (TUI96):
+    // ctrl+digit tab select, see
+    // trace note.
+    h.tabselect = 1;
+    // Reopenwire (TUI97):
+    // ctrl+shift+t tab reopen, see
+    // trace note.
+    h.reopen = 1;
+    // Tabhistwire (TUI98):
+    // ctrl+i tab history forward,
+    // see trace note.
+    h.tabhist = 1;
+    // Leaderwire (TUI99):
+    // ctrl+x pending layer,
+    // see trace note.
+    h.leader = 1;
+    // Variantwire (TUI100):
+    // ctrl+t variant cycle,
+    // see trace note.
+    h.variant = 1;
+    h.variant_csv = th_s("default,low,high");
+    h.variant_cur = th_s("");
+    // Modelcyclewire (TUI101):
+    // f2/shift+f2 model cycle,
+    // see trace note.
+    h.modelcycle = 1;
+    h.models_csv = th_s("model-a,model-b,model-c");
+    h.model_cur = th_s("");
+    // Scrollkeywire (TUI102):
+    // session scroll keys,
+    // see trace note.
+    h.scrollkey = 1;
+    h.scroll_total = 100;
+    h.scroll_view = 20;
+    h.scroll_offset = 80;
+    h.scroll_sticky = 1;
+    // Homeendwire (TUI103):
+    // home/alt+home/end/alt+end,
+    // see trace note.
+    h.homeend = 1;
+    h.msgs_csv = th_s("msg-u1:user:hello,msg-a1:assistant:hi,msg-u2:user:again,msg-a2:assistant:done");
+    h.msg_target = th_s("");
+    // Palettewire (TUI104):
+    // ctrl+p command palette,
+    // see trace note.
+    h.palette = 1;
+    h.cmds_csv = th_s("cmd-new,cmd-open,cmd-quit");
+    h.pal_sel = 0;
+    h.pal_open = 0;
+    h.tabs_csv = th_s("tab-a,tab-b");
+    h.unread_csv = th_s("tab-b");
+    h.closed_csv = th_s("tab-c@1");
+    h.tabhist_csv = th_s("tab-a,tab-c,tab-b");
+    h.tabhist_idx = 0;
+    let tw: ThTw = th_tw_new();
+    let mw: ThMw = th_mw_new(0);
+    let sel: ThSel = th_sel_new(0, 0, 0, 0);
+    let toast: ThToast = th_toast_new(0);
+    let td: ThTd = th_td_new();
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    let envc_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_palette_trace(&td, &toast, &sel, &mw, &tw,
+        &cw, &pw, &h, &sw, &loop, &dec, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_multi_event(&toast, &sel,
+                    &mw, &cw, &pw, &sw, &h, &loop,
+                    &session, &dec, event, 0);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3),
+                    th_s("ev|")) {
+            label = th_multi_event(&toast, &sel, &mw,
+                &cw, &pw, &sw, &h, &loop, &session,
+                &dec, str_sub(raw, 3, raw.len - 3), 0);
+            th_tw_note_scheme(&tw, cw.scheme);
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tui|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                tui_has = 0;
+                tui_text = th_s("");
+            } else {
+                tui_has = 1;
+                tui_text = text;
+            };
+            label = th_s("tui");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("envc|")) {
+            let text: Str = str_sub(raw, 5, raw.len - 5);
+            if th_eq(text, th_s("-")) {
+                envc_text = th_s("");
+            } else {
+                envc_text = text;
+            };
+            label = th_s("envc");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("tdirs|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 6, raw.len - 6), 44);
+            td.config = th_dl_f(&f, 0);
+            if th_eq(td.config, th_s("-")) {
+                td.config = th_s("");
+            };
+            td.cwd = th_dl_f(&f, 1);
+            if th_eq(td.cwd, th_s("-")) {
+                td.cwd = th_s("");
+            };
+            label = th_s("tdirs");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("tfile|")) {
+            let rest: Str = str_sub(raw, 6,
+                raw.len - 6);
+            let c1: i64 = 0 - 1;
+            let c2: i64 = 0 - 1;
+            let c3: i64 = 0 - 1;
+            let ci: i64 = 0;
+            while ci < rest.len as i64 {
+                if str_byte(rest, ci as u64) == 44 {
+                    if c1 < 0 { c1 = ci; }
+                    else if c2 < 0 { c2 = ci; }
+                    else if c3 < 0 { c3 = ci; };
+                };
+                ci = ci + 1;
+            }
+            if c3 >= 0 {
+                th_push_str(&td.inj_dir,
+                    str_sub(rest, 0, c1 as u64));
+                th_push_str(&td.inj_name, str_sub(rest,
+                    (c1 + 1) as u64,
+                    (c2 - c1 - 1) as u64));
+                let kind: Str = str_sub(rest,
+                    (c2 + 1) as u64,
+                    (c3 - c2 - 1) as u64);
+                let kv: i64 = 0;
+                if th_eq(kind, th_s("d")) { kv = 1; };
+                if th_eq(kind, th_s("x")) { kv = 2; };
+                th_push_i64(&td.inj_kind, kv);
+                th_push_str(&td.inj_text, str_sub(rest,
+                    (c3 + 1) as u64,
+                    rest.len - (c3 + 1) as u64));
+            };
+            label = th_s("tfile");
+        } else if th_eq(raw, th_s("tclear")) {
+            td.inj_dir = Vec::new();
+            td.inj_name = Vec::new();
+            td.inj_kind = Vec::new();
+            td.inj_text = Vec::new();
+            label = th_s("tclear");
+        } else if th_eq(raw, th_s("tdisc")) {
+            th_td_discover(&td);
+            th_v2_apply(&td, &tw, &pw);
+            th_toast_apply_pw(&toast, &pw);
+            if td.state == 1 {
+                label = th_s("v2-applied");
+            } else if td.state == 2 {
+                label = th_s("v2-fallback");
+            } else if td.state == 4 {
+                label = th_s("v2-v2");
+            } else if td.state == 6 {
+                label = th_s("v2-error");
+            } else if td.state == 5 {
+                label = th_s("v2-invalid");
+            } else {
+                label = th_s("v2-notfound");
+            };
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text,
+                tui_has, tui_text, envc_text);
+            sel.manual = tw.copy_manual;
+            mw.speed_milli = tw.scroll_speed_milli;
+            mw.accel = tw.scroll_accel;
+            let tw_changed: i64 =
+                th_tw_apply_pw(&tw, &pw);
+            th_td_discover(&td);
+            let td_changed: i64 =
+                th_v2_apply(&td, &tw, &pw);
+            th_toast_apply_pw(&toast, &pw);
+            if tw_changed != 0 || td_changed != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("mux|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 4, raw.len - 4), 44);
+            sel.tmux = th_dl_int(th_dl_f(&f, 0));
+            sel.sty = th_dl_int(th_dl_f(&f, 1));
+            label = th_s("mux");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("speed|")) {
+            mw.speed_milli = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("speed");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("accel|")) {
+            mw.accel = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("accel");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("now|")) {
+            mw.now_ms = th_dl_int(
+                str_sub(raw, 4, raw.len - 4));
+            toast.now_ms = mw.now_ms;
+            // Leaderwire (TUI99):
+            // script now injection is
+            // the leader clock.
+            h.leader_now = mw.now_ms;
+            label = th_s("now");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("show|")) {
+            th_toast_tick(&toast);
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 5, raw.len - 5), 44);
+            let msg: Str = th_s("");
+            let fi: i64 = 6;
+            while fi < len(f) as i64 {
+                if fi > 6 {
+                    msg = th_cat(msg, th_s(","));
+                };
+                msg = th_cat(msg, th_dl_f(&f, fi));
+                fi = fi + 1;
+            }
+            let rc: i64 = th_toast_show(&toast,
+                th_dl_int(th_dl_f(&f, 2)),
+                th_dl_f(&f, 3), msg,
+                th_dl_int(th_dl_f(&f, 0)),
+                th_dl_int(th_dl_f(&f, 1)),
+                th_dl_int(th_dl_f(&f, 4)),
+                th_dl_f(&f, 5));
+            th_toast_apply_pw(&toast, &pw);
+            if rc == 1 {
+                label = th_s("toast-coalesce");
+            } else if rc == 2 {
+                label = th_s("toast-queue");
+            } else {
+                label = th_s("toast-show");
+            };
+        } else if th_eq(raw, th_s("dismiss")) {
+            th_toast_dismiss(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-dismiss");
+        } else if th_eq(raw, th_s("activate")) {
+            th_toast_activate(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-activate-op");
+        } else if th_eq(raw, th_s("tick")) {
+            if th_toast_tick(&toast) != 0 {
+                label = th_s("toast-expire");
+            } else {
+                label = th_s("toast-tick");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            th_toast_tick(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            mw.line = 1;
+            sel.line = 1;
+            toast.line = 1;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            mw.line = 0;
+            sel.line = 0;
+            toast.line = 0;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("edit|")) {
+            label = th_edit_step(&h.ke.edit,
+                str_sub(raw, 5, raw.len - 5),
+                th_s(""));
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("cursor|")) {
+            let pos: i64 = th_dl_int(
+                str_sub(raw, 7, raw.len - 7));
+            if pos < 0 { pos = 0; };
+            if pos > h.ke.edit.text.len as i64 {
+                pos = h.ke.edit.text.len as i64;
+            };
+            h.ke.edit.cursor = pos;
+            label = th_s("cursor-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("agents|")) {
+            // Shiftabwire (TUI92) script
+            // injection: agents table csv
+            // (empty clears, the bin shape).
+            th_hw_agents_set(&h,
+                str_sub(raw, 7, raw.len - 7));
+            label = th_s("agents-set");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("agent|")) {
+            // Shiftabwire (TUI92) script
+            // injection: current agent id.
+            h.agent_cur = str_sub(raw, 6,
+                raw.len - 6);
+            label = th_s("agent-set");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("tabs|")) {
+            // Ctrltabwire (TUI93) script
+            // injection: tabs table csv
+            // (empty clears, the bin shape).
+            h.tabs_csv = str_sub(raw, 5,
+                raw.len - 5);
+            label = th_s("tabs-set");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tab|")) {
+            // Ctrltabwire (TUI93) script
+            // injection: current tab id.
+            h.tab_cur = str_sub(raw, 4,
+                raw.len - 4);
+            label = th_s("tab-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("unread|")) {
+            // Unreadwire (TUI95) script
+            // injection: unread table csv
+            // (empty clears, the bin shape).
+            h.unread_csv = str_sub(raw, 7,
+                raw.len - 7);
+            label = th_s("unread-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("closed|")) {
+            // Reopenwire (TUI97) script
+            // injection: closed stack csv of
+            // id@index entries in record order
+            // (empty clears, the bin shape).
+            h.closed_csv = str_sub(raw, 7,
+                raw.len - 7);
+            label = th_s("closed-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("histidx|")) {
+            // Tabhistwire (TUI98) script
+            // injection: history index
+            // (lib tab_history.index, -1 is
+            // the empty-history start).
+            h.tabhist_idx = th_dl_int(
+                str_sub(raw, 8, raw.len - 8));
+            label = th_s("histidx-set");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("hist|")) {
+            // Tabhistwire (TUI98) script
+            // injection: history entries csv
+            // in record order (empty clears,
+            // the bin shape).
+            h.tabhist_csv = str_sub(raw, 5,
+                raw.len - 5);
+            label = th_s("hist-set");
+        } else if raw.len >= 9
+                && th_eq(str_sub(raw, 0, 9),
+                    th_s("variants|")) {
+            // Variantwire (TUI100) script
+            // injection: variants csv in
+            // model order (empty clears,
+            // the bin shape).
+            h.variant_csv = str_sub(raw, 9,
+                raw.len - 9);
+            label = th_s("variants-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("variant|")) {
+            // Variantwire (TUI100) script
+            // injection: current variant
+            // (empty is None/default).
+            h.variant_cur = str_sub(raw, 8,
+                raw.len - 8);
+            label = th_s("variant-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("models|")) {
+            // Modelcyclewire (TUI101) script
+            // injection: recent models csv
+            // in recent_rank order (empty
+            // clears, the bin shape).
+            h.models_csv = str_sub(raw, 7,
+                raw.len - 7);
+            label = th_s("models-set");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("model|")) {
+            // Modelcyclewire (TUI101) script
+            // injection: current model
+            // (empty is outside the table).
+            h.model_cur = str_sub(raw, 6,
+                raw.len - 6);
+            label = th_s("model-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("scroll|")) {
+            // Scrollkeywire (TUI102) script
+            // injection: transcript
+            // total,view,offset,sticky
+            // (0,0,0,1 is the bin shape).
+            let sf: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 44);
+            h.scroll_total =
+                th_dl_int(th_dl_f(&sf, 0));
+            h.scroll_view =
+                th_dl_int(th_dl_f(&sf, 1));
+            h.scroll_offset =
+                th_dl_int(th_dl_f(&sf, 2));
+            h.scroll_sticky =
+                th_dl_int(th_dl_f(&sf, 3));
+            label = th_s("scroll-set");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("msgs|")) {
+            // Homeendwire (TUI103) script
+            // injection: messages csv of
+            // id:role:text rows (empty
+            // clears, the bin shape).
+            h.msgs_csv = str_sub(raw, 5,
+                raw.len - 5);
+            label = th_s("msgs-set");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("cmds|")) {
+            // Palettewire (TUI104) script
+            // injection: command ids csv
+            // (empty clears, the bin
+            // shape; open selection
+            // clamps, empty closes).
+            th_hw_palette_cmds_set(&h,
+                str_sub(raw, 5, raw.len - 5));
+            label = th_s("cmds-set");
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_palette_trace(&td, &toast, &sel, &mw, &tw,
             &cw, &pw, &h, &sw, &loop, &dec, oi as i64 + 1,
             label));
         oi = oi + 1;
