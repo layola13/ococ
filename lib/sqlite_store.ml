@@ -6734,7 +6734,16 @@ let transaction store f =
    duck file (same list/find/create/remove semantics, absolute
    check included); the project FK cascade is not enforced
    duck-side and sqlite FK parent checks cannot see a duck
-   project row.  Explicit sqlite SQL unchanged. *)
+   project row.  Explicit sqlite SQL unchanged.  Phase 115:
+   every duck call below goes through the classified twins
+   (phase 100), never the plain swallowing forms -- a corrupt
+   worktree segment must not read as "no worktrees", nor let
+   create blind-insert a duplicate (project_id, directory)
+   row past the ownership rule; the FK probe is classified
+   too, so a corrupt project segment reports its corruption
+   instead of a plain FK failure.  Read shapes are kept,
+   failures log to stderr; write shapes keep their result
+   form with the verbatim message. *)
 type worktree_entry = { directory : string; strategy : string option }
 
 let worktree_absolute directory =
@@ -6755,6 +6764,16 @@ let worktree_entry_of_row = function
       Ok { directory; strategy }
   | _ -> Error (Decode_error "bad worktree row")
 
+(* classified FK parent check: a corrupt parent table
+   reports its corruption, a truly missing parent keeps
+   the historical FK message verbatim *)
+let worktree_fk_project_classified duck id =
+  match Duck_db.project_get_classified duck id with
+  | Ok (Some _) -> Ok ()
+  | Ok None ->
+      Duck_db.fk_error_classified "worktree" "project_id" "project"
+  | Error _ as e -> e
+
 (* ops.list: orderBy desc(time_created), asc(directory) *)
 let worktree_list (store : t) ~project_id =
   if Duck_backend.enabled () then
@@ -6763,10 +6782,19 @@ let worktree_list (store : t) ~project_id =
         (fun state ->
           if state.broken <> None then []
           else
-            List.map
-              (fun r ->
-                [ Some r.Duck_db.wt_directory; r.wt_strategy ])
-              (Duck_db.worktree_list state.duck project_id))
+            match
+              Duck_db.worktree_list_classified state.duck project_id
+            with
+            | Ok rows ->
+                List.map
+                  (fun r ->
+                    [ Some r.Duck_db.wt_directory; r.wt_strategy ])
+                  rows
+            | Error e ->
+                Printf.eprintf
+                  "worktree duck backend: list failed: %s\n%!"
+                  e.Duck_db.message;
+                [])
     in
     List.fold_right
       (fun row acc ->
@@ -6797,10 +6825,17 @@ let worktree_find (store : t) ~project_id ~directory =
           if state.broken <> None then None
           else
             match
-              Duck_db.worktree_find state.duck project_id directory
+              Duck_db.worktree_find_classified state.duck project_id
+                directory
             with
-            | Some r -> Some [ Some r.wt_directory; r.wt_strategy ]
-            | None -> None)
+            | Ok (Some r) ->
+                Some [ Some r.wt_directory; r.wt_strategy ]
+            | Ok None -> None
+            | Error e ->
+                Printf.eprintf
+                  "worktree duck backend: find failed: %s\n%!"
+                  e.Duck_db.message;
+                None)
     in
     match row with
     | None -> Ok None
@@ -6848,15 +6883,16 @@ let worktree_create (store : t) ~project_id ~directory ?strategy
         else
           match
             Result.bind
-              (Duck_db.fk_project state.duck "worktree" project_id)
+              (worktree_fk_project_classified state.duck project_id)
               (fun () ->
-                Duck_db.worktree_create state.duck ~project_id ~directory
-                  ~strategy ~replace ~now_ms:(now_ms ()))
+                Duck_db.worktree_create_classified state.duck
+                  ~project_id ~directory ~strategy ~replace
+                  ~now_ms:(now_ms ()))
           with
           | Ok landed ->
               Duck_backend.persist "worktree" state;
               Ok landed
-          | Error msg -> Error (Sqlite_error msg))
+          | Error e -> Error (Sqlite_error e.Duck_db.message))
   else
   let set_where =
     if replace then ""
@@ -6890,12 +6926,13 @@ let worktree_remove (store : t) ~project_id ~directory =
           Error (Sqlite_error "worktree duck backend broken")
         else
           match
-            Duck_db.worktree_delete state.duck project_id directory
+            Duck_db.worktree_delete_classified state.duck project_id
+              directory
           with
           | Ok deleted ->
               Duck_backend.persist "worktree" state;
               Ok deleted
-          | Error msg -> Error (Sqlite_error msg))
+          | Error e -> Error (Sqlite_error e.Duck_db.message))
   else
   worktree_returned store
     ("DELETE FROM worktree WHERE project_id = " ^ sql_text project_id

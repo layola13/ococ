@@ -11125,3 +11125,95 @@ session_message 损坏时同样照删。修前新测试 5/15，
   （permission/env_secret/worktree/job/
   session_asset/event 等自身写面）、增量压实、
   重复强制键双文档语义、doclist index 页性能。
+
+## 第一百一十五阶段（2026-12-24，worktree 内联面调用方改线）
+
+选题理由：phase114 后余下候选逐个核真实调用方与数据
+丢失形。project_directory_store/workspace_store 无
+OCaml 调用方（只有接线点），exists 的 workspace 分支
+无调用方；permission_saved/env_secret 有真实调用方
+（cli/server_gap），但写面本已拒绝损坏段
+（permission insert/update/delete 是 classified 包装、
+env_secret put 物化整表），只剩 list 静默空——已存
+权限重问、secret 从解析环境消失，都是失效安全方向。
+worktree 内联面（sqlite_store worktree_list/find/
+create/remove）是余下唯一带盲写形且有真实调用方的一
+族：Worktree.store_*_row（Worktree_wire.make_sqlite）
+与 cli 权限豁免清单全走它。phase100 已备 classified
+双子，但真实调用方仍走 plain：create 经吞错
+worktree_find 探针 + plain fk_project，损坏段读成无
+此行、已有 owned 行盲插重复 (project_id, directory)
+并报 landed（绕过永不替换他人 strategy 所有权规
+则），新 directory 盲插进损坏表；list/find 静默
+[]/None；project 段损坏误报普通 FK 失败。增量压实
+动快照格式与崩溃恢复、重复强制键双文档面过大、
+doclist index 页只是性能。只合成数据，未碰真实
+opencode.db/真实密钥。
+
+### 复现（修前，合成数据）
+
+200 行 project + prj00001 下 200 行 worktree
+（/wt00001../wt00200、strategy stratNNNNN、199 行
+无主）的 duck 文件，翻转 worktree 行一字节后：
+create 已有 owned 行、create replace、新 directory
+三形全报 Ok true 并落盘（盲插重复行）；翻转 project
+行一字节后 create 误报 FK 约束失败。list/find 形状
+修前已对但静默，remove plain 本已是 classified 包
+装、修前已拒绝。修前新测试 11/15，四处危险形全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/sqlite_store.ml worktree 内联面全部 duck 调用
+  改 classified 双子（phase100）：list/find/create/
+  remove，无一处再走 plain 吞错面；fk_project 改
+  classified 父检查（真缺失 FK 消息逐字不变，父表
+  损坏报损坏本身）。
+- 形状不变：list/find 仍 Ok []/Ok None、create/
+  remove 仍 Ok bool、写失败仍 Error (Sqlite_error
+  msg) 且消息逐字不变（e.message）、broken 后端
+  历史消息不变；区别是损坏读现在 stderr 报分类失
+  败、create 拒绝零写。sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 worktree 内联面一族调用方；permission_saved/
+  project_directory_store/env_secret 自身写面、
+  workspace exists 分支、其余 fk_project 探针
+  （permission/project_directory/env_secret/
+  session_v2 写面）仍走旧面，须逐族改线才消除。
+- get/list 失败仍以空/miss 返回（API 形状所限），
+  只是不再静默：stderr 有分类消息，调用方仍无法
+  程序化区分；create 拒绝后须修复损坏重试。
+- 单行写只查 keyed 读：损坏 chunk 之外的行写入仍可
+  成功（journal 追加），同既有 classified 双子口径。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase115 15/15 ok（干净 duck
+  list 200 降序、find 已有/缺失、create owned 不替
+  换所有权/认领无主行/新行落盘、缺父 FK 消息逐字、
+  相对路径拒绝逐字、remove 已有/缺失；损坏
+  worktree list/find 形状不变、remove/create owned/
+  replace/新行拒绝零写；损坏 project create 报损坏
+  本身零写；显式 sqlite worktree 语义不变）。修前
+  同 fixture 11/15（见复现）。
+- phase19–114 基线 2915 逐个亲跑（phase77 计时项
+  序列内 17/18、单独复跑 18/18，计时抖动）；加
+  phase115 共 2930。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）；
+  test_worktree/test_worktree_wire 亦过。TMPDIR 钉
+  工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百一十四阶段清单不变；本阶段只改 worktree
+  内联面调用方改线，无格式与覆盖面变化。候选尾巴
+  余：其余 store 调用方改线（permission/env_secret
+  静默读、project_directory/workspace 接线点、其余
+  fk_project 探针）、增量压实、重复强制键双文档语
+  义、doclist index 页性能。
