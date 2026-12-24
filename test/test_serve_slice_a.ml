@@ -7604,4 +7604,77 @@ let () =
           | Error _ -> false)
       | Error _ -> false));
 
+  (* D72 (muse 91508): Network_guard -- only refuse non-loopback,
+     loopback/localhost/[::1] pass were pinned before this face
+     (test_ut_core25). Pins the remainder: exact host set, scheme
+     stripping, userinfo last-@ wins, case/trailing-dot/short-form
+     rejection, bracket handling, query-without-slash, empty
+     authority, and refuse_network fetch/violation semantics. *)
+  check "D72 loopback host set is exact"
+    (Network_guard.loopback_hosts = [ "localhost"; "127.0.0.1"; "::1" ]);
+  check "D72 scheme optional, scheme-relative is not loopback"
+    (Network_guard.is_loopback_url "localhost:4096/x"
+     && Network_guard.is_loopback_url "localhost/x"
+     && Network_guard.is_loopback_url "ftp://localhost/"
+     && not (Network_guard.is_loopback_url "//localhost/x")
+     && not (Network_guard.is_loopback_url "http:/localhost/"));
+  check "D72 userinfo stripped, last at-sign wins"
+    (Network_guard.is_loopback_url "http://user:pass@localhost:4096/"
+     && Network_guard.is_loopback_url "http://a@b@localhost/"
+     && not (Network_guard.is_loopback_url "http://localhost@evil.com/"));
+  check "D72 host match is case and form exact"
+    (not (Network_guard.is_loopback_url "http://LOCALHOST/")
+     && not (Network_guard.is_loopback_url "http://localhost./")
+     && not (Network_guard.is_loopback_url "http://127.0.0.1./")
+     && not (Network_guard.is_loopback_url "http://127.1/")
+     && not (Network_guard.is_loopback_url "http://0.0.0.0/"));
+  check "D72 bracketed ipv6 handling"
+    (Network_guard.is_loopback_url "http://[::1]/"
+     && Network_guard.is_loopback_url "http://[::1]:4096/x"
+     && not (Network_guard.is_loopback_url "http://[::1/")
+     && not (Network_guard.is_loopback_url "http://[]/"));
+  check "D72 query without slash stays in authority"
+    (Network_guard.hostname_of_url "http://localhost?x=1" = "localhost?x=1"
+     && not (Network_guard.is_loopback_url "http://localhost?x=1"));
+  check "D72 empty authority is not loopback"
+    (not (Network_guard.is_loopback_url "")
+     && not (Network_guard.is_loopback_url "http://")
+     && not (Network_guard.is_loopback_url "http://:4096/"));
+  check "D72 hostname extraction"
+    (Network_guard.hostname_of_url "https://user@Example.COM:8443/p"
+     = "Example.COM"
+     && Network_guard.hostname_of_url "http://[::1]:4096/x" = "::1"
+     && Network_guard.hostname_of_url "http:/localhost/" = "http");
+  (let violations = ref [ "earlier" ] in
+   let calls = ref [] in
+   let fetch ~method_ url =
+     calls := (method_, url) :: !calls;
+     if url = "http://localhost/fail" then Error "transport down"
+     else Ok ("real:" ^ method_ ^ " " ^ url)
+   in
+   check "D72 loopback fetch receives method and url, no violation"
+     (Network_guard.refuse_network ~violations ~fetch ~method_:"PUT"
+        "http://localhost/ok"
+      = Ok "real:PUT http://localhost/ok"
+      && !violations = [ "earlier" ]);
+   check "D72 loopback fetch error propagates unchanged"
+     (Network_guard.refuse_network ~violations ~fetch ~method_:"GET"
+        "http://localhost/fail"
+      = Error "transport down"
+      && !violations = [ "earlier" ]);
+   let before = List.length !calls in
+   check "D72 refusal never reaches fetch and appends in order"
+     (match
+        Network_guard.refuse_network ~violations ~fetch ~method_:"DELETE"
+          "https://evil.example/x"
+      with
+      | Error message ->
+          List.length !calls = before
+          && !violations = [ "earlier"; message ]
+          && message
+             = "test attempted network request: DELETE \
+                https://evil.example/x \xe2\x80\x94 provide an explicit \
+                HttpClient or disable the fetch"
+      | Ok _ -> false));
+
   print_endline "test_serve_slice_a ok"
