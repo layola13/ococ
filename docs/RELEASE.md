@@ -170,3 +170,14 @@
      32/16/10），全功能构建加 --mem 10 不砍模块、达不到 lite
      idle。lite 包失去 ASLR 且缺被砍功能（显式报 lite
      unavailable，不静默假装）。
+  8. Lite 五平台（2026-12-24，0.1.194）：五平台全出
+     lite16m/lite10m 资产随原版同 Release。CI lite 腿
+     checkout lite-split-<tier>M 分支构建（OCC_LITE_COMPACT=1，
+     catalog.bin 随包），同 real-test gate。平台差异：
+     linux x64/arm64 -no-pie（失 ASLR）；darwin-arm64
+     dead_strip、保留 PIE；windows-x64 保留 PE ASLR
+     （不关 dynamicbase）；android musl static-pie 必须
+     PIE。idle 档位数字只在 linux-x64 实测过线（见上条）；
+     其余平台 CI 报 idle 实测（bench/lite_idle.py /
+     windows pipe 口径），档位名是源码裁剪档，不保证
+     各平台 idle 同数。Android 真机 lite 未验。
