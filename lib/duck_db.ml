@@ -1239,6 +1239,17 @@ let keyed_rows_classified_hook :
 let keyed_rows_classified_opt db table column key =
   !keyed_rows_classified_hook db table column key
 
+(* Phase 88: classified twin of the meta hook, for
+   [session_v2_exists_classified].  Same gating. *)
+let keyed_meta_classified_hook :
+    (db -> string -> string -> cell ->
+     (row_meta list, classified_error) result option)
+    ref =
+  ref (fun _ _ _ _ -> None)
+
+let keyed_meta_classified_opt db table column key =
+  !keyed_meta_classified_hook db table column key
+
 (* First parseable row for [key] through the gated keyed
    path, else [scan] (the pre-phase-42 full-table filter,
    which also defines the answer when no fast path is
@@ -1247,20 +1258,38 @@ let keyed_rows_classified_opt db table column key =
    parsed rows, malformed rows included.  A keyed error
    (corrupt segment/row) answers [None], exactly what the
    scan answered when [select_all] failed. *)
-let keyed_first db table column key of_cells scan =
-  match keyed_rows_opt db table column key with
-  | Some (Ok rows) -> List.find_map of_cells rows
-  | Some (Error _) -> None
+(* Phase 88: classified core of [keyed_first]; a keyed
+   error keeps its kind instead of answering [None], and
+   the scan fallback returns its own classified result.
+   The historical form below swallows exactly as before. *)
+let keyed_first_classified db table column key of_cells scan =
+  match keyed_rows_classified_opt db table column key with
+  | Some result -> Result.map (List.find_map of_cells) result
   | None -> scan ()
+
+let keyed_first db table column key of_cells scan =
+  match
+    keyed_first_classified db table column key of_cells (fun () ->
+        Ok (scan ()))
+  with
+  | Ok v -> v
+  | Error _ -> None
 
 (* All parseable rows for [key], insertion order; same
    gating and error rule as [keyed_first].  Callers keep
    their secondary filter/sort on the result. *)
-let keyed_list db table column key of_cells scan =
-  match keyed_rows_opt db table column key with
-  | Some (Ok rows) -> List.filter_map of_cells rows
-  | Some (Error _) -> []
+let keyed_list_classified db table column key of_cells scan =
+  match keyed_rows_classified_opt db table column key with
+  | Some result -> Result.map (List.filter_map of_cells) result
   | None -> scan ()
+
+let keyed_list db table column key of_cells scan =
+  match
+    keyed_list_classified db table column key of_cells (fun () ->
+        Ok (scan ()))
+  with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* Phase 47: scan fallback for list-by-key on a live
    table: walk the live rows and parse only rows whose
@@ -1269,11 +1298,18 @@ let keyed_list db table column key of_cells scan =
    (multi-session save/list paid that per session).
    Same rows, same insertion order, same malformed-row
    skipping as the parse-all scan it replaces. *)
-let scan_list_by db table column value of_cells =
+(* Phase 88: classified core; no table/column is
+   [Other_error], a lazy materialize keeps its kind.
+   The historical form swallows all of it as [[]]. *)
+let scan_list_by_classified db table column value of_cells =
   match find_table db table with
-  | None -> []
+  | None ->
+      Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
-      match (column_index t.columns column, materialize t) with
+      match (column_index t.columns column, materialize_classified t) with
+      | None, _ ->
+          Error
+            (classified Other_error ("no such column: " ^ column))
       | Some col, Ok () ->
           let rec go acc = function
             | [] -> acc
@@ -1290,8 +1326,13 @@ let scan_list_by db table column value of_cells =
           in
           (* t.rows is newest-first; acc ends in
              insertion order *)
-          go [] t.rows
-      | _ -> [])
+          Ok (go [] t.rows)
+      | Some _, (Error _ as e) -> e)
+
+let scan_list_by db table column value of_cells =
+  match scan_list_by_classified db table column value of_cells with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* Drop persisted/in-memory index state for [table] after a
    delete/update: snapshot entries would point at stale rows.
@@ -2428,10 +2469,24 @@ let session_message_cells row =
     Int (Int64.of_int row.sm_seq); Int row.sm_created;
     Int row.sm_updated; Text row.sm_data ]
 
+(* Phase 88: core domain getters classified
+   (session_message / session_v2 / project / account /
+   control_account).  The historical forms swallow every
+   failure as missing/empty/false, so a corrupt or
+   unreadable table answers exactly like no data; the
+   classified twins surface the kind (corrupt/io/other,
+   incl. no such table) and the historical forms keep
+   swallowing exactly as before.  Missing rows stay
+   [Ok None] / [Ok []] / [Ok false]. *)
+let session_message_all_classified db =
+  Result.map
+    (List.filter_map session_message_row_of_cells)
+    (select_all_classified db session_message_table)
+
 let session_message_all db =
-  match select_all db session_message_table with
+  match session_message_all_classified db with
+  | Ok rows -> rows
   | Error _ -> []
-  | Ok rows -> List.filter_map session_message_row_of_cells rows
 
 let session_message_index db =
   match db.sm_index with
@@ -2465,30 +2520,71 @@ let session_message_index_add db row =
       if row.sm_seq > cur then
         Hashtbl.replace max_seq row.sm_session_id row.sm_seq
 
-let session_message_get db id =
+let session_message_get_gen db id ~cache_empty_on_error =
   match db.sm_index with
-  | Some (by_id, _) -> (
-      match Hashtbl.find_opt by_id id with
-      | Some cells -> session_message_row_of_cells cells
-      | None -> None)
+  | Some (by_id, _) ->
+      Ok
+        (match Hashtbl.find_opt by_id id with
+         | Some cells -> session_message_row_of_cells cells
+         | None -> None)
   | None -> (
       (* phase 42: probe by id instead of building the
          full-table index; last parseable row wins, as the
          index's [Hashtbl.replace] build defined *)
-      match keyed_rows_opt db session_message_table "id" (Text id) with
-      | Some (Ok rows) ->
-          List.fold_left
-            (fun acc cells ->
-              match session_message_row_of_cells cells with
-              | Some _ as r -> r
-              | None -> acc)
-            None rows
-      | Some (Error _) -> None
-      | None ->
-          let by_id, _ = session_message_index db in
-          match Hashtbl.find_opt by_id id with
-          | Some cells -> session_message_row_of_cells cells
-          | None -> None)
+      match
+        keyed_rows_classified_opt db session_message_table "id"
+          (Text id)
+      with
+      | Some result ->
+          Result.map
+            (List.fold_left
+               (fun acc cells ->
+                 match session_message_row_of_cells cells with
+                 | Some _ as r -> r
+                 | None -> acc)
+               None)
+            result
+      | None -> (
+          (* build the index from the classified scan; on
+             error nothing is cached, so a later retry can
+             still see the table (the historical scan
+             cached the empty index) *)
+          match session_message_all_classified db with
+          | Error _ as e ->
+              if cache_empty_on_error then
+                db.sm_index <-
+                  Some (Hashtbl.create 1024, Hashtbl.create 64);
+              e
+          | Ok rows ->
+              let by_id = Hashtbl.create 1024 in
+              let max_seq = Hashtbl.create 64 in
+              List.iter
+                (fun r ->
+                  Hashtbl.replace by_id r.sm_id
+                    (session_message_cells r);
+                  let cur =
+                    Option.value
+                      (Hashtbl.find_opt max_seq r.sm_session_id)
+                      ~default:(-1)
+                  in
+                  if r.sm_seq > cur then
+                    Hashtbl.replace max_seq r.sm_session_id r.sm_seq)
+                rows;
+              db.sm_index <- Some (by_id, max_seq);
+              Ok
+                (match Hashtbl.find_opt by_id id with
+                 | Some cells -> session_message_row_of_cells cells
+                 | None -> None)))
+
+let session_message_get_classified db id =
+  session_message_get_gen db id ~cache_empty_on_error:false
+
+let session_message_get db id =
+  match
+    session_message_get_gen db id ~cache_empty_on_error:true
+  with
+  | Ok v -> v
+  | Error _ -> None
 
 let session_message_seq_of db session_id id =
   match session_message_get db id with
@@ -2497,28 +2593,41 @@ let session_message_seq_of db session_id id =
 
 (* Rows of one session in seq order; [desc] reverses, [type_]
    filters, [limit] truncates after ordering (sqlite semantics). *)
-let session_message_list db session_id ?(desc = false) ?limit ?type_ () =
-  let rows =
-    keyed_list db session_message_table "session_id" (Text session_id)
-      session_message_row_of_cells
-      (fun () ->
-        scan_list_by db session_message_table "session_id"
-          session_id session_message_row_of_cells)
-    |> List.filter (fun r ->
-           r.sm_session_id = session_id
-           && (match type_ with None -> true | Some t -> r.sm_type = t))
-    |> List.stable_sort (fun a b -> compare a.sm_seq b.sm_seq)
-  in
-  let rows = if desc then List.rev rows else rows in
-  match limit with
-  | None -> rows
-  | Some n ->
-      let rec take n = function
-        | [] -> []
-        | _ :: _ when n <= 0 -> []
-        | x :: rest -> x :: take (n - 1) rest
+let session_message_list_classified db session_id ?(desc = false)
+    ?limit ?type_ () =
+  Result.map
+    (fun rows ->
+      let rows =
+        rows
+        |> List.filter (fun r ->
+               r.sm_session_id = session_id
+               && (match type_ with
+                   | None -> true
+                   | Some t -> r.sm_type = t))
+        |> List.stable_sort (fun a b -> compare a.sm_seq b.sm_seq)
       in
-      take n rows
+      let rows = if desc then List.rev rows else rows in
+      match limit with
+      | None -> rows
+      | Some n ->
+          let rec take n = function
+            | [] -> []
+            | _ :: _ when n <= 0 -> []
+            | x :: rest -> x :: take (n - 1) rest
+          in
+          take n rows)
+    (keyed_list_classified db session_message_table "session_id"
+       (Text session_id) session_message_row_of_cells (fun () ->
+         scan_list_by_classified db session_message_table
+           "session_id" session_id session_message_row_of_cells))
+
+let session_message_list db session_id ?desc ?limit ?type_ () =
+  match
+    session_message_list_classified db session_id ?desc ?limit
+      ?type_ ()
+  with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* Append with seq = max(seq)+1 for the session (first is 0),
    mirroring append_message.  Duplicate id is an honest error. *)
@@ -2695,30 +2804,54 @@ let session_v2_init db =
 
 let session_v2_id_of = function Text id :: _ -> Some id | _ -> None
 
+let session_v2_all_classified db =
+  Result.map
+    (List.filter (fun r -> List.length r = 37))
+    (select_all_classified db session_v2_table)
+
 let session_v2_all db =
-  match select_all db session_v2_table with
-  | Ok rows ->
-      List.filter (fun r -> List.length r = 37) rows
+  match session_v2_all_classified db with
+  | Ok rows -> rows
   | Error _ -> []
 
-let session_v2_get db id =
-  keyed_first db session_v2_table "id" (Text id)
+let session_v2_get_classified db id =
+  keyed_first_classified db session_v2_table "id" (Text id)
     (fun r ->
       if List.length r = 37 && session_v2_id_of r = Some id then Some r
       else None)
     (fun () ->
-      List.find_opt (fun r -> session_v2_id_of r = Some id)
-        (session_v2_all db))
+      Result.map
+        (List.find_opt (fun r -> session_v2_id_of r = Some id))
+        (session_v2_all_classified db))
+
+let session_v2_get db id =
+  match session_v2_get_classified db id with
+  | Ok v -> v
+  | Error _ -> None
 
 (* phase 42: existence from covering metadata when the
    segment is there (37-cell shape, as [session_v2_all]
-   defines it), without fetching the 37-column row *)
+   defines it), without fetching the 37-column row.
+   Phase 88: the classified twin keeps the meta path's
+   kind; note the covering meta path does not read row
+   bytes, so row corruption stays invisible there
+   (phase-29 visibility, unchanged). *)
+let session_v2_exists_classified db id =
+  match
+    keyed_meta_classified_opt db session_v2_table "id" (Text id)
+  with
+  | Some result ->
+      Result.map
+        (List.exists (fun m -> List.length m.meta_cells = 37))
+        result
+  | None ->
+      Result.map (fun v -> v <> None)
+        (session_v2_get_classified db id)
+
 let session_v2_exists db id =
-  match keyed_meta_opt db session_v2_table "id" (Text id) with
-  | Some (Ok metas) ->
-      List.exists (fun m -> List.length m.meta_cells = 37) metas
-  | Some (Error _) -> false
-  | None -> session_v2_get db id <> None
+  match session_v2_exists_classified db id with
+  | Ok v -> v
+  | Error _ -> false
 
 (* Insert or replace by id, preserving row position on replace. *)
 let session_v2_upsert db cells =
@@ -2822,19 +2955,31 @@ let project_row_of_cells = function
           pr_sandboxes = sandboxes; pr_commands = text commands }
   | _ -> None
 
-let project_all db =
-  match select_all db project_table with
-  | Error _ -> []
-  | Ok rows -> List.filter_map project_row_of_cells rows
+let project_all_classified db =
+  Result.map
+    (List.filter_map project_row_of_cells)
+    (select_all_classified db project_table)
 
-let project_get db id =
-  keyed_first db project_table "id" (Text id)
+let project_all db =
+  match project_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let project_get_classified db id =
+  keyed_first_classified db project_table "id" (Text id)
     (fun cells ->
       match project_row_of_cells cells with
       | Some r when r.pr_id = id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.pr_id = id) (project_all db))
+      Result.map
+        (List.find_opt (fun r -> r.pr_id = id))
+        (project_all_classified db))
+
+let project_get db id =
+  match project_get_classified db id with
+  | Ok v -> v
+  | Error _ -> None
 
 (* INSERT OR IGNORE by id: existing row is a no-op. *)
 let project_insert_ignore db row =
@@ -4029,26 +4174,44 @@ let account_row_of_cells = function
           ac_created = created; ac_updated = updated }
   | _ -> None
 
-let account_all db =
-  match select_all db account_table with
-  | Error _ -> []
-  | Ok rows -> List.filter_map account_row_of_cells rows
+let account_all_classified db =
+  Result.map
+    (List.filter_map account_row_of_cells)
+    (select_all_classified db account_table)
 
-let account_get db id =
-  keyed_first db account_table "id" (Text id)
+let account_all db =
+  match account_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let account_get_classified db id =
+  keyed_first_classified db account_table "id" (Text id)
     (fun cells ->
       match account_row_of_cells cells with
       | Some r when r.ac_id = id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.ac_id = id) (account_all db))
+      Result.map
+        (List.find_opt (fun r -> r.ac_id = id))
+        (account_all_classified db))
 
-let account_list db =
-  account_all db
-  |> List.sort (fun a b ->
+let account_get db id =
+  match account_get_classified db id with
+  | Ok v -> v
+  | Error _ -> None
+
+let account_list_classified db =
+  Result.map
+    (List.sort (fun a b ->
          match Int64.compare a.ac_created b.ac_created with
          | 0 -> String.compare a.ac_id b.ac_id
-         | n -> n)
+         | n -> n))
+    (account_all_classified db)
+
+let account_list db =
+  match account_list_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
 
 let account_insert db row =
   match check_cells (account_cells row) with
@@ -4129,26 +4292,46 @@ let control_account_row_of_cells = function
           ca_updated = updated }
   | _ -> None
 
-let control_account_all db =
-  match select_all db control_account_table with
-  | Error _ -> []
-  | Ok rows -> List.filter_map control_account_row_of_cells rows
+let control_account_all_classified db =
+  Result.map
+    (List.filter_map control_account_row_of_cells)
+    (select_all_classified db control_account_table)
 
-let control_account_get db email url =
-  keyed_first db control_account_table "email" (Text email)
+let control_account_all db =
+  match control_account_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let control_account_get_classified db email url =
+  keyed_first_classified db control_account_table "email"
+    (Text email)
     (fun cells ->
       match control_account_row_of_cells cells with
       | Some r when r.ca_email = email && r.ca_url = url -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.ca_email = email && r.ca_url = url) (control_account_all db))
+      Result.map
+        (List.find_opt
+           (fun r -> r.ca_email = email && r.ca_url = url))
+        (control_account_all_classified db))
 
-let control_account_list db =
-  control_account_all db
-  |> List.sort (fun a b ->
+let control_account_get db email url =
+  match control_account_get_classified db email url with
+  | Ok v -> v
+  | Error _ -> None
+
+let control_account_list_classified db =
+  Result.map
+    (List.sort (fun a b ->
          match String.compare a.ca_email b.ca_email with
          | 0 -> String.compare a.ca_url b.ca_url
-         | n -> n)
+         | n -> n))
+    (control_account_all_classified db)
+
+let control_account_list db =
+  match control_account_list_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
 
 let control_account_insert db row =
   match check_cells (control_account_cells row) with
@@ -13999,6 +14182,14 @@ let () =
         Some (lookup_by_classified db table column key)
       else None
 
+(* Phase 88: classified meta hook install, same gating. *)
+let () =
+  keyed_meta_classified_hook :=
+    fun db table column key ->
+      if keyed_fast_ready db table column then
+        Some (lookup_meta_by_classified db table column key)
+      else None
+
 let write_all fd data =
   let written = ref 0 in
   while !written < String.length data do
@@ -14906,14 +15097,26 @@ let keyed_rows_opt db a1 a2 a3 =
 let keyed_meta_opt db a1 a2 a3 =
   with_db_lock db (fun () -> keyed_meta_opt db a1 a2 a3)
 
+let keyed_meta_classified_opt db a1 a2 a3 =
+  with_db_lock db (fun () -> keyed_meta_classified_opt db a1 a2 a3)
+
 let keyed_first db a1 a2 a3 a4 a5 =
   with_db_lock db (fun () -> keyed_first db a1 a2 a3 a4 a5)
+
+let keyed_first_classified db a1 a2 a3 a4 a5 =
+  with_db_lock db (fun () -> keyed_first_classified db a1 a2 a3 a4 a5)
 
 let keyed_list db a1 a2 a3 a4 a5 =
   with_db_lock db (fun () -> keyed_list db a1 a2 a3 a4 a5)
 
+let keyed_list_classified db a1 a2 a3 a4 a5 =
+  with_db_lock db (fun () -> keyed_list_classified db a1 a2 a3 a4 a5)
+
 let scan_list_by db a1 a2 a3 a4 =
   with_db_lock db (fun () -> scan_list_by db a1 a2 a3 a4)
+
+let scan_list_by_classified db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> scan_list_by_classified db a1 a2 a3 a4)
 
 let invalidate_indexes db a1 =
   with_db_lock db (fun () -> invalidate_indexes db a1)
@@ -15093,6 +15296,9 @@ let session_message_init db =
 let session_message_all db =
   with_db_lock db (fun () -> session_message_all db)
 
+let session_message_all_classified db =
+  with_db_lock db (fun () -> session_message_all_classified db)
+
 let session_message_index db =
   with_db_lock db (fun () -> session_message_index db)
 
@@ -15102,11 +15308,21 @@ let session_message_index_add db a1 =
 let session_message_get db a1 =
   with_db_lock db (fun () -> session_message_get db a1)
 
+let session_message_get_classified db a1 =
+  with_db_lock db (fun () -> session_message_get_classified db a1)
+
+let session_message_get_gen db a1 ~cache_empty_on_error =
+  with_db_lock db
+    (fun () -> session_message_get_gen db a1 ~cache_empty_on_error)
+
 let session_message_seq_of db a1 a2 =
   with_db_lock db (fun () -> session_message_seq_of db a1 a2)
 
 let session_message_list db a1 ?desc ?limit ?type_ a5 =
   with_db_lock db (fun () -> session_message_list db a1 ?desc ?limit ?type_ a5)
+
+let session_message_list_classified db a1 ?desc ?limit ?type_ a5 =
+  with_db_lock db (fun () -> session_message_list_classified db a1 ?desc ?limit ?type_ a5)
 
 let session_message_append db ~id ~session_id ~type_ ~created ~data =
   with_db_lock db (fun () -> session_message_append db ~id ~session_id ~type_ ~created ~data)
@@ -15132,11 +15348,20 @@ let session_v2_init db =
 let session_v2_all db =
   with_db_lock db (fun () -> session_v2_all db)
 
+let session_v2_all_classified db =
+  with_db_lock db (fun () -> session_v2_all_classified db)
+
 let session_v2_get db a1 =
   with_db_lock db (fun () -> session_v2_get db a1)
 
+let session_v2_get_classified db a1 =
+  with_db_lock db (fun () -> session_v2_get_classified db a1)
+
 let session_v2_exists db a1 =
   with_db_lock db (fun () -> session_v2_exists db a1)
+
+let session_v2_exists_classified db a1 =
+  with_db_lock db (fun () -> session_v2_exists_classified db a1)
 
 let session_v2_upsert db a1 =
   with_db_lock db (fun () -> session_v2_upsert db a1)
@@ -15153,8 +15378,14 @@ let project_init db =
 let project_all db =
   with_db_lock db (fun () -> project_all db)
 
+let project_all_classified db =
+  with_db_lock db (fun () -> project_all_classified db)
+
 let project_get db a1 =
   with_db_lock db (fun () -> project_get db a1)
+
+let project_get_classified db a1 =
+  with_db_lock db (fun () -> project_get_classified db a1)
 
 let project_insert_ignore db a1 =
   with_db_lock db (fun () -> project_insert_ignore db a1)
@@ -15372,11 +15603,20 @@ let account_init db =
 let account_all db =
   with_db_lock db (fun () -> account_all db)
 
+let account_all_classified db =
+  with_db_lock db (fun () -> account_all_classified db)
+
 let account_get db a1 =
   with_db_lock db (fun () -> account_get db a1)
 
+let account_get_classified db a1 =
+  with_db_lock db (fun () -> account_get_classified db a1)
+
 let account_list db =
   with_db_lock db (fun () -> account_list db)
+
+let account_list_classified db =
+  with_db_lock db (fun () -> account_list_classified db)
 
 let account_insert db a1 =
   with_db_lock db (fun () -> account_insert db a1)
@@ -15393,11 +15633,20 @@ let control_account_init db =
 let control_account_all db =
   with_db_lock db (fun () -> control_account_all db)
 
+let control_account_all_classified db =
+  with_db_lock db (fun () -> control_account_all_classified db)
+
 let control_account_get db a1 a2 =
   with_db_lock db (fun () -> control_account_get db a1 a2)
 
+let control_account_get_classified db a1 a2 =
+  with_db_lock db (fun () -> control_account_get_classified db a1 a2)
+
 let control_account_list db =
   with_db_lock db (fun () -> control_account_list db)
+
+let control_account_list_classified db =
+  with_db_lock db (fun () -> control_account_list_classified db)
 
 let control_account_insert db a1 =
   with_db_lock db (fun () -> control_account_insert db a1)

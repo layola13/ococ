@@ -8484,3 +8484,97 @@ insert 无表/create_table 已存在同为裸字符串。
   候选尾巴余：其余域 getter/sqlite_file 分类、
   增量压实、重复强制键双文档语义、doclist
   index 页性能。
+
+## 第八十八阶段（2026-12-24，核心域 getter 错误分类）
+
+选题理由：四个候选中边际最高。域 getter 分类是
+phase85-87 诚实界点名的直接续作，且核心域 getter
+（session/project/account）把损坏/IO 吞成 None/[]/
+false、与缺失不可区分，比 sqlite_file 的裸字符串
+更危险；增量压实要动快照格式与崩溃恢复、重复强制
+键双文档 phase81 已评面过大。本阶段收核心组 14 个
+入口，其余域 getter（workspace/event/credential 等）
+留待后续同法。只合成数据（账号 token 为合成串），
+未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+project 200 行落盘：段行字节翻转后 project_get 报
+None、与缺失同形，project_all 报 0 行（select_all
+同期报 `corrupt db file: frame checksum mismatch`）；
+删基文件后 project_get None、project_all/
+session_v2_all/account_all 0 行；无表 project_get
+None、account_list 0 行、session_v2_exists false。
+调用方无法区分文件损坏、OS 拒绝、形状拒绝与真
+缺失。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 14 个：`session_message_all/
+  get/list_classified`、`session_v2_all/get/exists_
+  classified`、`project_all/get_classified`、
+  `account_all/get/list_classified`、
+  `control_account_all/get/list_classified`，kind 复用
+  phase71 的 error_kind（不新增构造子）。corrupt=段/
+  索引校验失败，io=懒读 OS 拒绝，other=无表/基文件
+  被替换；缺失行是 Ok None/[]/false、与错误严格
+  分开。分类在失败产生处定，不事后解析消息；
+  option/list/bool 版一律包装、吞错行为逐字不变。
+- 内部核同步 classified：`keyed_first_classified`、
+  `keyed_list_classified`、`scan_list_by_classified`
+  （无表/无列 other、materialize kind 透传）与
+  classified meta hook（同 phase42 门控，供
+  session_v2_exists）。session_message_get 的索引
+  构建改走 classified 扫描：classified 失败不缓存
+  空索引（可重试），历史版经 cache_empty_on_error
+  开关保持旧缓存语义逐字（scan 失败缓存空索引、
+  keyed 失败不缓存）。
+- 新 db-first 入口按 phase84 规矩同步加 per-db 锁
+  包装（14 个双子 + 4 个核/hook 入口 +
+  session_message_get_gen）。
+
+### 诚实界
+
+- 其余域 getter（workspace/project_directory/
+  worktree/space/instruction_*/session_inbox/job/
+  event/session_asset/artifact/automation/blob*/
+  codemode_*/session_part/credential/env_secret/
+  permission/event_sequence 等）与 sqlite_file 的
+  MATCH/导入导出错误仍未分类；域写入口
+  （session_v2_upsert/project_upsert/account_insert
+  等）仍是字符串面，其内部 getter 吞错语义不变。
+- session_v2_exists 的 covering meta 路径不读行
+  字节：行损坏在 exists 面仍不可见（Ok true，
+  phase29 既有语义，测试钉死）；索引段/基文件层
+  失败才报 corrupt/io/other。
+- session_message_get 在 sm_index 已构建时从内存
+  回答（Ok），外部文件此后损坏不可见（既有缓存
+  语义）；历史版 scan 失败缓存的空索引同样使后续
+  classified get 答 Ok None——先调历史版的调用方
+  须知此界，classified 先行则不缓存、可重试。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase88 36/36 ok（成功等价、缺失
+  Ok None/[]/false、无表 other 且旧面仍吞、五表
+  段行 corrupt、exists meta 可见性、删基文件 io、
+  基文件替换 other、4 线程 classified
+  project_get+exists hammer 干净）。修前同 fixture：
+  吞错同形（见复现）。
+- phase19-87 基线 2400 逐个亲跑全过（phase77
+  序列内计时红 17/18，单独复跑 18/18）；加 phase88
+  共 2436。显式 sqlite 子集 10/10。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛
+  满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第八十七阶段清单不变；本阶段只补核心域
+  getter 错误分类，无格式与覆盖面变化。候选尾巴
+  余：其余域 getter/域写与 sqlite_file 分类、
+  增量压实、重复强制键双文档语义、doclist index
+  页性能。
