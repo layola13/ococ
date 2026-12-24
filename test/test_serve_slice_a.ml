@@ -4632,4 +4632,67 @@ let () =
   check "D44 no_tool_hooks full_codemode false"
     (not hooks44.Session_runner.full_codemode);
 
+  (* D45 (muse 90371): Session_runner network-class / agent
+     resolution / history-owner remainder. Both spellings are
+     one network class, near-misses are not; agent_of defaults
+     to build, resolves an explicit known id, and errors
+     exactly on an unknown id; find_history_owner crosses
+     sessions (admit id-conflict detection depends on it). *)
+  check "D45 network class plain"
+    (Session_runner.is_network_class "network");
+  check "D45 network class provider transport"
+    (Session_runner.is_network_class "provider.transport");
+  List.iter
+    (fun type_ ->
+      check "D45 network class near-miss false"
+        (not (Session_runner.is_network_class type_)))
+    [ "Network"; "provider"; "transport"; ""; "network ";
+      "provider.transport "; "network.transport" ];
+  let store45 = Session_store.create_store () in
+  let agents45 =
+    Agent.registry_of
+      [ Agent.default_info "build"; Agent.default_info "plan" ]
+  in
+  let runner45 =
+    Session_runner.create ~store:store45 ~agents:agents45
+      ~cwd:(make_dir ())
+      ~provider:(fun _ -> Ok (text_turn "d45"))
+      ~sleep_ms:(fun _ -> ()) ()
+  in
+  let session45 = new_session store45 in
+  let sid45 = Session.id session45 in
+  check "D45 agent default build"
+    (match Session_runner.agent_of runner45 session45 with
+     | Ok agent -> agent.Agent.id = "build"
+     | Error _ -> false);
+  session45.Session.agent <- Some "plan";
+  check "D45 agent explicit plan"
+    (match Session_runner.agent_of runner45 session45 with
+     | Ok agent -> agent.Agent.id = "plan"
+     | Error _ -> false);
+  session45.Session.agent <- Some "d45_missing";
+  check "D45 agent unknown exact error"
+    (Session_runner.agent_of runner45 session45
+     = Error "Agent not found: d45_missing");
+  session45.Session.agent <- None;
+  check "D45 history owner unknown none"
+    (Session_runner.find_history_owner runner45 "msg_d45_missing"
+     = None);
+  let other45 = new_session store45 in
+  let other_sid45 = Session.id other45 in
+  ignore
+    (Session.add_message other45
+       (Message.user ~id:"msg_d45_hist" "history d45"));
+  check "D45 history owner cross-session hit"
+    (match
+       Session_runner.find_history_owner runner45 "msg_d45_hist"
+     with
+     | Some (owner, Message.User m) ->
+         owner = other_sid45 && owner <> sid45
+         && Message.id (Message.User m) = "msg_d45_hist"
+     | _ -> false);
+  check "D45 history owner still unknown none"
+    (Session_runner.find_history_owner runner45 "msg_d45_nope"
+     = None);
+
   print_endline "test_serve_slice_a ok"
