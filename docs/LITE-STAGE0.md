@@ -569,3 +569,36 @@ iceman hi 返回 free-limit（非真推理，如实标注）；TUI hi
 无 sqrequest 时明说缺失、无崩溃。test_catalog_fetch 的
 network-fetch 用例因 catalog 网络刷新砍除而失败（有意行为
 变更，未改 test）。
+
+## lite10 集成验收（2026-12-24，分支 lite10-integrate b9314d62）
+
+desc 线 + 行式 home + static 线 + 归因合并后集成复测。构建：
+nopie+compact strip（release/build.sh --no-pie -v 2.6.6；
+build.sh 版本提取因 cli_wire 改形失效，显式传版，未改版本
+文件），strip opencode 14,728,104B、sqrequest 1,430,600B，
+ELF EXEC、GLIBC max 2.29、dynsym 249。
+
+- descriptor 复测（OCC_FRAME_SHRINK_DEBUG=1）：84,300
+  （阈值 85,196，余量 896，无需再砍），frame 表
+  262,144 -> 131,072 桶，saved 1,048,576B，probe
+  avg=1.8 max=40。
+- idle 5 测（160x45、新 HOME iceman 配置、空项目、
+  DISABLE_AUTOUPDATE、主进程 smaps_rollup、无子进程）：
+  行式 home t=15/30s RSS 中位 5,196kB（5,088-5,320，
+  5.07MiB）、PSS 中位 4,115/4,104kB、anon 3,276kB；
+  完整 TUI t=15s RSS 中位 8,864kB（8,444-8,912，
+  8.66MiB）、PSS 7,367kB、anon 3,432kB，t=30s RSS
+  中位 8,588kB、PSS 7,084kB。两入口均 <10MiB。
+- 定向 test：test_lite_frame / test_system_prompt /
+  test_sqlite_store / test_lite_line_home 全过。
+- stabcheck ALL PASS（6/6，本地 mock 工具轮）。
+- 真实 TUI hi（行式 home 提交 hi 进 transcript，
+  iceman-free）：747ms settle、无崩溃，回 free-limit
+  提示（"You've used today's free messages"）——
+  非真推理，如实标注，待额度恢复复验。
+- sessions 可见：回合后 session list 列出新 ses_ 会话；
+  同 HOME 重启完整 TUI，home 屏可见该 session。
+- 资产 opencode-fast-linux-x64-lite10m.tar.gz
+  （opencode+sqrequest+catalog.bin）6,171,977B，
+  sha256 ffead8ff34a7dd4ed4e1148b12651a6ab963cf4bb650b346bc8de296dffc5ef3，
+  随 v2.6.6-0.1.193 Release 补发。不进 main、不改版本。
