@@ -343,3 +343,30 @@ hi 回合已受理但 sqrequest 子进程 >60s 不退、无回复——
 阶段 2 基线二进制同 HOME 同操作完全相同，判网关侧挂起
 而非阶段 3 回归（非 free-limit 回复、非真推理，如实标注，
 待网关恢复复验）。系统提示词/工具定义/描述零改动。
+
+## lite10-desc 线（2026-12-24，分支 lite10-desc，未 push）
+
+descriptor 116,786 -> 85,184（阈值 85,196，frame 表
+262,144 -> 131,072 桶，load 上限 0.65 不变）。strip
+18,805,960 -> 14,823,976B。idle（160x45 新 HOME 15s，多测）：
+RSS 11,344-12,208kB、PSS 9,848-10,635kB、anon 3,936-4,588kB
+（方差大；anon 中位较砍前 ~4,660kB 降 ~0.7MiB，frame 表
+减半收益被加载期活动部分抵消）。对话+工具保留，工具定义/
+描述/系统提示词零改动；缺失功能均明说 lite 不含（provider
+长尾/claude-agent、stats/debug/upgrade/v1 迁移/FTS/proxy/QR、
+automations、custom themes、remote/server、worktree/formatter/
+snapshot、diff/terminal/attention/graphics/settings、YAML 全量、
+/goal、catalog 网络刷新、sidebar 分区、pair/highlights/
+experiments/Go upsell、media viewer/PiP、clipboard paste/
+frecency、form 校验引擎、legacy config 全量规范化（保留
+provider->providers 最小映射）、date promotions、connect form
+presets、PowerShell 分析、persistent PTY、inline image、
+layout 持久化、split/settings、session gallery、model 搜索
+排名、syntax highlight、split diff/table、CommonMark 全量）。
+验证：test_lite_frame/test_system_prompt 等定向 test 过；
+stabcheck ALL PASS（本地 mock 工具轮次）；models 本地列表含
+iceman-free；stats/serve 明说 lite 不含 exit 1；headless
+iceman hi 返回 free-limit（非真推理，如实标注）；TUI hi
+无 sqrequest 时明说缺失、无崩溃。test_catalog_fetch 的
+network-fetch 用例因 catalog 网络刷新砍除而失败（有意行为
+变更，未改 test）。
