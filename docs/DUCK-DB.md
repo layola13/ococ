@@ -9531,3 +9531,122 @@ directory`（FK 父表读先失败、未盲插），基
   覆盖面变化。候选尾巴余：其余域写与
   sqlite_file 分类、增量压实、重复强制键
   双文档语义、doclist index 页性能。
+
+## 第九十九阶段（2026-12-24，session_v2/project 域写错误分类）
+
+选题理由：四个候选中边际最高。域写分类是
+phase94–98 诚实界点名的直接续作；本阶段收
+session_v2/project 两表七个写入口——核心结构
+面（session 是消息/收件箱/资产的 FK 父表，
+project 是 session 的 FK 父表，两者都是
+sqlite_store 真实调用路径），其中五个内部吞
+getter/存在性错且据此动手：session_v2_upsert
+无持久索引段时对损坏段盲插重复 id 行，
+session_v2_touch 对存在行静默报 Ok false（损坏/
+无表/删基同形，time_updated 更新无声丢失），
+project insert_ignore/upsert/ensure 盲插重复
+id 行（time_created/time_active 重置形）。
+job/session_inbox/event 组内容代价低一档、
+p15 域写已走 classified 核心无吞错；
+sqlite_file 分类面仍大于本组、增量压实要动
+快照格式与崩溃恢复、重复强制键双文档
+phase81 已评面过大。只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+两表各 200 行落盘（session 全挂 prj00001）：
+翻转 sestitle00042 段行字节后 all 报 0 行、
+exists false，touch 已有 id 报 Ok false、
+upsert 已有 id 报 Ok ()、行数 200→201，
+delete 报裸字符串 `corrupt db file: frame
+checksum mismatch`。有持久索引段时 exists
+true、upsert 被 map 物化以同一裸字符串拒绝
+（设防），但 touch 仍 Ok false。翻转
+prjtitle00042 后 project insert_ignore/
+upsert/ensure 已有 id 均报 Ok ()、行数
+200→201→202→203，delete 同样裸字符串。无表
+时 touch 报 Ok false，其余六个报裸字符串
+`no such table: ...`。删基文件后 touch 仍
+Ok false、project 三写仍各盲插（200→203）、
+session upsert 新行与两 delete 报裸字符串
+`load: No such file or directory`，调用方
+只能匹配英文前缀区分。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 7 个：
+  `session_v2_upsert/delete/touch_classified`、
+  `project_insert_ignore/upsert/ensure/delete_
+  classified`，kind 复用 phase71 的 error_kind
+  （不新增构造子）。corrupt=段校验失败，
+  io=懒读 OS 拒绝，other=无表/形状/单元格
+  界/FK 拒绝/基文件被替换。分类在失败产生
+  处定，不事后解析消息；消息与旧面逐字相同
+  （测试逐形钉死，含形状两条与 FK 一条；
+  project 段损坏时 session upsert 的 FK 父表
+  读亦 corrupt、消息=旧面）。
+- 五个吞错双子内部读改走 classified
+  exists/getter 且失败即拒绝、什么都不写：
+  session upsert 不再盲插重复 id，touch 不再
+  静默 Ok false（无表亦 other 拒绝，与旧面
+  Ok false 形状不同、测试钉死），project 三
+  写不再盲插重复 id。旧面行为逐字不变（含
+  吞错：旧 touch 损坏/无表/删基仍 Ok false、
+  旧 session upsert 无索引损坏仍盲插、旧
+  project 三写损坏/删基仍各盲插，测试钉
+  死）——安全形是双子，调用方改线不在本阶
+  段，不静默重定义旧面。其余两个旧面
+  （session/project delete）改为双子的字符
+  串包装，消息逐字不变。
+- session upsert 双子保留 meta 路径的
+  phase29 可见性：覆盖 meta 答存在性不读行
+  字节，持久索引段下行损坏的拒绝来自
+  map-rows 物化（corrupt，测试钉死）。
+- 新 db-first 入口按 phase84 规矩同步加
+  per-db 锁包装（7 个双子）。
+
+### 诚实界
+
+- 其余域写入口（workspace/project_directory/
+  worktree/space、permission/event_sequence、
+  session_inbox_*、job_*、event_*、
+  session_asset_*、session_part_*、p15 域写
+  等）与 sqlite_file 的 MATCH/导入导出错误
+  仍未分类；p15_insert 仍是字符串面。本阶
+  段只收 session_v2/project 七个写入口。
+- 旧面五个吞错写入口的危险形状仍在，须调
+  用方改用双子才消除；本阶段不改旧面语义。
+- 未在 bear 真实图上验证；真实 opencode.db
+  未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase99 18/18 ok（成功等价
+  含 replace 保位、project upsert 只动
+  vcs/updated、ensure active=0、七写无表
+  other 且旧面形状不变、形状/单元格界/FK
+  other 且消息=旧面、session 段损坏有/无
+  索引双子拒绝零写而旧面吞错形钉死、
+  project 段损坏双子拒绝零写而旧三写各盲
+  插钉死、FK 父表读 corrupt、删基文件 io、
+  基文件替换 other、4 线程 classified
+  session upsert hammer 干净）。修前同
+  fixture：session 盲插 200→201、touch 静默
+  Ok false、project 三写 200→203（见复现）。
+- phase19-98 基线 2626 逐个亲跑全过；加
+  phase99 共 2644。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite）。TMPDIR 钉
+  工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门
+  槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第九十八阶段清单不变；本阶段只补
+  session_v2/project 域写错误分类，无格式
+  与覆盖面变化。候选尾巴余：其余域写与
+  sqlite_file 分类、增量压实、重复强制键双
+  文档语义、doclist index 页性能。

@@ -3212,10 +3212,57 @@ let session_v2_upsert db cells =
                 end
                 else insert db session_v2_table cells))
 
-let session_v2_delete db id =
+(* Phase 99: classified twins for the session_v2 writes.
+   The plain upsert probes existence through the swallowing
+   [session_v2_exists]: with no persisted index segment a
+   corrupt session segment reads as "no such id" and the
+   upsert blind-inserts a duplicate id row; the plain touch
+   reads through the swallowing getter and answers [Ok false]
+   for a row that exists (also on a missing table / deleted
+   base).  The twins probe through the classified
+   exists/getter and refuse on a failed read, writing
+   nothing; kind at the raise site, historical message
+   verbatim.  The plain upsert/touch keep their exact
+   historical behaviour, swallowing included; delete (no
+   swallow) becomes the twin's string wrapper.  Note the
+   upsert twin keeps the meta path's phase-29 visibility:
+   covering metadata answers existence without reading row
+   bytes, so on a corrupt segment with a persisted index the
+   refusal surfaces from the map-rows materialize instead. *)
+let session_v2_upsert_classified db cells =
+  if List.length cells <> 37 then
+    Error (classified Other_error "session_v2 column count mismatch")
+  else
+    match session_v2_id_of cells with
+    | None -> Error (classified Other_error "session_v2 id must be text")
+    | Some id -> (
+        match check_cells_classified cells with
+        | Error _ as e -> e
+        | Ok () -> (
+            match find_table db session_v2_table with
+            | None ->
+                Error
+                  (classified Other_error
+                     ("no such table: " ^ session_v2_table))
+            | Some t -> (
+                match session_v2_exists_classified db id with
+                | Error _ as e -> e
+                | Ok true ->
+                    map_rows_journal_classified db t
+                      (fun row ->
+                        if session_v2_id_of row = Some id then cells
+                        else row)
+                    |> Result.map (fun () -> ())
+                | Ok false -> insert_classified db session_v2_table cells)))
+
+let session_v2_delete_classified db id =
   Result.map (fun n -> n > 0)
-    (delete_where db session_v2_table (fun row ->
+    (delete_where_classified db session_v2_table (fun row ->
          session_v2_id_of row = Some id))
+
+let session_v2_delete db id =
+  Result.map_error classified_error_to_string
+    (session_v2_delete_classified db id)
 
 (* UPDATE time_updated WHERE id; false when no such row. *)
 let session_v2_touch db id now_ms =
@@ -3226,6 +3273,16 @@ let session_v2_touch db id now_ms =
         List.mapi (fun i c -> if i = 28 then Int now_ms else c) row
       in
       Result.map (fun () -> true) (session_v2_upsert db cells)
+
+let session_v2_touch_classified db id now_ms =
+  match session_v2_get_classified db id with
+  | Error _ as e -> e
+  | Ok None -> Ok false
+  | Ok (Some row) ->
+      let cells =
+        List.mapi (fun i c -> if i = 28 then Int now_ms else c) row
+      in
+      Result.map (fun () -> true) (session_v2_upsert_classified db cells)
 
 (* ---- project / workspace semantics (phase 10) ----
 
@@ -3373,10 +3430,76 @@ let project_ensure db ~id ~worktree ~now_ms =
       pr_initialized = None; pr_active = 0L; pr_archived = None;
       pr_sandboxes = "[]"; pr_commands = None }
 
-let project_delete db id =
+(* Phase 99: classified twins for the project writes.  The
+   plain insert_ignore/upsert/ensure probe through the
+   swallowing [project_get]: on a corrupt project segment (or
+   a deleted base file) an existing id reads as absent and
+   each blind-inserts a duplicate id row, resetting
+   time_created/time_active.  The twins probe through
+   [project_get_classified] and refuse on a failed read,
+   writing nothing; kind at the raise site, historical
+   message verbatim.  The plain forms keep their exact
+   historical behaviour, swallowing included; delete (no
+   swallow) becomes the twin's string wrapper. *)
+let project_insert_ignore_classified db row =
+  match check_cells_classified (project_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match project_get_classified db row.pr_id with
+      | Error _ as e -> e
+      | Ok (Some _) -> Ok ()
+      | Ok None -> insert_classified db project_table (project_cells row))
+
+let project_upsert_classified db ~id ~worktree ~vcs ~name ~now_ms =
+  match
+    check_cells_classified
+      [ Text id; Text worktree;
+        (match vcs with Some s -> Text s | None -> Null);
+        (match name with Some s -> Text s | None -> Null) ]
+  with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db project_table with
+      | None ->
+          Error (classified Other_error ("no such table: " ^ project_table))
+      | Some t -> (
+          match project_get_classified db id with
+          | Error _ as e -> e
+          | Ok (Some _) ->
+              map_rows_journal_classified db t (fun row ->
+                  match project_row_of_cells row with
+                  | Some r when r.pr_id = id ->
+                      project_cells
+                        { r with pr_vcs = vcs; pr_updated = now_ms }
+                  | _ -> row)
+              |> Result.map (fun () -> ())
+          | Ok None ->
+              insert_classified db project_table
+                (project_cells
+                   { pr_id = id; pr_worktree = worktree; pr_vcs = vcs;
+                     pr_name = name; pr_icon_url = None;
+                     pr_icon_url_override = None; pr_icon_color = None;
+                     pr_created = now_ms; pr_updated = now_ms;
+                     pr_initialized = None; pr_active = now_ms;
+                     pr_archived = None; pr_sandboxes = "[]";
+                     pr_commands = None })))
+
+let project_ensure_classified db ~id ~worktree ~now_ms =
+  project_insert_ignore_classified db
+    { pr_id = id; pr_worktree = worktree; pr_vcs = None;
+      pr_name = None; pr_icon_url = None; pr_icon_url_override = None;
+      pr_icon_color = None; pr_created = now_ms; pr_updated = now_ms;
+      pr_initialized = None; pr_active = 0L; pr_archived = None;
+      pr_sandboxes = "[]"; pr_commands = None }
+
+let project_delete_classified db id =
   Result.map (fun n -> n > 0)
-    (delete_where db project_table (fun row ->
+    (delete_where_classified db project_table (fun row ->
          match row with Text k :: _ -> k = id | _ -> false))
+
+let project_delete db id =
+  Result.map_error classified_error_to_string
+    (project_delete_classified db id)
 
 let workspace_table = "workspace"
 
@@ -16686,6 +16809,17 @@ let session_v2_delete db a1 =
 let session_v2_touch db a1 a2 =
   with_db_lock db (fun () -> session_v2_touch db a1 a2)
 
+(* Phase 99: session_v2/project write classified twins take
+   the same per-db lock as their plain forms. *)
+let session_v2_upsert_classified db a1 =
+  with_db_lock db (fun () -> session_v2_upsert_classified db a1)
+
+let session_v2_delete_classified db a1 =
+  with_db_lock db (fun () -> session_v2_delete_classified db a1)
+
+let session_v2_touch_classified db a1 a2 =
+  with_db_lock db (fun () -> session_v2_touch_classified db a1 a2)
+
 let project_init db =
   with_db_lock db (fun () -> project_init db)
 
@@ -16712,6 +16846,20 @@ let project_ensure db ~id ~worktree ~now_ms =
 
 let project_delete db a1 =
   with_db_lock db (fun () -> project_delete db a1)
+
+let project_insert_ignore_classified db a1 =
+  with_db_lock db (fun () -> project_insert_ignore_classified db a1)
+
+let project_upsert_classified db ~id ~worktree ~vcs ~name ~now_ms =
+  with_db_lock db (fun () ->
+      project_upsert_classified db ~id ~worktree ~vcs ~name ~now_ms)
+
+let project_ensure_classified db ~id ~worktree ~now_ms =
+  with_db_lock db (fun () ->
+      project_ensure_classified db ~id ~worktree ~now_ms)
+
+let project_delete_classified db a1 =
+  with_db_lock db (fun () -> project_delete_classified db a1)
 
 let workspace_init db =
   with_db_lock db (fun () -> workspace_init db)
