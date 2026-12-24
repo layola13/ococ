@@ -23113,8 +23113,10 @@ let feature_panel_lines state kind =
           ~title:state.go_connect_title ()
     | Btw ->
         Tui_pixel.btw_image ~new_designs:nd ~theme ~width ~height
-          ~offset:state.screen_scroll ~copied:state.btw_copied
-          ~question:state.btw_question ~answer:state.btw_answer ()
+          ~offset:state.screen_scroll
+          ~session_label:(session_link_label_of state)
+          ~copied:state.btw_copied ~question:state.btw_question
+          ~answer:state.btw_answer ()
     | Goal_panel -> (
         match state.goal_view with
         | Some goal ->
@@ -27255,8 +27257,12 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                let total =
                  match pkind with
                  | Btw ->
-                     List.length
-                       (String.split_on_char '\n' state.btw_answer)
+                     (* padded scrollbox total (rendered markdown
+                        rows + top/bottom fills), matching the
+                        offset scroll_image clamps to *)
+                     Tui_pixel.btw_scroll_total ~theme ~width:w
+                       ~session_label:(session_link_label_of state)
+                       state.btw_answer
                  | Workspace_changes ->
                      List.length state.workspace_changes
                  | _ -> 100000
@@ -27336,7 +27342,43 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                    (state, Continue)
                | Tui_dialog.Mouse_close -> (close_dialog state, Continue)
                | Tui_dialog.Mouse_button _ -> (state, Continue))
-           | `Drag | `Release ->
+           | `Drag | `Release -> (
+               (* session-link.ts onMouseUp inside the btw Answer
+                  dialog (useSessionLinks): an exact plain click
+                  (press+release same cell, no modifiers, no
+                  selection -- tighter than the tolerant
+                  plain_click the URL/button paths use, matching
+                  the transcript) on a session link clears the
+                  dialog stack and navigates, winning over the
+                  URL link / button / backdrop handling below *)
+               let btw_session_link =
+                 if
+                   pkind = Btw && kind = `Release
+                   && press_cell = Some (x, y)
+                   && state.text_selection = None
+                   && not
+                        (List.exists
+                           (fun m ->
+                             m = `Ctrl || m = `Meta || m = `Shift)
+                           mods)
+                 then
+                   session_link_click ~plain_click:true
+                     ~dialog_open:true
+                     (Tui_pixel.btw_link_at
+                        ~new_designs:(new_designs state) ~theme
+                        ~width:w ~height:h
+                        ~offset:state.screen_scroll
+                        ~session_label:(session_link_label_of state)
+                        ~question:state.btw_question
+                        ~answer:state.btw_answer ~x ~y ())
+                 else None
+               in
+               match btw_session_link with
+               | Some (clear_dialogs, session_id) ->
+                   ( (if clear_dialogs then close_dialog state
+                      else state),
+                     Activate_session session_id )
+               | None ->
                let lines = feature_panel_lines state pkind in
                let link =
                  if plain_click then
@@ -27519,7 +27561,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                             (close_dialog state, Export_result_close)
                           else (close_dialog state, Continue)
                         else (state, Continue)
-                    | _ -> (state, Continue)))
+                    | _ -> (state, Continue))))
            | _ -> (state, Continue))
        | Some (Diff, _), _ ->
            (* fullscreen diff viewer: no backdrop dismiss;
@@ -29168,8 +29210,11 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 | _ ->
                     panel_scroll state Btw
                       ~total:
-                        (List.length
-                           (String.split_on_char '\n' state.btw_answer))
+                        (Tui_pixel.btw_scroll_total
+                           ~theme:(tui state).Tui.theme
+                           ~width:(width state)
+                           ~session_label:(session_link_label_of state)
+                           state.btw_answer)
                       ~max_height:
                         (Tui_screens.btw_max_height
                            ~terminal_height:(height state))
@@ -32268,8 +32313,10 @@ let image_of_state state =
   | Some (Btw, _) ->
       Tui_pixel.btw_image ~base:(base ())
         ~new_designs:(new_designs state) ~theme ~width ~height
-        ~offset:state.screen_scroll ~copied:state.btw_copied
-        ~question:state.btw_question ~answer:state.btw_answer ()
+        ~offset:state.screen_scroll
+        ~session_label:(session_link_label_of state)
+        ~copied:state.btw_copied ~question:state.btw_question
+        ~answer:state.btw_answer ()
   | Some (Goal_panel, _) -> (
       match state.goal_view with
       | Some goal ->

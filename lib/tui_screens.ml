@@ -102,16 +102,21 @@ let scroll_window ~max_height ~offset lines =
 (* scroll keys shared by highlights/shell-output/error-details:
    up/k down/j pageup/pagedown home/end (error-details: no j/k,
    page step 20) *)
-let scroll_step ~page ~vim_keys offset total max_height = function
-  | Tui_dialog.Up -> Some (offset - 1)
-  | Tui_dialog.Down -> Some (offset + 1)
-  | Tui_dialog.Char "k" when vim_keys -> Some (offset - 1)
-  | Tui_dialog.Char "j" when vim_keys -> Some (offset + 1)
-  | Tui_dialog.Page_up -> Some (offset - page)
-  | Tui_dialog.Page_down -> Some (offset + page)
-  | Tui_dialog.Home -> Some 0
-  | Tui_dialog.End -> Some total
-  | _ -> None
+let scroll_step ~page ~vim_keys offset total max_height key =
+  (* the clamp applies to every key: without the parentheses
+     the pipe bound only to the last branch, so End landed on
+     [total] and Down/j grew past the bottom unbounded (the
+     render clamped visually, k then had to walk it all back) *)
+  (match key with
+   | Tui_dialog.Up -> Some (offset - 1)
+   | Tui_dialog.Down -> Some (offset + 1)
+   | Tui_dialog.Char "k" when vim_keys -> Some (offset - 1)
+   | Tui_dialog.Char "j" when vim_keys -> Some (offset + 1)
+   | Tui_dialog.Page_up -> Some (offset - page)
+   | Tui_dialog.Page_down -> Some (offset + page)
+   | Tui_dialog.Home -> Some 0
+   | Tui_dialog.End -> Some total
+   | _ -> None)
   |> Option.map (fun next -> max 0 (min next (max 0 (total - max_height))))
 
 (* ---------- DialogOpen ---------- *)
