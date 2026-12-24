@@ -524,9 +524,18 @@ def main():
         env['PATH'] = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'),
                                    'System32')
 
+    # Lite tier 10 cuts serve/mini at the source level and
+    # defaults to line home; gate the shape that ships:
+    # skip serve-stdio, full TUI via OPENCODE_LITE_LINE_HOME=0.
+    lite_tier = os.environ.get('OCC_LITE_TIER', '')
+    if lite_tier == '10':
+        env['OPENCODE_LITE_LINE_HOME'] = '0'
+        print('SKIP serve-stdio (lite10: serve cut)', flush=True)
     # Isolate the standalone handshake: serve --stdio must print
     # the readiness JSON line on its stdout pipe.
     try:
+        if lite_tier == '10':
+            raise RuntimeError('skip-serve-lite10')
         proc = subprocess.Popen([exe, 'serve', '--stdio', '--port', '0'],
                                 cwd=proj, env=env, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE,
@@ -551,7 +560,8 @@ def main():
         if 'serve-stdio' in FAILED:
             print(rest.decode(errors='replace')[-6000:])
     except Exception as e:
-        check('serve-stdio', False, f'exception {e!r}')
+        if lite_tier != '10':
+            check('serve-stdio', False, f'exception {e!r}')
 
     # Direct sqrequest probe: isolate transport from serve/drive.
     sq = os.path.join(os.path.dirname(exe),

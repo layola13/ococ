@@ -167,6 +167,7 @@ jobs:
         shell: pwsh
         env:
           OPENCODE_LITE_LINE_HOME: ${{ matrix.tier == '10' && '0' || '' }}
+          OCC_LITE_TIER: ${{ matrix.tier }}
         run: |
           python bench/windows_gate.py stage/opencode-fast.exe
           if ($LASTEXITCODE -ne 0) { throw "windows gate failed" }
