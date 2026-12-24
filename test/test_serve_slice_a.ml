@@ -7300,4 +7300,202 @@ let () =
    SC.cleanup ~data_dir:(Filename.concat root "nope") ~now ();
    check "D69 missing data dir is a no-op" true);
 
+  (* D70 (muse 91493): Ai_speech -- only three direct test calls
+     before this face (check_unsupported_full in test_par53). Pins
+     the remainder: describe/mime tables, sample-rate parsing,
+     provider/gemini-3.8 routing, speed/usage validation, the
+     unsupported matrix, stream-frame classification, and NDJSON
+     timestamp records across chunk splits. *)
+  (let module S = Ai_speech in
+   check "D70 mime_of_format table"
+     (S.mime_of_format "wav" = "audio/wav"
+      && S.mime_of_format "pcm" = "audio/pcm"
+      && S.mime_of_format "opus" = "audio/ogg"
+      && S.mime_of_format "aac" = "audio/aac"
+      && S.mime_of_format "flac" = "audio/flac"
+      && S.mime_of_format "mp3" = "audio/mpeg"
+      && S.mime_of_format "ogg" = "application/octet-stream");
+   let info d =
+     match d.S.info with
+     | Some i -> (i.S.format, i.S.encoding, i.S.sample_rate, i.S.channels)
+     | None -> ("", None, None, None)
+   in
+   check "D70 describe_openai native wins and pcm info"
+     (let d =
+        S.describe_openai ~format:(Some "mp3") ~native_format:(Some "pcm")
+      in
+      d.S.media_type = "audio/pcm"
+      && info d = ("pcm", Some "pcm_s16le", Some 24000, Some 1));
+   check "D70 describe_openai defaults mp3"
+     (let d = S.describe_openai ~format:None ~native_format:None in
+      d.S.media_type = "audio/mpeg" && info d = ("mp3", None, None, None));
+   check "D70 describe_deepgram headerless none container"
+     (let d =
+        S.describe_deepgram ~encoding:(Some "linear16")
+          ~container:(Some "none") ~sample_rate:None
+      in
+      d.S.media_type = "audio/pcm"
+      && info d = ("pcm", Some "pcm_s16le", Some 24000, Some 1));
+   check "D70 describe_deepgram mulaw rate and wav default"
+     (let d =
+        S.describe_deepgram ~encoding:(Some "mulaw")
+          ~container:(Some "none") ~sample_rate:(Some 16000)
+      in
+      d.S.media_type = "audio/mulaw"
+      && info d = ("pcm", Some "pcm_mulaw", Some 16000, Some 1)
+      && (let d2 =
+            S.describe_deepgram ~encoding:(Some "alaw") ~container:None
+              ~sample_rate:None
+          in
+          d2.S.media_type = "audio/wav"
+          && info d2 = ("wav", None, None, None)));
+   check "D70 describe_deepgram default mp3"
+     (let d =
+        S.describe_deepgram ~encoding:None ~container:None ~sample_rate:None
+      in
+      d.S.media_type = "audio/mpeg" && info d = ("mp3", None, None, None));
+   check "D70 sample_rate_of_mime"
+     (S.sample_rate_of_mime (Some "audio/L16;rate=16000") = Some 16000
+      && S.sample_rate_of_mime (Some "audio/L16;RATE=8000;x=1") = Some 8000
+      && S.sample_rate_of_mime (Some "audio/wav") = None
+      && S.sample_rate_of_mime (Some "audio/L16;rate=abc") = None
+      && S.sample_rate_of_mime None = None);
+   check "D70 describe_google wav and pcm"
+     (let d = S.describe_google ~mime_type:(Some "Audio/WAV;rate=22050") in
+      d.S.media_type = "audio/wav"
+      && info d = ("wav", None, Some 22050, None)
+      && (let d2 = S.describe_google ~mime_type:None in
+          d2.S.media_type = "audio/L16;codec=pcm;rate=24000"
+          && info d2 = ("pcm", Some "pcm_s16le", Some 24000, Some 1)));
+   check "D70 provider_of_route and gemini38 boundaries"
+     (S.provider_of_route "openai-speech" = "openai"
+      && S.provider_of_route "xai-speech" = "xai"
+      && S.provider_of_route "other-route" = "other-route"
+      && S.is_gemini_38_tts "gemini-3.8-flash-tts"
+      && S.is_gemini_38_tts "gemini-3.8-flash-tts-hd"
+      && not (S.is_gemini_38_tts "gemini-3.8-flash-ttsx")
+      && not (S.is_gemini_38_tts "gemini-3.8-tts")
+      && not (S.is_gemini_38_tts "gemini-3.9-flash-tts"));
+   check "D70 valid_speed and usage header"
+     (S.valid_speed None && S.valid_speed (Some 1.5)
+      && not (S.valid_speed (Some 0.))
+      && not (S.valid_speed (Some (-1.)))
+      && not (S.valid_speed (Some Float.nan))
+      && not (S.valid_speed (Some Float.infinity))
+      && S.parse_usage_header (Some " 12.5 ") = Some 12.5
+      && S.parse_usage_header (Some "0") = Some 0.
+      && S.parse_usage_header (Some "-1") = None
+      && S.parse_usage_header (Some "inf") = None
+      && S.parse_usage_header (Some "  ") = None
+      && S.parse_usage_header None = None);
+   let op ?speed ?language ?(language_allowed = false) ~route ~model ~format
+       ~timestamps ~instructions ~voice ~stream () =
+     match
+       S.check_unsupported_full ?speed ?language ~language_allowed ~route
+         ~model ~format ~timestamps ~instructions ~voice ~stream ()
+     with
+     | Some u -> Some (u.S.operation, u.S.provider)
+     | None -> None
+   in
+   check "D70 unsupported openai order and language_allowed"
+     (op ~language:(Some (Some "en")) ~route:"openai-speech" ~model:"tts-1"
+        ~format:(Some "ogg") ~timestamps:true ~instructions:None ~voice:None
+        ~stream:false ()
+      = Some ("media.language", "openai")
+      && op ~language:(Some (Some "en")) ~language_allowed:true
+           ~route:"openai-speech" ~model:"tts-1" ~format:(Some "mp3")
+           ~timestamps:false ~instructions:None ~voice:None ~stream:false ()
+         = None
+      && op ~route:"openai-speech" ~model:"tts-1" ~format:(Some "ogg")
+           ~timestamps:true ~instructions:None ~voice:None ~stream:false ()
+         = Some ("media.timestamps", "openai"));
+   check "D70 unsupported google gemini38 pcm stream gate"
+     (op ~route:"google-speech" ~model:"gemini-3.8-flash-tts"
+        ~format:(Some "pcm") ~timestamps:false ~instructions:None
+        ~voice:None ~stream:false ()
+      = Some ("media.format", "google")
+      && op ~route:"google-speech" ~model:"gemini-3.8-flash-tts"
+           ~format:(Some "pcm") ~timestamps:false ~instructions:None
+           ~voice:None ~stream:true ()
+         = None);
+   check "D70 unsupported elevenlabs cartesia deepgram xai unknown"
+     (op ~route:"elevenlabs-speech" ~model:"m" ~format:(Some "wav")
+        ~timestamps:false ~instructions:None ~voice:None ~stream:true ()
+      = Some ("media.format", "elevenlabs")
+      && op ~route:"cartesia-speech" ~model:"m" ~format:(Some "wav")
+           ~timestamps:false ~instructions:None ~voice:None ~stream:true ()
+         = Some ("media.format", "cartesia")
+      && op ~route:"deepgram-speech" ~model:"m" ~format:None
+           ~timestamps:true ~instructions:(Some "x") ~voice:(Some "v")
+           ~stream:false ()
+         = Some ("media.voice", "deepgram")
+      && op ~route:"xai-speech" ~model:"m" ~format:(Some "opus")
+           ~timestamps:false ~instructions:None ~voice:None ~stream:false ()
+         = Some ("media.format", "xai")
+      && op ~route:"nope-speech" ~model:"m" ~format:(Some "opus")
+           ~timestamps:true ~instructions:(Some "x") ~voice:(Some "v")
+           ~stream:true ()
+         = None);
+   check "D70 classify_openai_frame"
+     (S.classify_openai_frame
+        {|{"type":"speech.audio.delta","audio":"aGVsbG8="}|}
+      = None
+      && (match
+            S.classify_openai_frame
+              {|{"type":"speech.audio.delta","audio":"not b64!"}|}
+          with
+          | Some (S.Invalid_output _) -> true
+          | _ -> false)
+      && (match S.classify_openai_frame {|{"type":"speech.audio.delta"}|} with
+          | Some (S.Invalid_output _) -> true
+          | _ -> false)
+      && S.classify_openai_frame {|{"type":"speech.audio.done"}|} = None
+      && (match S.classify_openai_frame "not json" with
+          | Some (S.Invalid_output "not json") -> true
+          | _ -> false));
+   check "D70 classify_cartesia and google"
+     ((match
+         S.classify_cartesia_frame
+           {|{"type":"error","title":"bad","message":"nope"}|}
+       with
+       | Some (S.Invalid_request "Cartesia stream failed (bad): nope") ->
+           true
+       | _ -> false)
+      && (match S.classify_cartesia_frame {|{"type":"error"}|} with
+          | Some (S.Invalid_request "Cartesia stream failed (error): ") ->
+              true
+          | _ -> false)
+      && S.classify_cartesia_frame {|{"type":"chunk"}|} = None
+      && (match
+            S.classify_google_body
+              {|{"promptFeedback":{"blockReason":"SAFETY"}}|}
+          with
+          | Some (S.Content_filter _) -> true
+          | _ -> false)
+      && S.classify_google_body {|{"candidates":[]}|} = None
+      && S.classify_google_body "not json" = None);
+   check "D70 records_of_chunks split and events"
+     (let line1 =
+        {|{"audio_base64":"AAA","alignment":{"characters":["h","i"],"character_start_times_seconds":[0,0.5],"character_end_times_seconds":[0.5]}}|}
+      in
+      let records =
+        S.records_of_chunks
+          [ String.sub line1 0 20; String.sub line1 20 (String.length line1 - 20) ^ "\nnot json\n"; {|{"audio_base64":"BBB"}|} ^ "\n" ]
+      in
+      List.length records = 2
+      && (match records with
+          | [ r1; r2 ] ->
+              r1.S.audio_base64 = "AAA" && r2.S.audio_base64 = "BBB"
+              && r2.S.items = []
+              && (match r1.S.items with
+                  | [ a; b ] ->
+                      a.S.text = "h" && a.S.start_seconds = 0.
+                      && a.S.end_seconds = 0.5 && b.S.text = "i"
+                      && b.S.start_seconds = 0.5 && b.S.end_seconds = 0.
+                  | _ -> false)
+          | _ -> false)
+      && S.event_types_of_records records
+         = [ "audio-delta"; "timestamps"; "audio-delta"; "timestamps"; "finish" ]
+      && S.parse_record "not json" = None));
+
   print_endline "test_serve_slice_a ok"
