@@ -1563,8 +1563,12 @@ let fk_check_row db table columns ?old row =
     (fk_check_row_classified db table columns ?old row)
 
 (* ON UPDATE NO ACTION: a parent key change is rejected while
-   child rows reference the old key. *)
-let fk_check_parent_key db table columns old row =
+   child rows reference the old key.  Phase 94: classified
+   core (the phase-87 honesty item); the FK refusal is
+   [Other_error], a lazy child read keeps its corrupt/io
+   kind.  The string form below is a wrapper returning the
+   historical message byte-identically. *)
+let fk_check_parent_key_classified db table columns old row =
   if fk_suspended db then Ok ()
   else
     List.fold_left
@@ -1590,17 +1594,19 @@ let fk_check_parent_key db table columns old row =
                             | None -> Ok ()
                             | Some ci -> (
                                 match
-                                  !keyed_lookup_hook db fk.fk_child
-                                    fk.fk_column v
+                                  !keyed_lookup_classified_hook db
+                                    fk.fk_child fk.fk_column v
                                 with
                                 | Some result ->
                                     Result.bind result (fun rows ->
                                         if rows <> [] then
-                                          fk_error fk.fk_child
-                                            fk.fk_column fk.fk_parent
+                                          fk_error_classified
+                                            fk.fk_child fk.fk_column
+                                            fk.fk_parent
                                         else Ok ())
                                 | None ->
-                                    Result.bind (materialize child)
+                                    Result.bind
+                                      (materialize_classified child)
                                       (fun () ->
                                         if
                                           List.exists
@@ -1608,10 +1614,15 @@ let fk_check_parent_key db table columns old row =
                                               List.nth_opt r ci = Some v)
                                             child.rows
                                         then
-                                          fk_error fk.fk_child
-                                            fk.fk_column fk.fk_parent
+                                          fk_error_classified
+                                            fk.fk_child fk.fk_column
+                                            fk.fk_parent
                                         else Ok ())))))))
       (Ok ()) fk_registry
+
+let fk_check_parent_key db table columns old row =
+  Result.map_error classified_error_to_string
+    (fk_check_parent_key_classified db table columns old row)
 
 (* Commit precomputed (old, new) row pairs for [t], journaling
    each changed row as a replace so replay preserves row
@@ -1635,9 +1646,12 @@ let raw_map_rows db t pairs =
 
 (* Map rows of [t] through [f] as one update: FK checks run on
    every changed row before anything is written, so a rejected
-   update leaves the table untouched. *)
-let map_rows_journal db t f =
-  match materialize t with
+   update leaves the table untouched.  Phase 94: classified
+   core on the classified FK/materialize cores; the string
+   form is a wrapper returning the historical message
+   byte-identically. *)
+let map_rows_journal_classified db t f =
+  match materialize_classified t with
   | Error _ as e -> e
   | Ok () ->
   let pairs = List.map (fun row -> (row, f row)) t.rows in
@@ -1645,10 +1659,12 @@ let map_rows_journal db t f =
     | [] -> Ok ()
     | (old, row') :: rest when old = row' -> validate rest
     | (old, row') :: rest ->
-        Result.bind (fk_check_row db t.name t.columns ~old row')
+        Result.bind
+          (fk_check_row_classified db t.name t.columns ~old row')
           (fun () ->
             Result.bind
-              (fk_check_parent_key db t.name t.columns old row')
+              (fk_check_parent_key_classified db t.name t.columns old
+                 row')
               (fun () -> validate rest))
   in
   match validate pairs with
@@ -1656,6 +1672,10 @@ let map_rows_journal db t f =
   | Ok () ->
       raw_map_rows db t pairs;
       Ok ()
+
+let map_rows_journal db t f =
+  Result.map_error classified_error_to_string
+    (map_rows_journal_classified db t f)
 
 (* ON DELETE CASCADE / SET NULL for [removed] parent rows,
    recursively.  Idempotent: rows a dispatch compensation
@@ -4934,23 +4954,30 @@ let p15_all db table of_cells =
   | Error _ -> []
 
 (* INSERT OR REPLACE by key predicate on cells; validate first
-   so a rejected replace keeps the old row. *)
-let p15_put db table cells same_key =
-  match check_cells cells with
+   so a rejected replace keeps the old row.  Phase 94:
+   classified core (bound/no-table/FK refusals are
+   [Other_error]; a lazy materialize keeps its corrupt/io
+   kind); the string form is a wrapper returning the
+   historical message byte-identically. *)
+let p15_put_classified db table cells same_key =
+  match check_cells_classified cells with
   | Error _ as e -> e
   | Ok () -> (
       match find_table db table with
-      | None -> Error ("no such table: " ^ table)
+      | None ->
+          Error (classified Other_error ("no such table: " ^ table))
       | Some t -> (
-          match materialize t with
+          match materialize_classified t with
           | Error _ as e -> e
           | Ok () ->
-              if List.exists same_key t.rows then begin
-                map_rows_journal db t (fun row ->
+              if List.exists same_key t.rows then
+                map_rows_journal_classified db t (fun row ->
                     if same_key row then cells else row)
-                |> Result.map (fun () -> ())
-              end
-              else insert db table cells))
+              else insert_classified db table cells))
+
+let p15_put db table cells same_key =
+  Result.map_error classified_error_to_string
+    (p15_put_classified db table cells same_key)
 
 let p15_insert db table cells same_key what =
   match check_cells cells with
@@ -4966,8 +4993,12 @@ let p15_insert db table cells same_key what =
                 Error ("UNIQUE constraint failed: " ^ what)
               else insert db table cells))
 
+let p15_delete_classified db table pred =
+  Result.map (fun n -> n > 0) (delete_where_classified db table pred)
+
 let p15_delete db table pred =
-  Result.map (fun n -> n > 0) (delete_where db table pred)
+  Result.map_error classified_error_to_string
+    (p15_delete_classified db table pred)
 
 let p15_opt = function Some s -> Text s | None -> Null
 let p15_opti = function Some n -> Int n | None -> Null
@@ -5685,16 +5716,38 @@ let codemode_repl_blob_list db =
   | Ok rows -> rows
   | Error _ -> []
 
-(* data over the 1MiB cell bound errors and keeps the old row *)
-let codemode_repl_blob_put db row =
-  p15_put db codemode_repl_blob_table
+(* Phase 94: classified twins for the codemode_repl
+   writes below.  The plain forms keep their exact
+   historical behaviour, internal-getter swallowing
+   included: on a corrupt ref table the plain
+   [codemode_repl_blob_delete_unreferenced] still reads
+   "no references" and deletes every blob, the plain
+   copy still copies nothing and reports [Ok], and the
+   plain ref put still inserts a duplicate.  The
+   classified twins instead refuse on the classified
+   internal read (kind at the raise site, historical
+   message verbatim) and write nothing.  Callers that
+   need the safe shape migrate to the twins; the plain
+   forms are not silently redefined. *)
+
+(* data over the cell bound errors and keeps the old row *)
+let codemode_repl_blob_put_classified db row =
+  p15_put_classified db codemode_repl_blob_table
     (codemode_repl_blob_cells row)
     (function Text hash :: _ -> hash = row.crb_hash | _ -> false)
 
-let codemode_repl_blob_delete db hash =
-  p15_delete db codemode_repl_blob_table (function
+let codemode_repl_blob_put db row =
+  Result.map_error classified_error_to_string
+    (codemode_repl_blob_put_classified db row)
+
+let codemode_repl_blob_delete_classified db hash =
+  p15_delete_classified db codemode_repl_blob_table (function
     | Text k :: _ -> k = hash
     | _ -> false)
+
+let codemode_repl_blob_delete db hash =
+  Result.map_error classified_error_to_string
+    (codemode_repl_blob_delete_classified db hash)
 
 let codemode_repl_blob_ref_table = "codemode_repl_blob_ref"
 let codemode_repl_blob_ref_columns = [ "session_id"; "hash" ]
@@ -5741,7 +5794,23 @@ let codemode_repl_blob_ref_list_session db session_id =
   | Ok rows -> rows
   | Error _ -> []
 
-(* INSERT OR IGNORE by (session_id, hash) *)
+(* INSERT OR IGNORE by (session_id, hash).  The classified
+   twin refuses when the existence read fails instead of
+   inserting blind (the plain form below still does). *)
+let codemode_repl_blob_ref_put_classified db row =
+  Result.bind (codemode_repl_blob_ref_all_classified db)
+    (fun rows ->
+      if
+        List.exists
+          (fun r ->
+            r.crr_session_id = row.crr_session_id
+            && r.crr_hash = row.crr_hash)
+          rows
+      then Ok ()
+      else
+        insert_classified db codemode_repl_blob_ref_table
+          (codemode_repl_blob_ref_cells row))
+
 let codemode_repl_blob_ref_put db row =
   if
     List.exists
@@ -5754,10 +5823,29 @@ let codemode_repl_blob_ref_put db row =
     insert db codemode_repl_blob_ref_table
       (codemode_repl_blob_ref_cells row)
 
-let codemode_repl_blob_ref_delete_session db session_id =
-  delete_where db codemode_repl_blob_ref_table (function
+let codemode_repl_blob_ref_delete_session_classified db session_id =
+  delete_where_classified db codemode_repl_blob_ref_table (function
     | Text s :: _ -> s = session_id
     | _ -> false)
+
+let codemode_repl_blob_ref_delete_session db session_id =
+  Result.map_error classified_error_to_string
+    (codemode_repl_blob_ref_delete_session_classified db session_id)
+
+(* The classified twin refuses when the source read fails
+   instead of copying nothing and reporting [Ok] (the plain
+   form below still does). *)
+let codemode_repl_blob_ref_copy_session_classified db ~source_id
+    ~target_id =
+  Result.bind
+    (codemode_repl_blob_ref_list_session_classified db source_id)
+    (fun rows ->
+      List.fold_left
+        (fun acc r ->
+          Result.bind acc (fun () ->
+              codemode_repl_blob_ref_put_classified db
+                { crr_session_id = target_id; crr_hash = r.crr_hash }))
+        (Ok ()) rows)
 
 let codemode_repl_blob_ref_copy_session db ~source_id ~target_id =
   codemode_repl_blob_ref_list_session db source_id
@@ -5768,7 +5856,18 @@ let codemode_repl_blob_ref_copy_session db ~source_id ~target_id =
                { crr_session_id = target_id; crr_hash = r.crr_hash }))
        (Ok ())
 
-(* GC: blob rows no ref names any more *)
+(* GC: blob rows no ref names any more.  The classified
+   twin refuses when the ref read fails and deletes
+   nothing; the plain form below still reads a failed ref
+   table as "no references" and deletes every blob. *)
+let codemode_repl_blob_delete_unreferenced_classified db =
+  Result.bind (codemode_repl_blob_ref_all_classified db)
+    (fun refs ->
+      let referenced = List.map (fun r -> r.crr_hash) refs in
+      delete_where_classified db codemode_repl_blob_table (function
+        | Text hash :: _ -> not (List.mem hash referenced)
+        | _ -> false))
+
 let codemode_repl_blob_delete_unreferenced db =
   let referenced =
     List.map (fun r -> r.crr_hash) (codemode_repl_blob_ref_all db)
@@ -5849,7 +5948,27 @@ let codemode_repl_session_list db =
   | Error _ -> []
 
 (* repl commit upsert: visible_seq never moves backwards;
-   root_blob over the 1MiB cell bound errors, old row kept *)
+   root_blob over the cell bound errors, old row kept.  The
+   classified twin refuses when the old-row read fails, so
+   the monotonic guard is never silently unguarded; the
+   plain form below still swallows that read (its put then
+   usually fails on materialize, but an index-only failure
+   would let visible_seq move backwards). *)
+let codemode_repl_session_commit_classified db row =
+  Result.bind
+    (codemode_repl_session_get_classified db row.crs_session_id)
+    (fun old ->
+      let row =
+        match old with
+        | Some old when old.crs_visible_seq > row.crs_visible_seq ->
+            { row with crs_visible_seq = old.crs_visible_seq }
+        | _ -> row
+      in
+      p15_put_classified db codemode_repl_session_table
+        (codemode_repl_session_cells row)
+        (function
+          | Text id :: _ -> id = row.crs_session_id | _ -> false))
+
 let codemode_repl_session_commit db row =
   let row =
     match codemode_repl_session_get db row.crs_session_id with
@@ -5862,15 +5981,23 @@ let codemode_repl_session_commit db row =
     (function Text id :: _ -> id = row.crs_session_id | _ -> false)
 
 (* fork copy: exact row under the target id *)
-let codemode_repl_session_put db row =
-  p15_put db codemode_repl_session_table
+let codemode_repl_session_put_classified db row =
+  p15_put_classified db codemode_repl_session_table
     (codemode_repl_session_cells row)
     (function Text id :: _ -> id = row.crs_session_id | _ -> false)
 
-let codemode_repl_session_delete db session_id =
-  p15_delete db codemode_repl_session_table (function
+let codemode_repl_session_put db row =
+  Result.map_error classified_error_to_string
+    (codemode_repl_session_put_classified db row)
+
+let codemode_repl_session_delete_classified db session_id =
+  p15_delete_classified db codemode_repl_session_table (function
     | Text k :: _ -> k = session_id
     | _ -> false)
+
+let codemode_repl_session_delete db session_id =
+  Result.map_error classified_error_to_string
+    (codemode_repl_session_delete_classified db session_id)
 
 (* ---- session_part (phase 17) ----
 
@@ -15679,11 +15806,19 @@ let fk_check_row db a1 a2 ?old a4 =
 let fk_check_parent_key db a1 a2 a3 a4 =
   with_db_lock db (fun () -> fk_check_parent_key db a1 a2 a3 a4)
 
+(* Phase 94: classified write cores / twins take the same
+   per-db lock as their plain forms. *)
+let fk_check_parent_key_classified db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> fk_check_parent_key_classified db a1 a2 a3 a4)
+
 let raw_map_rows db a1 a2 =
   with_db_lock db (fun () -> raw_map_rows db a1 a2)
 
 let map_rows_journal db a1 a2 =
   with_db_lock db (fun () -> map_rows_journal db a1 a2)
+
+let map_rows_journal_classified db a1 a2 =
+  with_db_lock db (fun () -> map_rows_journal_classified db a1 a2)
 
 let fk_cascade db a1 a2 a3 =
   with_db_lock db (fun () -> fk_cascade db a1 a2 a3)
@@ -16362,11 +16497,17 @@ let p15_all_classified db a1 a2 =
 let p15_put db a1 a2 a3 =
   with_db_lock db (fun () -> p15_put db a1 a2 a3)
 
+let p15_put_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> p15_put_classified db a1 a2 a3)
+
 let p15_insert db a1 a2 a3 a4 =
   with_db_lock db (fun () -> p15_insert db a1 a2 a3 a4)
 
 let p15_delete db a1 a2 =
   with_db_lock db (fun () -> p15_delete db a1 a2)
+
+let p15_delete_classified db a1 a2 =
+  with_db_lock db (fun () -> p15_delete_classified db a1 a2)
 
 let artifact_init db =
   with_db_lock db (fun () -> artifact_init db)
@@ -16572,8 +16713,14 @@ let codemode_repl_blob_list_classified db =
 let codemode_repl_blob_put db a1 =
   with_db_lock db (fun () -> codemode_repl_blob_put db a1)
 
+let codemode_repl_blob_put_classified db a1 =
+  with_db_lock db (fun () -> codemode_repl_blob_put_classified db a1)
+
 let codemode_repl_blob_delete db a1 =
   with_db_lock db (fun () -> codemode_repl_blob_delete db a1)
+
+let codemode_repl_blob_delete_classified db a1 =
+  with_db_lock db (fun () -> codemode_repl_blob_delete_classified db a1)
 
 let codemode_repl_blob_ref_init db =
   with_db_lock db (fun () -> codemode_repl_blob_ref_init db)
@@ -16593,14 +16740,26 @@ let codemode_repl_blob_ref_list_session_classified db a1 =
 let codemode_repl_blob_ref_put db a1 =
   with_db_lock db (fun () -> codemode_repl_blob_ref_put db a1)
 
+let codemode_repl_blob_ref_put_classified db a1 =
+  with_db_lock db (fun () -> codemode_repl_blob_ref_put_classified db a1)
+
 let codemode_repl_blob_ref_delete_session db a1 =
   with_db_lock db (fun () -> codemode_repl_blob_ref_delete_session db a1)
+
+let codemode_repl_blob_ref_delete_session_classified db a1 =
+  with_db_lock db (fun () -> codemode_repl_blob_ref_delete_session_classified db a1)
 
 let codemode_repl_blob_ref_copy_session db ~source_id ~target_id =
   with_db_lock db (fun () -> codemode_repl_blob_ref_copy_session db ~source_id ~target_id)
 
+let codemode_repl_blob_ref_copy_session_classified db ~source_id ~target_id =
+  with_db_lock db (fun () -> codemode_repl_blob_ref_copy_session_classified db ~source_id ~target_id)
+
 let codemode_repl_blob_delete_unreferenced db =
   with_db_lock db (fun () -> codemode_repl_blob_delete_unreferenced db)
+
+let codemode_repl_blob_delete_unreferenced_classified db =
+  with_db_lock db (fun () -> codemode_repl_blob_delete_unreferenced_classified db)
 
 let codemode_repl_session_init db =
   with_db_lock db (fun () -> codemode_repl_session_init db)
@@ -16626,11 +16785,20 @@ let codemode_repl_session_list_classified db =
 let codemode_repl_session_commit db a1 =
   with_db_lock db (fun () -> codemode_repl_session_commit db a1)
 
+let codemode_repl_session_commit_classified db a1 =
+  with_db_lock db (fun () -> codemode_repl_session_commit_classified db a1)
+
 let codemode_repl_session_put db a1 =
   with_db_lock db (fun () -> codemode_repl_session_put db a1)
 
+let codemode_repl_session_put_classified db a1 =
+  with_db_lock db (fun () -> codemode_repl_session_put_classified db a1)
+
 let codemode_repl_session_delete db a1 =
   with_db_lock db (fun () -> codemode_repl_session_delete db a1)
+
+let codemode_repl_session_delete_classified db a1 =
+  with_db_lock db (fun () -> codemode_repl_session_delete_classified db a1)
 
 let session_part_init db =
   with_db_lock db (fun () -> session_part_init db)

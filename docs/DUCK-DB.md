@@ -9012,3 +9012,102 @@ marker 第二处出现即 ref 段行，测试注释钉死。）
   变化，域 getter 分类至此收官。候选尾巴余：域写
   与 sqlite_file 分类、增量压实、重复强制键双文档
   语义、doclist index 页性能。
+
+## 第九十四阶段（2026-12-24，codemode_repl 域写错误分类）
+
+选题理由：四个候选中边际最高。域写分类是
+phase93 诚实界点名的直接续作；其中
+codemode_repl 三表写入口不只是裸字符串面，
+三个写入口内部吞 getter 错且会据此动手：
+delete_unreferenced 在 ref 表损坏时把全部 blob
+当垃圾删掉（数据丢失形），copy_session 静默拷
+0 行报 Ok，blob_ref_put 重复插入已有对。
+sqlite_file 分类面仍大于本组、增量压实要动快照
+格式与崩溃恢复、重复强制键双文档 phase81 已评
+面过大。只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+三表各 200 行落盘，翻转 ref 段行字节后：
+ref_all 报 0 行、blob_all 仍 200；
+delete_unreferenced 报 Ok 200、blob_all 随之
+0 行（200 个被引用 blob 全删）；copy_session
+报 Ok ()、目标引用 0 行；blob_ref_put 已有对
+报 Ok ()、ref 行数 200→201。blob 段损坏时
+blob_put/blob_delete 报裸字符串 `corrupt db
+file: frame checksum mismatch`，无表报
+`no such table: ...`，删基文件报 `load: No
+such file or directory`，三类失败调用方只能
+匹配英文前缀区分。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 9 个：`codemode_repl_
+  blob_put/delete_classified`、`codemode_repl_
+  blob_ref_put/delete_session/copy_session_
+  classified`、`codemode_repl_blob_delete_
+  unreferenced_classified`、`codemode_repl_
+  session_commit/put/delete_classified`，kind
+  复用 phase71 的 error_kind（不新增构造子）。
+  corrupt=段校验失败，io=懒读 OS 拒绝，
+  other=无表/单元格界/FK 拒绝/基文件被替换。
+  分类在失败产生处定，不事后解析消息；消息与
+  旧面逐字相同（测试逐形钉死）。
+- 双子内部读改走 classified getter 且失败即
+  拒绝、什么都不写：GC 不再据损坏的 ref 表
+  删 blob，copy 不再静默拷 0，ref_put 不再
+  盲插重复对，session_commit 的 visible_seq
+  单调守卫不再无旧行可守。旧面行为逐字不变
+  （含吞错：旧 GC 损坏时仍删全部、旧 copy
+  仍 Ok 拷 0、旧 ref_put 仍重复插入，测试
+  钉死）——安全形是双子，调用方改线不在本
+  阶段，不静默重定义旧面。
+- 内部核同步 classified：p15_put/p15_delete
+  改 classified 核（字符串版包装），并收
+  phase87 诚实界的 fk_check_parent_key 与
+  map_rows_journal（FK 拒绝 other、懒读子表
+  corrupt/io 不再压成字符串）；其余域写经
+  map_rows_journal/p15_put 的消息逐字不变。
+- 新 db-first 入口按 phase84 规矩同步加
+  per-db 锁包装（9 个双子 + 4 个内部核）。
+
+### 诚实界
+
+- 其余域写入口（kv_set/session_v2_upsert/
+  artifact_put 等）与 sqlite_file 的 MATCH/
+  导入导出错误仍未分类；p15_insert 仍是
+  字符串面。本阶段只收 codemode_repl 九个
+  写入口。
+- 旧面三个吞错写入口的危险形状仍在，须调用
+  方改用双子才消除；本阶段不改旧面语义。
+- 未在 bear 真实图上验证；真实 opencode.db
+  未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase94 19/19 ok（成功等价
+  含单调守卫与 GC 真删、九写无表 other 且
+  旧面形状不变、FK/单元格界 other 且消息=
+  旧面、ref 损坏双子拒绝零写而旧面三形钉死、
+  blob/session 损坏 corrupt、删基文件 io、
+  基文件替换 other、4 线程 classified
+  blob_put+ref_put hammer 干净）。修前同
+  fixture：GC 删全部 200、copy 拷 0、
+  ref_put 200→201（见复现）。
+- phase19-93 基线 2538 逐个亲跑全过（phase77
+  计时断言序列内 17/18、单独复跑 18/18）；
+  加 phase94 共 2557。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite）。/tmp 已满，
+  本轮 TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛
+  满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第九十三阶段清单不变；本阶段只补
+  codemode_repl 域写错误分类，无格式与覆盖面
+  变化。候选尾巴余：其余域写与 sqlite_file
+  分类、增量压实、重复强制键双文档语义、
+  doclist index 页性能。
