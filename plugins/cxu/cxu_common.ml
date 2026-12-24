@@ -132,7 +132,20 @@ let slug text =
       String.sub slug 0 (String.length slug - 1)
     else slug
   in
-  if slug = "" then "provider" else slug
+  let slug = if slug = "" then "provider" else slug in
+  (* non-ASCII (e.g. Chinese) names slugify lossily and
+     collide; suffix a stable hash of the original name *)
+  let has_non_ascii =
+    let rec go i =
+      i < String.length text
+      && (Char.code text.[i] >= 128 || go (i + 1))
+    in
+    go 0
+  in
+  if has_non_ascii then
+    slug ^ "-"
+    ^ String.sub (Digest.to_hex (Digest.string text)) 0 6
+  else slug
 
 let now_ms () = int_of_float (Unix.gettimeofday () *. 1000.)
 
@@ -495,6 +508,44 @@ let assign ~numeric ~bools ~lists ~strings json assignment =
         then Error "baseUrl: must start with http:// or https://"
         else if key = "name" && String.trim value = "" then
           Error "name: must not be empty"
+        else if
+          (* enum whitelists (shared types) *)
+          let allowed =
+            match key with
+            | "responseProtocol" ->
+                Some
+                  [ "openai-response"; "openai"; "anthropic";
+                    "gemini" ]
+            | "responseProtocolMode" ->
+                Some [ "fixed"; "model_auto" ]
+            | "authType" ->
+                Some
+                  [ "none"; "inherit"; "bearer"; "anthropic";
+                    "google_api_key"; "google_query_key" ]
+            | "credentialMode" -> Some [ "group"; "provider" ]
+            | "keyMode" ->
+                Some [ "single"; "random"; "polling" ]
+            | "status" -> Some [ "enabled"; "disabled" ]
+            | "kind" ->
+                Some
+                  [ "text"; "image"; "responsesRelay"; "openai";
+                    "anthropic"; "gemini"; "ollama"; "lmstudio" ]
+            | "promptCacheRouting" ->
+                Some [ "auto"; "enabled"; "disabled" ]
+            | "stationType" ->
+                Some
+                  [ "third_party"; "rich"; "charity"; "official" ]
+            | "channelMode" -> Some [ "fast"; "advanced" ]
+            | _ -> None
+          in
+          match allowed with
+          | Some allowed ->
+              value <> "" && not (List.mem value allowed)
+          | None -> false
+        then
+          Error
+            (key ^ ": invalid value " ^ value
+             ^ " (not in enum whitelist)")
         else
           Ok
             (if value = "" then remove_field key json
@@ -547,6 +598,12 @@ let assign_group group assignment =
                  (set_field child child_value nested)
                  group)
         | _ -> Error ("unknown nested field: " ^ key)
+      else if
+        key = "keys" && split_csv value = []
+        && get_string_default "authType" "inherit" group <> "none"
+      then
+        Error
+          "keys: a key is required (set authType=none for a            keyless group)"
       else if key = "modelMapping" then
         Ok
           (set_field key
@@ -1487,6 +1544,17 @@ let sync store =
               if group_enabled group && not (group_is_image group)
               then begin
                 let models = sync_models group in
+                if
+                  group_keys provider group = []
+                  && get_string_default "authType" "inherit"
+                       group
+                     <> "none"
+                  && not (is_free_group provider group)
+                then
+                  warnings :=
+                    (entry_id provider group
+                     ^ ": no upstream credential (key                         required; authType=none exempts)")
+                    :: !warnings;
                 if models = [] then
                   warnings :=
                     (entry_id provider group
@@ -4031,6 +4099,34 @@ let exec_args name args =
       when assignments <> [] ->
         let* provider = require_provider store provider_name in
         let* group = require_group provider group_name in
+        let* () =
+          (* rename must not collide with another group *)
+          match
+            List.find_map
+              (fun assignment ->
+                match String.index_opt assignment '=' with
+                | Some index
+                  when field_alias
+                         (String.trim
+                            (String.sub assignment 0 index))
+                       = "name" ->
+                    Some
+                      (String.sub assignment (index + 1)
+                         (String.length assignment - index - 1))
+                | _ -> None)
+              assignments
+          with
+          | Some new_name
+            when List.exists
+                   (fun other ->
+                     group_id other <> group_id group
+                     && (get_string_default "name" "" other
+                         = new_name
+                         || group_id other = slug new_name))
+                   (groups_of provider) ->
+              Error ("group already exists: " ^ new_name)
+          | _ -> Ok ()
+        in
         let* group = assign_all assign_group group assignments in
         let provider = replace_group provider group in
         let store = replace_provider store provider in
@@ -4093,6 +4189,17 @@ let exec_args name args =
     | "cxu-keys", [ provider_name; group_name; "clear" ] ->
         let* provider = require_provider store provider_name in
         let* group = require_group provider group_name in
+        let* () =
+          if
+            get_string_default "authType" "inherit" group
+            <> "none"
+            && get_string_default "apiKey" "" provider = ""
+            && not (is_free_group provider group)
+          then
+            Error
+              "keys: a key is required (set authType=none                for a keyless group)"
+          else Ok ()
+        in
         let group = set_field "keys" (Json.Array []) group in
         let provider = replace_group provider group in
         let store = replace_provider store provider in
@@ -5589,10 +5696,14 @@ let exec_args name args =
         let* provider = require_provider store provider_name in
         let* group = require_group provider group_name in
         let attempts = key_attempts provider group in
-        Ok
-          [
-            Printf.sprintf
-              "cxu: %s/%s next key %s (%s, %d in pool)"
+        if attempts = [] then
+          Error
+            "cxu: no keys in pool (key required;              authType=none exempts)"
+        else
+          Ok
+            [
+              Printf.sprintf
+                "cxu: %s/%s next key %s (%s, %d in pool)"
               (provider_id provider) (group_id group)
               (mask_key (List.hd attempts))
               (get_string_default "keyMode" "polling" group)
