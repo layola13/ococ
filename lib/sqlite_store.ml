@@ -8129,22 +8129,55 @@ let event_scan_type_sqlite store ~type_ =
    event log lived in sqlite even though both tables were wired
    elsewhere.  Append advances the sequence and inserts the row
    in one locked section; owner is preserved (sqlite upsert
-   does not touch owner_id). *)
+   does not touch owner_id).
+
+   Phase 130: every duck call goes through the classified
+   twins (phases 90/101/103) -- a corrupt event segment no
+   longer reads as a silent empty replay / zero usage, a
+   corrupt event_sequence segment no longer reads as a
+   silent None watermark, and append preflights the event
+   table before advancing the sequence so a refused append
+   persists nothing and leaves no seq gap.  Shapes kept
+   (None / [] / result with verbatim message, broken
+   backend historical), storage failures log to stderr,
+   caller-shape refusals (foreign owner, over-bound cell)
+   keep the historical silent Invalid.  Event_sequence.append
+   delegates here on the duck path (it used to persist the
+   duck seq and insert the row into sqlite, invisible to
+   the duck replay). *)
 let event_duck (store : t) f =
   Duck_backend.with_duck "event" store.path store.duck_token f
+
+let event_read_classified store label f default =
+  event_duck store (fun state ->
+      if state.broken <> None then default
+      else
+        match f state.duck with
+        | Ok v -> v
+        | Error e ->
+            Printf.eprintf "event duck backend: %s failed: %s\n%!"
+              label e.Duck_db.message;
+            default)
+
+let event_write_error label (e : Duck_db.classified_error) =
+  if e.kind <> Duck_db.Other_error then
+    Printf.eprintf "event duck backend: %s failed: %s\n%!" label
+      e.message;
+  Error (Invalid e.message)
 
 let event_latest_seq (store : t) aggregate_id =
   if not (Duck_backend.enabled ()) then
     event_latest_seq_sqlite store aggregate_id
   else
-    event_duck store (fun state ->
-        if state.broken <> None then None
-        else
-          match Duck_db.event_sequence_get state.duck aggregate_id with
-          | Some (seq, _) when seq >= 0 -> Some seq
-          | _ -> None)
+    event_read_classified store "latest_seq"
+      (fun duck ->
+        Result.map
+          (function
+            | Some (seq, _) when seq >= 0 -> Some seq | _ -> None)
+          (Duck_db.event_sequence_get_classified duck aggregate_id))
+      None
 
-let event_append (store : t) ~aggregate_id ~type_ ~data =
+let event_append_owned (store : t) ~owner ~aggregate_id ~type_ ~data =
   if not (Duck_backend.enabled ()) then
     event_append_sqlite store ~aggregate_id ~type_ ~data
   else
@@ -8160,27 +8193,41 @@ let event_append (store : t) ~aggregate_id ~type_ ~data =
               ev_seq = Int64.of_int seq; ev_created = created;
               ev_type = type_; ev_data = data_text }
           in
-          (* validate before advancing the sequence *)
+          (* validate and preflight the event table before
+             advancing the sequence: a storage refusal here
+             journals nothing *)
           match
-            Duck_db.check_cells
+            Duck_db.check_cells_classified
               (Duck_db.event_cells (row 0)
-              @ [ Duck_db.Text aggregate_id ])
+              @ [ Duck_db.Text aggregate_id ]
+              @ (match owner with
+                 | Some owner -> [ Duck_db.Text owner ]
+                 | None -> []))
           with
-          | Error msg -> Error (Invalid msg)
+          | Error e -> event_write_error "append" e
           | Ok () -> (
-              match
-                Duck_db.event_sequence_append state.duck aggregate_id
-                  None
-              with
-              | Error msg -> Error (Invalid msg)
-              | Ok seq -> (
-                  match Duck_db.event_insert state.duck (row seq) with
-                  | Ok () ->
-                      Duck_backend.persist "event" state;
-                      Ok
-                        { event_id = id; aggregate_id; seq; created;
-                          type_; data }
-                  | Error msg -> Error (Invalid msg))))
+              match Duck_db.event_all_classified state.duck with
+              | Error e -> event_write_error "append" e
+              | Ok _ -> (
+                  match
+                    Duck_db.event_sequence_append_classified
+                      state.duck aggregate_id owner
+                  with
+                  | Error e -> event_write_error "append" e
+                  | Ok seq -> (
+                      match
+                        Duck_db.event_insert_classified state.duck
+                          (row seq)
+                      with
+                      | Ok () ->
+                          Duck_backend.persist "event" state;
+                          Ok
+                            { event_id = id; aggregate_id; seq;
+                              created; type_; data }
+                      | Error e -> event_write_error "append" e))))
+
+let event_append (store : t) ~aggregate_id ~type_ ~data =
+  event_append_owned store ~owner:None ~aggregate_id ~type_ ~data
 
 let durable_of_duck (r : Duck_db.event_row) =
   match Json.parse r.ev_data with
@@ -8195,31 +8242,42 @@ let event_log_read (store : t) ~aggregate_id ~after ?(limit = 512) () =
   if not (Duck_backend.enabled ()) then
     event_log_read_sqlite store ~aggregate_id ~after ~limit ()
   else
-    event_duck store (fun state ->
-        if state.broken <> None then []
-        else
-          Duck_db.event_list_aggregate state.duck aggregate_id
-          |> List.filter
-               (fun (r : Duck_db.event_row) ->
-                 r.ev_seq > Int64.of_int after)
-          |> List.filter_map durable_of_duck
-          |> List.filteri (fun i _ -> i < limit))
+    event_read_classified store "log_read"
+      (fun duck ->
+        Result.map
+          (fun rows ->
+            rows
+            |> List.filter
+                 (fun (r : Duck_db.event_row) ->
+                   r.ev_seq > Int64.of_int after)
+            |> List.filter_map durable_of_duck
+            |> List.filteri (fun i _ -> i < limit))
+          (Duck_db.event_list_aggregate_classified duck
+             aggregate_id))
+      []
 
 let event_scan_type (store : t) ~type_ =
   if not (Duck_backend.enabled ()) then
     event_scan_type_sqlite store ~type_
   else
-    event_duck store (fun state ->
-        if state.broken <> None then []
-        else
-          Duck_db.event_all state.duck
-          |> List.filter (fun (r : Duck_db.event_row) -> r.ev_type = type_)
-          |> List.sort
-               (fun (a : Duck_db.event_row) b ->
-                 match String.compare a.ev_aggregate_id b.ev_aggregate_id with
-                 | 0 -> Int64.compare a.ev_seq b.ev_seq
-                 | n -> n)
-          |> List.filter_map durable_of_duck)
+    event_read_classified store "scan_type"
+      (fun duck ->
+        Result.map
+          (fun rows ->
+            rows
+            |> List.filter
+                 (fun (r : Duck_db.event_row) -> r.ev_type = type_)
+            |> List.sort
+                 (fun (a : Duck_db.event_row) b ->
+                   match
+                     String.compare a.ev_aggregate_id
+                       b.ev_aggregate_id
+                   with
+                   | 0 -> Int64.compare a.ev_seq b.ev_seq
+                   | n -> n)
+            |> List.filter_map durable_of_duck)
+          (Duck_db.event_all_classified duck))
+      []
 
 (* InstructionState (core/session/instruction-state.ts): per-session
    instruction values persisted as key -> hash in instruction_state
@@ -8537,27 +8595,47 @@ let instruction_epoch_start store session_id =
 (* Advance at the session's latest durable event seq (the
    compaction.ended projector seq in the original). *)
 let instruction_advance_epoch_current (store : t) session_id =
+  (* phase 130: a corrupt event segment must not read as
+     "latest seq 0" and reset the epoch to 0; the 0 shape
+     is kept but the advance is skipped (broken backend
+     keeps the historical default) *)
   let seq =
     if Duck_backend.enabled () then
       event_duck store (fun state ->
-          if state.broken <> None then 0
+          if state.broken <> None then Some 0
           else
-            Duck_db.event_list_aggregate state.duck session_id
-            |> List.fold_left
-                 (fun acc (r : Duck_db.event_row) ->
-                   max acc (Int64.to_int r.ev_seq))
-                 0)
+            match
+              Duck_db.event_list_aggregate_classified state.duck
+                session_id
+            with
+            | Ok rows ->
+                Some
+                  (List.fold_left
+                     (fun acc (r : Duck_db.event_row) ->
+                       max acc (Int64.to_int r.ev_seq))
+                     0 rows)
+            | Error e ->
+                Printf.eprintf
+                  "event duck backend: advance_epoch_current \
+                   failed: %s\n%!"
+                  e.Duck_db.message;
+                None)
     else
-      match
-        query_one store [ "COALESCE(MAX(seq), 0)" ]
-          ("FROM event WHERE aggregate_id = " ^ sql_text session_id)
-      with
-      | Ok (Some [ Some raw ]) ->
-          Option.value (int_of_string_opt raw) ~default:0
-      | _ -> 0
+      Some
+        (match
+           query_one store [ "COALESCE(MAX(seq), 0)" ]
+             ("FROM event WHERE aggregate_id = "
+              ^ sql_text session_id)
+         with
+         | Ok (Some [ Some raw ]) ->
+             Option.value (int_of_string_opt raw) ~default:0
+         | _ -> 0)
   in
-  instruction_advance_epoch store session_id seq;
-  seq
+  match seq with
+  | Some seq ->
+      instruction_advance_epoch store session_id seq;
+      seq
+  | None -> 0
 
 (* Stats SQL aggregation (session stats): compaction usage sums
    computed in SQL over the durable event log instead of
@@ -9351,8 +9429,18 @@ let stats_compaction_usage (store : t) ~session_ids ~from_ms ~to_ms =
   else if session_ids = [] then None
   else
     stats_duck_read store (fun duck ->
+        (* phase 130: a corrupt event segment is None
+           (caller memory fallback), not silent Some zeros *)
+        match Duck_db.event_all_classified duck with
+        | Error e ->
+            Printf.eprintf
+              "event duck backend: stats_compaction_usage \
+               failed: %s\n%!"
+              e.Duck_db.message;
+            None
+        | Ok event_rows ->
         let rows =
-          Duck_db.event_all duck
+          event_rows
           |> List.filter (fun (r : Duck_db.event_row) ->
                  r.ev_type = "session.usage.recorded"
                  && List.mem r.ev_aggregate_id session_ids

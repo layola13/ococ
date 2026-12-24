@@ -12520,3 +12520,108 @@ message 相照样 persist 部分同步）。修前新测试
   project_directory/workspace 等接线点、增量
   压实、重复强制键双文档语义、doclist index
   页性能。
+
+## 第一百三十阶段（2026-12-25，耐久 event 日志调用方改线）
+
+选题理由：phase129 后 grep lib/ 核 plain 吞错面与真实
+调用方，event/event_sequence 表虽已接线（phase5/19）、
+event_sequence 自身面 phase117 已改 classified，但耐久
+日志复合面仍是剩余边际最高的一族：Event_sequence.
+append（真实调用方 server_gap record_durable_event）
+在 duck 路径先推进并 persist duck seq、再把 event 行
+INSERT 进 sqlite，而 event_log_read 读 duck 表——干净
+情形下记录的事件对 session.log replay 不可见、seq
+空洞已落盘；Sqlite_store 的 event_append/latest_seq/
+log_read/scan_type（server_handlers/server_events
+replay 与 stats）、instruction_advance_epoch_current
+（cli compaction）、stats_compaction_usage 全走 plain
+面，损坏段静默 Error/None/[]/epoch 重置为 0/Some
+零用量。event/job/account_state 等无调用方接线点、
+增量压实、重复强制键双文档、doclist index 性能均
+排后。只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 event（ses00130，evval00042）+ 201 行
+event_sequence（ownval00042）+ instruction_state
+epoch 5：干净 Event_sequence.append 返回 Ok seq 200
+但 log_read 看不到该行（行进了 sqlite）；损坏 event
+段时 Event_sequence.append 仍 Ok 且文件已写（seq
+推进落盘、行进 sqlite）、Sqlite_store.event_append
+静默 Error、log_read/scan_type 静默 []、
+stats_compaction 静默 Some 零用量、
+advance_epoch_current 静默把 epoch 重置为 0；损坏
+event_sequence 段时 latest_seq 静默 None、两条
+append 均静默 Error。修前新测试 3/13，干净 foreign
+owner、干净 Sqlite_store append 与 sqlite 全过，
+其余十处全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/sqlite_store.ml 新增 event_append_owned
+  （owner 形，event_append 签名逐字不变）：append 在
+  同一 duck 锁段内 check_cells_classified 校验、
+  event_all_classified preflight event 表、
+  event_sequence_append_classified 推进 seq、
+  event_insert_classified 插行，单次 persist；存储
+  失败（kind <> Other_error）stderr 报分类失败行
+  （event duck backend: append failed: ...）并拒绝
+  零写、seq 不推进；caller-shape 拒绝（foreign
+  owner、超界格，Other_error）保留历史静默 Invalid
+  措辞逐字，broken 后端历史默认不变。
+- event_latest_seq/log_read/scan_type 改 classified
+  读（None/[] 形状不变、失败 stderr 有声）；
+  instruction_advance_epoch_current 损坏 event 段时
+  stderr 报失败、保留 0 形状但跳过 advance（不再
+  重置 epoch，broken 历史默认不变）；
+  stats_compaction_usage 损坏时 stderr 报失败并返
+  None 走调用方内存回退，不再 Some 零用量。
+- lib/event_sequence.ml append 两路径统一委托
+  event_append_owned（sqlite 路径仍走原
+  event_append_sqlite、owner 历史不查，逐字不变）；
+  duck 路径 seq+行同段同 persist，消除 split-brain。
+  其余 event_sequence 面（phase117）不变。
+
+### 诚实界
+
+- 只改耐久 event 日志复合面；event_store/job/
+  account_state/project_directory/workspace 等无
+  OCaml 调用方接线点仍走旧面，须逐族改线才消除；
+  stats 其余 duck 扫描（session_message/session_part
+  plain all）与 instruction_at 的 plain
+  session_message_list 未动。
+- append 每调用 preflight 全 event 表（event_all），
+  长日志多一次线性读；preflight 后竞态下 insert
+  仍失败时不 persist，但内存态已 journal 的 seq
+  可能被后续成功 persist 带出。未在 bear 真实图上
+  验证；真实 opencode.db 未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase130 13/13 ok（干净
+  Event_sequence.append 行对 log_read 可见、foreign
+  owner 逐字、Sqlite_store append/log/scan/latest；
+  损坏 event 段两条 append Error+stderr+零写+seq
+  不推进、log_read/scan_type []+stderr、
+  stats_compaction None+stderr、advance 0 形状+
+  stderr+epoch 不重置；损坏 event_sequence 段
+  latest_seq None+stderr、两条 append Error+stderr+
+  零写；显式 sqlite append/log/latest 不变）。修前
+  同 fixture 3/13（见复现）。
+- phase19–129 基线 3121 逐个亲跑全过（phase77
+  计时偶发 17/18，单独复跑 18/18）；加 phase130
+  共 3134。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百二十九阶段清单不变；本阶段只改耐久
+  event 日志调用方改线，无格式与覆盖面变化。候选
+  尾巴余：event/job/account_state/project_directory/
+  workspace 等接线点、stats 其余 plain 扫描、
+  instruction_at plain 读、增量压实、重复强制键
+  双文档语义、doclist index 页性能。

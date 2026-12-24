@@ -16,7 +16,9 @@
    forgotten) and release no longer answers false silently.
    Shapes kept (None / false / result with verbatim
    message), failures log to stderr, a classified refusal
-   persists nothing. *)
+   persists nothing.  Phase 130: append delegates to
+   Sqlite_store.event_append on both paths (duck seq+row in
+   one section; see below). *)
 
 let latest_seq (db : Sqlite_store.t) aggregate_id =
   if Duck_backend.enabled () then
@@ -130,48 +132,18 @@ let release_owner (db : Sqlite_store.t) aggregate_id owner_id =
    the sqlite script on the default path).  With [owner], a
    foreign owner blocks the append on the duck path; the sqlite
    path keeps its historical owner-agnostic upsert unless the
-   caller claimed first. *)
+   caller claimed first.
+
+   Phase 130: the duck path delegates to
+   Sqlite_store.event_append, which advances the seq and
+   inserts the event row in one locked duck section through
+   the classified twins.  It used to persist the duck seq
+   here and then insert the row into sqlite -- invisible to
+   the duck event_log_read replay, with the seq gap already
+   persisted.  A storage refusal now journals/persists
+   nothing; the foreign-owner message is verbatim. *)
 let append (db : Sqlite_store.t) ?owner ~aggregate_id ~type_ ~data () =
-  if not (Duck_backend.enabled ()) then
-    Sqlite_store.event_append db ~aggregate_id ~type_ ~data
-  else
-    let allocated =
-      Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
-          if state.broken <> None then Error (Sqlite_store.Invalid "duck backend broken")
-          else
-            match
-              Duck_db.event_sequence_append_classified state.duck
-                aggregate_id owner
-            with
-            | Ok seq ->
-                Duck_backend.persist "event_sequence" state;
-                Ok seq
-            | Error e ->
-                Error (Sqlite_store.Invalid e.Duck_db.message))
-    in
-    match allocated with
-    | Error _ as e -> e
-    | Ok seq ->
-        let id = "evt_" ^ Message.Identifier.ascending () in
-        let created = Sqlite_store.now_ms () in
-        let script =
-          "INSERT INTO event (id, aggregate_id, seq, created, type, \
-           data) VALUES ("
-          ^ String.concat ", "
-              [ Sqlite_store.sql_text id;
-                Sqlite_store.sql_text aggregate_id;
-                Sqlite_store.sql_int seq;
-                Sqlite_store.sql_int64 created;
-                Sqlite_store.sql_text type_;
-                Sqlite_store.sql_text (Json.to_string data) ]
-          ^ ");"
-        in
-        (match Sqlite_store.exec db script with
-         | Ok _ ->
-             Ok
-               { Sqlite_store.event_id = id; aggregate_id; seq; created;
-                 type_; data }
-         | Error _ as e -> e)
+  Sqlite_store.event_append_owned db ~owner ~aggregate_id ~type_ ~data
 
 (* v1 migration upsert (set/raise seq, clear owner). *)
 let upsert (db : Sqlite_store.t) aggregate_id seq ~only_raise =
