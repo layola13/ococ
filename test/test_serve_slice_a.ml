@@ -7006,4 +7006,125 @@ let () =
      lookup 0x1e2 = Some "\u{c6}" && lookup 0x1e3 = Some "\u{e6}"
      && lookup 0x1fe = Some "\u{d8}" && lookup 0x1ff = Some "\u{f8}");
 
+
+  (* D67 (muse 91382): Tool_schema_projection -- zero direct
+     test references before this face. Pins gemini/moonshot
+     projection, object-root, sanitizer selection precedence
+     (explicit > protocol > model name; unknown name falls
+     back to root only; object_root pre-empts moonshot enum
+     type derivation), empty-input gate and issue rendering. *)
+  (let module T = Tool_schema_projection in
+   let j = Json.parse_exn in
+   let s v = Json.to_string v in
+   check "D67 sanitizer names and ci contains"
+     (T.sanitizer_of_name "gemini" = Some T.Gemini
+      && T.sanitizer_of_name "moonshot" = Some T.Moonshot
+      && T.sanitizer_of_name "none" = Some T.No_sanitizer
+      && T.sanitizer_of_name "Gemini" = None
+      && T.contains_ci "Google-GEMINI-2" "gemini"
+      && T.contains_ci "abc" "" && not (T.contains_ci "abc" "abcd"));
+   check "D67 object_root branches"
+     (s (T.object_root (j "{}")) = {|{"type":"object"}|}
+      && s (T.object_root (j {|{"type":"string"}|}))
+         = {|{"type":"string"}|}
+      && s (T.object_root (j {|{"not":{"type":"null"},"title":"x"}|}))
+         = {|{"type":"object","title":"x"}|}
+      && s (T.object_root (j {|{"anyOf":[{"type":"object"}],"title":"y"}|}))
+         = {|{"type":"object","title":"y"}|});
+   check "D67 gemini required filter and exclusive bounds"
+     (s
+        (T.gemini
+           (j
+              {|{"type":"object","properties":{"a":{"type":"string"}},"required":["a","b",1],"minimum":5,"exclusiveMinimum":true,"maximum":9,"exclusiveMaximum":false}|}))
+      = {|{"type":"object","properties":{"a":{"type":"string"}},"required":["a"],"exclusiveMinimum":5,"maximum":9}|});
+   check "D67 gemini tuple items and value keywords untouched"
+     (s
+        (T.gemini
+           (j {|{"items":[{"type":"string"}],"default":{"items":[1]}}|}))
+      = {|{"prefixItems":[{"type":"string"}],"default":{"items":[1]}}|});
+   check "D67 gemini cuts required self ref keeps optional"
+     (let def req =
+        Printf.sprintf
+          {|{"$defs":{"Node":{"properties":{"next":{"$ref":"#/$defs/Node"}},"required":%s}}}|}
+          req
+      in
+      s (T.gemini (j (def {|["next"]|})))
+      = {|{"$defs":{"Node":{"properties":{"next":{}},"required":["next"]}}}|}
+      && s (T.gemini (j (def "[]"))) = def "[]");
+   check "D67 moonshot enum derived type and ref collapse"
+     (s (T.moonshot (j {|{"enum":["a",null]}|}))
+      = {|{"type":["string","null"],"enum":["a",null]}|}
+      && s (T.moonshot (j {|{"enum":[1,2]}|}))
+         = {|{"type":"number","enum":[1,2]}|}
+      && s (T.moonshot (j {|{"enum":[1,"a",null]}|}))
+         = {|{"enum":[1,"a",null]}|}
+      && s (T.moonshot (j {|{"$ref":"#/x","description":"dropped"}|}))
+         = {|{"$ref":"#/x"}|});
+   check "D67 moonshot tuple merge and unevaluated drop"
+     (s
+        (T.moonshot
+           (j
+              {|{"prefixItems":[{"type":"string"}],"items":{"type":"number"},"unevaluatedItems":false}|}))
+      = {|{"items":{"anyOf":[{"type":"string"},{"type":"number"}]}}|});
+   check "D67 model compatibility selection precedence"
+     (let schema = j {|{"properties":{"a":{}},"required":["a","b"]}|} in
+      let req v = Json.find "required" v in
+      req (T.model_compatibility ~model_id:"gemini-x" schema)
+      = Some (j {|["a"]|})
+      && req
+           (T.model_compatibility ~sanitizer:"none" ~model_id:"gemini-x"
+              schema)
+         = Some (j {|["a","b"]|})
+      && req
+           (T.model_compatibility ~sanitizer:"bogus" ~model_id:"gemini-x"
+              schema)
+         = Some (j {|["a","b"]|})
+      && Json.find "type"
+           (T.model_compatibility ~model_id:"KIMI-k2" (j {|{"enum":["a"]}|}))
+         = Some (Json.String "object")
+      && s (T.model_compatibility ~model_id:"plain" (j "{}"))
+         = {|{"type":"object"}|});
+   check "D67 empty input schema gate"
+     (Option.map s
+        (T.empty_input_json_schema
+           (j {|{"not":{"type":"null"},"title":"t"}|}))
+      = Some
+          {|{"title":"t","type":"object","properties":{},"additionalProperties":false}|}
+      && T.empty_input_json_schema
+           (j {|{"not":{"type":"null"},"minProperties":1}|})
+         = None
+      && T.empty_input_json_schema (j "{}") = None);
+   check "D67 issue rendering validate and strip"
+     (T.issue_to_string { T.message = "bad"; path = [ "a"; "b" ] }
+      = "bad\n  at [\"a\", \"b\"]"
+      && T.validate_standard
+           ~validate:(fun _ -> Error [ { T.message = "no"; path = [ "x" ] } ])
+           ()
+         = Error "no\n  at [\"x\"]"
+      && s (T.strip_schema_key (j {|{"$schema":"u","type":"object"}|}))
+         = {|{"type":"object"}|}
+      && T.invalid_tool_input "m" = "Invalid tool input: m");
+   check "D67 tools namespace recursion"
+     (match
+        T.tools ~model_id:"gemini-x"
+          [
+            T.Namespace
+              {
+                name = "ns";
+                tools =
+                  [
+                    T.Tool
+                      {
+                        name = "t";
+                        input_schema =
+                          j {|{"properties":{"a":{}},"required":["a","b"]}|};
+                      };
+                  ];
+              };
+          ]
+      with
+      | [ T.Namespace { tools = [ T.Tool t ]; _ } ] ->
+          Json.find "required" t.input_schema = Some (j {|["a"]|})
+      | _ -> false));
+
   print_endline "test_serve_slice_a ok"
