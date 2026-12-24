@@ -3332,4 +3332,85 @@ let () =
   check "D30-start-not-refreshed exact hour none"
     (decide_d30 state_d30 unreachable_d30 = None);
 
+  (* ===== D31 cert refusal leaves retry state untouched =====
+     Face: a certificate refusal mutates no retry state,
+     policy-level, test-only, no product change
+     (muse 89925 approved; recon sent 89908).
+     retry_policy_decision checks is_certificate_failure
+     first and returns None before the unreachable arm
+     stamps unreachable_started_ms / increments
+     unreachable_count, and before the general arm
+     increments general/timeouts. D19 pins cert spellings
+     through the drain, D26 cert precedence over an
+     unreachable code in the drain; a drain ends at the
+     refusal, so the state side effects are invisible
+     there. Legs call retry_policy_decision directly
+     with injected now_ms and jitter 1.0, as D30.
+     (D31-window-not-stamped) cert ENOTFOUND at t0 ->
+     None; plain ENOTFOUND at t0+3600000 -> Some
+     {2000, true} (window starts at the second failure,
+     count 0). Falsifier: stamping before the cert
+     check makes the second failure expire (None, the
+     D30 boundary).
+     (D31-general-not-spent) cert at t0 -> None;
+     provider failure -> Some {2000, true} (general
+     index 0); provider again -> Some {4000, true}.
+     Falsifier: cert spending general shifts both
+     delays.
+     (D31-count-not-spent) ENOTFOUND -> Some {2000,
+     true}; cert ENOTFOUND -> None; ENOTFOUND -> Some
+     {4000, true} (unreachable count 1, cert added
+     none). Falsifier: cert incrementing
+     unreachable_count gives 8000 on the third leg. *)
+  let decide_d31 state error =
+    match Session_runner.retry_policy_decision state error with
+    | Some d -> Some (d.Session_runner.delay_ms, d.Session_runner.retry)
+    | None -> None
+  in
+  let cert_d31 =
+    Session_runner.provider_error ~retryable:true
+      ~code:"ENOTFOUND"
+      {
+        Message.type_ = "network";
+        message = "self-signed certificate in chain";
+        status = None;
+        retryAfterMs = None;
+      }
+  in
+  let unreachable_d31 =
+    unreachable_error ~retryable:true "ENOTFOUND"
+  in
+  let now_d31 = ref 1_000_000 in
+  let state_d31 =
+    Session_runner.fresh_retry_state ~jitter:(fun () -> 1.0)
+      ~now_ms:(fun () -> !now_d31) ()
+  in
+  check "D31-window-not-stamped cert none"
+    (decide_d31 state_d31 cert_d31 = None);
+  now_d31 := 1_000_000 + 3_600_000;
+  check "D31-window-not-stamped plain starts window"
+    (decide_d31 state_d31 unreachable_d31 = Some (2000, true));
+  let state_d31 =
+    Session_runner.fresh_retry_state ~jitter:(fun () -> 1.0)
+      ~now_ms:(fun () -> !now_d31) ()
+  in
+  check "D31-general-not-spent cert none"
+    (decide_d31 state_d31 cert_d31 = None);
+  check "D31-general-not-spent provider index zero"
+    (decide_d31 state_d31 (failing_error "provider" "boom")
+     = Some (2000, true));
+  check "D31-general-not-spent provider index one"
+    (decide_d31 state_d31 (failing_error "provider" "boom")
+     = Some (4000, true));
+  let state_d31 =
+    Session_runner.fresh_retry_state ~jitter:(fun () -> 1.0)
+      ~now_ms:(fun () -> !now_d31) ()
+  in
+  check "D31-count-not-spent first gap"
+    (decide_d31 state_d31 unreachable_d31 = Some (2000, true));
+  check "D31-count-not-spent cert none"
+    (decide_d31 state_d31 cert_d31 = None);
+  check "D31-count-not-spent second gap"
+    (decide_d31 state_d31 unreachable_d31 = Some (4000, true));
+
   print_endline "test_serve_slice_a ok"
