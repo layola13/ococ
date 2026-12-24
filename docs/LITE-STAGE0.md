@@ -137,3 +137,52 @@ data dirty 压降 + heap 懒加载，逐项实测挤 3–4 MiB。每阶段提交
 - 行为抽查：`opencode acp` exit 1 + lite 明说；serve GET /
   404 + lite 明说、/openapi.json 生成版文档、
   POST /api/experimental/generate/text 回 lite.unavailable。
+
+## 10M 阶段 1：frame descriptor 哈希表缩容 + idle trim-only（2026-12-24 实测）
+
+基线 lite-split-10M `48f76124`（idle RSS 15.41MiB）。依据
+/tmp/lite10-profile.md 与 /tmp/lite10-memeng.md：runtime
+`init_frame_descriptors` 按 2×descriptor 数建表，159,562 个
+descriptor → 524,288 桶 = 4MiB anon 全常驻，load 仅 0.30，
+为 idle 最大单项。
+
+- 实现（lib/mem_stubs.c `ocaml_opencode_shrink_frame_descriptors`，
+  Gc_policy.configure 中 malloc_tune 之后调用——顺序不可换，
+  先 free 4MiB 会抬高 glibc 动态 mmap threshold）：同哈希
+  `(retaddr>>3)&mask` 线性探测重填到 load ≤0.65 的最小 2 的幂
+  （262,144 桶），逐条 lookup 自检通过才换
+  `caml_frame_descriptors`/`caml_frame_descriptors_mask` 并
+  free 旧表 + malloc_trim。新表用 calloc 而非 raw mmap：
+  Dynlink 后加载 frametable 时 runtime 重建此表并 free 旧指针，
+  必须是 malloc 指针（本项目不用 Dynlink、插件进程外，但不埋雷）；
+  malloc_tune 后 calloc 本就 mmap-backed。
+- 守卫（全失败静默 no-op 保留原表）：编译期仅 OCaml 4.14.1
+  精确版本 + Linux/macOS（Windows/其他版本 no-op）；链接期
+  runtime 全局 weak 引用，字节码/无符号链接解析为 NULL；
+  运行期表存在、桶数 pow2 且在合理界、每项对齐且 retaddr
+  非零、节省 ≥256KiB、calloc 成功、自检全过。主线程
+  Cli.run 前、runtime lock 内调用，无其他 OCaml 线程；
+  幂等。`OPENCODE_NO_FRAME_SHRINK=1` 可关（A/B）。
+- idle trim-only：idle_tick 中与 compact 解耦，每 10s 静默窗
+  malloc_trim + trim_file_data（不 trim text——tick 路径 1s 内
+  全 refault，实测只买 fault churn；收益在 clean data 页）。
+
+实测（nopile strip 25,207,080B，160×45 新 HOME 静置 15s，
+量 pane 主进程，三测）：
+
+- shrink 开：RSS 14,464/14,492/14,568 kB（~14.15MiB），
+  PSS 13,157–13,282 kB（~12.87MiB），Anon 6,368 kB。
+- 同二进制 `OPENCODE_NO_FRAME_SHRINK=1` A/B：RSS
+  15,576–15,644 kB，PSS 14,289–14,386 kB，Anon 8,428–8,436 kB。
+  即 anon 精确 -2,064kB（表 4→2MiB），RSS 表观 -~1.1MiB
+  （文件页方差吃掉一部分，与 memeng 副本实测一致）。
+- 相对阶段 2 基线 15,784kB：RSS -~1.3MiB。离 10MiB 还差
+  ~4.15MiB，后续靠砍模块/descriptor 与 text 工作集。
+
+验证：--version 2.6.6、--help 正常、fresh HOME models 出
+free 列表（catalog 外置加载正常）；test_lite_frame（新增，
+configure 后深递归 Gc.compact 栈扫描 + backtrace + 幂等 +
+idle trim 路径）、test_catalog_bundle、test_rss 全过；
+stabcheck ALL PASS；真实 TUI iceman hi 回合 settle、无崩溃，
+但回 free-limit 提示（今日免费额度已尽），非真推理——
+真推理待额度恢复复验，阶段 1（catalog 外置）同形状已验通。

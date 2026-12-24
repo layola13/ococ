@@ -167,3 +167,140 @@ CAMLprim value ocaml_opencode_trim_file_data(value unit) {
   return Val_long(0);
 #endif
 }
+
+/* Shrink the OCaml runtime's frame-descriptor hash table.
+ *
+ * init_frame_descriptors (OCaml 4.14 runtime) sizes the table at
+ * the smallest power of two >= 2x the descriptor count and zeroes
+ * every bucket, so the whole table stays resident for the life of
+ * the process: 159,562 descriptors -> 524,288 buckets = 4 MiB of
+ * anon RSS at load factor 0.30 (lite-split-10M idle profile,
+ * docs/LITE-STAGE0.md). The GC stack scanner and backtraces look
+ * descriptors up by return address with linear probing, so the
+ * same entries fit a table half the size at load ~0.61.
+ *
+ * This rebuilds the table at the smallest power of two keeping
+ * load <= 0.65, using the runtime's own hash ((retaddr >> 3) &
+ * mask, caml/stack.h Hash_retaddr), verifies every entry is
+ * findable in the new table, then swaps caml_frame_descriptors /
+ * caml_frame_descriptors_mask and frees the old table. Measured
+ * anon RSS -2.00 MiB on the lite build.
+ *
+ * Guards, all fail-silent (return 0, original table untouched):
+ * - compile time: only OCaml 4.14.1 exactly (the pinned runtime;
+ *   the table layout/hash are runtime internals) on Linux/macOS;
+ *   Windows and other versions are a no-op;
+ * - link time: the runtime globals are weak references, so a
+ *   bytecode/custom-runtime link without them resolves to NULL
+ *   instead of failing to link;
+ * - run time: table present, size a sane power of two, every
+ *   entry aligned with a nonzero retaddr, the smaller table
+ *   really is smaller by >= 256 KiB, calloc succeeds, and the
+ *   post-insert lookup verification passes.
+ *
+ * The new table comes from calloc, not a raw mmap: if Dynlink
+ * later registers more frametables the runtime rebuilds this
+ * table and frees the old pointer, which must stay a malloc
+ * pointer. (This app does not use Dynlink -- plugins are
+ * out-of-process -- but the table must not become a trap if that
+ * changes.) After malloc_tune's 64 KiB mmap threshold the calloc
+ * is mmap-backed anyway, and freeing the old table returns its
+ * pages to the OS; call this only after malloc_tune, or freeing
+ * 4 MiB raises glibc's dynamic mmap threshold and later heap
+ * chunks land in the brk arena.
+ *
+ * Called from Gc_policy.configure on the main thread before
+ * Cli.run, with the runtime lock held and no other OCaml thread
+ * started yet, so no stack scan can observe the swap. Idempotent:
+ * a second call finds the table already at load > 0.5 and the
+ * next size down would not fit, so it no-ops.
+ * Returns bytes saved. */
+#if (defined(__linux__) || defined(__APPLE__))
+#include <caml/version.h>
+#if OCAML_VERSION == 41401
+#define OCC_FRAME_SHRINK 1
+#endif
+#endif
+
+#ifdef OCC_FRAME_SHRINK
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Only the first field of frame_descr (caml/stack.h) is read. */
+typedef struct {
+  uintptr_t retaddr;
+} occ_frame_descr;
+
+extern occ_frame_descr **caml_frame_descriptors
+    __attribute__((weak));
+extern uintptr_t caml_frame_descriptors_mask __attribute__((weak));
+#endif
+
+CAMLprim value ocaml_opencode_shrink_frame_descriptors(value unit) {
+  (void)unit;
+#ifdef OCC_FRAME_SHRINK
+  if (&caml_frame_descriptors == NULL ||
+      &caml_frame_descriptors_mask == NULL)
+    return Val_long(0);
+  occ_frame_descr **old = caml_frame_descriptors;
+  uintptr_t old_mask = caml_frame_descriptors_mask;
+  if (old == NULL) return Val_long(0);
+  uintptr_t old_size = old_mask + 1;
+  /* power of two, sane bounds (mask+1 must not wrap) */
+  if (old_size < 4096 || old_size > ((uintptr_t)1 << 26) ||
+      (old_size & (old_size - 1)) != 0)
+    return Val_long(0);
+  uintptr_t count = 0;
+  for (uintptr_t i = 0; i < old_size; i++) {
+    occ_frame_descr *d = old[i];
+    if (d == NULL) continue;
+    if (((uintptr_t)d & (sizeof(void *) - 1)) != 0 || d->retaddr == 0)
+      return Val_long(0);
+    count++;
+  }
+  if (count == 0) return Val_long(0);
+  /* smallest power of two with load <= 0.65 */
+  uintptr_t new_size = 1024;
+  while (count * 20 > new_size * 13) new_size <<= 1;
+  if (new_size >= old_size) return Val_long(0);
+  uintptr_t saved = (old_size - new_size) * sizeof(void *);
+  if (saved < 256 * 1024) return Val_long(0);
+  occ_frame_descr **tab = calloc(new_size, sizeof(void *));
+  if (tab == NULL) return Val_long(0);
+  uintptr_t new_mask = new_size - 1;
+  for (uintptr_t i = 0; i < old_size; i++) {
+    occ_frame_descr *d = old[i];
+    if (d == NULL) continue;
+    uintptr_t h = (d->retaddr >> 3) & new_mask;
+    while (tab[h] != NULL) h = (h + 1) & new_mask;
+    tab[h] = d;
+  }
+  /* Verify with the runtime's lookup rule (probe from the hash
+     until the retaddr matches or an empty bucket ends the chain)
+     that every descriptor is still findable before swapping. */
+  for (uintptr_t i = 0; i < old_size; i++) {
+    occ_frame_descr *d = old[i];
+    if (d == NULL) continue;
+    uintptr_t h = (d->retaddr >> 3) & new_mask;
+    uintptr_t probes = 0;
+    while (tab[h] != NULL && tab[h]->retaddr != d->retaddr) {
+      h = (h + 1) & new_mask;
+      if (++probes > new_size) break;
+    }
+    if (tab[h] == NULL || tab[h]->retaddr != d->retaddr) {
+      free(tab);
+      return Val_long(0);
+    }
+  }
+  caml_frame_descriptors = tab;
+  caml_frame_descriptors_mask = new_mask;
+  free(old);
+#if defined(__GLIBC__)
+  malloc_trim(0);
+#endif
+  return Val_long((long)saved);
+#else
+  return Val_long(0);
+#endif
+}

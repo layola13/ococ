@@ -27,6 +27,16 @@ external malloc_trim : unit -> bool = "ocaml_opencode_malloc_trim"
 external trim_file_text : unit -> int = "ocaml_opencode_trim_file_text"
 external trim_file_data : unit -> int = "ocaml_opencode_trim_file_data"
 
+(* Rebuild the runtime frame-descriptor hash table at load ~0.61
+   instead of the runtime's 0.30 (4 MiB -> 2 MiB anon on the lite
+   build); guarded no-op off OCaml 4.14.1 / Linux / macOS, see
+   mem_stubs.c. Returns bytes saved. *)
+external shrink_frame_descriptors : unit -> int
+  = "ocaml_opencode_shrink_frame_descriptors"
+
+let frame_table_saved = ref 0
+let frame_table_saved_bytes () = !frame_table_saved
+
 let mem_total_kb = Platform.mem_total_kb
 
 let low_mem_threshold_kb = 1024 * 1024
@@ -122,6 +132,7 @@ let word_bytes = Sys.word_size / 8
 (* compaction bookkeeping, main (TUI) thread only *)
 let baseline_heap_words = ref 0
 let last_compact_at = ref 0.
+let last_trim_at = ref 0.
 let compactions = ref 0
 let requested = Atomic.make false
 
@@ -146,6 +157,12 @@ let configure () =
      1 arena in every tier: a second arena held freed
      chunks malloc_trim cannot return *)
   ignore (malloc_tune (64 * 1024) 1);
+  (* After malloc_tune, never before: freeing the old 4 MiB table
+     must not raise glibc's dynamic mmap threshold (see
+     mem_stubs.c). OPENCODE_NO_FRAME_SHRINK=1 opts out (A/B
+     measurement, runtime-internals paranoia). *)
+  if Sys.getenv_opt "OPENCODE_NO_FRAME_SHRINK" <> Some "1" then
+    frame_table_saved := shrink_frame_descriptors ();
   (* module initialisation faulted in ~18 MB of the binary's text
      (fault-around/readahead over 277 modules' init code); at 64
      and below hand the clean pages back right away. The trim
@@ -195,6 +212,7 @@ let compact_now () =
   ignore (trim_file_data ());
   baseline_heap_words := (Gc.quick_stat ()).Gc.heap_words;
   last_compact_at := Unix.gettimeofday ();
+  last_trim_at := !last_compact_at;
   incr compactions;
   Atomic.set requested false;
   trace_compact t0
@@ -235,14 +253,28 @@ let idle_tick ~idle_for =
   Atomic.set idle_reported_at reported;
   if idle_for >= idle_after () then begin
     let now = Unix.gettimeofday () in
-    if now -. !last_compact_at >= compact_every () then begin
-      let heap = (Gc.quick_stat ()).Gc.heap_words in
-      let base = !baseline_heap_words in
-      let slack = (slack_mb () * 1024 * 1024) / word_bytes in
-      let grown =
-        heap > base + (base / growth_div ()) + slack
-      in
-      if grown || Atomic.get requested then compact_now ()
+    let heap = (Gc.quick_stat ()).Gc.heap_words in
+    let base = !baseline_heap_words in
+    let slack = (slack_mb () * 1024 * 1024) / word_bytes in
+    let grown = heap > base + (base / growth_div ()) + slack in
+    if
+      now -. !last_compact_at >= compact_every ()
+      && (grown || Atomic.get requested)
+    then compact_now ()
+    else if now -. !last_trim_at >= 10. then begin
+      (* Trim-only between compactions: background startup work
+         (discovery/MCP/update polls) faults clean .data pages
+         back in after the idle compaction (~+1.5 MiB by t=15 s
+         measured); hand the clean ones back every 10 s of idle
+         without a stop-the-world compaction. Text is excluded:
+         the idle tick path refaults its whole working set
+         within a second, so trimming it only buys fault churn
+         (measured); the gain is in clean data pages. Runs on
+         the TUI thread with the runtime lock held, same as
+         compact_now's trims. *)
+      last_trim_at := now;
+      ignore (malloc_trim ());
+      ignore (trim_file_data ())
     end
   end
 
