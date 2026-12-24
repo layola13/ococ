@@ -2740,3 +2740,76 @@ segments plus v2wire (TH_SEGMENT) and
 concatenates in oracle order. Pty --script
 v2wire preset added. Mini Kit untouched; AJ2
 not executed; nothing added to 25027.
+
+Widewire wiring landed (TUI78, parent 33214637
+TUI77 v2wire, cumulative 520): segment
+widewire, tui_bin + tui_host orchestration only,
+no lib module re-ported, payload/root
+untouched. Delta: th_pw_pad left non-ASCII rows
+untruncated and unpadded (paint row width
+detached from cols), th_sel_text sliced cell
+coordinates as byte offsets (wide-character
+copy misaligned or cut in half), and multiclick
+counted one char cell per codepoint. ThPw gains
+a wide switch, default off so every prior entry
+stays frozen and prior oracle lines stay
+byte-identical; the bin entry and the widewire
+script turn it on. Wide on, paint rows pad and
+truncate by display width (th_cp_width subset
+sum via th_pad/th_truncate; a wide char
+straddling the right edge is dropped whole and
+the cell space-filled, disclosed), the cursor x
+is the display width of the edit prefix,
+selection_text and the reverse-video highlight
+slice by cells (lib tui_app.ml line_cells /
+highlight_selection_line: a wide grapheme
+counts 2 cells and a half-selected wide char is
+included whole), multiclick cell classes repeat
+per occupied cell so word/line spans are cell
+spans (lib line_cell_spans / word_span_at /
+line_span_at; non-ASCII class stays Word), and
+toast wrap/truncate/overlay prefix measure
+display width. Line mode never paints, selects,
+or copies, as before. Not wired, disclosed per
+item: grapheme cluster segmentation in full
+(per-codepoint th_cp_width sum approximation:
+combining marks count 0 for paint/toast and
+max(1,w) cell occupancy for selection/
+multiclick; ZWJ, keycap, VS16 and regional
+indicator sequences are not collapsed to width
+2 as lib grapheme_width does), transcript
+off-screen stitch + sidebar/tab clip,
+dialog/tab/scrollbar/transcript mouse targets
+beyond the toast box, edge autoscroll, host
+clipboard spawn (no spawn extern; OSC52 only),
+editor real-exec, system theme generation,
+save_setting write-back, dialog-theme-list,
+theme toggle/ac dispatch, oklch full migration
+and the full token set (subset only). Script
+injections disclosed per item: tdirs|/tfile|/
+tclear/tdisc plus reply|/ev|/cfg|/tui|/envc|/
+mux|/speed|/accel|/now|/show|/dismiss/
+activate/tick as v2wire (injected dirs/files;
+the bin reads the real fs). Caps/theme/paint/
+settle/mouse/selection/scroll/toast/manual/
+multiclick/themedisc/builtin/v2 semantics
+unchanged: caps scheme recorded only, theme
+cli.json semantics, focus-in/resize invalidate,
+sync/truecolor disclosure, mouse status facts,
+enter 1003h, selwire OSC52 copy, scrollwire
+speed/acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy + selection-key
+clear, multiclickwire word/line selection,
+themediscwire custom discovery, builtinwire 32
+builtin v1 themes, v2wire opencode-classic +
+custom v2 paint subset. Validation is native
+only: oracle double-run (byte mirror) + dump-sa
++ build-asm (SA_NO_INLINE=1, --fn-size-error
+5000) + as/ld segmented run 0 diff; run-file
+disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner
+executes the prior segments plus widewire
+(TH_SEGMENT) and concatenates in oracle order.
+Pty --script widewire preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to
+25027.

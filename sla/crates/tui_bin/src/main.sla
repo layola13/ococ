@@ -29,7 +29,9 @@
 // TUI75 themediscwire custom theme discovery +
 // paint token subset, TUI76 builtinwire 32
 // builtin v1 themes paint subset, TUI77 v2wire
-// opencode-classic + custom v2 paint subset).
+// opencode-classic + custom v2 paint subset,
+// TUI78 widewire display-width paint/selection/
+// multiclick).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -176,7 +178,24 @@ fn main() -> i64 {
     // oklch migration/full tokens,
     // dialog-theme-list, theme toggle/ac
     // dispatch unwired disclosed; line mode
-    // never paints the override.
+    // never paints the override. Widewire
+    // (TUI78): pw.wide = 1 below -- paint pad/
+    // truncate and cursor x by display width
+    // (th_cp_width subset sum; a wide char
+    // straddling the right edge is dropped whole
+    // and the cell space-filled), selection_text
+    // and highlight slice by cells (wide = 2
+    // cells, half-selected wide char included
+    // whole, lib line_cells/
+    // highlight_selection_line), multiclick
+    // word/line spans by occupied cells, toast
+    // wrap/trunc/prefix by display width.
+    // Grapheme cluster segmentation unwired
+    // disclosed (per-codepoint width sum;
+    // combining 0 for paint/toast, max(1,w)
+    // occupancy for selection/multiclick;
+    // ZWJ/keycap/VS16/regional not collapsed);
+    // line mode never paints.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -189,6 +208,7 @@ fn main() -> i64 {
     let toast: ThToast = th_toast_new(line_flag);
     let pw: ThPw = th_pw_new(face.cols, face.rows,
         cw.sync, cw.tc, tw.mode, line_flag);
+    pw.wide = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);

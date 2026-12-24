@@ -57251,6 +57251,7 @@ struct ThPw {
     td_active: i64,
     td_has: Vec<i64>,
     td_vals: Vec<i64>,
+    wide: i64,
     paints: i64,
     noops: i64,
     line_noops: i64,
@@ -57292,7 +57293,7 @@ fn th_pw_new(cols: i64, rows: i64, sync: i64, tc: i64,
         toast_active: 0, toast_col: 0,
         toast_lines: Vec::new(),
         td_active: 0, td_has: Vec::new(),
-        td_vals: Vec::new(),
+        td_vals: Vec::new(), wide: 0,
         paints: 0, noops: 0, line_noops: 0,
         invalidations: 0, writes: 0, write_bytes: 0,
         last_len: 0, last_hash: 0, last_kind: th_s("none"),
@@ -57343,6 +57344,77 @@ fn th_pw_caps() -> i64 {
     return out;
 }
 
+
+// ---------- widewire (TUI78) ----------
+// ThPw.wide defaults 0 (prior entries frozen); the
+// bin entry and th_wide_script turn it on. Wide on:
+// paint pad/truncate by display width (th_cp_width
+// subset sum via th_pad/th_truncate; a wide char
+// straddling the right edge is dropped whole and
+// the cell space-filled), cursor x by display
+// width of the edit prefix, selection_text and
+// highlight slice by cells (lib line_cells /
+// highlight_selection_line: wide = 2 cells, a
+// half-selected wide char is included whole),
+// multiclick cell classes repeat per occupied
+// cell (lib line_cell_spans word/line spans),
+// toast wrap/trunc/prefix by display width.
+// Grapheme cluster segmentation is not wired:
+// per-codepoint th_cp_width sum (combining 0 for
+// paint/toast, max(1,w) occupancy for selection/
+// multiclick; ZWJ/keycap/VS16/regional sequences
+// not collapsed), disclosed.
+fn th_wide_cp_w(cp: i64) -> i64 {
+    let w: i64 = th_cp_width(cp);
+    if w < 1 { return 1; };
+    return w;
+}
+
+fn th_pw_pad_w(wide: i64, text: Str,
+               cols: i64) -> Str {
+    if wide == 0 { return th_pw_pad(text, cols); };
+    return th_pad(cols, text);
+}
+
+// lib line_cells: cell-range slice of a plain line,
+// wide chars count 2, half-selected included whole.
+fn th_wide_line_cells(line: Str, lo: i64,
+                      hi: i64) -> Str {
+    let out: Str = th_s("");
+    let cell: i64 = 0;
+    let i: u64 = 0;
+    while i < line.len {
+        let lead: i64 = str_byte(line, i);
+        let size: u64 = 1;
+        if lead >= 240 { size = 4; }
+        else if lead >= 224 { size = 3; }
+        else if lead >= 192 { size = 2; };
+        if size > line.len - i {
+            size = line.len - i;
+        };
+        let w: i64 = th_wide_cp_w(
+            th_utf8_decode(line, i));
+        if cell + w > lo && cell < hi {
+            out = th_cat(out, str_sub(line, i, size));
+        };
+        cell = cell + w;
+        i = i + size;
+    }
+    return out;
+}
+
+fn th_wide_trace(td: &ThTd, t: &ThToast,
+                 sel: &ThSel, mw: &ThMw, tw: &ThTw,
+                 cw: &ThCw, pw: &ThPw, h: &ThHw,
+                 sw: &ThSw, loop: &ThLoop,
+                 idx: i64, label: Str) -> Str {
+    let out: Str = th_v2_trace(td, t, sel, mw, tw,
+        cw, pw, h, sw, loop, idx, label);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(pw.wide));
+    return out;
+}
+
 fn th_pw_pad(text: Str, cols: i64) -> Str {
     let ascii: bool = true;
     let i: u64 = 0;
@@ -57379,7 +57451,8 @@ fn th_pw_token(pw: &ThPw, id: i64) -> ThColor {
 
 fn th_pw_row(pw: &ThPw, text: Str, token: i64,
              flags: i64) -> Str {
-    let padded: Str = th_pw_pad(text, pw.cols);
+    let padded: Str = th_pw_pad_w(pw.wide, text,
+        pw.cols);
     if token < 0 { return padded; };
     return th_style(true, true,
         th_pw_token(pw, token), false,
@@ -57396,7 +57469,8 @@ fn th_pw_rows(pw: &ThPw, h: &ThHw, sw: &ThSw,
     let rows: Vec<Str> = Vec::new();
     let y: i64 = 0;
     while y < pw.rows_n {
-        th_push_str(&rows, th_pw_pad(th_s(""), pw.cols));
+        th_push_str(&rows, th_pw_pad_w(pw.wide,
+            th_s(""), pw.cols));
         y = y + 1;
     }
     let header: Str = th_s("opencode");
@@ -57467,8 +57541,9 @@ fn th_pw_rows(pw: &ThPw, h: &ThHw, sw: &ThSw,
                 if sy == pw.sel_y2 {
                     hi = pw.sel_x2 + 1;
                 };
-                rows[sy as usize] = th_sel_highlight_row(
-                    rows[sy as usize], lo, hi);
+                rows[sy as usize] =
+                    th_sel_highlight_row(pw.wide,
+                        rows[sy as usize], lo, hi);
             };
             sy = sy + 1;
         }
@@ -57482,7 +57557,8 @@ fn th_pw_rows(pw: &ThPw, h: &ThHw, sw: &ThSw,
             let ty: i64 = 1 + ti as i64;
             if ty >= 0 && ty < pw.rows_n {
                 let spliced: Str = th_toast_prefix(
-                    rows[ty as usize], pw.toast_col);
+                    pw.wide, rows[ty as usize],
+                    pw.toast_col);
                 spliced = th_cat(spliced,
                     pw.toast_lines[ti]);
                 spliced = th_cat(spliced, th_s("  "));
@@ -57532,6 +57608,15 @@ fn th_pw_paint(pw: &ThPw, h: &ThHw, sw: &ThSw,
     };
     let rows: Vec<Str> = th_pw_rows(pw, h, sw, loop);
     let cx: i64 = 2 + h.ke.edit.cursor;
+    if pw.wide != 0 {
+        let upto: i64 = h.ke.edit.cursor;
+        if upto < 0 { upto = 0; };
+        if upto > h.ke.edit.text.len as i64 {
+            upto = h.ke.edit.text.len as i64;
+        };
+        cx = 2 + th_text_width(str_sub(
+            h.ke.edit.text, 0, upto as u64));
+    };
     if cx < 0 { cx = 0; };
     if cx > pw.cols - 1 { cx = pw.cols - 1; };
     let cy: i64 = pw.rows_n - 1;
@@ -59720,8 +59805,8 @@ fn th_sel_apply_pw(sel: &ThSel, pw: &ThPw) {
 // (lib highlight_selection_line): CSI sequences pass
 // through (7m re-emitted after while on), plain chars
 // are cells (wide graphemes count 1 here, disclosed).
-fn th_sel_highlight_row(row: Str, lo: i64,
-                        hi: i64) -> Str {
+fn th_sel_highlight_row(wide: i64, row: Str,
+                        lo: i64, hi: i64) -> Str {
     let out: Str = th_s("");
     let cell: i64 = 0;
     let on: i64 = 0;
@@ -59748,8 +59833,15 @@ fn th_sel_highlight_row(row: Str, lo: i64,
             else if lead >= 224 { size = 3; }
             else if lead >= 192 { size = 2; };
             if size > row.len - i { size = row.len - i; };
+            let cw2: i64 = 1;
+            if wide != 0 {
+                cw2 = th_wide_cp_w(
+                    th_utf8_decode(row, i));
+            };
             let sel_cell: i64 = 0;
-            if cell >= lo && cell < hi { sel_cell = 1; };
+            if cell + cw2 > lo && cell < hi {
+                sel_cell = 1;
+            };
             if sel_cell != 0 && on == 0 {
                 out = th_cat(out, th_esc("[7m"));
                 on = 1;
@@ -59759,7 +59851,7 @@ fn th_sel_highlight_row(row: Str, lo: i64,
                 on = 0;
             };
             out = th_cat(out, str_sub(row, i, size));
-            cell = cell + 1;
+            cell = cell + cw2;
             i = i + size;
         };
     }
@@ -59826,15 +59918,24 @@ fn th_sel_text(pw: &ThPw, h: &ThHw, sw: &ThSw,
                 rows[y as usize]);
             let lo: i64 = 0;
             if y == y1 { lo = x1; };
-            let hi: i64 = line.len as i64;
-            if y == y2 { hi = x2 + 1; };
-            if lo < 0 { lo = 0; };
-            if hi > line.len as i64 {
-                hi = line.len as i64;
+            if pw.wide != 0 {
+                let hi2: i64 = 1000000;
+                if y == y2 { hi2 = x2 + 1; };
+                if lo < 0 { lo = 0; };
+                th_push_str(&parts, th_sel_rtrim(
+                    th_wide_line_cells(line, lo, hi2)));
+            } else {
+                let hi: i64 = line.len as i64;
+                if y == y2 { hi = x2 + 1; };
+                if lo < 0 { lo = 0; };
+                if hi > line.len as i64 {
+                    hi = line.len as i64;
+                };
+                if hi < lo { hi = lo; };
+                th_push_str(&parts, th_sel_rtrim(
+                    str_sub(line, lo as u64,
+                        (hi - lo) as u64)));
             };
-            if hi < lo { hi = lo; };
-            th_push_str(&parts, th_sel_rtrim(str_sub(
-                line, lo as u64, (hi - lo) as u64)));
         };
         y = y + 1;
     }
@@ -60831,7 +60932,8 @@ fn th_toast_tick(t: &ThToast) -> i64 {
 }
 
 // Char-cell helpers (wide graphemes count 1).
-fn th_toast_char_w(s: Str) -> i64 {
+fn th_toast_char_w(wide: i64, s: Str) -> i64 {
+    if wide != 0 { return th_text_width(s); };
     let n: i64 = 0;
     let i: u64 = 0;
     while i < s.len {
@@ -60847,7 +60949,8 @@ fn th_toast_char_w(s: Str) -> i64 {
     return n;
 }
 
-fn th_toast_trunc(s: Str, width: i64) -> Str {
+fn th_toast_trunc(wide: i64, s: Str,
+                  width: i64) -> Str {
     if width <= 0 { return th_s(""); };
     let n: i64 = 0;
     let i: u64 = 0;
@@ -60858,7 +60961,12 @@ fn th_toast_trunc(s: Str, width: i64) -> Str {
         else if lead >= 224 { size = 3; }
         else if lead >= 192 { size = 2; };
         if size > s.len - i { size = s.len - i; };
-        n = n + 1;
+        let w: i64 = 1;
+        if wide != 0 {
+            w = th_cp_width(th_utf8_decode(s, i));
+            if n + w > width { break; };
+        };
+        n = n + w;
         i = i + size;
     }
     return str_sub(s, 0, i);
@@ -60877,7 +60985,8 @@ fn th_toast_spaces(n: i64) -> Str {
 // lib wrap_words (char widths): split paragraphs on
 // newline, words on space (empties dropped), long
 // word truncated to width, greedy fill.
-fn th_toast_wrap(text: Str, width: i64) -> Vec<Str> {
+fn th_toast_wrap(wide: i64, text: Str,
+                 width: i64) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     if width <= 0 {
         th_push_str(&out, text);
@@ -60899,13 +61008,14 @@ fn th_toast_wrap(text: Str, width: i64) -> Vec<Str> {
             let word: Str = words[wi];
             if word.len > 0 {
                 any = 1;
-                if th_toast_char_w(word) > width {
-                    word = th_toast_trunc(word, width);
+                if th_toast_char_w(wide, word) > width {
+                    word = th_toast_trunc(wide, word,
+                        width);
                 };
                 if cur.len == 0 {
                     cur = word;
-                } else if th_toast_char_w(cur) + 1
-                        + th_toast_char_w(word)
+                } else if th_toast_char_w(wide, cur) + 1
+                        + th_toast_char_w(wide, word)
                         <= width {
                     cur = th_cat(th_cat(cur, th_s(" ")),
                         word);
@@ -60943,8 +61053,10 @@ fn th_toast_row(t: &ThToast, pw: &ThPw, inner: i64,
         th_pw_token(pw,
             th_toast_variant_token(t.variant)),
         true, bg, 0, th_s("┃"));
-    let visible: Str = th_toast_trunc(text, inner);
-    let fill: i64 = inner - th_toast_char_w(visible);
+    let visible: Str = th_toast_trunc(pw.wide,
+        text, inner);
+    let fill: i64 = inner
+        - th_toast_char_w(pw.wide, visible);
     if fill < 0 { fill = 0; };
     let out: Str = border;
     out = th_cat(out, th_style(true, false,
@@ -60978,22 +61090,24 @@ fn th_toast_lines(t: &ThToast, pw: &ThPw)
     if t.has_action != 0 {
         aff = th_cat(th_s("› "), t.action);
     };
-    let aff_w: i64 = th_toast_char_w(aff);
+    let aff_w: i64 = th_toast_char_w(pw.wide, aff);
     th_push_str(&out, th_toast_row(t, pw, inner,
         th_s(""), 0, 0));
     if t.has_title != 0 {
         let gap: i64 = inner
-            - th_toast_char_w(t.title) - aff_w - 2;
+            - th_toast_char_w(pw.wide, t.title)
+            - aff_w - 2;
         if gap < 1 { gap = 1; };
-        let title_line: Str = th_toast_trunc(t.title,
-            inner - aff_w - 2);
+        let title_line: Str = th_toast_trunc(pw.wide,
+            t.title, inner - aff_w - 2);
         title_line = th_cat(title_line,
             th_toast_spaces(gap));
         title_line = th_cat(title_line, th_s("  "));
         title_line = th_cat(title_line, aff);
         th_push_str(&out, th_toast_row(t, pw, inner,
             title_line, 0, 1));
-        let body: Vec<Str> = th_toast_wrap(t.msg, inner);
+        let body: Vec<Str> = th_toast_wrap(pw.wide,
+            t.msg, inner);
         let i: u64 = 0;
         while i < len(body) {
             th_push_str(&out, th_toast_row(t, pw,
@@ -61003,13 +61117,14 @@ fn th_toast_lines(t: &ThToast, pw: &ThPw)
     } else {
         let text_w: i64 = inner - aff_w - 2;
         if text_w < 1 { text_w = 1; };
-        let body: Vec<Str> = th_toast_wrap(t.msg,
-            text_w);
+        let body: Vec<Str> = th_toast_wrap(pw.wide,
+            t.msg, text_w);
         let i: u64 = 0;
         while i < len(body) {
             if i == 0 {
                 let gap: i64 = inner
-                    - th_toast_char_w(body[i]) - aff_w;
+                    - th_toast_char_w(pw.wide, body[i])
+                    - aff_w;
                 if gap < 2 { gap = 2; };
                 let first: Str = th_cat(body[i],
                     th_toast_spaces(gap));
@@ -61060,10 +61175,12 @@ fn th_toast_apply_pw(t: &ThToast, pw: &ThPw) {
 
 // Plain prefix of a frame row up to col chars
 // (lib overlay_toast splice), padded to col.
-fn th_toast_prefix(row: Str, col: i64) -> Str {
+fn th_toast_prefix(wide: i64, row: Str,
+                   col: i64) -> Str {
     let plain: Str = th_sel_plain_row(row);
-    let out: Str = th_toast_trunc(plain, col);
-    let fill: i64 = col - th_toast_char_w(out);
+    let out: Str = th_toast_trunc(wide, plain, col);
+    let fill: i64 = col
+        - th_toast_char_w(wide, out);
     if fill > 0 {
         out = th_cat(out, th_toast_spaces(fill));
     };
@@ -62093,7 +62210,16 @@ fn th_multi_row_classes(pw: &ThPw, h: &ThHw,
                 || lead == 95 {
             cls = 1;
         };
-        th_push_i64(&out, cls);
+        let reps: i64 = 1;
+        if pw.wide != 0 {
+            reps = th_wide_cp_w(
+                th_utf8_decode(plain, i));
+        };
+        let ri: i64 = 0;
+        while ri < reps {
+            th_push_i64(&out, cls);
+            ri = ri + 1;
+        }
         i = i + size;
     }
     return out;
@@ -65268,6 +65394,372 @@ fn th_v2_script(spec: Str) -> Str {
             th_pw_paint(&pw, &h, &sw, &loop);
         };
         th_push_str(&trace, th_v2_trace(&td, &toast, &sel, &mw, &tw,
+            &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
+            label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+// Script ops as th_v2_script
+// (widewire TUI78): pw.wide = 1;
+// trace78 appends pw.wide.
+fn th_wide_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 48;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(48, 6, cw.sync, cw.tc, 1, 0);
+    pw.wide = 1;
+    let dec: ThDecoder = th_decoder_new();
+    let tw: ThTw = th_tw_new();
+    let mw: ThMw = th_mw_new(0);
+    let sel: ThSel = th_sel_new(0, 0, 0, 0);
+    let toast: ThToast = th_toast_new(0);
+    let td: ThTd = th_td_new();
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    let envc_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_wide_trace(&td, &toast, &sel, &mw, &tw,
+        &cw, &pw, &h, &sw, &loop, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_multi_event(&toast, &sel,
+                    &mw, &cw, &pw, &sw, &h, &loop,
+                    &session, &dec, event, 0);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3),
+                    th_s("ev|")) {
+            label = th_multi_event(&toast, &sel, &mw,
+                &cw, &pw, &sw, &h, &loop, &session,
+                &dec, str_sub(raw, 3, raw.len - 3), 0);
+            th_tw_note_scheme(&tw, cw.scheme);
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tui|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                tui_has = 0;
+                tui_text = th_s("");
+            } else {
+                tui_has = 1;
+                tui_text = text;
+            };
+            label = th_s("tui");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("envc|")) {
+            let text: Str = str_sub(raw, 5, raw.len - 5);
+            if th_eq(text, th_s("-")) {
+                envc_text = th_s("");
+            } else {
+                envc_text = text;
+            };
+            label = th_s("envc");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("tdirs|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 6, raw.len - 6), 44);
+            td.config = th_dl_f(&f, 0);
+            if th_eq(td.config, th_s("-")) {
+                td.config = th_s("");
+            };
+            td.cwd = th_dl_f(&f, 1);
+            if th_eq(td.cwd, th_s("-")) {
+                td.cwd = th_s("");
+            };
+            label = th_s("tdirs");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("tfile|")) {
+            let rest: Str = str_sub(raw, 6,
+                raw.len - 6);
+            let c1: i64 = 0 - 1;
+            let c2: i64 = 0 - 1;
+            let c3: i64 = 0 - 1;
+            let ci: i64 = 0;
+            while ci < rest.len as i64 {
+                if str_byte(rest, ci as u64) == 44 {
+                    if c1 < 0 { c1 = ci; }
+                    else if c2 < 0 { c2 = ci; }
+                    else if c3 < 0 { c3 = ci; };
+                };
+                ci = ci + 1;
+            }
+            if c3 >= 0 {
+                th_push_str(&td.inj_dir,
+                    str_sub(rest, 0, c1 as u64));
+                th_push_str(&td.inj_name, str_sub(rest,
+                    (c1 + 1) as u64,
+                    (c2 - c1 - 1) as u64));
+                let kind: Str = str_sub(rest,
+                    (c2 + 1) as u64,
+                    (c3 - c2 - 1) as u64);
+                let kv: i64 = 0;
+                if th_eq(kind, th_s("d")) { kv = 1; };
+                if th_eq(kind, th_s("x")) { kv = 2; };
+                th_push_i64(&td.inj_kind, kv);
+                th_push_str(&td.inj_text, str_sub(rest,
+                    (c3 + 1) as u64,
+                    rest.len - (c3 + 1) as u64));
+            };
+            label = th_s("tfile");
+        } else if th_eq(raw, th_s("tclear")) {
+            td.inj_dir = Vec::new();
+            td.inj_name = Vec::new();
+            td.inj_kind = Vec::new();
+            td.inj_text = Vec::new();
+            label = th_s("tclear");
+        } else if th_eq(raw, th_s("tdisc")) {
+            th_td_discover(&td);
+            th_v2_apply(&td, &tw, &pw);
+            th_toast_apply_pw(&toast, &pw);
+            if td.state == 1 {
+                label = th_s("v2-applied");
+            } else if td.state == 2 {
+                label = th_s("v2-fallback");
+            } else if td.state == 4 {
+                label = th_s("v2-v2");
+            } else if td.state == 6 {
+                label = th_s("v2-error");
+            } else if td.state == 5 {
+                label = th_s("v2-invalid");
+            } else {
+                label = th_s("v2-notfound");
+            };
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text,
+                tui_has, tui_text, envc_text);
+            sel.manual = tw.copy_manual;
+            mw.speed_milli = tw.scroll_speed_milli;
+            mw.accel = tw.scroll_accel;
+            let tw_changed: i64 =
+                th_tw_apply_pw(&tw, &pw);
+            th_td_discover(&td);
+            let td_changed: i64 =
+                th_v2_apply(&td, &tw, &pw);
+            th_toast_apply_pw(&toast, &pw);
+            if tw_changed != 0 || td_changed != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("mux|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 4, raw.len - 4), 44);
+            sel.tmux = th_dl_int(th_dl_f(&f, 0));
+            sel.sty = th_dl_int(th_dl_f(&f, 1));
+            label = th_s("mux");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("speed|")) {
+            mw.speed_milli = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("speed");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("accel|")) {
+            mw.accel = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("accel");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("now|")) {
+            mw.now_ms = th_dl_int(
+                str_sub(raw, 4, raw.len - 4));
+            toast.now_ms = mw.now_ms;
+            label = th_s("now");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("show|")) {
+            th_toast_tick(&toast);
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 5, raw.len - 5), 44);
+            let msg: Str = th_s("");
+            let fi: i64 = 6;
+            while fi < len(f) as i64 {
+                if fi > 6 {
+                    msg = th_cat(msg, th_s(","));
+                };
+                msg = th_cat(msg, th_dl_f(&f, fi));
+                fi = fi + 1;
+            }
+            let rc: i64 = th_toast_show(&toast,
+                th_dl_int(th_dl_f(&f, 2)),
+                th_dl_f(&f, 3), msg,
+                th_dl_int(th_dl_f(&f, 0)),
+                th_dl_int(th_dl_f(&f, 1)),
+                th_dl_int(th_dl_f(&f, 4)),
+                th_dl_f(&f, 5));
+            th_toast_apply_pw(&toast, &pw);
+            if rc == 1 {
+                label = th_s("toast-coalesce");
+            } else if rc == 2 {
+                label = th_s("toast-queue");
+            } else {
+                label = th_s("toast-show");
+            };
+        } else if th_eq(raw, th_s("dismiss")) {
+            th_toast_dismiss(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-dismiss");
+        } else if th_eq(raw, th_s("activate")) {
+            th_toast_activate(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-activate-op");
+        } else if th_eq(raw, th_s("tick")) {
+            if th_toast_tick(&toast) != 0 {
+                label = th_s("toast-expire");
+            } else {
+                label = th_s("toast-tick");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            th_toast_tick(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            mw.line = 1;
+            sel.line = 1;
+            toast.line = 1;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            mw.line = 0;
+            sel.line = 0;
+            toast.line = 0;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_wide_trace(&td, &toast, &sel, &mw, &tw,
             &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
             label));
         oi = oi + 1;
