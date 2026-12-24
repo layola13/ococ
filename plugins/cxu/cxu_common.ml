@@ -3769,6 +3769,92 @@ let test_group provider group model_opt =
                       (String.sub content 0
                          (min 120 (String.length content)))))
 
+(* RELAY_PROVIDER_TEMPLATES verbatim (SettingsDrawer.tsx
+   2073-2420): id, label, kind, apiFormat, baseUrl,
+   nativeModels, catalogUrl, image(generations, edits,
+   defaultModel, protocols, defaultProtocol) *)
+let relay_provider_templates =
+  [
+    ("openai", "OpenAI", "responsesRelay", "responsesRelay", "https://api.openai.com/v1", "gpt-5.6-sol,gpt-5.5", "", Some (false, false, "gpt-image-2", ["openaiImages"; "openaiImageEdits"], "openaiImages"));
+    ("custom", "Custom", "responsesRelay", "responsesRelay", "", "", "", None);
+    ("deepseek", "DeepSeek", "openai", "openai", "https://api.deepseek.com/v1", "deepseek-chat,deepseek-reasoner", "", None);
+    ("deepkey", "DeepKey", "responsesRelay", "responsesRelay", "https://deepkey.top/v1", "gpt-5.6-sol,gpt-5.5,gpt-image-2-1k,gpt-image-2-2k,gpt-image-2-4k,gpt-image-2-async,gpt-image-2-2K-async,gpt-image-2-4K-async,gemini-3-pro-image-preview,gemini-3.1-flash-image-preview,nano_banana_2,nano_banana_2-2K,nano_banana_2-4K,nano_banana_pro-1K,nano_banana_pro-2K,nano_banana_pro-4K", "https://deepkey.top/api/pricing", Some (false, false, "gpt-image-2-1k", ["openaiImages"; "openaiImageEdits"; "geminiChatCompletions"; "geminiGenerateContent"; "deepkeyAsyncVideos"], "openaiImages"));
+    ("linuxdo", "Linux DO", "responsesRelay", "responsesRelay", "https://hub.linux.do/v1", "", "", None);
+    ("gemini", "Gemini", "responsesRelay", "responsesRelay", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-pro,gemini-2.5-flash", "", None);
+    ("anthropic", "Anthropic", "responsesRelay", "responsesRelay", "https://api.anthropic.com/v1", "claude-opus-4-6,claude-sonnet-4-5", "", None);
+    ("moonshot", "Moonshot", "openai", "openai", "https://api.moonshot.cn/v1", "kimi-k2,kimi-latest", "", None);
+    ("zhipu", "Zhipu", "openai", "openai", "https://open.bigmodel.cn/api/paas/v4", "glm-4.5,glm-4.5-air,glm-4-plus", "", None);
+    ("minimax", "MiniMax", "openai", "openai", "https://api.minimax.chat/v1", "minimax-m1,abab6.5s-chat", "", None);
+    ("mistral", "Mistral", "openai", "openai", "https://api.mistral.ai/v1", "mistral-large-latest,codestral-latest,ministral-8b-latest", "", None);
+    ("nvidia", "NVIDIA", "openai", "openai", "https://integrate.api.nvidia.com/v1", "meta/llama-3.1-405b-instruct,nvidia/llama-3.1-nemotron-70b-instruct", "", None);
+    ("groq", "Groq", "openai", "openai", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile,moonshotai/kimi-k2-instruct", "", None);
+    ("openrouter", "OpenRouter", "openai", "openai", "https://openrouter.ai/api/v1", "openai/gpt-5,anthropic/claude-sonnet-4.5,google/gemini-2.5-pro", "", None);
+    ("siliconflow", "SiliconFlow", "openai", "openai", "https://api.siliconflow.cn/v1", "deepseek-ai/DeepSeek-V3.2,Qwen/Qwen3-Coder-480B-A35B-Instruct", "", None);
+    ("xai", "xAI (Grok)", "openai", "openai", "https://api.x.ai/v1", "grok-4,grok-code-fast-1", "", None);
+    ("cohere", "Cohere", "openai", "openai", "https://api.cohere.com/compatibility/v1", "command-a-03-2025,command-r-plus-08-2024", "", None);
+    ("together", "Together", "openai", "openai", "https://api.together.xyz/v1", "meta-llama/Llama-3.3-70B-Instruct-Turbo,Qwen/Qwen3-Coder-480B-A35B-Instruct-FP8", "", None);
+    ("fireworks", "Fireworks", "openai", "openai", "https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/llama-v3p1-405b-instruct,accounts/fireworks/models/qwen3-coder-480b-a35b-instruct", "", None);
+    ("cerebras", "Cerebras", "openai", "openai", "https://api.cerebras.ai/v1", "llama3.1-8b,llama-4-scout-17b-16e-instruct", "", None);
+    ("github-models", "GitHub Models", "openai", "openai", "https://models.github.ai/inference/v1", "openai/gpt-4.1,meta/llama-4-scout-17b-16e-instruct", "", None);
+    ("huggingface", "Hugging Face", "openai", "openai", "https://router.huggingface.co/v1", "Qwen/Qwen3-Coder-480B-A35B-Instruct,meta-llama/Llama-3.3-70B-Instruct", "", None);
+    ("modelscope", "ModelScope", "openai", "openai", "https://api-inference.modelscope.cn/v1", "Qwen/Qwen3-Coder-480B-A35B-Instruct,deepseek-ai/DeepSeek-V3.2", "", None);
+    ("ppio", "PPIO", "openai", "openai", "https://api.ppinfra.com/v3/openai/v1", "deepseek/deepseek-v3.1,qwen/qwen3-coder", "", None);
+    ("aihubmix", "AiHubMix", "openai", "openai", "https://aihubmix.com/v1", "gpt-4o,claude-sonnet-4-5,gemini-2.5-pro", "", None);
+    ("dmxapi", "DMXAPI", "openai", "openai", "https://www.dmxapi.cn/v1", "gpt-4o,claude-sonnet-4-5,gemini-2.5-pro", "", None);
+    ("302ai", "302.AI", "openai", "openai", "https://api.302.ai/v1", "gpt-4o,claude-sonnet-4-5,gemini-2.5-pro", "", None);
+    ("baichuan", "Baichuan", "openai", "openai", "https://api.baichuan-ai.com/v1", "Baichuan4-Turbo,Baichuan4-Air", "", None);
+    ("stepfun", "StepFun", "openai", "openai", "https://api.stepfun.com/v1", "step-2-mini,step-2-16k,step-1-8k", "", None);
+    ("dashscope", "DashScope", "openai", "openai", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3-coder-plus,qwen-plus,qwen-max", "", None);
+    ("perplexity", "Perplexity", "openai", "openai", "https://api.perplexity.ai/v1", "sonar-pro,sonar-reasoning-pro", "", None);
+    ("yi", "LingYiWanWu", "openai", "openai", "https://api.lingyiwanwu.com/v1", "yi-large,yi-lightning", "", None);
+    ("infini", "Infini", "openai", "openai", "https://cloud.infini-ai.com/maas/v1", "deepseek-v3.1,qwen3-coder", "", None);
+    ("ollama", "Ollama", "ollama", "ollama", "http://localhost:11434/v1", "llama3.3,qwen3-coder", "", None);
+    ("lmstudio", "LM Studio", "lmstudio", "lmstudio", "http://localhost:1234/v1", "local-model", "", None);
+    ("agy-launch", "Antigravity (agy-launch)", "openai", "openai", "http://127.0.0.1:0", "gemini-4-neon,gemini-4-hydrogen,gemini-4-carbon,gemini-4-argon", "https://github.com/your-repo/agy-launch", None);
+  ]
+
+(* templateDefaultStationType / templateDefaultResponseProtocol *)
+let template_station_type id =
+  if List.mem id [ "deepkey"; "linuxdo"; "custom" ] then
+    "third_party"
+  else "official"
+
+let template_protocol kind =
+  if kind = "openai" then "openai" else "openai-response"
+
+let template_json (id, label, kind, api_format, base_url,
+                   native_models, catalog_url, image) =
+  Json.Object
+    ([
+       ("id", Json.String id);
+       ("label", Json.String label);
+       ("kind", Json.String kind);
+       ("apiFormat", Json.String api_format);
+       ("baseUrl", Json.String base_url);
+       ("nativeModels", Json.String native_models);
+       ("stationType", Json.String (template_station_type id));
+       ("protocol", Json.String (template_protocol kind));
+     ]
+    @ (if catalog_url = "" then []
+       else [ ("catalogUrl", Json.String catalog_url) ])
+    @
+    match image with
+    | None -> []
+    | Some (generations, edits, default_model, protocols,
+            default_protocol) ->
+        [
+          ( "image",
+            Json.Object
+              [
+                ("generations", Json.Bool generations);
+                ("edits", Json.Bool edits);
+                ("defaultModel", Json.String default_model);
+                ("protocols", strings_json protocols);
+                ( "defaultProtocol",
+                  Json.String default_protocol );
+              ] );
+        ])
+
 let exec_args name args =
   try
     let store = load_store () in
@@ -4888,6 +4974,36 @@ let exec_args name args =
                        (provider_id provider) (group_id group)
                        message)
                targets)
+    | "cxu-templates", rest -> (
+        match rest with
+        | [ "json" ] ->
+            Ok
+              [
+                Json.to_string
+                  (Json.Array
+                     (List.map template_json
+                        relay_provider_templates));
+              ]
+        | [ id ] -> (
+            match
+              List.find_opt
+                (fun (tid, _, _, _, _, _, _, _) -> tid = id)
+                relay_provider_templates
+            with
+            | Some template ->
+                Ok [ Json.to_string_pretty (template_json template) ]
+            | None -> Error ("no such template: " ^ id))
+        | [] ->
+            Ok
+              (List.map
+                 (fun (id, label, kind, _, base_url, native,
+                       catalog_url, _) ->
+                   Printf.sprintf "%s\t%s\t%s\t%s\t%s\t%s\t%s"
+                     id label kind base_url
+                     (template_station_type id) catalog_url
+                     native)
+                 relay_provider_templates)
+        | _ -> Error "usage: cxu-templates [json|<id>]")
     | "cxu-console", rest -> Cxu_console.exec rest
     | "cxu-stats", rest ->
         let limit =
@@ -5088,5 +5204,6 @@ let command_names =
     ("cxu-blacklist", "Command blacklist check/rules for a group");
     ("cxu-console", "System monitor CPU/GPU/APP/RAM/Disk/FPS");
     ("cxu-test", "Test provider/group with a real pong request");
+    ("cxu-templates", "List 36 relay provider templates");
     ("cxu-help", "cxu command help");
   ]
