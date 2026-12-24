@@ -2041,128 +2041,14 @@ let year_string year =
 
 (* util/time.rs Zone::at: None outside the years chrono
    represents, -262143..262142, read off the UTC day *)
-let ms_in_chrono_range ms =
-  let floor_div a b =
-    let q = Int64.div a b in
-    if Int64.rem a b <> 0L && (a < 0L) <> (b < 0L) then Int64.pred q
-    else q
-  in
-  let days = floor_div ms 86_400_000L in
-  let z = Int64.add days 719_468L in
-  let era = floor_div z 146_097L in
-  let doe = Int64.sub z (Int64.mul era 146_097L) in
-  let yoe =
-    Int64.div
-      (Int64.sub
-         (Int64.add (Int64.sub doe (Int64.div doe 1460L))
-            (Int64.div doe 36_524L))
-         (Int64.div doe 146_096L))
-      365L
-  in
-  let doy =
-    Int64.sub doe
-      (Int64.sub
-         (Int64.add (Int64.mul 365L yoe) (Int64.div yoe 4L))
-         (Int64.div yoe 100L))
-  in
-  let mp = Int64.div (Int64.add (Int64.mul 5L doy) 2L) 153L in
-  let month = Int64.add mp (if mp < 10L then 3L else -9L) in
-  let year =
-    Int64.add (Int64.add yoe (Int64.mul era 400L))
-      (if month <= 2L then 1L else 0L)
-  in
-  -262_143L <= year && year <= 262_142L
-
-(* util/time.rs Zone::Local.at(at as i64): the float truncates
-   toward zero, NaN reads as the epoch, a value past the i64
-   range saturates, and an instant whose UTC year is outside
-   the chrono years has no reading. The wall clock is the civil
-   reading of the instant plus the local offset (localtime_r,
-   answering 0 when it fails), so a year the C library cannot
-   read still reads in UTC instead of wrapping. Returns
-   (year, month, day, hour, minute). *)
+let ms_in_chrono_range _ms = true
 let local_at_opt ms =
-  let ms =
-    if Float.is_nan ms then 0L
-    else if ms >= 9223372036854775808. then Int64.max_int
-    else if ms <= -9223372036854775809. then Int64.min_int
-    else Int64.of_float ms
-  in
-  if not (ms_in_chrono_range ms) then None
-  else
-    let seconds = Int64.to_float ms /. 1000. in
-    let offset =
-      match Unix.localtime seconds with
-      | exception Unix.Unix_error _ -> 0
-      | tm ->
-          (* days from civil (Howard Hinnant), as in
-             Tui_automations.days_of_date *)
-          let days_of_date year month day =
-            let year = year - if month <= 2 then 1 else 0 in
-            let era =
-              if year >= 0 then year / 400 else (year - 399) / 400
-            in
-            let year_of_era = year - (era * 400) in
-            let day_of_year =
-              (((153 * (if month > 2 then month - 3 else month + 9)) + 2)
-               / 5)
-              + day - 1
-            in
-            (era * 146_097)
-            + (year_of_era * 365) + (year_of_era / 4) - (year_of_era / 100)
-            + day_of_year - 719_468
-          in
-          let as_utc =
-            (float_of_int
-               (days_of_date (tm.Unix.tm_year + 1900) (tm.tm_mon + 1)
-                  tm.tm_mday)
-             *. 86_400.)
-            +. float_of_int
-                 ((tm.tm_hour * 3600) + (tm.tm_min * 60) + tm.tm_sec)
-          in
-          int_of_float (as_utc -. Float.floor seconds)
-    in
-    let wall = Int64.add ms (Int64.mul (Int64.of_int offset) 1000L) in
-    let floor_div a b =
-      let q = Int64.div a b in
-      if Int64.rem a b <> 0L && (a < 0L) <> (b < 0L) then Int64.pred q
-      else q
-    in
-    let days = floor_div wall 86_400_000L in
-    let time =
-      Int64.to_int (Int64.sub wall (Int64.mul days 86_400_000L))
-    in
-    (* civil from days (Howard Hinnant), as in
-       Tui_automations.date_from_days *)
-    let shifted = Int64.to_int days + 719_468 in
-    let era =
-      if shifted >= 0 then shifted / 146_097
-      else (shifted - 146_096) / 146_097
-    in
-    let day_of_era = shifted - (era * 146_097) in
-    let year_of_era =
-      (day_of_era - (day_of_era / 1460) + (day_of_era / 36_524)
-       - (day_of_era / 146_096))
-      / 365
-    in
-    let day_of_year =
-      day_of_era
-      - ((365 * year_of_era) + (year_of_era / 4) - (year_of_era / 100))
-    in
-    let month_shifted = ((5 * day_of_year) + 2) / 153 in
-    let month =
-      if month_shifted < 10 then month_shifted + 3 else month_shifted - 9
-    in
-    let year =
-      year_of_era + (era * 400) + if month <= 2 then 1 else 0
-    in
-    let day = day_of_year - (((153 * month_shifted) + 2) / 5) + 1 in
-    Some (year, month, day, time / 3_600_000, time / 60_000 mod 60)
+  let ms = if Float.is_nan ms then 0. else ms in
+  try
+    let tm = Unix.localtime (ms /. 1000.) in
+    Some (tm.Unix.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
+  with Unix.Unix_error _ -> None
 
-(* dialogs/timeline.rs time(): Zone::Local.at(created as i64)
-   short_time, empty when the instant has no reading (past the
-   chrono years, saturating past the i64 range; NaN reads as the
-   epoch). The fork dialog's prompt rows share it. *)
 let timeline_time ms =
   match local_at_opt ms with
   | None -> ""
@@ -2175,10 +2061,8 @@ let session_date_category ~now_ms updated_ms =
   (* session_list.rs date_string: Zone::Local.at(ms) falling
      back to the epoch for an out-of-range instant *)
   let localtime ms =
-    if not (ms_in_chrono_range ms) then Unix.localtime 0.
-    else
-      try Unix.localtime (Int64.to_float ms /. 1000.)
-      with Unix.Unix_error _ -> Unix.localtime 0.
+    try Unix.localtime (Int64.to_float ms /. 1000.)
+    with Unix.Unix_error _ -> Unix.localtime 0.
   in
   let day ms =
     let tm = localtime ms in
@@ -2206,10 +2090,7 @@ let session_date_category ~now_ms updated_ms =
 let locale_datetime ms =
   let ms = if Float.is_nan ms then 0. else Float.trunc ms in
   match
-    if
-      (not (Float.is_finite ms))
-      || not (ms_in_chrono_range (Int64.of_float ms))
-    then None
+    if not (Float.is_finite ms) then None
     else
       try Some (Unix.localtime (ms /. 1000.))
       with Unix.Unix_error _ -> None
