@@ -28547,64 +28547,6 @@ let pair_command args =
 
 (* --- machine execution (handlers/machine/*.ts) --- *)
 
-let machine_report_error ?name error =
-  prerr_endline (Machine.format_error ?name error);
-  1
-
-(* ensureMachineClient: --standalone and a disabled background
-   service are refused before resolving the server connection. *)
-let machine_client parsed =
-  if has_bool parsed "--standalone" then
-    Error
-      (Machine.plain_error
-         "--standalone starts a server for this command only; a machine needs one that keeps running.")
-  else
-    let paths = Platform.Paths.current () in
-    let server = value_of parsed "--server" in
-    let disabled =
-      match Service.read_config paths () with
-      | Ok config -> config.disabled = Some true
-      | Error _ -> false
-    in
-    if server = None && disabled then
-      Error
-        (Machine.plain_error
-           "Managing machines requires the background service; run `opencode service unset disabled` first.")
-    else if
-      (* The server gates every machine route on the machines
-         flag and answers ForbiddenError; resolve the same flag
-         locally (OPENCODE_FLAGS / experimental.machines) so a
-         disabled setup reports that immediately instead of
-         after a background-service start attempt. An explicit
-         --server still decides for itself. *)
-      server = None
-      &&
-      let _paths, _config, entries = load_config_only () in
-      not
-        (Server_seed.resolve_flags ~channel:app_channel entries
-         |> List.assoc_opt "machines"
-         |> Option.map (fun (state : Server_seed.flag_state) ->
-                state.enabled)
-         |> Option.value ~default:false)
-    then
-      Error
-        {
-          Machine.tag = "ForbiddenError";
-          message = "";
-          kind = None;
-          resource = None;
-          machine = None;
-        }
-    else
-      match
-        Service.resolve_connection paths ?server ~standalone:false ()
-      with
-      | Error message -> Error (Machine.plain_error message)
-      | Ok connection ->
-          Ok
-            (Machine.http_client
-               ~endpoint:(Service.connection_endpoint connection))
-
 (* Shared parse/validate for machine subcommands: help/version,
    unknown flags, --server/--url URL shapes, positional count. *)
 let machine_parse ~help ~command ~value_flags ~bool_flags ~max_positionals
@@ -28690,34 +28632,9 @@ let machine_add_command args =
       ~max_positionals:1 ~required:"name" args
   with
   | Error code -> code
-  | Ok parsed -> (
-      let name = List.hd parsed.positionals in
-      match machine_client parsed with
-      | Error error -> machine_report_error ~name error
-      | Ok client -> (
-          let urls =
-            match value_of parsed "--url" with
-            | Some url -> Ok [ url ]
-            | None -> Machine.info_urls client
-          in
-          match urls with
-          | Error error -> machine_report_error ~name error
-          | Ok urls -> (
-              let reach = Machine.machine_reach urls in
-              match
-                Machine.add client ~name ~reach
-                  ~replace:(has_bool parsed "--replace")
-              with
-              | Error error -> machine_report_error ~name error
-              | Ok invited ->
-                  print_string
-                    (Machine.format_add ~name:invited.name
-                       ~join:invited.join ~expires:invited.expires
-                       ~reach:(Option.value invited.reach ~default:reach)
-                       ~tty:(Unix.isatty Unix.stdout)
-                       ~now:
-                         (int_of_float (Unix.gettimeofday () *. 1000.0)));
-                  0)))
+  | Ok _parsed ->
+      prerr_endline (Lite_stub.unavailable "machines");
+      1
 
 let machine_list_command args =
   match
@@ -28725,15 +28642,9 @@ let machine_list_command args =
       ~value_flags:[] ~bool_flags:[] ~max_positionals:0 args
   with
   | Error code -> code
-  | Ok parsed -> (
-      match machine_client parsed with
-      | Error error -> machine_report_error error
-      | Ok client -> (
-          match Machine.list client with
-          | Error error -> machine_report_error error
-          | Ok machines ->
-              print_endline (Machine.format_list machines);
-              0))
+  | Ok _parsed ->
+      prerr_endline (Lite_stub.unavailable "machines");
+      1
 
 let machine_remove_command args =
   match
@@ -28742,16 +28653,9 @@ let machine_remove_command args =
       ~max_positionals:1 ~required:"name" args
   with
   | Error code -> code
-  | Ok parsed -> (
-      let name = List.hd parsed.positionals in
-      match machine_client parsed with
-      | Error error -> machine_report_error ~name error
-      | Ok client -> (
-          match Machine.remove client ~name with
-          | Error error -> machine_report_error ~name error
-          | Ok () ->
-              Printf.printf "Removed machine %s.\n" name;
-              0))
+  | Ok _parsed ->
+      prerr_endline (Lite_stub.unavailable "machines");
+      1
 
 let machine_update_command args =
   match
@@ -28761,44 +28665,9 @@ let machine_update_command args =
       ~bool_flags:[ "--all"; "--force"; "--wait" ] ~max_positionals:1 args
   with
   | Error code -> code
-  | Ok parsed -> (
-      let name =
-        match parsed.positionals with [] -> None | name :: _ -> Some name
-      in
-      (* ensureMachineClient refuses --standalone before the
-         name/--all validation (verified against the binary). *)
-      if has_bool parsed "--standalone" then
-        machine_report_error
-          (Machine.plain_error
-             "--standalone starts a server for this command only; a machine needs one that keeps running.")
-      else if name <> None && has_bool parsed "--all" then begin
-        prerr_endline "Pass a machine name or --all, not both.";
-        1
-      end
-      else if name = None && not (has_bool parsed "--all") then begin
-        prerr_endline
-          "Pass a machine name, or --all to update every online machine.";
-        1
-      end
-      else
-      match machine_client parsed with
-      | Error error -> machine_report_error ?name error
-      | Ok client -> (
-          let output =
-            {
-              Machine.stdout = print_endline;
-              stderr = prerr_endline;
-            }
-          in
-          match
-            Machine.run_update client ~name
-              ~all:(has_bool parsed "--all")
-              ~version:(value_of parsed "--to")
-              ~force:(has_bool parsed "--force")
-              ~wait:(has_bool parsed "--wait") ~output ()
-          with
-          | Error error -> machine_report_error ?name error
-          | Ok failed -> if failed then 1 else 0))
+  | Ok _parsed ->
+      prerr_endline (Lite_stub.unavailable "machines");
+      1
 
 let machine_command args =
   parent_dispatch ~help:machine_help ~command:"opencode machine"

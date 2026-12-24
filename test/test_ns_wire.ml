@@ -403,23 +403,23 @@ let () =
        (call "automation.delete" (obj [ ("id", str automation_id) ]))
     = "Deleted automation " ^ automation_id ^ ".");
 
-  (* machine list + transfer validation + unforward *)
-  let machines = output_of (call "machine.list" (obj [])) in
-  check "machine list"
+  (* lite: machine list/unforward unavailable, transfer
+     validation + local side retained *)
+  check "machine list lite"
     (contains
-       (Json.to_string (Tool_namespace_wire.json_of_message machines))
-       "\"machines\"");
+       (error_of (call "machine.list" (obj [])))
+       "opencode lite: machines is not included");
   check "machine copy local only"
     (contains
        (error_of
           (call "machine.copy"
              (obj [ ("from", str "/tmp/a"); ("to", str "/tmp/b") ])))
        "At least one path must be on a machine");
-  check "machine unforward unknown"
-    (match output_of (call "machine.unforward" (obj [ ("id", str "nope") ])) with
-    | Message.Object fields ->
-        List.assoc_opt "removed" fields = Some (Message.Bool false)
-    | _ -> false);
+  check "machine unforward lite"
+    (contains
+       (error_of
+          (call "machine.unforward" (obj [ ("id", str "nope") ])))
+       "opencode lite: machines is not included");
 
   (* MCP refusal wording *)
   check "mcp events unknown"

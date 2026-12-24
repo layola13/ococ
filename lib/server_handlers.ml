@@ -5228,7 +5228,7 @@ let register_gap_hooks ctx =
           in
           Some
             {
-              Push_sender.id = session.Session.id;
+              Lite_stub.id = session.Session.id;
               parent_id = session.Session.parentID;
               title = Option.value session.Session.title ~default:"";
               directory = session.Session.location.directory;

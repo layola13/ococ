@@ -248,3 +248,128 @@ let video_path file index =
     in
     String.sub file 0 (String.length file - String.length extension)
     ^ Printf.sprintf "-%d" index ^ extension
+
+(* --- machine/push seams (lite 10M stage 2): the machine link,
+   iroh relays and sealed push delivery are not in lite. Types
+   below keep retained call sites (server state, push hook,
+   watcher event producers) compiling; every machine/push action
+   itself answers [unavailable] or is a no-op sink, never a fake
+   success. base64_decode / is_websocket_upgrade are the small
+   generic helpers retained code borrowed from machine_link.ml. *)
+
+let base64_decode s =
+  let table =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  in
+  let value c =
+    match String.index_opt table c with Some i -> i | None -> -1
+  in
+  let clean =
+    String.to_seq s
+    |> Seq.filter (fun c -> c <> '=' && c <> '\n' && c <> '\r' && c <> ' ')
+    |> String.of_seq
+  in
+  let buf = Buffer.create (String.length clean * 3 / 4 + 3) in
+  let rec go i acc bits =
+    if i >= String.length clean then Some (Buffer.contents buf)
+    else
+      let v = value clean.[i] in
+      if v < 0 then None
+      else begin
+        let acc = (acc lsl 6) lor v and bits = bits + 6 in
+        if bits >= 8 then begin
+          let bits = bits - 8 in
+          Buffer.add_char buf (Char.chr ((acc lsr bits) land 0xff));
+          go (i + 1) (acc land ((1 lsl bits) - 1)) bits
+        end
+        else go (i + 1) acc bits
+      end
+  in
+  go 0 0 0
+
+
+let machine_link_path = "/api/experimental/machine/link"
+
+(* Generic form (no Http_server type: Http_server itself uses
+   Lite_stub, a typed reference here would cycle). *)
+let is_websocket_upgrade ~method_ ~header =
+  let contains_ci haystack needle =
+    let haystack = String.lowercase_ascii haystack in
+    let rec go i =
+      i + String.length needle <= String.length haystack
+      && (String.sub haystack i (String.length needle) = needle || go (i + 1))
+    in
+    go 0
+  in
+  method_ = "GET"
+  && (match header "upgrade" with
+      | Some value -> contains_ci value "websocket"
+      | None -> false)
+  && (match header "connection" with
+      | Some value -> contains_ci value "upgrade"
+      | None -> false)
+  && header "sec-websocket-key" <> None
+
+(* machine_iroh.ml relays: config shape only in lite. *)
+type machine_relays = string list option
+
+(* push_sender.ml notification / session_info / event shapes. *)
+type push_notification = {
+  id : string;
+  type_ : string;
+  session_id : string;
+  directory : string;
+  time : int;
+  title : string;
+  body : string;
+  data : Json.t;
+  attention : bool;
+}
+
+type push_session_info = {
+  id : string;
+  parent_id : string option;
+  title : string;
+  directory : string;
+  last_text : string option;
+  last_message_id : string option;
+  background : (string * int) list;
+  subagent_running : bool;
+}
+
+type push_event =
+  | Step_started of { session_id : string }
+  | Execution_succeeded of {
+      session_id : string;
+      idle_message_id : string option;
+    }
+  | Execution_failed of {
+      session_id : string;
+      idle_message_id : string option;
+      error : Json.t option;
+    }
+  | Execution_interrupted of { session_id : string }
+  | Form_created of {
+      form_id : string;
+      session_id : string;
+      title : string;
+      fields : Json.t list;
+      metadata : Json.t option;
+    }
+  | Form_replied of { form_id : string }
+  | Form_cancelled of { form_id : string }
+  | Permission_asked of {
+      request_id : string;
+      session_id : string;
+      action : string;
+      resources : Json.t list;
+      save : string list;
+      message : string option;
+      source : Json.t option;
+    }
+  | Permission_replied of { request_id : string; session_id : string }
+  | Inbox_user_enqueued of { session_id : string }
+  | Session_viewed of { session_id : string; created : int }
+  | Session_deleted of { session_id : string }
+  | Session_archived of { session_id : string }
+  | Session_idle of { session_id : string; time : int }

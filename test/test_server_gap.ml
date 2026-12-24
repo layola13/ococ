@@ -95,71 +95,29 @@ let () =
   assert_eq "machines disabled wording"
     "Machines are disabled; enable experimental.machines"
     (string_field "message" (json_of list));
-  (* machine add/list/remove/update *)
-  let bad =
-    call state "POST" "/api/experimental/machine"
-      ~body:{|{"name":"local","reach":[]}|} ()
+  (* lite: machine routes answer 501 lite.unavailable once enabled *)
+  let lite_machine method_ path ?body () =
+    let response = call state method_ path ?body () in
+    assert_eq ("lite machine " ^ path) "501" (string_of_int response.status);
+    assert_true ("lite machine wording " ^ path)
+      (let body = response.body in
+       let needle = "opencode lite: machines is not included" in
+       let rec go i =
+         i + String.length needle <= String.length body
+         && (String.sub body i (String.length needle) = needle || go (i + 1))
+       in
+       go 0)
   in
-  assert_eq "invalid name status" "400" (string_of_int bad.status);
-  assert_eq "invalid name kind" "invalid_name"
-    (string_field "kind" (json_of bad));
-  let added =
-    call state "POST" "/api/experimental/machine"
-      ~body:{|{"name":"gpu","reach":[{"type":"url","url":"https://example.com"}]}|}
-      ()
-  in
-  assert_eq "machine add" "200" (string_of_int added.status);
-  let invite = Option.get (field "data" (json_of added)) in
-  assert_eq "invite name" "gpu" (string_field "name" invite);
-  assert_true "invite join" (string_field "join" invite <> "");
-  let machines = call state "GET" "/api/experimental/machine" () in
-  let data = Option.get (field "data" (json_of machines)) in
-  (match data with
-   | Json.Array [ info ] ->
-       assert_eq "machine id" "gpu" (string_field "id" info);
-       let status = Option.get (field "status" info) in
-       assert_eq "machine unpaired" "unpaired"
-         (string_field "type" status)
-   | _ -> failwith "machine list shape");
-  let update =
-    call state "POST" "/api/experimental/machine/gpu/update"
-      ~body:{|{"version":"1.2"}|} ()
-  in
-  assert_eq "invalid version" "400" (string_field "kind" (json_of update)
-                                     |> fun _ -> string_of_int update.status);
-  let offline =
-    call state "POST" "/api/experimental/machine/gpu/update"
-      ~body:{|{"version":"1.2.3"}|} ()
-  in
-  assert_eq "offline update" "503" (string_of_int offline.status);
-  let missing =
-    call state "DELETE" "/api/experimental/machine/nope" ()
-  in
-  assert_eq "machine not found" "404" (string_of_int missing.status);
-  assert_eq "machine not found wording" "No machine named \"nope\"."
-    (string_field "message" (json_of missing));
-  (* machine file ticket + read errors *)
-  let ticket =
-    call state "POST"
-      "/api/experimental/machine/file/ticket?path=gpu%3A%2Fwork%2Fa.png" ()
-  in
-  assert_eq "ticket status" "200" (string_of_int ticket.status);
-  let ticket_data = Option.get (field "data" (json_of ticket)) in
-  assert_true "ticket url"
-    (String.length (string_field "url" ticket_data) > 40);
-  let bad_path =
-    call state "POST" "/api/experimental/machine/file/ticket?path=relative"
-      ()
-  in
-  assert_eq "bad machine path" "400" (string_of_int bad_path.status);
-  let bad_ticket =
-    call state "GET"
-      "/api/experimental/machine/file/read?path=gpu%3A%2Fa.png&ticket=nope"
-      ()
-  in
-  assert_eq "bad ticket" "401" (string_of_int bad_ticket.status);
-  let removed = call state "DELETE" "/api/experimental/machine/gpu" () in
-  assert_eq "machine remove" "204" (string_of_int removed.status);
+  lite_machine "POST" "/api/experimental/machine"
+    ~body:{|{"name":"gpu","reach":[]}|} ();
+  lite_machine "GET" "/api/experimental/machine" ();
+  lite_machine "POST" "/api/experimental/machine/gpu/update"
+    ~body:{|{"version":"1.2.3"}|} ();
+  lite_machine "DELETE" "/api/experimental/machine/gpu" ();
+  lite_machine "POST"
+    "/api/experimental/machine/file/ticket?path=gpu%3A%2Fwork%2Fa.png" ();
+  lite_machine "GET" "/api/experimental/machine/file/read?path=gpu%3A%2Fa.png"
+    ();
   (* generic collections + location envelopes *)
   let commands = call state "GET" "/api/command" () in
   assert_eq "command list" "200" (string_of_int commands.status);

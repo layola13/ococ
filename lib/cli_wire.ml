@@ -838,7 +838,7 @@ let load_plugins ~install ~config_directories ~config_directory ~entries
     if Plugin_wiring.has_hook_point wiring ~domain:"push" ~name:"send"
     then
       Server_gap.set_push_hook Server_gap.default_state
-        (fun (notification : Push_sender.notification) ->
+        (fun (notification : Lite_stub.push_notification) ->
           let event =
             Json.Object
               [
@@ -872,7 +872,7 @@ let load_plugins ~install ~config_directories ~config_directory ~entries
                     (Some
                        {
                          notification with
-                         Push_sender.title =
+                         Lite_stub.title =
                            string "title" notification.title;
                          body = string "body" notification.body;
                          attention =
@@ -1084,7 +1084,7 @@ let relay_url_valid value =
    relays. An invalid value falls back to the defaults, as the
    original's failed read does. *)
 let machine_relays_of_entries (entries : Config_load.entry list) :
-    Machine_iroh.relays =
+    Lite_stub.machine_relays =
   let rec last = function
     | [] -> None
     | Config_load.Document { info; _ } :: rest -> (

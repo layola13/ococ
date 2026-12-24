@@ -2394,10 +2394,6 @@ let automation env path input =
 
 (* ---------- machine ---------- *)
 
-let machine_registry env =
-  ensure_server_flags env;
-  Server_gap.registry_of env.server_state
-
 let split_machine_path path =
   match Tool_namespace.machine_of_path path with
   | Some machine ->
@@ -2413,13 +2409,6 @@ let split_machine_path path =
         else path
       in
       (None, rest)
-
-let expand_remote_home connection path =
-  if path = "~" || String.starts_with ~prefix:"~/" path then
-    let home = connection.Machine_link.hello.home in
-    if path = "~" then home
-    else home ^ String.sub path 1 (String.length path - 1)
-  else path
 
 (* Resolved resource: relative inside the working directory,
    absolute outside, machine:<absolute> on a machine. *)
@@ -2451,16 +2440,7 @@ let read_side env machine path =
         let content = really_input_string ic (in_channel_length ic) in
         close_in ic;
         Ok (absolute, resource, content)
-  | Some name -> (
-      let registry = machine_registry env in
-      match Machine_link.connection_of registry name with
-      | None -> Error (false, name ^ ":" ^ path)
-      | Some connection -> (
-          let absolute = expand_remote_home connection path in
-          let resource = machine_resource env (Some name) absolute in
-          match Machine_link.remote_read connection absolute with
-          | Ok (_, content) -> Ok (absolute, resource, content)
-          | Error _ -> Error (false, resource)))
+  | Some _name -> Error (true, Lite_stub.unavailable "remote machines")
 
 let write_side env machine path content =
   match machine with
@@ -2488,33 +2468,12 @@ let write_side env machine path content =
         close_out oc;
         Unix.rename temporary absolute;
         Ok (absolute, resource)
-  | Some name -> (
-      let registry = machine_registry env in
-      match Machine_link.connection_of registry name with
-      | None -> Error (false, name ^ ":" ^ path)
-      | Some connection -> (
-          let absolute = expand_remote_home connection path in
-          let resource = machine_resource env (Some name) absolute in
-          match
-            Machine_link.remote_write connection absolute ~mode:"write" content
-          with
-          | Ok () -> Ok (absolute, resource)
-          | Error _ -> Error (false, resource)))
+  | Some _name -> Error (true, Lite_stub.unavailable "remote machines")
 
-let remove_side env machine absolute =
+let remove_side _env machine absolute =
   match machine with
   | None -> (try Sys.remove absolute with _ -> ())
-  | Some name -> (
-      let registry = machine_registry env in
-      match Machine_link.connection_of registry name with
-      | None -> ()
-      | Some connection ->
-          ignore
-            (Machine_link.fs_call connection
-               [
-                 ("type", Json.String "fs.remove");
-                 ("path", Json.String absolute);
-               ]))
+  | Some _name -> ()
 
 let machine_transfer env ~move input =
   let from = Option.value (string_field input "from") ~default:"" in
@@ -2550,44 +2509,10 @@ let machine_transfer env ~move input =
 
 let machine env path input =
   match path with
-  | "machine.list" ->
-      let registry = machine_registry env in
-      output_only
-        (Json.Object [ ("machines", Machine_link.list_json registry) ])
+  | "machine.list" | "machine.forward" | "machine.unforward" ->
+      fail (Lite_stub.unavailable "machines")
   | "machine.copy" -> machine_transfer env ~move:false input
   | "machine.move" -> machine_transfer env ~move:true input
-  | "machine.forward" -> (
-      let port side =
-        match List.assoc_opt side (fields input) with
-        | Some value -> (string_field value "machine", int_field value "port")
-        | None -> (None, None)
-      in
-      match (port "from", port "to") with
-      | (Some from_machine, Some from_port), (Some to_machine, Some to_port) ->
-          let registry = machine_registry env in
-          if
-            not
-              (Machine_link.known registry from_machine
-              && Machine_link.known registry to_machine)
-          then fail "Unable to forward the port"
-          else
-            (match
-               Machine_link.forward registry
-                 ~from:(from_machine, from_port) ~to_:(to_machine, to_port)
-             with
-             | Ok id ->
-                 ok
-                   ~output:(Message.Object [ ("id", Message.String id) ])
-                   (Tool_namespace.forward_content ~from_machine ~from_port
-                      ~to_machine ~to_port ~id)
-             | Error _ -> fail "Unable to forward the port")
-      | _ -> fail "Unable to forward the port")
-  | "machine.unforward" ->
-      let id = Option.value (string_field input "id") ~default:"" in
-      let removed = Machine_link.unforward (machine_registry env) id in
-      ok
-        ~output:(Message.Object [ ("removed", Message.Bool removed) ])
-        (Json.to_string (Json.Object [ ("removed", Json.Bool removed) ]))
   | _ -> fail ("Unknown machine tool: " ^ path)
 
 (* ---------- MCP resources / events ---------- *)
