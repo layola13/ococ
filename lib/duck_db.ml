@@ -3595,10 +3595,60 @@ let workspace_touch db id now_ms =
       Result.map (fun () -> true)
         (workspace_upsert db { row with ws_last_used_at = now_ms })
 
-let workspace_delete db id =
+(* Phase 100: classified twins for the workspace /
+   project_directory / worktree / space writes (the write
+   side of the phase-89 getter group).  Nine plain writes
+   probe through a swallowing getter and blind-insert a
+   duplicate PK row on a corrupt segment (workspace upsert,
+   project_directory upsert/insert_ignore, worktree create,
+   space upsert/insert_ignore/set_value/upsert_batch);
+   workspace_touch answers [Ok false] for an existing row;
+   the deletes and space_purge_tombstones answer corrupt /
+   io refusals as indistinguishable bare strings.  On a
+   deleted base the FK-less workspace/space writes still
+   blind-insert, while project_directory/worktree are only
+   stopped by the FK parent read.  The twins probe through
+   the classified getters and refuse on a failed read,
+   writing nothing; kind at the raise site, historical
+   message verbatim.  Plain forms keep their exact
+   historical behaviour, swallowing included; the three
+   deletes (no swallow) become the twins' string wrappers. *)
+let workspace_upsert_classified db row =
+  match check_cells_classified (workspace_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db workspace_table with
+      | None ->
+          Error (classified Other_error ("no such table: " ^ workspace_table))
+      | Some t -> (
+          match workspace_get_classified db row.ws_id with
+          | Error _ as e -> e
+          | Ok (Some old) ->
+              map_rows_journal_classified db t (fun cells ->
+                  match workspace_row_of_cells cells with
+                  | Some r when r.ws_id = row.ws_id ->
+                      workspace_cells
+                        { row with ws_created_at = old.ws_created_at }
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
+          | Ok None -> insert_classified db workspace_table (workspace_cells row)))
+
+let workspace_touch_classified db id now_ms =
+  match workspace_get_classified db id with
+  | Error _ as e -> e
+  | Ok None -> Ok false
+  | Ok (Some row) ->
+      Result.map (fun () -> true)
+        (workspace_upsert_classified db { row with ws_last_used_at = now_ms })
+
+let workspace_delete_classified db id =
   Result.map (fun n -> n > 0)
-    (delete_where db workspace_table (fun row ->
+    (delete_where_classified db workspace_table (fun row ->
          match row with Text k :: _ -> k = id | _ -> false))
+
+let workspace_delete db id =
+  Result.map_error classified_error_to_string
+    (workspace_delete_classified db id)
 
 (* ---- project_directory / worktree / space semantics (phase 11) ----
 
@@ -3735,14 +3785,61 @@ let project_directory_insert_ignore db row =
         insert db project_directory_table
           (project_directory_cells row)
 
-let project_directory_delete db project_id directory =
+let project_directory_upsert_classified db row =
+  match check_cells_classified (project_directory_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db project_directory_table with
+      | None ->
+          Error
+            (classified Other_error
+               ("no such table: " ^ project_directory_table))
+      | Some t -> (
+          match
+            project_directory_get_classified db row.pd_project_id
+              row.pd_directory
+          with
+          | Error _ as e -> e
+          | Ok (Some old) ->
+              map_rows_journal_classified db t (fun cells ->
+                  match project_directory_row_of_cells cells with
+                  | Some r
+                    when r.pd_project_id = row.pd_project_id
+                         && r.pd_directory = row.pd_directory ->
+                      project_directory_cells
+                        { row with pd_created = old.pd_created }
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
+          | Ok None ->
+              insert_classified db project_directory_table
+                (project_directory_cells row)))
+
+let project_directory_insert_ignore_classified db row =
+  match check_cells_classified (project_directory_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match
+        project_directory_get_classified db row.pd_project_id
+          row.pd_directory
+      with
+      | Error _ as e -> e
+      | Ok (Some _) -> Ok ()
+      | Ok None ->
+          insert_classified db project_directory_table
+            (project_directory_cells row))
+
+let project_directory_delete_classified db project_id directory =
   Result.map (fun n -> n > 0)
-    (delete_where db project_directory_table (fun row ->
+    (delete_where_classified db project_directory_table (fun row ->
          match project_directory_row_of_cells row with
          | Some r ->
              r.pd_project_id = project_id
              && r.pd_directory = directory
          | None -> false))
+
+let project_directory_delete db project_id directory =
+  Result.map_error classified_error_to_string
+    (project_directory_delete_classified db project_id directory)
 
 let worktree_table = "worktree"
 
@@ -3866,14 +3963,53 @@ let worktree_create db ~project_id ~directory ~strategy ~replace
                 |> Result.map (fun () -> true)
               end))
 
-let worktree_delete db project_id directory =
+let worktree_create_classified db ~project_id ~directory ~strategy
+    ~replace ~now_ms =
+  let row =
+    { wt_project_id = project_id; wt_directory = directory;
+      wt_strategy = strategy; wt_created = now_ms }
+  in
+  match check_cells_classified (worktree_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db worktree_table with
+      | None ->
+          Error (classified Other_error ("no such table: " ^ worktree_table))
+      | Some t -> (
+          match worktree_find_classified db project_id directory with
+          | Error _ as e -> e
+          | Ok None ->
+              Result.map (fun () -> true)
+                (insert_classified db worktree_table (worktree_cells row))
+          | Ok (Some old) ->
+              let lands =
+                replace
+                || (strategy <> None && old.wt_strategy = None)
+              in
+              if not lands then Ok false
+              else begin
+                map_rows_journal_classified db t (fun cells ->
+                    match worktree_row_of_cells cells with
+                    | Some r
+                      when r.wt_project_id = project_id
+                           && r.wt_directory = directory ->
+                        worktree_cells { r with wt_strategy = strategy }
+                    | _ -> cells)
+                |> Result.map (fun () -> true)
+              end))
+
+let worktree_delete_classified db project_id directory =
   Result.map (fun n -> n > 0)
-    (delete_where db worktree_table (fun row ->
+    (delete_where_classified db worktree_table (fun row ->
          match worktree_row_of_cells row with
          | Some r ->
              r.wt_project_id = project_id
              && r.wt_directory = directory
          | None -> false))
+
+let worktree_delete db project_id directory =
+  Result.map_error classified_error_to_string
+    (worktree_delete_classified db project_id directory)
 
 let space_table = "space"
 
@@ -4069,6 +4205,125 @@ let space_purge_tombstones db ~space ~highest =
   | Ok deleted -> (
       match
         space_set_value db ~space:"" ~key:("floor:" ^ space)
+          ~value:(Some (Int64.to_string highest))
+      with
+      | Ok () -> Ok deleted
+      | Error _ as e -> e)
+
+(* Phase 100 space twins: the batch twin resolves every
+   row's existence through the classified getter before
+   any row moves (the plain batch counts existing rows as
+   new on a failed read, then blind-inserts each), and
+   the purge twin classifies both the tombstone delete
+   and the floor write. *)
+let space_upsert_classified db row =
+  match check_cells_classified (space_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db space_table with
+      | None ->
+          Error (classified Other_error ("no such table: " ^ space_table))
+      | Some t -> (
+          match space_get_classified db row.sp_space row.sp_key with
+          | Error _ as e -> e
+          | Ok (Some _) ->
+              map_rows_journal_classified db t (fun cells ->
+                  match space_row_of_cells cells with
+                  | Some r
+                    when r.sp_space = row.sp_space
+                         && r.sp_key = row.sp_key ->
+                      space_cells row
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
+          | Ok None -> insert_classified db space_table (space_cells row)))
+
+let space_upsert_batch_classified db rows =
+  let rec check = function
+    | [] -> Ok ()
+    | row :: rest -> (
+        match check_cells_classified (space_cells row) with
+        | Error _ as e -> e
+        | Ok () -> check rest)
+  in
+  match check rows with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db space_table with
+      | None ->
+          Error (classified Other_error ("no such table: " ^ space_table))
+      | Some t -> (
+          let rec count_new acc = function
+            | [] -> Ok acc
+            | row :: rest -> (
+                match space_get_classified db row.sp_space row.sp_key with
+                | Error _ as e -> e
+                | Ok (Some _) -> count_new acc rest
+                | Ok None ->
+                    if List.mem (row.sp_space, row.sp_key) acc then
+                      count_new acc rest
+                    else
+                      count_new ((row.sp_space, row.sp_key) :: acc) rest)
+          in
+          match count_new [] rows with
+          | Error _ as e -> e
+          | Ok new_keys ->
+              if t.row_count + List.length new_keys > max_rows then
+                Error
+                  (classified Other_error
+                     ("over " ^ string_of_int max_rows ^ " rows"))
+              else
+                List.fold_left
+                  (fun acc row ->
+                    match acc with
+                    | Error _ as e -> e
+                    | Ok () -> space_upsert_classified db row)
+                  (Ok ()) rows))
+
+let space_insert_ignore_classified db row =
+  match check_cells_classified (space_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match space_get_classified db row.sp_space row.sp_key with
+      | Error _ as e -> e
+      | Ok (Some _) -> Ok ()
+      | Ok None -> insert_classified db space_table (space_cells row))
+
+let space_set_value_classified db ~space ~key ~value =
+  let row =
+    { sp_space = space; sp_key = key; sp_value = value;
+      sp_revision = 0L }
+  in
+  match check_cells_classified (space_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db space_table with
+      | None ->
+          Error (classified Other_error ("no such table: " ^ space_table))
+      | Some t -> (
+          match space_get_classified db space key with
+          | Error _ as e -> e
+          | Ok (Some _) ->
+              map_rows_journal_classified db t (fun cells ->
+                  match space_row_of_cells cells with
+                  | Some r when r.sp_space = space && r.sp_key = key ->
+                      space_cells { r with sp_value = value }
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
+          | Ok None -> insert_classified db space_table (space_cells row)))
+
+let space_purge_tombstones_classified db ~space ~highest =
+  match
+    delete_where_classified db space_table (fun row ->
+        match space_row_of_cells row with
+        | Some r ->
+            r.sp_space = space && r.sp_value = None
+            && r.sp_revision <= highest
+        | None -> false)
+  with
+  | Error _ as e -> e
+  | Ok deleted -> (
+      match
+        space_set_value_classified db ~space:"" ~key:("floor:" ^ space)
           ~value:(Some (Int64.to_string highest))
       with
       | Ok () -> Ok deleted
@@ -16885,6 +17140,18 @@ let workspace_touch db a1 a2 =
 let workspace_delete db a1 =
   with_db_lock db (fun () -> workspace_delete db a1)
 
+(* Phase 100: workspace/project_directory/worktree/space
+   write classified twins take the same per-db lock as
+   their plain forms. *)
+let workspace_upsert_classified db a1 =
+  with_db_lock db (fun () -> workspace_upsert_classified db a1)
+
+let workspace_touch_classified db a1 a2 =
+  with_db_lock db (fun () -> workspace_touch_classified db a1 a2)
+
+let workspace_delete_classified db a1 =
+  with_db_lock db (fun () -> workspace_delete_classified db a1)
+
 let project_directory_init db =
   with_db_lock db (fun () -> project_directory_init db)
 
@@ -16915,6 +17182,17 @@ let project_directory_insert_ignore db a1 =
 let project_directory_delete db a1 a2 =
   with_db_lock db (fun () -> project_directory_delete db a1 a2)
 
+let project_directory_upsert_classified db a1 =
+  with_db_lock db (fun () -> project_directory_upsert_classified db a1)
+
+let project_directory_insert_ignore_classified db a1 =
+  with_db_lock db
+    (fun () -> project_directory_insert_ignore_classified db a1)
+
+let project_directory_delete_classified db a1 a2 =
+  with_db_lock db
+    (fun () -> project_directory_delete_classified db a1 a2)
+
 let worktree_init db =
   with_db_lock db (fun () -> worktree_init db)
 
@@ -16941,6 +17219,15 @@ let worktree_create db ~project_id ~directory ~strategy ~replace ~now_ms =
 
 let worktree_delete db a1 a2 =
   with_db_lock db (fun () -> worktree_delete db a1 a2)
+
+let worktree_create_classified db ~project_id ~directory ~strategy
+    ~replace ~now_ms =
+  with_db_lock db (fun () ->
+      worktree_create_classified db ~project_id ~directory ~strategy
+        ~replace ~now_ms)
+
+let worktree_delete_classified db a1 a2 =
+  with_db_lock db (fun () -> worktree_delete_classified db a1 a2)
 
 let space_init db =
   with_db_lock db (fun () -> space_init db)
@@ -16983,6 +17270,23 @@ let space_set_value db ~space ~key ~value =
 
 let space_purge_tombstones db ~space ~highest =
   with_db_lock db (fun () -> space_purge_tombstones db ~space ~highest)
+
+let space_upsert_classified db a1 =
+  with_db_lock db (fun () -> space_upsert_classified db a1)
+
+let space_upsert_batch_classified db a1 =
+  with_db_lock db (fun () -> space_upsert_batch_classified db a1)
+
+let space_insert_ignore_classified db a1 =
+  with_db_lock db (fun () -> space_insert_ignore_classified db a1)
+
+let space_set_value_classified db ~space ~key ~value =
+  with_db_lock db (fun () ->
+      space_set_value_classified db ~space ~key ~value)
+
+let space_purge_tombstones_classified db ~space ~highest =
+  with_db_lock db (fun () ->
+      space_purge_tombstones_classified db ~space ~highest)
 
 let instruction_entry_init db =
   with_db_lock db (fun () -> instruction_entry_init db)

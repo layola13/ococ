@@ -9650,3 +9650,128 @@ session upsert 新行与两 delete 报裸字符串
   与覆盖面变化。候选尾巴余：其余域写与
   sqlite_file 分类、增量压实、重复强制键双
   文档语义、doclist index 页性能。
+
+## 第一百阶段（2026-12-24，workspace/project_directory/worktree/space 域写错误分类）
+
+选题理由：四个候选中边际最高。域写分类是
+phase94–99 诚实界点名的直接续作；本阶段收
+workspace/project_directory/worktree/space
+四表十三个写入口——phase89 getter 组的写面
+（pd/worktree 是 project 的 FK 子表，
+space 是 epoch/floor/tombstone 的同步面），
+其中九个内部吞 getter 错且据此盲插重复 PK
+行，workspace_touch 对存在行静默报 Ok
+false。permission/event_sequence、
+session_inbox/job/event/session_asset/
+session_part 组内容代价低一档、p15 域写已
+走 classified 核心无吞错；sqlite_file 分类
+面仍大于本组、增量压实要动快照格式与崩溃
+恢复、重复强制键双文档 phase81 已评面过
+大。只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+四表各 200 行落盘（space 另加 3 tombstone
+共 203，pd/worktree 全挂 prj00001）：翻转
+wsbind00042 段行字节后 all 报 0 行、touch
+已有 id 报 Ok false、upsert 已有 id 报
+Ok ()、行数 200→201，delete 报裸字符串
+`corrupt db file: frame checksum mismatch`。
+翻转 pdtype00042 后 pd upsert/insert_ignore
+已有 PK 均报 Ok ()、行数 200→201→202。
+翻转 wtstrat00042 后 worktree create 已有
+PK 报 Ok true、行数 200→201。翻转
+spval00042 后 space upsert/insert_ignore/
+set_value 已有 PK 各盲插、upsert_batch 两
+已有行各盲插，行数 203→208，purge 报同
+裸字符串。无表时 touch 报 Ok false，其余
+十二个报裸字符串 `no such table: ...`。
+删基文件后 touch 仍 Ok false，workspace/
+space 五写仍各盲插（ws 200→201、space
+203→208），pd/worktree 两写靠 FK 父表读
+以裸字符串 `load: No such file or
+directory` 拒绝，调用方只能匹配英文前缀
+区分。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 13 个：
+  `workspace_upsert/touch/delete_classified`、
+  `project_directory_upsert/insert_ignore/
+  delete_classified`、`worktree_create/
+  delete_classified`、`space_upsert/
+  upsert_batch/insert_ignore/set_value/
+  purge_tombstones_classified`，kind 复用
+  phase71 的 error_kind（不新增构造子）。
+  corrupt=段校验失败，io=懒读 OS 拒绝，
+  other=无表/单元格界/FK 拒绝/行界/基文
+  件被替换。分类在失败产生处定，不事后解
+  析消息；消息与旧面逐字相同（测试逐形钉
+  死，含单元格界与 FK 两条）。
+- 九个吞错双子内部读改走 classified
+  getter 且失败即拒绝、什么都不写：不再盲
+  插重复 PK 行（epoch claim 的
+  insert_ignore、floor 的 set_value 同理），
+  touch 不再静默 Ok false（无表亦 other
+  拒绝，与旧面 Ok false 形状不同、测试钉
+  死）。space batch 双子先以 classified
+  getter 逐行定存在性再动任何行（旧面把已
+  有行误计为新行且逐行盲插）。purge 双子
+  分类 tombstone 删除与 floor 写两步。旧
+  面行为逐字不变（含吞错：旧 touch 损坏/
+  无表/删基仍 Ok false、旧九写损坏仍各盲
+  插、删基 ws/space 仍盲插而 pd/worktree
+  裸 io，测试钉死）——安全形是双子，调用
+  方改线不在本阶段，不静默重定义旧面。其
+  余三个旧面（ws/pd/worktree delete）改
+  为双子的字符串包装，消息逐字不变。
+- 新 db-first 入口按 phase84 规矩同步加
+  per-db 锁包装（13 个双子）。
+
+### 诚实界
+
+- 其余域写入口（permission/
+  event_sequence、session_inbox_*、job_*、
+  event_*、session_asset_*、session_part_*、
+  p15 域写等）与 sqlite_file 的 MATCH/导
+  入导出错误仍未分类；p15_insert 仍是字符
+  串面。本阶段只收 ws/pd/worktree/space
+  十三个写入口。
+- 旧面九个吞错写入口与 touch 的危险形状
+  仍在，须调用方改用双子才消除；本阶段不
+  改旧面语义。
+- 未在 bear 真实图上验证；真实
+  opencode.db 未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase100 21/21 ok（成功
+  等价含 ws/pd replace 保 created_at、
+  worktree create 四形、space batch 重复
+  PK 后写胜、purge floor meta 与重复
+  purge、十三写无表 other 且旧面形状不
+  变、单元格界/FK other 且消息=旧面、四
+  表段损坏双子拒绝零写而旧面吞错形钉死、
+  删基文件十三双子 io、基文件替换
+  other、4 线程 classified space upsert
+  hammer 干净）。修前同 fixture：九写盲
+  插（space 203→208）、touch 静默 Ok
+  false（见复现）。
+- phase19-99 基线 2644 逐个亲跑全过
+  （phase77 本轮 18/18，未见计时抖动）；
+  加 phase100 共 2665。显式 sqlite 子集
+  10/10（OPENCODE_KV_BACKEND=sqlite）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并
+  门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第九十九阶段清单不变；本阶段只补
+  workspace/project_directory/worktree/
+  space 域写错误分类，无格式与覆盖面变
+  化。候选尾巴余：其余域写与 sqlite_file
+  分类、增量压实、重复强制键双文档语义、
+  doclist index 页性能。
