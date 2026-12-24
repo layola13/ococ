@@ -43,24 +43,24 @@ let plugin_dir =
     in
     go (Sys.getcwd ()) 8
   in
-  let plugin_src = Filename.concat repo "plugins/split-view" in
-  let plugin_dir = Filename.concat root "split-view" in
+  let plugin_src = Filename.concat repo "plugins/cxu" in
+  let plugin_dir = Filename.concat root "cxu" in
   Unix.mkdir plugin_dir 0o755;
   List.iter
     (fun part ->
       let command =
-        Printf.sprintf
-          "cp %s %s %s %s %s && cd %s && ocamlopt -thread -o %s \
-           unix.cmxa threads.cmxa json.ml plugin_sdk.ml \
-           split_common.ml %s"
+        (Printf.sprintf
+          "cp %s %s %s/*.ml %s && cd %s && ocamlopt -thread -o %s \
+           unix.cmxa threads.cmxa str.cmxa json.ml plugin_sdk.ml \
+           cxu_console.ml cxu_common.ml cxu_git_common.ml \
+           explorer_common.ml cxu_theme_common.ml \
+           cxu_lang_common.ml split_common.ml cxu_panels.ml %s"
           (Filename.quote (Filename.concat repo "lib/json.ml"))
           (Filename.quote (Filename.concat repo "lib/plugin_sdk.ml"))
-          (Filename.quote
-             (Filename.concat plugin_src "split_common.ml"))
-          (Filename.quote (Filename.concat plugin_src (part ^ ".ml")))
+          (Filename.quote plugin_src)
           (Filename.quote plugin_dir) (Filename.quote plugin_dir)
           (Filename.quote (Filename.concat plugin_dir part))
-          (Filename.quote (part ^ ".ml"))
+          (Filename.quote (part ^ ".ml")))
       in
       check ("compile " ^ part) (Sys.command command = 0))
     [ "server"; "tui"; "frontend" ];
@@ -664,15 +664,15 @@ let () =
   (match Tui_plugin_js.load plugin_dir with
    | Error message -> failwith ("tui load: " ^ message)
    | Ok loaded ->
-       check "tui id" (loaded.plugin_id = "split-view.tui");
+       check "tui id" (loaded.plugin_id = "cxu");
        check "slash splitview + opencode, no bare split"
          (List.exists
             (fun (c : Tui_plugin_js.command) ->
-              c.slash_name = Some "splitview")
+              c.slash_name = Some "cxu-splitview")
             loaded.commands
          && List.exists
               (fun (c : Tui_plugin_js.command) ->
-                c.slash_name = Some "opencode")
+                c.slash_name = Some "cxu-replay")
               loaded.commands
          && not
               (List.exists
@@ -704,7 +704,7 @@ let () =
               "Scroll other pane down";
             ]);
        (match
-          Tui_plugin_js.dispatch loaded ~id:"split-view.right"
+          Tui_plugin_js.dispatch loaded ~id:"cxu.split-right"
             ~input:"ses_example" ()
         with
         | Ok _ -> (
@@ -719,17 +719,23 @@ let () =
             | _ -> failwith "pending_layout missing")
         | Error message -> failwith ("dispatch right: " ^ message));
        (match
-          Tui_plugin_js.dispatch loaded ~id:"splitview" ~input:"down" ()
+          Tui_plugin_js.dispatch
+            ~on_dialog:(fun _ -> Json.Number "4")
+            loaded ~id:"cxu-splitview" ()
         with
         | Ok _ -> (
             match loaded.pending_layout with
             | Some (Json.Object fields) ->
-                check "layout split down"
+                check "layout split toggle via panel"
                   (List.assoc_opt "split" fields
-                   = Some (Json.String "down"))
+                   = Some (Json.String "toggle"))
             | _ -> failwith "pending_layout missing (down)")
         | Error message -> failwith ("dispatch splitview: " ^ message));
-       (match Tui_plugin_js.dispatch loaded ~id:"opencode" () with
+       (match
+          Tui_plugin_js.dispatch
+            ~on_dialog:(fun _ -> Json.Number "14")
+            loaded ~id:"cxu-splitview" ()
+        with
         | Ok _ -> (
             match loaded.pending_layout with
             | Some (Json.Object fields) ->

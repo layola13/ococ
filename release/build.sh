@@ -25,8 +25,8 @@ Options:
                             RSS ~13MiB vs ~21MiB PIE; loses ASLR).
                             Default remains PIE; this is an extra
                             variant, never a replacement.
-        --mem <16|10>       Lite build tier (Linux x64 only, implies
-                            -no-pie): exports the lite-split-<tier>M
+        --mem <16|10>       Lite build tier (Linux x64 only, PIE
+                            default): exports the lite-split-<tier>M
                             branch tree (modules cut at the source
                             level, catalog.bin beside the binary)
                             and builds it, producing
@@ -90,8 +90,8 @@ fi
 # kept merged up to main, and this entry point exports that tree
 # and builds it with its own build.sh.  The default build below
 # is untouched.  Linux x64 only: that is the only platform the
-# lite idle-RSS numbers were measured on, and -no-pie (implied)
-# is part of how the tiers fit.
+# lite idle-RSS numbers were measured on. PIE default on
+# every platform (user 2026-12-24: no -no-pie, keep ASLR).
 if [ -n "$MEM_TIER" ]; then
     case "$MEM_TIER" in
         16|10) ;;
@@ -152,12 +152,12 @@ if [ -n "$MEM_TIER" ]; then
     trap 'rm -rf "$lite_tmp"' EXIT
     mkdir -p "$lite_tmp/tree" "$lite_tmp/dist"
     git -C "$ROOT" archive "$lite_ref" | tar -x -C "$lite_tmp/tree"
-    # The exported tree's own build.sh packages catalog.bin and
-    # asserts ELF type; --no-pie is part of the lite shape.
-    (cd "$lite_tmp/tree" && bash release/build.sh --no-pie \
+    # The exported tree's own build.sh packages catalog.bin;
+    # PIE default, no --no-pie.
+    (cd "$lite_tmp/tree" && OCC_NO_PIE=0 bash release/build.sh \
         --version "$VERSION" --out "$lite_tmp/dist")
     lite_archive="opencode-linux-x64-lite${MEM_TIER}m.tar.gz"
-    cp "$lite_tmp/dist/opencode-linux-x64-nopie.tar.gz" "$OUT_DIR/$lite_archive"
+    cp "$lite_tmp/dist/opencode-linux-x64.tar.gz" "$OUT_DIR/$lite_archive"
     echo "Built $OUT_DIR/$lite_archive"
     echo "Target: linux-x64-lite${MEM_TIER}m  Version: $VERSION  Source: $lite_ref ($lite_sha)"
     ls -lh "$OUT_DIR/$lite_archive"

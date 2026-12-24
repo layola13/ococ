@@ -109,20 +109,41 @@ let stored_locale () =
   in
   go (store_paths ())
 
-(* Cached per process; /cxu-lang writes the store and the
-   next start (or [reload]) picks it up. *)
+(* Cached, but hot-reloaded: /cxu-lang is a GLOBAL UI
+   language switch (all opencode interfaces, not just cxu),
+   so a store write must take effect in the running TUI
+   without restart. Stat the store at most once a second;
+   on mtime change re-read. Env override stays pinned. *)
 let current = ref None
+let last_check = ref 0.
+let last_mtime = ref 0.
+
+let store_mtime () =
+  List.fold_left
+    (fun acc path ->
+      try max acc (Unix.stat path).Unix.st_mtime with _ -> acc)
+    0. (store_paths ())
+
+let fresh_locale () =
+  match Sys.getenv_opt "OPENCODE_LOCALE" with
+  | Some raw when raw <> "" ->
+      Option.value (normalize raw) ~default:"en"
+  | _ -> Option.value (stored_locale ()) ~default:"en"
 
 let locale () =
+  let now = Unix.gettimeofday () in
+  if now -. !last_check >= 1. then begin
+    last_check := now;
+    let mtime = store_mtime () in
+    if mtime <> !last_mtime then begin
+      last_mtime := mtime;
+      current := None
+    end
+  end;
   match !current with
   | Some code -> code
   | None ->
-      let code =
-        match Sys.getenv_opt "OPENCODE_LOCALE" with
-        | Some raw when raw <> "" ->
-            Option.value (normalize raw) ~default:"en"
-        | _ -> Option.value (stored_locale ()) ~default:"en"
-      in
+      let code = fresh_locale () in
       current := Some code;
       code
 
