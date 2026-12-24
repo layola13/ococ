@@ -4738,12 +4738,62 @@ let account_upsert db row =
               |> Result.map (fun () -> ())
           | None -> insert db account_table (account_cells row)))
 
-let account_delete db id =
+(* Phase 97: classified twins for the account /
+   control_account domain writes.  Five of the plain
+   writes swallow their internal getter: on a corrupt
+   (or base-file-deleted) account table insert / upsert
+   insert a duplicate id row (200 -> 201, time_created
+   reset shape), control_account insert / upsert do the
+   same for the (email, url) key, and
+   control_account_set_active reports [Ok false] as if
+   the target row were absent.  The twins refuse on the
+   classified internal reads (kind at the raise site,
+   historical message verbatim) and write nothing.  The
+   plain forms keep their exact historical behaviour,
+   swallowing included -- the twins are the safe shape.
+   The two deletes did not swallow; their plain forms
+   become string wrappers over the twins below. *)
+let account_insert_classified db row =
+  match check_cells_classified (account_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match account_get_classified db row.ac_id with
+      | Error _ as e -> e
+      | Ok (Some _) ->
+          Error
+            (classified Other_error
+               ("UNIQUE constraint failed: account.id: " ^ row.ac_id))
+      | Ok None -> insert_classified db account_table (account_cells row))
+
+let account_upsert_classified db row =
+  match check_cells_classified (account_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db account_table with
+      | None ->
+          Error (classified Other_error ("no such table: " ^ account_table))
+      | Some t -> (
+          match account_get_classified db row.ac_id with
+          | Error _ as e -> e
+          | Ok (Some old) ->
+              map_rows_journal_classified db t (fun cells ->
+                  match account_row_of_cells cells with
+                  | Some r when r.ac_id = row.ac_id ->
+                      account_cells { row with ac_created = old.ac_created }
+                  | _ -> cells)
+          | Ok None ->
+              insert_classified db account_table (account_cells row)))
+
+let account_delete_classified db id =
   Result.map (fun n -> n > 0)
-    (delete_where db account_table (fun row ->
+    (delete_where_classified db account_table (fun row ->
          match account_row_of_cells row with
          | Some r -> r.ac_id = id
          | None -> false))
+
+let account_delete db id =
+  Result.map_error classified_error_to_string
+    (account_delete_classified db id)
 
 let control_account_table = "control_account"
 
@@ -4889,12 +4939,80 @@ let control_account_set_active db email url =
             | None -> cells)
         |> Result.map (fun () -> matched)
 
-let control_account_delete db email url =
+let control_account_insert_classified db row =
+  match check_cells_classified (control_account_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match control_account_get_classified db row.ca_email row.ca_url with
+      | Error _ as e -> e
+      | Ok (Some _) ->
+          Error
+            (classified Other_error
+               ("UNIQUE constraint failed: control_account.email, \
+                 control_account.url: " ^ row.ca_email))
+      | Ok None ->
+          insert_classified db control_account_table
+            (control_account_cells row))
+
+let control_account_upsert_classified db row =
+  match check_cells_classified (control_account_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db control_account_table with
+      | None ->
+          Error
+            (classified Other_error
+               ("no such table: " ^ control_account_table))
+      | Some t -> (
+          match
+            control_account_get_classified db row.ca_email row.ca_url
+          with
+          | Error _ as e -> e
+          | Ok (Some old) ->
+              map_rows_journal_classified db t (fun cells ->
+                  match control_account_row_of_cells cells with
+                  | Some r
+                    when r.ca_email = row.ca_email
+                         && r.ca_url = row.ca_url ->
+                      control_account_cells
+                        { row with ca_created = old.ca_created }
+                  | _ -> cells)
+          | Ok None ->
+              insert_classified db control_account_table
+                (control_account_cells row)))
+
+let control_account_set_active_classified db email url =
+  match find_table db control_account_table with
+  | None ->
+      Error
+        (classified Other_error ("no such table: " ^ control_account_table))
+  | Some t -> (
+      match control_account_get_classified db email url with
+      | Error _ as e -> e
+      | Ok None -> Ok false
+      | Ok (Some _) ->
+          Result.map (fun () -> true)
+            (map_rows_journal_classified db t (fun cells ->
+                 match control_account_row_of_cells cells with
+                 | Some r ->
+                     control_account_cells
+                       { r with
+                         ca_active =
+                           (if r.ca_email = email && r.ca_url = url
+                            then 1L
+                            else 0L) }
+                 | None -> cells)))
+
+let control_account_delete_classified db email url =
   Result.map (fun n -> n > 0)
-    (delete_where db control_account_table (fun row ->
+    (delete_where_classified db control_account_table (fun row ->
          match control_account_row_of_cells row with
          | Some r -> r.ca_email = email && r.ca_url = url
          | None -> false))
+
+let control_account_delete db email url =
+  Result.map_error classified_error_to_string
+    (control_account_delete_classified db email url)
 
 let event_table = "event"
 
@@ -16713,11 +16831,20 @@ let account_list_classified db =
 let account_insert db a1 =
   with_db_lock db (fun () -> account_insert db a1)
 
+let account_insert_classified db a1 =
+  with_db_lock db (fun () -> account_insert_classified db a1)
+
 let account_upsert db a1 =
   with_db_lock db (fun () -> account_upsert db a1)
 
+let account_upsert_classified db a1 =
+  with_db_lock db (fun () -> account_upsert_classified db a1)
+
 let account_delete db a1 =
   with_db_lock db (fun () -> account_delete db a1)
+
+let account_delete_classified db a1 =
+  with_db_lock db (fun () -> account_delete_classified db a1)
 
 let control_account_init db =
   with_db_lock db (fun () -> control_account_init db)
@@ -16743,14 +16870,27 @@ let control_account_list_classified db =
 let control_account_insert db a1 =
   with_db_lock db (fun () -> control_account_insert db a1)
 
+let control_account_insert_classified db a1 =
+  with_db_lock db (fun () -> control_account_insert_classified db a1)
+
 let control_account_upsert db a1 =
   with_db_lock db (fun () -> control_account_upsert db a1)
+
+let control_account_upsert_classified db a1 =
+  with_db_lock db (fun () -> control_account_upsert_classified db a1)
 
 let control_account_set_active db a1 a2 =
   with_db_lock db (fun () -> control_account_set_active db a1 a2)
 
+let control_account_set_active_classified db a1 a2 =
+  with_db_lock db (fun () ->
+      control_account_set_active_classified db a1 a2)
+
 let control_account_delete db a1 a2 =
   with_db_lock db (fun () -> control_account_delete db a1 a2)
+
+let control_account_delete_classified db a1 a2 =
+  with_db_lock db (fun () -> control_account_delete_classified db a1 a2)
 
 let event_init db =
   with_db_lock db (fun () -> event_init db)

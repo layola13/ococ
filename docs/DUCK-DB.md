@@ -9310,3 +9310,109 @@ blob 段损坏时 blob_put 已有 hash Ok、
   变化。候选尾巴余：其余域写与 sqlite_file
   分类、增量压实、重复强制键双文档语义、
   doclist index 页性能。
+
+## 第九十七阶段（2026-12-24，account/control_account 域写错误分类）
+
+选题理由：四个候选中边际最高。域写分类是
+phase94–96 诚实界点名的直接续作；本阶段收
+account/control_account 两表七个写入口，其中
+五个内部吞 getter 错且会据此动手：两表
+insert/upsert 在表损坏/基文件被删时盲插重复
+键行（account.id、control_account
+(email,url)，time_created 重置形），
+control_account_set_active 静默报 Ok false
+（目标行明明存在、active 切换无声丢失）。
+两表带凭据列（本阶段只用合成字符串、未碰
+真实凭据），重复行/重置的代价高于普通域。
+session_v2 写组只有三个入口且 exists 元数据
+路径部分设防，artifact_put 等已走 p15
+classified 核心、无吞错；sqlite_file 分类面
+仍大于本组、增量压实要动快照格式与崩溃
+恢复、重复强制键双文档 phase81 已评面过大。
+只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+两表各 200 行落盘（合成 token 字符串）：
+翻转 account 段行字节后 list 报 0 行，
+insert/upsert 已有 id 均报 Ok ()、行数
+200→201，delete 报裸字符串
+`corrupt db file: frame checksum mismatch`。
+control_account 段损坏时 insert/upsert 已有
+(email,url) 均 Ok、200→201，set_active 已有
+目标报 Ok false，delete 同样裸字符串。无表
+时七个写入口全报裸字符串
+`no such table: ...`。删基文件后 account/
+control insert 与 account upsert 仍 Ok 插重复
+（200→201→202）、set_active 仍 Ok false，
+delete 报裸字符串
+`load: No such file or directory`，调用方
+只能匹配英文前缀区分。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 7 个：
+  `account_insert/upsert/delete_classified`、
+  `control_account_insert/upsert/set_active/
+  delete_classified`，kind 复用 phase71 的
+  error_kind（不新增构造子）。corrupt=段校验
+  失败，io=懒读 OS 拒绝，other=无表/单元格
+  界/UNIQUE 拒绝/基文件被替换。分类在失败
+  产生处定，不事后解析消息；消息与旧面逐字
+  相同（测试逐形钉死，含 UNIQUE 两条与
+  delete 的 frame 损坏消息）。
+- 五个吞错双子内部读改走 classified getter
+  且失败即拒绝、什么都不写：insert/upsert
+  不再盲插重复键行，set_active 不再静默
+  Ok false。旧面行为逐字不变（含吞错：旧
+  insert/upsert 损坏/删基仍 Ok 插重复、旧
+  set_active 仍 Ok false，测试钉死）——安全
+  形是双子，调用方改线不在本阶段，不静默
+  重定义旧面。其余两个旧面（account/
+  control_account delete）改为双子的字符串
+  包装，消息逐字不变。
+- 新 db-first 入口按 phase84 规矩同步加
+  per-db 锁包装（7 个双子）。
+
+### 诚实界
+
+- 其余域写入口（session_v2_upsert/touch、
+  artifact_put/account 之外的 p15 域写、
+  event_insert、job_*、session_inbox_* 等）与
+  sqlite_file 的 MATCH/导入导出错误仍未
+  分类；p15_insert 仍是字符串面。本阶段只收
+  account/control_account 两表七个写入口。
+- 旧面五个吞错写入口的危险形状仍在，须调
+  用方改用双子才消除；本阶段不改旧面语义。
+- 未在 bear 真实图上验证；真实 opencode.db
+  与真实凭据未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase97 15/15 ok（成功等价
+  含 time_created 保留、UNIQUE other 且消息
+  =旧面、set_active 恰一 active 与缺失
+  Ok false、七写无表 other 且旧面形状不变、
+  单元格界 other 且消息=旧面、两表段损坏
+  双子拒绝零写而旧面吞错形钉死、删基文件
+  io、基文件替换 other、4 线程 classified
+  account+control upsert hammer 干净）。修前
+  同 fixture：四个盲插 200→201、set_active
+  静默 Ok false（见复现）。
+- phase19-96 基线 2593 逐个亲跑全过（phase77
+  计时断言序列内 17/18、单独复跑 18/18）；
+  加 phase97 共 2608。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite）。TMPDIR 钉
+  工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门
+  槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第九十六阶段清单不变；本阶段只补
+  account/control_account 域写错误分类，无
+  格式与覆盖面变化。候选尾巴余：其余域写与
+  sqlite_file 分类、增量压实、重复强制键双
+  文档语义、doclist index 页性能。
