@@ -419,6 +419,27 @@ fn main() -> i64 {
     // agent name, agent.cycle.reverse, dialog
     // shift-tab reverse step and ac reverse
     // move stay unwired, disclosed.
+    // Ctrltabwire (TUI93): hw.ctrltab = 1
+    // below -- the hw layer intercepts kind5
+    // mods4/5 (ctrl+tab / ctrl+shift+tab:
+    // kitty 9;5u/9;6u, legacy ESC[1;6Z;
+    // ESC[1;5Z forces shift, so previous)
+    // as session.tab.next / previous over the
+    // tabs table (lib cycle_tab wrapping,
+    // active outside lands first next / last
+    // previous) instead of ac complete /
+    // tab-refresh; the bin has no session tabs
+    // input yet, so the table is empty and
+    // ctrl+tab is a no-op here: no complete,
+    // no refresh, ac unchanged, no literal.
+    // Plain Tab, shift-tab (agent.cycle) and
+    // alt+Tab keep their routes; paste bytes
+    // stay plain literal; line mode never
+    // paints. alt+down/alt+up same-binding,
+    // next_unread/previous_unread, tab
+    // select/close/reopen/history, tabs real
+    // source/persistence and dialog ctrl+tab
+    // stay unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -441,6 +462,7 @@ fn main() -> i64 {
     hw.acmove = 1;
     hw.visual = 1;
     hw.shiftab = 1;
+    hw.ctrltab = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
