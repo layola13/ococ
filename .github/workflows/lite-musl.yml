@@ -1,0 +1,26 @@
+name: lite-musl
+# Lite 10M stage 4 experiment: musl static ET_EXEC idle RSS.
+# Branch-only; not a release workflow.
+on:
+  push:
+    branches: [lite-split-10M]
+    paths:
+      - .github/workflows/lite-musl.yml
+      - .github/scripts/lite-musl-build.sh
+      - bin/link_flags.ml
+      - lib/c_flags.ml
+      - lib/pty_stubs.c
+  workflow_dispatch:
+jobs:
+  musl-static-exec:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Alpine musl static ET_EXEC build + idle measure
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work alpine:3.21 \
+            sh -e /work/.github/scripts/lite-musl-build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lite-musl-opencode-fast-x64
+          path: lite-musl-opencode-fast

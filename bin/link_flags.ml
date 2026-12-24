@@ -50,7 +50,16 @@ let () =
      link with -fuse-ld=lld; the CI gate asserts Type DYN,
      PT_PHDR in LOAD, and no GNU_RELRO on every bundled
      binary, and runs each through a linker64 simulation. *)
-  if enabled "OCC_STATIC" then begin
+  if enabled "OCC_STATIC" && enabled "OCC_NO_PIE" then
+    (* Lite 10M stage 4: static ET_EXEC (no-pie).  Static-pie
+       reintroduces the relocation-dirtied .data that -no-pie
+       removed (measured +2.5MiB idle RSS with glibc); a plain
+       -static ET_EXEC keeps zero relocations and drops the
+       dynamic libc/ld.so mappings.  Linux-only shape (Android
+       needs PIE, see below); the musl variant of this is the
+       lite candidate, glibc static is the local proxy. *)
+    flags := "-ccopt -static -ccopt -Wl,--no-export-dynamic" :: !flags
+  else if enabled "OCC_STATIC" then begin
     flags :=
       "-ccopt -static-pie -ccopt -fuse-ld=lld \
        -ccopt -Wl,-z,norelro -ccopt -Wl,--no-export-dynamic"

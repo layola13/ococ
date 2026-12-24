@@ -27,6 +27,16 @@ let () =
     (not win32) && (not (enabled "OCC_STATIC")) && not (enabled "OCC_TERMUX")
   in
   let flags = [ "-D_GNU_SOURCE"; "-O2" ] in
+  (* OCC_STATIC_BUILD: pty_stubs.c glibc-2.31 forwarders must not
+     be compiled into a static binary -- they redefine libc
+     symbols (__libc_start_main, dlopen, ...) that libc.a also
+     defines, so a glibc static link fails with duplicate
+     symbols.  On musl __GLIBC__ is undefined and the section is
+     already inert; this define makes glibc static-pie buildable
+     too (lite 10M stage 4 experiment). *)
+  let flags =
+    if enabled "OCC_STATIC" then flags @ [ "-DOCC_STATIC_BUILD" ] else flags
+  in
   let flags = if win32 then flags else flags @ [ "-fPIC" ] in
   let flags =
     if glibc_linux then
