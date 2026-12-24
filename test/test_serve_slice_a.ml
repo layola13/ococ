@@ -4695,4 +4695,71 @@ let () =
     (Session_runner.find_history_owner runner45 "msg_d45_nope"
      = None);
 
+  (* D46 (muse 90441): Session_runner contains_ci /
+     is_unreachable / retry constants / model_of remainder.
+     Empty needle matches, matching is case-insensitive, an
+     over-long or near-miss needle does not; unreachable needs
+     a network class plus one of the five codes; model_of
+     defaults to the empty ref and passes Some through. *)
+  check "D46 contains_ci empty needle"
+    (Session_runner.contains_ci "anything" "");
+  check "D46 contains_ci empty both"
+    (Session_runner.contains_ci "" "");
+  check "D46 contains_ci case-insensitive"
+    (Session_runner.contains_ci "Err_Cert_Expired" "cert_exp");
+  check "D46 contains_ci exact whole"
+    (Session_runner.contains_ci "ENOTFOUND" "enotfound");
+  check "D46 contains_ci longer needle false"
+    (not (Session_runner.contains_ci "abc" "abcd"));
+  check "D46 contains_ci near-miss false"
+    (not (Session_runner.contains_ci "certificate" "certifcate"));
+  check "D46 contains_ci empty haystack false"
+    (not (Session_runner.contains_ci "" "x"));
+  let unreachable46 type_ code =
+    Session_runner.is_unreachable
+      (Session_runner.provider_error ?code
+         {
+           Message.type_;
+           message = "d46";
+           status = None;
+           retryAfterMs = None;
+         })
+  in
+  List.iter
+    (fun type_ ->
+      List.iter
+        (fun code ->
+          check "D46 unreachable network code true"
+            (unreachable46 type_ (Some code)))
+        [ "ENOTFOUND"; "EAI_AGAIN"; "ENETUNREACH"; "EHOSTUNREACH";
+          "ENETDOWN" ])
+    [ "network"; "provider.transport" ];
+  check "D46 unreachable no code false"
+    (not (unreachable46 "network" None));
+  check "D46 unreachable refused false"
+    (not (unreachable46 "network" (Some "ECONNREFUSED")));
+  check "D46 unreachable lowercase code false"
+    (not (unreachable46 "network" (Some "enotfound")));
+  check "D46 unreachable non-network false"
+    (not (unreachable46 "provider.api" (Some "ENOTFOUND")));
+  check "D46 retry constants"
+    (Session_runner.retry_after_max_ms = 900_000
+     && Session_runner.max_retries = 10
+     && Session_runner.max_timeout_retries = 3
+     && Session_runner.unreachable_window_ms = 3_600_000
+     && Session_runner.unreachable_gap_max_ms = 30_000);
+  let store46 = Session_store.create_store () in
+  let session46 = new_session store46 in
+  check "D46 model_of none empty ref"
+    (let model = Session_runner.model_of session46 in
+     model.Message.id = "" && model.Message.providerID = ""
+     && model.Message.variant = None);
+  session46.Session.model <-
+    Some
+      { Message.id = "m46"; providerID = "p46"; variant = Some "v46" };
+  check "D46 model_of some passthrough"
+    (let model = Session_runner.model_of session46 in
+     model.Message.id = "m46" && model.Message.providerID = "p46"
+     && model.Message.variant = Some "v46");
+
   print_endline "test_serve_slice_a ok"
