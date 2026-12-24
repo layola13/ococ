@@ -4747,6 +4747,9 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                  ~buttons:[ (I18n.tr "Submit") ] [])
               with
               Tui_dialog.filter = Option.value request.value ~default:"";
+              filter_cursor =
+                String.length
+                  (Option.value request.value ~default:"");
             }
         | "select" ->
             let indices =
@@ -4781,7 +4784,13 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             (match request.filter with
              | None | Some "" -> dialog
              | Some filter ->
-                 let dialog = { dialog with Tui_dialog.filter } in
+                 let dialog =
+                   {
+                     dialog with
+                     Tui_dialog.filter;
+                     filter_cursor = String.length filter;
+                   }
+                 in
                  let visible = Tui_dialog.visible_options dialog in
                  let selected =
                    match request.current_index with
@@ -4938,6 +4947,10 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                 else Json.Null
             | "confirm", Tui_dialog.Enter, _ ->
                 Json.Bool (dialog.selected = 1)
+            | "confirm", Tui_dialog.Char ("y" | "Y"), _ ->
+                Json.Bool true
+            | "confirm", Tui_dialog.Char ("n" | "N"), _ ->
+                Json.Bool false
             | "prompt", Tui_dialog.Enter, _ -> Json.String dialog.filter
             | ("alert" | "show"), Tui_dialog.Enter, _ -> Json.Null
             | _, (Tui_dialog.Escape | Tui_dialog.Ctrl_c), _ ->

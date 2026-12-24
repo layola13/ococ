@@ -28,13 +28,35 @@ let actions_category () = tr "settings.members.actions" "Actions"
 (* Errors must be visible in-panel: returning Error here was
    swallowed by every [|> ignore] call site, making failures
    look like success. Alert and settle Ok. *)
+(* short success = toast (non-blocking), long output
+   (diff/history/stats/list) = scrollable alert, errors
+   always alert *)
 let show_result title = function
   | Ok lines ->
-      dialog_alert ~title ~message:(String.concat "\n" lines) ();
+      let message = String.concat "\n" lines in
+      if List.length lines <= 2 && String.length message <= 160
+      then dialog_toast ~title message
+      else dialog_alert ~title ~message ();
       Ok []
   | Error message ->
       dialog_alert ~title:(title ^ " failed") ~message ();
       Ok []
+
+(* panel exec is argv-shaped everywhere: values with spaces
+   (names, paths, models, keys) must never be word-split.
+   Cxu_common has a real exec_args; the other commons take a
+   single input string, so their adapters join argv where
+   every argument is a single token by construction (theme
+   id/mode, lang code, git branch/flag) or the whole tail is
+   one path. Explorer open reads directly instead. *)
+let git_exec_args name args =
+  Cxu_git_common.exec name (String.concat " " args)
+
+let theme_exec_args name args =
+  Cxu_theme_common.exec name (String.concat " " args)
+
+let lang_exec_args name args =
+  Cxu_lang_common.exec name (String.concat " " args)
 
 let prompt_required ~title ?description ?placeholder ?value
     ?(secret = false) () =
@@ -1137,21 +1159,31 @@ let replay_group_menu provider group =
                 opt ~category:(actions_category ()) "Clear pool";
                 opt ~category:(actions_category ()) (back_label ()) ])
         with
-        | Some i when i < List.length keys ->
-            if
-              dialog_confirm ~title:"Remove key"
-                ~message:
-                  ("Remove "
-                  ^ Cxu_common.mask_key (List.nth keys i)
-                  ^ " from the pool?")
-                ()
-            then
-              show_result "Keys"
-                (Cxu_common.exec "cxu-keys"
-                   (Printf.sprintf "%s %s remove %d" pid gid
-                      (i + 1)))
-              |> ignore;
-            loop ()
+        | Some i when i < List.length keys -> (
+            (* key row opens a submenu; removal is an explicit
+               menu choice plus danger confirm, never one
+               accidental Enter on the row *)
+            match
+              dialog_select
+                ~title:(Cxu_common.mask_key (List.nth keys i))
+                [ opt "Remove key…"; opt (back_label ()) ]
+            with
+            | Some 0 ->
+                if
+                  dialog_confirm ~danger:true ~title:"Remove key"
+                    ~message:
+                      ("Remove "
+                      ^ Cxu_common.mask_key (List.nth keys i)
+                      ^ " from the pool?")
+                    ()
+                then
+                  show_result "Keys"
+                    (Cxu_common.exec_args "cxu-keys"
+                       [ pid; gid; "remove";
+                         string_of_int (i + 1) ])
+                  |> ignore;
+                loop ()
+            | _ -> loop ())
         | Some i -> (
             match i - List.length keys with
             | 0 -> (
@@ -1181,23 +1213,23 @@ let replay_group_menu provider group =
                 | None -> loop ()
                 | Some mode ->
                     show_result "Key mode"
-                      (Cxu_common.exec "cxu-group-set"
-                         (Printf.sprintf "%s %s keyMode=%s" pid
-                            gid
-                            [| "polling"; "random"; "single" |]
-                              .(mode)))
+                      (Cxu_common.exec_args "cxu-group-set"
+                         [
+                           pid;
+                           gid;
+                           "keyMode="
+                           ^ [| "polling"; "random"; "single" |].(mode);
+                         ])
                     |> ignore;
                     loop ())
             | 2 ->
                 show_result "Next key"
-                  (Cxu_common.exec "cxu-keys"
-                     (Printf.sprintf "%s %s rotate" pid gid))
+                  (Cxu_common.exec_args "cxu-keys" [ pid; gid; "rotate" ])
                 |> ignore;
                 loop ()
             | 3 ->
                 show_result "Test keys"
-                  (Cxu_common.exec "cxu-keys"
-                     (Printf.sprintf "%s %s test" pid gid))
+                  (Cxu_common.exec_args "cxu-keys" [ pid; gid; "test" ])
                 |> ignore;
                 loop ()
             | 4 ->
@@ -1207,8 +1239,7 @@ let replay_group_menu provider group =
                     ()
                 then
                   show_result "Keys"
-                    (Cxu_common.exec "cxu-keys"
-                       (Printf.sprintf "%s %s clear" pid gid))
+                    (Cxu_common.exec_args "cxu-keys" [ pid; gid; "clear" ])
                   |> ignore;
                 loop ()
             | _ -> loop ())
@@ -1249,12 +1280,14 @@ let replay_group_menu provider group =
           | _ -> []
         in
         let save rules =
-          Cxu_common.exec "cxu-group-set"
-            (Printf.sprintf "%s %s modelMapping=%s" pid gid
-               (String.concat ","
-                  (List.map
-                     (fun (a, b) -> a ^ ":" ^ b)
-                     rules)))
+          Cxu_common.exec_args "cxu-group-set"
+            [
+              pid;
+              gid;
+              "modelMapping="
+              ^ String.concat ","
+                  (List.map (fun (a, b) -> a ^ ":" ^ b) rules);
+            ]
         in
         match
           dialog_select ~title:(tr "settings.relay.groupModelMapping" "Model mapping")
@@ -1302,8 +1335,7 @@ let replay_group_menu provider group =
         with
         | Some 0 ->
             show_result "Blacklist rules"
-              (Cxu_common.exec "cxu-blacklist"
-                 (Printf.sprintf "%s %s rules" pid gid))
+              (Cxu_common.exec_args "cxu-blacklist" [ pid; gid; "rules" ])
             |> ignore;
             loop ()
         | Some 1 -> (
@@ -1337,8 +1369,7 @@ let replay_group_menu provider group =
             ()
         then
           show_result "Group removed"
-            (Cxu_common.exec "cxu-group-remove"
-               (Printf.sprintf "%s %s" pid gid))
+            (Cxu_common.exec_args "cxu-group-remove" [ pid; gid ])
         else loop ()
     | Some _ -> loop ()
   in
@@ -1421,7 +1452,7 @@ let replay_provider_menu provider =
                  loop ()
              | 2 ->
                  show_result "Sync"
-                   (Cxu_common.exec "cxu-sync" "")
+                   (Cxu_common.exec_args "cxu-sync" [])
                  |> ignore;
                  loop ()
              | 3 -> (
@@ -1452,7 +1483,7 @@ let replay_provider_menu provider =
                      loop ())
              | 4 ->
                  show_result "Catalog"
-                   (Cxu_common.exec "cxu-catalog" pid)
+                   (Cxu_common.exec_args "cxu-catalog" [ pid ])
                  |> ignore;
                  loop ()
              | 5 ->
@@ -1462,7 +1493,7 @@ let replay_provider_menu provider =
                      ()
                  then
                    show_result "Provider removed"
-                     (Cxu_common.exec "cxu-remove" pid)
+                     (Cxu_common.exec_args "cxu-remove" [ pid ])
                  else loop ()
              | _ -> Ok []))
   in
@@ -1512,7 +1543,7 @@ let replay_panel () =
             ignore (replay_add ());
             loop ()
         | 1 ->
-            show_result "Sync" (Cxu_common.exec "cxu-sync" "")
+            show_result "Sync" (Cxu_common.exec_args "cxu-sync" [])
             |> ignore;
             loop ()
         | 2 -> (
@@ -1539,7 +1570,7 @@ let replay_panel () =
             with
             | Some 0 ->
                 show_result "Stats"
-                  (Cxu_common.exec "cxu-stats" "")
+                  (Cxu_common.exec_args "cxu-stats" [])
                 |> ignore;
                 loop ()
             | Some 1 ->
@@ -1548,53 +1579,59 @@ let replay_panel () =
                     ~message:"Delete the request log?" ()
                 then
                   show_result "Stats"
-                    (Cxu_common.exec "cxu-stats-reset" "")
+                    (Cxu_common.exec_args "cxu-stats-reset" [])
                   |> ignore;
                 loop ()
             | _ -> loop ())
-        | 4 -> (
-            let trashed =
-              List.filter Cxu_common.provider_trashed
-                (Cxu_common.providers_of
-                   (Cxu_common.load_store ()))
-            in
-            match
-              dialog_select ~title:"Trash"
-                (List.map
-                   (fun provider ->
-                     opt ~category:"Trashed relays"
-                       (Cxu_common.provider_id provider))
-                   trashed
-                 @ [ opt (back_label ()) ])
-            with
-            | Some i when i < List.length trashed -> (
-                let pid =
-                  Cxu_common.provider_id (List.nth trashed i)
-                in
-                match
-                  dialog_select ~title:pid
-                    [ opt "Restore"; opt "Delete forever…";
-                      opt (back_label ()) ]
-                with
-                | Some 0 ->
-                    show_result "Trash"
-                      (Cxu_common.exec_args "cxu-restore" [ pid ])
-                    |> ignore;
-                    loop ()
-                | Some 1 ->
-                    if
-                      dialog_confirm ~title:"Delete forever"
-                        ~message:
-                          ("Permanently delete " ^ pid
-                           ^ "? This cannot be undone.")
-                        ()
-                    then
+        | 4 ->
+            (* Esc in a trashed item menu returns to the trash
+               list, Esc there returns to the relay panel *)
+            let rec trash_loop () =
+              let trashed =
+                List.filter Cxu_common.provider_trashed
+                  (Cxu_common.providers_of
+                     (Cxu_common.load_store ()))
+              in
+              match
+                dialog_select ~title:"Trash"
+                  (List.map
+                     (fun provider ->
+                       opt ~category:"Trashed relays"
+                         (Cxu_common.provider_id provider))
+                     trashed
+                   @ [ opt (back_label ()) ])
+              with
+              | Some i when i < List.length trashed -> (
+                  let pid =
+                    Cxu_common.provider_id (List.nth trashed i)
+                  in
+                  match
+                    dialog_select ~title:pid
+                      [ opt "Restore"; opt "Delete forever…";
+                        opt (back_label ()) ]
+                  with
+                  | Some 0 ->
                       show_result "Trash"
-                        (Cxu_common.exec_args "cxu-purge" [ pid ])
+                        (Cxu_common.exec_args "cxu-restore" [ pid ])
                       |> ignore;
-                    loop ()
-                | _ -> loop ())
-            | _ -> loop ())
+                      trash_loop ()
+                  | Some 1 ->
+                      if
+                        dialog_confirm ~danger:true
+                          ~title:"Delete forever"
+                          ~message:
+                            ("Permanently delete " ^ pid
+                             ^ "? This cannot be undone.")
+                          ()
+                      then
+                        show_result "Trash"
+                          (Cxu_common.exec_args "cxu-purge" [ pid ])
+                        |> ignore;
+                      trash_loop ()
+                  | _ -> trash_loop ())
+              | _ -> loop ()
+            in
+            trash_loop ()
         | 5 -> (
             match
               dialog_select ~title:"Export"
@@ -1648,7 +1685,7 @@ let replay_panel () =
                 ()
             then
               show_result "Unsync"
-                (Cxu_common.exec "cxu-unsync" "")
+                (Cxu_common.exec_args "cxu-unsync" [])
               |> ignore;
             loop ()
         | _ -> Ok [])
@@ -1867,186 +1904,238 @@ let git_panel () =
               | _ -> loop ())
           | 1 ->
               show_result "Git"
-                (Cxu_git_common.exec "cxu-git-stage-all" "")
+                (git_exec_args "cxu-git-stage-all" [])
               |> ignore;
               loop ()
           | 2 ->
               show_result "Git"
-                (Cxu_git_common.exec "cxu-git-unstage-all" "")
+                (git_exec_args "cxu-git-unstage-all" [])
               |> ignore;
               loop ()
-          | 3 -> (
+          | 3 ->
               (* web: local+remote list, current marked,
-                 checkout/delete only where allowed *)
+                 checkout/delete only where allowed. Esc in a
+                 branch menu returns to the branch list, Esc
+                 there returns to the git panel. *)
               let dir = Cxu_git_common.cwd () in
-              let branches =
-                match Cxu_git_common.read_branches dir with
-                | Ok (_, branches) -> branches
-                | Error _ -> []
-              in
-              match
-                dialog_select ~title:"Branches"
-                  ~placeholder:"Search branches"
-                  (List.map
-                     (fun (b : Cxu_git_common.branch) ->
-                       opt
-                         ~category:
-                           (if b.remote then "Remote" else "Local")
-                         ~description:
-                           (Printf.sprintf "%s%s%s" b.short_sha
-                              (if b.current then " · current"
-                               else "")
-                              (if b.upstream <> "" then
-                                 " → " ^ b.upstream
-                               else ""))
-                         ((if b.current then "● " else "  ")
-                         ^ b.name))
-                     branches
-                  @ [ opt ~category:(actions_category ()) "＋ Create branch…";
-                      opt ~category:(actions_category ()) (back_label ()) ])
-              with
-              | Some i when i < List.length branches -> (
-                  let b = List.nth branches i in
-                  let menu =
-                    (if b.current || b.remote then []
-                     else [ opt "Checkout" ])
-                    @ (if b.current || b.remote then []
-                       else [ opt "Delete"; opt "Force delete" ])
-                    @ [ opt (back_label ()) ]
-                  in
-                  match dialog_select ~title:b.name menu with
-                  | Some 0 when not (b.current || b.remote) ->
-                      show_result "Checkout"
-                        (Cxu_git_common.exec "cxu-git-checkout"
-                           b.name)
-                      |> ignore;
-                      loop ()
-                  | Some action
-                    when (not (b.current || b.remote))
-                         && action < 3 ->
-                      let force = action = 2 in
-                      if
-                        dialog_confirm ~title:"Delete branch"
-                          ~message:
-                            (Printf.sprintf "Delete %s%s?" b.name
-                               (if force then " (force)" else ""))
-                          ()
-                      then
+              let rec branches_loop () =
+                let branches =
+                  match Cxu_git_common.read_branches dir with
+                  | Ok (_, branches) -> branches
+                  | Error _ -> []
+                in
+                match
+                  dialog_select ~title:"Branches"
+                    ~placeholder:"Search branches"
+                    (List.map
+                       (fun (b : Cxu_git_common.branch) ->
+                         opt
+                           ~category:
+                             (if b.remote then "Remote" else "Local")
+                           ~description:
+                             (Printf.sprintf "%s%s%s" b.short_sha
+                                (if b.current then " · current"
+                                 else "")
+                                (if b.upstream <> "" then
+                                   " → " ^ b.upstream
+                                 else ""))
+                           ((if b.current then "● " else "  ")
+                           ^ b.name))
+                       branches
+                    @ [ opt ~category:(actions_category ())
+                          "＋ Create branch…";
+                        opt ~category:(actions_category ())
+                          (back_label ()) ])
+                with
+                | Some i when i < List.length branches -> (
+                    let b = List.nth branches i in
+                    let menu =
+                      (if b.current || b.remote then []
+                       else [ opt "Checkout" ])
+                      @ (if b.current || b.remote then []
+                         else [ opt "Delete"; opt "Force delete" ])
+                      @ [ opt (back_label ()) ]
+                    in
+                    match dialog_select ~title:b.name menu with
+                    | Some 0 when not (b.current || b.remote) ->
+                        show_result "Checkout"
+                          (git_exec_args "cxu-git-checkout" [ b.name ])
+                        |> ignore;
+                        branches_loop ()
+                    | Some action
+                      when (not (b.current || b.remote))
+                           && action < 3 ->
+                        let force = action = 2 in
+                        if
+                          dialog_confirm ~danger:true
+                            ~title:"Delete branch"
+                            ~message:
+                              (Printf.sprintf "Delete %s%s?" b.name
+                                 (if force then " (force)" else ""))
+                            ()
+                        then
+                          show_result "Branch"
+                            (match
+                               Cxu_git_common.mutate dir
+                                 [ "branch";
+                                   (if force then "-D" else "-d");
+                                   b.name ]
+                             with
+                             | Ok result ->
+                                 Ok
+                                   (Cxu_git_common.status_result
+                                      result)
+                             | Error _ as error -> error)
+                          |> ignore;
+                        branches_loop ()
+                    | _ -> branches_loop ())
+                | Some i when i = List.length branches -> (
+                    match
+                      prompt_required ~title:"New branch name" ()
+                    with
+                    | None -> branches_loop ()
+                    | Some branch ->
                         show_result "Branch"
+                          (git_exec_args "cxu-git-branch-create"
+                             [ branch ])
+                        |> ignore;
+                        branches_loop ())
+                | _ -> loop ()
+              in
+              branches_loop ()
+          | 4 ->
+              (* web: limit 80, select commit to view its diff;
+                 Esc after a diff returns to the history list *)
+              let rec history_loop () =
+                match
+                  Cxu_git_common.read_history
+                    (Cxu_git_common.cwd ()) 80
+                with
+                | Error message ->
+                    dialog_alert
+                      ~title:
+                        (tr "settings.codex.segment.history"
+                           "History")
+                      ~message ();
+                    loop ()
+                | Ok commits -> (
+                    match
+                      dialog_select
+                        ~title:
+                          (tr "settings.codex.segment.history"
+                             "History")
+                        ~placeholder:"Search commits"
+                        (List.map
+                           (fun (c : Cxu_git_common.commit) ->
+                             opt
+                               ~description:
+                                 (Printf.sprintf "%s · %s · %s"
+                                    c.short_sha c.author
+                                    (Cxu_git_common.format_time
+                                       c.timestamp))
+                               c.subject)
+                           commits
+                        @ [ opt (back_label ()) ])
+                    with
+                    | Some i when i < List.length commits ->
+                        let c = List.nth commits i in
+                        show_result
+                          (c.short_sha ^ " · " ^ c.subject)
                           (match
-                             Cxu_git_common.mutate dir
-                               [ "branch";
-                                 (if force then "-D" else "-d");
-                                 b.name ]
+                             Cxu_git_common.read_show
+                               (Cxu_git_common.cwd ()) c.sha
                            with
-                           | Ok result ->
+                           | Ok patch ->
                                Ok
-                                 (Cxu_git_common.status_result
-                                    result)
+                                 (Cxu_git_common.patch_lines patch
+                                    "No commit diff available.")
                            | Error _ as error -> error)
                         |> ignore;
-                      loop ()
-                  | _ -> loop ())
-              | Some i when i = List.length branches -> (
-                  match
-                    prompt_required ~title:"New branch name" ()
-                  with
-                  | None -> loop ()
-                  | Some branch ->
-                      show_result "Branch"
-                        (Cxu_git_common.exec
-                           "cxu-git-branch-create" branch)
-                      |> ignore;
-                      loop ())
-              | _ -> loop ())
-          | 4 -> (
-              (* web: limit 80, select commit to view its diff *)
-              match
-                Cxu_git_common.read_history
-                  (Cxu_git_common.cwd ()) 80
-              with
-              | Error message ->
-                  dialog_alert ~title:(tr "settings.codex.segment.history" "History") ~message ();
-                  loop ()
-              | Ok commits -> (
-                  match
-                    dialog_select ~title:(tr "settings.codex.segment.history" "History")
-                      ~placeholder:"Search commits"
-                      (List.map
-                         (fun (c : Cxu_git_common.commit) ->
-                           opt
-                             ~description:
-                               (Printf.sprintf "%s · %s · %s"
-                                  c.short_sha c.author
-                                  (Cxu_git_common.format_time
-                                     c.timestamp))
-                             c.subject)
-                         commits
-                      @ [ opt (back_label ()) ])
-                  with
-                  | Some i when i < List.length commits ->
-                      let c = List.nth commits i in
-                      show_result
-                        (c.short_sha ^ " · " ^ c.subject)
-                        (match
-                           Cxu_git_common.read_show
-                             (Cxu_git_common.cwd ()) c.sha
-                         with
-                         | Ok patch ->
-                             Ok
-                               (Cxu_git_common.patch_lines patch
-                                  "No commit diff available.")
-                         | Error _ as error -> error)
-                      |> ignore;
-                      loop ()
-                  | _ -> loop ()))
-          | 5 -> (
-              (* web: per-entry Apply/Pop/Drop by index;
-                 cancelling the push prompt must not stash *)
-              let dir = Cxu_git_common.cwd () in
-              let entries =
-                match Cxu_git_common.read_stash dir with
-                | Ok entries -> entries
-                | Error _ -> []
+                        history_loop ()
+                    | _ -> loop ())
               in
-              match
-                dialog_select ~title:"Stash"
-                  (List.map
-                     (fun (e : Cxu_git_common.stash_entry) ->
-                       opt ~category:"Stash entries"
-                         ~description:e.subject e.ref_)
-                     entries
-                  @ [ opt ~category:(actions_category ()) "Push…";
-                      opt ~category:(actions_category ())
-                        "Push incl. untracked…";
-                      opt ~category:(actions_category ()) (back_label ()) ])
-              with
-              | Some i when i < List.length entries -> (
-                  let e = List.nth entries i in
-                  match
-                    dialog_select ~title:e.ref_
-                      [ opt "Apply"; opt "Pop"; opt "Drop";
-                        opt (back_label ()) ]
-                  with
-                  | Some action when action < 3 ->
-                      let verb =
-                        [| "apply"; "pop"; "drop" |].(action)
-                      in
-                      if
-                        action < 2
-                        || dialog_confirm ~title:"Drop stash"
-                             ~message:
-                               (Printf.sprintf
-                                  "Drop %s? This cannot be undone."
-                                  e.ref_)
-                             ()
-                      then
+              history_loop ()
+          | 5 ->
+              (* web: per-entry Apply/Pop/Drop by index;
+                 cancelling the push prompt must not stash.
+                 Esc in an entry menu returns to the stash
+                 list. *)
+              let dir = Cxu_git_common.cwd () in
+              let rec stash_loop () =
+                let entries =
+                  match Cxu_git_common.read_stash dir with
+                  | Ok entries -> entries
+                  | Error _ -> []
+                in
+                match
+                  dialog_select ~title:"Stash"
+                    (List.map
+                       (fun (e : Cxu_git_common.stash_entry) ->
+                         opt ~category:"Stash entries"
+                           ~description:e.subject e.ref_)
+                       entries
+                    @ [ opt ~category:(actions_category ()) "Push…";
+                        opt ~category:(actions_category ())
+                          "Push incl. untracked…";
+                        opt ~category:(actions_category ())
+                          (back_label ()) ])
+                with
+                | Some i when i < List.length entries -> (
+                    let e = List.nth entries i in
+                    match
+                      dialog_select ~title:e.ref_
+                        [ opt "Apply"; opt "Pop"; opt "Drop";
+                          opt (back_label ()) ]
+                    with
+                    | Some action when action < 3 ->
+                        let verb =
+                          [| "apply"; "pop"; "drop" |].(action)
+                        in
+                        if
+                          action < 2
+                          || dialog_confirm ~danger:true
+                               ~title:"Drop stash"
+                               ~message:
+                                 (Printf.sprintf
+                                    "Drop %s? This cannot be undone."
+                                    e.ref_)
+                               ()
+                        then
+                          show_result "Stash"
+                            (match
+                               Cxu_git_common.mutate dir
+                                 [ "stash"; verb;
+                                   Printf.sprintf "stash@{%d}"
+                                     e.index ]
+                             with
+                             | Ok result ->
+                                 Ok
+                                   (Cxu_git_common.status_result
+                                      result)
+                             | Error _ as error -> error)
+                          |> ignore;
+                        stash_loop ()
+                    | _ -> stash_loop ())
+                | Some i when i < List.length entries + 2 -> (
+                    let include_untracked =
+                      i = List.length entries + 1
+                    in
+                    match
+                      dialog_prompt ~title:"Stash message"
+                        ~placeholder:"wip (empty = no message)" ()
+                    with
+                    | None -> stash_loop ()
+                    | Some message ->
+                        let message = String.trim message in
                         show_result "Stash"
                           (match
                              Cxu_git_common.mutate dir
-                               [ "stash"; verb;
-                                 Printf.sprintf "stash@{%d}"
-                                   e.index ]
+                               ([ "stash"; "push" ]
+                                @ (if include_untracked then [ "-u" ]
+                                   else [])
+                                @
+                                if message = "" then []
+                                else [ "-m"; message ])
                            with
                            | Ok result ->
                                Ok
@@ -2054,45 +2143,18 @@ let git_panel () =
                                     result)
                            | Error _ as error -> error)
                         |> ignore;
-                      loop ()
-                  | _ -> loop ())
-              | Some i when i < List.length entries + 2 -> (
-                  let include_untracked =
-                    i = List.length entries + 1
-                  in
-                  match
-                    dialog_prompt ~title:"Stash message"
-                      ~placeholder:"wip (empty = no message)" ()
-                  with
-                  | None -> loop ()
-                  | Some message ->
-                      let message = String.trim message in
-                      show_result "Stash"
-                        (match
-                           Cxu_git_common.mutate dir
-                             ([ "stash"; "push" ]
-                              @ (if include_untracked then [ "-u" ]
-                                 else [])
-                              @
-                              if message = "" then []
-                              else [ "-m"; message ])
-                         with
-                         | Ok result ->
-                             Ok
-                               (Cxu_git_common.status_result
-                                  result)
-                         | Error _ as error -> error)
-                      |> ignore;
-                      loop ())
-              | _ -> loop ())
+                        stash_loop ())
+                | _ -> loop ()
+              in
+              stash_loop ()
           | 6 ->
               show_result "Fetch"
-                (Cxu_git_common.exec "cxu-git-fetch" "")
+                (git_exec_args "cxu-git-fetch" [])
               |> ignore;
               loop ()
           | 7 ->
               show_result "Pull"
-                (Cxu_git_common.exec "cxu-git-pull" "")
+                (git_exec_args "cxu-git-pull" [])
               |> ignore;
               loop ()
           | 8 -> (
@@ -2104,12 +2166,12 @@ let git_panel () =
               with
               | Some 0 ->
                   show_result "Push"
-                    (Cxu_git_common.exec "cxu-git-push" "")
+                    (git_exec_args "cxu-git-push" [])
                   |> ignore;
                   loop ()
               | Some 1 ->
                   show_result "Push"
-                    (Cxu_git_common.exec "cxu-git-push" "-u")
+                    (git_exec_args "cxu-git-push" [ "-u" ])
                   |> ignore;
                   loop ()
               | _ -> loop ())
@@ -2254,7 +2316,18 @@ let explorer_panel () =
     | Some 0 when e.is_dir -> browse e.rel
     | Some 0 ->
         show_result e.rel
-          (Explorer_common.exec "cxu-explorer-open" e.rel)
+          (match Explorer_common.read_file e.rel with
+           | Error _ as error -> error
+           | Ok content ->
+               let lines = String.split_on_char '\n' content in
+               Ok
+                 ((Printf.sprintf "%s · Saved · %d lines · %s"
+                     e.rel (List.length lines)
+                     (Explorer_common.language_of_path e.rel))
+                  :: List.mapi
+                       (fun i line ->
+                         Printf.sprintf "%4d %s" (i + 1) line)
+                       (List.filteri (fun i _ -> i < 200) lines)))
         |> ignore;
         browse rel
     | Some 1 when not e.is_dir ->
@@ -2337,7 +2410,16 @@ let explorer_panel () =
                ^ if rel = "" then Explorer_common.root () else rel)
              ~placeholder:"Search files" (entry_options @ actions)
          with
-         | None -> Ok []
+         | None ->
+             (* Esc = Up: parent folder, exit only at root *)
+             if rel = "" then Ok []
+             else
+               let parent =
+                 match String.rindex_opt rel '/' with
+                 | Some i -> String.sub rel 0 i
+                 | None -> ""
+               in
+               browse parent
          | Some index when index < List.length entries ->
              entry_menu rel (List.nth entries index)
          | Some index -> (
@@ -2448,6 +2530,18 @@ let theme_panel () =
           opt ~category:(actions_category ()) (tr "settings.theme.remove" "Remove");
           opt ~category:(actions_category ()) "Theme status" ]
     in
+    (* pending host theme request is set only after the exec
+       succeeds; a failed apply must not repaint the host *)
+    let apply_theme name arg =
+      match theme_exec_args name [ arg ] with
+      | Ok lines ->
+          pending_theme_request :=
+            Cxu_theme_common.theme_request name arg;
+          Ok lines
+      | Error message ->
+          dialog_alert ~title:"Theme failed" ~message ();
+          loop ()
+    in
     match
       dialog_select ~title:("cxu " ^ tr "settings.appearance.theme" "Theme")
         ~placeholder:"Search themes" options
@@ -2455,9 +2549,7 @@ let theme_panel () =
     | None -> Ok []
     | Some index when index < List.length themes ->
         let theme = List.nth themes index in
-        pending_theme_request :=
-          Cxu_theme_common.theme_request "cxu-theme" theme.id;
-        Cxu_theme_common.exec "cxu-theme" theme.id
+        apply_theme "cxu-theme" theme.id
     | Some index -> (
         let pick_theme title =
           match
@@ -2476,15 +2568,10 @@ let theme_panel () =
             | None -> loop ()
             | Some theme ->
                 show_result theme.name
-                  (Cxu_theme_common.exec "cxu-theme-show"
-                     theme.id)
+                  (theme_exec_args "cxu-theme-show" [ theme.id ])
                 |> ignore;
                 loop ())
-        | 1 ->
-            pending_theme_request :=
-              Cxu_theme_common.theme_request "cxu-theme-system"
-                "";
-            Cxu_theme_common.exec "cxu-theme-system" ""
+        | 1 -> apply_theme "cxu-theme-system" ""
         | 2 -> (
             match
               dialog_select ~title:"Theme mode"
@@ -2494,16 +2581,13 @@ let theme_panel () =
             | None -> loop ()
             | Some mode ->
                 let mode = [| "cli"; "web" |].(mode) in
-                pending_theme_request :=
-                  Cxu_theme_common.theme_request "cxu-theme-mode"
-                    mode;
-                Cxu_theme_common.exec "cxu-theme-mode" mode)
+                apply_theme "cxu-theme-mode" mode)
         | 3 -> (
             match prompt_required ~title:"Import themes from" () with
             | None -> loop ()
             | Some path ->
                 show_result "Import themes"
-                  (Cxu_theme_common.exec "cxu-theme-import" path)
+                  (theme_exec_args "cxu-theme-import" [ path ])
                 |> ignore;
                 loop ())
         | 4 -> (
@@ -2514,8 +2598,8 @@ let theme_panel () =
             | None -> loop ()
             | Some path ->
                 show_result "Export themes"
-                  (Cxu_theme_common.exec "cxu-theme-export"
-                     ("all " ^ path))
+                  (theme_exec_args "cxu-theme-export"
+                     [ "all"; path ])
                 |> ignore;
                 loop ())
         | 5 -> (
@@ -2527,18 +2611,14 @@ let theme_panel () =
                     ~message:("Delete " ^ theme.name ^ "?") ()
                 then
                   show_result "Delete theme"
-                    (Cxu_theme_common.exec "cxu-theme-delete"
-                       theme.id)
+                    (theme_exec_args "cxu-theme-delete"
+                       [ theme.id ])
                   |> ignore;
                 loop ())
-        | 6 ->
-            pending_theme_request :=
-              Cxu_theme_common.theme_request "cxu-theme-restore"
-                "";
-            Cxu_theme_common.exec "cxu-theme-restore" ""
+        | 6 -> apply_theme "cxu-theme-restore" ""
         | 7 ->
             show_result "Install themes"
-              (Cxu_theme_common.exec "cxu-theme-install" "")
+              (theme_exec_args "cxu-theme-install" [])
             |> ignore;
             loop ()
         | 8 ->
@@ -2547,12 +2627,12 @@ let theme_panel () =
                 ~message:"Remove installed cxu theme files?" ()
             then
               show_result "Remove themes"
-                (Cxu_theme_common.exec "cxu-theme-remove" "")
+                (theme_exec_args "cxu-theme-remove" [])
               |> ignore;
             loop ()
         | _ ->
             show_result "Theme status"
-              (Cxu_theme_common.exec "cxu-theme-status" "")
+              (theme_exec_args "cxu-theme-status" [])
             |> ignore;
             loop ())
   in
@@ -2588,7 +2668,7 @@ let lang_panel () =
       let code, _label =
         List.nth Cxu_lang_common.locale_options index
       in
-      Cxu_lang_common.exec "cxu-lang" code
+      lang_exec_args "cxu-lang" [ code ]
 
 (* ---------- /cxu-splitview: split panel (cxu builtin) ---------- *)
 

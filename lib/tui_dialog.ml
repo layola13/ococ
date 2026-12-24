@@ -210,7 +210,9 @@ type state = {
   description : string option; (* muted line under the title *)
   search_in_title : bool;
   render_filter : bool;
-  mask_filter : bool; (* secret prompt: render bullets only *)
+  mask_filter : bool; (* secret prompt: fixed-length stars *)
+  filter_cursor : int; (* prompt edit cursor, byte offset *)
+  body_scroll : int; (* alert/confirm body scroll, lines *)
   locked : bool; (* ui/select.rs locked: no move/submit/filter/action *)
   empty_view : string option; (* replaces "No items available" *)
   no_match_view : string option; (* replaces "No results found" *)
@@ -370,6 +372,8 @@ let create ?(flat = false) ?(filter_threshold = 0.0) ?current
     search_in_title;
     render_filter;
     mask_filter;
+    filter_cursor = 0;
+    body_scroll = 0;
     locked;
     empty_view;
     no_match_view;
@@ -2600,6 +2604,12 @@ type key =
   | Ctrl_c
   | Ctrl_r
   | Ctrl_d
+  | Ctrl_a
+  | Ctrl_e
+  | Ctrl_u
+  | Ctrl_w
+  | Ctrl_k
+  | Delete
   | Tab
   | Other
 
@@ -2848,12 +2858,144 @@ let with_filter (state : state) filter =
         keep
           { state with filter; selected = preserved; move_fired = false; scroll_center = false; scroll_reveal = true }
 
+
+(* --- prompt cursor editing (hide_list + render_filter) ---
+   The filter is the prompt text; the cursor is a byte offset
+   kept on grapheme boundaries. Left/Right/Home/End and
+   Ctrl-A/E/U/W/K/Delete/Backspace edit at the cursor instead
+   of only appending. *)
+let with_filter_cursor (state : state) filter =
+  let state = with_filter state filter in
+  { state with filter_cursor = String.length state.filter }
+
+let prompt_mode (state : state) =
+  state.hide_list && state.render_filter && not state.locked
+
+let body_mode (state : state) =
+  state.hide_list && not state.render_filter
+
+let grapheme_offsets text =
+  let rec go offset = function
+    | [] -> [ offset ]
+    | g :: rest -> offset :: go (offset + String.length g) rest
+  in
+  go 0 (Tui_util.graphemes text)
+
+let clamp_cursor (state : state) =
+  let len = String.length state.filter in
+  let cursor = max 0 (min len state.filter_cursor) in
+  (* snap back to a grapheme boundary *)
+  let offsets = grapheme_offsets state.filter in
+  List.fold_left
+    (fun acc offset -> if offset <= cursor then offset else acc)
+    0 offsets
+
+let with_cursor (state : state) filter cursor =
+  let state = { state with filter; filter_cursor = cursor } in
+  { state with filter_cursor = clamp_cursor state }
+
+let prompt_edit (state : state) key =
+  let text = state.filter in
+  let cursor = clamp_cursor state in
+  let before = String.sub text 0 cursor in
+  let after =
+    String.sub text cursor (String.length text - cursor)
+  in
+  let offsets = grapheme_offsets text in
+  let prev_offset =
+    List.fold_left
+      (fun acc offset -> if offset < cursor then offset else acc)
+      0 offsets
+  in
+  let next_offset =
+    match List.find_opt (fun offset -> offset > cursor) offsets with
+    | Some offset -> offset
+    | None -> String.length text
+  in
+  match key with
+  | Left -> Some { state with filter_cursor = prev_offset }
+  | Right -> Some { state with filter_cursor = next_offset }
+  | Home | Ctrl_a -> Some { state with filter_cursor = 0 }
+  | End | Ctrl_e ->
+      Some { state with filter_cursor = String.length text }
+  | Backspace ->
+      if cursor = 0 then Some state
+      else
+        Some
+          (with_cursor state
+             (String.sub text 0 prev_offset ^ after)
+             prev_offset)
+  | Delete ->
+      if cursor >= String.length text then Some state
+      else
+        Some
+          (with_cursor state
+             (before
+              ^ String.sub text next_offset
+                  (String.length text - next_offset))
+             cursor)
+  | Ctrl_u -> Some (with_cursor state after 0)
+  | Ctrl_k -> Some (with_cursor state before cursor)
+  | Ctrl_w ->
+      (* delete word before cursor: trailing spaces, then the
+         word itself (grapheme-safe via offsets) *)
+      let graphemes = Tui_util.graphemes before in
+      let rec drop_spaces = function
+        | [] -> []
+        | g :: rest when String.trim g = "" -> drop_spaces rest
+        | kept -> kept
+      in
+      let rec drop_word = function
+        | [] -> []
+        | g :: rest when String.trim g <> "" -> drop_word rest
+        | kept -> kept
+      in
+      let kept =
+        graphemes |> List.rev |> drop_spaces |> drop_word
+        |> List.rev
+      in
+      let kept_text = String.concat "" kept in
+      Some
+        (with_cursor state (kept_text ^ after)
+           (String.length kept_text))
+  | Char inserted ->
+      Some
+        (with_cursor state (before ^ inserted ^ after)
+           (cursor + String.length inserted))
+  | _ -> None
+
+(* alert/confirm body scrolling: Up/Down line, PageUp/Down
+   page, Home/End ends; clamped at render/layout *)
+let body_scroll_step (state : state) key =
+  let page = 10 in
+  match key with
+  | Up | Ctrl_p ->
+      Some { state with body_scroll = max 0 (state.body_scroll - 1) }
+  | Down | Ctrl_n ->
+      Some { state with body_scroll = state.body_scroll + 1 }
+  | Page_up ->
+      Some
+        { state with body_scroll = max 0 (state.body_scroll - page) }
+  | Page_down ->
+      Some { state with body_scroll = state.body_scroll + page }
+  | Home -> Some { state with body_scroll = 0 }
+  | End -> Some { state with body_scroll = max_int / 2 }
+  | _ -> None
+
 (* dialog-select.tsx keymap: navigation/submit resolve through
    the dialog.select.* keybind registry; escape/ctrl+c close,
    backspace/typing filter. [key_string] is the canonical
    config/keybind.ts notation for the event. *)
 let step_bound bindings key_string (state : state) key =
   let state = { state with move_fired = false } in
+  let preempt =
+    if prompt_mode state then prompt_edit state key
+    else if body_mode state then body_scroll_step state key
+    else None
+  in
+  match preempt with
+  | Some state -> (state, Continue)
+  | None ->
   let bound name =
     match key_string with
     | Some ks -> Tui_keybind.matches bindings name ks
@@ -2893,14 +3035,23 @@ let step_bound bindings key_string (state : state) key =
         (with_filter state "", Continue)
     | Ctrl_c -> (state, Close)
     | Backspace when state.render_filter && not state.locked ->
-        (with_filter state (drop_last_char state.filter), Continue)
+        (with_filter_cursor state (drop_last_char state.filter),
+         Continue)
     | Char text when state.render_filter && not state.locked ->
-        (with_filter state (state.filter ^ text), Continue)
+        (with_filter_cursor state (state.filter ^ text), Continue)
     | _ -> (state, Continue)
 
 let step (state : state) key =
   let state = { state with move_fired = false } in
-  match key with
+  let preempt =
+    if prompt_mode state then prompt_edit state key
+    else if body_mode state then body_scroll_step state key
+    else None
+  in
+  match preempt with
+  | Some state -> (state, Continue)
+  | None -> (
+      match key with
   | Escape -> (state, Close)
   | Ctrl_c when state.filter <> "" -> (with_filter state "", Continue)
   | Ctrl_c -> (state, Close)
@@ -2922,11 +3073,13 @@ let step (state : state) key =
       | None -> (state, Continue)
       | Some item -> (state, Select (strip_suggested item.value)))
   | Backspace when state.render_filter && not state.locked ->
-      (with_filter state (drop_last_char state.filter), Continue)
+      (with_filter_cursor state (drop_last_char state.filter),
+       Continue)
   | Char text when state.render_filter && not state.locked ->
-      (with_filter state (state.filter ^ text), Continue)
-  | Backspace | Char _ | Left | Right | Ctrl_r | Ctrl_d | Tab | Other ->
-      (state, Continue)
+      (with_filter_cursor state (state.filter ^ text), Continue)
+      | Backspace | Char _ | Left | Right | Ctrl_r | Ctrl_d | Ctrl_a
+        | Ctrl_e | Ctrl_u | Ctrl_w | Ctrl_k | Delete | Tab | Other ->
+          (state, Continue))
 
 (* Outside a dialog: ctrl+p opens the palette; leader ctrl+x then a
    key runs the bound command (config/keybind.ts). *)
@@ -3281,6 +3434,42 @@ let wrap_words width text =
                in
                lines @ [ current ])
 
+(* alert/confirm body window: wrapped lines capped to the
+   terminal, scrolled by body_scroll (Up/Down/PageUp/PageDown/
+   Home/End, wheel), with a position indicator row reserved
+   when the body overflows. Shared by both renderers. *)
+let body_cap ~height = max 1 (height - (height / 4) - 8)
+
+let body_wrapped ~width (state : state) =
+  match body_message state with
+  | None -> []
+  | Some text ->
+      let bw =
+        min (dialog_width state.size) (max 1 (width - 2))
+      in
+      wrap_words (max 1 (bw - (2 * dialog_inset))) text
+
+let body_window ~width ~height (state : state) =
+  let lines = body_wrapped ~width state in
+  let total = List.length lines in
+  let cap = body_cap ~height in
+  if total <= cap then lines
+  else
+    let window = max 1 (cap - 1) in
+    let offset =
+      max 0 (min (max 0 (total - window)) state.body_scroll)
+    in
+    let visible =
+      List.filteri
+        (fun i _ -> i >= offset && i < offset + window)
+        lines
+    in
+    visible
+    @ [
+        Printf.sprintf "↑/↓ scroll · %d-%d of %d" (offset + 1)
+          (offset + List.length visible) total;
+      ]
+
 (* dialog-select.tsx detail area: an explicit detail always
    reserves it; with clippedDescriptionDetail a row also reserves
    it when its description does not fit beside the (61-cell
@@ -3545,7 +3734,9 @@ let layout ~width ~height (state : state) =
   let list_height =
     match body_message state with
     | Some text ->
-        max 1 (wrap_line_count (max 1 (bw - (2 * dialog_inset))) text)
+        max 1
+          (min (body_cap ~height)
+             (wrap_line_count (max 1 (bw - (2 * dialog_inset))) text))
     | None ->
         if state.hide_list then 0
         else if listed = [] then 1
@@ -3709,6 +3900,13 @@ let sync_scroll ~width ~height (state : state) =
 (* dialog-select.tsx scrollbox wheel: the view scrolls, the
    selection stays (scrollAcceleration default step 3 rows). *)
 let wheel_step ~width ~height (state : state) delta =
+  if body_mode state then
+    {
+      state with
+      body_scroll = max 0 (state.body_scroll + delta);
+      navigated = true;
+    }
+  else
   let lay = layout ~width ~height state in
   let total_rows =
     List.fold_left (fun acc e -> acc + entry_height state e) 0 (entries state)
@@ -3861,6 +4059,19 @@ let spinner_glyph ~frame ~animations =
        + List.length spinner_frames)
       mod List.length spinner_frames)
 
+(* prompt text with a visible cursor block at filter_cursor;
+   secret prompts show a fixed eight stars whatever the real
+   length (length must not leak), cursor after the stars *)
+let prompt_display (state : state) =
+  if state.filter = "" then state.title_placeholder
+  else if state.mask_filter then "********▌"
+  else
+    let cursor = clamp_cursor state in
+    String.sub state.filter 0 cursor
+    ^ "▌"
+    ^ String.sub state.filter cursor
+        (String.length state.filter - cursor)
+
 let render_lines ?color ?(frame = 0) ?(animations = true) ~width ~height
     (state : state) =
   let theme = state.theme in
@@ -3891,8 +4102,7 @@ let render_lines ?color ?(frame = 0) ?(animations = true) ~width ~height
   (* header: search input in place of the title, esc at the right *)
   let search_visible =
     if state.filter = "" then state.title_placeholder
-    else if state.mask_filter then
-      String.make (String.length state.filter) '*'
+    else if state.mask_filter then "********"
     else state.filter
   in
   let search_fg =
@@ -4175,13 +4385,11 @@ let render_lines ?color ?(frame = 0) ?(animations = true) ~width ~height
   let list_lines =
     let options = visible_options state in
     if state.hide_list then
-      (* confirm/alert/show body message: muted, word-wrapped *)
-      match body_message state with
-      | Some text ->
-          wrap_words (max 1 (box_width - (2 * dialog_inset))) text
-          |> List.map (fun line ->
-                 inset_line ~inset:dialog_inset line theme.text_muted false)
-      | None -> []
+      (* confirm/alert/show body message: muted, word-wrapped,
+         windowed with scroll indicator when it overflows *)
+      body_window ~width ~height state
+      |> List.map (fun line ->
+             inset_line ~inset:dialog_inset line theme.text_muted false)
     else if options = [] then
       [
         inset_line
@@ -4365,10 +4573,7 @@ let render_lines ?color ?(frame = 0) ?(animations = true) ~width ~height
         [
           dialog_line [];
           inset_line
-            (if state.filter = "" then state.title_placeholder
-             else if state.mask_filter then
-               String.make (String.length state.filter) '*'
-             else state.filter)
+            (prompt_display state)
             (if state.filter = "" then theme.text_muted
              else theme.text_base)
             false;

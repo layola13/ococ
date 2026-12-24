@@ -146,6 +146,7 @@ type loaded = {
   mutable pending_mode : string option;
   mutable pending_permission : string option;
   mutable toasts : toast list; (* setup toasts, drained once by the host *)
+  mutable pending_toasts : toast list; (* mid-dispatch ui.toast *)
   slots : string list; (* "placement:path" claims *)
   mutable slot_texts : (string * string * string) list;
   pages : string list;
@@ -739,6 +740,7 @@ let load ?(version = "2.6.6") entry =
                        dialog_centered = !dialog_centered;
                        panel_state = !panel_state;
                        panel_events = !panel_events;
+                       pending_toasts = [];
                        pending_theme = None;
                        pending_layout = None;
                        pending_mode = None;
@@ -819,6 +821,11 @@ let request ?on_dialog loaded payload =
             match Json.parse line with
             | Ok (Json.Object fields) -> (
                 match string_field fields "type" with
+                | Some "toast" ->
+                    loaded.pending_toasts <-
+                      loaded.pending_toasts
+                      @ toasts_of_json (Json.Array [ Json.Object fields ]);
+                    read ()
                 | Some "panel_open" ->
                     loaded.panel_state <-
                       Some
@@ -1069,9 +1076,13 @@ let dispatch ?on_dialog loaded ~id ?input () =
         (match List.assoc_opt "permission" fields with
          | Some (Json.String permission) -> Some permission
          | _ -> None);
+      let collected = loaded.pending_toasts in
+      loaded.pending_toasts <- [];
       let toasts =
-        toasts_of_json
-          (Option.value (List.assoc_opt "toasts" fields) ~default:Json.Null)
+        collected
+        @ toasts_of_json
+            (Option.value (List.assoc_opt "toasts" fields)
+               ~default:Json.Null)
       in
       (match string_field fields "error" with
        | Some message -> Error message

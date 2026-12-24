@@ -815,6 +815,22 @@ let dialog_alert ~title ?message () =
   in
   ignore (dialog_request fields)
 
+(* Fire-and-forget success/info toast: shown by the host
+   when the command settles, instead of a blocking alert
+   for a short success message. *)
+let dialog_toast ?title ?(variant = "success") message =
+  emit
+    (Json.Object
+       ([
+          ("type", Json.String "toast");
+          ("message", Json.String message);
+          ("variant", Json.String variant);
+        ]
+        @
+        match title with
+        | Some title -> [ ("title", Json.String title) ]
+        | None -> []))
+
 type tui_plugin = {
   id : string;
   commands : tui_command list;
@@ -927,7 +943,13 @@ let serve_tui (plugin : tui_plugin) =
                             ("slotTexts", slot_texts_json);
                           ])
                  | Some command -> (
-                     match command.run input with
+                     match
+                       (try command.run input
+                        with exn ->
+                          Error
+                            ("plugin command failed: "
+                             ^ Printexc.to_string exn))
+                     with
                      | Ok toasts ->
                          emit
                            (Json.Object

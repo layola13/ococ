@@ -14,7 +14,7 @@ for part in server tui; do
   chmod +x "$part"
 done
 (cd "$stage" && ocamlopt -thread -o "$OLDPWD/cxu" unix.cmxa threads.cmxa str.cmxa \
-  json.ml cxu_console.ml cxu_common.ml cxu_git_common.ml explorer_common.ml cxu_theme_common.ml cxu_lang_common.ml cxu.ml)
+  json.ml cxu_console.ml cxu_common.ml cxu_git_common.ml explorer_common.ml cxu_theme_common.ml cxu_lang_common.ml split_common.ml cxu.ml)
 (cd "$stage" && ocamlopt -thread -o "$OLDPWD/frontend" unix.cmxa threads.cmxa \
   json.ml plugin_sdk.ml split_common.ml frontend.ml)
 chmod +x frontend cxu
