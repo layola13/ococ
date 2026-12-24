@@ -6304,4 +6304,83 @@ let () =
                 [ ("messages", Message.String "nm58") ] ) ])
      = Error "expected native.messages array");
 
+  (* D59 (muse 91141, D58 rerun PASS merged): Message_json JSON-text
+     remainder -- json_to_string/to_string writers (scalar float
+     arms, string/key escaping incl control chars), json_of_string
+     parser (whitespace, literals, int/float/exponent/big-int
+     fallback, string and unicode escapes, nesting) and its error
+     arms, plus of_string roundtrip and error propagation. *)
+  check "D59 json_to_string scalars and float arms"
+    (Message_json.json_to_string Message.Null = "null"
+     && Message_json.json_to_string (Message.Bool true) = "true"
+     && Message_json.json_to_string (Message.Bool false) = "false"
+     && Message_json.json_to_string (Message.Int (-59)) = "-59"
+     && Message_json.json_to_string (Message.Float 2.) = "2.0"
+     && Message_json.json_to_string (Message.Float 1.5) = "1.5"
+     && Message_json.json_to_string (Message.Float 1e15)
+        = "1000000000000000");
+  check "D59 json_to_string string escaping control chars"
+    (Message_json.json_to_string
+       (Message.String "a\"b\\c\nd\re\tf\bg\012h\001i")
+     = "\"a\\\"b\\\\c\\nd\\re\\tf\\bg\\fh\\u0001i\"");
+  check "D59 json_to_string nested array object key escape empty"
+    (Message_json.json_to_string
+       (Message.Object
+          [ ("k\"59", Message.Array [ Message.Int 1; Message.String "s59" ]);
+            ("empty59", Message.Object []); ("arr59", Message.Array []) ])
+     = "{\"k\\\"59\":[1,\"s59\"],\"empty59\":{},\"arr59\":[]}");
+  check "D59 json_of_string whitespace literals nesting"
+    (Message_json.json_of_string
+       " \n\t { \"a59\" : [ true , false , null ] , \"b59\" : { } } "
+     = Ok
+         (Message.Object
+            [ ( "a59",
+                Message.Array
+                  [ Message.Bool true; Message.Bool false; Message.Null ] );
+              ("b59", Message.Object []) ]));
+  check "D59 json_of_string number arms int float exponent big"
+    (Message_json.json_of_string "-59" = Ok (Message.Int (-59))
+     && Message_json.json_of_string "1.5" = Ok (Message.Float 1.5)
+     && Message_json.json_of_string "1e3" = Ok (Message.Float 1000.)
+     && Message_json.json_of_string "9999999999999999999999"
+        = Ok (Message.Float 1e22));
+  check "D59 json_of_string string escapes"
+    (Message_json.json_of_string "\"a\\\"b\\\\c\\/d\\ne\\rf\\tg\\bh\\fi\""
+     = Ok (Message.String "a\"b\\c/d\ne\rf\tg\bh\012i"));
+  check "D59 json_of_string unicode escapes utf8 widths"
+    (Message_json.json_of_string "\"\\u0041\\u00e9\\u4e2d\""
+     = Ok (Message.String "A\195\169\228\184\173"));
+  check "D59 json_of_string trailing and literal errors"
+    (Message_json.json_of_string "1 2"
+     = Error "trailing characters after JSON value"
+     && Message_json.json_of_string "tru" = Error "expected true at 0"
+     && Message_json.json_of_string "" = Error "unexpected end at 0");
+  check "D59 json_of_string string escape errors"
+    (Message_json.json_of_string "\"abc"
+     = Error "unterminated string at 4"
+     && Message_json.json_of_string "\"a\\q\""
+     = Error "bad escape at 4"
+     && Message_json.json_of_string "\"\\u12\""
+     = Error "short unicode escape at 3"
+     && Message_json.json_of_string "\"\\uzzzz\""
+     = Error "bad unicode escape at 7");
+  check "D59 json_of_string structure and number errors"
+    (Message_json.json_of_string "[1 2]" = Error "expected , or ] at 3"
+     && Message_json.json_of_string "{\"a59\" 1}"
+        = Error "expected : at 7"
+     && Message_json.json_of_string "-" = Error "bad number at 1");
+  let msg59 =
+    Message.System
+      { base =
+          { id = "msg_59"; metadata = None; time_created = 59001L };
+        text = "s59\n\"quoted\""; description = Some "d59" }
+  in
+  check "D59 to_string of_string roundtrip escaped text"
+    (Message_json.of_string (Message_json.to_string msg59) = Ok msg59);
+  check "D59 of_string error propagation parse and decode"
+    (Message_json.of_string "not-json59" = Error "expected null at 0"
+     && Message_json.of_string
+          "{\"id\":\"msg_59\",\"type\":\"audio59\",\"time\":{\"created\":59001}}"
+        = Error "unknown message type: audio59");
+
   print_endline "test_serve_slice_a ok"
