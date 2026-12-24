@@ -37,7 +37,8 @@
 // undowire ctrl+-/ctrl+. undo/redo + ctrl+d
 // Delete, TUI82 legacywire legacy CSI/SS3
 // key decode, TUI83 altwire alt/meta ESC
-// prefix decode).
+// prefix decode, TUI84 ctrlshiftwire
+// ctrl+shift select/delete-line).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -224,9 +225,9 @@ fn main() -> i64 {
     // ctrl+d is Delete (grapheme/selection)
     // except empty normal mode, which keeps
     // app.exit; empty shell mode Delete no-op.
-    // Snapshot text+cursor only; super+z,
-    // ctrl+shift+d Delete_line and legacy 0x1f
-    // unwired disclosed; line mode never
+    // Snapshot text+cursor only; super+z
+    // and legacy 0x1f unwired disclosed (see
+    // ctrlshiftwire below); line mode never
     // paints. Legacywire (TUI82): dec.legacy
     // = 1 below -- legacy CSI (arrows/home/end/
     // shift-tab, insert/delete/page/F tildes
@@ -254,7 +255,23 @@ fn main() -> i64 {
     // select (A/E/F/B), other meta
     // meta-continue; visual row is the
     // logical line (ThEdit has no wrap
-    // width), disclosed.
+    // width), disclosed. Ctrlshiftwire
+    // (TUI84): hw.ke.ctrlshift = 1 below --
+    // kind1 ctrl lowercases the ascii letter
+    // (lib is_ctrl), ctrl+shift a/e/d dispatch
+    // Select_line_home/Select_line_end/
+    // Delete_line first (th_input_key already
+    // mapped them, th_edit_step semantics
+    // existing), every other ctrl letter
+    // routes through the existing ctrl path
+    // (c interrupt/Ctrl_c, k/u/w/b/f/g/z/l as
+    // plain ctrl, d Delete or empty-normal
+    // exit); ctrl+-/ctrl+. undo/redo keep
+    // dispatching with shift alongside; line
+    // mode never paints. Super folds to meta
+    // in the decoder, so super+z /
+    // super+shift+z / super+a Select_all stay
+    // unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -272,6 +289,7 @@ fn main() -> i64 {
     hw.ke.edit.graphe = 1;
     hw.ke.undo = 1;
     hw.ke.alt = 1;
+    hw.ke.ctrlshift = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);

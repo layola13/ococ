@@ -3356,3 +3356,130 @@ prior segments plus altwire (TH_SEGMENT) and
 concatenates in oracle order. Pty --script
 altwire preset added. Mini Kit untouched; AJ2
 not executed; nothing added to 25027.
+
+Ctrlshiftwire wiring landed (TUI84, parent
+c81722679e90 TUI83 altwire, cumulative 620):
+segment ctrlshiftwire, tui_bin + tui_host
+orchestration only, no lib module re-ported, no
+new extern, payload/root untouched. Delta:
+th_input_key already mapped ctrl+shift+a/e/d to
+Select_line_home/Select_line_end/Delete_line and
+th_edit_step already had the semantics, but the
+bin ke path could not reach them: kitty CSI-u
+produces code 65/69/68 with mods 5 (the decoder
+uppercases ctrl letters), th_ke_key kind1 ctrl
+only recognised 99/45/46/68-without-shift/
+97-122, so 65/69 fell to ctrl-continue, the
+68+shift arm explicitly kept Delete_line
+unwired, and every other ctrl+shift uppercase
+letter also fell to ctrl-continue, against lib
+tui_notty.ml is_ctrl lowercasing the ascii
+letter and lib tui_app.ml input_key_of_event
+checking the ctrl+shift variants before plain
+ctrl. ThKe gains a ctrlshift switch, default
+off so every prior entry stays frozen and prior
+oracle lines stay byte-identical; the bin entry
+and the ctrlshiftwire script turn it on
+(alt/legacy/undo/graphe/wide stay 1).
+Ctrlshift on, kind1 ctrl: the ascii letter is
+lowercased (uppercase kitty code and lowercase
+code with the shift bit both reach the same
+dispatch, as lib), ctrl+shift a/e/d dispatch
+Select_line_home/Select_line_end/Delete_line
+first, and every other ctrl letter routes
+through the existing ctrl letter path exactly
+as plain ctrl: c is interrupt on an empty
+normal buffer and Ctrl_c otherwise, k/u/w/b/f
+kill/word/left/right, g Editor, z suspend, l
+repaint, d Delete (grapheme/selection) except
+empty normal mode where app.exit keeps the
+exit, and p/n/x and the rest stay
+ctrl-continue. Plain kitty ctrl letters, which
+also arrive as uppercase code with mods 4,
+lowercase the same way, so kitty ctrl+a/e/k/w/
+b/c/g/z/l now match the plain-byte path.
+Ctrl+-/ctrl+. undo/redo keep dispatching,
+including with shift alongside (45/46 are not
+letters), and ctrl+d Delete / empty-normal exit
+are unchanged. Meta alongside ctrl+shift still
+dispatches the ctrl variants first, as lib
+input_key_of_event. Line mode never paints,
+selects, or copies, as before, and the
+line-mode entry returns before the decoder is
+created. Not wired, disclosed per item:
+super+z and super+shift+z undo/redo and super+a
+Select_all (the decoder folds super/hyper/meta
+into the meta bit, so they are indistinguishable
+from alt: super+z is meta-continue, super+a is
+meta Visual_line_home, not Select_all), legacy
+0x1f ctrl+- byte (ctrl-continue; kitty CSI-u
+45;5u/46;5u/100;5u wired), modifyOtherKeys
+ESC[27;mods;code~, linux-console ESC[[A..E
+F1-F5, X10 mouse ESC[M + three bytes (SGR mouse
+only), rxvt SS3 lowercase ctrl arrows and SS3
+keypad finals, F13-F20 tildes 25~..34~, CSI E
+(center), CSI letter forms with a non-1 first
+field (ESC[5A, ESC[;5D), private-marker CSI
+bodies (? < > = $), shift-tab agent.cycle /
+autocomplete reverse move (existing kind5 tab
+arm, no reverse ac move), alt split across
+reads (a lone ESC at the end of a read is a
+plain Escape immediately and the next read's
+char inserts plain; only a truncated utf8 tail
+after ESC is held in pending), ESC+ctrl-char /
+ESC+CR / ESC+LF / ESC+TAB meta-enter/meta-tab
+forms and ESC+BS (0x08) meta-backspace (plain
+Escape + the control byte; ESC+DEL is wired),
+visual wrap-row home/end for a wrapped prompt
+(no wrap width in ThEdit; logical-line
+fallback), pasted/mentions/files chip snapshot
+restore (text+cursor only), drive-phase
+ctrl+shift keys poll-consumed while a submit
+drive runs, full UAX #29 segmentation (same
+host subset as graphewire/editwire/undowire),
+word-step grapheme classes, transcript
+off-screen stitch + sidebar/tab clip,
+dialog/tab/scrollbar/transcript mouse targets
+beyond the toast box, edge autoscroll, host
+clipboard spawn (no spawn extern; OSC52 only),
+editor real-exec, system theme generation,
+save_setting write-back, dialog-theme-list,
+theme toggle/ac dispatch, oklch full migration
+and the full token set (subset only). Script
+injections disclosed per item: reply| raw
+decoder bytes (the ctrlshift cases feed real
+kitty CSI-u bytes through th_decoder_feed, not
+ev| key injection, except the named ev|
+lowercase/uppercase+shift forms) plus
+edit|<key>/cursor|<n>, tdirs|/tfile|/tclear/
+tdisc and cfg|/tui|/envc|/mux|/speed|/accel|/
+now|/show|/dismiss/activate/tick and tp|
+transport settle as altwire. Caps/theme/paint/
+settle/mouse/selection/scroll/toast/manual/
+multiclick/themedisc/builtin/v2/wide/graphe/
+edit/undo/legacy/alt semantics unchanged: caps
+scheme recorded only, theme cli.json semantics,
+focus-in/resize invalidate, sync/truecolor
+disclosure, mouse status facts, enter 1003h,
+selwire OSC52 copy, scrollwire
+speed/acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy + selection-key
+clear, multiclickwire word/line selection,
+themediscwire custom discovery, builtinwire 32
+builtin v1 themes, v2wire opencode-classic +
+custom v2 paint subset, widewire display-width
+cells, graphewire grapheme paint/selection/
+multiclick/toast, editwire grapheme edit
+step/delete, undowire ctrl+-/ctrl+. undo/redo +
+ctrl+d Delete, legacywire legacy CSI/SS3 key
+decode, altwire alt/meta ESC-prefix decode.
+Validation is native only: oracle double-run
+(byte mirror) + dump-sa + build-asm
+(SA_NO_INLINE=1, --fn-size-error 5000) + as/ld
+segmented run 0 diff; run-file disabled. The
+whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes the
+prior segments plus ctrlshiftwire (TH_SEGMENT)
+and concatenates in oracle order. Pty --script
+ctrlshiftwire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.
