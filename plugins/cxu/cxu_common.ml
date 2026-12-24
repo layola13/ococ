@@ -1165,6 +1165,34 @@ let model_entry group model =
         ]
     | _ -> [])
 
+(* sync model list: group models plus mapping from/to and
+   enabled advanced requestModels, so mapped names are
+   selectable in /model even if not fetched *)
+let sync_models group =
+  let mapping_names =
+    match get "modelMapping" group with
+    | Some (Json.Array rules) ->
+        List.concat_map
+          (fun rule ->
+            List.filter_map
+              (fun field -> get_string field rule)
+              [ "from"; "to" ])
+          rules
+    | _ -> []
+  in
+  let advanced_names =
+    match get "advancedModelMapping" group with
+    | Some (Json.Array rules) ->
+        List.filter_map
+          (fun rule ->
+            if get_bool "enabled" rule = Some false then None
+            else get_string "requestModel" rule)
+          rules
+    | _ -> []
+  in
+  dedup_strings
+    (get_strings "models" group @ mapping_names @ advanced_names)
+
 let sync store =
   let path = opencode_config_path () in
   let config =
@@ -1223,7 +1251,7 @@ let sync store =
             (fun group ->
               if group_enabled group && not (group_is_image group)
               then begin
-                let models = get_strings "models" group in
+                let models = sync_models group in
                 if models = [] then
                   warnings :=
                     (entry_id provider group
@@ -1695,80 +1723,151 @@ let body_model body =
   | Ok json -> get_string_default "model" "" json
   | Error _ -> ""
 
-(* Resolve advanced mapping (one hop) + plain mapping.
-   Returns provider, group, upstream model. *)
-let resolve_mapping store provider group model =
-  let advanced =
-    match get "advancedModelMapping" group with
-    | Some (Json.Array rules) ->
-        List.find_opt
-          (fun rule ->
-            get_string "requestModel" rule = Some model
-            && get_bool "enabled" rule <> Some false)
-          rules
-    | _ -> None
+(* stripModelContextVariant: trailing [200k]/[1m] context
+   variant suffix; mapping lookup uses the base model and
+   the suffix is preserved on the mapped result *)
+let split_context_variant model =
+  let len = String.length model in
+  if len > 3 && model.[len - 1] = ']' then
+    match String.rindex_opt model '[' with
+    | Some open_ ->
+        let inside =
+          String.sub model (open_ + 1) (len - open_ - 2)
+          |> String.trim |> String.lowercase_ascii
+        in
+        let valid =
+          let n = String.length inside in
+          n >= 2
+          && (inside.[n - 1] = 'k' || inside.[n - 1] = 'm')
+          &&
+          let digits = String.sub inside 0 (n - 1) in
+          String.for_all
+            (fun c -> (c >= '0' && c <= '9') || c = '.')
+            digits
+        in
+        if valid && open_ > 0 then
+          (String.sub model 0 open_, String.sub model open_ (len - open_))
+        else (model, "")
+    | None -> (model, "")
+  else (model, "")
+
+let plain_mapping_to group model =
+  match get "modelMapping" group with
+  | Some (Json.Array rules) ->
+      List.find_map
+        (fun rule ->
+          if get_string "from" rule = Some model then
+            get_string "to" rule
+          else None)
+        rules
+  | _ -> None
+
+(* resolveMappedModel: plain mapping chain, max 8 hops,
+   cycle-safe, context-variant suffix preserved *)
+let resolve_plain_chain group selected =
+  let base, suffix = split_context_variant selected in
+  let rec loop hops seen model =
+    if hops >= 8 || List.mem model seen then model
+    else
+      let seen = model :: seen in
+      let next =
+        match plain_mapping_to group model with
+        | Some _ as found -> found
+        | None ->
+            if suffix <> "" && model = selected then
+              Option.map
+                (fun mapped -> mapped ^ suffix)
+                (plain_mapping_to group base)
+            else None
+      in
+      match next with
+      | None -> model
+      | Some next when next = model -> model
+      | Some next -> loop (hops + 1) seen next
   in
-  match advanced with
-  | Some rule ->
-      let target_model =
-        get_string_default "targetModel" model rule
-      in
-      let target_provider =
-        match get_string "targetProviderId" rule with
-        | Some id -> (
-            match find_provider store id with
-            | Some found when not (provider_trashed found) ->
-                Some found
-            | _ -> None)
-        | None -> Some provider
-      in
-      let target_group =
-        match (target_provider, get_string "targetGroupId" rule)
-        with
-        | Some target_provider, Some id -> (
-            match find_group target_provider id with
-            | Some found
-              when group_enabled found
-                   && not (group_is_image found) ->
-                Some found
-            | _ -> None)
-        | Some _, None -> Some group
-        | None, _ -> None
-      in
-      (match (target_provider, target_group) with
-       | Some target_provider, Some target_group ->
-           (target_provider, target_group, target_model, true)
-       | _ ->
-           (* trashed/disabled/image/missing target: the whole
-              advanced rule is ignored, plain mapping applies *)
-           let mapped =
-             match get "modelMapping" group with
-             | Some (Json.Array rules) ->
-                 List.find_map
-                   (fun rule ->
-                     if get_string "from" rule = Some model then
-                       get_string "to" rule
-                     else None)
-                   rules
-             | _ -> None
-           in
-           ( provider,
-             group,
-             Option.value mapped ~default:model,
-             false ))
-  | None ->
-      let mapped =
-        match get "modelMapping" group with
+  loop 0 [] selected
+
+(* Advanced + plain mapping chain across providers/groups:
+   max 8 hops total, cycle detection on
+   (provider, group, model); an advanced rule whose target
+   provider/group is missing, trashed, disabled or an image
+   group is ignored as a whole (plain mapping then applies
+   in the current group). Returns provider, group, upstream
+   model, whether any advanced hop was taken. *)
+let resolve_mapping store provider group model =
+  let rec loop hops seen provider group model advanced_used =
+    let key =
+      provider_id provider ^ "/" ^ group_id group ^ "/" ^ model
+    in
+    if hops >= 8 || List.mem key seen then
+      (provider, group, model, advanced_used)
+    else
+      let seen = key :: seen in
+      let base, suffix = split_context_variant model in
+      let advanced =
+        match get "advancedModelMapping" group with
         | Some (Json.Array rules) ->
-            List.find_map
+            List.find_opt
               (fun rule ->
-                if get_string "from" rule = Some model then
-                  get_string "to" rule
-                else None)
+                (get_string "requestModel" rule = Some model
+                 || (suffix <> ""
+                     && get_string "requestModel" rule = Some base))
+                && get_bool "enabled" rule <> Some false)
               rules
         | _ -> None
       in
-      (provider, group, Option.value mapped ~default:model, false)
+      match advanced with
+      | None ->
+          ( provider,
+            group,
+            resolve_plain_chain group model,
+            advanced_used )
+      | Some rule -> (
+          let target_model =
+            let target =
+              get_string_default "targetModel" model rule
+            in
+            if
+              suffix <> ""
+              && get_string "requestModel" rule = Some base
+              && snd (split_context_variant target) = ""
+            then target ^ suffix
+            else target
+          in
+          let target_provider =
+            match get_string "targetProviderId" rule with
+            | Some id -> (
+                match find_provider store id with
+                | Some found when not (provider_trashed found) ->
+                    Some found
+                | _ -> None)
+            | None -> Some provider
+          in
+          let target_group =
+            match
+              (target_provider, get_string "targetGroupId" rule)
+            with
+            | Some target_provider, Some id -> (
+                match find_group target_provider id with
+                | Some found
+                  when group_enabled found
+                       && not (group_is_image found) ->
+                    Some found
+                | _ -> None)
+            | Some _, None -> Some group
+            | None, _ -> None
+          in
+          match (target_provider, target_group) with
+          | Some target_provider, Some target_group ->
+              loop (hops + 1) seen target_provider target_group
+                target_model true
+          | _ ->
+              ( provider,
+                group,
+                resolve_plain_chain group model,
+                advanced_used ))
+  in
+  loop 0 [] provider group model false
 
 (* Ordered key attempts for one request. Polling advances
    the persisted cursor once per request; the attempt list
