@@ -96,3 +96,5 @@ test_ut_core15
 test_ut_core24
 test_wire5
 test_wire8
+test_par140
+test_tool_loop
