@@ -94,9 +94,12 @@ let () =
      | None -> false);
   check "aborted compaction searches nothing" (part "c_abort" = None);
   let matches = Tui_find.matches messages "needle" in
+  (* Corrected by par700: findParts walks the rows, and
+     rows.ts moves the pending running compaction after the
+     settled failed one, so the failed match comes first. *)
   check "matches cover running + failed, not aborted"
     (List.map (fun (m : Tui_find.match_) -> m.message_id) matches
-     = [ "c_run"; "c_fail" ])
+     = [ "c_fail"; "c_run" ])
 
 (* --- generic details: JS trim in paint and toggle span --- *)
 

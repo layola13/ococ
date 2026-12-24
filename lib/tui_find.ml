@@ -50,6 +50,33 @@ let trim text =
    summary, or the error of a failed compaction that was not
    cancelled (CompactionMessage renders exactly that). *)
 let parts_of_messages messages =
+  (* findParts walks the session rows, and rows.ts
+     reduceSessionRows moves a running compaction after every
+     non-pending message, so its summary is searched in that
+     position, not where it was admitted. *)
+  let messages =
+    let running = function
+      | Message.Compaction { status = Message.Compaction_running _; _ } ->
+          true
+      | _ -> false
+    in
+    let rec ordered seen = function
+      | [] -> true
+      | message :: rest ->
+          if running message then ordered true rest
+          else (not seen) && ordered seen rest
+    in
+    if ordered false messages then messages
+    else
+      let rest, pending =
+        List.fold_left
+          (fun (rest, pending) message ->
+            if running message then (rest, message :: pending)
+            else (message :: rest, pending))
+          ([], []) messages
+      in
+      List.rev_append rest (List.rev pending)
+  in
   List.concat_map
     (fun message ->
       match message with

@@ -377,7 +377,19 @@ let () =
     @ [ compaction_running "msg_c" summary ]
     @ List.init 30 (fun i -> filler (100 + i))
   in
-  let state = make_state messages in
+  (* par700: while running the compaction row is pending at
+     the tail, so the summary must outgrow the viewport for a
+     reader inside it to be away from the bottom *)
+  let tall_summary =
+    List.init 40 (fun i -> Printf.sprintf "summary line %d" i)
+    |> String.concat "\n\n"
+  in
+  let tall_messages =
+    List.init 12 filler
+    @ [ compaction_running "msg_c" tall_summary ]
+    @ List.init 30 (fun i -> filler (100 + i))
+  in
+  let state = make_state tall_messages in
   let session = (Tui_app.tui state).Tui.session in
   (* baseline recorded by ticks while the turn ran *)
   let state = { state with running_compactions = [ "msg_c" ] } in
@@ -387,11 +399,16 @@ let () =
   (* completion lands in place (same session object) *)
   ignore
     (Session.replace_message session
-       (compaction_completed "msg_c" summary));
+       (compaction_completed "msg_c" tall_summary));
   let state = Tui_app.tick state in
   assert (state.running_compactions = []);
-  (* folded under the reader: offset lands on the divider *)
-  assert (offset_of state = header + 1);
+  (* folded under the reader: offset lands on the divider.
+     Corrected by par700: while running, rows.ts holds the
+     compaction pending after the fillers, so [header] is its
+     tail position; completion settles it back into history
+     position and the divider there is the landing row. *)
+  ignore header;
+  assert (offset_of state = start_of state "msg_c" + 1);
   (* reader below a completing compaction keeps their place *)
   let state = make_state messages in
   let session = (Tui_app.tui state).Tui.session in

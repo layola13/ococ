@@ -10608,7 +10608,39 @@ let turn_usage_lines ?(color = true) ?(theme = Tui_theme.default)
         in
         header :: table_header :: step_lines
 
+(* rows.ts reduceSessionRows: a running compaction is pending,
+   so its row moves after every non-pending message (before
+   pending inputs, which ococ keeps out of history until
+   delivery), however early in history it was admitted.  A
+   steer, shell or notice landing while compaction runs thus
+   renders above the divider, and grouping/shownError/turn
+   flushing all see the reordered sequence.  Already-ordered
+   histories (the common case) pass through unallocated. *)
+let running_compaction_message = function
+  | Message.Compaction { status = Message.Compaction_running _; _ } -> true
+  | _ -> false
+
+let pending_compactions_last messages =
+  let rec ordered seen = function
+    | [] -> true
+    | message :: rest ->
+        if running_compaction_message message then ordered true rest
+        else (not seen) && ordered seen rest
+  in
+  if ordered false messages then messages
+  else
+    let rest, pending =
+      List.fold_left
+        (fun (rest, pending) message ->
+          if running_compaction_message message then
+            (rest, message :: pending)
+          else (message :: rest, pending))
+        ([], []) messages
+    in
+    List.rev_append rest (List.rev pending)
+
 let entries_of_messages ~verbosity ?(turn_tokens = Turn_tokens_off) messages =
+  let messages = pending_compactions_last messages in
   let entries = ref [] in
   let push entry path = entries := (entry, path) :: !entries in
   let plain message =
@@ -12301,7 +12333,33 @@ let render_projection ctx messages =
           node_anchors
       end)
     nodes;
-  (Array.to_list chunks, List.rev !summaries, List.rev !anchors)
+  (* Chunks are built per history index; the display order is
+     the rows.ts projection order, so a running compaction's
+     chunk (and its span/anchor chunk indices) moves after the
+     non-pending chunks it was admitted before. *)
+  if pending_compactions_last messages == messages then
+    (Array.to_list chunks, List.rev !summaries, List.rev !anchors)
+  else
+    let rest, pending =
+      List.fold_left
+        (fun (rest, pending) (index, message) ->
+          if running_compaction_message message then
+            (rest, index :: pending)
+          else (index :: rest, pending))
+        ([], [])
+        (List.mapi (fun index message -> (index, message)) messages)
+    in
+    let order = List.rev_append rest (List.rev pending) in
+    let display_position = Array.make (List.length messages) 0 in
+    List.iteri (fun pos index -> display_position.(index) <- pos) order;
+    ( List.map (fun index -> chunks.(index)) order,
+      List.rev_map
+        (fun (span, chunk_index) -> (span, display_position.(chunk_index)))
+        !summaries,
+      List.rev_map
+        (fun (anchor, chunk_index) ->
+          (anchor, display_position.(chunk_index)))
+        !anchors )
 
 (* Permission-blocked tool parts: (part id, warning-colored).
    The id partitions the tool out of its group; the flag is
@@ -13602,7 +13660,21 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
       in
       chunks_loop (index + 1) (entry :: acc) rest
   in
-  chunks_loop 0 [] messages
+  (* Display order is the rows.ts projection order (see
+     pending_compactions_last): per-message chunks are cached by
+     message, only their sequence moves. *)
+  let chunks = chunks_loop 0 [] messages in
+  if pending_compactions_last messages == messages then chunks
+  else
+    let rest, pending =
+      List.fold_left
+        (fun (rest, pending) ((message, _, _) as chunk) ->
+          if running_compaction_message message then
+            (rest, chunk :: pending)
+          else (chunk :: rest, pending))
+        ([], []) chunks
+    in
+    List.rev_append rest (List.rev pending)
 
 let message_chunks_tagged ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
