@@ -3065,28 +3065,44 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             Tui_notty.write_stdout escape
           end)
     in
+    (* Cached title key: sync rides every idle loop iteration,
+       and rebuilding the settings lookup + escape each second
+       churned ~1.1k words/s for a title that had not changed.
+       [window_title_sent = None] (suspend/resume reset) still
+       forces a resend. *)
+    let window_title_key : (bool * string option) option ref = ref None in
+    let title_setting =
+      List.find_opt
+        (fun (setting : Tui_dialogs.setting) ->
+          setting.path = [ "terminal"; "title" ])
+        Tui_dialogs.settings
+    in
     let sync_window_title () =
       let st = !state in
       let enabled =
-        match
-          List.find_opt
-            (fun (setting : Tui_dialogs.setting) ->
-              setting.path = [ "terminal"; "title" ])
-            Tui_dialogs.settings
-        with
+        match title_setting with
         | Some setting -> (
             match st.Tui_app.settings_stored setting with
             | Some (Tui_dialogs.SBool value) -> value
             | _ -> true)
         | None -> true
       in
-      if enabled then
-        write_window_title
-          (Tui_screens.terminal_title_escape
-             (Tui_screens.window_title
-                (if Tui_app.is_home st then `Home
-                 else
-                   `Session (Tui_app.tui st).Tui.session.Session.title)))
+      let home = Tui_app.is_home st in
+      let key =
+        ( enabled,
+          if home then Some "\000home"
+          else (Tui_app.tui st).Tui.session.Session.title )
+      in
+      if !window_title_key <> Some key || !window_title_sent = None then begin
+        window_title_key := Some key;
+        if enabled then
+          write_window_title
+            (Tui_screens.terminal_title_escape
+               (Tui_screens.window_title
+                  (if home then `Home
+                   else
+                     `Session (Tui_app.tui st).Tui.session.Session.title)))
+      end
     in
     (* util/renderer.ts destroyRenderer: the title clears on exit
        whatever terminal.title says *)
@@ -4965,6 +4981,16 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        let last_activity = ref (Unix.gettimeofday ()) in
        let resume_attempted : (string, unit) Hashtbl.t = Hashtbl.create 8 in
        let last_foreign_check = ref 0. in
+       (* Resume probe gate: on_resume_prompt is a sqlite query
+          (session_claimed), and probing every loop iteration
+          kept the sqlite child busy forever and churned ~2.8k
+          words/s at idle. Probe on session change, when a
+          foreign owner we observed goes away (crash/close
+          mid-turn: the stale-claim case), and as a 30 s safety
+          net; the claim cannot appear any other way while we
+          view the session (the owner holds the flock while it
+          claims, and the 1 s foreign check observes it). *)
+       let resume_probe : (string * float * bool) option ref = ref None in
        (* background-work completion: the notice + wake turn
           land in the store from another thread, often inside
           one foreign-check interval, so the foreign reload
@@ -6517,10 +6543,22 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             | None -> ())
          end;
          (match
+            let foreign_now = Session_claim.foreign_active current_id in
+            let probe_due =
+              match !resume_probe with
+              | Some (id, at, was_foreign) when id = current_id ->
+                  (was_foreign && not foreign_now) || now -. at >= 30.
+              | _ -> true
+            in
+            (match !resume_probe with
+             | Some (id, at, _) when id = current_id && not probe_due ->
+                 resume_probe := Some (id, at, foreign_now)
+             | _ -> resume_probe := Some (current_id, now, foreign_now));
             if
-              Hashtbl.mem resume_attempted current_id
+              (not probe_due)
+              || Hashtbl.mem resume_attempted current_id
               || Tui_app.drive_running current_id
-              || Session_claim.foreign_active current_id
+              || foreign_now
             then None
             else
               try hooks.on_resume_prompt current_session with _ -> None

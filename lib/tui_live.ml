@@ -1699,6 +1699,13 @@ let apply_interrupt_timers state now =
   in
   if cleared then
     { state with interrupt_armed_at = None; interrupt_clear_at = pending }
+  else if pending = state.interrupt_clear_at then
+    (* Identity when no timer landed: tick runs this every idle
+       second, and a fresh record here made the whole app state
+       fresh, so the wiring loop re-rendered the full frame
+       (~57k words/s at 160x45, diff empty) and GC churn kept
+       text/data pages faulted in at idle (lite10-static). *)
+    state
   else { state with interrupt_clear_at = pending }
 
 (* One session.interrupt press at [now]: due timers land first,
