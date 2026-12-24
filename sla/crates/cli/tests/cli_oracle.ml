@@ -486,6 +486,15 @@ let fs_dump () =
           || Filename.check_suffix rel ".db-shm"
         in
         if is_catalog_artifact || is_db_sidecar then ()
+        else if (Unix.lstat abs).Unix.st_size > 1048576 then
+          (* AE12-S45: sparse/large regular files dump size
+             only, never content (existing f-lines max 1550B,
+             threshold perturbs no old case); mirrored by the
+             SLA harness kind=4 line. *)
+          lines :=
+            Printf.sprintf "f %s %d sparse" rel
+              (Unix.lstat abs).Unix.st_size
+            :: !lines
         else if is_db then lines := ("f " ^ rel ^ " db") :: !lines
         else if is_cache then lines := ("f " ^ rel ^ " cache") :: !lines
         else if is_debug_log then lines := ("f " ^ rel ^ " debuglog") :: !lines
@@ -1113,6 +1122,24 @@ let setup_case id =
            | [ path; mode ] ->
                Unix.chmod (Filename.concat fix_root path)
                  (int_of_string mode)
+           | _ -> ())
+         (String.split_on_char ',' spec));
+  (* AE12-S45: sparse seeding via case env key; SLA harness
+     seeds virtual kind=4 with the same size. *)
+  (match List.assoc_opt "OPENCODE_CLI_SPARSE" setup.Oracle_cases.env with
+   | None -> ()
+   | Some spec ->
+       List.iter
+         (fun item ->
+           match String.split_on_char ':' item with
+           | [ path; size ] ->
+               let abs = Filename.concat fix_root path in
+               mkdir_p (Filename.dirname abs);
+               let fd =
+                 Unix.openfile abs [ Unix.O_CREAT; Unix.O_WRONLY ] 0o644
+               in
+               Unix.ftruncate fd (int_of_string size);
+               Unix.close fd
            | _ -> ())
          (String.split_on_char ',' spec));
   write_file (Filename.concat io_root "stdin") setup.Oracle_cases.stdin;

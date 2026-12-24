@@ -206,7 +206,8 @@ fn cl_quote(s: Str) -> Str {
 struct ClFsEntry {
     path: Str,
     // 0 = file, 1 = dir, 2 = symlink (content = target),
-    // 3 = special (char/block device, fifo)
+    // 3 = special (char/block device, fifo),
+    // 4 = sparse regular file (content = size digits)
     kind: i64,
     content: Str,
     mtime_ms: i64,
@@ -365,7 +366,7 @@ fn cl_fs_is_dir(st: &ClState, path: Str) -> bool {
 fn cl_fs_is_file(st: &ClState, path: Str) -> bool {
     let i: i64 = cl_fs_find(st, path);
     if i < 0 { return false; };
-    return st.fs[i].kind == 0;
+    return st.fs[i].kind == 0 || st.fs[i].kind == 4;
 }
 
 fn cl_fs_add_dir(st: &ClState, path: Str) {
@@ -411,6 +412,28 @@ fn cl_fs_add_special(st: &ClState, path: Str) {
         path: path, kind: 3, content: cl_s(""),
         mtime_ms: st.clock_ms, mode: 438,
     });
+}
+
+fn cl_fs_add_sparse(st: &ClState, path: Str, size: i64) {
+    if cl_fs_find(st, path) >= 0 { return; };
+    st.fs.push(ClFsEntry {
+        path: path, kind: 4, content: cl_i64_s(size),
+        mtime_ms: st.clock_ms, mode: 420,
+    });
+}
+
+fn cl_fs_sparse_size(st: &ClState, path: Str) -> i64 {
+    let i: i64 = cl_fs_find(st, path);
+    if i < 0 { return -1; };
+    if st.fs[i].kind != 4 { return -1; };
+    let s: Str = st.fs[i].content;
+    let n: i64 = 0;
+    let j: i64 = 0;
+    while j < cl_len(s) {
+        n = n * 10 + (cl_byte(s, j) - 48);
+        j = j + 1;
+    }
+    return n;
 }
 
 // AE12-S43: stat-style symlink resolution (relative
@@ -4333,8 +4356,12 @@ fn cl_prepare_files(st: &ClState, options: &RcOptions,
                 error: cl_cat(cl_s("File not found: "), input),
                 prompt_text: prompt, files_json: files_json };
         };
+        // AE12-S45: st_size > 10 MiB sparse face (oracle
+        // prepare_file stats before reading; exact-boundary
+        // success remains POSTPARSE).
         if cl_fs_is_dir(st, resolved)
-            || !cl_fs_is_file(st, resolved) {
+            || !cl_fs_is_file(st, resolved)
+            || cl_fs_sparse_size(st, resolved) > 10485760 {
             return ClAttachResult { ok: false,
                 error: cl_cat(cl_s("Cannot attach a directory, special file, or file larger than 10 MiB: "), input),
                 prompt_text: prompt, files_json: files_json };

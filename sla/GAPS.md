@@ -8057,3 +8057,30 @@ process segfaults case ~1364 (arena offset crosses
 2^31, 2100000000 same point), oracle 1-line
 discovery-probe clog ordering flake known; no
 default-basis PASS claim.
+
+AE12-S45 >10MiB sparse attachment deterministic
+subset (6 new cases, 1398 total): oversize sparse
+attachment faces (10485761-byte .txt/.png, via
+symlink, second/first --file beside a regular file,
+1073741824-byte huge; oracle prepare_file stats
+st_size > 10485760 and errors code1 before reading,
+setup truncates via OPENCODE_CLI_SPARSE env key,
+oracle fs_dump emits f <rel> <size> sparse for
+regular files over 1MiB never reading content --
+existing f-lines max 1550B so no old case moves;
+SLA virtual kind=4 sparse seeding, cl_prepare_files
+st_size check, harness f sparse dump mirrored).
+Disclosed: exact-boundary 10485760 success face
+(10MiB content/base64 canonical blowup), non-root
+unreadable, fifo real read, worktree real git
+success, local attachment success turn, signal
+interrupt, poll retry/multi-round, http real-socket
+health, unscripted real-network payloads, auth
+headers/password env on the wire unmodeled
+(POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000 split
+two processes (S42b ratified caliber); single
+process segfaults case ~1364 (arena offset crosses
+2^31, 2100000000 same point), oracle 1-line
+discovery-probe clog ordering flake known; no
+default-basis PASS claim.

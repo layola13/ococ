@@ -699,3 +699,18 @@ real-socket/auth headers, unscripted real network
 unmodeled (POSTPARSE). Heap SA_HEAP_BYTES=2000000000
 split two processes; single-process ~case1364
 segfault disclosed, no default-basis PASS claim.
+
+AE12-S45 >10MiB sparse attachment deterministic
+subset (6 cases): oversize sparse attachment
+(10485761 .txt/.png/link/second/first, 1073741824
+huge; stat st_size error code1 before read,
+truncate via OPENCODE_CLI_SPARSE, fs_dump
+f <rel> <size> sparse over 1MiB, SLA kind=4
+seeding + st_size check mirrored); exact-boundary
+10485760 success, non-root unreadable, fifo real
+read, real git worktree success, local attachment
+success turn, signal/poll multi-round, http
+real-socket/auth headers, unscripted real network
+unmodeled (POSTPARSE). Heap SA_HEAP_BYTES=2000000000
+split two processes; single-process ~case1364
+segfault disclosed, no default-basis PASS claim.
