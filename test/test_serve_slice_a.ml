@@ -6144,4 +6144,164 @@ let () =
               Message.Object [ ("created", Message.Int 57003) ] ) ])
      = Error "expected boolean");
 
+  (* D58 (muse 91111, D57 rerun PASS merged): Message_json
+     location_ref/shell_output codecs and top-level to_json/of_json
+     remainder -- all eleven message variants roundtrip, optional
+     omission, compaction three statuses with native split, and
+     decode validation error arms. *)
+  let base58 : Message.base =
+    { id = "msg_58"; metadata = Some [ ("k58", Message.Int 58) ];
+      time_created = 58001L }
+  in
+  let rt58 name msg =
+    check name (Message_json.of_json (Message_json.to_json msg) = Ok msg)
+  in
+  check "D58 location_ref roundtrip workspace omitted"
+    (Message_json.location_ref_of_json
+       (Message_json.location_ref_to_json
+          { Message.directory = "/d58"; workspaceID = Some "w58" })
+     = Ok { Message.directory = "/d58"; workspaceID = Some "w58" }
+     && Message_json.location_ref_to_json
+          { Message.directory = "/d58"; workspaceID = None }
+        = Message.Object [ ("directory", Message.String "/d58") ]);
+  let shell58 : Message.shell_output =
+    { output = "o58"; cursor = 3; size = 58; truncated = true }
+  in
+  check "D58 shell_output roundtrip"
+    (Message_json.shell_output_of_json
+       (Message_json.shell_output_to_json shell58)
+     = Ok shell58);
+  rt58 "D58 user roundtrip optionals"
+    (Message.User
+       { base = base58; text = "u58";
+         files = Some [ Message.String "f58" ]; agents = None;
+         skills = Some [] });
+  rt58 "D58 assistant roundtrip optionals time"
+    (Message.Assistant
+       { base = base58; agent = "a58";
+         model =
+           { Message.id = "m58"; providerID = "p58";
+             variant = Some "v58" };
+         credentialID = Some "c58";
+         content =
+           [ Message.Text { text = "t58"; native = None } ];
+         snapshot = None; finish = Some "stop"; rawFinish = None;
+         native = Some [ ("n58", Message.Bool true) ];
+         cost = Some 1.5; tokens = None; error = None; retry = None;
+         time_first_token = Some 58002L; time_streamed = None;
+         time_completed = Some 58003L });
+  rt58 "D58 system synthetic roundtrip"
+    (Message.System
+       { base = base58; text = "s58"; description = Some "d58" });
+  rt58 "D58 synthetic roundtrip no description"
+    (Message.Synthetic
+       { base = base58; text = "y58"; description = None });
+  rt58 "D58 agent-switched roundtrip"
+    (Message.AgentSelected
+       { base = base58; agent = "a58"; previous = Some "old58" });
+  rt58 "D58 model-switched roundtrip previous"
+    (Message.ModelSelected
+       { base = base58;
+         model =
+           { Message.id = "m58"; providerID = "p58"; variant = None };
+         previous =
+           Some
+             { Message.id = "m57"; providerID = "p58";
+               variant = None } });
+  let err58 : Message.error =
+    { type_ = "x58"; message = "y58"; status = Some 500;
+      retryAfterMs = None }
+  in
+  rt58 "D58 idle roundtrip error"
+    (Message.Idle
+       { base = base58; outcome = "failed"; error = Some err58 });
+  rt58 "D58 compaction running roundtrip"
+    (Message.Compaction
+       { base = base58; reason = "auto";
+         status = Message.Compaction_running { summary = "sum58" } });
+  rt58 "D58 compaction completed native split roundtrip"
+    (Message.Compaction
+       { base = base58; reason = "manual";
+         status =
+           Message.Compaction_completed
+             { model = None; credentialID = Some "c58";
+               native_messages = Some [ Message.String "nm58" ];
+               native_extra = [ ("extra58", Message.Int 58) ];
+               summary = "sum58"; cost = Some 2.5; tokens = None } });
+  rt58 "D58 compaction failed roundtrip"
+    (Message.Compaction
+       { base = base58; reason = "auto";
+         status =
+           Message.Compaction_failed
+             { error = err58; cost = None; tokens = None } });
+  rt58 "D58 location-switched roundtrip previous"
+    (Message.LocationSwitched
+       { base = base58;
+         location =
+           { Message.directory = "/d58"; workspaceID = Some "w58" };
+         projectID = Some "pr58"; subpath = Some "sub58";
+         previous =
+           Some
+             ( { Message.directory = "/old58"; workspaceID = None },
+               None, Some "osub58" ) });
+  rt58 "D58 skill roundtrip"
+    (Message.Skill
+       { base = base58; skill = "sk58"; name = "n58"; text = "t58" });
+  rt58 "D58 shell roundtrip output exit time"
+    (Message.Shell
+       { base = base58; shellID = "sh58"; command = "ls58";
+         status = "exited"; exit = Some 0.; output = Some shell58;
+         time_completed = Some 58004L });
+  let bad58 fields = Message_json.of_json (Message.Object fields) in
+  let head58 =
+    [ ("id", Message.String "msg_58");
+      ("time", Message.Object [ ("created", Message.Int 58001) ]) ]
+  in
+  check "D58 decode invalid id and unknown type errors"
+    (bad58
+       [ ("id", Message.String "bad58");
+         ("type", Message.String "system");
+         ("text", Message.String "s58");
+         ("time", Message.Object [ ("created", Message.Int 58001) ]) ]
+     = Error "invalid message id: bad58"
+     && bad58 (head58 @ [ ("type", Message.String "audio58") ])
+        = Error "unknown message type: audio58");
+  check "D58 decode idle compaction shell validation errors"
+    (bad58
+       (head58
+        @ [ ("type", Message.String "idle");
+            ("outcome", Message.String "paused58") ])
+     = Error "invalid idle outcome: paused58"
+     && bad58
+          (head58
+           @ [ ("type", Message.String "compaction");
+               ("status", Message.String "running");
+               ("reason", Message.String "weekly58");
+               ("summary", Message.String "sum58") ])
+        = Error "invalid compaction reason: weekly58"
+     && bad58
+          (head58
+           @ [ ("type", Message.String "compaction");
+               ("status", Message.String "paused58");
+               ("reason", Message.String "auto") ])
+        = Error "invalid compaction status: paused58"
+     && bad58
+          (head58
+           @ [ ("type", Message.String "shell");
+               ("shellID", Message.String "sh58");
+               ("command", Message.String "ls58");
+               ("status", Message.String "paused58") ])
+        = Error "invalid shell status: paused58");
+  check "D58 decode compaction native messages non-array error"
+    (bad58
+       (head58
+        @ [ ("type", Message.String "compaction");
+            ("status", Message.String "completed");
+            ("reason", Message.String "auto");
+            ("summary", Message.String "sum58");
+            ( "native",
+              Message.Object
+                [ ("messages", Message.String "nm58") ] ) ])
+     = Error "expected native.messages array");
+
   print_endline "test_serve_slice_a ok"
