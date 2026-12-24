@@ -146,11 +146,14 @@ let configure () =
       Gc.space_overhead = by_tier ~full:15 ~t128:15 ~t64:12 ~t32:8 ();
       (* emergency brake only; idle compaction does the real work *)
       Gc.max_overhead = 1000;
-      (* minor heap: 256k words (2 MB) by default; 1 MB at 64,
-         256 KB at 32 and below *)
+      (* minor heap: 256k words (2 MB) by default; lite stage3
+         measured 32k words (256 KB) at full/128 too -- the minor
+         heap is fully resident at idle, streaming pays 2x minor
+         GC frequency for -256 KB anon. 64 tier keeps 1 MB (its
+         catalog-burst tuning), 32 and below already 256 KB. *)
       Gc.minor_heap_size =
-        by_tier ~full:(64 * 1024)
-          ~t128:(64 * 1024) ~t64:(128 * 1024)
+        by_tier ~full:(32 * 1024)
+          ~t128:(32 * 1024) ~t64:(128 * 1024)
           ~t32:(32 * 1024) ();
     };
   (* own mmap per heap chunk (so a compaction really unmaps it);
