@@ -18,7 +18,8 @@ type entry_kind =
   | Summary
 
 (* [detail] carries structured extras for plugin frontends
-   (tool input summary); host renderers ignore it. *)
+   (tool input summary); host renderers read only its appended
+   [_status] (entry_failed). *)
 type entry = { kind : entry_kind; text : string; detail : string }
 
 (* packages/cli/src/mini.ts MiniCommandInput + handler defaults:
@@ -537,7 +538,10 @@ let rec json_of_message_json = function
 (* Tool input JSON plus generic execution extras under
    underscore keys (status + result metadata such as shell exit
    code / edit file diffs) so plugin frontends can render
-   outcome-aware cells; host renderers ignore [detail]. *)
+   outcome-aware cells. The appended [_status] is also the host
+   renderers' toolState (entry_failed below): it sits after the
+   input fields, so a tool input carrying its own [_status]
+   never shadows the real outcome. *)
 let tool_detail state =
   let input, status, metadata =
     match state with
@@ -568,6 +572,33 @@ let tool_detail state =
                       (fun (k, v) -> (k, json_of_message_json v))
                       metadata) );
              ]))
+
+(* scrollback.shared.ts entryFailed: a tool commit whose
+   toolState / part state is "error". Tool entries carry that
+   state as tool_detail's appended [_status]; the last [_status]
+   field decides, so an input field of the same name (earlier in
+   the object) cannot spoof or mask the outcome. The substring
+   precheck keeps non-failed entries parse-free: tool_detail
+   serializes compactly, so a failed entry's detail always
+   contains the needle, and only a possible failure pays the
+   JSON parse that confirms it. *)
+let entry_failed entry =
+  entry.kind = Tool
+  &&
+  let needle = "\"_status\":\"error\"" in
+  let n = String.length needle and h = String.length entry.detail in
+  let rec contains i =
+    i + n <= h && (String.sub entry.detail i n = needle || contains (i + 1))
+  in
+  contains 0
+  &&
+  match Json.parse entry.detail with
+  | Ok (Json.Object fields) ->
+      List.fold_left
+        (fun acc (key, value) ->
+          if key = "_status" then value = Json.String "error" else acc)
+        false fields
+  | _ -> false
 
 let entries_of_message options message =
   match message with
@@ -1375,17 +1406,19 @@ let entry_lines ~width ~mono entry =
        user text.base, assistant markdown.text, reasoning/tool/
        system (incl. the final summary) text.muted, error
        feedback.error + BOLD. Tool start shares the muted body
-       tone; a failed tool commit is bold error in the original
-       but the entry model here carries no toolState, so it stays
-       muted tool text. *)
+       tone; a failed tool commit (entryFailed) is bold error,
+       checked before the tool/system arms. *)
+    let failed = entry_failed entry in
     let fg =
-      match entry.kind with
-      | Error_entry -> mini_theme.text_feedback_error.base
-      | Reasoning | System | Summary | Tool -> mini_theme.text_muted
-      | Assistant -> mini_theme.markdown.text
-      | User -> mini_theme.text_base
+      if failed then mini_theme.text_feedback_error.base
+      else
+        match entry.kind with
+        | Error_entry -> mini_theme.text_feedback_error.base
+        | Reasoning | System | Summary | Tool -> mini_theme.text_muted
+        | Assistant -> mini_theme.markdown.text
+        | User -> mini_theme.text_base
     in
-    let bold = entry.kind = Error_entry in
+    let bold = failed || entry.kind = Error_entry in
     (* scrollback word-wraps long lines instead of truncating
        them (split-footer scrollback reflows at terminal width) *)
     String.split_on_char '\n' body
