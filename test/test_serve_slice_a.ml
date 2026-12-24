@@ -3413,4 +3413,88 @@ let () =
   check "D31-count-not-spent second gap"
     (decide_d31 state_d31 unreachable_d31 = Some (4000, true));
 
+  (* ===== D32 unproposed unreachable spends general =====
+     Face: a retryable=false unreachable failure spends
+     the general schedule, stamps no one-hour window and
+     spends no unreachable count, policy-level, test-only,
+     no product change (muse 89954 approved; recon sent
+     89941). retry_policy_decision enters the unreachable
+     arm only when retryable && is_unreachable; an
+     unproposed ENOTFOUND falls to the general arm
+     (general+1, decision retry=false, hook may still
+     flip it), as the policy comment states. D14-ctl
+     pins the drain outcome only; the drain ends there,
+     so the state spending is invisible. D31 pins the
+     mirror image for cert (spends nothing). Legs call
+     retry_policy_decision directly with injected now_ms
+     and jitter 1.0, as D30/D31.
+     (D32-general-spent) non-retryable ENOTFOUND -> Some
+     {2000, false}; provider -> Some {4000, true}
+     (general index 1); provider -> Some {8000, true}.
+     Falsifier: routing unproposed unreachable to its
+     own arm, or spending nothing, shifts provider to
+     2000.
+     (D32-window-not-stamped) non-retryable ENOTFOUND
+     at t0 -> Some {2000, false}; retryable ENOTFOUND
+     at t0+3600000 -> Some {2000, true} (window starts
+     at the second failure, count 0). Falsifier:
+     stamping on the unproposed failure makes the
+     second expire (None, the D30 boundary).
+     (D32-count-not-spent) retryable ENOTFOUND -> Some
+     {2000, true}; non-retryable ENOTFOUND -> Some
+     {2000, false} (general index 0); retryable
+     ENOTFOUND -> Some {4000, true} (count 1).
+     Falsifier: unproposed incrementing
+     unreachable_count gives 8000 on the third leg.
+     (D32-cap) provider x10 (general=10), then
+     non-retryable ENOTFOUND -> None (general cap; the
+     unreachable arm needs retryable), while D25 shows
+     retryable ENOTFOUND still proposes past the cap.
+     Falsifier: cap checked after unreachable routing
+     regardless of retryable gives Some. *)
+  let decide_d32 state error =
+    match Session_runner.retry_policy_decision state error with
+    | Some d -> Some (d.Session_runner.delay_ms, d.Session_runner.retry)
+    | None -> None
+  in
+  let unproposed_d32 =
+    unreachable_error ~retryable:false "ENOTFOUND"
+  in
+  let unreachable_d32 =
+    unreachable_error ~retryable:true "ENOTFOUND"
+  in
+  let now_d32 = ref 1_000_000 in
+  let fresh_d32 () =
+    Session_runner.fresh_retry_state ~jitter:(fun () -> 1.0)
+      ~now_ms:(fun () -> !now_d32) ()
+  in
+  let state_d32 = fresh_d32 () in
+  check "D32-general-spent unproposed index zero"
+    (decide_d32 state_d32 unproposed_d32 = Some (2000, false));
+  check "D32-general-spent provider index one"
+    (decide_d32 state_d32 (failing_error "provider" "boom")
+     = Some (4000, true));
+  check "D32-general-spent provider index two"
+    (decide_d32 state_d32 (failing_error "provider" "boom")
+     = Some (8000, true));
+  let state_d32 = fresh_d32 () in
+  check "D32-window-not-stamped unproposed at t0"
+    (decide_d32 state_d32 unproposed_d32 = Some (2000, false));
+  now_d32 := 1_000_000 + 3_600_000;
+  check "D32-window-not-stamped plain starts window"
+    (decide_d32 state_d32 unreachable_d32 = Some (2000, true));
+  let state_d32 = fresh_d32 () in
+  check "D32-count-not-spent first gap"
+    (decide_d32 state_d32 unreachable_d32 = Some (2000, true));
+  check "D32-count-not-spent unproposed general zero"
+    (decide_d32 state_d32 unproposed_d32 = Some (2000, false));
+  check "D32-count-not-spent second gap"
+    (decide_d32 state_d32 unreachable_d32 = Some (4000, true));
+  let state_d32 = fresh_d32 () in
+  for _ = 1 to 10 do
+    ignore (decide_d32 state_d32 (failing_error "provider" "boom"))
+  done;
+  check "D32-cap unproposed none past general cap"
+    (decide_d32 state_d32 unproposed_d32 = None);
+
   print_endline "test_serve_slice_a ok"
