@@ -73,14 +73,56 @@ let run_git ~dir args =
       in
       Unix.close out_fd;
       Unix.close err_fd;
-      let _, status = Unix.waitpid [] pid in
-      let code =
-        match status with
-        | Unix.WEXITED code -> code
-        | Unix.WSIGNALED signal -> 128 + signal
-        | Unix.WSTOPPED signal -> 128 + signal
+      (* bounded wait: a hung fetch/pull/push must surface
+         as a timeout alert in the panel, not freeze it
+         (the host heartbeat keeps the plugin alive, but
+         the user still needs an answer) *)
+      let timeout_s =
+        match args with
+        | ("fetch" | "pull" | "push" | "clone" | "ls-remote") :: _ ->
+            180.
+        | _ -> 60.
       in
-      { stdout = read_file out_file; stderr = read_file err_file; code }
+      let deadline = Unix.gettimeofday () +. timeout_s in
+      let rec wait () =
+        match Unix.waitpid [ Unix.WNOHANG ] pid with
+        | 0, _ ->
+            if Unix.gettimeofday () >= deadline then None
+            else begin
+              Unix.sleepf 0.05;
+              wait ()
+            end
+        | _, status -> Some status
+      in
+      (match wait () with
+       | Some status ->
+           let code =
+             match status with
+             | Unix.WEXITED code -> code
+             | Unix.WSIGNALED signal -> 128 + signal
+             | Unix.WSTOPPED signal -> 128 + signal
+           in
+           {
+             stdout = read_file out_file;
+             stderr = read_file err_file;
+             code;
+           }
+       | None ->
+           (try Unix.kill pid Sys.sigterm with _ -> ());
+           Unix.sleepf 0.2;
+           (try Unix.kill pid Sys.sigkill with _ -> ());
+           (try ignore (Unix.waitpid [] pid) with _ -> ());
+           {
+             stdout = read_file out_file;
+             stderr =
+               Printf.sprintf
+                 "git %s timed out after %ds (killed); check                   the network/remote and retry"
+                 (match args with
+                  | verb :: _ -> verb
+                  | [] -> "")
+                 (int_of_float timeout_s);
+             code = 124;
+           })
     with Unix.Unix_error (error, _, _) ->
       {
         stdout = "";
@@ -1307,3 +1349,19 @@ let exec name input =
              | Error _ -> Ok (changes_lines status))
          | Error _ as error -> error)
   | _ -> Error ("unknown cxu-git command: " ^ name)
+
+(* argv form: path arguments keep their spaces (the string
+   form joins argv and a path with spaces can only be
+   recovered when it is the whole input). *)
+let exec_args name args =
+  let dir = cwd () in
+  match name with
+  | "cxu-git-stage" -> (
+      match mutate_paths dir [ "add"; "--" ] args with
+      | Ok result -> Ok (status_result result)
+      | Error _ as error -> error)
+  | "cxu-git-unstage" -> (
+      match mutate_paths dir [ "restore"; "--staged"; "--" ] args with
+      | Ok result -> Ok (status_result result)
+      | Error _ as error -> error)
+  | _ -> exec name (String.concat " " args)

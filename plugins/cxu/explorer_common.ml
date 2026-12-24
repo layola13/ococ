@@ -853,3 +853,25 @@ let exec name input =
           | Error _ as error -> error)
   | "cxu-explorer-help" -> Ok [ help_text ]
   | _ -> Error ("unknown explorer command: " ^ name)
+
+(* argv form: two-path commands keep spaces in each path. *)
+let exec_args name args =
+  match (name, args) with
+  | "cxu-explorer-rename", [ path; new_name ] ->
+      with_rel path (fun rel ->
+          match rename_path rel new_name with
+          | Ok destination -> Ok [ "renamed to " ^ destination ]
+          | Error _ as error -> error)
+  | "cxu-explorer-copy", [ path; destination ] ->
+      with_rel path (fun rel ->
+          with_rel destination (fun destination_rel ->
+              match copy_into rel destination_rel with
+              | Ok copied -> Ok [ "copied to " ^ copied ]
+              | Error _ as error -> error))
+  | "cxu-explorer-move", [ path; destination ] ->
+      with_rel path (fun rel ->
+          with_rel destination (fun destination_rel ->
+              match move_into rel destination_rel with
+              | Ok moved -> Ok [ "moved to " ^ moved ]
+              | Error _ as error -> error))
+  | _ -> exec name (String.concat " " args)

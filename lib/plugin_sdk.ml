@@ -131,9 +131,20 @@ let default_server ~id =
 let string_field name json =
   match Json.find name json with Some (Json.String s) -> Some s | _ -> None
 
+(* Dialog round-trips, toasts and the dispatch heartbeat
+   emit from other threads; one lock keeps NDJSON lines
+   whole. *)
+let emit_mutex = Mutex.create ()
+
 let emit json =
-  output_string stdout (Json.to_string json ^ "\n");
-  flush stdout
+  Mutex.lock emit_mutex;
+  (try
+     output_string stdout (Json.to_string json ^ "\n");
+     flush stdout
+   with exn ->
+     Mutex.unlock emit_mutex;
+     raise exn);
+  Mutex.unlock emit_mutex
 
 let reply id result =
   emit (Json.Object [ ("id", id); ("result", result) ])
@@ -840,6 +851,63 @@ type tui_plugin = {
   on_cleanup : unit -> unit;
 }
 
+(* Live slot texts / command descriptions: a plugin whose
+   language (or other state) changes at runtime registers
+   providers; serve_tui re-reads them on every dispatch and
+   slot render instead of freezing the values captured at
+   startup (lang switch updating the sidebar/slash menu). *)
+let slot_texts_provider :
+    (unit -> (string * string * string) list) option ref =
+  ref None
+
+let set_slot_texts_provider provider =
+  slot_texts_provider := Some provider
+
+let commands_provider : (unit -> tui_command list) option ref =
+  ref None
+
+let set_commands_provider provider =
+  commands_provider := Some provider
+
+let current_slot_texts (plugin : tui_plugin) =
+  match !slot_texts_provider with
+  | Some provider -> (try provider () with _ -> plugin.slot_texts)
+  | None -> plugin.slot_texts
+
+let current_commands (plugin : tui_plugin) =
+  match !commands_provider with
+  | Some provider -> (try provider () with _ -> plugin.commands)
+  | None -> plugin.commands
+
+let command_json (command : tui_command) =
+  Json.Object
+    ([
+       ("key", Json.String command.key);
+       ( "id",
+         match command.id with
+         | Some id -> Json.String id
+         | None -> Json.Null );
+       ( "title",
+         match command.title with
+         | Some title -> Json.String title
+         | None -> Json.Null );
+       ( "description",
+         match command.description with
+         | Some description -> Json.String description
+         | None -> Json.Null );
+     ]
+    @ (match command.slash_name with
+       | Some slash -> [ ("slash", Json.String slash) ]
+       | None -> [])
+    @
+    if command.slash_arguments then
+      [ ("arguments", Json.Bool true) ]
+    else []
+    @
+    match command.context_menu with
+    | Some title -> [ ("contextMenu", Json.String title) ]
+    | None -> [])
+
 let serve_tui (plugin : tui_plugin) =
   emit
     (Json.Object
@@ -848,36 +916,7 @@ let serve_tui (plugin : tui_plugin) =
          ("id", Json.String plugin.id);
          ( "commands",
            Json.Array
-             (List.map
-                (fun (command : tui_command) ->
-                  Json.Object
-                    ([
-                       ("key", Json.String command.key);
-                       ( "id",
-                         match command.id with
-                         | Some id -> Json.String id
-                         | None -> Json.Null );
-                       ( "title",
-                         match command.title with
-                         | Some title -> Json.String title
-                         | None -> Json.Null );
-                       ( "description",
-                         match command.description with
-                         | Some description -> Json.String description
-                         | None -> Json.Null );
-                     ]
-                    @ (match command.slash_name with
-                       | Some slash -> [ ("slash", Json.String slash) ]
-                       | None -> [])
-                    @
-                    if command.slash_arguments then
-                      [ ("arguments", Json.Bool true) ]
-                    else []
-                    @
-                    match command.context_menu with
-                    | Some title -> [ ("contextMenu", Json.String title) ]
-                    | None -> []))
-                plugin.commands) );
+             (List.map command_json (current_commands plugin)) );
          ("bindings", Json.Array []);
          ("modes", Json.Array []);
          ( "toasts",
@@ -900,7 +939,7 @@ let serve_tui (plugin : tui_plugin) =
                 plugin.slot_texts) );
          ("pages", Json.Array []);
        ]);
-  let slot_texts_json =
+  let slot_texts_json () =
     Json.Array
       (List.map
          (fun (placement, path, text) ->
@@ -910,7 +949,10 @@ let serve_tui (plugin : tui_plugin) =
                ("path", Json.String path);
                ("text", Json.String text);
              ])
-         plugin.slot_texts)
+         (current_slot_texts plugin))
+  in
+  let commands_json () =
+    Json.Array (List.map command_json (current_commands plugin))
   in
   let rec loop () =
     match input_line stdin with
@@ -940,15 +982,39 @@ let serve_tui (plugin : tui_plugin) =
                             ( "error",
                               Json.String ("Unknown command: " ^ id) );
                             ("toasts", Json.Array []);
-                            ("slotTexts", slot_texts_json);
+                            ("slotTexts", slot_texts_json ());
+                            ("commands", commands_json ());
                           ])
                  | Some command -> (
                      match
-                       (try command.run input
-                        with exn ->
-                          Error
-                            ("plugin command failed: "
-                             ^ Printexc.to_string exn))
+                       (let beating = ref true in
+                        let _thread =
+                          Thread.create
+                            (fun () ->
+                              while !beating do
+                                Thread.delay 30.0;
+                                if !beating then
+                                  try
+                                    emit
+                                      (Json.Object
+                                         [
+                                           ( "type",
+                                             Json.String
+                                               "heartbeat" );
+                                         ])
+                                  with _ -> ()
+                              done)
+                            ()
+                        in
+                        let result =
+                          try command.run input
+                          with exn ->
+                            Error
+                              ("plugin command failed: "
+                               ^ Printexc.to_string exn)
+                        in
+                        beating := false;
+                        result)
                      with
                      | Ok toasts ->
                          emit
@@ -965,7 +1031,8 @@ let serve_tui (plugin : tui_plugin) =
                                                Json.String message );
                                            ])
                                        toasts) );
-                                ("slotTexts", slot_texts_json);
+                                ("slotTexts", slot_texts_json ());
+                            ("commands", commands_json ());
                               ]
                               @ (match command.run_theme input with
                                  | Some theme -> [ ("theme", theme) ]
@@ -990,7 +1057,8 @@ let serve_tui (plugin : tui_plugin) =
                                 ("type", Json.String "dispatch_result");
                                 ("error", Json.String message);
                                 ("toasts", Json.Array []);
-                                ("slotTexts", slot_texts_json);
+                                ("slotTexts", slot_texts_json ());
+                            ("commands", commands_json ());
                               ])));
                 loop ()
             | Some "slot_render" ->
@@ -998,7 +1066,8 @@ let serve_tui (plugin : tui_plugin) =
                   (Json.Object
                      [
                        ("type", Json.String "slot_render_result");
-                       ("slotTexts", slot_texts_json);
+                       ("slotTexts", slot_texts_json ());
+                            ("commands", commands_json ());
                      ]);
                 loop ()
             | Some "cleanup" ->

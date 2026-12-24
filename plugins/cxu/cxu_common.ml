@@ -16,12 +16,48 @@
    touched; the rest of the config is preserved. *)
 
 let config_dir () =
-  match Sys.getenv_opt "XDG_CONFIG_HOME" with
-  | Some dir when dir <> "" -> Filename.concat dir "opencode"
-  | _ ->
-      Filename.concat
-        (Filename.concat (Sys.getenv "HOME") ".config")
-        "opencode"
+  (* Unified host/plugin resolution (lib/platform.ml
+     Paths.config): OPENCODE_CONFIG_DIR, then
+     $XDG_CONFIG_HOME/opencode, then on Win32
+     %APPDATA%\opencode (roaming; USERPROFILE\AppData\Roaming
+     when APPDATA is unset), then $HOME/.config/opencode,
+     and with no home at all a cwd-relative
+     .config/opencode instead of crashing. *)
+  let env name =
+    match Sys.getenv_opt name with
+    | Some value when value <> "" -> Some value
+    | _ -> None
+  in
+  match env "OPENCODE_CONFIG_DIR" with
+  | Some dir -> dir
+  | None -> (
+      match env "XDG_CONFIG_HOME" with
+      | Some dir -> Filename.concat dir "opencode"
+      | None ->
+          if Sys.os_type = "Win32" then
+            match env "APPDATA" with
+            | Some dir -> Filename.concat dir "opencode"
+            | None -> (
+                match env "USERPROFILE" with
+                | Some home ->
+                    Filename.concat
+                      (Filename.concat
+                         (Filename.concat home "AppData")
+                         "Roaming")
+                      "opencode"
+                | None -> (
+                    match env "HOME" with
+                    | Some home ->
+                        Filename.concat
+                          (Filename.concat home ".config")
+                          "opencode"
+                    | None -> ".config/opencode"))
+          else
+            match env "HOME" with
+            | Some home ->
+                Filename.concat
+                  (Filename.concat home ".config") "opencode"
+            | None -> ".config/opencode")
 
 let store_path () =
   match Sys.getenv_opt "CXU_STORE" with
@@ -1233,6 +1269,10 @@ let fetch_models_full provider group =
                       descriptors
                   in
                   Ok (models, Json.Object capabilities)))
+    | Unix.WEXITED 28 ->
+        Error
+          ("fetch models timed out after 12s: " ^ redact_url url
+           ^ " (check the relay/network and retry)")
     | _ -> Error ("curl failed fetching " ^ redact_url url)
 
 let fetch_models provider group =

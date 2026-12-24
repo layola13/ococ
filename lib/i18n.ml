@@ -63,16 +63,49 @@ let normalize raw =
                 if supported base then Some base else None
             | None -> None)
 
-let config_dir () =
-  match Sys.getenv_opt "XDG_CONFIG_HOME" with
-  | Some dir when dir <> "" -> Filename.concat dir "opencode"
-  | _ -> (
-      match Sys.getenv_opt "HOME" with
-      | Some home when home <> "" ->
-          Filename.concat
-            (Filename.concat home ".config")
-            "opencode"
-      | _ -> ".config/opencode")
+(* Unified host/plugin config resolution (lib/platform.ml
+   Paths.config, mirrored by the cxu plugin commons):
+   OPENCODE_CONFIG_DIR, then $XDG_CONFIG_HOME/opencode, then
+   on Win32 %APPDATA%\opencode (USERPROFILE\AppData\Roaming
+   when APPDATA is unset), then $HOME/.config/opencode. *)
+let config_dir_of ~os_type env =
+  let get name =
+    match env name with
+    | Some value when value <> "" -> Some value
+    | _ -> None
+  in
+  match get "OPENCODE_CONFIG_DIR" with
+  | Some dir -> dir
+  | None -> (
+      match get "XDG_CONFIG_HOME" with
+      | Some dir -> Filename.concat dir "opencode"
+      | None ->
+          if os_type = "Win32" then
+            match get "APPDATA" with
+            | Some dir -> Filename.concat dir "opencode"
+            | None -> (
+                match get "USERPROFILE" with
+                | Some home ->
+                    Filename.concat
+                      (Filename.concat
+                         (Filename.concat home "AppData")
+                         "Roaming")
+                      "opencode"
+                | None -> (
+                    match get "HOME" with
+                    | Some home ->
+                        Filename.concat
+                          (Filename.concat home ".config")
+                          "opencode"
+                    | None -> ".config/opencode"))
+          else
+            match get "HOME" with
+            | Some home ->
+                Filename.concat
+                  (Filename.concat home ".config") "opencode"
+            | None -> ".config/opencode")
+
+let config_dir () = config_dir_of ~os_type:Sys.os_type Sys.getenv_opt
 
 let store_paths () =
   (match Sys.getenv_opt "CXU_LANG_STORE" with
@@ -94,49 +127,70 @@ let read_file path =
   close_in ic;
   Buffer.contents buf
 
+(* The first existing store wins outright: a present but
+   invalid cxu-lang.json (or an unsupported locale in it)
+   falls back to English, exactly like the cxu-lang plugin,
+   instead of silently reading a stale locale.json behind
+   it. Only a missing store falls through to the next. *)
 let stored_locale () =
   let rec go = function
     | [] -> None
-    | path :: rest -> (
-        try
-          match Json.parse (read_file path) with
-          | Ok json -> (
-              match Json.find "locale" json with
-              | Some (Json.String raw) -> normalize raw
-              | _ -> go rest)
-          | Error _ -> go rest
-        with _ -> go rest)
+    | path :: rest ->
+        if not (Sys.file_exists path) then go rest
+        else
+          try
+            match Json.parse (read_file path) with
+            | Ok json -> (
+                match Json.find "locale" json with
+                | Some (Json.String raw) -> normalize raw
+                | _ -> None)
+            | Error _ -> None
+          with _ -> None
   in
   go (store_paths ())
+
+(* OPENCODE_LOCALE pins the locale for this process: a
+   /cxu-lang switch still persists, but the running UI keeps
+   the pinned language. Callers that report a switch must
+   warn instead of claiming success. *)
+let env_locale () =
+  match Sys.getenv_opt "OPENCODE_LOCALE" with
+  | Some raw when raw <> "" ->
+      Some (Option.value (normalize raw) ~default:"en")
+  | _ -> None
 
 (* Cached, but hot-reloaded: /cxu-lang is a GLOBAL UI
    language switch (all opencode interfaces, not just cxu),
    so a store write must take effect in the running TUI
-   without restart. Stat the store at most once a second;
-   on mtime change re-read. Env override stays pinned. *)
+   without restart. Stat the stores at most once a second;
+   on (mtime, size) change re-read -- mtime alone misses a
+   same-tick rewrite whose size differs. Env override stays
+   pinned. *)
 let current = ref None
 let last_check = ref 0.
-let last_mtime = ref 0.
+let last_stamp : (float * int) list ref = ref []
 
-let store_mtime () =
-  List.fold_left
-    (fun acc path ->
-      try max acc (Unix.stat path).Unix.st_mtime with _ -> acc)
-    0. (store_paths ())
+let store_stamp () =
+  List.map
+    (fun path ->
+      try
+        let stat = Unix.stat path in
+        (stat.Unix.st_mtime, stat.Unix.st_size)
+      with _ -> (0., -1))
+    (store_paths ())
 
 let fresh_locale () =
-  match Sys.getenv_opt "OPENCODE_LOCALE" with
-  | Some raw when raw <> "" ->
-      Option.value (normalize raw) ~default:"en"
-  | _ -> Option.value (stored_locale ()) ~default:"en"
+  match env_locale () with
+  | Some code -> code
+  | None -> Option.value (stored_locale ()) ~default:"en"
 
 let locale () =
   let now = Unix.gettimeofday () in
   if now -. !last_check >= 1. then begin
     last_check := now;
-    let mtime = store_mtime () in
-    if mtime <> !last_mtime then begin
-      last_mtime := mtime;
+    let stamp = store_stamp () in
+    if stamp <> !last_stamp then begin
+      last_stamp := stamp;
       current := None
     end
   end;
@@ -149,6 +203,7 @@ let locale () =
 
 let reload () =
   current := None;
+  last_stamp := store_stamp ();
   locale ()
 
 let set_locale code =

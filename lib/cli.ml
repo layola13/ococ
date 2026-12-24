@@ -5396,6 +5396,7 @@ let tui_plugin_pending_dialogs_hook :
 
 let tui_plugin_dispatch_hook :
     ((Tui_plugin_js.dialog_request -> Json.t) ->
+     (Tui_plugin_js.toast -> unit) ->
      string ->
      string option ->
      Tui_plugin_js.toast list * Json.t option * Json.t option
@@ -20737,13 +20738,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                     | None -> ([], []))
               else (!last_plugin_slot_texts, []));
           on_plugin_command =
-            (fun on_dialog id input ->
+            (fun on_dialog on_toast id input ->
               Mutex.lock build_data_mutex;
               Fun.protect
                 ~finally:(fun () -> Mutex.unlock build_data_mutex)
                 (fun () ->
                   match !tui_plugin_dispatch_hook with
-                  | Some dispatch -> dispatch on_dialog id input
+                  | Some dispatch ->
+                      dispatch on_dialog on_toast id input
                   | None -> ([], None, None, None, None)));
           on_service_restart =
             (fun () ->
@@ -29077,7 +29079,7 @@ let () =
         | None -> ());
   tui_plugin_dispatch_hook :=
     Some
-      (fun on_dialog id input ->
+      (fun on_dialog on_toast id input ->
         let host =
           List.find_opt
             (fun (loaded : Tui_plugin_js.loaded) ->
@@ -29093,7 +29095,8 @@ let () =
         | None -> ([], None, None, None, None)
         | Some loaded -> (
             match
-              Tui_plugin_js.dispatch ~on_dialog loaded ~id ?input ()
+              Tui_plugin_js.dispatch ~on_dialog ~on_toast loaded ~id
+                ?input ()
             with
             | Ok toasts ->
                 ( toasts,

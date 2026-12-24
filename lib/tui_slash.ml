@@ -56,85 +56,94 @@ let registry =
   [
     (* app.tsx *)
     cmd ~context:App ~aliases:[ "resume"; "continue"; "session" ] "session.list"
-      (I18n.tr "Switch session") (I18n.tr "Session") "sessions";
-    cmd ~context:App "session.new" (I18n.tr "New session") (I18n.tr "Session") "new";
-    cmd ~context:App "session.clear" (I18n.tr "Clear session") (I18n.tr "Session") "clear";
+      "Switch session" "Session" "sessions";
+    cmd ~context:App "session.new" "New session" "Session" "new";
+    cmd ~context:App "session.clear" "Clear session" "Session" "clear";
     cmd ~context:App ~aliases:[ "projects"; "project" ] "open.menu"
-      (I18n.tr "Open session or project") (I18n.tr "Session") "open";
-    cmd ~context:App "automations.list" (I18n.tr "Automations")
-      (I18n.tr "System") "automations";
-    cmd ~context:App ~aliases:[ "model" ] "model.list" (I18n.tr "Switch model") (I18n.tr "Agent") "models";
-    cmd ~context:App ~aliases:[ "agent" ] "agent.list" (I18n.tr "Switch agent") (I18n.tr "Agent") "agents";
-    cmd ~context:App "usage.show" (I18n.tr "View usage") (I18n.tr "Agent") "usage";
-    cmd ~context:App "mcp.list" (I18n.tr "MCP servers") (I18n.tr "Agent") "mcps";
+      "Open session or project" "Session" "open";
+    cmd ~context:App "automations.list" "Automations"
+      "System" "automations";
+    cmd ~context:App ~aliases:[ "model" ] "model.list" "Switch model" "Agent" "models";
+    cmd ~context:App ~aliases:[ "agent" ] "agent.list" "Switch agent" "Agent" "agents";
+    cmd ~context:App "usage.show" "View usage" "Agent" "usage";
+    cmd ~context:App "mcp.list" "MCP servers" "Agent" "mcps";
     cmd ~context:App ~aliases:[ "thinking"; "effort" ] "variant.list"
-      (I18n.tr "Switch model variant") (I18n.tr "Agent") "variants";
+      "Switch model variant" "Agent" "variants";
     cmd ~context:App ~aliases:[ "login"; "auth" ] "provider.connect"
-      (I18n.tr "Connect an integration") (I18n.tr "Integration") "connect";
+      "Connect an integration" "Integration" "connect";
     cmd ~context:App ~conditional:true "opencode.highlights"
-      (I18n.tr "Show release highlights") (I18n.tr "System") "highlights";
-    cmd ~context:App "opencode.settings" (I18n.tr "Open settings") (I18n.tr "System")
+      "Show release highlights" "System" "highlights";
+    cmd ~context:App "opencode.settings" "Open settings" "System"
       "settings";
-    cmd ~context:App "opencode.status" (I18n.tr "View status") (I18n.tr "System") "status";
+    cmd ~context:App "opencode.status" "View status" "System" "status";
     cmd ~context:App ~conditional:true "opencode.update"
-      (I18n.tr "Update OpenCode") (I18n.tr "System") "update";
-    cmd ~context:App ~aliases:[ "web" ] "server.pair" (I18n.tr "Pair device")
-      (I18n.tr "System") "pair";
+      "Update OpenCode" "System" "update";
+    cmd ~context:App ~aliases:[ "web" ] "server.pair" "Pair device"
+      "System" "pair";
     cmd ~context:App ~conditional:true "service.restart"
-      (I18n.tr "Restart service") (I18n.tr "System") "restart";
-    cmd ~context:App "location.reload" (I18n.tr "Reload configuration") (I18n.tr "System")
+      "Restart service" "System" "restart";
+    cmd ~context:App "location.reload" "Reload configuration" "System"
       "reload";
-    cmd ~context:App "opencode.debug" (I18n.tr "View debug info") (I18n.tr "System") "debug";
-    cmd ~context:App ~aliases:[ "theme" ] "theme.switch" (I18n.tr "Switch theme") (I18n.tr "System") "themes";
-    cmd ~context:App "help.show" (I18n.tr "Help") (I18n.tr "System") "help";
-    cmd ~context:App ~aliases:[ "quit"; "q" ] "app.exit" (I18n.tr "Exit the app")
-      (I18n.tr "System") "exit";
+    cmd ~context:App "opencode.debug" "View debug info" "System" "debug";
+    cmd ~context:App ~aliases:[ "theme" ] "theme.switch" "Switch theme" "System" "themes";
+    cmd ~context:App "help.show" "Help" "System" "help";
+    cmd ~context:App ~aliases:[ "quit"; "q" ] "app.exit" "Exit the app"
+      "System" "exit";
     (* component/prompt/index.tsx *)
     cmd ~context:Prompt ~arguments:true "session.cd"
-      (I18n.tr "Change working directory") (I18n.tr "Session") "cd";
-    cmd ~context:Prompt "prompt.editor" (I18n.tr "Open editor") (I18n.tr "Session") "editor";
-    cmd ~context:Prompt "prompt.skills" (I18n.tr "Skills") (I18n.tr "Prompt") "skills";
-    cmd ~context:Prompt ~description:(I18n.tr "Manage workspaces") "session.move"
-      (I18n.tr "Manage workspaces") (I18n.tr "Session") "worktrees";
+      "Change working directory" "Session" "cd";
+    cmd ~context:Prompt "prompt.editor" "Open editor" "Session" "editor";
+    cmd ~context:Prompt "prompt.skills" "Skills" "Prompt" "skills";
+    cmd ~context:Prompt ~description:"Manage workspaces" "session.move"
+      "Manage workspaces" "Session" "worktrees";
     (* routes/session/index.tsx, session route only *)
     cmd ~context:Session ~arguments:true "session.rename"
-      (I18n.tr "Rename session") (I18n.tr "Session") "rename";
-    cmd ~context:Session "session.timeline" (I18n.tr "Jump to message") (I18n.tr "Session")
+      "Rename session" "Session" "rename";
+    cmd ~context:Session "session.timeline" "Jump to message" "Session"
       "timeline";
-    cmd ~context:Session ~conditional:true "session.find" (I18n.tr "Find in session") (I18n.tr "Session")
+    cmd ~context:Session ~conditional:true "session.find" "Find in session" "Session"
       "find";
-    cmd ~context:Session "session.fork" (I18n.tr "Fork session") (I18n.tr "Session") "fork";
-    cmd ~context:Session "session.compact" (I18n.tr "Compact session") (I18n.tr "Session")
+    cmd ~context:Session "session.fork" "Fork session" "Session" "fork";
+    cmd ~context:Session "session.compact" "Compact session" "Session"
       "compact";
-    cmd ~context:Session "session.undo" (I18n.tr "Undo previous message")
-      (I18n.tr "Session") "undo";
-    cmd ~context:Session ~conditional:true "session.redo" (I18n.tr "Redo") (I18n.tr "Session") "redo";
-    cmd ~context:Session "messages.copy" (I18n.tr "Copy last assistant message")
-      (I18n.tr "Session") "copy";
-    cmd ~context:Session "session.export" (I18n.tr "Export session transcript")
-      (I18n.tr "Session") "export";
+    cmd ~context:Session "session.undo" "Undo previous message"
+      "Session" "undo";
+    cmd ~context:Session ~conditional:true "session.redo" "Redo" "Session" "redo";
+    cmd ~context:Session "messages.copy" "Copy last assistant message"
+      "Session" "copy";
+    cmd ~context:Session "session.export" "Export session transcript"
+      "Session" "export";
     (* component/session-frame.tsx *)
-    cmd ~context:Session ~conditional:true "session.terminal" (I18n.tr "New terminal") (I18n.tr "Session")
+    cmd ~context:Session ~conditional:true "session.terminal" "New terminal" "Session"
       "terminal";
     (* feature-plugins *)
     cmd ~context:Feature ~arguments:true
       ~description:
         "One-shot answer from the session's context without adding to \
          the conversation"
-      "session.aside" (I18n.tr "Ask a side question") (I18n.tr "Session") "btw";
-    cmd ~context:Feature "diff.open" (I18n.tr "Open diff viewer") "VCS" "diff";
-    cmd ~context:Feature "plugins.list" (I18n.tr "Plugins") (I18n.tr "System") "plugins";
-    cmd ~context:Feature "stats.open" (I18n.tr "Usage statistics") (I18n.tr "System")
+      "session.aside" "Ask a side question" "Session" "btw";
+    cmd ~context:Feature "diff.open" "Open diff viewer" "VCS" "diff";
+    cmd ~context:Feature "plugins.list" "Plugins" "System" "plugins";
+    cmd ~context:Feature "stats.open" "Usage statistics" "System"
       "stats";
     (* user addition 2026-12-23: no upstream /memory slash *)
     cmd ~context:App ~arguments:true
       ~description:"Global memory on|off|status" "memory.toggle"
-      (I18n.tr "Global memory") (I18n.tr "System") "memory";
+      "Global memory" "System" "memory";
     (* user addition 2026-12-23: no upstream /fps slash *)
     cmd ~context:App ~arguments:true
       ~description:"Show FPS on|off|status" "fps.toggle"
-      (I18n.tr "Show FPS") (I18n.tr "System") "fps";
+      "Show FPS" "System" "fps";
   ]
+
+(* Render-time translation of a registry entry. *)
+let localized c =
+  {
+    c with
+    title = I18n.tr c.title;
+    description = Option.map I18n.tr c.description;
+    group = I18n.tr c.group;
+  }
 
 let resolve name =
   List.find_opt
@@ -219,7 +228,9 @@ let completion_options ?(server = []) ?(plugin = []) ?(in_session = true)
              ~display:("/" ^ c.name) ~aliases:c.aliases
              ~takes_arguments:c.arguments
              ?description:
-               (Some (Option.value c.description ~default:c.title))
+               (Some
+                  (I18n.tr
+                     (Option.value c.description ~default:c.title)))
              c.name)
   in
   let server =
@@ -243,7 +254,8 @@ let completion_options ?(server = []) ?(plugin = []) ?(in_session = true)
       (fun s ->
         Tui_input.completion_option ~kind:Tui_input.OCommand
           ~display:("/" ^ s.server_name) ~queueable:true
-          ?description:s.server_description s.server_name)
+          ?description:(Option.map I18n.tr s.server_description)
+          s.server_name)
       server
   in
   let plugin_options =
@@ -323,7 +335,7 @@ let mini_options ?(server = []) () =
         {
           mini_name = name;
           mini_display = "/" ^ name;
-          mini_description = description;
+          mini_description = I18n.tr description;
         })
       mini_builtins
   in
