@@ -10539,3 +10539,86 @@ ref_put 把损坏误报 FOREIGN KEY。blob/blob_v2 delete
   调用方改线，无格式与覆盖面变化。候选尾巴余：其余
   store 调用方改线（codemode/instruction 等）、增量
   压实、重复强制键双文档语义、doclist index 页性能。
+
+## 第一百零九阶段（2026-12-24，sqlite_store blob 释放调用方改线）
+
+选题理由：其余 store 调用方改线中数据丢失形最重的一
+族。phase108 改了 blob_family_store，但会话/消息删除
+路径在 lib/sqlite_store.ml 里仍经三个旧吞错助手到达
+同一批文件：release_blob_files 把 blob_v2 hash 索引
+损坏读成「无行命名此 hash」、unlink 仍被另一会话引用
+的活文件；duck_release_refs 把 session_asset 表损坏
+读成「无 asset 命名此 blob」、删掉在用 catalog 行
+（文件随之被 unlink）；duck_referenced_hashes 吞错
+静默。codemode_repl GC/copy 的真实路径先删 ref 会先
+报错中止、instruction copy 是静默拷 0，均轻于活文件
+unlink；增量压实动快照格式与崩溃恢复、重复强制键双
+文档面过大、doclist index 页只是性能。只合成数据，
+未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 blob_v2/blob_ref_v2 duck 文件，bv200042 另被
+ses00002 引用。翻转 blob_v2 hash 索引一字节后
+delete_message（br2msg00042）报 Ok true 并 unlink
+hash42 的活文件（catalog 行仍在、ses00002 仍引用）。
+200 行 session_asset（ses00002 命名全部 blob）翻转
+assetkey00042 行字节后 remove_session ses00001 报
+Ok，200 行 catalog 全删、活文件 unlink。翻转
+blob_ref_v2 行字节时修前已不释放（hashes 读空）。
+修前新测试 11/14，三处危险形全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/sqlite_store.ml 三助手全改 classified 双子
+  （phase88/92/105）：release_blob_files 的 hash 检查
+  走 blob_v2_hash_exists_classified，只有 classified
+  Ok false 才 unlink，Error stderr 报失败并保文件；
+  duck_referenced_hashes 走 blob_v2/blob_ref_v2
+  all_classified，失败形状仍 []（不凭猜释放）但不再
+  静默；duck_release_refs 先预检 blob_ref_v2 与
+  session_asset 两表 classified，任一失败 stderr 拒绝、
+  助手内零写（catalog 行全保），ref 删除走 classified
+  且任一失败即不删 catalog 行，复查 refs_left 走
+  classified，catalog 删除走 classified 并报失败。
+- 形状不变：三助手仍 unit/hash 列表，remove_session/
+  delete_message 的 Ok/Not_found 形状逐字不变；外层
+  删除仍删 session 本身（refs 随 FK 级联），拒绝只保
+  catalog 行与文件。sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 blob 释放三助手；codemode_repl（GC/copy/
+  ref_put 重复/部分删除泄漏）、instruction（copy
+  静默拷 0）等仍走旧面，须逐族改线才消除。
+  remove_session 外层其余 ignore 删除（session_asset/
+  codemode GC 等）仍旧面，本阶段未动。
+- 失败仍以 unit/[] 返回（API 形状所限），只是不再
+  静默：stderr 有分类消息，调用方仍无法程序化区分；
+  保文件是泄漏方向，须修复损坏后重试删除才回收。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase109 14/14 ok（干净 sole
+  remove 释放行+文件、shared 保行+文件、missing
+  Not_found 形状；损坏 hash 索引 delete_message 保
+  活文件+行；损坏 asset remove 保行+文件且 catalog
+  200 行全保；损坏 ref 不释放；显式 sqlite remove
+  Ok 后 Not_found）。修前同 fixture 11/14（见复现）。
+- phase19-108 基线 2803 逐个亲跑（phase77 计时序列
+  内 17/18、单独复跑 18/18）；加 phase109 共 2817。
+  显式 sqlite 子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百零八阶段清单不变；本阶段只改 sqlite_store
+  blob 释放调用方改线，无格式与覆盖面变化。候选尾巴
+  余：其余 store 调用方改线（codemode/instruction
+  等）、增量压实、重复强制键双文档语义、doclist
+  index 页性能。

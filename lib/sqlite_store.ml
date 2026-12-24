@@ -1595,14 +1595,25 @@ let release_blob_files store hashes =
         if state.broken = None then
           List.iter
             (fun hash ->
-              if
-                Session_blob.is_hash hash
-                && not (Duck_db.blob_v2_hash_exists state.duck hash)
-              then begin
-                let path = Filename.concat (blob_dir_of store) hash in
-                (try Unix.chmod path 0o600 with _ -> ());
-                (try Sys.remove path with _ -> ())
-              end)
+              if Session_blob.is_hash hash then
+                (* phase 109: classified check -- an unreadable
+                   hash index is not "no row names this hash";
+                   only a classified [Ok false] unlinks *)
+                match
+                  Duck_db.blob_v2_hash_exists_classified state.duck
+                    hash
+                with
+                | Ok false ->
+                    let path =
+                      Filename.concat (blob_dir_of store) hash
+                    in
+                    (try Unix.chmod path 0o600 with _ -> ());
+                    (try Sys.remove path with _ -> ())
+                | Ok true -> ()
+                | Error e ->
+                    Printf.eprintf
+                      "blob_v2 duck backend: release check                        failed, file kept: %s\n%!"
+                      e.Duck_db.message)
             hashes)
   else
   List.iter
@@ -2795,52 +2806,100 @@ let duck_referenced_hashes (store : t) pred =
   duck_with store (fun state ->
       if state.broken <> None then []
       else
-        let blobs = Duck_db.blob_v2_all state.duck in
-        Duck_db.blob_ref_v2_all state.duck
-        |> List.filter pred
-        |> List.filter_map (fun (r : Duck_db.blob_ref_v2_row) ->
-               match
-                 List.find_opt
-                   (fun (b : Duck_db.blob_v2_row) ->
-                     b.bv2_id = r.br2_blob_id)
-                   blobs
-               with
-               | Some b -> Some b.bv2_hash
-               | None -> None))
+        (* phase 109: classified reads; a failure keeps the
+           [] shape (no file is released on a guess) but is
+           no longer silent *)
+        match
+          ( Duck_db.blob_v2_all_classified state.duck,
+            Duck_db.blob_ref_v2_all_classified state.duck )
+        with
+        | Ok blobs, Ok refs ->
+            refs |> List.filter pred
+            |> List.filter_map (fun (r : Duck_db.blob_ref_v2_row) ->
+                   match
+                     List.find_opt
+                       (fun (b : Duck_db.blob_v2_row) ->
+                         b.bv2_id = r.br2_blob_id)
+                       blobs
+                   with
+                   | Some b -> Some b.bv2_hash
+                   | None -> None)
+        | Error e, _ | _, Error e ->
+            Printf.eprintf
+              "blob_v2 duck backend: referenced hashes failed:                %s\n%!"
+              e.Duck_db.message;
+            [])
 
 (* release_refs_sql mirror: drop refs matching [pred], then
    blob rows they named that no ref and no session_asset row
    still names.  Caller holds the duck lock; asset rows for
    the scope must already be deleted (script order). *)
 let duck_release_refs duck pred =
-  let released =
-    Duck_db.blob_ref_v2_all duck |> List.filter pred
-    |> List.map (fun (r : Duck_db.blob_ref_v2_row) -> r.br2_blob_id)
-  in
-  List.iter
-    (fun (r : Duck_db.blob_ref_v2_row) ->
-      if pred r then
-        ignore
-          (Duck_db.blob_ref_v2_delete duck r.br2_session_id
-             r.br2_message_id r.br2_blob_id))
-    (Duck_db.blob_ref_v2_all duck);
-  let refs_left = Duck_db.blob_ref_v2_all duck in
-  let assets = Duck_db.session_asset_all duck in
-  List.iter
-    (fun blob_id ->
-      if
-        (not
-           (List.exists
-              (fun (r : Duck_db.blob_ref_v2_row) ->
-                r.br2_blob_id = blob_id)
-              refs_left))
-        && not
-             (List.exists
-                (fun (a : Duck_db.session_asset_row) ->
-                  a.sa_blob_id = Some blob_id)
-                assets)
-      then ignore (Duck_db.blob_v2_delete duck blob_id))
-    released
+  (* phase 109: classified preflight of both tables the
+     decision reads -- an unreadable session_asset table is
+     not "no asset names this blob", and a refusal here
+     writes nothing (refs and catalog rows kept) *)
+  match
+    ( Duck_db.blob_ref_v2_all_classified duck,
+      Duck_db.session_asset_all_classified duck )
+  with
+  | Error e, _ | _, Error e ->
+      Printf.eprintf
+        "blob_v2 duck backend: release refs refused: %s\n%!"
+        e.Duck_db.message
+  | Ok refs, Ok assets ->
+      let released =
+        refs |> List.filter pred
+        |> List.map (fun (r : Duck_db.blob_ref_v2_row) ->
+               r.br2_blob_id)
+      in
+      let refs_deleted = ref true in
+      List.iter
+        (fun (r : Duck_db.blob_ref_v2_row) ->
+          if pred r then
+            match
+              Duck_db.blob_ref_v2_delete_classified duck
+                r.br2_session_id r.br2_message_id r.br2_blob_id
+            with
+            | Ok _ -> ()
+            | Error e ->
+                refs_deleted := false;
+                Printf.eprintf
+                  "blob_v2 duck backend: ref delete failed:                    %s\n%!"
+                  e.Duck_db.message)
+        refs;
+      (* a failed ref delete may leave a ref naming the
+         blob: delete no catalog row in that case *)
+      if !refs_deleted then
+        match Duck_db.blob_ref_v2_all_classified duck with
+        | Error e ->
+            Printf.eprintf
+              "blob_v2 duck backend: release recheck failed,                catalog rows kept: %s\n%!"
+              e.Duck_db.message
+        | Ok refs_left ->
+            List.iter
+              (fun blob_id ->
+                if
+                  (not
+                     (List.exists
+                        (fun (r : Duck_db.blob_ref_v2_row) ->
+                          r.br2_blob_id = blob_id)
+                        refs_left))
+                  && not
+                       (List.exists
+                          (fun (a : Duck_db.session_asset_row) ->
+                            a.sa_blob_id = Some blob_id)
+                          assets)
+                then
+                  match
+                    Duck_db.blob_v2_delete_classified duck blob_id
+                  with
+                  | Ok _ -> ()
+                  | Error e ->
+                      Printf.eprintf
+                        "blob_v2 duck backend: catalog delete                          failed: %s\n%!"
+                        e.Duck_db.message)
+              released
 
 (* blob_refs_sql mirror for one stored message. *)
 let duck_blob_refs (store : t) duck session_id seq stored blobs =
