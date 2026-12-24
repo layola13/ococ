@@ -3963,4 +3963,103 @@ let () =
   check "D37-cap-no-consume unreachable draw intact"
     (decide_d37 state_d37 unreachable_d37 = Some (2400, true));
 
+  (* ===== D38 certificate pattern-list remainder =====
+     Face: cert pattern remainder + substring/boundary
+     semantics, policy-level, test-only, no product
+     change (muse 90184 approved; recon sent 90174).
+     Source is_certificate_failure: network-class gate
+     AND contains_ci (code ^ " " ^ message) over 17
+     patterns. Pinned earlier: CERT_HAS_EXPIRED (D19),
+     self-signed certificate message (D11/D16/D19),
+     non-network gate (D19), state untouched
+     (D31/D35), jitter no-consume (D37).
+     Unpinned: the other code patterns, message
+     phrases, substring (not token) matching,
+     code/message join-boundary matching, near-miss
+     non-matches. A dropped/renamed pattern or a
+     token-match refactor passes every current gate
+     while silently retrying cert failures.
+     Legs: fresh_retry_state jitter 1.0, network
+     retryable; each refusal then provider -> (2000,T)
+     proving state untouched.
+     (D38-code-patterns) 11 codes, generic message,
+     all None. Falsifier: any Some = pattern lost.
+     (D38-message-phrases) 5 phrases, no code, all
+     None incl. mixed case and space variant.
+     (D38-substring-boundary) XUNKNOWN_CAY None
+     (substring, not token); code "certificate
+     verify" + message "failed" None (single-space
+     join completes the phrase).
+     (D38-near-miss) message "certificate" alone,
+     code ERR_CERT (no trailing underscore), code
+     UNKNOWN_C -> general arm (2000,T) each. *)
+  let decide_d38 state error =
+    match Session_runner.retry_policy_decision state error with
+    | Some d -> Some (d.Session_runner.delay_ms, d.Session_runner.retry)
+    | None -> None
+  in
+  let fresh_d38 () =
+    Session_runner.fresh_retry_state ~jitter:(fun () -> 1.0)
+      ~now_ms:(fun () -> 1_000_000) ()
+  in
+  let cert_err_d38 ?code message =
+    Session_runner.provider_error ~retryable:true ?code
+      {
+        Message.type_ = "network";
+        message;
+        status = None;
+        retryAfterMs = None;
+      }
+  in
+  let provider_d38 = failing_error "provider" "boom" in
+  let refuse_d38 name error =
+    let state = fresh_d38 () in
+    check (name ^ " none") (decide_d38 state error = None);
+    check (name ^ " state untouched")
+      (decide_d38 state provider_d38 = Some (2000, true))
+  in
+  List.iter
+    (fun code ->
+      refuse_d38 ("D38-code-patterns " ^ code)
+        (cert_err_d38 ~code "tls handshake failed"))
+    [
+      "ERR_CERT_AUTHORITY_INVALID";
+      "ERR_TLS_CERT_ALTNAME_INVALID";
+      "DEPTH_ZERO_SELF_SIGNED_CERT";
+      "SELF_SIGNED_CERT_IN_CHAIN";
+      "UNABLE_TO_VERIFY_LEAF_SIGNATURE";
+      "UNABLE_TO_GET_ISSUER_CERT";
+      "CERT_NOT_YET_VALID";
+      "CERT_SIGNATURE_FAILURE";
+      "CERT_REVOKED";
+      "HOSTNAME_MISMATCH";
+      "UNKNOWN_CA";
+    ];
+  List.iteri
+    (fun i message ->
+      refuse_d38
+        ("D38-message-phrases " ^ string_of_int i)
+        (cert_err_d38 message))
+    [
+      "certificate verify failed";
+      "certificate chain verification failed";
+      "certificate does not match host";
+      "self signed certificate";
+      "CeRtIfIcAtE VeRiFy FaIlEd";
+    ];
+  refuse_d38 "D38-substring XUNKNOWN_CAY"
+    (cert_err_d38 ~code:"XUNKNOWN_CAY" "tls handshake failed");
+  refuse_d38 "D38-join-boundary"
+    (cert_err_d38 ~code:"certificate verify" "failed");
+  List.iteri
+    (fun i error ->
+      check
+        ("D38-near-miss " ^ string_of_int i)
+        (decide_d38 (fresh_d38 ()) error = Some (2000, true)))
+    [
+      cert_err_d38 "certificate";
+      cert_err_d38 ~code:"ERR_CERT" "tls handshake failed";
+      cert_err_d38 ~code:"UNKNOWN_C" "tls handshake failed";
+    ];
+
   print_endline "test_serve_slice_a ok"
