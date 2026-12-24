@@ -7021,6 +7021,16 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                   "/images/generations"
                 || Filename.check_suffix rest_path "/images/edits"
               in
+              (* /responses/compact is a raw passthrough in
+                 the reference gateway: no Responses request
+                 preparation (namespace flattening, tool
+                 pairing) and no reply normalization (custom
+                 unwrap, namespace restore); model mapping,
+                 key rotation and usage logging still apply *)
+              let is_compact_route =
+                Filename.check_suffix rest_path
+                  "/responses/compact"
+              in
               if is_models && meth <> "GET" && meth <> "HEAD" then begin
                 log_status := Some 405;
                 send_all sock
@@ -7402,8 +7412,10 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             else body
                           in
                           let body, tool_compatibility =
-                            if inbound = "openai-response" then
-                              normalize_responses_body body
+                            if
+                              inbound = "openai-response"
+                              && not is_compact_route
+                            then normalize_responses_body body
                             else
                               ( body,
                                 empty_relay_tool_compatibility )
@@ -7871,6 +7883,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                           else if
                                             inbound
                                             = "openai-response"
+                                            && not is_compact_route
                                             && status >= 200
                                             && status < 300
                                             && contains_sub
@@ -7958,6 +7971,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                             let sse_unwrap =
                                               inbound
                                               = "openai-response"
+                                              && not is_compact_route
                                               && status >= 200
                                               && status < 300
                                               && contains_sub

@@ -899,6 +899,46 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      in
      check "non-responses reply not restored"
        (contains reply "\"name\":\"alpha__read\"");
+     (* /responses/compact raw passthrough: no namespace
+        flattening or tool pairing on forward, no custom
+        unwrap or namespace restore on reply *)
+     let post_compact group_name body =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s/v1/responses/compact"
+            (Filename.quote body) gateway_port group_name)
+     in
+     let reply =
+       post_compact "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"function","name":"calc"}],"input":[{"type":"function_call","call_id":"c1","name":"read","namespace":"alpha","arguments":"{}"}],"tool_choice":{"type":"function","name":"read","namespace":"alpha"}}|}
+     in
+     check "compact forward not flattened"
+       (contains reply "\"tools\": \"alpha|calc\""
+        && contains reply "function_call:read:alpha"
+        && contains reply "\"choice\": \"read:alpha\"");
+     let compact_body =
+       {|{ "model" : "m1", "input" : [ {"type":"function_call","call_id":"c9","name":"read","namespace":"alpha","arguments":"{}"} ], "tools" : [ {"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]} ] }|}
+     in
+     check "compact request byte-identical"
+       (post_compact "nsraw1" compact_body = compact_body);
+     let reply =
+       post_compact "nsjson1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]}],"input":"hi"}|}
+     in
+     check "compact reply json not restored or unwrapped"
+       (contains reply "\"name\":\"alpha__read\""
+        && contains reply "diff-body\\\"}"
+        && not (contains reply "\"namespace\":\"alpha\""));
+     let reply =
+       post_compact "nssse1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]}],"input":"hi"}|}
+     in
+     check "compact reply sse not restored or unwrapped"
+       (contains reply "\"name\":\"alpha__read\""
+        && contains reply "sse-diff\\\"}"
+        && contains reply "data: [DONE]");
      (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
