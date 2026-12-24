@@ -7677,4 +7677,82 @@ let () =
                 HttpClient or disable the fetch"
       | Ok _ -> false));
 
+  (* D73 (muse 91518): Which_util -- missing command, first PATH
+     match, non-executable null and bin appended after PATH were
+     pinned before this face (test_ut_core4/core16). Pins the
+     remainder: app-execution-alias always false on this platform,
+     is_executable kind/permission/symlink rules, slash commands
+     taken verbatim, Path casing fallback vs present-but-empty
+     PATH, empty PATH segments meaning dot, empty bin ignored,
+     directory candidates skipped, duplicate env first wins, and
+     empty command. *)
+  check "D73 app execution alias always false"
+    (not (Which_util.is_app_execution_alias "anything.exe")
+     && not (Which_util.is_app_execution_alias ""));
+  (let root = Filename.temp_file "d73-which" "" in
+   Sys.remove root;
+   Unix.mkdir root 0o755;
+   let mk dir name exec =
+     let path = Filename.concat dir name in
+     let oc = open_out path in
+     output_string oc "#!/bin/sh\n";
+     close_out oc;
+     Unix.chmod path (if exec then 0o755 else 0o644);
+     path
+   in
+   let a = Filename.concat root "a" in
+   let b = Filename.concat root "b" in
+   Unix.mkdir a 0o755;
+   Unix.mkdir b 0o755;
+   let dupe_a = mk a "dupe" true in
+   let dupe_b = mk b "dupe" true in
+   let noexec = mk a "noexec" false in
+   check "D73 is_executable kind and permission"
+     (Which_util.is_executable dupe_a
+      && not (Which_util.is_executable noexec)
+      && not (Which_util.is_executable a)
+      && not (Which_util.is_executable (Filename.concat a "missing")));
+   Unix.symlink dupe_a (Filename.concat b "linkok");
+   Unix.symlink (Filename.concat a "missing") (Filename.concat b "linkbad");
+   check "D73 is_executable follows symlinks"
+     (Which_util.is_executable (Filename.concat b "linkok")
+      && not (Which_util.is_executable (Filename.concat b "linkbad")));
+   check "D73 slash command taken verbatim, never PATH searched"
+     (Which_util.which ~env:[ ("PATH", b) ] dupe_a = Some dupe_a
+      && Which_util.which ~env:[ ("PATH", b) ] noexec = None
+      && Which_util.which ~env:[ ("PATH", b) ]
+           (Filename.concat a "missing")
+         = None);
+   check "D73 Path casing fallback when PATH absent"
+     (Which_util.which ~env:[ ("Path", a) ] "dupe" = Some dupe_a);
+   check "D73 duplicate env entry first wins"
+     (Which_util.which ~env:[ ("PATH", b); ("PATH", a) ] "dupe"
+      = Some dupe_b);
+   Unix.mkdir (Filename.concat a "dircmd") 0o755;
+   let dircmd_b = mk b "dircmd" true in
+   check "D73 directory candidate skipped for later match"
+     (Which_util.which ~env:[ ("PATH", a ^ ":" ^ b) ] "dircmd"
+      = Some dircmd_b);
+   check "D73 empty command never matches"
+     (Which_util.which ~env:[ ("PATH", a) ] "" = None);
+   ignore (mk a "onlyhere" true);
+   let cwd = Sys.getcwd () in
+   Sys.chdir a;
+   let empty_segment =
+     Which_util.which ~env:[ ("PATH", b ^ ":") ] "onlyhere"
+   in
+   let empty_path =
+     Which_util.which ~env:[ ("PATH", ""); ("Path", b) ] "onlyhere"
+   in
+   let empty_bin =
+     Which_util.which ~env:[ ("PATH", b) ] ~bin:"" "onlyhere"
+   in
+   Sys.chdir cwd;
+   check "D73 empty PATH segment means dot"
+     (empty_segment = Some (Filename.concat "." "onlyhere"));
+   check "D73 present-but-empty PATH blocks Path fallback, dot searched"
+     (empty_path = Some (Filename.concat "." "onlyhere"));
+   check "D73 empty bin ignored, no dot segment appended"
+     (empty_bin = None));
+
   print_endline "test_serve_slice_a ok"
