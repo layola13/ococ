@@ -190,9 +190,18 @@ let replay_add () =
 let replay_group_menu provider group =
   let pid = Cxu_common.provider_id provider in
   let gid = Cxu_common.group_id group in
-  let models = Cxu_common.get_strings "models" group in
-  let keys = Cxu_common.get_strings "keys" group in
   let rec loop () =
+    (* refresh each round: edits must show without re-entering *)
+    let store = Cxu_common.load_store () in
+    let group =
+      match Cxu_common.find_provider store pid with
+      | Some provider ->
+          Option.value (Cxu_common.find_group provider gid)
+            ~default:group
+      | None -> group
+    in
+    let models = Cxu_common.get_strings "models" group in
+    let keys = Cxu_common.get_strings "keys" group in
     match
       dialog_select
         ~title:(Printf.sprintf "Group %s / %s" pid gid)
@@ -253,18 +262,109 @@ let replay_group_menu provider group =
                 loop ())
         | Some _ -> loop ())
     | Some 1 -> (
+        (* key rotation pool: list (masked), add, remove,
+           clear, rotate preview, test each, keyMode.
+           Single key = no rotation (pick_key). *)
+        let key_options =
+          List.mapi
+            (fun i key ->
+              opt ~category:"Keys"
+                ~description:(string_of_int (i + 1))
+                (Cxu_common.mask_key key))
+            keys
+        in
         match
-          prompt_required ~title:"Add key to rotation pool"
-            ~description:"One key; polling/random/single per keyMode"
-            ~placeholder:"sk-..." ()
+          dialog_select
+            ~title:
+              (Printf.sprintf "Key rotation pool · %s · %d keys"
+                 (Cxu_common.get_string_default "keyMode"
+                    "polling" group)
+                 (List.length keys))
+            (key_options
+            @ [ opt ~category:"Actions" "＋ Add key…";
+                opt ~category:"Actions" "Key mode…";
+                opt ~category:"Actions" "Next key (rotate)";
+                opt ~category:"Actions" "Test all keys";
+                opt ~category:"Actions" "Clear pool";
+                opt ~category:"Actions" "Back" ])
         with
-        | None -> loop ()
-        | Some key ->
-            show_result "Keys"
-              (Cxu_common.exec "cxu-keys"
-                 (Printf.sprintf "%s %s add %s" pid gid key))
-            |> ignore;
-            loop ())
+        | Some i when i < List.length keys ->
+            if
+              dialog_confirm ~title:"Remove key"
+                ~message:
+                  ("Remove "
+                  ^ Cxu_common.mask_key (List.nth keys i)
+                  ^ " from the pool?")
+                ()
+            then
+              show_result "Keys"
+                (Cxu_common.exec "cxu-keys"
+                   (Printf.sprintf "%s %s remove %d" pid gid
+                      (i + 1)))
+              |> ignore;
+            loop ()
+        | Some i -> (
+            match i - List.length keys with
+            | 0 -> (
+                match
+                  prompt_required
+                    ~title:"Add key to rotation pool"
+                    ~description:
+                      "One key; polling rotates per request,                        single key is used as-is"
+                    ~placeholder:"sk-..." ()
+                with
+                | None -> loop ()
+                | Some key ->
+                    show_result "Keys"
+                      (Cxu_common.exec "cxu-keys"
+                         (Printf.sprintf "%s %s add %s" pid gid
+                            key))
+                    |> ignore;
+                    loop ())
+            | 1 -> (
+                match
+                  dialog_select ~title:"Key mode"
+                    [ opt ~description:"rotate per request"
+                        "polling";
+                      opt ~description:"random per request"
+                        "random";
+                      opt ~description:"first key only" "single" ]
+                with
+                | None -> loop ()
+                | Some mode ->
+                    show_result "Key mode"
+                      (Cxu_common.exec "cxu-group-set"
+                         (Printf.sprintf "%s %s keyMode=%s" pid
+                            gid
+                            [| "polling"; "random"; "single" |]
+                              .(mode)))
+                    |> ignore;
+                    loop ())
+            | 2 ->
+                show_result "Next key"
+                  (Cxu_common.exec "cxu-keys"
+                     (Printf.sprintf "%s %s rotate" pid gid))
+                |> ignore;
+                loop ()
+            | 3 ->
+                show_result "Test keys"
+                  (Cxu_common.exec "cxu-keys"
+                     (Printf.sprintf "%s %s test" pid gid))
+                |> ignore;
+                loop ()
+            | 4 ->
+                if
+                  dialog_confirm ~title:"Clear key pool"
+                    ~message:"Remove all keys from this group?"
+                    ()
+                then
+                  show_result "Keys"
+                    (Cxu_common.exec "cxu-keys"
+                       (Printf.sprintf "%s %s clear" pid gid))
+                  |> ignore;
+                loop ()
+            | _ -> loop ())
+        | None -> loop ())
     | Some 2 ->
         show_result "Fetch models"
           (Cxu_common.exec "cxu-fetch"
