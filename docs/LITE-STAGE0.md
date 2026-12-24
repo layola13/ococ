@@ -382,3 +382,66 @@ opt-out 回 home、/model 透传进 TUI；本地 mock provider 经
 429 FreeUsageLimitError（deepseek free 同样；非真推理，
 如实标注，待限额恢复复验）。系统提示词/工具定义/描述
 零改动。
+
+## lite10-static 线 C：static/data/heap（2026-12-24 实测）
+
+基线 lite-split-10M `76a92db5`。口径：nopie+compact strip、
+160×45、新 HOME、空 cwd、OPENCODE_DISABLE_AUTOUPDATE=1，
+量 pane 主进程（sqlite 子进程单列）。基线复测 15s RSS
+12,144/PSS 10,701 kB，持续 12,364–12,620，anon ~5,076，
+sqlite 子进程 RSS ~5,208/PSS ~3,170 常驻。
+
+1. idle alloc 归零（3df54581，最大项）：`apply_interrupt_timers`
+   无条件返回新 record → app state 每秒 fresh → wiring 每秒
+   全帧重渲染（插桩实测 57.7k words/s，diff 为空），draw 路径
+   text/data 全进 idle 工作集。无 timer 落地时 identity。
+   `on_resume_prompt` 每 loop iteration 查 sqlite
+   （session_claimed，~2.8k words/s 且子进程永不空闲）→
+   门控为换 session/观测到 foreign owner 离开/120s 安全网。
+   window title sync 缓存 key。结果 15s RSS 10,008、持续
+   ~10,040，minors +2/s → 11s +1（含 memstat 线程本身），
+   text 常驻 3,336 → 2,504 kB。
+2. sqlite 空闲退出（613238f2）：Gc_policy idle hook 注册表；
+   文件型子进程静默 ≥5s（OPENCODE_SQLITE_IDLE_EXIT_SEC=0 关）
+   在 idle trim/compaction 窗口 .quit 退出，下次 exec 懒
+   respawn（pragma 重施、schema 只首连 bootstrap）。事务中、
+   :memory: 永不退；exec ensure+run 单锁段、in_transaction
+   在 BEGIN 前标记，hook try-lock 不堵 TUI；显式 close 后
+   不 respawn。子进程 15s 前已退出（省 ~5.3MiB RSS/
+   ~3.2MiB PSS 进程树口径），主进程持续 9,860 kB。
+3. heap/trim（cae53ef1 + request_trim）：minor heap 32k→16k
+   words（full/128，anon -~100kB，OPENCODE_MINOR_HEAP_WORDS
+   可覆盖）；idle trim 周期 10s→5s（OPENCODE_IDLE_TRIM_SEC）；
+   requested compaction 不再等满 compact_every（2s 下限），
+   t=10s RSS 15.9→12.4 MiB；startup landing 请求即时 trim，
+   t=10s 进一步 9.7 MiB。实验否定项：h=8192/4096 无收益，
+   OCAMLRUNPARAM a=1 anon +72kB，MADV_RANDOM 文件映射
+   text/data 常驻与不开完全一致（fault-around 不是 idle
+   工作集来源），均不保留/不改。
+4. static 形状验证：glibc static ET_EXEC（OCC_STATIC=1
+   OCC_NO_PIE=1）strip 20,036,424B（动态 nopie
+   18,812,008B），持续 RSS 8,124–8,252（动态 -~700kB）、
+   PSS 8,120–8,248（动态 +~500kB，libc text 变私有常驻
+   2,684kB）；ld 警告 getpwuid/getservbyname 静态 NSS
+   需同版 glibc 共享库。结论同阶段 4：RSS 赢、PSS 输、
+   体积 +1.2MB，动态 nopie 仍是 lite 候选；musl 静态
+   libc 小得多、PSS 罚更小，等 lite-musl CI 数。段对齐
+   已 4K，max-page-size 无可挤。
+
+出口实测（动态 nopie strip 18,812,008B）：15s RSS
+9,736–9,972/PSS ~8,480–8,574；20–40s 逐秒采样
+RSS min/med/max 8,916/9,892/10,428（trim 周期锯齿，
+无 trim 对照平 10,712），PSS med 8,465；anon ~4,856
+（frame 表 ~2,280 + heap ~1,100 + minor 128 + 栈/brk）。
+构成：text 1,868 + data 1,604 + anon 4,856 + libc 等共享
+~1,550 RSS（PSS ~170）。离 10MiB：15s 口径与中位数口径
+均已进，锯齿峰值 10,428 仍略超。
+
+验证：test_sqlite_store（新增 idle-exit/respawn/事务/
+:memory:/close-final）、test_lite_frame、test_rss、
+test_system_prompt、test_ns_wire、test_lowmem2、
+test_store_wiring、test_tui_live 全过；stabcheck ALL PASS
+（本地 mock 对话+工具轮次）；真实 TUI iceman-free hi
+回合 1.6s settle、无崩溃，回 free-limit 提示（今日免费
+额度已尽），非真推理，如实标注。系统提示词/工具定义/
+描述零 diff（未触 prompt/tool_wire/sla/版本文件）。

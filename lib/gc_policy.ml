@@ -147,14 +147,22 @@ let configure () =
       (* emergency brake only; idle compaction does the real work *)
       Gc.max_overhead = 1000;
       (* minor heap: 256k words (2 MB) by default; lite stage3
-         measured 32k words (256 KB) at full/128 too -- the minor
-         heap is fully resident at idle, streaming pays 2x minor
-         GC frequency for -256 KB anon. 64 tier keeps 1 MB (its
-         catalog-burst tuning), 32 and below already 256 KB. *)
+         measured 32k words (256 KB) at full/128, lite10-static
+         16k words (128 KB): fully resident at idle, and with
+         idle alloc ~zero the extra minor-GC frequency only
+         lands on streaming/tool bursts (burst GC raises it
+         for catalog work). 64 tier keeps 1 MB (its
+         catalog-burst tuning), 32 and below 256 KB.
+         OPENCODE_MINOR_HEAP_WORDS overrides (A/B). *)
       Gc.minor_heap_size =
-        by_tier ~full:(32 * 1024)
-          ~t128:(32 * 1024) ~t64:(128 * 1024)
-          ~t32:(32 * 1024) ();
+        (match Sys.getenv_opt "OPENCODE_MINOR_HEAP_WORDS" with
+         | Some text -> (
+             match int_of_string_opt text with
+             | Some words when words >= 4096 -> words
+             | _ -> 16 * 1024)
+         | None ->
+             by_tier ~full:(16 * 1024) ~t128:(16 * 1024)
+               ~t64:(128 * 1024) ~t32:(32 * 1024) ());
     };
   (* own mmap per heap chunk (so a compaction really unmaps it);
      1 arena in every tier: a second arena held freed
@@ -177,12 +185,35 @@ let configure () =
      --version peak drops by ~15-20 MiB RSS. *)
   ignore (trim_file_text ());
   ignore (trim_file_data ());
+  (* MADV_RANDOM on file mappings was measured here
+     (lite10-static) and changed nothing: text/data resident
+     identical with and without, fault-around is not what
+     holds the idle working set. Not kept. *)
   baseline_heap_words := (Gc.quick_stat ()).Gc.heap_words
 
 (* Ask the next idle window for a compaction (a background thread
    that just dropped a large structure, e.g. a replaced catalog,
    cannot compact itself without stalling the UI). *)
 let request_compact () = Atomic.set requested true
+
+(* Ask the next idle tick for a trim-only pass regardless of
+   the trim period (a startup/refresh landing just faulted
+   one-off pages back in; waiting out the period left a
+   ~0.6 MiB bump for up to 5 s). *)
+let trim_requested = Atomic.make false
+
+let request_trim () = Atomic.set trim_requested true
+
+(* Idle hooks: subsystems with an idle-exit story (the sqlite3
+   child) register here; run on the TUI thread in the idle
+   trim/compaction window, never on a keypress or mid-turn.
+   Hooks must be cheap and non-blocking (try-lock, age-gated). *)
+let idle_hooks : (unit -> unit) list ref = ref []
+
+let add_idle_hook hook = idle_hooks := hook :: !idle_hooks
+
+let run_idle_hooks () =
+  List.iter (fun hook -> try hook () with _ -> ()) !idle_hooks
 
 (* OPENCODE_DEBUG_TIMING: one line per idle compaction (when, how
    long, heap after) *)
@@ -213,6 +244,7 @@ let compact_now () =
      a burst that faulted in init-only text. *)
   ignore (trim_file_text ());
   ignore (trim_file_data ());
+  run_idle_hooks ();
   baseline_heap_words := (Gc.quick_stat ()).Gc.heap_words;
   last_compact_at := Unix.gettimeofday ();
   last_trim_at := !last_compact_at;
@@ -249,6 +281,15 @@ let has_idle_loop () = Atomic.get idle_loop
 let idle_since = Atomic.make 0.
 let idle_reported_at = Atomic.make 0.
 
+let idle_trim_sec =
+  lazy
+    (match Sys.getenv_opt "OPENCODE_IDLE_TRIM_SEC" with
+     | Some text -> (
+         match float_of_string_opt text with
+         | Some seconds when seconds > 0. -> seconds
+         | _ -> 5.)
+     | None -> 5.)
+
 let idle_tick ~idle_for =
   Atomic.set idle_loop true;
   let reported = Unix.gettimeofday () in
@@ -260,15 +301,26 @@ let idle_tick ~idle_for =
     let base = !baseline_heap_words in
     let slack = (slack_mb () * 1024 * 1024) / word_bytes in
     let grown = heap > base + (base / growth_div ()) + slack in
+    (* A requested compaction (startup settle, catalog burst)
+       need not wait out the full compact_every interval: it
+       only runs in this idle window anyway, and waiting left
+       RSS ~6 MiB higher until ~14 s after startup. 2 s floor
+       keeps back-to-back requests from compacting twice. *)
     if
-      now -. !last_compact_at >= compact_every ()
-      && (grown || Atomic.get requested)
+      (grown || Atomic.get requested)
+      && now -. !last_compact_at
+         >= (if Atomic.get requested then 2. else compact_every ())
     then compact_now ()
-    else if now -. !last_trim_at >= 10. then begin
+    else if
+      Atomic.get trim_requested
+      || now -. !last_trim_at >= Lazy.force idle_trim_sec
+    then begin
+      Atomic.set trim_requested false;
       (* Trim-only between compactions: background startup work
          (full build_data, update fetch, discovery polls) faults
          clean text/data pages back in after the idle compaction;
-         hand the clean ones back every 10 s of idle without a
+         hand the clean ones back every 5 s of idle without a
+         (OPENCODE_IDLE_TRIM_SEC overrides)
          stop-the-world compaction. Text included (lite stage3):
          the tick working set refaults within a second, but the
          one-off startup pages (skills/git/workspace scans) do
@@ -276,6 +328,7 @@ let idle_tick ~idle_for =
          growth-triggered compaction. Runs on the TUI thread
          with the runtime lock held, same as compact_now. *)
       last_trim_at := now;
+      run_idle_hooks ();
       ignore (malloc_trim ());
       ignore (trim_file_text ());
       ignore (trim_file_data ())
