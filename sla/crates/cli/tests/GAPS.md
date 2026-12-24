@@ -460,3 +460,5 @@
   managed-owner errors, installer spawn) unmodeled
   POSTPARSE, method detection host surface beyond
   unknown unmodeled, version stub 2.5.1.
+
+  Integration S144-S173 segment (60 cases, 1500 lines) verified native 0 diff on cat-sla-overwrite eb359cde production code; zero production increment, segment harness/oracle evidence kept out of mainline.
