@@ -6853,4 +6853,102 @@ let () =
           ~variant_settings:None
         = Some "low");
 
+  (* D65 (muse 91320, D64 rerun PASS merged): Tool_model_policy
+     remainder -- zero direct test coverage. Pin contains,
+     uses_patch gating, and model_tools hidden ordering. *)
+  check "D65 full_codemode_hidden exact list and order"
+    (Tool_model_policy.full_codemode_hidden
+     = [ "glob"; "grep"; "webfetch" ]);
+  check "D65 contains empty needle and exact match"
+    (Tool_model_policy.contains "gpt-5" ""
+     && Tool_model_policy.contains "" ""
+     && Tool_model_policy.contains "gpt-5" "gpt-5"
+     && Tool_model_policy.contains "gpt-5" "pt-"
+     && not (Tool_model_policy.contains "gpt-5" "gpt-55")
+     && not (Tool_model_policy.contains "" "x")
+     && not (Tool_model_policy.contains "GPT-5" "gpt-"));
+  check "D65 uses_patch gpt dash in either field case-insensitive"
+    (let m id model_id = { Tool_model_policy.id; model_id } in
+     Tool_model_policy.uses_patch (m "gpt-5" "")
+     && Tool_model_policy.uses_patch (m "custom" "GPT-5.2")
+     && Tool_model_policy.uses_patch (m "provider/Gpt-6" "x")
+     && Tool_model_policy.uses_patch (m "xgpt-5" ""));
+  check "D65 uses_patch requires dash and rejects empty"
+    (let m id model_id = { Tool_model_policy.id; model_id } in
+     not (Tool_model_policy.uses_patch (m "gpt5" "gpt"))
+     && not (Tool_model_policy.uses_patch (m "" ""))
+     && not (Tool_model_policy.uses_patch (m "claude-sonnet" "claude"))
+     && not (Tool_model_policy.uses_patch (m "gpt" "5")));
+  check "D65 uses_patch oss in either field vetoes"
+    (let m id model_id = { Tool_model_policy.id; model_id } in
+     not (Tool_model_policy.uses_patch (m "gpt-oss-120b" "gpt-5"))
+     && not (Tool_model_policy.uses_patch (m "gpt-5" "gpt-oss"))
+     && not (Tool_model_policy.uses_patch (m "oss/gpt-5" ""))
+     && not (Tool_model_policy.uses_patch (m "GPT-5" "OSS")));
+  check "D65 uses_patch gpt-4 in either field vetoes"
+    (let m id model_id = { Tool_model_policy.id; model_id } in
+     not (Tool_model_policy.uses_patch (m "gpt-4o" "gpt-5"))
+     && not (Tool_model_policy.uses_patch (m "gpt-5" "gpt-4.1"))
+     && not (Tool_model_policy.uses_patch (m "GPT-4" ""))
+     && not (Tool_model_policy.uses_patch (m "gpt-40" "")));
+  check "D65 model_tools nothing hidden without model or flags"
+    (let r =
+       Tool_model_policy.model_tools ~websearch:true
+         ~full_codemode:false ()
+     in
+     r.Tool_model_policy.hidden = [] && r.Tool_model_policy.direct = []);
+  check "D65 model_tools websearch off hides websearch only"
+    ((Tool_model_policy.model_tools ~websearch:false
+        ~full_codemode:false ())
+       .Tool_model_policy.hidden
+     = [ "websearch" ]);
+  check "D65 model_tools full codemode hides search trio in order"
+    ((Tool_model_policy.model_tools ~websearch:true ~full_codemode:true
+        ())
+       .Tool_model_policy.hidden
+     = [ "glob"; "grep"; "webfetch" ]
+     && (Tool_model_policy.model_tools ~websearch:false
+           ~full_codemode:true ())
+          .Tool_model_policy.hidden
+        = [ "websearch"; "glob"; "grep"; "webfetch" ]);
+  check "D65 model_tools patch model hides edit and write last"
+    (let model =
+       { Tool_model_policy.id = "gpt-5"; model_id = "gpt-5" }
+     in
+     (Tool_model_policy.model_tools ~model ~websearch:true
+        ~full_codemode:false ())
+       .Tool_model_policy.hidden
+     = [ "edit"; "write" ]
+     && (Tool_model_policy.model_tools ~model ~websearch:false
+           ~full_codemode:true ())
+          .Tool_model_policy.hidden
+        = [ "websearch"; "glob"; "grep"; "webfetch"; "edit"; "write" ]);
+  check "D65 model_tools non-patch model hides patch last"
+    (let model =
+       { Tool_model_policy.id = "claude-sonnet"; model_id = "claude" }
+     in
+     (Tool_model_policy.model_tools ~model ~websearch:true
+        ~full_codemode:false ())
+       .Tool_model_policy.hidden
+     = [ "patch" ]
+     && (Tool_model_policy.model_tools ~model ~websearch:false
+           ~full_codemode:true ())
+          .Tool_model_policy.hidden
+        = [ "websearch"; "glob"; "grep"; "webfetch"; "patch" ]);
+  check "D65 model_tools oss and gpt-4 models hide patch direct empty"
+    (let oss = { Tool_model_policy.id = "gpt-oss"; model_id = "gpt-oss" } in
+     let g4 = { Tool_model_policy.id = "gpt-4o"; model_id = "gpt-4o" } in
+     let r1 =
+       Tool_model_policy.model_tools ~model:oss ~websearch:true
+         ~full_codemode:false ()
+     in
+     let r2 =
+       Tool_model_policy.model_tools ~model:g4 ~websearch:true
+         ~full_codemode:false ()
+     in
+     r1.Tool_model_policy.hidden = [ "patch" ]
+     && r2.Tool_model_policy.hidden = [ "patch" ]
+     && r1.Tool_model_policy.direct = []
+     && r2.Tool_model_policy.direct = []);
+
   print_endline "test_serve_slice_a ok"
