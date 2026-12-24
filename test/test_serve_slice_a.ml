@@ -4410,4 +4410,85 @@ let () =
        Session_runner.Steer_reach
      = Session_runner.Parked);
 
+  (* D42 (muse 90306): Session_runner.set_delivery / steer /
+     queue + promotable remainder. Steers win outright over
+     queued items regardless of reach_queue; with no steers,
+     reach_queue promotes only the queued head as a singleton.
+     set_delivery is session-guarded: unknown and cross-session
+     ids return false with no mutation. *)
+  let store, runner, _requests =
+    make_runner (fun _ -> Ok (text_turn "d42"))
+  in
+  let session = new_session store in
+  let sid = Session.id session in
+  let other = new_session store in
+  let other_sid = Session.id other in
+  let empty_session = new_session store in
+  let admit_d42 session_id id delivery =
+    match
+      Session_runner.admit runner ~session_id ~id ~delivery id
+    with
+    | Ok _ -> true
+    | Error _ -> false
+  in
+  let promotable_ids_d42 session_id reach_queue =
+    List.map
+      (fun (item : Session_runner.inbox_item) -> item.id)
+      (Session_runner.promotable runner session_id ~reach_queue)
+  in
+  check "D42 admit a queue" (admit_d42 sid "msg_d42_a" Queue);
+  check "D42 admit b queue" (admit_d42 sid "msg_d42_b" Queue);
+  check "D42 admit c steer" (admit_d42 sid "msg_d42_c" Steer);
+  (* leg 1: steer blocks queued even when queue is reachable *)
+  check "D42 steer blocks queued reach"
+    (promotable_ids_d42 sid true = [ "msg_d42_c" ]);
+  check "D42 steer blocks queued no-reach"
+    (promotable_ids_d42 sid false = [ "msg_d42_c" ]);
+  (* leg 2: queue wrapper, then queued head singleton only *)
+  check "D42 queue c true"
+    (Session_runner.queue runner ~session_id:sid ~id:"msg_d42_c");
+  check "D42 queued head singleton reach"
+    (promotable_ids_d42 sid true = [ "msg_d42_a" ]);
+  check "D42 queued none no-reach"
+    (promotable_ids_d42 sid false = []);
+  (* leg 3: steer wrapper, admission order among steers *)
+  check "D42 steer b true"
+    (Session_runner.steer runner ~session_id:sid ~id:"msg_d42_b");
+  check "D42 single steer promotable"
+    (promotable_ids_d42 sid true = [ "msg_d42_b" ]);
+  check "D42 steer a true"
+    (Session_runner.steer runner ~session_id:sid ~id:"msg_d42_a");
+  check "D42 steers admission order"
+    (promotable_ids_d42 sid false
+     = [ "msg_d42_a"; "msg_d42_b" ]);
+  (* leg 4: unknown / cross-session / idempotent set_delivery *)
+  check "D42 set_delivery unknown false"
+    (not
+       (Session_runner.set_delivery runner ~session_id:sid
+          ~id:"msg_d42_missing" Queue));
+  check "D42 unknown leaves promotable unchanged"
+    (promotable_ids_d42 sid false
+     = [ "msg_d42_a"; "msg_d42_b" ]);
+  check "D42 admit other queue"
+    (admit_d42 other_sid "msg_d42_other" Queue);
+  check "D42 set_delivery cross-session false"
+    (not
+       (Session_runner.set_delivery runner ~session_id:sid
+          ~id:"msg_d42_other" Steer));
+  check "D42 cross-session owner unchanged reach"
+    (promotable_ids_d42 other_sid true = [ "msg_d42_other" ]);
+  check "D42 cross-session owner unchanged no-reach"
+    (promotable_ids_d42 other_sid false = []);
+  check "D42 set_delivery same value idempotent"
+    (Session_runner.set_delivery runner ~session_id:sid
+       ~id:"msg_d42_a" Steer);
+  check "D42 idempotent leaves promotable unchanged"
+    (promotable_ids_d42 sid false
+     = [ "msg_d42_a"; "msg_d42_b" ]);
+  (* leg 5: empty / other-session-only inbox view *)
+  check "D42 empty promotable reach"
+    (promotable_ids_d42 (Session.id empty_session) true = []);
+  check "D42 empty promotable no-reach"
+    (promotable_ids_d42 (Session.id empty_session) false = []);
+
   print_endline "test_serve_slice_a ok"
