@@ -23,6 +23,7 @@ case "$LITE_TIER" in
   *) echo "FAIL: LITE_TIER must be full, 16 or 10 (got '$LITE_TIER')"; exit 1 ;;
 esac
 export LITE_TIER
+export OCC_LITE_TIER="$LITE_TIER"
 if [ -n "${OCC_NO_PIE:-}" ] && [ "$OCC_NO_PIE" != "0" ]; then
   echo "FAIL: OCC_NO_PIE=$OCC_NO_PIE on Android: ET_EXEC is rejected by termux-exec; static-pie only"
   exit 1
