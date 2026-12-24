@@ -1134,6 +1134,14 @@ let visible_width s =
         in
         go (stop (i + 2))
       end
+      else if s.[i] = '\002' then begin
+        (* session-link click marker \002<id>\003 .. \004: zero
+           visible width, like SGR *)
+        match String.index_from_opt s (i + 1) '\003' with
+        | Some stop -> go (stop + 1)
+        | None -> go (i + 1)
+      end
+      else if s.[i] = '\004' then go (i + 1)
       else begin
         Buffer.add_char buf s.[i];
         go (i + 1)
@@ -1356,7 +1364,20 @@ let wrap_styled width s =
   in
   let rec scan i =
     if i < n then
-      if s.[i] = '\027' && i + 1 < n && s.[i + 1] = '[' then begin
+      if s.[i] = '\002' && String.index_from_opt s (i + 1) '\003' <> None
+      then begin
+        (* session-link click marker: zero-width segment kept
+           atomic with its word (split_word reopens it on the
+           next chunk like an SGR, so a wrapped link still
+           resolves on every row segment) *)
+        let j = Option.get (String.index_from_opt s (i + 1) '\003') + 1 in
+        flush_run i;
+        if !segs = [] then word_start := i;
+        segs := (true, i, j - i, 0) :: !segs;
+        word_end := j;
+        scan j
+      end
+      else if s.[i] = '\027' && i + 1 < n && s.[i + 1] = '[' then begin
         let rec stop j =
           if j >= n then n
           else if s.[j] >= '@' && s.[j] <= '~' then j + 1
@@ -1429,10 +1450,18 @@ type 'a inline_dll = {
   mutable dll_next : 'a inline_dll option;
 }
 
+(* session-link.ts labelOf: [Some label] paints the mention as
+   a link titled [@label] (raw source in source mode);
+   [None] (current/archived/missing session) stays a plain ID.
+   Only the markdown mounts the original attaches
+   useSessionLinks to (assistant text part, compaction body)
+   pass a resolver; every other caller renders IDs plain. *)
+type session_label = string -> string option
+
 let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
     ?(italic_base = false) ?(strike_base = false) ?(_refs = [])
-    ?(in_link = false) ?(alt_link = false) ~color ~theme ~mode
-    ~base_fg text =
+    ?(in_link = false) ?(alt_link = false) ?session_label
+    ?(session_link_targets = false) ~color ~theme ~mode ~base_fg text =
   let md = theme.Tui_theme.markdown in
   let span_ctx (fg, bold, italic, underline, strike) s =
     (* a '\n' in the text is a hard-break sentinel: style each
@@ -1446,6 +1475,34 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
     else
       Tui_theme.style ~enabled:color ~fg ~bold ~italic ~underline
         ~strike s
+  in
+  (* session-link.ts linkSpans paint: markup.link.url fg
+     (md.link) plus UNDERLINE over the span's own attributes;
+     conceal shows @label, raw mode the source text.
+     [session_link_targets] wraps the shown text in
+     \002<id>\003 .. \004 markers so a click can resolve the
+     target from a marked re-render of the clicked chunk; the
+     markers never reach a painted frame (that render is
+     click-time only and its lines are scanned, not shown). *)
+  let session_link_shown target shown =
+    if session_link_targets then "\002" ^ target ^ "\003" ^ shown ^ "\004"
+    else shown
+  in
+  let session_link_ctx ctx target shown =
+    let _, bold, italic, _, strike = ctx in
+    span_ctx (md.link, bold, italic, true, strike)
+      (session_link_shown target shown)
+  in
+  let session_label_of id =
+    match session_label with
+    | Some label_of when not in_link -> label_of id
+    | _ -> None
+  in
+  let has_labelled_mention s =
+    session_label <> None && contains s "ses_"
+    && List.exists
+         (fun m -> session_label_of m.Session_mention.id <> None)
+         (Session_mention.mentions s)
   in
   let n = String.length text in
   (* '\001' is the soft-break sentinel paragraph/list joining
@@ -2379,13 +2436,45 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
              let shown =
                match mode with Rendered -> inner | Source -> raw
              in
-             tokenize after
-               (INAtom
-                  ( raw,
-                    fun (_, bold, italic, underline, strike) ->
-                      span_ctx (md.code, bold, italic, underline, strike)
-                        shown )
-                :: acc)
+             (* session-link.ts: a code span links only when it
+                is exactly a session ID (fence-stripped), so a
+                command holding one stays copyable; the fences
+                stay plain code segments around the link *)
+             let code_mention =
+               if session_label = None || in_link then None
+               else
+                 match
+                   Session_mention.parse_mention
+                     (Session_mention.strip_code_fence raw)
+                 with
+                 | Some id -> (
+                     match session_label_of id with
+                     | Some label -> Some (id, label)
+                     | None -> None)
+                 | None -> None
+             in
+             let render ctx =
+               let _, bold, italic, underline, strike = ctx in
+               match code_mention with
+               | None ->
+                   span_ctx (md.code, bold, italic, underline, strike)
+                     shown
+               | Some (_id, label) ->
+                   Session_mention.link_segments
+                     ~conceal:(mode = Rendered) ~table_cell:false
+                     ~is_link:false ~is_code:true
+                     ~label_of:(fun _ -> Some label) raw
+                   |> List.map (function
+                        | Session_mention.Plain s ->
+                            span_ctx
+                              (md.code, bold, italic, underline, strike)
+                              s
+                        | Session_mention.Link { text; target } ->
+                            span_ctx (md.link, bold, italic, true, strike)
+                              (session_link_shown target text))
+                   |> String.concat ""
+             in
+             tokenize after (INAtom (raw, render) :: acc)
          | None ->
              tokenize open_end
                (plain_atom (String.sub text i count) :: acc))
@@ -2685,18 +2774,29 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
         | Some j ->
             let inner = String.sub text (i + 2) (j - i - 2) in
             let raw = String.sub text i (j + 2 - i) in
-            let render (_, bold, italic, underline, _) =
+            let render ctx =
+              let _, bold, italic, underline, _ = ctx in
+              let strike_ctx =
+                (theme.Tui_theme.text_muted, bold, italic, underline, true)
+              in
               match mode with
               | Rendered ->
                   inline_markdown ~bold_base:bold ~italic_base:italic
                     ~underline_base:underline ~strike_base:true
-                    ~in_link ~alt_link ~color ~theme ~mode
+                    ~in_link ~alt_link ?session_label
+                    ~session_link_targets ~color ~theme ~mode
                     ~base_fg:theme.Tui_theme.text_muted inner
-              | Source ->
-                  span_ctx
-                    (theme.Tui_theme.text_muted, bold, italic, underline,
-                     true)
-                    raw
+              | Source when has_labelled_mention inner ->
+                  (* source mode keeps the markers but the mention
+                     inside still paints as a link *)
+                  span_ctx strike_ctx "~~"
+                  ^ inline_markdown ~bold_base:bold ~italic_base:italic
+                      ~underline_base:underline ~strike_base:true
+                      ~in_link ~alt_link ?session_label
+                      ~session_link_targets ~color ~theme ~mode
+                      ~base_fg:theme.Tui_theme.text_muted inner
+                  ^ span_ctx strike_ctx "~~"
+              | Source -> span_ctx strike_ctx raw
             in
             tokenize (j + 2) (INAtom (raw, render) :: acc)
         | None -> plain_run i acc)
@@ -2709,18 +2809,29 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
         | Some j ->
             let inner = String.sub text (i + 1) (j - i - 1) in
             let raw = String.sub text i (j + 1 - i) in
-            let render (_, bold, italic, underline, _) =
+            let render ctx =
+              let _, bold, italic, underline, _ = ctx in
+              let strike_ctx =
+                (theme.Tui_theme.text_muted, bold, italic, underline, true)
+              in
               match mode with
               | Rendered ->
                   inline_markdown ~bold_base:bold ~italic_base:italic
                     ~underline_base:underline ~strike_base:true
-                    ~in_link ~alt_link ~color ~theme ~mode
+                    ~in_link ~alt_link ?session_label
+                    ~session_link_targets ~color ~theme ~mode
                     ~base_fg:theme.Tui_theme.text_muted inner
-              | Source ->
-                  span_ctx
-                    (theme.Tui_theme.text_muted, bold, italic, underline,
-                     true)
-                    raw
+              | Source when has_labelled_mention inner ->
+                  (* source mode keeps the markers but the mention
+                     inside still paints as a link *)
+                  span_ctx strike_ctx "~"
+                  ^ inline_markdown ~bold_base:bold ~italic_base:italic
+                      ~underline_base:underline ~strike_base:true
+                      ~in_link ~alt_link ?session_label
+                      ~session_link_targets ~color ~theme ~mode
+                      ~base_fg:theme.Tui_theme.text_muted inner
+                  ^ span_ctx strike_ctx "~"
+              | Source -> span_ctx strike_ctx raw
             in
             tokenize (j + 1) (INAtom (raw, render) :: acc)
         | None -> plain_run i acc)
@@ -2733,6 +2844,29 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
         tokenize after
           (INDelim (c, ref len, can_open c i len, can_close c i len)
            :: acc)
+      else if
+        (* session-link.ts inline hook: a complete ses_ mention
+           in prose/heading text (link spans and table cells
+           never reach here: labels render with [in_link], table
+           cells get no resolver). An unlabelled mention stays
+           one plain atom, byte-identical to the plain run it
+           replaces. *)
+        session_label <> None && not in_link
+        && (c = 's' || c = '@')
+        && Session_mention.mention_at text i <> None
+      then (
+        match Session_mention.mention_at text i with
+        | Some mention ->
+            let render ctx =
+              match session_label_of mention.id with
+              | None -> span_ctx ctx mention.text
+              | Some label ->
+                  session_link_ctx ctx mention.id
+                    (if mode = Rendered then "@" ^ label
+                     else mention.text)
+            in
+            tokenize mention.end_ (INAtom (mention.text, render) :: acc)
+        | None -> plain_run i acc)
       else plain_run i acc
   and plain_run i acc =
     (* plain text up to the next special construct; the first
@@ -2748,6 +2882,14 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
            || (text.[j] >= '0' && text.[j] <= '9'))
         && String.contains " \t\n\001(*_~" text.[j - 1]
         && bare_autolink j <> None
+      then j
+      else if
+        (* a session mention starts here: the plain run stops so
+           tokenize can paint it as one link atom (its '_' would
+           otherwise split it into a delimiter) *)
+        j > i && session_label <> None && not in_link
+        && (text.[j] = 's' || text.[j] = '@')
+        && Session_mention.mention_at text j <> None
       then j
       else if j = i then stop_at (j + 1)
       else
@@ -2888,19 +3030,26 @@ let rec inline_markdown ?(bold_base = false) ?(underline_base = false)
     | INDelim (c, remaining, _, _) ->
         span_ctx ctx (String.make !remaining c)
     | INEm (raw, children) -> (
+        let em_ctx = (md.emphasis, bold, true, underline, strike) in
         match mode with
-        | Rendered ->
-            render_nodes (md.emphasis, bold, true, underline, strike)
-              children
-        | Source ->
-            span_ctx (md.emphasis, bold, true, underline, strike) raw)
+        | Rendered -> render_nodes em_ctx children
+        | Source when has_labelled_mention raw ->
+            (* markers stay, the mention inside paints as a link *)
+            let marker = String.make 1 raw.[0] in
+            span_ctx em_ctx marker
+            ^ render_nodes em_ctx children
+            ^ span_ctx em_ctx marker
+        | Source -> span_ctx em_ctx raw)
     | INStrong (raw, children) -> (
+        let strong_ctx = (md.strong, true, italic, underline, strike) in
         match mode with
-        | Rendered ->
-            render_nodes (md.strong, true, italic, underline, strike)
-              children
-        | Source ->
-            span_ctx (md.strong, true, italic, underline, strike) raw)
+        | Rendered -> render_nodes strong_ctx children
+        | Source when has_labelled_mention raw ->
+            let marker = String.make 2 raw.[0] in
+            span_ctx strong_ctx marker
+            ^ render_nodes strong_ctx children
+            ^ span_ctx strong_ctx marker
+        | Source -> span_ctx strong_ctx raw)
   and render_nodes ctx nodes =
     String.concat "" (List.map (render_node ctx) nodes)
   in
@@ -4334,17 +4483,37 @@ let markdown_line_cache =
     ~size_of:(fun entry -> lines_bytes entry.ml_lines)
 
 let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
-    ?(mode = Rendered) ?fg ?(italic = false) ?(at_eof = true) ~width
-    text =
+    ?(mode = Rendered) ?fg ?(italic = false) ?(at_eof = true)
+    ?session_label ?(session_link_targets = false) ~width text =
   let md = theme.Tui_theme.markdown in
   let base_fg = Option.value fg ~default:md.text in
   let width = max 1 width in
   let key_prefix =
-    Printf.sprintf "%d|%b|%b|%s|%s|" width color italic
+    Printf.sprintf "%d|%b|%b|%s|%s|%b|" width color italic
       (match mode with Rendered -> "r" | Source -> "s")
       (match fg with
        | Some c -> Printf.sprintf "%d,%d,%d" c.Tui_theme.r c.g c.b
        | None -> "-")
+      session_link_targets
+  in
+  (* session-link label fingerprint for one cache unit (a
+     paragraph or a source line): only units holding "ses_"
+     carry it, so a label landing/changing re-renders exactly
+     the blocks mentioning that session (rerunInlineHook),
+     never the whole transcript. Resolving here also triggers
+     the caller's deduped sync for unknown ids. *)
+  let session_label_key s =
+    match session_label with
+    | None -> ""
+    | Some label_of ->
+        if not (contains s "ses_") then ""
+        else
+          Session_mention.mentions s
+          |> List.map (fun m ->
+                 m.Session_mention.id ^ "="
+                 ^ Option.value (label_of m.id) ~default:"-")
+          |> String.concat "\000"
+          |> fun joined -> if joined = "" then "" else "|ses:" ^ joined
   in
   (* OpenTUI <code>/<text> wrap, never truncate: a code line
      longer than the column char-wraps (continuation rows keep
@@ -4446,16 +4615,38 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
       match mode with
       | Rendered ->
           inline_markdown ~bold_base:true ~italic_base:italic
-            ~underline_base:(level = 1) ~color ~theme ~mode
+            ~underline_base:(level = 1) ?session_label
+            ~session_link_targets ~color ~theme ~mode
             ~base_fg:md.heading heading
       | Source ->
           (* conceal=false: the ATX line as typed -- indent,
              spacing and closing sequence kept, not reconstructed
-             as "# " ^ trimmed heading *)
-          Tui_theme.style ~enabled:color ~fg:md.heading ~bold:true
-            ~underline:(level = 1)
-            (Option.value source_line
-               ~default:(String.make level '#' ^ " " ^ heading))
+             as "# " ^ trimmed heading. A labelled session
+             mention in it still paints as a link (the hook runs
+             on heading blocks in raw mode too). *)
+          let line =
+            Option.value source_line
+              ~default:(String.make level '#' ^ " " ^ heading)
+          in
+          (match session_label with
+           | Some label_of when contains line "ses_" ->
+               Session_mention.link_segments ~conceal:false
+                 ~table_cell:false ~is_link:false ~is_code:false
+                 ~label_of line
+               |> List.map (function
+                    | Session_mention.Plain s ->
+                        Tui_theme.style ~enabled:color ~fg:md.heading
+                          ~bold:true ~underline:(level = 1) s
+                    | Session_mention.Link { text; target } ->
+                        Tui_theme.style ~enabled:color ~fg:md.link
+                          ~bold:true ~underline:true
+                          (if session_link_targets then
+                             "\002" ^ target ^ "\003" ^ text ^ "\004"
+                           else text))
+               |> String.concat ""
+           | _ ->
+               Tui_theme.style ~enabled:color ~fg:md.heading ~bold:true
+                 ~underline:(level = 1) line)
     in
     let shown = replace_all ~pattern:"\001" ~with_:" " shown in
     if mode = Source && visible_width shown <= width then [ shown ]
@@ -5085,14 +5276,14 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
     in
     if trim text = "" then ([], source)
     else
-      let cache_key = key_prefix ^ "para|" ^ text in
+      let cache_key = key_prefix ^ "para|" ^ session_label_key text ^ "|" ^ text in
       match cache_find markdown_line_cache cache_key with
       | Some entry when entry.ml_theme == theme ->
           (entry.ml_lines, source)
       | _ ->
           let rendered =
-            inline_markdown ~italic_base:italic ~color ~theme ~mode
-              ~base_fg text
+            inline_markdown ~italic_base:italic ?session_label
+              ~session_link_targets ~color ~theme ~mode ~base_fg text
             |> String.split_on_char '\n'
             |> concat_map_tail (fun piece ->
                    let piece =
@@ -5322,8 +5513,8 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
         (* a '\n' in the item is a hard break joining
            continuation lines: inline spans may cross it, the
            rendered lines may not *)
-        inline_markdown ~italic_base:italic ~color ~theme ~mode
-          ~base_fg item
+        inline_markdown ~italic_base:italic ?session_label
+          ~session_link_targets ~color ~theme ~mode ~base_fg item
         |> String.split_on_char '\n'
         |> concat_map_tail (fun piece ->
                let piece =
@@ -5829,6 +6020,7 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
                 chunks
                 |> concat_map_tail (fun chunk ->
                        markdown_lines ~color ~theme ~mode
+                         ?session_label ~session_link_targets
                          ~fg:md.block_quote ~italic:true
                          ~at_eof:
                            (at_eof && remaining = []
@@ -5869,8 +6061,8 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
               let last_chunk = List.length chunks - 1 in
               chunks
               |> concat_map_tail (fun chunk ->
-                     markdown_lines ~color ~theme ~mode ~fg:base_fg
-                       ~italic
+                     markdown_lines ~color ~theme ~mode ?session_label
+                       ~session_link_targets ~fg:base_fg ~italic
                        ~at_eof:
                          (at_eof && remaining = []
                          && chunk == List.nth chunks last_chunk)
@@ -6063,7 +6255,7 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
       key_prefix
       ^ (if prev_blank then "b|" else "0|")
       ^ (if at_eof && rest = [] then "e|" else "m|")
-      ^ line
+      ^ session_label_key line ^ "|" ^ line
     in
     match cache_find markdown_line_cache cache_key with
     | Some entry when entry.ml_theme == theme ->
@@ -6129,11 +6321,13 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
                     let shown =
                       match mode with
                       | Rendered ->
-                          inline_markdown ~italic_base:true ~color ~theme
-                            ~mode ~base_fg:md.block_quote inner
+                          inline_markdown ~italic_base:true ?session_label
+                            ~session_link_targets ~color ~theme ~mode
+                            ~base_fg:md.block_quote inner
                       | Source ->
-                          inline_markdown ~italic_base:true ~color ~theme
-                            ~mode ~base_fg:md.block_quote t
+                          inline_markdown ~italic_base:true ?session_label
+                            ~session_link_targets ~color ~theme ~mode
+                            ~base_fg:md.block_quote t
                     in
                     let avail = max 1 (width - Tui.text_width prefix) in
                     let wrapped = wrap_styled avail shown in
@@ -6174,8 +6368,9 @@ let rec markdown_lines ?(color = true) ?(theme = Tui_theme.default)
                           in
                           let rendered =
                             wrap_styled width
-                              (inline_markdown ~italic_base:italic ~color
-                                 ~theme ~mode ~base_fg line)
+                              (inline_markdown ~italic_base:italic
+                                 ?session_label ~session_link_targets
+                                 ~color ~theme ~mode ~base_fg line)
                           in
                           finish None false
                             (Some (t, List.length rendered, 0))
@@ -6599,12 +6794,14 @@ let paint_find_lines ~color ~theme ~find ~message_id ~part_id lines =
         map_tail paint_line lines
 
 let text_part_lines ?(color = true) ?(theme = Tui_theme.default)
-    ?(mode = Rendered) ?find ?message_id ?part_id ~width text =
+    ?(mode = Rendered) ?find ?message_id ?part_id ?session_label
+    ?(session_link_targets = false) ~width text =
   let text = js_trim text in
   if text = "" then []
   else
     let lines =
-      markdown_lines ~color ~theme ~mode ~width:(max 1 (width - 3)) text
+      markdown_lines ~color ~theme ~mode ?session_label
+        ~session_link_targets ~width:(max 1 (width - 3)) text
     in
     let lines =
       match (find, message_id, part_id) with
@@ -6626,8 +6823,8 @@ let text_part_lines ?(color = true) ?(theme = Tui_theme.default)
    occurrence order paint_find_lines paints them. Source mode
    shows the source verbatim: no shown count, Tui_find counts
    the source. *)
-let find_shown_count ?(theme = Tui_theme.default) ?(mode = Rendered) text
-    needle =
+let find_shown_count ?(theme = Tui_theme.default) ?(mode = Rendered)
+    ?session_label text needle =
   match mode with
   | Source -> None
   | Rendered ->
@@ -6635,7 +6832,7 @@ let find_shown_count ?(theme = Tui_theme.default) ?(mode = Rendered) text
       if text = "" then Some 0
       else
         let lines =
-          markdown_lines ~color:false ~theme ~mode
+          markdown_lines ~color:false ~theme ~mode ?session_label
             ~width:((2 * String.length text) + 64) text
         in
         Some (Tui_find.count_in (String.concat "\n" lines) needle)
@@ -9595,8 +9792,8 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
     ?model_name
     ?duration ?tokens_per_second ?copy_icon ?diff_view ?diff_wrap
     ?(pending = false) ?find ?(subagent_costs = []) ?(model_names = [])
-    ?(subagent_running = []) ?directory ?terminal_width ~width
-    (message : Message.t) =
+    ?(subagent_running = []) ?directory ?terminal_width ?session_label
+    ?(session_link_targets = false) ~width (message : Message.t) =
   match message with
   | Message.User { base; _ } ->
       user_lines ~color ~theme ~agent_colors ~session_agent ~new_designs
@@ -9638,7 +9835,8 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
             incr text_ordinal;
             render (index + 1)
               (text_part_lines ~color ~theme ~mode:markdown ?find
-                 ~message_id:base.id ~part_id ~width text
+                 ~message_id:base.id ~part_id ?session_label
+                 ~session_link_targets ~width text
               :: acc)
               tail
         | (Message.Reasoning _ as part) :: tail ->
@@ -10063,7 +10261,8 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
         divider :: ""
         :: indent3
              (* CompactionBody conceal follows markdownMode *)
-             (markdown_lines ~color ~theme ~mode:markdown
+             (markdown_lines ~color ~theme ~mode:markdown ?session_label
+                ~session_link_targets
                 ~width:(max 1 (width - 3)) summary
              |> fun lines ->
              match find with
@@ -11163,6 +11362,10 @@ type render_ctx = {
   rc_permission_tools : string list;
   rc_directory : string option;
   rc_metrics : (string, int option * float option) Hashtbl.t;
+  (* session-link.ts labelOf for text parts / compaction body;
+     [rc_session_link_targets] is the click-time marked render *)
+  rc_session_label : session_label option;
+  rc_session_link_targets : bool;
 }
 
 (* routes/session compaction fold: disclosure key is the
@@ -11277,7 +11480,8 @@ let render_entry ctx entry =
           ?find:ctx.rc_find
           ~message_id:(Message.id entry.te_message)
           ~part_id:("text:" ^ string_of_int ordinal)
-          ~width text
+          ?session_label:ctx.rc_session_label
+          ~session_link_targets:ctx.rc_session_link_targets ~width text
     | Some (Message.Reasoning _ as part) ->
         reasoning_part_lines ~color ~theme ~thinking:ctx.rc_thinking
           ~expanded:ctx.rc_expanded_reasoning ~markdown:ctx.rc_markdown
@@ -11319,7 +11523,10 @@ let render_entry ctx entry =
           ~model_names:ctx.rc_model_names
           ~subagent_running:ctx.rc_subagent_running
           ?directory:ctx.rc_directory
-          ~terminal_width:ctx.rc_terminal_width ~width entry.te_message
+          ~terminal_width:ctx.rc_terminal_width
+          ?session_label:ctx.rc_session_label
+          ~session_link_targets:ctx.rc_session_link_targets ~width
+          entry.te_message
 
 (* activity-summary.ts activitySummary + busyLabel *)
 let tool_is_active (part : Message.assistant_content) =
@@ -12476,7 +12683,8 @@ let make_render_ctx ?(color = true) ?(theme = Tui_theme.default)
     ?(verbosity = Low) ?(grouping = Grouping_auto)
     ?(compaction_fold = false) ?hovered_key ?find ?(subagent_costs = [])
     ?(model_names = []) ?(subagent_running = []) ?(pending_tools = [])
-    ?directory ?terminal_width ~width messages =
+    ?directory ?terminal_width ?session_label
+    ?(session_link_targets = false) ~width messages =
   {
     rc_color = color;
     rc_theme = theme;
@@ -12515,12 +12723,14 @@ let make_render_ctx ?(color = true) ?(theme = Tui_theme.default)
         pending_tools;
     rc_directory = directory;
     rc_metrics = turn_metrics_map messages;
+    rc_session_label = session_label;
+    rc_session_link_targets = session_link_targets;
   }
 
 let message_lines ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
     ?duration ?tokens_per_second ?copy_icon ?diff_view ?diff_wrap ?pending
-    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width (message : Message.t) =
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width (message : Message.t) =
   let ctx =
     make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
@@ -12529,7 +12739,7 @@ let message_lines ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
         (match copy_icon with
          | Some `Check -> Some (Message.id message)
          | _ -> None)
-      ?diff_view ?diff_wrap ?pending ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width [ message ]
+      ?diff_view ?diff_wrap ?pending ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width [ message ]
   in
   let ctx =
     match tokens_per_second with
@@ -12558,16 +12768,95 @@ let message_lines ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
 let chunk_height lines =
   match lines with [] -> 0 | _ -> List.length lines + 1
 
+(* Session-link mention ids per message, memoized by id + text
+   lengths (a streaming text part grows under one id): the
+   per-frame external digest must not rescan history text for
+   "ses_", only resolve the labels of messages that mention a
+   session. Bounded; a clear just rescans on demand. *)
+let session_mention_ids_cache : (string, string list) Hashtbl.t =
+  Hashtbl.create 256
+
+let session_mention_ids_of message =
+  let texts =
+    match message with
+    | Message.Assistant { content; _ } ->
+        List.filter_map
+          (function Message.Text { text; _ } -> Some text | _ -> None)
+          content
+    | Message.Compaction { status; _ } -> (
+        match status with
+        | Message.Compaction_running { summary }
+        | Message.Compaction_completed { summary; _ } ->
+            [ summary ]
+        | Message.Compaction_failed _ -> [])
+    | _ -> []
+  in
+  match texts with
+  | [] -> []
+  | _ ->
+      let key =
+        Message.id message ^ "|"
+        ^ String.concat ","
+            (List.map (fun t -> string_of_int (String.length t)) texts)
+      in
+      (match Hashtbl.find_opt session_mention_ids_cache key with
+       | Some ids -> ids
+       | None ->
+           let ids =
+             List.concat_map
+               (fun text ->
+                 if contains text "ses_" then
+                   List.map
+                     (fun m -> m.Session_mention.id)
+                     (Session_mention.mentions text)
+                 else [])
+               texts
+             |> List.fold_left
+                  (fun acc id ->
+                    if List.mem id acc then acc else acc @ [ id ])
+                  []
+           in
+           if Hashtbl.length session_mention_ids_cache > 16384 then
+             Hashtbl.clear session_mention_ids_cache;
+           Hashtbl.replace session_mention_ids_cache key ids;
+           ids)
+
+
+(* Label fingerprint over every mentioned session seen so far,
+   for the span/anchor caches whose heights wrap on @label
+   lengths; empty until a mention renders. *)
+let session_label_fingerprint = function
+  | None -> ""
+  | Some label_of ->
+      let parts =
+        Hashtbl.fold
+          (fun _ ids acc ->
+            List.fold_left
+              (fun acc id ->
+                if List.mem_assoc id acc then acc
+                else
+                  (id, Option.value (label_of id) ~default:"-") :: acc)
+              acc ids)
+          session_mention_ids_cache []
+      in
+      (match parts with
+       | [] -> ""
+       | _ ->
+           "|ses:"
+           ^ String.concat "\000"
+               (List.map (fun (id, label) -> id ^ "=" ^ label)
+                  (List.sort compare parts)))
+
 (* Summary rows in history-body coordinates (each non-empty chunk
    followed by one blank separator): (group key, row). The app
    maps a click on a summary row back to its disclosure key. *)
 let group_summary_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-    ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
+    ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages =
   let ctx =
     make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-      ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+      ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
   in
   let chunks, summaries, _anchors = render_projection ctx messages in
   let starts =
@@ -12615,7 +12904,7 @@ let group_summary_spans_cache :
 
 let group_summary_spans ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-    ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
+    ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages =
   let cache_key =
     Printf.sprintf "%d|%s|%s|%s|%s|%s|%b|%b|%s|%s|%s|%s" width
       (match verbosity with
@@ -12660,6 +12949,7 @@ let group_summary_spans ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reas
         (Option.value tps ~default:true)
         (match duration with Some d -> string_of_int d | None -> "")
         (Option.value copy_icons ~default:false)
+    ^ session_label_fingerprint session_label
   in
   let model_names = Option.value model_names ~default:[] in
   let subagent_costs = Option.value subagent_costs ~default:[] in
@@ -12673,7 +12963,7 @@ let group_summary_spans ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reas
       let ctx =
         make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
           ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-          ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ~subagent_costs ~model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+          ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ~subagent_costs ~model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
       in
       let chunks, summaries, _anchors = render_projection ctx messages in
       let starts =
@@ -12716,7 +13006,7 @@ let timeline_anchors_cache :
 
 let timeline_anchors ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-    ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
+    ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages =
   let cache_key =
     Printf.sprintf "%d|%s|%s|%s|%s|%s|%b|%b|%s|%s|%s|%s" width
       (match verbosity with
@@ -12763,6 +13053,7 @@ let timeline_anchors ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoni
         (Option.value tps ~default:true)
         (match duration with Some d -> string_of_int d | None -> "")
         (Option.value copy_icons ~default:false)
+    ^ session_label_fingerprint session_label
   in
   let model_names = Option.value model_names ~default:[] in
   let subagent_costs = Option.value subagent_costs ~default:[] in
@@ -12776,7 +13067,7 @@ let timeline_anchors ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoni
   let ctx =
     make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-      ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ~subagent_costs ~model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+      ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ~subagent_costs ~model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
   in
   let chunks, _summaries, anchors = render_projection ctx messages in
   let starts =
@@ -12936,7 +13227,7 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
     ?(verbosity = Low) ?(grouping = Grouping_auto)
     ?(compaction_fold = false) ?hovered_key ?find ?(subagent_costs = [])
     ?(model_names = []) ?(subagent_running = []) ?(pending_tools = [])
-    ?directory ?terminal_width ~width messages =
+    ?directory ?terminal_width ?session_label ~width messages =
   let thinking_mode = Option.value thinking ~default:Hide in
   let theme_value = Option.value theme ~default:Tui_theme.default in
   let ctx =
@@ -12945,7 +13236,7 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
       ~expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
       ?duration ~copy_icons ?copied_id ?diff_view ?diff_wrap ~verbosity
       ~grouping ~compaction_fold ?hovered_key ?find ~subagent_costs ~model_names
-      ~subagent_running ~pending_tools ?directory ?terminal_width ~width messages
+      ~subagent_running ~pending_tools ?directory ?terminal_width ?session_label ~width messages
   in
   let params =
     Printf.sprintf "%d|%b|%s|%b|%b|%s|%s|%b|%s|%s|%s|%s" width
@@ -13307,7 +13598,28 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
           "|hover:" ^ key
       | _ -> ""
     in
+    (* session-link labels are an external input of exactly the
+       chunks mentioning a session: a label landing/changing
+       re-renders those chunks only (rerunInlineHook), and
+       resolving here triggers the deduped sync for unknown ids
+       even while the chunk itself is cache-hot *)
+    let session_link_part =
+      match ctx.rc_session_label with
+      | None -> ""
+      | Some label_of -> (
+          match session_mention_ids_of message with
+          | [] -> ""
+          | ids ->
+              "|ses:"
+              ^ String.concat "\000"
+                  (List.map
+                     (fun id ->
+                       id ^ "="
+                       ^ Option.value (label_of id) ~default:"-")
+                     ids))
+    in
     agent_part ^ day_part ^ catalog_part ^ find_part ^ subagent_part
+    ^ session_link_part
     ^ pending_part ^ spin_part ^ hover_part
   in
   (* Grouping flattens entries across messages
@@ -13791,21 +14103,21 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
 let message_chunks_tagged ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
+    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages =
   message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
   |> map_tail (fun (message, _, lines) -> (message, Lazy.force lines))
 
 let message_chunks ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages =
   message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
   |> map_tail (fun (_, _, lines) -> Lazy.force lines)
 
 (* (message id, footer row) for every assistant chunk, rows
@@ -13814,13 +14126,13 @@ let message_chunks ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
    copy glyph back to its message with this. *)
 let assistant_footer_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
-    ?model_name ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width
+    ?model_name ?duration ?copied_id ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width
     messages =
   let chunks =
     message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
-      ?model_name ?duration ~copy_icons:true ?diff_view ?diff_wrap ?verbosity
-      ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+      ?model_name ?duration ~copy_icons:true ?copied_id ?diff_view ?diff_wrap ?verbosity
+      ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
   in
   (* chunk_height = lines + 1 separator, so the last line of a
      non-empty chunk is at start + height - 2; no lines needed *)
@@ -13846,14 +14158,14 @@ let assistant_footer_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_re
 let message_row_starts ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs
-    ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs
+    ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages =
   let chunks =
     message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
       ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-      ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs
-      ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+      ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs
+      ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
   in
   let _, rows =
     List.fold_left
@@ -13866,11 +14178,11 @@ let message_row_starts ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reaso
 let render_messages ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages =
   message_chunks ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
   |> concat_map_tail (function
        | [] -> []
        | lines -> append_tail lines [ "" ])
@@ -13885,13 +14197,13 @@ let render_messages_window ?color ?theme ?thinking ?tps ?turn_tokens
     ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width ~height ~offset messages =
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width ~height ~offset messages =
   (* heights for all, lines only for the chunks the window shows *)
   let chunks =
     message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
       ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-      ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+      ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ?session_label ~width messages
   in
   let total =
     List.fold_left (fun acc (_, height, _) -> acc + height) 0 chunks
@@ -13934,3 +14246,106 @@ let render_messages_window ?color ?theme ?thinking ?tps ?turn_tokens
         end
   in
   (total, offset, slice 0 height [] chunks)
+
+(* session-link.ts targetAt: the session id whose link covers
+   ([row], [col]) inside the chunk of [message_id] (row 0-based
+   in the chunk, col in terminal cells from the chunk's left
+   edge), or None. Re-renders only that chunk with link targets
+   marked (\002<id>\003 shown \004); a wrapped link resolves on
+   every row segment because the open target carries across
+   rows until its end marker. Click-time only: the marked lines
+   are scanned, never painted, and the marker flag rides the
+   markdown cache key so they cannot leak into a frame. *)
+let session_link_at ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors
+    ?session_agent ?new_designs ?model_name ?duration ?copy_icons
+    ?copied_id ?diff_view ?diff_wrap ?verbosity ?grouping
+    ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names
+    ?subagent_running ?pending_tools ?directory ?terminal_width
+    ?session_label ~width ~message_id ~row ~col messages =
+  if session_label = None || row < 0 || col < 0 then None
+  else
+    let ctx =
+      make_render_ctx ~color:false ?theme ?thinking ?tps ?turn_tokens
+        ?expanded_reasoning ?expanded_groups ?markdown ?animations
+        ?frame ?agent_colors ?session_agent ?new_designs ?model_name
+        ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap ?verbosity
+        ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs
+        ?model_names ?subagent_running ?pending_tools ?directory
+        ?terminal_width ?session_label ~session_link_targets:true ~width
+        messages
+    in
+    let entries =
+      entries_of_messages ~verbosity:ctx.rc_verbosity
+        ~turn_tokens:ctx.rc_turn_tokens messages
+    in
+    let nodes = build_nodes ~pending_tools:ctx.rc_pending_tools entries in
+    let chunk_lines =
+      let lines = ref [] in
+      List.iter
+        (fun node ->
+          match node_entries node with
+          | [] -> ()
+          | first :: _ ->
+              if Message.id first.te_message = message_id then begin
+                let node_lines, _, _ = render_node ctx node in
+                if node_lines <> [] then begin
+                  let node_lines =
+                    if
+                      (first.te_footer || first.te_turn_usage <> None)
+                      && !lines <> []
+                    then "" :: node_lines
+                    else node_lines
+                  in
+                  lines := append_tail !lines node_lines
+                end
+              end)
+        nodes;
+      !lines
+    in
+    (* scan rows in order, carrying an open link across wraps *)
+    let open_target = ref None in
+    let found = ref None in
+    List.iteri
+      (fun r line ->
+        if !found = None && r <= row then begin
+          let n = String.length line in
+          let i = ref 0 in
+          let cell = ref 0 in
+          while !i < n do
+            let c = line.[!i] in
+            if c = '\002' then begin
+              match String.index_from_opt line (!i + 1) '\003' with
+              | Some stop ->
+                  open_target :=
+                    Some (String.sub line (!i + 1) (stop - !i - 1));
+                  i := stop + 1
+              | None -> i := n
+            end
+            else if c = '\004' then begin
+              open_target := None;
+              incr i
+            end
+            else if c = '\027' && !i + 1 < n && line.[!i + 1] = '[' then begin
+              let j = ref (!i + 2) in
+              while !j < n && not (line.[!j] >= '@' && line.[!j] <= '~') do
+                incr j
+              done;
+              i := min n (!j + 1)
+            end
+            else begin
+              let _, step = decode_cp line !i in
+              let step = max 1 step in
+              let w =
+                Tui.text_width (String.sub line !i step)
+              in
+              if
+                r = row && col >= !cell && col < !cell + max 1 w
+              then found := !open_target;
+              cell := !cell + w;
+              i := !i + step
+            end
+          done
+        end)
+      chunk_lines;
+    !found

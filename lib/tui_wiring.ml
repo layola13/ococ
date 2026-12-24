@@ -4118,6 +4118,53 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
               state := Tui_app.apply_palette_lookup !state id entry)
       | None -> ()
     in
+    (* session-link.ts data.session.sync: render queues unknown
+       mentioned ids; drain them into one lookup thread (sync
+       dedupes in-flight/finished in the label resolver), a miss
+       marks the id missing so it stays a plain ID. *)
+    let session_link_slot :
+        (string * Tui_dialog.session_entry option) list option ref =
+      ref None
+    in
+    let apply_session_link_sync () =
+      (match !session_link_slot with
+       | Some results ->
+           session_link_slot := None;
+           Tui_app.with_state_lock (fun () ->
+               state := Tui_app.apply_session_link_sync !state results)
+       | None -> ());
+      let queue = !(!state.Tui_app.session_link_queue) in
+      if queue <> [] then begin
+        !state.Tui_app.session_link_queue := [];
+        let ids =
+          List.filter
+            (fun id ->
+              not (List.mem id !state.Tui_app.session_link_inflight))
+            queue
+        in
+        if ids <> [] then begin
+          Tui_app.with_state_lock (fun () ->
+              state :=
+                {
+                  !state with
+                  Tui_app.session_link_inflight =
+                    ids @ !state.Tui_app.session_link_inflight;
+                });
+          ignore
+            (Thread.create
+               (fun () ->
+                 session_link_slot :=
+                   Some
+                     (List.map
+                        (fun id ->
+                          ( id,
+                            try hooks.on_session_lookup id
+                            with _ -> None ))
+                        ids))
+               ())
+        end
+      end
+    in
     let rec refresh () =
       Mutex.lock refresh_mutex;
       if !refresh_running then begin
@@ -6449,6 +6496,62 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             | _ -> None)
        in
        let stash_watch_last = ref 0. in
+       (* context/editor.ts EditorContextProvider onMount: the
+          websocket MCP / Zed poll transport starts with the TUI;
+          events drain on the idle tick below *)
+       let editor_transport =
+         Lite_stub.Editor_transport.start ~directory:(Sys.getcwd ())
+           ~getenv:Sys.getenv_opt
+           ~home:(Platform.Paths.current ()).Platform.Paths.home
+       in
+       Tui_app.set_editor_hooks
+         ~preserve:(fun () ->
+           Lite_stub.Editor_transport.preserve_selection_from_new_session
+             editor_transport)
+         ~clear:(fun () -> Lite_stub.Editor_transport.clear_selection editor_transport);
+       (* routes/home.tsx onMount clearSelection +
+          routes/session/index.tsx editor.reconnect(directory) on
+          session mount: tracked as route transitions on the idle
+          tick. A home submit preserves the selection first
+          (preserveSelectionFromNewSession), so the reconnect into
+          the fresh session keeps it; any other session entry
+          clears it, and returning home clears it too. *)
+       let editor_was_home = ref (Tui_app.is_home !state) in
+       let editor_session_id =
+         ref (Session.id (Tui_app.tui !state).Tui.session)
+       in
+       if !editor_was_home then
+         Lite_stub.Editor_transport.clear_selection editor_transport;
+       let apply_editor_transport () =
+         List.iter
+           (fun event ->
+             match event with
+             | Lite_stub.Editor_transport.Selection_changed selection ->
+                 state := Tui_app.set_editor_selection !state selection;
+                 needs_draw := true
+             | Lite_stub.Editor_transport.Mention mention ->
+                 state :=
+                   Tui_app.insert_editor_mention !state
+                     ~directory:(Sys.getcwd ()) mention;
+                 needs_draw := true
+             | Lite_stub.Editor_transport.Server _ | Lite_stub.Editor_transport.Status _ -> ())
+           (Lite_stub.Editor_transport.drain editor_transport);
+         let home = Tui_app.is_home !state in
+         let session_id = Session.id (Tui_app.tui !state).Tui.session in
+         if home && not !editor_was_home then begin
+           state := Tui_app.set_editor_selection !state None;
+           Lite_stub.Editor_transport.clear_selection editor_transport;
+           needs_draw := true
+         end
+         else if
+           (not home)
+           && (!editor_was_home || session_id <> !editor_session_id)
+         then
+           Lite_stub.Editor_transport.reconnect editor_transport
+             ~directory:(Tui_app.tui !state).Tui.directory;
+         editor_was_home := home;
+         editor_session_id := session_id
+       in
        let rec loop () =
          (* Input priority (first-key lag, gate warmup 372ms vs
             2ms steady): periodic/startup work at the loop top
@@ -6461,6 +6564,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
            try Tui_notty.reader_pending !reader with _ -> false
          in
          if not input_pending then begin
+         apply_editor_transport ();
          (* OSC 7501 sync + stash watch poll: both ride the idle
             loop cadence (<=1s idle, faster while animating) *)
          (try sync_tab_attention () with _ -> ());
@@ -6754,6 +6858,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                 when it arrives instead of waiting for a keypress *)
              apply_pending_refresh ();
              apply_palette_lookup ();
+             apply_session_link_sync ();
              (* dialog-model.tsx discovering: model options are
                 reactive in the original, so while the 10s window
                 runs, re-feed data on the idle tick and the open

@@ -3221,3 +3221,85 @@ let codemode_agent_marker (session : Session.t) =
              | _ -> false) ->
       Some fields
   | _ -> None
+
+(* --- editor transport (par718, merged from main): the websocket
+   MCP client / Zed sqlite polling transport is cut from lite like
+   the rest of MCP. The Editor_context store, composer footer
+   label and submit-time synthetic stay (pure state, no thread);
+   with no transport no selection ever arrives, so the label
+   never shows and nothing is injected. Types and the pure
+   mention_filename path logic mirror editor_transport.ml so the
+   retained TUI code keeps its shape; start/drain/reconnect are
+   explicit no-ops (unavailable), no poll thread is spawned.
+   The real module stays in lib/ for test_par718. --- *)
+module Editor_transport = struct
+  type mention = { file_path : string; line_start : int; line_end : int }
+
+  type server_info = {
+    protocol_version : string option;
+    server_name : string option;
+    server_version : string option;
+  }
+
+  type status = Disabled | Connecting | Connected
+
+  type event =
+    | Selection_changed of Editor_context.selection option
+    | Mention of mention
+    | Server of server_info
+    | Status of status
+
+  type handle = unit
+
+  let start ~directory:_ ~getenv:_ ~home:_ : handle = ()
+  let stop (_ : handle) = ()
+  let drain (_ : handle) : event list = []
+  let clear_selection (_ : handle) = ()
+  let preserve_selection_from_new_session (_ : handle) = ()
+  let reconnect (_ : handle) ~directory:_ = ()
+
+  (* Pure path logic copied from editor_transport.ml
+     (normalize_path/resolve_path/path_contains/mention_filename). *)
+  let normalize_path path =
+    let absolute = String.length path > 0 && path.[0] = '/' in
+    let parts =
+      List.fold_left
+        (fun acc part ->
+          match part with
+          | "" | "." -> acc
+          | ".." -> (
+              match acc with
+              | [] -> if absolute then [] else [ ".." ]
+              | _ :: rest -> rest)
+          | part -> part :: acc)
+        []
+        (String.split_on_char '/' path)
+    in
+    let joined = String.concat "/" (List.rev parts) in
+    if absolute then "/" ^ joined else if joined = "" then "." else joined
+
+  let resolve_path ~cwd path =
+    if String.length path > 0 && path.[0] = '/' then normalize_path path
+    else normalize_path (cwd ^ "/" ^ path)
+
+  let path_contains ~parent ~child =
+    let parent = normalize_path parent in
+    let child = normalize_path child in
+    parent = child
+    || (String.length child > String.length parent
+        && String.sub child 0 (String.length parent) = parent
+        && (parent = "/" || child.[String.length parent] = '/'))
+
+  let mention_filename ~directory mention =
+    let absolute = resolve_path ~cwd:directory mention.file_path in
+    let base = normalize_path directory in
+    let display =
+      if path_contains ~parent:base ~child:absolute && absolute <> base then
+        String.sub absolute (String.length base + 1)
+          (String.length absolute - String.length base - 1)
+      else absolute
+    in
+    if mention.line_end = mention.line_start then
+      Printf.sprintf "%s#%d" display mention.line_start
+    else Printf.sprintf "%s#%d-%d" display mention.line_start mention.line_end
+end

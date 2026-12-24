@@ -357,6 +357,15 @@ type state = {
     * [ `Loading | `Found of Tui_dialog.session_entry | `Missing ])
     option;
   palette_lookup_pending : bool;
+  (* session-link.ts labelOf sync: entries loaded for mentioned
+     ids the session list misses (None = missing, stays plain),
+     ids with a sync in flight, and the queue render fills for
+     the wiring loop to sync (data.session.sync)
+     (sync dedupes in-flight and finished loads). The queue is
+     a ref because rendering is pure and state copies share it. *)
+  session_link_known : (string * Tui_dialog.session_entry option) list;
+  session_link_inflight : string list;
+  session_link_queue : string list ref;
   (* util/scroll.ts: fractional wheel remainder + acceleration
      burst (last tick epoch, consecutive rapid ticks) *)
   scroll_remainder : float;
@@ -378,6 +387,11 @@ type state = {
   (* btw.tsx pending: in-flight /btw generates; the footer
      status slot shows the /btw spinner while > 0 *)
   btw_pending : int;
+  (* context/editor.ts store + prompt dismissed key: the editor
+     selection attached to the composer (transport fills it,
+     prompt.editor_context.clear dismisses it, the prompt footer
+     file slot labels it) *)
+  editor_context : Editor_context.store;
   goal_view : Tui_screens.goal_view option;
   execute_view : Tui_screens.execute_view option;
   execute_copied : Tui_screens.execute_copy option;
@@ -2306,6 +2320,41 @@ let setting_bool_of state path default =
       | _ -> default)
   | None -> default
 
+(* component/prompt/index.tsx fileContextEnabled:
+   config.prompt.editor ?? true *)
+let editor_context_enabled state =
+  setting_bool_of state [ "prompt"; "editor" ] true
+
+(* prompt/index.tsx editorContext(): the selection the composer
+   currently carries (config gate + dismissed key applied) *)
+let editor_context_visible state =
+  Editor_context.visible_selection state.editor_context
+    ~enabled:(editor_context_enabled state)
+
+(* prompt/index.tsx submitInner pendingEditorSelection *)
+let editor_pending_selection state =
+  Editor_context.pending_selection state.editor_context
+    ~enabled:(editor_context_enabled state)
+
+(* context/editor.ts preserveSelectionFromNewSession /
+   clearSelection transport side effects (the Zed poll key reset
+   and the reconnect preserve flag live in editor_transport.ml);
+   the wiring installs these once the transport starts. *)
+let editor_preserve_hook : (unit -> unit) ref = ref (fun () -> ())
+let editor_clear_hook : (unit -> unit) ref = ref (fun () -> ())
+
+let set_editor_hooks ~preserve ~clear =
+  editor_preserve_hook := preserve;
+  editor_clear_hook := clear
+
+(* context/editor.ts setSelection, the transport's entry point *)
+let set_editor_selection state selection =
+  {
+    state with
+    editor_context =
+      Editor_context.set_selection state.editor_context selection;
+  }
+
 (* sidebar.rs wanted()/layout(): a floated sidebar overlays at
    any width; a plugin panel (the diff viewer included) takes
    its place and it shows nothing, while a terminal pane
@@ -3453,6 +3502,21 @@ let sync_input state =
   let tui = { app.tui with Tui.input = state.input.text; mode } in
   { state with live = { state.live with app = { app with tui } } }
 
+(* autocomplete.tsx onMention -> insertFileMention -> insertPart:
+   "@" + filename#lineStart[-lineEnd] at the cursor, plus a space
+   unless one already follows. The file part/extmark bookkeeping
+   rides the same mention text the submit path resolves. *)
+let insert_editor_mention state ~directory (mention : Lite_stub.Editor_transport.mention) =
+  let filename = Lite_stub.Editor_transport.mention_filename ~directory mention in
+  let text = state.input.Tui_input.text in
+  let cursor = state.input.Tui_input.cursor in
+  let needs_space =
+    cursor >= String.length text || text.[cursor] <> ' '
+  in
+  let append = "@" ^ filename ^ (if needs_space then " " else "") in
+  sync_input
+    { state with input = Tui_input.insert_text state.input append }
+
 let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
     ?(candidates = Tui_input.no_candidates)
     ?(commands = Tui_dialog.default_commands) ?(models = []) ?(agents = [])
@@ -3623,6 +3687,9 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       session_search_due = None;
       palette_lookup = None;
       palette_lookup_pending = false;
+      session_link_known = [];
+      session_link_inflight = [];
+      session_link_queue = ref [];
       scroll_remainder = 0.;
       scroll_burst = None;
       go_selected = "subscribe";
@@ -3634,6 +3701,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       btw_answer = "";
       btw_copied = false;
       btw_pending = 0;
+      editor_context = Editor_context.empty_store;
       goal_view = None;
       execute_view = None;
       execute_copied = None;
@@ -4337,6 +4405,82 @@ let session_entry_of state id =
     (fun (entry : Tui_dialog.session_entry) -> entry.id = id)
     state.sessions
 
+(* session-link.ts labelOf: the current session and archived
+   sessions stay plain IDs; a session the local list (or a
+   finished sync) knows paints @displayLabel; an unknown id
+   queues one deduped sync (data.session.sync: in-flight and
+   finished loads, missing included, never re-queue) and stays
+   plain until it lands. *)
+let session_link_label_of state : Tui_message.session_label =
+  let current = Session.id (tui state).Tui.session in
+  fun id ->
+    if id = current then None
+    else
+      let entry =
+        match
+          List.find_opt
+            (fun (entry : Tui_dialog.session_entry) -> entry.id = id)
+            state.sessions
+        with
+        | Some _ as found -> found
+        | None -> (
+            match List.assoc_opt id state.session_link_known with
+            | Some entry -> entry
+            | None ->
+                if
+                  (not (List.mem id state.session_link_inflight))
+                  && not (List.mem id !(state.session_link_queue))
+                then
+                  state.session_link_queue :=
+                    id :: !(state.session_link_queue);
+                None)
+      in
+      match entry with
+      | Some entry when not entry.archived ->
+          Some
+            (Session_mention.display_label
+               ~title:
+                 (if entry.title = "" then None else Some entry.title)
+               ~parent_id:
+                 (match entry.parent_id with
+                  | Some parent -> parent <> ""
+                  | None -> false))
+      | _ -> None
+
+(* A session-link sync landed: record hit/missing (a miss stays
+   plain and never re-syncs), clear the in-flight mark. The
+   label fingerprint in the render caches re-renders exactly
+   the chunks mentioning the id. *)
+let apply_session_link_sync state results =
+  let known =
+    List.fold_left
+      (fun acc (id, entry) ->
+        ( id,
+          match entry with
+          | Some (entry : Tui_dialog.session_entry) when entry.id = id ->
+              Some entry
+          | _ -> None )
+        :: List.remove_assoc id acc)
+      state.session_link_known results
+  in
+  let inflight =
+    List.filter
+      (fun id -> not (List.mem_assoc id results))
+      state.session_link_inflight
+  in
+  { state with session_link_known = known; session_link_inflight = inflight }
+
+(* session-link.ts onMouseUp decision: a plain click on a link
+   target clears any dialog stack, then navigates. [dialog_open]
+   covers the dialog/panel stack the original's dialog.clear()
+   empties; the transcript itself is only clickable with none
+   open, the btw panel is the reachable dialog case. *)
+let session_link_click ~plain_click ~dialog_open target =
+  match (plain_click, target) with
+  | true, Some session_id -> Some (dialog_open, session_id)
+  | _ -> None
+
+
 (* Is [id] the viewed session or below it (subagents::subtree:
    the viewed session and everything under it, any depth)? *)
 let in_viewed_subtree state id =
@@ -4814,7 +4958,7 @@ let find_matches_of state =
           if not part.markdown then None
           else
             Tui_message.find_shown_count ~theme:tui.Tui.theme
-              ~mode:
+              ~session_label:(session_link_label_of state) ~mode:
                 (if tui.Tui.session_markdown_source then
                    Tui_message.Source
                  else Tui_message.Rendered)
@@ -4908,7 +5052,7 @@ let transcript_geometry state =
         ~model_names:(model_names_of state)
         ~subagent_running:(subagent_running_of state)
         ~directory:(tui state).Tui.directory
-        ~terminal_width:state.live.app.width ~width ~height:(height state) state.live
+        ~terminal_width:state.live.app.width ~session_label:(session_link_label_of state) ~width ~height:(height state) state.live
   in
   let strip = if (layout state).tabs_horizontal then 1 else 0 in
   let view =
@@ -5007,12 +5151,19 @@ let message_row_starts_for state messages =
         ~directory:tui.Tui.directory
     (* same copy-icons variant as the painted body: the footer
        wraps on the icon at narrow widths, so row starts counted
-       without it drift from the body rows they index *)
+       without it drift from the body rows they index; same
+       hovered/copied inputs too -- the hover digest rides the
+       chunk params under the body's cache key, so a geometry
+       query without it evicted the hovered chunk's entry and
+       the body re-rendered it, every frame the pointer rested
+       on a raised panel *)
     ~copy_icons:true
+    ?hovered_key:state.transcript_hovered
+    ?copied_id:(Option.map fst state.copy_icon_copied)
     ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
-    ~terminal_width:(width state) ~width:(transcript_width_of state)
+    ~terminal_width:(width state) ~session_label:(session_link_label_of state) ~width:(transcript_width_of state)
     messages
 
 let message_row_starts_of state =
@@ -5070,7 +5221,7 @@ let group_summary_rows_of state =
     ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
-    ~terminal_width:(width state) ~width:(transcript_width_of state)
+    ~terminal_width:(width state) ~session_label:(session_link_label_of state) ~width:(transcript_width_of state)
     (fst (Tui_live.visible_history tui))
 
 let group_summary_spans_of state =
@@ -5104,7 +5255,7 @@ let group_summary_spans_of state =
     ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
-    ~terminal_width:(width state) ~width:(transcript_width_of state)
+    ~terminal_width:(width state) ~session_label:(session_link_label_of state) ~width:(transcript_width_of state)
     (fst (Tui_live.visible_history tui))
 
 (* grouping.rs Stuck + list.rs update_stuck: the top-level open
@@ -5159,7 +5310,7 @@ let timeline_anchors_of state =
     ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
-    ~terminal_width:(width state) ~width:(transcript_width_of state)
+    ~terminal_width:(width state) ~session_label:(session_link_label_of state) ~width:(transcript_width_of state)
     (fst (Tui_live.visible_history tui))
 
 let compaction_expanded_of state message_id =
@@ -5598,7 +5749,8 @@ let center_find_match state (m : Tui_find.match_) =
             (match Option.bind ordinal (List.nth_opt texts) with
              | Some text ->
                  Tui_message.text_part_lines ~color:false
-                   ~theme:tui.Tui.theme ~mode ~width text
+                   ~theme:tui.Tui.theme ~mode
+                   ~session_label:(session_link_label_of state) ~width text
              | None -> [])
         | Message.User _ ->
             Tui_message.user_lines ~color:false ~theme:tui.Tui.theme
@@ -5617,6 +5769,7 @@ let center_find_match state (m : Tui_find.match_) =
             :: Tui_message.indent3
                  (Tui_message.markdown_lines ~color:false
                     ~theme:tui.Tui.theme ~mode
+                    ~session_label:(session_link_label_of state)
                     ~width:(max 1 (width - 3))
                     (String.trim summary))
         | _ -> []
@@ -7308,6 +7461,7 @@ let palette_dialog_of state ?(filter = "") ?remote_session
     ~tabs_hidden:(rail_hidden state)
     ~rich_media:(state.screens.experiments_flag_enabled "rich_media")
     ~has_image_attachments:(palette_has_media_attachments state)
+    ~has_editor_context:(editor_context_visible state <> None)
     ~has_prompt_text:(state.input.Tui_input.text <> "")
     ~has_stash:(state.screens.stash_entries <> [])
     ~has_revert:(tui.Tui.session.Session.revert <> None)
@@ -7561,7 +7715,7 @@ let automation_detail_of state view row =
   let tui = tui state in
   Tui_automations.detail
     ~spinner:
-      (Tui_dialog.spinner_glyph ~frame:state.live.frame
+      (Tui_dialog.spinner_glyph ~frame:(state.live.frame / 2)
          ~animations:state.sidebar.animations)
     ~theme:tui.Tui.theme ~terminal_width:(width state)
     ~terminal_height:(height state) ~now:(automations_now ())
@@ -9751,7 +9905,7 @@ let transcript_metrics state =
         ~model_names:(model_names_of state)
         ~subagent_running:(subagent_running_of state)
         ~directory:(tui state).Tui.directory
-        ~terminal_width:state.live.app.width ~width ~height state.live
+        ~terminal_width:state.live.app.width ~session_label:(session_link_label_of state) ~width ~height state.live
   in
   let strip = if (layout state).tabs_horizontal then 1 else 0 in
   let view =
@@ -9766,6 +9920,71 @@ let transcript_metrics state =
     | Some offset -> max 0 (min offset max_offset)
   in
   (total, view, max_offset, offset)
+
+(* session-link.ts targetAt over the transcript: map the click
+   cell to its history chunk, then resolve the marked link
+   range inside that chunk (same render arguments as the body,
+   so rows/cols line up). *)
+let session_link_target_at state ~x ~y =
+  let w = width state in
+  let layout = layout_of ~width:w state in
+  let strip = if layout.tabs_horizontal then 1 else 0 in
+  let _, view, _, offset = transcript_metrics state in
+  if
+    x < layout.tabs_width
+    || x >= layout.tabs_width + layout.content_width
+    || y < strip || y >= strip + view
+  then None
+  else
+    let history_row = offset + (y - strip) - 1 in
+    match
+      List.find_opt
+        (fun (_, start, height) ->
+          history_row >= start && history_row < start + height)
+        (message_row_starts_of state)
+    with
+    | None -> None
+    | Some (message_id, start, _) ->
+        let tui = tui state in
+        Tui_message.session_link_at ~theme:tui.Tui.theme
+          ~agent_colors:tui.Tui.agent_colors
+          ~session_agent:
+            (Option.value tui.Tui.session.agent ~default:"build")
+          ~new_designs:tui.Tui.new_designs
+          ?model_name:
+            (if tui.Tui.model_label <> "" then Some tui.Tui.model_label
+             else None)
+          ~thinking:(if tui.Tui.thinking_show then Tui_message.Show else Hide)
+          ~tps:tui.Tui.tps_show
+          ~turn_tokens:
+            (Tui_message.turn_tokens_of_string tui.Tui.debug_turn_tokens)
+          ~verbosity:
+            (Tui_message.verbosity_of_string tui.Tui.session_verbosity)
+          ~grouping:
+            (if tui.Tui.session_grouping_auto then Tui_message.Grouping_auto
+             else Tui_message.Grouping_none)
+          ~markdown:
+            (if tui.Tui.session_markdown_source then Tui_message.Source
+             else Tui_message.Rendered)
+          ~expanded_groups:state.live.expanded_reasoning_groups
+          ~compaction_fold:tui.Tui.compaction_fold
+          ?find:(find_view_of state)
+          ~subagent_costs:(subagent_costs_of state)
+          ~model_names:(model_names_of state)
+          ~subagent_running:(subagent_running_of state)
+          ~pending_tools:(Tui_live.pending_permission_tools state.live)
+          ~directory:tui.Tui.directory ~copy_icons:true
+          ?hovered_key:state.transcript_hovered
+          ?copied_id:(Option.map fst state.copy_icon_copied)
+          ~frame:(state.live.frame / 2)
+          ~diff_view:(diff_view_of_setting state)
+          ~diff_wrap:(diff_wrap_of_setting state)
+          ~terminal_width:w
+          ~session_label:(session_link_label_of state)
+          ~width:(transcript_width_of state) ~message_id
+          ~row:(history_row - start)
+          ~col:(x - layout.tabs_width - narrow_pad w)
+          (fst (Tui_live.visible_history tui))
 
 let set_transcript_offset state offset =
   let _, _, max_offset, _ = transcript_metrics state in
@@ -10482,6 +10701,30 @@ let admit_user ?id ?files ?time_created state text =
          (Message.user ?id ?time_created
             ?files:(Prompt_attach.files_json (Option.value files ~default:[]))
             text))
+
+(* prompt/index.tsx submitInner editor admission: a pending
+   selection admits its hidden system-update synthetic (resume
+   false, no description so rows.ts drops it) BEFORE the user
+   prompt, then markSelectionSent flips the footer label to
+   sent; a home submit also preserves the selection across the
+   session route's reconnect. Shell and server-command submits
+   never reach here, and queue delivery is rejected earlier. *)
+let admit_editor_context state =
+  match editor_pending_selection state with
+  | None -> state
+  | Some selection ->
+      let home = is_home state in
+      let session = (tui state).Tui.session in
+      commit_staged_revert session;
+      ignore
+        (Session.add_message session
+           (Message.synthetic (Editor_context.format_context selection)));
+      if home then !editor_preserve_hook ();
+      {
+        state with
+        editor_context =
+          Editor_context.mark_selection_sent state.editor_context;
+      }
 
 (* Admit a mid-turn prompt: pending entry for the UI (steer row /
    queued dock) plus host inbox admission, so a steer promotes
@@ -11288,8 +11531,9 @@ let open_media_viewer state items index ?(playing = true) ?(position = 0.)
           Image_preview,
         Continue )
 
-let open_prompt_images state =
-  if rich_media state then open_media_viewer state (draft_media state) 0 ()
+let open_prompt_images_at state index =
+  if rich_media state then
+    open_media_viewer state (draft_media state) index ()
   else
     match draft_images state with
     | [] -> (state, Continue)
@@ -11299,11 +11543,136 @@ let open_prompt_images state =
               state with
               screens = { state.screens with images };
               media_viewer = false;
-              image_index = 0;
+              image_index =
+                Tui_screens.image_clamp_index
+                  ~count:(List.length images) index;
               image_failed = false;
             }
             Image_preview,
           Continue )
+
+let open_prompt_images state = open_prompt_images_at state 0
+
+(* prompt/attach.rs Previews: the draft's media strip above the
+   textarea, inside the prompt box. Height is
+   clamp(terminal_height / 4, 4, 8) plus one padding row under
+   the tiles. Legacy shows the first three data:image tiles
+   (width height * 2, gap 1) beside a width-8 "+N more" tile,
+   and only when prompt.image_preview is explicitly on
+   (unwrap_or(false)); rich media shows draftMedia tiles sized
+   by stripTiles beside a "+N more" tile of label width + 2,
+   unless prompt.image_preview is explicitly off
+   (!= Some(false)). A tile click opens the viewer/preview at
+   that index; "+N more" opens the first hidden item. *)
+type draft_strip_tile = {
+  strip_x : int;
+  strip_width : int;
+  strip_index : int;
+  strip_more : string option;
+}
+
+type draft_strip = {
+  strip_height : int;
+  strip_tiles : draft_strip_tile list;
+}
+
+let draft_strip_height ~terminal_height =
+  max 4 (min 8 (terminal_height / 4))
+
+let draft_strip_enabled state =
+  let stored =
+    match
+      List.find_opt
+        (fun (setting : Tui_dialogs.setting) ->
+          setting.path = [ "prompt"; "image_preview" ])
+        Tui_dialogs.settings
+    with
+    | Some setting -> (
+        match state.settings_stored setting with
+        | Some (Tui_dialogs.SBool value) -> Some value
+        | _ -> None)
+    | None -> None
+  in
+  if rich_media state then stored <> Some false else stored = Some true
+
+let draft_strip state ~width ~terminal_height =
+  if state.input.files = [] || width <= 0 || not (draft_strip_enabled state)
+  then None
+  else
+    let height = draft_strip_height ~terminal_height in
+    let tiles_of widths count total more_width =
+      let tiles, x =
+        List.fold_left
+          (fun (tiles, x) (index, tile_width) ->
+            ( {
+                strip_x = x;
+                strip_width = tile_width;
+                strip_index = index;
+                strip_more = None;
+              }
+              :: tiles,
+              x + tile_width + 1 ))
+          ([], 0)
+          (List.mapi (fun index tile_width -> (index, tile_width)) widths)
+      in
+      let tiles = List.rev tiles in
+      if count >= total then tiles
+      else
+        tiles
+        @ [
+            {
+              strip_x = x;
+              strip_width = more_width;
+              strip_index = count;
+              strip_more =
+                Some (Printf.sprintf "+%d more" (total - count));
+            };
+          ]
+    in
+    if rich_media state then
+      let items = draft_media state in
+      match items with
+      | [] -> None
+      | _ ->
+          let widths =
+            Tui_screens.media_strip_tiles items ~width ~height
+          in
+          let count = List.length widths in
+          let total = List.length items in
+          let more_width =
+            String.length (Printf.sprintf "+%d more" (total - count)) + 2
+          in
+          Some
+            {
+              strip_height = height;
+              strip_tiles = tiles_of widths count total more_width;
+            }
+    else
+      let images = draft_images state in
+      match images with
+      | [] -> None
+      | _ ->
+          let total = List.length images in
+          let count = min 3 total in
+          let more_width = if total > count then 8 else 0 in
+          let gaps = count - 1 + if total > count then 1 else 0 in
+          let tile_width =
+            min (height * 2)
+              (max 1 ((width - gaps - more_width) / count))
+          in
+          Some
+            {
+              strip_height = height;
+              strip_tiles =
+                tiles_of
+                  (List.init count (fun _ -> tile_width))
+                  count total more_width;
+            }
+
+let draft_strip_rows state ~width ~terminal_height =
+  match draft_strip state ~width ~terminal_height with
+  | Some strip -> strip.strip_height + 1
+  | None -> 0
 
 let open_session_media state =
   let items, index = Tui_screens.media_viewer_items (session_gallery state) in
@@ -11976,6 +12345,12 @@ and dispatch_command state command =
             (Tui_screens.toast_make ~variant:Tui_screens.Toast_warning
                "This prompt cannot be queued"),
           Continue )
+      else if editor_pending_selection state <> None then
+        (* submitInner: a pending editor selection cannot queue *)
+        ( show_toast state
+            (Tui_screens.toast_make ~variant:Tui_screens.Toast_warning
+               "Editor context cannot be queued"),
+          Continue )
       else if (tui state).Tui.agent = "" then
         (* submitInner: no current agent returns silently, the
            draft stays in the composer *)
@@ -12507,6 +12882,18 @@ and dispatch_command state command =
   | "agent.cycle.reverse" -> cycle_agent_dir state (-1)
   | "prompt.editor" ->
       (state, Open_editor (Tui_input.expanded_text state.input))
+  | "prompt.editor_context.clear" ->
+      (* prompt/index.tsx: dismissEditorContext (remember the key,
+         editor.clearSelection) + dialog.clear *)
+      !editor_clear_hook ();
+      ( close_dialog
+          {
+            state with
+            editor_context =
+              Editor_context.dismiss state.editor_context
+                ~enabled:(editor_context_enabled state);
+          },
+        Continue )
   | "app.toggle.diffwrap" ->
       (* app.tsx app.toggle.diffwrap: flip config diffs.wrap
          word<->none, persist, clear dialog *)
@@ -14007,7 +14394,8 @@ let open_after_sign_in state integration_id =
 
 (* --- submit / turn passthrough --- *)
 
-let submit_prompt_inner ?(files = []) ?(mentions = []) ?(admit = true) state text =
+let submit_prompt_inner ?(files = []) ?(mentions = []) ?(admit = true)
+    ?(editor_context = true) state text =
   (* /secret <NAME> [discarded...]: masked write-only entry; only
      the name token is read so a typed value is never echoed or
      stored. /secret remove <NAME> removes. *)
@@ -14041,13 +14429,19 @@ let submit_prompt_inner ?(files = []) ?(mentions = []) ?(admit = true) state tex
     (* prompt/index.tsx submit() defaults to steer: admitted at
        once as a pending row, delivered before the agent's next
        model call even mid-work -- not a parallel turn, and not
-       parked until the turn ends (that is leader+return queue) *)
+       parked until the turn ends (that is leader+return queue);
+       a pending editor selection admits its synthetic first,
+       exactly like the idle path *)
+    let state = if editor_context then admit_editor_context state else state in
     (admit_pending ~mentions state ~delivery:Steer ~text ~files, Continue)
   else begin
     (* home submit navigates to the new session route, remounting
        the Prompt with a fresh placeholder pick; a submit inside
        a session keeps the mounted composer's example *)
     let home = is_home state in
+    let state =
+      if admit && editor_context then admit_editor_context state else state
+    in
     commit_model_selection state;
     if admit then admit_user ~files state text;
     let app = state.live.app in
@@ -14255,7 +14649,9 @@ let submit_prompt ?(files = []) ?(mentions = []) state text =
                   ~name ~args:raw_args
               with
               | Some (Ok (Some expanded)) ->
-                  submit_prompt_inner ~files state expanded
+                  (* session.command branch: no editor admission *)
+                  submit_prompt_inner ~files ~editor_context:false state
+                    expanded
               | Some (Ok None) -> (state, Continue)
               | Some (Error message) ->
                   ( show_toast state
@@ -14294,7 +14690,9 @@ let submit_prompt ?(files = []) ?(mentions = []) state text =
                                    ~variant:Tui_screens.Toast_error
                                    message),
                               Continue ))
-                    | None -> submit_prompt_inner ~files state text
+                    | None ->
+                        submit_prompt_inner ~files ~editor_context:false
+                          state text
                   else begin
                     stash_goal_submit
                       ~session_id:(Session.id (tui state).Tui.session)
@@ -18777,10 +19175,50 @@ let prompt_lines ?color ~width ~height:_height state =
   let metadata_visible =
     Tui.truncate inner (Tui.metadata_layout_text metadata_layout)
   in
+  (* prompt/attach.rs Previews: draft media tiles above the
+     textarea; the text layer reserves the rows and paints the
+     "+N more" label, the pixel overlay draws the tiles *)
+  let strip_lines =
+    match
+      draft_strip state ~width:inner
+        ~terminal_height:state.live.app.height
+    with
+    | None -> []
+    | Some strip ->
+        List.init (strip.strip_height + 1) (fun row ->
+            if row = strip.strip_height then line "" ""
+            else
+              let cells = Bytes.make inner ' ' in
+              if row = strip.strip_height / 2 then
+                List.iter
+                  (fun tile ->
+                    match tile.strip_more with
+                    | None -> ()
+                    | Some label ->
+                        let label =
+                          Tui.truncate tile.strip_width label
+                        in
+                        let start =
+                          tile.strip_x
+                          + max 0
+                              ((tile.strip_width
+                                - Tui.text_width label)
+                               / 2)
+                        in
+                        String.iteri
+                          (fun i c ->
+                            if start + i < inner then
+                              Bytes.set cells (start + i) c)
+                          label)
+                  strip.strip_tiles;
+              let visible = Bytes.to_string cells in
+              line visible
+                (styled ?color state ~fg:theme.text_muted ~bg visible))
+  in
   (* component/prompt: textarea padding rows above/below the input;
      placeholder shows only while the input is empty, typing replaces
      it (textarea placeholder semantics) *)
-  reply_card_lines @ (line "" "" :: text_lines)
+  reply_card_lines @ strip_lines @ (line "" "" :: text_lines)
   @ [
       line "" "";
       line metadata_visible
@@ -20069,7 +20507,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
               let glyph =
                 List.nth Tui_sidebar.tab_spinner_frames
                   (if animations_enabled state then
-                     ((state.live.frame
+                     (((state.live.frame / 2)
                        mod List.length Tui_sidebar.tab_spinner_frames)
                       + List.length Tui_sidebar.tab_spinner_frames)
                      mod List.length Tui_sidebar.tab_spinner_frames
@@ -20245,7 +20683,29 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
              [ btw_inline;
                slot_compose_inline state "prompt.footer.status" [] ])
       in
-      let file_inline = slot_compose_inline state "prompt.footer.file" [] in
+      let file_inline =
+        match slot_compose_inline state "prompt.footer.file" [] with
+        | "" -> (
+            (* prompt/index.tsx prompt.footer.file default: the
+               editor file label, accent while pending, muted
+               once sent, middle-truncated to the width budget *)
+            match
+              Editor_context.label_display state.editor_context
+                ~enabled:(editor_context_enabled state)
+            with
+            | None -> ""
+            | Some (label, label_state) ->
+                let theme = (tui state).Tui.theme in
+                let fg =
+                  if label_state = Editor_context.Pending then
+                    Tui_theme.hue_get theme.hue.accent 500
+                  else theme.text_muted
+                in
+                styled ?color state ~fg
+                  (Tui_util.truncate_middle label
+                     (Editor_context.label_max_width terminal_width)))
+        | slot_inline -> slot_inline
+      in
       let inline =
         String.concat "  "
           (List.filter (fun text -> text <> "")
@@ -20665,7 +21125,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
           ~model_names:(model_names_of state)
           ~subagent_running:(subagent_running_of state)
         ~directory:(tui state).Tui.directory
-          ~terminal_width:state.live.app.width ~width ~height:body_height ~offset:state.transcript_offset
+          ~terminal_width:state.live.app.width ~session_label:(session_link_label_of state) ~width ~height:body_height ~offset:state.transcript_offset
           state.live
       in
       (* grouping.rs Stuck: while an open group's/compaction's
@@ -20690,7 +21150,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
                 ~model_names:(model_names_of state)
                 ~subagent_running:(subagent_running_of state)
         ~directory:(tui state).Tui.directory
-                ~terminal_width:state.live.app.width ~width ~height:1
+                ~terminal_width:state.live.app.width ~session_label:(session_link_label_of state) ~width ~height:1
                 ~offset:(Some (span.span_offset + 1))
                 state.live
               |> (function line :: _ -> line | [] -> "")
@@ -21636,7 +22096,7 @@ let render_lines_base ?color ~width ~height state =
       let tabs_lines =
         if layout.tabs_width = 0 then List.init body_height (fun _ -> "")
         else
-          Tui_sidebar.render_tabs ?color ~frame:state.live.frame
+          Tui_sidebar.render_tabs ?color ~frame:(state.live.frame / 2)
             ~animations:(animations_enabled state)
             ~numbers:(tabs_numbers state)
             ~marquee_offset:state.tab_marquee_offset
@@ -21768,7 +22228,7 @@ let render_lines_base ?color ~width ~height state =
         if strip = 1 then
           Tui_sidebar.render_tabs_horizontal ?color
             ?hold:(tab_close_hold_at ~width state)
-            ~frame:state.live.frame
+            ~frame:(state.live.frame / 2)
             ~animations:(animations_enabled state)
             ~numbers:(tabs_numbers state)
             ~previous_start:state.tab_window_start
@@ -22683,10 +23143,12 @@ let copy_icon_hit state ~x ~y =
               ~pending_tools:
                 (Tui_live.pending_permission_tools state.live)
         ~directory:tui.Tui.directory
+              ?hovered_key:state.transcript_hovered
+              ?copied_id:(Option.map fst state.copy_icon_copied)
               ~frame:(state.live.frame / 2)
               ~diff_view:(diff_view_of_setting state)
               ~diff_wrap:(diff_wrap_of_setting state)
-              ~terminal_width:(width state) ~width:(transcript_inner_width state)
+              ~terminal_width:(width state) ~session_label:(session_link_label_of state) ~width:(transcript_inner_width state)
               (Session.history tui.Tui.session)
           in
           match
@@ -23085,6 +23547,13 @@ let prompt_mouse_geometry state =
             else [ "" ]))
     in
     let app_shift = if home then 0 else -app_rows in
+    let strip_rows =
+      if state.find_open && not home then 0
+      else
+        draft_strip_rows state
+          ~width:(max 0 (prompt_width - 1 - (2 * padding)))
+          ~terminal_height:(height state)
+    in
     let row, excess =
       if home then
         let logo =
@@ -23118,7 +23587,7 @@ let prompt_mouse_geometry state =
               - 1)
         in
         let block =
-          logo + 2 + update_rows + composer + shown + 4
+          logo + 2 + update_rows + composer + shown + 4 + strip_rows
           + footer_rows
           + (if state.reply_target <> None then 2 else 0)
         in
@@ -23142,14 +23611,14 @@ let prompt_mouse_geometry state =
         in
         ( strip + top + logo + 2 + update_rows + composer
           + (if state.reply_target <> None then 2 else 0)
-          + 1 + visible_index,
+          + strip_rows + 1 + visible_index,
           max 0 (total - body_height) )
       else
         let composer_top =
           List.length (slot_compose state "session.composer.top" [])
         in
         let bottom =
-          composer_top + composer + shown + 4 + footer_rows + 1
+          composer_top + composer + shown + 4 + strip_rows + footer_rows + 1
         in
         ( height state - 5 - footer_rows
           - (shown - 1 - visible_index),
@@ -23166,7 +23635,8 @@ let prompt_mouse_geometry state =
         pm_text_y = text_y;
         pm_box_x = text_x - 1 - padding;
         pm_box_y =
-          text_y - 1 - (if state.reply_target <> None then 2 else 0);
+          text_y - 1 - strip_rows
+          - (if state.reply_target <> None then 2 else 0);
         pm_width = prompt_width;
         pm_visual = visual;
       }
@@ -23200,6 +23670,42 @@ let prompt_offset_at geom state x y =
 
 (* Autocomplete popup row under a cell: option index, mirroring
    autocomplete_lines' window (offset + reveal). *)
+(* prompt/attach.rs Previews tiles: halfblock pictures over the
+   rows prompt_lines reserved; a tile whose picture cannot be
+   decoded stays blank in the text layer (legacy "No preview"
+   is the dialog footer text, not painted here) *)
+let draft_strip_geometry state =
+  match prompt_mouse_geometry state with
+  | None -> None
+  | Some geom ->
+      let padding = narrow_pad (width state) in
+      let inner = max 0 (geom.pm_width - 1 - (2 * padding)) in
+      (match
+         draft_strip state ~width:inner ~terminal_height:(height state)
+       with
+      | None -> None
+      | Some strip ->
+          Some
+            ( geom.pm_box_x + 1 + padding,
+              geom.pm_box_y
+              + (if state.reply_target <> None then 2 else 0),
+              strip ))
+
+let draft_strip_hit state x y =
+  match draft_strip_geometry state with
+  | None -> None
+  | Some (x0, y0, strip) ->
+      if y < y0 || y >= y0 + strip.strip_height then None
+      else
+        List.find_map
+          (fun tile ->
+            if
+              x >= x0 + tile.strip_x
+              && x < x0 + tile.strip_x + tile.strip_width
+            then Some tile.strip_index
+            else None)
+          strip.strip_tiles
+
 let autocomplete_mouse_row state x y =
   match (state.input.autocomplete, prompt_mouse_geometry state) with
   | Some ac, Some geom when ac.options <> [] ->
@@ -23913,6 +24419,13 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 in
                 (autocomplete_move_to state selected, Continue))
        | _ -> (state, Continue))
+  | `Mouse (`Release, (x, y), _)
+    when draft_strip_hit state x y <> None ->
+      (* prompt/attach.rs: tile click (mouse up) opens the
+         viewer/preview at that index; "+N more" opens the
+         first hidden item *)
+      open_prompt_images_at state
+        (Option.get (draft_strip_hit state x y))
   | `Mouse ((`Press `Left | `Drag | `Release) as kind, (x, y), _)
     when (match kind with
           | `Press `Left ->
@@ -24932,6 +25445,29 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
           }
         else state
       in
+      (* session-link.ts onMouseUp: plainClick (press+release
+         same cell, no modifiers, no selection) on a session
+         link stopPropagation, clears any dialog stack and
+         navigates; it wins over the user-message/URL clicks
+         below. The transcript is only reachable with no dialog
+         or panel open here. *)
+      let session_link_hit =
+        let exact_plain =
+          kind = `Release && press_cell = Some (x, y)
+          && state.text_selection = None
+          && not
+               (List.exists
+                  (fun m -> m = `Ctrl || m = `Meta || m = `Shift)
+                  mods)
+        in
+        if
+          exact_plain && state.dialog = None && state.panel = None
+          && state.connect_view = None && not (is_home state)
+        then
+          session_link_click ~plain_click:exact_plain ~dialog_open:false
+            (session_link_target_at state ~x ~y)
+        else None
+      in
       (* routes/session UserMessage onMouseUp: a plain click on a
          user message body opens DialogMessage (steer rows keep
          their Pending steer dialog above; a click on a link or
@@ -25012,7 +25548,13 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
           (render_lines ~color:false ~width:w ~height:h state)
           label ~x ~y
       in
-      if
+      if session_link_hit <> None then
+        match session_link_hit with
+        | Some (clear_dialogs, session_id) ->
+            ( (if clear_dialogs then close_dialog state else state),
+              Activate_session session_id )
+        | None -> (state, Continue)
+      else if
         (* sidebar.rs overlay on_mouse: a click on the scrim,
            outside the panel, closes any sidebar shown over the
            transcript -- a floated one with no layout state
@@ -31358,6 +31900,42 @@ let diff_image_overlay state base =
         | _ -> base)
       base file_anchors
 
+let draft_strip_overlay state base =
+  match draft_strip_geometry state with
+  | None -> base
+  | Some (x0, y0, strip) ->
+      let theme = (tui state).Tui.theme in
+      let rich = rich_media state in
+      let items = if rich then draft_media state else [] in
+      let images = if rich then [] else draft_images state in
+      List.fold_left
+        (fun base tile ->
+          if tile.strip_more <> None then base
+          else
+            let image =
+              if rich then
+                match List.nth_opt items tile.strip_index with
+                | Some item ->
+                    Tui_pixel.image_of_item ~theme
+                      ~width:tile.strip_width
+                      ~height:strip.strip_height item
+                | None -> None
+              else
+                match List.nth_opt images tile.strip_index with
+                | Some item ->
+                    Tui_pixel.image_of_uri ~theme
+                      ~width:tile.strip_width
+                      ~height:strip.strip_height
+                      item.Tui_screens.uri
+                | None -> None
+            in
+            match image with
+            | Some image ->
+                Tui_pixel.overlay ~x:(x0 + tile.strip_x) ~y:y0 image
+                  base
+            | None -> base)
+        base strip.strip_tiles
+
 let image_of_state state =
   let width = width state and height = height state in
   let theme = (tui state).Tui.theme in
@@ -31596,7 +32174,7 @@ let image_of_state state =
           base_lines state
       | Some (_, dialog) ->
           Tui_pixel.select_image ~new_designs:(new_designs state)
-            ~frame:state.live.frame
+            ~frame:(int_of_float (Unix.gettimeofday () /. 0.08))
             ~animations:state.sidebar.animations ~base:
               (dim_base_lines
                  {
@@ -31646,6 +32224,7 @@ let image_of_state state =
                 in
                 Tui_pixel.overlay ~x ~y pip base
           in
+          let base = draft_strip_overlay state base in
           Tui_pixel.overlay_toast_image ~hovered:state.toast_hovered
             ~theme ~width ~height state.toast_queue base))
 
@@ -31918,6 +32497,13 @@ let cursor_of_state state =
        bottom-anchored prompt moves up by their rows; the home
        block already centers inside the reduced body height *)
     let app_shift = if home then 0 else -app_rows in
+    let strip_rows =
+      if state.find_open && not home then 0
+      else
+        draft_strip_rows state
+          ~width:(max 0 (prompt_width - 1 - (2 * padding)))
+          ~terminal_height:(height state)
+    in
     let row, excess =
       if home then
         let logo =
@@ -31951,7 +32537,7 @@ let cursor_of_state state =
         (* block: logo + 2 gap + update + composer + prompt
            (pad + shown + pad + metadata + border) + footer *)
         let block =
-          logo + 2 + update_rows + composer + shown + 4 + footer_rows
+          logo + 2 + update_rows + composer + shown + 4 + strip_rows + footer_rows
           + (if state.reply_target <> None then 2 else 0)
         in
         (* same footer row count as content_lines_inner: the
@@ -31972,14 +32558,14 @@ let cursor_of_state state =
         in
         ( strip + top + logo + 2 + update_rows + composer
           + (if state.reply_target <> None then 2 else 0)
-          + 1 + visible_index,
+          + strip_rows + 1 + visible_index,
           max 0 (total - body_height) )
       else
         let composer_top =
           List.length (slot_compose state "session.composer.top" [])
         in
         let bottom =
-          composer_top + composer + shown + 4 + footer_rows + 1
+          composer_top + composer + shown + 4 + strip_rows + footer_rows + 1
         in
         (* rows below the cursor text row: remaining text rows,
            pad, metadata, bottom border, footer, trailing pad.
