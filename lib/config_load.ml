@@ -311,6 +311,32 @@ let normalize_legacy value =
           "warming"; "providers"; "identities"; "experimental";
         ]
       in
+      let fields =
+        (* Minimal legacy provider map: provider -> providers,
+           npm -> package, options -> settings. Full legacy
+           normalization remains not included. *)
+        match List.assoc_opt "provider" fields with
+        | Some (Json.Object providers)
+          when List.assoc_opt "providers" fields = None ->
+            let convert = function
+              | Json.Object entry ->
+                  Json.Object
+                    (List.filter_map
+                       (fun (key, value) ->
+                         match key with
+                         | "npm" -> Some ("package", value)
+                         | "options" -> Some ("settings", value)
+                         | "name" | "models" | "env" -> Some (key, value)
+                         | _ -> None)
+                       entry)
+              | other -> other
+            in
+            ("providers",
+             Json.Object
+               (List.map (fun (id, entry) -> (id, convert entry)) providers))
+            :: List.remove_assoc "provider" fields
+        | _ -> fields
+      in
       ( Json.Object
           (List.filter (fun (key, _) -> List.mem key info_fields) fields),
         [] )

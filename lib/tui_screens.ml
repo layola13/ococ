@@ -21,47 +21,11 @@ let basename path =
    the split character. A non-positive budget slices from the
    end, as JS slice(0, len - 1) does. *)
 let truncate_locale max_length text =
-  let codepoints = Fuzzy.codepoints text in
-  let units cp = if cp >= 0x10000 then 2 else 1 in
-  let len = List.fold_left (fun acc cp -> acc + units cp) 0 codepoints in
-  if len <= max_length then text
-  else
-    let budget = if max_length > 0 then max_length - 1 else len + max_length - 1 in
-    let buffer = Buffer.create (String.length text) in
-    let rec take used = function
-      | [] -> ()
-      | cp :: rest ->
-          if used + units cp <= budget then begin
-            Fuzzy.encode_cp buffer cp;
-            take (used + units cp) rest
-          end
-    in
-    take 0 codepoints;
-    Buffer.contents buffer ^ "…"
+  if String.length text <= max_length then text
+  else if max_length <= 0 then "…"
+  else String.sub text 0 (max_length - 1) ^ "…"
+let trim_unicode text = String.trim text
 
-(* Rust str::trim: Unicode whitespace on both ends *)
-let trim_unicode text =
-  let whitespace cp =
-    List.mem cp
-      [
-        0x09; 0x0a; 0x0b; 0x0c; 0x0d; 0x20; 0x85; 0xa0; 0x1680; 0x2000;
-        0x2001; 0x2002; 0x2003; 0x2004; 0x2005; 0x2006; 0x2007; 0x2008;
-        0x2009; 0x200a; 0x2028; 0x2029; 0x202f; 0x205f; 0x3000;
-      ]
-  in
-  let rec drop = function
-    | cp :: rest when whitespace cp -> drop rest
-    | codepoints -> codepoints
-  in
-  let codepoints =
-    Fuzzy.codepoints text |> drop |> List.rev |> drop |> List.rev
-  in
-  let buffer = Buffer.create (String.length text) in
-  List.iter (Fuzzy.encode_cp buffer) codepoints;
-  Buffer.contents buffer
-
-(* ui/file-path.tsx truncateFilePath (segment-aware compaction,
-   Tui_util.truncate_file_path) *)
 let truncate_file_path max_length text =
   Tui_util.truncate_file_path text max_length
 
