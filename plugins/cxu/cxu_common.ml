@@ -4073,6 +4073,81 @@ let normalize_responses_body body =
       | _ -> body)
   | _ -> body
 
+(* normalizeCustomToolInputs / unwrapCustomToolInput
+   (reference relayProtocolGateway): some upstreams wrap a
+   custom tool's free-form input as a JSON object with a
+   single string "input" field; clients expect the raw
+   string back. Applied recursively to Responses response
+   payloads (custom_tool_call items and
+   response.custom_tool_call_input.done events). Input that
+   is not a single-field object is genuinely free-form and
+   kept unchanged. *)
+let unwrap_custom_tool_input value =
+  let trimmed = String.trim value in
+  let len = String.length trimmed in
+  if len < 2 || trimmed.[0] <> '{' || trimmed.[len - 1] <> '}'
+  then value
+  else
+    match Json.parse trimmed with
+    | Ok (Json.Object [ ("input", Json.String inner) ]) -> inner
+    | _ -> value
+
+let rec normalize_custom_tool_inputs = function
+  | Json.Array items ->
+      Json.Array (List.map normalize_custom_tool_inputs items)
+  | Json.Object fields ->
+      let json =
+        Json.Object
+          (List.map
+             (fun (key, entry) ->
+               (key, normalize_custom_tool_inputs entry))
+             fields)
+      in
+      (match get_string "type" json with
+       | Some
+           ("custom_tool_call"
+           | "response.custom_tool_call_input.done") -> (
+           match get_string "input" json with
+           | Some input ->
+               set_field "input"
+                 (Json.String (unwrap_custom_tool_input input))
+                 json
+           | None -> json)
+       | _ -> json)
+  | other -> other
+
+(* Unchanged payloads pass through byte-identical. *)
+let normalize_custom_tool_body body =
+  match Json.parse body with
+  | Ok json ->
+      let normalized = normalize_custom_tool_inputs json in
+      if normalized = json then body
+      else Json.to_string normalized
+  | Error _ -> body
+
+(* One SSE line (without its newline): only data: payloads
+   are normalized; [DONE], comments and other fields pass
+   through untouched. *)
+let normalize_custom_tool_sse_line line =
+  let len = String.length line in
+  let body, suffix =
+    if len > 0 && line.[len - 1] = '\r' then
+      (String.sub line 0 (len - 1), "\r")
+    else (line, "")
+  in
+  if String.length body >= 5 && String.sub body 0 5 = "data:"
+  then
+    let payload =
+      String.trim
+        (String.sub body 5 (String.length body - 5))
+    in
+    if payload = "" || payload = "[DONE]" then line
+    else
+      let normalized = normalize_custom_tool_body payload in
+      if normalized = payload then line
+      else "data: " ^ normalized ^ suffix
+  else line
+
 let body_model body =
   match Json.parse body with
   | Ok json -> get_string_default "model" "" json
@@ -7346,6 +7421,63 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                      usage
                                              | None -> ())
                                           end
+                                          else if
+                                            inbound
+                                            = "openai-response"
+                                            && status >= 200
+                                            && status < 300
+                                            && contains_sub
+                                                 (String.lowercase_ascii
+                                                    (Option.value
+                                                       (header_value
+                                                          up.headers
+                                                          "content-type")
+                                                       ~default:""))
+                                                 "application/json"
+                                          then begin
+                                            (* Responses JSON
+                                               success: buffer so
+                                               wrapped custom-tool
+                                               inputs can be
+                                               unwrapped
+                                               (normalizeCustomToolInputs);
+                                               SSE successes take
+                                               the streaming branch
+                                               below with per-line
+                                               unwrapping, errors
+                                               stream through
+                                               untouched *)
+                                            let raw =
+                                              buffer_upstream_body up
+                                            in
+                                            close_upstream up;
+                                            let out_body =
+                                              normalize_custom_tool_body
+                                                raw
+                                            in
+                                            send_all sock
+                                              (Printf.sprintf
+                                                 "HTTP/1.1 %d \
+                                                  Status\r\n%sContent-Length: \
+                                                  %d\r\nConnection: \
+                                                  close\r\n\r\n%s"
+                                                 mapped_status
+                                                 header_text
+                                                 (String.length
+                                                    out_body)
+                                                 out_body);
+                                            log_status := Some status;
+                                            (match usage_of_body raw with
+                                             | Some usage ->
+                                                 log_usage :=
+                                                   Some usage;
+                                                 log_cost :=
+                                                   record_usage
+                                                     provider group
+                                                     upstream_model
+                                                     usage
+                                             | None -> ())
+                                          end
                                           else begin
                                             send_all sock
                                               (Printf.sprintf
@@ -7362,6 +7494,41 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                             in
                                             let chunk =
                                               Bytes.create 16384
+                                            in
+                                            (* Responses SSE
+                                               success: unwrap
+                                               custom-tool inputs
+                                               per data: line,
+                                               buffering partial
+                                               lines across chunk
+                                               boundaries; every
+                                               other stream passes
+                                               through byte-exact *)
+                                            let sse_unwrap =
+                                              inbound
+                                              = "openai-response"
+                                              && status >= 200
+                                              && status < 300
+                                              && contains_sub
+                                                   (String.lowercase_ascii
+                                                      (Option.value
+                                                         (header_value
+                                                            up.headers
+                                                            "content-type")
+                                                         ~default:""))
+                                                   "text/event-stream"
+                                            in
+                                            let pending = ref "" in
+                                            let emit_text text =
+                                              if text <> "" then begin
+                                                send_all sock
+                                                  (Printf.sprintf
+                                                     "%x\r\n"
+                                                     (String.length
+                                                        text));
+                                                send_all sock text;
+                                                send_all sock "\r\n"
+                                              end
                                             in
                                             (try
                                                while true do
@@ -7390,15 +7557,57 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                          - 524288)
                                                         524288)
                                                  end;
-                                                 send_all sock
-                                                   (Printf.sprintf
-                                                      "%x\r\n" count);
-                                                 ignore
-                                                   (Unix.write sock
-                                                      chunk 0 count);
-                                                 send_all sock "\r\n"
+                                                 if sse_unwrap then begin
+                                                   pending :=
+                                                     !pending
+                                                     ^ Bytes.sub_string
+                                                         chunk 0 count;
+                                                   let rec drain () =
+                                                     match
+                                                       String.index_opt
+                                                         !pending '\n'
+                                                     with
+                                                     | None -> ()
+                                                     | Some index ->
+                                                         let line =
+                                                           String.sub
+                                                             !pending 0
+                                                             index
+                                                         in
+                                                         pending :=
+                                                           String.sub
+                                                             !pending
+                                                             (index + 1)
+                                                             (String.length
+                                                                !pending
+                                                              - index
+                                                              - 1);
+                                                         emit_text
+                                                           (normalize_custom_tool_sse_line
+                                                              line
+                                                           ^ "\n");
+                                                         drain ()
+                                                   in
+                                                   drain ()
+                                                 end
+                                                 else begin
+                                                   send_all sock
+                                                     (Printf.sprintf
+                                                        "%x\r\n" count);
+                                                   ignore
+                                                     (Unix.write sock
+                                                        chunk 0 count);
+                                                   send_all sock "\r\n"
+                                                 end
                                                done
                                              with End_of_file -> ());
+                                            if
+                                              sse_unwrap
+                                              && !pending <> ""
+                                            then
+                                              emit_text
+                                                (normalize_custom_tool_sse_line
+                                                   !pending);
                                             close_upstream up;
                                             send_all sock "0\r\n\r\n";
                                             log_status := Some status;

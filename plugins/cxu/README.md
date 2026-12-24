@@ -282,7 +282,13 @@ immediately followed by its outputs (intervening items
 deferred until the group closes) and unanswered calls
 receive a placeholder output, so strict upstreams do not
 reject interleaved histories with `Missing
-function_call_output`.
+function_call_output`. Responses replies (JSON and SSE)
+get the reference custom-tool input normalization: a
+`custom_tool_call` input wrapped as a single-field
+`{"input": "..."}` object is unwrapped back to the raw
+string (also on `response.custom_tool_call_input.done`
+events); multi-field or free-form inputs pass through
+unchanged.
 Check-in toggles are stored/round-tripped only, matching
 the reference (it records them without executing). Command-blacklist
 enforcement at tool-execution time is not possible from a
