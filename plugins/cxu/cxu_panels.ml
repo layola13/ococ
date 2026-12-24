@@ -928,8 +928,180 @@ let git_panel () =
 (* ---------- /cxu-explorer: file panel ---------- *)
 
 let explorer_panel () =
-  let rec browse rel =
-    match Explorer_common.list_dir ~hidden:false rel with
+  let hidden = ref false in
+  let clipboard : (string * bool) option ref = ref None in
+  let result_of = function
+    | Ok rel -> Ok [ rel ]
+    | Error _ as error -> error
+  in
+  let rec edit_file rel =
+    match Explorer_common.read_file rel with
+    | Error message -> dialog_alert ~title:rel ~message ()
+    | Ok content ->
+        let lines =
+          ref
+            (if content = "" then []
+             else String.split_on_char '\n' content)
+        in
+        let dirty = ref false in
+        let rec loop () =
+          let numbered =
+            List.mapi
+              (fun i line ->
+                opt ~category:"Lines"
+                  ~description:(string_of_int (i + 1))
+                  (if line = "" then " " else line))
+              !lines
+          in
+          let actions =
+            [ opt ~category:"Actions" "＋ Insert line at end…";
+              opt ~category:"Actions"
+                (if !dirty then "Save (unsaved changes)"
+                 else "Save");
+              opt ~category:"Actions" "Close" ]
+          in
+          match
+            dialog_select
+              ~title:
+                (rel ^ if !dirty then " · unsaved" else " · saved")
+              ~placeholder:"Search lines" (numbered @ actions)
+          with
+          | None -> ()
+          | Some i when i < List.length !lines -> (
+              match
+                dialog_select
+                  ~title:
+                    (Printf.sprintf "%s:%d" rel (i + 1))
+                  [ opt "Edit line…"; opt "Insert line after…";
+                    opt "Delete line"; opt "Back" ]
+              with
+              | Some 0 -> (
+                  match
+                    dialog_prompt ~title:"Edit line"
+                      ~value:(List.nth !lines i) ()
+                  with
+                  | None -> loop ()
+                  | Some text ->
+                      lines :=
+                        List.mapi
+                          (fun j line -> if j = i then text else line)
+                          !lines;
+                      dirty := true;
+                      loop ())
+              | Some 1 -> (
+                  match dialog_prompt ~title:"Insert line" () with
+                  | None -> loop ()
+                  | Some text ->
+                      lines :=
+                        List.concat
+                          (List.mapi
+                             (fun j line ->
+                               if j = i then [ line; text ]
+                               else [ line ])
+                             !lines);
+                      dirty := true;
+                      loop ())
+              | Some 2 ->
+                  lines :=
+                    List.filteri (fun j _ -> j <> i) !lines;
+                  dirty := true;
+                  loop ()
+              | _ -> loop ())
+          | Some i -> (
+              match i - List.length !lines with
+              | 0 -> (
+                  match dialog_prompt ~title:"Insert line" () with
+                  | None -> loop ()
+                  | Some text ->
+                      lines := !lines @ [ text ];
+                      dirty := true;
+                      loop ())
+              | 1 -> (
+                  match
+                    Explorer_common.write_file rel
+                      (String.concat "\n" !lines)
+                  with
+                  | Ok () ->
+                      dirty := false;
+                      dialog_alert ~title:rel
+                        ~message:"Saved" ();
+                      loop ()
+                  | Error message ->
+                      dialog_alert ~title:"Save failed" ~message ();
+                      loop ())
+              | _ ->
+                  if
+                    (not !dirty)
+                    || dialog_confirm ~title:"Close"
+                         ~message:
+                           "Unsaved changes. Close without saving?"
+                         ()
+                  then ()
+                  else loop ())
+        in
+        loop ()
+  and entry_menu rel (e : Explorer_common.entry) =
+    let menu =
+      (if e.is_dir then [ opt "Open folder" ]
+       else [ opt "Open (preview)"; opt "Edit" ])
+      @ [ opt "Rename…"; opt "Copy"; opt "Move to…";
+          opt "Delete"; opt "Back" ]
+    in
+    let base = if e.is_dir then 1 else 2 in
+    match dialog_select ~title:e.rel menu with
+    | Some 0 when e.is_dir -> browse e.rel
+    | Some 0 ->
+        show_result e.rel
+          (Explorer_common.exec "cxu-explorer-open" e.rel)
+        |> ignore;
+        browse rel
+    | Some 1 when not e.is_dir ->
+        edit_file e.rel;
+        browse rel
+    | Some i when i = base -> (
+        match prompt_required ~title:"Rename to" ~value:e.name () with
+        | None -> browse rel
+        | Some new_name ->
+            show_result "Rename"
+              (result_of (Explorer_common.rename_path e.rel new_name))
+            |> ignore;
+            browse rel)
+    | Some i when i = base + 1 ->
+        clipboard := Some (e.rel, false);
+        dialog_alert ~title:"Copy"
+          ~message:
+            ("Copied " ^ e.rel ^ ". Paste inside a folder.") ();
+        browse rel
+    | Some i when i = base + 2 -> (
+        match
+          dialog_prompt ~title:"Move to folder"
+            ~description:"Destination directory (empty = root)"
+            ~value:rel ()
+        with
+        | None -> browse rel
+        | Some dest ->
+            show_result "Move"
+              (result_of
+                 (Explorer_common.move_into e.rel
+                    (String.trim dest)))
+            |> ignore;
+            browse rel)
+    | Some i when i = base + 3 ->
+        if
+          dialog_confirm ~title:"Delete"
+            ~message:
+              ("Delete " ^ e.rel ^ "? This cannot be undone.") ()
+        then
+          show_result "Delete"
+            (result_of
+               (match Explorer_common.delete_path e.rel with
+                | Ok () -> Ok e.rel
+                | Error _ as error -> error))
+          |> ignore;
+        browse rel
+    | _ -> browse rel
+  and browse rel =
+    match Explorer_common.list_dir ~hidden:!hidden rel with
     | Error message -> Error message
     | Ok entries ->
         let entry_options =
@@ -942,109 +1114,102 @@ let explorer_panel () =
             entries
         in
         let actions =
-          [
-            opt ~category:"Actions" "＋ New file…";
+          [ opt ~category:"Actions" "＋ New file…";
             opt ~category:"Actions" "＋ New folder…";
             opt ~category:"Actions" "Search…";
-            opt ~category:"Actions" "Up";
-          ]
+            opt ~category:"Actions"
+              (if !hidden then "Hide hidden files"
+               else "Show hidden files");
+            opt ~category:"Actions" "Refresh" ]
+          @ (match !clipboard with
+             | Some (source, _) ->
+                 [ opt ~category:"Actions"
+                     ("Paste " ^ source ^ " here") ]
+             | None -> [])
+          @ [ opt ~category:"Actions" "Up" ]
         in
         (match
            dialog_select
              ~title:
                ("cxu explorer · "
-               ^ if rel = "" then Explorer_common.root ()
-                 else rel)
-             ~placeholder:"Search files"
-             (entry_options @ actions)
+               ^ if rel = "" then Explorer_common.root () else rel)
+             ~placeholder:"Search files" (entry_options @ actions)
          with
          | None -> Ok []
-         | Some index when index < List.length entries -> (
-             let e = List.nth entries index in
-             if e.is_dir then browse e.rel
-             else
-               match
-                 dialog_select ~title:e.rel
-                   [
-                     opt "Open (preview)";
-                     opt "Rename…";
-                     opt "Delete";
-                     opt "Back";
-                   ]
-               with
-               | Some 0 ->
-                   show_result e.rel
-                     (Explorer_common.exec "cxu-explorer-open"
-                        e.rel)
-                   |> ignore;
-                   browse rel
-               | Some 1 -> (
-                   match
-                     prompt_required ~title:"Rename to"
-                       ~value:e.name ()
-                   with
-                   | None -> browse rel
-                   | Some new_name ->
-                       show_result "Rename"
-                         (Explorer_common.exec
-                            "cxu-explorer-rename"
-                            (e.rel ^ " " ^ new_name))
-                       |> ignore;
-                       browse rel)
-               | Some 2 ->
-                   if
-                     dialog_confirm ~title:"Delete"
-                       ~message:
-                         ("Delete " ^ e.rel
-                        ^ "? This cannot be undone.")
-                       ()
-                   then
-                     show_result "Delete"
-                       (Explorer_common.exec
-                          "cxu-explorer-delete"
-                          (e.rel ^ " --yes"))
-                     |> ignore;
-                   browse rel
-               | _ -> browse rel)
+         | Some index when index < List.length entries ->
+             entry_menu rel (List.nth entries index)
          | Some index -> (
-             match index - List.length entries with
+             let action = index - List.length entries in
+             let paste_offset =
+               match !clipboard with Some _ -> 1 | None -> 0
+             in
+             match action with
              | 0 -> (
-                 match
-                   prompt_required ~title:"New file path"
-                     ~placeholder:
-                       (if rel = "" then "name.txt"
-                        else rel ^ "/name.txt")
-                     ()
-                 with
+                 (* web: new file here, in the current folder,
+                    then open it *)
+                 match prompt_required ~title:"New file name" () with
                  | None -> browse rel
-                 | Some path ->
-                     show_result "New file"
-                       (Explorer_common.exec
-                          "cxu-explorer-new-file" path)
-                     |> ignore;
-                     browse rel)
+                 | Some name -> (
+                     match Explorer_common.create_file rel name with
+                     | Ok created ->
+                         edit_file created;
+                         browse rel
+                     | Error message ->
+                         dialog_alert ~title:"New file" ~message ();
+                         browse rel))
              | 1 -> (
-                 match
-                   prompt_required ~title:"New folder path" ()
-                 with
+                 match prompt_required ~title:"New folder name" () with
                  | None -> browse rel
-                 | Some path ->
-                     show_result "New folder"
-                       (Explorer_common.exec
-                          "cxu-explorer-new-folder" path)
-                     |> ignore;
-                     browse rel)
+                 | Some name -> (
+                     match Explorer_common.create_folder rel name with
+                     | Ok created -> browse created
+                     | Error message ->
+                         dialog_alert ~title:"New folder" ~message ();
+                         browse rel))
              | 2 -> (
-                 match
-                   prompt_required ~title:"Search files" ()
-                 with
+                 match prompt_required ~title:"Search files" () with
                  | None -> browse rel
-                 | Some query ->
-                     show_result "Search"
-                       (Explorer_common.exec
-                          "cxu-explorer-search" query)
+                 | Some query -> (
+                     match
+                       Explorer_common.search ~hidden:!hidden query
+                     with
+                     | Error message ->
+                         dialog_alert ~title:"Search" ~message ();
+                         browse rel
+                     | Ok hits -> (
+                         match
+                           dialog_select ~title:"Search results"
+                             (List.map
+                                (fun (e : Explorer_common.entry) ->
+                                  opt
+                                    ~description:
+                                      (if e.is_dir then "folder"
+                                       else "file")
+                                    e.rel)
+                                hits
+                             @ [ opt "Back" ])
+                         with
+                         | Some i when i < List.length hits ->
+                             let hit = List.nth hits i in
+                             if hit.is_dir then browse hit.rel
+                             else begin
+                               edit_file hit.rel;
+                               browse rel
+                             end
+                         | _ -> browse rel)))
+             | 3 ->
+                 hidden := not !hidden;
+                 browse rel
+             | 4 -> browse rel
+             | 5 when paste_offset = 1 -> (
+                 match !clipboard with
+                 | Some (source, _) ->
+                     show_result "Paste"
+                       (result_of
+                          (Explorer_common.copy_into source rel))
                      |> ignore;
-                     browse rel)
+                     browse rel
+                 | None -> browse rel)
              | _ ->
                  if rel = "" then Ok []
                  else

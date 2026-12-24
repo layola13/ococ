@@ -312,7 +312,9 @@ let create_folder parent_rel name =
 
 let rec delete_abs abs =
   try
-    if Sys.is_directory abs then begin
+    (* lstat: deleting a symlink removes the link, never
+       follows it into the target (web rm recursive) *)
+    if (Unix.lstat abs).Unix.st_kind = Unix.S_DIR then begin
       Array.iter
         (fun name -> ignore (delete_abs (Filename.concat abs name)))
         (Sys.readdir abs);
