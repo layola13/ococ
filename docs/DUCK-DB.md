@@ -8927,3 +8927,88 @@ exists_blob 仍 true（覆盖 meta 不读行字节）。调用
   与覆盖面变化。候选尾巴余：codemode_* 等其余域
   getter/域写与 sqlite_file 分类、增量压实、重复
   强制键双文档语义、doclist index 页性能。
+
+## 第九十三阶段（2026-12-24，codemode_repl 域 getter 错误分类）
+
+选题理由：四个候选中边际最高。codemode_repl 三表
+是 phase85-92 域 getter 分类诚实界点名的最后一组
+未收尾巴（全表核对：其余 *_all/_get/_list 域
+getter 均已有 classified 双子）；其中
+codemode_repl_session 损坏吞成无持久 REPL 状态，
+后续 commit 无旧行可守 visible_seq 单调；
+codemode_repl_blob_ref 损坏吞成无引用，正是
+delete_unreferenced 会读成「全部 blob 皆垃圾」的
+形状；codemode_repl_blob 损坏吞成无此 blob。
+增量压实要动快照格式与崩溃恢复、重复强制键双文档
+phase81 已评面过大、sqlite_file 分类面仍大于本组。
+只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+三表各 200 行落盘：逐表段行字节翻转后该表
+get 报 None、all/list/list_session 报 0 行（其余表
+仍 200，select_all 同期报 `corrupt db file: frame
+checksum mismatch`）；删基文件后三表 getter 全
+None/0 行；无表与真缺失同为 None/0 行。调用方
+无法区分文件损坏、OS 拒绝、形状拒绝与真缺失。
+（ref 行 hash 与 blob 行 hash 同值，fixture 翻
+marker 第二处出现即 ref 段行，测试注释钉死。）
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 8 个：`codemode_repl_blob_
+  all/get/list_classified`、`codemode_repl_blob_ref_
+  all/list_session_classified`、`codemode_repl_
+  session_all/get/list_classified`，kind 复用 phase71
+  的 error_kind（不新增构造子）。corrupt=段/索引
+  校验失败，io=懒读 OS 拒绝，other=无表/基文件被
+  替换；缺失行是 Ok None/[]、与错误严格分开。分类
+  在失败产生处定，不事后解析消息；option/list 版
+  一律包装、吞错行为逐字不变。排序（blob hash 升序、
+  ref hash 升序、session session_id 升序）在
+  Result.map 内与旧面同序。
+- get/list 复用 phase88 的 keyed_first_classified/
+  keyed_list_classified，all 走 phase89 的 p15_all_
+  classified，无新内部核。至此域 getter 分类收官：
+  全部 *_all/_get/_list 域 getter 均有 classified
+  双子。
+- 新 db-first 入口按 phase84 规矩同步加 per-db 锁
+  包装（8 个双子）。
+
+### 诚实界
+
+- sqlite_file 的 MATCH/导入导出错误仍未分类；域写
+  入口（codemode_repl_blob_put/blob_ref_put/
+  session_commit/copy_session/delete_unreferenced
+  等）仍是字符串面，其内部 getter 吞错语义不变
+  （session_commit 内部仍走旧面 get，损坏时
+  visible_seq 单调仍无旧行可守；
+  delete_unreferenced 内部仍走旧面 ref_all，ref
+  损坏时仍按无引用处理——classified 双子已备，
+  调用方改线不在本阶段）。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase93 12/12 ok（成功等价、缺失
+  Ok None/[]、无表 other 且旧面仍吞、三表段行
+  corrupt、删基文件 io、基文件替换 other、4 线程
+  classified session_get+blob_get+ref_list hammer
+  干净）。修前同 fixture：吞错同形（见复现）。
+- phase19-92 基线 2526 逐个亲跑全过（phase77 计时
+  断言序列内 17/18、单独复跑 18/18）；加 phase93
+  共 2538。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite）。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛
+  满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第九十二阶段清单不变；本阶段只补
+  codemode_repl 域 getter 错误分类，无格式与覆盖面
+  变化，域 getter 分类至此收官。候选尾巴余：域写
+  与 sqlite_file 分类、增量压实、重复强制键双文档
+  语义、doclist index 页性能。

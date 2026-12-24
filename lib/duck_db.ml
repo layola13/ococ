@@ -5643,22 +5643,47 @@ let codemode_repl_blob_row_of_cells = function
       Some { crb_hash = hash; crb_bytes = bytes; crb_data = data }
   | _ -> None
 
-let codemode_repl_blob_all db =
-  p15_all db codemode_repl_blob_table
+(* Phase 93: classified twins for the codemode_repl
+   getters below (kind at the raise site on the
+   phase-88/89 cores; the option/list forms keep their
+   exact historical behaviour, swallowing included).
+   This closes the domain-getter classified series:
+   every *_all/_get/_list domain getter now has a twin. *)
+let codemode_repl_blob_all_classified db =
+  p15_all_classified db codemode_repl_blob_table
     codemode_repl_blob_row_of_cells
 
-let codemode_repl_blob_get db hash =
-  keyed_first db codemode_repl_blob_table "hash" (Text hash)
+let codemode_repl_blob_all db =
+  match codemode_repl_blob_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let codemode_repl_blob_get_classified db hash =
+  keyed_first_classified db codemode_repl_blob_table "hash"
+    (Text hash)
     (fun cells ->
       match codemode_repl_blob_row_of_cells cells with
       | Some r when r.crb_hash = hash -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.crb_hash = hash) (codemode_repl_blob_all db))
+      Result.map
+        (List.find_opt (fun r -> r.crb_hash = hash))
+        (codemode_repl_blob_all_classified db))
+
+let codemode_repl_blob_get db hash =
+  match codemode_repl_blob_get_classified db hash with
+  | Ok v -> v
+  | Error _ -> None
+
+let codemode_repl_blob_list_classified db =
+  Result.map
+    (List.sort (fun a b -> String.compare a.crb_hash b.crb_hash))
+    (codemode_repl_blob_all_classified db)
 
 let codemode_repl_blob_list db =
-  codemode_repl_blob_all db
-  |> List.sort (fun a b -> String.compare a.crb_hash b.crb_hash)
+  match codemode_repl_blob_list_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* data over the 1MiB cell bound errors and keeps the old row *)
 let codemode_repl_blob_put db row =
@@ -5689,15 +5714,32 @@ let codemode_repl_blob_ref_row_of_cells = function
       Some { crr_session_id = session_id; crr_hash = hash }
   | _ -> None
 
-let codemode_repl_blob_ref_all db =
-  p15_all db codemode_repl_blob_ref_table
+let codemode_repl_blob_ref_all_classified db =
+  p15_all_classified db codemode_repl_blob_ref_table
     codemode_repl_blob_ref_row_of_cells
 
+let codemode_repl_blob_ref_all db =
+  match codemode_repl_blob_ref_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let codemode_repl_blob_ref_list_session_classified db session_id =
+  Result.map
+    (fun rows ->
+      rows
+      |> List.filter (fun r -> r.crr_session_id = session_id)
+      |> List.sort (fun a b -> String.compare a.crr_hash b.crr_hash))
+    (keyed_list_classified db codemode_repl_blob_ref_table
+       "session_id" (Text session_id)
+       codemode_repl_blob_ref_row_of_cells (fun () ->
+         codemode_repl_blob_ref_all_classified db))
+
 let codemode_repl_blob_ref_list_session db session_id =
-  keyed_list db codemode_repl_blob_ref_table "session_id" (Text session_id) codemode_repl_blob_ref_row_of_cells
-    (fun () -> codemode_repl_blob_ref_all db)
-  |> List.filter (fun r -> r.crr_session_id = session_id)
-  |> List.sort (fun a b -> String.compare a.crr_hash b.crr_hash)
+  match
+    codemode_repl_blob_ref_list_session_classified db session_id
+  with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* INSERT OR IGNORE by (session_id, hash) *)
 let codemode_repl_blob_ref_put db row =
@@ -5769,23 +5811,42 @@ let codemode_repl_session_row_of_cells = function
           crs_updated = updated }
   | _ -> None
 
-let codemode_repl_session_all db =
-  p15_all db codemode_repl_session_table
+let codemode_repl_session_all_classified db =
+  p15_all_classified db codemode_repl_session_table
     codemode_repl_session_row_of_cells
 
-let codemode_repl_session_get db session_id =
-  keyed_first db codemode_repl_session_table "session_id" (Text session_id)
+let codemode_repl_session_all db =
+  match codemode_repl_session_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let codemode_repl_session_get_classified db session_id =
+  keyed_first_classified db codemode_repl_session_table
+    "session_id" (Text session_id)
     (fun cells ->
       match codemode_repl_session_row_of_cells cells with
       | Some r when r.crs_session_id = session_id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.crs_session_id = session_id) (codemode_repl_session_all db))
+      Result.map
+        (List.find_opt (fun r -> r.crs_session_id = session_id))
+        (codemode_repl_session_all_classified db))
+
+let codemode_repl_session_get db session_id =
+  match codemode_repl_session_get_classified db session_id with
+  | Ok v -> v
+  | Error _ -> None
+
+let codemode_repl_session_list_classified db =
+  Result.map
+    (List.sort (fun a b ->
+         String.compare a.crs_session_id b.crs_session_id))
+    (codemode_repl_session_all_classified db)
 
 let codemode_repl_session_list db =
-  codemode_repl_session_all db
-  |> List.sort (fun a b ->
-         String.compare a.crs_session_id b.crs_session_id)
+  match codemode_repl_session_list_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* repl commit upsert: visible_seq never moves backwards;
    root_blob over the 1MiB cell bound errors, old row kept *)
@@ -16493,11 +16554,20 @@ let codemode_repl_blob_init db =
 let codemode_repl_blob_all db =
   with_db_lock db (fun () -> codemode_repl_blob_all db)
 
+let codemode_repl_blob_all_classified db =
+  with_db_lock db (fun () -> codemode_repl_blob_all_classified db)
+
 let codemode_repl_blob_get db a1 =
   with_db_lock db (fun () -> codemode_repl_blob_get db a1)
 
+let codemode_repl_blob_get_classified db a1 =
+  with_db_lock db (fun () -> codemode_repl_blob_get_classified db a1)
+
 let codemode_repl_blob_list db =
   with_db_lock db (fun () -> codemode_repl_blob_list db)
+
+let codemode_repl_blob_list_classified db =
+  with_db_lock db (fun () -> codemode_repl_blob_list_classified db)
 
 let codemode_repl_blob_put db a1 =
   with_db_lock db (fun () -> codemode_repl_blob_put db a1)
@@ -16511,8 +16581,14 @@ let codemode_repl_blob_ref_init db =
 let codemode_repl_blob_ref_all db =
   with_db_lock db (fun () -> codemode_repl_blob_ref_all db)
 
+let codemode_repl_blob_ref_all_classified db =
+  with_db_lock db (fun () -> codemode_repl_blob_ref_all_classified db)
+
 let codemode_repl_blob_ref_list_session db a1 =
   with_db_lock db (fun () -> codemode_repl_blob_ref_list_session db a1)
+
+let codemode_repl_blob_ref_list_session_classified db a1 =
+  with_db_lock db (fun () -> codemode_repl_blob_ref_list_session_classified db a1)
 
 let codemode_repl_blob_ref_put db a1 =
   with_db_lock db (fun () -> codemode_repl_blob_ref_put db a1)
@@ -16532,11 +16608,20 @@ let codemode_repl_session_init db =
 let codemode_repl_session_all db =
   with_db_lock db (fun () -> codemode_repl_session_all db)
 
+let codemode_repl_session_all_classified db =
+  with_db_lock db (fun () -> codemode_repl_session_all_classified db)
+
 let codemode_repl_session_get db a1 =
   with_db_lock db (fun () -> codemode_repl_session_get db a1)
 
+let codemode_repl_session_get_classified db a1 =
+  with_db_lock db (fun () -> codemode_repl_session_get_classified db a1)
+
 let codemode_repl_session_list db =
   with_db_lock db (fun () -> codemode_repl_session_list db)
+
+let codemode_repl_session_list_classified db =
+  with_db_lock db (fun () -> codemode_repl_session_list_classified db)
 
 let codemode_repl_session_commit db a1 =
   with_db_lock db (fun () -> codemode_repl_session_commit db a1)
