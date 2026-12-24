@@ -2256,12 +2256,18 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
     highlights_version = env.version;
     pair_load = pair_load_of ~urls:env.server_urls ();
     update_state =
-      update_state_async
-        {
-          fetch = env.fetch_update;
-          current = env.version;
-          channel = env.channel;
-        };
+      (* lite stage3: the light first-frame build does not spawn
+         the update fetch; the full startup build (deferred to an
+         idle window) starts it, and a later refresh reads the
+         landed state as before *)
+      if light then Tui_screens.Update_current
+      else
+        update_state_async
+          {
+            fetch = env.fetch_update;
+            current = env.version;
+            channel = env.channel;
+          };
     experiments_config = experiments_config_of config;
     attention = Tui_attention.config_of_json config;
     session_scrollbar =

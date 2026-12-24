@@ -14347,14 +14347,19 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
      on the first frames. The deferred thread below re-runs
      the hook for package plugins whose entrypoints only exist
      after deferred install; the hook is idempotent per id. *)
-  ignore
-    (Thread.create
-       (fun () ->
-         (match !tui_plugin_startup_hook with
-          | Some start -> (try start ctx with _ -> ())
-          | None -> ());
-         push_startup_data ~light:true ())
-       ());
+  (* lite stage3: with no TUI plugin startup hook installed the
+     light push below only duplicated the main thread's light
+     first-frame build (same data, extra heap/page churn); the
+     deferred thread's full push is the one that lands new state *)
+  (match !tui_plugin_startup_hook with
+   | Some start ->
+       ignore
+         (Thread.create
+            (fun () ->
+              (try start ctx with _ -> ());
+              push_startup_data ~light:true ())
+            ())
+   | None -> ());
   (* Lazy catalog (memory, all tiers): the catalog decode no
      longer runs on the startup thread. Idle TUI RSS stays at the
      pre-catalog level until first use -- first prompt send
@@ -14371,6 +14376,25 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
          (match !tui_plugin_startup_hook with
           | Some start -> (try start ctx with _ -> ())
           | None -> ());
+         (* trim startup churn promptly; the full-build wait below
+            must not delay the idle compaction that returns those
+            pages (measured: deferring it left RSS ~4 MiB higher
+            at t=5 s) *)
+         Gc_policy.request_compact ();
+         (* lite stage3: the full build (skills/references/git
+            scans/workspace inventory/update fetch) waits for an
+            idle window instead of stacking on the first frames
+            and the user's first keystrokes; a catalog request or
+            the 60 s cap ends the wait, and any dialog refresh in
+            the meantime builds full data on demand *)
+         let wait_deadline = Unix.gettimeofday () +. 60. in
+         while
+           (not !catalog_wanted)
+           && Gc_policy.idle_for_now () < 4.0
+           && Unix.gettimeofday () < wait_deadline
+         do
+           Thread.delay 0.1
+         done;
          push_startup_data ();
          (* wait for the MCP connect + update check started by
             the light first-frame build, bounded so a hung server
