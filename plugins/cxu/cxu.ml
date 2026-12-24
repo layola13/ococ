@@ -16,7 +16,7 @@ let help_lines =
     "  /cxu-explorer /cxu-theme /cxu-lang /cxu-splitview";
     "";
     "Relay providers (cxu replay <sub> is an alias):";
-    "  cxu add <name> <baseUrl> [apiKey] [protocol]";
+    "  cxu add <name> <baseUrl> <apiKey> [protocol] [models=a,b]";
     "      quick create: default group, fetch models, sync";
     "      protocol: openai-response|openai|anthropic|gemini";
     "  cxu list | cxu show <provider>";
