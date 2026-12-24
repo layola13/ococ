@@ -222,12 +222,14 @@ let replay_group_menu provider group =
             "Key rotation pool";
           opt "Fetch models from upstream";
           opt "Edit group fields";
+          opt "Model mapping";
+          opt "Command blacklist";
           opt "Clone group";
           opt "Remove group";
           opt "Back";
         ]
     with
-    | None | Some 6 -> Ok []
+    | None | Some 8 -> Ok []
     | Some 0 -> (
         match
           dialog_select ~title:"Models"
@@ -389,6 +391,93 @@ let replay_group_menu provider group =
                     value)));
         loop ()
     | Some 4 -> (
+        (* model mapping: from -> to rules, panel list/add/remove *)
+        let rules =
+          match Cxu_common.get "modelMapping" group with
+          | Some (Json.Array items) ->
+              List.filter_map
+                (fun item ->
+                  match
+                    ( Cxu_common.get_string "from" item,
+                      Cxu_common.get_string "to" item )
+                  with
+                  | Some from_, Some to_ -> Some (from_, to_)
+                  | _ -> None)
+                items
+          | _ -> []
+        in
+        let save rules =
+          Cxu_common.exec "cxu-group-set"
+            (Printf.sprintf "%s %s modelMapping=%s" pid gid
+               (String.concat ","
+                  (List.map
+                     (fun (a, b) -> a ^ ":" ^ b)
+                     rules)))
+        in
+        match
+          dialog_select ~title:"Model mapping"
+            (List.map
+               (fun (a, b) ->
+                 opt ~description:("→ " ^ b) a)
+               rules
+            @ [ opt "＋ Add mapping…"; opt "Back" ])
+        with
+        | Some i when i < List.length rules ->
+            if
+              dialog_confirm ~title:"Remove mapping"
+                ~message:
+                  (let a, b = List.nth rules i in
+                   a ^ " → " ^ b ^ "?")
+                ()
+            then
+              show_result "Model mapping"
+                (save
+                   (List.filteri (fun j _ -> j <> i) rules))
+              |> ignore;
+            loop ()
+        | Some i when i = List.length rules -> (
+            match
+              prompt_required ~title:"Mapping from (shown model)"
+                ()
+            with
+            | None -> loop ()
+            | Some from_ -> (
+                match
+                  prompt_required
+                    ~title:"Mapping to (upstream model)" ()
+                with
+                | None -> loop ()
+                | Some to_ ->
+                    show_result "Model mapping"
+                      (save (rules @ [ (from_, to_) ]))
+                    |> ignore;
+                    loop ()))
+        | _ -> loop ())
+    | Some 5 -> (
+        match
+          dialog_select ~title:"Command blacklist"
+            [ opt "Rules"; opt "Check a command…"; opt "Back" ]
+        with
+        | Some 0 ->
+            show_result "Blacklist rules"
+              (Cxu_common.exec "cxu-blacklist"
+                 (Printf.sprintf "%s %s rules" pid gid))
+            |> ignore;
+            loop ()
+        | Some 1 -> (
+            match
+              prompt_required ~title:"Check command" ()
+            with
+            | None -> loop ()
+            | Some command ->
+                show_result "Blacklist check"
+                  (Cxu_common.exec "cxu-blacklist"
+                     (Printf.sprintf "%s %s check %s" pid gid
+                        command))
+                |> ignore;
+                loop ())
+        | _ -> loop ())
+    | Some 6 -> (
         match
           prompt_required ~title:"Clone group as"
             ~placeholder:(gid ^ "-copy") ()
@@ -400,7 +489,7 @@ let replay_group_menu provider group =
                  (Printf.sprintf "%s %s %s" pid gid new_name))
             |> ignore;
             loop ())
-    | Some 5 ->
+    | Some 7 ->
         if
           dialog_confirm ~title:"Remove group"
             ~message:(Printf.sprintf "Remove %s / %s?" pid gid)
@@ -443,6 +532,7 @@ let replay_provider_menu provider =
             opt ~category:"Provider" "Edit provider fields";
             opt ~category:"Provider" "Sync to opencode config";
             opt ~category:"Provider" "Use a model from this relay";
+            opt ~category:"Provider" "Import catalog (new-api)";
             opt ~category:"Provider" "Remove provider";
             opt ~category:"Provider" "Back";
           ]
@@ -522,6 +612,11 @@ let replay_provider_menu provider =
                      |> ignore;
                      loop ())
              | 4 ->
+                 show_result "Catalog"
+                   (Cxu_common.exec "cxu-catalog" pid)
+                 |> ignore;
+                 loop ()
+             | 5 ->
                  if
                    dialog_confirm ~title:"Remove provider"
                      ~message:("Remove relay " ^ pid ^ "?")
@@ -556,6 +651,8 @@ let replay_panel () =
         opt ~category:"Actions" "Sync all to opencode config";
         opt ~category:"Actions" "Gateway status";
         opt ~category:"Actions" "Request stats";
+        opt ~category:"Actions" "Export profile…";
+        opt ~category:"Actions" "Import profile…";
         opt ~category:"Actions" "Remove synced cxu-* entries";
       ]
     in
@@ -587,7 +684,28 @@ let replay_panel () =
             show_result "Stats" (Cxu_common.exec "cxu-stats" "")
             |> ignore;
             loop ()
-        | 4 ->
+        | 4 -> (
+            match
+              prompt_required ~title:"Export profile to"
+                ~placeholder:"cxu-profile.json" ()
+            with
+            | None -> loop ()
+            | Some path ->
+                show_result "Export"
+                  (Cxu_common.exec "cxu-export" path)
+                |> ignore;
+                loop ())
+        | 5 -> (
+            match
+              prompt_required ~title:"Import profile from" ()
+            with
+            | None -> loop ()
+            | Some path ->
+                show_result "Import"
+                  (Cxu_common.exec "cxu-import" path)
+                |> ignore;
+                loop ())
+        | 6 ->
             if
               dialog_confirm ~title:"Unsync"
                 ~message:
