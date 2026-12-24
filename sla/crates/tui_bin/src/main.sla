@@ -32,7 +32,8 @@
 // opencode-classic + custom v2 paint subset,
 // TUI78 widewire display-width paint/selection/
 // multiclick, TUI79 graphewire grapheme-cluster
-// paint/selection/multiclick/toast).
+// paint/selection/multiclick/toast, TUI80
+// editwire grapheme edit step/delete).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -203,9 +204,15 @@ fn main() -> i64 {
     // cluster included whole). Not full
     // UAX29 disclosed (no jamo/SpacingMark/
     // Prepend/Indic-virama/tag/full Extend
-    // tables, ZWJ joins any next codepoint,
-    // edit step/delete stay codepoint); line
-    // mode never paints.
+    // tables, ZWJ joins any next codepoint);
+    // line mode never paints. Editwire
+    // (TUI80): hw.ke.edit.graphe = 1 below --
+    // Left/Right/Select_*/Backspace/Delete
+    // step by grapheme cluster (lib
+    // prev/next_grapheme prefix/suffix
+    // segmentation, mid-cluster snap as lib),
+    // anchor/undo byte offsets, word movement
+    // unchanged; same UAX29 subset disclosure.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -220,6 +227,7 @@ fn main() -> i64 {
         cw.sync, cw.tc, tw.mode, line_flag);
     pw.wide = 1;
     pw.graphe = 1;
+    hw.ke.edit.graphe = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);

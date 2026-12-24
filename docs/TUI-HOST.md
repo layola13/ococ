@@ -2899,3 +2899,98 @@ segments plus graphewire (TH_SEGMENT) and
 concatenates in oracle order. Pty --script
 graphewire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Editwire wiring landed (TUI80, parent
+714559f9 TUI79 graphewire, cumulative 620):
+segment editwire, tui_bin + tui_host
+orchestration only, no lib module re-ported,
+payload/root untouched. Delta: graphewire paint,
+selection, multiclick and toast iterate grapheme
+clusters, but edit Left/Right/Select_left/
+Select_right/Backspace/Delete stepped by
+codepoint (th_prev_cp/th_next_cp), so the cursor
+landed inside ZWJ, flag, keycap, combining,
+skin-tone and VS16 clusters and backspace/delete
+removed one codepoint at a time while paint
+cursor x measured whole clusters. ThEdit gains a
+graphe switch, default off so every prior entry
+stays frozen and prior oracle lines stay
+byte-identical; the bin entry and the editwire
+script turn it on (pw.graphe stays 1). Graphe on,
+Left/Select_left/Backspace use the last cluster
+of the edit prefix and Right/Select_right/Delete
+the first cluster of the suffix (lib
+tui_input.ml prev_grapheme/next_grapheme and the
+step arms for those keys), reusing the graphewire
+th_graphe_next wrapper (keycap U+20E3 and
+skin-tone extenders join, VS16 joins). A
+mid-cluster cursor snaps by that prefix/suffix
+segmentation exactly as lib: prev goes to the
+partial prefix cluster start, next crosses the
+suffix first cluster (a lone ZWJ or extender at
+the suffix head is its own cluster), and
+backspace/delete remove that partial range;
+selection collapse to the selection edge,
+anchor and undo/redo snapshots stay byte
+offsets, insert/paste/shell-mode semantics are
+unchanged, and word movement/delete plus
+line/buffer home/end keep their codepoint-class
+semantics (word steps can still land on cluster
+boundaries only by class run, not by grapheme).
+Line mode never paints, selects, or copies, as
+before. Not wired, disclosed per item: full
+UAX #29 segmentation (same host subset as
+graphewire: no Hangul-jamo, SpacingMark, Prepend,
+Indic-virama conjunct, tag-sequence or full
+Extend tables, so those split where lib joins;
+ZWJ joins any next codepoint where lib GB11
+joins pictographic only; th_cp_width subset
+ranges), word-step grapheme classes, undo/redo
+key dispatch in the bin key path (snapshots are
+byte-exact; ctrl+-/ctrl+. reach th_input_key but
+th_ke_key has no arm, and ctrl-d has no Delete
+arm in th_ke_ctrl, both pre-existing), legacy
+CSI arrow/delete/home/end forms (the decoder
+extracts kitty CSI 1;mods letter / CSI-u forms
+only; legacy ESC[D / ESC[3~ stay in the plain
+chunk verbatim for the unwired Unescape filter,
+pre-existing), transcript
+off-screen stitch + sidebar/tab clip,
+dialog/tab/scrollbar/transcript mouse targets
+beyond the toast box, edge autoscroll, host
+clipboard spawn (no spawn extern; OSC52 only),
+editor real-exec, system theme generation,
+save_setting write-back, dialog-theme-list,
+theme toggle/ac dispatch, oklch full migration
+and the full token set (subset only). Script
+injections disclosed per item: edit|<key>
+(th_edit_step direct, for Undo/Redo/Select_all)
+and cursor|<n> (clamped mid-cluster cursor set)
+plus tdirs|/tfile|/tclear/tdisc and reply|/ev|/
+cfg|/tui|/envc|/mux|/speed|/accel|/now|/show|/
+dismiss/activate/tick as graphewire (injected
+dirs/files; the bin reads the real fs).
+Caps/theme/paint/settle/mouse/selection/scroll/
+toast/manual/multiclick/themedisc/builtin/v2/
+wide/graphe semantics unchanged: caps scheme
+recorded only, theme cli.json semantics,
+focus-in/resize invalidate, sync/truecolor
+disclosure, mouse status facts, enter 1003h,
+selwire OSC52 copy, scrollwire speed/
+acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy + selection-key
+clear, multiclickwire word/line selection,
+themediscwire custom discovery, builtinwire 32
+builtin v1 themes, v2wire opencode-classic +
+custom v2 paint subset, widewire display-width
+cells, graphewire grapheme paint/selection/
+multiclick/toast. Validation is native only:
+oracle double-run (byte mirror) + dump-sa +
+build-asm (SA_NO_INLINE=1, --fn-size-error 5000)
++ as/ld segmented run 0 diff; run-file disabled.
+The whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes the
+prior segments plus editwire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+editwire preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.
