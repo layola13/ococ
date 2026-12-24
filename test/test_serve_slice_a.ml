@@ -8999,4 +8999,99 @@ let () =
       && Git_executable.git_executable "win32" (fun () -> None) = "git"
       && !calls = 1));
 
+  (* D85 (muse 91680, D84 PASS): Plugin_ocaml -- only classify of a
+     JS file was pinned before this face (test_plugin_js). Pins the
+     remainder: extension table, case-insensitive JS suffix edges,
+     classify precedence (JS and .ml before executable), executable
+     file probing, migration/source error wording, and directory
+     entry resolution order for server/tui. *)
+  check "D85 js_extensions table"
+    (Plugin_ocaml.js_extensions
+     = [ ".js"; ".mjs"; ".cjs"; ".jsx"; ".ts"; ".tsx"; ".mts"; ".cts" ]);
+  check "D85 has_js_extension case and suffix edges"
+    (Plugin_ocaml.has_js_extension "plugin.JS"
+     && Plugin_ocaml.has_js_extension "a/b/plugin.TsX"
+     && Plugin_ocaml.has_js_extension ".js"
+     && Plugin_ocaml.has_js_extension "x.y.mts"
+     && not (Plugin_ocaml.has_js_extension "plugin.js.bak")
+     && not (Plugin_ocaml.has_js_extension "pluginjs")
+     && not (Plugin_ocaml.has_js_extension "plugin.mjsx")
+     && not (Plugin_ocaml.has_js_extension "")
+     && not (Plugin_ocaml.has_js_extension "plugin.ml"));
+  (let root = Filename.temp_file "d85-plugin" "" in
+   Sys.remove root;
+   Unix.mkdir root 0o755;
+   let write name mode =
+     let path = Filename.concat root name in
+     let oc = open_out path in
+     output_string oc "x";
+     close_out oc;
+     Unix.chmod path mode;
+     path
+   in
+   let plain = write "plain" 0o644 in
+   let exe = write "server" 0o755 in
+   let js_exe = write "hook.js" 0o755 in
+   let ml_exe = write "main.ml" 0o755 in
+   let upper_ml = write "Main.ML" 0o644 in
+   check "D85 is_executable_file kinds"
+     (Plugin_ocaml.is_executable_file exe
+      && not (Plugin_ocaml.is_executable_file plain)
+      && not (Plugin_ocaml.is_executable_file root)
+      && not (Plugin_ocaml.is_executable_file (Filename.concat root "gone")));
+   check "D85 classify precedence js ml executable other"
+     (Plugin_ocaml.classify js_exe = Plugin_ocaml.Js_entry
+      && Plugin_ocaml.classify ml_exe = Plugin_ocaml.Ocaml_source
+      && Plugin_ocaml.classify exe = Plugin_ocaml.Ocaml_executable
+      && Plugin_ocaml.classify plain = Plugin_ocaml.Other
+      && Plugin_ocaml.classify root = Plugin_ocaml.Other
+      && Plugin_ocaml.classify (Filename.concat root "gone")
+         = Plugin_ocaml.Other);
+   check "D85 classify ml suffix is case sensitive"
+     (Plugin_ocaml.classify upper_ml = Plugin_ocaml.Other
+      && Plugin_ocaml.classify "x.ML" = Plugin_ocaml.Other
+      && Plugin_ocaml.classify "x.ml" = Plugin_ocaml.Ocaml_source);
+   check "D85 resolve_entry order skips non-executable"
+     (Plugin_ocaml.resolve_entry root [ "plain"; "server" ] = Some exe
+      && Plugin_ocaml.resolve_entry root [ "server"; "plain" ] = Some exe
+      && Plugin_ocaml.resolve_entry root [ "plain"; "gone" ] = None
+      && Plugin_ocaml.resolve_entry root [] = None);
+   check "D85 resolve_server_entry falls back index then plugin"
+     (Plugin_ocaml.resolve_server_entry root = Some exe);
+   Sys.remove exe;
+   let index = write "index" 0o755 in
+   let plugin = write "plugin" 0o755 in
+   check "D85 resolve_server_entry index before plugin"
+     (Plugin_ocaml.resolve_server_entry root = Some index);
+   Sys.remove index;
+   check "D85 resolve_server_entry plugin last"
+     (Plugin_ocaml.resolve_server_entry root = Some plugin);
+   Sys.remove plugin;
+   check "D85 resolve_server_entry none when no executable"
+     (Plugin_ocaml.resolve_server_entry root = None);
+   check "D85 resolve_tui_entry only tui"
+     (Plugin_ocaml.resolve_tui_entry root = None);
+   let tui = write "tui" 0o755 in
+   check "D85 resolve_tui_entry finds tui"
+     (Plugin_ocaml.resolve_tui_entry root = Some tui);
+   List.iter Sys.remove [ plain; js_exe; ml_exe; upper_ml; tui ];
+   Unix.rmdir root);
+  check "D85 migration_error wording"
+    (let e = Plugin_ocaml.migration_error "/p/hook.js" in
+     contains e "JS/TS plugin /p/hook.js is not supported"
+     && contains e "removed the Bun/Node plugin runtime"
+     && contains e "named \"server\" (and/or \"tui\")"
+     && contains e "docs/PLUGIN-OCAML.md");
+  check "D85 tui_migration_error wording no escape hatch"
+    (let e = Plugin_ocaml.tui_migration_error "/p/view.tsx" in
+     contains e "JS/TS TUI plugin /p/view.tsx is not supported"
+     && contains e "named \"tui\""
+     && contains e "NDJSON TUI plugin protocol"
+     && not (contains e "OPENCODE_PLUGIN_RUNTIME"));
+  check "D85 source_error wording"
+    (let e = Plugin_ocaml.source_error "/p/main.ml" in
+     contains e "OCaml plugin source /p/main.ml must be compiled first"
+     && contains e "ship the executable as \"server\" (and/or \"tui\")"
+     && contains e "docs/PLUGIN-OCAML.md");
+
   print_endline "test_serve_slice_a ok"
