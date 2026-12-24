@@ -122,6 +122,16 @@ type t = {
   mutable blob_dir : string option;
   mutable in_transaction : bool;
   mutable bootstrapped : bool;
+  (* Idle-exit bookkeeping (lite10-static): the sqlite3 child
+     costs ~5.2 MiB RSS / ~3.2 MiB PSS while it sits idle for
+     the whole TUI session. [last_used] is stamped per script;
+     [close_idle_all] (Gc_policy idle hook) quits the child
+     after a quiet window and [exec] respawns it lazily --
+     file-backed stores already had that respawn path for SQL
+     errors. [closed] is the explicit [close]: never respawn,
+     never idle-close. *)
+  mutable last_used : float;
+  mutable closed : bool;
   (* One sqlite3 subprocess speaks a request/response protocol on
      its pipes; scheduler/heartbeat/watch threads share the store
      with handlers, so scripts serialize here. *)
@@ -142,6 +152,13 @@ type t = {
    side (forget + host cache drop); persisted repl rows are
    deleted in remove_session below. *)
 let repl_release_hook : (string -> unit) ref = ref (fun _ -> ())
+
+(* Live stores for the idle-exit hook. Explicitly closed stores
+   are pruned by [close_idle_all]; a store abandoned without
+   [close] stays registered (its saved-message cache with it),
+   which matches its child staying alive today. *)
+let live_stores : t list ref = ref []
+let live_stores_mutex = Mutex.create ()
 
 let close_fds store =
   (match store.stdin_fd with
@@ -213,6 +230,7 @@ let spawn store =
    (merged into stdout) as the message. A file-backed store respawns
    lazily on the next operation; [:memory:] cannot, its data is gone. *)
 let run_script_locked store script =
+  store.last_used <- Unix.gettimeofday ();
   match (store.stdin_fd, store.stdout_fd) with
   | Some stdin_fd, Some stdout_fd ->
       store.counter <- store.counter + 1;
@@ -795,7 +813,10 @@ let restrict_to_owner path =
       [ path; path ^ "-wal"; path ^ "-shm" ]
   end
 
-let connect store =
+(* Caller holds [store.mutex] (exec's ensure+run is one locked
+   section so the idle-exit hook cannot close the child between
+   the pid check and the script). *)
+let connect_locked store =
   spawn store;
   (* Schema bootstrap only on the first connect: a respawn after
      an SQL error must not resurrect dropped/corrupt tables and
@@ -813,7 +834,7 @@ let connect store =
       ^ cache_size_pragma ()
       ^ "PRAGMA foreign_keys = ON;\n"
   in
-  match run_script store script with
+  match run_script_locked store script with
   | Ok _ ->
       store.bootstrapped <- true;
       restrict_to_owner store.path;
@@ -821,6 +842,12 @@ let connect store =
   | Error error ->
       mark_dead store;
       Error error
+
+let connect store =
+  Mutex.lock store.mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock store.mutex)
+    (fun () -> connect_locked store)
 
 let open_store ?(sqlite3 = "sqlite3") ?(schema = true) path =
   (try Sys.set_signal Sys.sigpipe Sys.Signal_ignore with Invalid_argument _ -> ());
@@ -838,38 +865,116 @@ let open_store ?(sqlite3 = "sqlite3") ?(schema = true) path =
       blob_dir = None;
       in_transaction = false;
       bootstrapped = false;
+      last_used = Unix.gettimeofday ();
+      closed = false;
       mutex = Mutex.create ();
       saved_messages = Hashtbl.create 16;
     }
   in
-  match connect store with Ok () -> Ok store | Error e -> Error e
+  match connect store with
+  | Ok () ->
+      Mutex.lock live_stores_mutex;
+      live_stores := store :: !live_stores;
+      Mutex.unlock live_stores_mutex;
+      Ok store
+  | Error e -> Error e
 
 (* Platform.Paths.db already applies OPENCODE_DB / XDG rules. *)
 let open_default ?sqlite3 () =
   open_store ?sqlite3 (Platform.Paths.current ()).Platform.Paths.db
 
 let close store =
+  store.closed <- true;
   (match store.stdin_fd with
    | Some _ -> ignore (run_script store ".quit")
    | None -> ());
-  mark_dead store
+  Mutex.lock store.mutex;
+  mark_dead store;
+  Mutex.unlock store.mutex
 
-let ensure_open store =
+(* Caller holds [store.mutex]. *)
+let ensure_open_locked store =
   match store.pid with
   | Some _ -> Ok ()
   | None ->
-      if store.path = ":memory:" then
+      if store.closed then
+        Error (Sqlite_error "sqlite3 connection is closed")
+      else if store.path = ":memory:" then
         Error
           (Sqlite_error
              "sqlite3 connection is closed and :memory: cannot be reopened")
-      else connect store
+      else connect_locked store
 
 (* Low-level escape hatch: run caller-built SQL, return raw output
    lines. Callers must not interpolate untrusted input; the typed CRUD
-   below never does. *)
+   below never does. Ensure+run under one lock hold: the
+   idle-exit hook takes the same mutex (try-lock) before
+   quitting the child, so a script never lands on a child that
+   is being closed. *)
 let exec store script =
-  let* () = ensure_open store in
-  run_script store script
+  Mutex.lock store.mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock store.mutex)
+    (fun () ->
+      let* () = ensure_open_locked store in
+      run_script_locked store script)
+
+(* Quit every file-backed child that has been quiet for at
+   least [idle_for] seconds and is not inside a transaction;
+   the next [exec] respawns it (pragmas reapplied by
+   [connect_locked], schema bootstrap only on first connect).
+   Try-lock per store: a store mid-script is by definition not
+   idle, and the TUI thread must never stall behind a 30 s
+   script deadline. [:memory:] never exits (its data is the
+   child). Returns how many children were quit. Registered
+   once as a Gc_policy idle hook (below). *)
+let close_idle_all ~idle_for =
+  let now = Unix.gettimeofday () in
+  Mutex.lock live_stores_mutex;
+  live_stores := List.filter (fun store -> not store.closed) !live_stores;
+  let stores = !live_stores in
+  Mutex.unlock live_stores_mutex;
+  List.fold_left
+    (fun closed_count store ->
+      if
+        store.closed || store.path = ":memory:" || store.pid = None
+        || store.in_transaction
+        || now -. store.last_used < idle_for
+      then closed_count
+      else if Mutex.try_lock store.mutex then
+        Fun.protect
+          ~finally:(fun () -> Mutex.unlock store.mutex)
+          (fun () ->
+            (* recheck under the lock *)
+            if
+              store.closed || store.pid = None || store.in_transaction
+              || Unix.gettimeofday () -. store.last_used < idle_for
+            then closed_count
+            else begin
+              ignore (run_script_locked store ".quit");
+              mark_dead store;
+              closed_count + 1
+            end)
+      else closed_count)
+    0 stores
+
+(* Idle window before the child exits. The resume-probe gate
+   and friends no longer query every second, so a quiet home
+   screen really is quiet; 5 s keeps the child through a
+   burst of short queries and still exits inside the idle
+   trim window. OPENCODE_SQLITE_IDLE_EXIT_SEC=0 disables. *)
+let () =
+  let idle_for =
+    match Sys.getenv_opt "OPENCODE_SQLITE_IDLE_EXIT_SEC" with
+    | Some text -> (
+        match float_of_string_opt text with
+        | Some seconds -> seconds
+        | None -> 5.)
+    | None -> 5.
+  in
+  if idle_for > 0. then
+    Gc_policy.add_idle_hook (fun () ->
+        ignore (close_idle_all ~idle_for))
 
 let query store columns rest =
   let* lines = exec store (select_encoded columns rest) in
@@ -1096,8 +1201,12 @@ let release_blob_files store hashes =
       if Session_blob.is_hash hash then begin
         let nested = store.in_transaction in
         if not nested then begin
-          ignore (exec store "BEGIN IMMEDIATE;");
-          store.in_transaction <- true
+          (* mark before BEGIN: the idle-exit hook must not
+             quit the child between BEGIN and the mark *)
+          store.in_transaction <- true;
+          match exec store "BEGIN IMMEDIATE;" with
+          | Ok _ -> ()
+          | Error _ -> store.in_transaction <- false
         end;
         (match
            query store [ "1" ]
@@ -2858,8 +2967,16 @@ let credential_remove store id =
 let transaction store f =
   if store.in_transaction then Ok (f ())
   else
-    let* _ = exec store "BEGIN IMMEDIATE;" in
-    store.in_transaction <- true;
+    (* mark before BEGIN, clear if BEGIN itself fails: the
+       idle-exit hook keys off this flag *)
+    let () = store.in_transaction <- true in
+    let* _ =
+      match exec store "BEGIN IMMEDIATE;" with
+      | Ok _ as ok -> ok
+      | Error _ as error ->
+          store.in_transaction <- false;
+          error
+    in
     match f () with
     | result ->
         let committed = exec store "COMMIT;" in

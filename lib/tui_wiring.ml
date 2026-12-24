@@ -4986,7 +4986,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
           kept the sqlite child busy forever and churned ~2.8k
           words/s at idle. Probe on session change, when a
           foreign owner we observed goes away (crash/close
-          mid-turn: the stale-claim case), and as a 30 s safety
+          mid-turn: the stale-claim case), and as a 120 s safety
           net; the claim cannot appear any other way while we
           view the session (the owner holds the flock while it
           claims, and the 1 s foreign check observes it). *)
@@ -6547,7 +6547,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             let probe_due =
               match !resume_probe with
               | Some (id, at, was_foreign) when id = current_id ->
-                  (was_foreign && not foreign_now) || now -. at >= 30.
+                  (was_foreign && not foreign_now) || now -. at >= 120.
               | _ -> true
             in
             (match !resume_probe with

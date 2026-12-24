@@ -184,6 +184,17 @@ let configure () =
    cannot compact itself without stalling the UI). *)
 let request_compact () = Atomic.set requested true
 
+(* Idle hooks: subsystems with an idle-exit story (the sqlite3
+   child) register here; run on the TUI thread in the idle
+   trim/compaction window, never on a keypress or mid-turn.
+   Hooks must be cheap and non-blocking (try-lock, age-gated). *)
+let idle_hooks : (unit -> unit) list ref = ref []
+
+let add_idle_hook hook = idle_hooks := hook :: !idle_hooks
+
+let run_idle_hooks () =
+  List.iter (fun hook -> try hook () with _ -> ()) !idle_hooks
+
 (* OPENCODE_DEBUG_TIMING: one line per idle compaction (when, how
    long, heap after) *)
 let trace_compact t0 =
@@ -213,6 +224,7 @@ let compact_now () =
      a burst that faulted in init-only text. *)
   ignore (trim_file_text ());
   ignore (trim_file_data ());
+  run_idle_hooks ();
   baseline_heap_words := (Gc.quick_stat ()).Gc.heap_words;
   last_compact_at := Unix.gettimeofday ();
   last_trim_at := !last_compact_at;
@@ -276,6 +288,7 @@ let idle_tick ~idle_for =
          growth-triggered compaction. Runs on the TUI thread
          with the runtime lock held, same as compact_now. *)
       last_trim_at := now;
+      run_idle_hooks ();
       ignore (malloc_trim ());
       ignore (trim_file_text ());
       ignore (trim_file_data ())

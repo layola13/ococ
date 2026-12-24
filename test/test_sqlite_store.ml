@@ -399,7 +399,33 @@ let () =
        assert (loaded.Session.title = Some "on disk");
        assert (texts (Session.history loaded) = [ "persisted" ])
    | None -> assert false);
+  (* Idle exit (lite10-static): the child quits after a quiet
+     window and the next operation respawns it with data and
+     pragmas intact; a transaction and [:memory:] never exit. *)
+  let closed_count = Sqlite_store.close_idle_all ~idle_for:0. in
+  assert (closed_count >= 1);
+  (match get_ok (Sqlite_store.get_session store "ses_file") with
+   | Some loaded -> assert (texts (Session.history loaded) = [ "persisted" ])
+   | None -> assert false);
+  let journal =
+    get_ok (Sqlite_store.exec store "PRAGMA journal_mode;")
+  in
+  assert (journal = [ "wal" ]);
+  let in_txn_closed =
+    get_ok
+      (Sqlite_store.transaction store (fun () ->
+           Sqlite_store.close_idle_all ~idle_for:0.))
+  in
+  assert (in_txn_closed = 0);
+  let mem_store = get_ok (Sqlite_store.open_store ":memory:") in
+  ignore (Sqlite_store.close_idle_all ~idle_for:0.);
+  ignore (get_ok (Sqlite_store.exec mem_store "SELECT 1;"));
+  Sqlite_store.close mem_store;
+  (* Explicit close is final: no lazy respawn afterwards. *)
   Sqlite_store.close store;
+  (match Sqlite_store.exec store "SELECT 1;" with
+   | Error _ -> ()
+   | Ok _ -> assert false);
   List.iter
     (fun suffix ->
       try Sys.remove (path ^ suffix) with Sys_error _ -> ())
