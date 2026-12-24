@@ -812,6 +812,43 @@ fn main() -> i64 {
     // side effects, synthetic
     // queued and footer/toast paint
     // stay unwired, disclosed.
+    // Pastewire (TUI107):
+    // hw.pastewire = 1 below -- the
+    // hw layer pastes on ctrl+v
+    // (plain 0x16, kitty
+    // ESC[118;5u / ESC[86;5u; lib
+    // prompt.paste =
+    // tui_keybind.ml:166, global
+    // chain after app.exit and
+    // before step_input with no
+    // autocomplete guard
+    // tui_app.ml:15293-15294,
+    // execution bounded clipboard
+    // read 2s deadline
+    // prompt_attach.ml:385 into
+    // apply_clipboard /
+    // apply_paste_text
+    // tui_app.ml:7425-7479); the
+    // bin has no clipboard source
+    // yet, so clip_text stays empty
+    // and every ctrl+v here is the
+    // prompt-paste-empty no-op: no
+    // literal insert, no ac
+    // complete, no refresh, ac
+    // state unchanged, and no
+    // clipboard read is spawned.
+    // Ac-visible ctrl+v is the same
+    // no-op, palette/open menu open
+    // ctrl+v is modal swallowed,
+    // leader pending ctrl+v is
+    // leader-consume, paste bytes
+    // stay plain literal, line mode
+    // never paints. Clipboard real
+    // read, image chip,
+    // resolve_pasted, oversized
+    // toast and paste folding
+    // thresholds stay unwired,
+    // disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -848,6 +885,7 @@ fn main() -> i64 {
     hw.palette = 1;
     hw.openmenu = 1;
     hw.bg = 1;
+    hw.pastewire = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
@@ -884,6 +922,7 @@ fn main() -> i64 {
     dec.palette = 1;
     dec.openmenu = 1;
     dec.bg = 1;
+    dec.pastewire = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the

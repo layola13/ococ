@@ -8118,3 +8118,337 @@ concatenates in oracle order. Pty
 --script bgwire preset added. Mini
 Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Pastewire wiring landed (TUI107, parent
+aa1c530c256a TUI106 bgwire,
+cumulative 860, WIP not PASS, native
+serial rerun after TUI106, merge
+review via muse): segment pastewire,
+tui_bin + tui_host orchestration only,
+no lib module re-ported, no new
+extern, payload/root untouched. Delta:
+lib binds prompt.paste to ctrl+v
+(tui_keybind.ml:166); the global key
+chain after app.exit and before
+step_input dispatches Paste_clipboard
+with no autocomplete guard
+(tui_app.ml:15293-15294); execution is
+a bounded clipboard read (2s deadline,
+prompt_attach.ml:385) into
+apply_clipboard, where an Image
+becomes a file chip and Text goes
+through apply_paste_text
+(resolve_pasted, oversized toast,
+attachment chip, plain insert,
+tui_app.ml:7425-7479); but SLA ctrl+v
+(plain 0x16 and kitty kind1 mods4 code
+118/86) fell into the ctrl-continue
+route and the bin had no clipboard
+source. ThHw gains a pastewire switch
+plus clip_text, default off/empty so
+every prior entry stays frozen and
+prior oracle lines stay byte-identical;
+the bin entry and the pastewire script
+turn it on (legacy/alt/fnkey/x10/urxvt/
+altctrl/keypad/visual/acmove/
+ctrlshift/undo/graphe/wide/shiftab/
+ctrltab/alttab/unread/tabselect/
+reopen/tabhist/leader/variant/
+modelcycle/scrollkey/homeend/palette/
+openmenu/bg stay 1). Pastewire on,
+ctrl+v (plain 0x16, kitty ESC[118;5u /
+ESC[86;5u, colon event forms
+ESC[118;5:1u press and ESC[118;5:2u
+repeat decode the same, ESC[118;5:3u
+release drops) pastes the script clip
+table, the fixture clip-text, with no
+autocomplete guard (ac-visible ctrl+v
+pastes too, ac state untouched by the
+insert beyond the prior route, esc hide
+then ctrl+v pastes again), labelling
+prompt-paste:<byte len> and inserting
+through the existing Paste edit step:
+selection replaced, cursor after the
+insert, shell mode and mid-cursor
+inserts keep the edit semantics, a
+second ctrl+v inserts again, and no ac
+refresh follows (the bracketed-paste
+insertion path, disclosed below). The
+clip|<text> script injection replaces
+the table (empty clears and is the bin
+shape; a script-only state rule
+disclosed); re-injecting after clearing
+arms ctrl+v again. The bin clipboard
+input stays empty until its clipboard
+face wires, so every bin ctrl+v is the
+prompt-paste-empty no-op: no literal
+insert, no ac complete, no refresh, ac
+state unchanged, and no clipboard read
+is spawned (pasting is script/oracle/
+native covered only, disclosed). No ac
+move, no complete and no refresh on
+paste or empty, and the scroll offset
+is untouched; the visual goal clears
+as for any other key. Palette/open
+menu interaction: an open palette
+modal-swallows ctrl+v
+(command-palette-continue) and an
+open menu modal-swallows it
+(open-menu-continue), and after either
+closes ctrl+v pastes as above; closed
+ctrl+p/ctrl+o/ctrl+b keep palette/
+open menu/background exactly.
+Ctrl+shift ctrl+v (mods 5), ctrl+alt
+ctrl+v (mods 6) and super ctrl+v (the
+decoder folds super into meta, wire 9
+mods 2) keep their existing routes, as
+do alt+v (ESC v and kitty mods 2),
+plain/shift v, left/right arrows and
+ctrl+z/ctrl+r while closed
+(terminal.suspend and session.rename
+unwired, below). Leader arm/pending
+resolves first (ctrl+x arms, leader
+pending ctrl+v while closed is
+leader-consume and an expired leader
+falls through so ctrl+v pastes,
+matching the lib global chain order),
+ctrl+c keeps the interrupt/clear
+route, release events keep
+release-drop, mouse/caps/focus/resize/
+toast routes are unchanged, and a
+drive-phase ctrl+v is drive-consume
+while a submit drive runs.
+Bracketed-paste state is never
+intercepted for ctrl+v (plain ctrl+v
+bytes inside paste stay literal and
+the decoder pastewire paste guard
+keeps kitty ctrl+v plain literal
+inside paste, where the kitty CSI path
+previously extracted it; shift up/down
+and other kitty forms inside paste
+keep the prior extraction, disclosed),
+bracketed paste after ctrl+v inserts
+literally, a split kitty tail waits
+in pending while a lone ESC is a
+plain Escape immediately (the
+following [D bytes then insert
+literally; alt split disclosed), plain
+chunks flush before the extracted key
+so arrival order is kept and a plain
+chunk is routed byte by byte against
+the live pastewire state (ab ctrl+v cd
+inserts ab, pastes, inserts cd;
+ctrl+v ctrl+v in one chunk pastes
+twice), caps/SGR/paste/kitty/legacy/
+fnkey/x10/urxvt/alt/altctrl/keypad/
+shiftab/ctrltab/alttab/unread/
+tabselect/reopen/tabhist/leader/
+variant/modelcycle/scrollkey/homeend/
+palette/openmenu/bg priority outside
+the paste intercept is unchanged, and
+line mode never paints, selects, or
+copies, as before. Not wired,
+disclosed per item: clipboard real
+read spawn in the bin (empty until the
+clipboard face wires wl-paste/xclip/
+xsel/pbpaste and friends with the 2s
+deadline; the injected text is taken
+as given, plain text only, no mime
+negotiation), image clipboard (no
+image mime/base64 file chip),
+resolve_pasted attachment handling
+(no pasted-file/attachment chip, no
+SVG/video detection), oversized paste
+toast (no size toast), paste folding
+thresholds in full (the Paste edit
+step inserts plain; the >=3 lines /
+>150 utf16 fold, adjacent-chip expand
+and [Pasted ~N lines] chip of
+th_paste_apply are not triggered by
+ctrl+v here), ac refresh after paste
+(the bracketed-paste path does not
+refresh; a pasted /query does not open
+autocomplete here), terminal.suspend
+ctrl+z (suspend label route only, no
+SIGTSTP), session.rename ctrl+r
+(ctrl-continue while closed, no
+rename panel), running/bgjobs real
+source in the bin (empty/not-running
+until the jobs face wires session
+status and the background job table;
+bare ids only, no kind/title/status/
+session binding, dedupe or cap, and
+is_running is the injected flag only),
+background_all real side effects,
+synthetic queued message, footer/
+toast paint for the backgrounded
+state, diff.page.up ctrl+b in the
+diff viewer (ctrl+alt+b keeps the
+scrollkey page-up route), recents
+real source in the bin (empty until
+the recents face wires session.list/
+projects/worktrees; bare ids only, no
+kind/title/directory/attention/
+archived/child/dedupe/recency/cap),
+dialog filter input/paint, project ->
+worktrees second-level view and
+new-worktree dialog, dialog
+pageup/pagedown/home/end,
+Open_selected real switching side
+effects, commands real source in the
+bin (empty until the commands face
+wires), palette dialog filter input/
+paint, command real dispatch side
+effects, kphome and kpend keypad
+forms, messages real source in the
+bin, messages_last_user real
+positioning and jump-to-message
+offsets, transcript real total/view/
+offset source and paint sync in the
+bin, diff viewer home/end/first/last,
+which-key ctrl+alt+home/end/pageup/
+pagedown, session.message.next/
+previous and session.message.user.
+next/previous (lib default none),
+mouse wheel/scrollbar offset sync
+with the keyboard offset, models real
+source in the bin, recent_rank
+persistence and ordering,
+model.cycle_favorite and
+model.cycle_favorite_reverse (lib
+default none), model.list dialog,
+provider switching side effects and
+Model_selected sync, dialog/modal
+f2/shift+f2, model variants real
+source in the bin, variant.list
+dialog, variant preference
+persistence, agent.cycle.reverse (lib
+default none), ac reverse move,
+dialog shift-tab reverse step, agent
+color sync and paint agent name,
+agents real source in the bin, dialog/
+modal ctrl+t, 1005 utf8 mouse (byte
+ambiguity with X10, not enabled on
+enter), modifyOtherKeys ESC[27;mods;
+code~, CSI E center, CSI letter forms
+with a non-1 first field, private-
+marker CSI bodies, super+z and
+super+shift+z undo/redo and super+a
+Select_all (the decoder folds super
+into meta, so super+ctrl+v is the
+meta route), legacy 0x1f ctrl+- byte
+on its own, alt split across reads,
+ESC+NUL plain verbatim, kitty
+meta+shift a/e select variants,
+pasted/mentions/files chip snapshot
+restore, drive-phase paste key
+poll-consumed while a submit drive
+runs, full UAX #29 segmentation,
+word-step grapheme classes,
+transcript off-screen stitch +
+sidebar/tab clip, dialog/tab/
+scrollbar/transcript mouse targets
+beyond the toast box, edge
+autoscroll, host clipboard spawn (no
+spawn extern; OSC52 only), editor
+real-exec, system theme generation,
+save_setting write-back, dialog-
+theme-list, theme toggle/ac dispatch,
+oklch full migration and the full
+token set (subset only). Script
+injections disclosed per item: reply|
+raw decoder bytes (the pastewire cases
+feed real plain/kitty/legacy/SS3
+bytes through th_decoder_feed, not
+ev| key injection, except the named
+ev| forms) plus clip|<text> clipboard
+injection and bgjobs|<id,...> jobs
+injection and recents|<id,...>
+recents injection and cmds|<id,...>
+commands injection and
+msgs|<id:role:text,...> messages
+injection and scroll|<total>,<view>,
+<offset>,<sticky> transcript
+injection and models|/model| and
+variants|/variant| and now|<ms>
+leader clock and tabs|/tab|/unread|/
+closed|/hist|/histidx| table/current/
+stack/history injection and agents|/
+agent| and edit|<key>/cursor|<n> and
+resize|<cols>x<rows> and tdirs|/
+tfile|/tclear/tdisc and cfg|/tui|/
+envc|/mux|/speed|/accel|/show|/
+dismiss/activate/tick and tp|
+transport settle as bgwire.
+Caps/theme/paint/settle/mouse/
+selection/scroll/toast/manual/
+multiclick/themedisc/builtin/v2/wide/
+graphe/edit/undo/legacy/alt/ctrlshift/
+acmove/visual/fnkey/x10/urxvt/altctrl/
+keypad/shiftab/ctrltab/alttab/unread/
+tabselect/reopen/tabhist/leader/
+variant/modelcycle/scrollkey/homeend/
+palette/openmenu/bg semantics
+unchanged: caps scheme recorded only,
+theme cli.json semantics, focus-in/
+resize invalidate, sync/truecolor
+disclosure, mouse status facts, enter
+1003h + 1015h, selwire OSC52 copy,
+scrollwire speed/acceleration,
+toastwire queue/overlay, manualwire
+right/Ctrl+C copy + selection-key
+clear, multiclickwire word/line
+selection, themediscwire custom
+discovery, builtinwire 32 builtin v1
+themes, v2wire opencode-classic +
+custom v2 paint subset, widewire
+display-width cells, graphewire
+grapheme paint/selection/multiclick/
+toast, editwire grapheme edit step/
+delete, undowire ctrl+-/ctrl+. undo/
+redo + ctrl+d Delete, legacywire
+legacy CSI/SS3 key decode, altwire
+alt/meta ESC-prefix decode,
+ctrlshiftwire ctrl+shift select/
+delete-line + ctrl letter lowercasing,
+acmovewire ctrl+p/n autocomplete
+move, visualwire visual-row home/end
++ shift+up/down select, fnkeywire
+F13-F20/linux/SS3 key decode, x10wire
+legacy X10 mouse decode, urxvt 1015
+mouse decode, altctrlwire ESC+ctrl/
+CR/LF/TAB/BS decode, keypadwire SS3
+keypad operator/enter decode,
+shiftabwire shift-tab agent.cycle,
+ctrltabwire ctrl+tab session tab
+cycle, alttabwire alt+down/up session
+tab cycle, unreadwire alt+shift+down/
+up unread tab cycle, tabselectwire
+ctrl+digit session tab select,
+reopenwire ctrl+shift+t session tab
+reopen, tabhistwire ctrl+i session
+tab history forward, leaderwire
+ctrl+x leader pending layer,
+variantwire ctrl+t variant.cycle,
+modelcyclewire f2/shift+f2 model.
+cycle_recent/reverse, scrollkeywire
+session transcript scroll keys,
+homeendwire session first/last/last-
+user keys, palettewire ctrl+p command
+palette, openmenuwire ctrl+o open
+menu, bgwire ctrl+b session.
+background. Validation is native
+only: oracle double-run (byte mirror)
++ dump-sa + build-asm (SA_NO_INLINE=1,
+--fn-size-error 5000) + as/ld
+segmented run 0 diff; run-file
+disabled. The whole-harness native
+run exhausts the static 256 MiB heap
+arena, so the runner executes the
+prior segments plus pastewire/
+pastewire2 (two 64-case TH_SEGMENT
+sub-segments, palettewire precedent)
+and concatenates in oracle order. Pty
+--script pastewire preset added. Mini
+Kit untouched; AJ2 not executed;
+nothing added to 25027.
