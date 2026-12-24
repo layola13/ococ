@@ -763,3 +763,19 @@ unscripted real network, service spawn unmodeled
 (POSTPARSE). Heap SA_HEAP_BYTES=2000000000 split
 two processes; single-process ~case1364 segfault
 disclosed, no default-basis PASS claim.
+
+AE12-S49 attachment mime-table residual
+deterministic subset (8 cases): pic.JPG/pic.jpeg
+image/jpeg, pic.gif image/gif, pic.webp image/webp,
+clip.mp4 video/mp4, song.mp3 audio/mpeg, data.csv
+text/csv, archive.tar.gz application/octet-stream
+code0. No SLA source gap: oracle matches current
+cl_attach_mime exactly; coverage-only. Blk special
+(mknod EPERM), exact-boundary 10485760 success,
+non-root unreadable, fifo/sock real read, worktree
+real git, local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn unmodeled
+(POSTPARSE). Heap SA_HEAP_BYTES=2000000000 split
+two processes; single-process ~case1364 segfault
+disclosed, no default-basis PASS claim.

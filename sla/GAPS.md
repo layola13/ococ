@@ -8167,3 +8167,28 @@ process segfaults case ~1364 (arena offset crosses
 2^31, 2100000000 same point), oracle 1-line
 discovery-probe clog ordering flake known; no
 default-basis PASS claim.
+
+AE12-S49 attachment mime-table residual
+deterministic subset (8 new cases, 1430 total):
+pic.JPG/pic.jpeg image/jpeg, pic.gif image/gif,
+pic.webp image/webp, clip.mp4 video/mp4, song.mp3
+audio/mpeg, data.csv text/csv (binary content),
+archive.tar.gz application/octet-stream, all code0
+data: URI payloads. No SLA source gap found: oracle
+mime table matches current cl_attach_mime/
+cl_prepare_files exactly; coverage-only section
+(oracle+harness+GAPS), not a source fix. Disclosed:
+blk special (mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock real
+read/connect, worktree real git success, local
+attachment success turn, signal interrupt, poll real
+timing/backoff, http real-socket health,
+unscripted real-network payloads, auth
+headers/password env on the wire, service spawn
+(POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000 split
+two processes (S42b ratified caliber); single
+process segfaults case ~1364 (arena offset crosses
+2^31, 2100000000 same point), oracle 1-line
+discovery-probe clog ordering flake known; no
+default-basis PASS claim.
