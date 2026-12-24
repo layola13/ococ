@@ -3034,4 +3034,99 @@ let () =
   check "D26-transport-unreachable idle succeeded"
     (idle_outcome session = ("succeeded", None));
 
+  (* ===== D27 retry-after floor vs unreachable arm =====
+     Face: retryAfterMs on a true unreachable failure and
+     the unreachable type gate, test-only, no product
+     change. retry_policy_decision checks cert, then the
+     retryable unreachable arm (network-class type AND
+     code in unreachable_codes), then general; the
+     unreachable arm computes unreachable_delay_ms only,
+     never the retry-after floor. D13/D16 pin the floor
+     on the general arm, D23 floor not raised on
+     timeout/provider/network without a code, D14/D26
+     unreachable codes on network-class types. Unpinned:
+     (D27-floor-ignored) network ENOTFOUND
+     retryAfterMs=60000 twice, success: unreachable gaps
+     jittered [2000;4000], never 60000, 3 calls,
+     Succeeded. Falsifier: floor applied in the
+     unreachable arm gives [60000;60000].
+     (D27-code-needs-type) rate-limit ENOTFOUND
+     retryAfterMs=60000, success: code alone does not
+     enter the unreachable arm, general floor raises the
+     gap to exactly 60000, 2 calls, Succeeded. Same
+     code+floor as above, opposite outcome by type.
+     (D27-timeout-code) timeout ENOTFOUND x4: general
+     arm, timeouts counter caps the fourth failure,
+     4 calls, sleeps jittered [2000;4000;8000], Failed
+     timeout, idle failed. Falsifier: unreachable
+     routing retries the fourth on its schedule. *)
+  let coded_error_d27 type_ retry_after_ms =
+    Session_runner.provider_error ~retryable:true
+      ~code:"ENOTFOUND"
+      {
+        Message.type_ = type_;
+        message = "getaddrinfo failed";
+        status = None;
+        retryAfterMs = retry_after_ms;
+      }
+  in
+  let floor_unreachable_d27 =
+    coded_error_d27 "network" (Some 60_000)
+  in
+  let session, runner, requests, sleeps =
+    d15_leg [ floor_unreachable_d27; floor_unreachable_d27 ]
+  in
+  check "D27-floor-ignored outcome"
+    (prompt runner session "d27-floor-ignored"
+     = Session_runner.Succeeded);
+  check "D27-floor-ignored three calls"
+    (List.length !requests = 3);
+  check "D27-floor-ignored gaps not raised"
+    (match List.rev !sleeps with
+     | [ s1; s2 ] -> in_jitter 2000 s1 && in_jitter 4000 s2
+     | _ -> false);
+  check "D27-floor-ignored idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d15_leg [ coded_error_d27 "rate-limit" (Some 60_000) ]
+  in
+  check "D27-code-needs-type outcome"
+    (prompt runner session "d27-code-needs-type"
+     = Session_runner.Succeeded);
+  check "D27-code-needs-type two calls"
+    (List.length !requests = 2);
+  check "D27-code-needs-type general floor"
+    (!sleeps = [ 60_000 ]);
+  check "D27-code-needs-type idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let timeout_code_d27 = coded_error_d27 "timeout" None in
+  let session, runner, requests, sleeps =
+    d15_leg
+      [
+        timeout_code_d27;
+        timeout_code_d27;
+        timeout_code_d27;
+        timeout_code_d27;
+      ]
+  in
+  (match prompt runner session "d27-timeout-code" with
+   | Session_runner.Failed error ->
+       check "D27-timeout-code type"
+         (error.Message.type_ = "timeout")
+   | _ -> failwith "test_serve_slice_a: d27-timeout-code outcome");
+  check "D27-timeout-code four calls"
+    (List.length !requests = 4);
+  check "D27-timeout-code general schedule"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 8000 s3
+     | _ -> false);
+  check "D27-timeout-code no assistant"
+    (assistants session = []);
+  check "D27-timeout-code idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "timeout"
+     | _ -> false);
+
   print_endline "test_serve_slice_a ok"
