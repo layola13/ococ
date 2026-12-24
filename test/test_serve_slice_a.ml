@@ -4491,4 +4491,63 @@ let () =
   check "D42 empty promotable no-reach"
     (promotable_ids_d42 (Session.id empty_session) false = []);
 
+  (* D43 (muse 90326): Session_runner string codecs remainder.
+     delivery words are exact lowercase, parsing is strict (no
+     case-fold, trim, or prefix acceptance, and reach words
+     control/input are not deliveries); Declined aliases to
+     interrupted and No_work is hyphenated no-work. *)
+  check "D43 delivery steer word"
+    (Session_runner.delivery_to_string Session_runner.Steer
+     = "steer");
+  check "D43 delivery queue word"
+    (Session_runner.delivery_to_string Session_runner.Queue
+     = "queue");
+  check "D43 delivery parse steer"
+    (Session_runner.delivery_of_string "steer"
+     = Some Session_runner.Steer);
+  check "D43 delivery parse queue"
+    (Session_runner.delivery_of_string "queue"
+     = Some Session_runner.Queue);
+  check "D43 delivery roundtrip steer"
+    (Session_runner.delivery_of_string
+       (Session_runner.delivery_to_string Session_runner.Steer)
+     = Some Session_runner.Steer);
+  check "D43 delivery roundtrip queue"
+    (Session_runner.delivery_of_string
+       (Session_runner.delivery_to_string Session_runner.Queue)
+     = Some Session_runner.Queue);
+  List.iter
+    (fun bad ->
+      check ("D43 delivery strict reject [" ^ bad ^ "]")
+        (Session_runner.delivery_of_string bad = None))
+    [ "Steer"; "QUEUE"; ""; " steer"; "queue "; "steerx";
+      "control"; "input" ];
+  check "D43 outcome succeeded"
+    (Session_runner.outcome_to_string Session_runner.Succeeded
+     = "succeeded");
+  check "D43 outcome failed"
+    (Session_runner.outcome_to_string
+       (Session_runner.Failed (Message.error_of_message "d43"))
+     = "failed");
+  check "D43 outcome interrupted"
+    (Session_runner.outcome_to_string Session_runner.Interrupted
+     = "interrupted");
+  check "D43 outcome declined aliases interrupted"
+    (Session_runner.outcome_to_string Session_runner.Declined
+     = "interrupted");
+  check "D43 outcome busy"
+    (Session_runner.outcome_to_string Session_runner.Busy = "busy");
+  check "D43 outcome no-work hyphen"
+    (Session_runner.outcome_to_string Session_runner.No_work
+     = "no-work");
+  check "D43 reach steer"
+    (Session_runner.reach_to_string Session_runner.Steer_reach
+     = "steer");
+  check "D43 reach control"
+    (Session_runner.reach_to_string Session_runner.Control_reach
+     = "control");
+  check "D43 reach input"
+    (Session_runner.reach_to_string Session_runner.Input_reach
+     = "input");
+
   print_endline "test_serve_slice_a ok"
