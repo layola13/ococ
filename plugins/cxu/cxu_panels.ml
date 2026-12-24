@@ -941,36 +941,78 @@ let git_panel () =
               |> ignore;
               loop ()
           | 3 -> (
+              (* web: local+remote list, current marked,
+                 checkout/delete only where allowed *)
+              let dir = Cxu_git_common.cwd () in
+              let branches =
+                match Cxu_git_common.read_branches dir with
+                | Ok (_, branches) -> branches
+                | Error _ -> []
+              in
               match
                 dialog_select ~title:"Branches"
-                  [
-                    opt "List / checkout…";
-                    opt "Create branch…";
-                    opt "Delete branch…";
-                    opt "Back";
-                  ]
+                  ~placeholder:"Search branches"
+                  (List.map
+                     (fun (b : Cxu_git_common.branch) ->
+                       opt
+                         ~category:
+                           (if b.remote then "Remote" else "Local")
+                         ~description:
+                           (Printf.sprintf "%s%s%s" b.short_sha
+                              (if b.current then " · current"
+                               else "")
+                              (if b.upstream <> "" then
+                                 " → " ^ b.upstream
+                               else ""))
+                         ((if b.current then "● " else "  ")
+                         ^ b.name))
+                     branches
+                  @ [ opt ~category:"Actions" "＋ Create branch…";
+                      opt ~category:"Actions" "Back" ])
               with
-              | Some 0 -> (
-                  match
-                    prompt_required ~title:"Checkout branch"
-                      ~description:
-                        (String.concat "\n"
-                           (match
-                              Cxu_git_common.exec
-                                "cxu-git-branches" ""
-                            with
-                            | Ok lines -> lines
-                            | Error m -> [ m ]))
-                      ()
-                  with
-                  | None -> loop ()
-                  | Some branch ->
+              | Some i when i < List.length branches -> (
+                  let b = List.nth branches i in
+                  let menu =
+                    (if b.current || b.remote then []
+                     else [ opt "Checkout" ])
+                    @ (if b.current || b.remote then []
+                       else [ opt "Delete"; opt "Force delete" ])
+                    @ [ opt "Back" ]
+                  in
+                  match dialog_select ~title:b.name menu with
+                  | Some 0 when not (b.current || b.remote) ->
                       show_result "Checkout"
                         (Cxu_git_common.exec "cxu-git-checkout"
-                           branch)
+                           b.name)
                       |> ignore;
-                      loop ())
-              | Some 1 -> (
+                      loop ()
+                  | Some action
+                    when (not (b.current || b.remote))
+                         && action < 3 ->
+                      let force = action = 2 in
+                      if
+                        dialog_confirm ~title:"Delete branch"
+                          ~message:
+                            (Printf.sprintf "Delete %s%s?" b.name
+                               (if force then " (force)" else ""))
+                          ()
+                      then
+                        show_result "Branch"
+                          (match
+                             Cxu_git_common.mutate dir
+                               [ "branch";
+                                 (if force then "-D" else "-d");
+                                 b.name ]
+                           with
+                           | Ok result ->
+                               Ok
+                                 (Cxu_git_common.status_result
+                                    result)
+                           | Error _ as error -> error)
+                        |> ignore;
+                      loop ()
+                  | _ -> loop ())
+              | Some i when i = List.length branches -> (
                   match
                     prompt_required ~title:"New branch name" ()
                   with
@@ -980,22 +1022,6 @@ let git_panel () =
                         (Cxu_git_common.exec
                            "cxu-git-branch-create" branch)
                       |> ignore;
-                      loop ())
-              | Some 2 -> (
-                  match
-                    prompt_required ~title:"Delete branch" ()
-                  with
-                  | None -> loop ()
-                  | Some branch ->
-                      if
-                        dialog_confirm ~title:"Delete branch"
-                          ~message:("Delete " ^ branch ^ "?") ()
-                      then
-                        show_result "Branch"
-                          (Cxu_git_common.exec
-                             "cxu-git-branch-delete"
-                             (branch ^ " confirm"))
-                        |> ignore;
                       loop ())
               | _ -> loop ())
           | 4 -> (
@@ -1134,11 +1160,24 @@ let git_panel () =
                 (Cxu_git_common.exec "cxu-git-pull" "")
               |> ignore;
               loop ()
-          | 8 ->
-              show_result "Push"
-                (Cxu_git_common.exec "cxu-git-push" "")
-              |> ignore;
-              loop ()
+          | 8 -> (
+              match
+                dialog_select ~title:"Push"
+                  [ opt "Push";
+                    opt "Push and set upstream (-u origin HEAD)";
+                    opt "Back" ]
+              with
+              | Some 0 ->
+                  show_result "Push"
+                    (Cxu_git_common.exec "cxu-git-push" "")
+                  |> ignore;
+                  loop ()
+              | Some 1 ->
+                  show_result "Push"
+                    (Cxu_git_common.exec "cxu-git-push" "-u")
+                  |> ignore;
+                  loop ()
+              | _ -> loop ())
           | _ -> Ok [])
   in
   loop ()

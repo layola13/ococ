@@ -736,25 +736,13 @@ let words input =
 let help_lines =
   [
     "cxu-git — Git panel (Changes / History / Branches / Stash)";
-    "/cxu-git                  open panel (Changes)";
-    "/cxu-git          staged + changes, branch chip";
-    "/cxu-git [limit]  commits (default 80)";
-    "/cxu-git         local + remote branches";
-    "/cxu-git            stash entries";
-    "/cxu-git [path] [--staged]";
-    "/cxu-git    diff <upstream>...HEAD";
-    "/cxu-git <sha>       commit diff";
-    "/cxu-git <path...>  /cxu-git <path...>";
-    "/cxu-git        /cxu-git";
-    "/cxu-git <path> confirm";
-    "/cxu-git <message> [--amend]";
-    "/cxu-git            /cxu-git  /cxu-git [-u]";
-    "/cxu-git <branch>";
-    "/cxu-git <name>";
-    "/cxu-git <name> [--force] confirm";
-    "/cxu-git [-u] [message]";
-    "/cxu-git [index]  /cxu-git [index]";
-    "/cxu-git [index] confirm";
+    "/cxu-git opens the panel; everything is done inside it:";
+    "  Staged / Changes sections: diff, stage, unstage, discard";
+    "  Commit (incl. amend), stage/unstage all";
+    "  Branches: checkout, create, delete (force)";
+    "  History (80): select a commit to view its diff";
+    "  Stash: push (incl. untracked), apply/pop/drop per entry";
+    "  Fetch, pull (ff-only), push (incl. -u origin HEAD)";
   ]
 
 let command_names =
