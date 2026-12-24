@@ -950,6 +950,8 @@ let setups : (string * setup) list = [
   ("ab7-upgrade-eqempty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-overlong-max", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-overlong-17", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-fork-y", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-continue-n", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4673,5 +4675,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-upgrade-overlong-17", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "curl"; "12345678901234567.0.0"]))
+  );
+  ("ab7-mini-fork-y", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--fork=y"]))
+  );
+  ("ab7-mini-continue-n", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--continue=n"]))
   );
 ]

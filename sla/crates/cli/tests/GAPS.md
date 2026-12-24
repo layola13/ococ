@@ -292,3 +292,4 @@
   cl_completions_help_for (2392), cl_cmd_root (2189); all under
   the 5000 error limit.
   S167 upgrade overlong-component dispatch segment coverage (zero production increment on mainline).
+  S168 mini bool y/n dispatch segment coverage (zero production increment on mainline).
