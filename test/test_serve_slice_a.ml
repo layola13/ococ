@@ -8033,4 +8033,81 @@ let () =
    check "D75 mkdir_p no-ops" (Sys.file_exists f && not (Sys.is_directory f)));
 
 
+  (* D76 (muse 91547, D75 PASS merged): Error_summary -- two-level
+     name/message/string-code/errno chain, empty message omitted
+     and no-stack json were pinned before this face
+     (test_ut_core14). Pins the remainder: tag wins over name,
+     unknown fallback, empty tag/name kept verbatim, whitespace
+     message kept, numeric code and zero errno, json field
+     order type/message/code/errno, None input, and the
+     eight-entry cause cap. *)
+  check "D76 tag wins over name, unknown fallback"
+    (match
+       Error_summary.from
+         (Some
+            (Error_summary.make ~tag:"Tagged" ~name:"Named" ~message:"m"
+               ~cause:(Error_summary.make ~message:"inner" ()) ()))
+     with
+     | [ a; b ] ->
+         a.Error_summary.type_ = "Tagged" && b.type_ = "unknown"
+         && b.message = Some "inner"
+     | _ -> false);
+  check "D76 empty tag and name kept verbatim"
+    (match
+       Error_summary.from
+         (Some
+            (Error_summary.make ~tag:"" ~name:"Named"
+               ~cause:(Error_summary.make ~name:"" ()) ()))
+     with
+     | [ a; b ] -> a.Error_summary.type_ = "" && b.type_ = ""
+     | _ -> false);
+  check "D76 whitespace message kept, numeric code, zero errno"
+    (match
+       Error_summary.from
+         (Some
+            (Error_summary.make ~name:"E" ~message:" "
+               ~code:(`Number 42.) ~errno:0. ()))
+     with
+     | [ a ] ->
+         a.Error_summary.message = Some " "
+         && a.code = Some (`Number 42.) && a.errno = Some 0.
+     | _ -> false);
+  check "D76 json field order"
+    (Error_summary.to_json
+       (Some
+          (Error_summary.make ~name:"E" ~message:"m"
+             ~code:(`Number 7.) ~errno:(-1.) ()))
+     = Message.Array
+         [
+           Message.Object
+             [
+               ("type", Message.String "E");
+               ("message", Message.String "m");
+               ("code", Message.Float 7.);
+               ("errno", Message.Float (-1.));
+             ];
+         ]);
+  check "D76 none input"
+    (Error_summary.from None = []
+     && Error_summary.to_json None = Message.Array []);
+  check "D76 eight entry cap"
+    (let rec chain n =
+       if n = 0 then Error_summary.make ~name:"leaf" ()
+       else
+         Error_summary.make
+           ~name:("n" ^ string_of_int n)
+           ~cause:(chain (n - 1)) ()
+     in
+     let entries = Error_summary.from (Some (chain 12)) in
+     List.length entries = 8
+     && (List.hd entries).Error_summary.type_ = "n12"
+     && (List.nth entries 7).type_ = "n5");
+  check "D76 is_error does not filter"
+    (match
+       Error_summary.from
+         (Some (Error_summary.make ~name:"E" ~is_error:false ()))
+     with
+     | [ a ] -> a.Error_summary.type_ = "E"
+     | _ -> false);
+
   print_endline "test_serve_slice_a ok"
