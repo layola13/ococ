@@ -70,6 +70,27 @@ let diff_source_label mode =
   | Some (_, label, _) -> label
   | None -> mode
 
+(* diff-viewer.tsx DiffViewer: the initial mode is the route's
+   explicit mode, else the remembered memory.source, else the
+   config diffs.source, else "branch"; a pick outside the
+   offered sources (turn without a session, or an unknown
+   value) falls back to "branch" rather than to the next
+   preference. *)
+let diff_initial_source ?explicit ?memory ?config ~has_session () =
+  let initial =
+    match explicit with
+    | Some _ as value -> value
+    | None -> (
+        match memory with Some _ as value -> value | None -> config)
+  in
+  let sources =
+    if has_session then [ "branch"; "committed"; "working"; "turn" ]
+    else [ "branch"; "committed"; "working" ]
+  in
+  match initial with
+  | Some mode when List.mem mode sources -> mode
+  | _ -> "branch"
+
 let starts_with s prefix =
   let n = String.length prefix in
   String.length s >= n && String.sub s 0 n = prefix

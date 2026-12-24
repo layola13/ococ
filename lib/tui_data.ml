@@ -2175,13 +2175,44 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
     Tui_util.timing_log label started;
     result
   in
+  (* diff-viewer.tsx initialMode: config diffs.source seeds the
+     first source (turn only with a session); the remembered
+     switch lives in the running state and survives refresh
+     (tui_wiring.refresh_data), so no memory pick here. *)
+  let diff_source =
+    Tui_feature.diff_initial_source
+      ?config:
+        (match Tui_effects.get_path config [ "diffs"; "source" ] with
+         | Some (Json.String value) -> Some value
+         | _ -> None)
+      ~has_session:(env.current_session_id <> None)
+      ()
+  in
   let diff_files, diff_source_detail =
     if light then ([], None)
+    else if diff_source = "turn" then
+      timed "screens.diff_files" (fun () ->
+          match env.current_session_id with
+          | Some id -> (
+              match Session_store.get env.store id with
+              | Some session ->
+                  turn_diff_files ~history:(Session.history session)
+                    ~active:
+                      (match env.deep with
+                       | Some deep -> Session_deep.is_active deep id
+                       | None -> false)
+                    ~snapshot:
+                      (Option.bind env.deep Session_deep.snapshot_of)
+                    ()
+              | None -> ([], Some "Diff unavailable"))
+          | None -> ([], Some "Diff unavailable"))
     else
       timed "screens.diff_files" (fun () ->
-          git_cached ("diff_files:" ^ env.directory) (fun () ->
+          git_cached
+            ("diff_files:" ^ diff_source ^ ":" ^ env.directory)
+            (fun () ->
               diff_files_of_source ~directory:env.directory
-                ~mode:"branch" ()))
+                ~mode:diff_source ()))
   in
   let diff_lines =
     if light then []
@@ -2307,7 +2338,7 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
     stats_lines;
     terminal_lines;
     diff_files;
-    diff_source = "branch";
+    diff_source;
     diff_source_detail;
     diff_loading = light;
     plugin_entries =
