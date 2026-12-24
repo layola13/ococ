@@ -2276,6 +2276,102 @@ let stats_metric_chart_lines ~title ~format_value entries =
              (100.0 *. value /. total))
          rows
 
+(* Requests+cost bars, the reference ReqCostBars dual-axis
+   semantics in text: the '#' bar is the request count
+   scaled to the largest count, the 'o' marker is the cost
+   scaled independently to the largest cost (the web chart
+   overlays a cost line+dots on count bars with a money
+   axis on the right), so a row can be short on requests
+   yet carry the cost marker at the far right. [entries]
+   is (name, count, cost), cost clamped non-negative by
+   the caller; rows sort by count descending (name
+   ascending on ties) and fold past [stats_chart_max_rows]
+   into "(other)" summing both metrics. Returns [] when
+   the cost total is not positive, so logs without cost
+   fields keep the previous output unchanged. *)
+let stats_req_cost_chart_lines ~title entries =
+  let total_cost =
+    List.fold_left (fun acc (_, _, cost) -> acc +. cost) 0.0 entries
+  in
+  if total_cost <= 0.0 then []
+  else
+    let sorted =
+      List.sort
+        (fun (a_name, a_count, _) (b_name, b_count, _) ->
+          if a_count <> b_count then compare b_count a_count
+          else String.compare a_name b_name)
+        entries
+    in
+    let rows =
+      if List.length sorted <= stats_chart_max_rows then sorted
+      else
+        let rec take n = function
+          | [] -> ([], [])
+          | x :: rest ->
+              if n <= 0 then ([], x :: rest)
+              else
+                let head, tail = take (n - 1) rest in
+                (x :: head, tail)
+        in
+        let head, tail = take stats_chart_max_rows sorted in
+        let other =
+          List.fold_left
+            (fun (_, count, cost) (_, count', cost') ->
+              ("(other)", count + count', cost +. cost'))
+            ("(other)", 0, 0.0) tail
+        in
+        head @ [ other ]
+    in
+    let max_count =
+      List.fold_left (fun m (_, count, _) -> max m count) 0 rows
+    in
+    let max_cost =
+      List.fold_left (fun m (_, _, cost) -> max m cost) 0.0 rows
+    in
+    let name_width =
+      List.fold_left
+        (fun m (name, _, _) -> max m (String.length name))
+        0 rows
+    in
+    let field count cost =
+      let cells =
+        if count <= 0 || max_count <= 0 then 0
+        else
+          max 1
+            (int_of_float
+               (Float.round
+                  (float_of_int stats_chart_width
+                   *. float_of_int count
+                   /. float_of_int max_count)))
+      in
+      let marker =
+        if max_cost <= 0.0 then 0
+        else
+          int_of_float
+            (Float.round
+               (float_of_int (stats_chart_width - 1) *. cost
+                /. max_cost))
+      in
+      String.init stats_chart_width (fun i ->
+          if i = marker then 'o'
+          else if i < cells then '#'
+          else ' ')
+    in
+    title
+    :: List.mapi
+         (fun rank (name, count, cost) ->
+           Printf.sprintf "  #%d %-*s |%s| %s %s" (rank + 1)
+             name_width name (field count cost)
+             (stats_format_count (float_of_int count))
+             (stats_format_money cost))
+         rows
+    @ [
+        Printf.sprintf "  axis: requests 0..%s, cost %s..%s"
+          (stats_format_count (float_of_int max_count))
+          (stats_format_money 0.0)
+          (stats_format_money max_cost);
+      ]
+
 (* Grouped token bars, the reference TokenGroupedBars
    semantics in text: per dimension value, input/output/
    cached as separate bars all scaled to the largest
@@ -2681,6 +2777,32 @@ let stats_chart_lines entries =
                ~format_value:stats_format_money
                (aggregate_metric model_key cost_of)
          in
+         let aggregate_req_cost key_of =
+           let table = Hashtbl.create 16 in
+           List.iter
+             (fun json ->
+               let key = key_of json in
+               let count, cost =
+                 Option.value (Hashtbl.find_opt table key)
+                   ~default:(0, 0.0)
+               in
+               Hashtbl.replace table key
+                 (count + 1, cost +. cost_of json))
+             entries;
+           Hashtbl.fold
+             (fun name (count, cost) acc -> (name, count, cost) :: acc)
+             table []
+         in
+         let req_cost_lines =
+           stats_req_cost_chart_lines
+             ~title:
+               "requests+cost by provider/group (# requests, o \
+                cost):"
+             (aggregate_req_cost group_key)
+           @ stats_req_cost_chart_lines
+               ~title:"requests+cost by model (# requests, o cost):"
+               (aggregate_req_cost model_key)
+         in
          (if token_lines = [] then []
           else
             token_lines
@@ -2689,13 +2811,13 @@ let stats_chart_lines entries =
                   get_int "inputTokens" json <> None
                   || get_int "outputTokens" json <> None)
                 "token usage")
-         @
-         if cost_lines = [] then []
-         else
-           cost_lines
-           @ missing_note
-               (fun json -> get_float "costUsd" json <> None)
-               "cost")
+         @ (if cost_lines = [] then []
+            else
+              cost_lines
+              @ missing_note
+                  (fun json -> get_float "costUsd" json <> None)
+                  "cost")
+         @ req_cost_lines)
       @ stats_trend_chart_lines ~total samples
       @ (let metric_samples present value_of =
            let samples, missing =

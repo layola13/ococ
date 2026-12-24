@@ -178,6 +178,35 @@ let () =
          "  #1 a/g1 |" ^ String.make 30 '#' ^ "| 750 (75.0%)";
          "  #2 b/g2 |" ^ String.make 10 '#' ^ String.make 20 ' '
          ^ "| 250 (25.0%)" ]);
+  (* requests+cost dual axis: count bar and cost marker
+     scale to their own maxima, axis ranges labelled *)
+  check "reqcost zero cost omitted"
+    (Cxu_common.stats_req_cost_chart_lines ~title:"t:"
+       [ ("a/g1", 10, 0.0) ]
+     = []);
+  let lines =
+    Cxu_common.stats_req_cost_chart_lines ~title:"t:"
+      [ ("b/g2", 5, 0.75); ("a/g1", 10, 0.25) ]
+  in
+  check "reqcost sorted, dual scaling + axis"
+    (lines
+     = [ "t:";
+         "  #1 a/g1 |" ^ String.make 10 '#' ^ "o"
+         ^ String.make 19 '#' ^ "| 10 $0.2500";
+         "  #2 b/g2 |" ^ String.make 15 '#' ^ String.make 14 ' '
+         ^ "o| 5 $0.7500";
+         "  axis: requests 0..10, cost $0.0000..$0.7500" ]);
+  let many =
+    List.init 20 (fun i ->
+        (Printf.sprintf "n%02d" i, 20 - i, 1.0))
+  in
+  let lines =
+    Cxu_common.stats_req_cost_chart_lines ~title:"t:" many
+  in
+  check "reqcost capped at 15 + other sums both"
+    (List.length lines = 1 + 16 + 1
+     && contains (List.nth lines 16) "(other)"
+     && contains (List.nth lines 16) "| 15 $5.00");
   (* grouped token bars: in/out/cached scaled to the
      largest single series value, total/share input+output *)
   check "grouped zero omitted"
@@ -373,6 +402,12 @@ let () =
      && contains text "| $0.7500 (75.0%)"
      && contains text "cost by model (USD):"
      && contains text "| $0.2500 (25.0%)");
+  check "charts requests+cost by group + model"
+    (contains text
+       "requests+cost by provider/group (# requests, o cost):"
+     && contains text "requests+cost by model (# requests, o cost):"
+     && contains text
+          "axis: requests 0..2, cost $0.0000..$0.7500");
   check "charts metric trend omitted without timestamps"
     (not (contains text "tokens over time")
      && not (contains text "cost over time"));
@@ -384,7 +419,8 @@ let () =
   in
   check "charts no usage fields: metric charts omitted"
     (not (contains text "tokens by")
-     && not (contains text "cost by"));
+     && not (contains text "cost by")
+     && not (contains text "requests+cost"));
   print_endline "probe ok"
 |};
   let stage = Filename.concat home "stage" in
@@ -478,5 +514,8 @@ let () =
      && contains out "tokens over time (in+out) (hour buckets):"
      && contains out "| 1.0K"
      && contains out "cost over time (USD) (hour buckets):"
-     && contains out "| $1.00");
+     && contains out "| $1.00"
+     && contains out "requests+cost by model (# requests, o cost):"
+     && contains out
+          "axis: requests 0..1, cost $0.0000..$0.7500");
   print_endline "test_cxustatschart ok"
