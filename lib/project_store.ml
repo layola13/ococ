@@ -12,7 +12,17 @@
    the duck path, and a duck write inside a sqlite transaction
    (v1_migration) is not rolled back with it -- cross-backend
    non-atomic, same known gap as the event_sequence seq
-   (docs/DUCK-DB.md). *)
+   (docs/DUCK-DB.md).  Phase 113: every duck call below goes
+   through the classified twins (phase 99), never the plain
+   swallowing forms -- a corrupt project segment must not
+   read as "no such project" (ensure/upsert would blind-
+   insert a duplicate id), and [remove] preflights every
+   table its cascade touches (session_v2/project/permission/
+   project_directory/worktree/env_secret) so a corrupt
+   child segment refuses the whole cascade instead of
+   deleting the project and orphaning the children.  Read
+   shapes are kept, failures log to stderr; write shapes
+   keep their result form with the verbatim message. *)
 
 type row = Duck_db.project_row
 
@@ -31,13 +41,13 @@ let ensure_result (db : Sqlite_store.t) ~id ~worktree =
           Error "project duck backend broken"
         else
           match
-            Duck_db.project_ensure state.duck ~id ~worktree
-              ~now_ms:(now_ms ())
+            Duck_db.project_ensure_classified state.duck ~id
+              ~worktree ~now_ms:(now_ms ())
           with
           | Ok () ->
               Duck_backend.persist "project" state;
               Ok ()
-          | Error msg -> Error msg)
+          | Error e -> Error e.Duck_db.message)
   else
     let now = Int64.to_string (now_ms ()) in
     Sqlite_store.exec db
@@ -60,7 +70,7 @@ let ensure_global (db : Sqlite_store.t) ~id ~worktree ~now =
           Error (Sqlite_store.Sqlite_error "project duck backend broken")
         else
           match
-            Duck_db.project_insert_ignore state.duck
+            Duck_db.project_insert_ignore_classified state.duck
               { Duck_db.pr_id = id; pr_worktree = worktree;
                 pr_vcs = None; pr_name = None; pr_icon_url = None;
                 pr_icon_url_override = None; pr_icon_color = None;
@@ -72,7 +82,8 @@ let ensure_global (db : Sqlite_store.t) ~id ~worktree ~now =
           | Ok () ->
               Duck_backend.persist "project" state;
               Ok ()
-          | Error msg -> Error (Sqlite_store.Sqlite_error msg))
+          | Error e ->
+              Error (Sqlite_store.Sqlite_error e.Duck_db.message))
   else
     Sqlite_store.exec db
       (Printf.sprintf
@@ -98,7 +109,7 @@ let ensure_owner (db : Sqlite_store.t) ~id ~worktree ~vcs ~time_active =
             Option.value (Int64.of_string_opt time_active) ~default:0L
           in
           match
-            Duck_db.project_insert_ignore state.duck
+            Duck_db.project_insert_ignore_classified state.duck
               { Duck_db.pr_id = id; pr_worktree = worktree;
                 pr_vcs = vcs; pr_name = None; pr_icon_url = None;
                 pr_icon_url_override = None; pr_icon_color = None;
@@ -110,7 +121,8 @@ let ensure_owner (db : Sqlite_store.t) ~id ~worktree ~vcs ~time_active =
           | Ok () ->
               Duck_backend.persist "project" state;
               Ok ()
-          | Error msg -> Error (Sqlite_store.Sqlite_error msg))
+          | Error e ->
+              Error (Sqlite_store.Sqlite_error e.Duck_db.message))
   else
     Sqlite_store.exec db
       (Printf.sprintf
@@ -142,7 +154,7 @@ let insert_ignore_full (db : Sqlite_store.t) ~id ~worktree ~vcs ~name ~icon_url
           match (id, worktree) with
           | Some id, Some worktree -> (
               match
-                Duck_db.project_insert_ignore state.duck
+                Duck_db.project_insert_ignore_classified state.duck
                   { Duck_db.pr_id = id; pr_worktree = worktree;
                     pr_vcs = vcs; pr_name = name;
                     pr_icon_url = icon_url;
@@ -160,7 +172,8 @@ let insert_ignore_full (db : Sqlite_store.t) ~id ~worktree ~vcs ~name ~icon_url
               | Ok () ->
                   Duck_backend.persist "project" state;
                   Ok ()
-              | Error msg -> Error (Sqlite_store.Sqlite_error msg))
+              | Error e ->
+              Error (Sqlite_store.Sqlite_error e.Duck_db.message))
           | _ -> Ok ())
   else
     let sql_opt = Sqlite_store.sql_text_opt in
@@ -184,9 +197,16 @@ let all_id_worktree (db : Sqlite_store.t) =
     with_project db (fun state ->
         if state.broken <> None then []
         else
-          List.map
-            (fun r -> (r.Duck_db.pr_id, r.Duck_db.pr_worktree))
-            (Duck_db.project_all state.duck))
+          match Duck_db.project_all_classified state.duck with
+          | Ok rows ->
+              List.map
+                (fun r -> (r.Duck_db.pr_id, r.Duck_db.pr_worktree))
+                rows
+          | Error e ->
+              Printf.eprintf
+                "project duck backend: list failed: %s\n%!"
+                e.Duck_db.message;
+              [])
   else
     match Sqlite_store.query db [ "id"; "worktree" ] "FROM project" with
     | Ok rows ->
@@ -201,7 +221,14 @@ let get (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     with_project db (fun state ->
         if state.broken <> None then None
-        else Duck_db.project_get state.duck id)
+        else
+          match Duck_db.project_get_classified state.duck id with
+          | Ok row -> row
+          | Error e ->
+              Printf.eprintf
+                "project duck backend: get failed: %s\n%!"
+                e.Duck_db.message;
+              None)
   else
     match
       Sqlite_store.query_one db
@@ -243,48 +270,124 @@ let remove (db : Sqlite_store.t) id =
        of this project go first (each with its own cascade),
        then permission/project_directory/worktree/env_secret
        rows, then the project row -- the sqlite DELETE below
-       cascades all of these in one statement. *)
+       cascades all of these in one statement.  Phase 113:
+       preflight every table the cascade touches through the
+       classified full scans before mutating anything; a
+       corrupt segment anywhere refuses the whole cascade
+       (stderr, zero writes) instead of reading as "no
+       children" and orphaning rows, or removing the
+       sessions before discovering the project segment is
+       corrupt.  A broken backend keeps the historical
+       silent no-op. *)
     let session_ids =
       with_project db (fun state ->
-          if state.broken <> None then []
+          if state.broken <> None then None
           else
-            Duck_db.session_v2_all state.duck
-            |> List.filter_map (fun cells ->
-                   match (List.nth_opt cells 0, List.nth_opt cells 1) with
-                   | Some (Duck_db.Text sid), Some (Duck_db.Text pid)
-                     when pid = id ->
-                       Some sid
-                   | _ -> None))
+            let checks =
+              [ Result.map ignore
+                  (Duck_db.session_v2_all_classified state.duck);
+                Result.map ignore
+                  (Duck_db.project_all_classified state.duck);
+                Result.map ignore
+                  (Duck_db.select_all_classified state.duck
+                     "permission");
+                Result.map ignore
+                  (Duck_db.project_directory_all_classified
+                     state.duck);
+                Result.map ignore
+                  (Duck_db.worktree_all_classified state.duck);
+                Result.map ignore
+                  (Duck_db.env_secret_all_classified state.duck) ]
+            in
+            match
+              List.find_map
+                (function Error e -> Some e | Ok () -> None)
+                checks
+            with
+            | Some e ->
+                Printf.eprintf
+                  "project duck backend: remove refused: %s\n%!"
+                  e.Duck_db.message;
+                None
+            | None ->
+                Some
+                  (match
+                     Duck_db.session_v2_all_classified state.duck
+                   with
+                   | Ok rows ->
+                       rows
+                       |> List.filter_map (fun cells ->
+                              match
+                                ( List.nth_opt cells 0,
+                                  List.nth_opt cells 1 )
+                              with
+                              | Some (Duck_db.Text sid),
+                                Some (Duck_db.Text pid)
+                                when pid = id ->
+                                  Some sid
+                              | _ -> None)
+                   | Error _ -> []))
     in
-    List.iter
-      (fun sid -> ignore (Sqlite_store.remove_session db sid))
-      session_ids;
-    with_project db (fun state ->
-        if state.broken = None then
-          match Duck_db.project_delete state.duck id with
-          | Ok _ ->
-              List.iter
-                (fun (r : Duck_db.permission_row) ->
-                  ignore (Duck_db.permission_delete state.duck r.p_id))
-                (Duck_db.permission_list state.duck id);
-              List.iter
-                (fun (r : Duck_db.project_directory_row) ->
-                  ignore
-                    (Duck_db.project_directory_delete state.duck id
-                       r.pd_directory))
-                (Duck_db.project_directory_list state.duck id);
-              List.iter
-                (fun (r : Duck_db.worktree_row) ->
-                  ignore
-                    (Duck_db.worktree_delete state.duck id
-                       r.wt_directory))
-                (Duck_db.worktree_list state.duck id);
-              ignore
-                (Duck_db.env_secret_delete_project state.duck id);
-              Duck_backend.persist "project" state
-          | Error msg ->
-              Printf.eprintf "project duck backend: delete dropped: %s\n%!"
-                msg)
+    match session_ids with
+    | None -> ()
+    | Some session_ids ->
+        List.iter
+          (fun sid -> ignore (Sqlite_store.remove_session db sid))
+          session_ids;
+        with_project db (fun state ->
+            if state.broken = None then
+              let log label = function
+                | Ok _ -> ()
+                | Error e ->
+                    Printf.eprintf
+                      "project duck backend: %s dropped: %s\n%!"
+                      label e.Duck_db.message
+              in
+              match
+                Duck_db.project_delete_classified state.duck id
+              with
+              | Ok _ ->
+                  (match
+                     Duck_db.permission_list_classified state.duck id
+                   with
+                   | Ok rows ->
+                       List.iter
+                         (fun (r : Duck_db.permission_row) ->
+                           log "permission delete"
+                             (Duck_db.permission_delete_classified
+                                state.duck r.p_id))
+                         rows
+                   | Error e -> log "permission list" (Error e));
+                  (match
+                     Duck_db.project_directory_list_classified
+                       state.duck id
+                   with
+                   | Ok rows ->
+                       List.iter
+                         (fun (r : Duck_db.project_directory_row) ->
+                           log "project_directory delete"
+                             (Duck_db
+                              .project_directory_delete_classified
+                                state.duck id r.pd_directory))
+                         rows
+                   | Error e ->
+                       log "project_directory list" (Error e));
+                  (match
+                     Duck_db.worktree_list_classified state.duck id
+                   with
+                   | Ok rows ->
+                       List.iter
+                         (fun (r : Duck_db.worktree_row) ->
+                           log "worktree delete"
+                             (Duck_db.worktree_delete_classified
+                                state.duck id r.wt_directory))
+                         rows
+                   | Error e -> log "worktree list" (Error e));
+                  log "env_secret delete"
+                    (Duck_db.env_secret_delete_project_classified
+                       state.duck id);
+                  Duck_backend.persist "project" state
+              | Error e -> log "delete" (Error e))
   end
   else
     ignore

@@ -1207,7 +1207,15 @@ let exists store table id =
            state.broken = None
            &&
            if table = "project" then
-             Duck_db.project_get state.duck id <> None
+             (* phase 113: classified probe; a corrupt project
+                segment is not a silent "absent" *)
+             match Duck_db.project_get_classified state.duck id with
+             | Ok row -> row <> None
+             | Error e ->
+                 Printf.eprintf
+                   "project duck backend: exists failed: %s\n%!"
+                   e.Duck_db.message;
+                 false
            else Duck_db.workspace_get state.duck id <> None))
   else if table = "session_v2" && Duck_backend.enabled () then
     Ok
@@ -1716,7 +1724,11 @@ type project = {
    update vcs only.  Duck-db phase 10: with [--db duck] the row
    lives in the shared duck file (same conflict semantics);
    FK referrers' ON DELETE CASCADE is not enforced duck-side.
-   Explicit sqlite SQL unchanged. *)
+   Explicit sqlite SQL unchanged.  Phase 113: the duck calls
+   below go through the classified twins (phase 99) -- a
+   corrupt project segment refuses the upsert instead of
+   blind-inserting a duplicate id, and a failed get logs to
+   stderr instead of silently reading as absent. *)
 let upsert_project store ~id ~worktree ?vcs ?name () =
   let now = now_ms () in
   if Duck_backend.enabled () then
@@ -1726,13 +1738,13 @@ let upsert_project store ~id ~worktree ?vcs ?name () =
           Error (Sqlite_error "project duck backend broken")
         else
           match
-            Duck_db.project_upsert state.duck ~id ~worktree ~vcs ~name
-              ~now_ms:now
+            Duck_db.project_upsert_classified state.duck ~id
+              ~worktree ~vcs ~name ~now_ms:now
           with
           | Ok () ->
               Duck_backend.persist "project" state;
               Ok ()
-          | Error msg -> Error (Sqlite_error msg))
+          | Error e -> Error (Sqlite_error e.Duck_db.message))
   else
   let script =
     "INSERT INTO project (id, worktree, vcs, name, time_created, \
@@ -1761,13 +1773,18 @@ let get_project store id =
          (fun state ->
            if state.broken <> None then None
            else
-             match Duck_db.project_get state.duck id with
-             | Some r ->
+             match Duck_db.project_get_classified state.duck id with
+             | Ok (Some r) ->
                  Some
                    { project_id = r.Duck_db.pr_id;
                      worktree = r.pr_worktree; vcs = r.pr_vcs;
                      name = r.pr_name }
-             | None -> None))
+             | Ok None -> None
+             | Error e ->
+                 Printf.eprintf
+                   "project duck backend: get failed: %s\n%!"
+                   e.Duck_db.message;
+                 None))
   else
   let* row =
     query_one store [ "id"; "worktree"; "vcs"; "name" ]

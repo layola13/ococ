@@ -10911,3 +10911,107 @@ set_wake 的 plain 本已是 classified 包装、修前已拒绝
   候选尾巴余：其余 store 调用方改线（job/
   session_asset/event 等）、增量压实、重复强制键双
   文档语义、doclist index 页性能。
+
+## 第一百一十三阶段（2026-12-24，project 调用方改线）
+
+选题理由：其余 store 调用方改线中真实调用方与级联
+面最重的一族。job/session_asset/event/session_part
+无真实 OCaml 调用方（只有接线点），project 有：
+cli/cli_wire/server_gap/v1_migration 的父行 ensure、
+commands 读、迁移导入，以及 sqlite_store 的
+upsert_project/get_project/exists。phase99 已备
+classified 双子并钉住 plain 吞错形，但真实调用方仍
+走 plain：ensure/ensure_global/ensure_owner/
+insert_ignore_full/upsert 经吞错 project_get 探针，
+损坏段读成无此 project、已有 id 盲插重复行（重置
+time_created/time_active）；get/all 静默 miss/[]。
+最重是 Project_store.remove：session_v2_all 与
+permission/project_directory/worktree 列表全吞错，
+损坏子段读成无子行、project 照删留孤儿
+session/permission；子行删除全 ignore 错误；project
+段损坏要等 sessions 已删完才发现（部分级联）。
+增量压实动快照格式与崩溃恢复、重复强制键双文档面
+过大、doclist index 页只是性能。只合成数据，未碰
+真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 project + prj00001 下 session/permission/
+project_directory/worktree/env_secret 子行的 duck
+文件，翻转 project 行一字节后：ensure_result/
+ensure/ensure_global/ensure_owner/insert_ignore_full/
+upsert_project 六形全报 Ok 并落盘（盲插重复 id）；
+remove 先删 sessions 再发现 project 段损坏。
+翻转 permission 行一字节后 remove 照删 project 与
+sessions、permission 成孤儿。翻转 session_v2 行时
+remove 修前已零写（persist 校验挡下）但静默、且
+内存变异留待下一次 persist。修前新测试 10/18，
+八处危险形全红（读形状与干净语义修前已对）。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/project_store.ml 全部 duck 调用改 classified
+  双子（phase99）：ensure/insert_ignore 三形/all/
+  get，无一处再走 plain 吞错面。
+- lib/sqlite_store.ml 内联 project 三处改 classified：
+  upsert_project、get_project、exists 的 project 分支
+  （workspace 分支未动）。
+- remove 级联先预检所触全部表（session_v2/project/
+  permission/project_directory/worktree/env_secret
+  全表 classified 扫描），任一失败 stderr 拒绝、零
+  变异——不删 sessions、不删 project、不留孤儿。
+  子行列表与删除改 classified，失败 stderr 不再
+  ignore 静默；broken 后端保持历史静默 no-op。
+- 形状不变：get/all/get_project/exists 仍 miss/[]/
+  Ok None/Ok false、写 result 形状与消息逐字不变
+  （e.message）、remove 形状逐字不变；区别是损坏读
+  现在 stderr 报失败、写与级联拒绝零写。sqlite 路径
+  逐字不变。
+
+### 诚实界
+
+- 只改 project 一族调用方（含 remove 级联预检）；
+  permission_saved/project_directory_store/env_secret
+  自身写面、worktree 内联面、workspace exists 分支
+  仍走旧面，须逐族改线才消除。fk_project 探针
+  （permission/project_directory/env_secret/worktree/
+  session_v2 写面）仍 plain，损坏父表报 FK 形。
+- get/list 失败仍以 miss/空返回（API 形状所限），
+  只是不再静默：stderr 有分类消息，调用方仍无法
+  程序化区分。remove 拒绝是泄漏方向，须修复损坏后
+  重试才回收；预检后 remove_session 逐个删除中途
+  失败的非损坏形部分变异仍在，同既有复合面口径。
+- 单行写只查 keyed 读：损坏 chunk 之外的行写入仍可
+  成功（journal 追加），同既有 classified 双子口径；
+  全表预检只加在 remove 级联面。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase113 18/18 ok（干净 duck
+  all_id_worktree 200、get/commands、get_project/
+  exists、ensure 已有忽略/新行插入、ensure_global/
+  owner/full 已有忽略/新行插入、upsert 更新 vcs 保
+  worktree/name、remove 级联删 project/sessions/
+  permission/project_directory/worktree/env_secret；
+  损坏 project 读形状不变、六形写与 remove 拒绝零
+  写；损坏 permission/session_v2 remove 零写无孤
+  儿；显式 sqlite project 语义不变）。修前同
+  fixture 10/18（见复现）。
+- phase19-112 基线 2882 逐个亲跑（phase77 计时项
+  序列内 17/18、单独复跑 18/18 亦有 17/18，计时抖
+  动）；加 phase113 共 2900。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百一十二阶段清单不变；本阶段只改 project
+  调用方改线，无格式与覆盖面变化。候选尾巴余：其
+  余 store 调用方改线（permission/env_secret/
+  worktree/job/session_asset/event 等）、增量压
+  实、重复强制键双文档语义、doclist index 页性能。
