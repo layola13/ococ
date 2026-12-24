@@ -9360,16 +9360,48 @@ let automation_rewake state =
               if duck_state.broken <> None then []
               else
                 let duck = duck_state.duck in
-                let inbox = Duck_db.session_inbox_all duck in
+                (* phase 112: classified reads -- a corrupt
+                   inbox/automation/session table must not
+                   silently suppress the re-wake; shapes
+                   (empty / revert-staged) are kept, the
+                   failure logs to stderr *)
+                let inbox =
+                  match
+                    Duck_db.session_inbox_all_classified duck
+                  with
+                  | Ok rows -> rows
+                  | Error e ->
+                      Printf.eprintf
+                        "automation_rewake duck backend: \
+                         session_inbox read failed: %s\n%!"
+                        e.Duck_db.message;
+                      []
+                in
                 let revert_of session_id =
-                  match Duck_db.session_v2_get duck session_id with
-                  | Some cells -> (
+                  match
+                    Duck_db.session_v2_get_classified duck
+                      session_id
+                  with
+                  | Ok (Some cells) -> (
                       match List.nth_opt cells 23 with
                       | Some (Duck_db.Text _) -> true
                       | _ -> false)
-                  | None -> true
+                  | Ok None -> true
+                  | Error e ->
+                      Printf.eprintf
+                        "automation_rewake duck backend: \
+                         session_v2 read failed: %s\n%!"
+                        e.Duck_db.message;
+                      true
                 in
-                Duck_db.automation_all duck
+                (match Duck_db.automation_all_classified duck with
+                 | Ok rows -> rows
+                 | Error e ->
+                     Printf.eprintf
+                       "automation_rewake duck backend: \
+                        automation read failed: %s\n%!"
+                       e.Duck_db.message;
+                     [])
                 |> List.filter_map
                      (fun (a : Duck_db.automation_row) ->
                        match a.aut_last_message_id with

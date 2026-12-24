@@ -5767,6 +5767,20 @@ let duck_instruction_delete_session duck id =
         "instruction duck backend: state delete failed: %s\n%!"
         e.Duck_db.message
 
+(* Phase 112: inbox cleanup in the remove paths goes
+   through the classified twin and no longer ignores the
+   error.  A corrupt inbox table refuses the delete
+   (orphan rows, leak direction) instead of failing
+   silently while the session row goes; shape stays unit,
+   failure logs to stderr. *)
+let duck_inbox_delete_session duck id =
+  match Duck_db.session_inbox_delete_session_classified duck id with
+  | Ok _ -> ()
+  | Error e ->
+      Printf.eprintf
+        "session_inbox duck backend: delete failed: %s\n%!"
+        e.Duck_db.message
+
 let duck_codemode_gc duck =
   match
     Duck_db.codemode_repl_blob_delete_unreferenced_classified duck
@@ -5832,8 +5846,7 @@ let remove_session_sqlite store session_id =
                   (Duck_db.session_part_delete_session state.duck
                      id);
                 duck_instruction_delete_session state.duck id;
-                ignore
-                  (Duck_db.session_inbox_delete_session state.duck id);
+                duck_inbox_delete_session state.duck id;
                 (* job has no FK to cascade (phase 13); delete
                    duck rows explicitly so none outlive the
                    session.  instruction_blob is content-
@@ -5918,8 +5931,7 @@ let remove_session store session_id =
                   (Duck_db.session_part_delete_session state.duck
                      id);
                 duck_instruction_delete_session state.duck id;
-                ignore
-                  (Duck_db.session_inbox_delete_session state.duck id);
+                duck_inbox_delete_session state.duck id;
                 ignore (Duck_db.job_delete_session state.duck id);
                 duck_codemode_delete_session state.duck id;
                 ignore (Duck_db.blob_ref_delete_session state.duck id))

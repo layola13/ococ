@@ -10819,3 +10819,95 @@ persist blob 再重复 state、fork_seed 在 state 损坏时
   调用方改线，无格式与覆盖面变化。候选尾巴余：其余
   store 调用方改线（inbox/job 等）、增量压实、重复
   强制键双文档语义、doclist index 页性能。
+
+## 第一百一十二阶段（2026-12-24，session_inbox 调用方改线）
+
+选题理由：其余 store 调用方改线中数据丢失形最重的一
+族。job/event/session_asset 无真实 OCaml 调用方（只有
+接线点），inbox 有：session_deep 的 persist/attach 与
+server_gap 的 automation_rewake。phase102 已备
+classified 双子并钉住 plain 吞错形，但真实调用方仍走
+plain：insert_ignore 经吞错 all 探针，损坏段读成空
+inbox、已有 id/(session_id,enqueued_seq) 盲插重复行；
+list_all 损坏静默 []，attach_db 载不到 pending 行且
+next_seq 复位、后续 seq 复用撞唯一索引形；rewake 三读
+（inbox/automation/session_v2）全吞错，损坏静默压掉
+重唤醒；remove_session 两处 inbox 删除 ignore 错误。
+增量压实动快照格式与崩溃恢复、重复强制键双文档面过
+大、doclist index 页只是性能。只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 session/inbox（seq=i）+ 1 行 automation 指向
+inb00001 的 duck 文件，翻转 inbox 行一字节后：
+insert_ignore 已有 id、已有 (session,seq) 换新 id、
+乃至全新行三形全报 dropped 无声并落盘（盲插进损坏
+表）；list_all/rewake 静默空。delete/set_delivery/
+set_wake 的 plain 本已是 classified 包装、修前已拒绝
+并报 stderr。修前新测试 16/19，三处盲插全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/session_inbox_store.ml 全部 duck 调用改
+  classified 双子（phase102）：list/insert_ignore/
+  delete/set_delivery/set_wake，无一处再走 plain 吞错
+  面；fk_session 改 classified 父检查（真缺失 FK 消
+  息逐字不变，父表损坏报损坏本身）。
+- lib/server_gap.ml automation_rewake 三读改
+  classified：inbox/automation 失败形状仍 []、
+  session_v2 失败 revert_of 仍 true，但 stderr 报分
+  类消息，不再静默压掉重唤醒。
+- remove_session 两处（duck 分支与 sqlite 分支的
+  duck 块）inbox 删除改 classified 助手：拒绝保孤儿
+  行（泄漏方向），失败 stderr 不再 ignore 静默。
+- 形状不变：list_all/rewake 仍空、unit 写 dropped 措
+  辞逐字不变（e.message）、remove_session 形状逐字不
+  变；区别是损坏读现在 stderr 报失败、insert_ignore
+  拒绝零写。sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 session_inbox 一族调用方（含 rewake 三读）；
+  job/session_asset/event/session_part/session_message
+  等其余 store 仍走旧面，须逐族改线才消除。
+  remove_session 外层其余 ignore 删除（job/
+  session_asset/session_message/part/blob_ref 等）仍
+  旧面，本阶段未动。
+- get/list 失败仍以空返回（API 形状所限），只是不再
+  静默：stderr 有分类消息，调用方仍无法程序化区分；
+  attach_db 损坏时仍载不到 pending 行、next_seq 仍
+  复位，只是现在有 stderr 证据。删除拒绝是泄漏方
+  向，须修复损坏后重试删除才回收。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase112 19/19 ok（干净 duck
+  list_all 200 按 seq 序、insert_ignore 已有 id 与
+  (session,seq) 忽略/新行插入/缺父 FK 丢弃、
+  set_delivery/set_wake 只动自家 synthetic 行、
+  delete、rewake 找到 pending session；损坏 inbox
+  list_all/rewake 形状不变、insert_ignore 三形/
+  delete/set_delivery/set_wake 拒绝零写、
+  remove_session 形状不变且 inbox segment 保全；显
+  式 sqlite inbox 语义不变）。修前同 fixture 16/19
+  （见复现）。
+- phase19-111 基线 2863 逐个亲跑全过（ok 行计数
+  2863、FAIL 0，phase77 本轮序列内亦过）；加
+  phase112 共 2882。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）；
+  test_server_gap 亦过。TMPDIR 钉工作区临时目录并
+  清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百一十一阶段清单不变；本阶段只改
+  session_inbox 调用方改线，无格式与覆盖面变化。
+  候选尾巴余：其余 store 调用方改线（job/
+  session_asset/event 等）、增量压实、重复强制键双
+  文档语义、doclist index 页性能。
