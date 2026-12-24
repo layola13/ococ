@@ -1783,27 +1783,65 @@ let ( let* ) = Result.bind
 let require_interactive input message =
   if input.interactive then Ok () else Error message
 
-let is_wellknown_url target =
-  let starts prefix =
-    String.length target > String.length prefix
-    && String.sub target 0 (String.length prefix) = prefix
-  in
-  starts "http://" || starts "https://"
+(* auth.rs is_web_url: a target that parses as an http(s) URL
+   (the WHATWG parse behind form_valid_url_shape -- scheme case,
+   surrounding C0/space and embedded tab/LF/CR, backslash or
+   missing slashes all read as the parser reads them) names a
+   provider to discover; a non-ASCII special-scheme host is an
+   error naming the target, whatever the scheme, and never an
+   integration name; anything else that does not parse, or
+   parses under another scheme, is an integration name. *)
+let is_web_url target =
+  if form_url_non_ascii_host target then
+    Error
+      (target
+       ^ ": a host name must be ASCII; write an international name \
+          in its punycode (xn--) form")
+  else if not (form_valid_url_shape target) then Ok false
+  else
+    let normalized =
+      let len = String.length target in
+      let rec first i =
+        if i < len && target.[i] <= ' ' then first (i + 1) else i
+      in
+      let rec last i =
+        if i > 0 && target.[i - 1] <= ' ' then last (i - 1) else i
+      in
+      let lo = first 0 and hi = last len in
+      if lo >= hi then ""
+      else
+        String.sub target lo (hi - lo)
+        |> String.to_seq
+        |> Seq.filter (fun c -> c <> '\t' && c <> '\n' && c <> '\r')
+        |> String.of_seq
+    in
+    match String.index_opt normalized ':' with
+    | Some colon ->
+        let scheme =
+          String.lowercase_ascii (String.sub normalized 0 colon)
+        in
+        Ok (scheme = "http" || scheme = "https")
+    | None -> Ok false
 
 let find_integration client input =
   let* () =
     match input.target with
-    | Some target when is_wellknown_url target ->
-        client.emit (Spinner_start "Discovering authentication provider...");
-        (match client.wellknown_add target with
-         | Ok () ->
-             client.emit
-               (Spinner_stop ("Authentication provider discovered", 0));
-             Ok ()
-         | Error _ as error ->
-             client.emit (Spinner_stop ("Discovery failed", 1));
-             error)
-    | _ -> Ok ()
+    | Some target -> (
+        match is_web_url target with
+        | Error _ as error -> error
+        | Ok false -> Ok ()
+        | Ok true ->
+            client.emit
+              (Spinner_start "Discovering authentication provider...");
+            (match client.wellknown_add target with
+             | Ok () ->
+                 client.emit
+                   (Spinner_stop ("Authentication provider discovered", 0));
+                 Ok ()
+             | Error _ as error ->
+                 client.emit (Spinner_stop ("Discovery failed", 1));
+                 error))
+    | None -> Ok ()
   in
   let* integrations = client.load_integrations () in
   let integrations = sort_integrations integrations in
