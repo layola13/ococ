@@ -9094,4 +9094,150 @@ let () =
      && contains e "ship the executable as \"server\" (and/or \"tui\")"
      && contains e "docs/PLUGIN-OCAML.md");
 
+
+  (* D86 (muse 91687, D85 PASS): Shell_result -- interrupted and
+     killed/removed output were pinned before (test_ut_core5/14).
+     Pins the remainder: no_output wording, unavailable cursor/size,
+     signal table aliases, exit_code convention, notice timeout
+     rendering and precedence, metadata order/omission, utf16
+     length, background render/metadata, notification shape, and
+     user_notification status/state/body composition. *)
+  check "D86 no_output exit variants"
+    (Shell_result.no_output (Some 0) = "(no output, exit code 0)"
+     && Shell_result.no_output (Some 1) = "(no output)"
+     && Shell_result.no_output None = "(no output)");
+  check "D86 unavailable cursor size truncated"
+    (Shell_result.unavailable.unavailable_output
+     = "Shell command output is no longer available."
+     && Shell_result.unavailable.cursor
+        = String.length Shell_result.missing
+     && Shell_result.unavailable.size = Shell_result.unavailable.cursor
+     && not Shell_result.unavailable.unavailable_truncated);
+  check "D86 signal_number table and aliases"
+    (Shell_result.signal_number "SIGHUP" = Some 1
+     && Shell_result.signal_number "SIGKILL" = Some 9
+     && Shell_result.signal_number "SIGTERM" = Some 15
+     && Shell_result.signal_number "SIGABRT" = Some 6
+     && Shell_result.signal_number "SIGIOT" = Some 6
+     && Shell_result.signal_number "SIGIO" = Some 29
+     && Shell_result.signal_number "SIGPOLL" = Some 29
+     && Shell_result.signal_number "SIGLOST" = Some 29
+     && Shell_result.signal_number "SIGSYS" = Some 31
+     && Shell_result.signal_number "SIGUNUSED" = Some 31
+     && Shell_result.signal_number "sigterm" = None
+     && Shell_result.signal_number "SIGFOO" = None
+     && Shell_result.signal_number "" = None);
+  (let out exit signal timeout killed : Shell_result.output =
+     { output = ""; truncated = false; exit; signal; timeout; killed }
+   in
+   check "D86 exit_code exit signal unknown"
+     (Shell_result.exit_code (out (Some 3) (Some "SIGKILL") false None) = "3"
+      && Shell_result.exit_code (out None (Some "SIGTERM") false None)
+         = "143 (SIGTERM)"
+      && Shell_result.exit_code (out None (Some "SIGFOO") false None) = "unknown"
+      && Shell_result.exit_code (out None None false None) = "unknown");
+   check "D86 notice killed beats timeout"
+     (Shell_result.notice ~timeout_ms:5000
+        (out None None true (Some "killed-note"))
+      = Some "killed-note");
+   check "D86 notice timeout seconds rendering"
+     (let n ms = Shell_result.notice ~timeout_ms:ms (out (Some 124) None true None) in
+      (match n 5000 with
+       | Some s -> contains s "Command timed out after 5 seconds."
+       | None -> false)
+      && (match n 1500 with
+          | Some s -> contains s "after 1.5 seconds" && contains s "Exit code: 124"
+          | None -> false)
+      && (match n 0 with
+          | Some s -> contains s "Command timed out. If it needs longer"
+          | None -> false)
+      && (match Shell_result.notice (out None (Some "SIGINT") true None) with
+          | Some s -> contains s "Command timed out. If" && contains s "Exit code: 130 (SIGINT)"
+          | None -> false));
+   check "D86 notice signal and nonzero exit, none on success"
+     (Shell_result.notice (out None (Some "SIGKILL") false None)
+      = Some "Exit code: 137 (SIGKILL)"
+      && Shell_result.notice (out (Some 2) None false None) = Some "Exit code: 2"
+      && Shell_result.notice (out (Some 0) None false None) = None
+      && Shell_result.notice (out None None false None) = None);
+   check "D86 metadata order and omission"
+     (Shell_result.metadata
+        { output = "x"; truncated = true; exit = Some 2;
+          signal = Some "SIGTERM"; timeout = true; killed = Some "k" }
+      = [ ("truncated", Json.Bool true); ("exit", Json.Number "2");
+          ("signal", Json.String "SIGTERM"); ("timeout", Json.Bool true);
+          ("killed", Json.Bool true) ]
+      && Shell_result.metadata (out (Some 0) None false None)
+         = [ ("truncated", Json.Bool false); ("exit", Json.Number "0") ]);
+   check "D86 utf16_length ascii bmp astral"
+     (Shell_result.utf16_length "" = 0
+      && Shell_result.utf16_length "abc" = 3
+      && Shell_result.utf16_length "a\xc3\xa9b" = 3
+      && Shell_result.utf16_length "\xf0\x9f\x98\x80" = 2
+      && Shell_result.utf16_length "a\xf0\x9f\x98\x80\xc3\xa9" = 4);
+   check "D86 background_metadata no_output fallback"
+     (Shell_result.background_metadata
+        { output = "hello"; truncated = false; exit = Some 0;
+          signal = None; timeout = false; killed = None }
+      = [ ("outputLength", Json.Number "5") ]
+      && Shell_result.background_metadata (out (Some 0) None false None)
+         = [ ("outputLength",
+              Json.Number
+                (string_of_int (String.length "(no output, exit code 0)"))) ]));
+  check "D86 background_render shape"
+    (Shell_result.background_render "kind=\"shell\"" "body"
+     = "<background-result kind=\"shell\">\nbody\n</background-result>");
+  (let n =
+     Shell_result.notification ~shell_id:"sh1" ~job_id:"job1" ~command:"ls"
+       ~state:"completed" ~text:"done"
+       ~output:
+         { output = "hi"; truncated = false; exit = Some 0; signal = None;
+           timeout = false; killed = None }
+       ()
+   in
+   check "D86 notification job id wins in attrs, metadata order"
+     (contains n.text "id=\"job1\""
+      && contains n.text "state=\"completed\" command=\"ls\""
+      && List.map fst n.metadata
+         = [ "source"; "shellID"; "jobID"; "state"; "truncated"; "exit";
+             "outputLength" ]
+      && List.assoc_opt "shellID" n.metadata = Some (Json.String "sh1")));
+  (let n =
+     Shell_result.notification ~shell_id:"sh2" ~command:"pwd"
+       ~state:"running" ~text:"t" ()
+   in
+   check "D86 notification without job or output"
+     (contains n.text "id=\"sh2\""
+      && List.map fst n.metadata = [ "source"; "shellID"; "state" ]));
+  (let info status exit : Shell_result.info =
+     { id = "sh9"; status; command = "make"; cwd = "/tmp"; shell = "/bin/sh";
+       file = "/tmp/sh9.out"; exit; signal = None }
+   in
+   let cap output : Shell_result.capture option =
+     Some { output; truncated = false; killed = None }
+   in
+   let ok =
+     Shell_result.user_notification
+       { Shell_result.info = info "completed" (Some 0); capture = cap "hi" }
+   in
+   check "D86 user_notification success no status"
+     (contains ok.text "The following shell command was executed by the user:\n"
+      && contains ok.text "state=\"completed\""
+      && contains ok.text "\nhi\n</background-result>"
+      && not (contains ok.text "Exit code"));
+   let killed =
+     Shell_result.user_notification
+       { Shell_result.info = info "killed" None; capture = cap "part" }
+   in
+   check "D86 user_notification killed cancelled"
+     (contains killed.text "state=\"cancelled\""
+      && contains killed.text "part\n\nCancelled");
+   let failed =
+     Shell_result.user_notification
+       { Shell_result.info = info "completed" (Some 3); capture = cap "" }
+   in
+   check "D86 user_notification failed no output exit notice"
+     (contains failed.text "(no output)\n\nExit code: 3"
+      && contains failed.text "state=\"completed\""));
+
   print_endline "test_serve_slice_a ok"
