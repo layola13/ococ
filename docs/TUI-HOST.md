@@ -6795,3 +6795,331 @@ concatenates in oracle order. Pty
 --script scrollkeywire preset added.
 Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Homeendwire wiring landed (TUI103,
+parent 740a0c5b9ee6 TUI102
+scrollkeywire, cumulative 860): segment
+homeendwire, tui_bin + tui_host
+orchestration only, no lib module
+re-ported, no new extern, payload/root
+untouched. Delta: lib binds
+session.first to ctrl+g, home, alt+home
+and kphome, session.last to ctrl+alt+g,
+end and kpend, and
+session.messages_last_user to alt+end
+(tui_keybind.ml:146-152), and the
+global key layer dispatches
+session.first and session.last before
+palette, leader and cycle handling and
+session.messages_last_user after the
+cycle commands but still before the
+textarea (tui_app.ml:15191-15251);
+dispatch is transcript_first
+(set_transcript_offset 0, sticky again
+only when max_offset is 0) for
+session.first, transcript_last (sticky
+None) for session.last, and for
+messages_last_user a jump_to_message
+to the most recent user message whose
+trimmed text is non-empty
+(close_dialog first, silent Continue
+when there is none; jump sets the
+transcript offset to the message first
+row clamped into [0, max_offset]);
+but SLA kind11/12 fell into the ke
+Line_home/Line_end routes for every
+mods value (shift select aside), so
+home/end moved the input cursor
+instead of the transcript, alt+home
+and alt+end likewise, and the bin has
+no messages input. ThHw gains a
+homeend switch plus msgs_csv and
+msg_target, default off/empty so every
+prior entry stays frozen and prior
+oracle lines stay byte-identical; the
+bin entry and the homeendwire script
+turn it on (legacy/alt/fnkey/x10/
+urxvt/altctrl/keypad/visual/acmove/
+ctrlshift/undo/graphe/wide/shiftab/
+ctrltab/alttab/unread/tabselect/reopen/
+tabhist/leader/variant/modelcycle/
+scrollkey stay 1). Homeend on, the hw
+layer intercepts kind11 code 0 with
+mods 0 exactly (home: ESC[H, ESC[7~,
+ESC[1~, SS3 ESC O H, ESC[1;1H, kitty
+ESC[57356u, colon event forms
+ESC[1;1:1H / ESC[57356;1:1u press and
+repeat decode the same, ESC[57356;1:3u
+release drops) and mods 2 exactly
+(alt+home: ESC[1;3H, ESC[7;3~,
+ESC[1;3~, kitty ESC[57356;3u) as
+session.first, kind12 code 0 mods 0
+exactly (end: ESC[F, ESC[8~, ESC[4~,
+SS3 ESC O F, ESC[1;1F, kitty
+ESC[57357u) as session.last, and
+kind12 code 0 mods 2 exactly
+(alt+end: ESC[1;3F, ESC[8;3~,
+ESC[4;3~, kitty ESC[57357;3u) as
+session.messages_last_user; either way
+no ke Line_home/Line_end route, no ac
+move, no complete, no refresh, no
+prompt-history recall, no literal
+insert, and ac visible/query/selected
+state and the input cursor are
+untouched; the visual goal clears as
+for any other key. The script messages
+table is the fixture
+msg-u1:user:hello,msg-a1:assistant:hi,
+msg-u2:user:again,msg-a2:assistant:done
+(id:role:text rows) over the scrollkey
+fixture transcript total 100 view 20
+offset 80 sticky, and the
+msgs|<id:role:text,...> script
+injection replaces the table (empty
+clears); session.first labels
+session-first:<first row id> and moves
+the scroll offset to 0 (unsticky unless
+max_offset is 0), session.last labels
+session-last:<last row id> and sticks
+(offset max_offset), and
+messages_last_user labels
+messages-last-user:<id> for the most
+recent role=user row with a non-space
+text field, scanning in reverse and
+skipping empty/space-only user rows,
+leaving the scroll offset unchanged
+(jump offset unwired, disclosed); no
+such row labels
+messages-last-user-empty. The bin
+messages input stays empty until its
+session face wires, so every bin
+home/alt+home/end/alt+end key is the
+empty-table no-op label
+session-first-empty /
+session-last-empty /
+messages-last-user-empty: no complete,
+no refresh, ac unchanged, no literal
+insert, and the scroll offset does not
+move either (the empty table gates
+first/last here even though lib
+transcript_first/last would move a
+non-empty transcript with no messages,
+disclosed). Shift home/end (mods 1,
+selection), ctrl home/end (mods 4,
+buffer home/end), ctrl+shift (mods 5),
+alt+shift (mods 3) and ctrl+alt
+(mods 6, the which-key home/end
+bindings) keep their existing ke
+routes unchanged, as do ctrl+a /
+ctrl+e (Line_home/Line_end, plain
+bytes and kitty forms), alt+a / alt+e
+visual row, insert/delete, the
+scrollkey page/ctrl+alt/ctrl+g keys
+(ctrl+g and ctrl+alt+g keep their
+session-scroll first/last labels) and
+plain letters; the decoder folds super
+into meta, so super+home/end (wire 9)
+takes the alt route and dispatches
+first/last-user, while super+shift
+(wire 10, mods 3) keeps the alt+shift
+route, as disclosed below; an
+ESC-prefix alt form is not decoded as
+alt+home/end here (ESC ESC[H /
+ESC ESC[F is one meta-escape key
+followed by the plain [H / [F bytes,
+which insert literally and do not
+dispatch, disclosed).
+Leader pending resolves first in this
+layer: home, end and alt+end while the
+leader layer is pending and unexpired
+are leader-consume with no dispatch,
+and an expired leader falls through so
+the keys dispatch normally (lib
+dispatches session.first/last before
+the leader layer and
+messages_last_user after it; the hw
+layer keeps the leader-consume order
+of the prior faces, disclosed).
+Bracketed-paste state is never
+intercepted for the home/end keys
+(legacy ESC[H / ESC[F and SS3 bytes
+inside paste stay literal and the
+decoder homeend paste guard keeps
+kitty/CSI home, alt+home, end and
+alt+end bytes plain literal inside
+paste, where the kitty CSI path
+previously extracted them; shift
+home/end and other kitty forms inside
+paste keep the prior extraction,
+disclosed), a split CSI/SS3 tail waits
+in pending while a lone ESC is a plain
+Escape immediately (alt split
+disclosed), plain chunks flush before
+the extracted key so arrival order is
+kept, caps/SGR/paste/kitty/legacy/
+fnkey/x10/urxvt/alt/altctrl/keypad/
+shiftab/ctrltab/alttab/unread/
+tabselect/reopen/tabhist/leader/
+variant/modelcycle/scrollkey priority
+outside the home/end intercepts is
+unchanged, and line mode never paints,
+selects, or copies, as before. Not
+wired, disclosed per item: kphome and
+kpend keypad forms (no keypad home/end
+decode here; kppageup/kppagedown stay
+unwired from scrollkeywire), messages
+real source in the bin (empty until
+the session/transcript face wires
+Session.history; the injected rows are
+taken as given, id/role/text only, no
+message body, grouping, expanded
+groups, diff view or frame state),
+messages_last_user real positioning
+(the jump_to_message transcript offset
+from message_line_offset row heights,
+close_dialog and paint sync do not
+follow the label here; the scroll
+offset is left unchanged on alt+end),
+jump-to-message offsets generally
+(timeline/fork preview, message
+actions), transcript real total/view/
+offset source and paint sync in the
+bin (empty until the transcript face,
+as scrollkeywire; first/last move only
+the injected scrollkey offset/sticky),
+dialog/modal home/end and diff viewer
+home/end/first/last, which-key
+ctrl+alt+home/end/pageup/pagedown,
+session.message.next/previous and
+session.message.user.next/previous
+(lib default none), mouse wheel/
+scrollbar offset sync with the
+keyboard offset, models real source
+in the bin, recent_rank persistence
+and ordering, model.cycle_favorite and
+model.cycle_favorite_reverse (lib
+default none), model.list dialog,
+provider switching side effects and
+Model_selected sync, dialog/modal
+f2/shift+f2, model variants real
+source in the bin, variant.list
+dialog, variant preference
+persistence, agent.cycle.reverse (lib
+default none), ac reverse move, dialog
+shift-tab reverse step, agent color
+sync and paint agent name, agents real
+source in the bin, dialog/modal
+ctrl+t, 1005 utf8 mouse (byte
+ambiguity with X10, not enabled on
+enter), modifyOtherKeys ESC[27;mods;
+code~, CSI E center, CSI letter forms
+with a non-1 first field, private-
+marker CSI bodies, super+z and
+super+shift+z undo/redo and super+a
+Select_all (the decoder folds super
+into meta, so super+home takes the
+alt+home first route and super+end
+the alt+end last-user route), legacy
+0x1f ctrl+- byte on its own, alt split
+across reads (ESC ESC[H is
+meta-escape plus literal [H, not
+alt+home),
+ESC+NUL plain verbatim, kitty
+meta+shift a/e select variants,
+pasted/mentions/files chip snapshot
+restore, drive-phase home/end key
+poll-consumed while a submit drive
+runs, full UAX #29 segmentation,
+word-step grapheme classes, transcript
+off-screen stitch + sidebar/tab clip,
+dialog/tab/scrollbar/transcript mouse
+targets beyond the toast box, edge
+autoscroll, host clipboard spawn (no
+spawn extern; OSC52 only), editor
+real-exec, system theme generation,
+save_setting write-back, dialog-theme-
+list, theme toggle/ac dispatch, oklch
+full migration and the full token set
+(subset only). Script injections
+disclosed per item: reply| raw decoder
+bytes (the homeendwire cases feed real
+legacy/SS3/kitty bytes through
+th_decoder_feed, not ev| key
+injection, except the named ev| forms)
+plus msgs|<id:role:text,...> messages
+injection and scroll|<total>,<view>,
+<offset>,<sticky> transcript injection
+and models|/model| and
+variants|/variant| and now|<ms> leader
+clock and tabs|/tab|/unread|/closed|/
+hist|/histidx| table/current/stack/
+history injection and agents|/agent|
+and edit|<key>/cursor|<n> and
+resize|<cols>x<rows> and tdirs|/tfile|/
+tclear/tdisc and cfg|/tui|/envc|/mux|/
+speed|/accel|/show|/dismiss/activate/
+tick and tp| transport settle as
+scrollkeywire. Caps/theme/paint/
+settle/mouse/selection/scroll/toast/
+manual/multiclick/themedisc/builtin/
+v2/wide/graphe/edit/undo/legacy/alt/
+ctrlshift/acmove/visual/fnkey/x10/
+urxvt/altctrl/keypad/shiftab/ctrltab/
+alttab/unread/tabselect/reopen/
+tabhist/leader/variant/modelcycle/
+scrollkey semantics unchanged: caps
+scheme recorded only, theme cli.json
+semantics, focus-in/resize invalidate,
+sync/truecolor disclosure, mouse
+status facts, enter 1003h + 1015h,
+selwire OSC52 copy, scrollwire speed/
+acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy +
+selection-key clear, multiclickwire
+word/line selection, themediscwire
+custom discovery, builtinwire 32
+builtin v1 themes, v2wire
+opencode-classic + custom v2 paint
+subset, widewire display-width cells,
+graphewire grapheme paint/selection/
+multiclick/toast, editwire grapheme
+edit step/delete, undowire ctrl+-/
+ctrl+. undo/redo + ctrl+d Delete,
+legacywire legacy CSI/SS3 key decode,
+altwire alt/meta ESC-prefix decode,
+ctrlshiftwire ctrl+shift select/
+delete-line + ctrl letter lowercasing,
+acmovewire ctrl+p/n autocomplete move,
+visualwire visual-row home/end +
+shift+up/down select, fnkeywire
+F13-F20/linux/SS3 key decode, x10wire
+legacy X10 mouse decode, urxvt 1015
+mouse decode, altctrlwire ESC+ctrl/
+CR/LF/TAB/BS decode, keypadwire SS3
+keypad operator/enter decode,
+shiftabwire shift-tab agent.cycle,
+ctrltabwire ctrl+tab session tab
+cycle, alttabwire alt+down/up session
+tab cycle, unreadwire alt+shift+down/
+up unread tab cycle, tabselectwire
+ctrl+digit session tab select,
+reopenwire ctrl+shift+t session tab
+reopen, tabhistwire ctrl+i session tab
+history forward, leaderwire ctrl+x
+leader pending layer, variantwire
+ctrl+t variant.cycle, modelcyclewire
+f2/shift+f2 model.cycle_recent/
+reverse, scrollkeywire session
+transcript scroll keys. Validation is
+native only: oracle double-run (byte
+mirror) + dump-sa + build-asm
+(SA_NO_INLINE=1, --fn-size-error 5000)
++ as/ld segmented run 0 diff; run-file
+disabled. The whole-harness native run
+exhausts the static 256 MiB heap arena,
+so the runner executes the prior
+segments plus homeendwire (TH_SEGMENT)
+and concatenates in oracle order. Pty
+--script homeendwire preset added.
+Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.

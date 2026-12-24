@@ -678,6 +678,41 @@ fn main() -> i64 {
     // real total/view/offset, home/end/
     // kp forms and paint sync stay
     // unwired, disclosed.
+    // Homeendwire (TUI103):
+    // hw.homeend = 1 below -- the hw
+    // layer intercepts kind11 mods0
+    // (home, ESC[H / ESC[7~ / ESC[1~ /
+    // SS3 ESC O H, kitty ESC[57356u) and
+    // mods2 (alt+home, ESC[1;3H, kitty
+    // ESC[57356;3u) as session.first,
+    // kind12 mods0 (end, ESC[F / ESC[8~ /
+    // ESC[4~ / SS3 ESC O F, kitty
+    // ESC[57357u) as session.last and
+    // kind12 mods2 (alt+end, ESC[1;3F,
+    // kitty ESC[57357;3u) as session.
+    // messages_last_user (lib
+    // tui_keybind.ml:146-152, tui_app.ml
+    // global dispatch before the
+    // textarea: first = transcript
+    // offset 0, last = sticky,
+    // last-user = jump to the most
+    // recent non-empty user message),
+    // instead of the ke Line_home/
+    // Line_end routes; the bin has no
+    // messages input yet, so the msgs
+    // table is empty and every home/end
+    // key is the *-empty no-op here: no
+    // complete, no refresh, ac
+    // unchanged, no literal insert.
+    // Shift/ctrl/alt+shift/ctrl+alt
+    // home/end and ctrl+a/e keep their
+    // routes; leader pending home/end/
+    // alt+end are leader-consume; paste
+    // bytes stay plain literal; line
+    // mode never paints. Msgs real
+    // source, kphome/kpend, jump offset
+    // and paint sync stay unwired,
+    // disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -710,6 +745,7 @@ fn main() -> i64 {
     hw.variant = 1;
     hw.modelcycle = 1;
     hw.scrollkey = 1;
+    hw.homeend = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
@@ -742,6 +778,7 @@ fn main() -> i64 {
     dec.variant = 1;
     dec.modelcycle = 1;
     dec.scrollkey = 1;
+    dec.homeend = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the
