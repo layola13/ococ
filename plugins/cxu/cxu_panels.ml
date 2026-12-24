@@ -513,19 +513,48 @@ let git_panel () =
       show_result "cxu git"
         (Error "The selected workspace is not a Git repository")
     else
-      let entries = status.entries in
+      (* web GitReviewPanel: Staged and Changes are separate
+         sections; a file in both appears in both, each row
+         acting on its own section. *)
+      let rows =
+        List.filter_map
+          (fun (e : Cxu_git_common.entry) ->
+            if e.staged then Some (e, true) else None)
+          status.entries
+        @ List.filter_map
+            (fun (e : Cxu_git_common.entry) ->
+              if e.unstaged || e.untracked then Some (e, false)
+              else None)
+            status.entries
+      in
+      let entries = rows in
       let entry_options =
         List.map
-          (fun (e : Cxu_git_common.entry) ->
-            opt ~category:"Changes"
+          (fun ((e : Cxu_git_common.entry), staged_row) ->
+            opt
+              ~category:
+                (if staged_row then
+                   Printf.sprintf "Staged (%d)"
+                     (List.length
+                        (List.filter
+                           (fun (x : Cxu_git_common.entry) ->
+                             x.staged)
+                           status.entries))
+                 else
+                   Printf.sprintf "Changes (%d)"
+                     (List.length
+                        (List.filter
+                           (fun (x : Cxu_git_common.entry) ->
+                             x.unstaged || x.untracked)
+                           status.entries)))
               ~description:
                 (Printf.sprintf "%c%c %s" e.index_status
                    e.worktree_status
-                   (if e.staged then "staged"
+                   (if staged_row then "staged"
                     else if e.untracked then "untracked"
                     else "modified"))
               e.path)
-          entries
+          rows
       in
       let actions =
         [
@@ -543,65 +572,146 @@ let git_panel () =
       match
         dialog_select
           ~title:
-            (Printf.sprintf "cxu git · %s%s" status.branch
-               (if status.upstream = "" then ""
-                else
-                  Printf.sprintf " ↑%d ↓%d" status.ahead
-                    status.behind))
+            ("cxu git · " ^ Cxu_git_common.branch_label status)
           ~placeholder:"Search changes"
           (entry_options @ actions)
       with
       | None -> Ok []
       | Some index when index < List.length entries -> (
-          let e = List.nth entries index in
-          match
-            dialog_select ~title:e.path
-              [
-                opt "Diff";
-                opt (if e.staged then "Unstage" else "Stage");
-                opt "Discard changes";
-                opt "Back";
-              ]
-          with
+          let e, staged_row = List.nth entries index in
+          let dir = Cxu_git_common.cwd () in
+          (* direct calls, not exec strings: paths with spaces
+             must not be word-split *)
+          let menu =
+            [ opt "Diff";
+              opt (if staged_row then "Unstage" else "Stage") ]
+            @ (if staged_row then []
+               else [ opt "Discard changes" ])
+            @ [ opt "Back" ]
+          in
+          match dialog_select ~title:e.path menu with
           | Some 0 ->
               show_result ("Diff · " ^ e.path)
-                (Cxu_git_common.exec "cxu-git-diff" e.path)
+                (match
+                   Cxu_git_common.read_diff dir (Some e.path)
+                     staged_row
+                 with
+                 | Ok patch ->
+                     Ok
+                       (Cxu_git_common.patch_lines patch
+                          "No textual diff for this file.")
+                 | Error _ as error -> error)
               |> ignore;
               loop ()
           | Some 1 ->
               show_result "Git"
-                (Cxu_git_common.exec
-                   (if e.staged then "cxu-git-unstage"
-                    else "cxu-git-stage")
-                   e.path)
+                (match
+                   Cxu_git_common.mutate_paths dir
+                     (if staged_row then
+                        [ "restore"; "--staged"; "--" ]
+                      else [ "add"; "--" ])
+                     [ e.path ]
+                 with
+                 | Ok result ->
+                     Ok (Cxu_git_common.status_result result)
+                 | Error _ as error -> error)
               |> ignore;
               loop ()
-          | Some 2 ->
+          | Some 2 when not staged_row ->
               if
                 dialog_confirm ~title:"Discard changes"
-                  ~message:("Discard changes to " ^ e.path ^ "?")
+                  ~message:
+                    (Printf.sprintf
+                       "Discard changes in %s? This cannot be \
+                        undone."
+                       e.path)
                   ()
               then
                 show_result "Git"
-                  (Cxu_git_common.exec "cxu-git-discard"
-                     (e.path ^ " confirm"))
+                  (if e.untracked then
+                     match
+                       ( Cxu_git_common.repo_root dir,
+                         Cxu_git_common.normalize_relative e.path )
+                     with
+                     | Ok root, Ok relative ->
+                         let target =
+                           Filename.concat root relative
+                         in
+                         (try
+                            if
+                              (Unix.lstat target).Unix.st_kind
+                              = Unix.S_DIR
+                            then
+                              ignore
+                                (Sys.command
+                                   (Printf.sprintf "rm -rf -- %s"
+                                      (Filename.quote target)))
+                            else Sys.remove target
+                          with _ -> ());
+                         Ok
+                           (Cxu_git_common.changes_lines
+                              (Cxu_git_common.read_status dir))
+                     | Error _ as error, _ -> error
+                     | _, (Error _ as error) -> error
+                   else
+                     match
+                       Cxu_git_common.mutate_paths dir
+                         [ "restore"; "--worktree"; "--" ]
+                         [ e.path ]
+                     with
+                     | Ok result ->
+                         Ok (Cxu_git_common.status_result result)
+                     | Error _ as error -> error)
                 |> ignore;
               loop ()
           | _ -> loop ())
       | Some index -> (
           match index - List.length entries with
           | 0 -> (
+              (* web: message + Amend checkbox; disabled with
+                 nothing staged unless amend *)
               match
-                prompt_required ~title:"Commit message"
-                  ~placeholder:"feat: …" ()
+                dialog_select ~title:"Commit"
+                  [ opt "Commit staged…"; opt "Amend last commit…";
+                    opt "Back" ]
               with
-              | None -> loop ()
-              | Some message ->
-                  show_result "Commit"
-                    (Cxu_git_common.exec "cxu-git-commit"
-                       message)
-                  |> ignore;
-                  loop ())
+              | Some amend_index when amend_index < 2 -> (
+                  let amend = amend_index = 1 in
+                  let has_staged =
+                    List.exists
+                      (fun (e : Cxu_git_common.entry) -> e.staged)
+                      status.entries
+                  in
+                  if (not has_staged) && not amend then begin
+                    dialog_alert ~title:"Commit"
+                      ~message:"Nothing staged to commit" ();
+                    loop ()
+                  end
+                  else
+                    match
+                      prompt_required ~title:"Commit message"
+                        ~placeholder:"feat: …" ()
+                    with
+                    | None -> loop ()
+                    | Some message ->
+                        show_result "Commit"
+                          (match
+                             Cxu_git_common.mutate
+                               (Cxu_git_common.cwd ())
+                               (if amend then
+                                  [ "commit"; "--amend"; "-m";
+                                    message ]
+                                else
+                                  [ "commit"; "-m"; message ])
+                           with
+                           | Ok result ->
+                               Ok
+                                 (Cxu_git_common.status_result
+                                    result)
+                           | Error _ as error -> error)
+                        |> ignore;
+                        loop ())
+              | _ -> loop ())
           | 1 ->
               show_result "Git"
                 (Cxu_git_common.exec "cxu-git-stage-all" "")
@@ -670,60 +780,131 @@ let git_panel () =
                         |> ignore;
                       loop ())
               | _ -> loop ())
-          | 4 ->
-              show_result "History"
-                (Cxu_git_common.exec "cxu-git-history" "30")
-              |> ignore;
-              loop ()
+          | 4 -> (
+              (* web: limit 80, select commit to view its diff *)
+              match
+                Cxu_git_common.read_history
+                  (Cxu_git_common.cwd ()) 80
+              with
+              | Error message ->
+                  dialog_alert ~title:"History" ~message ();
+                  loop ()
+              | Ok commits -> (
+                  match
+                    dialog_select ~title:"History"
+                      ~placeholder:"Search commits"
+                      (List.map
+                         (fun (c : Cxu_git_common.commit) ->
+                           opt
+                             ~description:
+                               (Printf.sprintf "%s · %s · %s"
+                                  c.short_sha c.author
+                                  (Cxu_git_common.format_time
+                                     c.timestamp))
+                             c.subject)
+                         commits
+                      @ [ opt "Back" ])
+                  with
+                  | Some i when i < List.length commits ->
+                      let c = List.nth commits i in
+                      show_result
+                        (c.short_sha ^ " · " ^ c.subject)
+                        (match
+                           Cxu_git_common.read_show
+                             (Cxu_git_common.cwd ()) c.sha
+                         with
+                         | Ok patch ->
+                             Ok
+                               (Cxu_git_common.patch_lines patch
+                                  "No commit diff available.")
+                         | Error _ as error -> error)
+                      |> ignore;
+                      loop ()
+                  | _ -> loop ()))
           | 5 -> (
+              (* web: per-entry Apply/Pop/Drop by index;
+                 cancelling the push prompt must not stash *)
+              let dir = Cxu_git_common.cwd () in
+              let entries =
+                match Cxu_git_common.read_stash dir with
+                | Ok entries -> entries
+                | Error _ -> []
+              in
               match
                 dialog_select ~title:"Stash"
-                  [
-                    opt "List";
-                    opt "Push…";
-                    opt "Apply latest";
-                    opt "Pop latest";
-                    opt "Drop latest";
-                    opt "Back";
-                  ]
+                  (List.map
+                     (fun (e : Cxu_git_common.stash_entry) ->
+                       opt ~category:"Stash entries"
+                         ~description:e.subject e.ref_)
+                     entries
+                  @ [ opt ~category:"Actions" "Push…";
+                      opt ~category:"Actions"
+                        "Push incl. untracked…";
+                      opt ~category:"Actions" "Back" ])
               with
-              | Some 0 ->
-                  show_result "Stash"
-                    (Cxu_git_common.exec "cxu-git-stash" "")
-                  |> ignore;
-                  loop ()
-              | Some 1 -> (
-                  let message =
-                    dialog_prompt ~title:"Stash message"
-                      ~placeholder:"wip" ()
-                    |> Option.value ~default:""
+              | Some i when i < List.length entries -> (
+                  let e = List.nth entries i in
+                  match
+                    dialog_select ~title:e.ref_
+                      [ opt "Apply"; opt "Pop"; opt "Drop";
+                        opt "Back" ]
+                  with
+                  | Some action when action < 3 ->
+                      let verb =
+                        [| "apply"; "pop"; "drop" |].(action)
+                      in
+                      if
+                        action < 2
+                        || dialog_confirm ~title:"Drop stash"
+                             ~message:
+                               (Printf.sprintf
+                                  "Drop %s? This cannot be undone."
+                                  e.ref_)
+                             ()
+                      then
+                        show_result "Stash"
+                          (match
+                             Cxu_git_common.mutate dir
+                               [ "stash"; verb;
+                                 Printf.sprintf "stash@{%d}"
+                                   e.index ]
+                           with
+                           | Ok result ->
+                               Ok
+                                 (Cxu_git_common.status_result
+                                    result)
+                           | Error _ as error -> error)
+                        |> ignore;
+                      loop ()
+                  | _ -> loop ())
+              | Some i when i < List.length entries + 2 -> (
+                  let include_untracked =
+                    i = List.length entries + 1
                   in
-                  show_result "Stash"
-                    (Cxu_git_common.exec "cxu-git-stash-push"
-                       message)
-                  |> ignore;
-                  loop ())
-              | Some 2 ->
-                  show_result "Stash"
-                    (Cxu_git_common.exec "cxu-git-stash-apply"
-                       "")
-                  |> ignore;
-                  loop ()
-              | Some 3 ->
-                  show_result "Stash"
-                    (Cxu_git_common.exec "cxu-git-stash-pop" "")
-                  |> ignore;
-                  loop ()
-              | Some 4 ->
-                  if
-                    dialog_confirm ~title:"Drop stash"
-                      ~message:"Drop the latest stash?" ()
-                  then
-                    show_result "Stash"
-                      (Cxu_git_common.exec
-                         "cxu-git-stash-drop" "confirm")
-                    |> ignore;
-                  loop ()
+                  match
+                    dialog_prompt ~title:"Stash message"
+                      ~placeholder:"wip (empty = no message)" ()
+                  with
+                  | None -> loop ()
+                  | Some message ->
+                      let message = String.trim message in
+                      show_result "Stash"
+                        (match
+                           Cxu_git_common.mutate dir
+                             ([ "stash"; "push" ]
+                              @ (if include_untracked then [ "-u" ]
+                                 else [])
+                              @
+                              if message = "" then []
+                              else [ "-m"; message ])
+                         with
+                         | Ok result ->
+                             Ok
+                               (Cxu_git_common.status_result
+                                  result)
+                         | Error _ as error -> error)
+                      |> ignore;
+                      loop ())
               | _ -> loop ())
           | 6 ->
               show_result "Fetch"
