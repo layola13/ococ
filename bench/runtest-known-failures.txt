@@ -83,6 +83,7 @@ test_tui
 test_tui11
 test_tui12
 test_tui13
+test_tui16
 test_tui6
 test_tui7
 test_tui8
