@@ -394,7 +394,9 @@ let () =
                     wfk_ref_table = "par";
                     wfk_ref_columns = [ "code" ];
                     wfk_on_delete = S.Wfk_no_action;
-                    wfk_on_update = S.Wfk_no_action } ]
+                    wfk_on_update = S.Wfk_no_action;
+                    wfk_match = S.Wfk_match_simple;
+                    wfk_deferrable = S.Wfk_not_deferrable } ]
               () ) ] }
     "r12.db";
   (* ---- differential export for Python sqlite3 ---- *)

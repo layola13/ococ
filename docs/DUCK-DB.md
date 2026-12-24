@@ -5225,3 +5225,114 @@ phase60 0.0074/0.0144/0.0145，差异在噪声），
   未验；逐次 fsync 耐久口径差为已定性
   不降级项；稀疏散布 gap >1MiB 超稀疏与
   前两探针随机读未消（phase51 边界）。
+
+## 第六十二阶段（2026-12-24，写者 MATCH FULL + DEFERRABLE 外键）
+
+自选二选一：A) 虚拟表影子表导入扩；B) DEFERRABLE /
+MATCH FULL。选 B：phase57 明记的约束长尾、合成差分
+可全钉死；A 的 FTS5 segment 格式边际低，rtree 影子
+表导入也只是普通表搬运、无新语义。只合成数据，无
+duck 格式变更（DUCKDB7），未动 duck_db.ml（与
+defgraph bench 副本逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- write_foreign_key 新增 wfk_match（Simple/Full）与
+  wfk_deferrable（Not_deferrable / Deferrable /
+  Initially_immediate / Initially_deferred）。默认
+  两形渲染为空，phase57-61 输出逐字不变（四处旧测
+  试 fk 构造补默认字段，计数不变）。渲染顺序 ON
+  DELETE、ON UPDATE、MATCH FULL、DEFERRABLE 子句
+  ——sqlite 语法要求 DEFERRABLE 在 MATCH 之后，反序
+  是语法错误（3.45.1 亲核）。报告新增
+  wr_match_full_fks / wr_deferrable_fks 两计数。
+- DEFERRABLE 是 sqlite 活体语义：INITIALLY DEFERRED
+  违规只在 COMMIT 时报、失败的 COMMIT 事务仍开着可
+  修后重交；INITIALLY IMMEDIATE 与裸 DEFERRABLE 语
+  义相同、语句时报，但可被 PRAGMA
+  defer_foreign_keys 按事务推迟（该 pragma 对
+  NOT DEFERRABLE 也同样推迟，亲核）；RESTRICT 动作
+  即使声明 deferred 仍立即执行；CASCADE/SET NULL
+  动作在语句时执行、不随约束推迟。快照校验不因
+  deferrable 放松：导出状态本身必须满足外键，
+  deferred 快照违规照样拒绝、无残文件。
+- MATCH FULL 是反例，亲核发现须明记：sqlite 解析
+  任意 MATCH 名（FULL/PARTIAL/未知名字都收）但一律
+  按 MATCH SIMPLE 执行——部分 NULL 子行在
+  foreign_keys=ON 下照样插入、foreign_key_check
+  也不报（3.45.1）。写者仍按标准语义校验 MATCH
+  FULL：全 NULL 过、全非 NULL 须有父行、部分 NULL
+  点名拒绝（即使父表有同形 NULL 分量键行也拒），
+  使导出快照比 sqlite 要求更严、将来若强制 FULL
+  仍有效；但导出文件经 sqlite 后续写入只受 SIMPLE
+  约束、FULL 规则不被 sqlite 执行，此界不掩盖。
+  MATCH PARTIAL 不产（无 sqlite 执行语义可镜像、
+  也不自创快照规则），显式 NOT DEFERRABLE 文本
+  不产（默认不渲染）。
+
+### 差分验证（合成，Python sqlite3 3.45.1）
+
+- 新增 test_duck_phase62 28/28 ok：13 表形状（单列/
+  复合/唯一索引父键/自引用/WITHOUT ROWID 父键、
+  MATCH FULL 父亲和性匹配 '003'→3、SIMPLE 部分
+  NULL 对照）渲染精确串、报告计数、原生读者 13 表
+  回读；9 类拒绝面点名且无残文件（FULL 部分 NULL
+  两向、与 NULL 父行同形、FULL 无父行、FULL+
+  deferred 部分 NULL、三种 deferrable 快照违规、
+  单列 FULL 无父行）；4 类接受对照。
+- 导出文件差分 21/21：integrity_check ok、
+  foreign_key_check 空、schema 文本与
+  foreign_key_list 动作对；deferred 子先父后事务
+  提交过、违规在 COMMIT 报且事务可修后重交；
+  immediate/裸 DEFERRABLE 语句时拒、pragma 推迟后
+  COMMIT 拒、pragma 对 NOT DEFERRABLE 同样推迟；
+  RESTRICT 即使 deferred 仍立即拒；deferred 父行
+  删后同事务重插提交过；MATCH FULL 下 ON DELETE
+  SET NULL 全分量置 NULL；sqlite 对 FULL 部分 NULL
+  不执行（插入过、fk_check 空）而无父行仍拒——与
+  写者更严口径的差异如实钉在差分里；WOR 父键
+  MATCH FULL immediate 无父行拒、pragma 推迟后
+  子先父后提交过。
+- 不声称 lion 合并门槛满足：仍缺虚拟表本体、真实
+  opencode.db 全表导入/导出差分、FTS 真实语料同
+  序；本阶段只是约束长尾收 DEFERRABLE/MATCH
+  FULL 两形。
+
+defgraph 复测（REPORT phase62 节）：large/DAG
+文件逐字不变，meta 0.0075 / 全行批量
+0.0149 / 单查 0.0151s（6 轮首轮不计中位，
+phase61 0.0086/0.0145/0.0148，差异在噪声），
+校验和不变；DAG 闭包 full 冷约 0.0007、热约
+0.00020s，meta 冷约 0.0006、热约 0.00017s。
+无回归（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase62 28/28 ok。
+- phase19-61 基线 1733 ok 全过，加 phase62
+  共 1761 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集（OPENCODE_KV_BACKEND=sqlite）10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者覆盖
+  rowid/WOR、UTF-8/UTF-16、WAL、overflow、生成
+  列 STORED、FLOAT（Text 格），存量导入已接线；
+  原生写者现可导出 duck 快照为带声明类型、普通/
+  唯一/部分/表达式/DESC/COLLATE 序索引、WITHOUT
+  ROWID 表（含 PK 键序）与 PK/FK（含 MATCH FULL、
+  DEFERRABLE 三形）/CHECK/NOT NULL/DEFAULT/
+  AUTOINCREMENT 约束的 sqlite 文件；duck FTS 标准
+  语法面现含短语/前缀/布尔/列过滤/NEAR/^/列集/
+  列组并合成同序。仍缺虚拟表本体、真实
+  opencode.db 全表导入/导出差分、FTS 真实语料同
+  序、列级 COLLATE/UNIQUE、MATCH PARTIAL、AST
+  外表达式函数。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在显式
+  --db sqlite、stray/legacy SQL 读者与 v1/next
+  legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久未验；逐次
+  fsync 耐久口径差为已定性不降级项；稀疏散布
+  gap >1MiB 超稀疏与前两探针随机读未消（phase51
+  边界）。

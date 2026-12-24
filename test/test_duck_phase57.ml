@@ -65,7 +65,9 @@ let tc ?(pk = []) ?(nn = []) ?(defaults = []) ?(checks = [])
 let fk columns ref_table ref_columns on_delete on_update =
   { S.wfk_columns = columns; wfk_ref_table = ref_table;
     wfk_ref_columns = ref_columns;
-    wfk_on_delete = on_delete; wfk_on_update = on_update }
+    wfk_on_delete = on_delete; wfk_on_update = on_update;
+    wfk_match = S.Wfk_match_simple;
+    wfk_deferrable = S.Wfk_not_deferrable }
 
 let col c = S.Wc_column c
 let int i = S.Wc_int (Int64.of_int i)

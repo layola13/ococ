@@ -78,7 +78,9 @@ let fk cols ref_table ref_cols =
   { S.wfk_columns = cols; wfk_ref_table = ref_table;
     wfk_ref_columns = ref_cols;
     wfk_on_delete = S.Wfk_no_action;
-    wfk_on_update = S.Wfk_no_action }
+    wfk_on_update = S.Wfk_no_action;
+    wfk_match = S.Wfk_match_simple;
+    wfk_deferrable = S.Wfk_not_deferrable }
 
 let n_big = 20000
 

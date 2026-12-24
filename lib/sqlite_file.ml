@@ -1560,15 +1560,16 @@ let dump_sql db =
    (NULL/integer/real/text/blob/TRUE/FALSE/
    CURRENT_TIME/DATE/TIMESTAMP); it shapes future
    inserts, existing rows are complete, so it never
-   rewrites a snapshot value.  FOREIGN KEY (MATCH
-   SIMPLE only, ON DELETE/UPDATE actions) is checked
-   like foreign_key_check: a NULL component passes,
-   otherwise the tuple -- after the parent column's
-   affinity is applied to the child values, as sqlite
-   compares -- must exist in the parent key, which
-   must be the parent primary key or a declared unique
-   index (an omitted reference column list means the
-   parent primary key).
+   rewrites a snapshot value.  FOREIGN KEY (ON
+   DELETE/UPDATE actions; MATCH and DEFERRABLE since
+   phase 62, below) is checked like
+   foreign_key_check: under MATCH SIMPLE a NULL
+   component passes, otherwise the tuple -- after the
+   parent column's affinity is applied to the child
+   values, as sqlite compares -- must exist in the
+   parent key, which must be the parent primary key
+   or a declared unique index (an omitted reference
+   column list means the parent primary key).
 
    Phase 58: AUTOINCREMENT and partial indexes, the
    constraint long tail.  [wtc_autoincrement] is allowed
@@ -1637,6 +1638,47 @@ let dump_sql db =
    all-plain key lists.  Evaluation errors on a row
    (e.g. abs of the minimum integer) refuse the export.
 
+   Phase 62: MATCH FULL and DEFERRABLE foreign keys.
+   [wfk_match] is MATCH SIMPLE (the default, rendered
+   as nothing, the pre-62 output byte-for-byte) or
+   MATCH FULL; [wfk_deferrable] is NOT DEFERRABLE
+   (the default, likewise unrendered), DEFERRABLE,
+   DEFERRABLE INITIALLY IMMEDIATE or DEFERRABLE
+   INITIALLY DEFERRED.  Rendering order is ON DELETE,
+   ON UPDATE, MATCH FULL, then the DEFERRABLE clause,
+   as sqlite's grammar requires (DEFERRABLE before
+   MATCH is a syntax error, verified on 3.45.1).
+   DEFERRABLE is live in sqlite: an INITIALLY DEFERRED
+   violation is only raised at COMMIT (and a failed
+   COMMIT leaves the transaction open to fix), an
+   INITIALLY IMMEDIATE one at the statement but can be
+   deferred per-transaction by PRAGMA
+   defer_foreign_keys, RESTRICT actions stay immediate
+   even when deferred, and CASCADE/SET NULL actions
+   run at the statement regardless.  None of that
+   relaxes the snapshot check: the exported state must
+   itself satisfy every foreign key, deferrable or
+   not, exactly as foreign_key_check judges it.
+   MATCH FULL is the opposite case: sqlite parses any
+   MATCH name (FULL, PARTIAL, even an unknown name)
+   but enforces MATCH SIMPLE for all of them -- a
+   partial-NULL child row inserts cleanly under
+   foreign_keys=ON and foreign_key_check reports
+   nothing (verified on 3.45.1).  This writer
+   nevertheless validates MATCH FULL by its standard
+   meaning -- all components NULL, or all non-NULL
+   with a parent row; a partial-NULL tuple refuses the
+   export by name -- so an exported snapshot is
+   stricter than sqlite requires and stays valid if
+   the clause is ever enforced; future inserts into
+   the exported file through sqlite itself will not
+   enforce the FULL rule, only SIMPLE.  MATCH PARTIAL
+   is not produced: it has no sqlite enforcement to
+   mirror and no standard snapshot rule this writer
+   will invent.  Explicit NOT DEFERRABLE text is not
+   produced either (the default renders nothing).
+
+
    A user table named sqlite_sequence (any case) collides
    and refuses, as does any sqlite_-prefixed name already.
    [wi_where] on a write_index is a partial-index
@@ -1682,7 +1724,8 @@ let dump_sql db =
    foreign key whose parent table/columns are unknown,
    whose column counts differ, whose parent columns
    are not a primary key or declared unique index, or
-   whose child tuple has no parent row).  Constraint
+   whose child tuple has no parent row, or whose
+   MATCH FULL child tuple is partial-NULL).  Constraint
    text that would trip this file's own reader
    heuristics (a literal containing "without rowid" or
    "create virtual table", a non-alias column
@@ -1695,11 +1738,11 @@ let dump_sql db =
    no partial target.  This is a one-shot export of a
    duck snapshot, not same-file mutual write: column
    UNIQUE and column COLLATE
-   (use a unique index), MATCH FULL/PARTIAL and
-   DEFERRABLE foreign keys, expression defaults and
-   generated columns are not produced, virtual tables
-   are not produced, and nothing here updates an
-   existing sqlite file. *)
+   (use a unique index), MATCH PARTIAL foreign keys
+   and explicit NOT DEFERRABLE text, expression
+   defaults and generated columns are not produced,
+   virtual tables are not produced, and nothing here
+   updates an existing sqlite file. *)
 
 (* ---- constraints (phase 57) ---- *)
 
@@ -1838,6 +1881,26 @@ type write_fk_action =
   | Wfk_set_default
   | Wfk_cascade
 
+(* MATCH clause (phase 62): SIMPLE is the default and
+   renders nothing; FULL renders MATCH FULL and is
+   validated by its standard meaning even though
+   sqlite itself enforces SIMPLE for every MATCH name.
+   MATCH PARTIAL is not produced. *)
+type write_fk_match =
+  | Wfk_match_simple
+  | Wfk_match_full
+
+(* DEFERRABLE clause (phase 62): NOT DEFERRABLE is the
+   default and renders nothing (explicit text is not
+   produced); the other three render as named.  Plain
+   DEFERRABLE and DEFERRABLE INITIALLY IMMEDIATE have
+   the same sqlite semantics and differ only in text. *)
+type write_fk_deferrable =
+  | Wfk_not_deferrable
+  | Wfk_deferrable
+  | Wfk_deferrable_initially_immediate
+  | Wfk_deferrable_initially_deferred
+
 type write_foreign_key = {
   wfk_columns : string list;
   wfk_ref_table : string;
@@ -1845,6 +1908,8 @@ type write_foreign_key = {
   wfk_ref_columns : string list;
   wfk_on_delete : write_fk_action;
   wfk_on_update : write_fk_action;
+  wfk_match : write_fk_match;
+  wfk_deferrable : write_fk_deferrable;
 }
 
 type write_table_constraints = {
@@ -1919,6 +1984,12 @@ type write_report = {
      expression key parts in total (phase 60) *)
   wr_expression_indexes : int;
   wr_expression_parts : int;
+  (* foreign keys rendered MATCH FULL, and foreign
+     keys rendered with a DEFERRABLE clause in any of
+     its three forms (phase 62); subsets of the
+     FOREIGN KEY count inside [wr_constraints] *)
+  wr_match_full_fks : int;
+  wr_deferrable_fks : int;
 }
 
 let write_page_size = 4096
@@ -3087,6 +3158,20 @@ let render_fk_action = function
   | Wfk_set_null -> Some "SET NULL"
   | Wfk_set_default -> Some "SET DEFAULT"
   | Wfk_cascade -> Some "CASCADE"
+
+(* phase 62: defaults render nothing, keeping pre-62
+   output byte-for-byte *)
+let render_fk_match = function
+  | Wfk_match_simple -> None
+  | Wfk_match_full -> Some "MATCH FULL"
+
+let render_fk_deferrable = function
+  | Wfk_not_deferrable -> None
+  | Wfk_deferrable -> Some "DEFERRABLE"
+  | Wfk_deferrable_initially_immediate ->
+      Some "DEFERRABLE INITIALLY IMMEDIATE"
+  | Wfk_deferrable_initially_deferred ->
+      Some "DEFERRABLE INITIALLY DEFERRED"
 
 (* sqlite float-to-text shape (%!.15g): 15 significant
    digits, always a decimal point.  Digit ties at the
@@ -4605,6 +4690,20 @@ let write_sqlite_file_with_options db options path =
                     | None -> clause
                     | Some a -> clause ^ " ON UPDATE " ^ a
                   in
+                  (* phase 62: MATCH before DEFERRABLE, as
+                     sqlite's grammar requires *)
+                  let clause =
+                    match render_fk_match fk.wfk_match with
+                    | None -> clause
+                    | Some m -> clause ^ " " ^ m
+                  in
+                  let clause =
+                    match
+                      render_fk_deferrable fk.wfk_deferrable
+                    with
+                    | None -> clause
+                    | Some d -> clause ^ " " ^ d
+                  in
                   guard_constraint_text name clause;
                   clause)
                 tc.wtc_foreign_keys
@@ -4862,7 +4961,13 @@ let write_sqlite_file_with_options db options path =
        (MATCH SIMPLE); otherwise the tuple, after the
        parent column's affinity is applied to each child
        value as sqlite compares, must exist among the
-       parent key tuples *)
+       parent key tuples.  Phase 62: MATCH FULL is
+       judged by its standard meaning -- all-NULL
+       passes, partial-NULL refuses by name even though
+       sqlite itself would accept it (it enforces SIMPLE
+       for every MATCH name) -- and DEFERRABLE does not
+       relax the check: the exported state must satisfy
+       the key outright. *)
     let fk_value_key = function
       | WNull -> "n"
       | WInt i -> "i" ^ Int64.to_string i
@@ -4933,12 +5038,29 @@ let write_sqlite_file_with_options db options path =
                 let tuple =
                   List.map (List.nth values) child_indexes
                 in
-                if
-                  not
-                    (List.exists
+                let nulls =
+                  List.length
+                    (List.filter
                        (function WNull -> true | _ -> false)
                        tuple)
-                then begin
+                in
+                if
+                  fk.wfk_match = Wfk_match_full
+                  && nulls > 0
+                  && nulls < List.length tuple
+                then
+                  bad
+                    (Printf.sprintf
+                       "sqlite export refuses MATCH FULL \
+                        foreign key violation on %s (%s) \
+                        referencing %s (%s): partial-NULL \
+                        child tuple (all components must \
+                        be NULL or all non-NULL)"
+                       tname
+                       (String.concat ", " fk.wfk_columns)
+                       fk.wfk_ref_table
+                       (String.concat ", " ref_columns));
+                if nulls = 0 then begin
                   let converted =
                     List.map2
                       (fun aff v ->
@@ -5087,7 +5209,28 @@ let write_sqlite_file_with_options db options path =
                        | Wik_expr _ -> true
                        | Wik_column _ -> false)
                      ix.wi_keys))
-            0 options.wo_indexes }
+            0 options.wo_indexes;
+        wr_match_full_fks =
+          List.fold_left
+            (fun acc (_, tc) ->
+              acc
+              + List.length
+                  (List.filter
+                     (fun fk ->
+                       fk.wfk_match = Wfk_match_full)
+                     tc.wtc_foreign_keys))
+            0 options.wo_constraints;
+        wr_deferrable_fks =
+          List.fold_left
+            (fun acc (_, tc) ->
+              acc
+              + List.length
+                  (List.filter
+                     (fun fk ->
+                       fk.wfk_deferrable
+                       <> Wfk_not_deferrable)
+                     tc.wtc_foreign_keys))
+            0 options.wo_constraints }
   with
   | Bad msg -> Error msg
   | Sys_error msg -> Error msg
