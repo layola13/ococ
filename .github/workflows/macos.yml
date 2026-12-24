@@ -66,7 +66,11 @@ jobs:
             objcopy --only-keep-debug stage/sqrequest debuginfo/sqrequest.debug
             strip --strip-all stage/opencode-fast stage/sqrequest
             readelf -S stage/opencode-fast | grep -q '\.symtab' && { echo "symtab remains"; exit 1; } || true
-            echo "dynsym count: $(readelf --dyn-syms -W stage/opencode-fast | wc -l)"
+            dynsym_lines=$(readelf --dyn-syms -W stage/opencode-fast | wc -l)
+            echo "dynsym lines: $dynsym_lines"
+            # Export-dynamic regression guard (0.1.77/0.1.188):
+            # shipped ~250 lines, broken ~40k. Fail, do not ship.
+            if [ "$dynsym_lines" -gt 1000 ]; then echo "dynsym export regression"; exit 1; fi
           fi
           ls -la stage
           uname -a

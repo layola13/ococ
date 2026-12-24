@@ -153,6 +153,22 @@ if [ "$os" = "linux" ] && command -v objdump >/dev/null 2>&1; then
     done
 fi
 
+# Export-dynamic regression guard: OCC_NO_EXPORT_DYNAMIC silently
+# stopped applying once (0.1.77, +~8MB asset) and the CI stage
+# missed it again in 0.1.188. Fail the release if the Linux
+# binaries export more than a handful of dynamic symbols
+# (shipped 0.1.192: ~250 lines incl. header; broken: ~40k).
+if [ "$os" = "linux" ] && command -v readelf >/dev/null 2>&1; then
+    for check_binary in "$binary" "$sq_binary"; do
+        dynsym_lines=$(readelf --dyn-syms -W "$check_binary" | wc -l)
+        echo "dynsym lines ($(basename "$check_binary")): $dynsym_lines"
+        if [ "$dynsym_lines" -gt 1000 ]; then
+            echo "Error: $check_binary exports $dynsym_lines dynsym lines; OCC_NO_EXPORT_DYNAMIC did not apply" >&2
+            exit 1
+        fi
+    done
+fi
+
 mkdir -p "$OUT_DIR"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/opencode_release_XXXXXX")
 trap 'rm -rf "$stage"' EXIT
