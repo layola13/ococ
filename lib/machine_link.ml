@@ -2955,7 +2955,29 @@ let persist registry script =
    (Duck_backend, same file as Kv/account_state); explicit sqlite
    path below is unchanged.  Returns true when the duck path
    handled the write (including dropped-with-note), so callers
-   fall back to SQL only on the sqlite backend. *)
+   fall back to SQL only on the sqlite backend.
+
+   Phase 122: every duck call goes through the classified
+   twins (phases 87/95), never the plain forms.  attach_db's
+   plain machine_all/kv_scan_prefix read a corrupt segment as
+   no known machines / no pending invitations, silently;
+   persist_invitation's plain kv_set swallowed its internal
+   reads and blind-inserted a duplicate invite row on a
+   corrupt kv segment.  Shapes keep their historical form
+   (unit writes, [] reload); a classified storage failure
+   keeps the default, writes nothing, and logs a stderr
+   failure line, while caller-shape refusals keep the
+   historical "write dropped" wording verbatim. *)
+let report_read label (e : Duck_db.classified_error) =
+  Printf.eprintf "machine duck backend: %s failed: %s\n%!" label
+    e.Duck_db.message
+
+let report_write (e : Duck_db.classified_error) =
+  if e.Duck_db.kind = Duck_db.Other_error then
+    Printf.eprintf "machine duck backend: write dropped: %s\n%!"
+      e.Duck_db.message
+  else report_read "write" e
+
 let duck_persist registry f =
   match !(registry.db) with
   | Some db when Duck_backend.enabled () ->
@@ -2963,9 +2985,7 @@ let duck_persist registry f =
           if state.broken = None then
             match f state.duck with
             | Ok _ -> Duck_backend.persist "machine" state
-            | Error msg ->
-                Printf.eprintf "machine duck backend: write dropped: %s\n%!"
-                  msg);
+            | Error e -> report_write e);
       true
   | _ -> false
 
@@ -2973,7 +2993,7 @@ let persist_machine_row registry name =
   if
     not
       (duck_persist registry (fun duck ->
-           Duck_db.machine_insert_ignore duck
+           Duck_db.machine_insert_ignore_classified duck
              ~now_ms:(Int64.of_int (now_ms ())) name))
   then
     persist registry
@@ -3000,7 +3020,7 @@ let persist_invitation registry name (hash, expires, replace) =
   if
     not
       (duck_persist registry (fun duck ->
-           Duck_db.kv_set duck ~now_ms:(Int64.of_int at)
+           Duck_db.kv_set_classified duck ~now_ms:(Int64.of_int at)
              (invite_prefix ^ name) value))
   then
     persist registry
@@ -3019,7 +3039,7 @@ let persist_invitation_remove registry name =
   if
     not
       (duck_persist registry (fun duck ->
-           Duck_db.kv_delete duck (invite_prefix ^ name)))
+           Duck_db.kv_delete_classified duck (invite_prefix ^ name)))
   then
     persist registry
       ("DELETE FROM kv WHERE key = "
@@ -3030,7 +3050,7 @@ let persist_key registry name key =
   if
     not
       (duck_persist registry (fun duck ->
-           Duck_db.machine_set_key duck name (base64url_encode key)))
+           Duck_db.machine_set_key_classified duck name (base64url_encode key)))
   then
     persist registry
       ("UPDATE machine SET key = "
@@ -3039,7 +3059,7 @@ let persist_key registry name key =
 
 let persist_machine_delete registry name =
   if
-    not (duck_persist registry (fun duck -> Duck_db.machine_delete duck name))
+    not (duck_persist registry (fun duck -> Duck_db.machine_delete_classified duck name))
   then
     persist registry
       ("DELETE FROM machine WHERE id = " ^ Sqlite_store.sql_text name ^ ";")
@@ -3056,9 +3076,14 @@ let attach_db registry db =
          (Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
               if state.broken <> None then []
               else
-                List.map
-                  (fun (name, key) -> [ Some name; key ])
-                  (Duck_db.machine_all state.duck)))
+                match Duck_db.machine_all_classified state.duck with
+                | Ok rows ->
+                    List.map
+                      (fun (name, key) -> [ Some name; key ])
+                      rows
+                | Error e ->
+                    report_read "machine_all" e;
+                    []))
      else Sqlite_store.query db [ "id"; "key" ] "FROM machine"
    with
    | Ok rows ->
@@ -3093,9 +3118,17 @@ let attach_db registry db =
          (Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
               if state.broken <> None then []
               else
-                List.map
-                  (fun (key, value) -> [ Some key; Some value ])
-                  (Duck_db.kv_scan_prefix state.duck invite_prefix)))
+                match
+                  Duck_db.kv_scan_prefix_classified state.duck
+                    invite_prefix
+                with
+                | Ok rows ->
+                    List.map
+                      (fun (key, value) -> [ Some key; Some value ])
+                      rows
+                | Error e ->
+                    report_read "invitations" e;
+                    []))
      else
        Sqlite_store.query db [ "key"; "value" ]
          ("FROM kv WHERE key >= " ^ Sqlite_store.sql_text invite_prefix

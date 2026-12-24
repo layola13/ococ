@@ -11748,3 +11748,97 @@ msgval00042 后 insert-ignore 盲写。修前新测试干净段
   用、session_message/session_part/session_asset 内
   联面、project_directory/workspace 接线点、增量压
   实、重复强制键双文档语义、doclist index 页性能。
+
+## 第一百二十二阶段（2026-12-25，machine_link 调用方改线）
+
+选题理由：phase121 后 grep lib/ 核 plain 吞错面，边际
+最高是 Machine_link——真实调用方 server_gap attach_db
+与 invite/join/remove 写通，classified 双子 phase87/95
+已备好但调用方从未改线：attach_db 的 machine_all/
+kv_scan_prefix plain 读把损坏段静默重载成无已知机器、
+无待处理邀请（配对钥被遗忘、已打印的 join 串重启后
+不被 honoured），persist_invitation 的 plain kv_set
+内部读吞错、损坏 kv 段上盲插重复 machine.invite 行
+且无声报成功；其余写（machine insert-ignore/set_key/
+delete、kv_delete）plain 形内已映射 classified 而拒
+写，但 duck_persist 把一切拒绝都记 caller-shape 的
+write dropped，存储失败与超界丢弃无从区分。
+session_search 只读静默、event/job/account_state/
+project_directory/workspace/session_asset_store/
+session_part_store 无 OCaml 调用方，边际次之；
+session_message/session_part/session_asset 内联面更
+大须分族。只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 machine（machNNNNN）翻转 mach00042 一字节后：
+attach 静默重载 []、persist row/key/delete 拒写但只
+记 write dropped（stderr 无 failed）；box 邀请 + 200
+行 kv filler 翻转 kvval00042 后：attach 静默丢失邀
+请、persist_invitation 盲写（文件变化、stderr 无
+声）、invitation_remove 只记 write dropped。修前新
+测试 9/16，七处损坏形全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/machine_link.ml 全部 duck 调用改 classified 双
+  子：persist_machine_row（machine_insert_ignore）、
+  persist_invitation（kv_set）、persist_invitation_
+  remove（kv_delete）、persist_key（machine_set_key）、
+  persist_machine_delete（machine_delete）、attach_db
+  两读（machine_all、kv_scan_prefix），无一处再走
+  plain 面。duck_persist 改收 classified result。
+- 形状不变：unit 写与 [] 重载保留历史默认值，损坏读
+  stderr 报分类失败（machine duck backend:
+  machine_all/invitations failed: ...），不再静默；
+  写拒绝零写、不盲插重复邀请行，存储失败 stderr 报
+  write failed，caller-shape 拒绝保留历史 write
+  dropped 措辞逐字；broken 后端历史行为不变。
+  sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 Machine_link 一族调用方；session_search 的
+  plain 调用、session_message/session_part/
+  session_asset 内联面、event/job/account_state/
+  project_directory/workspace/session_asset_store/
+  session_part_store 接线点（无 OCaml 调用方）、
+  video_generation 的 kv 条件更新仍走旧面，须逐族改
+  线才消除。
+- 写拒绝后须修复损坏重试；attach 读失败仍以空注册
+  表启动（形状不变），只是不再无声；邀请丢失后 join
+  仍失败，须重新 invite。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase122 16/16 ok（干净 duck invite
+  落盘/重载列表/邀请 join 配对/配对钥重载/remove
+  遗忘；损坏 machine 重载 [] 与 persist row/key/
+  delete 均 stderr 报失败且零写；损坏 kv 邀请丢失
+  报失败、persist_invitation/remove 拒绝零写；
+  caller-shape 超界 write dropped 逐字；显式 sqlite
+  invite/重载/join/remove 语义不变）。修前同
+  fixture 9/16（见复现）。
+- phase19–121 基线 3022 逐个亲跑全过（phase77 本轮
+  序列内过）；加 phase122 共 3038。显式 sqlite 子集
+  10/10（OPENCODE_KV_BACKEND=sqlite，第十九阶段清
+  单）；test_machine_link/test_machine 过，
+  test_attach 默认 duck 下 FK 红为既有（stash 本阶段
+  改动后同红，与 machine 无关）。TMPDIR 钉工作区临
+  时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百二十一阶段清单不变；本阶段只改
+  machine_link 调用方改线，无格式与覆盖面变化。候
+  选尾巴余：session_search 的 plain 调用、
+  session_message/session_part/session_asset 内联
+  面、event/job/account_state/project_directory/
+  workspace 等接线点、video_generation kv 条件更
+  新、增量压实、重复强制键双文档语义、doclist
+  index 页性能。
