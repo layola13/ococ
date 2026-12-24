@@ -6418,4 +6418,81 @@ let () =
     (let once = Unicode_norm.decompose [ 469; 231; 506 ] in
      Unicode_norm.decompose once = once);
 
+  (* D61 (muse 91200, D60 rerun PASS merged): Generation remainder
+     -- zero direct test coverage. Pin status naming/terminality,
+     running defaults, duration parsing, duration formatting,
+     polling defaults/errors, and the timeout error shape. *)
+  check "D61 status_name all variants"
+    (Generation.status_name (Generation.Running (Generation.running ()))
+     = "running"
+     && Generation.status_name Generation.Completed = "completed"
+     && Generation.status_name
+          (Generation.Failed
+             (Generation.make_error ~tag:"T" ~message:"m" ()))
+        = "failed"
+     && Generation.status_name Generation.Cancelled = "cancelled"
+     && Generation.status_name Generation.Expired = "expired");
+  check "D61 is_terminal only running is not"
+    (not
+       (Generation.is_terminal
+          (Generation.Running (Generation.running ())))
+     && Generation.is_terminal Generation.Completed
+     && Generation.is_terminal Generation.Cancelled
+     && Generation.is_terminal Generation.Expired);
+  check "D61 running defaults none and fields kept"
+    (let r = Generation.running () in
+     r.Generation.progress = None && r.Generation.phase = None
+     && r.Generation.preview_urls = None
+     && (Generation.running ~progress:0.5 ~phase:"render" ())
+          .Generation.progress
+        = Some 0.5);
+  check "D61 duration bare number is millis"
+    (Generation.duration_of_string "250" = Some 250.
+     && Generation.duration_of_string " 1.5 " = Some 1.5);
+  check "D61 duration units"
+    (Generation.duration_of_string "2 s" = Some 2000.
+     && Generation.duration_of_string "3 minutes" = Some 180_000.
+     && Generation.duration_of_string "1 h" = Some 3_600_000.
+     && Generation.duration_of_string "1 weeks" = Some 604_800_000.
+     && Generation.duration_of_string "500 ms" = Some 500.);
+  check "D61 duration invalid rejected"
+    (Generation.duration_of_string "" = None
+     && Generation.duration_of_string "abc" = None
+     && Generation.duration_of_string "5 parsecs" = None
+     && Generation.duration_of_string "1 2 3" = None);
+  check "D61 format_duration boundaries"
+    (Generation.format_duration 0. = "0"
+     && Generation.format_duration 1. = "1ms"
+     && Generation.format_duration 1500. = "1.5s"
+     && Generation.format_duration 90_000. = "1.5m"
+     && Generation.format_duration 3_600_000. = "1h"
+     && Generation.format_duration 86_400_000. = "1d");
+  check "D61 polling defaults and custom"
+    (match Generation.polling () with
+     | Ok p ->
+         p.Generation.interval_ms = 5000.
+         && p.Generation.timeout_ms = 600_000.
+     | Error _ -> false);
+  check "D61 polling custom durations"
+    (match Generation.polling ~interval:"2 s" ~timeout:"3 m" () with
+     | Ok p ->
+         p.Generation.interval_ms = 2000.
+         && p.Generation.timeout_ms = 180_000.
+     | Error _ -> false);
+  check "D61 polling invalid names field"
+    (match Generation.polling ~interval:"soon" () with
+     | Error e ->
+         e.Generation.tag = "InvalidRequest"
+         && e.Generation.message
+            = "poll.interval is not a valid duration: soon"
+     | Ok _ -> false);
+  check "D61 timeout_error shape"
+    (let e = Generation.timeout_error "gen1" 90_000. in
+     e.Generation.tag = "Timeout"
+     && e.Generation.message
+        = "Generation gen1 did not finish within 1.5m"
+     && e.Generation.scope = Some "poll"
+     && e.Generation.timeout_ms = Some 90_000
+     && not e.Generation.retryable);
+
   print_endline "test_serve_slice_a ok"
