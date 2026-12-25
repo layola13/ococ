@@ -72599,4 +72599,429 @@ None, None ));
       && pending5_273 = [ {|{"type":"other"}|} ] && r6_273 = "Clear"
       && not alive6_273)
   );
+  (* D274 Tui_themes deep boundary (self-select): oklch conversion and
+     gamut fitting, ansi palette edges, v1 color resolution (defs
+     shadowing, mode variants, circular/unknown/bad references,
+     thinkingOpacity, selected/menu fallbacks), v1 migration helpers
+     (luminance, hue scale, interpolation), deep_merge key order, v2
+     resolution (reference chains, hue aliases and cycles,
+     categorical filtering, mode override), registry filtering and
+     shadowing, config selection, terminal mode and system-theme
+     gray/muted generation. Existing test_tui_themes/test_color2/
+     test_par27/test_tui21/test_audit4 assertions (builtin resolve,
+     has_theme, discovery, select basics) are not repeated; this pins
+     the deeper edges. Residuals pinned for muse ruling: ansi codes
+     below 0 clamp to palette 0, 256 and above are black (not
+     clamped to 255), fractional v1 numbers truncate toward zero;
+     oklch roundtrip is not identity for saturated red (rgb 255,0,0
+     returns 245,48,35 after chroma fitting) and interpolate at
+     amount 0 likewise shifts the start color, while amount 1 lands
+     exactly on blue; achromatic gray carries a nonzero hue angle;
+     clamp with lo above hi returns lo; v1 defs shadow same-named
+     theme entries for references but the theme entry itself still
+     resolves its own value; a missing background (or
+     backgroundElement) raises Not_found out of resolve_v1_colors
+     instead of an Error; thinkingOpacity accepts only a JSON number
+     (string falls back to 0.6); deep_merge moves overlaid keys to
+     the front in reverse overlay order and a scalar overlay or
+     scalar base replaces wholesale; v2 a bare dollar or plain name
+     is an invalid color, hue alias cycles yield an empty scale
+     (not an error), categorical drops non-strings but keeps unknown
+     hues as empty scales; custom themes shadow the builtin
+     opencode name, non-theme documents are filtered at registration
+     so has_theme stays false for them; select_mode treats any mode
+     string other than exact dark/light as unset; generate_system
+     with no terminal colors falls back to the ansi palette
+     (primary cyan #008080, text #c0c0c0) and a short palette still
+     falls back per index. *)
+  let module TT274 = Tui_themes in
+  let module T274 = Tui_theme in
+  let doc274 s =
+    match Json.parse s with Ok d -> d | Error _ -> failwith "D274 doc parse"
+  in
+  let rgb274 r g b a = { T274.r; g; b; a } in
+  let v1274 s mode = TT274.resolve_v1_colors (doc274 s) mode in
+  let v1_err274 s =
+    match v1274 s T274.Dark with Error e -> e | Ok _ -> "<ok>"
+  in
+  let v2_err274 s =
+    match TT274.resolve_v2 ~name:"x274" (doc274 s) T274.Dark with
+    | Error e -> e
+    | Ok _ -> "<ok>"
+  in
+  check "D274 ansi palette edges"
+    (TT274.ansi_to_rgba (-5) = rgb274 0 0 0 255
+     && TT274.ansi_to_rgba 15 = rgb274 255 255 255 255
+     && TT274.ansi_to_rgba 16 = rgb274 0 0 0 255
+     && TT274.ansi_to_rgba 21 = rgb274 0 0 255 255
+     && TT274.ansi_to_rgba 51 = rgb274 0 255 255 255
+     && TT274.ansi_to_rgba 231 = rgb274 255 255 255 255
+     && TT274.ansi_to_rgba 232 = rgb274 8 8 8 255
+     && TT274.ansi_to_rgba 255 = rgb274 238 238 238 255
+     && TT274.ansi_to_rgba 256 = rgb274 0 0 0 255
+     && TT274.ansi_to_rgba 1000 = rgb274 0 0 0 255);
+  check "D274 oklch red and gray"
+    (let o = TT274.rgb_to_oklch (T274.rgb 255 0 0) in
+     o.TT274.l > 0.62 && o.l < 0.64 && o.c > 0.25 && o.c < 0.27
+     && o.h > 29. && o.h < 29.5
+     && (let g = TT274.rgb_to_oklch (T274.rgb 128 128 128) in
+         g.l > 0.59 && g.l < 0.61 && g.c < 0.000001 && g.h > 89. && g.h < 90.));
+  check "D274 oklch to color fitting"
+    (TT274.oklch_to_color (TT274.rgb_to_oklch (T274.rgb 255 0 0))
+     = rgb274 245 48 35 255
+     && TT274.oklch_to_color { TT274.l = 2.; c = 0.; h = 0. }
+        = rgb274 255 255 255 255
+     && TT274.oklch_to_color { TT274.l = 0.5; c = -1.; h = 720. }
+        = rgb274 99 99 99 255
+     && TT274.oklch_to_color ~a:7 { TT274.l = 0.; c = 0.; h = -90. }
+        = rgb274 0 0 0 7);
+  check "D274 clamp and srgb transfer"
+    (TT274.clamp 5. 0. 1. = 1. && TT274.clamp (-5.) 0. 1. = 0.
+     && TT274.clamp 0.5 1. 0. = 1.
+     && TT274.srgb_to_linear 0. = 0. && TT274.srgb_to_linear 1. = 1.
+     && TT274.linear_to_srgb 0. = 0.
+     && abs_float (TT274.linear_to_srgb 1. -. 1.) < 0.000001
+     && abs_float (TT274.srgb_to_linear 0.04045 -. 0.0031308) < 0.0000001);
+  check "D274 v1 minimal fallbacks"
+    (match
+       v1274
+         {|{"theme":{"background":"#000000","backgroundElement":"#111111","text":"#ffffff"}}|}
+         T274.Dark
+     with
+     | Ok v ->
+         List.length v.TT274.colors = 5 && v.thinking_opacity = 0.6
+         && not v.has_selected_list_item_text
+         && TT274.v1_get v "selectedListItemText" = rgb274 0 0 0 255
+         && TT274.v1_get v "backgroundMenu" = rgb274 17 17 17 255
+     | Error _ -> false);
+  check "D274 v1 transparent none ansi numbers"
+    (match
+       v1274
+         {|{"theme":{"background":"transparent","backgroundElement":"none","text":196,"accent":15.9,"neg":-3,"big":300}}|}
+         T274.Dark
+     with
+     | Ok v ->
+         TT274.v1_get v "background" = T274.transparent
+         && TT274.v1_get v "backgroundElement" = T274.transparent
+         && TT274.v1_get v "text" = rgb274 255 0 0 255
+         && TT274.v1_get v "accent" = rgb274 255 255 255 255
+         && TT274.v1_get v "neg" = rgb274 0 0 0 255
+         && TT274.v1_get v "big" = rgb274 0 0 0 255
+         && TT274.v1_get v "selectedListItemText" = T274.transparent
+     | Error _ -> false);
+  check "D274 v1 defs shadow theme"
+    (match
+       v1274
+         {|{"defs":{"x":"#010203"},"theme":{"background":"x","backgroundElement":"#111111","text":"#ffffff","x":"#aabbcc"}}|}
+         T274.Dark
+     with
+     | Ok v ->
+         TT274.v1_get v "background" = rgb274 1 2 3 255
+         && TT274.v1_get v "x" = rgb274 170 187 204 255
+     | Error _ -> false);
+  check "D274 v1 mode variant"
+    ((match
+        v1274
+          {|{"theme":{"background":{"dark":"#000000","light":"#ffffff"},"backgroundElement":"#111111","text":"#ffffff"}}|}
+          T274.Light
+      with
+      | Ok v -> TT274.v1_get v "background" = rgb274 255 255 255 255
+      | Error _ -> false)
+     && (match
+           v1274
+             {|{"theme":{"background":{"dark":"#000000"},"backgroundElement":"#111111","text":"#ffffff"}}|}
+             T274.Light
+         with
+         | Error e -> e = "Invalid V1 theme color"
+         | Ok _ -> false));
+  check "D274 v1 circular references"
+    (v1_err274
+       {|{"theme":{"background":"a","a":"b","b":"a","backgroundElement":"#111111","text":"#ffffff"}}|}
+     = "Circular color reference: a -> b -> a"
+     && v1_err274
+          {|{"theme":{"background":"background","backgroundElement":"#111111","text":"#ffffff"}}|}
+        = "Circular color reference: background -> background");
+  check "D274 v1 unknown bad and typed values"
+    (v1_err274
+       {|{"theme":{"background":"nope","backgroundElement":"#111111","text":"#ffffff"}}|}
+     = "Color reference \"nope\" not found in defs or theme"
+     && v1_err274
+          {|{"theme":{"background":"#zz","backgroundElement":"#111111","text":"#ffffff"}}|}
+        = "Invalid hex color: #zz"
+     && v1_err274
+          {|{"theme":{"background":true,"backgroundElement":"#111111","text":"#ffffff"}}|}
+        = "Invalid V1 theme color"
+     && v1_err274 {|{"defs":{}}|} = "Invalid V1 theme document"
+     && v1_err274 {|{"theme":"x"}|} = "Invalid V1 theme document");
+  check "D274 v1 opacity and explicit menu selected"
+    ((match
+        v1274
+          {|{"theme":{"background":"#000000","backgroundElement":"#111111","text":"#ffffff","thinkingOpacity":"0.9"}}|}
+          T274.Dark
+      with
+      | Ok v -> v.TT274.thinking_opacity = 0.6
+      | Error _ -> false)
+     && (match
+           v1274
+             {|{"theme":{"background":"#000000","backgroundElement":"#111111","backgroundMenu":"#222222","selectedListItemText":"#333333","text":"#ffffff","thinkingOpacity":0.25}}|}
+             T274.Dark
+         with
+         | Ok v ->
+             v.thinking_opacity = 0.25 && v.has_selected_list_item_text
+             && TT274.v1_get v "selectedListItemText" = rgb274 51 51 51 255
+             && TT274.v1_get v "backgroundMenu" = rgb274 34 34 34 255
+             && List.length v.colors = 5
+         | Error _ -> false));
+  check "D274 v1 missing background raises"
+    (try
+       ignore
+         (v1274 {|{"theme":{"backgroundElement":"#111111","text":"#ffffff"}}|}
+            T274.Dark);
+       false
+     with Not_found -> true);
+  check "D274 luminance values"
+    (abs_float (TT274.luminance (T274.rgb 255 255 255) -. 1.) < 0.000001
+     && TT274.luminance (T274.rgb 0 0 0) = 0.
+     && abs_float (TT274.luminance (T274.rgb 255 0 0) -. 0.299) < 0.000001);
+  check "D274 hue scale steps"
+    (let hs = TT274.hue_scale (T274.rgb 255 0 0) T274.Dark in
+     List.map fst hs = [ 100; 200; 300; 400; 500; 600; 700; 800; 900 ]
+     && List.assoc 200 hs = rgb274 255 0 0 255
+     && List.assoc 900 hs = rgb274 41 2 1 255
+     && TT274.steps = [ 100; 200; 300; 400; 500; 600; 700; 800; 900 ]);
+  check "D274 interpolate endpoints and alpha"
+    (TT274.interpolate (T274.rgb 255 0 0) (T274.rgb 0 0 255) 0.
+     = rgb274 245 48 35 255
+     && TT274.interpolate (T274.rgb 255 0 0) (T274.rgb 0 0 255) 1.
+        = rgb274 0 0 255 255
+     && TT274.interpolate (rgb274 255 0 0 0) (rgb274 0 0 255 255) 0.5
+        = rgb274 174 31 179 128);
+  check "D274 deep merge order and scalars"
+    (Json.to_string
+       (TT274.deep_merge (doc274 {|{"a":{"x":1,"y":2},"b":1}|})
+          (doc274 {|{"a":{"y":3,"z":4},"c":5}|}))
+     = {|{"c":5,"a":{"z":4,"y":3,"x":1},"b":1}|}
+     && TT274.deep_merge (doc274 {|{"a":1}|}) (Json.String "s") = Json.String "s"
+     && Json.to_string (TT274.deep_merge (Json.String "s") (doc274 {|{"a":1}|}))
+        = {|{"a":1}|});
+  check "D274 v2 minimal fallbacks"
+    (match
+       TT274.resolve_v2 ~name:"x274"
+         (doc274 {|{"base":{"text":{"base":"#ffffff"}}}|}) T274.Dark
+     with
+     | Ok t ->
+         t.T274.name = "x274" && t.text_base = rgb274 255 255 255 255
+         && t.text_muted = t.text_base && t.background_base = T274.transparent
+         && t.categorical = [] && t.hue.gray = [] && t.hue.blue = []
+         && t.markdown.text = t.text_base && t.markdown.code_block = t.text_base
+     | Error _ -> false);
+  check "D274 v2 missing and bad text"
+    (v2_err274 {|{"base":{}}|} = "Missing theme token: text.base"
+     && v2_err274 {|{"base":{"text":{"base":"#zz"}}}|}
+        = "Invalid hex color: #zz"
+     && v2_err274 {|{"base":{"text":{"base":"$"}}}|} = "Invalid V2 theme color"
+     && v2_err274 {|{"base":{"text":{"base":"red"}}}|}
+        = "Invalid V2 theme color");
+  check "D274 v2 reference chain missing circular"
+    ((match
+        TT274.resolve_v2 ~name:"x274"
+          (doc274
+             {|{"base":{"text":{"base":"$hue.neutral.200"},"hue":{"neutral":{"200":"#abcdef"}}}}|})
+          T274.Dark
+      with
+      | Ok t -> t.T274.text_base = rgb274 171 205 239 255
+      | Error _ -> false)
+     && v2_err274 {|{"base":{"text":{"base":"$nope.deep"}}}|}
+        = "Color reference not found: $nope.deep"
+     && v2_err274 {|{"base":{"text":{"base":"$a"},"a":"$b","b":"$a"}}|}
+        = "Circular color reference: $a");
+  check "D274 v2 mode override"
+    (let doc =
+       doc274
+         {|{"base":{"text":{"base":"#111111"}},"dark":{"text":{"base":"#222222"}}}|}
+     in
+     (match TT274.resolve_v2 ~name:"x274" doc T274.Dark with
+      | Ok t -> t.T274.text_base = rgb274 34 34 34 255
+      | Error _ -> false)
+     && (match TT274.resolve_v2 ~name:"x274" doc T274.Light with
+         | Ok t -> t.T274.text_base = rgb274 17 17 17 255
+         | Error _ -> false));
+  check "D274 v2 hue alias and cycle"
+    ((match
+        TT274.resolve_v2 ~name:"x274"
+          (doc274
+             {|{"base":{"text":{"base":"#ffffff"},"hue":{"gray":"$hue.blue","blue":{"200":"#0000ff"}}}}|})
+          T274.Dark
+      with
+      | Ok t ->
+          List.length t.T274.hue.gray = 9 && List.length t.hue.blue = 9
+          && List.assoc 200 t.hue.gray = rgb274 0 0 255 255
+          && List.assoc 100 t.hue.gray = T274.transparent
+      | Error _ -> false)
+     && (match
+           TT274.resolve_v2 ~name:"x274"
+             (doc274
+                {|{"base":{"text":{"base":"#ffffff"},"hue":{"gray":"$hue.blue","blue":"$hue.gray"}}}|})
+             T274.Dark
+         with
+         | Ok t -> t.T274.hue.gray = [] && t.hue.blue = []
+         | Error _ -> false));
+  check "D274 v2 categorical filtering"
+    (match
+       TT274.resolve_v2 ~name:"x274"
+         (doc274
+            {|{"base":{"text":{"base":"#ffffff"},"categorical":["gray",5,"nope"],"hue":{"gray":{"200":"#808080"}}}}|})
+         T274.Dark
+     with
+     | Ok t ->
+         List.length t.T274.categorical = 2
+         && List.length (List.nth t.categorical 0) = 9
+         && List.nth t.categorical 1 = []
+     | Error _ -> false);
+  check "D274 builtin inventory"
+    (List.length TT274.builtin_v1_names = 32
+     && List.hd TT274.builtin_v1_names = "aura"
+     && TT274.builtin_v1 "nope274" = None
+     && TT274.parse_document "{bad" = None
+     && TT274.has_theme TT274.empty_registry "opencode"
+     && TT274.has_theme TT274.empty_registry "opencode-classic"
+     && TT274.has_theme TT274.empty_registry "system"
+     && not (TT274.has_theme TT274.empty_registry ""));
+  check "D274 theme source and custom filtering"
+    (TT274.is_theme_source (doc274 {|{"theme":{}}|})
+     && TT274.is_theme_source (doc274 {|{"base":{}}|})
+     && not (TT274.is_theme_source (doc274 {|{"x":1}|}))
+     && not (TT274.is_theme_source (Json.String "s"))
+     && (let reg =
+           TT274.set_custom_themes TT274.empty_registry
+             [
+               ("mine", doc274 {|{"base":{"text":{"base":"#123456"}}}|});
+               ("junk", doc274 {|{"x":1}|});
+             ]
+         in
+         List.length reg.TT274.custom = 1 && TT274.has_theme reg "mine"
+         && not (TT274.has_theme reg "junk")));
+  check "D274 custom shadows builtin and unknown"
+    (let reg =
+       TT274.set_custom_themes TT274.empty_registry
+         [ ("opencode", doc274 {|{"base":{"text":{"base":"#654321"}}}|}) ]
+     in
+     (match TT274.resolve reg "opencode" T274.Dark with
+      | Ok t -> t.T274.text_base = rgb274 101 67 33 255
+      | Error _ -> false)
+     && (match TT274.resolve reg "nope-nope" T274.Dark with
+         | Error e -> e = "Theme not found: nope-nope"
+         | Ok _ -> false));
+  check "D274 resolve system and classic defaults"
+    ((match TT274.resolve TT274.empty_registry "system" T274.Light with
+      | Ok t ->
+          t.T274.name = "system" && t.text_base = rgb274 16 16 16 255
+          && t.background_base = rgb274 255 255 255 255
+          && List.length t.categorical = 5
+      | Error _ -> false)
+     && (match TT274.resolve TT274.empty_registry "opencode-classic" T274.Dark with
+         | Ok t ->
+             t.T274.name = "opencode-classic"
+             && t.text_base = rgb274 238 238 238 255
+             && t.background_base = rgb274 10 10 10 255
+             && List.length t.categorical = 5
+         | Error _ -> false));
+  check "D274 theme list sorted"
+    (let names = TT274.theme_list TT274.empty_registry in
+     List.length names = 35 && List.hd names = "aura"
+     && List.mem "system" names && List.mem "opencode" names
+     && TT274.theme_list_title = "Themes"
+     && TT274.theme_list_placeholder = "Search themes");
+  check "D274 select mode and name"
+    (TT274.select_mode { TT274.name = None; mode = Some "dark" }
+       ~terminal:(Some T274.Light)
+     = T274.Dark
+     && TT274.select_mode { TT274.name = None; mode = Some "light" }
+          ~terminal:(Some T274.Dark)
+        = T274.Light
+     && TT274.select_mode { TT274.name = None; mode = Some "DARK" }
+          ~terminal:(Some T274.Light)
+        = T274.Light
+     && TT274.select_mode { TT274.name = None; mode = None } ~terminal:None
+        = T274.Dark
+     && TT274.select_name { TT274.name = Some ""; mode = None } = "opencode"
+     && TT274.select_name { TT274.name = None; mode = None } = "opencode"
+     && TT274.select_name { TT274.name = Some "dracula"; mode = None }
+        = "dracula");
+  check "D274 terminal mode"
+    (let tc bg =
+       {
+         TT274.default_background = bg;
+         default_foreground = None;
+         palette = [];
+       }
+     in
+     TT274.terminal_mode (tc None) = None
+     && TT274.terminal_mode (tc (Some "#ffffff")) = Some T274.Light
+     && TT274.terminal_mode (tc (Some "#000000")) = Some T274.Dark);
+  check "D274 gray scale and muted generation"
+    (let dark_black = TT274.generate_gray_scale (T274.rgb 0 0 0) true in
+     List.length dark_black = 12
+     && List.assoc 1 dark_black = rgb274 8 8 8 255
+     && List.assoc 12 dark_black = rgb274 102 102 102 255
+     && (let light_white = TT274.generate_gray_scale (T274.rgb 255 255 255) false in
+         List.assoc 1 light_white = rgb274 246 246 246 255
+         && List.assoc 12 light_white = rgb274 153 153 153 255)
+     && List.assoc 6 (TT274.generate_gray_scale (T274.rgb 100 150 200) true)
+        = rgb274 116 174 232 255
+     && TT274.generate_muted_text (T274.rgb 0 0 0) true = rgb274 180 180 180 255
+     && TT274.generate_muted_text (T274.rgb 255 255 255) false
+        = rgb274 75 75 75 255
+     && TT274.generate_muted_text (T274.rgb 100 100 100) true
+        = rgb274 190 190 190 255
+     && TT274.generate_muted_text (T274.rgb 100 100 100) false
+        = rgb274 69 69 69 255);
+  check "D274 generate system palette fallback"
+    (let sys =
+       TT274.generate_system
+         {
+           TT274.default_background = None;
+           default_foreground = None;
+           palette = [];
+         }
+         T274.Dark
+     in
+     let theme =
+       match Json.find "theme" sys with Some t -> t | None -> Json.Null
+     in
+     Json.find "primary" theme = Some (Json.String "#008080")
+     && Json.find "text" theme = Some (Json.String "#c0c0c0")
+     && Json.find "background" theme = Some (Json.String "transparent")
+     && Json.find "textMuted" theme = Some (Json.String "#b4b4b4")
+     && (let sys2 =
+           TT274.generate_system
+             {
+               TT274.default_background = Some "#102030";
+               default_foreground = Some "#f0e0d0";
+               palette = [ Some "#010101" ];
+             }
+             T274.Light
+         in
+         let theme2 =
+           match Json.find "theme" sys2 with Some t -> t | None -> Json.Null
+         in
+         Json.find "text" theme2 = Some (Json.String "#f0e0d0")
+         && Json.find "primary" theme2 = Some (Json.String "#008080")
+         && Json.find "error" theme2 = Some (Json.String "#800000")));
+  check "D274 builtin dracula both modes"
+    (match TT274.builtin_v1 "dracula" with
+     | Some d ->
+         (match TT274.resolve_v1 ~name:"dracula" d T274.Dark with
+          | Ok t ->
+              t.T274.text_base = rgb274 248 248 242 255
+              && t.background_base = rgb274 40 42 54 255
+              && List.length t.categorical = 6
+              && List.length t.hue.gray = 9
+          | Error _ -> false)
+         && (match TT274.resolve_v1 ~name:"dracula" d T274.Light with
+             | Ok t ->
+                 t.T274.text_base = rgb274 40 42 54 255
+                 && t.background_base = rgb274 248 248 242 255
+             | Error _ -> false)
+     | None -> false);
   print_endline "test_serve_slice_a ok"
