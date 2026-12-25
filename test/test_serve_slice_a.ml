@@ -79212,4 +79212,933 @@ None, None ));
              A289.space_subscribe fresh.A289.space "ext1"
                [ ("s", fresh.A289.space.A289.epoch ^ ".0") ]
              && !sent = [])));
+  (* D290 Run_cmd deep boundary (self-select): [opencode run]
+     argument parsing, input merging, file attachment
+     preparation, session target resolution and one streaming
+     turn rendered in default or json format.
+     test_serve_slice_a had zero Run_cmd mentions; smallest
+     non-codemode unmentioned face (lib/run_cmd.ml, 1604 lines).
+     Residuals pinned for muse ruling: a boolean flag eats a
+     following boolean literal as its value, so "--thinking true"
+     leaves no message, while "--no-fork true" is an error
+     naming the space form; boolean literals are lowercase-only
+     ("TRUE" is invalid); --auto/--yolo/
+     --dangerously-skip-permissions are sticky-on (false never
+     clears an earlier true) yet each alias still counts its
+     own occurrences, and --no-yolo is accepted but sets
+     nothing; --print-logs/--wizard parse but are dropped, and
+     -h/-v are silently swallowed even inside clusters;
+     attached short values do not exist ("-ma/b" is a cluster
+     whose m misses its value and a, /, b are unrecognized);
+     --worktree never takes a space value ("--worktree feat"
+     makes feat the message) and --worktree= is unnamed;
+     unknown-flag suggestions use edit distance at most 2 over
+     run-spec candidates only, so "--conti" (distance 3) gets
+     none and a lone "-1x" cluster suggests every short flag;
+     parse errors mask validation errors entirely, and only
+     the first validation error is reported; format_errors
+     prefixes a multi-error list with a bare "S" line; the
+     --server shape check rejects credentials anywhere in the
+     string (even in a query), uppercase schemes and empty
+     ports, but accepts underscores and bare host:port/path;
+     merge_input keeps a trailing newline when piped input is
+     empty but drops an empty piped input with no argument;
+     valid_utf8 accepts overlong-range code points above
+     U+10FFFF and UTF-16 surrogates, and is_binary_content
+     counts ESC as a control; a .txt attachment whose bytes
+     are binary is still inlined as text because the extension
+     mime wins, while an unknown extension with plain text is
+     inlined and with invalid UTF-8 becomes octet-stream;
+     resolve_target's variant-before-model error is
+     unreachable (an explicit model is always the selected
+     model), and forking a missing session errors while
+     naming a missing session without fork creates it under
+     that id; render_text deduplication keys on a fresh
+     ordinal per Text_end, so repeated identical text blocks
+     print again, while duplicate step_start indexes are
+     suppressed; a tool result without a prior tool call
+     renders title "Unknown" in default format; a cancelled
+     transport error records failure but prints nothing, and
+     the cancelled flag stays set until cleared; run_args
+     reports parse failures in default format even when
+     --format=json was given. *)
+  let module A290 = Run_cmd in
+  let parse290 args = A290.parse args in
+  let ok290 label args =
+    match parse290 args with
+    | Ok options -> options
+    | Error message ->
+        failwith (Printf.sprintf "D290 %s: unexpected error %S" label message)
+  in
+  let err290 label args =
+    match parse290 args with
+    | Error message -> message
+    | Ok _ -> failwith ("D290 " ^ label ^ ": unexpected Ok")
+  in
+  let bool_expected290 =
+    "\"true\" | \"yes\" | \"on\" | \"1\" | \"y\" | \"false\" | \"no\" | \
+     \"off\" | \"0\" | \"n\""
+  in
+  check "D290 parse defaults booleans clusters worktree"
+    (let o = ok290 "empty" [] in
+     o = A290.default_options
+     && (let o = ok290 "plain" [ "hello"; "world" ] in
+         o.A290.message = [ "hello"; "world" ]
+         && o.A290.format = A290.Default && not o.A290.continue_)
+     && (ok290 "dashdash" [ "--"; "--fork"; "-x" ]).A290.message
+        = [ "--fork"; "-x" ]
+     && (ok290 "negatives" [ "-1"; "-1.5e3"; "-.5"; "-1e+3"; "-5." ])
+          .A290.message
+        = [ "-1"; "-1.5e3"; "-.5"; "-1e+3"; "-5." ]
+     && (ok290 "dash" [ "-" ]).A290.message = [ "-" ]
+     && (let o =
+           ok290 "bools"
+             [ "--continue"; "--fork=true"; "--thinking"; "yes"; "hi" ]
+         in
+         o.A290.continue_ && o.A290.fork && o.A290.thinking
+         && o.A290.message = [ "hi" ])
+     && (let o = ok290 "bool-eat" [ "--thinking"; "true" ] in
+         o.A290.thinking && o.A290.message = [])
+     && (let o = ok290 "bool-off" [ "--fork"; "--no-thinking"; "hi" ] in
+         o.A290.fork && not o.A290.thinking)
+     && err290 "bool-case" [ "--thinking=TRUE"; "hi" ]
+        = "\n  Invalid value for flag --thinking: \"TRUE\". Expected "
+          ^ bool_expected290
+     && err290 "bool-empty" [ "--fork="; "hi" ]
+        = "\n  Missing value for flag --fork. Expected " ^ bool_expected290
+     && err290 "bool-bad" [ "--fork=maybe"; "hi" ]
+        = "\n  Invalid value for flag --fork: \"maybe\". Expected "
+          ^ bool_expected290
+     && err290 "no-fork-val" [ "--no-fork=true"; "hi" ]
+        = "\n  Invalid value for flag --fork: \"true\". Expected: omit \
+           the value and use --no-fork=true by itself to set --fork to \
+           false"
+     && err290 "no-fork-space" [ "--no-fork"; "true"; "hi" ]
+        = "\n  Invalid value for flag --fork: \"true\". Expected: omit \
+           the value and use --no-fork by itself to set --fork to false"
+     && (let o = ok290 "no-unknown-bool" [ "--no-wizard"; "hi" ] in
+         o.A290.message = [ "hi" ])
+     && (let o =
+           ok290 "auto-sticky"
+             [ "--yolo"; "--dangerously-skip-permissions=false"; "hi" ]
+         in
+         o.A290.auto)
+     && (ok290 "auto-off-then-on" [ "--auto=false"; "--yolo"; "hi" ])
+          .A290.auto
+     && not (ok290 "no-yolo" [ "--no-yolo"; "hi" ]).A290.auto
+     && (let o = ok290 "dropped" [ "--print-logs"; "--wizard"; "hi" ] in
+         o = { A290.default_options with A290.message = [ "hi" ] })
+     && (ok290 "hv" [ "-h"; "-v"; "hi" ]).A290.message = [ "hi" ]
+     && (let o = ok290 "cluster" [ "-cw"; "hi" ] in
+         o.A290.continue_ && o.A290.worktree = Some A290.Unnamed
+         && o.A290.message = [ "hi" ])
+     && (let o = ok290 "cluster-val" [ "-cm"; "hi" ] in
+         o.A290.continue_ && o.A290.model = Some "hi"
+         && o.A290.message = [])
+     && (let o = ok290 "cluster-bool-eat" [ "-c"; "true"; "hi" ] in
+         o.A290.continue_ && o.A290.message = [ "hi" ])
+     && (ok290 "short-eq" [ "-m=a/b"; "hi" ]).A290.model = Some "a/b"
+     && (let o =
+           ok290 "double-short"
+             [ "--c"; "--s"; "ses_x"; "--m"; "a/b"; "--f"; "f.txt";
+               "--w"; "hi" ]
+         in
+         o.A290.continue_ && o.A290.session = Some "ses_x"
+         && o.A290.model = Some "a/b" && o.A290.files = [ "f.txt" ]
+         && o.A290.worktree = Some A290.Unnamed)
+     && (ok290 "wt-named" [ "--worktree=feat"; "hi" ]).A290.worktree
+        = Some (A290.Named "feat")
+     && (ok290 "wt-empty" [ "--worktree="; "hi" ]).A290.worktree
+        = Some A290.Unnamed
+     && (let o = ok290 "wt-space" [ "--worktree"; "feat"; "hi" ] in
+         o.A290.worktree = Some A290.Unnamed
+         && o.A290.message = [ "feat"; "hi" ])
+     && (ok290 "eq-msg" [ "a=b"; "=c" ]).A290.message = [ "a=b"; "=c" ]
+     && (ok290 "session-empty" [ "--session="; "hi" ]).A290.session
+        = Some ""
+     && (ok290 "title-neg" [ "--title"; "-1"; "hi" ]).A290.title
+        = Some "-1"
+     && (ok290 "title-dash" [ "--title"; "-"; "hi" ]).A290.title
+        = Some "-"
+     && (ok290 "title-empty" [ "--title="; "hi" ]).A290.title = Some "");
+  check "D290 parse errors suggestions duplicates precedence"
+    (err290 "unknown-near" [ "--contine"; "hi" ]
+     = "\n  Unrecognized flag: --contine in command opencode run\n\n  \
+        Did you mean this?\n    --continue"
+     && err290 "unknown-far" [ "--zzzzzz"; "hi" ]
+        = "\n  Unrecognized flag: --zzzzzz in command opencode run"
+     && err290 "unknown-dist3" [ "--conti"; "hi" ]
+        = "\n  Unrecognized flag: --conti in command opencode run"
+     && err290 "unknown-eq" [ "--contine=x"; "hi" ]
+        = "\n  Unrecognized flag: --contine in command opencode run\n\n  \
+           Did you mean this?\n    --continue"
+     && err290 "cluster-unknown" [ "-cx"; "hi" ]
+        = "\n  Unrecognized flag: -x in command opencode run\n\n  Did \
+           you mean this?\n    -c\n    -s\n    -w\n    -m\n    -f"
+     && err290 "two-unknown" [ "--zzzz"; "--yyyy"; "hi" ]
+        = "S\n  Unrecognized flag: --zzzz in command opencode run\n  \
+           Unrecognized flag: --yyyy in command opencode run"
+     && err290 "attached-short" [ "-ma/b"; "hi" ]
+        = "S\n  Missing value for flag --model. Expected: string\n  \
+           Unrecognized flag: -a in command opencode run\n\n  Did you \
+           mean this?\n    -c\n    -s\n    -w\n    -m\n    -f\n  \
+           Unrecognized flag: -/ in command opencode run\n\n  Did you \
+           mean this?\n    -c\n    -s\n    -w\n    -m\n    -f\n  \
+           Unrecognized flag: -b in command opencode run\n\n  Did you \
+           mean this?\n    -c\n    -s\n    -w\n    -m\n    -f"
+     && err290 "neg-cluster" [ "-1e" ]
+        = "S\n  Unrecognized flag: -1 in command opencode run\n\n  Did \
+           you mean this?\n    -c\n    -s\n    -w\n    -m\n    -f\n  \
+           Unrecognized flag: -e in command opencode run\n\n  Did you \
+           mean this?\n    -c\n    -s\n    -w\n    -m\n    -f"
+     && err290 "dup-bool" [ "--fork"; "--fork"; "hi" ]
+        = "\n  Invalid value for flag --fork: \"2 occurrences\". \
+           Expected: at most 1 value"
+     && err290 "dup-model" [ "-m"; "a/b"; "--model=c/d"; "hi" ]
+        = "\n  Invalid value for flag --model: \"2 occurrences\". \
+           Expected: at most 1 value"
+     && err290 "dup-auto" [ "--auto"; "--auto=false"; "hi" ]
+        = "\n  Invalid value for flag --auto: \"2 occurrences\". \
+           Expected: at most 1 value"
+     && (ok290 "dup-file" [ "-f"; "a"; "--file=b"; "hi" ]).A290.files
+        = [ "a"; "b" ]
+     && err290 "missing" [ "--model" ]
+        = "\n  Missing value for flag --model. Expected: string"
+     && err290 "missing-flaglike" [ "--model"; "--fork"; "hi" ]
+        = "\n  Missing value for flag --model. Expected: string"
+     && err290 "errors-mask-validation"
+          [ "--zzzz"; "--format=yaml"; "hi" ]
+        = "\n  Unrecognized flag: --zzzz in command opencode run"
+     && err290 "first-validation-only"
+          [ "--format=yaml"; "--log-level=nope"; "hi" ]
+        = "\n  Invalid value for flag --format: \"yaml\". Expected: \
+           \"default\" | \"json\""
+     && A290.levenshtein "kitten" "sitting" = 3
+     && A290.levenshtein "" "abc" = 3
+     && A290.levenshtein "abc" "abc" = 0
+     && A290.format_errors [ "a" ] = "\n  a"
+     && A290.format_errors [ "a"; "b" ] = "S\n  a\n  b"
+     && A290.format_errors [] = "S\n  "
+     && A290.unrecognized "--sesion"
+        = "Unrecognized flag: --sesion in command opencode run\n\n  Did \
+           you mean this?\n    --session"
+     && A290.negative_numeric "-1.5e3"
+     && not (A290.negative_numeric "-1e")
+     && A290.flag_like "--fork" && A290.flag_like "-c"
+     && not (A290.flag_like "-1") && not (A290.flag_like "hi"));
+  check "D290 parse format server log completions file cap"
+    ((ok290 "format-json" [ "--format=json"; "hi" ]).A290.format
+     = A290.Json
+     && err290 "format-bad" [ "--format"; "yaml"; "hi" ]
+        = "\n  Invalid value for flag --format: \"yaml\". Expected: \
+           \"default\" | \"json\""
+     && err290 "format-empty" [ "--format="; "hi" ]
+        = "\n  Missing value for flag --format. Expected: \"default\" | \
+           \"json\""
+     && err290 "format-case" [ "--format=JSON"; "hi" ]
+        = "\n  Invalid value for flag --format: \"JSON\". Expected: \
+           \"default\" | \"json\""
+     && (ok290 "loglevel" [ "--log-level"; "warning"; "hi" ]).A290.message
+        = [ "hi" ]
+     && err290 "loglevel-bad" [ "--log-level=nope"; "hi" ]
+        = "\n  Invalid value for flag --log-level: \"nope\". Expected: \
+           \"all\" | \"trace\" | \"debug\" | \"info\" | \"warn\" | \
+           \"warning\" | \"error\" | \"fatal\" | \"none\""
+     && err290 "loglevel-empty" [ "--log-level="; "hi" ]
+        = "\n  Missing value for flag --log-level. Expected: \"all\" | \
+           \"trace\" | \"debug\" | \"info\" | \"warn\" | \"warning\" | \
+           \"error\" | \"fatal\" | \"none\""
+     && (ok290 "completions" [ "--completions=sh"; "hi" ]).A290.message
+        = [ "hi" ]
+     && err290 "completions-bad" [ "--completions=tcsh"; "hi" ]
+        = "\n  Invalid value for flag --completions: \"tcsh\". \
+           Expected: \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \
+           \"sh\" | \"pwsh\""
+     && (ok290 "server-host" [ "--server"; "example.com:8080"; "hi" ])
+          .A290.server
+        = Some "example.com:8080"
+     && (ok290 "server-url"
+           [ "--server=https://example.com:8443/path?q=1"; "hi" ])
+          .A290.server
+        = Some "https://example.com:8443/path?q=1"
+     && (ok290 "server-ipv6" [ "--server=[::1]:8080"; "hi" ]).A290.server
+        = Some "[::1]:8080"
+     && (ok290 "server-ipv6-noport" [ "--server=[::1]"; "hi" ])
+          .A290.server
+        = Some "[::1]"
+     && (ok290 "server-underscore" [ "--server=my_host.local"; "hi" ])
+          .A290.server
+        = Some "my_host.local"
+     && (ok290 "server-host-path"
+           [ "--server=example.com:8080/path"; "hi" ])
+          .A290.server
+        = Some "example.com:8080/path"
+     && err290 "server-cred" [ "--server=https://user@example.com"; "hi" ]
+        = "\n  Invalid value for flag --server: \
+           \"https://user@example.com\". Expected an http(s) server \
+           URL or a host such as example.com"
+     && err290 "server-query-cred"
+          [ "--server=https://example.com/?a=b@c"; "hi" ]
+        = "\n  Invalid value for flag --server: \
+           \"https://example.com/?a=b@c\". Expected an http(s) server \
+           URL or a host such as example.com"
+     && err290 "server-badport" [ "--server=example.com:abc"; "hi" ]
+        = "\n  Invalid value for flag --server: \"example.com:abc\". \
+           Expected an http(s) server URL or a host such as example.com"
+     && err290 "server-empty-port" [ "--server=example.com:"; "hi" ]
+        = "\n  Invalid value for flag --server: \"example.com:\". \
+           Expected an http(s) server URL or a host such as example.com"
+     && err290 "server-ftp" [ "--server=ftp://example.com"; "hi" ]
+        = "\n  Invalid value for flag --server: \"ftp://example.com\". \
+           Expected an http(s) server URL or a host such as example.com"
+     && err290 "server-upper" [ "--server=HTTPS://example.com"; "hi" ]
+        = "\n  Invalid value for flag --server: \
+           \"HTTPS://example.com\". Expected an http(s) server URL or a \
+           host such as example.com"
+     && err290 "server-space" [ "--server=exa mple.com"; "hi" ]
+        = "\n  Invalid value for flag --server: \"exa mple.com\". \
+           Expected an http(s) server URL or a host such as example.com"
+     && err290 "server-ipv6-bad" [ "--server=[::1]x"; "hi" ]
+        = "\n  Invalid value for flag --server: \"[::1]x\". Expected an \
+           http(s) server URL or a host such as example.com"
+     && err290 "server-empty" [ "--server="; "hi" ]
+        = "\n  Missing value for flag --server. Expected an http(s) \
+           server URL or a host such as example.com"
+     && (ok290 "standalone" [ "--standalone"; "hi" ]).A290.standalone
+     && err290 "file101"
+          (List.concat
+             (List.init 101 (fun i -> [ "-f"; "f" ^ string_of_int i ]))
+           @ [ "hi" ])
+        = "\n  --file can be specified at most 100 times"
+     && List.length
+          (ok290 "file100"
+             (List.concat
+                (List.init 100 (fun i -> [ "-f"; "f" ^ string_of_int i ]))
+              @ [ "hi" ]))
+            .A290.files
+        = 100);
+  check "D290 validate merge prepare title archived"
+    (A290.validate A290.default_options = Ok ()
+     && A290.validate { A290.default_options with A290.fork = true }
+        = Error "--fork requires --continue or --session"
+     && A290.validate
+          { A290.default_options with A290.fork = true; session = Some "" }
+        = Error "--fork requires --continue or --session"
+     && A290.validate
+          { A290.default_options with
+            A290.fork = true; session = Some "ses_x" }
+        = Ok ()
+     && A290.validate
+          { A290.default_options with
+            A290.worktree = Some A290.Unnamed; continue_ = true }
+        = Error
+            "--worktree starts a new session and cannot be combined \
+             with --continue or --session"
+     && A290.validate
+          { A290.default_options with
+            A290.worktree = Some (A290.Named "x"); session = Some "" }
+        = Ok ()
+     && A290.validate
+          { A290.default_options with
+            A290.server = Some "h"; standalone = true; fork = true }
+        = Error "--server and --standalone cannot be combined"
+     && A290.merge_input None None = None
+     && A290.merge_input None (Some "") = None
+     && A290.merge_input None (Some "in") = Some "in"
+     && A290.merge_input (Some "") None = Some ""
+     && A290.merge_input (Some "a") (Some "") = Some "a\n"
+     && A290.merge_input (Some "a") (Some "in") = Some "a\nin"
+     && A290.prepare_message A290.default_options None
+        = Error "You must provide a message"
+     && A290.prepare_message
+          { A290.default_options with A290.message = [ "  " ] }
+          None
+        = Error "You must provide a message"
+     && A290.prepare_message A290.default_options (Some "in") = Ok "in"
+     && A290.prepare_message A290.default_options (Some "")
+        = Error "You must provide a message"
+     && A290.prepare_message
+          { A290.default_options with A290.message = [ "a"; "b" ] }
+          (Some "in")
+        = Ok "a b\nin"
+     && A290.prepare_message
+          { A290.default_options with A290.message = [ "a" ] }
+          (Some "")
+        = Ok "a\n"
+     && A290.prepare_message
+          { A290.default_options with A290.message = [ "" ] }
+          (Some "in")
+        = Ok "in"
+     && A290.title_update A290.default_options ~resume:false
+          ~message:"hello"
+        = None
+     && A290.title_update
+          { A290.default_options with A290.title = Some "" }
+          ~resume:false ~message:"hello"
+        = Some "hello"
+     && A290.title_update
+          { A290.default_options with A290.title = Some "" }
+          ~resume:false ~message:(String.make 50 'x')
+        = Some (String.make 50 'x')
+     && A290.title_update
+          { A290.default_options with A290.title = Some "" }
+          ~resume:false ~message:(String.make 51 'x')
+        = Some (String.make 50 'x' ^ "...")
+     && A290.title_update
+          { A290.default_options with A290.title = Some "T" }
+          ~resume:true ~message:"hello"
+        = None
+     && A290.title_update
+          { A290.default_options with A290.title = Some "T" }
+          ~resume:false ~message:"hello"
+        = Some "T"
+     && A290.archived_update
+          { A290.default_options with A290.archived = true }
+          ~resume:false
+     && not
+          (A290.archived_update
+             { A290.default_options with A290.archived = true }
+             ~resume:true)
+     && A290.archived_update
+          { A290.default_options with A290.archived = true; fork = true }
+          ~resume:true
+     && not (A290.archived_update A290.default_options ~resume:false));
+  check "D290 base64 mime binary utf8 json of message"
+    (A290.base64_encode "" = ""
+     && A290.base64_encode "f" = "Zg=="
+     && A290.base64_encode "fo" = "Zm8="
+     && A290.base64_encode "foo" = "Zm9v"
+     && A290.base64_encode "foob" = "Zm9vYg=="
+     && A290.base64_encode "\x00\xff\xfe" = "AP/+"
+     && A290.base64_encode "hello world" = "aGVsbG8gd29ybGQ="
+     && A290.mime_of_name "a.png" = "image/png"
+     && A290.mime_of_name "a.PNG" = "image/png"
+     && A290.mime_of_name "a.pdf" = "application/pdf"
+     && A290.mime_of_name "a.txt" = "text/plain"
+     && A290.mime_of_name "a.md" = "text/markdown"
+     && A290.mime_of_name "a.zzz" = "application/octet-stream"
+     && A290.mime_of_name "noext" = "application/octet-stream"
+     && A290.mime_of_name ".png" = "image/png"
+     && A290.mime_of_name "a.tar.gz" = "application/octet-stream"
+     && not (A290.is_binary_content "")
+     && not (A290.is_binary_content "abc")
+     && A290.is_binary_content "a\x00b"
+     && A290.is_binary_content "\x01\x02\x03a"
+     && A290.is_binary_content "\x01\x02ab"
+     && not (A290.is_binary_content "\x01abcd")
+     && not (A290.is_binary_content "\x09\x0a\x0dabc")
+     && A290.valid_utf8 "" && A290.valid_utf8 "abc"
+     && A290.valid_utf8 "\xc3\xa9"
+     && not (A290.valid_utf8 "\xc3")
+     && not (A290.valid_utf8 "\xc0\x80")
+     && A290.valid_utf8 "\xe2\x82\xac"
+     && A290.valid_utf8 "\xf0\x9f\x98\x80"
+     && A290.valid_utf8 "\xf4\x90\x80\x80"
+     && A290.valid_utf8 "\xed\xa0\x80"
+     && not (A290.valid_utf8 "a\x80b")
+     && A290.attach_file_max_bytes = 10 * 1024 * 1024
+     && Json.to_string (A290.json_of_message Message.Null) = "null"
+     && Json.to_string (A290.json_of_message (Message.Bool true)) = "true"
+     && Json.to_string (A290.json_of_message (Message.Int (-3))) = "-3"
+     && Json.to_string (A290.json_of_message (Message.Float 2.)) = "2"
+     && Json.to_string (A290.json_of_message (Message.Float 1.5)) = "1.5"
+     && Json.to_string (A290.json_of_message (Message.Float 1e20))
+        = "1e+20"
+     && Json.to_string (A290.json_of_message (Message.Float nan)) = "nan"
+     && Json.to_string (A290.json_of_message (Message.Float infinity))
+        = "inf"
+     && Json.to_string (A290.json_of_message (Message.String "a\"b"))
+        = "\"a\\\"b\""
+     && Json.to_string
+          (A290.json_of_message
+             (Message.Array [ Message.Int 1; Message.String "x" ]))
+        = "[1,\"x\"]"
+     && Json.to_string
+          (A290.json_of_message
+             (Message.Object [ ("k", Message.Bool false) ]))
+        = "{\"k\":false}"
+     && A290.json_line [ ("type", Json.String "x") ]
+        = "{\"type\":\"x\"}\n"
+     && A290.starts_with "ab" "abc"
+     && not (A290.starts_with "abc" "ab")
+     && A290.split_eq "--model=a=b" = ("--model", Some "a=b")
+     && A290.split_eq "=c" = ("=c", None)
+     && A290.split_eq "plain" = ("plain", None));
+  let dir290 =
+    let path = Filename.temp_file "d290" "" in
+    Sys.remove path;
+    Unix.mkdir path 0o755;
+    path
+  in
+  let write290 name content =
+    let channel = open_out_bin (Filename.concat dir290 name) in
+    output_string channel content;
+    close_out channel
+  in
+  write290 "a.txt" "hello";
+  write290 "b.md" "# hi";
+  write290 "c.png" "notpng";
+  write290 "d.pdf" "%PDF-x";
+  write290 "e.bin" "\x00\x01\x02";
+  write290 "f.zzz" "plain text";
+  write290 "g.zzz" "\xc3\x28";
+  write290 "h.txt" "\x00\x01";
+  Unix.mkdir (Filename.concat dir290 "sub") 0o755;
+  check "D290 prepare file attachments"
+    (A290.prepare_file ~directory:dir290 "a.txt"
+     = Ok (A290.Text_file "<file name=\"a.txt\">\nhello\n</file>")
+     && A290.prepare_file ~directory:dir290 "b.md"
+        = Ok (A290.Text_file "<file name=\"b.md\">\n# hi\n</file>")
+     && A290.prepare_file ~directory:dir290 "c.png"
+        = Ok
+            (A290.Attachment
+               { uri = "data:image/png;base64,bm90cG5n"; name = "c.png" })
+     && A290.prepare_file ~directory:dir290 "d.pdf"
+        = Ok
+            (A290.Attachment
+               { uri = "data:application/pdf;base64,JVBERi14";
+                 name = "d.pdf" })
+     && A290.prepare_file ~directory:dir290 "e.bin"
+        = Ok
+            (A290.Attachment
+               { uri = "data:application/octet-stream;base64,AAEC";
+                 name = "e.bin" })
+     && A290.prepare_file ~directory:dir290 "f.zzz"
+        = Ok (A290.Text_file "<file name=\"f.zzz\">\nplain text\n</file>")
+     && A290.prepare_file ~directory:dir290 "g.zzz"
+        = Ok
+            (A290.Attachment
+               { uri = "data:application/octet-stream;base64,wyg=";
+                 name = "g.zzz" })
+     && A290.prepare_file ~directory:dir290 "h.txt"
+        = Ok (A290.Text_file "<file name=\"h.txt\">\n\x00\x01\n</file>")
+     && A290.prepare_file ~directory:dir290 "missing.txt"
+        = Error "File not found: missing.txt"
+     && A290.prepare_file ~directory:dir290 "sub"
+        = Error
+            "Cannot attach a directory, special file, or file larger \
+             than 10 MiB: sub"
+     && A290.prepare_file ~directory:dir290
+          (Filename.concat dir290 "a.txt")
+        = Ok (A290.Text_file "<file name=\"a.txt\">\nhello\n</file>")
+     && A290.prepare_file ~directory:dir290 "./a.txt"
+        = Ok (A290.Text_file "<file name=\"a.txt\">\nhello\n</file>")
+     && A290.prepare_files ~directory:dir290 [] = Ok []
+     && A290.prepare_files ~directory:dir290
+          [ "a.txt"; "missing.txt"; "c.png" ]
+        = Error "File not found: missing.txt"
+     && (match
+           A290.prepare_files ~directory:dir290 [ "c.png"; "a.txt" ]
+         with
+         | Ok [ A290.Attachment _; A290.Text_file _ ] -> true
+         | _ -> false));
+  check "D290 resolve target fork continue"
+    (let store = Session_store.create_store () in
+     let options = { A290.default_options with A290.message = [ "hi" ] } in
+     (match
+        A290.resolve_target store options ~directory:dir290
+          ~explicit_model:None
+      with
+      | Ok target ->
+          (not target.A290.resume) && target.A290.agent = "build"
+          && target.A290.model = None && target.A290.forked_from = None
+          && target.A290.session.Session.location.directory = dir290
+          && String.length target.A290.session.Session.id > 4
+          && String.sub target.A290.session.Session.id 0 4 = "ses_"
+      | Error _ -> false)
+     &&
+     let model290 =
+       { Message.id = "m1"; providerID = "p1"; variant = Some "v" }
+     in
+     let existing =
+       Session.create ~agent:"plan" ~model:model290 ~title:"T"
+         ~location:{ Session.directory = dir290; workspaceID = None }
+         "ses_exist290"
+     in
+     ignore (Session.add_message existing (Message.user "u1"));
+     ignore
+       (Session.add_message existing
+          (Message.assistant ~agent:"plan"
+             ~model:{ model290 with Message.variant = None }
+             ~time_completed:1L
+             [ Message.Text { text = "a1"; native = None } ]));
+     ignore
+       (Session.add_message existing
+          (Message.assistant ~agent:"plan"
+             ~model:{ model290 with Message.variant = None }
+             [ Message.Text { text = "unsettled"; native = None } ]));
+     ignore (Session_store.put store existing);
+     (match
+        A290.resolve_target store
+          { options with A290.session = Some "ses_exist290" }
+          ~directory:dir290 ~explicit_model:None
+      with
+      | Ok target ->
+          target.A290.resume && target.A290.session == existing
+          && target.A290.agent = "plan" && target.A290.model = Some model290
+      | Error _ -> false)
+     && (match
+           A290.resolve_target store
+             { options with
+               A290.session = Some "ses_exist290"; fork = true }
+             ~directory:dir290 ~explicit_model:None
+         with
+         | Ok target ->
+             target.A290.resume && target.A290.session != existing
+             && target.A290.forked_from = Some "ses_exist290"
+             && target.A290.session.Session.title = Some "T (fork #1)"
+             && List.map Message.text_of
+                  (Session.history target.A290.session)
+                = [ "u1"; "a1" ]
+             && (match target.A290.session.Session.fork with
+                 | Some fork ->
+                     fork.Session.sessionID = "ses_exist290"
+                     && fork.Session.boundary_type = "through"
+                 | None -> false)
+         | Error _ -> false)
+     && A290.resolve_target store
+          { options with A290.session = Some "ses_nope290"; fork = true }
+          ~directory:dir290 ~explicit_model:None
+        = Error "Session not found"
+     && (match
+           A290.resolve_target store
+             { options with A290.session = Some "ses_newid290" }
+             ~directory:dir290 ~explicit_model:None
+         with
+         | Ok target ->
+             (not target.A290.resume)
+             && target.A290.session.Session.id = "ses_newid290"
+         | Error _ -> false)
+     && (match
+           A290.resolve_target (Session_store.create_store ())
+             { options with A290.continue_ = true }
+             ~directory:dir290 ~explicit_model:None
+         with
+         | Ok target -> (not target.A290.resume) && target.A290.agent = "build"
+         | Error _ -> false)
+     && (match
+           A290.resolve_target (Session_store.create_store ()) options
+             ~directory:dir290
+             ~explicit_model:
+               (Some
+                  { Message.id = ""; providerID = ""; variant = Some "v" })
+         with
+         | Ok _ -> true
+         | Error _ -> false)
+     &&
+     let forked_empty =
+       A290.fork_session store
+         (Session.create
+            ~location:{ Session.directory = dir290; workspaceID = None }
+            "ses_empty290")
+     in
+     forked_empty.Session.id <> "ses_empty290"
+     && forked_empty.Session.fork = None
+     && Session.history forked_empty = []);
+  let capture290 () =
+    let out = ref [] and err = ref [] in
+    ( { A290.stdout = (fun s -> out := s :: !out);
+        stderr = (fun s -> err := s :: !err);
+        is_tty = false },
+      out, err )
+  in
+  let joined290 lines = String.concat "" (List.rev !lines) in
+  let finish290 reason detail =
+    Turn.Finish
+      { finish = { Turn.reason; detail; raw = None };
+        usage = None; native = None }
+  in
+  check "D290 execute json rendering"
+    (let sink, out, err = capture290 () in
+     let store = Session_store.create_store () in
+     let request_seen = ref None in
+     let transport request emit =
+       request_seen := Some request;
+       emit (Turn.Step_start { index = 0 });
+       emit (Turn.Text_start { id = "t1"; native = None });
+       emit (Turn.Text_delta { id = "t1"; text = "Hel"; native = None });
+       emit
+         (Turn.Text_end { id = "t1"; text = Some "Hello"; native = None });
+       emit
+         (Turn.Reasoning_end
+            { id = "r1"; text = Some "think";
+              native = Some [ ("k", Message.Int 1) ] });
+       emit
+         (Turn.Tool_call
+            { id = "c1"; name = "bash"; namespace = None;
+              input =
+                Message.Object [ ("command", Message.String "ls") ];
+              providerExecuted = None; native = None });
+       emit
+         (Turn.Tool_result
+            { id = "c1"; name = "bash"; namespace = None;
+              result = Message.String "listed"; providerExecuted = None;
+              native = None; metadata = None });
+       emit
+         (Turn.Step_finish
+            { index = 0;
+              finish =
+                { Turn.reason = Turn.Stop; detail = None; raw = None };
+              usage =
+                Some
+                  { Turn.empty_usage with
+                    Turn.outputTokens = Some 10.;
+                    reasoningTokens = Some 3.;
+                    nonCachedInputTokens = Some 5.;
+                    cost_usd = Some 0.25 };
+              native = None });
+       emit (finish290 Turn.Stop None);
+       Ok ()
+     in
+     write290 "a.txt" "filebody";
+     write290 "c.png" "pngbytes";
+     let outcome =
+       A290.execute ~store ~transport ~sink ~directory:dir290
+         ~now:(fun () -> 1000L)
+         { A290.default_options with
+           A290.message = [ "hi" ]; format = A290.Json; thinking = true;
+           files = [ "a.txt"; "c.png" ]; title = Some "";
+           archived = true; model = Some "p1/m1#v"; agent = Some "plan" }
+     in
+     let stdout = joined290 out in
+     outcome.A290.exit_code = 0 && not outcome.A290.resume
+     && outcome.A290.title = Some "hi" && outcome.A290.archived
+     && joined290 err = ""
+     && contains stdout "\"type\":\"step_start\",\"timestamp\":1000"
+     && contains stdout "\"type\":\"step-start\""
+     && contains stdout "\"type\":\"text\",\"text\":\"Hello\""
+     && contains stdout "\"type\":\"reasoning\",\"text\":\"think\""
+     && contains stdout "\"metadata\":{\"k\":1}"
+     && contains stdout "\"type\":\"tool_use\""
+     && contains stdout "\"partID\":\"prt_"
+     && contains stdout "\"status\":\"completed\""
+     && contains stdout "\"output\":\"listed\",\"title\":\"bash\""
+     && contains stdout "\"type\":\"step_finish\""
+     && contains stdout "\"reason\":\"stop\",\"cost\":0.25"
+     && contains stdout
+          "\"tokens\":{\"input\":5,\"output\":7,\"reasoning\":3,\
+           \"cache\":{\"read\":0,\"write\":0}}"
+     && (match !request_seen with
+         | Some request ->
+             request.A290.message
+             = "hi\n\n<file name=\"a.txt\">\nfilebody\n</file>"
+             && request.A290.files
+                = [ ("data:image/png;base64,cG5nYnl0ZXM=", "c.png") ]
+             && request.A290.agent = "plan" && request.A290.thinking
+             && (match request.A290.model with
+                 | Some model ->
+                     model.Message.providerID = "p1"
+                     && model.Message.id = "m1"
+                     && model.Message.variant = Some "v"
+                 | None -> false)
+         | None -> false)
+     && (match outcome.A290.session_id with
+         | Some session_id -> (
+             match Session_store.get store session_id with
+             | Some session ->
+                 List.map Message.type_name (Session.history session)
+                 = [ "user"; "assistant"; "idle" ]
+                 && session.Session.title = Some "hi"
+                 && session.Session.time_archived <> None
+                 && session.Session.outcome = Some "succeeded"
+             | None -> false)
+         | None -> false));
+  check "D290 execute default tty tool error reasoning hidden"
+    (let sink, out, err = capture290 () in
+     let sink = { sink with A290.is_tty = true } in
+     let transport _request emit =
+       emit (Turn.Step_start { index = 0 });
+       emit (Turn.Step_start { index = 0 });
+       emit
+         (Turn.Text_end
+            { id = "t1"; text = Some "  answer  "; native = None });
+       emit
+         (Turn.Text_end
+            { id = "t2"; text = Some "  answer  "; native = None });
+       emit
+         (Turn.Reasoning_end
+            { id = "r1"; text = Some "secret"; native = None });
+       emit
+         (Turn.Tool_call
+            { id = "c1"; name = "bash"; namespace = None;
+              input =
+                Message.Object [ ("command", Message.String "pwd") ];
+              providerExecuted = None; native = None });
+       emit
+         (Turn.Tool_result
+            { id = "c1"; name = "bash"; namespace = None;
+              result = Message.String "/tmp"; providerExecuted = None;
+              native = None; metadata = None });
+       emit
+         (Turn.Tool_result
+            { id = "c2"; name = "read"; namespace = None;
+              result =
+                Message.Object
+                  [ ("type", Message.String "error");
+                    ("value", Message.String "boom") ];
+              providerExecuted = None; native = None; metadata = None });
+       emit (finish290 Turn.Stop None);
+       Ok ()
+     in
+     let outcome =
+       A290.execute ~store:(Session_store.create_store ()) ~transport
+         ~sink ~directory:dir290 ~now:(fun () -> 1000L)
+         { A290.default_options with A290.message = [ "hi" ] }
+     in
+     let stderr = joined290 err in
+     outcome.A290.exit_code = 0 && joined290 out = ""
+     && contains stderr "> build"
+     && contains stderr "answer\n"
+     && not (contains stderr "secret")
+     && contains stderr "$ \x1b[0mpwd\n/tmp\n"
+     && contains stderr "read Unknown failed"
+     && contains stderr "\x1b[91m\x1b[1mError: \x1b[0mboom\n"
+     &&
+     let sink, out, err = capture290 () in
+     let outcome =
+       A290.execute ~store:(Session_store.create_store ())
+         ~transport:(fun _request emit ->
+           emit
+             (Turn.Text_end
+                { id = "t1"; text = Some "piped"; native = None });
+           emit (finish290 Turn.Stop None);
+           Ok ())
+         ~sink ~directory:dir290 ~now:(fun () -> 1000L)
+         { A290.default_options with A290.message = [ "hi" ] }
+     in
+     outcome.A290.exit_code = 0 && joined290 out = "piped\n"
+     && joined290 err = "");
+  check "D290 execute errors structured cancelled finish"
+    (let sink, out, err = capture290 () in
+     A290.set_structured_error
+       (Some
+          { Message.type_ = "provider.rate-limit";
+            message = "slow down"; status = Some 429;
+            retryAfterMs = Some 500 });
+     let outcome =
+       A290.execute ~store:(Session_store.create_store ())
+         ~transport:(fun _request _emit -> Error "slow down")
+         ~sink ~directory:dir290 ~now:(fun () -> 1000L)
+         { A290.default_options with
+           A290.message = [ "hi" ]; format = A290.Json }
+     in
+     outcome.A290.exit_code = 1 && outcome.A290.session_id <> None
+     && contains (joined290 out)
+          "\"error\":{\"type\":\"provider.rate-limit\",\"message\":\"slow \
+           down\",\"status\":429,\"retryAfterMs\":500}"
+     && joined290 err = ""
+     && A290.take_structured_error "slow down" = None
+     &&
+     let sink, out, err = capture290 () in
+     A290.set_cancelled true;
+     let outcome =
+       A290.execute ~store:(Session_store.create_store ())
+         ~transport:(fun _request _emit -> Error "aborted")
+         ~sink ~directory:dir290 ~now:(fun () -> 1000L)
+         { A290.default_options with
+           A290.message = [ "hi" ]; format = A290.Json }
+     in
+     let cancelled_still_set = A290.is_cancelled () in
+     A290.set_cancelled false;
+     outcome.A290.exit_code = 1 && joined290 out = "" && joined290 err = ""
+     && cancelled_still_set && not (A290.is_cancelled ())
+     &&
+     let sink, out, err = capture290 () in
+     let outcome =
+       A290.execute ~store:(Session_store.create_store ())
+         ~transport:(fun _request emit ->
+           emit (finish290 Turn.Error (Some "model died"));
+           Ok ())
+         ~sink ~directory:dir290 ~now:(fun () -> 1000L)
+         { A290.default_options with A290.message = [ "hi" ] }
+     in
+     outcome.A290.exit_code = 1 && joined290 out = ""
+     && joined290 err = "\x1b[91m\x1b[1mError: \x1b[0mmodel died\n"
+     &&
+     let sink, _out, err = capture290 () in
+     let outcome =
+       A290.execute ~store:(Session_store.create_store ())
+         ~transport:(fun _request _emit -> Ok ())
+         ~sink ~directory:dir290 ~now:(fun () -> 1000L)
+         { A290.default_options with A290.message = [ "hi" ] }
+     in
+     outcome.A290.exit_code = 1
+     && joined290 err
+        = "\x1b[91m\x1b[1mError: \x1b[0mThe stream ended without a \
+           finish event.\n"
+     && (A290.failed_outcome
+           { A290.default_options with A290.worktree = Some A290.Unnamed })
+          .A290.worktree
+        = Some A290.Unnamed);
+  check "D290 execute validation report error run args"
+    (let try_execute options =
+       let sink, out, err = capture290 () in
+       let outcome =
+         A290.execute ~store:(Session_store.create_store ())
+           ~transport:(fun _request _emit -> Ok ())
+           ~sink ~directory:dir290 ~now:(fun () -> 1000L) options
+       in
+       (outcome, joined290 out, joined290 err)
+     in
+     let outcome, _out, err =
+       try_execute
+         { A290.default_options with
+           A290.message = [ "hi" ]; session = Some "xyz" }
+     in
+     outcome.A290.exit_code = 1 && outcome.A290.session_id = None
+     && err
+        = "\x1b[91m\x1b[1mError: \x1b[0mExpected a string starting \
+           with \"ses\"\n  at [\"sessionID\"]\n"
+     &&
+     let _outcome, _out, err =
+       try_execute
+         { A290.default_options with
+           A290.message = [ "hi" ]; session = Some "" }
+     in
+     contains err "at [\"id\"]"
+     &&
+     let _outcome, _out, err =
+       try_execute
+         { A290.default_options with
+           A290.message = [ "hi" ]; model = Some "noslash" }
+     in
+     contains err "Invalid model reference: noslash"
+     &&
+     let outcome, _out, err = try_execute A290.default_options in
+     outcome.A290.exit_code = 1 && contains err "You must provide a message"
+     &&
+     let _outcome, _out, err =
+       try_execute
+         { A290.default_options with A290.message = [ "hi" ]; fork = true }
+     in
+     contains err "--fork requires --continue or --session"
+     &&
+     let sink, out, err = capture290 () in
+     A290.report_error ~sink ~format:A290.Default "Error: already";
+     A290.report_error ~sink ~format:A290.Default "plain";
+     A290.report_error ~sink ~format:A290.Json "bare";
+     A290.report_error ~sink ~format:A290.Json ~session_id:"ses_x"
+       ~error:
+         { Message.type_ = "provider.auth"; message = "no key";
+           status = None; retryAfterMs = None }
+       "ignored";
+     joined290 err
+     = "\x1b[91m\x1b[1mError: \x1b[0malready\n\
+        \x1b[91m\x1b[1mError: \x1b[0mplain\n"
+     && contains (joined290 out)
+          "\"sessionID\":\"\",\"error\":{\"type\":\"unknown\",\"message\":\"bare\"}"
+     && contains (joined290 out)
+          "\"sessionID\":\"ses_x\",\"error\":{\"type\":\"provider.auth\",\"message\":\"no key\"}"
+     &&
+     let sink, out, err = capture290 () in
+     let outcome =
+       A290.run_args ~store:(Session_store.create_store ())
+         ~transport:(fun _request _emit -> Ok ())
+         ~sink ~directory:dir290 ~now:(fun () -> 1000L)
+         [ "--format=json"; "--zzzz"; "hi" ]
+     in
+     outcome.A290.exit_code = 1 && joined290 out = ""
+     && joined290 err
+        = "\x1b[91m\x1b[1mError: \x1b[0m\n  Unrecognized flag: --zzzz \
+           in command opencode run\n");
   print_endline "test_serve_slice_a ok"
