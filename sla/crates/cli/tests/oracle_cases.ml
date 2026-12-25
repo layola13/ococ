@@ -1222,6 +1222,9 @@ let setups : (string * setup) list = [
 
   ("ab7-mcp-auth-envcfg-remote", { env = [("OPENCODE_CONFIG_CONTENT", "{\"mcp\":{\"servers\":{\"srv\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-auth-envcfg-local", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"mcp\":{\"servers\":{\"srv\":{\"type\":\"local\",\"command\":[\"ls\"]}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-plugin-check-envcfg-named-single", { env = [("OPENCODE_CONFIG_CONTENT", "{\"plugin\":[\"envpkg\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-check-envcfg-named-double", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"plugin\":[\"envpkg\",\"other\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5491,5 +5494,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mcp-auth-envcfg-local", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "srv"]))
+  );
+  ("ab7-plugin-check-envcfg-named-single", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"; "envpkg"]))
+  );
+  ("ab7-plugin-check-envcfg-named-double", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"; "envpkg"]))
   );
 ]
