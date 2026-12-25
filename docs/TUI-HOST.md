@@ -11032,3 +11032,227 @@ added to 25027; WIP not PASS
 cumulative 860 native pending bear
 serial rerun after TUI115, merge
 review via muse.
+
+Dialogorderwire wiring landed
+(TUI117, parent 958fe0e968a2 TUI116
+dialogskipwire, cumulative 860, WIP
+not PASS, native serial rerun after
+TUI116, merge review via muse):
+segment dialogorderwire, tui_bin +
+tui_host orchestration only, no lib
+module re-ported, no new extern,
+payload/root untouched. Delta: lib
+tui_dialog.ml visible_options
+(:203-208): skip_filter or not
+render_filter is ordered(enabled) --
+group_order(enabled) over the full
+table, no Suggested duplicates, no
+setting:/Session session: removal;
+ordered is the table order when flat
+and the filter is non-empty, else
+group_order. Real consumers
+tui_app.ml:2156 diff_base (flat +
+skip_filter), palette create flat:true
+and filter_threshold 0.7. SLA TUI116
+skip/nofilter visible was the
+empty-filter order (Suggested
+duplicates plus setting/session
+removal) and hw had no flat field.
+ThHw gains a dialogorder switch,
+default off so every prior entry
+stays frozen and prior oracle lines
+stay byte-identical; the bin entry
+and the dialogorderwire script turn
+it on (dialogskip/dialogstate/
+dialogfield/dialoggroup/dialogaccent/
+dialogfuzzy/dialoggrapheme/
+dialogfilter/dialognav/pastewire/bg/
+openmenu/palette/homeend/scrollkey/
+modelcycle/variant/leader/tabhist/
+reopen/tabselect/unread/alttab/
+ctrltab/shiftab/wide/graphe/undo/
+edit/legacy/alt/fnkey/x10/urxvt/
+altctrl/keypad/visual/acmove/
+ctrlshift stay 1). Script gains
+cmdflat|/recflat| lines on|off
+(absent or any other value = off, old
+scripts compatible), acting on
+palette/openmenu independently and
+persisting across open/close within a
+script. Dialogorder on, skip/nofilter
+visible is ordered(enabled): flat off
+or filter empty is group_order over
+the enabled rows (disabled removed
+and current initial sel along TUI115,
+return stays the bare id, no
+suggested: rows, setting: and
+Session session: rows reachable),
+flat on with a non-empty filter (skip
+typing, or a filter carried into
+nofilter by a mode switch) is the
+enabled table order; clearing the
+filter returns to group_order. Filter
+mode is prior (scored order, empty
+filter Suggested/group_order), flat
+ignored there. Closed typing/
+backspace/ctrl+c, shift/ctrl/alt Char
+and modified backspace (modal
+continue), leader pending
+leader-consume, leader expiry
+fallthrough, paste literal never
+entering the filter and line mode
+never painting keep prior routes. The
+bin cmds/recents tables stay empty,
+modes stay filter and flat stays off
+there, so neither dialog opens and
+order/flat are unreachable in the
+bin: ctrl+p/ctrl+o stay the empty
+no-ops (no complete, no refresh, ac
+unchanged, no literal), closed
+typing/backspace/ctrl+c unchanged;
+order/flat are script/oracle/native
+only. Not wired, disclosed per item:
+cmds real source in bin (empty until
+commands face; script encoding only,
+no real title/category/searchText/
+keybind/suggested/disabled/current/
+mode/flat fields, dedupe or cap) and
+cmds paint (title/category headers,
+Suggested section, current marker,
+filter input box show/hide,
+search_in_title, grouped flatten
+paint, scroll_reveal/scroll_offset
+sync), recents real source in bin
+(empty until recents face; encoding
+only, no kind/title/directory/
+attention/archived/child/disabled/
+current/mode/flat/dedupe/recency/
+cap) and recents paint, flat/mode
+real fields and sources (flags
+injected only), filter_threshold 0.7
+float full scoring, hide_list/
+buttons/footer, suggested real
+command set, disabled/current real
+fields, current marker paint,
+fuzzysort float full scoring/
+threshold/heap tie order (integer
+subset only), fold table in full, JS
+whitespace in full, scroll_reveal/
+offset paint, plugins dialog clamp,
+other dialogs order/mode/state/field/
+filter (models/agents/theme/sessions/
+worktrees etc), project->worktrees
+second-level view and new-worktree
+dialog, Open_selected real switching
+side effects, command real dispatch
+side effects, clipboard real read
+spawn in bin, image clipboard file
+chip, resolve_pasted attachment/SVG/
+video, oversized paste toast, paste
+folding thresholds full, ac refresh
+after paste, terminal.suspend ctrl+z
+(suspend label only, no SIGTSTP),
+session.rename ctrl+r (no rename
+panel), session.child composer,
+app.clear, running/bgjobs real
+source in bin, background_all real
+side effects, synthetic queued
+message, footer/toast paint,
+diff.page.up ctrl+b, kphome/kpend,
+msgs real source in bin,
+messages_last_user real positioning,
+jump-to-message offsets, transcript
+real total/view/offset and paint
+sync in bin, diff home/end/first/
+last, which-key ctrl+alt+home/end/
+page, session.message.next/previous
+and user.next/previous (lib none),
+mouse wheel/scrollbar offset sync,
+models real source in bin,
+recent_rank persistence,
+model.favorite, model.list dialog,
+provider switching side effects/
+Model_selected, dialog f2, model
+variants real source in bin,
+variant.list dialog, variant
+preference persistence,
+agent.cycle.reverse, ac reverse move,
+dialog shift-tab reverse step, agent
+color sync/paint agent name, agents
+real source in bin, dialog ctrl+t,
+1005 utf8 mouse, modifyOtherKeys,
+CSI E/non-1 first field, private-
+marker bodies, super+z/super+shift+z
+undo/redo and super+a Select_all
+(decoder folds super into meta),
+legacy 0x1f alone, alt split across
+reads, ESC+NUL plain, kitty
+meta+shift select, chip snapshot,
+drive-phase dialogorderwire poll-
+consumed, full UAX29 beyond
+th_graphe_next subset, word
+grapheme, transcript stitch/clip,
+dialog/tab/scrollbar/transcript
+mouse targets, edge autoscroll,
+clipboard spawn OSC52 only, editor
+real-exec, system theme, save_setting,
+dialog-theme-list, theme toggle/ac,
+oklch full, script injections reply|
+raw decoder bytes + cmds|/recents|
+long state tables + cmdmode|/
+recmode| mode lines + cmdflat|/
+recflat| flat lines + clip| + bgjobs|
++ msgs| + scroll| + models|/model| +
+variants|/variant| + now| + tabs|/
+tab|/unread|/closed|/hist|/histidx| +
+agents|/agent| + edit|/cursor|/
+resize| + tdirs|/tfile|/tclear/tdisc
++ cfg|/tui|/envc|/mux|/speed|/accel|/
+show|/dismiss/activate/tick + tp|;
+caps scheme recorded only, theme
+cli.json semantics, focus/resize
+invalidate, sync/truecolor
+disclosure, mouse status, enter
+1003h+1015h, selwire OSC52, scroll/
+toast/manual/multiclick/themedisc/
+builtin/v2/wide/graphe/edit/undo/
+legacy/alt/ctrlshift/acmove/visual/
+fnkey/x10/urxvt/altctrl/keypad/
+shiftab/ctrltab/alttab/unread/
+tabselect/reopen/tabhist/leader/
+variant/modelcycle/scrollkey/homeend/
+palette/openmenu/bg/pastewire/
+dialognavwire/dialogfilterwire/
+dialoggrapheme/dialogfuzzywire/
+dialogaccentwire/dialoggroupwire/
+dialogfieldwire/dialogstatewire/
+dialogskipwire kept; validation
+native only run-file disabled, oracle
+prior byte-identical cmp prefix,
+double-run identical, dump-sa fn peak
+<=5000 over5000 0, build-asm
+SA_NO_INLINE=1 as/ld segmented prior+
+dialogorderwire/dialogorderwire2/
+dialogorderwire3/dialogorderwire4
+(four 32-case sub-segments, TUI116
+heap-segfault precedent) concatenated
+0diff rc0, whole-harness heap arena
+256MiB exhausts disclosed, local VM
+build-asm exceeds runner 600s timeout
+so native leg rerun manually same
+params longer timeout disclosed, pty
+--script dialogorderwire self-test
+rc0, real-bin pty closed routes
+unchanged (order/flat script/oracle/
+native only, bin empty disclosed),
+gen.py idempotent double-run no extra
+diff; toolchain ocaml-sci-merge
+c2ad753 test_sla/main build-asm
+SA_STD_PATH sci_local;
+video_generation dirty kept out,
+oracle .cmo churn excluded, AJ2
+untouched, mini Kit untouched, not
+added to 25027; WIP not PASS
+cumulative 860 native pending bear
+serial rerun after TUI116, merge
+review via muse.

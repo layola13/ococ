@@ -1201,6 +1201,42 @@ fn main() -> i64 {
     // float/threshold, scroll_reveal,
     // plugins clamp and the other
     // dialogs stay unwired, disclosed.
+    // Dialogorderwire (TUI117):
+    // hw.dialogorder = 1 below --
+    // skip/nofilter dialog visible
+    // is ordered(enabled) (lib
+    // tui_dialog.ml visible_options
+    // :203-208): group_order over
+    // the full enabled table, no
+    // Suggested duplicates, no
+    // setting:/Session session:
+    // removal; flat with a
+    // non-empty filter is the
+    // enabled table order. Script
+    // cmdflat|/recflat| lines take
+    // on|off, palette/openmenu
+    // independently. Filter mode
+    // is prior, flat ignored there.
+    // The bin cmds/recents tables
+    // stay empty until their faces
+    // wire, modes stay filter and
+    // flat stays off there and
+    // neither dialog opens: closed
+    // typing/backspace/ctrl+c keep
+    // prior routes, ctrl+p/ctrl+o
+    // stay the empty no-ops.
+    // Leader pending is leader-
+    // consume, paste bytes stay
+    // plain literal, line mode
+    // never paints. Real flat/mode
+    // fields/sources, paint,
+    // filter_threshold 0.7 float
+    // full, hide_list/buttons/
+    // footer, fuzzysort float/
+    // threshold, scroll_reveal,
+    // plugins clamp and the other
+    // dialogs stay unwired,
+    // disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -1247,6 +1283,7 @@ fn main() -> i64 {
     hw.dialogfield = 1;
     hw.dialogstate = 1;
     hw.dialogskip = 1;
+    hw.dialogorder = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
