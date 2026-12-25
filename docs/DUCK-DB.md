@@ -18975,3 +18975,99 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   互读同 phase197）；真实 opencode.db 本体
   差分、FTS 真实语料同序未验；不声称
   lion 合并门槛满足。
+
+## 第二百零二阶段（2026-12-26，FTS 分词 CJK/unicode 扩面：unicode61 remove_diacritics 2 折叠 + CJK bigram/unigram 交错，sidecar DUCKFTS2）
+
+- 现状缺口（修前红 50/67）：phase195 的
+  Duck_fts.tokenize 只做 ASCII 折叠，>=128
+  字节留在 token 内——CJK 连串是一个 token
+  （子串/单字查询查不到）、变音词只能以原形
+  命中（cafe 查不到 café）、非 ASCII 大小写
+  不折叠。bm25 差分只钉 ASCII。本段只改
+  duck_fts 的分词面（daemon fts_search/
+  fts_bm25 与内嵌双子共用），session_search
+  内存索引与 sqlite_file 的 MATCH/导出分词
+  未动。
+- 新分词：分类与折叠直接复用 phase66/74/75
+  在 Sqlite_file 里的 unicode61 表
+  （fts_is_token_cp 默认 categories、
+  fts_fold_cp 2 即 remove_diacritics 2、
+  fts_is_dropped_mark 组合记号丢弃、非法
+  UTF-8 字节作分隔符逐字节重同步），即
+  大小写折叠 + 拉丁变音去除（é→e、ü→u、
+  ñ→n、ç→c，预组合与组合记号两形同归），
+  与 sqlite `unicode61 remove_diacritics 2`
+  同口径。CJK 层是 sqlite 没有的扩面：
+  汉字（含扩展 A–E 与兼容区）/平假名/片
+  假名（含半角）/谚文音节与字母/注音/部首
+  的连串按交错 unigram+bigram 发射
+  （c1, c1c2, c2, c2c3, …, cn），非 CJK
+  token 字符与 CJK 互相截断连串，中英混排
+  按段交替。索引侧与查询侧同一 tokenize
+  函数：子串查询靠自身 bigram+unigram 隐式
+  AND、单字查询靠 unigram 兜底、短语查询
+  靠交错序列在连续位置上逐项对齐（跨段
+  非相邻短语不命中），前缀叶照旧。bm25 的
+  文档长/df/tf 随新 token 一致统计（CJK
+  文档长约为字数两倍减一，纯拉丁文档长
+  不变）。
+- sidecar 版本：magic 由 DUCKFTS1 升
+  DUCKFTS2，指纹同时带分词版本串
+  tok2-unicode61rd2-cjkbigram；旧分词
+  sidecar（magic 不合或指纹不合）一律忽略
+  并从源表重建回写，不静默错结果，口径同
+  phase195 的损坏/过期 sidecar。测试把新
+  sidecar 的 magic 原地降回 DUCKFTS1（payload
+  digest 仍有效）验证 source=build 重建、
+  结果正确、回写后 source=sidecar。
+- sqlite 差分（测试侧 python3 sqlite3
+  3.45.1 FTS5 tokenize='unicode61
+  remove_diacritics 2' 生成、fixture 钉入
+  test_duck_phase202，产品代码不 spawn
+  sqlite3）：合成 17 文档中英/日/韩/变音
+  混排语料。能对齐的对齐——变音/大小写/
+  组合记号查询（cafe/café/CAFÉ、creme
+  brulee、naive、facade、senor、uber、
+  resume、zurich/ZÜRICH）命中集与序与
+  sqlite 一致；纯拉丁 10 文档子语料 token
+  数与 sqlite 逐文档相同，6 查询 bm25 序
+  与分数逐项对齐（容差 1e-6 相对）。折叠
+  边界与 sqlite 同病明记：ß 不折 ss、ø/æ
+  不折 o/ae、希腊语 tonos 不去除
+  （αθήνα 命中、αθηνα 不命中），三形均
+  钉测试。CJK bigram 是 duck 扩面、与
+  sqlite 差异明记不造假对齐：sqlite
+  unicode61 连串一 token，搜索 只命中
+  精确 token 文档、数据/東京/优化 命中
+  集为空、中 只命中单字文档、한국 不
+  命中（한국어 整词一 token）；duck 侧
+  子串/单字/短语/前缀（搜*）全命中且
+  缺席 bigram（搜寻、文数）不误命中。
+  混排语料的 bm25 分数不与 sqlite 钉等
+  （CJK token 数不同致 avg_len 不同），
+  只钉命中集与序。
+- 新增 test_duck_phase202 67/67 ok（修前
+  17/67、红 50：分词单元形、变音/CJK/
+  日韩查询、拉丁 bm25 fixture、旧 magic
+  sidecar 重建、daemon 双子冒烟）。
+  phase19–201 与 test_duck_db 基线 5185
+  逐个亲跑计数不变（phase77 首轮 18/18、
+  无计时抖动），含 phase202 合计 5252 ok
+  全过。既有 FTS 测试 phase195/180 与
+  phase70/74 分词相关段不回归。lib+bin
+  构建 rc=0（4.14.1 -j2，含 pty_daemon
+  与 duck_main）。TMPDIR 钉 .tmp-build202
+  并清理，_build-sq 未提交。
+- 未验证/诚实界：无 stemming（porter 仍
+  只在 session_search/sqlite 导出侧）；
+  CJK 只覆盖汉字/假名/谚文/注音/部首，
+  泰文/老挝文/高棉文/缅文等无空格文字
+  仍连串一 token；bigram 召回带假阳性面
+  （同文档内 bigram 齐备但不相邻的子串
+  查询会命中，短语查询可收紧）；变音折叠
+  限 unicode61 rd2 表（ß/ø/æ/希腊 tonos
+  等上记）；全角拉丁按 unicode61 折为
+  全角小写、不与半角互通（同 sqlite）；
+  真实 opencode.db 本体差分、FTS 真实
+  语料（真实中文会话）同序/召回未验；
+  不声称 lion 合并门槛满足。

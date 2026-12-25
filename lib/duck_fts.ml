@@ -39,11 +39,22 @@
    one: whitespace terms are implicit AND, [term*]
    is a prefix leaf, ["phrase"] a phrase leaf;
    each leaf (duplicates included) contributes its
-   own df/idf/tf as FTS5 does.  Tokenization is
-   ASCII folding (bytes >= 128 stay in-token, so a
-   CJK run is one token), no stemming/diacritics --
-   the bm25 differential fixture is ASCII, where
-   this matches FTS5 unicode61.
+   own df/idf/tf as FTS5 does.  Tokenization
+   (phase 202) is unicode61 remove_diacritics 2
+   classification/folding (the phase-66/74/75 tables
+   in [Sqlite_file]: case folding plus Latin
+   diacritic removal, combining marks dropped) plus
+   a CJK layer sqlite does not have: a run of
+   Han/kana/hangul codepoints emits interleaved
+   unigrams and bigrams ([c1; c1c2; c2; c2c3; ...]),
+   so substring, single-char and phrase queries hit
+   inside a spaceless run.  The same [tokenize] runs
+   on the index and query sides, so bm25 document
+   lengths and df follow the widened tokens.  No
+   stemming.  The sidecar magic is DUCKFTS2 and the
+   fingerprint carries the tokenizer version, so a
+   sidecar written by the old ASCII tokenizer is
+   rebuilt, never trusted into wrong results.
 
    Sidecar persistence is best-effort: if the
    sidecar cannot be written (read-only directory)
@@ -59,7 +70,11 @@ module D = Duck_db
 
 let registry = "_duck_fts"
 let sidecar_suffix = ".ftsidx"
-let sidecar_magic = "DUCKFTS1\n"
+(* Phase 202: bumped from DUCKFTS1 with the
+   tokenizer widening; an old-magic sidecar is
+   ignored and rebuilt. *)
+let sidecar_magic = "DUCKFTS2\n"
+let tokenizer_version = "tok2-unicode61rd2-cjkbigram"
 let max_sidecar_bytes = 256 * 1024 * 1024
 
 let other message = Error (D.classified D.Other_error message)
@@ -74,26 +89,108 @@ let defs db =
         | _ -> None))
       (D.select_all_classified db registry)
 
+(* Phase 202 tokenizer: unicode61 remove_diacritics
+   2 (classification [Sqlite_file.fts_is_token_cp],
+   folding [fts_fold_cp 2], combining marks dropped
+   as sqlite drops them) plus a CJK layer.  A run of
+   CJK codepoints (Han, hiragana, katakana, hangul)
+   emits interleaved unigrams and bigrams --
+   [c1; c1c2; c2; c2c3; ...; cn] -- so a substring
+   query (its own bigrams+unigrams, implicit AND), a
+   single-char query (unigram) and a phrase query
+   (the same interleaved sequence at consecutive
+   positions) all match inside a spaceless run.
+   A non-CJK token character ends the CJK run and
+   vice versa, so mixed text tokenizes as alternating
+   word/CJK segments.  Invalid UTF-8 bytes are
+   separators, resynchronizing after one byte, as
+   unicode61 does. *)
+let is_cjk cp =
+  (cp >= 0x1100 && cp <= 0x11ff) (* hangul jamo *)
+  || (cp >= 0x2e80 && cp <= 0x303e) (* CJK radicals/kangxi *)
+  || (cp >= 0x3040 && cp <= 0x30ff) (* hiragana/katakana *)
+  || (cp >= 0x3105 && cp <= 0x312f) (* bopomofo *)
+  || (cp >= 0x3130 && cp <= 0x318f) (* hangul compat jamo *)
+  || (cp >= 0x31a0 && cp <= 0x31bf) (* bopomofo ext *)
+  || (cp >= 0x31f0 && cp <= 0x31ff) (* katakana ext *)
+  || (cp >= 0x3400 && cp <= 0x4dbf) (* han ext A *)
+  || (cp >= 0x4e00 && cp <= 0x9fff) (* han *)
+  || (cp >= 0xa960 && cp <= 0xa97f) (* hangul jamo ext A *)
+  || (cp >= 0xac00 && cp <= 0xd7a3) (* hangul syllables *)
+  || (cp >= 0xd7b0 && cp <= 0xd7fb) (* hangul jamo ext B *)
+  || (cp >= 0xf900 && cp <= 0xfaff) (* han compat *)
+  || (cp >= 0xff66 && cp <= 0xff9d) (* halfwidth katakana *)
+  || (cp >= 0x20000 && cp <= 0x2a6df) (* han ext B *)
+  || (cp >= 0x2a700 && cp <= 0x2ceaf) (* han ext C-E *)
+  || (cp >= 0x2f800 && cp <= 0x2fa1f)
+(* han compat supplement *)
+
 let tokenize text =
   let tokens = ref [] in
-  let current = Buffer.create 16 in
-  let flush () =
-    if Buffer.length current > 0 then begin
-      tokens := Buffer.contents current :: !tokens;
-      Buffer.clear current
+  let emit token = tokens := token :: !tokens in
+  let word = Buffer.create 16 in
+  let flush_word () =
+    if Buffer.length word > 0 then begin
+      emit (Buffer.contents word);
+      Buffer.clear word
     end
   in
-  String.iter
-    (fun ch ->
-      let code = Char.code ch in
-      if code >= 128 then Buffer.add_char current ch
-      else if ch >= 'A' && ch <= 'Z' then
-        Buffer.add_char current (Char.chr (code + 32))
-      else if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
-      then Buffer.add_char current ch
-      else flush ())
-    text;
-  flush ();
+  (* current CJK run, folded codepoints reversed *)
+  let run = ref [] in
+  let flush_run () =
+    match !run with
+    | [] -> ()
+    | reversed ->
+        run := [];
+        let chars =
+          List.map
+            (fun cp ->
+              let buf = Buffer.create 4 in
+              Sqlite_file.fts_utf8_encode buf cp;
+              Buffer.contents buf)
+            (List.rev reversed)
+        in
+        let rec go = function
+          | [] -> ()
+          | [ last ] -> emit last
+          | a :: (b :: _ as rest) ->
+              emit a;
+              emit (a ^ b);
+              go rest
+        in
+        go chars
+  in
+  let flush_all () =
+    flush_word ();
+    flush_run ()
+  in
+  let n = String.length text in
+  let i = ref 0 in
+  while !i < n do
+    let cp, len = Sqlite_file.fts_utf8_decode text !i in
+    i := !i + len;
+    if cp < 0 then flush_all ()
+    else if Sqlite_file.fts_is_dropped_mark cp then begin
+      (* combining mark: dropped under
+         remove_diacritics 2; attaches to a token in
+         progress, a separator standing alone (the
+         unicode61 default-categories rule) *)
+      if Buffer.length word = 0 && !run = [] then flush_all ()
+    end
+    else if Sqlite_file.fts_is_token_cp cp then begin
+      let folded = Sqlite_file.fts_fold_cp 2 cp in
+      if is_cjk folded then begin
+        flush_word ();
+        run := folded :: !run
+      end
+      else begin
+        flush_run ();
+        Sqlite_file.fts_utf8_encode word folded
+      end
+    end
+    else flush_all ()
+  done;
+  flush_all ();
   List.rev !tokens
 
 type term = Term of string | Prefix of string | Phrase of string list
@@ -228,6 +325,11 @@ let keyed_rows rows =
 
 let fingerprint_of table column keyed =
   let buf = Buffer.create 256 in
+  (* tokenizer version in the fingerprint: a sidecar
+     built by another tokenizer never matches, even
+     if its magic were current *)
+  Buffer.add_string buf tokenizer_version;
+  Buffer.add_char buf '\x00';
   Buffer.add_string buf table;
   Buffer.add_char buf '\x00';
   Buffer.add_string buf column;
