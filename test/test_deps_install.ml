@@ -38,8 +38,8 @@ let run_gate ~bin ~state ~interactive ~answer ~euid ?(install = fun _ -> 0) () =
 
 let () =
   (* package name mapping *)
-  assert (Deps.package_name Deps.Apt "sqlite3" = "sqlite3");
-  assert (Deps.package_name Deps.Brew "sqlite3" = "sqlite");
+  (* phase 170: sqlite3 is not a dependency at all *)
+  assert (Deps.package_name Deps.Apt "curl" = "curl");
   assert (Deps.package_name Deps.Pacman "rg" = "ripgrep");
   (* 0.1.13: bun/node are not dependencies (sqrequest bundled) *)
   assert (Deps.package_name Deps.Dnf "curl" = "curl");
@@ -57,7 +57,7 @@ let () =
   assert (result.Deps.exit_code = None);
   assert (ran = []);
   assert (contains output "Some system dependencies are missing:");
-  assert (contains output "sqlite3 (optional) - v1/next legacy sources");
+  assert (not (contains output "sqlite3"));
   assert (contains output "curl (optional) - HTTP fallback if sqrequest is missing");
   assert (contains output "ffmpeg (optional) - image resizing");
   assert (not (contains output "bun"));
@@ -72,7 +72,7 @@ let () =
   make_tool bin "sudo";
   let install _argv =
     List.iter (make_tool bin)
-      [ "sqlite3"; "curl"; "zstd"; "gzip"; "ffmpeg"; "git"; "openssl";
+      [ "curl"; "zstd"; "gzip"; "ffmpeg"; "git"; "openssl";
         "rg" ];
     0
   in
@@ -84,9 +84,9 @@ let () =
   assert (result.Deps.message = "");
   assert (
     ran
-    = [ [ "sudo"; "apt-get"; "install"; "-y"; "sqlite3"; "curl"; "zstd";
+    = [ [ "sudo"; "apt-get"; "install"; "-y"; "curl"; "zstd";
           "gzip"; "ffmpeg"; "git"; "openssl"; "ripgrep" ] ]);
-  assert (contains output "Running: sudo apt-get install -y sqlite3 curl");
+  assert (contains output "Running: sudo apt-get install -y curl");
 
   (* 3. non-interactive: no prompt, no block, existing behaviour *)
   let bin = fresh_dir () and state = fresh_dir () in
@@ -103,7 +103,6 @@ let () =
   let bin = fresh_dir () and state = fresh_dir () in
   make_tool bin "apt-get";
   make_tool bin "sudo";
-  make_tool bin "sqlite3";
   make_tool bin "curl";
   ignore (Deps.first_run ~path:(Some bin) ~state_dir:state ());
   let result, output, ran =
@@ -143,7 +142,7 @@ let () =
   in
   (match ran with
    | [ "brew" :: "install" :: pkgs ] ->
-       assert (List.mem "sqlite" pkgs);
+       assert (not (List.mem "sqlite" pkgs));
        assert (List.mem "ripgrep" pkgs);
        assert (not (List.mem "node" pkgs))
    | _ -> assert false);

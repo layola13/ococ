@@ -5,13 +5,14 @@
    tools only warn. External commands used at runtime, from grep
    of execvp/create_process/run_capture across lib/:
    required: none since duck-db phase 27 (duck is the
-   default backend and needs no external tool; the sqlite3
-   child spawns lazily, only for a stray/legacy SQL reader).
-   optional: sqlite3 (v1/next legacy sources, explicit
-   --db sqlite backend; the duck stock import reads
-   natively since phase 53, no subprocess; missing it
-   only breaks those paths, with a cannot-execute error at
-   use), curl (HTTP fallback when the bundled sqrequest is
+   default backend and needs no external tool).
+   Phase 170: sqlite3 is no longer listed at all --
+   full replacement, no fallback, users must not need
+   sqlite installed; the duck stock import reads
+   natively since phase 53 and explicit --db sqlite
+   (kept for now) reports its own cannot-execute
+   error at use instead of a first-run install offer.
+   optional: curl (HTTP fallback when the bundled sqrequest is
    absent; provider/catalog/OAuth/MCP/webfetch all run through
    sqrequest first, so a system without curl still works),
    zstd/gzip (body compression; plain fallback), ffmpeg
@@ -27,10 +28,6 @@ let required_deps = []
 
 let optional_deps =
   [
-    { name = "sqlite3";
-      purpose =
-        "v1/next legacy sources and explicit --db sqlite backend";
-      required = false };
     { name = "curl"; purpose = "HTTP fallback if sqrequest is missing"; required = false };
     { name = "zstd"; purpose = "request compression (falls back to plain)"; required = false };
     { name = "gzip"; purpose = "request compression (falls back to plain)"; required = false };
@@ -126,8 +123,6 @@ let detect_manager ?(path = None) () =
 let package_name manager name =
   match (manager, name) with
   | _, "rg" -> "ripgrep"
-  | Apt, "sqlite3" -> "sqlite3"
-  | _, "sqlite3" -> "sqlite"
   | _, name -> name
 
 let install_hint ?(path = None) names =

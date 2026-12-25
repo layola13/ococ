@@ -482,60 +482,50 @@ let finish service id (job : record) outcome now =
      historical blob cleanup, since it can never land. *)
   let storage_failed = ref false in
   let updated =
-    if Duck_backend.enabled () then
-      (* phase 19: conditional update as one locked
-         read-modify-write over duck kv rows *)
-      Duck_backend.with_duck "kv" service.db.Sqlite_store.path
-        service.db.Sqlite_store.duck_token (fun state ->
-          if state.broken <> None then false
-          else
-            match
-              Duck_db.kv_get_classified state.duck (prefix ^ id)
-            with
-            | Error e ->
-                storage_failed := true;
-                Printf.eprintf
-                  "video duck backend: finish %S failed: %s\n%!" id
-                  e.Duck_db.message;
-                false
-            | Ok (Some raw) -> (
-                match Json.parse raw with
-                | Ok json
-                  when Json.find "status" json
-                       = Some (Json.String "running") -> (
-                    match
-                      Duck_db.kv_set_classified state.duck
-                        ~now_ms:(Int64.of_int now) (prefix ^ id)
-                        (Json.to_string (encode record))
-                    with
-                    | Ok () ->
-                        Duck_backend.persist "kv" state;
-                        true
-                    | Error e ->
-                        if e.Duck_db.kind = Duck_db.Other_error then
-                          Printf.eprintf
-                            "video duck backend: write dropped: %s\n%!"
-                            e.Duck_db.message
-                        else begin
-                          storage_failed := true;
-                          Printf.eprintf
-                            "video duck backend: finish %S failed: %s\n%!"
-                            id e.Duck_db.message
-                        end;
-                        false)
-                | _ -> false)
-            | Ok None -> false)
-    else
-      match
-        Sqlite_store.exec service.db
-          ("UPDATE kv SET value = "
-          ^ Sqlite_store.sql_text (Json.to_string (encode record))
-          ^ ", time_updated = " ^ string_of_int now ^ " WHERE key = "
-          ^ Sqlite_store.sql_text (prefix ^ id)
-          ^ " AND json_extract(value, '$.status') = 'running' RETURNING key;")
-      with
-      | Ok lines -> List.exists (fun line -> String.trim line <> "") lines
-      | Error _ -> false
+    (* Phase 170: duck only, no sqlite fallback
+       (first cut; --db sqlite keeps the rest).
+       Phase 19: conditional update as one locked
+       read-modify-write over duck kv rows *)
+    Duck_backend.with_duck "kv" service.db.Sqlite_store.path
+      service.db.Sqlite_store.duck_token (fun state ->
+        if state.broken <> None then false
+        else
+          match
+            Duck_db.kv_get_classified state.duck (prefix ^ id)
+          with
+          | Error e ->
+              storage_failed := true;
+              Printf.eprintf
+                "video duck backend: finish %S failed: %s\n%!" id
+                e.Duck_db.message;
+              false
+          | Ok (Some raw) -> (
+              match Json.parse raw with
+              | Ok json
+                when Json.find "status" json
+                     = Some (Json.String "running") -> (
+                  match
+                    Duck_db.kv_set_classified state.duck
+                      ~now_ms:(Int64.of_int now) (prefix ^ id)
+                      (Json.to_string (encode record))
+                  with
+                  | Ok () ->
+                      Duck_backend.persist "kv" state;
+                      true
+                  | Error e ->
+                      if e.Duck_db.kind = Duck_db.Other_error then
+                        Printf.eprintf
+                          "video duck backend: write dropped: %s\n%!"
+                          e.Duck_db.message
+                      else begin
+                        storage_failed := true;
+                        Printf.eprintf
+                          "video duck backend: finish %S failed: %s\n%!"
+                          id e.Duck_db.message
+                      end;
+                      false)
+              | _ -> false)
+          | Ok None -> false)
   in
   if
     (not updated) && (not !storage_failed)

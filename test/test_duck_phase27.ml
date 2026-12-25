@@ -360,12 +360,12 @@ let () =
          | _ -> false)
      && not (Duck_db.table_materialized cdb2 "session_message"));
   (* ---- deps gate + lazy sqlite3 spawn (phase 27) ---- *)
-  check "no required deps; sqlite3 optional"
+  check "no required deps; sqlite3 not a dep (phase 170)"
     (Deps.required_deps = []
-     && List.exists
-          (fun (d : Deps.dep) ->
-            d.name = "sqlite3" && not d.required)
-          Deps.optional_deps
+     && not
+          (List.exists
+             (fun (d : Deps.dep) -> d.name = "sqlite3")
+             Deps.optional_deps)
      && fst (Deps.check ~path:(Some "/nonexistent") ()) = None);
   Duck_backend.set_backend (Some Duck_backend.Duck);
   let lpath = Filename.concat dir "lazy-spawn.db" in

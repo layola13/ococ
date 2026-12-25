@@ -1128,6 +1128,40 @@ duck 二进制将共用此模块。修前复现：duck 被当
 - sqlite3 CLI 子进程仍为默认后端与遗留读者保留；
   server9.stats_main_sql 为无调用方遗留 SQL 串。
 
+## 第一百七十阶段（2026-12-25，删 sqlite 回退第一刀）
+
+用户定：不能回退、必须全量替换，用户不需要安装
+sqlite。本阶段删两处已分发绕过点的 sqlite else
+分支，--db sqlite 显式保留本阶段不动，存量导入
+读者保留：
+- Mcp_resilience.prune 与 Video_generation.finish
+  无条件走 duck（classified 双子不变），不再按
+  Duck_backend.enabled 分发；显式 sqlite 后端下
+  这两处也只动 duck 文件、sqlite kv 原样不动
+  （过渡态明记：sqlite 模式下经 Kv 写入的
+  video/mcp 记录这两处看不见，删 --db sqlite
+  时一并收口）。
+- Deps.optional_deps 删 sqlite3 条目与包名映射：
+  首跑安装提示不再提供装 sqlite3；显式
+  --db sqlite 缺二进制仍在使用处报
+  cannot-execute（phase27 钉死）。
+- phase124/132/27 与 test_deps_install 的 sqlite
+  段同步改新语义，计数不变。
+- 新增 test_duck_phase170 12/12 ok（deps 无
+  sqlite3、missing/install hint 不提 sqlite、
+  sqlite 后端下 prune 删 duck 过期留 fresh 与
+  sqlite 行、finish 落 duck completed 留 sqlite
+  running 行、重复 finish 拒+清 blob、duck
+  默认 prune 不变）；修前 6 红复现。
+- phase19–169 基线 4049 逐个亲跑全过，含
+  phase170 合计 4061 ok/0 fail。显式 sqlite
+  子集 10/10。lib+bin 构建 rc=0（4.14.1 -j2）。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；--db sqlite 本体、
+  spawn 点（主后端子进程/probe/v1-next 源/Zed
+  轮询）、Windows/Android 捆绑 sqlite3 仍在，
+  后续阶段逐刀删；不声称 lion 合并门槛满足。
+
 ## 第二十阶段（2026-12-23，删 sqlite 尾巴：v1/FK/FTS）
 
 三件按价值序全部落地。默认 sqlite 路径行为不变（原 SQL

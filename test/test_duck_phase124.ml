@@ -283,35 +283,50 @@ let () =
      && status_of (VG.load service "jobbig") = "running");
   Sqlite_store.close store;
 
-  (* ---- explicit sqlite: semantics unchanged ---- *)
+  (* ---- explicit sqlite backend: phase 170 finish is
+     duck-only, sqlite kv untouched ---- *)
   Duck_backend.set_backend (Some Duck_backend.Sqlite);
-  let store = open_store (at "sqlite.db") in
+  let path = at "sqlite.db" in
+  let seed = Duck_db.open_db () in
+  die (Duck_db.kv_init seed);
+  die
+    (Duck_db.kv_set seed ~now_ms:1L "video:jobs"
+       (Json.to_string (VG.encode (running ()))));
+  die
+    (Duck_db.kv_set seed ~now_ms:1L "video:jobs2"
+       (Json.to_string (VG.encode (running ()))));
+  die (Duck_db.save seed (path ^ ".duck"));
+  let store = open_store path in
   let service = VG.make_service ~db:store ~blob_dir in
-  VG.store service "jobs" (running ());
+  VG.store service "jobs2" (running ());
   let blob5 =
     match VG.write_blob service ~mime:"video/mp4" "video-bytes-5" with
     | Ok id -> id
     | Error e -> failwith e
   in
-  check "sqlite finish completed lands"
+  check "sqlite backend: finish completed lands on duck"
     (VG.finish service "jobs" (running ())
        (VG.Completed_outcome [ blob5 ]) now
-     && public_status service "jobs" = "completed"
-     && blob_alive service blob5);
+     && blob_alive service blob5
+     && Kv.get store "video:jobs" = None);
   let blob6 =
     match VG.write_blob service ~mime:"video/mp4" "video-bytes-6" with
     | Ok id -> id
     | Error e -> failwith e
   in
-  check "sqlite repeat finish refused, blobs cleaned up"
+  check "sqlite backend: repeat finish refused, blobs cleaned up"
     (not
        (VG.finish service "jobs" (running ())
           (VG.Completed_outcome [ blob6 ]) now)
      && not (blob_alive service blob6));
-  VG.store service "jobs2" (running ());
-  check "sqlite cancel running records cancelled"
+  check "sqlite backend: cancel running records cancelled on duck"
     (VG.cancel service callbacks "jobs2" now
-     && status_of (VG.load service "jobs2") = "error:cancelled");
+     && (match Duck_db.load (path ^ ".duck") with
+         | Ok db -> (
+             match Duck_db.kv_get db "video:jobs2" with
+             | Some raw -> contains raw "cancelled"
+             | None -> false)
+         | Error _ -> false));
   Sqlite_store.close store;
 
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;

@@ -192,15 +192,14 @@ let () =
      | Error _ -> false);
   Sqlite_store.close store;
 
-  (* ---- explicit sqlite: prune semantics unchanged ---- *)
+  (* ---- explicit sqlite backend: phase 170 prune is
+     duck-only, sqlite kv untouched ---- *)
   Duck_backend.set_backend (Some Duck_backend.Sqlite);
-  let store = open_store (at "sqlite.db") in
-  Kv.set store "mcp/tools/expired"
+  let path = at "sqlite.db" in
+  ignore (seed_duck path);
+  let store = open_store path in
+  Kv.set store "mcp/tools/sqlite-row"
     (Json.Object [ ("updated", Json.Number "1") ]);
-  Kv.set store "mcp/tools/unstamped" (Json.Object []);
-  Kv.set store "mcp/tools/fresh"
-    (Json.Object
-       [ ("updated", Json.Number (Int64.to_string (Sqlite_store.now_ms ()))) ]);
   let old_ms =
     Int64.sub (Sqlite_store.now_ms ())
       (Int64.of_int (Mcp_resilience.saved_ttl_ms + 1000))
@@ -208,13 +207,16 @@ let () =
   ignore
     (Sqlite_store.exec store
        ("UPDATE kv SET time_updated = " ^ Int64.to_string old_ms
-       ^ " WHERE key IN ('mcp/tools/expired', \
-          'mcp/tools/unstamped');"));
+        ^ " WHERE key = 'mcp/tools/sqlite-row';"));
   Mcp_resilience.prune store;
-  check "sqlite prune drops expired and unstamped, keeps fresh"
-    (Kv.get store "mcp/tools/expired" = None
-     && Kv.get store "mcp/tools/unstamped" = None
-     && Kv.get store "mcp/tools/fresh" <> None);
+  check
+    "sqlite backend: prune drops expired duck, keeps fresh and sqlite row"
+    (match Duck_db.load (path ^ ".duck") with
+     | Ok db ->
+         Duck_db.kv_get db "mcp/tools/k00042" = None
+         && Duck_db.kv_get db "mcp/tools/fresh" <> None
+         && Kv.get store "mcp/tools/sqlite-row" <> None
+     | Error _ -> false);
   Sqlite_store.close store;
 
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
