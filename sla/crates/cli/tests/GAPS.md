@@ -1251,3 +1251,26 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S78 run --server generic-env residual 10
+deterministic subset (8 cases):
+QT_QPA_PLATFORMTHEME=gtk3,
+GTK_APPLICATION_PREFER_DARK_THEME=1,
+XCURSOR_THEME=Adwaita,
+XCURSOR_SIZE=24,
+GSETTINGS_SCHEMA_DIR=/usr/share/glib-2.0/schemas,
+SAL_USE_VCLPLUGIN=gtk3,
+GTK_MODULES=gail:atk-bridge,
+QT_PLUGIN_PATH=/usr/lib/qt/plugins
+all code0, no observable effect. Blk special
+(mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock
+real read, worktree real git, local
+attachment success turn, signal, poll
+timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
