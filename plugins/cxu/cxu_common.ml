@@ -472,7 +472,18 @@ let replace_group provider group =
 
 (* ---- defaults copied from the reference UI ---- *)
 
-let protocols = [ "openai-response"; "openai"; "anthropic"; "gemini" ]
+(* Web enum (RelayResponseProtocol) is the first four;
+   mistral/cohere are opencode-native wire protocols
+   (lib/provider_mistral.ml mistral-chat, provider_cohere.ml
+   cohere-chat) added so a group can speak them through
+   opencode's own provider implementation: sync maps the
+   protocol to its @ai-sdk package and the gateway forwards
+   same-protocol, no translation layer. Bedrock converse
+   (SigV4) and Vertex (OAuth) have no key-relayable wire
+   protocol; azure/xai ride responses/chat above. *)
+let protocols =
+  [ "openai-response"; "openai"; "anthropic"; "gemini";
+    "mistral"; "cohere" ]
 
 let normalize_protocol = function
   | "responses" | "openai-responses" | "openai_response" ->
@@ -480,6 +491,8 @@ let normalize_protocol = function
   | "chat" | "openai-compatible" | "compatible" -> "openai"
   | "claude" -> "anthropic"
   | "google" -> "gemini"
+  | "mistral-chat" -> "mistral"
+  | "cohere-chat" -> "cohere"
   | other -> other
 
 let group_protocol group =
@@ -590,6 +603,7 @@ let group_bool_fields =
 let group_list_fields =
   [
     "models";
+    "fetchedModels";
     "supportedEndpointTypes";
     "commandBlacklist";
     "networkAllowlist";
@@ -772,7 +786,7 @@ let assign ~numeric ~bools ~lists ~strings json assignment =
             | "responseProtocol" ->
                 Some
                   [ "openai-response"; "openai"; "anthropic";
-                    "gemini" ]
+                    "gemini"; "mistral"; "cohere" ]
             | "responseProtocolMode" ->
                 Some [ "fixed"; "model_auto" ]
             | "authType" ->
@@ -1848,7 +1862,11 @@ let prepare_models_endpoint protocol raw_base =
     protocol = "gemini" || contains "generativelanguage.googleapis.com"
     || contains "gemini"
   in
-  if anthropic then
+  if protocol = "cohere" then
+    let base = strip_suffix_ci "/v2" base in
+    if Filename.check_suffix base "/v1" then base ^ "/models"
+    else base ^ "/v1/models"
+  else if anthropic then
     let base =
       base |> strip_suffix_ci "/anthropic"
       |> strip_suffix_ci "/claude"
@@ -3191,6 +3209,8 @@ let npm_of_protocol = function
   | "openai-response" -> "@ai-sdk/openai"
   | "anthropic" -> "@ai-sdk/anthropic"
   | "gemini" -> "@ai-sdk/google"
+  | "mistral" -> "@ai-sdk/mistral"
+  | "cohere" -> "@ai-sdk/cohere"
   | _ -> "@ai-sdk/openai-compatible"
 
 (* Length-prefixed so provider "a-b"/group "c" and provider
@@ -6598,6 +6618,7 @@ let inbound_protocol rest =
   else if contains_sub path "/responses" then
     Some "openai-response"
   else if contains_sub path "/chat/completions" then Some "openai"
+  else if Filename.check_suffix path "/chat" then Some "cohere"
   else if
     contains_sub path "/images/generations"
     || contains_sub path "/images/edits"
@@ -8848,7 +8869,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                 rest_path = "/v1/models" || rest_path = "/models"
               in
               let route_suffixes =
-                [ "/chat/completions"; "/responses";
+                [ "/chat/completions"; "/chat"; "/responses";
                   "/responses/compact"; "/messages";
                   ":generateContent"; ":streamGenerateContent";
                   "/embeddings"; "/images/generations";
@@ -9319,6 +9340,24 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             then
                               String.sub path 3
                                 (String.length path - 3)
+                            else if
+                              (* web default endpoints are
+                                 /v1/messages etc. (joinRelayEndpoint
+                                 dedups a trailing /v1): a base
+                                 without a version segment must
+                                 gain /v1, exactly like fetch
+                                 models does -- otherwise fetch
+                                 succeeds and chat 404s *)
+                              (not (has_version_segment base))
+                              && List.mem path
+                                   [ "/messages";
+                                     "/chat/completions";
+                                     "/responses";
+                                     "/responses/compact";
+                                     "/embeddings";
+                                     "/images/generations";
+                                     "/images/edits" ]
+                            then "/v1" ^ path
                             else path
                           in
                           let query = filter_query query in
@@ -10682,6 +10721,67 @@ let test_group provider group model_opt =
                        ] );
                  ]),
             "Gemini generateContent" )
+      | "mistral" ->
+          let base = strip_hash base in
+          ( (match override with
+             | Some path when path <> "" ->
+                 join_relay_endpoint base
+                   (expand_endpoint_template path model)
+             | _ ->
+                 if Filename.check_suffix base "/chat/completions"
+                 then base
+                 else if versioned base then
+                   base ^ "/chat/completions"
+                 else base ^ "/v1/chat/completions"),
+            Json.to_string
+              (Json.Object
+                 [
+                   ("model", Json.String model);
+                   ( "messages",
+                     Json.Array
+                       [
+                         Json.Object
+                           [
+                             ("role", Json.String "user");
+                             ( "content",
+                               Json.String
+                                 "Reply with exactly: pong" );
+                           ];
+                       ] );
+                   ("max_tokens", num_int 24);
+                   ("temperature", num_int 0);
+                 ]),
+            "Mistral Chat" )
+      | "cohere" ->
+          let base = strip_hash base in
+          ( (match override with
+             | Some path when path <> "" ->
+                 join_relay_endpoint base
+                   (expand_endpoint_template path model)
+             | _ ->
+                 if Filename.check_suffix base "/chat" then base
+                 else if Filename.check_suffix base "/v2" then
+                   base ^ "/chat"
+                 else base ^ "/v2/chat"),
+            Json.to_string
+              (Json.Object
+                 [
+                   ("model", Json.String model);
+                   ( "messages",
+                     Json.Array
+                       [
+                         Json.Object
+                           [
+                             ("role", Json.String "user");
+                             ( "content",
+                               Json.String
+                                 "Reply with exactly: pong" );
+                           ];
+                       ] );
+                   ("max_tokens", num_int 24);
+                   ("temperature", num_int 0);
+                 ]),
+            "Cohere Chat" )
       | "openai" ->
           let base = strip_hash base in
           ( (if Filename.check_suffix base "/chat/completions"
@@ -11057,6 +11157,7 @@ let create_relay_unlocked ?target_pid ~service_id ~service_name ~name
           default_group ~name:group_name ~protocol
             ~keys:[ api_key ]
           |> set_field "models" (strings_json models)
+          |> set_field "fetchedModels" (strings_json models)
           |> set_field "modelCapabilities" capabilities
           |> set_field "groupRatio" (num_float ratio)
           |> set_field "priority" (num_int priority)
@@ -11228,7 +11329,7 @@ let create_relay ?target_pid ~service_id ~service_name ~name
 
 (* fetched-models panel apply: toggle semantics + kind
    filter + capabilities merge, one save + sync *)
-let apply_fetched_models_unlocked pid gid ~selected ~capabilities =
+let apply_fetched_models_unlocked pid gid ~selected ~fetched ~capabilities =
   let store = load_store () in
   match require_provider store pid with
   | Error _ as error -> error
@@ -11268,6 +11369,7 @@ let apply_fetched_models_unlocked pid gid ~selected ~capabilities =
             let group =
               group
               |> set_field "models" (strings_json next)
+              |> set_field "fetchedModels" (strings_json fetched)
               |> set_field "modelCapabilities" merged_caps
             in
             let provider = replace_group provider group in
@@ -11287,9 +11389,10 @@ let apply_fetched_models_unlocked pid gid ~selected ~capabilities =
 (* panel mapping save: write the JSON array directly, never
    round-trip rules through a comma/colon string (model names
    may contain both) *)
-let apply_fetched_models pid gid ~selected ~capabilities =
+let apply_fetched_models pid gid ~selected ~fetched ~capabilities =
   with_store_lock (fun () ->
-      apply_fetched_models_unlocked pid gid ~selected ~capabilities)
+      apply_fetched_models_unlocked pid gid ~selected ~fetched
+        ~capabilities)
 
 let set_group_field_json_unlocked pid gid field value =
   let store = load_store () in
@@ -11821,6 +11924,8 @@ let exec_args_unlocked name args =
                   let group =
                     group
                     |> set_field "models" (strings_json models)
+                    |> set_field "fetchedModels"
+                         (strings_json models)
                     |> set_field "modelCapabilities" merged_caps
                   in
                   provider := replace_group !provider group;

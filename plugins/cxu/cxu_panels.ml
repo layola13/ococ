@@ -456,7 +456,7 @@ let group_fields =
       "image.defaultProtocol";
     ]
 
-let group_readonly_fields = [ "usedQuotaUsd" ]
+let group_readonly_fields = [ "usedQuotaUsd"; "fetchedModels" ]
 
 let provider_fields =
   Cxu_common.provider_string_fields
@@ -1350,14 +1350,34 @@ let rec fetch_models_panel pid gid =
                       go 0)
                     fetched
               in
+              (* group models the upstream list does not
+                 contain (e.g. a -thinking suffix the relay
+                 does not serve) must be visible here, not
+                 silently kept: selecting one removes it *)
+              let missing =
+                List.filter
+                  (fun model -> not (List.mem model fetched))
+                  current
+              in
+              let rows = missing @ fetched in
               let rec loop () =
                 let options =
                   List.map
                     (fun model ->
                       let in_group = List.mem model current in
-                      opt ~category:(tr "settings.relay.fetchedModels" "Fetched models")
+                      let upstream = List.mem model fetched in
+                      opt
+                        ~category:
+                          (if upstream then
+                             tr "settings.relay.fetchedModels"
+                               "Fetched models"
+                           else
+                             "⚠ In group, not fetched upstream")
                         ~description:
-                          ((if in_group then
+                          ((if not upstream then
+                              "not in upstream list · chat will \
+                               fail · select to remove"
+                            else if in_group then
                               "in group · select to remove"
                             else "not in group · select to add")
                            ^ if List.mem model !selected then
@@ -1367,7 +1387,7 @@ let rec fetch_models_panel pid gid =
                             "✓ "
                           else "  ")
                          ^ model))
-                    fetched
+                    rows
                   @ [
                       opt ~category:(actions_category ()) (tr "settings.relay.selectAll" "Select all");
                       opt ~category:(actions_category ()) (tr "settings.relay.deselectAll" "Select none");
@@ -1385,9 +1405,9 @@ let rec fetch_models_panel pid gid =
                 filter := typed;
                 match choice with
                 | None -> Ok []
-                | Some i when i < List.length fetched ->
+                | Some i when i < List.length rows ->
                     current_row := Some i;
-                    let model = List.nth fetched i in
+                    let model = List.nth rows i in
                     selected :=
                       (if List.mem model !selected then
                          List.filter
@@ -1397,7 +1417,7 @@ let rec fetch_models_panel pid gid =
                     loop ()
                 | Some i -> (
                     current_row := Some i;
-                    match i - List.length fetched with
+                    match i - List.length rows with
                     | 0 ->
                         selected := filtered ();
                         loop ()
@@ -1413,7 +1433,7 @@ let rec fetch_models_panel pid gid =
                         else
                           let result =
                             Cxu_common.apply_fetched_models pid
-                              gid ~selected:!selected
+                              gid ~selected:!selected ~fetched
                               ~capabilities
                           in
                           let shown =
@@ -1426,6 +1446,39 @@ let rec fetch_models_panel pid gid =
                     | _ -> Ok [])
               in
               loop ()))
+
+(* Response protocol picker (web group form): the first
+   four are the web RelayResponseProtocol enum; mistral and
+   cohere are opencode-native protocols (labelled as such)
+   spoken through opencode's own provider implementation --
+   sync maps protocol -> @ai-sdk package, gateway forwards
+   same-protocol. Choosing one must be visible at group
+   level: a claude group silently inheriting the provider's
+   openai-response protocol cannot chat. *)
+let protocol_label = function
+  | "openai-response" -> "OpenAI Responses"
+  | "openai" -> "OpenAI Chat Completions"
+  | "anthropic" -> "Anthropic Messages"
+  | "gemini" -> "Gemini Native"
+  | "mistral" -> "Mistral Chat (opencode)"
+  | "cohere" -> "Cohere Chat (opencode)"
+  | other -> other
+
+let protocol_select ~title ~current () =
+  match
+    dialog_select ~title
+      (List.map
+         (fun protocol ->
+           opt
+             ~description:
+               (protocol
+               ^ (if protocol = current then " · current"
+                  else ""))
+             (protocol_label protocol))
+         Cxu_common.protocols)
+  with
+  | None -> None
+  | Some i -> Some (List.nth Cxu_common.protocols i)
 
 let replay_group_menu provider group =
   let pid = Cxu_common.provider_id provider in
@@ -1465,9 +1518,65 @@ let replay_group_menu provider group =
         [
           opt
             ~description:
-              (Printf.sprintf "%d models: %s" (List.length models)
-                 (String.concat ", " models))
+              (let fetched =
+                 Cxu_common.get_strings "fetchedModels" group
+               in
+               let missing =
+                 if fetched = [] then []
+                 else
+                   List.filter
+                     (fun model ->
+                       not (List.mem model fetched))
+                     models
+               in
+               (if missing = [] then ""
+                else
+                  "⚠ not fetched upstream: "
+                  ^ String.concat ", " missing ^ " · ")
+               ^ Printf.sprintf "%d models: %s"
+                   (List.length models)
+                   (String.concat ", " models))
             (tr "settings.relay.models" "Models");
+          opt
+            ~description:
+              (Cxu_common.group_protocol group
+              ^ " · syncs as "
+              ^ Cxu_common.npm_of_protocol
+                  (Cxu_common.group_protocol group))
+            (tr "settings.relay.responseProtocol"
+               "Response protocol");
+          opt
+            ~description:
+              (Cxu_common.get_string_default "status"
+                 "enabled" group
+              ^ group_disabled_note group)
+            "Status";
+          opt
+            ~description:
+              (if models = [] then
+                 "no models yet · fetch models first"
+               else
+                 Printf.sprintf "%d models" (List.length models))
+            "Use model";
+          opt
+            ~description:
+              (if
+                 Cxu_common.get_bool
+                   "claudeCodeHeadersEnabled" group
+                 = Some true
+               then "on · claude-cli headers"
+               else "off")
+            "Simulate Claude Code";
+          opt
+            ~description:
+              (match
+                 Cxu_common.get_string "endpointPathOverride"
+                   group
+               with
+               | Some path when String.trim path <> "" -> path
+               | _ ->
+                   "empty · group protocol default path")
+            "Endpoint path override";
           opt
             ~description:
               (Printf.sprintf "%d keys · mode %s%s"
@@ -1486,7 +1595,126 @@ let replay_group_menu provider group =
           opt (back_label ());
         ]
     with
-    | None | Some 9 -> Ok []
+    | None | Some 14 -> Ok []
+    | Some 1 -> (
+        (* protocol: set + sync (cxu-group-set syncs, host
+           hot-loads the new npm entry) + fetch to validate
+           against the group's effective baseUrl/key *)
+        match
+          protocol_select
+            ~title:"Response protocol"
+            ~current:(Cxu_common.group_protocol group) ()
+        with
+        | None -> loop ()
+        | Some protocol
+          when protocol = Cxu_common.group_protocol group ->
+            loop ()
+        | Some protocol -> (
+            match
+              dialog_loading ~title:"Response protocol"
+                (fun () ->
+                  Cxu_common.exec_args "cxu-group-set"
+                    [ pid; gid;
+                      "responseProtocol=" ^ protocol ])
+            with
+            | Some (Ok lines) ->
+                ignore
+                  (show_result "Response protocol" (Ok lines));
+                ignore (fetch_models_panel pid gid);
+                loop ()
+            | Some (Error _ as error) ->
+                ignore
+                  (show_result "Response protocol" error);
+                loop ()
+            | None -> loop ()))
+    | Some 2 -> (
+        match
+          dialog_select ~title:"Status"
+            [ opt ~description:"group serves requests" "enabled";
+              opt ~description:"group refuses requests" "disabled" ]
+        with
+        | None -> loop ()
+        | Some i ->
+            show_result_async "Status"
+              (fun () ->
+                Cxu_common.exec_args "cxu-group-set"
+                  [ pid; gid;
+                    "status="
+                    ^ (if i = 0 then "enabled" else "disabled") ])
+            |> ignore;
+            loop ())
+    | Some 3 -> (
+        if models = [] then begin
+          dialog_alert ~title:"Use model"
+            ~message:
+              "No models in this group yet. Fetch models first."
+            ();
+          loop ()
+        end
+        else
+          match
+            dialog_select ~title:"Use model"
+              (List.map
+                 (fun model ->
+                   opt
+                     ~description:
+                       (protocol_label
+                          (Cxu_common.group_protocol group))
+                     model)
+                 models)
+          with
+          | None -> loop ()
+          | Some i -> (
+              let model = List.nth models i in
+              match
+                dialog_loading ~title:"Active model" (fun () ->
+                    Cxu_common.exec_args "cxu-use"
+                      [ pid; gid; model ])
+              with
+              | Some result ->
+                  ignore (show_result "Active model" result);
+                  (match result with
+                   | Ok _ ->
+                       pending_model_request :=
+                         Some
+                           (Cxu_common.entry_id provider group
+                           ^ "/" ^ model)
+                   | Error _ -> ());
+                  loop ()
+              | None -> loop ()))
+    | Some 4 ->
+        let enabled =
+          Cxu_common.get_bool "claudeCodeHeadersEnabled" group
+          = Some true
+        in
+        show_result_async "Simulate Claude Code"
+          (fun () ->
+            Cxu_common.exec_args "cxu-group-set"
+              [ pid; gid;
+                "claudeCodeHeadersEnabled="
+                ^ (if enabled then "false" else "true") ])
+        |> ignore;
+        loop ()
+    | Some 5 -> (
+        match
+          dialog_prompt ~title:"Endpoint path override"
+            ~description:
+              "Used only by this group. Empty = fall back to                the group protocol default path."
+            ~value:
+              (Cxu_common.get_string_default
+                 "endpointPathOverride" "" group)
+            ~placeholder:"/v1/messages" ()
+          |> Option.map String.trim
+        with
+        | None -> loop ()
+        | Some path ->
+            show_result_async "Endpoint path override"
+              (fun () ->
+                Cxu_common.exec_args "cxu-group-set"
+                  [ pid; gid;
+                    "endpointPathOverride=" ^ path ])
+            |> ignore;
+            loop ())
     | Some 0 -> (
         match
           dialog_select ~title:(tr "settings.relay.models" "Models")
@@ -1518,7 +1746,7 @@ let replay_group_menu provider group =
                 |> ignore;
                 loop ())
         | Some _ -> loop ())
-    | Some 1 -> (
+    | Some 6 -> (
         (* key rotation pool: list (masked), add, remove,
            clear, rotate preview, test each, keyMode.
            Single key = no rotation (pick_key). *)
@@ -1640,10 +1868,10 @@ let replay_group_menu provider group =
                 loop ()
             | _ -> loop ())
         | None -> loop ())
-    | Some 2 ->
+    | Some 7 ->
         ignore (fetch_models_panel pid gid);
         loop ()
-    | Some 3 ->
+    | Some 8 ->
         ignore
           (edit_fields_panel ~provider:false
              ~title:(Printf.sprintf "Edit group %s / %s" pid gid)
@@ -1712,11 +1940,12 @@ let replay_group_menu provider group =
                (* baseUrl/key edits validate right away *)
                if
                  List.mem field
-                   [ "baseUrl"; "keys"; "credentialMode" ]
+                   [ "baseUrl"; "keys"; "credentialMode";
+                     "responseProtocol"; "endpointPathOverride" ]
                then ignore (fetch_models_panel pid gid))
              ());
         loop ()
-    | Some 4 -> (
+    | Some 9 -> (
         (* model mapping: from -> to rules, panel list/add/remove *)
         let rules =
           match Cxu_common.get "modelMapping" group with
@@ -1775,7 +2004,7 @@ let replay_group_menu provider group =
                     |> ignore;
                     loop ()))
         | _ -> loop ())
-    | Some 5 -> (
+    | Some 10 -> (
         match
           dialog_select ~title:(tr "settings.relay.commandBlacklist" "Dangerous command blacklist")
             [ opt "Rules"; opt "Check a command…"; opt (back_label ()) ]
@@ -1797,12 +2026,12 @@ let replay_group_menu provider group =
                 |> ignore;
                 loop ())
         | _ -> loop ())
-    | Some 6 ->
+    | Some 11 ->
         show_result_async "Test channel"
           (fun () -> (Cxu_common.exec_args "cxu-test" [ pid; gid ]))
         |> ignore;
         loop ()
-    | Some 7 -> (
+    | Some 12 -> (
         match
           prompt_required ~title:"Clone group as"
             ~placeholder:(gid ^ "-copy") ()
@@ -1814,7 +2043,7 @@ let replay_group_menu provider group =
                  [ pid; gid; new_name ]))
             |> ignore;
             loop ())
-    | Some 8 ->
+    | Some 13 ->
         if
           dialog_confirm ~title:"Remove group"
             ~message:(Printf.sprintf "Remove %s / %s?" pid gid)
@@ -2067,7 +2296,9 @@ let replay_provider_menu provider =
                       sibling groups apart *)
                    (match url_hint with
                     | Some url ->
-                        Printf.sprintf "%s · %d models · %s" url
+                        Printf.sprintf "%s · %s · %d models · %s"
+                          url
+                          (Cxu_common.group_protocol group)
                           (List.length
                              (Cxu_common.get_strings "models"
                                 group))
@@ -2134,6 +2365,23 @@ let replay_provider_menu provider =
                    when String.trim group_name = "" -> loop ()
                  | Some group_name -> (
                      let group_name = String.trim group_name in
+                     (* protocol is a group setting (web form):
+                        ask it here instead of silently
+                        inheriting the first group's protocol --
+                        a claude group created under an
+                        openai-response provider could not chat *)
+                     match
+                       protocol_select
+                         ~title:"Add group · Response protocol"
+                         ~current:
+                           (match groups with
+                            | first :: _ ->
+                                Cxu_common.group_protocol first
+                            | [] -> "openai-response")
+                         ()
+                     with
+                     | None -> loop ()
+                     | Some protocol -> (
                      let provider_key =
                        Cxu_common.get_string_default "apiKey" ""
                          provider
@@ -2178,7 +2426,8 @@ let replay_provider_menu provider =
                          | None -> loop ()
                          | Some base_override -> (
                              let assignments =
-                               (if key = "" then
+                               [ "responseProtocol=" ^ protocol ]
+                               @ (if key = "" then
                                   [ "credentialMode=provider" ]
                                 else
                                   [
@@ -2216,7 +2465,7 @@ let replay_provider_menu provider =
                              | None ->
                                  dialog_toast ~title:"Add group"
                                    "Cancelled";
-                                 loop ()))))
+                                 loop ())))))
              | 2 ->
                  ignore
                    (edit_fields_panel ~provider:true
