@@ -1048,3 +1048,22 @@ unmodeled (POSTPARSE).
 Heap SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364 segfault
 disclosed, no default-basis PASS claim.
+
+AE12-S68 run --server env residual 6
+deterministic subset (8 cases):
+CONFIG_DIR=/tmp/clifix/cwd, MODELS_PATH,
+MODELS_URL, RELEASE_BASE_URL,
+SERVICE_BIND_TIMEOUT_MS=1000, TEST_HOME,
+WORKTREE_BASE, WORKTREE_PATH all code0
+(config-dir fs omits .config dirs, already
+modeled; rest no observable effect). Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE).
+Heap SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364 segfault
+disclosed, no default-basis PASS claim.

@@ -8583,3 +8583,28 @@ single process segfaults case ~1364 (arena
 offset crosses 2^31, 2100000000 same point),
 oracle 1-line discovery-probe clog ordering
 flake known; no default-basis PASS claim.
+
+AE12-S68 run --server env residual 6
+deterministic subset (8 new cases,
+1582 total): CONFIG_DIR=/tmp/clifix/cwd,
+MODELS_PATH, MODELS_URL,
+RELEASE_BASE_URL,
+SERVICE_BIND_TIMEOUT_MS=1000, TEST_HOME,
+WORKTREE_BASE, WORKTREE_PATH all code0
+(config-dir fs omits .config dirs, already
+modeled; rest no observable effect).
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.
