@@ -14,16 +14,24 @@ switches. No Bun, no TS, no Node, no wasm.
   stay open), timeoutMs, status.
 
 Enabling a category blocks the native tools of that category
-(read/glob/grep, write/edit, patch, shell) via the
-`tool execute.before` hook and directs the model to
-`sa_vm_run`.
+via the `tool execute.before` hook and directs the model to
+`sa_vm_run`: read/glob/grep/skill/webfetch/websearch and
+artifact/session/mcp read surfaces (replaceRead),
+write/edit plus artifact/machine/generate write surfaces
+(replaceWrite), patch (replaceApplyPatch), shell
+(replaceExec). Codemode `execute` is blocked while any
+category is replaced, because its file/http extensions do
+not pass through the hook. If the `cxu-savm` engine binary
+is missing, nothing is blocked (the model is never stranded
+without tools) and status warns.
 
 **OFF = zero impact.** While disabled, `sa_vm_run` is not
 registered at all (tool surface / prompt shape identical to
 no plugin — free-model gateway safe), and no engine or
 grammar is loaded. Turning ON applies after plugin
 reload/restart (tool registration happens at plugin load;
-the toast says so). Turning OFF applies immediately.
+the toast says so). Turning OFF stops blocking/executing immediately; the
+registered tool leaves the tool surface on reload.
 
 ## Architecture
 
@@ -81,17 +89,22 @@ warns loudly.
 
 - **Security/policy enforcement deferred** (functional
   features first): fs allowlists, symlink escape checks,
-  write backups, trash delete, http/exec/env allowlists,
-  accountability. Config fields keep their shape and
-  round-trip but are not enforced and not panel-edited.
-  Writes write directly; delete deletes directly.
+  write backups, http/exec/env allowlists, accountability.
+  Config fields keep their shape and round-trip but are not
+  enforced and not panel-edited; status says so. Delete
+  semantics do follow config: `fs.delete=move` (default)
+  moves to the trash dir, `deny` refuses, `delete` deletes
+  directly; `safe_delete` always moves to trash.
+- jev_* actions are intentionally not copied: opencode
+  core already provides the TypeSafe Jev decision model via
+  the `classify` tool. run_bun/run_js are not introduced
+  (no Bun/TS/JS); they return an explicit error.
 - Remaining reference actions (~60): SLA `source`
-  execution, `run_js`/`run_py`/`run_bun`/`run_project_check`,
-  jev_* helpers, `clear_tool_history`, `rename_symbol`,
+  execution, `run_py`, `clear_tool_history`, `rename_symbol`,
   `move_file_with_imports`, `extract_to_file`, `add_import`,
   `get_diagnostics`, `organize_imports`, `analyze_scope`,
-  `code_graph`, connector_* actions, grep_search_async.
-  Unknown actions return an explicit unimplemented error.
+  `code_graph`, connector_* actions. Unknown actions return
+  an explicit unimplemented error.
 - contextSavings optimizations not implemented.
 - Cross-platform: Linux built/tested. Windows/mac C
   compilation of grammars into the plugin is not yet wired

@@ -1,10 +1,11 @@
-(* cxu-savmtool batch 1: OCaml SA-VM engine (no Bun/TS).
+(* cxu-savmtool: OCaml SA-VM engine (no Bun/TS).
    Harness-compiles savm_common against a temp workspace:
-   config defaults/round-trip, on/off state, policy deny
-   outside fs.write, safety backup, edit uniqueness,
-   apply_patch, grep/find/list, hook category blocking
-   (pure), alias sniffing, parallel batch, unimplemented
-   action honesty. Then drives the built cxu server part
+   config defaults/round-trip/corrupt-backup, on/off state,
+   edit uniqueness, apply_patch pre-validation, grep/find/
+   list, hook category blocking (pure), alias sniffing +
+   action aliases, parallel batch, unimplemented action
+   honesty, delete move-to-trash semantics. Then drives
+   the built server part
    over NDJSON: OFF at load registers no sa_vm_run tool
    (prompt shape unchanged); ON at load registers it and
    the execute.before hook blocks replaced categories. *)
@@ -180,8 +181,17 @@ let () =
   let deleted = expect_ok "delete" (run cfg
     {|{"action":"delete_file","path":"src/c.txt"}|}) in
   ignore deleted;
-  check "delete direct"
-    (not (Sys.file_exists (Filename.concat workspace "src/c.txt")));
+  check "delete moves to trash (fs.delete=move default)"
+    (not (Sys.file_exists (Filename.concat workspace "src/c.txt"))
+     && Json.find "trash" deleted <> None);
+  (* deny mode refuses *)
+  ignore (expect_ok "write deny target" (run cfg
+    {|{"action":"write_file","path":"src/deny.txt","content":"x"}|}));
+  expect_error "delete deny" "fs.delete=deny"
+    (run { cfg with fs_delete = "deny" }
+       {|{"action":"delete_file","path":"src/deny.txt"}|});
+  check "deny keeps file"
+    (Sys.file_exists (Filename.concat workspace "src/deny.txt"));
   ignore (expect_ok "ensure_dir" (run cfg
     {|{"action":"ensure_dir","path":"src/sub"}|}));
   check "dir made"
@@ -189,7 +199,8 @@ let () =
   (* read_many + parallel *)
   let many = expect_ok "read_many" (run cfg
     {|{"action":"read_many","paths":["src/a.txt"]}|}) in
-  check "read_many output" (output_of many = "1: goodbye\n2: world");
+  check "read_many output"
+    (output_of many = "=== src/a.txt ===\n1: goodbye\n2: world");
   let par = expect_ok "parallel" (run cfg
     {|{"parallel":[{"action":"count_lines","path":"src/a.txt"},{"path":"src/a.txt"}]}|}) in
   check "parallel results"
@@ -241,8 +252,75 @@ let () =
        && (String.sub h i (String.length n) = n || c h n (i + 1))
      in
      c o "goodbye" 0);
-  expect_error "jev unimplemented" "not implemented" (run cfg
+  expect_error "jev not copied" "classify" (run cfg
     {|{"action":"jev_choose","question":"x"}|});
+  expect_error "run_bun not introduced" "does not introduce Bun" (run cfg
+    {|{"action":"run_bun","subcommand":"test"}|});
+  (* action aliases *)
+  let aliased = expect_ok "alias read" (run cfg
+    {|{"action":"read","path":"src/a.txt"}|}) in
+  check "alias read output" (output_of aliased = "1: goodbye\n2: world");
+  ignore (expect_ok "alias grep" (run cfg
+    {|{"action":"grep","query":"goodbye|world"}|}));
+  let grep_alt = expect_ok "grep alternation" (run cfg
+    {|{"action":"grep_search","query":"goodbye|nomatch"}|}) in
+  check "grep alternation hits"
+    (Json.find "count" grep_alt = Some (Json.Number "1"));
+  (* binary read is labeled, not raw *)
+  ignore (expect_ok "write binary" (run cfg
+    "{\"action\":\"write_file\",\"path\":\"src/bin.dat\",\"content\":\"a\\u0000b\"}"));
+  let bin = expect_ok "read binary" (run cfg
+    {|{"action":"read_file","path":"src/bin.dat"}|}) in
+  check "binary flagged" (Json.find "binary" bin = Some (Json.Bool true));
+  (* patch: multi-file pre-validation, no partial write *)
+  expect_error "patch partial" "does not exist" (run cfg
+    {|{"action":"apply_patch","patch":"--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1,1 +1,1 @@\n-goodbye\n+CHANGED\n--- a/src/nope.txt\n+++ b/src/nope.txt\n@@ -1,1 +1,1 @@\n-x\n+y\n"}|});
+  let still = expect_ok "read after failed patch" (run cfg
+    {|{"action":"read_file","path":"src/a.txt"}|}) in
+  check "patch pre-validated" (output_of still = "1: goodbye\n2: world");
+  (* patch: removed line that looks like a file header *)
+  ignore (expect_ok "write dashes" (run cfg
+    {|{"action":"write_file","path":"src/d.txt","content":"-- header\nkeep\n"}|}));
+  ignore (expect_ok "patch dashes" (run cfg
+    {|{"action":"apply_patch","patch":"--- a/src/d.txt\n+++ b/src/d.txt\n@@ -1,2 +1,1 @@\n--- header\n keep\n"}|}));
+  let dashes = expect_ok "read dashes" (run cfg
+    {|{"action":"read_file","path":"src/d.txt"}|}) in
+  check "patch header-like removal" (output_of dashes = "1: keep");
+  (* move same path is a no-op, not a delete *)
+  ignore (expect_ok "move same" (run cfg
+    {|{"action":"move_file","from":"src/a.txt","to":"src/a.txt"}|}));
+  check "move same keeps file"
+    (Sys.file_exists (Filename.concat workspace "src/a.txt"));
+  expect_error "ensure_dir on file" "not a directory" (run cfg
+    {|{"action":"ensure_dir","path":"src/a.txt"}|});
+  (* hook: execute extension surface + skill/webfetch blocked *)
+  check "hook blocks execute"
+    (blocked_category loaded "execute" = Some "exec");
+  check "hook blocks skill" (blocked_category loaded "skill" = Some "read");
+  check "hook blocks webfetch"
+    (blocked_category loaded "webfetch" = Some "read");
+  (* corrupt config: defaults + backup on save, never silent loss *)
+  (let oc = open_out_bin cfg_path in
+   output_string oc "{not json";
+   close_out oc);
+  let _, corrupt = load_config_state () in
+  check "corrupt detected" corrupt;
+  save_config default_config;
+  check "corrupt backed up"
+    (Sys.readdir (Filename.dirname cfg_path) |> Array.to_list
+     |> List.exists (fun name ->
+            let rec c h n i =
+              i + String.length n <= String.length h
+              && (String.sub h i (String.length n) = n || c h n (i + 1))
+            in
+            c name ".corrupt-" 0));
+  (* run_host env/stdin/command-string *)
+  let env_out = expect_ok "run_host env" (run cfg
+    {|{"action":"run_host","argv":["sh","-c","echo $SAVM_TEST_VAR"],"env":{"SAVM_TEST_VAR":"env-ok"}}|}) in
+  check "run_host env output" (output_of env_out = "env-ok");
+  let stdin_out = expect_ok "run_host stdin" (run cfg
+    {|{"action":"run_host","argv":["cat"],"stdin":"stdin-ok"}|}) in
+  check "run_host stdin output" (output_of stdin_out = "stdin-ok");
   print_endline "harness ok"
 |harness}
 
@@ -351,7 +429,7 @@ let () =
   let out = drive on_config [ load_req; hook_read; hook_write; tool_read ] in
   check "on: sa_vm_run registered" (contains out {|"name":"sa_vm_run"|});
   check "on: hook blocks native read"
-    (contains out "replaced by the SA-VM");
+    (contains out "replaced by SA-VM");
   check "on: tool executes read" (contains out "goodbye");
   (* AST actions through server -> cxu-savm (real grammars) *)
   write_file (Filename.concat workspace "src/sample.ml")
@@ -364,6 +442,30 @@ let () =
   write_file (Filename.concat workspace "src/sample.rs")
     "pub fn greet(name: &str) -> &str { name }\n\
      pub struct Greeter;\nimpl Greeter { pub fn hello(&self) {} }\n";
+  write_file (Filename.concat workspace "src/sample.c")
+    "int add(int a, int b) { return a + b; }\nstruct Point { int x; };\n";
+  write_file (Filename.concat workspace "src/sample.cpp")
+    "class Greeter { public: void hello() {} };\nint add(int a,int b){return a+b;}\n";
+  write_file (Filename.concat workspace "src/sample.go")
+    "package main\nfunc Greet(name string) string { return name }\ntype Greeter struct{}\n";
+  write_file (Filename.concat workspace "src/sample.java")
+    "class Greeter { String hello() { return \"x\"; } }\n";
+  write_file (Filename.concat workspace "src/sample.cs")
+    "class Greeter { string Hello() { return \"x\"; } }\n";
+  write_file (Filename.concat workspace "src/sample.js")
+    "function greet(name) { return name; }\nconst arrow = (x) => x;\n";
+  write_file (Filename.concat workspace "src/sample.zig")
+    "pub fn greet() void {}\nconst Greeter = struct {};\n";
+  write_file (Filename.concat workspace "src/sample.sh")
+    "greet() { echo hi; }\n";
+  write_file (Filename.concat workspace "src/sample.json")
+    "{\"greeter\": {\"hello\": 1}}\n";
+  write_file (Filename.concat workspace "src/sample.toml")
+    "[greeter]\nhello = 1\n";
+  write_file (Filename.concat workspace "src/sample.yaml")
+    "greeter:\n  hello: 1\n";
+  write_file (Filename.concat workspace "src/sample.mli")
+    "val greet : string -> string\n";
   let tool_req id input =
     Printf.sprintf
       {|{"id":%d,"method":"tool","params":{"name":"sa_vm_run","input":%s,"context":{"directory":%S}}}|}
@@ -381,6 +483,18 @@ let () =
         tool_req 15 {|{"action":"find_references","symbol":"greet"}|};
         tool_req 16 {|{"action":"workspace_outline"}|};
         tool_req 17 {|{"action":"find_implementations","symbol":"Greeter"}|};
+        tool_req 20 {|{"action":"file_outline","path":"src/sample.c"}|};
+        tool_req 21 {|{"action":"file_outline","path":"src/sample.cpp"}|};
+        tool_req 22 {|{"action":"file_outline","path":"src/sample.go"}|};
+        tool_req 23 {|{"action":"file_outline","path":"src/sample.java"}|};
+        tool_req 24 {|{"action":"file_outline","path":"src/sample.cs"}|};
+        tool_req 25 {|{"action":"file_outline","path":"src/sample.js"}|};
+        tool_req 26 {|{"action":"file_outline","path":"src/sample.zig"}|};
+        tool_req 27 {|{"action":"file_outline","path":"src/sample.sh"}|};
+        tool_req 28 {|{"action":"file_outline","path":"src/sample.json"}|};
+        tool_req 29 {|{"action":"file_outline","path":"src/sample.toml"}|};
+        tool_req 30 {|{"action":"file_outline","path":"src/sample.yaml"}|};
+        tool_req 31 {|{"action":"file_outline","path":"src/sample.mli"}|};
       ]
   in
   check "ast engine tree-sitter" (contains out {|"engine":"tree-sitter"|});
@@ -391,4 +505,11 @@ let () =
     (contains out {|"kind":"definition"|});
   check "ast references use kind" (contains out {|"kind":"use"|});
   check "ast workspace outline" (contains out "sample.rs");
+  check "ast c outline add" (contains out {|"name":"add"|});
+  check "ast go outline Greet" (contains out {|"name":"Greet"|});
+  check "ast java/cs outline hello"
+    (contains out "hello" && contains out "Hello");
+  check "ast zig outline greet" (contains out "greet");
+  check "ast json/toml/yaml keys" (contains out "greeter");
+  check "ast mli outline greet" (contains out {|"language":"ocaml_interface"|});
   print_endline "test_cxusavmtool ok"

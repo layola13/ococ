@@ -5,7 +5,10 @@
 # on demand). OFF state loads no grammar anywhere.
 set -euo pipefail
 cd "$(dirname "$0")"
-LIB="${OCOC_LIB:-../../lib}"
+# in-repo lib preferred; packaged tarball carries ./lib
+if [ -n "${OCOC_LIB:-}" ]; then LIB="$OCOC_LIB"
+elif [ -f ../../lib/json.ml ]; then LIB="../../lib"
+else LIB="./lib"; fi
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 cp "$LIB/json.ml" "$LIB/plugin_sdk.ml" savm_config.ml savm_treesitter.ml \

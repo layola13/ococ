@@ -18,7 +18,12 @@ let get_bool name json =
 
 let get_int name json =
   match get name json with
-  | Some (Json.Number n) -> int_of_string_opt n
+  | Some (Json.Number n) -> (
+      match int_of_string_opt n with
+      | Some _ as value -> value
+      | None ->
+          (* JSON numbers may arrive as 30000.0 / 3e4 *)
+          Option.map int_of_float (float_of_string_opt n))
   | _ -> None
 
 let get_strings name json =
@@ -76,6 +81,11 @@ let read_whole path =
 (* atomic write: random O_EXCL temp in target dir + rename,
    same discipline as Cxu_common.write_file *)
 let write_atomic ~perm path text =
+  let path =
+    (* writing through a symlinked config must update the
+       target, not replace the link *)
+    try Unix.realpath path with Unix.Unix_error _ -> path
+  in
   mkdir_p (Filename.dirname path);
   let tmp, oc =
     Filename.open_temp_file ~mode:[ Open_wronly ]
@@ -88,9 +98,27 @@ let write_atomic ~perm path text =
     (fun () ->
       Unix.chmod tmp perm;
       output_string oc text;
+      flush oc;
+      (try Unix.fsync (Unix.descr_of_out_channel oc) with _ -> ());
       close_out oc;
       Unix.rename tmp path;
+      (try
+         let dir_fd =
+           Unix.openfile (Filename.dirname path) [ Unix.O_RDONLY ] 0
+         in
+         Fun.protect
+           ~finally:(fun () -> Unix.close dir_fd)
+           (fun () -> Unix.fsync dir_fd)
+       with _ -> ());
       try Unix.chmod path perm with Unix.Unix_error _ -> ())
+
+(* write preserving an existing file's permission bits
+   (overwriting a script must not strip +x) *)
+let write_preserving_perm path text =
+  let perm =
+    try (Unix.stat path).Unix.st_perm land 0o777 with _ -> 0o644
+  in
+  write_atomic ~perm path text
 
 (* ---------- config (SaVmPolicyConfig shape) ---------- *)
 
@@ -101,7 +129,7 @@ type config = {
   fs_read : string list;
   fs_write : string list;
   fs_transfer : string list;
-  fs_delete : string; (* "move" | "delete" | "deny" *)
+  fs_delete : string; (* "move" | "rename" | "deny" | "delete" *)
   backup_dir : string option;
   http_allow : string list; (* hosts *)
   env_allow : string list;
@@ -117,17 +145,21 @@ type config = {
 let default_config =
   {
     enabled = false;
-    engine = "vm";
+    (* reference createDefaultSaVmPolicyConfig: engine
+       "native" (native actions), permissive fs/http/env/
+       process defaults; replace switches stay off per
+       vm.tools.* locale (native tools open by default) *)
+    engine = "native";
     timeout_ms = 30000;
-    fs_read = [ "." ];
-    fs_write = [ "." ];
-    fs_transfer = [ "." ];
+    fs_read = [ "**" ];
+    fs_write = [ "**" ];
+    fs_transfer = [ "**" ];
     fs_delete = "move";
-    backup_dir = Some "${PROJECT}/.codex-ultra/vm-trash";
-    http_allow = [];
-    env_allow = [];
-    process_spawn = false;
-    process_exec = [];
+    backup_dir = Some "${PROJECT}/.codex-ultra/vm-trash/**";
+    http_allow = [ "*" ];
+    env_allow = [ "*" ];
+    process_spawn = true;
+    process_exec = [ "*" ];
     replace_read = false;
     replace_write = false;
     replace_apply_patch = false;
@@ -197,15 +229,44 @@ let config_of_json json =
   {
     enabled = Option.value (get_bool "enabled" json) ~default:false;
     engine =
-      Option.value (get_string "engine" json) ~default:default_config.engine;
+      (match get_string "engine" json with
+       | Some ("native" | "vm" as engine) -> engine
+       | _ -> default_config.engine);
     timeout_ms =
-      Option.value (get_int "timeoutMs" json)
-        ~default:default_config.timeout_ms;
-    fs_read = strings_or "read" fs default_config.fs_read;
-    fs_write = strings_or "write" fs default_config.fs_write;
+      (match get_int "timeoutMs" json with
+       | Some ms when ms > 0 -> min ms 3600000
+       | _ -> default_config.timeout_ms);
+    fs_read =
+      (match get "read" fs with
+       | Some (Json.Array _) -> get_strings "read" fs
+       | _ -> (
+           match get "entries" fs with
+           | Some (Json.Array items) ->
+               List.filter_map
+                 (fun item ->
+                   match get_string "access" item with
+                   | Some ("read" | "write") -> get_string "path" item
+                   | _ -> None)
+                 items
+           | _ -> default_config.fs_read));
+    fs_write =
+      (match get "write" fs with
+       | Some (Json.Array _) -> get_strings "write" fs
+       | _ -> (
+           match get "entries" fs with
+           | Some (Json.Array items) ->
+               List.filter_map
+                 (fun item ->
+                   match get_string "access" item with
+                   | Some "write" -> get_string "path" item
+                   | _ -> None)
+                 items
+           | _ -> default_config.fs_write));
     fs_transfer = strings_or "transfer" fs default_config.fs_transfer;
     fs_delete =
-      Option.value (get_string "delete" fs) ~default:default_config.fs_delete;
+      (match get_string "delete" fs with
+       | Some ("move" | "rename" | "deny" | "delete" as mode) -> mode
+       | _ -> default_config.fs_delete);
     backup_dir =
       (match get "backupDir" fs with
        | Some (Json.String s) -> Some s
@@ -221,10 +282,14 @@ let config_of_json json =
                | Json.Object _ -> get_string "host" item
                | _ -> None)
              items
-       | _ -> []);
-    env_allow = get_strings "allow" env;
+       | _ -> default_config.http_allow);
+    env_allow =
+      (match get "allow" env with
+       | Some (Json.Array _) -> get_strings "allow" env
+       | _ -> default_config.env_allow);
     process_spawn =
-      Option.value (get_bool "spawn" process) ~default:false;
+      Option.value (get_bool "spawn" process)
+        ~default:default_config.process_spawn;
     process_exec =
       (match get "exec" process with
        | Some (Json.Array items) ->
@@ -235,7 +300,7 @@ let config_of_json json =
                | Json.Object _ -> get_string "path" item
                | _ -> None)
              items
-       | _ -> []);
+       | _ -> default_config.process_exec);
     replace_read =
       Option.value (get_bool "replaceRead" tools) ~default:false;
     replace_write =
@@ -265,20 +330,28 @@ let strings_json items =
 let json_of_config cfg =
   let raw = fields_of cfg.raw in
   let entries =
-    Json.Array
-      (List.map
-         (fun path ->
-           Json.Object
-             [ ("path", Json.String path); ("access", Json.String "read") ])
-         cfg.fs_read
-      @ List.map
-          (fun path ->
-            Json.Object
-              [
-                ("path", Json.String path);
-                ("access", Json.String "write");
-              ])
-          cfg.fs_write)
+    (* panel never edits fs: keep web entries verbatim
+       (deny/transfer/custom access kinds survive) *)
+    match get "entries" (Option.value (get "fs" cfg.raw) ~default:Json.Null) with
+    | Some (Json.Array _ as raw_entries) -> raw_entries
+    | _ ->
+        Json.Array
+          (List.map
+             (fun path ->
+               Json.Object
+                 [
+                   ("path", Json.String path);
+                   ("access", Json.String "read");
+                 ])
+             cfg.fs_read
+          @ List.map
+              (fun path ->
+                Json.Object
+                  [
+                    ("path", Json.String path);
+                    ("access", Json.String "write");
+                  ])
+              cfg.fs_write)
   in
   let fs =
     merge_section raw "fs"
@@ -294,15 +367,21 @@ let json_of_config cfg =
           | None -> Json.Null );
       ]
   in
+  let preserve_objects section key_field values =
+    match get "allow" (Option.value (get section cfg.raw) ~default:Json.Null) with
+    | Some (Json.Array items as raw_items)
+      when List.filter_map (fun item -> get_string key_field item) items
+           = values ->
+        raw_items
+    | _ ->
+        Json.Array
+          (List.map
+             (fun value -> Json.Object [ (key_field, Json.String value) ])
+             values)
+  in
   let http =
     merge_section raw "http"
-      [
-        ( "allow",
-          Json.Array
-            (List.map
-               (fun host -> Json.Object [ ("host", Json.String host) ])
-               cfg.http_allow) );
-      ]
+      [ ("allow", preserve_objects "http" "host" cfg.http_allow) ]
   in
   let env =
     merge_section raw "env" [ ("allow", strings_json cfg.env_allow) ]
@@ -312,10 +391,25 @@ let json_of_config cfg =
       [
         ("spawn", Json.Bool cfg.process_spawn);
         ( "exec",
-          Json.Array
-            (List.map
-               (fun path -> Json.Object [ ("path", Json.String path) ])
-               cfg.process_exec) );
+          match
+            get "exec"
+              (Option.value (get "process" cfg.raw) ~default:Json.Null)
+          with
+          | Some (Json.Array items as raw_items)
+            when List.filter_map
+                   (fun item ->
+                     match item with
+                     | Json.String path -> Some path
+                     | _ -> get_string "path" item)
+                   items
+                 = cfg.process_exec ->
+              raw_items
+          | _ ->
+              Json.Array
+                (List.map
+                   (fun path ->
+                     Json.Object [ ("path", Json.String path) ])
+                   cfg.process_exec) );
       ]
   in
   let tools =
@@ -384,31 +478,69 @@ let json_of_config cfg =
   in
   Json.Object fields
 
-let load_config () =
+(* (config, corrupt?) -- corrupt includes unparseable,
+   non-object, unreadable, or known sections of the wrong
+   shape; callers must surface it instead of silently
+   failing open to defaults *)
+let load_config_state () =
   let path = config_path () in
-  if Sys.file_exists path then
-    match Json.parse (read_whole path) with
-    | Ok json -> config_of_json json
-    | Error _ -> default_config
-  else default_config
+  if not (Sys.file_exists path) then (default_config, false)
+  else
+    try
+      match Json.parse (read_whole path) with
+      | Ok (Json.Object _ as json) ->
+          let section_bad name =
+            match get name json with
+            | None | Some (Json.Object _) -> false
+            | Some _ -> true
+          in
+          let corrupt =
+            List.exists section_bad
+              [ "fs"; "http"; "env"; "process"; "tools"; "execution";
+                "contextSavings"; "accountability" ]
+          in
+          (config_of_json json, corrupt)
+      | Ok _ -> (default_config, true)
+      | Error _ -> (default_config, true)
+    with _ -> (default_config, true)
+
+let load_config () = fst (load_config_state ())
 
 let save_config cfg =
-  write_atomic ~perm:0o600 (config_path ())
+  let path = config_path () in
+  (* never silently destroy a corrupt config: load falls
+     back to defaults, so preserve the original bytes
+     beside it before the first overwrite *)
+  (if Sys.file_exists path then
+     let _, corrupt = load_config_state () in
+     if corrupt then
+       let backup =
+         Printf.sprintf "%s.corrupt-%d-%d" path
+           (int_of_float (Unix.gettimeofday ()))
+           (Unix.getpid ())
+       in
+       write_atomic ~perm:0o600 backup (read_whole path));
+  write_atomic ~perm:0o600 path
     (Json.to_string_pretty (json_of_config cfg) ^ "\n")
 
 (* mtime-cached load for the per-call hook path *)
-let cache : (float * config) option ref = ref None
+let cache : (string * float * int * config) option ref = ref None
 
 let load_config_cached () =
   let path = config_path () in
-  let mtime =
-    try (Unix.stat path).Unix.st_mtime with Unix.Unix_error _ -> 0.0
+  let mtime, size =
+    try
+      let stat = Unix.stat path in
+      (stat.Unix.st_mtime, stat.Unix.st_size)
+    with Unix.Unix_error _ -> (0.0, -1)
   in
   match !cache with
-  | Some (seen, cfg) when seen = mtime -> cfg
+  | Some (seen_path, seen_mtime, seen_size, cfg)
+    when seen_path = path && seen_mtime = mtime && seen_size = size ->
+      cfg
   | _ ->
       let cfg = load_config () in
-      cache := Some (mtime, cfg);
+      cache := Some (path, mtime, size, cfg);
       cfg
 
 (* ---------- native-tool category blocking (pure) ---------- *)
@@ -418,14 +550,32 @@ let load_config_cached () =
    patch shell question skill webfetch websearch execute.
    Category mapping follows vm.tools.* semantics. *)
 let category_of_native_tool = function
-  | "read" | "glob" | "grep" -> Some "read"
-  | "write" | "edit" -> Some "write"
+  | "read" | "glob" | "grep" | "skill" | "webfetch" | "websearch"
+  | "opencode_artifact_read" | "opencode_session_read"
+  | "opencode_session_search" | "opencode_read_mcp_resource"
+  | "opencode_list_mcp_resources" ->
+      Some "read"
+  | "write" | "edit" | "opencode_artifact_create"
+  | "opencode_artifact_update" | "opencode_artifact_delete"
+  | "machine_copy" | "machine_move" | "generate_image"
+  | "generate_video" ->
+      Some "write"
+  (* apply_patch/bash are not opencode native names; kept so
+     same-named MCP/plugin tools are replaced too *)
   | "patch" | "apply_patch" -> Some "patch"
   | "shell" | "bash" -> Some "exec"
   | _ -> None
 
 let blocked_category cfg tool_name =
   if not cfg.enabled then None
+  else if
+    (* codemode execute: inner tool calls hit this hook, but
+       its file/http extensions do not, so any category
+       replacement must block execute itself *)
+    tool_name = "execute"
+    && (cfg.replace_read || cfg.replace_write
+       || cfg.replace_apply_patch || cfg.replace_exec)
+  then Some "exec"
   else
     match category_of_native_tool tool_name with
     | Some "read" when cfg.replace_read -> Some "read"
@@ -435,15 +585,22 @@ let blocked_category cfg tool_name =
     | _ -> None
 
 let block_message category tool_name =
+  let switch =
+    match category with
+    | "read" -> "replaceRead"
+    | "write" -> "replaceWrite"
+    | "patch" -> "replaceApplyPatch"
+    | "exec" -> "replaceExec"
+    | other -> "replace" ^ String.capitalize_ascii other
+  in
   Printf.sprintf
-    "cxu-savmtool: native %s tool '%s' is replaced by the SA-VM \
-     sandbox (replace%s is on). Use the sa_vm_run tool instead \
-     (e.g. action read_file/read_lines/grep_search/find_files \
-     for reads, write_file/edit_file for writes, apply_patch \
-     for patches; host shell is blocked while replaceExec is \
-     on). Turn it off with /cxu-savmtool off."
-    category tool_name
-    (String.capitalize_ascii category)
+    "cxu-savmtool: native %s tool '%s' is replaced by SA-VM \
+     (%s is on). Use the sa_vm_run tool instead (e.g. action \
+     read_file/read_lines/grep_search/find_files for reads, \
+     write_file/edit_file for writes, apply_patch for \
+     patches, run_host for commands). Turn it off with \
+     /cxu-savmtool off or /cxu-savmtool-config."
+    category tool_name switch
 
 
 let batch1_actions =
@@ -482,20 +639,24 @@ let batch1_actions =
 
 (* tool definition advertised to the model when enabled *)
 let tool_description =
-  "Run file operations inside the cxu SA-VM sandbox policy \
-   (OCaml engine, no shell). Pass action + path: read_file, \
+  "Run file, process and AST operations through the cxu \
+   SA-VM tool (OCaml engine). Pass action + path: read_file, \
    read_lines (start_line/end_line), read_file_tail, \
-   read_many (paths), list_dir, find_files (pattern), \
+   read_many (paths/files), list_dir, find_files (pattern), \
    grep_search (query), file_info, count_lines, exists, \
    write_file (content), edit_file (old_text/new_text, unique \
    unless replace_all), apply_patch (unified diff or *** \
    Begin Patch), copy_file/move_file (from/to), \
    delete_file, ensure_dir, run_host (exe+args or argv, \
-   timeout, head/tail truncation), http_fetch (url), \
-   git_status/git_diff/git_log. Or parallel: \
-   [ {action,...}, ... ] for a batch. SLA source and the \
-   remaining reference actions are not in batch 1 and \
-   return an explicit error."
+   timeout_ms, head_lines/tail_lines/max_bytes truncation), \
+   http_fetch (url, method, headers, body), \
+   git_status/git_diff (staged, path)/git_log (count), \
+   file_outline (AST symbols), find_definition (symbol), \
+   find_references (symbol), find_implementations (symbol), \
+   workspace_outline/repo_map. Or parallel: \
+   [ {action,...}, ... ] for a batch (max 32). Unimplemented \
+   reference actions return an explicit error, never fake \
+   success."
 
 let tool_input_schema =
   Json.Object
@@ -531,15 +692,45 @@ let tool_input_schema =
             ("end_line", Json.Object [ ("type", Json.String "integer") ]);
             ("max_results", Json.Object [ ("type", Json.String "integer") ]);
             ("max_bytes", Json.Object [ ("type", Json.String "integer") ]);
+            ("file", Json.Object [ ("type", Json.String "string") ]);
+            ("files", Json.Object [ ("type", Json.String "array") ]);
+            ("symbol", Json.Object [ ("type", Json.String "string") ]);
+            ("name", Json.Object [ ("type", Json.String "string") ]);
+            ("url", Json.Object [ ("type", Json.String "string") ]);
+            ("method", Json.Object [ ("type", Json.String "string") ]);
+            ("headers", Json.Object [ ("type", Json.String "object") ]);
+            ("body", Json.Object [ ("type", Json.String "string") ]);
+            ("exe", Json.Object [ ("type", Json.String "string") ]);
+            ("args", Json.Object [ ("type", Json.String "array") ]);
+            ("argv", Json.Object [ ("type", Json.String "array") ]);
+            ("command", Json.Object [ ("type", Json.String "array") ]);
+            ("cwd", Json.Object [ ("type", Json.String "string") ]);
+            ("env", Json.Object [ ("type", Json.String "object") ]);
+            ("timeout_ms", Json.Object [ ("type", Json.String "integer") ]);
+            ("head_lines", Json.Object [ ("type", Json.String "integer") ]);
+            ("tail_lines", Json.Object [ ("type", Json.String "integer") ]);
+            ("lines", Json.Object [ ("type", Json.String "integer") ]);
+            ("include", Json.Object [ ("type", Json.String "string") ]);
+            ("limit", Json.Object [ ("type", Json.String "integer") ]);
+            ("offset", Json.Object [ ("type", Json.String "integer") ]);
+            ("startLine", Json.Object [ ("type", Json.String "integer") ]);
+            ("endLine", Json.Object [ ("type", Json.String "integer") ]);
+            ("max_files", Json.Object [ ("type", Json.String "integer") ]);
+            ("staged", Json.Object [ ("type", Json.String "boolean") ]);
+            ("count", Json.Object [ ("type", Json.String "integer") ]);
+            ("revision", Json.Object [ ("type", Json.String "string") ]);
+            ("diff", Json.Object [ ("type", Json.String "string") ]);
             ("parallel", Json.Object [ ("type", Json.String "array") ]);
           ] );
     ]
 
 let status_lines cfg =
+  let _, corrupt = load_config_state () in
   let on_off b = if b then "on" else "off" in
   [
     "cxu-savmtool: " ^ on_off cfg.enabled;
-    "engine: " ^ cfg.engine ^ " (OCaml, no Bun/TS)";
+    "engine: " ^ cfg.engine
+    ^ " (round-trip only; execution is the OCaml engine)";
     "replaceRead: " ^ on_off cfg.replace_read;
     "replaceWrite: " ^ on_off cfg.replace_write;
     "replaceApplyPatch: " ^ on_off cfg.replace_apply_patch;
@@ -556,5 +747,23 @@ let status_lines cfg =
     ^ (if cfg.process_exec = [] then "(none)"
        else String.concat ", " cfg.process_exec);
     "timeoutMs: " ^ string_of_int cfg.timeout_ms;
+    "policy enforcement: deferred (functional first; fs/http/\
+     process fields round-trip only)";
     "config: " ^ config_path ();
   ]
+  @ (if corrupt then
+       [
+         "WARNING: config file is corrupt/unreadable; showing \
+          defaults, original bytes are backed up on next save";
+       ]
+     else [])
+  @
+  let binary =
+    Filename.concat (Filename.dirname Sys.executable_name) "cxu-savm"
+  in
+  if Sys.file_exists binary then []
+  else
+    [
+      "WARNING: cxu-savm engine executable not found beside this \
+       plugin (" ^ binary ^ "); sa_vm_run cannot execute";
+    ]

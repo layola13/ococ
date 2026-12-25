@@ -40,12 +40,26 @@ let () =
                (Json.Object
                   [ ("error", Json.String "cxu-savm: bad JSON input") ]))
       | Ok input -> (
-          match Savm_common.execute cfg ~workspace input with
+          match
+            (try Savm_common.execute cfg ~workspace input
+             with exn ->
+               Error ("cxu-savm internal error: " ^ Printexc.to_string exn))
+          with
           | Ok result -> print_endline (Json.to_string result)
           | Error message ->
               print_endline
                 (Json.to_string
-                   (Json.Object [ ("error", Json.String message) ]))))
+                   (Json.Object
+                      [
+                        ("ok", Json.Bool false);
+                        ("kind", Json.String "sa_error");
+                        ("exitCode", Json.Number "1");
+                        ("stdout", Json.String "");
+                        ("stderr", Json.String message);
+                        ("saVmEvents", Json.Array []);
+                        ("saVmViolation", Json.Null);
+                        ("error", Json.String message);
+                      ]))))
   | _ :: "status" :: _ ->
       List.iter print_endline
         (Savm_config.status_lines (Savm_config.load_config ()))

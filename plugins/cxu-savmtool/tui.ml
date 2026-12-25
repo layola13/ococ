@@ -17,9 +17,10 @@ let opt ?description ?category ?(disabled = false) title =
    immediately via the execute.before hook config check. *)
 
 let savmtool_reload_note =
-  "sa_vm_run registers on plugin reload: toggle cxu in \
-   /plugins or restart opencode for ON to take effect. \
-   OFF applies immediately."
+  "sa_vm_run registers on plugin reload: toggle \
+   cxu-savmtool in /plugins or restart opencode for ON to \
+   take effect. OFF stops blocking/executing immediately; \
+   the registered tool leaves the tool surface on reload."
 
 let savmtool_command args =
   let cfg = Savm_config.load_config () in
@@ -27,10 +28,22 @@ let savmtool_command args =
   | "" | "status" -> Ok (Savm_config.status_lines cfg)
   | "on" ->
       Savm_config.save_config { cfg with enabled = true };
+      let on_off b = if b then "on" else "off" in
       Ok
         [
           "cxu-savmtool: on (saved to "
           ^ Savm_config.config_path () ^ ")";
+          Printf.sprintf
+            "replace switches: read=%s write=%s patch=%s exec=%s%s"
+            (on_off cfg.replace_read) (on_off cfg.replace_write)
+            (on_off cfg.replace_apply_patch) (on_off cfg.replace_exec)
+            (if
+               cfg.replace_read || cfg.replace_write
+               || cfg.replace_apply_patch || cfg.replace_exec
+             then ""
+             else
+               " (all off: sa_vm_run is added, native tools stay \
+                open; set categories in /cxu-savmtool-config)");
           savmtool_reload_note;
         ]
   | "off" ->
@@ -73,6 +86,9 @@ let savmtool_config_panel () =
     | Some index -> (
         let save cfg =
           Savm_config.save_config cfg;
+          dialog_toast
+            "saved; category switches apply to a running server \
+             immediately, sa_vm_run registration needs reload";
           loop ()
         in
         match index with
@@ -98,10 +114,11 @@ let savmtool_config_panel () =
             | None -> loop ()
             | Some text -> (
                 match int_of_string_opt (String.trim text) with
-                | Some ms when ms > 0 -> save { cfg with timeout_ms = ms }
+                | Some ms when ms > 0 && ms <= 3600000 ->
+                      save { cfg with timeout_ms = ms }
                 | _ ->
                     dialog_alert ~title:"cxu-savmtool-config"
-                      ~message:"timeoutMs must be a positive integer" ();
+                      ~message:"timeoutMs must be an integer in 1..3600000" ();
                     loop ()))
         | 6 ->
             dialog_alert ~title:"cxu-savmtool status"
