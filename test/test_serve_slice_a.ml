@@ -61285,4 +61285,381 @@ let () =
            (C257.codemode_catalog
               [ entry257 "fs.read" "Read." "(p)" false [ "Unpinned desc" ] ])
            "- fs (1 tool, none shown) // Unpinned desc"));
+  (* D258 (self-select 2026-12-26): Session_asset deep boundary --
+     zero slice-A mentions before this. Asset extraction pure seams:
+     extension/mime/type classification (document mime set, sniffing
+     only for empty or octet-stream), windows/posix path flavor,
+     resolve/relative normalization, percent and file-URL decoding,
+     lenient base64, generated saved-image/video notices gated on
+     generator source plus completed state, user attachments with
+     text/plain sniffing adopted only for rtf/svg, mentioned assets
+     in reply text (backtick spans, dedup, glob/scheme/network
+     rejection, tilde home), user file drafts (media: hash, data
+     bytes, uri source), assistant tool drafts (write/read path
+     rules, media/data/file tool content), reply mentions only on
+     completed assistants, extract network reachability. Residuals
+     pinned as-is for muse ruling: base64 silently skips invalid
+     characters; a user media: uri accepts any hash length while
+     tool media: requires exactly 64 lowercase hex; generated
+     notices renumber slots after filtering relative paths and a
+     document extension falls back to image/png; windows rooted
+     resolve drops the drive; relative outside yields a doubled
+     separator; file:////evil keeps //evil as pathname; text/plain
+     with a png name does not sniff; read path drafts are
+     document-only. *)
+  (let module C258 = Session_asset in
+   let proj258 ds258 =
+     List.map
+       (fun (d258 : C258.draft) ->
+         ( d258.slot, d258.position, d258.source, d258.type_, d258.mime,
+           d258.name, d258.call_id, d258.bytes, d258.candidates, d258.text ))
+       ds258
+   in
+   let hash64_258 ds258 =
+     match ds258 with
+     | [ d258 ] -> (
+         match d258.C258.hash with
+         | Some h258 ->
+             String.length h258 = 64
+             && String.for_all
+                  (fun c258 ->
+                    (c258 >= '0' && c258 <= '9')
+                    || (c258 >= 'a' && c258 <= 'f'))
+                  h258
+         | None -> false)
+     | _ -> false
+   in
+   let obj258 fields258 =
+     Message.Object
+       (List.map (fun (k258, v258) -> (k258, Message.String v258)) fields258)
+   in
+   let meta258 source258 state258 =
+     Some
+       [ ("source", Message.String source258);
+         ("state", Message.String state258) ]
+   in
+   check "D258 extname and asset_mime"
+     (C258.extname "a.PNG" = ".png" && C258.extname ".png" = ""
+      && C258.extname "dir.x/file" = "" && C258.extname "a\\b.JPG" = ".jpg"
+      && C258.extname "noext" = "" && C258.asset_mime "x.tar.gz" = None
+      && C258.asset_mime "x.PDF" = Some "application/pdf"
+      && C258.asset_mime ".png" = None
+      && C258.asset_mime "x.docx"
+         = Some
+             "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+   check "D258 asset_type classification and sniffing"
+     (C258.asset_type "image/png; charset=x" = Some "image"
+      && C258.asset_type " IMAGE/JPEG " = Some "image"
+      && C258.asset_type "video/mp4" = Some "video"
+      && C258.asset_type "audio/ogg" = Some "audio"
+      && C258.asset_type "application/pdf" = Some "document"
+      && C258.asset_type "text/rtf" = Some "document"
+      && C258.asset_type "application/x-zip-compressed" = Some "document"
+      && C258.asset_type "text/plain" = None
+      && C258.asset_type ~name:"a.png" "application/octet-stream"
+         = Some "image"
+      && C258.asset_type ~name:"a.png" "" = Some "image"
+      && C258.asset_type ~name:"a.unknownext" "" = None
+      && C258.asset_type ~name:"a.png" "text/plain" = None
+      && List.length C258.document_mimes = 22
+      && List.mem "application/pdf" C258.document_mimes);
+   check "D258 path flavor predicates"
+     (C258.network_path "//srv/x" && C258.network_path "\\\\srv"
+      && not (C258.network_path "/x")
+      && C258.is_windows_directory "C:\\work"
+      && not (C258.is_windows_directory "C:work")
+      && not (C258.is_windows_directory "/home")
+      && C258.is_absolute ~windows:true "\\x"
+      && not (C258.is_absolute ~windows:false "C:\\x")
+      && not (C258.is_absolute ~windows:true "C:x")
+      && C258.slots = 1_000_000 && C258.ordinal 2 3 = 2_000_003
+      && C258.generators
+         = [ "generate_image"; "experimental_image_generate";
+             "generate_video"; "experimental_video_generate" ]);
+   check "D258 resolve posix and windows"
+     (C258.resolve ~windows:false "/a/b" "../c/./d" = "/a/c/d"
+      && C258.resolve ~windows:false "/a/b" "/x//y" = "/x/y"
+      && C258.resolve ~windows:false "" "rel" = "rel"
+      && C258.resolve ~windows:false "/a" "../../x" = "/x"
+      && C258.resolve ~windows:false "/a/" "b" = "/a/b"
+      && C258.resolve ~windows:true "C:\\a\\b" "..\\c" = "C:\\a\\c"
+      && C258.resolve ~windows:true "C:\\a" "d/e" = "C:\\a\\d\\e"
+      && C258.resolve ~windows:true "\\\\srv\\share" "sub\\..\\x"
+         = "\\\\srv\\share\\x"
+      && C258.resolve ~windows:true "C:\\a" "\\rooted" = "\\rooted"
+      && C258.resolve ~windows:true "C:\\a" "C:\\other\\f.png"
+         = "C:\\other\\f.png");
+   check "D258 relative"
+     (C258.relative ~windows:false "/a/b" "/a/b/c" = "c"
+      && C258.relative ~windows:false "/a/b" "/a/b" = "."
+      && C258.relative ~windows:false "/a/b" "/other" = "..//other");
+   check "D258 percent_decode"
+     (C258.percent_decode "a%20b" = Some "a b"
+      && C258.percent_decode "a%2fb" = Some "a/b"
+      && C258.percent_decode "%41%42" = Some "AB"
+      && C258.percent_decode "a%zz" = None
+      && C258.percent_decode "a%2" = None
+      && C258.percent_decode "100%" = None);
+   check "D258 file_url_path"
+     (C258.file_url_path "file:///a/b.png" = Some "/a/b.png"
+      && C258.file_url_path "file://localhost/a.png" = Some "/a.png"
+      && C258.file_url_path "file://host/a.png" = None
+      && C258.file_url_path "file:///C:/x.png" = Some "C:/x.png"
+      && C258.file_url_path "file:relative.png" = Some "relative.png"
+      && C258.file_url_path "FILE:///A.PNG" = Some "/A.PNG"
+      && C258.file_url_path "file:///a.png#frag" = None
+      && C258.file_url_path "file:////evil/share.png"
+         = Some "//evil/share.png"
+      && C258.file_url_path "file://host" = None
+      && C258.file_url_path "https://x/a.png" = None
+      && C258.file_url_path "file:///a%20b.png" = Some "/a b.png"
+      && C258.local_file ~windows:false "file:rel.png" "/work"
+         = Some "/work/rel.png"
+      && C258.local_file ~windows:true "file:///C:/x.png" "D:\\w"
+         = Some "C:\\x.png");
+   check "D258 base64 lenient"
+     (C258.base64_decode "aGVsbG8=" = "hello"
+      && C258.base64_decode "aGVs bG8=\n" = "hello"
+      && C258.base64_decode "aGVsbG8" = "hello"
+      && C258.base64_decode "!!aGVsbG8=!!" = "hello"
+      && C258.base64_decode "" = "" && C258.base64_decode "YQ" = "a"
+      && C258.base64_decode "YWI" = "ab"
+      && C258.split_comma_space "a, b,c, d" = [ "a"; "b,c"; "d" ]
+      && C258.find_substring "abcabc" "bc" 2 = Some 4
+      && C258.find_substring "abc" "" 5 = None
+      && C258.json_string [ ("k", Message.String "v") ] "k" = Some "v"
+      && C258.json_string [ ("k", Message.Int 1) ] "k" = None);
+   check "D258 generated images"
+     (proj258
+        (C258.generated "Saved 2 images: /tmp/a.png, /tmp/b.jpg (gpt-image)."
+           (meta258 "generate_image" "completed"))
+      = [ ("generated:0", 0, "generated", "image", "image/png", None, None,
+           None, Some [ "/tmp/a.png" ], None);
+          ("generated:1", 1, "generated", "image", "image/jpeg", None,
+           None, None, Some [ "/tmp/b.jpg" ], None) ]);
+   check "D258 generated stopped document fallback renumber"
+     (proj258
+        (C258.generated
+           "Saved 1 of 3 images: /tmp/a.pdf, rel.png (m); stopped at limit"
+           (meta258 "experimental_image_generate" "completed"))
+      = [ ("generated:0", 0, "generated", "image", "image/png", None, None,
+           None, Some [ "/tmp/a.pdf" ], None) ]
+      && proj258
+           (C258.generated "Saved video: C:\\v\\clip.unknownext."
+              (meta258 "generate_video" "completed"))
+         = [ ("generated:0", 0, "generated", "video", "video/mp4", None,
+              None, None, Some [ "C:\\v\\clip.unknownext" ], None) ]);
+   check "D258 generated gating"
+     (C258.generated "Saved image: /tmp/a.png (m)."
+        (meta258 "generate_image" "running")
+      = []
+      && C258.generated "Saved image: /tmp/a.png (m)."
+           (meta258 "other" "completed")
+         = []
+      && C258.generated "Saved image: /tmp/a.png (m) trailing"
+           (meta258 "generate_image" "completed")
+         = []
+      && C258.generated "Saved image: /tmp/a.png (m)." None = []);
+   check "D258 attachments sniff adoption"
+     (proj258
+        (C258.attachments ~windows:false
+           (Some
+              [ ( "attachments",
+                  Message.Array
+                    [ obj258
+                        [ ("name", "a.png"); ("mime", "image/png");
+                          ("path", "sub/a.png") ];
+                      obj258
+                        [ ("name", "b.rtf"); ("mime", "text/plain");
+                          ("path", "/abs/b.rtf") ];
+                      obj258
+                        [ ("name", "c.png"); ("mime", "text/plain");
+                          ("path", "c.png") ];
+                      obj258
+                        [ ("name", "d.svg"); ("mime", "text/plain");
+                          ("path", "d.svg") ];
+                      obj258
+                        [ ("name", "e.txt"); ("mime", "text/plain");
+                          ("path", "e.txt") ];
+                      obj258 [ ("name", "f.png"); ("mime", "image/png") ];
+                      Message.String "junk" ] ) ])
+           "/work")
+      = [ ("attachment:0", 1_000_000, "user", "image", "image/png",
+           Some "a.png", None, None, Some [ "/work/sub/a.png" ], None);
+          ("attachment:1", 1_000_001, "user", "document",
+           "application/rtf", Some "b.rtf", None, None,
+           Some [ "/abs/b.rtf" ], None);
+          ("attachment:3", 1_000_003, "user", "image", "image/svg+xml",
+           Some "d.svg", None, None, Some [ "/work/d.svg" ], None) ]);
+   check "D258 mentioned assets"
+     (C258.mentioned_assets ~windows:false
+        [ "see `my pic.png` and other.jpg, dup other.jpg again";
+          "glob *.png @x.png -y.png https://h/z.png //srv/w.png \
+           ~/home.png file:///tmp/f.png";
+          "no media here"; "trailing (a/b.mp4)." ]
+        "/work" (Some "/home/u")
+      = [ [ ("my pic.png", "image/png", [ "/work/my pic.png" ]);
+            ("other.jpg", "image/jpeg", [ "/work/other.jpg" ]) ];
+          [ ("~/home.png", "image/png", [ "/home/u/home.png" ]);
+            ("file:///tmp/f.png", "image/png", [ "/tmp/f.png" ]) ];
+          []; [ ("a/b.mp4", "video/mp4", [ "/work/a/b.mp4" ]) ] ]
+      && C258.mentioned_assets ~windows:true
+           [ "C:\\pics\\a.png and ~/b.png" ] "D:\\work" None
+         = [ [ ("C:\\pics\\a.png", "image/png", [ "C:\\pics\\a.png" ]) ] ]
+      && C258.mentioned_assets ~windows:false [ "C:\\pics\\a.png" ] "/work"
+           None
+         = [ [] ]);
+   check "D258 user file drafts"
+     (let user258 =
+        Message.user
+          ~files:
+            [ obj258
+                [ ("mime", "image/png"); ("name", "a.png");
+                  ("data", "aGVsbG8=") ];
+              obj258 [ ("mime", "image/png"); ("uri", "media:abc123") ];
+              obj258 [ ("mime", "application/pdf"); ("name", "d.pdf") ];
+              Message.Object
+                [ ("mime", Message.String "video/mp4");
+                  ( "source",
+                    Message.Object
+                      [ ("type", Message.String "uri");
+                        ("uri", Message.String "file:///v/clip.mp4") ] ) ];
+              obj258 [ ("name", "nomime.png") ];
+              obj258 [ ("mime", "text/plain"); ("name", "x.png") ] ]
+          "hi"
+      in
+      let drafts258 = C258.drafts_of user258 "/work" None in
+      proj258 drafts258
+      = [ ("file:0", 0, "user", "image", "image/png", Some "a.png", None,
+           Some 5, None, None);
+          ("file:1", 1, "user", "image", "image/png", None, None, None,
+           None, None);
+          ("file:2", 2, "user", "document", "application/pdf",
+           Some "d.pdf", None, None, None, None);
+          ("file:3", 3, "user", "video", "video/mp4", None, None, None,
+           Some [ "/v/clip.mp4" ], None) ]
+      && hash64_258 [ List.hd drafts258 ]
+      && (List.nth drafts258 1).C258.hash = Some "abc123");
+   check "D258 synthetic draft"
+     (proj258
+        (C258.drafts_of
+           (Message.synthetic
+              ~metadata:
+                [ ("source", Message.String "generate_image");
+                  ("state", Message.String "completed") ]
+              "Saved image: /tmp/s.png (m).")
+           "/work" None)
+      = [ ("generated:0", 0, "generated", "image", "image/png", None, None,
+           None, Some [ "/tmp/s.png" ], None) ]
+      && C258.drafts_of (Message.synthetic "Saved image: /tmp/s.png (m).")
+           "/work" None
+         = []);
+   let model258 =
+     { Message.id = "m"; providerID = "p"; variant = None }
+   in
+   let tool258 id258 name258 input258 content258 =
+     Message.Tool
+       { id = id258; name = name258; executed = None; native = None;
+         state =
+           Message.Completed
+             { input = input258; content = content258; metadata = None };
+         time_created = 0L; time_ran = None; time_completed = Some 1L }
+   in
+   check "D258 assistant tool and reply drafts"
+     (let hex258 = String.make 64 'a' in
+      let asst258 =
+        Message.assistant ~agent:"a" ~model:model258 ~time_completed:2L
+          [ tool258 "t1" "write" [ ("path", Message.String "out/chart.png") ]
+              [];
+            tool258 "t2" "read" [ ("filePath", Message.String "doc.pdf") ] [];
+            tool258 "t3" "read" [ ("path", Message.String "pic.png") ] [];
+            tool258 "t4" "generate_image" []
+              [ Message.ToolFile
+                  { uri = "media:" ^ hex258; mime = "image/png";
+                    name = Some "g.png" } ];
+            tool258 "t5" "bash" []
+              [ Message.ToolFile
+                  { uri = "data:image/png;base64,aGVsbG8=";
+                    mime = "image/png"; name = None };
+                Message.ToolText { text = "x" };
+                Message.ToolFile
+                  { uri = "https://h/x.png"; mime = "image/png"; name = None }
+              ];
+            Message.Text { text = "done see final.jpg"; native = None } ]
+      in
+      let drafts258 = C258.drafts_of asst258 "/work" (Some "/home/u") in
+      proj258 drafts258
+      = [ ("written:t1", 0, "written", "image", "image/png", None,
+           Some "t1", None, Some [ "/work/out/chart.png" ], None);
+          ("read:t2", 1_000_000, "tool", "document", "application/pdf",
+           None, Some "t2", None, Some [ "/work/doc.pdf" ], None);
+          ("tool:t4:0", 3_000_000, "generated", "image", "image/png",
+           Some "g.png", Some "t4", None, None, None);
+          ("tool:t5:0", 4_000_000, "tool", "image", "image/png", None,
+           Some "t5", Some 5, None, None);
+          ("text:0:0", 5_000_000, "reply", "image", "image/jpeg", None,
+           None, None, Some [ "/work/final.jpg" ], Some "final.jpg") ]
+      && (List.nth drafts258 2).C258.hash = Some hex258
+      && hash64_258 [ List.nth drafts258 3 ]);
+   check "D258 mentions only when completed"
+     (C258.drafts_of
+        (Message.assistant ~agent:"a" ~model:model258
+           [ Message.Text { text = "see final.jpg"; native = None } ])
+        "/work" None
+      = []
+      && proj258
+           (C258.extract
+              (Message.assistant ~agent:"a" ~model:model258
+                 ~time_completed:2L
+                 [ Message.Text
+                     { text = "see `//srv/share/a.png` and local.png";
+                       native = None } ])
+              "/work")
+         = [ ("text:0:0", 0, "reply", "image", "image/png", None, None,
+              None, Some [ "/work/local.png" ], Some "local.png") ]);
+   check "D258 extract network reachability"
+     (let write258 =
+        Message.assistant ~agent:"a" ~model:model258 ~time_completed:2L
+          [ tool258 "t1" "write"
+              [ ("path", Message.String "\\\\other\\share\\a.png") ] [] ]
+      in
+      proj258 (C258.drafts_of write258 "\\\\srv\\share" None)
+      = [ ("written:t1", 0, "written", "image", "image/png", None,
+           Some "t1", None, Some [ "\\\\other\\share\\a.png" ], None) ]
+      && C258.extract write258 "\\\\srv\\share" = []
+      && proj258 (C258.extract write258 "\\\\other\\share")
+         = [ ("written:t1", 0, "written", "image", "image/png", None,
+              Some "t1", None, Some [ "\\\\other\\share\\a.png" ], None) ]);
+   check "D258 extract hash keeps draft candidates cleared"
+     (let hex258 = String.make 64 'b' in
+      let read258 =
+        Message.assistant ~agent:"a" ~model:model258 ~time_completed:2L
+          [ tool258 "t2" "read"
+              [ ("path", Message.String "\\\\other\\doc.pdf") ]
+              [ Message.ToolFile
+                  { uri = "media:" ^ hex258; mime = "application/pdf";
+                    name = Some "doc.pdf" } ] ]
+      in
+      let kept258 = C258.extract read258 "\\\\srv\\share" in
+      proj258 kept258
+      = [ ("tool:t2:0", 0, "tool", "document", "application/pdf",
+           Some "doc.pdf", Some "t2", None, None, None) ]
+      && (List.hd kept258).C258.hash = Some hex258);
+   check "D258 tool media hash strictness and file uri"
+     (let asst258 =
+        Message.assistant ~agent:"a" ~model:model258 ~time_completed:2L
+          [ tool258 "t1" "bash" []
+              [ Message.ToolFile
+                  { uri = "media:abc123"; mime = "image/png"; name = None };
+                Message.ToolFile
+                  { uri = "file:///tmp/x.png"; mime = "image/png";
+                    name = Some "x.png" };
+                Message.ToolFile
+                  { uri = "file://host/x.png"; mime = "image/png";
+                    name = None } ] ]
+      in
+      proj258 (C258.drafts_of asst258 "/work" None)
+      = [ ("tool:t1:1", 1, "tool", "image", "image/png", Some "x.png",
+           Some "t1", None, Some [ "/tmp/x.png" ], None) ])
+  );
   print_endline "test_serve_slice_a ok"
