@@ -8724,20 +8724,50 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
        log_provider := provider_name;
        log_group := group_name;
        let store = load_store () in
+       (* A key set through opencode /connect for a synced
+          cxu-* entry is stored as a credential and, per
+          original precedence (stored credential > env >
+          config options.apiKey), replaces the gateway token
+          on the wire. Treat any non-token presented key as
+          the explicit upstream key for this request only:
+          single attempt, no pool failover, no auto-ban, not
+          persisted. Deleting the /connect account restores
+          gateway-token + pool rotation. *)
+       let presented_key =
+         List.find_map
+           (fun (name, value) ->
+             let name = String.lowercase_ascii name in
+             let value = String.trim value in
+             if name = "authorization" then
+               let prefix = "Bearer " in
+               if
+                 String.length value > String.length prefix
+                 && String.sub value 0 (String.length prefix)
+                    = prefix
+               then
+                 Some
+                   (String.trim
+                      (String.sub value (String.length prefix)
+                         (String.length value
+                        - String.length prefix)))
+               else None
+             else if
+               (name = "x-api-key" || name = "x-goog-api-key")
+               && value <> ""
+             then Some value
+             else None)
+           headers
+       in
+       let explicit_key =
+         match (gateway_token store, presented_key) with
+         | _, None -> None
+         | Some token, Some key when key = token -> None
+         | _, Some key -> Some key
+       in
        let authorized =
          match gateway_token store with
          | None | Some "" -> true
-         | Some token ->
-             List.exists
-               (fun (name, value) ->
-                 let name = String.lowercase_ascii name in
-                 let value = String.trim value in
-                 (name = "authorization"
-                  && value = "Bearer " ^ token)
-                 || ((name = "x-api-key"
-                      || name = "x-goog-api-key")
-                     && value = token))
-               headers
+         | Some _ -> presented_key <> None
        in
        if not authorized then
          reply 401
@@ -9365,6 +9395,9 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             else pass_headers
                           in
                           let attempts_list =
+                            match explicit_key with
+                            | Some key -> [ key ]
+                            | None -> (
                             match key_attempts provider group with
                             | [] -> (
                                 match
@@ -9375,7 +9408,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                     if is_free_group provider group
                                     then [ "" ]
                                     else [])
-                            | attempts -> attempts
+                            | attempts -> attempts)
                           in
                           if attempts_list = [] then
                             reply 400
@@ -9530,6 +9563,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                         end
                                         else if
                                           status >= 400
+                                          && explicit_key = None
                                           && fallback () <> None
                                           && not (budget_exhausted ())
                                         then begin
@@ -9545,8 +9579,13 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                           | None -> ()
                                         end
                                         else begin
-                                          auto_ban provider group
-                                            status;
+                                          (* an explicit
+                                             /connect key failing
+                                             must not ban the
+                                             configured pool *)
+                                          if explicit_key = None then
+                                            auto_ban provider group
+                                              status;
                                           let mapped_status =
                                             match
                                               get "statusCodeMapping"
@@ -11421,8 +11460,39 @@ let exec_args_unlocked name args =
               Error ("provider already exists: " ^ new_name)
           | _ -> Ok ()
         in
+        let old_api_key =
+          get_string_default "apiKey" "" provider
+        in
         let* provider =
           assign_all assign_provider provider assignments
+        in
+        (* Quick create mirrors the key into provider.apiKey
+           and the default group's pool; the pool wins at
+           dispatch, so editing provider.apiKey alone used to
+           change nothing. Propagate to groups whose pool is
+           exactly the old mirrored single key; multi-key
+           pools are left untouched. *)
+        let provider =
+          let new_api_key =
+            get_string_default "apiKey" "" provider
+          in
+          if
+            new_api_key <> "" && new_api_key <> old_api_key
+            && old_api_key <> ""
+          then
+            set_field "groups"
+              (Json.Array
+                 (List.map
+                    (fun group ->
+                      if get_strings "keys" group = [ old_api_key ]
+                      then
+                        set_field "keys"
+                          (strings_json [ new_api_key ])
+                          group
+                      else group)
+                    (groups_of provider)))
+              provider
+          else provider
         in
         let provider =
           set_field "updatedAt" (num_int (now_ms ())) provider
@@ -11505,8 +11575,20 @@ let exec_args_unlocked name args =
               Error ("group already exists: " ^ new_name)
           | _ -> Ok ()
         in
+        let old_keys = get_strings "keys" group in
         let* group = assign_all assign_group group assignments in
         let provider = replace_group provider group in
+        (* keep the quick-create mirror in step: a group pool
+           that was exactly [provider.apiKey] and is edited to
+           a new single key updates provider.apiKey too *)
+        let provider =
+          match (old_keys, get_strings "keys" group) with
+          | [ old ], [ new_key ]
+            when old = get_string_default "apiKey" "" provider
+                 && new_key <> old ->
+              set_field "apiKey" (Json.String new_key) provider
+          | _ -> provider
+        in
         let store = replace_provider store provider in
         save_store store;
         let* _entries, warnings = sync store in
