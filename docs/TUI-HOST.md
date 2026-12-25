@@ -13343,3 +13343,255 @@ not added to 25027; WIP not PASS
 cumulative 860 native pending
 bear serial rerun after TUI123,
 merge review via muse.
+
+Dialogthemewire wiring landed
+(TUI125, parent f53a89721ca5
+TUI124 dialogpluginwire,
+cumulative 860, WIP not PASS,
+native serial rerun after TUI124,
+merge review via muse): segment
+dialogthemewire, tui_bin +
+tui_host orchestration only, no
+lib module re-ported, no new
+extern, payload/root untouched.
+Delta: lib Themes dialog
+(tui_app.ml:2382) theme_list
+locale-base sorted
+(tui_themes.ml:914), current=
+theme_name, kind=Commands,
+search_in_title; move/filter
+live preview set_theme, esc
+restores initial, clearing
+filter restores initial+
+selection, enter confirms
+(tui_app.ml:3390/15014/5777).
+SLA palette/openmenu had no
+themes kind/locale order/
+preview-restore semantics.
+ThHw gains a dialogtheme switch,
+default off so every prior entry
+stays frozen and prior oracle
+lines stay byte-identical; the
+bin entry and the
+dialogthemewire script turn it
+on (trace appends dialogtheme
+one digit). cmdkind|/reckind|
+gain themes (absent or any other
+value keeps prior kinds, palette/
+openmenu independently,
+persisting across open/close
+within a script); the entry name
+is the theme name, !current marks
+the initial theme (absent: first
+constructed enabled row; a
+disabled !current falls back the
+same way), old entry formats
+compatible. Dialogtheme on, the
+themes kind in filter mode
+constructs locale-base order
+(accent/case folded key, stable
+ties) before the empty-filter
+ordered route (no Suggested
+duplicates, no setting:/session:
+removal, !disabled keeps the
+TUI115 removal caliber) and the
+non-empty three-key scoring
+route (threshold along
+cmdthr/recthr); open captures
+the initial theme and selects
+its row. Nav/page/home/end and
+filter edits preview the
+selected row, label
+theme-preview:<name>; nomatch
+and clearing the filter restore
+the initial theme, label
+theme-restore:<initial>, sel
+back to the initial row; esc
+and ctrl+c on an empty filter
+restore closing with the same
+label; return confirms, label
+theme-selected:<name>, closing,
+and the confirmed name becomes
+the initial for reopen (script
+caliber; lib persists
+theme_name). Return on nomatch
+restores staying open; empty/
+all-disabled labels prior.
+Footer ctrl+f/ctrl+a/ctrl+r/
+ctrl+u keep the modal continue;
+space types into the filter.
+Commands/model/agent/sessions/
+plugins kinds, skip/nofilter
+ordered(enabled) and prior
+return/close, closed typing/
+backspace/ctrl+c, shift/ctrl/alt
+Char and modified backspace
+(modal continue), leader pending
+leader-consume, leader expiry
+fallthrough, paste literal never
+entering the filter and line mode
+never painting keep prior routes.
+The bin cmds/recents tables stay
+empty and kinds stay commands
+there, so neither dialog opens
+and themes is unreachable in the
+bin: ctrl+p/ctrl+o stay the empty
+no-ops, closed typing/backspace/
+ctrl+c unchanged; themes is
+script/oracle/native only.
+Deviations from lib, disclosed:
+locale-base key is the TUI112
+accent fold subset plus ASCII
+lowercase, not full ICU locale
+compare; lib preview applies
+set_theme paint on every move/
+filter step including open,
+here open keeps the prior
+command-palette:/open-menu:
+label and preview labels start
+at the first nav/filter step;
+nomatch sel is set to the
+initial row index (lib keeps
+selected when initial is not
+visible); settings-picker return
+is not modeled. Not wired,
+disclosed per item: themes real
+source in bin (builtin/custom/
+system registry, discovery,
+dedupe, system fallback) and
+theme resolve/apply paint
+(dark/light variants, oklch,
+system theme), Theme_selected
+persistence and save_setting
+write-back, settings picker
+return, theme mode toggle and
+theme toggle/ac, themes paint
+(title/current marker/filter
+input box/search_in_title/
+scroll_reveal/scroll_offset
+sync), fold table in full,
+scroll paint, other dialogs
+palette/order/footer/kind/mode/
+state/field/filter/threshold
+(worktrees etc), plugins real
+source/fields/persistence/paint,
+detail dialog body and esc back
+to list, check/update/toggle
+real side effects, cmds/settings/
+sessions/models/agents/recents
+real sources and fields and
+paint, palette/home/connected/
+variants real fields, remote
+session lookup and searching
+no_match_view, setting selection
+side effects, shortcut/
+search_footer paint, favorite/
+recent rank, free and provider
+real fields, connected/
+integration/discovering real
+fields, detail_text/empty_view,
+provider.connect and model.list
+real opening, Model_selected/
+Session_selected/Agent_selected
+side effects, favorite/pinned/
+scope persistence,
+session_all_projects real
+rebuild table source,
+tabs_enabled real field,
+fuzzysort accents table vs the
+TUI112 fold subset caliber, JS
+whitespace in full, hide_list/
+buttons/footer paint, suggested
+real command set, disabled/
+current real fields, current
+marker paint, Open_selected real
+switching side effects, command
+real dispatch side effects,
+clipboard real read spawn in
+bin, image clipboard file chip,
+resolve_pasted attachment/SVG/
+video, oversized paste toast,
+paste folding thresholds full,
+ac refresh after paste,
+terminal.suspend ctrl+z (suspend
+label only, no SIGTSTP),
+session.rename ctrl+r (no rename
+panel), session.child composer,
+app.clear, running/bgjobs real
+source in bin, background_all
+real side effects, synthetic
+queued message, footer/toast
+paint, msgs real source in bin,
+transcript real total/view/
+offset and paint sync in bin,
+mouse wheel/scrollbar offset
+sync, model variants real source
+in bin, variant.list dialog,
+variant preference persistence,
+agent.cycle.reverse, ac reverse
+move, dialog shift-tab reverse
+step, 1005 utf8 mouse,
+modifyOtherKeys, CSI E/non-1
+first field, private-marker
+bodies, super+z/super+shift+z
+undo/redo and super+a
+Select_all, legacy 0x1f alone,
+alt split across reads, ESC+NUL
+plain, kitty meta+shift select,
+chip snapshot, drive-phase
+poll-consumed, full UAX29 beyond
+th_graphe_next subset, word
+grapheme, transcript stitch/clip,
+dialog/tab/scrollbar/transcript
+mouse targets, edge autoscroll,
+clipboard spawn OSC52 only,
+editor real-exec, script
+injections reply| raw decoder
+bytes + cmds|/recents| long
+state tables + cmdmode|/
+recmode| + cmdflat|/recflat| +
+cmdthr|/recthr| + cmdkind|/
+reckind| + cmdhome|/cmdsess|/
+cmdconn|/cmdvar| + clip| +
+bgjobs| + msgs| + scroll| +
+models|/model| + variants|/
+variant| + now| + tabs|/tab|/
+unread|/closed|/hist|/histidx| +
+agents|/agent| + edit|/cursor|/
+resize| + tdirs|/tfile|/tclear/
+tdisc + cfg|/tui|/envc|/mux|/
+speed|/accel|/show|/dismiss/
+activate/tick + tp|; caps scheme
+recorded only, theme cli.json
+semantics, focus/resize
+invalidate, sync/truecolor
+disclosure, mouse status, enter
+1003h+1015h, selwire OSC52 and
+all prior wires kept; validation
+native only run-file disabled,
+oracle 19278->19406 (128 cases,
+prior 19278 byte-identical cmp
+prefix) double-run identical sha
+158b79a6, dump-sa 823558 fn
+peak 4740 over5000 0,
+segmented native concatenated
+0diff rc0, whole-harness heap
+arena 256MiB exhausts disclosed,
+bin main dump-sa 667608 peak
+3999 smoke serve/daemon/root
+EOF/submit-EOF rc0,
+pty --script dialogthemewire
+self-test and real-bin pty
+57/57 closed-state unchanged,
+gen.py
+idempotent double-run no extra
+diff; toolchain ocaml-sci-merge
+c2ad753 test_sla/main build-asm
+SA_STD_PATH sci_local;
+video_generation dirty kept out,
+oracle .cmo churn excluded, AJ2
+untouched, mini Kit untouched,
+not added to 25027; WIP not PASS
+cumulative 860 native pending
+bear serial rerun after TUI124,
+merge review via muse.

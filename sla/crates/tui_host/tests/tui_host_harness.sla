@@ -2426,6 +2426,14 @@ fn h_visual_screens() {
             h_dialogpluginwire6();
             h_dialogpluginwire7();
             h_dialogpluginwire8();
+            h_dialogthemewire();
+            h_dialogthemewire2();
+            h_dialogthemewire3();
+            h_dialogthemewire4();
+            h_dialogthemewire5();
+            h_dialogthemewire6();
+            h_dialogthemewire7();
+            h_dialogthemewire8();
         },
     }
 }
@@ -15117,6 +15125,86 @@ fn h_segment(seg: Str) -> bool {
                 h_dialogpluginwire8();
                 return true;
             };
+            if th_eq(seg, th_s("dialogthemewire")) {
+                h_dialogthemewire();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire2")) {
+                h_dialogthemewire2();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire3")) {
+                h_dialogthemewire3();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire3a")) {
+                h_dialogthemewire_2a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire3b")) {
+                h_dialogthemewire_2b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire4")) {
+                h_dialogthemewire4();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire4a")) {
+                h_dialogthemewire_3a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire4b")) {
+                h_dialogthemewire_3b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire5")) {
+                h_dialogthemewire5();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire5a")) {
+                h_dialogthemewire_4a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire5b")) {
+                h_dialogthemewire_4b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire6")) {
+                h_dialogthemewire6();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire6a")) {
+                h_dialogthemewire_5a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire6b")) {
+                h_dialogthemewire_5b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire7")) {
+                h_dialogthemewire7();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire7a")) {
+                h_dialogthemewire_6a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire7b")) {
+                h_dialogthemewire_6b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire8")) {
+                h_dialogthemewire8();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire8a")) {
+                h_dialogthemewire_7a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogthemewire8b")) {
+                h_dialogthemewire_7b();
+                return true;
+            };
             if th_eq(seg, th_s("dialogpluginwire8a")) {
                 h_dialogpluginwire_7a();
                 return true;
@@ -23572,4 +23660,190 @@ fn h_dialogpluginwire_7b() {
     h_line("dialogpluginwire.plug_final_mixed", th_dialogplugin_script(th_s("cmds|zeta@TUI^zeta^npm:zeta,alpha@Server^alpha^npm:alpha,beta@TUI^beta^npm:beta,gamma@Server^gamma^npm:gamma!updatable,core@TUI^core^builtin!internal,svc@Server^svc^builtin!internal,bad@TUI^bad^npm:bad!failed!error,srvbad@Server^srvbad^npm:srvbad!failed!error,upd@Server^upd^npm:upd!updatable,doing@Server^doing^npm:doing!updating!updatable;recents|zeta@TUI^zeta^npm:zeta,alpha@Server^alpha^npm:alpha,beta@TUI^beta^npm:beta,gamma@Server^gamma^npm:gamma!updatable,core@TUI^core^builtin!internal,svc@Server^svc^builtin!internal,bad@TUI^bad^npm:bad!failed!error,srvbad@Server^srvbad^npm:srvbad!failed!error,upd@Server^upd^npm:upd!updatable,doing@Server^doing^npm:doing!updating!updatable;cmdkind|plugins;reckind|plugins;reply|\\x10;reply|\\x01;reply|\\x0e;reply|\\x0d;reply|\\x1b;reply|\\x0f;reply|\\x1b[H;reply|\\x20;reply|\\x1b;type|hi;reply|\\x16;type|X")));
     h_line("dialogpluginwire.plug_final_filter_mixed", th_dialogplugin_script(th_s("cmds|zeta@TUI^zeta^npm:zeta,alpha@Server^alpha^npm:alpha,beta@TUI^beta^npm:beta,gamma@Server^gamma^npm:gamma!updatable,core@TUI^core^builtin!internal,svc@Server^svc^builtin!internal,bad@TUI^bad^npm:bad!failed!error,srvbad@Server^srvbad^npm:srvbad!failed!error,upd@Server^upd^npm:upd!updatable,doing@Server^doing^npm:doing!updating!updatable;cmdkind|plugins;reply|\\x10;type|npm;reply|\\x0e;reply|\\x0e;reply|\\x12;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x1b[H;reply|\\x1b[F;reply|\\x15;reply|\\x1b;type|X")));
     h_line("dialogpluginwire.plug_final_internal_toggle", th_dialogplugin_script(th_s("cmds|zeta@TUI^zeta^npm:zeta,alpha@Server^alpha^npm:alpha,beta@TUI^beta^npm:beta,gamma@Server^gamma^npm:gamma!updatable,core@TUI^core^builtin!internal,svc@Server^svc^builtin!internal,bad@TUI^bad^npm:bad!failed!error,srvbad@Server^srvbad^npm:srvbad!failed!error,upd@Server^upd^npm:upd!updatable,doing@Server^doing^npm:doing!updating!updatable;cmdkind|plugins;reply|\\x10;reply|\\x01;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0d;reply|\\x01;reply|\\x12;reply|\\x1b[F;reply|\\x15;reply|\\x1b[H;reply|\\x20;reply|\\x1b;type|hi")));
+}
+fn h_dialogthemewire() {
+    h_dialogthemewire_0();
+}
+fn h_dialogthemewire2() {
+    h_dialogthemewire_1();
+}
+fn h_dialogthemewire3() {
+    h_dialogthemewire_2a();
+    h_dialogthemewire_2b();
+}
+fn h_dialogthemewire4() {
+    h_dialogthemewire_3a();
+    h_dialogthemewire_3b();
+}
+fn h_dialogthemewire5() {
+    h_dialogthemewire_4a();
+    h_dialogthemewire_4b();
+}
+fn h_dialogthemewire6() {
+    h_dialogthemewire_5a();
+    h_dialogthemewire_5b();
+}
+fn h_dialogthemewire7() {
+    h_dialogthemewire_6a();
+    h_dialogthemewire_6b();
+}
+fn h_dialogthemewire8() {
+    h_dialogthemewire_7a();
+    h_dialogthemewire_7b();
+}
+fn h_dialogthemewire_0() {
+    h_line("dialogthemewire.theme_construct_nav0", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_construct_nav1", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[F")));
+    h_line("dialogthemewire.theme_construct_nav2", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x0e")));
+    h_line("dialogthemewire.theme_construct_nav3", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogthemewire.theme_construct_nav4", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[A")));
+    h_line("dialogthemewire.theme_construct_nav5", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[6~")));
+    h_line("dialogthemewire.theme_construct_nav6", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[5~")));
+    h_line("dialogthemewire.theme_construct_nav7", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogthemewire.theme_construct_nav8", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x1b[A;reply|\\x1b[A")));
+    h_line("dialogthemewire.theme_construct_nav9", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogthemewire.theme_construct_nav10", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogthemewire.theme_construct_nav11", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x0e")));
+    h_line("dialogthemewire.theme_construct_nav12", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x1b[A")));
+    h_line("dialogthemewire.theme_construct_nav13", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_construct_nav14", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x0e;reply|\\x1b;reply|\\x10;reply|\\x1b[F")));
+    h_line("dialogthemewire.theme_construct_nav15", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[H;reply|\\x1b[F")));
+}
+fn h_dialogthemewire_1() {
+    h_line("dialogthemewire.theme_initial_open", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x0e;reply|\\x1b[A")));
+    h_line("dialogthemewire.theme_initial_first_default", th_dialogtheme_script(th_s("cmds|zeta,alpha,beta;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b;reply|\\x10")));
+    h_line("dialogthemewire.theme_initial_current_last", th_dialogtheme_script(th_s("cmds|zeta!current,alpha,beta;cmdkind|themes;reply|\\x10;reply|\\x0e;reply|\\x1b[A;reply|\\x1b")));
+    h_line("dialogthemewire.theme_initial_multiple_current", th_dialogtheme_script(th_s("cmds|zeta!current,alpha!current,beta;cmdkind|themes;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogthemewire.theme_initial_disabled_current", th_dialogtheme_script(th_s("cmds|zeta!current!disabled,alpha,beta;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogthemewire.theme_locale_case", th_dialogtheme_script(th_s("cmds|Éclair,eclair,Apple,apple2,Ära,ara,Zoo;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x1b[F")));
+    h_line("dialogthemewire.theme_locale_om", th_dialogtheme_script(th_s("recents|Éclair,eclair,Apple,apple2,Ära,ara,Zoo;reckind|themes;reply|\\x0f;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b;reply|\\x0f")));
+    h_line("dialogthemewire.theme_locale_stable_ties", th_dialogtheme_script(th_s("cmds|Bravo,bravo,BRAVO,alpha;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogthemewire.theme_om_initial", th_dialogtheme_script(th_s("recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;reckind|themes;reply|\\x0f;reply|\\x0e;reply|\\x1b[A;reply|\\x1b;reply|\\x0f;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_pal_om_independent", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reckind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x0d;reply|\\x1b;reply|\\x0f;reply|\\x0e;reply|\\x1b;reply|\\x10")));
+    h_line("dialogthemewire.theme_current_category_entry", th_dialogtheme_script(th_s("cmds|zeta@Dark^Zeta^night,alpha@Light^Alpha^day!current;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogthemewire.theme_suggested_ignored", th_dialogtheme_script(th_s("cmds|zeta!suggested,alpha!suggested!current;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogthemewire.theme_disabled_mixed", th_dialogtheme_script(th_s("cmds|zeta!disabled,beta,alpha!current,gamma!disabled;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x0d")));
+    h_line("dialogthemewire.theme_all_disabled", th_dialogtheme_script(th_s("cmds|a!disabled,b!disabled;cmdkind|themes;reply|\\x10;reply|\\x0e;reply|\\x1b;type|X")));
+    h_line("dialogthemewire.theme_duplicate_names", th_dialogtheme_script(th_s("cmds|beta,alpha,beta!current;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0d;reply|\\x10")));
+    h_line("dialogthemewire.theme_single", th_dialogtheme_script(th_s("cmds|only!current;cmdkind|themes;reply|\\x10;reply|\\x0e;reply|\\x1b[A;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+}
+fn h_dialogthemewire_2a() {
+    h_line("dialogthemewire.theme_filter0", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|ayu;reply|\\x0e")));
+    h_line("dialogthemewire.theme_filter1", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|cat;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogthemewire.theme_filter2", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|dark;reply|\\x0e")));
+    h_line("dialogthemewire.theme_filter3", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|rose;reply|\\x7f;reply|\\x7f;reply|\\x0e")));
+    h_line("dialogthemewire.theme_filter4", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|zzzz;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogthemewire.theme_filter5", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|a;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogthemewire.theme_filter6", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|system;reply|\\x0d")));
+    h_line("dialogthemewire.theme_filter7", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|tokyo;reply|\\x03;reply|\\x1b[H")));
+}
+fn h_dialogthemewire_2b() {
+    h_line("dialogthemewire.theme_filter8", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|one;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_filter9", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|gruv;reply|\\x08;type|box;reply|\\x0d")));
+    h_line("dialogthemewire.theme_filter10", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|e;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[H;reply|\\x1b[F")));
+    h_line("dialogthemewire.theme_filter11", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|pine;reply|\\x03;reply|\\x03;type|X")));
+    h_line("dialogthemewire.theme_filter12", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|opencode;reply|\\x1b[A;reply|\\x0d")));
+    h_line("dialogthemewire.theme_filter13", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|night;reply|\\x0e")));
+    h_line("dialogthemewire.theme_filter14", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|catppuccin;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_filter15", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|zz;reply|\\x7f;reply|\\x7f;reply|\\x1b[H;reply|\\x0e")));
+}
+fn h_dialogthemewire_3a() {
+    h_line("dialogthemewire.theme_esc_restore", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x1b;reply|\\x10;reply|\\x0e")));
+    h_line("dialogthemewire.theme_esc_restore_filter", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|ayu;reply|\\x1b;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_esc_nomatch", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|zzzz;reply|\\x1b;type|X;reply|\\x10")));
+    h_line("dialogthemewire.theme_ctrlc_clear_restore", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|ayu;reply|\\x03;reply|\\x0e;reply|\\x03;type|X")));
+    h_line("dialogthemewire.theme_ctrlc_empty_restore", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x03;reply|\\x10")));
+    h_line("dialogthemewire.theme_return_confirm_reopen", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x0d;reply|\\x10;reply|\\x0e;reply|\\x1b;reply|\\x10")));
+    h_line("dialogthemewire.theme_return_initial", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogthemewire.theme_return_filtered", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|rose;reply|\\x0d;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+}
+fn h_dialogthemewire_3b() {
+    h_line("dialogthemewire.theme_return_nomatch_stays", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|zzzz;reply|\\x0d;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x1b[H;reply|\\x0d")));
+    h_line("dialogthemewire.theme_return_om", th_dialogtheme_script(th_s("recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;reckind|themes;reply|\\x0f;reply|\\x1b[H;reply|\\x0d;reply|\\x0f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogthemewire.theme_return_then_esc", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x0e;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b[F;reply|\\x1b;reply|\\x10")));
+    h_line("dialogthemewire.theme_clear_bs_restore_sel", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|tokyo;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x1b[A")));
+    h_line("dialogthemewire.theme_nomatch_nav_restore", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|zzzz;reply|\\x0e;reply|\\x1b[A;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b")));
+    h_line("dialogthemewire.theme_filter_preview_nav", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|a;reply|\\x0e;reply|\\x0e;reply|\\x1b[A;reply|\\x1b[H;reply|\\x1b[F;reply|\\x0d")));
+    h_line("dialogthemewire.theme_page_preview", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[6~;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[H;reply|\\x1b[F;reply|\\x0d")));
+    h_line("dialogthemewire.theme_return_replace_table", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x0d;cmds|aaa,zzz;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+}
+fn h_dialogthemewire_4a() {
+    h_line("dialogthemewire.theme_footer_ctrlf", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x06;reply|\\x0e;reply|\\x06;reply|\\x1b")));
+    h_line("dialogthemewire.theme_footer_ctrla", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x01;reply|\\x1b[H;reply|\\x01;reply|\\x1b")));
+    h_line("dialogthemewire.theme_footer_ctrlr", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x12;reply|\\x1b[F;reply|\\x12;reply|\\x1b")));
+    h_line("dialogthemewire.theme_footer_ctrlu", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x15;reply|\\x0e;reply|\\x15;reply|\\x1b")));
+    h_line("dialogthemewire.theme_space_filter", th_dialogtheme_script(th_s("cmds|my theme,other!current;cmdkind|themes;reply|\\x10;type|my;reply|\\x20;type|theme;reply|\\x0d")));
+    h_line("dialogthemewire.theme_space_nomatch_restore", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x20;reply|\\x7f;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogthemewire.theme_footer_om", th_dialogtheme_script(th_s("recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;reckind|themes;reply|\\x0f;reply|\\x06;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogthemewire.theme_footer_nomatch", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|zzzz;reply|\\x06;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x1b")));
+}
+fn h_dialogthemewire_4b() {
+    h_line("dialogthemewire.theme_keys_closed", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x06;reply|\\x01;reply|\\x12;reply|\\x15;type|hi;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_accent_filter", th_dialogtheme_script(th_s("cmds|Éclair,eclair,Apple,apple2,Ära,ara,Zoo;cmdkind|themes;cmdthr|0;reply|\\x10;type|eclair;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogthemewire.theme_thr0", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;cmdthr|0;reply|\\x10;type|zzzz;reply|\\x0e;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_thr_high", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;cmdthr|4;reply|\\x10;type|ayu;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogthemewire.theme_flat_filter", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;cmdflat|on;reply|\\x10;type|a;reply|\\x0e;reply|\\x7f;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_home_no_effect", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;cmdhome|on;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogthemewire.theme_kind_bogus", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|bogus;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogthemewire.theme_kind_empty_value", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|;reply|\\x10;reply|\\x1b[H;reply|\\x0e")));
+}
+fn h_dialogthemewire_5a() {
+    h_line("dialogthemewire.theme_commands_unchanged", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|commands;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x0d")));
+    h_line("dialogthemewire.theme_model_unchanged", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|model;reply|\\x10;reply|\\x1b[H;reply|\\x06;reply|\\x01;reply|\\x0d")));
+    h_line("dialogthemewire.theme_agent_unchanged", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|agent;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogthemewire.theme_sessions_unchanged", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|sessions;reply|\\x10;reply|\\x1b[H;reply|\\x01;reply|\\x06;reply|\\x0d")));
+    h_line("dialogthemewire.theme_plugins_unchanged", th_dialogtheme_script(th_s("cmds|beta@TUI^beta^npm:beta!off,alpha@Server^alpha^npm:alpha;cmdkind|plugins;reply|\\x10;reply|\\x1b[H;reply|\\x0d;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x20;reply|\\x1b")));
+    h_line("dialogthemewire.theme_skip_unchanged", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;cmdmode|skip;reply|\\x10;reply|\\x1b[H;reply|\\x0e;type|ayu;reply|\\x0d")));
+    h_line("dialogthemewire.theme_nofilter_unchanged", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;cmdmode|nofilter;reply|\\x10;reply|\\x1b[H;type|ayu;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogthemewire.theme_om_skip_unchanged", th_dialogtheme_script(th_s("recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;reckind|themes;recmode|skip;reply|\\x0f;reply|\\x1b[H;reply|\\x0e;reply|\\x0d")));
+}
+fn h_dialogthemewire_5b() {
+    h_line("dialogthemewire.theme_om_commands_unchanged", th_dialogtheme_script(th_s("recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;reckind|commands;reply|\\x0f;reply|\\x1b[H;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogthemewire.theme_kind_switch_commands", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|commands;reply|\\x10;reply|\\x1b[H;cmdkind|themes;reply|\\x1b;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_pal_om_kind_independent", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reckind|sessions;reply|\\x10;reply|\\x1b[H;reply|\\x1b;reply|\\x0f;reply|\\x1b[H;reply|\\x01")));
+    h_line("dialogthemewire.theme_sessions_footer_still", th_dialogtheme_script(th_s("cmds|ses-a@Work^Alpha^front!current,ses-b@Home^Beta^pers;cmdkind|sessions;reply|\\x10;reply|\\x1b[H;reply|\\x01;reply|\\x06")));
+    h_line("dialogthemewire.theme_model_footer_still", th_dialogtheme_script(th_s("cmds|anthropic/claude@Anthropic^Claude^coding!favorite,openai/gpt@OpenAI^GPT^reason;cmdkind|model;reply|\\x10;reply|\\x1b[H;reply|\\x06;reply|\\x01")));
+    h_line("dialogthemewire.theme_plugins_footer_still", th_dialogtheme_script(th_s("cmds|bad@TUI^bad^npm:bad!failed!error,upd@Server^upd^npm:upd!updatable;cmdkind|plugins;reply|\\x10;reply|\\x1b[H;reply|\\x20;reply|\\x1b[F;reply|\\x15;reply|\\x01")));
+    h_line("dialogthemewire.theme_om_plugins_unchanged", th_dialogtheme_script(th_s("recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;reckind|plugins;reply|\\x0f;reply|\\x1b[H;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+    h_line("dialogthemewire.theme_mode_switch_open", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[H;cmdmode|skip;reply|\\x0e;cmdmode|filter;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogthemewire_6a() {
+    h_line("dialogthemewire.theme_replace_table_open", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[F;cmds|aaa,zzz!current;reply|\\x1b[H;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogthemewire.theme_replace_empty", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[H;cmds|;reply|\\x0e;type|X")));
+    h_line("dialogthemewire.theme_replace_initial_gone", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x0d;cmds|aaa,bbb;reply|\\x10;reply|\\x0e;reply|\\x1b;reply|\\x10")));
+    h_line("dialogthemewire.theme_kind_switch_open", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[H;cmdkind|commands;reply|\\x0e;cmdkind|themes;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogthemewire.theme_filter_clear_bs", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|ayu;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x1b[H;reply|\\x0e")));
+    h_line("dialogthemewire.theme_filter_ctrlc_twice", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|ayu;reply|\\x03;reply|\\x1b[H;reply|\\x03;type|X")));
+    h_line("dialogthemewire.theme_both_dialogs", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reckind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x0d;reply|\\x0f;reply|\\x1b[H;reply|\\x0d;reply|\\x10;reply|\\x0f")));
+    h_line("dialogthemewire.theme_esc_closed_type", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x1b;type|hi;reply|\\x0d")));
+}
+fn h_dialogthemewire_6b() {
+    h_line("dialogthemewire.theme_reopen_initial_sel", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x1b;reply|\\x10;reply|\\x0e;reply|\\x1b[A")));
+    h_line("dialogthemewire.theme_confirm_persist_om", th_dialogtheme_script(th_s("recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;reckind|themes;reply|\\x0f;reply|\\x1b[F;reply|\\x0d;reply|\\x0f;reply|\\x1b;reply|\\x0f")));
+    h_line("dialogthemewire.theme_replace_filter_open", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|a;cmds|apple,berry!current;reply|\\x0e;reply|\\x7f;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_switch_kind_filter", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|ayu;cmdkind|commands;reply|\\x0e;cmdkind|themes;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogthemewire.theme_initial_after_confirm_filter", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|rose;reply|\\x0d;reply|\\x10;type|zzzz;reply|\\x1b;reply|\\x10")));
+    h_line("dialogthemewire.theme_clear_after_nomatch", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|zzzz;reply|\\x03;reply|\\x0e;reply|\\x1b[A;reply|\\x1b")));
+    h_line("dialogthemewire.theme_bs_nomatch_to_match", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|ayux;reply|\\x7f;reply|\\x0d;reply|\\x10")));
+    h_line("dialogthemewire.theme_final_switch", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reckind|themes;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x0f;reply|\\x1b[F;reply|\\x1b;reply|\\x10;reply|\\x0f;reply|\\x1b;type|hi")));
+}
+fn h_dialogthemewire_7a() {
+    h_line("dialogthemewire.theme_leader_consume", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x18;reply|\\x10;reply|\\x1b[H;reply|\\x0e")));
+    h_line("dialogthemewire.theme_leader_open_consume", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x18;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogthemewire.theme_paste_literal", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;reply|\\x1b[200~;type|ayu;reply|\\x1b[201~;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogthemewire.theme_closed_typing", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;type|hi;reply|\\x7f;reply|\\x03;type|X;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_closed_space", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x20;type|hi;reply|\\x7f;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogthemewire.theme_empty_table", th_dialogtheme_script(th_s("cmdkind|themes;reply|\\x10;type|X;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogthemewire.theme_empty_table_om", th_dialogtheme_script(th_s("reckind|themes;reply|\\x0f;type|X;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogthemewire.theme_bs8_filter", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|ayx;reply|\\x08;type|u;reply|\\x0d")));
+}
+fn h_dialogthemewire_7b() {
+    h_line("dialogthemewire.theme_page_filter", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|a;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[H;reply|\\x1b[F")));
+    h_line("dialogthemewire.theme_unicode_filter", th_dialogtheme_script(th_s("cmds|Éclair,eclair,Apple,apple2,Ära,ara,Zoo;cmdkind|themes;cmdthr|0;reply|\\x10;type|é;reply|\\x0e;reply|\\x7f;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogthemewire.theme_final_mixed", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reckind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x1b;reply|\\x0f;reply|\\x1b[H;reply|\\x0d;type|hi;reply|\\x16;type|X")));
+    h_line("dialogthemewire.theme_final_filter_mixed", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|a;reply|\\x0e;reply|\\x0e;reply|\\x7f;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b;type|X")));
+    h_line("dialogthemewire.theme_final_confirm_mixed", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|dark;reply|\\x0d;reply|\\x10;reply|\\x0e;reply|\\x1b;reply|\\x10;type|hi")));
+    h_line("dialogthemewire.theme_final_nomatch_mixed", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|zzzz;reply|\\x0e;reply|\\x03;reply|\\x1b[F;reply|\\x0d;reply|\\x10")));
+    h_line("dialogthemewire.theme_final_locale_mixed", th_dialogtheme_script(th_s("cmds|Éclair,eclair,Apple,apple2,Ära,ara,Zoo;cmdkind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x1b[A;reply|\\x1b[H;type|ara;reply|\\x0e;reply|\\x0d;reply|\\x10")));
+    h_line("dialogthemewire.theme_final_om_mixed", th_dialogtheme_script(th_s("recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;reckind|themes;reply|\\x0f;reply|\\x1b[6~;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b;reply|\\x0f;reply|\\x0d;reply|\\x0f")));
 }

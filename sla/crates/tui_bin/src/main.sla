@@ -1495,6 +1495,34 @@ fn main() -> i64 {
     // fold/scroll paint and the
     // other dialogs stay unwired,
     // disclosed.
+    // Dialogthemewire
+    // (TUI125):
+    // hw.dialogtheme = 1
+    // below -- lib Themes dialog
+    // locale-base order, initial
+    // selection, move/filter live
+    // preview, esc/clear-filter
+    // restore initial, enter
+    // confirms. Other kinds,
+    // skip/nofilter and closed
+    // routes keep prior routes.
+    // The bin cmds/recents tables
+    // stay empty until their faces
+    // wire and neither dialog
+    // opens: closed typing/
+    // backspace/ctrl+c keep prior
+    // routes, ctrl+p/ctrl+o stay
+    // the empty no-ops. Leader
+    // pending is leader-consume,
+    // paste bytes stay plain
+    // literal, line mode never
+    // paints. Real themes source/
+    // resolve/apply paint,
+    // persistence, settings
+    // return, mode toggle,
+    // fold/scroll paint and the
+    // other dialogs stay unwired,
+    // disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -1549,6 +1577,7 @@ fn main() -> i64 {
     hw.dialogmodelorder = 1;
     hw.dialogpalette = 1;
     hw.dialogplugin = 1;
+    hw.dialogtheme = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
