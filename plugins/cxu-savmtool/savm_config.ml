@@ -106,6 +106,31 @@ let resolve_write_path path =
    same discipline as Cxu_common.write_file *)
 let write_atomic ~perm path text =
   let path = resolve_write_path path in
+  (* refuse to defeat a read-only file by rename-over: the
+     caller must chmod first if overwriting is intended *)
+  (match try Some (Unix.stat path) with _ -> None with
+   | Some stat when stat.Unix.st_kind = Unix.S_DIR ->
+       raise (Sys_error (path ^ " is a directory"))
+   | Some stat
+     when stat.Unix.st_kind = Unix.S_REG
+          && stat.Unix.st_perm land 0o222 = 0 ->
+       raise
+         (Sys_error
+            (path ^ " is read-only (no write permission bits); \
+                     chmod it writable before overwriting"))
+   | _ -> ());
+  (* a parent component that is a regular file can never
+     become a directory: say so instead of leaking the temp
+     path of a doomed open *)
+  let rec check_parent dir =
+    if dir <> "" && dir <> "/" && dir <> "." then
+      match try Some (Unix.stat dir) with _ -> None with
+      | Some stat when stat.Unix.st_kind <> Unix.S_DIR ->
+          raise (Sys_error (dir ^ " is not a directory"))
+      | Some _ -> ()
+      | None -> check_parent (Filename.dirname dir)
+  in
+  check_parent (Filename.dirname path);
   mkdir_p (Filename.dirname path);
   let tmp, oc =
     Filename.open_temp_file ~mode:[ Open_wronly ]

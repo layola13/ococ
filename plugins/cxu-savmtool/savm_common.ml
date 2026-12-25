@@ -154,6 +154,87 @@ let trash_file cfg ~workspace abs =
      Sys.remove abs);
   dest
 
+(* Cross-process write lock for existing regular files:
+   concurrent edit_file calls on the same file used to all
+   report success while silently losing each other's edits
+   (read-modify-write race). POSIX fcntl locks via lockf;
+   the locked fd is handed to the caller so reads go
+   through it -- opening/closing the same file by path
+   inside the critical section would drop the lock. New
+   files have nothing to lose yet and are not locked. *)
+let read_all_fd fd =
+  ignore (Unix.lseek fd 0 Unix.SEEK_SET);
+  let buf = Buffer.create 4096 in
+  let chunk = Bytes.create 8192 in
+  let rec go () =
+    let got = Unix.read fd chunk 0 8192 in
+    if got > 0 then begin
+      Buffer.add_subbytes buf chunk 0 got;
+      go ()
+    end
+  in
+  go ();
+  Buffer.contents buf
+
+let with_write_locks abs_paths f =
+  let paths =
+    abs_paths
+    |> List.filter (fun abs ->
+           try (Unix.stat abs).Unix.st_kind = Unix.S_REG with _ -> false)
+    |> List.sort_uniq String.compare
+  in
+  let fds = ref [] in
+  let close_all () =
+    List.iter (fun (_, fd) -> try Unix.close fd with _ -> ()) !fds
+  in
+  try
+    List.iter
+      (fun abs ->
+        (* Writers replace the file by rename, so while we
+           wait on the lock the path may come to point at a
+           NEW inode: the lock we then acquire is on the
+           stale unlinked inode and reading through it loses
+           the other writer's edit. Verify inode identity
+           after locking and retry on mismatch. *)
+        let rec acquire attempts =
+          if attempts <= 0 then
+            raise
+              (Sys_error (abs ^ ": cannot lock (file keeps changing)"));
+          let fd =
+            try Unix.openfile abs [ Unix.O_RDWR ] 0
+            with Unix.Unix_error (err, _, _) ->
+              raise
+                (Sys_error
+                   (abs ^ ": cannot open for writing ("
+                   ^ Unix.error_message err ^ ")"))
+          in
+          Unix.lockf fd Unix.F_LOCK 0;
+          match try Some (Unix.stat abs) with _ -> None with
+          | None ->
+              (* deleted/renamed away while waiting: no lock,
+                 the caller's read/write reports it *)
+              Unix.close fd;
+              None
+          | Some path_stat ->
+              let fd_stat = Unix.fstat fd in
+              if
+                path_stat.Unix.st_ino = fd_stat.Unix.st_ino
+                && path_stat.Unix.st_dev = fd_stat.Unix.st_dev
+              then Some fd
+              else begin
+                Unix.close fd;
+                acquire (attempts - 1)
+              end
+        in
+        match acquire 100 with
+        | Some fd -> fds := (abs, fd) :: !fds
+        | None -> ())
+      paths;
+    Fun.protect ~finally:close_all (fun () -> f !fds)
+  with exn ->
+    close_all ();
+    raise exn
+
 (* ---------- action input alias sniffing ---------- *)
 
 (* Reference expandSaVmActionInput: no-action write/edit/patch
@@ -1013,7 +1094,8 @@ let write_action cfg ~workspace input =
               | Error e -> Error e
               | Ok backup -> (
                   try
-                    write_preserving_perm abs content;
+                    with_write_locks [ abs ] (fun _ ->
+                        write_preserving_perm abs content);
                     Ok
                       (result_json ~action:"write_file"
                          ([
@@ -1080,6 +1162,11 @@ let edit_action cfg ~workspace input =
       in
       match (old_text, new_text) with
       | None, _ -> Error "sa_vm_run edit_file: missing old_text"
+      | Some "", _ ->
+          Error
+            "sa_vm_run edit_file: old_text is empty; give the \
+             exact text to replace (use write_file to create \
+             or overwrite a whole file)"
       | Some old_text, new_text ->
           (* reference: missing new_text deletes the fragment *)
           let new_text = Option.value new_text ~default:"" in
@@ -1089,7 +1176,12 @@ let edit_action cfg ~workspace input =
           | Ok () -> (
               let abs = absolutize ~workspace path in
               try
-                let raw_text = read_whole abs in
+                with_write_locks [ abs ] (fun fds ->
+                let raw_text =
+                  match fds with
+                  | [ (_, fd) ] -> read_all_fd fd
+                  | _ -> read_whole abs
+                in
                 (* CRLF tolerance: match on LF-normalized text,
                    restore the file's line ending on write *)
                 let crlf = contains raw_text "\r\n" in
@@ -1181,7 +1273,7 @@ let edit_action cfg ~workspace input =
                            @
                            match backup with
                            | Some dest -> [ ("backup", Json.String dest) ]
-                           | None -> []))
+                           | None -> [])))
               with
               | Sys_error message -> Error ("sa_vm_run: " ^ message)
               | exn -> Error ("sa_vm_run edit_file: " ^ Printexc.to_string exn))))
@@ -1201,7 +1293,20 @@ type file_patch = {
   hunks : hunk list;
   add_content : string list option;
   delete : bool;
+  copy : bool; (* copy from/to: keep the source *)
+  new_mode : int option; (* git mode change / new file mode *)
 }
+
+let empty_file_patch =
+  {
+    old_path = None;
+    new_path = None;
+    hunks = [];
+    add_content = None;
+    delete = false;
+    copy = false;
+    new_mode = None;
+  }
 
 let strip_diff_prefix path =
   let path = String.trim path in
@@ -1214,6 +1319,12 @@ let strip_diff_prefix path =
     String.sub path 2 (String.length path - 2)
   else path
 
+(* Strict unified-diff parse. Returns (files, error): a
+   corrupt hunk (bad header, truncated counts, stray lines
+   after a completed hunk, invalid line prefix) or a binary
+   diff is an explicit error for the WHOLE patch, never a
+   silently partial apply. Git rename/copy/mode sections
+   are understood, including pure renames with no hunks. *)
 let parse_unified patch =
   let lines = split_lines patch in
   let files = ref [] in
@@ -1223,6 +1334,12 @@ let parse_unified patch =
   let hunk_old_count = ref (-1) in
   let remaining_old = ref 0 in
   let remaining_new = ref 0 in
+  let saw_hunk_header = ref false in
+  let pending_diff = ref None in
+  let parse_error = ref None in
+  let set_error message =
+    if !parse_error = None then parse_error := Some message
+  in
   let flush_hunk () =
     match !current with
     | Some file when !hunk_lines <> [] ->
@@ -1232,7 +1349,13 @@ let parse_unified patch =
               file with
               hunks =
                 file.hunks
-                @ [ { old_start = !hunk_start; old_count = !hunk_old_count; lines = List.rev !hunk_lines } ];
+                @ [
+                    {
+                      old_start = !hunk_start;
+                      old_count = !hunk_old_count;
+                      lines = List.rev !hunk_lines;
+                    };
+                  ];
             };
         hunk_lines := []
     | _ -> hunk_lines := []
@@ -1244,6 +1367,26 @@ let parse_unified patch =
         files := file :: !files;
         current := None
     | None -> ()
+  in
+  let ensure_current () =
+    match !current with
+    | Some file -> file
+    | None ->
+        let file =
+          match !pending_diff with
+          | Some (old_path, new_path) ->
+              {
+                empty_file_patch with
+                old_path = Some old_path;
+                new_path = Some new_path;
+              }
+          | None -> empty_file_patch
+        in
+        current := Some file;
+        file
+  in
+  let parse_mode text =
+    try Some (int_of_string ("0o" ^ String.trim text)) with _ -> None
   in
   List.iter
     (fun line ->
@@ -1258,25 +1401,156 @@ let parse_unified patch =
          | ' ' -> decr remaining_old; decr remaining_new
          | '-' -> decr remaining_old
          | '+' -> decr remaining_new
-         | _ -> ());
+         | '\\' -> () (* \ No newline at end of file *)
+         | _ ->
+             set_error
+               ("sa_vm_run apply_patch: corrupt hunk line \
+                 (expected ' ', '+' or '-'): " ^ line));
         if kind = ' ' || kind = '+' || kind = '-' then
           hunk_lines := (kind, text) :: !hunk_lines
       end
-      else if starts_with "--- " line then begin
+      else if starts_with "diff --git " line then begin
         flush_file ();
-        let path = strip_diff_prefix (String.sub line 4 (String.length line - 4)) in
+        saw_hunk_header := false;
+        let rest = String.sub line 11 (String.length line - 11) in
+        pending_diff :=
+          (match
+             let rec find_b i =
+               if i + 3 <= String.length rest
+                  && String.sub rest i 3 = " b/"
+               then Some i
+               else if i < String.length rest then find_b (i + 1)
+               else None
+             in
+             find_b 0
+           with
+           | Some i ->
+               Some
+                 ( strip_diff_prefix (String.sub rest 0 i),
+                   strip_diff_prefix
+                     (String.sub rest (i + 1)
+                        (String.length rest - i - 1)) )
+           | None -> None)
+      end
+      else if
+        starts_with "Binary files " line
+        || starts_with "GIT binary patch" line
+      then
+        set_error
+          "sa_vm_run apply_patch: binary diffs are not \
+           supported (no file was changed); use write_file \
+           for binary content"
+      else if starts_with "rename from " line then begin
+        let file = ensure_current () in
         current :=
           Some
             {
-              old_path = (if path = "/dev/null" then None else Some path);
-              new_path = None;
-              hunks = [];
-              add_content = None;
-              delete = false;
+              file with
+              old_path =
+                Some
+                  (String.trim
+                     (String.sub line 12 (String.length line - 12)));
             }
       end
+      else if starts_with "rename to " line then begin
+        let file = ensure_current () in
+        current :=
+          Some
+            {
+              file with
+              new_path =
+                Some
+                  (String.trim
+                     (String.sub line 10 (String.length line - 10)));
+            }
+      end
+      else if starts_with "copy from " line then begin
+        let file = ensure_current () in
+        current :=
+          Some
+            {
+              file with
+              copy = true;
+              old_path =
+                Some
+                  (String.trim
+                     (String.sub line 10 (String.length line - 10)));
+            }
+      end
+      else if starts_with "copy to " line then begin
+        let file = ensure_current () in
+        current :=
+          Some
+            {
+              file with
+              copy = true;
+              new_path =
+                Some
+                  (String.trim
+                     (String.sub line 8 (String.length line - 8)));
+            }
+      end
+      else if starts_with "old mode " line then begin
+        ignore (ensure_current ())
+      end
+      else if starts_with "new mode " line then begin
+        let file = ensure_current () in
+        current :=
+          Some
+            {
+              file with
+              new_mode =
+                parse_mode (String.sub line 9 (String.length line - 9));
+            }
+      end
+      else if starts_with "new file mode " line then begin
+        let file = ensure_current () in
+        current :=
+          Some
+            {
+              file with
+              new_mode =
+                parse_mode (String.sub line 14 (String.length line - 14));
+            }
+      end
+      else if starts_with "--- " line then begin
+        let path =
+          strip_diff_prefix (String.sub line 4 (String.length line - 4))
+        in
+        (match !current with
+         | Some file
+           when file.hunks = [] && !hunk_lines = []
+                && (file.old_path = Some path
+                    || file.old_path = None
+                    (* new file mode section: pending paths
+                       came from diff --git, --- is /dev/null *)
+                    || path = "/dev/null") ->
+             (* rename/copy/mode section header for the same
+                file: merge instead of splitting *)
+             current :=
+               Some
+                 {
+                   file with
+                   old_path =
+                     (if path = "/dev/null" then None else Some path);
+                 }
+         | _ ->
+             flush_file ();
+             saw_hunk_header := false;
+             hunk_start := 0;
+             hunk_old_count := -1;
+             current :=
+               Some
+                 {
+                   empty_file_patch with
+                   old_path =
+                     (if path = "/dev/null" then None else Some path);
+                 })
+      end
       else if starts_with "+++ " line then begin
-        let path = strip_diff_prefix (String.sub line 4 (String.length line - 4)) in
+        let path =
+          strip_diff_prefix (String.sub line 4 (String.length line - 4))
+        in
         match !current with
         | Some file ->
             current :=
@@ -1287,74 +1561,69 @@ let parse_unified patch =
                     (if path = "/dev/null" then None else Some path);
                   delete = path = "/dev/null";
                 }
-        | None -> ()
+        | None ->
+            set_error
+              ("sa_vm_run apply_patch: '+++ ' header without a \
+                preceding '--- ' header: " ^ line)
       end
-      else if starts_with "@@ " line || starts_with "@@-" line then begin
+      else if starts_with "@@" line then begin
         flush_hunk ();
-        (* @@ -a,b +c,d @@ *)
-        let start =
+        (* @@ -a[,b] +c[,d] @@ -- anything else is corrupt *)
+        let header =
           try
-            let dash = String.index line '-' in
-            let rest =
-              String.sub line (dash + 1) (String.length line - dash - 1)
+            let re =
+              Str.regexp
+                "^@@ -\\([0-9]+\\)\\(,\\([0-9]+\\)\\)? \
+                 \\+\\([0-9]+\\)\\(,\\([0-9]+\\)\\)? @@"
             in
-            let digits =
-              let buf = Buffer.create 8 in
-              let rec take i =
-                if i < String.length rest
-                   && rest.[i] >= '0' && rest.[i] <= '9'
-                then begin
-                  Buffer.add_char buf rest.[i];
-                  take (i + 1)
-                end
+            if Str.string_match re line 0 then
+              let group i default =
+                try int_of_string (Str.matched_group i line)
+                with _ -> default
               in
-              take 0;
-              Buffer.contents buf
-            in
-            int_of_string digits
-          with _ -> 1
+              Some (group 1 1, group 3 1, group 6 1)
+            else None
+          with _ -> None
         in
-        hunk_start := start;
-        let count_after marker =
-          try
-            let i = String.index line marker in
-            let rest =
-              String.sub line (i + 1) (String.length line - i - 1)
-            in
-            match String.index_opt rest ',' with
-            | None -> 1
-            | Some comma ->
-                let digits = Buffer.create 8 in
-                let rec take j =
-                  if
-                    j < String.length rest
-                    && rest.[j] >= '0' && rest.[j] <= '9'
-                  then begin
-                    Buffer.add_char digits rest.[j];
-                    take (j + 1)
-                  end
-                in
-                take (comma + 1);
-                int_of_string (Buffer.contents digits)
-          with _ -> 1
-        in
-        hunk_old_count := count_after '-';
-        remaining_old := !hunk_old_count;
-        remaining_new := count_after '+'
+        match header with
+        | None ->
+            set_error
+              ("sa_vm_run apply_patch: corrupt hunk header: " ^ line)
+        | Some (start, old_count, new_count) ->
+            saw_hunk_header := true;
+            hunk_start := start;
+            hunk_old_count := old_count;
+            remaining_old := old_count;
+            remaining_new := new_count
       end
-      else if !current <> None && line = "" then
-        hunk_lines := (' ', "") :: !hunk_lines
+      else if line = "" then
+        (* blank separator between sections; a blank context
+           line inside a counted hunk is handled above *)
+        ()
       else if !current <> None && String.length line > 0 then
         match line.[0] with
         | ' ' | '+' | '-' ->
-            hunk_lines :=
-              (line.[0], String.sub line 1 (String.length line - 1))
-              :: !hunk_lines
+            if !saw_hunk_header then
+              set_error
+                ("sa_vm_run apply_patch: patch line outside a \
+                  hunk (hunk counts already satisfied): " ^ line)
+            else
+              (* headerless section: ---/+++ then +/- lines *)
+              hunk_lines :=
+                (line.[0], String.sub line 1 (String.length line - 1))
+                :: !hunk_lines
         | '\\' -> () (* \ No newline at end of file *)
         | _ -> ())
     lines;
+  if !remaining_old > 0 || !remaining_new > 0 then
+    set_error
+      (Printf.sprintf
+         "sa_vm_run apply_patch: truncated hunk (header \
+          counts not satisfied: %d old / %d new line(s) \
+          missing)"
+         !remaining_old !remaining_new);
   flush_file ();
-  List.rev !files
+  (List.rev !files, !parse_error)
 
 let parse_begin_patch patch =
   let lines = split_lines patch in
@@ -1393,6 +1662,7 @@ let parse_begin_patch patch =
         current :=
           Some
             {
+              empty_file_patch with
               old_path = None;
               new_path = Some path;
               hunks = [];
@@ -1408,6 +1678,7 @@ let parse_begin_patch patch =
         current :=
           Some
             {
+              empty_file_patch with
               old_path = Some path;
               new_path = Some path;
               hunks = [];
@@ -1423,6 +1694,7 @@ let parse_begin_patch patch =
         current :=
           Some
             {
+              empty_file_patch with
               old_path = Some path;
               new_path = None;
               hunks = [];
@@ -1617,10 +1889,14 @@ let patch_action cfg ~workspace input =
       match begin_patch_error with
       | Some e -> Error e
       | None ->
-      let files =
-        if contains patch "*** Begin Patch" then parse_begin_patch patch
+      let files, parse_error =
+        if contains patch "*** Begin Patch" then
+          (parse_begin_patch patch, None)
         else parse_unified patch
       in
+      match parse_error with
+      | Some e -> Error e
+      | None ->
       let empty_section =
         List.find_opt
           (fun file ->
@@ -1628,14 +1904,15 @@ let patch_action cfg ~workspace input =
              | Some [] -> true
              | _ -> false)
             || (file.add_content = None && not file.delete
-                && file.hunks = []
+                && file.hunks = [] && file.new_mode = None
                 && file.old_path = file.new_path))
           files
       in
       match empty_section with
       | Some _ ->
           Error
-            "sa_vm_run apply_patch: empty Add/Update section (no              content lines)"
+            "sa_vm_run apply_patch: empty Add/Update section (no \
+             content lines)"
       | None ->
       if files = [] then
         Error "sa_vm_run apply_patch: no file patches found in input"
@@ -1661,118 +1938,278 @@ let patch_action cfg ~workspace input =
         with
         | Error e -> Error e
         | Ok () -> (
-            (* plan every file first (read + apply hunks in
-               memory); only write once all files validate,
-               so a bad hunk in file 3 does not leave files
-               1-2 already patched *)
-            let plans = ref [] in
-            let failure = ref None in
-            List.iter
-              (fun file ->
-                if !failure = None then
-                  try
-                    match (file.add_content, file.delete, file.new_path) with
-                    | Some content, _, Some path ->
-                        let abs = absolutize ~workspace path in
+            (* Lock every existing target, then plan every file
+               in memory (sections for the same file chain on
+               the planned content, not the stale disk copy);
+               only write once all files validate. A write
+               failure mid-apply rolls every touched file back
+               to its snapshot. *)
+            let lock_paths =
+              List.concat_map
+                (fun file ->
+                  List.filter_map
+                    (fun path ->
+                      Option.map (absolutize ~workspace) path)
+                    [ file.old_path; file.new_path ])
+                files
+            in
+            try
+              with_write_locks lock_paths (fun fds ->
+                  let read_disk abs =
+                    match List.assoc_opt abs fds with
+                    | Some fd -> read_all_fd fd
+                    | None -> read_whole abs
+                  in
+                  (* planned state per abs path: Some content =
+                     will exist with it, None = will be gone *)
+                  let planned = ref [] in
+                  let planned_state abs =
+                    List.assoc_opt abs !planned
+                  in
+                  let exists_planned abs =
+                    match planned_state abs with
+                    | Some (Some _) -> true
+                    | Some None -> false
+                    | None -> Sys.file_exists abs
+                  in
+                  let content_planned abs =
+                    match planned_state abs with
+                    | Some (Some text) -> Some text
+                    | Some None -> None
+                    | None ->
                         if Sys.file_exists abs then
-                          failure :=
-                            Some
-                              ("sa_vm_run apply_patch: Add File target \
-                                already exists: " ^ path)
-                        else
-                          plans :=
-                            (path, abs, Some (String.concat "\n" content ^ "\n"), None)
-                            :: !plans
-                    | _, true, _ -> (
-                        match file.old_path with
-                        | None ->
-                            failure :=
-                              Some "apply_patch: delete without path"
-                        | Some path ->
-                            let abs = absolutize ~workspace path in
-                            if not (Sys.file_exists abs) then
+                          Some (read_disk abs)
+                        else None
+                  in
+                  (* (path, abs, content, remove_old, mode);
+                     content None = delete abs *)
+                  let plans = ref [] in
+                  let failure = ref None in
+                  let add_plan path abs content remove_old mode =
+                    plans :=
+                      (path, abs, content, remove_old, mode) :: !plans;
+                    planned := (abs, content) :: !planned;
+                    Option.iter
+                      (fun old -> planned := (old, None) :: !planned)
+                      remove_old
+                  in
+                  List.iter
+                    (fun file ->
+                      if !failure = None then
+                        try
+                          match
+                            (file.add_content, file.delete, file.new_path)
+                          with
+                          | Some content, _, Some path ->
+                              let abs = absolutize ~workspace path in
+                              if exists_planned abs then
+                                failure :=
+                                  Some
+                                    ("sa_vm_run apply_patch: Add File \
+                                      target already exists: " ^ path)
+                              else
+                                add_plan path abs
+                                  (Some
+                                     (String.concat "\n" content ^ "\n"))
+                                  None file.new_mode
+                          | _, true, _ -> (
+                              match file.old_path with
+                              | None ->
+                                  failure :=
+                                    Some "apply_patch: delete without path"
+                              | Some path ->
+                                  let abs = absolutize ~workspace path in
+                                  if not (exists_planned abs) then
+                                    failure :=
+                                      Some
+                                        ("sa_vm_run apply_patch: Delete \
+                                          File target does not exist: "
+                                        ^ path)
+                                  else if
+                                    file.hunks <> []
+                                    &&
+                                    match content_planned abs with
+                                    | Some text -> (
+                                        match
+                                          apply_hunks path text file.hunks
+                                        with
+                                        | Ok ("" | "\n") -> false
+                                        | _ -> true)
+                                    | None -> true
+                                  then
+                                    failure :=
+                                      Some
+                                        ("sa_vm_run apply_patch: Delete \
+                                          File hunks do not match the \
+                                          current content of " ^ path
+                                        ^ "; not deleting")
+                                  else
+                                    add_plan path abs None None None)
+                          | _, _, Some new_path -> (
+                              let old_path =
+                                Option.value file.old_path
+                                  ~default:new_path
+                              in
+                              let abs_old =
+                                absolutize ~workspace old_path
+                              in
+                              let abs_new =
+                                absolutize ~workspace new_path
+                              in
+                              let renaming =
+                                abs_old <> abs_new && not file.copy
+                              in
+                              if
+                                (abs_old <> abs_new
+                                 || file.old_path = None)
+                                && exists_planned abs_new
+                              then
+                                failure :=
+                                  Some
+                                    ("sa_vm_run apply_patch: rename/copy \
+                                      or new-file target already exists: "
+                                    ^ new_path)
+                              else
+                                let original =
+                                  match content_planned abs_old with
+                                  | Some text -> text
+                                  | None ->
+                                      if file.old_path = None then ""
+                                      else
+                                        raise
+                                          (Sys_error
+                                             ("apply_patch: " ^ old_path
+                                            ^ " does not exist"))
+                                in
+                                match
+                                  (if file.hunks = [] then Ok original
+                                   else apply_hunks old_path original file.hunks)
+                                with
+                                | Error e -> failure := Some e
+                                | Ok updated ->
+                                    add_plan new_path abs_new
+                                      (Some updated)
+                                      (if renaming then Some abs_old
+                                       else None)
+                                      file.new_mode)
+                          | _ ->
                               failure :=
                                 Some
-                                  ("sa_vm_run apply_patch: Delete File \
-                                    target does not exist: " ^ path)
-                            else
-                              plans := (path, abs, None, None) :: !plans)
-                    | _, _, Some new_path -> (
-                        let old_path =
-                          Option.value file.old_path ~default:new_path
-                        in
-                        let abs_old = absolutize ~workspace old_path in
-                        let abs_new = absolutize ~workspace new_path in
-                        let original =
-                          if Sys.file_exists abs_old then
-                            read_whole abs_old
-                          else if file.old_path = None then ""
-                          else
-                            raise
-                              (Sys_error
-                                 ("apply_patch: " ^ old_path
-                                ^ " does not exist"))
-                        in
-                        match apply_hunks old_path original file.hunks with
-                        | Error e -> failure := Some e
-                        | Ok updated ->
-                            plans :=
-                              ( new_path,
-                                abs_new,
-                                Some updated,
-                                if abs_old <> abs_new then Some abs_old
-                                else None )
-                              :: !plans)
-                    | _ ->
-                        failure :=
-                          Some
-                            "sa_vm_run apply_patch: file patch without \
-                             target"
-                  with exn ->
-                    failure :=
-                      Some
-                        ("sa_vm_run apply_patch: "
-                        ^ Printexc.to_string exn))
-              files;
-            (match !failure with
-             | Some e -> Error e
-             | None ->
-                 let applied = ref [] in
-                 (try
-                    List.iter
-                      (fun (path, abs, content, remove_old) ->
-                        (match content with
-                         | Some text -> write_preserving_perm abs text
-                         | None ->
-                             if Sys.file_exists abs then Sys.remove abs);
-                        Option.iter
-                          (fun old ->
-                            if Sys.file_exists old then Sys.remove old)
-                          remove_old;
-                        applied := path :: !applied)
-                      (List.rev !plans);
-                    Ok
-                      (result_json ~action:"apply_patch"
-                         [
-                           ( "output",
-                             Json.String
-                               ("patched: "
-                               ^ String.concat ", " (List.rev !applied)) );
-                           ( "files",
-                             Json.Array
-                               (List.map
-                                  (fun path -> Json.String path)
-                                  (List.rev !applied)) );
-                           ("backups", Json.Array []);
-                         ])
-                  with exn ->
-                    Error
-                      (Printf.sprintf
-                         "sa_vm_run apply_patch: write failed after %d \
-                          file(s) applied (%s): %s"
-                         (List.length !applied)
-                         (String.concat ", " (List.rev !applied))
-                         (Printexc.to_string exn))))))
+                                  "sa_vm_run apply_patch: file patch \
+                                   without target"
+                        with exn ->
+                          failure :=
+                            Some
+                              ("sa_vm_run apply_patch: "
+                              ^ Printexc.to_string exn))
+                    files;
+                  match !failure with
+                  | Some e -> Error e
+                  | None ->
+                      let ordered = List.rev !plans in
+                      (* snapshot every touched path for rollback;
+                         locked files are read through their fd *)
+                      let touched =
+                        List.concat_map
+                          (fun (_, abs, _, remove_old, _) ->
+                            abs :: Option.to_list remove_old)
+                          ordered
+                        |> List.sort_uniq String.compare
+                      in
+                      let snapshots =
+                        List.map
+                          (fun abs ->
+                            let perm =
+                              try
+                                (Unix.stat abs).Unix.st_perm land 0o777
+                              with _ -> 0o644
+                            in
+                            let content =
+                              if Sys.file_exists abs then
+                                try Some (read_disk abs) with _ -> None
+                              else None
+                            in
+                            (abs, content, perm))
+                          touched
+                      in
+                      let applied = ref [] in
+                      (try
+                         List.iter
+                           (fun (path, abs, content, remove_old, mode) ->
+                             (match content with
+                              | Some text ->
+                                  write_preserving_perm abs text;
+                                  Option.iter
+                                    (fun mode ->
+                                      Unix.chmod abs (mode land 0o777))
+                                    mode
+                              | None ->
+                                  if Sys.file_exists abs then
+                                    Sys.remove abs);
+                             Option.iter
+                               (fun old ->
+                                 if Sys.file_exists old then
+                                   Sys.remove old)
+                               remove_old;
+                             applied := path :: !applied)
+                           ordered;
+                         Ok
+                           (result_json ~action:"apply_patch"
+                              [
+                                ( "output",
+                                  Json.String
+                                    ("patched: "
+                                    ^ String.concat ", "
+                                        (List.rev !applied)) );
+                                ( "files",
+                                  Json.Array
+                                    (List.map
+                                       (fun path -> Json.String path)
+                                       (List.rev !applied)) );
+                                ("backups", Json.Array []);
+                              ])
+                       with exn ->
+                         (* roll back to snapshots, best effort,
+                            and say exactly what happened *)
+                         let rollback_errors = ref [] in
+                         List.iter
+                           (fun (abs, content, perm) ->
+                             try
+                               match content with
+                               | Some text ->
+                                   let current =
+                                     if Sys.file_exists abs then
+                                       try Some (read_whole abs)
+                                       with _ -> None
+                                     else None
+                                   in
+                                   if current <> Some text then begin
+                                     (try Unix.chmod abs 0o600
+                                      with _ -> ());
+                                     write_atomic ~perm abs text
+                                   end
+                               | None ->
+                                   if Sys.file_exists abs then
+                                     Sys.remove abs
+                             with rex ->
+                               rollback_errors :=
+                                 (abs ^ ": " ^ Printexc.to_string rex)
+                                 :: !rollback_errors)
+                           snapshots;
+                         Error
+                           (Printf.sprintf
+                              "sa_vm_run apply_patch: write failed \
+                               after %d file(s) applied (%s): %s; %s"
+                              (List.length !applied)
+                              (String.concat ", " (List.rev !applied))
+                              (Printexc.to_string exn)
+                              (if !rollback_errors = [] then
+                                 "all files rolled back"
+                               else
+                                 "rollback incomplete: "
+                                 ^ String.concat "; "
+                                     (List.rev !rollback_errors)))))
+            with Sys_error message -> Error ("sa_vm_run: " ^ message)))
 
 let copy_move_action cfg ~workspace input action =
   let from = first_string [ "from"; "source"; "path" ] input in
@@ -1970,7 +2407,51 @@ let ensure_dir_action cfg ~workspace input =
 
 (* ---------- process / http / git actions (functional) ---------- *)
 
-(* argv spawn with timeout + captured output; no shell *)
+(* all descendants of [pid] via /proc (Linux); collected
+   BEFORE killing so reparenting cannot hide grandchildren *)
+let descendants_of pid =
+  let ppid_of name =
+    try
+      let text = read_whole ("/proc/" ^ name ^ "/stat") in
+      (* pid (comm) state ppid ...; comm may contain
+         spaces/parens, so parse after the last ')' *)
+      let close = String.rindex text ')' in
+      let rest =
+        String.sub text (close + 2) (String.length text - close - 2)
+      in
+      match String.split_on_char ' ' rest with
+      | _state :: ppid :: _ -> Some (int_of_string name, int_of_string ppid)
+      | _ -> None
+    with _ -> None
+  in
+  let pairs =
+    try
+      Sys.readdir "/proc" |> Array.to_list
+      |> List.filter_map (fun name ->
+             if
+               String.length name > 0
+               && name.[0] >= '0' && name.[0] <= '9'
+             then ppid_of name
+             else None)
+    with _ -> []
+  in
+  let rec collect frontier acc =
+    let children =
+      List.filter_map
+        (fun (child, parent) ->
+          if List.mem parent frontier && not (List.mem child acc) then
+            Some child
+          else None)
+        pairs
+    in
+    if children = [] then acc else collect children (children @ acc)
+  in
+  collect [ pid ] []
+
+(* argv spawn with timeout + captured output; no shell.
+   Returns (exit_code, stdout, stderr, timed_out, signal,
+   stdout_capped, stderr_capped): the 1MiB capture cap is
+   reported, never silent. *)
 let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
   match argv with
   | [] -> Error "sa_vm_run: empty argv"
@@ -2016,6 +2497,38 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
                   Unix.create_process prog (Array.of_list argv) in_fd
                     out_fd err_fd
               | Some pairs ->
+                  (* an env PATH override must govern the exe
+                     lookup too: create_process_env searches
+                     the PARENT PATH, so resolve manually and
+                     fail explicitly when not found there *)
+                  let prog =
+                    match List.assoc_opt "PATH" pairs with
+                    | Some path when not (contains prog "/") -> (
+                        let found =
+                          String.split_on_char ':' path
+                          |> List.find_map (fun dir ->
+                                 let dir = if dir = "" then "." else dir in
+                                 let candidate =
+                                   Filename.concat dir prog
+                                 in
+                                 try
+                                   Unix.access candidate [ Unix.X_OK ];
+                                   if
+                                     (Unix.stat candidate).Unix.st_kind
+                                     = Unix.S_REG
+                                   then Some candidate
+                                   else None
+                                 with _ -> None)
+                        in
+                        match found with
+                        | Some candidate -> candidate
+                        | None ->
+                            raise
+                              (Sys_error
+                                 ("cannot spawn " ^ prog
+                                ^ ": not found in env PATH=" ^ path)))
+                    | _ -> prog
+                  in
                   let base =
                     Unix.environment () |> Array.to_list
                     |> List.filter (fun entry ->
@@ -2045,6 +2558,13 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
           match Unix.waitpid [ Unix.WNOHANG ] pid with
           | 0, _ ->
               if Unix.gettimeofday () > deadline then begin
+                (* kill the whole tree: killing only the
+                   direct child orphans grandchildren *)
+                let tree = descendants_of pid in
+                List.iter
+                  (fun child ->
+                    try Unix.kill child Sys.sigkill with _ -> ())
+                  tree;
                 (try Unix.kill pid Sys.sigkill with _ -> ());
                 let _, status = Unix.waitpid [] pid in
                 (status, true)
@@ -2056,11 +2576,35 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
           | _, status -> (status, timed_out)
         in
         let status, timed_out = wait false in
-        let exit_code =
+        (* WSIGNALED carries OCaml's negative pseudo signal
+           numbers; map to OS numbers so exit_code follows
+           the shell 128+signal convention (SEGV = 139) *)
+        let os_signal signal =
+          let table =
+            [
+              (Sys.sigabrt, 6); (Sys.sigalrm, 14); (Sys.sigfpe, 8);
+              (Sys.sighup, 1); (Sys.sigill, 4); (Sys.sigint, 2);
+              (Sys.sigkill, 9); (Sys.sigpipe, 13); (Sys.sigquit, 3);
+              (Sys.sigsegv, 11); (Sys.sigterm, 15); (Sys.sigusr1, 10);
+              (Sys.sigusr2, 12); (Sys.sigchld, 17); (Sys.sigcont, 18);
+              (Sys.sigstop, 19); (Sys.sigtstp, 20); (Sys.sigttin, 21);
+              (Sys.sigttou, 22); (Sys.sigvtalrm, 26); (Sys.sigprof, 27);
+              (Sys.sigbus, 7); (Sys.sigpoll, 29); (Sys.sigsys, 31);
+              (Sys.sigtrap, 5); (Sys.sigurg, 23); (Sys.sigxcpu, 24);
+              (Sys.sigxfsz, 25);
+            ]
+          in
+          Option.value (List.assoc_opt signal table) ~default:(abs signal)
+        in
+        let exit_code, signal =
           match status with
-          | Unix.WEXITED code -> code
-          | Unix.WSIGNALED signal -> 128 + signal
-          | Unix.WSTOPPED signal -> 128 + signal
+          | Unix.WEXITED code -> (code, None)
+          | Unix.WSIGNALED signal ->
+              let signal = os_signal signal in
+              (128 + signal, Some signal)
+          | Unix.WSTOPPED signal ->
+              let signal = os_signal signal in
+              (128 + signal, Some signal)
         in
         let read_capped path =
           try
@@ -2068,13 +2612,16 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
             Fun.protect
               ~finally:(fun () -> close_in_noerr ic)
               (fun () ->
+                let cap = 1024 * 1024 in
                 let buf = Buffer.create 8192 in
                 let chunk = Bytes.create 8192 in
                 let rec go () =
-                  if Buffer.length buf < 1024 * 1024 then begin
+                  (* read one byte past the cap so truncation
+                     is detected and reported *)
+                  if Buffer.length buf <= cap then begin
                     let got =
                       input ic chunk 0
-                        (min 8192 (1024 * 1024 - Buffer.length buf))
+                        (min 8192 (cap + 1 - Buffer.length buf))
                     in
                     if got > 0 then begin
                       Buffer.add_subbytes buf chunk 0 got;
@@ -2083,13 +2630,23 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
                   end
                 in
                 go ();
-                Buffer.contents buf)
-          with _ -> ""
+                let text = Buffer.contents buf in
+                if String.length text > cap then
+                  (String.sub text 0 cap, true)
+                else (text, false))
+          with _ -> ("", false)
         in
-        let stdout = read_capped out_file in
-        let stderr = read_capped err_file in
+        let stdout, stdout_capped = read_capped out_file in
+        let stderr, stderr_capped = read_capped err_file in
         cleanup ();
-        Ok (exit_code, stdout, stderr, timed_out)
+        Ok
+          ( exit_code,
+            stdout,
+            stderr,
+            timed_out,
+            signal,
+            stdout_capped,
+            stderr_capped )
       with
       | Unix.Unix_error (err, _, _) ->
           cleanup ();
@@ -2222,24 +2779,45 @@ let run_host_action cfg ~workspace input =
     let stdin_text = first_string [ "stdin"; "input" ] input in
     match run_argv ?env ?stdin_text ~cwd ~timeout_ms argv with
     | Error e -> Error e
-    | Ok (exit_code, stdout, stderr, timed_out) ->
-        let stdout, truncated = truncate_output input stdout in
-        let stderr, _ = truncate_output input stderr in
+    | Ok
+        ( exit_code,
+          stdout,
+          stderr,
+          timed_out,
+          signal,
+          stdout_capped,
+          stderr_capped ) ->
+        let stdout, truncated_out = truncate_output input stdout in
+        let stderr, truncated_err = truncate_output input stderr in
+        let truncated =
+          truncated_out || truncated_err || stdout_capped || stderr_capped
+        in
+        let stderr =
+          match (signal, stderr) with
+          | Some signal, "" ->
+              Printf.sprintf "terminated by signal %d" signal
+          | _ -> stderr
+        in
         let result =
           result_json ~action:"run_host"
-             [
-               ("argv", strings_json argv);
-               ("exit_code", Json.Number (string_of_int exit_code));
-               ("timed_out", Json.Bool timed_out);
-               ("truncated", Json.Bool truncated);
-               ("stdout", Json.String stdout);
-               ("stderr", Json.String stderr);
-               ( "output",
-                 Json.String
-                   (stdout
-                   ^ if stderr = "" then ""
-                     else "\n[stderr]\n" ^ stderr) );
-             ]
+             ([
+                ("argv", strings_json argv);
+                ("exit_code", Json.Number (string_of_int exit_code));
+                ("timed_out", Json.Bool timed_out);
+                ("truncated", Json.Bool truncated);
+                ("stdout", Json.String stdout);
+                ("stderr", Json.String stderr);
+                ( "output",
+                  Json.String
+                    (stdout
+                    ^ if stderr = "" then ""
+                      else "\n[stderr]\n" ^ stderr) );
+              ]
+             @
+             match signal with
+             | Some signal ->
+                 [ ("signal", Json.Number (string_of_int signal)) ]
+             | None -> [])
         in
         Ok
           (if timed_out then mark_failed result "timeout" exit_code
@@ -2309,7 +2887,7 @@ let http_fetch_action cfg ~workspace input =
            ~cwd:workspace ~timeout_ms:(timeout_ms + 5000) argv
        with
        | Error e -> Error e
-       | Ok (exit_code, stdout, stderr, timed_out) ->
+       | Ok (exit_code, stdout, stderr, timed_out, _, stdout_capped, _) ->
            if exit_code <> 0 then
              Error
                (Printf.sprintf
@@ -2364,6 +2942,7 @@ let http_fetch_action cfg ~workspace input =
                  last_block 0 0
              in
              let body, truncated = truncate_output input body in
+             let truncated = truncated || stdout_capped in
              let result =
                result_json ~action:"http_fetch"
                  [
@@ -2418,7 +2997,7 @@ let git_action cfg ~workspace input action =
     run_argv ~cwd:workspace ~timeout_ms:cfg.timeout_ms ("git" :: args)
   with
   | Error e -> Error e
-  | Ok (exit_code, stdout, stderr, timed_out) ->
+  | Ok (exit_code, stdout, stderr, timed_out, _, stdout_capped, _) ->
       if exit_code <> 0 then
         Error
           (Printf.sprintf "sa_vm_run %s: git exit %d%s: %s" action
@@ -2428,6 +3007,7 @@ let git_action cfg ~workspace input action =
       else
         let raw = stdout in
         let stdout, truncated = truncate_output input stdout in
+        let truncated = truncated || stdout_capped in
         let structured =
           match action with
           | "git_status" ->
@@ -2555,7 +3135,8 @@ let decl_kind = function
   | "function_declaration" | "function_definition" | "function_item"
   | "generator_function_declaration" ->
       Some "function"
-  | "function_signature_item" -> Some "method"
+  | "function_signature_item" | "method_elem" -> Some "method"
+  | "macro_definition" -> Some "macro"
   | "enum_variant" -> Some "variant"
   | "struct_declaration" | "union_declaration" | "opaque_declaration" ->
       Some "struct"
@@ -2590,20 +3171,28 @@ let decl_kind = function
   | "table" | "table_array_element" -> Some "module"
   | _ -> None
 
+(* in priority order: a method's name node beats a string
+   literal in its body, a plain identifier beats a type *)
 let name_node_types =
   [
     "identifier";
-    "type_identifier";
+    "value_name";
+    "method_name";
+    "constructor_name";
+    "module_name";
+    "module_type_name";
+    "class_name";
+    "type_constructor";
     "field_identifier";
     "property_identifier";
-    "value_name";
-    "type_constructor";
-    "module_name";
-    "class_name";
+    "type_identifier";
     "constant";
-    "string";
+    "plain_scalar";
+    "single_quote_scalar";
+    "double_quote_scalar";
     "bare_key";
     "dotted_key";
+    "string";
   ]
 
 let rec find_name_node (node : Savm_treesitter.node) =
@@ -2614,52 +3203,78 @@ let rec find_name_node (node : Savm_treesitter.node) =
   with
   | Some child -> Some child
   | None -> (
+      (* declarator/binding wrappers first: a C++ template
+         function's return type (type_identifier T) is a
+         direct child and must not win over the declarator
+         carrying the real name *)
       match
-        List.find_opt
+        List.find_map
           (fun (child : Savm_treesitter.node) ->
-            List.mem child.kind name_node_types)
+            if
+              List.mem child.kind
+                [
+                  "let_binding";
+                  "type_binding";
+                  "module_binding";
+                  "class_binding";
+                  "type_spec";
+                  "const_spec";
+                  "var_spec";
+                  "variable_declarator";
+                  "pattern";
+                  "value_pattern";
+                  "exception_constructor";
+                  "constructor_declaration";
+                  "function_declarator";
+                  "pointer_declarator";
+                  "parenthesized_declarator";
+                  "array_declarator";
+                  "init_declarator";
+                  "declaration";
+                  "field_declaration";
+                  "constructor_or_destructor_definition";
+                  "qualified_identifier";
+                  "template_declaration";
+                  "linkage_specification";
+                  "export_statement";
+                  "decorated_definition";
+                  "generic_type";
+                  "scoped_type_identifier";
+                  "flow_node";
+                  "block_node";
+                ]
+            then find_name_node child
+            else None)
           node.children
       with
       | Some child -> Some child
       | None ->
-          (* OCaml let_binding / type_binding wrappers, Go
-             type_spec, TS variable_declarator, etc. *)
           List.find_map
-            (fun (child : Savm_treesitter.node) ->
-              if
-                List.mem child.kind
-                  [
-                    "let_binding";
-                    "type_binding";
-                    "module_binding";
-                    "type_spec";
-                    "variable_declarator";
-                    "pattern";
-                    "value_pattern";
-                    "exception_constructor";
-                    "function_declarator";
-                    "pointer_declarator";
-                    "parenthesized_declarator";
-                    "array_declarator";
-                    "init_declarator";
-                    "declaration";
-                    "field_declaration";
-                    "constructor_or_destructor_definition";
-                    "qualified_identifier";
-                    "template_declaration";
-                    "linkage_specification";
-                    "export_statement";
-                    "decorated_definition";
-                    "class_body";
-                    "declaration_list";
-                  ]
-              then find_name_node child
-              else None)
-            node.children)
+            (fun kind ->
+              List.find_opt
+                (fun (child : Savm_treesitter.node) -> child.kind = kind)
+                node.children)
+            name_node_types)
 
-let rec symbols_of_ast ?(language = "") ?(parent_kind = "") source (node : Savm_treesitter.node) =
+let rec symbols_of_ast ?(language = "") ?(parent_kind = "") source
+    (node : Savm_treesitter.node) =
+  (* a decorator wrapper is transparent for parentage: a
+     decorated method is still a method, and its range
+     starts at the decorator *)
+  let child_parent =
+    if node.kind = "decorated_definition" then parent_kind else node.kind
+  in
   let child_symbols =
-    List.concat_map (symbols_of_ast ~language ~parent_kind:node.kind source) node.children
+    List.concat_map
+      (symbols_of_ast ~language ~parent_kind:child_parent source)
+      node.children
+  in
+  let child_symbols =
+    if node.kind = "decorated_definition" then
+      List.map
+        (fun sym -> { sym with s_start = min sym.s_start node.start_line })
+        child_symbols
+    else child_symbols
   in
   let kind =
     if
@@ -2668,34 +3283,86 @@ let rec symbols_of_ast ?(language = "") ?(parent_kind = "") source (node : Savm_
       && not (List.mem language [ "json"; "toml"; "yaml" ])
     then None
     else if
-      node.kind = "function_definition"
+      (* locals inside a function body are not outline
+         symbols (go var z, js const x, ...) *)
+      List.mem node.kind
+        [
+          "lexical_declaration";
+          "variable_declaration";
+          "var_declaration";
+          "const_declaration";
+          "const_item";
+          "static_item";
+        ]
+      && List.mem parent_kind
+           [
+             "block";
+             "statement_block";
+             "statement_list";
+             "function_body";
+             "compound_statement";
+           ]
+    then None
+    else if
+      node.kind = "constructor_declaration"
+      && List.mem language [ "ocaml"; "ocaml_interface" ]
+    then Some "variant"
+    else if
+      (node.kind = "function_definition" || node.kind = "function_item"
+       || node.kind = "function_declaration")
       && (parent_kind = "class_definition"
           || parent_kind = "block"
           || parent_kind = "declaration_list"
-          || parent_kind = "impl_item" || parent_kind = "trait_item")
-      && List.mem language [ "python"; "rust" ]
+          || parent_kind = "impl_item" || parent_kind = "trait_item"
+          || parent_kind = "struct_declaration"
+          || parent_kind = "container_field"
+          || (parent_kind = "declaration" && language = "zig"))
+      && List.mem language [ "python"; "rust"; "zig" ]
     then Some "method"
     else
-    match decl_kind node.kind with
-    | Some "variable" when node.kind = "lexical_declaration" ->
-        let text = String.trim (Savm_treesitter.text_of source node) in
-        if
-          contains text "=>"
-          || contains text "function"
-        then Some "function"
-        else if starts_with "const " text then Some "constant"
-        else Some "variable"
-    | Some "type" when node.kind = "type_declaration" ->
-        let text = Savm_treesitter.text_of source node in
-        if contains text "struct" then Some "struct"
-        else if contains text "interface" then Some "interface"
-        else Some "type"
-    | other -> other
+      match decl_kind node.kind with
+      | Some "variable" when node.kind = "lexical_declaration" ->
+          let text = String.trim (Savm_treesitter.text_of source node) in
+          if contains text "=>" || contains text "function" then
+            Some "function"
+          else if starts_with "const " text then Some "constant"
+          else Some "variable"
+      | Some "variable" when node.kind = "variable_declaration" ->
+          (* zig: const Greeter = struct {...} is a struct,
+             not a variable *)
+          let text = String.trim (Savm_treesitter.text_of source node) in
+          if contains text "= struct" || contains text "= packed struct"
+          then Some "struct"
+          else if contains text "= enum" then Some "enum"
+          else if contains text "= union" then Some "struct"
+          else if contains text "= error" then Some "enum"
+          else if starts_with "const " text then Some "constant"
+          else Some "variable"
+      | Some "type" when node.kind = "type_declaration" ->
+          let text = Savm_treesitter.text_of source node in
+          if contains text "struct" then Some "struct"
+          else if contains text "interface" then Some "interface"
+          else Some "type"
+      | other -> other
   in
   match kind with
   | None -> child_symbols
   | Some kind -> (
-      match find_name_node node with
+      let name_node =
+        if node.kind = "impl_item" then
+          (* impl<T> Trait<T> for Type<T>: the symbol is the
+             implementing type (field "type"), not the trait *)
+          match
+            List.find_opt
+              (fun (child : Savm_treesitter.node) ->
+                child.field = Some "type")
+              node.children
+          with
+          | Some child -> find_name_node child |> Option.fold ~none:(Some child) ~some:Option.some
+          | None -> find_name_node node
+        else find_name_node node
+      in
+      match name_node with
       | None -> child_symbols
       | Some name_node ->
           let name =
@@ -2703,15 +3370,32 @@ let rec symbols_of_ast ?(language = "") ?(parent_kind = "") source (node : Savm_
             |> String.trim
             |> fun text ->
             (* strip quotes for json/yaml keys *)
-            if
-              String.length text >= 2
-              && text.[0] = '"'
-              && text.[String.length text - 1] = '"'
-            then String.sub text 1 (String.length text - 2)
-            else text
+            let text =
+              if
+                String.length text >= 2
+                && text.[0] = '"'
+                && text.[String.length text - 1] = '"'
+              then String.sub text 1 (String.length text - 2)
+              else text
+            in
+            (* strip generic arguments: SqlRepo<T> -> SqlRepo *)
+            match String.index_opt text '<' with
+            | Some i when node.kind = "impl_item" ->
+                String.sub text 0 i
+            | _ -> text
           in
           if name = "" || contains name "\n" then child_symbols
           else
+            (* typedef struct Point {...} Point; must not
+               nest a duplicate struct Point under type Point *)
+            let child_symbols =
+              if
+                node.kind = "type_definition"
+                || node.kind = "exception_definition"
+              then
+                List.filter (fun sym -> sym.s_name <> name) child_symbols
+              else child_symbols
+            in
             [
               {
                 s_name = name;
@@ -2722,8 +3406,7 @@ let rec symbols_of_ast ?(language = "") ?(parent_kind = "") source (node : Savm_
                 s_name_start_byte = name_node.start_byte;
                 s_name_end_byte = name_node.end_byte;
                 s_signature =
-                  truncate_signature
-                    (Savm_treesitter.text_of source node);
+                  truncate_signature (Savm_treesitter.text_of source node);
                 s_children = child_symbols;
               };
             ])
@@ -2746,6 +3429,8 @@ let rec symbol_json sym =
       ])
 
 let format_outline_tree path total_lines symbols =
+  (* reversed accumulator: appending per symbol is O(n^2)
+     and made a 20k-symbol outline take seconds *)
   let lines =
     ref
       [
@@ -2754,28 +3439,26 @@ let format_outline_tree path total_lines symbols =
       ]
   in
   if symbols = [] then
-    lines :=
-      !lines @ [ "  (no top-level structural declarations found)" ]
+    lines := "  (no top-level structural declarations found)" :: !lines
   else begin
     let rec print prefix list =
+      let total = List.length list in
       List.iteri
         (fun i sym ->
-          let is_last = i = List.length list - 1 in
+          let is_last = i = total - 1 in
           let branch = if is_last then "└── " else "├── " in
           let next_prefix = prefix ^ if is_last then "    " else "│   " in
           lines :=
-            !lines
-            @ [
-                Printf.sprintf "%s%s%s %s [L%d-%d] (%s)" prefix branch
-                  sym.s_kind sym.s_name sym.s_start sym.s_end
-                  sym.s_signature;
-              ];
+            Printf.sprintf "%s%s%s %s [L%d-%d] (%s)" prefix branch
+              sym.s_kind sym.s_name sym.s_start sym.s_end sym.s_signature
+            :: !lines;
           print next_prefix sym.s_children)
         list
     in
     print "" symbols
   end;
-  String.concat "\n" !lines
+  String.concat "\n" (List.rev !lines)
+
 
 (* lexer fallback for languages without a grammar (or when
    the build degraded): declaration-line recognition only,
@@ -2891,8 +3574,35 @@ let file_outline_action _cfg ~workspace input =
       let abs = absolutize ~workspace path in
       try
         let source = read_whole abs in
-        let engine, language, symbols, _ = outline_of_source path source in
+        let engine, language, symbols, ast =
+          outline_of_source path source
+        in
+        (* syntax errors must be visible: tree-sitter ERROR
+           nodes mean the outline may be partial/invented *)
+        let parse_errors =
+          match ast with
+          | None -> 0
+          | Some root ->
+              let rec count (node : Savm_treesitter.node) =
+                (if node.kind = "ERROR" || node.kind = "MISSING" then 1
+                 else 0)
+                + List.fold_left
+                    (fun acc child -> acc + count child)
+                    0 node.children
+              in
+              count root
+        in
         let total = List.length (split_lines source) in
+        let output = format_outline_tree path total symbols in
+        let output =
+          if parse_errors > 0 then
+            output
+            ^ Printf.sprintf
+                "\n  [parse errors: %d ERROR node(s); outline may \
+                 be partial]"
+                parse_errors
+          else output
+        in
         Ok
           (result_json ~action:"file_outline"
              [
@@ -2903,9 +3613,10 @@ let file_outline_action _cfg ~workspace input =
                  | None -> Json.Null );
                ("engine", Json.String engine);
                ("totalLines", Json.Number (string_of_int total));
+               ( "parseErrors",
+                 Json.Number (string_of_int parse_errors) );
                ("symbols", Json.Array (List.map symbol_json symbols));
-               ( "output",
-                 Json.String (format_outline_tree path total symbols) );
+               ("output", Json.String output);
              ])
       with Sys_error message -> Error ("sa_vm_run: " ^ message))
 

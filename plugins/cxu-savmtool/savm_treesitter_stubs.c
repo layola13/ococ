@@ -77,6 +77,7 @@ struct buffer {
   size_t len;
   size_t cap;
   int nodes;
+  int has_error_node;
 };
 
 static void buf_append(struct buffer *buf, const char *text, size_t n) {
@@ -100,9 +101,15 @@ static void emit_node(struct buffer *buf, TSNode node, const char *field,
   buf->nodes++;
   TSPoint start = ts_node_start_point(node);
   TSPoint end = ts_node_end_point(node);
+  /* missing nodes (inserted by error recovery, e.g. python
+     "def broken(:") and ERROR nodes both mark a partial
+     parse; surface them under stable type names */
+  const char *type = ts_node_is_missing(node) ? "MISSING" : ts_node_type(node);
+  if (strcmp(type, "ERROR") == 0 || strcmp(type, "MISSING") == 0)
+    buf->has_error_node = 1;
   char line[512];
   int n = snprintf(line, sizeof(line), "%d|%s|%s|%u|%u|%u|%u|%u|%u\n",
-                   depth, field ? field : "", ts_node_type(node),
+                   depth, field ? field : "", type,
                    start.row + 1, start.column + 1, end.row + 1,
                    end.column + 1, ts_node_start_byte(node),
                    ts_node_end_byte(node));
@@ -140,8 +147,13 @@ CAMLprim value caml_savm_ts_parse(value language_value, value source_value) {
   TSTree *tree = ts_parser_parse_string(parser, NULL, source, (uint32_t)length);
   ts_parser_delete(parser);
   if (!tree) CAMLreturn(Val_none);
-  struct buffer buf = {NULL, 0, 0, 0};
-  emit_node(&buf, ts_tree_root_node(tree), NULL, 0);
+  struct buffer buf = {NULL, 0, 0, 0, 0};
+  TSNode root = ts_tree_root_node(tree);
+  emit_node(&buf, root, NULL, 0);
+  if (ts_node_has_error(root) && !buf.has_error_node) {
+    const char *synthetic = "1||ERROR|1|1|1|1|0|0\n";
+    buf_append(&buf, synthetic, strlen(synthetic));
+  }
   ts_tree_delete(tree);
   result = caml_alloc(1, 0);
   Store_field(result, 0,

@@ -565,6 +565,310 @@ let () =
   in
   check "ENOTDIR is exists false"
     (Json.find "exists" r = Some (Json.Bool false));
+  (* ---- round 14: write-class boundaries ---- *)
+  let has haystack needle =
+    let rec c h n i =
+      i + String.length n <= String.length h
+      && (String.sub h i (String.length n) = n || c h n (i + 1))
+    in
+    c haystack needle 0
+  in
+  let expect_error_any name needles = function
+    | Ok _ -> failwith (name ^ ": expected error, got ok")
+    | Error e ->
+        check (name ^ " (" ^ e ^ ")")
+          (List.exists (fun needle -> has e needle) needles)
+  in
+  expect_error "edit empty old_text" "old_text is empty" (run cfg
+    {|{"action":"edit_file","path":"src/a.txt","old_text":"","new_text":"x"}|});
+  ignore (expect_ok "write deep parent" (run cfg
+    {|{"action":"write_file","path":"src/deep/nested/f.txt","content":"hi\n"}|}));
+  check "deep parent created"
+    (Sys.file_exists
+       (Filename.concat workspace "src/deep/nested/f.txt"));
+  expect_error "write parent is file" "not a directory" (run cfg
+    {|{"action":"write_file","path":"src/a.txt/sub.txt","content":"hi"}|});
+  expect_error "write to directory" "is a directory" (run cfg
+    {|{"action":"write_file","path":"src","content":"hi"}|});
+  (* read-only file: rename-over must not defeat it *)
+  ignore (expect_ok "write ro" (run cfg
+    {|{"action":"write_file","path":"src/ro.txt","content":"orig\n"}|}));
+  Unix.chmod (Filename.concat workspace "src/ro.txt") 0o444;
+  expect_error_any "write readonly refused"
+    [ "read-only"; "cannot open for writing" ] (run cfg
+    {|{"action":"write_file","path":"src/ro.txt","content":"overwritten\n"}|});
+  expect_error_any "edit readonly refused"
+    [ "read-only"; "cannot open for writing" ] (run cfg
+    {|{"action":"edit_file","path":"src/ro.txt","old_text":"orig","new_text":"edited"}|});
+  check "readonly content unchanged"
+    (Savm_common.read_whole (Filename.concat workspace "src/ro.txt")
+     = "orig\n");
+  Unix.chmod (Filename.concat workspace "src/ro.txt") 0o644;
+  (* corrupt hunks: explicit error, file untouched *)
+  ignore (expect_ok "write p" (run cfg
+    {|{"action":"write_file","path":"src/p.txt","content":"one\ntwo\nthree\n"}|}));
+  expect_error "patch truncated hunk" "truncated hunk" (run cfg
+    {|{"action":"apply_patch","patch":"--- a/src/p.txt\n+++ b/src/p.txt\n@@ -1,5 +1,5 @@\n-one\n+ONE\n"}|});
+  expect_error "patch extra line" "outside a hunk" (run cfg
+    {|{"action":"apply_patch","patch":"--- a/src/p.txt\n+++ b/src/p.txt\n@@ -1,1 +1,1 @@\n-one\n+ONE\n+EXTRA\n"}|});
+  expect_error "patch garbage header" "corrupt hunk header" (run cfg
+    {|{"action":"apply_patch","patch":"--- a/src/p.txt\n+++ b/src/p.txt\n@@ garbage @@\n-one\n+ONE\n"}|});
+  expect_error "patch invalid prefix" "corrupt hunk line" (run cfg
+    {|{"action":"apply_patch","patch":"--- a/src/p.txt\n+++ b/src/p.txt\n@@ -1,2 +1,2 @@\n one\n?bogus\n"}|});
+  check "corrupt patches left file alone"
+    (Savm_common.read_whole (Filename.concat workspace "src/p.txt")
+     = "one\ntwo\nthree\n");
+  (* binary diff: pure and mixed are explicit, never partial *)
+  expect_error "patch binary pure" "binary diffs are not supported"
+    (run cfg
+    {|{"action":"apply_patch","patch":"diff --git a/src/bin.dat b/src/bin.dat\nindex 1234567..89abcde 100644\nBinary files a/src/bin.dat and b/src/bin.dat differ\n"}|});
+  expect_error "patch binary mixed" "binary diffs are not supported"
+    (run cfg
+    {|{"action":"apply_patch","patch":"--- a/src/p.txt\n+++ b/src/p.txt\n@@ -1,1 +1,1 @@\n-one\n+ONE\ndiff --git a/src/bin.dat b/src/bin.dat\nBinary files a/src/bin.dat and b/src/bin.dat differ\n"}|});
+  check "binary mixed left text file alone"
+    (Savm_common.read_whole (Filename.concat workspace "src/p.txt")
+     = "one\ntwo\nthree\n");
+  (* rename: pure, mixed, dest-exists; copy keeps source *)
+  ignore (expect_ok "write old" (run cfg
+    {|{"action":"write_file","path":"src/old.txt","content":"content\n"}|}));
+  ignore (expect_ok "patch pure rename" (run cfg
+    {|{"action":"apply_patch","patch":"diff --git a/src/old.txt b/src/new.txt\nsimilarity index 100%\nrename from src/old.txt\nrename to src/new.txt\n"}|}));
+  check "pure rename moved"
+    (not (Sys.file_exists (Filename.concat workspace "src/old.txt"))
+     && Savm_common.read_whole (Filename.concat workspace "src/new.txt")
+        = "content\n");
+  ignore (expect_ok "write old2" (run cfg
+    {|{"action":"write_file","path":"src/old2.txt","content":"c2\n"}|}));
+  ignore (expect_ok "patch mixed rename" (run cfg
+    {|{"action":"apply_patch","patch":"--- a/src/p.txt\n+++ b/src/p.txt\n@@ -1,1 +1,1 @@\n-one\n+ONE\ndiff --git a/src/old2.txt b/src/new2.txt\nsimilarity index 100%\nrename from src/old2.txt\nrename to src/new2.txt\n"}|}));
+  check "mixed rename applied both"
+    (Savm_common.read_whole (Filename.concat workspace "src/p.txt")
+     = "ONE\ntwo\nthree\n"
+     && Sys.file_exists (Filename.concat workspace "src/new2.txt")
+     && not (Sys.file_exists (Filename.concat workspace "src/old2.txt")));
+  expect_error "patch rename dest exists" "already exists" (run cfg
+    {|{"action":"apply_patch","patch":"diff --git a/src/new2.txt b/src/new.txt\nsimilarity index 100%\nrename from src/new2.txt\nrename to src/new.txt\n"}|});
+  ignore (expect_ok "patch copy" (run cfg
+    {|{"action":"apply_patch","patch":"diff --git a/src/new.txt b/src/copied.txt\nsimilarity index 100%\ncopy from src/new.txt\ncopy to src/copied.txt\n"}|}));
+  check "copy keeps source"
+    (Sys.file_exists (Filename.concat workspace "src/new.txt")
+     && Sys.file_exists (Filename.concat workspace "src/copied.txt"));
+  (* mode-only change and new-file mode *)
+  ignore (expect_ok "patch mode change" (run cfg
+    {|{"action":"apply_patch","patch":"diff --git a/src/new.txt b/src/new.txt\nold mode 100644\nnew mode 100755\n"}|}));
+  check "mode change applied"
+    ((Unix.stat (Filename.concat workspace "src/new.txt")).Unix.st_perm
+     land 0o111 <> 0);
+  ignore (expect_ok "patch new file mode" (run cfg
+    {|{"action":"apply_patch","patch":"diff --git a/src/script.sh b/src/script.sh\nnew file mode 100755\n--- /dev/null\n+++ b/src/script.sh\n@@ -0,0 +1,1 @@\n+echo hi\n"}|}));
+  check "new file mode applied"
+    ((Unix.stat (Filename.concat workspace "src/script.sh")).Unix.st_perm
+     land 0o111 <> 0);
+  expect_error "patch new file onto existing" "already exists" (run cfg
+    {|{"action":"apply_patch","patch":"--- /dev/null\n+++ b/src/new.txt\n@@ -0,0 +1,1 @@\n+clobber\n"}|});
+  (* same file twice in one patch: sections chain *)
+  ignore (expect_ok "write twice" (run cfg
+    {|{"action":"write_file","path":"src/twice.txt","content":"one\ntwo\n"}|}));
+  ignore (expect_ok "patch same file twice" (run cfg
+    {|{"action":"apply_patch","patch":"--- a/src/twice.txt\n+++ b/src/twice.txt\n@@ -1,1 +1,1 @@\n-one\n+ONE\n--- a/src/twice.txt\n+++ b/src/twice.txt\n@@ -2,1 +2,1 @@\n-two\n+TWO\n"}|}));
+  check "both sections applied"
+    (Savm_common.read_whole (Filename.concat workspace "src/twice.txt")
+     = "ONE\nTWO\n");
+  (* delete hunks must match current content *)
+  ignore (expect_ok "write del" (run cfg
+    {|{"action":"write_file","path":"src/del.txt","content":"keepme\n"}|}));
+  expect_error "patch delete mismatch" "do not match" (run cfg
+    {|{"action":"apply_patch","patch":"--- a/src/del.txt\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-other\n"}|});
+  check "delete mismatch kept file"
+    (Sys.file_exists (Filename.concat workspace "src/del.txt"));
+  ignore (expect_ok "patch delete match" (run cfg
+    {|{"action":"apply_patch","patch":"--- a/src/del.txt\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-keepme\n"}|}));
+  check "delete match removed file"
+    (not (Sys.file_exists (Filename.concat workspace "src/del.txt")));
+  (* write-phase failure rolls back earlier files *)
+  ignore (expect_ok "write rb1" (run cfg
+    {|{"action":"write_file","path":"src/rb1.txt","content":"a1\n"}|}));
+  ignore (expect_ok "write rb2" (run cfg
+    {|{"action":"write_file","path":"src/rb2.txt","content":"b1\n"}|}));
+  Unix.chmod (Filename.concat workspace "src/rb2.txt") 0o444;
+  expect_error_any "patch rollback"
+    [ "rolled back"; "cannot open for writing" ] (run cfg
+    {|{"action":"apply_patch","patch":"--- a/src/rb1.txt\n+++ b/src/rb1.txt\n@@ -1,1 +1,1 @@\n-a1\n+A1\n--- a/src/rb2.txt\n+++ b/src/rb2.txt\n@@ -1,1 +1,1 @@\n-b1\n+B1\n"}|});
+  check "rollback restored first file"
+    (Savm_common.read_whole (Filename.concat workspace "src/rb1.txt")
+     = "a1\n");
+  Unix.chmod (Filename.concat workspace "src/rb2.txt") 0o644;
+  (* parallel batch edits to the same file both land *)
+  ignore (expect_ok "write conc" (run cfg
+    {|{"action":"write_file","path":"src/conc.txt","content":"x\ny\n"}|}));
+  ignore (expect_ok "parallel same-file edits" (run cfg
+    {|{"parallel":[{"action":"edit_file","path":"src/conc.txt","old_text":"x","new_text":"X"},{"action":"edit_file","path":"src/conc.txt","old_text":"y","new_text":"Y"}]}|}));
+  check "parallel edits both applied"
+    (Savm_common.read_whole (Filename.concat workspace "src/conc.txt")
+     = "X\nY\n");
+  (* ---- round 15: exec boundaries ---- *)
+  let big_out = expect_ok "run_host big stdout" (run cfg
+    {|{"action":"run_host","argv":["sh","-c","head -c 300000 /dev/zero | tr '\\0' 'a'"],"timeout_ms":10000}|}) in
+  check "big stdout truncated flagged"
+    (Json.find "truncated" big_out = Some (Json.Bool true)
+     && String.length (output_of big_out) = 65536);
+  let big_err = expect_ok "run_host big stderr" (run cfg
+    {|{"action":"run_host","argv":["sh","-c","head -c 300000 /dev/zero | tr '\\0' 'b' >&2"],"timeout_ms":10000}|}) in
+  check "big stderr truncated flagged"
+    (Json.find "truncated" big_err = Some (Json.Bool true));
+  let capped = expect_ok "run_host capture cap" (run cfg
+    {|{"action":"run_host","argv":["sh","-c","head -c 2000000 /dev/zero | tr '\\0' 'c'"],"timeout_ms":10000,"max_bytes":4194304}|}) in
+  check "1MiB capture cap flagged, not silent"
+    (Json.find "truncated" capped = Some (Json.Bool true)
+     && String.length (output_of capped) = 1024 * 1024);
+  let signaled = expect_ok "run_host signal" (run cfg
+    {|{"action":"run_host","argv":["sh","-c","kill -SEGV $$"]}|}) in
+  check "signal exit code 139"
+    (Json.find "exit_code" signaled = Some (Json.Number "139"));
+  check "signal field" (Json.find "signal" signaled = Some (Json.Number "11"));
+  check "signal ok false"
+    (Json.find "ok" signaled = Some (Json.Bool false));
+  let stdin_big = expect_ok "run_host stdin big" (run cfg
+    (Printf.sprintf {|{"action":"run_host","argv":["wc","-c"],"stdin":"%s"}|}
+       (String.make 500000 'x'))) in
+  check "stdin big delivered" (output_of stdin_big = "500000");
+  (* env PATH governs exe lookup *)
+  ignore (expect_ok "ensure bin" (run cfg
+    {|{"action":"ensure_dir","path":"src/bin"}|}));
+  ignore (expect_ok "write fake ls" (run cfg
+    {|{"action":"write_file","path":"src/bin/ls","content":"#!/bin/sh\necho custom-ls\n"}|}));
+  Unix.chmod (Filename.concat workspace "src/bin/ls") 0o755;
+  let custom_ls = expect_ok "env PATH custom exe" (run cfg
+    (Printf.sprintf
+       {|{"action":"run_host","exe":"ls","env":{"PATH":"%s/src/bin"}}|}
+       workspace)) in
+  check "env PATH exe used" (output_of custom_ls = "custom-ls");
+  expect_error "env PATH missing exe" "not found in env PATH" (run cfg
+    {|{"action":"run_host","exe":"ls","env":{"PATH":"/nonexistent"}}|});
+  (* timeout kills grandchildren, not just the child *)
+  let timed_tree = expect_ok "run_host timeout tree" (run cfg
+    {|{"action":"run_host","argv":["sh","-c","sleep 30 & echo $!; wait"],"timeout_ms":300}|}) in
+  check "timeout tree timed out"
+    (Json.find "timed_out" timed_tree = Some (Json.Bool true));
+  (match
+     int_of_string_opt
+       (String.trim
+          (List.hd (String.split_on_char '\n' (output_of timed_tree))))
+   with
+   | Some grandchild ->
+       Unix.sleepf 0.3;
+       check "grandchild killed on timeout"
+         (not (Sys.file_exists (Printf.sprintf "/proc/%d" grandchild)))
+   | None -> failwith "timeout tree: no grandchild pid in output");
+  (* git: empty / dirty / detached / non-repo *)
+  ignore (expect_ok "ensure empty repo" (run cfg
+    {|{"action":"ensure_dir","path":"emptyrepo"}|}));
+  ignore (expect_ok "git init empty" (run cfg
+    {|{"action":"run_host","argv":["git","init","-q"],"cwd":"emptyrepo"}|}));
+  let empty_status = expect_ok "git_status empty" (run cfg
+    {|{"action":"git_status","dir":"emptyrepo"}|}) in
+  check "git empty branch labeled"
+    (has (output_of empty_status) "No commits yet");
+  expect_error "git_log empty explicit" "does not have any commits yet"
+    (run cfg {|{"action":"git_log","dir":"emptyrepo"}|});
+  ignore (expect_ok "write dirty" (run cfg
+    {|{"action":"write_file","path":"emptyrepo/u.txt","content":"dirty\n"}|}));
+  let dirty_status = expect_ok "git_status dirty" (run cfg
+    {|{"action":"git_status","dir":"emptyrepo"}|}) in
+  check "git dirty untracked" (has (output_of dirty_status) "?? u.txt");
+  ignore (expect_ok "git commit" (run cfg
+    {|{"action":"run_host","argv":["sh","-c","git add u.txt && git -c user.email=t@t -c user.name=t commit -qm init && printf 'mod\\n' >> u.txt && git checkout -q --detach HEAD"],"cwd":"emptyrepo"}|}));
+  let detached = expect_ok "git_status detached" (run cfg
+    {|{"action":"git_status","dir":"emptyrepo"}|}) in
+  check "git detached labeled"
+    (has (output_of detached) "HEAD (no branch)"
+     && has (output_of detached) " M u.txt");
+  (* outside the workspace: the workspace itself is a git
+     repo, so a subdir would discover the parent *)
+  let notrepo = Filename.temp_file "savm-notrepo" "" in
+  Sys.remove notrepo;
+  Unix.mkdir notrepo 0o755;
+  expect_error "git non-repo explicit" "not a git repository" (run cfg
+    (Printf.sprintf {|{"action":"git_status","dir":"%s"}|} notrepo));
+  (* http_fetch against a 127.0.0.1 mock *)
+  let mock_port =
+    let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+    Unix.setsockopt sock Unix.SO_REUSEADDR true;
+    Unix.bind sock (Unix.ADDR_INET (Unix.inet_addr_loopback, 0));
+    Unix.listen sock 16;
+    let port =
+      match Unix.getsockname sock with
+      | Unix.ADDR_INET (_, port) -> port
+      | _ -> failwith "mock bind"
+    in
+    let handle client =
+      try
+        let ic = Unix.in_channel_of_descr client in
+        let oc = Unix.out_channel_of_descr client in
+        let request_line = try input_line ic with _ -> "" in
+        let rec drain () =
+          let line = try input_line ic with _ -> "" in
+          if line <> "" && line <> "\r" then drain ()
+        in
+        drain ();
+        let path =
+          match String.split_on_char ' ' request_line with
+          | _ :: p :: _ -> p
+          | _ -> "/"
+        in
+        let respond status headers body =
+          output_string oc
+            (Printf.sprintf
+               "HTTP/1.1 %s\r\nContent-Length: %d\r\n%s\r\n%s" status
+               (String.length body) headers body);
+          flush oc
+        in
+        (match path with
+         | "/slow" ->
+             Unix.sleepf 3.0;
+             respond "200 OK" "" "slow-body"
+         | "/loop" -> respond "302 Found" "Location: /loop\r\n" ""
+         | "/redir" -> respond "302 Found" "Location: /target\r\n" ""
+         | "/target" -> respond "200 OK" "" "target-body"
+         | "/big" -> respond "200 OK" "" (String.make 3000000 'b')
+         | "/notfound" -> respond "404 Not Found" "" "nope"
+         | _ -> respond "200 OK" "" "root-body");
+        (try close_out oc with _ -> ())
+      with _ -> ()
+    in
+    ignore
+      (Thread.create
+         (fun () ->
+           while true do
+             let client, _ = Unix.accept sock in
+             ignore (Thread.create handle client)
+           done)
+         ());
+    port
+  in
+  let http path extra =
+    run cfg
+      (Printf.sprintf
+         {|{"action":"http_fetch","url":"http://127.0.0.1:%d%s"%s}|}
+         mock_port path extra)
+  in
+  let redir = expect_ok "http redirect" (http "/redir" "") in
+  check "http redirect followed"
+    (output_of redir = "target-body"
+     && Json.find "status" redir = Some (Json.Number "200"));
+  expect_error "http redirect loop" "redirect" (http "/loop" "");
+  let http_big =
+    expect_ok "http big body" (http "/big" {|,"max_bytes":4194304,"timeout_ms":20000|})
+  in
+  check "http big body cap flagged"
+    (Json.find "truncated" http_big = Some (Json.Bool true));
+  let http_404 = expect_ok "http 404" (http "/notfound" "") in
+  check "http 404 labeled"
+    (Json.find "ok" http_404 = Some (Json.Bool false)
+     && Json.find "status" http_404 = Some (Json.Number "404")
+     && output_of http_404 = "nope");
+  expect_error_any "http slow timeout" [ "timed out"; "curl exit 28" ]
+    (http "/slow" {|,"timeout_ms":500|});
   print_endline "harness ok"
 |harness}
 
@@ -803,4 +1107,103 @@ let () =
   check "same-process off applies immediately"
     (not (contains passed "replaced by SA-VM"));
   ignore (Unix.close_process_full (server_in, server_out, server_err));
+  (* round 16: complex outline samples per language *)
+  write_file (Filename.concat workspace "src/complex.yaml")
+    "service:\n  name: x\n  ports:\n    - 80\ndebug: true\n";
+  write_file (Filename.concat workspace "src/complex.py")
+    "def deco(fn):\n    return fn\n\n@deco\nclass Service:\n    @property\n    def name(self):\n        return 's'\n    async def fetch(self, url):\n        return url\n";
+  write_file (Filename.concat workspace "src/complex.rs")
+    "use std::fmt::Debug;\npub trait Repo<T> { fn get(&self, id: &str) -> Option<T>; }\npub struct SqlRepo<T: Debug> { items: Vec<T> }\nimpl<T: Debug> Repo<T> for SqlRepo<T> { fn get(&self, id: &str) -> Option<T> { None } }\npub enum Shape { Circle(f64), Rect { w: f64 } }\nmacro_rules! make { () => {} }\npub const MAX: usize = 10;\n";
+  write_file (Filename.concat workspace "src/complex.go")
+    "package main\ntype Repo[T any] interface { Get(id string) (T, error) }\ntype SqlRepo[T any] struct { Items []T }\nfunc (r *SqlRepo[T]) Get(id string) (T, error) { var z T; return z, nil }\nconst Max = 10\nvar Default = 1\n";
+  write_file (Filename.concat workspace "src/complex.zig")
+    "const std = @import(\"std\");\npub const Greeter = struct {\n    name: []const u8,\n    pub fn hello(self: Greeter) void { _ = self; }\n};\npub const Color = enum { red, green };\npub fn main() void {}\nconst max = 10;\n";
+  write_file (Filename.concat workspace "src/complex.cpp")
+    "namespace app {\ntemplate <typename T>\nclass Repo { public: virtual T get(int id) = 0; };\nclass SqlRepo : public Repo<int> { public: int get(int id) override { return 0; } };\ntemplate <typename T> T identity(T x) { return x; }\n}\n";
+  write_file (Filename.concat workspace "src/complex.ml")
+    "module type REPO = sig val get : string -> int end\nmodule SqlRepo : REPO = struct let get id = 0 end\ntype color = Red | Green\nexception Not_found_custom of string\nlet identity x = x\nclass greeter = object method hello = \"hi\" end\n";
+  write_file (Filename.concat workspace "src/complex.mli")
+    "module type REPO = sig val get : string -> int end\ntype color = Red | Green\nval identity : 'a -> 'a\nexception Not_found_custom of string\nclass greeter : object method hello : string end\n";
+  write_file (Filename.concat workspace "src/complex.ts")
+    "export interface Repo<T> { get(id: string): Promise<T>; }\nexport class SqlRepo<T> implements Repo<T> { async get(id: string): Promise<T> { throw 0; } }\nexport function identity<T>(x: T): T { return x; }\n";
+  write_file (Filename.concat workspace "src/bad.py")
+    "def broken(:\n  return\nclass Ok:\n  def m(self): pass\n";
+  write_file (Filename.concat workspace "src/empty.py") "";
+  write_file (Filename.concat workspace "src/min.js")
+    "function a(){return 1}function b(){return a()}class C{m(){return b()}}const d=(x)=>x;";
+  let out =
+    drive on_config
+      [
+        load_req;
+        tool_req 40 {|{"action":"file_outline","path":"src/complex.yaml"}|};
+        tool_req 41 {|{"action":"file_outline","path":"src/complex.py"}|};
+        tool_req 42 {|{"action":"file_outline","path":"src/complex.rs"}|};
+        tool_req 43 {|{"action":"file_outline","path":"src/complex.go"}|};
+        tool_req 44 {|{"action":"file_outline","path":"src/complex.zig"}|};
+        tool_req 45 {|{"action":"file_outline","path":"src/complex.cpp"}|};
+        tool_req 46 {|{"action":"file_outline","path":"src/complex.ml"}|};
+        tool_req 47 {|{"action":"file_outline","path":"src/complex.mli"}|};
+        tool_req 48 {|{"action":"file_outline","path":"src/complex.ts"}|};
+        tool_req 49 {|{"action":"file_outline","path":"src/bad.py"}|};
+        tool_req 50 {|{"action":"file_outline","path":"src/empty.py"}|};
+        tool_req 51 {|{"action":"file_outline","path":"src/min.js"}|};
+      ]
+  in
+  check "ast yaml keys are symbols"
+    (contains out {|"name":"service","kind":"variable"|});
+  check "ast py decorated property is method"
+    (contains out {|"name":"name","kind":"method"|});
+  check "ast py async method"
+    (contains out {|"name":"fetch","kind":"method"|});
+  check "ast rust impl named by type"
+    (contains out {|"name":"SqlRepo","kind":"impl"|});
+  check "ast rust impl method"
+    (contains out {|"name":"get","kind":"method"|});
+  check "ast rust macro" (contains out {|"name":"make","kind":"macro"|});
+  check "ast rust trait" (contains out {|"name":"Repo","kind":"trait"|});
+  check "ast go interface method"
+    (contains out {|"name":"Get","kind":"method"|});
+  check "ast go const" (contains out {|"name":"Max","kind":"constant"|});
+  check "ast zig struct" (contains out {|"name":"Greeter","kind":"struct"|});
+  check "ast zig enum" (contains out {|"name":"Color","kind":"enum"|});
+  check "ast zig const" (contains out {|"name":"max","kind":"constant"|});
+  check "ast zig struct method"
+    (contains out {|"name":"hello","kind":"method"|});
+  check "ast go locals not symbols"
+    (not (contains out {|"name":"z","kind":"variable"|}));
+  check "ast cpp template function name"
+    (contains out {|"name":"identity","kind":"function"|});
+  check "ast ocaml module type"
+    (contains out {|"name":"REPO","kind":"type"|});
+  check "ast ocaml exception"
+    (contains out {|"name":"Not_found_custom","kind":"variant"|});
+  check "ast ocaml class" (contains out {|"name":"greeter","kind":"class"|});
+  check "ast ocaml method" (contains out {|"name":"hello","kind":"method"|});
+  check "ast ts generic interface"
+    (contains out {|"name":"Repo","kind":"interface"|});
+  check "ast syntax error labeled" (contains out "parse errors:");
+  check "ast empty file clean"
+    (contains out {|"parseErrors":0|});
+  check "ast minified symbols"
+    (contains out {|"name":"a","kind":"function"|}
+     && contains out {|"name":"C","kind":"class"|}
+     && contains out {|"name":"d","kind":"function"|});
+  (* round 14: cross-process concurrent edits all land *)
+  write_file (Filename.concat workspace "conc.txt")
+    "t1 t2 t3 t4 t5 t6 t7 t8\n";
+  write_file cfg_path on_config;
+  let engine = Filename.concat plugin "cxu-savm" in
+  let out, status =
+    run_capture
+      (Printf.sprintf
+         "for i in 1 2 3 4 5 6 7 8; do printf \
+          '{\"action\":\"edit_file\",\"path\":\"conc.txt\",\"old_text\":\"t%%s\",\"new_text\":\"T%%s\"}' \
+          $i $i | CXU_SAVMTOOL_CONFIG=%s %s exec %s > /dev/null & done; \
+          wait; cat %s"
+         (Filename.quote cfg_path) (Filename.quote engine)
+         (Filename.quote workspace)
+         (Filename.quote (Filename.concat workspace "conc.txt")))
+  in
+  check ("concurrent edits all land: " ^ out)
+    (status = Unix.WEXITED 0 && contains out "T1 T2 T3 T4 T5 T6 T7 T8");
   print_endline "test_cxusavmtool ok"

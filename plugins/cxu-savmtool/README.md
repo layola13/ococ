@@ -55,7 +55,13 @@ File: `read_file`, `read_lines`, `read_file_tail`,
 `read_many`, `list_dir`, `find_files`, `grep_search`,
 `file_info`, `count_lines`, `exists`, `write_file`,
 `edit_file` (unique unless `replace_all`), `apply_patch`
-(unified diff multi-file + `*** Begin Patch` envelope),
+(unified diff multi-file + `*** Begin Patch` envelope;
+git rename/copy/mode sections understood, corrupt hunks
+and binary diffs are explicit whole-patch errors, sections
+for one file chain, write failures roll back; write-class
+actions take a cross-process file lock so concurrent edits
+cannot silently lose each other, and read-only files are
+refused instead of rename-overwritten),
 `copy_file`, `move_file`, `delete_file`/`safe_delete`,
 `ensure_dir`/`mkdir`, `parallel` batch, no-action alias
 sniffing (`{path,old_text,new_text}` → edit, etc.).
@@ -67,7 +73,8 @@ same transport as cxu fetch), `git_status`, `git_diff`
 
 AST (native tree-sitter): `file_outline` (OutlineSymbol
 name/kind/startLine/endLine/signature/children + formatted
-tree), `find_definition`, `find_references`
+tree + `parseErrors` count when the source has syntax
+errors), `find_definition`, `find_references`
 (definition/use, comments/strings skipped by construction),
 `workspace_outline`/`repo_map`, `find_implementations`
 (basic: rust impl blocks, TS/JS implements/extends).
