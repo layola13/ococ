@@ -14384,3 +14384,127 @@ directory_skipped 121,779B 已生效（phase145），
   无格式变化。候选尾巴余：格式级段共享（双
   目录槽，DUCKDB8 级变更）、索引帧整帧重写
   与合并门槛项。
+
+## 第一百四十七阶段（2026-12-25，增量压实第十二子步：旧目录帧流式核验/解析/差分）
+
+选题理由：phase146 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）、索引帧整帧重写（改放置写回旧索引
+槽做差分 patch 会动 dead/rebuilt 账目与快照
+布局，风险高）、段/index payload 流式构建
+（段须同时喂 trailer/256B chunk 表/行校验、
+索引目录在块前须 seek-back 或两遍，改动面大）
+与合并门槛项（真实 opencode.db 本机为空壳不
+可做、FTS 无真实语料、断电不可真断、全量
+runtest 9 个上游错误归 main）。phase146 诚实
+界点名的旧目录帧保留边际最高且可无格式变更
+闭合：reuse 检查整帧读回旧目录（121,903B）
+再 String.sub 拷出 payload 解析索引条目，帧
+字符串保留整个压实供 phase145 差分——no-op
+压实分配 274,168B 中约 243,794B 是这两份目
+录大小分配（本项目内存优先）。本阶段无格式
+变更（DUCKDB7），只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 同 phase145/146 形（big 8000 行、mid
+3000、plain 2000 无索引、small 10，big/mid/
+small 带 id 索引，snapshot 4,581,968B、目录
+payload 121,891B、目录帧 121,903B）。冷载只
+往 small append 1 行压实：directory_skipped
+121,779B、directory_streamed 121,911B 已生效
+（phase145/146），但旧帧仍整帧物化+sub 拷贝
++保留；no-op 压实全程分配 274,168B。stats
+无旧帧流式口径（恒 0 桩）。新测试修前 5/12，
+红处全是旧帧未流式，正确性不变量（数据/
+lookup 完整、损坏目录回退全量、首存无旧帧）
+全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- reuse 检查改三段有界缓冲（16KiB）流式：
+  stream_verify_frame 分块喂增量 lane64 校验
+  旧目录帧（长度/校验检查与消息同
+  verify_frame_at），只保留帧头 9B（'G'+
+  snapshot end）做原有核对；
+  stream_directory_index_frames 第二遍有界缓
+  冲解析索引条目、seek 跳过 chunk 表（字段
+  序/界/溢出检查镜像原 cursor 解析，解析不
+  净仍只清 merge 条目、reuse 判定不变）。
+- 内核拷贝成功的 preserving 压实写目录时，
+  phase145 差分改从 base 文件有界 refill 读
+  旧帧字节逐字节比较（run 合并/增长尾/差异
+  超半帧整写口径不变），不再保留帧字符串；
+  短读按 Corrupt "truncated" 诚实失败、临时
+  文件丢弃。最终文件与整帧保留时逐字相同，
+  形状/消息/sqlite 路径不变。stats 新增
+  cs_directory_old_streamed_bytes（reuse 检查
+  接受的旧目录帧长，含前缀与 trailer；首存/
+  外来/损坏目录未接受 reuse 时 0；仍计
+  rebuilt、不计 reused）。
+
+### 读数（合成 fixture）
+
+- small 触碰：directory_old_streamed 121,903B
+  （旧帧全长），skipped 121,779B、reused/
+  rebuilt/dead 与修前逐字同数（4,429,288/
+  155,004/30,732B）。no-op 压实：old_streamed
+  等于整帧长、整帧跳过且帧字节不变，全程分
+  配 274,168 → 81,816B，省 192,352B（三处
+  16KiB 缓冲约 48KiB 抵掉一部分）。
+- mid append 10 行：old_streamed 121,923B，
+  index_merged 23,060B、partial 617,923B 同
+  phase142/143（merge 条目来自流式解析）。
+  mid 大 append 2000 行目录增长：old_streamed
+  122,015B、skipped 121,764B。small 删+插非
+  append 变更仍 patch。重载后四表行数与
+  lookup 全对。
+- 目录 chunk 表区改坏一字节：流式校验拒绝
+  preserving、回退全量重写，old_streamed=0、
+  skipped=0，数据完整。tiny 目录表名长
+  1–40 与 empty 库：save 后 compact 均
+  old_streamed 等于当轮帧长、重载校验全过。
+
+### 诚实界
+
+- 省的是旧目录帧物化与保留（两份目录大小分
+  配），代价是旧目录字节从页缓存读两至三遍
+  （校验、解析、差分）而非一遍入内存；差分
+  仍逐字节比较，三处各分配一份 16KiB 缓冲。
+  段/index payload 仍整串构建、索引帧仍整帧
+  重写。未在 bear 真实图验证；真实
+  opencode.db 未碰，只合成数据；不声称 lion
+  合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase147 12/12 ok（首存无旧
+  帧、small 触碰流式+patch、no-op 流式+整帧
+  跳过且字节不变+分配有界、mid append merge
+  条目流式解析、目录增长流式、重载完整、
+  small 非 append 变更流式、损坏目录流式校
+  验拒绝回退与重载、tiny 表名长 1–40 与
+  empty 旧帧流式）。修前同 fixture 5/12（见
+  复现）。
+- phase19–146 基线 3437 逐个亲跑全过，含
+  phase147 合计 3449 ok/0 fail（phase77 计时
+  偶发 17/18，复跑全过）。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、无 reflink 文件系统
+  上的帧拷贝回退分支（本机内核拷贝成功）；
+  不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第十二子步（旧目录帧流式核验/解析/
+  差分），无格式变化。候选尾巴余：格式级段
+  共享（双目录槽，DUCKDB8 级变更）、索引帧
+  整帧重写、段/index payload 整串构建与合并
+  门槛项。

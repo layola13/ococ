@@ -657,6 +657,29 @@
    allocations and the copy between them).  No
    format change.  See docs/DUCK-DB.md phase 146.
 
+   Phase 147: incremental compaction, twelfth
+   substep.  The old directory frame phase 146 left
+   retained is no longer materialized at all: the
+   reuse check verifies it by streaming it through a
+   bounded buffer into the incremental lane64, parses
+   its index entries in a second bounded-buffer pass
+   that seeks over the chunk tables, and the
+   phase-145 patch diff compares the new pieces
+   against bounded-buffer refills from the base file.
+   Two directory-sized allocations (the frame string
+   and the payload copy parsed from it) and the
+   directory-sized retention across the compaction
+   are gone; the final file is byte-identical, a
+   corrupt directory is still refused by the reuse
+   check, and an unparseable one still only loses
+   the index-merge entries.  [last_compaction_stats]
+   reports the accepted old frame length.
+   Honest bound: the old directory bytes are read
+   two to three times from the page cache (verify,
+   parse, diff) instead of once into memory, and the
+   diff still compares byte by byte.  No format
+   change.  See docs/DUCK-DB.md phase 147.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -1008,7 +1031,15 @@ type change = {
    [cs_directory_streamed_bytes] is the directory
    payload length emitted piecewise instead of
    materialized as one string -- the whole payload
-   on every successful snapshot rewrite. *)
+   on every successful snapshot rewrite.  Phase 147:
+   [cs_directory_old_streamed_bytes] is the old
+   directory frame length (prefix and trailer
+   included) that the reuse check verified and
+   parsed, and a kernel-copied preserving rewrite
+   diffed against, through a bounded buffer instead
+   of materializing and retaining it; 0 when no
+   reuse context was accepted (first save, foreign
+   or corrupt base). *)
 type compaction_stats = {
   cs_reused_tables : int;
   cs_reused_bytes : int;
@@ -1028,6 +1059,10 @@ type compaction_stats = {
   (* phase 146: directory payload bytes emitted
      piecewise instead of materialized as one string *)
   cs_directory_streamed_bytes : int;
+  (* phase 147: old directory frame bytes verified,
+     parsed and diffed through a bounded buffer instead
+     of materialized and retained *)
+  cs_directory_old_streamed_bytes : int;
 }
 
 type db = {
@@ -10996,6 +11031,169 @@ let verify_frame_at fd offset payload_len =
   then raise (Corrupt "frame checksum mismatch");
   raw
 
+(* Phase 147: the old directory frame is never
+   materialized.  It is verified, parsed for its index
+   entries and diffed against through this bounded
+   buffer, however large the packed chunk tables make
+   it; the frame string and the payload copy the reuse
+   check used to parse (two directory-sized
+   allocations, the frame retained for the whole
+   compaction) are gone. *)
+let dir_stream_chunk = 16384
+
+(* Streaming twin of [verify_frame_at] for the directory
+   frame: same checks and messages, but the payload is
+   fed to the incremental lane64 in bounded chunks and
+   only its first nine bytes ('G' plus the snapshot end)
+   are returned. *)
+let stream_verify_frame fd offset payload_len =
+  if payload_len < 1 || payload_len > max_record_bytes then
+    raise (Corrupt "frame length out of range");
+  if u32_of_string (read_exact_at fd offset 4) 0 <> payload_len
+  then raise (Corrupt "frame length mismatch");
+  let lane = lane64_stream_create payload_len in
+  let buf = Bytes.create (min dir_stream_chunk payload_len) in
+  let head = Bytes.create (min 9 payload_len) in
+  let head_len = ref 0 in
+  ignore (Unix.lseek fd (offset + 4) Unix.SEEK_SET);
+  let remaining = ref payload_len in
+  while !remaining > 0 do
+    let want = min (Bytes.length buf) !remaining in
+    let n = Unix.read fd buf 0 want in
+    if n = 0 then raise (Corrupt "truncated");
+    if !head_len < Bytes.length head then begin
+      let take = min (Bytes.length head - !head_len) n in
+      Bytes.blit buf 0 head !head_len take;
+      head_len := !head_len + take
+    end;
+    (* the feed consumes the chunk before the next read
+       mutates [buf] *)
+    lane64_stream_feed lane (Bytes.unsafe_to_string buf) 0 n;
+    remaining := !remaining - n
+  done;
+  let trailer = read_exact_at fd (offset + 4 + payload_len) 8 in
+  if lane64_stream_finish lane <> trailer then
+    raise (Corrupt "frame checksum mismatch");
+  Bytes.unsafe_to_string head
+
+(* Phase 147: parse the directory's index entries (the
+   phase-143 merge table) in a second bounded-buffer
+   pass over the already verified frame, seeking over
+   the chunk tables instead of holding them.  Field
+   order, bounds and overflow checks mirror the cursor
+   parse it replaces; a directory that does not parse
+   cleanly simply offers no merge entries, exactly as
+   before, and reuse decisions are unchanged. *)
+let stream_directory_index_frames fd dir_offset payload_len
+    frame_inside =
+  let index_frames = Hashtbl.create 16 in
+  (try
+     let payload_start = dir_offset + 4 in
+     let buf = Bytes.create dir_stream_chunk in
+     let buf_pos = ref 0 in
+     let buf_len = ref 0 in
+     let cur = ref 0 in
+     ignore (Unix.lseek fd payload_start Unix.SEEK_SET);
+     let refill () =
+       let remaining = payload_len - !cur in
+       if remaining <= 0 then raise (Corrupt "truncated");
+       let want = min dir_stream_chunk remaining in
+       let rec go got =
+         if got < want then begin
+           let n = Unix.read fd buf got (want - got) in
+           if n = 0 then raise (Corrupt "truncated");
+           go (got + n)
+         end
+       in
+       go 0;
+       buf_pos := 0;
+       buf_len := want
+     in
+     let byte () =
+       if !buf_pos >= !buf_len then refill ();
+       let b = Bytes.get buf !buf_pos in
+       incr buf_pos;
+       incr cur;
+       b
+     in
+     let u32 () =
+       let v = ref 0 in
+       for _ = 1 to 4 do
+         v := (!v lsl 8) lor Char.code (byte ())
+       done;
+       if !v < 0 then raise (Corrupt "length overflow");
+       !v
+     in
+     let u64 () =
+       let hi = u32 () in
+       let lo = u32 () in
+       if hi > 0x1fffff then raise (Corrupt "offset overflow");
+       (hi lsl 32) lor lo
+     in
+     let skip n =
+       if n < 0 || !cur + n > payload_len then
+         raise (Corrupt "truncated");
+       let buffered = !buf_len - !buf_pos in
+       if n <= buffered then begin
+         buf_pos := !buf_pos + n;
+         cur := !cur + n
+       end
+       else begin
+         cur := !cur + n;
+         buf_pos := 0;
+         buf_len := 0;
+         ignore
+           (Unix.lseek fd (payload_start + !cur) Unix.SEEK_SET)
+       end
+     in
+     let str () =
+       let n = u32 () in
+       if !cur + n > payload_len then
+         raise (Corrupt "truncated");
+       let out = Bytes.create n in
+       let got = ref 0 in
+       while !got < n do
+         if !buf_pos >= !buf_len then refill ();
+         let take = min (!buf_len - !buf_pos) (n - !got) in
+         Bytes.blit buf !buf_pos out !got take;
+         buf_pos := !buf_pos + take;
+         cur := !cur + take;
+         got := !got + take
+       done;
+       Bytes.unsafe_to_string out
+     in
+     skip 9;
+     let n_tables = u32 () in
+     for _ = 1 to n_tables do
+       ignore (str ());
+       let n_cols = u32 () in
+       for _ = 1 to n_cols do
+         ignore (str ())
+       done;
+       ignore (u32 ());
+       let n_segments = u32 () in
+       for _ = 1 to n_segments do
+         ignore (u64 ());
+         ignore (u32 ());
+         ignore (u32 ());
+         let n_chunks = u32 () in
+         skip (n_chunks * 8)
+       done
+     done;
+     let n_indexes = u32 () in
+     for _ = 1 to n_indexes do
+       let table = str () in
+       let column = str () in
+       let offset = u64 () in
+       let len = u32 () in
+       if frame_inside offset len then
+         Hashtbl.replace index_frames (table, column)
+           (offset, len)
+     done;
+     if !cur <> payload_len then Hashtbl.clear index_frames
+   with Corrupt _ -> Hashtbl.clear index_frames);
+  index_frames
+
 (* Parse a segment payload into rows (insertion order) with
    their payload-relative spans. *)
 let parse_segment payload n_cols expected_rows =
@@ -18069,17 +18267,21 @@ let reuse_candidates db path =
           in
           if old_dir_len < 1 || old_dir_len > max_record_bytes then
             raise Exit;
-          (* phase 145: keep the raw verified frame; a
-             kernel-copied preserving rewrite patches
-             only the differing runs of the new
-             directory into the copy already in place *)
-          let old_dir_frame =
-            verify_frame_at fd dir_offset old_dir_len
+          (* phase 147: verify the old directory frame by
+             streaming it through a bounded buffer; only
+             its head ('G' plus the snapshot end) is kept.
+             A kernel-copied preserving rewrite later
+             diffs the new directory against bounded
+             refills from this fd (phase 145), so no
+             directory-sized string is materialized or
+             retained *)
+          let dir_head =
+            stream_verify_frame fd dir_offset old_dir_len
           in
-          let directory = String.sub old_dir_frame 4 old_dir_len in
           if
-            directory.[0] <> 'G'
-            || String.get_int64_be directory 1
+            String.length dir_head < 9
+            || dir_head.[0] <> 'G'
+            || String.get_int64_be dir_head 1
                <> Int64.of_int db.snapshot_len
           then raise Exit;
           let old_dir_end = dir_offset + 4 + old_dir_len + 8 in
@@ -18104,43 +18306,15 @@ let reuse_candidates db path =
              append-only table's old index can merge even
              when a live insert already cleared [ki_snap]
              (which must keep meaning "describes the
-             current table" for lookups).  A directory
-             that does not parse cleanly simply offers no
-             merge; reuse decisions are unchanged *)
-          let index_frames = Hashtbl.create 16 in
-          (try
-             let cur = { data = directory; pos = 1 + 8 } in
-             let n_tables = get_u32 cur in
-             for _ = 1 to n_tables do
-               ignore (get_str cur);
-               let n_cols = get_u32 cur in
-               for _ = 1 to n_cols do
-                 ignore (get_str cur)
-               done;
-               ignore (get_u32 cur);
-               let n_segments = get_u32 cur in
-               for _ = 1 to n_segments do
-                 ignore (get_u64 cur);
-                 ignore (get_u32 cur);
-                 ignore (get_u32 cur);
-                 let n_chunks = get_u32 cur in
-                 need cur (n_chunks * 8);
-                 cur.pos <- cur.pos + (n_chunks * 8)
-               done
-             done;
-             let n_indexes = get_u32 cur in
-             for _ = 1 to n_indexes do
-               let table = get_str cur in
-               let column = get_str cur in
-               let offset = get_u64 cur in
-               let len = get_u32 cur in
-               if frame_inside offset len then
-                 Hashtbl.replace index_frames (table, column)
-                   (offset, len)
-             done;
-             if cur.pos <> String.length directory then
-               Hashtbl.clear index_frames
-           with Corrupt _ -> Hashtbl.clear index_frames);
+             current table" for lookups).  Phase 147: parsed
+             in a bounded-buffer pass that seeks over the
+             chunk tables; a directory that does not parse
+             cleanly simply offers no merge and reuse
+             decisions are unchanged *)
+          let index_frames =
+            stream_directory_index_frames fd dir_offset
+              old_dir_len frame_inside
+          in
           let reuse t =
             let layout, append_only =
               match t.snap with
@@ -18232,8 +18406,8 @@ let reuse_candidates db path =
                 && fctime = st.Unix.st_ctime
             | None -> false
           in
-          Some (fd, old_dir_len, reuse, verify_skippable, index_frames,
-                old_dir_frame)
+          Some (fd, old_dir_len, reuse, verify_skippable,
+                index_frames)
         with _ ->
           (match !fd_ref with
            | Some fd -> (try Unix.close fd with Unix.Unix_error _ -> ())
@@ -18250,7 +18424,7 @@ let save_snapshot db path =
   let reuse_ctx = reuse_candidates db path in
   let close_old () =
     match reuse_ctx with
-    | Some (fd, _, _, _, _, _) ->
+    | Some (fd, _, _, _, _) ->
         (try Unix.close fd with Unix.Unix_error _ -> ())
     | None -> ()
   in
@@ -18267,7 +18441,7 @@ let save_snapshot db path =
        fallback re-reserves slack *)
     let plan, dead_bytes =
       match reuse_ctx with
-      | Some (_, _old_dir_len, reuse, _, _, _) ->
+      | Some (_, _old_dir_len, reuse, _, _) ->
           let plan =
             snapshot_plan_gen db ~reuse
               ~preserve_from:(Some db.snapshot_len)
@@ -18329,6 +18503,15 @@ let save_snapshot db path =
     (* phase 146: directory payload bytes emitted
        piecewise, never materialized as one string *)
     let directory_streamed = ref 0 in
+    (* phase 147: old directory frame bytes verified,
+       parsed and diffed through a bounded buffer, never
+       materialized or retained; the accepted frame
+       length, 0 when no reuse context was accepted *)
+    let directory_old_streamed =
+      match reuse_ctx with
+      | Some (_, old_dir_len, _, _, _) -> 4 + old_dir_len + 8
+      | None -> 0
+    in
     let hole_punched = ref 0 in
     let index_segments = ref [] in
     Fun.protect
@@ -18354,21 +18537,23 @@ let save_snapshot db path =
           write_frame_at !pos payload;
           pos := !pos + 4 + String.length payload + 8
         in
-        (* phase 145/146: write the directory frame.
+        (* phase 145/146/147: write the directory frame.
            The payload is emitted as pieces
            ([emit_directory_pieces]) and never
            materialized as one string; the trailer is
            an incremental lane64 over the pieces.  On a
            kernel-copied preserving rewrite the old
-           directory frame -- read and verified by the
-           reuse check -- is already in the temp file
-           at the same offset, so a first pass diffs
-           the pieces against it and only the differing
-           runs are then written from a second emission
-           (identical gaps of up to 64 bytes coalesced
-           into the run, a growth tail past the old
-           frame written as one run); the result is
-           byte-identical to the whole-frame write.
+           directory frame -- verified by the reuse
+           check -- is already in the temp file at the
+           same offset, so a first pass diffs the pieces
+           against it, read back from the base file
+           through a bounded buffer (phase 147: the
+           frame is not retained), and only the
+           differing runs are then written from a second
+           emission (identical gaps of up to 64 bytes
+           coalesced into the run, a growth tail past
+           the old frame written as one run); the result
+           is byte-identical to the whole-frame write.
            A directory that changed in more than half
            its bytes, the frame-copy fallback and full
            rewrites write every piece sequentially,
@@ -18405,25 +18590,76 @@ let save_snapshot db path =
             write_all fd (lane64_stream_finish lane)
           in
           match (!kernel_copied, reuse_ctx) with
-          | true, Some (_, _, _, _, _, old_frame) ->
+          | true, Some (old_fd, old_dir_len, _, _, _) ->
               let new_len = 4 + payload_len + 8 in
-              let old_len = String.length old_frame in
+              let old_len = 4 + old_dir_len + 8 in
+              let old_dir_offset =
+                String.length magic_v7 + 4 + 5 + 8
+              in
               let lane = lane64_stream_create payload_len in
               let frame_pos = ref 0 in
               let runs = ref [] in
               let run_start = ref (-1) in
               let last_diff = ref (-1) in
+              let mark_diff i =
+                if !run_start < 0 then run_start := i
+                else if i - !last_diff > 65 then begin
+                  runs := (!run_start, !last_diff + 1) :: !runs;
+                  run_start := i
+                end;
+                last_diff := i
+              in
+              (* phase 147: the old frame bytes come from
+                 bounded refills over the base file, in
+                 frame order, instead of a retained
+                 string; a short read is corruption, as
+                 the frame was verified whole by the
+                 reuse check *)
+              let old_buf = Bytes.create dir_stream_chunk in
+              let old_buf_start = ref 0 in
+              let old_buf_len = ref 0 in
+              let refill_old i =
+                let want = min dir_stream_chunk (old_len - i) in
+                ignore
+                  (Unix.lseek old_fd (old_dir_offset + i)
+                     Unix.SEEK_SET);
+                let rec go got =
+                  if got < want then begin
+                    let n =
+                      Unix.read old_fd old_buf got (want - got)
+                    in
+                    if n = 0 then raise (Corrupt "truncated");
+                    go (got + n)
+                  end
+                in
+                go 0;
+                old_buf_start := i;
+                old_buf_len := want
+              in
               let scan s off len =
-                for k = 0 to len - 1 do
-                  let i = !frame_pos + k in
-                  if i >= old_len || s.[off + k] <> old_frame.[i]
-                  then begin
-                    if !run_start < 0 then run_start := i
-                    else if i - !last_diff > 65 then begin
-                      runs := (!run_start, !last_diff + 1) :: !runs;
-                      run_start := i
-                    end;
-                    last_diff := i
+                let k = ref 0 in
+                while !k < len do
+                  let i = !frame_pos + !k in
+                  if i >= old_len then begin
+                    mark_diff i;
+                    incr k
+                  end
+                  else begin
+                    if
+                      i < !old_buf_start
+                      || i >= !old_buf_start + !old_buf_len
+                    then refill_old i;
+                    let take =
+                      min (len - !k)
+                        (!old_buf_start + !old_buf_len - i)
+                    in
+                    for j = 0 to take - 1 do
+                      if
+                        s.[off + !k + j]
+                        <> Bytes.get old_buf (i - !old_buf_start + j)
+                      then mark_diff (i + j)
+                    done;
+                    k := !k + take
                   end
                 done;
                 frame_pos := !frame_pos + len
@@ -18499,7 +18735,7 @@ let save_snapshot db path =
         kernel_copied :=
           preserving
           && (match reuse_ctx with
-              | Some (old_fd, _, _, _, _, _) ->
+              | Some (old_fd, _, _, _, _) ->
                   kernel_copy_snapshot old_fd fd db.snapshot_len
               | None -> false);
         if preserving && not !kernel_copied then
@@ -18528,7 +18764,7 @@ let save_snapshot db path =
           !kernel_copied
           &&
           match reuse_ctx with
-          | Some (_, _, _, skippable, _, _) -> skippable
+          | Some (_, _, _, skippable, _) -> skippable
           | None -> false
         in
         verify_skipped := skip_verify;
@@ -18548,7 +18784,7 @@ let save_snapshot db path =
                 !verify_read_bytes + 4 + len + 8;
             let old_fd =
               match reuse_ctx with
-              | Some (old_fd, _, _, _, _, _) -> old_fd
+              | Some (old_fd, _, _, _, _) -> old_fd
               | None -> assert false
             in
             let raw =
@@ -18726,7 +18962,7 @@ let save_snapshot db path =
                     (Bytes.length tp.tp_span_checksums);
                   let old_fd =
                     match reuse_ctx with
-                    | Some (old_fd, _, _, _, _, _) -> old_fd
+                    | Some (old_fd, _, _, _, _) -> old_fd
                     | None -> assert false
                   in
                   let first = ref 0 in
@@ -18803,7 +19039,7 @@ let save_snapshot db path =
                 if tp.tp_prefix_reuse = [||] then None
                 else
                   match reuse_ctx with
-                  | Some (old_fd, _, _, _, index_frames, _) -> (
+                  | Some (old_fd, _, _, _, index_frames) -> (
                       match
                         Hashtbl.find_opt index_frames
                           (ki.ki_table, ki.ki_column)
@@ -19067,7 +19303,9 @@ let save_snapshot db path =
                 else acc)
               0 plan.pl_tables;
           cs_directory_skipped_bytes = !directory_skipped;
-          cs_directory_streamed_bytes = !directory_streamed
+          cs_directory_streamed_bytes = !directory_streamed;
+          cs_directory_old_streamed_bytes =
+            directory_old_streamed
         };
     (* phase 140: every frame in the new snapshot was
        freshly built, verified while reusing, or carried
