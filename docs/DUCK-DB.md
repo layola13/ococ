@@ -17306,3 +17306,53 @@ lease/claim 不标 dirty（不落盘、不毒化 batch）：
   客户端；bear 真实图、断电耐久、真实
   opencode.db 本体差分、Windows 真机未验；
   不声称 lion 合并门槛满足。
+
+## 第一百八十一阶段（2026-12-25，daemon 事务与幂等键）
+
+begin/commit/rollback 帧 op 入 daemon（savepoint
+语义）与写帧幂等键崩溃重放去重：
+
+- begin [deferred|immediate|exclusive]：会话持独占
+  写锁跨帧至 commit/rollback/断开，内层压内部
+  savepoint（phase166 语义）；他人读/写排队等锁、
+  看不见未提交写，ping 照常。诚实界：三种 mode
+  一律按 exclusive 服务（deferred 只读事务也堵
+  外部写者，sqlite 不会），且持锁无超时——空闲
+  开着的事务会堵住 daemon（sqlite busy_timeout
+  是报错而非排队）。嵌套 begin 拒绝（sqlite 原
+  形）；无事务 commit/rollback 拒绝。
+- 事务内写只标 dirty；commit 释放 savepoint 栈
+  并单次 save 后 ack，rollback 恢复 savepoint 不
+  落盘，断开（close 或 abrupt）未提交自动回滚
+  并放锁。嵌套 savepoint/rollback_to/release
+  同 sqlite 命名规则（大小写不敏感、rollback_to
+  可重复）；事务外 savepoint 自动 begin，release
+  最外层即 commit 并落盘。事务内失败的写/batch
+  只回滚到操作前 guard savepoint，事务与先前写
+  存活（不再 reload 毁事务）。
+- idem key op args... 包写 op 或 batch：去重记录
+  （key、请求字段原文、响应 payload）入
+  _duck_idem 表，与写同一次 save 原子落盘；崩溃
+  在 save 后 ack 前，客户端重放同帧得存量响应、
+  不重应用（claim_append seq 不二次推进、row_put
+  不重复行，重启后重放已测）。同 key 异请求拒
+  绝 other；idem 包读 op 拒绝。事务内 idem 记录
+  随事务回滚，回滚后重放真应用。诚实界：查表
+  O(记录数) 扫描、记录永不修剪，key 生命周期归
+  客户端。
+- 新增 test_duck_phase181 47/47 ok（修前红
+  20/47 unknown op；合成数据：commit 隔离与落
+  盘、rollback、嵌套 savepoint、batch 失败只回
+  滚 batch、断开回滚、idem 去重/冲突/事务回滚/
+  重启重放）。
+- phase19–180 基线 4314 逐个亲跑全过计数不变
+  （phase77 计时项一轮 17/18 抖动、重跑 18/18），
+  含 phase181 合计 4361/4361 ok/0 fail。lib+bin
+  构建 rc=0（4.14.1 -j2，含 pty_daemon）。
+  TMPDIR 钉 .tmp-build181 并清理，_build-sq
+  未提交。
+- 未验证/诚实界：deferred 真语义与事务 busy
+  超时、idem 记录修剪与索引、ococ 主路径仍内嵌
+  直调未改走薄客户端；bear 真实图、断电耐久、
+  真实 opencode.db 本体差分、Windows 真机未验；
+  不声称 lion 合并门槛满足。

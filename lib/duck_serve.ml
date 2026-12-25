@@ -1,4 +1,5 @@
-(* Phase 178: daemon serve wiring; phase 180: domain
+(* Phase 181: transactions + idempotency keys (see
+   dispatch); phase 178: daemon serve wiring; phase 180: domain
    ops (lease/claim/FTS, see apply_op); phase 179:
    multi-client concurrency (thread per connection,
    read/write lock over the shared db, simultaneous-
@@ -45,16 +46,20 @@ let put_u32 buf n =
   Buffer.add_char buf (Char.chr ((n lsr 8) land 0xff));
   Buffer.add_char buf (Char.chr (n land 0xff))
 
-let encode_frame fields =
+let encode_fields fields =
   let payload = Buffer.create 256 in
   List.iter
     (fun f ->
       put_u32 payload (String.length f);
       Buffer.add_string payload f)
     fields;
-  let frame = Buffer.create (Buffer.length payload + 4) in
-  put_u32 frame (Buffer.length payload);
-  Buffer.add_buffer frame payload;
+  Buffer.contents payload
+
+let encode_frame fields =
+  let payload = encode_fields fields in
+  let frame = Buffer.create (String.length payload + 4) in
+  put_u32 frame (String.length payload);
+  Buffer.add_string frame payload;
   Buffer.contents frame
 
 let decode_payload payload =
@@ -223,6 +228,7 @@ type server = {
   mutable db : D.db;
   mutable dirty : bool;
   rw : rwlock;
+  mutable txn_counter : int;
 }
 
 let now_ms () = Int64.of_float (Unix.gettimeofday () *. 1000.0)
@@ -748,8 +754,17 @@ let batchable = function
 (* [batch n (op argc args...)...] -> [n (len payload...)...].
    Atomic: sub-ops run in memory, one save at the end;
    any failure reloads the last acked state and the file
-   is byte-identical to before the frame. *)
-let apply_batch srv args =
+   is byte-identical to before the frame.  Inside a
+   transaction (phase 181) failure instead rolls back
+   to a pre-batch savepoint -- reloading would destroy
+   the transaction -- and [save] is false: the commit
+   frame saves once.  [save] is also false under [idem],
+   so the dedup record lands in the same save. *)
+let fresh_internal_name srv tag =
+  srv.txn_counter <- srv.txn_counter + 1;
+  "\x00duck-" ^ tag ^ "-" ^ string_of_int srv.txn_counter
+
+let apply_batch srv ~in_txn ~save args =
   let parse_int s =
     match int_of_string_opt s with
     | Some n when n >= 0 -> Ok n
@@ -798,11 +813,29 @@ let apply_batch srv args =
                       | Ok payload -> run (payload :: acc) rest
                       | Error _ as e -> e)
                 in
+                let guard =
+                  if in_txn then begin
+                    let name = fresh_internal_name srv "batch" in
+                    ignore (D.savepoint_classified srv.db name);
+                    Some (name, srv.dirty)
+                  end
+                  else None
+                in
                 (match run [] ops with
                  | Error _ as e ->
-                     ignore (reload srv);
+                     (match guard with
+                      | Some (name, dirty_before) ->
+                          ignore
+                            (D.rollback_to_classified srv.db name);
+                          ignore (D.release_classified srv.db name);
+                          srv.dirty <- dirty_before
+                      | None -> ignore (reload srv));
                      e
                  | Ok payloads ->
+                     (match guard with
+                      | Some (name, _) ->
+                          ignore (D.release_classified srv.db name)
+                      | None -> ());
                      let body =
                        string_of_int n
                        :: List.concat_map
@@ -810,7 +843,8 @@ let apply_batch srv args =
                               string_of_int (List.length p) :: p)
                             payloads
                      in
-                     if srv.dirty then write_op srv (Ok body)
+                     if save && srv.dirty then
+                       write_op srv (Ok body)
                      else Ok body)))
 
 let is_write_op = function
@@ -827,31 +861,273 @@ let is_read_op = function
       true
   | _ -> false
 
+(* ---- phase 181: transactions + idempotency keys ----
+
+   A connection session may hold one transaction.
+   [begin [deferred|immediate|exclusive]] acquires the
+   exclusive write lock and keeps it across frames
+   until [commit] / [rollback] / disconnect, pushing an
+   internal savepoint (phase 166 semantics underneath):
+   other clients' reads and writes queue behind the
+   lock, so nobody observes uncommitted state, and
+   [ping] still flows.  Honest bound: every mode is
+   served exclusive -- a deferred transaction that
+   only reads still blocks foreign writers, where
+   sqlite would not; the lock is also held with no
+   timeout, so an idle open transaction stalls the
+   daemon (sqlite busy_timeout would error instead).
+   Writes inside the transaction only mark [dirty];
+   [commit] releases the savepoint stack and saves
+   once before ack, [rollback] restores the savepoint
+   and saves nothing, and disconnect (clean [close]
+   or abrupt) with a transaction open rolls back and
+   releases the lock.  Nested [savepoint] /
+   [rollback_to] / [release] ride the same stack with
+   sqlite naming rules; [savepoint] outside a
+   transaction auto-begins, and releasing the
+   outermost savepoint commits and persists.
+   A failing write/batch inside a transaction rolls
+   back to a pre-op guard savepoint only -- the
+   transaction and its earlier writes survive.
+
+   [idem key op args...] wraps a write op or [batch]:
+   the dedup record (key, exact request fields,
+   response payload) is inserted into [_duck_idem]
+   and saved atomically with the write, so a client
+   that crashes after the save but before the ack
+   replays the same frame and gets the stored
+   response without re-applying (claim_append does
+   not advance twice, row_put does not duplicate).
+   The same key with a different request is refused
+   [other].  Inside a transaction the record rolls
+   back with the transaction, so replay after
+   rollback applies for real.  Honest bounds: lookup
+   scans [_duck_idem] (O(records)) and records are
+   never pruned -- key lifetime is the client's
+   problem, as with most idempotency-key stores. *)
+
+type session = { mutable txn : string option }
+
+let with_guard srv f =
+  let name = fresh_internal_name srv "guard" in
+  let dirty_before = srv.dirty in
+  ignore (D.savepoint_classified srv.db name);
+  let rollback () =
+    ignore (D.rollback_to_classified srv.db name);
+    ignore (D.release_classified srv.db name);
+    srv.dirty <- dirty_before
+  in
+  match f () with
+  | Ok _ as ok ->
+      ignore (D.release_classified srv.db name);
+      ok
+  | Error _ as e ->
+      rollback ();
+      e
+  | exception exn ->
+      rollback ();
+      raise exn
+
+let idem_table = "_duck_idem"
+
+let idem_lookup srv key =
+  if D.table_columns srv.db idem_table = None then Ok None
+  else
+    Result.map
+      (fun rows ->
+        List.find_map
+          (function
+            | [ D.Text k; D.Text req; D.Text resp ] when k = key ->
+                Some (req, resp)
+            | _ -> None)
+          rows)
+      (D.select_all_classified srv.db idem_table)
+
+let idem_record srv key req resp =
+  let ensure =
+    if D.table_columns srv.db idem_table <> None then Ok ()
+    else
+      D.create_table_classified srv.db idem_table
+        [ "key"; "request"; "response" ]
+  in
+  match ensure with
+  | Error _ as e -> e
+  | Ok () ->
+      srv.dirty <- true;
+      D.insert_classified srv.db idem_table
+        [ D.Text key; D.Text req; D.Text resp ]
+
+let apply_idem srv ~in_txn key op args =
+  if key = "" then other "idem key must not be empty"
+  else if not (is_write_op op || op = "batch") then
+    other ("idem only wraps write ops and batch: " ^ op)
+  else
+    let req = encode_fields (op :: args) in
+    match idem_lookup srv key with
+    | Error _ as e -> e
+    | Ok (Some (req', resp)) ->
+        if req' = req then decode_payload resp
+        else
+          other
+            ("idempotency key reused with different request: "
+             ^ key)
+    | Ok None -> (
+        let result =
+          if op = "batch" then
+            apply_batch srv ~in_txn ~save:false args
+          else apply_op srv op args
+        in
+        match result with
+        | Error _ as e -> e
+        | Ok payload -> (
+            match
+              idem_record srv key req (encode_fields payload)
+            with
+            | Ok () -> Ok payload
+            | Error _ as e -> e))
+
+let txn_begin srv session mode =
+  match mode with
+  | [] | [ "deferred" ] | [ "immediate" ] | [ "exclusive" ] ->
+      if session.txn <> None then
+        other "cannot start a transaction within a transaction"
+      else begin
+        rw_lock_write srv.rw;
+        let name = fresh_internal_name srv "txn" in
+        match D.savepoint_classified srv.db name with
+        | Ok () ->
+            session.txn <- Some name;
+            Ok []
+        | Error _ as e ->
+            rw_unlock_write srv.rw;
+            e
+      end
+  | _ -> other "bad begin mode (deferred|immediate|exclusive)"
+
+let txn_end srv session =
+  session.txn <- None;
+  rw_unlock_write srv.rw
+
+let txn_commit srv session =
+  match session.txn with
+  | None -> other "cannot commit - no transaction is active"
+  | Some name ->
+      Fun.protect
+        ~finally:(fun () -> txn_end srv session)
+        (fun () ->
+          match D.release_classified srv.db name with
+          | Error _ as e -> e
+          | Ok () ->
+              if srv.dirty then commit srv |> Result.map (fun () -> [])
+              else Ok [])
+
+let txn_rollback srv session =
+  match session.txn with
+  | None -> other "cannot rollback - no transaction is active"
+  | Some name ->
+      Fun.protect
+        ~finally:(fun () -> txn_end srv session)
+        (fun () ->
+          ignore (D.rollback_to_classified srv.db name);
+          ignore (D.release_classified srv.db name);
+          srv.dirty <- false;
+          Ok [])
+
+let session_cleanup srv session =
+  match session.txn with
+  | None -> ()
+  | Some _ -> ignore (txn_rollback srv session)
+
 (* Run one frame's op under the lock discipline above
    and return the reply payload; the caller writes the
-   frame after this returns (lock released).  An
+   frame after this returns (lock released, except a
+   session holding an open transaction).  An
    unexpected exception mid-write resyncs memory to
    the last acked state before propagating to the
    connection handler, which then drops only that
-   connection. *)
-let dispatch srv op args =
-  if op = "batch" then
-    with_write srv.rw (fun () ->
-        try apply_batch srv args
-        with exn ->
-          ignore (reload srv);
-          raise exn)
-  else if is_write_op op then
-    with_write srv.rw (fun () ->
-        try
-          let result = apply_op srv op args in
-          if srv.dirty then write_op srv result else result
-        with exn ->
-          ignore (reload srv);
-          raise exn)
-  else if is_read_op op then
-    with_read srv.rw (fun () -> apply_op srv op args)
-  else apply_op srv op args (* ping: touches no db state *)
+   connection (rolling its transaction back). *)
+let dispatch srv session op args =
+  match (op, args) with
+  | "begin", mode -> txn_begin srv session mode
+  | "commit", [] -> txn_commit srv session
+  | "rollback", [] -> txn_rollback srv session
+  | "savepoint", [ name ] ->
+      if name = "" then other "savepoint name must not be empty"
+      else if session.txn <> None then
+        Result.map (fun () -> [])
+          (D.savepoint_classified srv.db name)
+      else begin
+        rw_lock_write srv.rw;
+        match D.savepoint_classified srv.db name with
+        | Ok () ->
+            session.txn <- Some name;
+            Ok []
+        | Error _ as e ->
+            rw_unlock_write srv.rw;
+            e
+      end
+  | "rollback_to", [ name ] ->
+      if session.txn = None then
+        other ("no such savepoint: " ^ name)
+      else
+        Result.map (fun () -> [])
+          (D.rollback_to_classified srv.db name)
+  | "release", [ name ] ->
+      if session.txn = None then
+        other ("no such savepoint: " ^ name)
+      else
+        (match D.release_classified srv.db name with
+         | Error _ as e -> e
+         | Ok () ->
+             if D.in_transaction srv.db then Ok []
+             else
+               (* outermost released: commit + persist *)
+               Fun.protect
+                 ~finally:(fun () -> txn_end srv session)
+                 (fun () ->
+                   if srv.dirty then
+                     commit srv |> Result.map (fun () -> [])
+                   else Ok []))
+  | _ when session.txn <> None ->
+      (* write lock already held by this session *)
+      if op = "batch" then
+        apply_batch srv ~in_txn:true ~save:false args
+      else if op = "idem" then
+        (match args with
+         | key :: inner :: inner_args ->
+             with_guard srv (fun () ->
+                 apply_idem srv ~in_txn:true key inner inner_args)
+         | _ -> other "idem needs key and op")
+      else if is_write_op op then
+        with_guard srv (fun () -> apply_op srv op args)
+      else apply_op srv op args
+  | "batch", _ ->
+      with_write srv.rw (fun () ->
+          try apply_batch srv ~in_txn:false ~save:true args
+          with exn ->
+            ignore (reload srv);
+            raise exn)
+  | "idem", key :: inner :: inner_args ->
+      with_write srv.rw (fun () ->
+          try
+            let result =
+              apply_idem srv ~in_txn:false key inner inner_args
+            in
+            if srv.dirty then write_op srv result else result
+          with exn ->
+            ignore (reload srv);
+            raise exn)
+  | _ when is_write_op op ->
+      with_write srv.rw (fun () ->
+          try
+            let result = apply_op srv op args in
+            if srv.dirty then write_op srv result else result
+          with exn ->
+            ignore (reload srv);
+            raise exn)
+  | _ when is_read_op op ->
+      with_read srv.rw (fun () -> apply_op srv op args)
+  | _ -> apply_op srv op args (* ping: touches no db state *)
 
 (* ---- single-instance lock (busy semantics) ---- *)
 
@@ -917,6 +1193,7 @@ let acquire ~db_path ~busy_timeout_ms =
 
 let handle_client srv fd =
   let greeted = ref false in
+  let session = { txn = None } in
   let rec loop () =
     match read_frame fd with
     | Error e ->
@@ -944,8 +1221,12 @@ let handle_client srv fd =
               else if op = "hello" then
                 (other "already greeted", true)
               else if op = "close" && args = [] then (Ok [], false)
-              else if op = "batch" || batchable op then
-                (dispatch srv op args, true)
+              else if
+                op = "batch" || op = "begin" || op = "commit"
+                || op = "rollback" || op = "savepoint"
+                || op = "rollback_to" || op = "release"
+                || op = "idem" || batchable op
+              then (dispatch srv session op args, true)
               else (other ("unknown op: " ^ op), true)
             in
             (match reply with
@@ -964,8 +1245,11 @@ let handle_client srv fd =
      ack (EPIPE / ECONNRESET) drops only its own
      connection; the thread exits and serve reclaims
      the slot. *)
-  try loop ()
-  with Unix.Unix_error _ | End_of_file -> ()
+  (try
+     Fun.protect
+       ~finally:(fun () -> session_cleanup srv session)
+       loop
+   with Unix.Unix_error _ | End_of_file -> ())
 
 (* [max_clients] keeps its phase 178 meaning: the
    total number of connections served before [serve]
@@ -995,7 +1279,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
         (fun () ->
           let srv =
             { db_path; db = D.open_db (); dirty = false;
-              rw = rw_create () }
+              rw = rw_create (); txn_counter = 0 }
           in
           match reload srv with
           | Error _ as e -> e
