@@ -1351,6 +1351,28 @@ type compaction_stats = {
 type db = {
   mutable tables : table list;
   mutable schema_version : int;
+  (* phase 164: sqlite PRAGMA user_version -- an
+     application-owned counter, separate from the
+     internal [schema_version] above (the dump format
+     conflated the two before this phase).  Persisted
+     as an optional second u32 in the header frame,
+     present only when non-zero, so a file that never
+     set it is byte-identical to a pre-164 file.
+     [user_version_dirty] forces the next save to
+     rewrite the snapshot (a journal append cannot
+     carry a header change). *)
+  mutable user_version : int;
+  mutable user_version_dirty : bool;
+  (* phase 164: PRAGMA foreign_keys=OFF connection
+     state; enforcement is on by default (phase 24),
+     unlike sqlite's default OFF.  Never persisted,
+     exactly as sqlite. *)
+  mutable fk_connection_off : bool;
+  (* phase 164: PRAGMA busy_timeout connection state,
+     milliseconds bounding the per-db lock wait in
+     [with_db_lock]; -1 = wait forever (the pre-164
+     behaviour, and the default).  Never persisted. *)
+  mutable busy_timeout_ms : int;
   (* phase 7: ops since load/last save, newest first; [base_*]
      describe the on-disk DUCKDB2 file this db was loaded from /
      last saved to, so [save] can append instead of rewriting *)
@@ -1643,6 +1665,8 @@ let max_name_bytes = 63
 
 let open_db () =
   { tables = []; schema_version = current_schema_version;
+    user_version = 0; user_version_dirty = false;
+    fk_connection_off = false; busy_timeout_ms = -1;
     journal = []; journal_bytes = 0;
     journal_overflow = false; journal_base_frames = 0;
     journal_base_real_frames = 0;
@@ -1714,7 +1738,34 @@ let with_db_lock db f =
       f
   end
   else begin
-    Mutex.lock db.lock_mutex;
+    (* phase 164: a non-negative busy_timeout bounds the
+       wait for another thread's critical section; expiry
+       raises the phase-71 [Lock_timeout] kind instead of
+       blocking forever.  The default -1 keeps the plain
+       blocking lock exactly as before. *)
+    (if db.busy_timeout_ms < 0 then Mutex.lock db.lock_mutex
+     else begin
+       let deadline =
+         Unix.gettimeofday ()
+         +. (float_of_int db.busy_timeout_ms /. 1000.0)
+       in
+       let rec acquire () =
+         if Mutex.try_lock db.lock_mutex then ()
+         else if Unix.gettimeofday () >= deadline then
+           raise
+             (Classified_error
+                (classified Lock_timeout
+                   (Printf.sprintf
+                      "busy_timeout: db lock still held after \
+                       %d ms"
+                      db.busy_timeout_ms)))
+         else begin
+           Thread.delay 0.001;
+           acquire ()
+         end
+       in
+       acquire ()
+     end);
     db.lock_owner <- Some me;
     db.lock_depth <- 1;
     Fun.protect
@@ -2178,7 +2229,8 @@ let fk_registry =
     cascade "session_v2" "project_id" "project" "id";
     cascade "worktree" "project_id" "project" "id" ]
 
-let fk_suspended db = db.fk_suspend_depth > 0
+let fk_suspended db =
+  db.fk_suspend_depth > 0 || db.fk_connection_off
 
 (* Run [f] with FK enforcement suspended (see above).  Nesting
    is allowed; the depth is restored on exception. *)
@@ -8846,9 +8898,14 @@ let put_cell buf = function
 let put_row buf row = List.iter (put_cell buf) row
 
 let header_payload db =
-  let buf = Buffer.create 5 in
+  let buf = Buffer.create 9 in
   Buffer.add_char buf 'H';
   put_u32 buf db.schema_version;
+  (* phase 164: optional user_version u32, written only
+     when non-zero so default files stay byte-identical;
+     a pre-164 reader rejects the longer header as
+     trailing bytes -- honest refusal, never a misread *)
+  if db.user_version <> 0 then put_u32 buf db.user_version;
   Buffer.contents buf
 
 (* ---- DUCKDB3 segmented snapshot (phase 25, index
@@ -11032,6 +11089,27 @@ let emit_batch_payload emit scratch ops =
 exception Corrupt of string
 exception Unsupported of string
 
+(* Phase 164: parse a header payload ('H' + schema
+   version + optional user_version) into [db]; shared
+   shape of the three header parse sites.  Returns the
+   schema version. *)
+let parse_header_payload db header =
+  let u32_at pos =
+    if pos + 4 > String.length header then
+      raise (Corrupt "truncated header");
+    (Char.code header.[pos] lsl 24)
+    lor (Char.code header.[pos + 1] lsl 16)
+    lor (Char.code header.[pos + 2] lsl 8)
+    lor Char.code header.[pos + 3]
+  in
+  let version = u32_at 1 in
+  (match String.length header with
+   | 5 -> db.user_version <- 0
+   | 9 -> db.user_version <- u32_at 5
+   | _ -> raise (Corrupt "trailing bytes in header"));
+  version
+
+
 (* Phase 71: a write that returns 0 is an io failure,
    not file corruption; it used to ride [Corrupt] and
    would have been misclassified.  Handlers keep the
@@ -11579,10 +11657,7 @@ let deserialize_v2 data path =
                      is not auto-dropped, file left untouched"
                     !pos len));
         if !first && payload.[0] = 'H' && not !seen_header then begin
-          let cur = { data = payload; pos = 1 } in
-          let version = get_u32 cur in
-          if cur.pos <> String.length payload then
-            raise (Corrupt "trailing bytes in header");
+          let version = parse_header_payload db payload in
           if version > current_schema_version then
             raise
               (Unsupported
@@ -12863,10 +12938,7 @@ let deserialize_v34 format fd path file_size =
   let header, pos = read_frame_seq (String.length magic_v3) in
   if header = "" || header.[0] <> 'H' then
     raise (Corrupt "missing header record");
-  let cur = { data = header; pos = 1 } in
-  let version = get_u32 cur in
-  if cur.pos <> String.length header then
-    raise (Corrupt "trailing bytes in header");
+  let version = parse_header_payload db header in
   if version > current_schema_version then
     raise
       (Unsupported
@@ -20107,11 +20179,29 @@ let reuse_candidates db path =
           then raise Exit;
           if read_exact_at fd 0 (String.length magic_v7) <> magic_v7
           then raise Exit;
-          let dir_offset = String.length magic_v7 + 4 + 5 + 8 in
-          let header = read_frame_at 7 fd (String.length magic_v7) 5 in
+          (* phase 164: header payload is 5 bytes, or 9
+             with a non-zero user_version *)
+          let header_len =
+            u32_of_string
+              (read_exact_at fd (String.length magic_v7) 4)
+              0
+          in
+          if header_len <> 5 && header_len <> 9 then
+            raise Exit;
+          let dir_offset =
+            String.length magic_v7 + 4 + header_len + 8
+          in
+          let header =
+            read_frame_at 7 fd (String.length magic_v7)
+              header_len
+          in
           if
             header.[0] <> 'H'
             || u32_of_string header 1 <> db.schema_version
+            || (if header_len = 9 then
+                  u32_of_string header 5
+                else 0)
+               <> db.user_version
           then raise Exit;
           let old_dir_len =
             u32_of_string (read_exact_at fd dir_offset 4) 0
@@ -21135,6 +21225,7 @@ let save_snapshot db path =
     db.base_torn <- false;
     db.base_torn_bytes <- 0;
     db.base_format <- 7;
+    db.user_version_dirty <- false;
     (* phase 136: reused tables stay lazy; their segment
        offsets are unchanged, only the inode moved.  The
        parsed-segment cache spans are payload-relative
@@ -21653,7 +21744,8 @@ let save_classified db path =
       total_frames >= 4 * db.compact_max_frames
       || total_bytes >= 4 * db.compact_max_bytes
     in
-    if db.journal = [] && not db.base_torn && not over_soft
+    if db.user_version_dirty then save_snapshot db path
+    else if db.journal = [] && not db.base_torn && not over_soft
     then Ok ()
     else if over_hard || (db.journal = [] && over_soft)
     then save_snapshot db path
@@ -22001,10 +22093,7 @@ let parse_header_directory ?(tolerate_truncation = false) db
   let header, pos = read_frame_seq (String.length magic_v3) in
   if header = "" || header.[0] <> 'H' then
     raise (Corrupt "missing header record");
-  let cur = { data = header; pos = 1 } in
-  let version = get_u32 cur in
-  if cur.pos <> String.length header then
-    raise (Corrupt "trailing bytes in header");
+  let version = parse_header_payload db header in
   if version > current_schema_version then
     raise
       (Unsupported
@@ -23315,8 +23404,21 @@ let dump_db db =
   try
     let buf = Buffer.create 4096 in
     Buffer.add_string buf "PRAGMA foreign_keys=OFF;\n";
-    Printf.bprintf buf "PRAGMA user_version=%d;\n"
-      db.schema_version;
+    (* phase 164: user_version is its own counter now.
+       A db that never set it dumps byte-identically to
+       the phase-161 shape (user_version carries the
+       schema version); a set user_version dumps both,
+       schema first, and import tells the shapes apart
+       by the schema_version line. *)
+    if db.user_version = 0 then
+      Printf.bprintf buf "PRAGMA user_version=%d;\n"
+        db.schema_version
+    else begin
+      Printf.bprintf buf "PRAGMA schema_version=%d;\n"
+        db.schema_version;
+      Printf.bprintf buf "PRAGMA user_version=%d;\n"
+        db.user_version
+    end;
     Buffer.add_string buf "BEGIN TRANSACTION;\n";
     let rows_total = ref 0 in
     List.iter
@@ -23638,6 +23740,7 @@ let import_dump text =
           bad_dump line e.message
     in
     let schema_version = ref None in
+    let user_version = ref None in
     let indexes = ref [] in
     let rows_total = ref 0 in
     let in_txn = ref false in
@@ -23664,10 +23767,26 @@ let import_dump text =
                        bad_dump l
                          "expected OFF or ON for foreign_keys")
                | "user_version" -> (
+                   (* phase 164: collected raw; whether it
+                      is the application counter or the
+                      phase-161 schema carrier is decided
+                      after the parse, by the presence of a
+                      schema_version line *)
                    match next () with
                    | Dt_int v, l ->
                        if v < 0L then
                          bad_dump l "negative user_version"
+                       else if v > 2147483647L then
+                         bad_dump l "user_version out of range"
+                       else user_version := Some v
+                   | _, l ->
+                       bad_dump l
+                         "expected integer user_version")
+               | "schema_version" -> (
+                   match next () with
+                   | Dt_int v, l ->
+                       if v < 0L then
+                         bad_dump l "negative schema_version"
                        else if
                          v
                          > Int64.of_int current_schema_version
@@ -23675,7 +23794,7 @@ let import_dump text =
                          raise
                            (Classified_error
                               (classified Unsupported_file
-                                 ("dump user_version "
+                                 ("dump schema_version "
                                  ^ Int64.to_string v
                                  ^ " is newer than this build \
                                     supports (up to "
@@ -23685,7 +23804,7 @@ let import_dump text =
                        else schema_version := Some (Int64.to_int v)
                    | _, l ->
                        bad_dump l
-                         "expected integer user_version")
+                         "expected integer schema_version")
                | other ->
                    bad_dump line ("unsupported PRAGMA " ^ other));
               expect_punct ';';
@@ -23876,9 +23995,25 @@ let import_dump text =
         | Ok () -> ()
         | Error msg -> bad_dump line msg)
       !indexes;
-    (match !schema_version with
-     | Some v -> db.schema_version <- v
-     | None -> ());
+    (match (!schema_version, !user_version) with
+     | Some v, uv ->
+         db.schema_version <- v;
+         db.user_version <-
+           (match uv with
+            | Some u -> Int64.to_int u
+            | None -> 0)
+     | None, Some v ->
+         (* phase-161 shape: user_version carries the
+            schema version, future values unsupported *)
+         if v > Int64.of_int current_schema_version then
+           raise
+             (Classified_error
+                (classified Unsupported_file
+                   ("dump user_version " ^ Int64.to_string v
+                   ^ " is newer than this build supports (up to "
+                   ^ string_of_int current_schema_version ^ ")")))
+         else db.schema_version <- Int64.to_int v
+     | None, None -> ());
     clear_journal db;
     db.journal_base_frames <- 0;
     db.journal_base_real_frames <- 0;
@@ -24062,6 +24197,7 @@ let backup_db db dst =
          the source keeps its journal and base binding *)
       let fresh = open_db () in
       fresh.schema_version <- db.schema_version;
+      fresh.user_version <- db.user_version;
       let rows_total = ref 0 in
       let rec copy_tables acc = function
         | [] -> Ok (List.rev acc)
@@ -24478,6 +24614,515 @@ let checkpoint_db db path mode =
 let checkpoint_file path mode =
   Result.bind (load_no_migrate path) (fun db ->
       checkpoint_db db path mode)
+
+(* ---- Phase 164: pragma API (sqlite PRAGMA surface) ----
+
+   [pragma db name arg] is the sqlite PRAGMA analogue
+   for the independent CLI/daemon: [name] is
+   case-insensitive (an optional [main.] prefix and
+   surrounding space are accepted), [arg] is the
+   [PRAGMA name=arg] / [PRAGMA name(arg)] value as
+   text, and the result is sqlite-shaped rows -- a
+   list of single-column [pragma_value]s, empty where
+   sqlite returns no row (foreign_keys / user_version
+   / synchronous writes).  Errors are the phase-71
+   classified kinds; no bare exceptions except a
+   busy_timeout expiry inside [with_db_lock], which
+   raises the [Lock_timeout] kind by design (every
+   entry point, not just pragma, is bound by it once
+   set).
+
+   Real mappings, with duck's own granularity stated
+   rather than sqlite's shape faked:
+   - page_size: the DUCKDB7 segment chunk granularity
+     ([seg_chunk_bytes], 256).  Writing that value is
+     a no-op row; any other value is unsupported --
+     the chunk size is a format constant.
+   - page_count: ceil((base file bytes + pending
+     journal bytes) / page_size).  A fresh db is 0.
+   - freelist_count: pages vacuum/checkpoint would
+     reclaim without logical change -- the journal
+     tail past the snapshot plus any torn tail.
+     Duck keeps no in-snapshot freelist, so after a
+     vacuum this is 0; snapshot-internal dead frames
+     are not counted (they are hole-punched / folded
+     by the rewrite, not tracked as free pages).
+   - journal_mode: "append", duck's real mode -- an
+     append journal of frames past the snapshot in
+     the same file, folded by checkpoint/vacuum.  It
+     is not sqlite WAL (no -wal file, no reader
+     concurrency claim), so writing "wal" / "delete"
+     / ... is unsupported, writing "append" returns
+     the mode row.
+   - synchronous: 2 (FULL).  Every save fsyncs the
+     file; a snapshot rewrite fsyncs the temp file,
+     renames, and fsyncs the directory.  Writing
+     FULL/2 is a no-op; NORMAL/OFF/EXTRA are refused
+     rather than silently weakening or over-claiming
+     the fixed policy.
+   - busy_timeout: connection state, default -1
+     (wait forever, the historical behaviour; sqlite's
+     default is 0).  A non-negative value really
+     bounds the per-db lock wait in [with_db_lock]:
+     another thread holding the db past the timeout
+     makes the caller raise [Lock_timeout].  Writing
+     returns the new value row, as sqlite.
+   - foreign_keys: connection state, default ON
+     (phase-24 raw-layer enforcement; sqlite defaults
+     OFF).  OFF really suspends parent checks,
+     cascade and SET NULL until set back ON -- the
+     same exemption [with_fk_suspended] gives a
+     bounded extent, here for the connection.  The
+     read reports enforcement effective now (0 inside
+     a suspension extent too).
+   - user_version: the application counter, persisted
+     in the header frame (optional u32, present only
+     when non-zero) and separate from the internal
+     [schema_version] since this phase.  Setting it
+     marks the db so the next save rewrites the
+     snapshot; a journal append cannot carry a header
+     change.  Range 0..2^31-1, as sqlite.
+   - schema_version: read-only, the internal schema
+     cookie ([current_schema_version] lineage).
+   - wal_autocheckpoint: the journal auto-compaction
+     frame bound ([set_journal_compaction]'s
+     max_frames); writing N >= 1 really moves the
+     bound, 0 (sqlite: disable) is refused -- duck
+     always bounds replay.
+   - integrity_check: the phase-159 file walk on the
+     base file plus a foreign-key orphan scan of the
+     in-memory state (sqlite's integrity_check also
+     verifies FK constraints); ["ok"] when both are
+     clean, one line per issue otherwise.  An
+     optional integer arg caps the lines, as sqlite.
+     Unsaved journal ops are not in the file walk
+     (they are in the FK scan); a db with no base
+     file reports its in-memory FK state only.
+   - quick_check: the shallow walk -- header,
+     directory and journal frame checksums only; no
+     segment/index payload verification and no FK
+     scan, mirroring sqlite's quick_check subset.
+   - foreign_key_check: the orphan scan alone; an
+     optional arg names one child table, as sqlite.
+     Empty when clean, one line per orphan otherwise
+     (sqlite returns table/rowid/parent rows; duck
+     rows have no rowid, so the line names the child
+     column, parent and missing key).
+
+   Known sqlite pragmas with no duck counterpart
+   (cache_size, mmap_size, application_id, encoding,
+   auto_vacuum, ...) return an honest unsupported
+   [Other_error], never a fake value -- a deliberate
+   deviation from sqlite, which would answer them.
+   A name sqlite itself does not know returns no
+   rows, exactly as sqlite.  [pragma_file] is the
+   file-state form: integrity/quick run on the file
+   directly (a corrupt file reports lines instead of
+   failing the load), reads load without migrating,
+   a user_version write persists, and connection
+   writes (foreign_keys / busy_timeout /
+   wal_autocheckpoint) are refused -- they need a db
+   handle to mean anything. *)
+
+type pragma_value = Pragma_int of int | Pragma_text of string
+
+let pragma_value_to_string = function
+  | Pragma_int n -> string_of_int n
+  | Pragma_text s -> s
+
+let pragma_error message = Error (classified Other_error message)
+
+let pragma_unsupported name =
+  pragma_error
+    ("pragma " ^ name
+   ^ ": unsupported in duck (no counterpart mapping)")
+
+let pragma_read_only name =
+  pragma_error ("pragma " ^ name ^ ": read-only in duck")
+
+let pragma_parse_int name arg =
+  match int_of_string_opt (String.trim arg) with
+  | Some n -> Ok n
+  | None ->
+      pragma_error
+        ("pragma " ^ name ^ ": expected integer, got " ^ arg)
+
+let pragma_parse_bool name arg =
+  match String.lowercase_ascii (String.trim arg) with
+  | "on" | "true" | "yes" | "1" -> Ok true
+  | "off" | "false" | "no" | "0" -> Ok false
+  | _ ->
+      pragma_error
+        ("pragma " ^ name
+       ^ ": expected ON/OFF, got " ^ arg)
+
+(* Foreign-key orphan scan over the in-memory state:
+   every non-NULL FK cell whose parent key does not
+   exist, one line each.  Shape tolerance matches the
+   phase-24 enforcement (absent child/parent column
+   skips; absent parent table orphans everything). *)
+let fk_violations_classified db only_table =
+  let cell_text = function
+    | Null -> "NULL"
+    | Int i -> Int64.to_string i
+    | Text s -> s
+  in
+  List.fold_left
+    (fun acc fk ->
+      Result.bind acc (fun lines ->
+          if
+            (match only_table with
+             | Some t -> t <> fk.fk_child
+             | None -> false)
+          then Ok lines
+          else
+            match find_table db fk.fk_child with
+            | None -> Ok lines
+            | Some child -> (
+                match column_index child.columns fk.fk_column with
+                | None -> Ok lines
+                | Some ci -> (
+                    match find_table db fk.fk_parent with
+                    | Some parent
+                      when column_index parent.columns
+                             fk.fk_parent_column
+                           = None ->
+                        Ok lines
+                    | parent_opt ->
+                        Result.bind
+                          (materialize_classified child)
+                          (fun () ->
+                            let parent_keys =
+                              match parent_opt with
+                              | None -> Ok []
+                              | Some parent -> (
+                                  match
+                                    column_index parent.columns
+                                      fk.fk_parent_column
+                                  with
+                                  | None -> Ok []
+                                  | Some pi ->
+                                      Result.map
+                                        (fun () ->
+                                          List.filter_map
+                                            (fun row ->
+                                              List.nth_opt row pi)
+                                            parent.rows)
+                                        (materialize_classified
+                                           parent))
+                            in
+                            Result.map
+                              (fun keys ->
+                                List.fold_left
+                                  (fun lines row ->
+                                    match List.nth_opt row ci with
+                                    | None | Some Null -> lines
+                                    | Some v ->
+                                        if List.mem v keys then
+                                          lines
+                                        else
+                                          lines
+                                          @ [ Printf.sprintf
+                                                "foreign key \
+                                                 violation: %s.%s \
+                                                 -> %s (missing \
+                                                 parent key %s)"
+                                                fk.fk_child
+                                                fk.fk_column
+                                                fk.fk_parent
+                                                (cell_text v) ])
+                                  lines child.rows)
+                              parent_keys)))))
+    (Ok []) fk_registry
+
+(* Shallow structural walk: header + directory parse
+   and journal frame checksums, no segment/index
+   payload verification, no journal replay.  A torn
+   journal tail is not corruption (phase 42).  Only
+   an unreadable path is an [Error]. *)
+let quick_check_file path =
+  try
+    let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        let file_size = (Unix.fstat fd).Unix.st_size in
+        let prefix =
+          if file_size = 0 then ""
+          else read_exact_at fd 0 (min 8 file_size)
+        in
+        let format =
+          if prefix = magic_v7 then 7
+          else if prefix = magic_v6 then 6
+          else if prefix = magic_v5 then 5
+          else if prefix = magic_v4 then 4
+          else if prefix = magic_v3 then 3
+          else 0
+        in
+        if format = 0 then
+          (* legacy / bad magic / future: the shallow
+             answer is the full walk's classification *)
+          match integrity_check_file path with
+          | Ok report -> Ok (integrity_report_to_lines report)
+          | Error _ as e -> e
+        else
+          let trailer = frame_trailer_len format in
+          try
+            let db = open_db () in
+            let snapshot_end =
+              parse_header_directory db format fd path file_size
+            in
+            let rec walk offset =
+              if offset >= file_size then Ok [ "ok" ]
+              else if offset + 4 > file_size then
+                Ok [ "ok" ] (* torn tail *)
+              else
+                let len =
+                  u32_of_string (read_exact_at fd offset 4) 0
+                in
+                if len < 1 || len > max_record_bytes then
+                  Ok
+                    [ Printf.sprintf
+                        "corrupt at offset %d: journal frame \
+                         length out of range"
+                        offset ]
+                else if offset + 4 + len + trailer > file_size
+                then Ok [ "ok" ] (* torn tail *)
+                else
+                  try
+                    ignore (read_frame_at format fd offset len);
+                    walk (offset + 4 + len + trailer)
+                  with Corrupt msg ->
+                    Ok
+                      [ Printf.sprintf "corrupt at offset %d: %s"
+                          offset msg ]
+            in
+            walk snapshot_end
+          with
+          | Corrupt msg ->
+              Ok [ "corrupt at offset 8: " ^ msg ]
+          | Unsupported msg -> Ok [ "unsupported: " ^ msg ]
+          | Classified_error e ->
+              Ok
+                [ error_kind_to_string e.kind ^ ": " ^ e.message ])
+  with
+  | Sys_error msg -> Error (classified Io_error ("load: " ^ msg))
+  | Unix.Unix_error (e, _, _) ->
+      Error (classified Io_error ("load: " ^ Unix.error_message e))
+
+let pragma_known_unsupported =
+  [ "analysis_limit"; "application_id"; "auto_vacuum";
+    "automatic_index"; "cache_size"; "cache_spill";
+    "case_sensitive_like"; "cell_size_check";
+    "checkpoint_fullfsync"; "collation_list";
+    "compile_options"; "count_changes";
+    "data_store_directory"; "database_list";
+    "defer_foreign_keys"; "encoding"; "foreign_key_list";
+    "full_column_names"; "fullfsync"; "function_list";
+    "ignore_check_constraints"; "incremental_vacuum";
+    "index_info"; "index_list"; "index_xinfo";
+    "journal_size_limit"; "legacy_alter_table";
+    "legacy_file_format"; "locking_mode";
+    "max_page_count"; "mmap_size"; "module_list";
+    "normalize"; "optimize"; "parser_trace";
+    "pragma_list"; "query_only"; "read_uncommitted";
+    "recursive_triggers"; "reverse_unordered_selects";
+    "secure_delete"; "short_column_names";
+    "shrink_memory"; "soft_heap_limit"; "stats";
+    "table_info"; "table_list"; "table_xinfo";
+    "temp_store"; "threads"; "trusted_schema";
+    "vdbe_trace"; "wal_index" ]
+
+let pragma db name arg =
+  let name =
+    let n = String.lowercase_ascii (String.trim name) in
+    if String.length n > 5 && String.sub n 0 5 = "main." then
+      String.sub n 5 (String.length n - 5)
+    else n
+  in
+  let int_row n = Ok [ Pragma_int n ] in
+  let text_rows lines =
+    Ok (List.map (fun s -> Pragma_text s) lines)
+  in
+  let pages_of_bytes bytes =
+    (bytes + seg_chunk_bytes - 1) / seg_chunk_bytes
+  in
+  match (name, arg) with
+  | "page_size", None -> int_row seg_chunk_bytes
+  | "page_size", Some value -> (
+      match pragma_parse_int name value with
+      | Ok n when n = seg_chunk_bytes -> int_row n
+      | Ok _ -> pragma_unsupported name
+      | Error _ as e -> e)
+  | "page_count", None ->
+      int_row (pages_of_bytes (db.base_len + db.journal_bytes))
+  | "page_count", Some _ -> pragma_read_only name
+  | "freelist_count", None ->
+      int_row
+        (pages_of_bytes
+           (max 0 (db.base_len - db.snapshot_len)
+           + if db.base_torn then db.base_torn_bytes else 0))
+  | "freelist_count", Some _ -> pragma_read_only name
+  | "journal_mode", None -> Ok [ Pragma_text "append" ]
+  | "journal_mode", Some value ->
+      if String.lowercase_ascii (String.trim value) = "append"
+      then Ok [ Pragma_text "append" ]
+      else pragma_unsupported name
+  | "synchronous", None -> int_row 2
+  | "synchronous", Some value -> (
+      match String.lowercase_ascii (String.trim value) with
+      | "full" | "2" -> Ok []
+      | "off" | "0" | "normal" | "1" | "extra" | "3" ->
+          pragma_unsupported name
+      | _ ->
+          pragma_error
+            ("pragma synchronous: expected OFF/NORMAL/FULL/\
+              EXTRA, got " ^ value))
+  | "busy_timeout", None -> int_row db.busy_timeout_ms
+  | "busy_timeout", Some value -> (
+      match pragma_parse_int name value with
+      | Ok n when n >= -1 && n <= 2147483647 ->
+          db.busy_timeout_ms <- n;
+          int_row n
+      | Ok _ ->
+          pragma_error
+            "pragma busy_timeout: out of range (-1..2147483647)"
+      | Error _ as e -> e)
+  | "foreign_keys", None ->
+      int_row (if fk_suspended db then 0 else 1)
+  | "foreign_keys", Some value -> (
+      match pragma_parse_bool name value with
+      | Ok on ->
+          db.fk_connection_off <- not on;
+          Ok []
+      | Error _ as e -> e)
+  | "user_version", None -> int_row db.user_version
+  | "user_version", Some value -> (
+      match pragma_parse_int name value with
+      | Ok n when n >= 0 && n <= 2147483647 ->
+          if n <> db.user_version then begin
+            db.user_version <- n;
+            db.user_version_dirty <- true
+          end;
+          Ok []
+      | Ok _ ->
+          pragma_error
+            "pragma user_version: out of range (0..2147483647)"
+      | Error _ as e -> e)
+  | "schema_version", None -> int_row db.schema_version
+  | "schema_version", Some _ -> pragma_read_only name
+  | "wal_autocheckpoint", None -> int_row db.compact_max_frames
+  | "wal_autocheckpoint", Some value -> (
+      match pragma_parse_int name value with
+      | Ok n when n >= 1 ->
+          db.compact_max_frames <- n;
+          int_row n
+      | Ok _ -> pragma_unsupported name
+      | Error _ as e -> e)
+  | "integrity_check", limit -> (
+      let limit =
+        match limit with
+        | None -> Ok max_int
+        | Some value -> pragma_parse_int name value
+      in
+      match limit with
+      | Error _ as e -> e
+      | Ok limit ->
+          let file_lines =
+            match db.base_path with
+            | None -> Ok []
+            | Some path -> (
+                match integrity_check_file path with
+                | Ok report ->
+                    Ok
+                      (if report.ir_ok then []
+                       else integrity_report_to_lines report)
+                | Error _ as e -> e)
+          in
+          Result.bind file_lines (fun file_lines ->
+              Result.map
+                (fun fk_lines ->
+                  let lines = file_lines @ fk_lines in
+                  let lines =
+                    if lines = [] then [ "ok" ]
+                    else if limit >= 0 then
+                      List.filteri (fun i _ -> i < limit) lines
+                    else lines
+                  in
+                  List.map (fun s -> Pragma_text s) lines)
+                (fk_violations_classified db None)))
+  | "quick_check", limit -> (
+      let limit =
+        match limit with
+        | None -> Ok max_int
+        | Some value -> pragma_parse_int name value
+      in
+      match limit with
+      | Error _ as e -> e
+      | Ok limit -> (
+          match db.base_path with
+          | None -> text_rows [ "ok" ]
+          | Some path ->
+              Result.map
+                (fun lines ->
+                  let lines =
+                    if lines <> [ "ok" ] && limit >= 0 then
+                      List.filteri (fun i _ -> i < limit) lines
+                    else lines
+                  in
+                  List.map (fun s -> Pragma_text s) lines)
+                (quick_check_file path)))
+  | "foreign_key_check", table ->
+      Result.map
+        (List.map (fun s -> Pragma_text s))
+        (fk_violations_classified db
+           (Option.map String.trim table))
+  | _ ->
+      if List.mem name pragma_known_unsupported then
+        pragma_unsupported name
+      else Ok [] (* unknown pragma: sqlite returns no rows *)
+
+let pragma_file path name arg =
+  let normalized =
+    let n = String.lowercase_ascii (String.trim name) in
+    if String.length n > 5 && String.sub n 0 5 = "main." then
+      String.sub n 5 (String.length n - 5)
+    else n
+  in
+  match (normalized, arg) with
+  | "integrity_check", _ -> (
+      (* file walk directly: a corrupt file reports
+         lines instead of failing the load; the FK scan
+         needs a loaded db and is skipped here when the
+         file cannot load *)
+      match integrity_check_file path with
+      | Error _ as e -> e
+      | Ok report ->
+          if not report.ir_ok then
+            Ok
+              (List.map
+                 (fun s -> Pragma_text s)
+                 (integrity_report_to_lines report))
+          else
+            Result.bind (load_no_migrate path) (fun db ->
+                pragma db name arg))
+  | "quick_check", _ ->
+      Result.map
+        (List.map (fun s -> Pragma_text s))
+        (quick_check_file path)
+  | ("foreign_keys" | "busy_timeout" | "wal_autocheckpoint"),
+    Some _ ->
+      pragma_error
+        ("pragma " ^ normalized
+       ^ ": connection state needs a db handle, not a file")
+  | "user_version", Some _ ->
+      Result.bind (load_no_migrate path) (fun db ->
+          Result.bind (pragma db name arg) (fun rows ->
+              Result.map (fun () -> rows)
+                (save_classified db path)))
+  | _ ->
+      Result.bind (load_no_migrate path) (fun db ->
+          pragma db name arg)
 
 (* ---- Phase 84: thread serialization of entry points ----
 
@@ -26434,6 +27079,16 @@ let vacuum_db db a1 =
 
 let checkpoint_db db a1 a2 =
   with_db_lock db (fun () -> checkpoint_db db a1 a2)
+
+(* Phase 164: pragma / fk_violations_classified are
+   db-first and take the same per-db lock (the lock a
+   set busy_timeout bounds); pragma_file /
+   quick_check_file work on paths, not a shared db. *)
+let pragma db a1 a2 =
+  with_db_lock db (fun () -> pragma db a1 a2)
+
+let fk_violations_classified db a1 =
+  with_db_lock db (fun () -> fk_violations_classified db a1)
 
 let reconcile_schema db =
   with_db_lock db (fun () -> reconcile_schema db)

@@ -16326,3 +16326,95 @@ VACUUM 与 PRAGMA wal_checkpoint，供独立 CLI/daemon
   候选尾巴余格式级段共享（DUCKDB8 级）、
   索引帧整帧重写、持久索引 payload 整帧解析
   与合并门槛项。
+
+## 第一百六十四阶段（2026-12-25，pragma API：sqlite PRAGMA 面对齐）
+
+pragma 映射 API，对齐 sqlite PRAGMA 面，供独立
+CLI/daemon 用。`pragma db name arg` 返回 sqlite 形
+单列行（pragma_value list，无行处与 sqlite 同为空）；
+`pragma_file` 为文件态形。无格式版本变化（DUCKDB7）；
+user_version 非零时 header 帧多一个可选 u32，未设过
+的文件与旧文件逐字相同，旧读者对长 header 诚实拒绝
+（trailing bytes），不误读。
+
+### 复现（修前）
+
+- 无 pragma 入口：page_count/journal_mode/
+  synchronous/busy_timeout/foreign_keys/
+  user_version 均无从询问或设置；dump 还把
+  user_version 与内部 schema_version 混为一谈。
+  新测试修前编译红（Unbound value D.pragma）。
+
+### 机制（真值映射，口径写明）
+
+- page_size=256（DUCKDB7 段 chunk 粒度，格式常量，
+  写异值 unsupported）；page_count=ceil((基文件字节
+  +待落 journal 字节)/256)，新库 0；freelist_count
+  =vacuum/checkpoint 可回收页（快照后 journal 尾
+  +torn 尾），无快照内 freelist，vacuum 后 0。
+- journal_mode="append"（同文件快照后帧的真实模式，
+  非 sqlite WAL，不冒充；写 wal 等 unsupported）；
+  synchronous=2 FULL（每次 save fsync 文件，快照
+  重写 fsync+rename+fsync 目录；写 NORMAL/OFF/
+  EXTRA 拒绝，不静默降档也不冒充）。
+- busy_timeout 连接态，默认 -1 无限等（历史行为，
+  sqlite 默认 0 为已知差异）；设非负真限 per-db
+  锁等待，超时抛 Lock_timeout 分类。foreign_keys
+  连接态，默认 ON（phase24 原始行层强制，sqlite
+  默认 OFF 为已知差异）；OFF 真暂停父检查/cascade/
+  SET NULL 至再 ON。wal_autocheckpoint=journal
+  自动压实帧界，写 N>=1 真移界，0 拒绝。
+- user_version 独立应用计数（0..2^31-1），header
+  可选 u32 持久化，设后下次 save 强制快照重写
+  （journal append 带不了 header 变更）；与
+  schema_version（只读）分离。dump 未设时逐字同
+  phase161 形（user_version 带 schema），设过则
+  schema_version+user_version 双行，import 按
+  schema_version 行分辨新旧形，旧形未来值仍
+  Unsupported_file。backup 搬运 user_version。
+- integrity_check=phase159 文件走查+内存 FK 孤儿
+  扫描（sqlite 同查 FK），可选整数限行；
+  quick_check=浅走（header/目录/journal 帧校验和，
+  不验段/索引载荷、不扫 FK，仿 sqlite 子集）；
+  foreign_key_check=孤儿扫描单行每孤儿，可选表名
+  过滤。pragma_file 的 integrity/quick 直走文件
+  （损坏报行不先失败于 load），user_version 写
+  持久化，连接态写拒绝（须 db 句柄）。
+- 已知 sqlite pragma 无对应项（cache_size、
+  mmap_size、application_id、encoding、
+  auto_vacuum 等约五十名）诚实返回 unsupported
+  Other_error，不给假值（与 sqlite 会作答的差异
+  写明）；未知 pragma 名返回空行，与 sqlite 同。
+  名大小写不敏感、容 main. 前缀与首尾空白。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase164 71/71 ok（默认值、未知
+  空行 vs 已知 unsupported、只读/固定策略写拒绝、
+  page_count 与文件大小逐式一致且 append 后增长、
+  freelist append 后 >0/vacuum 后 0、user_version
+  写后重开仍在/dump-import 往返/schema 不受扰、
+  pragma_file 持久化与连接写拒绝、foreign_keys
+  OFF 孤儿可入/ON 再拒/cascade、foreign_key_check
+  定位、integrity 报 FK 而 quick 跳过、busy_timeout
+  超时 Lock_timeout 与宽限等待成功、
+  wal_autocheckpoint 真移界、段损坏 integrity
+  定位而 quick 跳过、journal 帧损坏两者都报）。
+- phase19–163 基线 3770 逐个亲跑全过，含
+  phase164 合计 3841 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、sqlite_file 导出头
+  user_version 字段未映射（导出仍 0）、legacy
+  v1/v2 真文件 pragma（无真 fixture）；不声称
+  lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；恢复族六入口与
+  pragma 面已齐，余独立 CLI 接线；候选尾巴余
+  格式级段共享（DUCKDB8 级）、索引帧整帧重写、
+  持久索引 payload 整帧解析与合并门槛项。
