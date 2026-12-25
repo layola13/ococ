@@ -819,6 +819,33 @@
    before.  No format change.  See docs/DUCK-DB.md
    phase 153.
 
+   Phase 154: incremental compaction, nineteenth
+   substep.  Building the hash cache for an index
+   with no persisted segment (declared after the
+   snapshot, e.g. a domain index added by an upgrade)
+   still read every segment frame of the table whole
+   twice over -- the raw frame string and the payload
+   copy cut out of it -- to extract one key cell per
+   row, for a table bounded only by the row bound.
+   A segment frame on a lane64 format is now
+   checksum-verified streamed through a bounded
+   16 KiB buffer first (a corrupt segment still
+   fails before any entry is used, with the same
+   message), then scanned straight from the file
+   through the same bounded buffer: non-key cells
+   are skipped without allocating their text, the
+   key cell is decoded, and the row bytes tee into
+   one reused row-sized buffer for the MD5-prefix
+   entry checksum.  [index_cache_streamed_bytes]
+   reports the segment payload bytes an index's
+   cache builds have scanned streamed.  Honest
+   bound: the MD5-trailer format and the persisted
+   index payload keep the whole-frame read,
+   verification and scanning are two passes over
+   the file (page cache), and the cache itself
+   (keys and entries) is retained whole, as before.
+   No format change.  See docs/DUCK-DB.md phase 154.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -1079,6 +1106,11 @@ type key_index = {
   (* phase 28: parsed 'Y' directory for [ki_snap], if the
      persisted segment is sorted; dropped with [ki_snap] *)
   mutable ki_sorted : sorted_index option;
+  (* phase 154: segment payload bytes this index's cache
+     builds have scanned streamed (cumulative on this db
+     value; 0 when no scan ran or the whole-frame path
+     served it) *)
+  mutable ki_cache_streamed_bytes : int;
 }
 
 type journal_op =
@@ -11324,7 +11356,8 @@ and apply_single_op db payload =
          db.indexes <-
            db.indexes
            @ [ { ki_table = name; ki_column = column;
-                 ki_snap = None; ki_cache = None; ki_sorted = None } ]
+                 ki_snap = None; ki_cache = None; ki_sorted = None;
+                 ki_cache_streamed_bytes = 0 } ]
    | 'I' ->
        let t = table (get_str cur) in
        let row = row_of t in
@@ -12320,7 +12353,8 @@ let deserialize_v34 format fd path file_size =
          | Some t when column_index t.columns ki_column <> None -> ()
          | _ -> raise (Corrupt "index on unknown table/column"));
         { ki_table; ki_column; ki_snap = Some (offset, len);
-          ki_cache = None; ki_sorted = None });
+          ki_cache = None; ki_sorted = None;
+          ki_cache_streamed_bytes = 0 });
   if cur.pos <> String.length directory then
     raise (Corrupt "trailing bytes in directory");
   (* set before journal replay: phase-27 keyed replay builds
@@ -12422,7 +12456,8 @@ let create_index db table column =
         db.indexes <-
           db.indexes
           @ [ { ki_table = table; ki_column = column;
-                ki_snap = None; ki_cache = None; ki_sorted = None } ];
+                ki_snap = None; ki_cache = None; ki_sorted = None;
+                 ki_cache_streamed_bytes = 0 } ];
         journal db (JCreateIndex (table, column)) 64;
         Ok ()
       end
@@ -13954,6 +13989,275 @@ let sorted_probe ~want_meta db path frame_offset si key =
   List.concat (List.rev !acc)
 
 
+(* Phase 154: scan one lane64 segment frame streamed for
+   an index-cache build, calling [add key row_offset
+   row_len md5_prefix] per row in segment order.  The
+   frame is checksum-verified through the bounded buffer
+   first -- a corrupt segment fails before any entry is
+   used, exactly as the whole-frame [read_frame_at] it
+   replaces -- then rows are walked straight from the
+   file through the same bounded buffer: cells before
+   the key are skipped without allocating their text,
+   the key cell is decoded, cells after it are not
+   validated (as before), and every row byte tees into
+   one reused row-sized buffer for the MD5-prefix entry
+   checksum, so neither the raw frame string nor the
+   payload copy is allocated.  Bounds, check order and
+   messages mirror the whole-payload scan and the
+   cursor cell decoders it uses. *)
+let scan_segment_streamed fd seg col add =
+  let head = stream_verify_frame fd seg.seg_offset seg.seg_len in
+  if head = "" || (head.[0] <> 'T' && head.[0] <> 'S') then
+    raise (Corrupt "bad segment record type");
+  let compact = head.[0] = 'S' in
+  let payload_len = seg.seg_len in
+  let payload_start = seg.seg_offset + 4 in
+  let buf = Bytes.create dir_stream_chunk in
+  let buf_pos = ref 0 in
+  let buf_len = ref 0 in
+  let cur = ref 0 in
+  (* row tee: [row_cap] is the current row length while
+     its bytes pass (0 between rows); bytes past the row
+     end -- a cell overrunning the row, rejected below
+     exactly as the whole-payload scan rejects it -- are
+     not teed *)
+  let row_buf = ref (Bytes.create dir_stream_chunk) in
+  let row_filled = ref 0 in
+  let row_cap = ref 0 in
+  let tee_slice s off n =
+    let take = min n (!row_cap - !row_filled) in
+    if take > 0 then begin
+      if !row_filled + take > Bytes.length !row_buf then begin
+        let grown =
+          Bytes.create
+            (max (!row_filled + take)
+               (2 * Bytes.length !row_buf))
+        in
+        Bytes.blit !row_buf 0 grown 0 !row_filled;
+        row_buf := grown
+      end;
+      Bytes.blit s off !row_buf !row_filled take;
+      row_filled := !row_filled + take
+    end
+  in
+  let need n =
+    if n < 0 || !cur + n > payload_len then
+      raise (Corrupt "truncated")
+  in
+  let refill () =
+    let remaining = payload_len - !cur in
+    if remaining <= 0 then raise (Corrupt "truncated");
+    let want = min dir_stream_chunk remaining in
+    ignore (Unix.lseek fd (payload_start + !cur) Unix.SEEK_SET);
+    let rec go got =
+      if got < want then begin
+        let n = Unix.read fd buf got (want - got) in
+        if n = 0 then raise (Corrupt "truncated");
+        go (got + n)
+      end
+    in
+    go 0;
+    buf_pos := 0;
+    buf_len := want
+  in
+  let byte () =
+    need 1;
+    if !buf_pos >= !buf_len then refill ();
+    let b = Bytes.get buf !buf_pos in
+    tee_slice buf !buf_pos 1;
+    incr buf_pos;
+    incr cur;
+    b
+  in
+  (* consume [n] bytes without decoding them (skipped
+     cell bodies and the row tail past the key) *)
+  let consume n =
+    need n;
+    let left = ref n in
+    while !left > 0 do
+      if !buf_pos >= !buf_len then refill ();
+      let take = min (!buf_len - !buf_pos) !left in
+      tee_slice buf !buf_pos take;
+      buf_pos := !buf_pos + take;
+      cur := !cur + take;
+      left := !left - take
+    done
+  in
+  let bytes_exact n =
+    need n;
+    let out = Bytes.create n in
+    let got = ref 0 in
+    while !got < n do
+      if !buf_pos >= !buf_len then refill ();
+      let take = min (!buf_len - !buf_pos) (n - !got) in
+      Bytes.blit buf !buf_pos out !got take;
+      tee_slice buf !buf_pos take;
+      buf_pos := !buf_pos + take;
+      cur := !cur + take;
+      got := !got + take
+    done;
+    Bytes.unsafe_to_string out
+  in
+  let u32 () =
+    need 4;
+    let v = ref 0 in
+    for _ = 1 to 4 do
+      v := (!v lsl 8) lor Char.code (byte ())
+    done;
+    if !v < 0 then raise (Corrupt "length overflow");
+    !v
+  in
+  let uvarint () =
+    let rec go shift acc =
+      need 1;
+      let b = Char.code (byte ()) in
+      if shift > 63 || (shift = 63 && b > 1) then
+        raise (Corrupt "varint overflow");
+      let acc =
+        Int64.logor acc
+          (Int64.shift_left (Int64.of_int (b land 0x7f)) shift)
+      in
+      if b land 0x80 = 0 then acc else go (shift + 7) acc
+    in
+    go 0 0L
+  in
+  let skip_plain () =
+    need 1;
+    match byte () with
+    | '\000' -> ()
+    | '\001' ->
+        need 8;
+        consume 8
+    | '\002' ->
+        let n = u32 () in
+        if n > max_cell_bytes then
+          raise (Corrupt "cell over bound");
+        need n;
+        consume n
+    | _ -> raise (Corrupt "bad cell tag")
+  in
+  let key_plain () =
+    need 1;
+    match byte () with
+    | '\000' -> Null
+    | '\001' ->
+        need 8;
+        let acc = ref 0L in
+        for _ = 1 to 8 do
+          acc :=
+            Int64.logor (Int64.shift_left !acc 8)
+              (Int64.of_int (Char.code (byte ())))
+        done;
+        Int !acc
+    | '\002' ->
+        let n = u32 () in
+        need n;
+        let s = bytes_exact n in
+        if String.length s > max_cell_bytes then
+          raise (Corrupt "cell over bound");
+        Text s
+    | _ -> raise (Corrupt "bad cell tag")
+  in
+  let skip_compact () =
+    need 1;
+    let tag = Char.code (byte ()) in
+    if tag = 0 then ()
+    else if tag >= 1 && tag <= 8 then begin
+      need tag;
+      consume tag
+    end
+    else if tag = 9 then begin
+      let n = uvarint () in
+      if n < 0L || n > Int64.of_int max_cell_bytes then
+        raise (Corrupt "cell over bound");
+      need (Int64.to_int n);
+      consume (Int64.to_int n)
+    end
+    else if tag >= 16 then begin
+      need (tag - 16);
+      consume (tag - 16)
+    end
+    else raise (Corrupt "bad compact cell tag")
+  in
+  let key_compact () =
+    need 1;
+    let tag = Char.code (byte ()) in
+    if tag = 0 then Null
+    else if tag >= 1 && tag <= 8 then begin
+      need tag;
+      if tag <= 7 then begin
+        let acc = ref 0 in
+        let first = ref 0 in
+        for k = 0 to tag - 1 do
+          let b = Char.code (byte ()) in
+          if k = 0 then first := b;
+          acc := (!acc lsl 8) lor b
+        done;
+        let v =
+          if !first >= 128 then !acc - (1 lsl (8 * tag))
+          else !acc
+        in
+        Int (Int64.of_int v)
+      end
+      else begin
+        let acc = ref 0L in
+        for _ = 1 to 8 do
+          acc :=
+            Int64.logor (Int64.shift_left !acc 8)
+              (Int64.of_int (Char.code (byte ())))
+        done;
+        Int !acc
+      end
+    end
+    else if tag = 9 then begin
+      let n = uvarint () in
+      if n < 0L || n > Int64.of_int max_cell_bytes then
+        raise (Corrupt "cell over bound");
+      let n = Int64.to_int n in
+      need n;
+      Text (bytes_exact n)
+    end
+    else if tag >= 16 then begin
+      let n = tag - 16 in
+      need n;
+      Text (bytes_exact n)
+    end
+    else raise (Corrupt "bad compact cell tag")
+  in
+  ignore (byte ());
+  let n = u32 () in
+  if n <> seg.seg_rows then
+    raise (Corrupt "segment row count mismatch");
+  for _ = 1 to n do
+    let len =
+      if compact then begin
+        let v = uvarint () in
+        if v < 0L || v > Int64.of_int max_record_bytes then
+          raise (Corrupt "segment row length out of range");
+        Int64.to_int v
+      end
+      else u32 ()
+    in
+    let start = !cur in
+    need len;
+    row_cap := len;
+    row_filled := 0;
+    for _ = 1 to col do
+      if compact then skip_compact () else skip_plain ()
+    done;
+    let key = if compact then key_compact () else key_plain () in
+    if !cur > start + len then
+      raise (Corrupt "segment row length mismatch");
+    consume (start + len - !cur);
+    row_cap := 0;
+    let md5pre =
+      String.sub (Digest.subbytes !row_buf 0 len) 0 4
+    in
+    add key (seg.seg_offset + 4 + start) len md5pre
+  done;
+  if !cur <> payload_len then
+    raise (Corrupt "trailing bytes in segment")
+
 (* Build (or return) the in-memory key -> entries map.
    Sources, cheapest first: the persisted index segment
    (entries point into the snapshot file); a segment scan of
@@ -14274,6 +14578,20 @@ let index_cache_classified db ki t col =
                  let fd = base_fd db st.st_path in
                  Array.iter
                    (fun seg ->
+                     (* phase 154: lane64 segment frames
+                        verify and scan streamed; the
+                        MD5-trailer format keeps the
+                        whole-frame read, uncounted *)
+                     if st.st_format >= 4 then begin
+                       scan_segment_streamed fd seg col
+                         (fun key offset len md5pre ->
+                           add_snap key offset
+                             (Snap_row
+                                (offset, len, Md5_prefix md5pre)));
+                       ki.ki_cache_streamed_bytes <-
+                         ki.ki_cache_streamed_bytes + seg.seg_len
+                     end
+                     else begin
                      let payload =
                        read_frame_at st.st_format fd seg.seg_offset seg.seg_len
                      in
@@ -14329,7 +14647,8 @@ let index_cache_classified db ki t col =
                               Md5_prefix md5pre ))
                      done;
                      if cur.pos <> String.length payload then
-                       raise (Corrupt "trailing bytes in segment"))
+                       raise (Corrupt "trailing bytes in segment")
+                     end)
                    st.st_segments
              | None ->
                  (* newest first: prepending yields insertion
@@ -14512,6 +14831,16 @@ let index_cache_built db table column =
   match find_index db table column with
   | Some ki -> ki.ki_cache <> None
   | None -> false
+
+(* Phase 154 introspection: segment payload bytes this
+   index's cache builds have scanned streamed on this db
+   value (0 for an undeclared index, a cache that was
+   never built, or a build the whole-frame path served);
+   asking never reads the file. *)
+let index_cache_streamed_bytes db table column =
+  match find_index db table column with
+  | Some ki -> ki.ki_cache_streamed_bytes
+  | None -> 0
 
 (* Phase 37 introspection: index blocks currently cached
    in the descriptor arena (0 when no descriptor has been
@@ -22666,6 +22995,9 @@ let index_cache_classified db a1 a2 a3 =
 
 let index_cache_built db a1 a2 =
   with_db_lock db (fun () -> index_cache_built db a1 a2)
+
+let index_cache_streamed_bytes db a1 a2 =
+  with_db_lock db (fun () -> index_cache_streamed_bytes db a1 a2)
 
 let index_blocks_cached db a1 a2 =
   with_db_lock db (fun () -> index_blocks_cached db a1 a2)

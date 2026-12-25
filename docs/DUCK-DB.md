@@ -15202,3 +15202,123 @@ payload 合计 3,263,912B、文件 3,480,056B。
   段共享（双目录槽，DUCKDB8 级变更）、索
   引帧整帧重写、load 目录帧与 index-cache
   段扫描整串、合并门槛项。
+
+## 第一百五十四阶段（2026-12-25，增量压实第十九子步：index-cache 段扫描流式）
+
+选题理由：phase153 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）、索引帧整帧重写（改放置写回旧索引
+槽做差分 patch 会动 dead/rebuilt 账目与快照
+布局，风险高）、load 目录帧整串、index-cache
+段扫描与索引 payload 整帧读、合并门槛项（真
+实 opencode.db 本机为空壳不可做、FTS 无真实
+语料、断电不可真断、全量 runtest 9 个上游错
+误归 main）。排位：index-cache 段扫描是余下
+最大的整串物化——索引无持久段时（快照后新
+声明的索引，如升级新增的 domain 索引）首次
+lookup 建 hash cache 要把整表每段帧整串读两
+份（raw 串加 payload 拷贝）只为抽每行一个
+键格，量级是整表 payload 两倍；load 目录帧
+仅约数据量 3%（chunk 表）且其大部 chunk 表
+本就要驻留，边际小一档；持久索引 payload
+整帧解析在现调用图近乎死路径（clean 快照走
+probe、overlay 走 probe 合并，只有 'X' 旧段
+与坏类型才落全解析），边际最低。段扫描可
+无格式变更闭合——校验已是 phase147/151 的
+流式校验，键抽取本身顺序。本阶段无格式变
+更（DUCKDB7），只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture：big 8000 行×400B、存盘时无索引，段
+payload 合计 3,263,912B、文件 3,268,348B。
+冷载后声明 id 索引，首次 lookup 建 cache 时
+每段先整帧读回（raw 串加 payload 拷贝两份）
+再抽键，全程分配 8,713,032B。无 index-cache
+流式口径（恒 0 桩）。新测试修前 5/15，红处
+全是未流式/分配超界，正确性不变量（键答
+案、overlay 折叠、损坏段报错且文件不动、持
+久索引 probe、empty）全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- scan_segment_streamed：lane64 段帧先经
+  stream_verify_frame 以 16KiB 有界缓冲流式校
+  验（损坏段仍一格都不用、报同一 "frame
+  checksum mismatch"），再经同尺寸缓冲逐行
+  扫描：键前格跳过不分配其文本、键格解码、
+  键后格不校验（与修前同），行字节 tee 进一
+  份复用的行长缓冲算 MD5 前缀条目校验和；
+  compact 'S' 与 plain 'T' 两形、uvarint/
+  zigzag 边界、cell 界与行长/尾字节检查与消
+  息逐字镜像整串扫描及其 cursor 解码器，最
+  终 cache 状态逐字相同，形状/消息/sqlite
+  路径不变。
+- MD5 trailer 格式（format 3）保留整帧读、不
+  计数。新增 index_cache_streamed_bytes db
+  table column（该索引 cache 构建在本 db 值上
+  累计流式扫描的段 payload 总长；未声明、未
+  建 cache、整帧路径与持久索引 probe 为 0；
+  损坏段不计、其前已扫段照计）。
+
+### 读数（合成 fixture）
+
+- big 冷建 cache streamed 3,263,912B（首存
+  cs_segment_streamed_bytes 精确值），分配
+  8,713,032 → 2,679,680B，省 6,033,352B；表
+  仍 lazy，首/中/尾与缺键答案全对，二次
+  lookup 不重计。同一表第二索引（v 列）同数
+  独立计数，未知表/列为 0。
+- 文本键 3000 行 100 键重复：30 条重复保插
+  入序、计数精确。overlay insert 加 keyed
+  update、keyed delete 均在扫描 cache 上折叠
+  正确、计数与无 overlay 同数。edge 键
+  （Null、int64 极值、16400/100000B 跨缓冲
+  文本键、键非首列）逐个相等且计数精确。
+  12000 行×400B 多段表（段 payload 合计
+  >4MiB）全段流式、计数精确。损坏后段内一
+  字节：lookup 以同一校验消息失败、只计损
+  坏段前已扫段、cache 未建、仍 lazy、文件大
+  小不变。compact 落持久索引后重载 probe
+  不扫描、计数 0。empty 表计数与首存同为 0。
+
+### 诚实界
+
+- 省的是段帧整串物化两份拷贝，不是 cache 本
+  身：键与条目整份驻留（与修前相同），校验
+  与扫描是两遍文件读（页缓存），行 tee 缓冲
+  按最大行长驻留至扫描结束，键后格仍不校验
+  （修前同）。load 目录帧与持久索引 payload
+  整帧读未动。未在 bear 真实图验证；真实
+  opencode.db 未碰，只合成数据；不声称 lion
+  合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase154 15/15 ok（声明未扫
+  为 0、big 精确流式与分配有界、答案与 lazy、
+  二次不重计、第二索引独立计数、文本键重复
+  序、overlay/keyed delete 折叠、edge 键、多
+  段全流式、损坏段报错与部分计数、持久索引
+  probe 不扫、empty）。修前同 fixture 5/15
+  （见复现）。
+- phase19–153 基线 3539 逐个亲跑全过，含
+  phase154 合计 3554 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目
+  录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、format 3 旧文件真扫
+  描（整帧读路径未动）；不声称 lion 合并门
+  槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第十九子步（index-cache 段扫描流
+  式），无格式变化。候选尾巴余：格式级段
+  共享（双目录槽，DUCKDB8 级变更）、索引
+  帧整帧重写、load 目录帧整串、合并门槛项。
