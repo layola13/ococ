@@ -10313,4 +10313,56 @@ let () =
    check "D100 global clear"
      (E.get E.global "d100-serve-slice-xhj1241" = None));
 
+  (* D101 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D100 awaiting muse rerun): Location boundary -- zero
+     references in this slice before this. bind derives persist/local
+     from workspace_id, host availability and is_dir: remote
+     workspace persists, is not local; local existing dir persists
+     and is local; local non-dir path is local but not persisted;
+     host unavailable with no workspace is neither. resolve_remote
+     ignores both flags: global project, no vcs. Extracted probe
+     verified locally against the lib source. *)
+  (let module L = Location in
+   let calls = ref [] in
+   let resolve directory ~persist ~local =
+     calls := (directory, persist, local) :: !calls;
+     { L.project = { L.id = "p"; directory; canonical = directory };
+       vcs = Some { L.type_ = "git"; store = ".git" } }
+   in
+   let t =
+     L.bind ~host_available:true ~resolve
+       { L.directory = "/no/such/dir-xhj1245"; workspace_id = Some "ws1" }
+   in
+   check "D101 remote workspace persists, not local"
+     (!calls = [ ("/no/such/dir-xhj1245", true, false) ]
+      && t.directory = "/no/such/dir-xhj1245"
+      && t.workspace_id = Some "ws1" && t.project.id = "p"
+      && t.vcs = Some { L.type_ = "git"; store = ".git" });
+   calls := [];
+   ignore
+     (L.bind ~host_available:true ~resolve
+        { L.directory = "/tmp"; workspace_id = None });
+   check "D101 local dir persists and is local"
+     (!calls = [ ("/tmp", true, true) ]);
+   calls := [];
+   ignore
+     (L.bind ~host_available:true ~resolve
+        { L.directory = "/no/such/dir-xhj1245"; workspace_id = None });
+   check "D101 local non-dir is local, not persisted"
+     (!calls = [ ("/no/such/dir-xhj1245", false, true) ]);
+   calls := [];
+   ignore
+     (L.bind ~host_available:false ~resolve
+        { L.directory = "/tmp"; workspace_id = None });
+   check "D101 host down no workspace neither local nor persist"
+     (!calls = [ ("/tmp", false, false) ]);
+   let r1 = L.resolve_remote "/x" ~persist:true ~local:true in
+   let r2 = L.resolve_remote "/x" ~persist:false ~local:false in
+   check "D101 resolve_remote ignores flags, global, no vcs"
+     (r1 = r2
+      && r1.project = { L.id = "global"; directory = "/x"; canonical = "/x" }
+      && r1.vcs = None);
+   check "D101 is_dir"
+     (L.is_dir "/tmp" && not (L.is_dir "/no/such/dir-xhj1245")));
+
   print_endline "test_serve_slice_a ok"
