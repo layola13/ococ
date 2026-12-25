@@ -862,37 +862,171 @@ let yaml_number raw =
         Some number
     | _ -> None
 
+(* js-yaml 3.x type/timestamp (gray-matter's parser, config/
+   markdown.ts): a bare YYYY-MM-DD (two-digit month/day) or
+   YYYY-M-D[Tt or spaces]H:MM:SS[.fraction][spaces Z|+H[:MM]|-H[:MM]]
+   with one-or-two-digit month/day/hour and timezone hour. The
+   value is a Date built with Date.UTC, so a missing timezone is
+   UTC, an explicit offset is subtracted, the fraction truncates
+   to milliseconds, out-of-range fields roll over (month 13 is
+   next January, hour 25 is tomorrow 01:00), and a year of 0-99
+   lands in 1900-1999. Serialized here as the Date's ISO string,
+   which is how it surfaces in JSON. Anything else is not a
+   timestamp and stays a plain string. *)
 let yaml_timestamp raw =
   let length = String.length raw in
   let digit_at i = i < length && yaml_is_digit raw.[i] in
-  if
-    length >= 10 && digit_at 0 && digit_at 1 && digit_at 2 && digit_at 3
-    && raw.[4] = '-' && digit_at 5 && digit_at 6 && raw.[7] = '-'
-    && digit_at 8 && digit_at 9
-  then
-    let date = String.sub raw 0 10 in
-    if length = 10 then Some (date ^ "T00:00:00.000Z")
-    else if
-      (raw.[10] = 'T' || raw.[10] = 't' || raw.[10] = ' ')
-      && digit_at 11 && digit_at 12 && length > 13 && raw.[13] = ':'
-    then
-      let time = String.sub raw 11 (length - 11) in
-      let time =
-        if String.length time = 5 then time ^ ":00" else time
-      in
-      let time =
-        if
-          String.length time = 8
-          || (String.length time > 8 && time.[8] = '.')
-        then
-          if String.contains time 'Z' || String.contains time '+' then time
-          else if String.length time = 8 then time ^ ".000Z"
-          else time
-        else time
-      in
-      Some (date ^ "T" ^ time)
+  let number_at i count = int_of_string (String.sub raw i count) in
+  (* Civil date <-> ordinal (Howard Hinnant's algorithms), ordinal
+     0 = 1970-01-01, matching Date.UTC(...)/86_400_000. *)
+  let days_from_civil y m d =
+    let y = if m <= 2 then y - 1 else y in
+    let era = (if y >= 0 then y else y - 399) / 400 in
+    let yoe = y - (era * 400) in
+    let mp = (m + 9) mod 12 in
+    let doy = ((153 * mp) + 2) / 5 + d - 1 in
+    let doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy in
+    (era * 146097) + doe - 719468
+  in
+  let civil_from_days z =
+    let z = z + 719468 in
+    let era = (if z >= 0 then z else z - 146096) / 146097 in
+    let doe = z - (era * 146097) in
+    let yoe = (doe - (doe / 1460) + (doe / 36524) - (doe / 146096)) / 365 in
+    let y = yoe + (era * 400) in
+    let doy = doe - ((365 * yoe) + (yoe / 4) - (yoe / 100)) in
+    let mp = ((5 * doy) + 2) / 153 in
+    let d = doy - (((153 * mp) + 2) / 5) + 1 in
+    let m = if mp < 10 then mp + 3 else mp - 9 in
+    ((if m <= 2 then y + 1 else y), m, d)
+  in
+  let floor_div a b =
+    if a >= 0 then a / b else - ((-a + b - 1) / b)
+  in
+  let iso ~year ~month ~day ~hour ~minute ~second ~millis ~offset_minutes =
+    let year = if year <= 99 then year + 1900 else year in
+    let months = (year * 12) + month - 1 in
+    let year = floor_div months 12 in
+    let month = months - (year * 12) + 1 in
+    let days = days_from_civil year month 1 + day - 1 in
+    let epoch_ms =
+      ((((((days * 24) + hour) * 60 + minute) * 60) + second) * 1000)
+      + millis - (offset_minutes * 60_000)
+    in
+    let days = floor_div epoch_ms 86_400_000 in
+    let rest = epoch_ms - (days * 86_400_000) in
+    let year, month, day = civil_from_days days in
+    let year_text =
+      if year >= 0 && year <= 9999 then Printf.sprintf "%04d" year
+      else Printf.sprintf "%+07d" year
+    in
+    Printf.sprintf "%s-%02d-%02dT%02d:%02d:%02d.%03dZ" year_text month day
+      (rest / 3_600_000)
+      (rest mod 3_600_000 / 60_000)
+      (rest mod 60_000 / 1000)
+      (rest mod 1000)
+  in
+  (* One-or-two-digit field at [i]: (value, next index). *)
+  let field i =
+    if not (digit_at i) then None
+    else if digit_at (i + 1) then Some (number_at i 2, i + 2)
+    else Some (number_at i 1, i + 1)
+  in
+  let fixed2 i =
+    if digit_at i && digit_at (i + 1) then Some (number_at i 2, i + 2)
     else None
-  else None
+  in
+  let expect i char =
+    if i < length && raw.[i] = char then Some (i + 1) else None
+  in
+  if
+    not
+      (digit_at 0 && digit_at 1 && digit_at 2 && digit_at 3
+      && length > 4 && raw.[4] = '-')
+  then None
+  else
+    let year = number_at 0 4 in
+    match
+      (* Date-only form: month and day are exactly two digits. *)
+      if length = 10 then
+        match (fixed2 5, expect 7 '-', fixed2 8) with
+        | Some (month, _), Some _, Some (day, _) ->
+            Some
+              (iso ~year ~month ~day ~hour:0 ~minute:0 ~second:0 ~millis:0
+                 ~offset_minutes:0)
+        | _ -> None
+      else None
+    with
+    | Some _ as date -> date
+    | None -> (
+        let ( >>= ) value next = Option.bind value next in
+        field 5 >>= fun (month, i) ->
+        expect i '-' >>= fun i ->
+        field i >>= fun (day, i) ->
+        (* Separator: T, t, or a run of spaces/tabs. *)
+        (if i < length && (raw.[i] = 'T' || raw.[i] = 't') then Some (i + 1)
+         else if i < length && (raw.[i] = ' ' || raw.[i] = '\t') then
+           let rec skip j =
+             if j < length && (raw.[j] = ' ' || raw.[j] = '\t') then
+               skip (j + 1)
+             else j
+           in
+           Some (skip i)
+         else None)
+        >>= fun i ->
+        field i >>= fun (hour, i) ->
+        expect i ':' >>= fun i ->
+        fixed2 i >>= fun (minute, i) ->
+        expect i ':' >>= fun i ->
+        fixed2 i >>= fun (second, i) ->
+        (* Fraction: a dot and any run of digits (possibly empty),
+           truncated/right-padded to milliseconds. *)
+        let millis, i =
+          if i < length && raw.[i] = '.' then
+            let rec scan j =
+              if digit_at j then scan (j + 1) else j
+            in
+            let stop = scan (i + 1) in
+            let digits = String.sub raw (i + 1) (stop - i - 1) in
+            let padded =
+              if String.length digits >= 3 then String.sub digits 0 3
+              else digits ^ String.make (3 - String.length digits) '0'
+            in
+            (int_of_string padded, stop)
+          else (0, i)
+        in
+        (* Optional timezone after optional spaces/tabs: Z, or a
+           signed one-or-two-digit hour with optional :MM. *)
+        let rec skip_spaces j =
+          if j < length && (raw.[j] = ' ' || raw.[j] = '\t') then
+            skip_spaces (j + 1)
+          else j
+        in
+        let i = skip_spaces i in
+        if i = length then
+          Some
+            (iso ~year ~month ~day ~hour ~minute ~second ~millis
+               ~offset_minutes:0)
+        else if raw.[i] = 'Z' && i + 1 = length then
+          Some
+            (iso ~year ~month ~day ~hour ~minute ~second ~millis
+               ~offset_minutes:0)
+        else if raw.[i] = '+' || raw.[i] = '-' then
+          let sign = if raw.[i] = '-' then -1 else 1 in
+          field (i + 1) >>= fun (tz_hour, i) ->
+          let tz_minute, i =
+            if i < length && raw.[i] = ':' then
+              match fixed2 (i + 1) with
+              | Some (minute, next) -> (minute, next)
+              | None -> (-1, i)
+            else (0, i)
+          in
+          if tz_minute >= 0 && i = length then
+            Some
+              (iso ~year ~month ~day ~hour ~minute ~second ~millis
+                 ~offset_minutes:(sign * ((tz_hour * 60) + tz_minute)))
+          else None
+        else None)
 
 let yaml_resolve_plain raw =
   if raw = "" || raw = "~" || List.mem raw [ "null"; "Null"; "NULL" ] then
@@ -987,6 +1121,13 @@ let yaml_apply_tag tag value =
       (* js-yaml returns a Buffer, never a string (par171). *)
       YOther
   | Some "!!timestamp", YDate _ -> value
+  | Some "!!timestamp", YString text -> (
+      (* An explicit tag constructs the Date even from a quoted
+         scalar; text the timestamp type cannot resolve is a
+         js-yaml parse error. *)
+      match yaml_timestamp text with
+      | Some iso -> YDate iso
+      | None -> YInvalid)
   | Some "!!timestamp", _ -> YInvalid
   | Some "!!seq", YList _ -> value
   | Some "!!seq", _ -> YInvalid
