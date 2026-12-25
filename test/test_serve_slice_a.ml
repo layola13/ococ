@@ -84157,4 +84157,805 @@ None, None ));
      && A295.xai_continuation_body (Message.Array [])
           ~previous_response_id:"r9" ~new_input:[]
         = None);
+  (* D296 V1_migration deep boundary (self-select):
+     legacy V1 session/message/part rows projected into V2
+     session_message rows -- status JSON, JSON field helpers,
+     SessionV1 message/error decode, part validation, file and
+     error and tool migration, synthetic ids, the legacy-tool
+     notice, transform_session (ordering, warnings, user and
+     assistant projection, compaction pairing with tail
+     serialization, subtask suppression, session sums and
+     watermark), migration state parsing, stored paths, options
+     and next-database column definitions, and the runtime
+     progress cell. test_serve_slice_a had zero V1_migration
+     mentions; the two smaller unmentioned non-codemode faces
+     are not independently probeable here (Tui_notty needs the
+     external Notty/Notty_unix libraries, absent from the
+     5.3.0 switch; Server_events pulls Server_gap,
+     Server_handlers and Session_runner, a 242-module closure),
+     so V1_migration (lib/v1_migration.ml, 2464 lines) is the
+     smallest independently probeable face. Residuals pinned
+     for muse ruling: a user message with a float created time
+     decodes, and an assistant parentID of bare "msg" passes
+     the prefix check; fint of 9007199254740993 is None and
+     json_float at the 2^53 boundary falls to %.15g and loses
+     digits; migrate_file with an invalid base64 payload
+     re-encodes the payload text itself (ISEh for "!!!"), a
+     data: URL without a comma yields no attachment and is
+     also not reported unavailable, so the file silently
+     vanishes from the user projection; a valid part belonging
+     to an invalid message draws no warning and is dropped; a
+     compaction user with no paired summary, an errored
+     summary, or an incomplete summary drops both rows yet
+     the summary assistant still counts in the session cost
+     and token sums, and latest_user skips compaction users
+     entirely; a subtask-parent assistant carrying a task
+     tool is suppressed from the projection but still summed;
+     assistant time.completed in the projected data is the
+     row time_updated, not the decoded time.completed;
+     snapshot start prefers step-start over snapshot over
+     patch hash while snapshot end is the last step-finish
+     snapshot; pending tools drop their metadata and take the
+     fallback creation time, running tools keep metadata;
+     percent_decode leaves invalid escapes literal and does
+     not turn + into space; update_progress is a no-op unless
+     the runtime state is Running. *)
+  let module A296 = V1_migration in
+  let js296 j = Json.to_string j in
+  let parse296 s =
+    match Json.parse s with
+    | Ok v -> v
+    | Error e -> failwith (Json.error_to_string e)
+  in
+  let uj296 ?(agent = "build") ?(variant = {|,"variant":"high"|}) created =
+    Printf.sprintf
+      {|{"role":"user","time":{"created":%d},"agent":"%s","model":{"providerID":"anthropic","modelID":"claude-x"%s}}|}
+      created agent variant
+  in
+  let aj296 ?(parent = "msg_u1") ?(finish = {|,"finish":"stop"|})
+      ?(variant = {|,"variant":"high"|}) ?(error = "")
+      ?(completed = {|,"completed":2500|}) ?(cost = "1.5") ?(summary = "")
+      created =
+    Printf.sprintf
+      {|{"role":"assistant","time":{"created":%d%s},"parentID":"%s","modelID":"claude-x","providerID":"anthropic","mode":"build","agent":"build","path":{"cwd":"/w","root":"/w"},"cost":%s,"tokens":{"input":100,"output":50,"reasoning":10,"cache":{"read":20,"write":5}}%s%s%s%s}|}
+      created completed parent cost variant finish error summary
+  in
+  let msg296 id tc tu data : A296.source_message =
+    { A296.id; session_id = "ses1"; time_created = tc; time_updated = tu; data }
+  in
+  let part296 pid mid data : A296.source_part =
+    { A296.part_id = pid; message_id = mid; part_session_id = "ses1";
+      part_time_created = 0; part_time_updated = 0; part_data = data }
+  in
+  let sess296 ?agent ?model () : A296.session_row =
+    { A296.id = "ses1"; agent; model }
+  in
+  let show296 (r : A296.transform_result) =
+    let s = r.A296.session in
+    String.concat "\n"
+      ((Printf.sprintf "wm=%d" r.A296.watermark
+        :: List.map
+             (fun (m : A296.projected) ->
+               Printf.sprintf "[%d] %s %s %d/%d %s" m.A296.seq m.A296.id
+                 m.A296.type_ m.A296.time_created m.A296.time_updated
+                 (js296 m.A296.data))
+             r.A296.messages)
+       @ [ Printf.sprintf
+             "session agent=%s model=%s cost=%g in=%g out=%g reas=%g cr=%g \
+              cw=%g"
+             (Option.value s.A296.agent ~default:"-")
+             (match s.A296.model with Some m -> js296 m | None -> "-")
+             s.A296.cost s.A296.tokens_input s.A296.tokens_output
+             s.A296.tokens_reasoning s.A296.tokens_cache_read
+             s.A296.tokens_cache_write ]
+       @ List.map
+           (fun (w : A296.warning) ->
+             Printf.sprintf "warn %s %s %s %s %s" w.A296.reason
+               w.A296.session_id
+               (Option.value w.A296.message_id ~default:"-")
+               (Option.value w.A296.part_id ~default:"-")
+               (Option.value w.A296.observed_type ~default:"-"))
+           r.A296.warnings)
+  in
+  let tr296 ?session messages parts =
+    show296
+      (A296.transform_session
+         ~session:(Option.value session ~default:(sess296 ()))
+         ~messages ~parts)
+  in
+  check "D296 constants status helpers"
+    (A296.migration_state_key = "migration.v1-v2"
+     && A296.event_delete_batch_size = 1000
+     && A296.global_project_id = "global"
+     && js296 (A296.status_to_json A296.Required) = {|{"status":"required"}|}
+     && js296 (A296.status_to_json A296.Completed)
+        = {|{"status":"completed"}|}
+     && js296
+          (A296.status_to_json
+             (A296.Running
+                { A296.label = "Migrating"; numerator = Some 3;
+                  denominator = Some 10 }))
+        = {|{"status":"running","progress":{"label":"Migrating","numerator":3,"denominator":10}}|}
+     && js296
+          (A296.status_to_json
+             (A296.Running
+                { A296.label = "Clearing"; numerator = None;
+                  denominator = None }))
+        = {|{"status":"running","progress":{"label":"Clearing"}}|}
+     && js296
+          (A296.status_to_json
+             (A296.Running
+                { A296.label = "X"; numerator = Some 1; denominator = None }))
+        = {|{"status":"running","progress":{"label":"X","numerator":1}}|}
+     && js296 (A296.status_to_json (A296.Error "boom"))
+        = {|{"status":"error","error":"boom"}|}
+     && (let o =
+           parse296
+             {|{"s":"x","b":true,"f":2.5,"i":7,"neg":-3,"zero":0,"big":9007199254740993}|}
+         in
+         A296.fstring "s" o = Some "x" && A296.fbool "b" o = Some true
+         && A296.ffloat "f" o = Some 2.5 && A296.fint "i" o = Some 7
+         && A296.nonneg_int "neg" o = None && A296.nonneg_int "zero" o = Some 0
+         && A296.fint "big" o = None && A296.fstring "missing" o = None
+         && A296.field "s" o = Some (Json.String "x"))
+     && A296.is_object (Json.Object []) && not (A296.is_object (Json.Array []))
+     && not (A296.is_object Json.Null)
+     && List.map (fun f -> js296 (A296.json_float f))
+          [ 0.; 3.; -2.; 2.5; 0.1; 1e15; 9.007199254740992e15; 1e20; -0.5 ]
+        = [ "0"; "3"; "-2"; "2.5"; "0.1"; "1000000000000000";
+            "9.00719925474099e+15"; "1e+20"; "-0.5" ]
+     && js296 (A296.json_int (-42)) = "-42"
+     && A296.starts_with "msg" "msg_u1"
+     && not (A296.starts_with "msg" "ms")
+     && A296.starts_with "" "x" && not (A296.starts_with "x" "")
+     && A296.opt_field "a" (fun s -> Json.String s) None = []
+     && A296.opt_field "a" (fun s -> Json.String s) (Some "v")
+        = [ ("a", Json.String "v") ]);
+  check "D296 decode error message"
+    (let derr s =
+       match A296.decode_error (parse296 s) with
+       | Some _ -> "ok"
+       | None -> "none"
+     in
+     List.map derr
+       [ {|{"name":"MessageOutputLengthError","data":{}}|};
+         {|{"name":"ProviderAuthError","data":{"providerID":"p","message":"m"}}|};
+         {|{"name":"ProviderAuthError","data":{"message":"m"}}|};
+         {|{"name":"MessageAbortedError","data":{"message":"m"}}|};
+         {|{"name":"ContextOverflowError","data":{}}|};
+         {|{"name":"ContentFilterError","data":{"message":"m"}}|};
+         {|{"name":"UnknownError","data":{"message":"m"}}|};
+         {|{"name":"StructuredOutputError","data":{"message":"m","retries":2}}|};
+         {|{"name":"StructuredOutputError","data":{"message":"m","retries":-1}}|};
+         {|{"name":"APIError","data":{"message":"m","isRetryable":true}}|};
+         {|{"name":"APIError","data":{"message":"m"}}|};
+         {|{"name":"BogusError","data":{"message":"m"}}|};
+         {|{"name":"UnknownError"}|};
+         {|{"name":"UnknownError","data":"x"}|} ]
+     = [ "ok"; "ok"; "none"; "ok"; "none"; "ok"; "ok"; "ok"; "none"; "ok";
+         "none"; "none"; "none"; "none" ]
+     && (match A296.decode_message (parse296 (uj296 1000)) with
+         | Some (A296.User u) ->
+             u.A296.agent = "build" && u.A296.model_provider = "anthropic"
+             && u.A296.model_id = "claude-x"
+             && u.A296.model_variant = Some "high"
+         | _ -> false)
+     && (match A296.decode_message (parse296 (uj296 ~variant:"" 1000)) with
+         | Some (A296.User u) -> u.A296.model_variant = None
+         | _ -> false)
+     && A296.decode_message
+          (parse296
+             {|{"role":"user","time":{"created":-1},"agent":"build","model":{"providerID":"p","modelID":"m"}}|})
+        = None
+     && (match
+           A296.decode_message
+             (parse296
+                {|{"role":"user","time":{"created":1000.5},"agent":"build","model":{"providerID":"p","modelID":"m"}}|})
+         with
+         | Some (A296.User _) -> true
+         | _ -> false)
+     && A296.decode_message
+          (parse296
+             {|{"role":"user","time":{"created":1},"model":{"providerID":"p","modelID":"m"}}|})
+        = None
+     && (match A296.decode_message (parse296 (aj296 2000)) with
+         | Some (A296.Assistant a) ->
+             a.A296.parent_id = "msg_u1" && a.A296.model_id = "claude-x"
+             && a.A296.provider_id = "anthropic" && a.A296.agent = "build"
+             && a.A296.summary = None && a.A296.cost = 1.5
+             && a.A296.tokens_input = 100. && a.A296.tokens_output = 50.
+             && a.A296.tokens_reasoning = 10.
+             && a.A296.tokens_cache_read = 20.
+             && a.A296.tokens_cache_write = 5.
+             && a.A296.variant = Some "high" && a.A296.finish = Some "stop"
+             && a.A296.error = None && a.A296.time_completed = Some 2500
+         | _ -> false)
+     && A296.decode_message (parse296 (aj296 ~parent:"xyz" 2000)) = None
+     && (match A296.decode_message (parse296 (aj296 ~parent:"msg" 2000)) with
+         | Some (A296.Assistant a) -> a.A296.parent_id = "msg"
+         | _ -> false)
+     && A296.decode_message
+          (parse296 (aj296 ~error:{|,"error":{"name":"Bogus","data":{}}|} 2000))
+        = None
+     && (match
+           A296.decode_message
+             (parse296
+                (aj296
+                   ~error:{|,"error":{"name":"UnknownError","data":{"message":"m"}}|}
+                   ~summary:{|,"summary":true|} 2000))
+         with
+         | Some (A296.Assistant a) ->
+             a.A296.summary = Some true
+             && (match a.A296.error with
+                 | Some e ->
+                     js296 e
+                     = {|{"name":"UnknownError","data":{"message":"m"}}|}
+                 | None -> false)
+         | _ -> false)
+     && A296.decode_message (parse296 {|{"role":"system","time":{"created":1}}|})
+        = None
+     && A296.decode_message (parse296 {|{"time":{"created":1}}|}) = None);
+  check "D296 valid part matrix"
+    (List.map
+       (fun s -> A296.valid_part (parse296 s))
+       [ {|{"type":"text","text":"hi"}|};
+         {|{"type":"text","text":"hi","metadata":{}}|};
+         {|{"type":"text","text":"hi","metadata":"x"}|};
+         {|{"type":"text"}|};
+         {|{"type":"reasoning","text":"r","time":{"start":5}}|};
+         {|{"type":"reasoning","text":"r"}|};
+         {|{"type":"reasoning","text":"r","time":{"start":-1}}|};
+         {|{"type":"file","mime":"image/png","url":"data:x"}|};
+         {|{"type":"file","mime":"image/png"}|};
+         {|{"type":"agent","name":"explore"}|};
+         {|{"type":"compaction","auto":true}|};
+         {|{"type":"compaction"}|};
+         {|{"type":"subtask","prompt":"p","description":"d","agent":"a"}|};
+         {|{"type":"subtask","prompt":"p"}|};
+         {|{"type":"retry","attempt":1,"error":{"name":"UnknownError","data":{"message":"m"}},"time":{"created":5}}|};
+         {|{"type":"retry","attempt":1,"error":{"name":"Bogus","data":{}},"time":{"created":5}}|};
+         {|{"type":"step-start"}|};
+         {|{"type":"step-finish","reason":"stop","cost":1,"tokens":{"input":1,"output":2,"reasoning":3,"cache":{"read":4,"write":5}}}|};
+         {|{"type":"step-finish","reason":"stop","cost":1,"tokens":{"input":1,"output":2,"reasoning":3}}|};
+         {|{"type":"snapshot","snapshot":"abc"}|};
+         {|{"type":"patch","hash":"h","files":["a","b"]}|};
+         {|{"type":"patch","hash":"h","files":["a",1]}|};
+         {|{"type":"tool","callID":"c1","tool":"read","state":{"status":"pending","input":{},"raw":"{}"}}|};
+         {|{"type":"tool","callID":"c1","tool":"read","state":{"status":"pending","input":{}}}|};
+         {|{"type":"tool","callID":"c1","tool":"read","state":{"status":"running","input":{},"time":{"start":5}}}|};
+         {|{"type":"tool","callID":"c1","tool":"read","state":{"status":"completed","input":{},"output":"o","title":"t","metadata":{},"time":{"start":5,"end":9}}}|};
+         {|{"type":"tool","callID":"c1","tool":"read","state":{"status":"completed","input":{},"output":"o","title":"t","time":{"start":5,"end":9}}}|};
+         {|{"type":"tool","callID":"c1","tool":"read","state":{"status":"error","input":{},"error":"e","time":{"start":5,"end":9}}}|};
+         {|{"type":"tool","callID":"c1","tool":"read","state":{"status":"weird","input":{}}}|};
+         {|{"type":"tool","callID":"c1","tool":"read","state":{"status":"pending","input":[],"raw":"x"}}|};
+         {|{"type":"bogus"}|};
+         {|{"text":"hi"}|} ]
+     = [ true; true; false; false; true; false; false; true; false; true;
+         true; false; true; false; true; false; true; true; false; true;
+         true; false; true; false; true; true; false; true; false; false;
+         false; false ]);
+  check "D296 percent file unavailable"
+    (List.map A296.percent_decode
+       [ "hello%20world"; "%41%42"; "%zz"; "%4"; "100%"; "%c3%a9"; "a+b";
+         "%2f%2F" ]
+     = [ "hello world"; "AB"; "%zz"; "%4"; "100%"; "\195\169"; "a+b"; "//" ]
+     && (let mf s =
+           String.concat " | " (List.map js296 (A296.migrate_file (parse296 s)))
+         in
+         mf
+           {|{"type":"file","mime":"text/plain","url":"data:text/plain;base64,aGVsbG8=","filename":"a.txt"}|}
+         = {|{"data":"aGVsbG8=","mime":"text/plain","source":{"type":"inline"},"name":"a.txt"}|}
+         && mf
+              {|{"type":"file","mime":"text/plain","url":"data:text/plain;base64,aGVsbG8"}|}
+            = {|{"data":"aGVsbG8=","mime":"text/plain","source":{"type":"inline"}}|}
+         && mf
+              {|{"type":"file","mime":"text/plain","url":"data:text/plain;base64,!!!"}|}
+            = {|{"data":"ISEh","mime":"text/plain","source":{"type":"inline"}}|}
+         && mf
+              {|{"type":"file","mime":"text/plain","url":"data:text/plain,hello%20world"}|}
+            = {|{"data":"aGVsbG8gd29ybGQ=","mime":"text/plain","source":{"type":"inline"}}|}
+         && mf {|{"type":"file","mime":"text/plain","url":"data:text/plain"}|}
+            = ""
+         && mf {|{"type":"file","mime":"image/png","url":"https://x/y.png"}|}
+            = ""
+         && mf
+              {|{"type":"file","mime":"text/plain","url":"data:,hi","source":{"type":"resource","uri":"file:///w/a.txt","text":{"value":"@a.txt","start":0,"end":6}}}|}
+            = {|{"data":"aGk=","mime":"text/plain","source":{"type":"uri","uri":"file:///w/a.txt"},"mention":{"text":"@a.txt","start":0,"end":6}}|}
+         && mf
+              {|{"type":"file","mime":"text/plain","url":"data:,hi","source":{"type":"file","text":{"value":"@a","start":1.5,"end":3}}}|}
+            = {|{"data":"aGk=","mime":"text/plain","source":{"type":"inline"},"mention":{"text":"@a","start":1.5,"end":3}}|}
+         && mf {|{"type":"file","url":"data:,hi"}|}
+            = {|{"data":"aGk=","mime":"","source":{"type":"inline"}}|})
+     && List.map
+          (fun s -> A296.unavailable_file (parse296 s))
+          [ {|{"type":"file","mime":"image/png","url":"https://x/y.png","filename":"y.png"}|};
+            {|{"type":"file","mime":"text/plain","url":"file:///w/a.txt","source":{"type":"resource","uri":"file:///w/a.txt"}}|};
+            {|{"type":"file","mime":"image/png","url":"https://x/y.png"}|};
+            {|{"type":"file"}|} ]
+        = [ "[Attachment unavailable after migration: y.png (image/png)]";
+            "[Attachment unavailable after migration: file:///w/a.txt \
+             (text/plain)]";
+            "[Attachment unavailable after migration: https://x/y.png \
+             (image/png)]";
+            "[Attachment unavailable after migration:  ()]" ]);
+  check "D296 migrate error finish tool"
+    (List.map
+       (fun name ->
+         js296
+           (A296.migrate_error
+              (parse296
+                 (Printf.sprintf {|{"name":"%s","data":{"message":"m-%s"}}|}
+                    name name))))
+       [ "ProviderAuthError"; "ContentFilterError"; "ContextOverflowError";
+         "StructuredOutputError"; "MessageOutputLengthError";
+         "MessageAbortedError"; "APIError"; "UnknownError"; "Bogus" ]
+     = [ {|{"type":"provider.auth","message":"m-ProviderAuthError"}|};
+         {|{"type":"provider.content-filter","message":"m-ContentFilterError"}|};
+         {|{"type":"provider.invalid-request","message":"m-ContextOverflowError"}|};
+         {|{"type":"provider.invalid-output","message":"m-StructuredOutputError"}|};
+         {|{"type":"provider.invalid-output","message":"m-MessageOutputLengthError"}|};
+         {|{"type":"aborted","message":"m-MessageAbortedError"}|};
+         {|{"type":"provider.error","message":"m-APIError"}|};
+         {|{"type":"unknown","message":"m-UnknownError"}|};
+         {|{"type":"unknown","message":"m-Bogus"}|} ]
+     && js296
+          (A296.migrate_error
+             (parse296 {|{"name":"MessageOutputLengthError","data":{}}|}))
+        = {|{"type":"provider.invalid-output","message":"The model exceeded its output limit"}|}
+     && js296 (A296.migrate_error (parse296 {|{}|}))
+        = {|{"type":"unknown","message":""}|}
+     && List.map A296.normalize_finish
+          [ None; Some "stop"; Some "length"; Some "tool-calls";
+            Some "content-filter"; Some "error"; Some "unknown";
+            Some "end_turn"; Some "" ]
+        = [ None; Some "stop"; Some "length"; Some "tool-calls";
+            Some "content-filter"; Some "error"; Some "unknown";
+            Some "unknown"; Some "unknown" ]
+     && (let mt s = js296 (A296.migrate_tool (parse296 s) 777) in
+         mt
+           {|{"type":"tool","callID":"c1","tool":"read","metadata":{"native":1},"state":{"status":"completed","input":{"path":"a"},"output":"done","title":"t","metadata":{"lines":3},"time":{"start":5,"end":9}}}|}
+         = {|{"type":"tool","id":"c1","name":"read","native":{"native":1},"state":{"status":"completed","input":{"path":"a"},"content":[{"type":"text","text":"done"}],"metadata":{"lines":3}},"time":{"created":5,"completed":9}}|}
+         && mt
+              {|{"type":"tool","callID":"c1","tool":"read","state":{"status":"completed","input":{},"output":"done","title":"t","metadata":{},"time":{"start":5,"end":9},"attachments":[{"url":"data:,x","mime":"text/plain","filename":"a.txt"},{"url":"https://x/y","mime":"image/png"}]}}|}
+            = {|{"type":"tool","id":"c1","name":"read","state":{"status":"completed","input":{},"content":[{"type":"text","text":"done"},{"type":"file","uri":"data:,x","mime":"text/plain","name":"a.txt"},{"type":"file","uri":"https://x/y","mime":"image/png"}],"metadata":{}},"time":{"created":5,"completed":9}}|}
+         && mt
+              {|{"type":"tool","callID":"c1","tool":"read","state":{"status":"completed","input":{},"output":"done","title":"t","metadata":{},"time":{"start":5,"end":9,"compacted":12}}}|}
+            = {|{"type":"tool","id":"c1","name":"read","state":{"status":"completed","input":{},"content":[{"type":"text","text":"[Old tool result content cleared]"}],"metadata":{}},"time":{"created":5,"completed":9}}|}
+         && mt
+              {|{"type":"tool","callID":"c2","tool":"bash","state":{"status":"error","input":{"command":"ls"},"error":"boom","metadata":{"output":"partial"},"time":{"start":5,"end":9}}}|}
+            = {|{"type":"tool","id":"c2","name":"bash","state":{"status":"error","input":{"command":"ls"},"error":{"type":"tool.execution","message":"boom"},"content":[{"type":"text","text":"partial"}],"metadata":{"output":"partial"}},"time":{"created":5,"completed":9}}|}
+         && mt
+              {|{"type":"tool","callID":"c2","tool":"bash","state":{"status":"error","input":{},"error":"boom","time":{"start":5,"end":9}}}|}
+            = {|{"type":"tool","id":"c2","name":"bash","state":{"status":"error","input":{},"error":{"type":"tool.execution","message":"boom"}},"time":{"created":5,"completed":9}}|}
+         && mt
+              {|{"type":"tool","callID":"c3","tool":"edit","state":{"status":"running","input":{},"metadata":{"x":1},"time":{"start":42}}}|}
+            = {|{"type":"tool","id":"c3","name":"edit","state":{"status":"error","input":{},"error":{"type":"tool.interrupted","message":"Tool execution was interrupted before V2 migration"},"metadata":{"x":1}},"time":{"created":42}}|}
+         && mt
+              {|{"type":"tool","callID":"c4","tool":"edit","state":{"status":"pending","input":{},"raw":"{}","metadata":{"x":1}}}|}
+            = {|{"type":"tool","id":"c4","name":"edit","state":{"status":"error","input":{},"error":{"type":"tool.interrupted","message":"Tool execution was interrupted before V2 migration"}},"time":{"created":777}}|}
+         && mt {|{}|}
+            = {|{"type":"tool","id":"","name":"","state":{"status":"error","input":null,"error":{"type":"tool.interrupted","message":"Tool execution was interrupted before V2 migration"}},"time":{"created":777}}|}));
+  check "D296 synthetic legacy notice"
+    ((let used = ref [ "msg_u1" ] in
+      A296.synthetic_id "msg_u1" used = "msg_u1s7tgJ3tThYopbl"
+      && A296.synthetic_id "msg_u1" used = "msg_u1sfCtCfF0a2taVZ"
+      && !used = [ "msg_u1sfCtCfF0a2taVZ"; "msg_u1s7tgJ3tThYopbl"; "msg_u1" ])
+     && A296.synthetic_id "msg_abcdefghijklmnopqrstuvwxyz" (ref [])
+        = "msg_abcdefghijklPDBpEiNsM8vygT"
+     && A296.synthetic_id "ab" (ref []) = "abgM8OwKubmjv7pb"
+     && A296.renamed_tools
+        = [ ("bash", "shell"); ("task", "subagent"); ("apply_patch", "patch") ]
+     && A296.path_tools = [ "read"; "edit"; "write" ]
+     && A296.removed_tools = [ "todowrite" ]
+     && (let proj id type_ data : A296.projected =
+           { A296.id; session_id = "ses1"; type_; seq = 0; time_created = 0;
+             time_updated = 0; data }
+         in
+         let with_tools names =
+           proj "a1" "assistant"
+             (Json.Object
+                [ ( "content",
+                    Json.Array
+                      (List.map
+                         (fun n ->
+                           Json.Object
+                             [ ("type", Json.String "tool");
+                               ("name", Json.String n) ])
+                         names) ) ])
+         in
+         let notice msgs =
+           Option.value (A296.legacy_tool_notice msgs) ~default:"-"
+         in
+         notice [ with_tools [ "grep" ] ] = "-"
+         && notice [ with_tools [ "bash" ] ]
+            = "The available tools have changed.\n\nThe `bash` tool is now \
+               `shell` and must be called by that name."
+         && notice [ with_tools [ "bash"; "task" ] ]
+            = "The available tools have changed.\n\nThe following tools were \
+               renamed and must be called by their new names: `bash` is now \
+               `shell`; `task` is now `subagent`.\n\nThe `subagent` tool \
+               takes `agent` instead of `subagent_type` and `sessionID` \
+               instead of `task_id`."
+         && notice [ with_tools [ "bash"; "task"; "apply_patch" ] ]
+            = "The available tools have changed.\n\nThe following tools were \
+               renamed and must be called by their new names: `bash` is now \
+               `shell`; `task` is now `subagent`; `apply_patch` is now \
+               `patch`.\n\nThe `subagent` tool takes `agent` instead of \
+               `subagent_type` and `sessionID` instead of `task_id`."
+         && notice [ with_tools [ "read" ] ]
+            = "The available tools have changed.\n\nThe `read` tool now takes \
+               `path` instead of `filePath`."
+         && notice [ with_tools [ "read"; "edit"; "write" ] ]
+            = "The available tools have changed.\n\nThe following tools now \
+               take `path` instead of `filePath`: `read`, `edit`, `write`."
+         && notice [ with_tools [ "skill" ] ]
+            = "The available tools have changed.\n\nThe `skill` tool now takes \
+               `id` instead of `name`."
+         && notice [ with_tools [ "todowrite" ] ]
+            = "The available tools have changed.\n\nThe `todowrite` tool is no \
+               longer available by default. Only call it if it is in your \
+               tool list."
+         && notice
+              [ with_tools
+                  [ "bash"; "task"; "apply_patch"; "read"; "edit"; "skill";
+                    "todowrite" ] ]
+            = "The available tools have changed.\n\nThe following tools were \
+               renamed and must be called by their new names: `bash` is now \
+               `shell`; `task` is now `subagent`; `apply_patch` is now \
+               `patch`.\n\nThe `subagent` tool takes `agent` instead of \
+               `subagent_type` and `sessionID` instead of `task_id`.\n\nThe \
+               following tools now take `path` instead of `filePath`: \
+               `read`, `edit`.\n\nThe `skill` tool now takes `id` instead \
+               of `name`.\n\nThe `todowrite` tool is no longer available by \
+               default. Only call it if it is in your tool list."
+         && notice [ with_tools [ "bash" ]; proj "c1" "compaction" (Json.Object []) ]
+            = "-"
+         && notice [ proj "c1" "compaction" (Json.Object []); with_tools [ "bash" ] ]
+            = "The available tools have changed.\n\nThe `bash` tool is now \
+               `shell` and must be called by that name."
+         && notice
+              [ proj "u1" "user"
+                  (Json.Object
+                     [ ( "content",
+                         Json.Array
+                           [ Json.Object
+                               [ ("type", Json.String "tool");
+                                 ("name", Json.String "bash") ] ] ) ]) ]
+            = "-"));
+  check "D296 transform basic ordering"
+    (tr296
+       [ msg296 "msg_u1" 1000 1100 (uj296 1000);
+         msg296 "msg_a1" 2000 2600 (aj296 2000) ]
+       [ part296 "prt_1" "msg_u1" {|{"type":"text","text":"hello"}|};
+         part296 "prt_2" "msg_a1" {|{"type":"text","text":"world"}|} ]
+     = "wm=1\n\
+        [0] msg_u1 user 1000/1100 {\"text\":\"hello\",\"time\":{\"created\":1000}}\n\
+        [1] msg_a1 assistant 2000/2600 \
+        {\"agent\":\"build\",\"model\":{\"providerID\":\"anthropic\",\"id\":\"claude-x\",\"variant\":\"high\"},\"content\":[{\"type\":\"text\",\"text\":\"world\"}],\"finish\":\"stop\",\"cost\":1.5,\"tokens\":{\"input\":100,\"output\":50,\"reasoning\":10,\"cache\":{\"read\":20,\"write\":5}},\"time\":{\"created\":2000,\"completed\":2600}}\n\
+        session agent=build \
+        model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+        cost=1.5 in=100 out=50 reas=10 cr=20 cw=5"
+     && tr296 [] []
+        = "wm=-1\n\
+           session agent=- model=- cost=0 in=0 out=0 reas=0 cr=0 cw=0"
+     && tr296
+          ~session:(sess296 ~agent:"preset" ~model:(parse296 {|{"id":"m0"}|}) ())
+          [ msg296 "msg_b" 1000 1000 (uj296 ~agent:"plan" 1000);
+            msg296 "msg_a" 1000 1000 (uj296 1000);
+            msg296 "msg_c" 500 500 (uj296 500) ]
+          [ part296 "prt_9" "msg_a" {|{"type":"text","text":"second"}|};
+            part296 "prt_1" "msg_a" {|{"type":"text","text":"first"}|};
+            part296 "prt_2" "msg_b" {|{"type":"text","text":"bee"}|};
+            part296 "prt_3" "msg_c" {|{"type":"text","text":"cee"}|} ]
+        = "wm=2\n\
+           [0] msg_c user 500/500 {\"text\":\"cee\",\"time\":{\"created\":500}}\n\
+           [1] msg_a user 1000/1000 \
+           {\"text\":\"first\\n\\nsecond\",\"time\":{\"created\":1000}}\n\
+           [2] msg_b user 1000/1000 {\"text\":\"bee\",\"time\":{\"created\":1000}}\n\
+           session agent=preset model={\"id\":\"m0\"} cost=0 in=0 out=0 reas=0 \
+           cr=0 cw=0");
+  check "D296 transform warnings"
+    (tr296
+       [ msg296 "msg_u1" 1000 1100 (uj296 1000);
+         msg296 "msg_bad" 1500 1500 {|{"role":"user"}|};
+         msg296 "msg_json" 1600 1600 "not json";
+         msg296 "msg_arr" 1700 1700 "[1,2]" ]
+       [ part296 "prt_1" "msg_u1" {|{"type":"text","text":"hello"}|};
+         part296 "prt_2" "msg_ghost" {|{"type":"text","text":"orphan"}|};
+         part296 "prt_3" "msg_u1" {|{"type":"bogus"}|};
+         part296 "prt_4" "msg_u1" {|{"type":42}|};
+         part296 "prt_5" "msg_u1" {|{"type":true}|};
+         part296 "prt_6" "msg_u1" {|{"type":null}|};
+         part296 "prt_7" "msg_u1" {|{"type":["x"]}|};
+         part296 "prt_8" "msg_u1" "not json";
+         part296 "prt_9" "msg_bad" {|{"type":"text","text":"kept?"}|} ]
+     = "wm=0\n\
+        [0] msg_u1 user 1000/1100 {\"text\":\"hello\",\"time\":{\"created\":1000}}\n\
+        session agent=build \
+        model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+        cost=0 in=0 out=0 reas=0 cr=0 cw=0\n\
+        warn invalid-message ses1 msg_bad - -\n\
+        warn invalid-message ses1 msg_json - -\n\
+        warn invalid-message ses1 msg_arr - -\n\
+        warn orphan-part ses1 msg_ghost prt_2 text\n\
+        warn invalid-part ses1 msg_u1 prt_3 bogus\n\
+        warn invalid-part ses1 msg_u1 prt_4 42\n\
+        warn invalid-part ses1 msg_u1 prt_5 true\n\
+        warn invalid-part ses1 msg_u1 prt_6 null\n\
+        warn invalid-part ses1 msg_u1 prt_7 [object Object]\n\
+        warn invalid-part ses1 msg_u1 prt_8 -");
+  check "D296 transform user branches"
+    (tr296 [ msg296 "msg_u1" 1000 1100 (uj296 1000) ]
+       [ part296 "prt_1" "msg_u1"
+           {|{"type":"text","text":"synth one","synthetic":true}|};
+         part296 "prt_2" "msg_u1"
+           {|{"type":"text","text":"synth two","synthetic":true}|} ]
+     = "wm=0\n\
+        [0] msg_u1 synthetic 1000/1100 \
+        {\"text\":\"synth one\\n\\nsynth two\",\"time\":{\"created\":1000}}\n\
+        session agent=build \
+        model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+        cost=0 in=0 out=0 reas=0 cr=0 cw=0"
+     && tr296 [ msg296 "msg_u1" 1000 1100 (uj296 1000) ]
+          [ part296 "prt_1" "msg_u1" {|{"type":"text","text":"real"}|};
+            part296 "prt_2" "msg_u1"
+              {|{"type":"text","text":"hidden","ignored":true}|};
+            part296 "prt_3" "msg_u1"
+              {|{"type":"text","text":"synth","synthetic":true}|} ]
+        = "wm=1\n\
+           [0] msg_u1 user 1000/1100 {\"text\":\"real\",\"time\":{\"created\":1000}}\n\
+           [1] msg_u1s7tgJ3tThYopbl synthetic 1000/1100 \
+           {\"text\":\"synth\",\"time\":{\"created\":1000}}\n\
+           session agent=build \
+           model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+           cost=0 in=0 out=0 reas=0 cr=0 cw=0"
+     && tr296 [ msg296 "msg_u1" 1000 1100 (uj296 1000) ]
+          [ part296 "prt_1" "msg_u1" {|{"type":"text","text":"see files"}|};
+            part296 "prt_2" "msg_u1"
+              {|{"type":"file","mime":"text/plain","url":"data:text/plain;base64,aGk=","filename":"a.txt"}|};
+            part296 "prt_3" "msg_u1"
+              {|{"type":"file","mime":"image/png","url":"https://x/y.png","filename":"y.png"}|};
+            part296 "prt_4" "msg_u1"
+              {|{"type":"agent","name":"explore","source":{"value":"@explore","start":0,"end":8}}|};
+            part296 "prt_5" "msg_u1" {|{"type":"agent","name":"general"}|} ]
+        = "wm=0\n\
+           [0] msg_u1 user 1000/1100 \
+           {\"text\":\"see files\\n\\n[Attachment unavailable after migration: \
+           y.png (image/png)]\",\"files\":[{\"data\":\"aGk=\",\"mime\":\"text/plain\",\"source\":{\"type\":\"inline\"},\"name\":\"a.txt\"}],\"agents\":[{\"name\":\"explore\",\"mention\":{\"text\":\"@explore\",\"start\":0,\"end\":8}},{\"name\":\"general\"}],\"time\":{\"created\":1000}}\n\
+           session agent=build \
+           model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+           cost=0 in=0 out=0 reas=0 cr=0 cw=0"
+     && tr296
+          [ msg296 "msg_u0" 500 500 (uj296 ~agent:"plan" 500);
+            msg296 "msg_u1" 1000 1100 (uj296 1000) ]
+          [ part296 "prt_1" "msg_u0" {|{"type":"text","text":"first"}|};
+            part296 "prt_2" "msg_u1"
+              {|{"type":"subtask","prompt":"p","description":"d","agent":"explore"}|} ]
+        = "wm=0\n\
+           [0] msg_u0 user 500/500 {\"text\":\"first\",\"time\":{\"created\":500}}\n\
+           session agent=plan \
+           model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+           cost=0 in=0 out=0 reas=0 cr=0 cw=0"
+     && tr296 [ msg296 "msg_u1" 1000 1100 (uj296 1000) ]
+          [ part296 "prt_1" "msg_u1"
+              {|{"type":"subtask","prompt":"p","description":"d","agent":"explore"}|};
+            part296 "prt_2" "msg_u1" {|{"type":"text","text":"and text"}|} ]
+        = "wm=0\n\
+           [0] msg_u1 user 1000/1100 \
+           {\"text\":\"and text\",\"time\":{\"created\":1000}}\n\
+           session agent=build \
+           model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+           cost=0 in=0 out=0 reas=0 cr=0 cw=0"
+     && tr296 [ msg296 "msg_u1" 1000 1100 (uj296 1000) ] []
+        = "wm=0\n\
+           [0] msg_u1 user 1000/1100 {\"text\":\"\",\"time\":{\"created\":1000}}\n\
+           session agent=build \
+           model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+           cost=0 in=0 out=0 reas=0 cr=0 cw=0");
+  check "D296 transform assistant branches"
+    (tr296
+       [ msg296 "msg_u1" 1000 1100 (uj296 1000);
+         msg296 "msg_a1" 2000 2600
+           (aj296 ~variant:"" ~finish:{|,"finish":"end_turn"|}
+              ~error:{|,"error":{"name":"APIError","data":{"message":"rate","isRetryable":true}}|}
+              2000) ]
+       [ part296 "prt_1" "msg_u1" {|{"type":"text","text":"q"}|};
+         part296 "prt_2" "msg_a1"
+           {|{"type":"step-start","snapshot":"snap-start"}|};
+         part296 "prt_3" "msg_a1"
+           {|{"type":"reasoning","text":"thinking","time":{"start":2100,"end":2200},"metadata":{"sig":"s1"}}|};
+         part296 "prt_4" "msg_a1"
+           {|{"type":"text","text":"answer","metadata":{"m":1}}|};
+         part296 "prt_5" "msg_a1"
+           {|{"type":"tool","callID":"c1","tool":"grep","state":{"status":"completed","input":{"pattern":"x"},"output":"hit","title":"t","metadata":{},"time":{"start":2300,"end":2400}}}|};
+         part296 "prt_6" "msg_a1"
+           {|{"type":"patch","hash":"patchhash","files":["a.ml","b.ml","a.ml"]}|};
+         part296 "prt_7" "msg_a1"
+           {|{"type":"step-finish","reason":"stop","snapshot":"snap-end","cost":1.5,"tokens":{"input":100,"output":50,"reasoning":10,"cache":{"read":20,"write":5}}}|};
+         part296 "prt_8" "msg_a1"
+           {|{"type":"snapshot","snapshot":"snap-plain"}|} ]
+     = "wm=1\n\
+        [0] msg_u1 user 1000/1100 {\"text\":\"q\",\"time\":{\"created\":1000}}\n\
+        [1] msg_a1 assistant 2000/2600 \
+        {\"agent\":\"build\",\"model\":{\"providerID\":\"anthropic\",\"id\":\"claude-x\",\"variant\":\"default\"},\"content\":[{\"type\":\"reasoning\",\"text\":\"thinking\",\"native\":{\"sig\":\"s1\"},\"time\":{\"created\":2100,\"completed\":2200}},{\"type\":\"text\",\"text\":\"answer\",\"native\":{\"m\":1}},{\"type\":\"tool\",\"id\":\"c1\",\"name\":\"grep\",\"state\":{\"status\":\"completed\",\"input\":{\"pattern\":\"x\"},\"content\":[{\"type\":\"text\",\"text\":\"hit\"}],\"metadata\":{}},\"time\":{\"created\":2300,\"completed\":2400}}],\"snapshot\":{\"start\":\"snap-start\",\"end\":\"snap-end\",\"files\":[\"a.ml\",\"b.ml\"]},\"finish\":\"unknown\",\"cost\":1.5,\"tokens\":{\"input\":100,\"output\":50,\"reasoning\":10,\"cache\":{\"read\":20,\"write\":5}},\"error\":{\"type\":\"provider.error\",\"message\":\"rate\"},\"time\":{\"created\":2000,\"completed\":2600}}\n\
+        session agent=build \
+        model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+        cost=1.5 in=100 out=50 reas=10 cr=20 cw=5"
+     && tr296
+          [ msg296 "msg_a1" 2000 2600
+              (aj296 ~finish:"" ~completed:"" ~parent:"msg_missing" 2000) ]
+          [ part296 "prt_1" "msg_a1"
+              {|{"type":"patch","hash":"onlypatch","files":[]}|};
+            part296 "prt_2" "msg_a1"
+              {|{"type":"reasoning","text":"r","time":{"start":2100}}|} ]
+        = "wm=0\n\
+           [0] msg_a1 assistant 2000/2600 \
+           {\"agent\":\"build\",\"model\":{\"providerID\":\"anthropic\",\"id\":\"claude-x\",\"variant\":\"high\"},\"content\":[{\"type\":\"reasoning\",\"text\":\"r\",\"time\":{\"created\":2100}}],\"snapshot\":{\"start\":\"onlypatch\"},\"cost\":1.5,\"tokens\":{\"input\":100,\"output\":50,\"reasoning\":10,\"cache\":{\"read\":20,\"write\":5}},\"time\":{\"created\":2000}}\n\
+           session agent=- model=- cost=1.5 in=100 out=50 reas=10 cr=20 cw=5");
+  check "D296 transform compaction subtask legacy sums"
+    (tr296
+       [ msg296 "msg_u0" 100 100 (uj296 100);
+         msg296 "msg_a0" 200 300 (aj296 ~parent:"msg_u0" 200);
+         msg296 "msg_u1" 1000 1100 (uj296 1000);
+         msg296 "msg_sum" 2000 2600
+           (aj296 ~parent:"msg_u1" ~summary:{|,"summary":true|} 2000) ]
+       [ part296 "prt_1" "msg_u0" {|{"type":"text","text":"old question"}|};
+         part296 "prt_2" "msg_a0" {|{"type":"text","text":"old answer"}|};
+         part296 "prt_3" "msg_a0"
+           {|{"type":"reasoning","text":"old thought","time":{"start":210}}|};
+         part296 "prt_4" "msg_u1"
+           {|{"type":"compaction","auto":true,"tail_start_id":"msg_u0"}|};
+         part296 "prt_5" "msg_sum" {|{"type":"text","text":"summary text"}|};
+         part296 "prt_6" "msg_sum" {|{"type":"text","text":""}|};
+         part296 "prt_7" "msg_sum" {|{"type":"text","text":"more summary"}|} ]
+     = "wm=2\n\
+        [0] msg_u0 user 100/100 \
+        {\"text\":\"old question\",\"time\":{\"created\":100}}\n\
+        [1] msg_a0 assistant 200/300 \
+        {\"agent\":\"build\",\"model\":{\"providerID\":\"anthropic\",\"id\":\"claude-x\",\"variant\":\"high\"},\"content\":[{\"type\":\"text\",\"text\":\"old answer\"},{\"type\":\"reasoning\",\"text\":\"old thought\",\"time\":{\"created\":210}}],\"finish\":\"stop\",\"cost\":1.5,\"tokens\":{\"input\":100,\"output\":50,\"reasoning\":10,\"cache\":{\"read\":20,\"write\":5}},\"time\":{\"created\":200,\"completed\":300}}\n\
+        [2] msg_u1 compaction 1000/2600 \
+        {\"status\":\"completed\",\"reason\":\"auto\",\"summary\":\"summary \
+        text\\n\\nmore summary\",\"metadata\":{\"recent\":\"[User]: old \
+        question\\n\\n[Assistant]: old answer\\n\\n[Assistant reasoning]: old \
+        thought\"},\"time\":{\"created\":1000}}\n\
+        session agent=build \
+        model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+        cost=3 in=200 out=100 reas=20 cr=40 cw=10"
+     && tr296 [ msg296 "msg_u1" 1000 1100 (uj296 1000) ]
+          [ part296 "prt_1" "msg_u1" {|{"type":"compaction","auto":false}|} ]
+        = "wm=-1\n\
+           session agent=- model=- cost=0 in=0 out=0 reas=0 cr=0 cw=0"
+     && tr296
+          [ msg296 "msg_u1" 1000 1100 (uj296 1000);
+            msg296 "msg_sum" 2000 2600
+              (aj296 ~parent:"msg_u1" ~summary:{|,"summary":true|}
+                 ~error:{|,"error":{"name":"UnknownError","data":{"message":"m"}}|}
+                 2000) ]
+          [ part296 "prt_1" "msg_u1" {|{"type":"compaction","auto":false}|};
+            part296 "prt_2" "msg_sum" {|{"type":"text","text":"summary"}|} ]
+        = "wm=-1\n\
+           session agent=- model=- cost=1.5 in=100 out=50 reas=10 cr=20 cw=5"
+     && tr296
+          [ msg296 "msg_u1" 1000 1100 (uj296 1000);
+            msg296 "msg_sum" 2000 2600
+              (aj296 ~parent:"msg_u1" ~summary:{|,"summary":true|}
+                 ~completed:"" 2000) ]
+          [ part296 "prt_1" "msg_u1"
+              {|{"type":"compaction","auto":false,"tail_start_id":"msg_nope"}|};
+            part296 "prt_2" "msg_sum" {|{"type":"text","text":"summary"}|} ]
+        = "wm=-1\n\
+           session agent=- model=- cost=1.5 in=100 out=50 reas=10 cr=20 cw=5"
+     && tr296
+          [ msg296 "msg_u1" 1000 1100 (uj296 1000);
+            msg296 "msg_a1" 2000 2600 (aj296 2000) ]
+          [ part296 "prt_1" "msg_u1"
+              {|{"type":"subtask","prompt":"p","description":"d","agent":"explore"}|};
+            part296 "prt_2" "msg_u1" {|{"type":"text","text":"go"}|};
+            part296 "prt_3" "msg_a1"
+              {|{"type":"tool","callID":"c1","tool":"task","state":{"status":"completed","input":{},"output":"o","title":"t","metadata":{},"time":{"start":5,"end":9}}}|};
+            part296 "prt_4" "msg_a1" {|{"type":"text","text":"done"}|} ]
+        = "wm=0\n\
+           [0] msg_u1 user 1000/1100 {\"text\":\"go\",\"time\":{\"created\":1000}}\n\
+           session agent=build \
+           model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+           cost=1.5 in=100 out=50 reas=10 cr=20 cw=5"
+     && tr296
+          [ msg296 "msg_u1" 1000 1100 (uj296 1000);
+            msg296 "msg_a1" 2000 2600 (aj296 2000) ]
+          [ part296 "prt_1" "msg_u1" {|{"type":"text","text":"q"}|};
+            part296 "prt_2" "msg_a1"
+              {|{"type":"tool","callID":"c1","tool":"bash","state":{"status":"completed","input":{},"output":"o","title":"t","metadata":{},"time":{"start":5,"end":9}}}|};
+            part296 "prt_3" "msg_a1"
+              {|{"type":"tool","callID":"c2","tool":"read","state":{"status":"completed","input":{},"output":"o","title":"t","metadata":{},"time":{"start":5,"end":9}}}|} ]
+        = "wm=2\n\
+           [0] msg_u1 user 1000/1100 {\"text\":\"q\",\"time\":{\"created\":1000}}\n\
+           [1] msg_a1 assistant 2000/2600 \
+           {\"agent\":\"build\",\"model\":{\"providerID\":\"anthropic\",\"id\":\"claude-x\",\"variant\":\"high\"},\"content\":[{\"type\":\"tool\",\"id\":\"c1\",\"name\":\"bash\",\"state\":{\"status\":\"completed\",\"input\":{},\"content\":[{\"type\":\"text\",\"text\":\"o\"}],\"metadata\":{}},\"time\":{\"created\":5,\"completed\":9}},{\"type\":\"tool\",\"id\":\"c2\",\"name\":\"read\",\"state\":{\"status\":\"completed\",\"input\":{},\"content\":[{\"type\":\"text\",\"text\":\"o\"}],\"metadata\":{}},\"time\":{\"created\":5,\"completed\":9}}],\"finish\":\"stop\",\"cost\":1.5,\"tokens\":{\"input\":100,\"output\":50,\"reasoning\":10,\"cache\":{\"read\":20,\"write\":5}},\"time\":{\"created\":2000,\"completed\":2600}}\n\
+           [2] msg_a14pJZLvAhd6T9fS system 2000/2600 \
+           {\"text\":\"The available tools have changed.\\n\\nThe `bash` tool \
+           is now `shell` and must be called by that name.\\n\\nThe `read` \
+           tool now takes `path` instead of `filePath`.\",\"time\":{\"created\":2000}}\n\
+           session agent=build \
+           model={\"id\":\"claude-x\",\"providerID\":\"anthropic\",\"variant\":\"high\"} \
+           cost=1.5 in=100 out=50 reas=10 cr=20 cw=5"
+     && tr296
+          [ msg296 "msg_a1" 2000 2600 (aj296 ~cost:"1.5" 2000);
+            msg296 "msg_a2" 3000 3600 (aj296 ~cost:"2.25" ~parent:"msg_u2" 3000) ]
+          []
+        = "wm=1\n\
+           [0] msg_a1 assistant 2000/2600 \
+           {\"agent\":\"build\",\"model\":{\"providerID\":\"anthropic\",\"id\":\"claude-x\",\"variant\":\"high\"},\"content\":[],\"finish\":\"stop\",\"cost\":1.5,\"tokens\":{\"input\":100,\"output\":50,\"reasoning\":10,\"cache\":{\"read\":20,\"write\":5}},\"time\":{\"created\":2000,\"completed\":2600}}\n\
+           [1] msg_a2 assistant 3000/3600 \
+           {\"agent\":\"build\",\"model\":{\"providerID\":\"anthropic\",\"id\":\"claude-x\",\"variant\":\"high\"},\"content\":[],\"finish\":\"stop\",\"cost\":2.25,\"tokens\":{\"input\":100,\"output\":50,\"reasoning\":10,\"cache\":{\"read\":20,\"write\":5}},\"time\":{\"created\":3000,\"completed\":3600}}\n\
+           session agent=- model=- cost=3.75 in=200 out=100 reas=20 cr=40 \
+           cw=10");
+  check "D296 state path options columns runtime"
+    ((let ps s =
+        match A296.parse_state (parse296 s) with
+        | Some A296.Completed_state -> "completed"
+        | Some (A296.Sessions None) -> "sessions-none"
+        | Some (A296.Sessions (Some c)) -> "sessions:" ^ c
+        | None -> "none"
+      in
+      List.map ps
+        [ {|{"phase":"completed"}|}; {|{"phase":"sessions"}|};
+          {|{"phase":"sessions","cursor":"ses9"}|};
+          {|{"phase":"sessions","cursor":42}|}; {|{"phase":"bogus"}|};
+          {|[]|} ]
+      = [ "completed"; "sessions-none"; "sessions:ses9"; "none"; "none";
+          "none" ])
+     && List.map A296.stored_absolute_path
+          [ "/home/x"; "C:/work"; "c:\\work"; "\\\\server\\share";
+            "relative/path"; "C:work"; "1:/x"; ""; "/" ]
+        = [ Some "/home/x"; Some "C:/work"; Some "c:\\work";
+            Some "\\\\server\\share"; None; None; None; None; Some "/" ]
+     && (let opts = A296.default_options ~data_dir:"/data" in
+         opts.A296.data_dir = "/data" && opts.A296.next_database_path = None
+         && opts.A296.resolve_directory "/x" = None && opts.A296.now_ms () > 0
+         && (opts.A296.on_warning "w"; true)
+         && A296.next_path
+              { opts with A296.next_database_path = Some "/tmp/next.db" }
+            = Some "/tmp/next.db"
+         && (let saved = Sys.getenv_opt "OPENCODE_DB" in
+             Unix.putenv "OPENCODE_DB" ":memory:";
+             let memory = A296.next_path opts in
+             Unix.putenv "OPENCODE_DB" "/elsewhere.db";
+             let other = A296.next_path opts in
+             (match saved with
+              | Some v -> Unix.putenv "OPENCODE_DB" v
+              | None -> Unix.putenv "OPENCODE_DB" "");
+             memory = None && other = Some "/data/opencode-next.db"))
+     && List.length A296.next_project_columns = 12
+     && List.length A296.next_session_columns = 32
+     && fst (List.hd A296.next_project_columns) = "id"
+     && fst (List.hd (List.rev A296.next_session_columns)) = "time_suspended"
+     && List.filter
+          (fun (n, _) -> List.mem n [ "id"; "vcs"; "icon_url_override" ])
+          A296.next_project_columns
+        = [ ("id", A296.Required); ("vcs", A296.Nullable);
+            ("icon_url_override", A296.Fallback "icon_url") ]
+     && List.map A296.int_of_row
+          [ Some [ Some "42" ]; Some [ Some "x" ]; Some [ None ]; None;
+            Some [ Some "1"; Some "2" ] ]
+        = [ Some 42; None; None; None; None ]
+     && (A296.runtime_state := `Idle;
+         A296.update_progress
+           { A296.label = "X"; numerator = Some 1; denominator = Some 2 };
+         let idle_ok = !A296.runtime_state = `Idle in
+         A296.runtime_state :=
+           `Running { A296.label = "A"; numerator = None; denominator = None };
+         A296.update_progress
+           { A296.label = "B"; numerator = Some 1; denominator = Some 2 };
+         let running_ok =
+           match !A296.runtime_state with
+           | `Running pr -> pr.A296.label = "B" && pr.A296.numerator = Some 1
+           | _ -> false
+         in
+         A296.runtime_state := `Error "e";
+         A296.update_progress
+           { A296.label = "C"; numerator = None; denominator = None };
+         let error_ok = !A296.runtime_state = `Error "e" in
+         A296.runtime_state := `Idle;
+         idle_ok && running_ok && error_ok))
+;
   print_endline "test_serve_slice_a ok"
