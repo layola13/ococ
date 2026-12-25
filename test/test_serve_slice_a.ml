@@ -22364,4 +22364,671 @@ let () =
      Mcp_skill.resolve registry "srv:skill://h/deep/SKILL.md"
      = Ok (Some "srv:h.deep")
      && !gets = 2);
+  (* D160: Worktree_wire strategy/settings/handlers/location/dialog
+     boundary (zero refs in slice_a before this face; codemode
+     faces skipped per muse 89656). *)
+  let root160 =
+    let path = Filename.temp_file "d160-worktree-wire" "" in
+    Unix.unlink path;
+    Unix.mkdir path 0o755;
+    Unix.realpath path
+  in
+  let mkdir160 path =
+    let rec go path =
+      if path = "" || path = "/" || Sys.file_exists path then ()
+      else (
+        go (Filename.dirname path);
+        try Unix.mkdir path 0o755 with Unix.Unix_error _ -> ())
+    in
+    go path
+  in
+  let rec rmtree160 path =
+    match (try Some (Unix.lstat path) with _ -> None) with
+    | None -> ()
+    | Some stat ->
+        if stat.Unix.st_kind = Unix.S_DIR then (
+          Array.iter
+            (fun name -> rmtree160 (Filename.concat path name))
+            (try Sys.readdir path with _ -> [||]);
+          try Unix.rmdir path with _ -> ())
+        else try Unix.unlink path with _ -> ()
+  in
+  let proj160_dir = Filename.concat root160 "proj" in
+  let data160 = Filename.concat root160 "data" in
+  let () =
+    mkdir160 proj160_dir;
+    mkdir160 data160
+  in
+  let project160 : Worktree.project =
+    { id = "proj160"; worktree = proj160_dir; start_command = None }
+  in
+  let create_sub160 = ref true in
+  let create_error160 : Worktree.error option ref = ref None in
+  let removed160 = ref [] in
+  let definition160 id : Worktree_wire.strategy_definition =
+    {
+      id;
+      create =
+        (fun ~source_directory:_ ~directory ~branch:_ ->
+          match !create_error160 with
+          | Some error -> Error error
+          | None ->
+              mkdir160 directory;
+              if !create_sub160 then
+                mkdir160 (Filename.concat directory "sub");
+              Ok { Worktree.directory });
+      remove =
+        (fun ~directory ~force ->
+          removed160 := (directory, force) :: !removed160;
+          rmtree160 directory;
+          Ok ());
+      list =
+        (fun root ->
+          if root = proj160_dir then
+            Ok [ { Worktree.directory = proj160_dir; kind = `Root } ]
+          else Ok []);
+    }
+  in
+  let req160 ?(query = []) ?(body = "") () : Http_server.request =
+    { method_ = "POST"; path = "/x"; query; headers = []; body }
+  in
+  let body_json160 (response : Http_server.response) =
+    match Json.parse response.body with Ok json -> json | Error _ -> Json.Null
+  in
+  let field160 response key = Json.find key (body_json160 response) in
+  let route160 operation : Protocol.route =
+    {
+      group = "worktree";
+      method_ = "POST";
+      operation;
+      path = "/x";
+      experimental = false;
+    }
+  in
+  check "D160 strategy definition trims id and keeps callbacks"
+    (match Worktree_wire.strategy_of_definition (definition160 " plug160 ") with
+     | Some strategy ->
+         strategy.Worktree.id = "plug160"
+         && strategy.create ~source_directory:proj160_dir
+              ~directory:(Filename.concat root160 "dst160") ~branch:None
+            = Ok
+                {
+                  Worktree.directory = Filename.concat root160 "dst160";
+                }
+         && strategy.remove
+              ~directory:(Filename.concat root160 "dst160") ~force:true
+            = Ok ()
+         && strategy.list proj160_dir
+            = Ok [ { Worktree.directory = proj160_dir; kind = `Root } ]
+     | None -> false);
+  check "D160 strategy definition blank id dropped"
+    (Worktree_wire.strategy_of_definition (definition160 "  \t ") = None
+     && Worktree_wire.strategy_of_definition (definition160 "") = None);
+  check "D160 plugin strategies append select and re-add moves to end"
+    (let settings =
+       Worktree_wire.load_settings ~data_dir:data160
+         ~project_id:"proj160x" ~primary_checkout:proj160_dir ()
+     in
+     let settings =
+       Worktree_wire.apply_plugin_strategies settings
+         [ definition160 "aaa"; definition160 "bbb"; definition160 " " ]
+     in
+     let ids settings = List.map fst settings.Worktree.strategies in
+     ids settings = [ "git"; "aaa"; "bbb" ]
+     && settings.selected = "bbb"
+     && (let settings =
+           Worktree_wire.apply_plugin_strategies settings
+             [ definition160 "aaa" ]
+         in
+         ids settings = [ "git"; "bbb"; "aaa" ]
+         && settings.selected = "aaa"));
+  check "D160 load settings default directory and git selected"
+    (let settings =
+       Worktree_wire.load_settings ~data_dir:data160
+         ~project_id:"proj160x" ~primary_checkout:proj160_dir ()
+     in
+     settings.Worktree.directory
+     = Filename.concat (Filename.concat data160 "worktree") "proj16"
+     && settings.selected = "git"
+     && List.map fst settings.strategies = [ "git" ]);
+  check "D160 load settings short project id prefix whole"
+    ((Worktree_wire.load_settings ~data_dir:data160 ~project_id:"abc"
+        ~primary_checkout:proj160_dir ())
+       .Worktree.directory
+     = Filename.concat (Filename.concat data160 "worktree") "abc");
+  check "D160 config directory relative trimmed against primary"
+    ((Worktree_wire.load_settings ~data_dir:data160
+        ~project_id:"proj160x" ~primary_checkout:proj160_dir
+        ~config:
+          (Json.Object [ ("directory", Json.String " wts ") ])
+        ())
+       .Worktree.directory
+     = Filename.concat proj160_dir "wts");
+  check "D160 config directory absolute kept"
+    ((Worktree_wire.load_settings ~data_dir:data160
+        ~project_id:"proj160x" ~primary_checkout:proj160_dir
+        ~config:
+          (Json.Object [ ("directory", Json.String "/abs/wts") ])
+        ())
+       .Worktree.directory
+     = "/abs/wts");
+  check "D160 config directory blank mistyped non-object ignored"
+    (List.for_all
+       (fun config ->
+         (Worktree_wire.load_settings ~data_dir:data160
+            ~project_id:"proj160x" ~primary_checkout:proj160_dir ~config ())
+           .Worktree.directory
+         = Filename.concat (Filename.concat data160 "worktree") "proj16")
+       [
+         Json.Object [ ("directory", Json.String "  ") ];
+         Json.Object [ ("directory", Json.Number "3") ];
+         Json.Object [ ("other", Json.String "wts") ];
+         Json.String "wts";
+       ]);
+  check "D160 load settings plugins transform after config"
+    (let settings =
+       Worktree_wire.load_settings ~data_dir:data160
+         ~project_id:"proj160x" ~primary_checkout:proj160_dir
+         ~config:(Json.Object [ ("directory", Json.String "wts") ])
+         ~plugins:[ definition160 "plug160" ] ()
+     in
+     settings.Worktree.directory = Filename.concat proj160_dir "wts"
+     && settings.selected = "plug160"
+     && List.map fst settings.strategies = [ "git"; "plug160" ]);
+  check "D160 config_of finds first worktree extra or none"
+    (let first = Json.Object [ ("directory", Json.String "one") ] in
+     let second = Json.Object [ ("directory", Json.String "two") ] in
+     Worktree_wire.config_of
+       { Config.empty with extra = [ ("worktree", first); ("worktree", second) ] }
+     = Some first
+     && Worktree_wire.config_of
+          { Config.empty with extra = [ ("other", first) ] }
+        = None
+     && Worktree_wire.config_of Config.empty = None);
+  let updated160 = ref [] in
+  let wiring160 =
+    Worktree_wire.make ~data_dir:data160
+      ~resolve_project:(fun id ->
+        if id = "proj160" then Some project160 else None)
+      ~plugins:[ definition160 "plug160" ]
+      ~on_updated:(fun id -> updated160 := id :: !updated160)
+      ()
+  in
+  check "D160 make defaults local and resolve passthrough"
+    (wiring160.Worktree_wire.service.Worktree.local
+     && wiring160.resolve_project "proj160" = Some project160
+     && wiring160.resolve_project "nope" = None
+     && (Worktree_wire.make ~data_dir:data160
+           ~resolve_project:(fun _ -> None) ~local:false ())
+          .service.local
+        = false);
+  check "D160 make load_settings directory under data worktree prefix"
+    (match wiring160.service.load_settings proj160_dir with
+     | Ok settings ->
+         let parent = Filename.concat data160 "worktree" in
+         Filename.dirname settings.Worktree.directory = parent
+         && String.length (Filename.basename settings.directory) = 6
+         && settings.selected = "plug160"
+     | Error _ -> false);
+  check "D160 project_not_found shape"
+    (let response = Worktree_wire.project_not_found "gone160" in
+     response.Http_server.status = 404
+     && field160 response "_tag" = Some (Json.String "ProjectNotFoundError")
+     && field160 response "projectID" = Some (Json.String "gone160")
+     && field160 response "message"
+        = Some (Json.String "Project not found: gone160"));
+  check "D160 worktree_error project maps 404 others 400 envelope"
+    (let missing =
+       Worktree_wire.worktree_error (Worktree.Project_not_found "gone160")
+     in
+     let operation =
+       Worktree_wire.worktree_error
+         (Worktree.Operation
+            { message = "boom160"; force_required = Some true })
+     in
+     missing.Http_server.status = 404
+     && operation.status = 400
+     && field160 operation "name" = Some (Json.String "WorktreeError")
+     && (match field160 operation "data" with
+         | Some data ->
+             Json.find "message" data = Some (Json.String "boom160")
+             && Json.find "forceRequired" data = Some (Json.Bool true)
+         | None -> false));
+  check "D160 no_content is bare 204"
+    (Worktree_wire.no_content
+     = { Http_server.status = 204; headers = []; body = "" });
+  check "D160 seed_root records unowned root once"
+    (Worktree_wire.seed_root wiring160 project160;
+     Worktree_wire.seed_root wiring160 project160;
+     Worktree.list wiring160.service project160
+     = [ { Worktree.directory = proj160_dir; strategy = None } ]);
+  check "D160 handle_list missing and unknown project 404"
+    (let missing = Worktree_wire.handle_list wiring160 (req160 ()) in
+     let unknown =
+       Worktree_wire.handle_list wiring160
+         (req160 ~query:[ ("projectID", "gone160") ] ())
+     in
+     missing.Http_server.status = 404
+     && field160 missing "projectID" = Some (Json.String "")
+     && unknown.status = 404
+     && field160 unknown "projectID" = Some (Json.String "gone160"));
+  check "D160 handle_list known returns seeded inventory"
+    (let response =
+       Worktree_wire.handle_list wiring160
+         (req160 ~query:[ ("projectID", "proj160") ] ())
+     in
+     response.Http_server.status = 200
+     && body_json160 response
+        = Json.Array
+            [
+              Json.Object
+                [ ("directory", Json.String proj160_dir) ];
+            ]);
+  check "D160 handle_create invalid json and missing project 400"
+    (let invalid =
+       Worktree_wire.handle_create wiring160 (req160 ~body:"not json" ())
+     in
+     let missing =
+       Worktree_wire.handle_create wiring160 (req160 ~body:"{}" ())
+     in
+     invalid.Http_server.status = 400
+     && contains invalid.body "Invalid worktree create payload"
+     && missing.status = 400
+     && contains missing.body "worktree create requires projectID");
+  check "D160 handle_create unknown project 404 before create"
+    (let response =
+       Worktree_wire.handle_create wiring160
+         (req160 ~body:{|{"projectID":"gone160","name":"alpha"}|} ())
+     in
+     response.Http_server.status = 404
+     && field160 response "projectID" = Some (Json.String "gone160"));
+  let alpha160 = ref "" in
+  check "D160 handle_create success via plugin strategy"
+    (let response =
+       Worktree_wire.handle_create wiring160
+         (req160 ~body:{|{"projectID":"proj160","name":"alpha"}|} ())
+     in
+     match field160 response "directory" with
+     | Some (Json.String directory) ->
+         alpha160 := directory;
+         response.Http_server.status = 200
+         && Filename.basename directory = "alpha"
+         && Sys.file_exists (Filename.concat directory "sub")
+         && List.mem
+              { Worktree.directory; strategy = Some "plug160" }
+              (Worktree.list wiring160.service project160)
+         && !updated160 = [ "proj160" ]
+     | _ -> false);
+  check "D160 handle_create strategy operation error passthrough 400"
+    (create_error160 :=
+       Some
+         (Worktree.Operation
+            { message = "boom160"; force_required = Some false });
+     let response =
+       Worktree_wire.handle_create wiring160
+         (req160 ~body:{|{"projectID":"proj160","name":"beta"}|} ())
+     in
+     create_error160 := None;
+     response.Http_server.status = 400
+     && contains response.body "boom160"
+     && contains response.body "forceRequired");
+  check "D160 handle_create destination error wrapped with strategy"
+    (create_error160 := Some (Worktree.Destination_exists "/x160");
+     let response =
+       Worktree_wire.handle_create wiring160
+         (req160 ~body:{|{"projectID":"proj160","name":"beta"}|} ())
+     in
+     create_error160 := None;
+     response.Http_server.status = 400
+     && contains response.body
+          "Worktree strategy plug160 failed to create: Worktree \
+           destination already exists: /x160");
+  check "D160 handle_remove invalid missing unknown"
+    (let invalid =
+       Worktree_wire.handle_remove wiring160 (req160 ~body:"nope" ())
+     in
+     let missing =
+       Worktree_wire.handle_remove wiring160
+         (req160 ~body:{|{"projectID":"proj160"}|} ())
+     in
+     let unknown =
+       Worktree_wire.handle_remove wiring160
+         (req160
+            ~body:{|{"projectID":"gone160","directory":"/x160"}|}
+            ())
+     in
+     invalid.Http_server.status = 400
+     && contains invalid.body "Invalid worktree remove payload"
+     && missing.status = 400
+     && contains missing.body "worktree remove requires projectID and directory"
+     && unknown.status = 404);
+  check "D160 handle_remove unowned root invalid directory 400"
+    (let response =
+       Worktree_wire.handle_remove wiring160
+         (req160
+            ~body:
+              (Json.to_string
+                 (Json.Object
+                    [
+                      ("projectID", Json.String "proj160");
+                      ("directory", Json.String proj160_dir);
+                    ]))
+            ())
+     in
+     response.Http_server.status = 400
+     && contains response.body
+          ("Invalid worktree directory: " ^ proj160_dir));
+  check "D160 handle_remove success 204 force passed row dropped"
+    (let response =
+       Worktree_wire.handle_remove wiring160
+         (req160
+            ~body:
+              (Json.to_string
+                 (Json.Object
+                    [
+                      ("projectID", Json.String "proj160");
+                      ("directory", Json.String !alpha160);
+                      ("force", Json.Bool true);
+                    ]))
+            ())
+     in
+     response = Worktree_wire.no_content
+     && List.hd !removed160 = (!alpha160, true)
+     && not (Sys.file_exists !alpha160)
+     && Worktree.list wiring160.service project160
+        = [ { Worktree.directory = proj160_dir; strategy = None } ]);
+  check "D160 handle_refresh payload gates"
+    (let invalid =
+       Worktree_wire.handle_refresh wiring160 (req160 ~body:"nope" ())
+     in
+     let mistyped =
+       Worktree_wire.handle_refresh wiring160
+         (req160 ~body:{|{"projectID":3}|} ())
+     in
+     let unknown =
+       Worktree_wire.handle_refresh wiring160
+         (req160 ~body:{|{"projectID":"gone160"}|} ())
+     in
+     invalid.Http_server.status = 404
+     && field160 invalid "projectID" = Some (Json.String "")
+     && mistyped.status = 404
+     && field160 mistyped "projectID" = Some (Json.String "")
+     && unknown.status = 404
+     && field160 unknown "projectID" = Some (Json.String "gone160"));
+  check "D160 handle_refresh known 204 keeps seeded root"
+    (Worktree_wire.handle_refresh wiring160
+       (req160 ~body:{|{"projectID":"proj160"}|} ())
+     = Worktree_wire.no_content
+     && Worktree.list wiring160.service project160
+        = [ { Worktree.directory = proj160_dir; strategy = None } ]);
+  check "D160 handle dispatch four operations unknown none"
+    (let list_response =
+       Worktree_wire.handle wiring160
+         (req160 ~query:[ ("projectID", "proj160") ] ())
+         (route160 "worktree.list")
+     in
+     let refresh_response =
+       Worktree_wire.handle wiring160
+         (req160 ~body:{|{"projectID":"proj160"}|} ())
+         (route160 "worktree.refresh")
+     in
+     (match list_response with
+      | Some response -> response.Http_server.status = 200
+      | None -> false)
+     && refresh_response = Some Worktree_wire.no_content
+     && Worktree_wire.handle wiring160 (req160 ()) (route160 "worktree.nope")
+        = None
+     && Worktree_wire.handle wiring160 (req160 ()) (route160 "session.list")
+        = None);
+  check "D160 create_location keeps existing subfolder"
+    (mkdir160 (Filename.concat proj160_dir "sub");
+     match
+       Worktree_wire.create_location wiring160 ~project:project160
+         ~directory:(Filename.concat proj160_dir "sub") ~name:"locsub" ()
+     with
+     | Ok location ->
+         Filename.basename location.Worktree_wire.root = "locsub"
+         && location.directory = Filename.concat location.root "sub"
+     | Error _ -> false);
+  check "D160 create_location root when at project or subfolder missing"
+    (create_sub160 := false;
+     let at_root =
+       Worktree_wire.create_location wiring160 ~project:project160
+         ~directory:proj160_dir ~name:"locroot" ()
+     in
+     let missing =
+       Worktree_wire.create_location wiring160 ~project:project160
+         ~directory:(Filename.concat proj160_dir "sub") ~name:"locmiss" ()
+     in
+     create_sub160 := true;
+     (match at_root with
+      | Ok location -> location.Worktree_wire.directory = location.root
+      | Error _ -> false)
+     &&
+     match missing with
+     | Ok location -> location.Worktree_wire.directory = location.root
+     | Error _ -> false);
+  check "D160 create_location outside directory falls back root"
+    (match
+       Worktree_wire.create_location wiring160 ~project:project160
+         ~directory:"/elsewhere160/sub" ~name:"locout" ()
+     with
+     | Ok location -> location.Worktree_wire.directory = location.root
+     | Error _ -> false);
+  check "D160 create_location error propagates unavailable"
+    (let wiring =
+       Worktree_wire.make ~data_dir:data160
+         ~resolve_project:(fun _ -> Some project160) ~local:false ()
+     in
+     Worktree_wire.create_location wiring ~project:project160
+       ~directory:proj160_dir ~name:"locerr" ()
+     = Error
+         (Worktree.Operation
+            {
+              message = "Worktrees require a local environment";
+              force_required = None;
+            }));
+  check "D160 run_line dim worktree root"
+    (Worktree_wire.run_line "/wt160" = "\x1b[90mworktree /wt160\x1b[0m");
+  let roots160 : Worktree.directory_entry list =
+    [
+      { directory = "/home/u/wt-alpha"; strategy = Some "plug160" };
+      { directory = "/home/u/other"; strategy = None };
+      { directory = "/home/u/proj"; strategy = None };
+    ]
+  in
+  let dialog160 =
+    Worktree_wire.dialog_open ~roots:roots160
+      ~current_directory:(Some "/home/u/proj/sub") ~sessions:[]
+      ~project_id:"proj160" ~home:"/home/u"
+  in
+  check "D160 dialog_open state and option order categories"
+    (dialog160.Worktree_wire.selected = 0
+     && dialog160.to_delete = None && dialog160.removing = None
+     && not dialog160.loading && not dialog160.error
+     && dialog160.query = ""
+     && List.map
+          (fun (option : Worktree.dialog_option) ->
+            (option.title, option.category))
+          dialog160.options
+        = [
+            ("~/proj", "Current");
+            ("~/other", "Other");
+            ("~/wt-alpha", "Other");
+          ]);
+  check "D160 dialog_loading and dialog_failed"
+    (Worktree_wire.dialog_loading.Worktree_wire.options = []
+     && Worktree_wire.dialog_loading.loading
+     && not Worktree_wire.dialog_loading.error
+     && (let failed = Worktree_wire.dialog_failed dialog160 in
+         not failed.loading && failed.error
+         && failed.options = dialog160.options));
+  check "D160 filtered empty query keeps order query fuzzy case fold"
+    (Worktree_wire.filtered dialog160 = dialog160.options
+     && List.map
+          (fun (option : Worktree.dialog_option) -> option.title)
+          (Worktree_wire.filtered { dialog160 with query = "ALPHA" })
+        = [ "~/wt-alpha" ]
+     && Worktree_wire.filtered { dialog160 with query = "zzzz160" } = []);
+  check "D160 selected_option clamps both ends empty none"
+    ((match
+        Worktree_wire.selected_option { dialog160 with selected = 99 }
+      with
+      | Some option -> option.Worktree.title = "~/wt-alpha"
+      | None -> false)
+     && (match
+           Worktree_wire.selected_option { dialog160 with selected = -5 }
+         with
+         | Some option -> option.Worktree.title = "~/proj"
+         | None -> false)
+     && Worktree_wire.selected_option Worktree_wire.dialog_loading = None);
+  check "D160 dialog_key move new refresh escape unknown"
+    (let state, action =
+       Worktree_wire.dialog_key ~roots:roots160 dialog160 "ctrl+m"
+     in
+     state = dialog160
+     && action = Worktree_wire.Dialog_move "/home/u/proj"
+     && snd (Worktree_wire.dialog_key ~roots:roots160 dialog160 "ctrl+a")
+        = Worktree_wire.Dialog_new
+     && (let state, action =
+           Worktree_wire.dialog_key ~roots:roots160 dialog160 "ctrl+r"
+         in
+         state.Worktree_wire.loading
+         && action = Worktree_wire.Dialog_refresh)
+     && snd (Worktree_wire.dialog_key ~roots:roots160 dialog160 "escape")
+        = Worktree_wire.Dialog_close
+     && snd (Worktree_wire.dialog_key ~roots:roots160 dialog160 "x")
+        = Worktree_wire.Dialog_continue);
+  check "D160 dialog_key move on new option continues"
+    (let option : Worktree.dialog_option =
+       {
+         title = "New";
+         title_view = None;
+         deleting = false;
+         removing = false;
+         value = Worktree.New "fresh";
+         category = "Other";
+       }
+     in
+     snd
+       (Worktree_wire.dialog_key ~roots:roots160
+          { dialog160 with options = [ option ] }
+          "ctrl+m")
+     = Worktree_wire.Dialog_continue);
+  check "D160 dialog_key delete arms then removes managed"
+    (let state = { dialog160 with selected = 2 } in
+     let armed, action =
+       Worktree_wire.dialog_key ~roots:roots160 state "ctrl+d"
+     in
+     armed.Worktree_wire.to_delete = Some "/home/u/wt-alpha"
+     && action = Worktree_wire.Dialog_continue
+     &&
+     let removing, action =
+       Worktree_wire.dialog_key ~roots:roots160 armed "ctrl+d"
+     in
+     removing.Worktree_wire.removing = Some "/home/u/wt-alpha"
+     && removing.to_delete = None
+     && action
+        = Worktree_wire.Dialog_remove
+            { directory = "/home/u/wt-alpha"; force = false });
+  check "D160 dialog_key delete unowned or empty ignored"
+    (let state, action =
+       Worktree_wire.dialog_key ~roots:roots160 dialog160 "ctrl+d"
+     in
+     state = dialog160 && action = Worktree_wire.Dialog_continue
+     && snd
+          (Worktree_wire.dialog_key ~roots:roots160
+             Worktree_wire.dialog_loading "ctrl+d")
+        = Worktree_wire.Dialog_continue);
+  check "D160 dialog_key up down clamp"
+    (let down state =
+       (fst (Worktree_wire.dialog_key ~roots:roots160 state "down"))
+         .Worktree_wire.selected
+     in
+     let up state =
+       (fst (Worktree_wire.dialog_key ~roots:roots160 state "up"))
+         .Worktree_wire.selected
+     in
+     down dialog160 = 1
+     && down { dialog160 with selected = 2 } = 2
+     && up dialog160 = 0
+     && up { dialog160 with selected = 2 } = 1
+     && down Worktree_wire.dialog_loading = 0);
+  check "D160 dialog_render groups marker footer in session"
+    (Worktree_wire.dialog_render ~in_session:true dialog160
+     = [
+         "Worktrees";
+         "Current";
+         "> ~/proj";
+         "Other";
+         "  ~/other";
+         "  ~/wt-alpha";
+         "ctrl+m move  ctrl+a new  ctrl+d delete  ctrl+r refresh";
+       ]
+     && Worktree_wire.dialog_render ~in_session:false dialog160
+        |> List.rev |> List.hd
+        = "ctrl+a new  ctrl+d delete  ctrl+r refresh");
+  check "D160 dialog_render loading error empty no-match"
+    (let footer = "ctrl+a new  ctrl+d delete  ctrl+r refresh" in
+     Worktree_wire.dialog_render ~in_session:false
+       Worktree_wire.dialog_loading
+     = [ "Worktrees"; "Loading worktrees…"; footer ]
+     && Worktree_wire.dialog_render ~in_session:false
+          (Worktree_wire.dialog_failed dialog160)
+        = [
+            "Worktrees";
+            "Could not load worktrees";
+            "Close and reopen Worktrees to try again.";
+            footer;
+          ]
+     && Worktree_wire.dialog_render ~in_session:false
+          { dialog160 with options = [] }
+        = [ "Worktrees"; "No worktrees available"; footer ]
+     && Worktree_wire.dialog_render ~in_session:false
+          { dialog160 with query = "zzzz160" }
+        = [ "Worktrees"; "No worktrees found"; footer ]);
+  check "D160 dialog_render filtered flattens categories title_view wins"
+    (Worktree_wire.dialog_render ~in_session:false
+       { dialog160 with query = "alpha" }
+     = [
+         "Worktrees";
+         "> ~/wt-alpha";
+         "ctrl+a new  ctrl+d delete  ctrl+r refresh";
+       ]
+     &&
+     let option : Worktree.dialog_option =
+       {
+         title = "~/wt-alpha";
+         title_view = Some "Deleting /home/u/wt-alpha";
+         deleting = false;
+         removing = true;
+         value =
+           Worktree.Directory
+             { directory = "/home/u/wt-alpha"; subdirectory = false };
+         category = "Other";
+       }
+     in
+     Worktree_wire.dialog_render ~in_session:false
+       { dialog160 with options = [ option ] }
+     = [
+         "Worktrees";
+         "Other";
+         "> Deleting /home/u/wt-alpha";
+         "ctrl+a new  ctrl+d delete  ctrl+r refresh";
+       ]);
+  check "D160 name submit slugifies generate and render"
+    (Worktree_wire.name_submit { Worktree_wire.input = " My Feature! " }
+     = "my-feature"
+     && contains
+          (Worktree_wire.name_submit { Worktree_wire.input = "!!!" })
+          "-"
+     && contains
+          (Worktree_wire.name_generate { Worktree_wire.input = "x" }).input
+          "-"
+     && Worktree_wire.name_render ~new_designs:true
+          { Worktree_wire.input = "" }
+        = [ "Name worktree"; "Worktree name"; "generate name" ]
+     && Worktree_wire.name_render ~new_designs:false
+          { Worktree_wire.input = "alpha" }
+        = [ "Name worktree"; "alpha"; "generate one" ]);
   print_endline "test_serve_slice_a ok"
