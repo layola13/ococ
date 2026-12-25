@@ -42925,4 +42925,489 @@ let () =
             | _ -> false)
         && String.length (S.defect_ref ()) = 12));;
 
+
+    (* D221 Identity deep boundary (self-select, relay down):
+       info_of_json token spellings/callback_port range/duplicate
+       fields/empty strings, command argv empty/mixed, configured
+       replace order and invalid-later keeps earlier, referenced
+       empty/nested/spaced/unterminated placeholders, fill_value
+       unknown-id deletion, bearer/request_headers precedence,
+       owns slash-only issuer and duplicate metadata, invalidated
+       duplicate rejected keys, claims/expiry truncation, sign-in
+       status/label empty email and empty idToken, decode_tokens
+       laxity, to_credential negative/zero expires_in and id-token
+       reuse boundary, loopback_redirect port spellings and host
+       rejection, parse_iso8601_ms separator/rollover/offset
+       laxity, parse_output bare/JSON expiry shapes, error and
+       sign-in message shapes.
+       Residuals pinned as-is for muse ruling: fill_value deletes
+       an unknown placeholder silently and request_headers
+       appends the bearer header to the filled list, discarding
+       a placeholder naming another identity; owns treats issuer "///"
+       and "" as equal after slash stripping; sign_in_status
+       accepts an empty-string idToken as present and the label
+       renders an empty email as " · Name"; decode_tokens accepts
+       an empty access_token and negative expires_in (to_credential
+       then expires in the past); loopback_redirect accepts ports
+       0, 65536, +123 and 0x50; parse_iso8601_ms never checks the
+       separator characters and rolls month 13/day 32/hour 25 and
+       offset +05:60 over, reads +5:00 as +50 hours and ignores
+       trailing offset garbage. *)
+    (let module I = Identity in
+     let contains haystack needle =
+       let rec go i =
+         i + String.length needle <= String.length haystack
+         && (String.sub haystack i (String.length needle) = needle
+            || go (i + 1))
+       in
+       go 0
+     in
+     let base : I.oidc =
+       {
+         I.name = "Acme";
+         issuer = "https://idp.example.com";
+         client_id = "cid";
+         client_secret = None;
+         scope = None;
+         token = None;
+         callback_port = None;
+         redirect_uri = None;
+       }
+     in
+     let oidc_json extra =
+       Json.Object
+         ([
+            ("type", Json.String "oidc");
+            ("name", Json.String "Acme");
+            ("issuer", Json.String "https://idp.example.com");
+            ("client_id", Json.String "cid");
+          ]
+         @ extra)
+     in
+     let oauth ?(method_id = "oidc") ?(metadata = None) () =
+       Credential.OAuth
+         { method_id; refresh = "r"; access = "a"; expires = 9; metadata }
+     in
+     let meta fields = Some fields in
+     let owned_meta =
+       meta
+         [
+           ("issuer", Json.String "https://idp.example.com/");
+           ("client_id", Json.String "cid");
+         ]
+     in
+     check "D221 info_of_json oidc spellings and ports"
+       (let token_of extra =
+          match I.info_of_json (oidc_json extra) with
+          | Some (I.Oidc identity) -> identity.I.token
+          | _ -> Some I.Access
+        in
+        let port_of raw =
+          match
+            I.info_of_json (oidc_json [ ("callback_port", Json.Number raw) ])
+          with
+          | Some (I.Oidc identity) -> identity.I.callback_port
+          | _ -> Some (-1)
+        in
+        token_of [ ("token", Json.String "id") ] = Some I.Id
+        && token_of [ ("token", Json.String "ID") ] = None
+        && token_of [ ("token", Json.String "") ] = None
+        && port_of "1" = Some 1 && port_of "65535" = Some 65535
+        && port_of "0" = None && port_of "65536" = None
+        && port_of "1.5" = None
+        && (match
+              I.info_of_json
+                (oidc_json [ ("callback_port", Json.String "80") ])
+            with
+            | Some (I.Oidc identity) -> identity.I.callback_port = None
+            | _ -> false));
+     check "D221 info_of_json empty and duplicate fields"
+       ((match
+           I.info_of_json
+             (Json.Object
+                [
+                  ("type", Json.String "oidc");
+                  ("name", Json.String "");
+                  ("name", Json.String "Second");
+                  ("issuer", Json.String "");
+                  ("client_id", Json.String "");
+                  ("scope", Json.Number "3");
+                ])
+         with
+         | Some (I.Oidc identity) ->
+             identity.I.name = "" && identity.I.issuer = ""
+             && identity.I.scope = None
+         | _ -> false)
+        && I.info_of_json (Json.Array []) = None
+        && I.info_of_json (oidc_json [ ("name", Json.Number "1") ]) <> None);
+     check "D221 info_of_json command argv shapes"
+       (let command argv =
+          I.info_of_json
+            (Json.Object
+               [
+                 ("type", Json.String "command");
+                 ("name", Json.String "Cmd");
+                 ("command", Json.Array argv);
+               ])
+        in
+        (match command [] with
+         | Some (I.Command identity) -> identity.I.argv = []
+         | _ -> false)
+        && command [ Json.String "x"; Json.Number "1" ] = None
+        && I.info_of_json
+             (Json.Object
+                [
+                  ("type", Json.String "Command");
+                  ("name", Json.String "Cmd");
+                  ("command", Json.Array []);
+                ])
+           = None);
+     check "D221 configured replace order and invalid later"
+       (let cmd name =
+          Json.Object
+            [
+              ("type", Json.String "command");
+              ("name", Json.String name);
+              ("command", Json.Array [ Json.String "x" ]);
+            ]
+        in
+        let names documents =
+          List.map
+            (fun (id, info) -> id ^ ":" ^ I.name_of info)
+            (I.configured documents)
+        in
+        names
+          [
+            Json.Object [ ("a", cmd "A1"); ("b", cmd "B") ];
+            Json.Object [ ("a", cmd "A2") ];
+          ]
+        = [ "b:B"; "a:A2" ]
+        && names
+             [
+               Json.Object [ ("a", cmd "A1") ];
+               Json.Object [ ("a", Json.String "junk") ];
+               Json.Array [];
+             ]
+           = [ "a:A1" ]);
+     check "D221 referenced placeholder shapes"
+       (I.referenced [ ("h", "{identity:}") ] = []
+        && I.referenced [ ("h", "{identity:a{identity:b}}") ]
+           = [ "a{identity:b" ]
+        && I.referenced [ ("h", "{identity: a b }") ] = [ " a b " ]
+        && I.referenced [ ("h", "{identity:abc {identity:d}") ]
+           = [ "abc {identity:d" ]
+        && I.referenced
+             [ ("h", "{identity:x} {identity:y}"); ("h2", "{identity:x}") ]
+           = [ "x"; "y" ]);
+     check "D221 fill_value unknown and empty ids"
+       (I.fill_value [] "x{identity:zz}y" = "xy"
+        && I.fill_value [ ("", "E") ] "x{identity:}y" = "x{identity:}y"
+        && I.fill_value [ ("a{identity:b", "V") ] "{identity:a{identity:b}}"
+           = "V}"
+        && I.fill_value [ ("a", "1") ] "{identity:a" = "{identity:a");
+     check "D221 bearer and request_headers precedence"
+       (I.bearer
+          [
+            ("Authorization", "a");
+            ("authorization", "b");
+            ("authorization ", "c");
+            ("X-A", "1");
+          ]
+          "tok"
+        = [ ("authorization ", "c"); ("X-A", "1"); ("Authorization", "Bearer tok") ]
+        && I.request_headers ~identity:"acme" ~token:"tok"
+             ~headers:[ ("h", "{identity:other}") ]
+             ~filled:[ ("h", "filled") ]
+           = [ ("h", "filled"); ("Authorization", "Bearer tok") ]
+        && I.request_headers ~identity:"acme" ~token:"tok"
+             ~headers:[ ("h", "{identity:acme}") ]
+             ~filled:[ ("h", "filled") ]
+           = [ ("h", "filled") ]);
+     check "D221 owns slash issuer and duplicate metadata"
+       (I.owns { base with I.issuer = "" }
+          (oauth
+             ~metadata:
+               (meta
+                  [
+                    ("issuer", Json.String "///");
+                    ("client_id", Json.String "cid");
+                  ])
+             ())
+        && not
+             (I.owns base
+                (oauth
+                   ~metadata:
+                     (meta
+                        [
+                          ("issuer", Json.String "https://other.example.com");
+                          ("issuer", Json.String "https://idp.example.com");
+                          ("client_id", Json.String "cid");
+                        ])
+                   ()))
+        && not
+             (I.owns base
+                (oauth
+                   ~metadata:
+                     (meta
+                        [
+                          ("issuer", Json.String "https://idp.example.com");
+                          ("client_id", Json.Number "3");
+                        ])
+                   ()))
+        && not (I.owns base (Credential.Key { key = "k"; metadata = None })));
+     check "D221 invalidated and rejected duplicates"
+       ((match
+           I.invalidated
+             (oauth
+                ~metadata:
+                  (meta
+                     [
+                       ("rejected", Json.Bool false);
+                       ("x", Json.Number "1");
+                       ("rejected", Json.Bool true);
+                     ])
+                ())
+         with
+         | Credential.OAuth { access; refresh; expires; metadata; _ } ->
+             access = "" && refresh = "" && expires = 0
+             && metadata
+                = Some
+                    [
+                      ("x", Json.Number "1");
+                      ("rejected", Json.Bool true);
+                      ("rejected", Json.Bool true);
+                    ]
+         | _ -> false)
+        && not
+             (I.rejected
+                (oauth
+                   ~metadata:
+                     (meta
+                        [
+                          ("rejected", Json.Bool false);
+                          ("rejected", Json.Bool true);
+                        ])
+                   ()))
+        && I.invalidated (Credential.Key { key = "k"; metadata = None })
+           = Credential.Key { key = "k"; metadata = None });
+     check "D221 claims and expiry truncation"
+       ((match I.claims "h.eyJleHAiOjEwMDAuNSwiZW1haWwiOiIifQ.s" with
+         | Some claims ->
+             claims.I.exp = Some 1000.5 && claims.I.email = Some ""
+         | None -> false)
+        && I.expiry "h.eyJleHAiOjEwMDAuNX0.s" = Some 1000500
+        && I.expiry "h.eyJleHAiOi0xLjV9.s" = Some (-1500)
+        && I.claims "h.eyJleHAiOjF9.s.extra" <> None
+        && I.claims "h.WzFd.s" = None && I.claims "onlyone" = None);
+     check "D221 sign-in status and label empty values"
+       (let with_id id_token =
+          oauth
+            ~metadata:
+              (meta
+                 [
+                   ("issuer", Json.String "https://idp.example.com");
+                   ("client_id", Json.String "cid");
+                   ("idToken", Json.String id_token);
+                 ])
+            ()
+        in
+        I.sign_in_status { base with I.token = Some I.Id } (with_id "")
+        = None
+        && I.sign_in_status { base with I.token = Some I.Id }
+             (oauth ~metadata:owned_meta ())
+           = Some
+               ( "needs_auth",
+                 "The identity provider returned no ID token" )
+        && I.sign_in_label base
+             (with_id "h.eyJleHAiOjEwMDAuNSwiZW1haWwiOiIifQ.s")
+           = " \xc2\xb7 Acme");
+     check "D221 decode_tokens laxity"
+       (let decoded body =
+          match I.decode_tokens body with
+          | Ok tokens ->
+              ( tokens.I.access_token,
+                tokens.I.refresh_token,
+                tokens.I.expires_in )
+          | Error _ -> ("<error>", None, None)
+        in
+        decoded "{\"access_token\":\"\"}" = ("", None, None)
+        && decoded "{\"access_token\":\"a\",\"expires_in\":1.5}"
+           = ("a", None, None)
+        && decoded "{\"access_token\":\"a\",\"expires_in\":\"60\"}"
+           = ("a", None, None)
+        && decoded "{\"access_token\":\"a\",\"expires_in\":-60}"
+           = ("a", None, Some (-60))
+        && decoded "{\"access_token\":\"a\",\"refresh_token\":5}"
+           = ("a", None, None)
+        && I.decode_tokens "[1]"
+           = Error "OAuth token response was not an object"
+        && I.decode_tokens "{}"
+           = Error "OAuth token response did not include an access_token");
+     check "D221 to_credential lifetime shapes"
+       (let tokens expires_in refresh_token : I.tokens =
+          {
+            I.access_token = "opaque";
+            refresh_token;
+            id_token = None;
+            expires_in;
+            scope = None;
+          }
+        in
+        let expires_of credential =
+          match credential with
+          | Credential.OAuth { expires; _ } -> expires
+          | _ -> -1
+        in
+        expires_of
+          (I.to_credential ~now_ms:10000 ~identity:base
+             ~tokens:(tokens (Some (-60)) None) ~previous:None)
+        = -50000
+        && expires_of
+             (I.to_credential ~now_ms:10000 ~identity:base
+                ~tokens:(tokens (Some 0) (Some "")) ~previous:None)
+           = 0
+        && expires_of
+             (I.to_credential ~now_ms:10000 ~identity:base
+                ~tokens:(tokens None (Some "r")) ~previous:None)
+           = 10000 + 3600000);
+     check "D221 to_credential id reuse boundary and min"
+       (let previous =
+          Some
+            (oauth
+               ~metadata:
+                 (meta [ ("idToken", Json.String "h.eyJleHAiOjJ9.s") ])
+               ())
+        in
+        let tokens : I.tokens =
+          {
+            I.access_token = "opaque";
+            refresh_token = None;
+            id_token = None;
+            expires_in = Some 10;
+            scope = Some "";
+          }
+        in
+        let metadata_of credential =
+          match credential with
+          | Credential.OAuth { metadata; refresh; expires; _ } ->
+              (metadata, refresh, expires)
+          | _ -> (None, "", -1)
+        in
+        (let metadata, refresh, expires =
+           metadata_of
+             (I.to_credential ~now_ms:1999
+                ~identity:{ base with I.token = Some I.Id } ~tokens ~previous)
+         in
+         refresh = "r" && expires = 2000
+         && metadata
+            = Some
+                [
+                  ("issuer", Json.String "https://idp.example.com");
+                  ("client_id", Json.String "cid");
+                  ("scope", Json.String "");
+                  ("idToken", Json.String "h.eyJleHAiOjJ9.s");
+                ])
+        && (let metadata, _, _ =
+              metadata_of
+                (I.to_credential ~now_ms:2000 ~identity:base ~tokens
+                   ~previous)
+            in
+            metadata
+            = Some
+                [
+                  ("issuer", Json.String "https://idp.example.com");
+                  ("client_id", Json.String "cid");
+                  ("scope", Json.String "");
+                ]));
+     check "D221 loopback port spellings"
+       (let redirect uri =
+          I.loopback_redirect { base with I.redirect_uri = Some uri }
+        in
+        redirect "http://127.0.0.1:0/cb" = Ok (Some ("127.0.0.1", 0, "/cb"))
+        && redirect "http://127.0.0.1:65536/cb"
+           = Ok (Some ("127.0.0.1", 65536, "/cb"))
+        && redirect "http://127.0.0.1:+123/cb"
+           = Ok (Some ("127.0.0.1", 123, "/cb"))
+        && redirect "http://127.0.0.1:0x50/cb"
+           = Ok (Some ("127.0.0.1", 80, "/cb")));
+     check "D221 loopback host scheme and path shapes"
+       (let redirect uri =
+          I.loopback_redirect { base with I.redirect_uri = Some uri }
+        in
+        (match redirect "http://user@127.0.0.1:80/cb" with
+         | Error message -> contains message "isn't on 127.0.0.1 or localhost"
+         | Ok _ -> false)
+        && (match redirect "HTTP://localhost:80/cb" with
+            | Error message -> contains message "isn't an http:// URL"
+            | Ok _ -> false)
+        && redirect "http://localhost:80" = Ok (Some ("localhost", 80, "/"))
+        && redirect "http://localhost:80/cb?x=1#frag"
+           = Ok (Some ("localhost", 80, "/cb"))
+        && (match
+              I.loopback_redirect
+                {
+                  base with
+                  I.redirect_uri = Some "http://localhost:81/cb";
+                  callback_port = Some 80;
+                }
+            with
+            | Error message -> contains message "doesn't use callback_port 80"
+            | Ok _ -> false));
+     check "D221 iso8601 separators and rollover"
+       (I.parse_iso8601_ms "2026-01-01T00:00:00Z" = Some 1767225600000
+        && I.parse_iso8601_ms "2026/01/01X00:00:00Z" = Some 1767225600000
+        && I.parse_iso8601_ms "2026-13-01T00:00:00Z" = Some 1798761600000
+        && I.parse_iso8601_ms "2026-01-32T00:00:00Z" = Some 1769904000000
+        && I.parse_iso8601_ms "2026-01-01T25:00:00Z" = Some 1767315600000);
+     check "D221 iso8601 fraction and offset laxity"
+       (I.parse_iso8601_ms "2026-01-01T00:00:00.Z" = Some 1767225600000
+        && I.parse_iso8601_ms "2026-01-01T00:00:00.1239Z"
+           = Some 1767225600123
+        && I.parse_iso8601_ms "2026-01-01T00:00:00+05" = Some 1767207600000
+        && I.parse_iso8601_ms "2026-01-01T00:00:00+05:60"
+           = Some 1767204000000
+        && I.parse_iso8601_ms "2026-01-01T00:00:00+5:00"
+           = Some 1767045600000
+        && I.parse_iso8601_ms "2026-01-01T00:00:00+05:00XYZ"
+           = Some 1767207600000);
+     check "D221 parse_output bare and json shapes"
+       ((match I.parse_output "  tok en \n" with
+         | Some output ->
+             output.I.token = "tok en" && output.I.expires = None
+             && not output.I.bad_expiry
+         | None -> false)
+        && I.parse_output "{bad json" = None
+        && I.parse_output "{\"token\":\"\"}" = None
+        && (match I.parse_output "{\"token\":\" t \"}" with
+            | Some output -> output.I.token = " t "
+            | None -> false));
+     check "D221 parse_output expiry shapes"
+       (let output body =
+          match I.parse_output body with
+          | Some output -> (output.I.expires, output.I.bad_expiry)
+          | None -> (Some (-1), false)
+        in
+        output "{\"token\":\"t\",\"expires_at\":null}" = (None, true)
+        && output "{\"token\":\"t\",\"expires_at\":true}" = (None, true)
+        && output "{\"token\":\"t\",\"expires_at\":-5}" = (Some (-5000), false)
+        && output "{\"token\":\"t\",\"expires_at\":1e999}" = (None, true)
+        && output
+             "{\"token\":\"t\",\"expires_at\":\"2026-01-01T00:00:00Z\"}"
+           = (Some 1767225600000, false));
+     check "D221 error sign-in and constant shapes"
+       (I.error_message
+          (I.Sign_in_required
+             { identity = "acme"; name = "Acme"; reason = Some "" })
+        = ". Sign in to Acme in /connect."
+        && I.integration_id "" = "identity:"
+        && I.method_id = "oidc" && I.refresh_ahead_ms = 30000
+        && I.command_ttl_ms = 300000 && I.unknown_lifetime_ms = 3600000
+        && (let sign_in = I.sign_in ~id:"acme" ~identity:base ~required:false in
+            sign_in.I.sign_in_method_id = "identity:acme"
+            && sign_in.I.identity_integration_id = "identity:acme"
+            && sign_in.I.required = None)
+        && I.name_of (I.Command { I.command_name = "Cmd"; argv = [] }) = "Cmd"
+        && I.strip_trailing_slashes "///" = ""
+        && I.metadata_string (meta [ ("k", Json.Number "1") ]) "k" = None));;
+
   print_endline "test_serve_slice_a ok"
