@@ -446,7 +446,8 @@ let bool_field b = [ if b then "1" else "0" ]
    Phase 206: [fts_create] takes an optional
    fourth tokenizer argument ([porter] /
    [unicode61] specs, default unchanged; phase
-   207 adds [ascii] / [trigram] specs) and
+   207 adds [ascii] / [trigram] specs, phase 208
+   unicode61 options) and
    [fts_stats] appends the tokenizer as a
    trailing field.  Honest bounds in Duck_fts:
    sidecar persist best-effort. *)

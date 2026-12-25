@@ -448,10 +448,11 @@ let () =
      with
      | Error _ -> true
      | Ok _ -> false);
-  check "remove_diacritics 1 refused"
+  (* phase 208 accepts rd 0/1; rd 3 stays refused *)
+  check "remove_diacritics 3 refused"
     (match
        Duck_fts.create_with_tokenizer db "bad_fts" "docs" "title"
-         "porter unicode61 remove_diacritics 1"
+         "porter unicode61 remove_diacritics 3"
      with
      | Error _ -> true
      | Ok _ -> false);

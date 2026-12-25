@@ -191,6 +191,51 @@
    the fingerprint and saved tokenizer string
    distinguish the new tokenizers.
 
+   Phase 208 adds the unicode61 options:
+   [remove_diacritics 0/1] (the duck default
+   stays rd2, where sqlite's bare [unicode61]
+   defaults to rd1 -- explicit values align),
+   [categories '...'], [tokenchars '...'] and
+   [separators '...'], in any order, repeated
+   remove_diacritics/categories last-wins,
+   tokenchars/separators groups accumulating in
+   argument order (later groups win per exact
+   codepoint), with or without [porter]
+   ([porter unicode61 remove_diacritics 0]).
+   Classification and folding reuse the
+   phase-66/75 tables in [Sqlite_file]
+   ([fts_unicode61_is_token], [fts_fold_cp]):
+   rd0 keeps diacritics and combining marks in
+   the token with case folding still on, rd1
+   folds the Latin range sqlite's table covers
+   ([ā] folds, [ế] does not); a listed
+   codepoint is a token character iff its
+   category matches an entry, an unlisted one
+   (Han included) iff the entry list is
+   non-empty, so [categories ''] separates
+   everything; entries naming no listed
+   category ([XX], [l*]) are accepted and match
+   nothing listed, a bad subcategory ([Lx]) is
+   a constructor error, values must be
+   single-quoted as in sqlite's tokenize
+   directive.  A standalone combining mark
+   starts a token only when Mn is in the
+   categories set -- under rd >= 1 that token
+   is the empty term sqlite indexes (a
+   zero-token query still matches nothing, via
+   a NUL sentinel term no index can hold).
+   The CJK layer applies to CJK codepoints the
+   options classify as token characters, so
+   [categories 'L* N*'] keeps substring search
+   (sqlite holds one whole-run token there),
+   [categories ''] and [separators] naming a
+   CJK character cut the run, and
+   [tokenchars '-'] does not join CJK segments
+   into one token.  The canonical spec string
+   in [_duck_fts_tok] and the sidecar
+   fingerprint distinguish every option set;
+   the sidecar format is unchanged (DUCKFTS4).
+
    Sidecar persistence is best-effort: if the
    sidecar cannot be written (read-only directory)
    search still answers correctly from memory and
@@ -225,16 +270,56 @@ let other message = Error (D.classified D.Other_error message)
    Phase 207: [Ascii] is sqlite's ascii
    tokenizer; [Trigram (case_sensitive,
    remove_diacritics)] is sqlite's trigram
-   tokenizer with its two options. *)
+   tokenizer with its two options.
+   Phase 208: [Unicode61_opts (porter, opts)]
+   is unicode61 with explicit options
+   (remove_diacritics 0/1/2, categories,
+   tokenchars/separators overrides -- the
+   phase-75 [Sqlite_file.unicode61_options]
+   record); the plain rd2/no-options form
+   normalizes to [Unicode61] / [Porter], so
+   existing registries and sidecars keep their
+   canonical strings. *)
+type unicode61_options = Sqlite_file.unicode61_options
+
 type tokenizer =
   | Unicode61
   | Porter
+  | Unicode61_opts of bool * unicode61_options
   | Ascii
   | Trigram of bool * int
+
+let default_u61_options : unicode61_options =
+  { Sqlite_file.u61_remove_diacritics = 2;
+    u61_categories = None;
+    u61_overrides = [] }
+
+(* (porter, options) for the unicode61 family;
+   [None] for ascii/trigram *)
+let u61_of_tokenizer = function
+  | Unicode61 -> Some (false, default_u61_options)
+  | Porter -> Some (true, default_u61_options)
+  | Unicode61_opts (porter, opts) -> Some (porter, opts)
+  | Ascii | Trigram _ -> None
 
 let string_of_tokenizer = function
   | Unicode61 -> "unicode61"
   | Porter -> "porter"
+  | Unicode61_opts (porter, opts) ->
+      (if porter then "porter unicode61" else "unicode61")
+      ^ " remove_diacritics "
+      ^ string_of_int opts.Sqlite_file.u61_remove_diacritics
+      ^ (match opts.Sqlite_file.u61_categories with
+         | None -> ""
+         | Some entries ->
+             " categories '" ^ String.concat " " entries ^ "'")
+      ^ String.concat ""
+          (List.map
+             (fun (is_tokenchars, chars) ->
+               (if is_tokenchars then " tokenchars '"
+                else " separators '")
+               ^ chars ^ "'")
+             opts.Sqlite_file.u61_overrides)
   | Ascii -> "ascii"
   | Trigram (case_sensitive, rd) ->
       "trigram"
@@ -243,52 +328,186 @@ let string_of_tokenizer = function
           " remove_diacritics " ^ string_of_int rd
         else ""
 
-let tokenizer_of_string spec =
-  let words =
-    String.split_on_char ' ' (String.lowercase_ascii spec)
-    |> List.filter (fun word -> word <> "")
-  in
-  match words with
-  | [ "unicode61" ]
-  | [ "unicode61"; "remove_diacritics"; "2" ] ->
-      Ok Unicode61
-  | [ "porter" ]
-  | [ "porter"; "unicode61" ]
-  | [ "porter"; "unicode61"; "remove_diacritics"; "2" ] ->
-      Ok Porter
-  | [ "ascii" ] -> Ok Ascii
-  | "trigram" :: options ->
-      (* [case_sensitive 0/1] and
-         [remove_diacritics 0/1/2] pairs in either
-         order, repeated options last-wins, as
-         sqlite's constructor takes them;
-         case_sensitive 1 with remove_diacritics
-         >= 1 is a constructor error there *)
-      let rec parse case_sensitive rd = function
-        | [] ->
-            if case_sensitive && rd >= 1 then
-              other "error in tokenizer constructor"
-            else Ok (Trigram (case_sensitive, rd))
-        | "case_sensitive" :: value :: rest -> (
-            match value with
-            | "0" -> parse false rd rest
-            | "1" -> parse true rd rest
-            | _ -> other "error in tokenizer constructor")
-        | "remove_diacritics" :: value :: rest -> (
-            match value with
-            | "0" -> parse case_sensitive 0 rest
-            | "1" -> parse case_sensitive 1 rest
-            | "2" -> parse case_sensitive 2 rest
-            | _ -> other "error in tokenizer constructor")
-        | _ -> other "error in tokenizer constructor"
+(* Spec words: bare words and single-quoted
+   values ([categories 'L* N*'], [tokenchars
+   '-_']), as in sqlite's tokenize directive.
+   A quoted value must close and be followed by
+   whitespace or the end; a quote inside a bare
+   word is a constructor error.  Returns
+   [(word, was_quoted)] pairs. *)
+let spec_words spec =
+  let n = String.length spec in
+  let is_ws c = c = ' ' || c = '\t' in
+  let rec go i acc =
+    if i >= n then Ok (List.rev acc)
+    else if is_ws spec.[i] then go (i + 1) acc
+    else if spec.[i] = '\'' then
+      match String.index_from_opt spec (i + 1) '\'' with
+      | None -> other "error in tokenizer constructor"
+      | Some j ->
+          if j + 1 < n && not (is_ws spec.[j + 1]) then
+            other "error in tokenizer constructor"
+          else
+            go (j + 1)
+              ((String.sub spec (i + 1) (j - i - 1), true)
+               :: acc)
+    else
+      let rec scan k =
+        if k < n && not (is_ws spec.[k]) then scan (k + 1)
+        else k
       in
-      parse false 0 options
-  | "porter" :: (("ascii" | "trigram") as base) :: _ ->
-      other ("unsupported fts tokenizer: porter " ^ base)
-  | ("unicode61" | "porter" | "ascii") :: _ ->
-      other "error in tokenizer constructor"
-  | word :: _ -> other ("no such tokenizer: " ^ word)
-  | [] -> other "error in tokenizer constructor"
+      let j = scan i in
+      let word = String.sub spec i (j - i) in
+      if String.contains word '\'' || String.contains word '"'
+      then other "error in tokenizer constructor"
+      else go j ((word, false) :: acc)
+  in
+  go 0 []
+
+let tokenizer_of_string spec =
+  let constructor_error =
+    other "error in tokenizer constructor"
+  in
+  (* categories value: whitespace-separated
+     entries, each truncated to two characters
+     and validated as sqlite's constructor does
+     ([Sqlite_file.fts_categories_entry_ok]) *)
+  let parse_categories value =
+    if
+      String.contains value '\n' || String.contains value '\r'
+    then constructor_error
+    else
+      let words =
+        value |> String.split_on_char ' '
+        |> List.concat_map (String.split_on_char '\t')
+        |> List.filter (fun word -> word <> "")
+      in
+      let rec go acc = function
+        | [] -> Ok (List.rev acc)
+        | word :: rest ->
+            if String.length word < 2 then constructor_error
+            else
+              let entry = String.sub word 0 2 in
+              if Sqlite_file.fts_categories_entry_ok entry
+              then go (entry :: acc) rest
+              else constructor_error
+      in
+      go [] words
+  in
+  (* unicode61 options in any order: repeated
+     remove_diacritics/categories last-wins,
+     tokenchars/separators groups accumulate in
+     argument order, as sqlite's constructor
+     takes them (phase 75 probes).  The duck
+     default remove_diacritics is 2 (sqlite's
+     bare unicode61 defaults to 1). *)
+  let parse_u61 porter options =
+    let rec go rd categories overrides = function
+      | [] ->
+          let overrides =
+            List.filter
+              (fun (_, chars) -> chars <> "")
+              (List.rev overrides)
+          in
+          if
+            rd = 2 && categories = None && overrides = []
+          then Ok (if porter then Porter else Unicode61)
+          else
+            Ok
+              (Unicode61_opts
+                 ( porter,
+                   { Sqlite_file.u61_remove_diacritics = rd;
+                     u61_categories = categories;
+                     u61_overrides = overrides } ))
+      | (name, false) :: (value, quoted) :: rest -> (
+          match String.lowercase_ascii name with
+          | "remove_diacritics" when not quoted -> (
+              match value with
+              | "0" -> go 0 categories overrides rest
+              | "1" -> go 1 categories overrides rest
+              | "2" -> go 2 categories overrides rest
+              | _ -> constructor_error)
+          | "categories" when quoted -> (
+              match parse_categories value with
+              | Ok entries ->
+                  go rd (Some entries) overrides rest
+              | Error _ as e -> e)
+          | ("tokenchars" | "separators") as kind
+            when quoted ->
+              if Sqlite_file.fts_override_chars_ok value
+              then
+                go rd categories
+                  ((kind = "tokenchars", value) :: overrides)
+                  rest
+              else constructor_error
+          | _ -> constructor_error)
+      | _ -> constructor_error
+    in
+    go 2 None [] options
+  in
+  match spec_words spec with
+  | Error _ as e -> e
+  | Ok words -> (
+      let lower (word, quoted) =
+        if quoted then word else String.lowercase_ascii word
+      in
+      match words with
+      | [ (name, false) ] when lower (name, false) = "porter" ->
+          Ok Porter
+      | (name, false) :: rest
+        when lower (name, false) = "porter" -> (
+          match rest with
+          | (base, false) :: options
+            when lower (base, false) = "unicode61" ->
+              parse_u61 true options
+          | (base, false) :: _
+            when lower (base, false) = "ascii"
+                 || lower (base, false) = "trigram" ->
+              other
+                ("unsupported fts tokenizer: porter "
+                 ^ lower (base, false))
+          | _ -> constructor_error)
+      | (name, false) :: options
+        when lower (name, false) = "unicode61" ->
+          parse_u61 false options
+      | [ (name, false) ] when lower (name, false) = "ascii" ->
+          Ok Ascii
+      | (name, false) :: options
+        when lower (name, false) = "trigram" ->
+          (* [case_sensitive 0/1] and
+             [remove_diacritics 0/1/2] pairs in
+             either order, repeated options
+             last-wins, as sqlite's constructor
+             takes them; case_sensitive 1 with
+             remove_diacritics >= 1 is a
+             constructor error there *)
+          let rec parse case_sensitive rd = function
+            | [] ->
+                if case_sensitive && rd >= 1 then
+                  constructor_error
+                else Ok (Trigram (case_sensitive, rd))
+            | (name, false) :: (value, false) :: rest -> (
+                match String.lowercase_ascii name with
+                | "case_sensitive" -> (
+                    match value with
+                    | "0" -> parse false rd rest
+                    | "1" -> parse true rd rest
+                    | _ -> constructor_error)
+                | "remove_diacritics" -> (
+                    match value with
+                    | "0" -> parse case_sensitive 0 rest
+                    | "1" -> parse case_sensitive 1 rest
+                    | "2" -> parse case_sensitive 2 rest
+                    | _ -> constructor_error)
+                | _ -> constructor_error)
+            | _ -> constructor_error
+          in
+          parse false 0 options
+      | (name, false) :: _
+        when lower (name, false) = "ascii" ->
+          constructor_error
+      | (word, _) :: _ -> other ("no such tokenizer: " ^ word)
+      | [] -> constructor_error)
 
 (* Classic Porter stemmer as sqlite's FTS5 porter
    tokenizer applies it (see Sqlite_file). *)
@@ -377,38 +596,55 @@ let is_cjk cp =
 (* Phase 205: tokens carry byte spans in the
    original text, for snippet/highlight rendering.
    A word token spans its first to last token
-   character (dropped combining marks inside or
-   trailing the word are inside the span); a CJK
-   unigram spans its character, a bigram spans
-   both characters. *)
-let tokenize_spans text =
+   character (combining marks inside or trailing
+   the word are inside the span); a CJK unigram
+   spans its character, a bigram spans both
+   characters.
+
+   Phase 208: the unicode61 options parameterize
+   classification ([Sqlite_file.
+   fts_unicode61_is_token]: categories plus
+   tokenchars/separators overrides) and folding
+   ([fts_fold_cp] at the option's
+   remove_diacritics).  A combining mark
+   attaches to a token in progress whatever the
+   options say -- kept in the token under rd0,
+   dropped under rd >= 1 -- and standing alone
+   starts a token only when its category (Mn)
+   is in the categories set (the empty term
+   under rd >= 1, as sqlite indexes it); it is
+   a separator otherwise.  The CJK layer applies
+   to CJK codepoints classified as token
+   characters. *)
+let tokenize_spans_u61 (opts : unicode61_options) text =
+  let rd = opts.Sqlite_file.u61_remove_diacritics in
   let tokens = ref [] in
   let emit token lo hi = tokens := (token, lo, hi) :: !tokens in
   let word = Buffer.create 16 in
+  (* a token started by a standalone mark under
+     rd >= 1 emits nothing yet but is a token
+     (the empty term) until a token character
+     joins it or a separator flushes it *)
+  let word_started = ref false in
   let word_lo = ref 0 in
   let word_hi = ref 0 in
   let flush_word () =
-    if Buffer.length word > 0 then begin
+    if !word_started || Buffer.length word > 0 then begin
       emit (Buffer.contents word) !word_lo !word_hi;
-      Buffer.clear word
+      Buffer.clear word;
+      word_started := false
     end
   in
-  (* current CJK run, (folded codepoint, lo, hi)
-     reversed *)
+  (* current CJK run, (encoded chunk, lo, hi)
+     reversed; a chunk is the folded character
+     plus any rd0 combining marks that attached *)
   let run = ref [] in
   let flush_run () =
     match !run with
     | [] -> ()
     | reversed ->
         run := [];
-        let chars =
-          List.map
-            (fun (cp, lo, hi) ->
-              let buf = Buffer.create 4 in
-              Sqlite_file.fts_utf8_encode buf cp;
-              (Buffer.contents buf, lo, hi))
-            (List.rev reversed)
-        in
+        let chars = List.rev reversed in
         let rec go = function
           | [] -> ()
           | [ (last, lo, hi) ] -> emit last lo hi
@@ -431,22 +667,53 @@ let tokenize_spans text =
     i := !i + len;
     if cp < 0 then flush_all ()
     else if Sqlite_file.fts_is_dropped_mark cp then begin
-      (* combining mark: dropped under
-         remove_diacritics 2; attaches to a token in
-         progress, a separator standing alone (the
-         unicode61 default-categories rule) *)
-      if Buffer.length word = 0 && !run = [] then flush_all ()
-      else if Buffer.length word > 0 then word_hi := !i
+      if !word_started || Buffer.length word > 0 then begin
+        if rd = 0 then Sqlite_file.fts_utf8_encode word cp;
+        word_hi := !i
+      end
+      else if !run <> [] then begin
+        match !run with
+        | (chunk, clo, _) :: rest ->
+            let chunk =
+              if rd = 0 then begin
+                let buf = Buffer.create 8 in
+                Buffer.add_string buf chunk;
+                Sqlite_file.fts_utf8_encode buf cp;
+                Buffer.contents buf
+              end
+              else chunk
+            in
+            run := (chunk, clo, !i) :: rest
+        | [] -> ()
+      end
+      else if
+        match opts.Sqlite_file.u61_categories with
+        | None -> false
+        | Some _ ->
+            Sqlite_file.fts_unicode61_is_token
+              { opts with Sqlite_file.u61_overrides = [] }
+              cp
+      then begin
+        word_started := true;
+        word_lo := lo;
+        word_hi := !i;
+        if rd = 0 then Sqlite_file.fts_utf8_encode word cp
+      end
+      else flush_all ()
     end
-    else if Sqlite_file.fts_is_token_cp cp then begin
-      let folded = Sqlite_file.fts_fold_cp 2 cp in
+    else if Sqlite_file.fts_unicode61_is_token opts cp then begin
+      let folded = Sqlite_file.fts_fold_cp rd cp in
       if is_cjk folded then begin
         flush_word ();
-        run := (folded, lo, !i) :: !run
+        let buf = Buffer.create 4 in
+        Sqlite_file.fts_utf8_encode buf folded;
+        run := (Buffer.contents buf, lo, !i) :: !run
       end
       else begin
         flush_run ();
-        if Buffer.length word = 0 then word_lo := lo;
+        if not !word_started && Buffer.length word = 0 then
+          word_lo := lo;
+        word_started := true;
         word_hi := !i;
         Sqlite_file.fts_utf8_encode word folded
       end
@@ -456,17 +723,23 @@ let tokenize_spans text =
   flush_all ();
   List.rev !tokens
 
+let tokenize_spans text =
+  tokenize_spans_u61 default_u61_options text
+
 let tokenize text =
   List.map (fun (token, _, _) -> token) (tokenize_spans text)
 
 (* Phase 206: porter stems non-CJK word tokens
    only; CJK unigram/bigram tokens (all-CJK by
-   construction in [tokenize_spans]) pass through
-   unchanged. *)
+   construction in [tokenize_spans_u61]) pass
+   through unchanged.  Phase 208: the same for
+   porter with unicode61 options; stemming is
+   byte-wise on the folded token, tokenchars
+   punctuation included, as sqlite's porter
+   tokenizer applies it. *)
 let stem_token tokenizer token =
-  match tokenizer with
-  | Unicode61 | Ascii | Trigram _ -> token
-  | Porter ->
+  match u61_of_tokenizer tokenizer with
+  | Some (true, _) ->
       let n = String.length token in
       let rec has_cjk i =
         if i >= n then false
@@ -475,6 +748,7 @@ let stem_token tokenizer token =
           (cp >= 0 && is_cjk cp) || has_cjk (i + len)
       in
       if has_cjk 0 then token else porter_stem token
+  | _ -> token
 
 (* Phase 207 ascii tokenizer, byte-wise as
    sqlite's: a token byte is an ASCII letter or
@@ -558,11 +832,16 @@ let tokenize_spans_with tokenizer text =
   | Ascii -> tokenize_spans_ascii text
   | Trigram (case_sensitive, rd) ->
       tokenize_spans_trigram case_sensitive rd text
-  | Unicode61 | Porter ->
+  | Unicode61 | Porter | Unicode61_opts _ ->
+      let opts =
+        match u61_of_tokenizer tokenizer with
+        | Some (_, opts) -> opts
+        | None -> default_u61_options
+      in
       List.map
         (fun (token, lo, hi) ->
           (stem_token tokenizer token, lo, hi))
-        (tokenize_spans text)
+        (tokenize_spans_u61 opts text)
 
 let tokenize_with tokenizer text =
   List.map
@@ -590,6 +869,15 @@ type query =
 
 let syntax_error message = other ("fts syntax error: " ^ message)
 
+(* Phase 208: the never-matching term.  A
+   zero-token word/phrase is this leaf (sqlite
+   [MATCH '_'] is empty, not an error); NUL is
+   always a separator and cannot be named by
+   tokenchars, so no index holds it -- unlike
+   the empty term, which a categories 'Mn'
+   index really holds (phase 208). *)
+let never_term = "\000"
+
 (* Leaves for one bare word: tokenize, implicit AND
    between the tokens, trailing [*] makes the last
    token a prefix (the phase-180 shape; a CJK word
@@ -598,10 +886,8 @@ let syntax_error message = other ("fts syntax error: " ^ message)
    one phrase leaf, as in sqlite ([foo_bar] is
    ["foo bar"]; a trigram word is the phrase of
    its trigrams, i.e. substring matching), and a
-   zero-token word is a never-matching [Term ""]
-   leaf under every tokenizer (sqlite [MATCH '_']
-   is empty, not an error; no index holds the
-   empty token). *)
+   zero-token word is a never-matching
+   [Term never_term] leaf under every tokenizer. *)
 let leaves_of_word tokenizer word =
   let prefix =
     String.length word > 1 && word.[String.length word - 1] = '*'
@@ -611,7 +897,7 @@ let leaves_of_word tokenizer word =
     else word
   in
   match tokenize_with tokenizer word with
-  | [] -> [ Term "" ]
+  | [] -> [ Term never_term ]
   | tokens -> (
       match tokenizer with
       | Ascii | Trigram _ -> (
@@ -619,7 +905,7 @@ let leaves_of_word tokenizer word =
           | [ single ] ->
               [ if prefix then Prefix single else Term single ]
           | _ -> [ Phrase (tokens, prefix) ])
-      | Unicode61 | Porter ->
+      | Unicode61 | Porter | Unicode61_opts _ ->
           let rec go = function
             | [ last ] ->
                 [ if prefix then Prefix last else Term last ]
@@ -664,7 +950,7 @@ let lex tokenizer query =
            in sqlite (["!!!"], trigram ["qu"]) *)
         let leaf_of tokens prefix =
           match tokens with
-          | [] -> Term ""
+          | [] -> Term never_term
           | _ -> Phrase (tokens, prefix)
         in
         match tokenize_with tokenizer inner with
@@ -675,7 +961,8 @@ let lex tokenizer query =
               Ok (leaf_of tokens false, inner, false, j + 1))
   in
   (* NEAR group: [i] is just past the opening paren.
-     A zero-token leaf ([Term ""]) is dropped, as
+     A zero-token leaf ([Term never_term]) is
+     dropped, as
      in sqlite (trigram [NEAR(qu quick)] is
      [quick]); a group of only zero-token leaves
      matches nothing, an empty group is an error *)
@@ -689,7 +976,7 @@ let lex tokenizer query =
         else
           Ok
             ( Near
-                ( (if acc = [] then [ Term "" ]
+                ( (if acc = [] then [ Term never_term ]
                    else List.rev acc),
                   10 ),
               i + 1 )
@@ -697,7 +984,8 @@ let lex tokenizer query =
       else if query.[i] = '"' then
         match lex_phrase i with
         | Error _ as e -> e
-        | Ok (Term "", _, _, j) -> leaves j acc true
+        | Ok (Term term, _, _, j) when term = never_term ->
+            leaves j acc true
         | Ok (leaf, _, _, j) -> leaves j (leaf :: acc) dropped
       else
         let j =
@@ -722,7 +1010,8 @@ let lex tokenizer query =
           then Error ("operator in NEAR group: " ^ word)
           else
             match leaves_of_word tokenizer word with
-            | [ Term "" ] -> leaves j acc true
+            | [ Term term ] when term = never_term ->
+                leaves j acc true
             | word_leaves ->
                 leaves j
                   (List.rev_append word_leaves acc)
@@ -749,7 +1038,7 @@ let lex tokenizer query =
               else
                 Ok
                   ( Near
-                      ( (if acc = [] then [ Term "" ]
+                      ( (if acc = [] then [ Term never_term ]
                          else List.rev acc),
                         d ),
                     j + 1 )
@@ -878,7 +1167,7 @@ let lex tokenizer query =
           | [] ->
               (* zero-token ^term matches nothing *)
               go false k
-                (TPrimary (Leaf (Term "", true)) :: acc)
+                (TPrimary (Leaf (Term never_term, true)) :: acc)
           | [ token ] ->
               go false k
                 (TPrimary
@@ -944,6 +1233,7 @@ let lex tokenizer query =
                  it, trigram phrases its trigrams) *)
               let leaf =
                 match tokenize_with tokenizer "near" with
+                | [] -> Term never_term
                 | [ token ] -> Term token
                 | tokens -> Phrase (tokens, false)
               in
@@ -1651,6 +1941,17 @@ let leaf_occurrences idx = function
       let map = Hashtbl.create 16 in
       match tokens with
       | [] -> map
+      | [ only ] when prefix_last ->
+          (* a one-token prefix phrase is a prefix
+             leaf (["foo"*] = [foo*] in FTS5; the
+             phase-208 empty term with [*] prefixes
+             every token) *)
+          Hashtbl.iter
+            (fun key occ ->
+              Hashtbl.replace map key
+                (List.map (fun (col, pos) -> (col, pos, 1)) occ))
+            (token_occurrences idx (`Prefix only));
+          map
       | first :: rest ->
           let rest_maps =
             List.mapi
@@ -2514,7 +2815,7 @@ let create_gen db name table column tokenizer_opt =
                        | Ok () -> (
                            match tokenizer_opt with
                            | Some
-                               ((Porter | Ascii | Trigram _)
+                               ((Porter | Unicode61_opts _ | Ascii | Trigram _)
                                 as tokenizer) -> (
                                match
                                  ensure tok_registry

@@ -19536,3 +19536,124 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   移；真实 opencode.db 本体差分、FTS
   真实语料同序未验；不声称 lion 合并
   门槛满足。
+
+## 第二百零八阶段（2026-12-26，FTS unicode61 参数 remove_diacritics 0/1 与 categories/tokenchars）
+
+- 现状缺口（修前红亲证）：通用 duck FTS
+  （phase195/202–207）unicode61 只认 rd2
+  （裸 unicode61 / unicode61 remove_diacritics
+  2 / porter 同形），rd 0/1、categories、
+  tokenchars 注册被明拒 constructor error，
+  与 sqlite FTS5 tokenize='unicode61
+  remove_diacritics 0' 等不一致。新增
+  test_duck_phase208 修前编译红
+  （Duck_fts.Unicode61_opts 未绑定，rc=1）。
+  本段沿 phase206 的 create_with_tokenizer /
+  daemon fts_create 第四参数 / 薄客户端接线
+  把 unicode61 参数做实，默认仍 rd2 + CJK
+  bigram 不变；session_search 与
+  sqlite_file 的 MATCH/导出未动（其
+  categories/tokenchars 本已存在，phase75）。
+- 规格解析：unicode61 带 remove_diacritics
+  0/1/2、categories '...'、tokenchars '...'、
+  separators '...' 任序组合，porter 前缀
+  同样组合（porter unicode61
+  remove_diacritics 0）；重复 rd/categories
+  后胜，tokenchars/separators 组按序累积、
+  后组逐字符胜；选项名大小写不敏感，
+  categories 条目与 override 字符大小写
+  敏感；值须单引号（同 sqlite tokenize
+  指令，双引号/无引号/尾随垃圾报 error in
+  tokenizer constructor）；rd 只认恰 0/1/2
+  （01 亦拒）；空 tokenchars 组归一丢弃，
+  rd2 无参数形归一回 Unicode61/Porter，
+  旧注册表与 sidecar 规范串不变。裸
+  unicode61 仍是 duck 默认 rd2（sqlite 裸形
+  默认 rd1，既有偏离保留并明记；显式 rd
+  与 sqlite 对齐）。
+- 机制（sqlite 3.45.1 实测，复用 phase66/75
+  Sqlite_file 表 fts_fold_cp /
+  fts_unicode61_is_token）：rd0 不去变音
+  （预组合与组合标记都留在 token 内），
+  大小写折叠仍在（CAFÉ=café≠cafe）；rd1
+  去 Latin-1/Latin Extended 区变音（ā ą ő ş
+  折、越南语 ế 与希腊 ά 不折，组合标记
+  丢弃），rd2 全折。categories 条目两字符
+  （L*/Lu/Co），已列码点类别匹配才为 token
+  字符，未列码点（Cn/Co 内里、汉字）仅当
+  条目表非空时为 token 字符（categories ''
+  全分隔）；XX/l*/LC 合法但不匹配已列
+  类别，L*foo 截断为 L*，一字符条目与坏
+  子类（Lx/LL）报 constructor error。
+  tokenchars/separators 逐确切码点 override，
+  不受 categories 影响。独立组合标记仅当
+  Mn 在 categories 集内才起 token：rd>=1
+  时为 sqlite 索引的空词（MATCH '"标记"'
+  命中、'"标记"*' 前缀全表、零 token 查询
+  '_' 仍空集——零 token 叶改用 NUL 哨兵
+  词，索引永不持有），rd0 时标记本身成词。
+  porter 在折叠/分类后逐字节 stemming，
+  tokenchars 标点一并入词干输入（同
+  sqlite）。单 token 前缀短语 '"foo"*' 顺带
+  对齐为前缀叶（原实现按精确词）。
+- CJK 行为（duck 期望，无 sqlite 对应）：
+  被参数分类为 token 字符的 CJK 码点仍出
+  unigram/bigram——categories 'L* N*' 下
+  （汉字在 sqlite 类别表未列、同为 token
+  字符）子串搜索仍命中（sqlite 持整串一
+  token）；categories '' 全无 token；
+  separators 点名 CJK 字符切断 run（该字
+  查询零 token 空集，剩余 run 短语仍
+  命中）；tokenchars '-' 不把 CJK 段并成
+  一 token（中文-搜索 为 CJK 段夹 '-' 词
+  token，引号短语命中、中文 仍命中，与
+  sqlite 单 token 不同）；rd0/1 下 CJK
+  不变。
+- 注册与 sidecar：选择以规范规格串存侧
+  注册表 _duck_fts_tok（无行 = unicode61
+  rd2）；同规格异序重注册幂等，异参数报
+  different definition（换参数须 drop
+  重建），无参 create 保留既有分词器，
+  drop 删行；sidecar 仍 DUCKFTS4，指纹与
+  saved 分词器串含规范规格，异参数/旧
+  magic sidecar 忽略重建。daemon
+  fts_create 第四参数与薄客户端同路，
+  fts_stats 尾字段回规范串。
+- sqlite 差分（测试侧 python3 sqlite3
+  3.45.1 FTS5 生成、fixture 钉入
+  test_duck_phase208，产品代码不 spawn
+  sqlite3；规格全带显式 rd，sqlite 的 rd1
+  默认不入差分）：rd0/rd1/categories
+  'L* N*'/categories 'Co'/categories
+  'XX'/tokenchars '-_'/rd0+categories
+  'L*'+tokenchars '-'/porter rd0/porter+
+  categories+tokenchars/categories
+  'L* Mn'/separators 'aeiou' 十一形，
+  title/body/extra 三索引列 + id/note
+  未索引列 12 文档（无 CJK，CJK 另作 duck
+  期望），查询覆盖变音双向、列过滤/列集/
+  ^/NEAR/OR/NOT/前缀/bm25 列权重、空词
+  与空词前缀、未列码点，命中集、序、bm25
+  分数逐项对齐（容差 1e-6 相对）；
+  snippet/highlight 文本逐字对齐（rd0
+  café、rd1 ế、tokenchars 整词、
+  categories 截词 span、Mn 空词、
+  separators 截词 span）。
+- 新增 test_duck_phase208 274/274 ok。
+  phase19–207 与 test_duck_db 基线 5946
+  逐个亲跑计数不变（phase206 的 rd1 被拒
+  断言随本段改 rd3 被拒、计数不变；
+  phase77 计时抖动一形单独重跑 18/18
+  全过），含 phase208 合计 6220 ok 全过。lib+bin 构建 rc=0（4.14.1
+  -j2，含 pty_daemon_main 与 duck_main）。
+  TMPDIR 钉 .tmp-build208 并清理，_build-sq
+  未提交。
+- 未验证/诚实界：裸 unicode61 默认 rd2 与
+  sqlite rd1 偏离保留（phase202 口径）；
+  porter ascii / porter trigram 仍明拒；
+  tokenchars 含空格/Zs categories 等使
+  token 含空格的形只验分词层、未钉差分
+  fixture；换参数须 drop 重建、无原地
+  迁移；真实 opencode.db 本体差分、FTS
+  真实语料同序未验；不声称 lion 合并
+  门槛满足。

@@ -1103,7 +1103,10 @@ let fts_create_columns (call : call) name table columns =
 (* Phase 206: tokenizer-selecting registration over
    the [fts_create] fourth argument ([porter] /
    [unicode61] specs, phase 207 [ascii] /
-   [trigram] too; the tokenizer-less helpers
+   [trigram], phase 208 unicode61 options
+   ([remove_diacritics 0] / [categories 'L*'] /
+   [tokenchars '-'] and combinations) too; the
+   tokenizer-less helpers
    keep an existing index's tokenizer). *)
 let fts_create_tokenizer (call : call) name table column tokenizer =
   Result.map
