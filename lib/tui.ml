@@ -941,7 +941,15 @@ let footer_indicator_visible ?(hints = true) ?(live_width = 0) ?cost
   | Some (visible, _) -> visible
   | None -> ""
 
+(* /memory indicator (user addition 2026-12-25): brain icon in
+   the composer info bar while global memory is on, so the state
+   is visible without /memory status. Off shows nothing (clear
+   presence = on). Narrow terminals keep the icon only. *)
+let memory_indicator_label ~terminal_width =
+  if terminal_width >= 60 then "🧠 memory" else "🧠"
+
 let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
+    ?(memory = false)
     ?(show_cost = false) ?(sidebar_open = false) ?(home = false)
     ?(show_details = true) ?(interactive = true)
     ?(agents_key = Some "shift+tab") ?(commands_key = Some "ctrl+p")
@@ -970,9 +978,14 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
   let hint_width =
     match commands with None -> 0 | Some (_, text) -> text_width text
   in
+  let memory_visible =
+    if memory then memory_indicator_label ~terminal_width else ""
+  in
+  let memory_width = text_width memory_visible in
   let budget =
     Tui_util.prompt_footer_room terminal_width
     - (if live_width > 0 then live_width + 2 else 0)
+    - (if memory_width > 0 then memory_width + 2 else 0)
   in
   let hint_fits = commands <> None && hint_width <= budget in
   let usage_room = if hint_fits then budget - hint_width - 2 else budget in
@@ -1018,7 +1031,8 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
   in
   let show_commands = show_details && shortcuts && commands <> None in
   let right_parts =
-    (if busy then
+    (if memory_visible = "" then [] else [ memory_visible ])
+    @ (if busy then
        List.filter (fun text -> text <> "") [ prefix_visible; usage_visible ]
      else if show_agents then
        [ hint_text (Option.get agents_key) "agents" ]
@@ -1053,7 +1067,13 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
              else I18n.tr "exit shell mode")
     | Normal ->
         let parts =
-          (if busy then
+          (if memory_visible = "" then []
+           else
+             [
+               styled ?color state
+                 ~fg:theme.text_feedback_success.base memory_visible;
+             ])
+          @ (if busy then
              List.filter
                (fun text -> text <> "")
                [

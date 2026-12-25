@@ -842,6 +842,14 @@ let debug_fps_enabled =
      | _ -> false)
 
 let debug_fps_stats = ref (0., 0.)
+
+(* /memory indicator (user addition 2026-12-25): host sets this
+   at startup from the home_memory flag/config and on every
+   /memory on|off; the composer info bar shows the brain icon
+   while on. *)
+let memory_indicator_enabled = ref false
+let set_memory_indicator enabled = memory_indicator_enabled := enabled
+let memory_indicator_is_enabled () = !memory_indicator_enabled
 let toggle_debug_fps () = debug_fps_enabled := not !debug_fps_enabled
 let set_debug_fps enabled = debug_fps_enabled := enabled
 
@@ -21001,7 +21009,8 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
                     ~armed:(state.live.interrupt_armed_at <> None) () )
         in
         [
-          Tui.footer_line ?color ~prefix:footer_prefix
+          Tui.footer_line ?color ~memory:!memory_indicator_enabled
+            ~prefix:footer_prefix
             ~live_width:footer_live_width
             ~hints:(setting_bool [ "prompt"; "hints" ] true)
             ~cost:
