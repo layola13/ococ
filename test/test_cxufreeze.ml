@@ -180,6 +180,102 @@ http.server.ThreadingHTTPServer(('127.0.0.1',%d),H).serve_forever()
      check "store lock bounded" (elapsed < 8.0);
      check "store lock explicit error"
        (contains reply "store lock");
+     (* host restart: gateway dead, synced entries point at a
+        stale port. Loading the server plugin must restart
+        the gateway and re-sync baseURLs to the live port
+        (before the fix cxu models spun on a dead port). *)
+     (try Unix.kill gateway_pid Sys.sigkill with _ -> ());
+     Unix.sleepf 0.5;
+     write_file
+       (Filename.concat config "cxu-gateway.json")
+       {|{"pid":999999,"port":9,"startedAt":1}|};
+     write_file
+       (Filename.concat config "opencode.json")
+       {|{"provider":{"cxu-stale":{"options":{"baseURL":"http://127.0.0.1:9/cxu/relay/good"}}}}|};
+     let stdin_read, stdin_write = Unix.pipe () in
+     let server_pid =
+       Unix.create_process_env
+         (Filename.concat plugin "server")
+         [| Filename.concat plugin "server" |]
+         (Array.of_list
+            (("HOME=" ^ home)
+             :: ("XDG_CONFIG_HOME="
+                ^ Filename.concat home ".config")
+             :: ("CXU_STORE=" ^ store_path)
+             :: ("CXU_GATEWAY_PORT="
+                ^ string_of_int gateway_port)
+             :: Array.to_list (Unix.environment ())))
+         stdin_read Unix.stdout Unix.stderr
+     in
+     Unix.close stdin_read;
+     let read_file path =
+       try
+         let ic = open_in_bin path in
+         let text =
+           really_input_string ic (in_channel_length ic)
+         in
+         close_in ic;
+         text
+       with _ -> ""
+     in
+     let deadline = Unix.gettimeofday () +. 8.0 in
+     let rec wait_sync () =
+       let config_text =
+         read_file (Filename.concat config "opencode.json")
+       in
+       if
+         contains config_text "cxu-5-relay-good"
+         && not (contains config_text "127.0.0.1:9/")
+       then config_text
+       else if Unix.gettimeofday () >= deadline then
+         failwith
+           "check failed: startup gateway re-sync (config: "
+         ^ config_text ^ ")"
+       else begin
+         Unix.sleepf 0.25;
+         wait_sync ()
+       end
+     in
+     let config_text = wait_sync () in
+     check "startup re-sync drops stale port"
+       (not (contains config_text "127.0.0.1:9/"));
+     let state_text =
+       read_file (Filename.concat config "cxu-gateway.json")
+     in
+     check "startup gateway state rewritten"
+       (not (contains state_text "\"port\":9")
+       && not (contains state_text "\"port\": 9"));
+     (try Unix.kill server_pid Sys.sigkill with _ -> ());
+     Unix.close stdin_write;
+     (* kill the restarted gateway by the pid in its state *)
+     (try
+        let marker = "\"pid\": " in
+        let start =
+          let rec find i =
+            if
+              i + String.length marker
+              <= String.length state_text
+              && String.sub state_text i
+                   (String.length marker)
+                 = marker
+            then i + String.length marker
+            else find (i + 1)
+          in
+          find 0
+        in
+        let stop = ref start in
+        while
+          !stop < String.length state_text
+          && state_text.[!stop] >= '0'
+          && state_text.[!stop] <= '9'
+        do
+          incr stop
+        done;
+        Unix.kill
+          (int_of_string
+             (String.sub state_text start (!stop - start)))
+          Sys.sigkill
+      with _ -> ());
      cleanup ();
      print_endline "test_cxufreeze ok"
    with error ->

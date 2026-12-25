@@ -671,7 +671,9 @@ let fetch_gate draft =
         Ok ()
     | Some (Ok _) -> Error "The upstream returned no models."
     | Some (Error message) ->
-        Error ("Failed to fetch models: " ^ message)
+        (* fetch_models_full errors already carry the
+           "Failed to fetch models:" prefix *)
+        Error message
 
 let valid_mapping text =
   match Cxu_common.parse_model_mapping_text text with

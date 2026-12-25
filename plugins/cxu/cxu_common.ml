@@ -3637,6 +3637,35 @@ let sync store =
           save_store !store;
           Ok (List.rev entry_ids, List.rev !warnings)
 
+(* Host restart leaves synced cxu-* entries pointing at a
+   dead gateway port (random per start): selecting a cxu
+   model then spun forever on connection-refused retries.
+   On plugin load, if relays exist and the gateway is down,
+   re-sync in the background: sync restarts the gateway and
+   rewrites baseURLs to the new port, and config hot-reload
+   picks it up in the same session. No relays / gateway
+   disabled / gateway already alive: zero writes. *)
+let ensure_gateway_on_startup () =
+  try
+    if Sys.file_exists (store_path ()) then begin
+      let store = load_store () in
+      if
+        providers_of store <> []
+        && gateway_enabled store
+        && gateway_alive () = None
+      then
+        with_store_lock (fun () ->
+            (* recheck under the lock: a panel sync may have
+               started the gateway while we waited *)
+            let store = load_store () in
+            if
+              providers_of store <> []
+              && gateway_enabled store
+              && gateway_alive () = None
+            then ignore (sync store))
+    end
+  with _ -> ()
+
 let unsync () =
   let path = opencode_config_path () in
   if not (Sys.file_exists path) then Ok []
