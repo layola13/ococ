@@ -943,3 +943,18 @@ network, service spawn unmodeled (POSTPARSE).
 Heap SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364 segfault
 disclosed, no default-basis PASS claim.
+
+AE12-S62 run --server positional/terminator
+residual deterministic subset (8 cases):
+model-after/terminator-double/dash-single/
+negative/server-after/help-after/space-trim
+code0, terminator-only code1. Blk special
+(mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock real
+read, worktree real git, local attachment
+success turn, signal, poll timing, http
+real-socket/auth headers, unscripted real
+network, service spawn unmodeled (POSTPARSE).
+Heap SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364 segfault
+disclosed, no default-basis PASS claim.
