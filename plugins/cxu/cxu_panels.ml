@@ -653,7 +653,10 @@ let protocol_field draft =
                       | "openai-response" -> "OpenAI Responses"
                       | "openai" -> "OpenAI Chat Completions"
                       | "anthropic" -> "Anthropic Messages"
-                      | _ -> "Gemini Native")
+                      | "gemini" -> "Gemini Native"
+                      | "mistral" -> "Mistral Chat (opencode)"
+                      | "cohere" -> "Cohere Chat (opencode)"
+                      | other -> other)
                    p)
                Cxu_common.protocols)
         with

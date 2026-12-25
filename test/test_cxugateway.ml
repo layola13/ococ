@@ -226,7 +226,7 @@ class H(http.server.BaseHTTPRequestHandler):
             body=json.dumps({'path':self.path,'x-api-key':self.headers.get('x-api-key'),'anthropic-version':self.headers.get('anthropic-version')}).encode()
             self.reply(200,body)
         elif self.path.startswith('/echo'):
-            body=json.dumps({'path':self.path,'cookie':self.headers.get('Cookie'),'auth':self.headers.get('Authorization')}).encode()
+            body=json.dumps({'path':self.path,'cookie':self.headers.get('Cookie'),'auth':self.headers.get('Authorization'),'goog':self.headers.get('x-goog-api-key')}).encode()
             self.reply(200,body)
         elif self.path.startswith('/gemchat'):
             req=json.loads(raw or b'{}')
@@ -1485,7 +1485,43 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        ("anthropic base without /v1 gains it: " ^ reply)
        (contains reply "\"/v1/messages\""
        && contains reply "sk-explicit"
-       && contains reply "2023-06-01")
+       && contains reply "2023-06-01");
+     (* gemini native: opencode's google protocol appends
+        /models/<model>:streamGenerateContent to the gateway
+        baseURL; the gateway must canonicalize upstream to
+        the web default /v1beta/models/{model}:... for a
+        base with no version, a deepkey-style /v1 base, and
+        the /v1beta/openai compat base, with dual
+        x-goog-api-key + Bearer auth. The model lives in
+        the path, not the body. *)
+     ignore
+       (run_capture
+          (Printf.sprintf
+             "python3 -c %s %s %d"
+             (Filename.quote
+                "import json,sys; p=sys.argv[1]; d=json.load(open(p)); [d['providers'][0]['groups'].append({'id':gid,'name':gid,'kind':'text','status':'enabled','baseUrl':'http://127.0.0.1:'+sys.argv[2]+suffix,'models':['gemini-x'],'responseProtocol':'gemini','authType':'inherit','credentialMode':'group','keys':['sk-gem']}) for gid,suffix in [('gemnv','/echo'),('gemv1','/echo/v1'),('gemcompat','/echo/v1beta/openai')]]; json.dump(d,open(p,'w'))")
+             (Filename.quote store_path) upstream_port));
+     List.iter
+       (fun gid ->
+         let reply =
+           curl
+             (Printf.sprintf
+                "-X POST -H 'Content-Type: application/json' \
+                 -H 'x-goog-api-key: sk-explicit' \
+                 --data-binary %s \
+                 'http://127.0.0.1:%d/cxu/relay/%s/models/gemini-x:streamGenerateContent?alt=sse'"
+                (Filename.quote
+                   {|{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}|})
+                gateway_port gid)
+         in
+         check
+           ("gemini native upstream /v1beta path + dual auth ("
+            ^ gid ^ "): " ^ reply)
+           (contains reply
+              "\"/echo/v1beta/models/gemini-x:streamGenerateContent?alt=sse\""
+           && contains reply "Bearer sk-explicit"
+           && contains reply "\"goog\": \"sk-explicit\""))
+       [ "gemnv"; "gemv1"; "gemcompat" ]
    with error ->
      cleanup ();
      raise error);
