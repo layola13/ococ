@@ -60217,4 +60217,155 @@ let () =
    in
    rm252 root252;
    check "D252 fixture root removed" (not (Sys.file_exists root252)));
+  (* D253 (self-select, serve P0): Session_environment (20 lines,
+     no slice-A pin) + Web_shell_snapshot (47 lines, one mention)
+     + App (16 lines, one mention) deep boundary. All three are
+     stdlib-only closure, standalone probe possible. Pins:
+     snapshot replace/copy/empty-vs-missing/clear/isolation/global,
+     snapshot blob shape (length, prefix, suffix, charset, no
+     padding), and App defaults/overrides/useragent order. *)
+  (let module SE253 = Session_environment in
+   let env253 = SE253.create () in
+   check "D253 session env missing is None"
+     (SE253.get env253 "absent" = None
+      && SE253.get env253 "" = None);
+   let vars253 =
+     [ ("A", "1"); ("A", "2"); ("", "empty-key"); ("B", "") ]
+   in
+   SE253.set env253 "s1" vars253;
+   check "D253 session env duplicates and empty key value verbatim"
+     (SE253.get env253 "s1" = Some vars253);
+   check "D253 session env set copies the list spine"
+     (match SE253.get env253 "s1" with
+      | Some stored -> not (stored == vars253)
+      | None -> false);
+   SE253.set env253 "s1" [ ("C", "3") ];
+   check "D253 session env set replaces whole snapshot"
+     (SE253.get env253 "s1" = Some [ ("C", "3") ]);
+   SE253.set env253 "s2" [];
+   check "D253 session env empty snapshot is Some not missing"
+     (SE253.get env253 "s2" = Some []
+      && SE253.get env253 "s3" = None);
+   check "D253 session env ids are case sensitive"
+     (SE253.get env253 "S1" = None
+      && SE253.get env253 "s1" = Some [ ("C", "3") ]);
+   SE253.set env253 "" [ ("E", "1") ];
+   check "D253 session env empty id is a distinct session"
+     (SE253.get env253 "" = Some [ ("E", "1") ]
+      && SE253.get env253 "s1" = Some [ ("C", "3") ]);
+   SE253.set env253 "uni" [ ("K ey", "v\n\xe2\x82\xac"); (" \t", " ") ];
+   check "D253 session env space newline unicode verbatim"
+     (SE253.get env253 "uni"
+      = Some [ ("K ey", "v\n\xe2\x82\xac"); (" \t", " ") ]);
+   SE253.clear env253 "never-set";
+   SE253.clear env253 "s1";
+   SE253.clear env253 "s1";
+   check "D253 session env clear only target, missing clear no-op"
+     (SE253.get env253 "s1" = None
+      && SE253.get env253 "s2" = Some []
+      && SE253.get env253 "" = Some [ ("E", "1") ]);
+   SE253.set env253 "s1" [ ("back", "yes") ];
+   check "D253 session env set after clear revives session"
+     (SE253.get env253 "s1" = Some [ ("back", "yes") ]);
+   let other253 = SE253.create () in
+   check "D253 session env instances are isolated"
+     (SE253.get other253 "s1" = None
+      && SE253.get other253 "s2" = None);
+   SE253.set other253 "s1" [ ("other", "1") ];
+   check "D253 session env same id independent per instance"
+     (SE253.get env253 "s1" = Some [ ("back", "yes") ]
+      && SE253.get other253 "s1" = Some [ ("other", "1") ]);
+   let many253 = SE253.create () in
+   for i253 = 0 to 99 do
+     SE253.set many253
+       ("ses-" ^ string_of_int i253)
+       [ ("I", string_of_int i253) ]
+   done;
+   let all253 = ref true in
+   for i253 = 0 to 99 do
+     if
+       SE253.get many253 ("ses-" ^ string_of_int i253)
+       <> Some [ ("I", string_of_int i253) ]
+     then all253 := false
+   done;
+   check "D253 session env hundred sessions roundtrip" !all253;
+   for i253 = 0 to 49 do
+     SE253.clear many253 ("ses-" ^ string_of_int (2 * i253))
+   done;
+   check "D253 session env clearing evens keeps odds"
+     (SE253.get many253 "ses-0" = None
+      && SE253.get many253 "ses-98" = None
+      && SE253.get many253 "ses-1" = Some [ ("I", "1") ]
+      && SE253.get many253 "ses-99" = Some [ ("I", "99") ]);
+   check "D253 session env global starts without probe id"
+     (SE253.get SE253.global "d253-probe-id" = None);
+   SE253.set SE253.global "d253-probe-id" [ ("G", "1") ];
+   let global_seen253 =
+     SE253.get SE253.global "d253-probe-id" = Some [ ("G", "1") ]
+     && SE253.get (SE253.create ()) "d253-probe-id" = None
+   in
+   SE253.clear SE253.global "d253-probe-id";
+   check "D253 session env global shared, fresh create is not global"
+     (global_seen253
+      && SE253.get SE253.global "d253-probe-id" = None));
+  check "D253 web shell raw and base64 lengths"
+    (Web_shell_snapshot.raw_length = 10152
+     && String.length Web_shell_snapshot.gzip_base64 = 3448
+     && String.length Web_shell_snapshot.gzip_base64 mod 4 = 0);
+  check "D253 web shell gzip prefix and suffix exact"
+    (String.sub Web_shell_snapshot.gzip_base64 0 8 = "H4sIAAAA"
+     && String.sub Web_shell_snapshot.gzip_base64
+          (String.length Web_shell_snapshot.gzip_base64 - 8)
+          8
+        = "DiuoJwAA");
+  check "D253 web shell base64 charset, no whitespace or padding"
+    (let ok253 = ref true in
+     String.iter
+       (fun c253 ->
+         let good253 =
+           (c253 >= 'A' && c253 <= 'Z')
+           || (c253 >= 'a' && c253 <= 'z')
+           || (c253 >= '0' && c253 <= '9')
+           || c253 = '+' || c253 = '/'
+         in
+         if not good253 then ok253 := false)
+       Web_shell_snapshot.gzip_base64;
+     !ok253);
+  check "D253 app defaults"
+    (let app253 = App.make () in
+     app253.App.name = "opencode"
+     && app253.App.version = "unknown"
+     && app253.App.channel = "unknown"
+     && App.useragent app253 = "opencode/unknown/unknown/opencode");
+  check "D253 app partial overrides keep other defaults"
+    (let by_name253 = App.make ~name:"fork" () in
+     let by_version253 = App.make ~version:"2.5.1" () in
+     let by_channel253 = App.make ~channel:"beta" () in
+     by_name253.App.name = "fork"
+     && by_name253.App.version = "unknown"
+     && by_name253.App.channel = "unknown"
+     && by_version253.App.name = "opencode"
+     && by_version253.App.version = "2.5.1"
+     && by_version253.App.channel = "unknown"
+     && by_channel253.App.name = "opencode"
+     && by_channel253.App.version = "unknown"
+     && by_channel253.App.channel = "beta");
+  check "D253 app empty strings are preserved not defaulted"
+    (let app253 = App.make ~name:"" ~version:"" ~channel:"" () in
+     app253.App.name = "" && app253.App.version = ""
+     && app253.App.channel = ""
+     && App.useragent app253 = "opencode///");
+  check "D253 app useragent order is channel version name"
+    (App.useragent
+       (App.make ~name:"nm" ~version:"vr" ~channel:"ch" ())
+     = "opencode/ch/vr/nm");
+  check "D253 app useragent fields verbatim with slash space unicode"
+    (App.useragent
+       (App.make ~name:"a/b" ~version:"1.2 x" ~channel:"\xe2\x82\xac" ())
+     = "opencode/\xe2\x82\xac/1.2 x/a/b");
+  check "D253 app make results are independent values"
+    (let first253 = App.make ~name:"one" () in
+     let second253 = App.make ~name:"two" () in
+     first253.App.name = "one" && second253.App.name = "two"
+     && App.make () = App.make ());
   print_endline "test_serve_slice_a ok"
