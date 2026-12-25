@@ -77566,4 +77566,778 @@ None, None ));
                  ~mode:"working" ()
              in
              detail = Some "vs HEAD")));
+  (* D288 Mini_live deep boundary (self-select): submit/queue
+     decision, streaming Turn fold to scrollback, permission and
+     form blocker footers, leader queueing, synchronous run loop,
+     shell execution and the async engine. test_serve_slice_a had
+     zero Mini_live mentions; smallest non-codemode unmentioned
+     face (lib/mini_live.ml, 1573 lines).
+     Residuals pinned for muse ruling: format_duration truncates
+     sub-second to whole ms, renders 59.96 as "60.0s" (no minute
+     carry), has no hour unit (3600 -> "60m00s") and renders a
+     negative span as "-1500ms"; take_structured_error clears the
+     stored error even on a message mismatch; entries_of_content
+     suppresses assistant text when the message has tools and
+     tools are hidden but keeps reasoning, and preserves inner
+     spacing after the "Thinking:" prefix; a queued /compact
+     blocks durable admission, so the next ordinary prompt joins
+     the local FIFO instead of pending; begin_prompt for a shell
+     prompt ends in Normal mode with cleared input (Mini.submit
+     resets it); permission Escape from the Permission stage
+     lands in the reject stage with a blank message line, and
+     Ctrl-C there replies Reject with no message while
+     default_ask attaches the non-interactive feedback;
+     form_view submit answers come back in reverse field order;
+     run_shell_command with a bad directory still execs the
+     command in the inherited directory, appending the chdir
+     error after its output, exit 0; render_lines with height 0
+     still returns the two footer lines. *)
+  let module A288 = Mini_live in
+  let opts288 =
+    {
+      Mini.default_options with
+      model = Some "anthropic/claude#fast";
+      directory = "/work";
+      mono = true;
+    }
+  in
+  let st288 id =
+    A288.create ~options:opts288
+      (Session.create
+         ~location:{ Session.directory = "/tmp"; workspaceID = None }
+         id)
+  in
+  let texts288 entries =
+    List.map (fun (entry : Mini.entry) -> entry.text) entries
+  in
+  let trimmed288 lines = List.map String.trim lines in
+  let finish288 =
+    Turn.Finish
+      {
+        finish = { Turn.reason = Turn.Stop; detail = None; raw = None };
+        usage = None;
+        native = None;
+      }
+  in
+  let delta288 text =
+    Turn.Text_delta { id = "t1"; text; native = None }
+  in
+  check "D288 duration structured error and content entries"
+    (List.map A288.format_duration
+       [ 0.; 0.0004; 0.0015; 0.9999; 1.; 59.96; 60.; 61.9; 3600.; -1.5 ]
+     = [ "0ms"; "0ms"; "1ms"; "999ms"; "1.0s"; "60.0s"; "1m00s";
+         "1m01s"; "60m00s"; "-1500ms" ]
+     && (A288.set_structured_error
+           (Some
+              {
+                Message.type_ = "x";
+                message = "boom";
+                status = Some 429;
+                retryAfterMs = None;
+              });
+         A288.take_structured_error "other" = None
+         && A288.take_structured_error "boom" = None)
+     && A288.tool_entry_text "bash" (Message.Streaming { input = "x" })
+        = "bash"
+     && A288.tool_entry_text "bash"
+          (Message.Completed
+             {
+               input = [];
+               content = [ Message.ToolText { text = "  " } ];
+               metadata = None;
+             })
+        = "bash"
+     && A288.tool_entry_text "bash"
+          (Message.Completed
+             {
+               input = [];
+               content =
+                 [
+                   Message.ToolText { text = "out" };
+                   Message.ToolFile
+                     { uri = "file:///a"; mime = "text/plain"; name = None };
+                   Message.ToolFile
+                     { uri = "u2"; mime = "m"; name = Some "n2" };
+                 ];
+               metadata = None;
+             })
+        = "bash\nout\nfile:///a\nn2"
+     && A288.tool_entry_text "bash"
+          (Message.Error
+             {
+               input = [];
+               error = Message.error_of_message "bad";
+               content = None;
+               metadata = None;
+             })
+        = "bash: bad"
+     && (let content =
+           [
+             Message.Text { text = "hello"; native = None };
+             Message.Reasoning
+               {
+                 text = " think ";
+                 native = None;
+                 time_created = None;
+                 time_completed = None;
+               };
+             Message.Reasoning
+               {
+                 text = "Thinking: already";
+                 native = None;
+                 time_created = None;
+                 time_completed = None;
+               };
+             Message.Text { text = ""; native = None };
+             Message.Compaction_part
+               { provider = "p"; id = None; encrypted = None; text = Some "c" };
+           ]
+         in
+         texts288 (A288.entries_of_content opts288 content)
+         = [ "hello"; "Thinking:  think "; "Thinking: already" ]
+         && texts288
+              (A288.entries_of_content
+                 { opts288 with thinking_show = false }
+                 content)
+            = [ "hello" ]
+         && (let with_tool =
+               content
+               @ [
+                   Message.Tool
+                     {
+                       id = "1";
+                       name = "bash";
+                       executed = None;
+                       native = None;
+                       state =
+                         Message.Completed
+                           {
+                             input = [];
+                             content = [ Message.ToolText { text = "o" } ];
+                             metadata = None;
+                           };
+                       time_created = 0L;
+                       time_ran = None;
+                       time_completed = None;
+                     };
+                 ]
+             in
+             texts288 (A288.entries_of_content opts288 with_tool)
+             = [ "Thinking:  think "; "Thinking: already" ]
+             && texts288
+                  (A288.entries_of_content
+                     { opts288 with tools_show = true }
+                     with_tool)
+                = [ "hello"; "Thinking:  think "; "Thinking: already";
+                    "bash\no" ])));
+  check "D288 create request submit queue and pending actions"
+    (let s = st288 "s288a" in
+     (not (A288.is_running s))
+     && A288.pending_count s = 0
+     && A288.footer_view s = A288.Prompt_blocker
+     && A288.blocker_status A288.Prompt_blocker = ""
+     && (A288.model_ref s).id = "claude"
+     && (A288.model_ref s).providerID = "anthropic"
+     && (A288.model_ref s).variant = Some "fast"
+     && (A288.tick s).frame = 0
+     && (let request = A288.request_of_prompt s (Mini_service.prompt "hi") in
+         request.session_id = "s288a" && request.prompt = "hi"
+         && (not request.shell) && request.delivery = Mini_service.Steer
+         && request.agent = "build")
+     && (let request =
+           A288.request_of_prompt s
+             (Mini_service.prompt ~shell:true ~delivery:Mini_service.Queue
+                "ls")
+         in
+         request.shell && request.delivery = Mini_service.Queue)
+     && (let s, action = A288.submit_text s "first" in
+         action = A288.Submit "first" && A288.is_running s
+         && s.mini.status = "sending prompt"
+         && texts288 s.mini.entries = [ "first" ]
+         && Session.count s.mini.session = 1
+         && (A288.tick s).frame = s.frame + 1
+         && (let s, action = A288.submit_text s "second" in
+             action = A288.Queued Mini_service.Steer
+             && A288.pending_count s = 1 && s.next_id = 2
+             && contains
+                  (String.concat "\n"
+                     (A288.footer_lines ~width:60 ~height:10 s))
+                  "1 pending"
+             && (let pending_id = (List.hd s.pending).message_id in
+                 let s = A288.queue_pending s pending_id in
+                 (List.hd s.pending).delivery = Mini_service.Queue
+                 && (let s = A288.steer_pending s pending_id in
+                     (List.hd s.pending).delivery = Mini_service.Steer
+                     && A288.pending_count (A288.cancel_pending s "nope") = 1
+                     && A288.pending_count
+                          (A288.cancel_pending s pending_id)
+                        = 0)))));
+  check "D288 finish promote summary and local commands"
+    (let s, _ = A288.submit_text (st288 "s288b") "first" in
+     let s, _ = A288.submit_text s "second" in
+     let s = A288.on_turn_event s (delta288 "one") in
+     texts288 (A288.live_entries s) = [ "one" ]
+     && (match A288.live_message s with
+         | Some (Message.Assistant message) ->
+             message.agent = "build" && message.model.id = "claude"
+         | _ -> false)
+     && A288.live_message (st288 "s288b") = None
+     && (let s = A288.on_turn_event s finish288 in
+         let s, next, error = A288.finish_turn s in
+         error = None && A288.pending_count s = 0 && A288.is_running s
+         && (match next with
+             | Some prompt -> prompt.text = "second"
+             | None -> false)
+         && (match texts288 s.mini.entries with
+             | [ "first"; "one"; summary; "second" ] ->
+                 contains summary "Build - Claude - "
+             | _ -> false)
+         && Session.count s.mini.session = 3
+         && (let s = A288.on_turn_event s (delta288 "two") in
+             let s = A288.on_turn_event s finish288 in
+             let s, next, error = A288.finish_turn s in
+             next = None && error = None && not (A288.is_running s)))
+     && (let s, _ = A288.submit_text (st288 "s288c") "go" in
+         let s, action = A288.submit_text s "/new" in
+         action = A288.Enqueued
+         && s.mini.notice = "this prompt cannot be queued"
+         && List.length s.queue.queued = 1 && A288.pending_count s = 0
+         && (let old_id = s.mini.session.id in
+             let s = A288.on_turn_event s finish288 in
+             let s, next, error = A288.finish_turn s in
+             next = None && error = None && not (A288.is_running s)
+             && s.mini.session.id <> old_id && s.mini.entries = []))
+     && (let s, _ = A288.submit_text (st288 "s288d") "first" in
+         let s, _ = A288.submit_text s "/compact" in
+         let s, _ = A288.submit_text s "second" in
+         List.length s.queue.queued = 2 && A288.pending_count s = 0
+         && (let s = A288.on_turn_event s finish288 in
+             let s, next, _ = A288.finish_turn s in
+             (match next with
+              | Some prompt -> prompt.text = "second"
+              | None -> false)
+             && List.length s.queue.queued = 0))
+     && (let s, action = A288.submit_text (st288 "s288e") "/new" in
+         action = A288.New_session && s.mini.session.id <> "s288e")
+     && (let _s, action = A288.submit_text (st288 "s288e") "/compact" in
+         action = A288.Compact));
+  check "D288 empty local shell close and attachments"
+    (let s0 = st288 "s288f" in
+     (let s, action = A288.submit_text s0 "   " in
+      action = A288.Status "empty prompt ignored"
+      && s.mini.notice = "empty prompt ignored")
+     && (let _s, action = A288.submit_text s0 "/settings" in
+         action = A288.Settings)
+     && (let _s, action = A288.submit_text s0 "/editor" in
+         action = A288.Editor)
+     && (let s, action = A288.submit_text s0 "/exit" in
+         action = A288.Exit && s.queue.closed
+         && (let s, action = A288.submit_text s "hi" in
+             action = A288.Status "session closed"
+             && s.mini.notice = "session closed"))
+     && (let s, action = A288.submit_text s0 ~shell:true "ls -la" in
+         action = A288.Shell_submit "ls -la" && A288.is_running s
+         && texts288 s.mini.entries = [ "$ ls -la" ]
+         && (let s, action = A288.submit_text s ~shell:true "pwd" in
+             action = A288.Enqueued
+             && s.mini.notice = "this prompt cannot be queued"
+             && List.length s.queue.queued = 1
+             && (let s, next, error = A288.finish_turn s in
+                 (match next with
+                  | Some prompt -> prompt.text = "pwd" && prompt.shell
+                  | None -> false)
+                 && error = Some "The stream ended without a finish event."
+                 && texts288 s.mini.entries
+                    = [ "$ ls -la";
+                        "The stream ended without a finish event.";
+                        "$ pwd" ])))
+     && (let s =
+           A288.begin_prompt ~now:50. s0
+             (Mini_service.prompt ~shell:true "ls")
+         in
+         s.mini.mode = Mini.Normal && s.mini.input = "" && s.mini.cursor = 0
+         && s.started_at = Some 50. && s.frame = 0)
+     && (let s, _ = A288.submit_text (st288 "s288g") ~shell:true "sleep 0" in
+         let s, abort = A288.close s in
+         abort && s.queue.closed)
+     && (let s, _ = A288.submit_text (st288 "s288g") "go" in
+         let s, _ = A288.submit_text s "second" in
+         let s, abort = A288.close s in
+         (not abort) && A288.pending_count s = 0)
+     && (let chip =
+           {
+             Tui_input.uri = "file:///a.txt";
+             name = Some "a.txt";
+             path = Some "/a.txt";
+             label = "[a.txt]";
+             start = 0;
+             stop = 7;
+           }
+         in
+         let s0 =
+           { s0 with mini = { s0.mini with attachments = [ chip ] } }
+         in
+         let files_of s =
+           match s.A288.queue.active with
+           | Some prompt -> List.length prompt.files
+           | None -> -1
+         in
+         files_of (fst (A288.submit_text s0 "look [a.txt] please")) = 1
+         && files_of (fst (A288.submit_text s0 "look please")) = 0
+         && files_of (fst (A288.submit_text s0 ~shell:true "cat [a.txt]"))
+            = 0));
+  check "D288 fail interrupt settle and finish errors"
+    ((let s, next, error = A288.fail_turn (st288 "s288h") "net down" in
+      next = None && error = Some "net down"
+      && s.last_error = Some "net down" && s.mini.entries = [])
+     && (let s, next, error = A288.finish_turn (st288 "s288h") in
+         next = None && error = None && not (A288.is_running s))
+     && (let _s, next = A288.interrupt_turn (st288 "s288h") in
+         next = None)
+     && (let s, _ = A288.submit_text (st288 "s288h") "go" in
+         let s = A288.on_turn_event s (delta288 "partial") in
+         let s, next = A288.interrupt_turn s in
+         next = None && s.last_error = Some "Step interrupted"
+         && (match texts288 s.mini.entries with
+             | [ "go"; "partial"; summary ] ->
+                 contains summary "Build - Claude - "
+             | _ -> false)
+         && Session.count s.mini.session = 2)
+     && (A288.set_structured_error
+           (Some
+              {
+                Message.type_ = "provider.rate-limit";
+                message = "slow down";
+                status = Some 429;
+                retryAfterMs = Some 1000;
+              });
+         let s, _ = A288.submit_text (st288 "s288i") "go" in
+         let s = A288.settle s ~error:"slow down" () in
+         (match Session.history s.mini.session with
+          | [ _; Message.Assistant message ] -> (
+              match message.error with
+              | Some error ->
+                  error.type_ = "provider.rate-limit"
+                  && error.message = "slow down"
+              | None -> false)
+          | _ -> false)
+         && A288.take_structured_error "slow down" = None)
+     && (let s, _ = A288.submit_text (st288 "s288j") "go" in
+         let s =
+           A288.settle ~now:100. { s with started_at = Some 98.5 }
+             ~error:"boom" ()
+         in
+         texts288 s.mini.entries
+         = [ "go"; "boom"; "Build - Claude - 1.5s" ]
+         && s.last_error = Some "boom")
+     && (let s, _ = A288.submit_text (st288 "s288k") "go" in
+         let s = A288.on_turn_event s (delta288 "part") in
+         let s =
+           A288.on_turn_event s
+             (Turn.Finish
+                {
+                  finish =
+                    {
+                      Turn.reason = Turn.Error;
+                      detail = Some "model blew up";
+                      raw = None;
+                    };
+                  usage = None;
+                  native = None;
+                })
+         in
+         let s, _next, error = A288.finish_turn s in
+         error = Some "model blew up" && s.last_error = Some "model blew up")
+     && (let s, _ = A288.submit_text (st288 "s288k") "go" in
+         let s =
+           A288.on_turn_event s
+             (Turn.Finish
+                {
+                  finish =
+                    { Turn.reason = Turn.Error; detail = None; raw = None };
+                  usage = None;
+                  native = None;
+                })
+         in
+         let s, _next, error = A288.finish_turn s in
+         error = Some "The model returned an error."
+         && (match texts288 s.mini.entries with
+             | [ "go"; "The model returned an error."; summary ] ->
+                 contains summary "Build - Claude - "
+             | _ -> false)));
+  check "D288 permission blocker lines and keys"
+    (let request =
+       Permission.make_request ~id:"per288" ~session_id:"s288l"
+         ~action:"edit" ~resources:[ "src/a.ml"; "src/b.ml" ]
+         ~message:"needs edit" ()
+     in
+     let s = A288.request_permission (st288 "s288l") request in
+     A288.footer_view s = A288.Permission_blocker
+     && A288.awaiting_blocker s
+     && A288.blocker_status (A288.footer_view s) = "awaiting permission"
+     && trimmed288 (A288.permission_lines ~width:80 s)
+        = [ "Permission required: edit"; "src/a.ml"; "src/b.ml";
+            "needs edit"; "› Allow once    Reject" ]
+     && A288.footer_cursor ~width:80 ~height:10 s = None
+     && (let s, action = A288.step_key s Mini.Enter in
+         match action with
+         | A288.Permission_reply reply ->
+             reply.decision = Permission.Once && reply.message = None
+             && s.permission = None
+         | _ -> false)
+     && (let s, action = A288.step_key s Mini.Ctrl_c in
+         match action with
+         | A288.Permission_reply reply ->
+             reply.decision = Permission.Reject && reply.message = None
+         | _ -> false)
+     && (let reply, message = A288.default_ask request in
+         reply = Permission.Reject
+         && message = Some Permission.permission_rejected_feedback)
+     && (let request =
+           Permission.make_request ~id:"per288b" ~session_id:"s288l"
+             ~action:"edit" ~resources:[ "src/a.ml" ] ~save:[ "src/*" ] ()
+         in
+         let s = A288.request_permission (st288 "s288l") request in
+         trimmed288 (A288.permission_lines ~width:80 s)
+         = [ "Permission required: edit"; "src/a.ml";
+             "› Allow once    Always allow    Reject" ]
+         && (let s, _ = A288.step_key s Mini.Right in
+             let s, action = A288.step_key s Mini.Enter in
+             action = A288.Continue
+             && trimmed288 (A288.permission_lines ~width:80 s)
+                = [ "Permission required: edit"; "src/a.ml";
+                    "This will always allow the following patterns for \
+                     this project.";
+                    "- src/*"; "› Confirm    Cancel" ]
+             && (let _s, action = A288.step_key s Mini.Enter in
+                 match action with
+                 | A288.Permission_reply reply ->
+                     reply.decision = Permission.Always
+                 | _ -> false)))
+     && (let s, action = A288.step_key s Mini.Escape in
+         action = A288.Continue
+         && trimmed288 (A288.permission_lines ~width:80 s)
+            = [ "Permission required: edit"; "src/a.ml"; "src/b.ml";
+                "needs edit"; "" ]
+         && (let s, _ = A288.step_key s (Mini.Char "no") in
+             let s, _ = A288.step_key s Mini.Backspace in
+             trimmed288 (A288.permission_lines ~width:80 s)
+             = [ "Permission required: edit"; "src/a.ml"; "src/b.ml";
+                 "needs edit"; "n" ]
+             && (let _s, action = A288.step_key s Mini.Enter in
+                 match action with
+                 | A288.Permission_reply reply ->
+                     reply.decision = Permission.Reject
+                     && reply.message = Some "n"
+                 | _ -> false))));
+  check "D288 form and form view blockers"
+    (let field =
+       Mini_service.form_field ~title:"Pick"
+         ~options:
+           [
+             { Mini_service.value = "a"; label = "Alpha"; description = None };
+             {
+               Mini_service.value = "b";
+               label = "Beta";
+               description = Some "second";
+             };
+           ]
+         ~key:"choice" Mini_service.F_string
+     in
+     let form =
+       { Mini_service.id = "f288"; session_id = "s288m"; fields = [ field ] }
+     in
+     let s, message = A288.request_form (st288 "s288m") form in
+     message = None && A288.footer_view s = A288.Form_blocker
+     && A288.blocker_status (A288.footer_view s) = "awaiting form"
+     && trimmed288 (A288.form_lines ~width:80 s)
+        = [ "Pick"; "› Alpha"; "Beta" ]
+     && (let s, _ = A288.step_key s Mini.Down in
+         trimmed288 (A288.form_lines ~width:80 s)
+         = [ "Pick"; "Alpha"; "› Beta" ]
+         && (let s, action = A288.step_key s Mini.Enter in
+             match action with
+             | A288.Form_reply reply ->
+                 reply.answer = [ ("choice", Mini_service.Str "b") ]
+                 && s.form = None
+             | _ -> false))
+     && (let _s, action = A288.step_key s Mini.Escape in
+         action = A288.Form_cancelled)
+     && (let bad =
+           {
+             Mini_service.id = "f288b";
+             session_id = "s288m";
+             fields =
+               [
+                 Mini_service.form_field ~key:"x"
+                   (Mini_service.F_unknown "weird");
+               ];
+           }
+         in
+         let s, message = A288.request_form (st288 "s288m") bad in
+         message = Some "Field type weird is not supported in Mini yet."
+         && s.mini.notice
+            = "Field type weird is not supported in Mini yet."
+         && A288.footer_view s = A288.Prompt_blocker)
+     && (let view =
+           Form_present.create_view ~title:"Survey"
+             ~fields:
+               [
+                 {
+                   Form_present.key = "name";
+                   title = Some "Name";
+                   description = Some "your name";
+                   type_ = "string";
+                   required = true;
+                   custom = false;
+                   default = None;
+                   options = [];
+                 };
+                 {
+                   Form_present.key = "color";
+                   title = Some "Color";
+                   description = None;
+                   type_ = "string";
+                   required = false;
+                   custom = true;
+                   default = Some "red";
+                   options =
+                     [ ("red", "Red", None); ("blue", "Blue", Some "cool") ];
+                 };
+               ]
+         in
+         trimmed288 (A288.form_view_lines ~width:80 view)
+         = [ "Survey"; "› Name    Color    Submit"; "Name"; "your name";
+             "┃" ]
+         && (let s = { (st288 "s288n") with form_view = Some view } in
+             A288.footer_view s = A288.Form_blocker
+             && A288.footer_cursor ~width:80 ~height:10 s = Some (4, 2)
+             && (let request =
+                   Permission.make_request ~id:"per288c"
+                     ~session_id:"s288n" ~action:"edit" ~resources:[] ()
+                 in
+                 A288.footer_view (A288.request_permission s request)
+                 = A288.Permission_blocker)
+             && (let s, _ = A288.step_key s (Mini.Char "Al") in
+                 (match s.form_view with
+                  | Some view -> view.text = "Al"
+                  | None -> false)
+                 && (let s, action = A288.step_key s Mini.Enter in
+                     action = A288.Continue
+                     && (match s.form_view with
+                         | Some view ->
+                             trimmed288
+                               (A288.form_view_lines ~width:80 view)
+                             = [ "Survey"; "Name  › Color    Submit";
+                                 "Color"; "› Red"; "Blue - cool";
+                                 "Type your own answer" ]
+                         | None -> false)
+                     && (let s, _ = A288.step_key s Mini.Enter in
+                         (match s.form_view with
+                          | Some view ->
+                              trimmed288
+                                (A288.form_view_lines ~width:80 view)
+                              = [ "Survey"; "Name    Color  › Submit";
+                                  "Name: Al"; "Color: Red"; "› Submit" ]
+                          | None -> false)
+                         && (let _s, action = A288.step_key s Mini.Enter in
+                             match action with
+                             | A288.Form_outcome
+                                 (Form_present.Answered answers) ->
+                                 answers
+                                 = [ ("color", Json.String "red");
+                                     ("name", Json.String "Al") ]
+                             | _ -> false))))))
+     && (let view =
+           Form_present.create_view ~title:""
+             ~fields:
+               [
+                 {
+                   Form_present.key = "ok";
+                   title = Some "OK?";
+                   description = None;
+                   type_ = "boolean";
+                   required = true;
+                   custom = false;
+                   default = None;
+                   options = [];
+                 };
+               ]
+         in
+         trimmed288 (A288.form_view_lines ~width:80 view)
+         = [ "OK?"; "› Yes"; "No" ]));
+  check "D288 leader empty enter and run loop"
+    (let s0 = st288 "s288o" in
+     let s =
+       { s0 with mini = { s0.mini with input = "hello"; cursor = 5 } }
+     in
+     (let s, action = A288.step_key s Mini.Ctrl_x in
+      action = A288.Continue && s.leader
+      && s.mini.notice = "leader: enter to queue"
+      && (let s =
+            { s with mini = { s.mini with input = "hello"; cursor = 5 } }
+          in
+          let s, action = A288.step_key s Mini.Enter in
+          action = A288.Submit "hello" && A288.is_running s
+          && (match s.queue.active with
+              | Some prompt -> prompt.delivery = Some Mini_service.Queue
+              | None -> false)
+          && (let _s, action = A288.submit_text s "queued one" in
+              action = A288.Queued Mini_service.Steer)))
+     && (let s, _ = A288.submit_text (st288 "s288p") "first" in
+         let s, _ =
+           A288.submit_text ~delivery:Mini_service.Queue s "second"
+         in
+         (List.hd s.pending).delivery = Mini_service.Queue
+         && (let s, action = A288.step_key s Mini.Enter in
+             action = A288.Queued Mini_service.Steer
+             && s.mini.notice = "steering queued prompt"
+             && (List.hd s.pending).delivery = Mini_service.Steer))
+     && (let frames = ref 0 in
+         let request =
+           Permission.make_request ~id:"per288d" ~session_id:"s288q"
+             ~action:"edit" ~resources:[ "src/a.ml" ] ()
+         in
+         let transport _request emit ask =
+           let reply, _ = ask request in
+           emit (delta288 (Permission.reply_to_string reply));
+           emit finish288;
+           Ok ()
+         in
+         let s, action =
+           A288.run
+             ~ask:(fun _ -> (Permission.Once, None))
+             ~on_frame:(fun _ -> incr frames)
+             (st288 "s288q") transport "go"
+         in
+         action = A288.Submit "go" && !frames = 6
+         && (match texts288 s.mini.entries with
+             | [ "go"; "once"; summary ] ->
+                 contains summary "Build - Claude - "
+             | _ -> false)
+         && Session.count s.mini.session = 2)
+     && (let s, _action =
+           A288.run (st288 "s288r") (fun _ _ _ -> Error "transport down")
+             "go"
+         in
+         s.last_error = Some "transport down"
+         && (match texts288 s.mini.entries with
+             | [ "go"; "transport down"; summary ] ->
+                 contains summary "Build - Claude - "
+             | _ -> false))
+     && (let s, _action =
+           A288.run (st288 "s288r")
+             (fun _ emit _ ->
+               emit (delta288 "x");
+               Ok ())
+             "go"
+         in
+         s.last_error
+         = Some "The stream ended without a finish event."));
+  check "D288 shell command engine and render"
+    ((let result =
+        A288.run_shell_command ~directory:"/tmp"
+          "printf out; printf err >&2; exit 3"
+      in
+      result.output = "outerr" && result.exit_code = 3)
+     && (let result =
+           A288.run_shell_command ~directory:"/nonexistent-dir-288"
+             "printf hi"
+         in
+         result.exit_code = 0 && contains result.output "hi"
+         && contains result.output "No such file or directory")
+     && (let engine =
+           A288.create_engine
+             (fun _request emit _ask ->
+               emit (delta288 "eng");
+               emit finish288;
+               Ok ())
+             (st288 "s288s")
+         in
+         fst (A288.engine_snapshot engine) = 0
+         && A288.engine_drain_events engine = []
+         && (not (A288.engine_interrupt engine))
+         && A288.engine_submit engine "hello" = A288.Submit "hello"
+         && A288.engine_wait_idle engine ~timeout:5.
+         && (match texts288 (A288.engine_state engine).mini.entries with
+             | [ "hello"; "eng"; summary ] ->
+                 contains summary "Build - Claude - "
+             | _ -> false)
+         && A288.engine_submit engine ~shell:true "printf shellout"
+            = A288.Shell_submit "printf shellout"
+         && A288.engine_wait_idle engine ~timeout:5.
+         && (match texts288 (A288.engine_state engine).mini.entries with
+             | [ "hello"; "eng"; _summary; "$ printf shellout" ] -> true
+             | _ -> false))
+     && (let s0 = st288 "s288t" in
+         let engine =
+           A288.create_engine
+             ~shell:
+               (fun ~register_kill:_ _state _command ->
+                 { A288.output = "  fake out  \n"; exit_code = 0 })
+             (fun _ _ _ -> Ok ())
+             {
+               s0 with
+               mini =
+                 {
+                   s0.mini with
+                   options = { opts288 with shell_output_show = true };
+                 };
+             }
+         in
+         ignore (A288.engine_submit engine ~shell:true "whatever");
+         A288.engine_wait_idle engine ~timeout:5.
+         && texts288 (A288.engine_state engine).mini.entries
+            = [ "$ whatever"; "fake out" ])
+     && (let request =
+           Permission.make_request ~id:"per288e" ~session_id:"s288u"
+             ~action:"edit" ~resources:[ "src/a.ml" ] ()
+         in
+         let engine =
+           A288.create_engine
+             (fun _request emit ask ->
+               let reply, _ = ask request in
+               emit (delta288 (Permission.reply_to_string reply));
+               emit finish288;
+               Ok ())
+             (st288 "s288u")
+         in
+         ignore (A288.engine_submit engine "go");
+         let rec wait_permission attempts =
+           if (A288.engine_state engine).permission <> None || attempts = 0
+           then ()
+           else begin
+             Thread.delay 0.01;
+             wait_permission (attempts - 1)
+           end
+         in
+         wait_permission 200;
+         (A288.engine_state engine).permission <> None
+         && (match A288.engine_step_key engine Mini.Enter with
+             | A288.Permission_reply reply ->
+                 reply.decision = Permission.Once
+             | _ -> false)
+         && A288.engine_wait_idle engine ~timeout:5.
+         && (match texts288 (A288.engine_state engine).mini.entries with
+             | [ "go"; "once"; summary ] ->
+                 contains summary "Build - Claude - "
+             | _ -> false)
+         && (A288.engine_close engine;
+             let reply, message = A288.engine_ask engine request in
+             reply = Permission.Reject
+             && message = Some Permission.permission_rejected_feedback
+             && A288.engine_present_form engine
+                  ~session_id:(Some "s288u") ~title:"T" ~fields:[]
+                  ~timeout_ms:None
+                = Some Form_present.Cancelled))
+     && (let s, _ = A288.submit_text (st288 "s288v") "first" in
+         List.length (A288.render_lines ~width:40 ~height:3 s) = 3
+         && List.length (A288.render_lines ~width:40 ~height:0 s) = 2
+         && List.length (A288.render_lines ~width:0 ~height:5 s) = 5
+         && contains (A288.render ~width:60 ~height:10 s) "first")
+     && (let s =
+           A288.of_mini
+             (Mini.create ~options:opts288 (Session.create "s288w"))
+         in
+         A288.pending_count s = 0 && s.frame = 0 && s.next_id = 1));
   print_endline "test_serve_slice_a ok"
