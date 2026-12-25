@@ -5979,6 +5979,7 @@ let apply_memory_command ctx args =
   match Home_memory.parse_command args with
   | Home_memory.Usage -> Error Home_memory.usage
   | Home_memory.Status ->
+      Tui_app.set_memory_indicator (home_memory_enabled ctx);
       Ok (Home_memory.status_message (home_memory_enabled ctx))
   | (Home_memory.On | Home_memory.Off) as command ->
       let enabled = command = Home_memory.On in
@@ -5986,6 +5987,7 @@ let apply_memory_command ctx args =
        | Error message -> Error message
        | Ok _path ->
            home_memory_override := Some enabled;
+           Tui_app.set_memory_indicator enabled;
            if enabled then
              List.iter
                (fun (cached, directory) ->
@@ -20601,6 +20603,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
        ());
   Debug_log.log "root_tui: building light data";
   let light_data = build_data ~light:true () in
+  Tui_app.set_memory_indicator (home_memory_enabled ctx);
   Debug_log.log "root_tui: entering Tui_wiring.run";
   let code =
     Tui_wiring.run ?model ?provider ?variant ~auto:!auto ~directory
