@@ -391,3 +391,4 @@
   S264 models OPENCODE_CONFIG_CONTENT provider seeded segment coverage.
   S265 debug config OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S266 mcp add OPENCODE_CONFIG_CONTENT merge segment coverage.
+  S267 plugin list OPENCODE_CONFIG file seeded segment coverage.

@@ -1246,6 +1246,9 @@ let setups : (string * setup) list = [
 
   ("ab7-mcp-add-envcfg-theme", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-add-envcfg-old", { env = [("OPENCODE_CONFIG_CONTENT", "{\"mcp\":{\"servers\":{\"old\":{\"type\":\"local\",\"command\":[\"ls\"]}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-plugin-list-envfile-single", { env = [("OPENCODE_CONFIG", "cwd/custom.json")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/custom.json", "{\"plugin\":[\"envpkg\",\"other\"]}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-list-envfile-double", { env = [("OPENCODE_CONFIG", "cwd/custom.json")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/custom.json", "{\"theme\":\"dark\",\"plugin\":[\"envpkg\"]}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5563,5 +5566,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mcp-add-envcfg-old", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "newone"; "--"; "echo"; "hi"]))
+  );
+  ("ab7-plugin-list-envfile-single", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "list"]))
+  );
+  ("ab7-plugin-list-envfile-double", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "list"]))
   );
 ]
