@@ -32706,4 +32706,235 @@ let () =
          | Some home -> Unix.putenv "HOME" home
          | None -> Unix.putenv "HOME" "");
         ok));
+    (* D188 Tool_grep execute/permission/parse/render boundary
+       (self-select, relay down): real ripgrep search over a temp
+       tree, empty-pattern and limit validation order, authorize
+       denial, missing search path, literal vs regex, case
+       sensitivity, include glob and empty-include, limit
+       truncation, no-match, invalid regex and include glob,
+       single-file and sub-directory search paths, max_bytes
+       render cut, plus parse_match/render/preview/note/base64
+       residuals. Residuals pinned as-is for muse ruling: hidden
+       files are always searched (--hidden); match text keeps
+       its trailing newline; header grammar is "Found 1
+       matches"; with ~location the entry_path is
+       location-relative but the content heading resolves it
+       against cwd, doubling the prefix; a max_bytes cut keeps
+       count at the full match count while showing 0. Match
+       order is ripgrep's, so paths are sorted before
+       comparison. *)
+    (let module G = Tool_grep in
+     let root188 = Filename.temp_file "d188" "" in
+     Sys.remove root188;
+     Unix.mkdir root188 0o755;
+     Unix.mkdir (root188 ^ "/sub") 0o755;
+     let write188 p s =
+       let oc = open_out (root188 ^ "/" ^ p) in
+       output_string oc s;
+       close_out oc
+     in
+     write188 "a.ml" "hello world\nsecond HELLO\nhello again\n";
+     write188 "b.txt" "hello txt\n";
+     write188 "sub/c.ml" "nothing here\n";
+     write188 ".hidden.ml" "hello hidden\n";
+     let input188 ?path ?include_ ?literal ?case_sensitive ?limit pattern :
+         G.input =
+       { pattern; path; include_; literal; case_sensitive; limit }
+     in
+     let paths188 (r : G.result) =
+       List.sort String.compare
+         (List.map (fun (m : G.match_) -> m.entry_path) r.matches)
+     in
+     let auth188 _ = true in
+     check "D188 identity and limits"
+       (G.name = "grep" && G.id = "opencode.tool.grep"
+        && G.default_search_limit = 100 && G.max_submatches = 100
+        && G.max_line_chars = 2_000 && G.max_output_bytes = 50 * 1024);
+     check "D188 permission_requests shape"
+       (match
+          G.permission_requests ~cwd:root188
+            (input188 ~path:"sub" ~include_:"*.ml" ~literal:true
+               ~case_sensitive:false ~limit:5 "hello")
+        with
+        | [ req ] ->
+            req.Tool_glob.action = "grep" && req.resources = [ "hello" ]
+            && req.save = Some [ "*" ]
+            && List.map fst req.metadata
+               = [ "root"; "path"; "include"; "literal"; "caseSensitive";
+                   "limit" ]
+        | _ -> false);
+     check "D188 execute validation order"
+       (G.execute ~cwd:root188 ~authorize:auth188 (input188 "")
+        = Error "Pattern must not be empty"
+        && G.execute ~cwd:root188 ~authorize:auth188
+             (input188 ~limit:0 "hello")
+           = Error "Limit must be a positive integer"
+        && G.execute ~cwd:root188 ~authorize:auth188
+             (input188 ~limit:(-1) "")
+           = Error "Pattern must not be empty");
+     check "D188 execute authorize denial and missing path"
+       (G.execute ~cwd:root188 ~authorize:(fun _ -> false) (input188 "hello")
+        = Error "Permission denied: grep hello"
+        && G.execute ~cwd:root188 ~authorize:auth188
+             (input188 ~path:"nope188-zz" "hello")
+           = Error "Search path does not exist: nope188-zz");
+     check "D188 execute basic includes hidden"
+       (match G.execute ~cwd:root188 ~authorize:auth188 (input188 "hello") with
+        | Ok r ->
+            r.count = 4 && not r.truncated
+            && paths188 r = [ ".hidden.ml"; "a.ml"; "a.ml"; "b.txt" ]
+            && List.sort compare
+                 (List.map
+                    (fun (m : G.match_) -> m.line)
+                    (List.filter
+                       (fun (m : G.match_) -> m.entry_path = "a.ml")
+                       r.matches))
+               = [ 1; 3 ]
+            && List.for_all
+                 (fun (m : G.match_) ->
+                   m.entry_type = "file"
+                   && match m.submatches with
+                      | [ s ] -> s.text = "hello" && s.start = 0 && s.end_ = 5
+                      | _ -> false)
+                 r.matches
+        | Error _ -> false);
+     check "D188 execute literal vs regex and case"
+       (match
+          ( G.execute ~cwd:root188 ~authorize:auth188
+              (input188 ~literal:true "h.llo"),
+            G.execute ~cwd:root188 ~authorize:auth188 (input188 "h.llo"),
+            G.execute ~cwd:root188 ~authorize:auth188
+              (input188 ~case_sensitive:false "HELLO") )
+        with
+        | Ok lit, Ok rex, Ok ci ->
+            lit.count = 0 && lit.content = "No matches found"
+            && rex.count = 4 && ci.count = 5
+        | _ -> false);
+     check "D188 execute include glob and empty include"
+       (match
+          ( G.execute ~cwd:root188 ~authorize:auth188
+              (input188 ~include_:"*.txt" "hello"),
+            G.execute ~cwd:root188 ~authorize:auth188
+              (input188 ~include_:"" "hello") )
+        with
+        | Ok inc, Ok empty ->
+            inc.count = 1 && paths188 inc = [ "b.txt" ] && empty.count = 4
+        | _ -> false);
+     check "D188 execute limit truncates with notice"
+       (match
+          G.execute ~cwd:root188 ~authorize:auth188
+            (input188 ~limit:1 "hello")
+        with
+        | Ok r ->
+            r.count = 1 && r.truncated
+            && G.contains_sub r.content
+                 "(Results are truncated: showing first 1 results."
+        | Error _ -> false);
+     check "D188 execute no match"
+       (match
+          G.execute ~cwd:root188 ~authorize:auth188 (input188 "zzz188qq")
+        with
+        | Ok r ->
+            r.matches = [] && r.count = 0 && not r.truncated
+            && r.content = "No matches found"
+        | Error _ -> false);
+     check "D188 execute invalid regex and include glob"
+       (match
+          ( G.execute ~cwd:root188 ~authorize:auth188 (input188 "["),
+            G.execute ~cwd:root188 ~authorize:auth188
+              (input188 ~include_:"[" "hello") )
+        with
+        | Error e1, Error e2 ->
+            String.length e1 > 23
+            && String.sub e1 0 23 = "Invalid regex pattern: "
+            && e2 = "Invalid glob in include '[': unclosed character class; missing ']'"
+        | _ -> false);
+     check "D188 execute file and subdir search paths"
+       (match
+          ( G.execute ~cwd:root188 ~authorize:auth188
+              (input188 ~path:"a.ml" "hello"),
+            G.execute ~cwd:root188 ~authorize:auth188
+              (input188 ~path:"sub" "nothing") )
+        with
+        | Ok file, Ok sub ->
+            file.count = 2 && paths188 file = [ "a.ml"; "a.ml" ]
+            && sub.count = 1 && paths188 sub = [ "sub/c.ml" ]
+            && (match sub.matches with
+                | [ m ] -> m.text = "nothing here\n" && m.line = 1
+                | _ -> false)
+        | _ -> false);
+     check "D188 execute location heading residual"
+       (match
+          G.execute ~location:(Filename.dirname root188) ~cwd:root188
+            ~authorize:auth188 (input188 ~path:"sub" "nothing")
+        with
+        | Ok r ->
+            paths188 r = [ Filename.basename root188 ^ "/sub/c.ml" ]
+            && G.contains_sub r.content
+                 (root188 ^ "/" ^ Filename.basename root188 ^ "/sub/c.ml:")
+        | Error _ -> false);
+     check "D188 execute max_bytes cut keeps count"
+       (match
+          G.execute ~max_bytes:60 ~cwd:root188 ~authorize:auth188
+            (input188 "hello")
+        with
+        | Ok r ->
+            r.count = 4 && r.truncated
+            && r.content
+               = "Found 4 matches\n\n(Results are truncated: showing first 0 results. Consider using a more specific path or pattern.)"
+        | Error _ -> false);
+     check "D188 parse_match and is_match_line"
+       (let line =
+          {|{"type":"match","data":{"path":{"text":"./a.ml"},"lines":{"text":"hello world\n"},"line_number":3,"absolute_offset":42,"submatches":[{"match":{"text":"hello"},"start":0,"end":5}]}}|}
+        in
+        G.is_match_line line
+        && not (G.is_match_line {|{"type":"begin"}|})
+        && not (G.is_match_line "junk")
+        && (match G.parse_match ~cwd:root188 ~search_cwd:root188 line with
+            | Some m ->
+                m.entry_path = "a.ml" && m.line = 3 && m.offset = 42
+                && m.text = "hello world\n"
+            | None -> false)
+        && G.parse_match ~cwd:root188 ~search_cwd:root188
+             {|{"type":"match"}|}
+           = None
+        && G.parse_match ~cwd:root188 ~search_cwd:root188 "junk" = None);
+     check "D188 parse_match base64 bytes"
+       (match
+          G.parse_match ~cwd:root188 ~search_cwd:root188
+            {|{"type":"match","data":{"path":{"bytes":"YS5tbA=="},"lines":{"bytes":"aGVsbG8K"},"line_number":1,"absolute_offset":0,"submatches":[]}}|}
+        with
+        | Some m -> m.entry_path = "a.ml" && m.text = "hello\n" && m.submatches = []
+        | None -> false);
+     check "D188 render note preview residuals"
+       (let m1 : G.match_ =
+          {
+            entry_path = "a.ml";
+            entry_type = "file";
+            line = 1;
+            offset = 0;
+            text = "hello";
+            submatches = [ { text = "hello"; start = 0; end_ = 5 } ];
+          }
+        in
+        fst (G.render [] false) = "No matches found"
+        && fst (G.render [ m1 ] false) = "Found 1 matches\na.ml:\n  Line 1: hello"
+        && snd (G.render ~max_bytes:10 [ m1 ] false)
+        && G.notice 3
+           = "(Results are truncated: showing first 3 results. Consider using a more specific path or pattern.)"
+        && G.note
+             {
+               m1 with
+               text = String.make 2001 'z';
+               submatches =
+                 List.init 100 (fun i -> { G.text = "x"; start = i; end_ = i + 1 });
+             }
+           = " (100+ matches, showing the first)"
+        && String.length (G.preview (String.make 3000 'x') 1500) = 2006
+        && G.preview "abc" 0 = "abc"
+        && G.utf16_length "\xf0\x9f\x98\x80" = 2
+        && G.base64_decode "aGVs!bG8=" = "hello"
+        && G.contains_sub "abc" "" && not (G.contains_sub "abc" "d")
+        && G.parse_json "{} x" = None
+        && G.as_int (G.Number 3.9) = Some 3));
   print_endline "test_serve_slice_a ok"
