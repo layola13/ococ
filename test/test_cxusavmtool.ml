@@ -1644,6 +1644,125 @@ let () =
   expect_error "rn invalid new_name" "not a valid identifier"
     (run cfg
        {|{"action":"rename_symbol","symbol":"bazQux","new_name":"9bad-name"}|});
+  (* move_file_with_imports: semantics follow the action
+     name + existing savm conventions (no reference text in
+     repo); relative specifiers that resolve to the moved
+     file rewrite, its own relative specifiers recompute,
+     bare specifiers and skipped dirs stay untouched *)
+  oi_put "src/mv/util.ts"
+    "import { helper } from \"./helper\";\n\
+     import pkg from \"some-pkg\";\n\
+     export const u = helper + pkg;\n";
+  oi_put "src/mv/helper.ts" "export const helper = 1;\n";
+  oi_put "src/mv/main.ts"
+    "import { u } from \"./util\";\n\
+     import { u as u2 } from \"./util.js\";\n\
+     import \"./util\";\n\
+     export { u } from \"./util\";\n\
+     const r = require(\"./util\");\n\
+     const d = import(\"./util\");\n\
+     import react from \"react\";\n\
+     const s = \"./util in a string stays\";\n\
+     // import { x } from \"./util\" in a comment stays\n";
+  oi_put "src/other.ts" "import { u } from \"./mv/util\";\n";
+  oi_put "node_modules/dep/index.ts"
+    "import { u } from \"../../src/mv/util\";\n";
+  (* dry_run previews via path/destination aliases, moves
+     nothing *)
+  let mw1 = expect_ok "mw dry run" (run cfg
+    {|{"action":"move_file_with_imports","path":"src/mv/util.ts","destination":"src/deep/util.ts","dry_run":true}|}) in
+  check "mw dry run output"
+    (ai_contains (output_of mw1)
+       "[move_file_with_imports] DRY-RUN (preview only, no files \
+        modified): would move src/mv/util.ts -> src/deep/util.ts; \
+        updated 3 file(s) with 8 edit(s) total.");
+  check "mw dry run counts"
+    (Json.find "updated_count" mw1 = Some (Json.Number "3")
+     && Json.find "total_edits" mw1 = Some (Json.Number "8")
+     && Json.find "dry_run" mw1 = Some (Json.Bool true));
+  check "mw dry run no move"
+    (Sys.file_exists (Filename.concat workspace "src/mv/util.ts")
+     && not (Sys.file_exists
+               (Filename.concat workspace "src/deep/util.ts"))
+     && ai_contains (ai_read "src/mv/main.ts") "\"./util\"");
+  (* applied: references rewrite in every specifier context,
+     extensionless stays extensionless, .js stays .js, the
+     moved file's own relative import recomputes, bare
+     package names / strings / comments / node_modules
+     stay untouched *)
+  let mw2 = expect_ok "mw applied" (run cfg
+    {|{"action":"move_file_with_imports","from":"src/mv/util.ts","to":"src/deep/util.ts"}|}) in
+  check "mw applied output"
+    (ai_contains (output_of mw2)
+       "[move_file_with_imports] APPLIED: moved src/mv/util.ts -> \
+        src/deep/util.ts; updated 3 file(s) with 8 edit(s) total.");
+  check "mw updated_files"
+    (Json.find "updated_files" mw2
+     = Some
+         (Json.Array
+            [
+              Json.String "src/deep/util.ts";
+              Json.String "src/mv/main.ts";
+              Json.String "src/other.ts";
+            ]));
+  check "mw source gone"
+    (not (Sys.file_exists (Filename.concat workspace "src/mv/util.ts")));
+  check "mw own imports recomputed"
+    (ai_read "src/deep/util.ts"
+     = "import { helper } from \"../mv/helper\";\n\
+        import pkg from \"some-pkg\";\n\
+        export const u = helper + pkg;\n");
+  check "mw referencer rewritten"
+    (ai_read "src/mv/main.ts"
+     = "import { u } from \"../deep/util\";\n\
+        import { u as u2 } from \"../deep/util.js\";\n\
+        import \"../deep/util\";\n\
+        export { u } from \"../deep/util\";\n\
+        const r = require(\"../deep/util\");\n\
+        const d = import(\"../deep/util\");\n\
+        import react from \"react\";\n\
+        const s = \"./util in a string stays\";\n\
+        // import { x } from \"./util\" in a comment stays\n");
+  check "mw other referencer rewritten"
+    (ai_read "src/other.ts" = "import { u } from \"./deep/util\";\n");
+  check "mw node_modules untouched"
+    (ai_read "node_modules/dep/index.ts"
+     = "import { u } from \"../../src/mv/util\";\n");
+  (* /index and directory-index forms keep their form *)
+  oi_put "src/pkg/index.ts" "export const p = 1;\n";
+  oi_put "src/use-index.ts"
+    "import { p } from \"./pkg\";\n\
+     import { p as p2 } from \"./pkg/index\";\n\
+     import { p as p3 } from \"./pkg/index.js\";\n";
+  ignore (expect_ok "mw index move" (run cfg
+    {|{"action":"move_file_with_imports","source":"src/pkg/index.ts","dest":"src/lib/index.ts"}|}));
+  check "mw index forms kept"
+    (ai_read "src/use-index.ts"
+     = "import { p } from \"./lib\";\n\
+        import { p as p2 } from \"./lib/index\";\n\
+        import { p as p3 } from \"./lib/index.js\";\n");
+  (* explicit errors: destination exists, source missing,
+     directory source, missing destination; nothing moves *)
+  expect_error "mw dest exists" "destination already exists"
+    (run cfg
+       {|{"action":"move_file_with_imports","from":"src/mv/helper.ts","to":"src/other.ts"}|});
+  check "mw dest exists no move"
+    (Sys.file_exists (Filename.concat workspace "src/mv/helper.ts"));
+  expect_error "mw source missing" "source does not exist"
+    (run cfg
+       {|{"action":"move_file_with_imports","from":"src/nope.ts","to":"src/deep/nope.ts"}|});
+  expect_error "mw directory" "source is a directory"
+    (run cfg
+       {|{"action":"move_file_with_imports","from":"src/mv","to":"src/mv2"}|});
+  expect_error "mw missing to" "missing to"
+    (run cfg
+       {|{"action":"move_file_with_imports","from":"src/mv/helper.ts"}|});
+  (* same path is a no-op success, like copy_move *)
+  let mw3 = expect_ok "mw same path" (run cfg
+    {|{"action":"moveFileWithImports","from":"src/mv/helper.ts","to":"src/mv/helper.ts"}|}) in
+  check "mw same path output"
+    (ai_contains (output_of mw3) "is already"
+     && Json.find "updated_count" mw3 = Some (Json.Number "0"));
   print_endline "harness ok"
 |harness}
 
