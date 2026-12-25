@@ -18620,4 +18620,252 @@ let () =
     && PP.oauth_token_key (pp151 "openai-compatible-responses") = "apiKey"
     && PP.oauth_token_key (pp151 "nope") = "apiKey"
     && PP.oauth_token_key "" = "apiKey");
+  (* D152: Server9 follow queue/backoff/reindex/catch-up, race
+     guard, stats SQL, static assets, content types, CSP, theme
+     preload script, etag/if-none-match, brotli boundary (zero
+     refs in slice_a before this face). Pure, no IO; wait_idle
+     only called when already idle. *)
+  let module S9 = Server9 in
+  let ev152 seq =
+    { S9.ev_type = "t" ^ string_of_int seq; ev_data = Json.Null; ev_seq = seq }
+  in
+  check "D152 retry const and follow defaults"
+    (S9.retry_after_ms = 30_000
+    && (let f = S9.make_follow () in
+        S9.follow_seq f = None && S9.unchecked_ids f = []
+        && S9.follow_pending_length f = 0 && S9.follow_peek f = None
+        && S9.follow_dequeue f = None
+        && not (S9.retry_due f ~now_ms:1_000_000)
+        && S9.catch_up_needed f ~latest:0));
+  check "D152 enqueue start flags order drain restart"
+    (let f = S9.make_follow () in
+     let e1 = ev152 1 and e2 = ev152 2 and e3 = ev152 3 in
+     S9.follow_enqueue f e1 && not (S9.follow_enqueue f e2)
+     && S9.follow_pending_length f = 2 && S9.follow_peek f = Some e1
+     && S9.follow_dequeue f = Some e1 && S9.follow_peek f = Some e2
+     && S9.follow_dequeue f = Some e2 && S9.follow_dequeue f = None
+     && S9.follow_enqueue f e3 && S9.follow_dequeue f = Some e3
+     && S9.follow_dequeue f = None && S9.follow_pending_length f = 0);
+  check "D152 drop head physical identity and clear"
+    (let f = S9.make_follow () in
+     let e1 = ev152 1 and e2 = ev152 2 in
+     ignore (S9.follow_enqueue f e1);
+     ignore (S9.follow_enqueue f e2);
+     S9.follow_drop_head f (ev152 1);
+     S9.follow_pending_length f = 2
+     && (S9.follow_drop_head f e2;
+         S9.follow_pending_length f = 2)
+     && (S9.follow_drop_head f e1;
+         S9.follow_peek f = Some e2)
+     && (S9.follow_clear f;
+         S9.follow_pending_length f = 0 && S9.follow_peek f = None));
+  check "D152 wait idle returns when idle"
+    (let f = S9.make_follow () in
+     S9.follow_wait_idle f;
+     let e1 = ev152 1 in
+     ignore (S9.follow_enqueue f e1);
+     ignore (S9.follow_dequeue f);
+     ignore (S9.follow_dequeue f);
+     S9.follow_wait_idle f;
+     true);
+  check "D152 reindex add dedup order remove"
+    (let f = S9.make_follow () in
+     S9.reindex_result f ~message_ids:[ "a"; "b"; "c" ] ~unchecked:[ "a"; "c" ];
+     S9.unchecked_ids f = [ "c"; "a" ]
+     && (S9.reindex_result f ~message_ids:[ "a"; "c" ]
+           ~unchecked:[ "a"; "c" ];
+         S9.unchecked_ids f = [ "c"; "a" ])
+     && (S9.reindex_result f ~message_ids:[ "a" ] ~unchecked:[];
+         S9.unchecked_ids f = [ "c" ])
+     && (S9.reindex_result f ~message_ids:[ "x" ] ~unchecked:[ "y" ];
+         S9.unchecked_ids f = [ "c" ]));
+  check "D152 back off and retry due"
+    (let f = S9.make_follow () in
+     S9.reindex_result f ~message_ids:[ "a" ] ~unchecked:[ "a" ];
+     S9.retry_due f ~now_ms:0
+     && (S9.back_off f ~environment_ready:true ~unchecked_count:1 ~now_ms:1000;
+         not (S9.retry_due f ~now_ms:30_999)
+         && S9.retry_due f ~now_ms:31_000)
+     && (S9.back_off f ~environment_ready:false ~unchecked_count:1 ~now_ms:0;
+         S9.retry_due f ~now_ms:31_000
+         && not (S9.retry_due f ~now_ms:30_999))
+     && (S9.back_off f ~environment_ready:true ~unchecked_count:0 ~now_ms:0;
+         not (S9.retry_due f ~now_ms:30_999))
+     && (S9.reindex_result f ~message_ids:[ "a" ] ~unchecked:[];
+         not (S9.retry_due f ~now_ms:1_000_000)));
+  check "D152 catch up and seq set overwrite"
+    (let f = S9.make_follow () in
+     S9.catch_up_needed f ~latest:10
+     && (S9.set_follow_seq f 5;
+         S9.follow_seq f = Some 5 && S9.catch_up_needed f ~latest:6
+         && not (S9.catch_up_needed f ~latest:5)
+         && not (S9.catch_up_needed f ~latest:4))
+     && (S9.reindex_result f ~message_ids:[ "a" ] ~unchecked:[ "a" ];
+         S9.catch_up_needed f ~latest:5
+         && S9.catch_up_needed f ~latest:4)
+     && (S9.set_follow_seq f 9;
+         S9.follow_seq f = Some 9));
+  check "D152 race guard promote demote generations"
+    (let g = S9.make_guard () in
+     S9.guard_generation g = 0 && not (S9.guard_leading g)
+     && not (S9.may_run g 0)
+     && S9.promote g = 1 && S9.guard_leading g && S9.may_run g 1
+     && not (S9.may_run g 0) && not (S9.may_run g 2)
+     && (S9.demote g;
+         S9.guard_generation g = 2 && not (S9.guard_leading g)
+         && not (S9.may_run g 1) && not (S9.may_run g 2))
+     && S9.promote g = 3 && S9.may_run g 3 && not (S9.may_run g 1));
+  check "D152 stats main sql exact"
+    (S9.stats_main_sql ~from_ms:100L ~to_ms:200L
+     = "SELECT COUNT(DISTINCT s.id), SUM(CASE WHEN m.type='user' THEN 1 \
+        ELSE 0 END), SUM(CASE WHEN m.type='assistant' THEN 1 ELSE 0 END) \
+        FROM session_v2 s LEFT JOIN message_v2 m ON m.session_id=s.id WHERE \
+        s.time_created >= 100 AND s.time_created < 200"
+    && S9.stats_main_sql ~from_ms:0L ~to_ms:(-1L)
+       = "SELECT COUNT(DISTINCT s.id), SUM(CASE WHEN m.type='user' THEN 1 \
+          ELSE 0 END), SUM(CASE WHEN m.type='assistant' THEN 1 ELSE 0 END) \
+          FROM session_v2 s LEFT JOIN message_v2 m ON m.session_id=s.id \
+          WHERE s.time_created >= 0 AND s.time_created < -1");
+  check "D152 static prefixes and files exact"
+    (S9.static_asset_prefixes
+     = [ "_assets/"; "assets/"; "fonts/"; "i18n/"; "icons/"; "math/";
+         "snippets/"; "sounds/"; "spell/" ]
+    && S9.static_asset_files
+       = [ "LICENSE"; "THIRD_PARTY_NOTICES.md"; "app.js"; "app_bg.wasm";
+           "boot.js"; "highlights.wasm"; "manifest.webmanifest";
+           "mermaid.wasm"; "spell.wasm"; "sw.js"; "themes.json"; "warm.js";
+           "favicon.ico" ]);
+  check "D152 is static asset path matrix"
+    (List.for_all S9.is_static_asset_path S9.static_asset_files
+    && List.for_all
+         (fun p -> S9.is_static_asset_path (p ^ "x/y.js"))
+         S9.static_asset_prefixes
+    && S9.is_static_asset_path "assets/"
+    && not (S9.is_static_asset_path "index.html")
+    && not (S9.is_static_asset_path "assets")
+    && not (S9.is_static_asset_path "Assets/app.js")
+    && not (S9.is_static_asset_path "xassets/app.js")
+    && not (S9.is_static_asset_path "app.js.map")
+    && not (S9.is_static_asset_path ""));
+  check "D152 is web asset slash handling"
+    (S9.is_web_asset "/app.js" && S9.is_web_asset "app.js"
+    && S9.is_web_asset "/assets/app.js" && S9.is_web_asset "fonts/a.woff2"
+    && not (S9.is_web_asset "//app.js")
+    && not (S9.is_web_asset "/index.html")
+    && not (S9.is_web_asset "/")
+    && not (S9.is_web_asset ""));
+  check "D152 asset content type matrix"
+    (S9.asset_content_type "a.html" = "text/html"
+    && S9.asset_content_type "a.js" = "text/javascript"
+    && S9.asset_content_type "a.mjs" = "text/javascript"
+    && S9.asset_content_type "a.css" = "text/css"
+    && S9.asset_content_type "a.json" = "application/json"
+    && S9.asset_content_type "a.map" = "application/json"
+    && S9.asset_content_type "a.webmanifest"
+       = "application/manifest+json"
+    && S9.asset_content_type "a.wasm" = "application/wasm"
+    && S9.asset_content_type "a.svg" = "image/svg+xml"
+    && S9.asset_content_type "a.png" = "image/png"
+    && S9.asset_content_type "a.jpg" = "image/jpeg"
+    && S9.asset_content_type "a.jpeg" = "image/jpeg"
+    && S9.asset_content_type "a.gif" = "image/gif"
+    && S9.asset_content_type "a.webp" = "image/webp"
+    && S9.asset_content_type "a.ico" = "image/vnd.microsoft.icon"
+    && S9.asset_content_type "a.woff2" = "font/woff2"
+    && S9.asset_content_type "a.woff" = "font/woff"
+    && S9.asset_content_type "a.ttf" = "font/ttf"
+    && S9.asset_content_type "a.md" = "text/markdown"
+    && S9.asset_content_type "a.txt" = "text/plain"
+    && S9.asset_content_type "a.mp3" = "audio/mpeg"
+    && S9.asset_content_type "a.wav" = "audio/wav"
+    && S9.asset_content_type "a.mp4" = "video/mp4"
+    && S9.asset_content_type "a.webm" = "video/webm"
+    && S9.asset_content_type "a.opus" = "audio/opus"
+    && S9.asset_content_type "a.ogg" = "audio/ogg"
+    && S9.asset_content_type "a.flac" = "audio/flac"
+    && S9.asset_content_type "a.pdf" = "application/pdf"
+    && S9.asset_content_type "a.avif" = "image/avif"
+    && S9.asset_content_type "a.bmp" = "image/bmp"
+    && S9.asset_content_type "a.csv" = "text/csv"
+    && S9.asset_content_type "a.xml" = "application/xml"
+    && S9.asset_content_type "a.otf" = "font/otf"
+    && S9.asset_content_type "a.eot"
+       = "application/vnd.ms-fontobject");
+  check "D152 asset content type precedence case fallback"
+    (S9.asset_content_type "A.SVG.BODY" = "image/svg+xml; charset=utf-8"
+    && S9.asset_content_type "a.dic" = "text/plain; charset=utf-8"
+    && S9.asset_content_type "a.aff" = "text/plain; charset=utf-8"
+    && S9.asset_content_type "APP.JS" = "text/javascript"
+    && S9.asset_content_type "a.unknown" = "application/octet-stream"
+    && S9.asset_content_type "noext" = "application/octet-stream"
+    && S9.asset_content_type "a.js?v=1" = "application/octet-stream"
+    && S9.asset_content_type "" = "application/octet-stream");
+  check "D152 web csp exact with and without hash"
+    (S9.web_csp ()
+     = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src \
+        'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src \
+        'self' data:; media-src 'self' data: blob:; connect-src * data: \
+        blob:; worker-src 'self' blob:; frame-src 'self' blob:; object-src \
+        'self' blob:"
+    && S9.web_csp ~hash:"abc123" ()
+       = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' \
+          'sha256-abc123'; style-src 'self' 'unsafe-inline'; img-src 'self' \
+          data: https: blob:; font-src 'self' data:; media-src 'self' data: \
+          blob:; connect-src * data: blob:; worker-src 'self' blob:; \
+          frame-src 'self' blob:; object-src 'self' blob:");
+  check "D152 theme preload script matrix"
+    (S9.theme_preload_script
+       "<script id=\"oc-theme-preload-script\">var x=1;</script>"
+     = Some "var x=1;"
+    && S9.theme_preload_script
+         "<script src=\"a.js\" id=\"oc-theme-preload-script\">x</script>"
+       = None
+    && S9.theme_preload_script
+         "<script id=\"oc-theme-preload-script\" src=\"a.js\">y</script>"
+       = Some "y"
+    && S9.theme_preload_script
+         "<SCRIPT ID=\"OC-THEME-PRELOAD-SCRIPT\">Body</SCRIPT>"
+       = Some "Body"
+    && S9.theme_preload_script "<script>var x=1;</script>" = None
+    && S9.theme_preload_script
+         "<script id=\"oc-theme-preload-script\">var x=1;"
+       = None
+    && S9.theme_preload_script "" = None);
+  check "D152 web etag vectors"
+    (S9.web_etag ~digest_hex:(String.make 64 '0') ~brotli:false
+     = "\"AAAAAAAAAAAAAAAA\""
+    && S9.web_etag ~digest_hex:(String.make 64 '0') ~brotli:true
+       = "\"AAAAAAAAAAAAAAAA-br\""
+    && S9.web_etag ~digest_hex:(String.make 64 'f') ~brotli:false
+       = "\"________________\""
+    && S9.web_etag ~digest_hex:"000000" ~brotli:false = "\"AAAA\""
+    && S9.web_etag ~digest_hex:"" ~brotli:false = "\"\"");
+  check "D152 if none match matrix"
+    (let etag = "\"abc123\"" in
+     not (S9.if_none_match_matches None etag)
+     && S9.if_none_match_matches (Some "*") etag
+     && S9.if_none_match_matches (Some " * ") etag
+     && S9.if_none_match_matches (Some "\"abc123\"") etag
+     && S9.if_none_match_matches (Some "W/\"abc123\"") etag
+     && S9.if_none_match_matches (Some "\"other\", \"abc123\"") etag
+     && S9.if_none_match_matches (Some "\"abc123\"") "W/\"abc123\""
+     && not (S9.if_none_match_matches (Some "\"other\"") etag)
+     && not (S9.if_none_match_matches (Some "abc123") etag)
+     && not (S9.if_none_match_matches (Some "\"abc123") etag)
+     && not (S9.if_none_match_matches (Some "") etag));
+  check "D152 accepts brotli matrix"
+    (not (S9.accepts_brotli None)
+    && S9.accepts_brotli (Some "br")
+    && S9.accepts_brotli (Some "gzip, deflate, br")
+    && S9.accepts_brotli (Some "BR")
+    && S9.accepts_brotli (Some "br;q=0.5")
+    && S9.accepts_brotli (Some "br; q=0.10")
+    && S9.accepts_brotli (Some "br;q=00")
+    && not (S9.accepts_brotli (Some "gzip"))
+    && not (S9.accepts_brotli (Some "br;q=0"))
+    && not (S9.accepts_brotli (Some "br;q=0.0"))
+    && not (S9.accepts_brotli (Some "br;q=0.000"))
+    && not (S9.accepts_brotli (Some "gzip, br;q=0"))
+    && not (S9.accepts_brotli (Some "xbr"))
+    && not (S9.accepts_brotli (Some "")));
   print_endline "test_serve_slice_a ok"
