@@ -43410,4 +43410,310 @@ let () =
         && I.strip_trailing_slashes "///" = ""
         && I.metadata_string (meta [ ("k", Json.Number "1") ]) "k" = None));;
 
+
+    (* D222 Image_resize deep boundary (self-select, relay down):
+       configure/limits_of_config_json partial, duplicate, mistyped
+       and negative fields, error_message zero/negative dimension
+       shapes, base64_length/encode/decode padding, non-canonical
+       trailing bits and rejected spellings, dimensions header
+       parsing for PNG/JPEG/GIF/WebP/BMP truncation and unchecked
+       fields, has_transparency sampling threshold, size_ladder
+       rounding/collapse, omitted_note counts, normalize ordering
+       without an ffmpeg engine.
+       Residuals pinned as-is for muse ruling: PNG dimensions are
+       read without checking the IHDR chunk type and zero or huge
+       dimensions pass through; JPEG fill bytes (FF FF) and a
+       zero-length APP segment abort the SOF scan; BMP width/height
+       are unsigned so a top-down negative height reads as ~4G
+       instead of abs; base64_decode accepts non-canonical
+       trailing bits (AB== and AA== both decode to one NUL);
+       base64_length of a negative count goes negative;
+       has_transparency needs strictly more than 5% sampled
+       pixels under alpha 250 and misses unsampled transparency;
+       size_ladder collapses to [(1,1)] under zero/negative
+       limits and invents width 1 for a zero-width image;
+       normalize reports Resizer_unavailable for undecodable
+       garbage when ffmpeg is missing, before any decode check;
+       omitted_note pluralizes zero and negative counts. *)
+    (let module R = Image_resize in
+     let module M = Message in
+     let limits_eq (l : R.limits) auto w h b =
+       l.R.auto_resize = auto && l.R.max_width = w && l.R.max_height = h
+       && l.R.max_base64_bytes = b
+     in
+     let cfg image =
+       R.limits_of_config_json
+         (M.Object [ ("media", M.Object [ ("image", image) ]) ])
+     in
+     check "D222 default and configure boundaries"
+       (limits_eq R.default_limits true 2000 2000 5242880
+        && limits_eq
+             (R.configure R.default_limits ~auto_resize:false ~max_width:0
+                ~max_height:(-5) ~max_base64_bytes:0 ())
+             false 0 (-5) 0
+        && limits_eq
+             (R.configure R.default_limits ~max_width:7 ())
+             true 7 2000 5242880);
+     check "D222 config json non-object shapes"
+       (limits_eq (R.limits_of_config_json (M.Array [])) true 2000 2000 5242880
+        && limits_eq
+             (R.limits_of_config_json (M.Object [ ("media", M.Int 1) ]))
+             true 2000 2000 5242880
+        && limits_eq (cfg (M.String "x")) true 2000 2000 5242880
+        && limits_eq (cfg (M.Object [])) true 2000 2000 5242880);
+     check "D222 config json mistyped fields ignored"
+       (limits_eq
+          (cfg
+             (M.Object
+                [
+                  ("max_width", M.Float 9.0);
+                  ("max_height", M.String "9");
+                  ("auto_resize", M.Int 0);
+                  ("max_base64_bytes", M.Bool true);
+                ]))
+          true 2000 2000 5242880);
+     check "D222 config json duplicate first wins negative kept"
+       (limits_eq
+          (cfg
+             (M.Object
+                [
+                  ("max_width", M.Int 11);
+                  ("max_width", M.Int 22);
+                  ("max_height", M.Int (-3));
+                  ("auto_resize", M.Bool false);
+                ]))
+          false 11 (-3) 5242880
+        && limits_eq
+             (R.limits_of_config_json
+                (M.Object
+                   [
+                     ( "media",
+                       M.Object
+                         [
+                           ( "image",
+                             M.Object [ ("max_width", M.Int 11) ] );
+                         ] );
+                     ( "media",
+                       M.Object
+                         [
+                           ( "image",
+                             M.Object [ ("max_width", M.Int 22) ] );
+                         ] );
+                   ]))
+             true 11 2000 5242880);
+     check "D222 error message dimension shapes"
+       (let se w h =
+          R.error_message
+            (R.Size_error
+               {
+                 R.resource = "r.png";
+                 width = w;
+                 height = h;
+                 bytes = 99;
+                 max_width = 10;
+                 max_height = 20;
+                 max_bytes = 50;
+               })
+        in
+        se 0 5
+        = "Image r.png has base64 size 99, exceeding configured limit 50 bytes"
+        && se (-1) 5 = se 0 5 && se 5 0 = se 0 5
+        && se 5 6
+           = "Image r.png is 5x6 with base64 size 99, exceeding configured \
+              limits 10x20/50 bytes"
+        && R.error_message (R.Decode_error "")
+           = "Image could not be decoded: "
+        && R.error_message R.Resizer_unavailable
+           = "Image resizer unavailable");
+     check "D222 base64 length boundaries"
+       (List.map R.base64_length [ 0; 1; 2; 3; 4; 5; 6; -1; -4; -5; -6 ]
+        = [ 0; 4; 4; 4; 8; 8; 8; 0; 0; -4; -4 ]);
+     check "D222 base64 encode shapes and roundtrip"
+       (R.base64_encode "" = "" && R.base64_encode "\x00" = "AA=="
+        && R.base64_encode "\xff\xff" = "//8="
+        && R.base64_encode "\xff\xff\xff" = "////"
+        && (let all = String.init 256 Char.chr in
+            R.base64_decode (R.base64_encode all) = Some all));
+     check "D222 base64 decode padding and non-canonical bits"
+       (R.base64_decode "" = Some ""
+        && R.base64_decode "AB==" = Some "\x00"
+        && R.base64_decode "AA==" = Some "\x00"
+        && R.base64_decode "AAB=" = Some "\x00\x00"
+        && R.base64_decode "abcd" = Some "i\xb7\x1d"
+        && R.base64_decode "////" = Some "\xff\xff\xff");
+     check "D222 base64 decode rejected spellings"
+       (List.for_all
+          (fun s -> R.base64_decode s = None)
+          [ "===="; "A==="; "AB=C"; "AB CD"; "AB\nCD"; "AB-_"; "ABC"; "ABCDE" ]);
+     check "D222 png dimensions unchecked ihdr and range"
+       (let png w h =
+          let b = Bytes.make 24 '\x00' in
+          Bytes.blit_string "\x89PNG\r\n\x1a\n" 0 b 0 8;
+          let put32 i v =
+            for k = 0 to 3 do
+              Bytes.set b (i + k) (Char.chr ((v lsr (24 - (8 * k))) land 0xff))
+            done
+          in
+          put32 16 w;
+          put32 20 h;
+          Bytes.to_string b
+        in
+        R.dimensions (png 3 4) = Some (3, 4)
+        && R.dimensions (png 0 0) = Some (0, 0)
+        && R.dimensions (png 0xffffffff 0x80000000)
+           = Some (4294967295, 2147483648)
+        && R.dimensions (String.sub (png 3 4) 0 23) = None);
+     check "D222 jpeg sof scan skips and aborts"
+       (let sof = "\xff\xc0\x00\x11\x08\x00\x06\x00\x05\x03\x01\x22\x00" in
+        R.dimensions ("\xff\xd8" ^ sof) = Some (5, 6)
+        && R.dimensions "\xff\xd8" = None
+        && R.dimensions ("\xff\xd8\xff\xc0\x00\x11\x08\x00") = None
+        && R.dimensions
+             ("\xff\xd8\xff\xc4\x00\x04\xaa\xbb\xff\xc2\x00\x11\x08\x00\x06\
+               \x00\x05\x03\x01\x22\x00")
+           = Some (5, 6)
+        && R.dimensions ("\xff\xd8\xff\xd0\xff\x01" ^ sof) = Some (5, 6)
+        && R.dimensions "\xff\xd8\x00\xc0\x00\x11\x08\x00\x06\x00\x05" = None
+        && R.dimensions ("\xff\xd8\xff\xe0\x00\x00" ^ sof) = None
+        && R.dimensions ("\xff\xd8\xff" ^ sof) = None);
+     check "D222 gif dimensions versions and truncation"
+       (R.dimensions "GIF89a\x05\x00\x06\x00" = Some (5, 6)
+        && R.dimensions "GIF87a\x00\x00\x00\x00" = Some (0, 0)
+        && R.dimensions "GIF88a\x05\x00\x06\x00\x00" = None
+        && R.dimensions "GIF89a\x05\x00\x06" = None);
+     check "D222 webp dimensions kinds and masking"
+       (let webp kind payload =
+          let b = Bytes.make 30 '\x00' in
+          Bytes.blit_string "RIFF" 0 b 0 4;
+          Bytes.blit_string "WEBP" 0 b 8 4;
+          Bytes.blit_string kind 0 b 12 4;
+          Bytes.blit_string payload 0 b 16 (String.length payload);
+          Bytes.to_string b
+        in
+        R.dimensions (webp "VP8X" (String.make 14 '\x00')) = Some (1, 1)
+        && (let p = Bytes.make 14 '\x00' in
+            Bytes.set p 8 '\x04';
+            Bytes.set p 11 '\x09';
+            R.dimensions (webp "VP8X" (Bytes.to_string p)) = Some (5, 10))
+        && (let p = Bytes.make 14 '\x00' in
+            let bits = 4 lor (9 lsl 14) in
+            for k = 0 to 3 do
+              Bytes.set p (5 + k) (Char.chr ((bits lsr (8 * k)) land 0xff))
+            done;
+            R.dimensions (webp "VP8L" (Bytes.to_string p)) = Some (5, 10))
+        && (let p = Bytes.make 14 '\x00' in
+            Bytes.set p 10 '\x05';
+            Bytes.set p 11 '\xc0';
+            Bytes.set p 12 '\x06';
+            Bytes.set p 13 '\x40';
+            R.dimensions (webp "VP8 " (Bytes.to_string p)) = Some (5, 6))
+        && R.dimensions (webp "VP8Z" (String.make 14 '\x00')) = None
+        && R.dimensions
+             (String.sub (webp "VP8X" (String.make 14 '\x00')) 0 29)
+           = None);
+     check "D222 bmp dimensions unsigned and truncation"
+       (let bmp w h =
+          let b = Bytes.make 26 '\x00' in
+          Bytes.blit_string "BM" 0 b 0 2;
+          let put32 i v =
+            for k = 0 to 3 do
+              Bytes.set b (i + k) (Char.chr ((v lsr (8 * k)) land 0xff))
+            done
+          in
+          put32 18 w;
+          put32 22 h;
+          Bytes.to_string b
+        in
+        R.dimensions (bmp 5 6) = Some (5, 6)
+        && R.dimensions (bmp 5 0xfffffffa) = Some (5, 4294967290)
+        && R.dimensions (bmp 0xfffffffb 6) = Some (4294967291, 6)
+        && R.dimensions (String.sub (bmp 5 6) 0 25) = None
+        && R.dimensions "" = None
+        && R.dimensions "hello world hello world hello!" = None);
+     check "D222 transparency threshold strictness"
+       (let pixels w h alpha_fn =
+          String.init (w * h * 4) (fun i ->
+              if i mod 4 = 3 then Char.chr (alpha_fn (i / 4)) else '\xff')
+        in
+        not
+          (R.has_transparency
+             (pixels 10 10 (fun i -> if i < 5 then 249 else 255))
+             10 10)
+        && R.has_transparency
+             (pixels 10 10 (fun i -> if i < 6 then 249 else 255))
+             10 10
+        && not (R.has_transparency (pixels 10 10 (fun _ -> 250)) 10 10)
+        && R.has_transparency (pixels 1 1 (fun _ -> 0)) 1 1
+        && not (R.has_transparency "" 0 10)
+        && not
+             (R.has_transparency
+                (pixels 128 128 (fun i -> if i = 0 then 0 else 255))
+                128 128));
+     check "D222 size ladder fit and shrink sequence"
+       (R.size_ladder ~width:100 ~height:50 R.default_limits
+        = [
+            (100, 50); (75, 37); (56, 27); (42, 20); (31, 15); (23, 11);
+            (17, 8); (12, 6); (9, 4); (6, 3); (4, 2); (3, 1); (2, 1); (1, 1);
+          ]
+        && List.hd (R.size_ladder ~width:4000 ~height:1000 R.default_limits)
+           = (2000, 500)
+        && List.length (R.size_ladder ~width:10000 ~height:10000 R.default_limits)
+           = 24);
+     check "D222 size ladder collapse boundaries"
+       (let ladder w h mw mh =
+          R.size_ladder ~width:w ~height:h
+            { R.default_limits with max_width = mw; max_height = mh }
+        in
+        ladder 1 1 2000 2000 = [ (1, 1) ]
+        && ladder 3 3 2 2 = [ (2, 2); (1, 1) ]
+        && ladder 100 50 0 0 = [ (1, 1) ]
+        && ladder 100 50 (-10) (-10) = [ (1, 1) ]
+        && List.hd (ladder 0 100 2000 2000) = (1, 100)
+        && List.hd (ladder 2001 2000 2000 2000) = (2000, 1999));
+     check "D222 omitted note counts"
+       (R.omitted_note ~count:1 (R.Decode_error "r")
+        = "[1 image omitted: could not be decoded.]"
+        && R.omitted_note ~count:0 (R.Decode_error "r")
+           = "[0 images omitted: could not be decoded.]"
+        && R.omitted_note ~count:(-1) (R.Decode_error "r")
+           = "[-1 images omitted: could not be decoded.]"
+        && R.omitted_note ~count:2
+             (R.Size_error
+                {
+                  R.resource = "r";
+                  width = 1;
+                  height = 1;
+                  bytes = 1;
+                  max_width = 1;
+                  max_height = 1;
+                  max_bytes = 1;
+                })
+           = "[2 images omitted: could not be resized below the image size \
+              limit.]"
+        && R.omitted_note ~count:3 R.Resizer_unavailable = "");
+     check "D222 constants"
+       (R.png_passthrough_max_base64_bytes = 393216
+        && R.small_png_max_pixels = 65536
+        && R.jpeg_qualities = [ 80; 70; 55; 40 ]);
+     check "D222 normalize ordering without ffmpeg"
+       (let old = Sys.getenv_opt "OPENCODE_FFMPEG_PATH" in
+        Unix.putenv "OPENCODE_FFMPEG_PATH" "/nonexistent/ffmpeg";
+        let norm b64 =
+          R.normalize ~limits:R.default_limits ~resource:"r"
+            { R.mime = "image/png"; base64 = b64 }
+        in
+        let result =
+          norm "!!!" = Error (R.Decode_error "r")
+          && norm "" = Error (R.Decode_error "r")
+          && norm (R.base64_encode "garbagegarbage")
+             = Error R.Resizer_unavailable
+          && R.normalize_bytes ~limits:R.default_limits ~resource:"r"
+               ~mime:"image/png" ""
+             = Error (R.Decode_error "r")
+          && R.ffmpeg_path () = None
+        in
+        Unix.putenv "OPENCODE_FFMPEG_PATH" (Option.value old ~default:"");
+        result));;
+
+
   print_endline "test_serve_slice_a ok"
