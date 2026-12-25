@@ -1204,6 +1204,9 @@ let setups : (string * setup) list = [
 
   ("ab7-models-jsonc-comment", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  // provider\n  \"provider\": { \"openai\": { \"models\": { \"gpt-x\": { \"name\": \"GPT X\" } } } },\n  \"model\": \"openai/gpt-x\"\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-models-jsonc-trailing", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  \"provider\": { \"openai\": { \"models\": { \"gpt-x\": { \"name\": \"GPT X\" } } } },\n  \"model\": \"openai/gpt-x\",\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-plugin-list-envcfg-single", { env = [("OPENCODE_CONFIG_CONTENT", "{\"plugin\":[\"envpkg\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-list-envcfg-double", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"plugin\":[\"envpkg\",\"other\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5437,5 +5440,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-models-jsonc-trailing", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("ab7-plugin-list-envcfg-single", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "list"]))
+  );
+  ("ab7-plugin-list-envcfg-double", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "list"]))
   );
 ]

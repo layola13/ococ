@@ -377,3 +377,4 @@
   S250 plugin update jsonc comment/trailing-comma seeded segment coverage.
   S251 debug config jsonc comment/trailing-comma seeded segment coverage.
   S252 models jsonc comment/trailing-comma seeded segment coverage.
+  S253 plugin list OPENCODE_CONFIG_CONTENT single/double seeded segment coverage.
