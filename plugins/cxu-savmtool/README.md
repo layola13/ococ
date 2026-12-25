@@ -65,6 +65,24 @@ refused instead of rename-overwritten),
 `copy_file`, `move_file`, `delete_file`/`safe_delete`,
 `ensure_dir`/`mkdir`, `parallel` batch, no-action alias
 sniffing (`{path,old_text,new_text}` → edit, etc.).
+`add_import`/`insert_import` (reference `nativeAddImport` +
+`addImportToContent`): `statement` (alias
+`import_statement`) or `symbol`+`module` construction
+(`is_type` → `import { type X } from "mod";`, the
+reference's in-braces form); merges missing symbols into an
+existing named import of the same module, already-present
+is an applied=false no-op, otherwise inserts after the
+last import/`const … require(` line, or after
+shebang/header comments/`"use client"`-style directives
+and leading blank lines with a blank line after. `dry_run`
+previews without writing (applied still reports whether it
+would change). Stdout is `[add_import] APPLIED|DRY-RUN
+(preview only): <message>` with an `import_added` event
+(`filePath`/`applied`/`dryRun`); missing path and
+nonexistent file are the reference errors, missing
+statement/symbol+module is the reference applied=false
+success. CamelCase `isType`/`dryRun`/`importStatement`
+also accepted, like other actions.
 
 Process/http/git: `run_host` (argv spawn, timeout,
 head/tail/max_bytes truncation), `http_fetch` (curl argv,
@@ -127,7 +145,7 @@ warns loudly.
   (no Bun/TS/JS); they return an explicit error.
 - Remaining reference actions (~60): SLA `source`
   execution, `run_py`, `clear_tool_history`, `rename_symbol`,
-  `move_file_with_imports`, `extract_to_file`, `add_import`,
+  `move_file_with_imports`, `extract_to_file`,
   `get_diagnostics`, `organize_imports`, `analyze_scope`,
   `code_graph`, connector_* actions. Unknown actions return
   an explicit unimplemented error.

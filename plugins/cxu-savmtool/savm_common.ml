@@ -8,9 +8,10 @@
    Batch 1 actions: read_file, read_lines, read_file_tail,
    read_many, list_dir, find_files, grep_search, file_info,
    count_lines, exists, write_file, edit_file, apply_patch,
-   copy_file, move_file, delete_file/safe_delete,
-   ensure_dir/mkdir, plus parallel batches and no-action
-   alias sniffing. Every other reference action returns an
+   add_import/insert_import, copy_file, move_file,
+   delete_file/safe_delete, ensure_dir/mkdir, plus parallel
+   batches and no-action alias sniffing. Every other
+   reference action returns an
    explicit unimplemented error (never fake success); see
    README for the gap list.
 
@@ -342,9 +343,11 @@ let get_int_any keys input =
    Detail fields must never duplicate envelope keys (JSON
    parsers disagree on first-vs-last, e.g. file_info kind
    vs envelope kind): stdout/stderr detail values replace
-   the envelope ones (run_host raw streams), other envelope
-   keys in detail fields are dropped. Every result carries
-   output + truncated so consumers see one shape. *)
+   the envelope ones (run_host raw streams), a saVmEvents
+   detail array replaces the empty envelope one
+   (add_import import_added), other envelope keys in detail
+   fields are dropped. Every result carries output +
+   truncated so consumers see one shape. *)
 let envelope_keys =
   [ "ok"; "kind"; "exitCode"; "action"; "stdout"; "stderr";
     "saVmEvents"; "saVmViolation" ]
@@ -358,6 +361,11 @@ let result_json ~action fields =
   let output = Option.value (detail_string "output") ~default:"" in
   let stdout = Option.value (detail_string "stdout") ~default:output in
   let stderr = Option.value (detail_string "stderr") ~default:"" in
+  let events =
+    match List.assoc_opt "saVmEvents" fields with
+    | Some (Json.Array _ as events) -> events
+    | _ -> Json.Array []
+  in
   let fields =
     List.filter (fun (key, _) -> not (List.mem key envelope_keys)) fields
   in
@@ -378,7 +386,7 @@ let result_json ~action fields =
        ("action", Json.String action);
        ("stdout", Json.String stdout);
        ("stderr", Json.String stderr);
-       ("saVmEvents", Json.Array []);
+       ("saVmEvents", events);
        ("saVmViolation", Json.Null);
      ]
     @ fields)
@@ -1425,6 +1433,465 @@ let edit_action cfg ~workspace input =
               with
               | Sys_error message -> Error ("sa_vm_run: " ^ message)
               | exn -> Error ("sa_vm_run edit_file: " ^ Printexc.to_string exn))))
+
+(* add_import / insert_import: faithful port of the reference
+   nativeAddImport + addImportToContent (saVmTool.ts /
+   saVmTreeSitter.ts), minus policy gating (deferred like every
+   other action here). The reference regexes are hand-scanned
+   below, including their backtracking quirks:
+   - statement symbol/module extraction tries the named form
+     import {..} from '..' (optional type) over the whole
+     statement first, then the default form import X from '..'
+     (no type option there, so import type X from '..' does
+     not parse and is inserted verbatim with no dedupe);
+   - an existing-import line matches
+     ^import\s+(type\s+)?(\{[^}]+\}|ident)?\s*from\s*['"]mod['"]
+     on the trimmed line, so side-effect and namespace imports
+     never count as already importing the module. *)
+let ai_is_ws c =
+  c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\x0b' || c = '\x0c'
+
+let ai_is_ident c =
+  (c >= 'a' && c <= 'z')
+  || (c >= 'A' && c <= 'Z')
+  || (c >= '0' && c <= '9')
+  || c = '_' || c = '$'
+
+let ai_starts_at s i lit =
+  i >= 0
+  && i + String.length lit <= String.length s
+  && String.sub s i (String.length lit) = lit
+
+let ai_skip_ws s i =
+  let rec go i =
+    if i < String.length s && ai_is_ws s.[i] then go (i + 1) else i
+  in
+  go i
+
+(* \s+ : at least one whitespace, greedy (the next token is
+   never whitespace, so no backtracking is needed) *)
+let ai_skip_ws1 s i =
+  if i < String.length s && ai_is_ws s.[i] then Some (ai_skip_ws s i)
+  else None
+
+(* quoted module at i: either quote opens, the first quote
+   of either kind closes, content nonempty and quote-free *)
+let ai_quoted s i =
+  if i < String.length s && (s.[i] = '\'' || s.[i] = '"') then
+    let rec go j =
+      if j >= String.length s then None
+      else if s.[j] = '\'' || s.[j] = '"' then
+        if j > i + 1 then
+          Some (String.sub s (i + 1) (j - i - 1), j + 1)
+        else None
+      else go (j + 1)
+    in
+    go (i + 1)
+  else None
+
+(* positions after the optional (?:type\s+)? at i, greedy
+   alternative first like the regex *)
+let ai_type_positions s i =
+  if ai_starts_at s i "type" then
+    match ai_skip_ws1 s (i + 4) with
+    | Some after -> [ after; i ]
+    | None -> [ i ]
+  else [ i ]
+
+(* \{([^}]+)\} at i: content runs to the first closing brace *)
+let ai_braced s i =
+  if i < String.length s && s.[i] = '{' then
+    let rec go j =
+      if j >= String.length s then None
+      else if s.[j] = '}' then
+        if j > i + 1 then Some (String.sub s (i + 1) (j - i - 1), j + 1)
+        else None
+      else go (j + 1)
+    in
+    go (i + 1)
+  else None
+
+(* \s+from\s+['"]mod['"] at i *)
+let ai_from_module s i =
+  match ai_skip_ws1 s i with
+  | Some j when ai_starts_at s j "from" -> (
+      match ai_skip_ws1 s (j + 4) with
+      | Some k -> ai_quoted s k
+      | None -> None)
+  | _ -> None
+
+let ai_parse_named_at s i =
+  (* i at the "import" literal *)
+  match ai_skip_ws1 s (i + 6) with
+  | None -> None
+  | Some j ->
+      List.find_map
+        (fun pos ->
+          match ai_braced s pos with
+          | Some (symbols, after) -> (
+              match ai_from_module s after with
+              | Some (module_name, _) -> Some (symbols, module_name)
+              | None -> None)
+          | None -> None)
+        (ai_type_positions s j)
+
+let ai_parse_default_at s i =
+  match ai_skip_ws1 s (i + 6) with
+  | None -> None
+  | Some j ->
+      let rec ident_end k =
+        if k < String.length s && ai_is_ident s.[k] then ident_end (k + 1)
+        else k
+      in
+      let after = ident_end j in
+      if after = j then None
+      else
+        match ai_from_module s after with
+        | Some (module_name, _) ->
+            Some (String.sub s j (after - j), module_name)
+        | None -> None
+
+let ai_parse_statement statement parse_at =
+  let rec go i =
+    if i + 6 > String.length statement then None
+    else if ai_starts_at statement i "import" then
+      match parse_at statement i with
+      | Some _ as hit -> hit
+      | None -> go (i + 1)
+    else go (i + 1)
+  in
+  go 0
+
+(* does this (untrimmed) line match the reference
+   already-imported regex for [module_name]? *)
+let ai_line_imports_module line module_name =
+  let s = String.trim line in
+  if not (ai_starts_at s 0 "import") then false
+  else
+    match ai_skip_ws1 s 6 with
+    | None -> false
+    | Some j ->
+        let from_at pos =
+          let pos = ai_skip_ws s pos in
+          ai_starts_at s pos "from"
+          &&
+          let pos = ai_skip_ws s (pos + 4) in
+          pos < String.length s
+          && (s.[pos] = '\'' || s.[pos] = '"')
+          && ai_starts_at s (pos + 1) module_name
+          &&
+          let after = pos + 1 + String.length module_name in
+          after < String.length s && (s.[after] = '\'' || s.[after] = '"')
+        in
+        List.exists
+          (fun pos ->
+            (* group alternatives: \{[^}]+\}, ident (every
+               prefix length: the regex backtracks, so
+               import Xfrom "m" matches), or absent *)
+            let group_ends =
+              (match ai_braced s pos with
+               | Some (_, after) -> [ after ]
+               | None -> [])
+              @ (let rec ident_ends k acc =
+                   if k < String.length s && ai_is_ident s.[k] then
+                     ident_ends (k + 1) ((k + 1) :: acc)
+                   else acc
+                 in
+                 ident_ends pos [])
+              @ [ pos ]
+            in
+            List.exists from_at group_ends)
+          (ai_type_positions s j)
+
+(* first \{([^}]+)\} anywhere in the line, as
+   (start, after, content) *)
+let ai_first_braced line =
+  let rec go i =
+    if i >= String.length line then None
+    else if line.[i] = '{' then
+      match ai_braced line i with
+      | Some (content, after) -> Some (i, after, content)
+      | None -> go (i + 1)
+    else go (i + 1)
+  in
+  go 0
+
+(* JS content.split(/\r?\n/): a \r is consumed only directly
+   before a \n; trailing empty segment kept *)
+let ai_split_lines content =
+  let parts = String.split_on_char '\n' content in
+  let last = List.length parts - 1 in
+  List.mapi
+    (fun i line ->
+      if i < last && ends_with "\r" line then
+        String.sub line 0 (String.length line - 1)
+      else line)
+    parts
+
+let ai_insert_at idx items lines =
+  let rec go i = function
+    | rest when i = idx -> items @ rest
+    | [] -> items
+    | head :: rest -> head :: go (i + 1) rest
+  in
+  go 0 lines
+
+(* returns (new_content, applied, message), reference wording *)
+let add_import_to_content content ~statement ~symbol ~module_name ~is_type =
+  let statement = ref (String.trim statement) in
+  let symbol = ref (String.trim symbol) in
+  let module_name = ref (String.trim module_name) in
+  if !statement <> "" && (!module_name = "" || !symbol = "") then begin
+    match ai_parse_statement !statement ai_parse_named_at with
+    | Some (symbols, parsed_module) ->
+        symbol := String.trim symbols;
+        module_name := String.trim parsed_module
+    | None -> (
+        match ai_parse_statement !statement ai_parse_default_at with
+        | Some (name, parsed_module) ->
+            symbol := String.trim name;
+            module_name := String.trim parsed_module
+        | None -> ())
+  end;
+  if !statement = "" && !symbol <> "" && !module_name <> "" then
+    statement :=
+      Printf.sprintf "import { %s%s } from \"%s\";"
+        (if is_type then "type " else "")
+        !symbol !module_name;
+  if !statement = "" then
+    ( content,
+      false,
+      "Either 'statement' or 'symbol' + 'module' must be provided" )
+  else
+    let eol = if contains content "\r\n" then "\r\n" else "\n" in
+    let lines = ai_split_lines content in
+    let split_symbols text =
+      String.split_on_char ',' text
+      |> List.map String.trim
+      |> List.filter (fun s -> s <> "")
+    in
+    (* merge into / dedupe against an existing import of the
+       same module, first matching line with named braces *)
+    let merged =
+      if !module_name = "" then None
+      else
+        let rec go i = function
+          | [] -> None
+          | line :: rest ->
+              if
+                ai_line_imports_module line !module_name
+                && !symbol <> ""
+              then
+                match ai_first_braced line with
+                | Some (brace_start, brace_after, inner) ->
+                    let existing = split_symbols inner in
+                    let missing =
+                      List.filter
+                        (fun s -> not (List.mem s existing))
+                        (split_symbols !symbol)
+                    in
+                    if missing = [] then
+                      Some
+                        ( content,
+                          false,
+                          Printf.sprintf
+                            "Symbol(s) '%s' already imported from \
+                             '%s' (no-op)."
+                            !symbol !module_name )
+                    else
+                      let updated_line =
+                        String.sub line 0 brace_start
+                        ^ "{ "
+                        ^ String.concat ", " (existing @ missing)
+                        ^ " }"
+                        ^ String.sub line brace_after
+                            (String.length line - brace_after)
+                      in
+                      let updated =
+                        List.mapi
+                          (fun j l -> if j = i then updated_line else l)
+                          lines
+                      in
+                      Some
+                        ( String.concat eol updated,
+                          true,
+                          Printf.sprintf
+                            "Merged '%s' into existing import from \
+                             '%s' at line %d."
+                            (String.concat ", " missing) !module_name
+                            (i + 1) )
+                | None -> go (i + 1) rest
+              else go (i + 1) rest
+        in
+        go 0 lines
+    in
+    match merged with
+    | Some result -> result
+    | None ->
+        (* after the last import/require line anywhere in the
+           file, else after shebang/header comments/directives
+           and leading blank lines, with a blank line after *)
+        let last_import_idx =
+          List.fold_left
+            (fun acc (i, line) ->
+              let l = String.trim line in
+              if
+                starts_with "import " l || starts_with "import{" l
+                || (starts_with "const " l && contains l "require(")
+              then i
+              else acc)
+            (-1)
+            (List.mapi (fun i line -> (i, line)) lines)
+        in
+        if last_import_idx <> -1 then
+          ( String.concat eol
+              (ai_insert_at (last_import_idx + 1) [ !statement ] lines),
+            true,
+            Printf.sprintf "Inserted import after line %d."
+              (last_import_idx + 1) )
+        else
+          let rec insert_idx i = function
+            | [] -> i
+            | line :: rest ->
+                let l = String.trim line in
+                if
+                  starts_with "#!" l || starts_with "//" l
+                  || starts_with "/*" l || starts_with "*" l
+                  || ends_with "*/" l
+                  || l = "\"use client\";" || l = "\"use strict\";"
+                  || l = "'use client';" || l = "'use strict';"
+                  || l = ""
+                then insert_idx (i + 1) rest
+                else i
+          in
+          let idx = insert_idx 0 lines in
+          ( String.concat eol (ai_insert_at idx [ !statement; "" ] lines),
+            true,
+            Printf.sprintf "Inserted import at line %d." (idx + 1) )
+
+let add_import_action cfg ~workspace input =
+  let raw_path = Option.value (pick_path input) ~default:"" in
+  (* reference: trim, backslashes become slashes *)
+  let path =
+    String.map (fun c -> if c = '\\' then '/' else c) (String.trim raw_path)
+  in
+  if path = "" then Error "path parameter is required for add_import"
+  else
+    match check_write cfg ~workspace path with
+    | Error e -> Error e
+    | Ok () -> (
+        let abs = absolutize ~workspace path in
+        if not (try ignore (Unix.lstat abs); true with _ -> false) then
+          Error ("File does not exist: " ^ path)
+        else
+          try
+            let stat = Unix.stat abs in
+            if stat.Unix.st_kind <> Unix.S_REG then
+              Error
+                (Printf.sprintf
+                   "sa_vm_run add_import: %s is not a regular file" path)
+            else
+              let statement =
+                Option.value
+                  (first_string
+                     [ "statement"; "import_statement"; "importStatement" ]
+                     input)
+                  ~default:""
+              in
+              let symbol =
+                Option.value
+                  (first_string [ "symbol"; "name" ] input)
+                  ~default:""
+              in
+              let module_name =
+                Option.value (get_string "module" input) ~default:""
+              in
+              let bool_field snake camel =
+                Option.value
+                  (match get_bool snake input with
+                   | Some b -> Some b
+                   | None -> get_bool camel input)
+                  ~default:false
+              in
+              let is_type = bool_field "is_type" "isType" in
+              let dry_run = bool_field "dry_run" "dryRun" in
+              let compute content =
+                add_import_to_content content ~statement ~symbol
+                  ~module_name ~is_type
+              in
+              (* read first unlocked: a dry-run or no-op must
+                 succeed on a read-only file; only an actual
+                 write takes the cross-process write lock, then
+                 re-reads and recomputes under it *)
+              let _, applied, message = compute (read_whole abs) in
+              let outcome =
+                if applied && not dry_run then
+                  with_write_locks [ abs ] (fun fds ->
+                      let current =
+                        match fds with
+                        | [ (_, fd) ] -> read_all_fd fd
+                        | _ -> read_whole abs
+                      in
+                      let new_content, applied, message =
+                        compute current
+                      in
+                      if not applied then Ok (applied, message, None)
+                      else
+                        match backup_file cfg ~workspace abs with
+                        | Error e -> Error e
+                        | Ok backup ->
+                            write_preserving_perm abs new_content;
+                            Ok (applied, message, backup))
+                else Ok (applied, message, None)
+              in
+              match outcome with
+              | Error e -> Error e
+              | Ok (applied, message, backup) ->
+                  let mode =
+                    if dry_run then "DRY-RUN (preview only)"
+                    else "APPLIED"
+                  in
+                  let output =
+                    Printf.sprintf "[add_import] %s: %s" mode message
+                  in
+                  Ok
+                    (result_json ~action:"add_import"
+                       ([
+                          ("path", Json.String path);
+                          ("applied", Json.Bool applied);
+                          ("dry_run", Json.Bool dry_run);
+                          ("output", Json.String output);
+                          ( "saVmEvents",
+                            Json.Array
+                              [
+                                Json.Object
+                                  [
+                                    ( "timestamp",
+                                      Json.Number
+                                        (string_of_int
+                                           (int_of_float
+                                              (Unix.gettimeofday ()
+                                              *. 1000.))) );
+                                    ("type", Json.String "import_added");
+                                    ("filePath", Json.String path);
+                                    ("applied", Json.Bool applied);
+                                    ("dryRun", Json.Bool dry_run);
+                                  ];
+                              ] );
+                        ]
+                       @
+                       match backup with
+                       | Some dest -> [ ("backup", Json.String dest) ]
+                       | None -> []))
+          with
+          | Sys_error message -> Error ("sa_vm_run: " ^ message)
+          | Unix.Unix_error (err, _, _) ->
+              Error
+                ("sa_vm_run add_import: " ^ path ^ ": "
+                ^ Unix.error_message err)
+          | exn ->
+              Error
+                ("sa_vm_run add_import: " ^ Printexc.to_string exn))
 
 (* unified diff apply: multi-file, context-verified hunks.
    Also accepts the Codex *** Begin Patch envelope by
@@ -4287,6 +4754,7 @@ let canonical_action = function
   | "find" | "list_files" -> "find_files"
   | "write" -> "write_file"
   | "edit" -> "edit_file"
+  | "insert_import" -> "add_import"
   | "patch" -> "apply_patch"
   | "delete" | "remove_file" -> "delete_file"
   | "move" | "rename" | "rename_file" -> "move_file"
@@ -4327,7 +4795,8 @@ let validate_input input =
           "old"; "new_text"; "newText"; "new_string"; "newString";
           "new"; "from"; "source"; "to"; "dest"; "destination";
           "exe"; "cwd"; "stdin"; "filter"; "url"; "method"; "repo";
-          "revision"; "range";
+          "revision"; "range"; "statement"; "import_statement";
+          "importStatement"; "module";
         ]
       in
       let int_fields =
@@ -4345,7 +4814,7 @@ let validate_input input =
         [
           "replace_all"; "replaceAll"; "staged"; "stat_only";
           "force"; "check_references"; "is_regex"; "regex";
-          "case_sensitive";
+          "case_sensitive"; "is_type"; "isType"; "dry_run"; "dryRun";
         ]
       in
       let array_or_string_fields =
@@ -4747,6 +5216,7 @@ let rec execute_at depth cfg ~workspace input =
                    ]))
       | "write_file" -> write_action cfg ~workspace input
       | "edit_file" -> edit_action cfg ~workspace input
+      | "add_import" -> add_import_action cfg ~workspace input
       | "apply_patch" -> patch_action cfg ~workspace input
       | "copy_file" -> copy_move_action cfg ~workspace input "copy_file"
       | "move_file" -> copy_move_action cfg ~workspace input "move_file"

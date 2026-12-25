@@ -901,6 +901,7 @@ let batch1_actions =
     "exists";
     "write_file";
     "edit_file";
+    "add_import";
     "apply_patch";
     "copy_file";
     "move_file";
@@ -929,7 +930,10 @@ let tool_description =
    read_many (paths/files), list_dir, find_files (pattern), \
    grep_search (query), file_info, count_lines, exists, \
    write_file (content), edit_file (old_text/new_text, unique \
-   unless replace_all), apply_patch (unified diff or *** \
+   unless replace_all), add_import/insert_import (statement, \
+   or symbol+module with is_type; dry_run previews; merges \
+   into an existing named import of the same module), \
+   apply_patch (unified diff or *** \
    Begin Patch), copy_file/move_file (from/to), \
    delete_file, ensure_dir, run_host (exe+args or argv, \
    timeout_ms, head_lines/tail_lines/max_bytes truncation), \
@@ -980,6 +984,10 @@ let tool_input_schema =
             ("files", Json.Object [ ("type", Json.String "array") ]);
             ("symbol", Json.Object [ ("type", Json.String "string") ]);
             ("name", Json.Object [ ("type", Json.String "string") ]);
+            ("statement", Json.Object [ ("type", Json.String "string") ]);
+            ("module", Json.Object [ ("type", Json.String "string") ]);
+            ("is_type", Json.Object [ ("type", Json.String "boolean") ]);
+            ("dry_run", Json.Object [ ("type", Json.String "boolean") ]);
             ("url", Json.Object [ ("type", Json.String "string") ]);
             ("method", Json.Object [ ("type", Json.String "string") ]);
             ("headers", Json.Object [ ("type", Json.String "object") ]);

@@ -1004,6 +1004,151 @@ let () =
     {|{"action":"file_outline","path":"src/a.txt","max_symbols":1}|}) in
   check "outline truncated field" (has outline_cap "truncated"
     && has outline_cap "count");
+  (* add_import / insert_import (reference nativeAddImport +
+     addImportToContent semantics) *)
+  let ai_read rel =
+    Savm_common.read_whole (Filename.concat workspace rel)
+  in
+  let ai_contains h n =
+    let rec c i =
+      i + String.length n <= String.length h
+      && (String.sub h i (String.length n) = n || c (i + 1))
+    in
+    c 0
+  in
+  let ai_event json =
+    match Json.find "saVmEvents" json with
+    | Some (Json.Array [ event ]) -> event
+    | _ -> failwith "add_import: expected one saVmEvent"
+  in
+  ignore (expect_ok "ai write imp.ts" (run cfg
+    {|{"action":"write_file","path":"src/imp.ts","content":"import { a } from \"a\";\nimport b from \"b\";\n\nexport const x = a;\n"}|}));
+  (* statement insert lands after the last existing import *)
+  let ai1 = expect_ok "ai statement" (run cfg
+    {|{"action":"add_import","path":"src/imp.ts","statement":"import { c } from \"c\";"}|}) in
+  check "ai statement output"
+    (output_of ai1
+     = "[add_import] APPLIED: Inserted import after line 2.");
+  check "ai statement applied"
+    (Json.find "applied" ai1 = Some (Json.Bool true)
+     && Json.find "dry_run" ai1 = Some (Json.Bool false)
+     && Json.find "action" ai1 = Some (Json.String "add_import"));
+  check "ai statement event"
+    (let e = ai_event ai1 in
+     Json.find "type" e = Some (Json.String "import_added")
+     && Json.find "filePath" e = Some (Json.String "src/imp.ts")
+     && Json.find "applied" e = Some (Json.Bool true)
+     && Json.find "dryRun" e = Some (Json.Bool false));
+  check "ai statement position"
+    (ai_read "src/imp.ts"
+     = "import { a } from \"a\";\nimport b from \"b\";\n\
+        import { c } from \"c\";\n\nexport const x = a;\n");
+  (* symbol+module merges into the existing named import *)
+  let ai2 = expect_ok "ai merge" (run cfg
+    {|{"action":"add_import","path":"src/imp.ts","symbol":"d","module":"c"}|}) in
+  check "ai merge output"
+    (output_of ai2
+     = "[add_import] APPLIED: Merged 'd' into existing import \
+        from 'c' at line 3.");
+  check "ai merge content"
+    (ai_contains (ai_read "src/imp.ts") "import { c, d } from \"c\";");
+  (* symbol+module construction for a new module *)
+  let ai3 = expect_ok "ai construct" (run cfg
+    {|{"action":"add_import","path":"src/imp.ts","symbol":"e","module":"e-mod"}|}) in
+  check "ai construct applied"
+    (Json.find "applied" ai3 = Some (Json.Bool true)
+     && ai_contains (ai_read "src/imp.ts")
+          "import { e } from \"e-mod\";\n\nexport const x = a;");
+  (* already present: applied=false no-op, file untouched,
+     via symbol+module and via statement alike *)
+  let ai_before = ai_read "src/imp.ts" in
+  let ai4 = expect_ok "ai dedupe symbol" (run cfg
+    {|{"action":"add_import","path":"src/imp.ts","symbol":"e","module":"e-mod"}|}) in
+  check "ai dedupe symbol noop"
+    (Json.find "applied" ai4 = Some (Json.Bool false)
+     && ai_contains (output_of ai4)
+          "Symbol(s) 'e' already imported from 'e-mod' (no-op)."
+     && ai_read "src/imp.ts" = ai_before);
+  let ai5 = expect_ok "ai dedupe statement" (run cfg
+    {|{"action":"add_import","path":"src/imp.ts","statement":"import { c, d } from \"c\";"}|}) in
+  check "ai dedupe statement noop"
+    (Json.find "applied" ai5 = Some (Json.Bool false)
+     && ai_read "src/imp.ts" = ai_before);
+  (* dry_run previews (applied reports would-change), no write;
+     camelCase dryRun coerces like other actions *)
+  let ai6 = expect_ok "ai dry run" (run cfg
+    {|{"action":"add_import","path":"src/imp.ts","symbol":"z","module":"z-mod","dryRun":true}|}) in
+  check "ai dry run output"
+    (ai_contains (output_of ai6) "[add_import] DRY-RUN (preview only): "
+     && Json.find "applied" ai6 = Some (Json.Bool true)
+     && Json.find "dry_run" ai6 = Some (Json.Bool true)
+     && Json.find "dryRun" (ai_event ai6) = Some (Json.Bool true)
+     && ai_read "src/imp.ts" = ai_before);
+  (* is_type: reference in-braces form, no existing imports *)
+  ignore (expect_ok "ai write type.ts" (run cfg
+    {|{"action":"write_file","path":"src/type.ts","content":"export const y = 1;\n"}|}));
+  let ai7 = expect_ok "ai is_type" (run cfg
+    {|{"action":"add_import","path":"src/type.ts","symbol":"Foo","module":"./foo","is_type":true}|}) in
+  check "ai is_type content"
+    (output_of ai7 = "[add_import] APPLIED: Inserted import at line 1."
+     && ai_read "src/type.ts"
+        = "import { type Foo } from \"./foo\";\n\nexport const y = 1;\n");
+  (* shebang + header comment + directive stay above *)
+  ignore (expect_ok "ai write cli.js" (run cfg
+    {|{"action":"write_file","path":"src/cli.js","content":"#!/usr/bin/env node\n// header\n\"use strict\";\nconsole.log(1);\n"}|}));
+  ignore (expect_ok "ai shebang" (run cfg
+    {|{"action":"add_import","path":"src/cli.js","statement":"import \"./setup\";"}|}));
+  check "ai shebang position"
+    (ai_read "src/cli.js"
+     = "#!/usr/bin/env node\n// header\n\"use strict\";\n\
+        import \"./setup\";\n\nconsole.log(1);\n");
+  (* const require counts as the last import line *)
+  ignore (expect_ok "ai write req.js" (run cfg
+    {|{"action":"write_file","path":"src/req.js","content":"const fs = require(\"fs\");\nconsole.log(fs);\n"}|}));
+  ignore (expect_ok "ai require" (run cfg
+    {|{"action":"add_import","path":"src/req.js","symbol":"path","module":"path"}|}));
+  check "ai require position"
+    (ai_read "src/req.js"
+     = "const fs = require(\"fs\");\n\
+        import { path } from \"path\";\nconsole.log(fs);\n");
+  (* CRLF file keeps CRLF endings *)
+  ignore (expect_ok "ai write crlf.ts" (run cfg
+    {|{"action":"write_file","path":"src/crlf.ts","content":"import { a } from \"a\";\r\nexport {};\r\n"}|}));
+  ignore (expect_ok "ai crlf" (run cfg
+    {|{"action":"add_import","path":"src/crlf.ts","symbol":"b","module":"b"}|}));
+  check "ai crlf preserved"
+    (ai_read "src/crlf.ts"
+     = "import { a } from \"a\";\r\nimport { b } from \"b\";\r\n\
+        export {};\r\n");
+  (* insert_import alias canonicalizes to add_import *)
+  let ai8 = expect_ok "ai alias" (run cfg
+    {|{"action":"insert_import","path":"src/type.ts","import_statement":"import { bar } from \"bar\";"}|}) in
+  check "ai alias action"
+    (Json.find "action" ai8 = Some (Json.String "add_import")
+     && ai_contains (ai_read "src/type.ts")
+          "import { bar } from \"bar\";");
+  (* missing statement/symbol+module: reference applied=false
+     success, not an error, file untouched *)
+  let ai9 = expect_ok "ai missing args" (run cfg
+    {|{"action":"add_import","path":"src/type.ts"}|}) in
+  check "ai missing args noop"
+    (Json.find "applied" ai9 = Some (Json.Bool false)
+     && ai_contains (output_of ai9)
+          "Either 'statement' or 'symbol' + 'module' must be provided");
+  (* reference errors: missing path, nonexistent file *)
+  expect_error "ai missing path" "path parameter is required for add_import"
+    (run cfg {|{"action":"add_import","symbol":"x","module":"y"}|});
+  expect_error "ai blank path" "path parameter is required for add_import"
+    (run cfg {|{"action":"add_import","path":"  ","symbol":"x","module":"y"}|});
+  expect_error "ai nonexistent" "File does not exist: src/nope.ts"
+    (run cfg
+       {|{"action":"add_import","path":"src/nope.ts","symbol":"x","module":"y"}|});
+  (* wrong-typed fields are explicit errors, like other actions *)
+  expect_error "ai statement type" "field 'statement' must be a string"
+    (run cfg {|{"action":"add_import","path":"src/type.ts","statement":42}|});
+  expect_error "ai dry_run type" "field 'dry_run' must be a boolean"
+    (run cfg
+       {|{"action":"add_import","path":"src/type.ts","symbol":"x","module":"y","dry_run":"yes"}|});
   print_endline "harness ok"
 |harness}
 
