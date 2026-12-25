@@ -37,6 +37,23 @@ let () =
          error = None;
        }
      = "main ↑2 ↓1");
+  (* porcelain --branch header parsing (read_status fill) *)
+  check "header plain"
+    (G.parse_branch_header "## main" = ("main", "", 0, 0));
+  check "header upstream sync"
+    (G.parse_branch_header "## main...origin/main [ahead 2, behind 1]"
+     = ("main", "origin/main", 2, 1));
+  check "header ahead only"
+    (G.parse_branch_header "## feature/x...origin/feature/x [ahead 1]"
+     = ("feature/x", "origin/feature/x", 1, 0));
+  check "header gone upstream is no upstream"
+    (G.parse_branch_header "## main...origin/main [gone]"
+     = ("main", "", 0, 0));
+  check "header detached"
+    (G.parse_branch_header "## HEAD (no branch)" = ("HEAD", "", 0, 0));
+  check "header no commits"
+    (G.parse_branch_header "## No commits yet on main"
+     = ("main", "", 0, 0));
   check "path escape rejected"
     (match G.normalize_relative "../etc/passwd" with
      | Error _ -> true

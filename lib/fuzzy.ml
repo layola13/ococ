@@ -542,6 +542,27 @@ let prepare target =
   let lower, bitflags, _ = lower_info target in
   { lower; bitflags; next = next_beginnings target }
 
+(* Prepared-target cache for [go]: a dialog filter re-scores
+   the same option titles on every keystroke, and preparing
+   (decode/lowercase/accent-fold/next-beginnings) each title
+   again dominated that cost on large lists (13.5k git
+   entries). Prepared values are read-only in the algorithm
+   (the spaces path copies [next] before mutating), so
+   sharing them is safe. Bounded: the whole cache drops
+   when it grows past the cap instead of retaining every
+   title ever scored. *)
+let prepare_cache : (string, prepared) Hashtbl.t = Hashtbl.create 1024
+
+let prepare_cached target =
+  match Hashtbl.find_opt prepare_cache target with
+  | Some prepared -> prepared
+  | None ->
+      if Hashtbl.length prepare_cache >= 32768 then
+        Hashtbl.clear prepare_cache;
+      let prepared = prepare target in
+      Hashtbl.replace prepare_cache target prepared;
+      prepared
+
 let find_sub haystack needle from =
   let h = Array.length haystack and n = Array.length needle in
   if n = 0 then Some (min from h)
@@ -844,7 +865,7 @@ let go ?(threshold = 0.0) ?(limit = max_int) ~keys ~score_fn search targets =
         let prepared =
           keys target
           |> List.map (function
-               | Some key when key <> "" -> Some (prepare key)
+               | Some key when key <> "" -> Some (prepare_cached key)
                | _ -> None)
         in
         let bitflags =
@@ -971,25 +992,35 @@ let rec compare_lists compare a b =
       let c = compare x y in
       if c <> 0 then c else compare_lists compare xs ys
 
-let locale_compare a b =
-  let a_cps = codepoints a and b_cps = codepoints b in
-  let primary =
-    compare_lists
-      (fun (a1, a2) (b1, b2) ->
-        let c = compare a1 b1 in
-        if c <> 0 then c else compare a2 b2)
-      (List.map locale_primary a_cps)
-      (List.map locale_primary b_cps)
-  in
+(* Precomputed locale_compare key: sorting a 10k+ file diff list
+   with locale_compare re-decoded both paths on every comparison.
+   Same ordering, decoded once per row. *)
+type locale_key = string * string * string
+
+let locale_key s =
+  let cps = codepoints s in
+  let primary = Buffer.create (List.length cps * 4) in
+  let case = Buffer.create (List.length cps) in
+  List.iter
+    (fun cp ->
+      let cls, value = locale_primary cp in
+      Buffer.add_char primary (Char.chr cls);
+      Buffer.add_char primary (Char.chr ((value lsr 16) land 0xFF));
+      Buffer.add_char primary (Char.chr ((value lsr 8) land 0xFF));
+      Buffer.add_char primary (Char.chr (value land 0xFF));
+      Buffer.add_char case (if is_uppercase_cp cp then '\001' else '\000'))
+    cps;
+  (Buffer.contents primary, Buffer.contents case, s)
+
+let compare_locale_key (a_primary, a_case, a) (b_primary, b_case, b) =
+  let primary = String.compare a_primary b_primary in
   if primary <> 0 then primary
   else begin
-    let case =
-      compare_lists compare
-        (List.map is_uppercase_cp a_cps)
-        (List.map is_uppercase_cp b_cps)
-    in
+    let case = String.compare a_case b_case in
     if case <> 0 then case else String.compare a b
   end
+
+let locale_compare a b = compare_locale_key (locale_key a) (locale_key b)
 
 (* Rust str::to_lowercase, via lowercase_cp, with the
    context-sensitive final sigma *)

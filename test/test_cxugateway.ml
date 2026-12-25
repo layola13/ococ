@@ -222,6 +222,9 @@ class H(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/a2cempty'):
             body=json.dumps({'model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','content':''},'finish_reason':'length'}],'usage':{'prompt_tokens':1,'completion_tokens':2}}).encode()
             self.reply(200,body)
+        elif self.path=='/v1/messages':
+            body=json.dumps({'path':self.path,'x-api-key':self.headers.get('x-api-key'),'anthropic-version':self.headers.get('anthropic-version')}).encode()
+            self.reply(200,body)
         elif self.path.startswith('/echo'):
             body=json.dumps({'path':self.path,'cookie':self.headers.get('Cookie'),'auth':self.headers.get('Authorization')}).encode()
             self.reply(200,body)
@@ -1442,7 +1445,47 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
             (Filename.quote {|{"model":"m1","messages":[]}|})
             gateway_port)
      in
-     check "no key still 401" (status = "401")
+     check "no key still 401" (status = "401");
+     (* cohere native /chat is a gateway route (opencode
+        cohere provider posts baseURL + /chat) *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             -H 'Authorization: Bearer sk-explicit' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/echo1/chat"
+            (Filename.quote {|{"model":"m1","messages":[]}|})
+            gateway_port)
+     in
+     check
+       ("cohere /chat route forwarded: " ^ reply)
+       (contains reply "\"/echo/chat\"");
+     (* base without a version segment gains /v1 for chat
+        endpoints, like fetch-models does: fetch succeeding
+        while chat 404s was the claude-group failure *)
+     ignore
+       (run_capture
+          (Printf.sprintf
+             "python3 -c %s %s %d"
+             (Filename.quote
+                "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['providers'][0]['groups'].append({'id':'antv1','name':'antv1','kind':'text','status':'enabled','baseUrl':'http://127.0.0.1:'+sys.argv[2],'models':['m1'],'responseProtocol':'anthropic','authType':'inherit','credentialMode':'group','keys':['sk-ant']}); json.dump(d,open(p,'w'))")
+             (Filename.quote store_path) upstream_port));
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             -H 'Authorization: Bearer sk-explicit' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/antv1/messages"
+            (Filename.quote {|{"model":"m1","messages":[]}|})
+            gateway_port)
+     in
+     check
+       ("anthropic base without /v1 gains it: " ^ reply)
+       (contains reply "\"/v1/messages\""
+       && contains reply "sk-explicit"
+       && contains reply "2023-06-01")
    with error ->
      cleanup ();
      raise error);
@@ -1555,4 +1598,28 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
   check
     ("fetch no key guides to add key: " ^ fetch_reply)
     (contains fetch_reply "no API key for this group");
+  (* mistral/cohere are opencode-native protocols: group-add
+     accepts them and sync maps to their @ai-sdk packages *)
+  let add_reply =
+    run_slow
+      "group-add relay mistralgrp keys=sk-mistral \
+       credentialMode=group responseProtocol=mistral models=m1"
+  in
+  check
+    ("group-add mistral protocol: " ^ add_reply)
+    (contains add_reply "exit:0");
+  let add_reply =
+    run_slow
+      "group-add relay coheregrp keys=sk-cohere \
+       credentialMode=group responseProtocol=cohere models=m1"
+  in
+  check
+    ("group-add cohere protocol: " ^ add_reply)
+    (contains add_reply "exit:0");
+  ignore (run_slow "sync");
+  let synced =
+    read_file (Filename.concat config "opencode.json")
+  in
+  check "sync mistral npm" (contains synced "@ai-sdk/mistral");
+  check "sync cohere npm" (contains synced "@ai-sdk/cohere");
   print_endline "test_cxugateway ok"

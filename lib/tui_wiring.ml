@@ -56,6 +56,10 @@ let update_apply_hook :
 
 type data = {
   models : Tui_dialog.model_entry list;
+  models_loading : bool;
+      (* catalog/plugin models still landing in the background;
+         the picker shows cached/free rows now and updates in
+         place, an empty list reads Loading models… *)
   model_pref_lists : (string * string) list * (string * string) list;
   provider_integrations : (string * string) list;
   agents : (string * string option) list;
@@ -99,6 +103,7 @@ type data = {
 let empty_data =
   {
     models = [];
+    models_loading = false;
     model_pref_lists = ([], []);
     provider_integrations = [];
     agents = [];
@@ -1313,7 +1318,7 @@ let data_of ?commands ?(plugin_commands = []) ?(server_commands = [])
     ?(mcp_servers = []) ?plugin_failed ?(skills = Tui_dialogs.Loaded [])
     ?(references = [])
     ?(debug_entries = []) ?(light = false) ?project_id ?project_info
-    ?built_at
+    ?(models_loading = false) ?built_at
     ~directory ~catalog
     ~agents ~store () =
   (* context/theme.tsx: active theme is config.theme.name or
@@ -1390,6 +1395,7 @@ let data_of ?commands ?(plugin_commands = []) ?(server_commands = [])
   in
   {
     models;
+    models_loading;
     model_pref_lists = model_pref_lists ();
     provider_integrations = provider_integrations_of catalog;
     agents = agent_list;
@@ -1871,6 +1877,16 @@ let refresh_data state data =
       diff_loading =
         fresh.Tui_screens.diff_loading
         && old.Tui_screens.diff_files = [];
+      (* stats land on their own lane; a full refresh carries no
+         stats scan and must not blank the landed poster *)
+      stats_input =
+        (match fresh.Tui_screens.stats_input with
+         | Some _ as input -> input
+         | None -> old.Tui_screens.stats_input);
+      stats_lines =
+        (if fresh.Tui_screens.stats_lines = [] then
+           old.Tui_screens.stats_lines
+         else fresh.Tui_screens.stats_lines);
       (* an install in flight / finished / failed in the dialog
          is not clobbered by the async check landing again *)
       update_state =
@@ -1908,7 +1924,14 @@ let refresh_data state data =
   in
   let state =
     state
-    |> fun s -> Tui_app.set_models s data.models
+    |> fun s ->
+    (* a stale/empty snapshot landing while the catalog is
+       still loading never clobbers rows already shown
+       (cached/free seed); the landed catalog replaces them *)
+    Tui_app.set_models s
+      (if data.models = [] && data.models_loading then s.Tui_app.models
+       else data.models)
+    |> fun s -> Tui_app.set_models_loading s data.models_loading
     |> fun s ->
     Tui_app.set_model_pref_lists s (fst data.model_pref_lists)
       (snd data.model_pref_lists)
@@ -2231,7 +2254,7 @@ type hooks = {
      full build (git diff/stats/skills scans), which held the
      first /models list fill for seconds -- in a repo with many
      untracked files, minutes -- while the dialog sat empty. *)
-  on_refresh_data : [ `Full | `Models ] -> data option;
+  on_refresh_data : [ `Full | `Models | `Diff | `Stats ] -> data option;
   (* lazy catalog (memory): the models.dev catalog decode is
      deferred past startup until first use; opening the model or
      connect dialog is such a use. The host marks the catalog
@@ -3690,6 +3713,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
     (* component/startup-loading.tsx + migration-overlay.tsx +
        update-notification history, on the idle/drive cadence *)
     let startup_landings = ref 0 in
+    let startup_started_at = Unix.gettimeofday () in
     (* service.restart in flight since (ms): app.tsx connection
        status reconnecting + client.restart = managed overlay *)
     let service_restart_since_ms : float option ref = ref None in
@@ -3751,11 +3775,18 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       let now = Unix.gettimeofday () in
       let now_ms = now *. 1000. in
       let st = !state in
-      (* startup-loading: ready once the full startup snapshot
-         landed (light = plugins, full = session); OPENCODE_FAST_BOOT
-         skips the initial loading chip entirely *)
+      (* startup-loading: ready once plugins landed (first
+         startup snapshot). The session itself is resolved before
+         the TUI enters, so waiting for the second (full) snapshot
+         tied "Loading session…" to the whole build_data scan --
+         git diff over many untracked files held it for 40s+ in a
+         large repo while the session was already usable. A 15s
+         cap covers a hung plugin load: the chip must never
+         outlive startup. OPENCODE_FAST_BOOT skips it entirely. *)
       let fast_boot = Sys.getenv_opt "OPENCODE_FAST_BOOT" <> None in
-      let ready = !startup_landings >= 2 in
+      let ready =
+        !startup_landings >= 1 || now -. startup_started_at >= 15.
+      in
       let label =
         Tui_screens.startup_loading_label
           ~plugins_ready:(!startup_landings >= 1)
@@ -4534,6 +4565,46 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
               state := Tui_app.apply_palette_lookup !state id entry)
       | None -> ()
     in
+    (* diff source/base load slot: the git scan runs off-thread
+       behind "Loading diff…" (Esc closes the panel meanwhile);
+       a generation counter drops stale loads when the user
+       switches source again or closes and reopens *)
+    let diff_load_generation = ref 0 in
+    let diff_load_slot :
+        (int * Tui_feature.diff_file list * string option) option ref =
+      ref None
+    in
+    let apply_diff_load () =
+      match !diff_load_slot with
+      | Some (generation, files, detail) ->
+          diff_load_slot := None;
+          if generation = !diff_load_generation then
+            Tui_app.with_state_lock (fun () ->
+                let panel_open =
+                  match !state.Tui_app.panel with
+                  | Some (Tui_app.Diff, _) -> true
+                  | _ -> false
+                in
+                state :=
+                  {
+                    !state with
+                    Tui_app.screens =
+                      {
+                        !state.Tui_app.screens with
+                        Tui_screens.diff_files = files;
+                        diff_source_detail = detail;
+                        diff_loading = false;
+                      };
+                  };
+                (* viewer.rs loaded() reset only while the viewer
+                   is still open; a load landing after Esc just
+                   feeds the next open *)
+                if panel_open then begin
+                  state := Tui_app.diff_reset_loaded !state;
+                  state := Tui_app.open_panel !state Tui_app.Diff
+                end)
+      | None -> ()
+    in
     (* session-link.ts data.session.sync: render queues unknown
        mentioned ids; drain them into one lookup thread (sync
        dedupes in-flight/finished in the label resolver), a miss
@@ -4581,78 +4652,76 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         end
       end
     in
-    let rec refresh () =
+    (* Targeted lanes (models/diff/stats): opening those panels
+       must not queue behind a full build (startup git diff over
+       many untracked files ran for minutes; /diff and /stats sat
+       empty and keys starved). Each lane runs its own thread,
+       computes only its panel's data over the last snapshot, and
+       lands through the same pending slot; built_at ordering
+       drops whichever snapshot is staler. *)
+    let diff_refresh_running = ref false in
+    let diff_refresh_queued = ref false in
+    let stats_refresh_running = ref false in
+    let stats_refresh_queued = ref false in
+    let rec refresh_lane kind label running queued () =
       Mutex.lock refresh_mutex;
-      if !refresh_running then begin
-        refresh_queued := true;
+      if !running then begin
+        queued := true;
         Mutex.unlock refresh_mutex
       end
       else begin
-        refresh_running := true;
+        running := true;
         Mutex.unlock refresh_mutex;
         ignore
           (Thread.create
              (fun () ->
                let started = Unix.gettimeofday () in
                let data =
-                 try hooks.on_refresh_data `Full with _ -> None
+                 try hooks.on_refresh_data kind with _ -> None
                in
-               timing_log "refresh" started;
+               timing_log label started;
                Mutex.lock refresh_mutex;
                (match data with
-                | Some data ->
-                    (match !refresh_pending with
-                     | Some pending
-                       when pending.built_at > data.built_at ->
-                         ()
-                     | _ -> refresh_pending := Some data)
+                | Some data -> (
+                    match !refresh_pending with
+                    | Some pending when pending.built_at > data.built_at ->
+                        ()
+                    | _ -> refresh_pending := Some data)
                 | None -> ());
-               refresh_running := false;
-               let queued = !refresh_queued in
-               refresh_queued := false;
+               running := false;
+               let rerun = !queued in
+               queued := false;
                Mutex.unlock refresh_mutex;
-               if queued then refresh ())
+               if rerun then refresh_lane kind label running queued ())
              ())
       end
     in
-    let rec refresh_models () =
-      Mutex.lock refresh_mutex;
-      if !models_refresh_running then begin
-        models_refresh_queued := true;
-        Mutex.unlock refresh_mutex
-      end
-      else begin
-        models_refresh_running := true;
-        Mutex.unlock refresh_mutex;
-        ignore
-          (Thread.create
-             (fun () ->
-               let started = Unix.gettimeofday () in
-               let data =
-                 try hooks.on_refresh_data `Models with _ -> None
-               in
-               timing_log "refresh.models" started;
-               Mutex.lock refresh_mutex;
-               (match data with
-                | Some data ->
-                    (match !refresh_pending with
-                     | Some pending
-                       when pending.built_at > data.built_at ->
-                         ()
-                     | _ -> refresh_pending := Some data)
-                | None -> ());
-               models_refresh_running := false;
-               let queued = !models_refresh_queued in
-               models_refresh_queued := false;
-               Mutex.unlock refresh_mutex;
-               if queued then refresh_models ())
-             ())
-      end
+    let refresh_models () =
+      refresh_lane `Models "refresh.models" models_refresh_running
+        models_refresh_queued ()
+    in
+    let refresh_diff () =
+      refresh_lane `Diff "refresh.diff" diff_refresh_running
+        diff_refresh_queued ()
+    in
+    let refresh_stats () =
+      refresh_lane `Stats "refresh.stats" stats_refresh_running
+        stats_refresh_queued ()
+    in
+    let refresh () =
+      (* an open diff/stats panel stays current across a turn:
+         the full build no longer carries their scans *)
+      (match !state.Tui_app.panel with
+       | Some (Tui_app.Diff, _) -> refresh_diff ()
+       | Some (Tui_app.Stats, _) -> refresh_stats ()
+       | _ -> ());
+      refresh_lane `Full "refresh" refresh_running refresh_queued ()
     in
     let refresh_busy () =
       Mutex.lock refresh_mutex;
       let busy =
         !refresh_running || !models_refresh_running
+        || !diff_refresh_running || !stats_refresh_running
         || !refresh_pending <> None
       in
       Mutex.unlock refresh_mutex;
@@ -4836,10 +4905,19 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       (* util/locale.ts titlecase: every word-boundary letter *)
       let titlecase = Tui.titlecase in
       let new_designs = Tui_app.new_designs !state in
+      (* array once: List.nth_opt per index made building a
+         large plugin select (13.5k git entries) O(n^2) on
+         the host main thread, freezing the TUI with no
+         panel and Esc queued behind it *)
+      let options_array = Array.of_list request.options in
       let select_items indices =
         List.filter_map
           (fun i ->
-            match List.nth_opt request.options i with
+            match
+              if i >= 0 && i < Array.length options_array then
+                Some options_array.(i)
+              else None
+            with
             | None -> None
             | Some option ->
                 Some
@@ -5869,27 +5947,33 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                true
              end
              else if starts "diff.source:" || starts "diff.base:" then begin
-               let files, detail =
-                 if starts "diff.base:" then
-                   hooks.on_diff_base !state (arg "diff.base:")
-                 else hooks.on_diff_source !state (arg "diff.source:")
-               in
+               (* async load: a synchronous git scan here froze
+                  input (no Esc) for the whole untracked walk in
+                  a large repo. Paint Loading diff…, land on the
+                  idle tick via apply_diff_load. *)
+               incr diff_load_generation;
+               let generation = !diff_load_generation in
+               let snapshot = !state in
+               let is_base = starts "diff.base:" in
+               let value = arg (if is_base then "diff.base:" else "diff.source:") in
                state :=
                  {
                    !state with
                    screens =
-                     {
-                       !state.screens with
-                       diff_files = files;
-                       diff_source_detail = detail;
-                       diff_loading = false;
-                     };
+                     { !state.screens with diff_loading = true };
                  };
-               (* viewer.rs loaded() reset: the new file list
-                  starts fully expanded, nothing reviewed or
-                  selected, previews re-read *)
-               state := Tui_app.diff_reset_loaded !state;
                state := Tui_app.open_panel !state Tui_app.Diff;
+               ignore
+                 (Thread.create
+                    (fun () ->
+                      let files, detail =
+                        try
+                          if is_base then hooks.on_diff_base snapshot value
+                          else hooks.on_diff_source snapshot value
+                        with _ -> ([], Some "Diff unavailable")
+                      in
+                      diff_load_slot := Some (generation, files, detail))
+                    ());
                true
              end
              else if
@@ -7375,6 +7459,23 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
            | None, None -> ()
            | _, Some (Tui_app.Models | Tui_app.Connect) ->
                refresh_models ()
+           | Some Tui_app.Diff, _ ->
+               (* paint "Loading diff…" instead of a false empty
+                  state while the diff lane runs; Esc closes the
+                  panel meanwhile (the load is off-thread) *)
+               if !state.Tui_app.screens.Tui_screens.diff_files = [] then
+                 Tui_app.with_state_lock (fun () ->
+                     state :=
+                       {
+                         !state with
+                         Tui_app.screens =
+                           {
+                             !state.Tui_app.screens with
+                             Tui_screens.diff_loading = true;
+                           };
+                       });
+               refresh_diff ()
+           | Some Tui_app.Stats, _ -> refresh_stats ()
            | _ -> refresh ()
          end;
          (* Animation/toast only set the wake cadence below:
@@ -7544,6 +7645,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                 when it arrives instead of waiting for a keypress *)
              apply_pending_refresh ();
              apply_palette_lookup ();
+             apply_diff_load ();
              apply_session_link_sync ();
              (* dialog-model.tsx discovering: model options are
                 reactive in the original, so while the 10s window

@@ -158,7 +158,10 @@ let run_git ~dir args =
                   `Timeout
                 end
                 else begin
-                  Unix.sleepf 0.02;
+                  (* 5ms poll: 20ms added up to 20ms of dead
+                     time after every git child exited, and
+                     read_status spawns on every panel open *)
+                  Unix.sleepf 0.005;
                   wait ()
                 end
             | _, status -> `Status status
@@ -439,8 +442,136 @@ let repo_root dir =
        explicit failure, not "not a repository" and not clean *)
     Error (git_error [ "rev-parse" ] result)
 
+(* Porcelain v1 --branch header, the first -z record:
+   "## main", "## main...origin/main [ahead 1, behind 2]",
+   "## main...origin/main [gone]", "## HEAD (no branch)",
+   "## No commits yet on main". Branch names cannot contain
+   "..", so "..." only ever separates the upstream. A gone
+   upstream reads as no upstream, matching the old
+   rev-parse @{upstream} failure path. *)
+let parse_branch_header record =
+  let body =
+    if String.length record > 3 && String.sub record 0 3 = "## "
+    then String.sub record 3 (String.length record - 3)
+    else record
+  in
+  let starts prefix =
+    String.length body >= String.length prefix
+    && String.sub body 0 (String.length prefix) = prefix
+  in
+  if starts "No commits yet on " then
+    ( String.sub body 18 (String.length body - 18),
+      "",
+      0,
+      0 )
+  else if body = "HEAD (no branch)" then ("HEAD", "", 0, 0)
+  else
+    let count_after label text =
+      match contains_substring text label with
+      | false -> 0
+      | true ->
+          let at =
+            let rec find i =
+              if
+                i + String.length label <= String.length text
+                && String.sub text i (String.length label) = label
+              then i + String.length label
+              else find (i + 1)
+            in
+            find 0
+          in
+          let digits = ref "" in
+          let i = ref at in
+          while
+            !i < String.length text
+            && text.[!i] >= '0' && text.[!i] <= '9'
+          do
+            digits := !digits ^ String.make 1 text.[!i];
+            incr i
+          done;
+          Option.value (int_of_string_opt !digits) ~default:0
+    in
+    match
+      let rec find i =
+        if i + 3 > String.length body then None
+        else if String.sub body i 3 = "..." then Some i
+        else find (i + 1)
+      in
+      find 0
+    with
+    | None -> (body, "", 0, 0)
+    | Some at ->
+        let branch = String.sub body 0 at in
+        let rest =
+          String.sub body (at + 3) (String.length body - at - 3)
+        in
+        let upstream, note =
+          match String.index_opt rest ' ' with
+          | Some space ->
+              ( String.sub rest 0 space,
+                String.sub rest space (String.length rest - space) )
+          | None -> (rest, "")
+        in
+        if contains_substring note "[gone]" then (branch, "", 0, 0)
+        else
+          ( branch,
+            upstream,
+            count_after "ahead " note,
+            count_after "behind " note )
+
+(* Panel fill is two git spawns run in parallel -- root and
+   status --branch (branch/upstream/ahead/behind/entries in
+   one record stream; porcelain paths are root-relative
+   from any cwd) -- instead of the old five serial spawns
+   (rev-parse, branch, rev-parse upstream, rev-list,
+   status), each paying full process-start latency on a
+   loaded machine before the panel could paint. *)
 let read_status dir =
-  match repo_root dir with
+  let root_result = ref None in
+  let status_result = ref None in
+  let spawn slot args =
+    Thread.create
+      (fun () ->
+        slot :=
+          Some
+            (try run_git ~dir args
+             with exn ->
+               {
+                 stdout = "";
+                 stderr = Printexc.to_string exn;
+                 code = 127;
+               }))
+      ()
+  in
+  let root_thread =
+    spawn root_result [ "rev-parse"; "--show-toplevel" ]
+  in
+  let status_thread =
+    spawn status_result
+      [
+        "status";
+        "--porcelain=v1";
+        "-z";
+        "--branch";
+        "--untracked-files=all";
+      ]
+  in
+  Thread.join root_thread;
+  Thread.join status_thread;
+  let root_outcome =
+    match !root_result with
+    | Some result
+      when result.code = 0 && trim result.stdout <> "" ->
+        Ok (trim result.stdout)
+    | Some result
+      when contains_substring result.stderr "not a git repository"
+           || contains_substring result.stdout
+                "not a git repository" ->
+        Error not_a_repository
+    | Some result -> Error (git_error [ "rev-parse" ] result)
+    | None -> Error "git rev-parse did not run"
+  in
+  match root_outcome with
   | Error message ->
       {
         is_repository = false;
@@ -453,85 +584,61 @@ let read_status dir =
         error =
           (if message = not_a_repository then None else Some message);
       }
-  | Ok root ->
-      let first_error = ref None in
-      let note_error message =
-        if !first_error = None then first_error := Some message
-      in
-      let branch =
-        match git_ok ~dir:root [ "branch"; "--show-current" ] with
-        | Ok result ->
-            let value = trim result.stdout in
-            if value = "" then "HEAD" else value
-        | Error message ->
-            note_error message;
-            "HEAD"
-      in
-      let upstream =
-        match
-          git_ok ~dir:root ~allowed:[ 0; 128 ]
-            [
-              "rev-parse";
-              "--abbrev-ref";
-              "--symbolic-full-name";
-              "@{upstream}";
-            ]
-        with
-        | Ok result when result.code = 0 -> trim result.stdout
-        | _ -> ""
-      in
-      let ahead, behind =
-        if upstream = "" then (0, 0)
-        else
-          match
-            git_ok ~dir:root
-              [
-                "rev-list";
-                "--left-right";
-                "--count";
-                "HEAD..." ^ upstream;
-              ]
-          with
-          | Ok result -> (
-              match
-                String.split_on_char '\t' (trim result.stdout)
-                |> List.concat_map (String.split_on_char ' ')
-                |> List.filter (fun s -> s <> "")
-              with
-              | [ a; b ] ->
-                  ( Option.value (int_of_string_opt a) ~default:0,
-                    Option.value (int_of_string_opt b) ~default:0 )
-              | _ -> (0, 0))
-          | Error message ->
-              note_error message;
-              (0, 0)
-      in
-      let entries =
-        match
-          git_ok ~dir:root
-            [
-              "status";
-              "--porcelain=v1";
-              "-z";
-              "--untracked-files=all";
-            ]
-        with
-        | Ok result -> parse_entries result.stdout
-        | Error message ->
-            (* never fake a clean tree on status failure *)
-            note_error message;
-            []
-      in
-      {
-        is_repository = true;
-        repo_root = root;
-        branch;
-        upstream;
-        ahead;
-        behind;
-        entries;
-        error = !first_error;
-      }
+  | Ok root -> (
+      match !status_result with
+      | Some result when result.code = 0 ->
+          let branch, upstream, ahead, behind, entries =
+            match String.split_on_char '\000' result.stdout with
+            | header :: _
+              when String.length header >= 3
+                   && String.sub header 0 3 = "## " ->
+                let branch, upstream, ahead, behind =
+                  parse_branch_header header
+                in
+                ( branch,
+                  upstream,
+                  ahead,
+                  behind,
+                  parse_entries
+                    (String.sub result.stdout
+                       (String.length header + 1)
+                       (String.length result.stdout
+                      - String.length header - 1)) )
+            | _ -> ("HEAD", "", 0, 0, parse_entries result.stdout)
+          in
+          {
+            is_repository = true;
+            repo_root = root;
+            branch;
+            upstream;
+            ahead;
+            behind;
+            entries;
+            error = None;
+          }
+      | Some result ->
+          (* never fake a clean tree on status failure *)
+          {
+            is_repository = true;
+            repo_root = root;
+            branch = "HEAD";
+            upstream = "";
+            ahead = 0;
+            behind = 0;
+            entries = [];
+            error = Some (git_error [ "status" ] result);
+          }
+      | None ->
+          {
+            is_repository = true;
+            repo_root = root;
+            branch = "HEAD";
+            upstream = "";
+            ahead = 0;
+            behind = 0;
+            entries = [];
+            error = Some "git status did not run";
+          })
 
 let branch_label status =
   let sync =

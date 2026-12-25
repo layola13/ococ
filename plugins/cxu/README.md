@@ -18,7 +18,9 @@ each group carries the full detail set from that UI:
 - billing/routing: group ratio, group quota limit (USD,
   unlimited when empty) + used quota, priority, weight
 - protocol: response protocol (`openai-response` /
-  `openai` / `anthropic` / `gemini`), protocol selection
+  `openai` / `anthropic` / `gemini` — the web enum — plus
+  `mistral` / `cohere`, opencode-native protocols spoken
+  through opencode's own provider implementation), protocol selection
   (fixed / model_auto), Claude Code header simulation +
   version, prompt-cache routing, group base-URL override,
   endpoint-path override, upstream authentication
@@ -65,7 +67,11 @@ custom provider entry `cxu-<provider>-<group>`:
 
 Protocol → package: `openai-response` → `@ai-sdk/openai`,
 `openai` → `@ai-sdk/openai-compatible`, `anthropic` →
-`@ai-sdk/anthropic`, `gemini` → `@ai-sdk/google`. Only
+`@ai-sdk/anthropic`, `gemini` → `@ai-sdk/google`,
+`mistral` → `@ai-sdk/mistral`, `cohere` → `@ai-sdk/cohere`
+(the last two are not in the web enum; they map to
+opencode's native mistral-chat/cohere-chat providers and
+the gateway forwards same-protocol). Only
 `cxu-*` entries are touched; the rest of your config is
 preserved. `/cxu-replay` removes all `cxu-*` entries.
 Sync hot-reloads: the config watcher picks the new entries
@@ -85,7 +91,9 @@ Each group has its own independent settings that override
 the provider: **Add Group** asks for the group's API key
 (empty explicitly inherits the provider key,
 `credentialMode=provider`; a key entered is the group's
-own rotation pool) and an optional Base URL override
+own rotation pool), the group's response protocol
+(defaulting to the first group's, shown as current), and
+an optional Base URL override
 (empty inherits the provider URL), then fetches models
 right away with the group's effective URL/key. Group →
 Edit group fields shows inherit/override state per field

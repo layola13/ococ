@@ -4184,10 +4184,9 @@ let git_toplevel directory =
 
 (* git.ts statUntracked: numstat against /dev/null from the worktree
    root; folders and binary files count zero *)
-let vcs_untracked_stat directory file =
+let vcs_untracked_stat ~top file =
   if String.length file > 0 && file.[String.length file - 1] = '/' then (0, 0)
   else
-    let top = git_toplevel directory in
     let _, stdout, _ =
       git_run top
         [ "diff"; "--no-index"; "--numstat"; "--"; "/dev/null"; file ]
@@ -4343,6 +4342,7 @@ let vcs_status state request =
           nuls
             (git_text directory
                [
+                 "--no-optional-locks";
                  "status";
                  "--porcelain=v1";
                  "--untracked-files=all";
@@ -4378,14 +4378,30 @@ let vcs_status state request =
                  ])
           else []
         in
+        let stats_by_file = Hashtbl.create 64 in
+        List.iter
+          (fun (file, pair) -> Hashtbl.replace stats_by_file file pair)
+          stats;
+        (* bounded untracked stat spawns: one git numstat per
+           added file held the request for minutes at 10k+
+           untracked; past the budget rows report 0/0 like the
+           capped-patch fallback in vcs_diff *)
+        let top = git_toplevel directory in
+        let stat_deadline = Unix.gettimeofday () +. 2. in
+        let stat_spawns = ref 0 in
         List.map
           (fun (file, status) ->
             let additions, deletions =
-              match List.assoc_opt file stats with
+              match Hashtbl.find_opt stats_by_file file with
               | Some pair -> pair
               | None ->
-                  if status = "added" then
-                    vcs_untracked_stat directory file
+                  if
+                    status = "added" && !stat_spawns < 512
+                    && Unix.gettimeofday () <= stat_deadline
+                  then begin
+                    incr stat_spawns;
+                    vcs_untracked_stat ~top file
+                  end
                   else (0, 0)
             in
             Json.Object
@@ -4434,6 +4450,7 @@ let vcs_diff state request =
             nuls
               (git_text directory
                  [
+                   "--no-optional-locks";
                    "status";
                    "--porcelain=v1";
                    mode_arg;
@@ -4458,20 +4475,40 @@ let vcs_diff state request =
             let top = git_toplevel directory in
             let total = ref 0 in
             let capped = ref false in
+            let stats_by_file = Hashtbl.create 64 in
+            List.iter
+              (fun (file, pair) -> Hashtbl.replace stats_by_file file pair)
+              stats;
+            (* spawn budget beside the 10MB patch budget: the
+               per-file stat/patch spawns continued past the cap
+               (stat) or up to it one huge file at a time, holding
+               the request for minutes at 10k+ untracked *)
+            let deadline = Unix.gettimeofday () +. 2. in
+            let spawns = ref 0 in
+            let spawn_allowed () =
+              !spawns < 512 && Unix.gettimeofday () <= deadline
+            in
             items
             |> List.sort (fun (a, _, _) (b, _, _) -> String.compare a b)
             |> List.map (fun (file, status, code) ->
                    let additions, deletions =
-                     match List.assoc_opt file stats with
+                     match Hashtbl.find_opt stats_by_file file with
                      | Some pair -> pair
                      | None ->
-                         if status = "added" && target = [] then
-                           vcs_untracked_stat directory file
+                         if
+                           status = "added" && target = []
+                           && spawn_allowed ()
+                         then begin
+                           incr spawns;
+                           vcs_untracked_stat ~top file
+                         end
                          else (0, 0)
                    in
                    let patch =
-                     if !capped then empty_patch file
-                     else
+                     if !capped || not (spawn_allowed ()) then
+                       empty_patch file
+                     else begin
+                       incr spawns;
                        let text =
                          if code = "??" || ref_ = None then
                            if
@@ -4514,6 +4551,7 @@ let vcs_diff state request =
                          if !total >= 10_000_000 then capped := true;
                          text
                        end
+                     end
                    in
                    Json.Object
                      [
@@ -4563,13 +4601,14 @@ let vcs_diff state request =
               let extra =
                 if target <> [] then []
                 else
+                  let known = Hashtbl.create 64 in
+                  List.iter
+                    (fun (file, _, _) -> Hashtbl.replace known file ())
+                    items;
                   status_items ()
                   |> List.filter (fun (_, _, code) -> code = "??")
                   |> List.filter (fun (file, _, _) ->
-                         not
-                           (List.exists
-                              (fun (known, _, _) -> known = file)
-                              items))
+                         not (Hashtbl.mem known file))
               in
               location_data_at directory
                 (Json.Array
