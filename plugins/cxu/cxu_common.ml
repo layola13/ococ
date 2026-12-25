@@ -3097,7 +3097,12 @@ let gateway_port () =
   | Some state -> get_int "port" state
   | None -> None
 
-let http_get_local port path =
+(* [store] lets a caller that just loaded the store (panel
+   open) reuse it for the auth token instead of re-reading
+   and re-parsing the whole store file per probe: with a
+   large model catalog that parse dominated /cxu-replay
+   open time, several times over. *)
+let http_get_local ?store port path =
   try
     let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
     Unix.setsockopt_float sock Unix.SO_RCVTIMEO 2.0;
@@ -3106,7 +3111,12 @@ let http_get_local port path =
       (Unix.ADDR_INET (Unix.inet_addr_of_string "127.0.0.1", port));
     let auth =
       match
-        try gateway_token (load_store ()) with Failure _ -> None
+        try
+          gateway_token
+            (match store with
+             | Some store -> store
+             | None -> load_store ())
+        with Failure _ -> None
       with
       | Some token when token <> "" ->
           "Authorization: Bearer " ^ token ^ "\r\n"
@@ -3124,10 +3134,10 @@ let http_get_local port path =
     Bytes.sub_string buf 0 count
   with Unix.Unix_error _ -> ""
 
-let gateway_alive () =
+let gateway_alive ?store () =
   match gateway_port () with
   | Some port ->
-      let reply = http_get_local port "/cxu-replay" in
+      let reply = http_get_local ?store port "/cxu-replay" in
       if String.length reply >= 12
          && String.sub reply 9 3 = "200"
       then Some port
@@ -3663,28 +3673,41 @@ let sync store =
    the lock file is touched). Returns the sync warnings,
    or the failure, so a panel can surface it instead of
    looking healthy over a dead port. *)
-let ensure_gateway_and_sync () =
+(* Returns (result, synced): [synced] tells a panel that
+   the store was rewritten, so a store it loaded before the
+   heal must not be reused for the listing. [store] is a
+   just-loaded store to reuse for the pre-lock check. *)
+let ensure_gateway_and_sync_status ?store () =
   let needed store =
     active_providers store <> []
     && gateway_enabled store
-    && gateway_alive () = None
+    && gateway_alive ~store () = None
   in
   try
-    if not (Sys.file_exists (store_path ())) then Ok []
-    else if not (needed (load_store ())) then Ok []
+    if not (Sys.file_exists (store_path ())) then (Ok [], false)
+    else if
+      not
+        (needed
+           (match store with
+            | Some store -> store
+            | None -> load_store ()))
+    then (Ok [], false)
     else
       with_store_lock (fun () ->
           (* recheck under the lock: a panel sync may have
              started the gateway while we waited *)
           let store = load_store () in
-          if not (needed store) then Ok []
+          if not (needed store) then (Ok [], false)
           else
             match sync store with
-            | Ok (_entries, warnings) -> Ok warnings
-            | Error _ as error -> error)
+            | Ok (_entries, warnings) -> (Ok warnings, true)
+            | Error _ as error -> (error, true))
   with
-  | Failure message -> Error message
-  | exn -> Error (Printexc.to_string exn)
+  | Failure message -> (Error message, false)
+  | exn -> (Error (Printexc.to_string exn), false)
+
+let ensure_gateway_and_sync ?store () =
+  fst (ensure_gateway_and_sync_status ?store ())
 
 (* Plugin load: heal a gateway that died with the previous
    host, in the background (server.ml). Failures stay

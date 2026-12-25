@@ -534,7 +534,7 @@ let eq_ignore_ascii_case a b =
   in
   go 0
 
-let visible_options (state : state) =
+let visible_options_uncached (state : state) =
   let enabled = List.filter (fun item -> not item.disabled) state.options in
   let ordered items =
     if state.flat && state.filter <> "" then items else group_order items
@@ -882,6 +882,64 @@ let visible_options (state : state) =
        that order, not the raw score order. Only a flattened
        list (flat && filtering) keeps score order. *)
     ordered (visible_scored state.filter state.filter_threshold enabled)
+
+(* One-slot memo for large option lists: a frame asks for
+   visible_options many times (layout, entries, detail,
+   first-current, step), and with a filter each ask fuzzy-
+   scored every option again -- seconds per keystroke on a
+   13.5k-entry git panel. The key is the physical options
+   list (shared across state copies as selection/filter
+   change) plus every field the computation reads. Only
+   large lists cache, so small dialogs retain nothing. *)
+let visible_options_cache :
+    (item list * string * bool * kind * bool * bool * float
+     * string list * bool * string * item list)
+    option
+    ref =
+  ref None
+
+let visible_options (state : state) =
+  if List.length state.options <= 500 then
+    visible_options_uncached state
+  else
+    match !visible_options_cache with
+    | Some
+        ( options,
+          filter,
+          flat,
+          kind,
+          skip_filter,
+          render_filter,
+          threshold,
+          model_expanded,
+          free_models,
+          session_label,
+          result )
+      when options == state.options && filter = state.filter
+           && flat = state.flat && kind = state.kind
+           && skip_filter = state.skip_filter
+           && render_filter = state.render_filter
+           && threshold = state.filter_threshold
+           && model_expanded == state.model_expanded
+           && free_models = state.free_models
+           && session_label = I18n.tr "Session" ->
+        result
+    | _ ->
+        let result = visible_options_uncached state in
+        visible_options_cache :=
+          Some
+            ( state.options,
+              state.filter,
+              state.flat,
+              state.kind,
+              state.skip_filter,
+              state.render_filter,
+              state.filter_threshold,
+              state.model_expanded,
+              state.free_models,
+              I18n.tr "Session",
+              result );
+        result
 
 let selected_option (state : state) =
   let options = visible_options state in
@@ -3304,7 +3362,30 @@ type entry =
   | Option_row of int * item (* flat index *)
   | Detail_line of string
 
-let entries (state : state) =
+(* One-slot memo like visible_options: entries is rebuilt
+   by layout, the pixel renderer and the line renderer on
+   every frame; keyed by the physical visible-options list
+   (memoized above for large lists) plus flat/filter, which
+   is all grouped reads. *)
+let entries_cache :
+    (item list * bool * string * entry list) option ref =
+  ref None
+
+let rec entries (state : state) =
+  let visible = visible_options state in
+  match !entries_cache with
+  | Some (options, flat, filter, result)
+    when List.length visible > 500 && options == visible
+         && flat = state.flat && filter = state.filter ->
+      result
+  | _ ->
+      let result = entries_uncached state in
+      if List.length visible > 500 then
+        entries_cache :=
+          Some (visible, state.flat, state.filter, result);
+      result
+
+and entries_uncached (state : state) =
   let index = ref 0 in
   let first = ref true in
   grouped state
@@ -4439,30 +4520,58 @@ let render_lines ?color ?(frame = 0) ?(animations = true) ~width ~height
           false;
       ]
     else
-      (* thousands of model options: tail-recursive line building,
-         the List.concat_map/List.map form overflowed small
-         thread stacks *)
-      entries state
-      |> List.fold_left
-           (fun acc entry ->
-             let lines =
-               match entry with
-               | Category (category, first) ->
-                   (if first then [] else [ dialog_line [] ])
-                   @ List.map
-                       (fun line -> inset_line line theme.text_muted true)
-                       (String.split_on_char '\n' category)
-               | Option_row (index, item) -> row index item
-               | Detail_line detail ->
-                   [
-                     inset_line
-                       (truncate_middle_chars (details_width ~width state) detail)
-                       theme.text_muted false;
-                   ]
-             in
-             List.rev_append lines acc)
-           []
-      |> List.rev
+      (* Render only the visible window: building a styled
+         line for every option made each frame (and each
+         Down/filter/Esc key) O(n) in row rendering -- a
+         13.5k-entry git panel took seconds per keypress.
+         Entry heights are the same units layout computed
+         scroll_offset/list_height in, so slicing by them
+         paints the identical window. *)
+      let window_start = lay.scroll_offset in
+      let window_end = window_start + lay.list_height in
+      let render_entry = function
+        | Category (category, first) ->
+            (if first then [] else [ dialog_line [] ])
+            @ List.map
+                (fun line -> inset_line line theme.text_muted true)
+                (String.split_on_char '\n' category)
+        | Option_row (index, item) -> row index item
+        | Detail_line detail ->
+            [
+              inset_line
+                (truncate_middle_chars (details_width ~width state) detail)
+                theme.text_muted false;
+            ]
+      in
+      let rec drop count lines =
+        if count <= 0 then lines
+        else
+          match lines with
+          | [] -> []
+          | _ :: rest -> drop (count - 1) rest
+      in
+      let rec take count lines =
+        if count <= 0 then []
+        else
+          match lines with
+          | [] -> []
+          | line :: rest -> line :: take (count - 1) rest
+      in
+      let rec go offset acc = function
+        | [] -> List.rev acc
+        | entry :: rest ->
+            let height = entry_height state entry in
+            if offset + height <= window_start || offset >= window_end
+            then go (offset + height) acc rest
+            else
+              let lines =
+                render_entry entry
+                |> drop (max 0 (window_start - offset))
+                |> take (window_end - max offset window_start)
+              in
+              go (offset + height) (List.rev_append lines acc) rest
+      in
+      go 0 [] (entries state)
   in
   let footer_lines =
     match (state.buttons, state.footer_text, effective_footer_actions state) with
@@ -4617,15 +4726,10 @@ let render_lines ?color ?(frame = 0) ?(animations = true) ~width ~height
   let list_lines =
     if state.hide_list then list_lines
     else
-      let window =
-        list_lines
-        |> List.filteri (fun i _ ->
-               i >= lay.scroll_offset
-               && i < lay.scroll_offset + lay.list_height)
-      in
-      window
+      (* already windowed above; pad to the list height *)
+      list_lines
       @ List.init
-          (max 0 (lay.list_height - List.length window))
+          (max 0 (lay.list_height - List.length list_lines))
           (fun _ -> dialog_line [])
   in
   (* ui/select.rs detail area below the list: a blank row, then

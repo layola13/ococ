@@ -455,43 +455,65 @@ let resolve_entry path =
 
 
 (* Buffered host line reader over the raw fd: input_line would
-   pre-buffer bytes the dialog clear/set poll must see. *)
+   pre-buffer bytes the dialog clear/set poll must see.
+   Accumulate in a Buffer and scan only each fresh chunk for
+   the newline: a large dialog line (13.5k git options,
+   ~3MB) used to be re-concatenated and re-scanned whole on
+   every 4K read -- O(n^2) copying that froze the TUI for
+   seconds between the loading dialog clearing and the
+   panel painting, with Esc queued behind it. *)
 let host_read_line ?(timeout_s = 120.) ic inbuf pending_lines =
   let deadline = Unix.gettimeofday () +. timeout_s in
-  let take_line () =
-    match String.index_opt !inbuf '\n' with
-    | Some at ->
-        let line = String.sub !inbuf 0 at in
-        inbuf :=
-          String.sub !inbuf (at + 1) (String.length !inbuf - at - 1);
-        Some line
-    | None -> None
-  in
-  let rec go () =
-    match !pending_lines with
-    | line :: rest ->
-        pending_lines := rest;
-        Some line
-    | [] -> (
-        match take_line () with
-        | Some _ as line -> line
-        | None ->
-            let chunk = Bytes.create 4096 in
-            let fd = Unix.descr_of_in_channel ic in
+  match !pending_lines with
+  | line :: rest ->
+      pending_lines := rest;
+      Some line
+  | [] -> (
+      match String.index_opt !inbuf '\n' with
+      | Some at ->
+          let line = String.sub !inbuf 0 at in
+          inbuf :=
+            String.sub !inbuf (at + 1)
+              (String.length !inbuf - at - 1);
+          Some line
+      | None ->
+          let buf = Buffer.create 8192 in
+          Buffer.add_string buf !inbuf;
+          inbuf := "";
+          let chunk = Bytes.create 65536 in
+          let fd = Unix.descr_of_in_channel ic in
+          let rec go () =
             let remaining = deadline -. Unix.gettimeofday () in
-            if remaining <= 0. then None
+            if remaining <= 0. then begin
+              inbuf := Buffer.contents buf;
+              None
+            end
             else
               match Platform.Process.select [ fd ] [] [] remaining with
-              | [], _, _ -> None
+              | [], _, _ ->
+                  inbuf := Buffer.contents buf;
+                  None
               | _ -> (
-                  match Unix.read fd chunk 0 4096 with
-             | 0 -> None
-             | count ->
-                      inbuf := !inbuf ^ Bytes.sub_string chunk 0 count;
-                      go ()
-                  | exception Unix.Unix_error _ -> None))
-  in
-  go ()
+                  match Unix.read fd chunk 0 65536 with
+                  | 0 ->
+                      inbuf := Buffer.contents buf;
+                      None
+                  | count -> (
+                      match Bytes.index_opt chunk '\n' with
+                      | Some at when at < count ->
+                          Buffer.add_subbytes buf chunk 0 at;
+                          inbuf :=
+                            Bytes.sub_string chunk (at + 1)
+                              (count - at - 1);
+                          Some (Buffer.contents buf)
+                      | _ ->
+                          Buffer.add_subbytes buf chunk 0 count;
+                          go ())
+                  | exception Unix.Unix_error _ ->
+                      inbuf := Buffer.contents buf;
+                      None)
+          in
+          go ())
 
 (* Non-blocking drain of host lines while a dialog is open:
    dialog_clear/dialog_set are consumed live, anything else

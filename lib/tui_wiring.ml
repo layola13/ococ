@@ -4836,10 +4836,19 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       (* util/locale.ts titlecase: every word-boundary letter *)
       let titlecase = Tui.titlecase in
       let new_designs = Tui_app.new_designs !state in
+      (* array once: List.nth_opt per index made building a
+         large plugin select (13.5k git entries) O(n^2) on
+         the host main thread, freezing the TUI with no
+         panel and Esc queued behind it *)
+      let options_array = Array.of_list request.options in
       let select_items indices =
         List.filter_map
           (fun i ->
-            match List.nth_opt request.options i with
+            match
+              if i >= 0 && i < Array.length options_array then
+                Some options_array.(i)
+              else None
+            with
             | None -> None
             | Some option ->
                 Some

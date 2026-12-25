@@ -542,6 +542,27 @@ let prepare target =
   let lower, bitflags, _ = lower_info target in
   { lower; bitflags; next = next_beginnings target }
 
+(* Prepared-target cache for [go]: a dialog filter re-scores
+   the same option titles on every keystroke, and preparing
+   (decode/lowercase/accent-fold/next-beginnings) each title
+   again dominated that cost on large lists (13.5k git
+   entries). Prepared values are read-only in the algorithm
+   (the spaces path copies [next] before mutating), so
+   sharing them is safe. Bounded: the whole cache drops
+   when it grows past the cap instead of retaining every
+   title ever scored. *)
+let prepare_cache : (string, prepared) Hashtbl.t = Hashtbl.create 1024
+
+let prepare_cached target =
+  match Hashtbl.find_opt prepare_cache target with
+  | Some prepared -> prepared
+  | None ->
+      if Hashtbl.length prepare_cache >= 32768 then
+        Hashtbl.clear prepare_cache;
+      let prepared = prepare target in
+      Hashtbl.replace prepare_cache target prepared;
+      prepared
+
 let find_sub haystack needle from =
   let h = Array.length haystack and n = Array.length needle in
   if n = 0 then Some (min from h)
@@ -844,7 +865,7 @@ let go ?(threshold = 0.0) ?(limit = max_int) ~keys ~score_fn search targets =
         let prepared =
           keys target
           |> List.map (function
-               | Some key when key <> "" -> Some (prepare key)
+               | Some key when key <> "" -> Some (prepare_cached key)
                | _ -> None)
         in
         let bitflags =

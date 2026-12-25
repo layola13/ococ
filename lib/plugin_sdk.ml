@@ -830,7 +830,9 @@ let dialog_loading ~title ?message work =
                          ])
               | None ->
                   if not !cancelled then begin
-                    Thread.delay 0.02;
+                    (* 5ms: the clear latency after work settles
+                       is panel-open latency *)
+                    Thread.delay 0.005;
                     poll ()
                   end
             in
