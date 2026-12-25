@@ -1673,3 +1673,24 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S97 run --server generic-env residual 29
+deterministic subset (8 new cases,
+1814 total): __GL_ConformantBlitFramebufferScissor=1,
+MESA_VK_ABORT_ON_DEVICE_LOSS=1,
+VK_LOADER_DEBUG=all, LIBGL_FBO_UNBIND=1,
+__NV_PRIME_RENDER_OFFLOAD=1,
+__VK_LAYER_NV_optimus=NVIDIA_only,
+MESA_TGSI_DUMP=1, RADV_PERFTEST=aco
+all code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
