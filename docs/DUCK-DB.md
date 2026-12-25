@@ -18642,3 +18642,91 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   （同前段）；真实 opencode.db 本体差分、
   FTS 真实语料同序、真断电未验；不声称
   lion 合并门槛满足。
+
+## 第一百九十八阶段（2026-12-26，双二进制打包准备：独立 duck 二进制 + stage 三二进制守卫）
+
+- 缺口与红 fixture：此前 daemon 只能经
+  `opencode duck serve` 拉起，release stage 只放
+  opencode + sqrequest。修前亲核：bin/duck_main.ml
+  不存在、build.sh 无 duck stage 条目、bin/dune 无
+  public_name duck、spawn 无同目录优先逻辑，四项
+  全缺。
+- 独立 duck 二进制：bin/duck_main.ml 薄壳
+  （public_name duck），全部命令走同一
+  Duck_cli.run（serve/stop、恢复族、
+  pragma/analyze/reindex、sealed），与
+  `opencode duck ...` 一份语义、不复制实现；
+  前导 `duck` token 可选剥离，`duck serve` 与
+  phase190 的 `<exe> duck serve` 两种 argv 形都
+  可用。链接只拉 duck 相关单元（Duck_db/
+  Duck_serve/Duck_client/Duck_cli/Duck_sealed/
+  Duck_fts/Duck_lookup/Duck_backend/Json），不带
+  ococ 全体。
+- auto 拉起优先独立二进制
+  （Duck_client.resolve_daemon_exe）：顺序为
+  OPENCODE_DUCK_DAEMON_EXE 覆盖（argv 形不变）>
+  同目录 standalone `duck`（Windows `duck.exe`，
+  须为可执行普通文件，argv `<duck> serve ...`）>
+  自身 `duck serve` 回退。选择不静默：
+  spawn_default 在 exec 前把所选可执行文件写进
+  `<duck 文件>.daemon.log`，回退时明记
+  standalone 未找到；hello + identify 校验照旧，
+  错的同目录二进制不能静默服务错库。显式 socket
+  /off 语义不变。
+- 打包与守卫：release/build.sh 构建
+  bin/duck_main.exe 并 stage 为 duck[.exe]（与
+  opencode、sqrequest 同 package/bin），glibc
+  地板检查、strip、debug 产物、package.json bin、
+  linux tar 与 windows zip 成员、checksums 全含
+  duck；lib/release.ml binary_package_json 同步
+  三二进制。守卫抽为 release/stage-guard.sh
+  （build.sh 调用）：stage 内出现
+  sqlite3/sqlite3.exe 仍报错（phase174），且
+  opencode/duck/sqrequest 任一缺失或不可执行即
+  明确报错 exit 1。install.sh 下载与本地两条
+  路径都把同目录 duck 一并装入（旧 tarball 无
+  duck 时跳过，兼容）。未发 Release、未上传。
+- 体积实测（本机 linux-x64，4.14.1）：dev 构建
+  duck 6,452,424 B，strip 后 3,732,680 B；
+  release profile 5,891,360 B，stage 内 strip 后
+  3,170,472 B（同 stage opencode strip 后
+  30,493,480 B、sqrequest 1,694,600 B）。ldd
+  （dev）：libcrypto.so.3、libz.so.1、libm.so.6、
+  libc.so.6、ld-linux；release 另有
+  libdl/libpthread/libutil（workspace 链接旗）。
+  三二进制 max GLIBC 符号均为 2.29（地板 2.31
+  内）。无 sqlite 链接。
+- 隔离冒烟（合成数据）：release/build.sh
+  --out 临时目录 rc=0，stage guard ok，tar 成员
+  package/bin/{opencode,duck,sqrequest} +
+  package.json 三 bin；隔离 HOME 下 stage 内
+  opencode 无 env `session list` rc=0，
+  daemon.log 明记 standalone duck 拉起、退出后
+  socket 清理；opencode 单独拷贝（无同目录
+  duck）同跑 rc=0，log 明记回退 self duck
+  serve。独立 duck serve 合成库 + 薄客户端 kv
+  往返、错库 stop 拒绝且 daemon 仍活、duck stop
+  清理在 phase198 测试内亲跑。
+- 新增 test_duck_phase198 35/35 ok（打包形状、
+  stage 守卫正反例：齐全过/缺 duck 拒/不可执行
+  拒/捆绑 sqlite3 拒、exe 解析五形、独立二进制
+  存在/体积/ldd 只报不断言脆弱数字、standalone
+  serve 往返与错库拒绝与 stop、auto 同目录优先
+  与缺失回退端到端及 log 明记；独立 exe 检查须
+  先构建 bin/duck_main.exe）。phase174 断言同步
+  三二进制、计数不变 16/16。phase19–197 基线
+  5003 逐个亲跑计数不变（phase77 计时抖动批量
+  两次 17/18、单独重跑 18/18），含 phase198
+  合计 5038 ok。lib+bin 构建 rc=0（4.14.1 -j2，
+  含 pty_daemon 与 duck_main）；test_release2/
+  test_release3 rc=0。TMPDIR 钉 .tmp-build198
+  并清理，_build-sq 未提交。
+- 未验证/诚实界：Windows/darwin 真机未跑
+  （duck.exe 命名与 zip 成员只验脚本层）；不做
+  PATH 查找（只认同目录 + env 覆盖，防误认无关
+  duck）；ococ 内仍保留 `duck serve` 回退与
+  内嵌路径（本阶段是打包准备，未删回退、未把
+  ococ 瘦身）；install.sh 对旧 tarball 的 duck
+  为可选搬运；真实 opencode.db 本体差分、FTS
+  真实语料同序、真断电、bear 真实图未验；不
+  声称 lion 合并门槛满足。

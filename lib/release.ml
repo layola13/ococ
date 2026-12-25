@@ -369,18 +369,25 @@ let wrapper_package_json ~name ~command ~legacy_command ~binary ~version
             (List.map (fun (pkg, ver) -> (pkg, Json.String ver)) binaries) );
       ])
 
-(* Binary package.json (@opencode/cli-<target>). *)
+(* Binary package.json (@opencode/cli-<target>).
+   Phase 198: the stage ships three binaries --
+   opencode, the standalone duck database binary and
+   sqrequest -- and the manifest names all three,
+   matching release/build.sh. *)
 let binary_package_json ~target ~version ~license =
-  let executable =
-    if starts_with target "windows-" then "opencode.exe" else "opencode"
-  in
+  let suffix = if starts_with target "windows-" then ".exe" else "" in
   Json.Object
     [
       ("name", Json.String ("@opencode/cli-" ^ target));
       ("version", Json.String version);
       ("license", Json.String license);
       ( "bin",
-        Json.Object [ ("opencode", Json.String ("./bin/" ^ executable)) ] );
+        Json.Object
+          [
+            ("opencode", Json.String ("./bin/opencode" ^ suffix));
+            ("duck", Json.String ("./bin/duck" ^ suffix));
+            ("sqrequest", Json.String ("./bin/sqrequest" ^ suffix));
+          ] );
       ("files", Json.Array [ Json.String "bin" ]);
     ]
 

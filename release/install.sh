@@ -358,6 +358,17 @@ download_and_install() {
         mv "$tmp_dir/package/bin/$sq_name" "$INSTALL_DIR/$sq_name"
         chmod 755 "$INSTALL_DIR/$sq_name"
     fi
+    # duck ships next to the main binary too (duck-db phase
+    # 198: standalone database binary; ococ auto-spawn
+    # prefers this sibling over its own `duck serve`).
+    duck_name="duck"
+    if [ "$os" = "windows" ]; then
+        duck_name="duck.exe"
+    fi
+    if [ -f "$tmp_dir/package/bin/$duck_name" ]; then
+        mv "$tmp_dir/package/bin/$duck_name" "$INSTALL_DIR/$duck_name"
+        chmod 755 "$INSTALL_DIR/$duck_name"
+    fi
     cleanup_download
 }
 
@@ -379,6 +390,18 @@ install_from_binary() {
     if [ -f "$sq_sibling" ]; then
         cp "$sq_sibling" "$INSTALL_DIR/$sq_name"
         chmod 755 "$INSTALL_DIR/$sq_name"
+    fi
+    # Local install: take a sibling duck when present so the
+    # standalone database binary stays beside opencode
+    # (auto-spawn discovery is exe-relative, phase 198).
+    duck_name="duck"
+    if [ "$installed_binary" = "$APP.exe" ]; then
+        duck_name="duck.exe"
+    fi
+    duck_sibling="$(dirname "$binary_path")/$duck_name"
+    if [ -f "$duck_sibling" ]; then
+        cp "$duck_sibling" "$INSTALL_DIR/$duck_name"
+        chmod 755 "$INSTALL_DIR/$duck_name"
     fi
 }
 

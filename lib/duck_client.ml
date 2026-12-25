@@ -70,6 +70,26 @@
    (or inject the spawn hook).  Resolution stays in
    [socket] below, one place for every family.
 
+   Phase 198 ships the daemon as its own binary
+   ([duck], bin/duck_main.ml, same Duck_cli/Duck_serve
+   semantics, no second implementation): auto spawn
+   now prefers a standalone [duck] ([duck.exe] on
+   Windows) sitting beside this executable -- the
+   release stage layout [package/bin/{opencode,duck,
+   sqrequest}] -- and only when no such sibling exists
+   falls back to this executable's own [duck serve].
+   The choice is never silent: spawn_default writes
+   which executable (and, on fallback, that the
+   standalone was not found) into [<duck
+   file>.daemon.log] before exec, and the hello +
+   identify check still decides whether the spawned
+   daemon may be used, so a wrong sibling cannot
+   silently serve the wrong database.
+   [OPENCODE_DUCK_DAEMON_EXE] still wins over both
+   (argv shape [<exe> duck serve ...] as before; the
+   standalone [duck] accepts that leading [duck] token
+   too, so pointing the override at it works).
+
    [OPENCODE_DUCK_DAEMON=<socket>] routes the wired
    families through the phase-178 frame protocol to a
    [ococ duck serve] daemon; [off] keeps the embedded
@@ -294,8 +314,11 @@ let () = at_exit stop_auto_daemons
    open a sealed file with the factors the client
    process was given.  Factors travel by environment
    (or by key-file path), never argv: the spawn argv
-   is exactly [exe; "duck"; "serve"; file; sock],
-   and /proc/<pid>/cmdline is world-readable while
+   is exactly [exe; "serve"; file; sock] for the
+   standalone [duck] (phase 198) or
+   [exe; "duck"; "serve"; file; sock] for the
+   self/override shapes, and /proc/<pid>/cmdline is
+   world-readable while
    /proc/<pid>/environ is same-user/root only.  The
    daemon scrubs OPENCODE_DUCK_KEY from its own
    environment once read and never logs it. *)
@@ -315,12 +338,60 @@ let spawn_env () =
     ("OPENCODE_DUCK_DAEMON=off"
     :: "OPENCODE_DUCK_DAEMON_DEFAULT=" :: kept)
 
+(* Phase 198: which executable serves an auto-spawned
+   daemon.  [Env_exe]: OPENCODE_DUCK_DAEMON_EXE override
+   (argv [<exe> duck serve ...], the phase-190 shape;
+   the standalone [duck] accepts the leading [duck]
+   token, so the override may point at it too).
+   [Standalone_sibling]: a [duck] ([duck.exe] on
+   Windows) beside this executable -- the release
+   stage layout -- spawned as [<duck> serve ...].
+   [Self_fallback]: no standalone sibling, this
+   executable's own [duck serve] (argv [<self> duck
+   serve ...]); recorded in the daemon log by
+   spawn_default, never silent.  A sibling that is not
+   a regular executable file does not count. *)
+type daemon_exe_source =
+  | Env_exe
+  | Standalone_sibling
+  | Self_fallback
+
+let daemon_exe_source_to_string = function
+  | Env_exe -> "env-exe"
+  | Standalone_sibling -> "standalone-sibling"
+  | Self_fallback -> "self-fallback"
+
+let standalone_duck_name = if Sys.win32 then "duck.exe" else "duck"
+
+let is_executable_file path =
+  try
+    (Unix.stat path).Unix.st_kind = Unix.S_REG
+    &&
+    (Unix.access path [ Unix.X_OK ];
+     true)
+  with Unix.Unix_error _ -> false
+
+(* Pure apart from the sibling existence probe, so
+   tests can inject [self] and [env_exe].  Returns the
+   executable, the argv prefix up to [serve], and the
+   source tag. *)
+let resolve_daemon_exe_for ~self ~env_exe =
+  match env_exe with
+  | Some path when path <> "" -> (path, [ path; "duck"; "serve" ], Env_exe)
+  | _ ->
+      let sibling =
+        Filename.concat (Filename.dirname self) standalone_duck_name
+      in
+      if is_executable_file sibling then
+        (sibling, [ sibling; "serve" ], Standalone_sibling)
+      else (self, [ self; "duck"; "serve" ], Self_fallback)
+
+let resolve_daemon_exe () =
+  resolve_daemon_exe_for ~self:Sys.executable_name
+    ~env_exe:(Sys.getenv_opt "OPENCODE_DUCK_DAEMON_EXE")
+
 let spawn_default duck_file sock =
-  let exe =
-    match Sys.getenv_opt "OPENCODE_DUCK_DAEMON_EXE" with
-    | Some path when path <> "" -> path
-    | _ -> Sys.executable_name
-  in
+  let exe, argv_prefix, source = resolve_daemon_exe () in
   try
     let devnull =
       (* phase 193: Windows has no /dev/null; its null
@@ -334,6 +405,28 @@ let spawn_default duck_file sock =
       Unix.openfile (duck_file ^ ".daemon.log")
         [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
     in
+    (* Phase 198: record the executable choice in the
+       daemon log before exec -- in particular a
+       self-fallback (no standalone [duck] beside this
+       executable) is explicit, never a silent
+       substitution.  The hello + identify check in
+       wait_ready still gates use of whatever spawned. *)
+    let note =
+      match source with
+      | Self_fallback ->
+          Printf.sprintf
+            "duck daemon: standalone %s not found beside %s; \
+             falling back to self duck serve (%s)\n"
+            standalone_duck_name Sys.executable_name exe
+      | Standalone_sibling ->
+          Printf.sprintf "duck daemon: standalone %s (%s)\n" exe
+            (daemon_exe_source_to_string source)
+      | Env_exe ->
+          Printf.sprintf
+            "duck daemon: OPENCODE_DUCK_DAEMON_EXE %s (%s)\n" exe
+            (daemon_exe_source_to_string source)
+    in
+    ignore (Unix.write_substring log note 0 (String.length note));
     (* The daemon process must never route as a client
        of itself: pin DAEMON=off (phase 192: unset now
        means auto, so this pin is what keeps the daemon
@@ -348,7 +441,7 @@ let spawn_default duck_file sock =
     let env = spawn_env () in
     let pid =
       Unix.create_process_env exe
-        [| exe; "duck"; "serve"; duck_file; sock |]
+        (Array.of_list (argv_prefix @ [ duck_file; sock ]))
         env devnull log log
     in
     Unix.close devnull;

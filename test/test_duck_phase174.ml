@@ -86,6 +86,7 @@ let () =
   let root = Option.value root ~default:"." in
   let at rel = Filename.concat root rel in
   let build_sh = read_file (at "release/build.sh") in
+  let guard_sh = read_file (at "release/stage-guard.sh") in
   let install_sh = read_file (at "release/install.sh") in
   let ci = read_file (at ".github/workflows/test.yml") in
 
@@ -97,25 +98,33 @@ let () =
     (sqlite_lines <> []
      && List.for_all
           (fun line ->
-            contains line "phase 174" || contains line "find \"$stage\""
-            || contains line "bundled_sqlite3" || contains line "Error:")
+            contains line "phase 174" || contains line "stage-guard"
+            || contains line "bundled sqlite3")
           sqlite_lines);
-  check "build.sh stage guard rejects sqlite3 and sqlite3.exe"
-    (contains build_sh "-name 'sqlite3'" && contains build_sh "-name 'sqlite3.exe'"
-     && contains build_sh "exit 1");
-  check "build.sh stages only opencode and sqrequest binaries"
+  check "stage guard rejects sqlite3 and sqlite3.exe (phase 198 script)"
+    (contains build_sh "stage-guard.sh"
+     && contains guard_sh "-name 'sqlite3'"
+     && contains guard_sh "-name 'sqlite3.exe'"
+     && contains guard_sh "exit 1");
+  (* Phase 198: the stage gained the standalone duck
+     binary; still no sqlite3 (guard above). *)
+  check "build.sh stages opencode, duck and sqrequest binaries"
     (contains build_sh "installed_binary=\"$APP.exe\""
      && contains build_sh "sq_installed=\"sqrequest.exe\""
+     && contains build_sh "duck_installed=\"duck.exe\""
      && contains build_sh
           "cp \"$binary\" \"$stage/package/bin/$installed_binary\""
      && contains build_sh
+          "cp \"$duck_binary\" \"$stage/package/bin/$duck_installed\""
+     && contains build_sh
           "cp \"$sq_binary\" \"$stage/package/bin/$sq_installed\"");
-  check "build.sh package.json bin lists opencode and sqrequest only"
+  check "build.sh package.json bin lists opencode, duck, sqrequest"
     (contains build_sh "\"opencode\": \"./bin/$installed_binary\""
+     && contains build_sh "\"duck\": \"./bin/$duck_installed\""
      && contains build_sh "\"sqrequest\": \"./bin/$sq_installed\"");
-  check "build.sh windows zip members are the two binaries"
+  check "build.sh windows zip members are the three binaries"
     (contains build_sh
-       "zip -X -q \"$OUT_DIR/$archive\" \"$installed_binary\" \"$sq_installed\"");
+       "zip -X -q \"$OUT_DIR/$archive\" \"$installed_binary\" \"$duck_installed\" \"$sq_installed\"");
   check "build.sh has windows targets and no android target"
     (contains build_sh "windows-x64 x86_64-w64-mingw32"
      && contains build_sh "windows-arm64 aarch64-w64-mingw32"
@@ -133,11 +142,12 @@ let () =
      && not (contains targets "android")
      && not (contains targets "sqlite"));
 
-  (* ---- install.sh: moves only the two binaries ---- *)
+  (* ---- install.sh: moves the three binaries (phase 198) ---- *)
   check "install.sh never mentions sqlite"
     (not (contains install_sh "sqlite"));
-  check "install.sh installs opencode and sibling sqrequest"
+  check "install.sh installs opencode and sibling sqrequest and duck"
     (contains install_sh "sq_name=\"sqrequest.exe\""
+     && contains install_sh "duck_name=\"duck.exe\""
      && contains install_sh
           "mv \"$tmp_dir/package/bin/$binary_name\" \"$INSTALL_DIR/$installed_binary\"");
 
@@ -158,8 +168,11 @@ let () =
       (Release.binary_package_json ~target:"windows-x64" ~version:"0.0.0"
          ~license:"MIT")
   in
-  check "windows binary package.json bin is opencode.exe, no sqlite"
-    (contains win_json "./bin/opencode.exe" && not (contains win_json "sqlite"));
+  check "windows binary package.json bin has duck.exe, no sqlite"
+    (contains win_json "./bin/opencode.exe"
+     && contains win_json "./bin/duck.exe"
+     && contains win_json "./bin/sqrequest.exe"
+     && not (contains win_json "sqlite"));
   check "all_build_targets: 12, win32 present, no android"
     (List.length Release.all_build_targets = 12
      && List.exists

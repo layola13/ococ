@@ -8,9 +8,11 @@
    success and 1 on any failure (integrity-check
    exits 1 when the report is not [ok], like the
    standalone recovery CLI).  This is the wiring the
-   independent duck binary will share; no new
-   semantics live here, every command is a thin call
-   into the phase-159..168 Duck_db APIs. *)
+   independent duck binary shares (phase 198:
+   bin/duck_main.ml, shipped as [duck] beside
+   [opencode]); no new semantics live here, every
+   command is a thin call into the phase-159..168
+   Duck_db APIs. *)
 
 module D = Duck_db
 
@@ -22,6 +24,7 @@ let help =
       "";
       "USAGE";
       "  opencode duck <command> [args]";
+      "  duck <command> [args]        (standalone binary)";
       "";
       "COMMANDS";
       "  integrity-check <db>          PRAGMA integrity_check analogue";

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build a release tarball with the same shape the opencode installer
-# expects: cli-<target>-<version>.tgz containing package/bin/opencode.
+# expects: cli-<target>-<version>.tgz containing package/bin/opencode
+# plus the standalone duck database binary and sqrequest beside it
+# (duck-db phase 198: package/bin/{opencode,duck,sqrequest}).
 set -euo pipefail
 
 APP=opencode
@@ -119,9 +121,9 @@ if [ "$os" = "linux" ]; then
   -ccopt -Wl,--no-as-needed -cclib -l:libdl.so.2 -cclib -l:libpthread.so.0
   -cclib -l:libutil.so.1)))
 WORKSPACE
-    dune build --profile release --workspace "$workspace_file" bin/main.exe sqrequest/sqrequest.exe
+    dune build --profile release --workspace "$workspace_file" bin/main.exe bin/duck_main.exe sqrequest/sqrequest.exe
 else
-    dune build --profile release bin/main.exe sqrequest/sqrequest.exe
+    dune build --profile release bin/main.exe bin/duck_main.exe sqrequest/sqrequest.exe
 fi
 binary="$ROOT/_build/default/bin/main.exe"
 if [ ! -f "$binary" ]; then
@@ -136,13 +138,21 @@ if [ ! -f "$sq_binary" ]; then
     echo "Error: built sqrequest not found at $sq_binary" >&2
     exit 1
 fi
+# duck: standalone duck database binary (duck-db phase 198).
+# ococ auto-spawn prefers this sibling over its own
+# `duck serve` fallback, so it must ship beside opencode.
+duck_binary="$ROOT/_build/default/bin/duck_main.exe"
+if [ ! -f "$duck_binary" ]; then
+    echo "Error: built duck not found at $duck_binary" >&2
+    exit 1
+fi
 
 # glibc 2.31 (Ubuntu 20.04 / Debian 11, the original's floor):
 # fail the release if the
 # binary picked up a newer GLIBC symbol version (lib/pty_stubs.c
 # pins the known ones; this catches future drift).
 if [ "$os" = "linux" ] && command -v objdump >/dev/null 2>&1; then
-    for check_binary in "$binary" "$sq_binary"; do
+    for check_binary in "$binary" "$sq_binary" "$duck_binary"; do
         max_glibc=$(objdump -T "$check_binary" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
         if [ -n "$max_glibc" ]; then
             echo "Max GLIBC symbol version ($(basename "$check_binary")): $max_glibc"
@@ -171,6 +181,12 @@ if [ "$os" = "windows" ]; then
 fi
 cp "$sq_binary" "$stage/package/bin/$sq_installed"
 chmod 755 "$stage/package/bin/$sq_installed"
+duck_installed="duck"
+if [ "$os" = "windows" ]; then
+    duck_installed="duck.exe"
+fi
+cp "$duck_binary" "$stage/package/bin/$duck_installed"
+chmod 755 "$stage/package/bin/$duck_installed"
 # Web UI bundle (serve mode): ship beside the binary as web/ when
 # a bundle is available (OPENCODE_WEB_DIR or ./web in the repo).
 # The same bundle is embedded in the binary (lib/web_bundle.ml,
@@ -191,22 +207,21 @@ if [ -n "$web_bundle" ]; then
 else
     echo "Warning: no web/ bundle found (set OPENCODE_WEB_DIR or add ./web); serve will use the embedded UI only" >&2
 fi
-# duck-db phase 174: no bundled sqlite3 on any target (Windows
-# included; there is no Android target). The stage ships only
-# opencode + sqrequest (+ web/); if such a binary ever lands
-# in the stage (web bundle, a stray cp), fail packaging instead
-# of silently shipping the fallback the duck backend replaced.
-bundled_sqlite3=$(find "$stage" \( -name 'sqlite3' -o -name 'sqlite3.exe' \) -print)
-if [ -n "$bundled_sqlite3" ]; then
-    echo "Error: bundled sqlite3 in release stage: $bundled_sqlite3" >&2
-    exit 1
-fi
+# duck-db phase 174 + 198 stage guard: no bundled sqlite3
+# on any target, and the stage must ship all three binaries
+# (opencode + standalone duck + sqrequest, + web/). The
+# guard lives in release/stage-guard.sh so tests can run it
+# directly on synthetic stages; a failure here fails
+# packaging explicitly instead of silently shipping a stage
+# whose ococ auto-spawn has no standalone duck to prefer.
+bash "$ROOT/release/stage-guard.sh" "$stage" "$installed_binary" "$duck_installed" "$sq_installed"
 # Dune's release profile still compiles with -g and ocamlopt emits a
 # full symtab: debug_info + symtab/strtab are ~12MB of the 36.8MB
 # binary and compress poorly. Ship stripped; keep the debug info as
 # a separate dist artifact for backtrace symbolication.
 debug_file=""
 sq_debug_file=""
+duck_debug_file=""
 if [ "$os" = "linux" ] && command -v strip >/dev/null 2>&1; then
     if command -v objcopy >/dev/null 2>&1; then
         debug_file="opencode-$target.debug"
@@ -215,9 +230,13 @@ if [ "$os" = "linux" ] && command -v strip >/dev/null 2>&1; then
         sq_debug_file="sqrequest-$target.debug"
         objcopy --only-keep-debug "$stage/package/bin/$sq_installed" \
             "$OUT_DIR/$sq_debug_file"
+        duck_debug_file="duck-$target.debug"
+        objcopy --only-keep-debug "$stage/package/bin/$duck_installed" \
+            "$OUT_DIR/$duck_debug_file"
     fi
     strip --strip-all "$stage/package/bin/$installed_binary"
     strip --strip-all "$stage/package/bin/$sq_installed"
+    strip --strip-all "$stage/package/bin/$duck_installed"
 fi
 cat > "$stage/package/package.json" <<EOF
 {
@@ -226,6 +245,7 @@ cat > "$stage/package/package.json" <<EOF
   "license": "MIT",
   "bin": {
     "opencode": "./bin/$installed_binary",
+    "duck": "./bin/$duck_installed",
     "sqrequest": "./bin/$sq_installed"
   },
   "files": [
@@ -245,8 +265,8 @@ printf '%s\n' "$VERSION" > "$OUT_DIR/latest.txt"
 case "$target" in
     linux-*)
         archive="opencode-$target.tar.gz"
-        touch -d '1980-01-01T00:00:00Z' "$stage/package/bin/$installed_binary" "$stage/package/bin/$sq_installed" 2>/dev/null || true
-        archive_members="$installed_binary $sq_installed"
+        touch -d '1980-01-01T00:00:00Z' "$stage/package/bin/$installed_binary" "$stage/package/bin/$duck_installed" "$stage/package/bin/$sq_installed" 2>/dev/null || true
+        archive_members="$installed_binary $duck_installed $sq_installed"
         if [ -d "$stage/package/bin/web" ]; then
             archive_members="$archive_members web"
         fi
@@ -256,7 +276,7 @@ case "$target" in
     *)
         archive="opencode-$target.zip"
         if command -v zip >/dev/null 2>&1; then
-            (cd "$stage/package/bin" && zip -X -q "$OUT_DIR/$archive" "$installed_binary" "$sq_installed")
+            (cd "$stage/package/bin" && zip -X -q "$OUT_DIR/$archive" "$installed_binary" "$duck_installed" "$sq_installed")
         else
             archive=""
             echo "Warning: no zip found, skipping standalone archive" >&2
@@ -267,9 +287,9 @@ chmod 755 "$OUT_DIR/install.sh"
 
 # Checksums in sha256sum format so installers can verify downloads.
 if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$OUT_DIR" && sha256sum "$filename" install.sh latest.txt ${archive:+"$archive"} ${debug_file:+"$debug_file"} ${sq_debug_file:+"$sq_debug_file"} > checksums.txt)
+    (cd "$OUT_DIR" && sha256sum "$filename" install.sh latest.txt ${archive:+"$archive"} ${debug_file:+"$debug_file"} ${sq_debug_file:+"$sq_debug_file"} ${duck_debug_file:+"$duck_debug_file"} > checksums.txt)
 elif command -v shasum >/dev/null 2>&1; then
-    (cd "$OUT_DIR" && shasum -a 256 "$filename" install.sh latest.txt ${archive:+"$archive"} ${debug_file:+"$debug_file"} ${sq_debug_file:+"$sq_debug_file"} > checksums.txt)
+    (cd "$OUT_DIR" && shasum -a 256 "$filename" install.sh latest.txt ${archive:+"$archive"} ${debug_file:+"$debug_file"} ${sq_debug_file:+"$sq_debug_file"} ${duck_debug_file:+"$duck_debug_file"} > checksums.txt)
 else
     echo "Warning: no sha256sum/shasum found, skipping checksums.txt" >&2
 fi

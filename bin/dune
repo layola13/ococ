@@ -9,3 +9,13 @@
  (public_name opencode-pty)
  (modules pty_daemon_main)
  (libraries ocaml_opencode_lib))
+
+; duck-db phase 198: standalone duck binary, shipped
+; beside opencode + sqrequest in the release stage.
+; Thin shell over Duck_cli (same semantics as
+; `opencode duck ...`); auto-spawn prefers it.
+(executable
+ (name duck_main)
+ (public_name duck)
+ (modules duck_main)
+ (libraries ocaml_opencode_lib))
