@@ -14366,4 +14366,163 @@ let () =
      W.feed p (String.sub masked_hello 0 10) = W.Frames []
      && W.feed p (String.sub masked_hello 10 1)
         = W.Frames [ hello_frame ]);
+  (* D133: Auth_models format/connections/list/models boundary. *)
+  let module A = Auth_models in
+  check "D133 format parse"
+    (A.format_of_string "default" = Ok A.Default
+    && A.format_of_string "json" = Ok A.Json
+    && A.format_of_string "yaml" = Error "Invalid format: yaml"
+    && A.format_of_string "" = Error "Invalid format: "
+    && A.format_of_string "JSON" = Error "Invalid format: JSON");
+  let store133 = Credential.create_store () in
+  ignore
+    (Credential.create store133 ~id:"c1" ~label:"work"
+       ~integration_id:"openai"
+       (Credential.Key { key = "k1"; metadata = None }));
+  ignore
+    (Credential.create store133 ~id:"c2" ~label:"personal"
+       ~integration_id:"openai"
+       (Credential.OAuth
+          { method_id = "m"; refresh = "r"; access = "a"; expires = 0;
+            metadata = None }));
+  ignore
+    (Credential.create store133 ~id:"sh1" ~label:"shared-one"
+       ~integration_id:"shared"
+       (Credential.Key { key = "k2"; metadata = None }));
+  ignore
+    (Credential.create store133 ~id:"sh2" ~label:"shared-two"
+       ~integration_id:"shared"
+       (Credential.External { method_id = "ext"; metadata = None }));
+  ignore
+    (Credential.create store133 ~id:"other1" ~label:"other"
+       ~integration_id:"anthropic"
+       (Credential.Key { key = "k3"; metadata = None }));
+  let getenv133 = function
+    | "OPENAI_API_KEY" -> Some "sk-test"
+    | "EMPTY_KEY" -> Some ""
+    | _ -> None
+  in
+  let shared133 : A.shared_group list =
+    [ { A.identity_name = "team@example.com";
+        A.shared_integration_id = "shared";
+        A.status_of =
+          (fun _ ->
+            Some { A.message = "sign in"; A.url = Some "https://x.test" }) } ]
+  in
+  let conns133 =
+    A.connections ~store:store133 ~integration_id:"openai"
+      ~env_names:[ "MISSING_KEY"; "OPENAI_API_KEY"; "EMPTY_KEY" ]
+      ~getenv:getenv133 ~shared:shared133 ()
+  in
+  check "D133 connections order shared own env"
+    (List.map
+       (function
+         | A.Credential_connection { id; _ } -> id
+         | A.Env_connection { name; _ } -> name)
+       conns133
+     = [ "sh2"; "sh1"; "c2"; "c1"; "OPENAI_API_KEY" ]);
+  check "D133 connections methods and identity"
+    (match conns133 with
+     | A.Credential_connection sh2 :: A.Credential_connection sh1
+       :: A.Credential_connection c2 :: A.Credential_connection c1
+       :: A.Env_connection env :: [] ->
+         sh2.method_name = "external" && sh1.method_name = "key"
+         && c2.method_name = "oauth" && c1.method_name = "key"
+         && sh2.identity = Some "team@example.com"
+         && sh1.identity = Some "team@example.com"
+         && c2.identity = None && c1.identity = None
+         && c2.status = None && c1.status = None && env.status = None
+         && (match sh2.status with
+             | Some s -> s.A.message = "sign in" && s.A.url = Some "https://x.test"
+             | None -> false)
+     | _ -> false);
+  check "D133 connections empty"
+    (A.connections ~store:(Credential.create_store ())
+       ~integration_id:"none" ~env_names:[ "X" ] ~getenv:(fun _ -> None) ()
+     = []);
+  let integ133 =
+    A.integration_of_store ~store:store133 ~id:"anthropic"
+      ~name:"Anthropic" ~env_names:[] ~getenv:getenv133 ()
+  in
+  check "D133 integration of store"
+    (integ133.A.id = "anthropic" && integ133.A.name = "Anthropic"
+    && List.length integ133.A.connections = 1);
+  check "D133 status json with and without url"
+    (Json.to_string
+       (A.status_to_json { A.message = "m"; A.url = Some "u" })
+     = "{\"status\":\"needs_auth\",\"message\":\"m\",\"url\":\"u\"}"
+    && Json.to_string (A.status_to_json { A.message = "m"; A.url = None })
+       = "{\"status\":\"needs_auth\",\"message\":\"m\"}");
+  check "D133 connection json shapes"
+    (Json.to_string
+       (A.connection_to_json
+          (A.Credential_connection
+             { id = "c1"; label = "work"; method_name = "key";
+               status = None; identity = Some "team" }))
+     = "{\"type\":\"credential\",\"id\":\"c1\",\"label\":\"work\",\
+        \"method\":\"key\",\"experimental\":{\"identity\":\"team\"}}"
+    && Json.to_string
+         (A.connection_to_json
+            (A.Env_connection
+               { name = "K";
+                 status = Some { A.message = "m"; A.url = None } }))
+       = "{\"type\":\"env\",\"name\":\"K\",\"status\":\
+          {\"status\":\"needs_auth\",\"message\":\"m\"}}");
+  check "D133 pad end"
+    (A.pad_end 5 "ab" = "ab   " && A.pad_end 2 "abc" = "abc"
+    && A.pad_end 0 "" = "" && A.pad_end 3 "" = "   ");
+  let listed133 : A.integration list =
+    [ { A.id = "openai"; A.name = "OpenAI";
+        A.connections =
+          [ A.Credential_connection
+              { id = "c1"; label = "work"; method_name = "key";
+                status = None; identity = None };
+            A.Env_connection { name = "OPENAI_API_KEY"; status = None } ] };
+      { A.id = "empty"; A.name = "Empty"; A.connections = [] };
+      { A.id = "anthropic"; A.name = "Anthropic";
+        A.connections =
+          [ A.Credential_connection
+              { id = "a1"; label = "default"; method_name = "key";
+                status = None; identity = None } ] } ]
+  in
+  check "D133 auth list default exact"
+    (A.auth_list_output ~format:A.Default listed133
+     = "OpenAI     work                        stored\n\
+        OpenAI     OPENAI_API_KEY              environment\n\
+        Anthropic  default                     stored\n");
+  check "D133 auth list default empty and long source"
+    (A.auth_list_output ~format:A.Default [] = "No authenticated integrations\n"
+    && A.auth_list_output ~format:A.Default
+         [ { A.id = "e"; A.name = "E"; A.connections = [] } ]
+       = "No authenticated integrations\n"
+    && A.auth_list_output ~format:A.Default
+         [ { A.id = "x"; A.name = "X";
+             A.connections =
+               [ A.Credential_connection
+                   { id = "c"; label = String.make 30 'a';
+                     method_name = "key"; status = None; identity = None } ] } ]
+       = "X  " ^ String.make 30 'a' ^ "stored\n");
+  check "D133 auth list json exact"
+    (A.auth_list_output ~format:A.Json
+       [ { A.id = "openai"; A.name = "OpenAI";
+           A.connections =
+             [ A.Credential_connection
+                 { id = "c1"; label = "work"; method_name = "key";
+                   status = None; identity = None };
+               A.Env_connection { name = "OPENAI_API_KEY"; status = None } ] };
+         { A.id = "empty"; A.name = "Empty"; A.connections = [] } ]
+     = "[\n  {\n    \"id\": \"openai\",\n    \"name\": \"OpenAI\",\n    \
+        \"connections\": [\n      {\n        \"type\": \"credential\",\n        \
+        \"id\": \"c1\",\n        \"label\": \"work\",\n        \"method\": \"key\"\n      \
+        },\n      {\n        \"type\": \"env\",\n        \"name\": \
+        \"OPENAI_API_KEY\"\n      }\n    ]\n  }\n]\n"
+    && A.auth_list_output ~format:A.Json [] = "[]\n");
+  check "D133 models output sorted and empty"
+    (A.models_output [] = ""
+    && A.models_output
+         [ { A.provider_id = "openai"; A.id = "gpt-5" };
+           { A.provider_id = "anthropic"; A.id = "claude" };
+           { A.provider_id = "openai"; A.id = "gpt-4" } ]
+     = "anthropic/claude\nopenai/gpt-4\nopenai/gpt-5\n"
+    && A.models_output [ { A.provider_id = "p"; A.id = "m" } ] = "p/m\n");
   print_endline "test_serve_slice_a ok"
