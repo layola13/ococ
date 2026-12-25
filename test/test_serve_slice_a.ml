@@ -60508,4 +60508,242 @@ let () =
         64\"><rect width=\"64\" height=\"64\" rx=\"14\" \
         fill=\"#11141a\"/><path d=\"M22 18v28h20V18H22zm6 6h8v16h-8V24z\" \
         fill=\"#f59e0b\"/></svg>\n");
+  (* D255 (self-select 2026-12-26): Codemode_schema deep boundary --
+     zero slice-A mentions before this. JSON Schema -> TypeScript
+     rendering: primitive type names, array/object shapes, const and
+     enum literals, type arrays, anyOf/allOf composition, $ref
+     resolution into $defs/definitions with cycle and missing-ref
+     fallbacks, pretty object rendering with jsdoc, input_properties
+     and freeform string_parameter, signature composition, and the
+     render depth cap. Residuals pinned as-is for muse ruling: an
+     empty schema renders unknown (so is_empty_input is false for {}
+     and true only for a bare object type, and a signature over an
+     empty input takes (unknown), not ()); an empty enum renders the
+     empty string; additionalProperties:false is dropped like an
+     absent index signature. *)
+  (let module C255 = Codemode_schema in
+   let obj255 fields255 = Message.Object fields255 in
+   let str255 value255 = Message.String value255 in
+   let ty255 name255 = obj255 [ ("type", str255 name255) ] in
+   check "D255 primitive types"
+     (C255.to_typescript (ty255 "string") = "string"
+      && C255.to_typescript (ty255 "number") = "number"
+      && C255.to_typescript (ty255 "integer") = "number"
+      && C255.to_typescript (ty255 "boolean") = "boolean"
+      && C255.to_typescript (ty255 "null") = "null");
+   check "D255 unknown fallbacks"
+     (C255.to_typescript (ty255 "bogus") = "unknown"
+      && C255.to_typescript (obj255 []) = "unknown"
+      && C255.to_typescript (str255 "string") = "unknown");
+   check "D255 array shapes"
+     (C255.to_typescript
+        (obj255 [ ("type", str255 "array"); ("items", ty255 "string") ])
+      = "Array<string>"
+      && C255.to_typescript (ty255 "array") = "Array<unknown>");
+   check "D255 object required optional and quoted keys"
+     (C255.to_typescript
+        (obj255
+           [
+             ("type", str255 "object");
+             ( "properties",
+               obj255
+                 [ ("a", ty255 "string"); ("b-c", ty255 "number") ] );
+             ("required", Message.Array [ str255 "a" ]);
+           ])
+      = "{ a: string; \"b-c\"?: number }");
+   check "D255 object index signature and false dropped"
+     (C255.to_typescript
+        (obj255
+           [
+             ("type", str255 "object");
+             ("additionalProperties", ty255 "boolean");
+           ])
+      = "{ [key: string]: boolean }"
+      && C255.to_typescript
+           (obj255
+              [
+                ("type", str255 "object");
+                ("additionalProperties", Message.Bool false);
+              ])
+         = "{}"
+      && C255.to_typescript (ty255 "object") = "{}");
+   check "D255 const and enum literals"
+     (C255.to_typescript (obj255 [ ("const", str255 "x") ]) = "\"x\""
+      && C255.to_typescript
+           (obj255
+              [
+                ( "enum",
+                  Message.Array [ str255 "a"; Message.Int 1; Message.Null ]
+                );
+              ])
+         = "\"a\" | 1 | null"
+      && C255.to_typescript (obj255 [ ("enum", Message.Array []) ]) = "");
+   check "D255 type array drops non-strings"
+     (C255.to_typescript
+        (obj255
+           [
+             ( "type",
+               Message.Array [ str255 "string"; str255 "null"; Message.Int 3 ]
+             );
+           ])
+      = "string | null");
+   check "D255 anyOf union and unknown poisoning"
+     (C255.to_typescript
+        (obj255
+           [ ("anyOf", Message.Array [ ty255 "string"; ty255 "number" ]) ])
+      = "string | number"
+      && C255.to_typescript
+           (obj255
+              [ ("anyOf", Message.Array [ ty255 "string"; ty255 "bogus" ]) ])
+         = "unknown");
+   check "D255 effect number sentinel collapses to number"
+     (C255.to_typescript
+        (obj255
+           [
+             ( "anyOf",
+               Message.Array
+                 [
+                   ty255 "number";
+                   obj255
+                     [
+                       ("type", str255 "string");
+                       ( "enum",
+                         Message.Array [ str255 "NaN"; str255 "Infinity" ] );
+                     ];
+                 ] );
+           ])
+      = "number");
+   check "D255 allOf intersection"
+     (C255.to_typescript
+        (obj255
+           [
+             ( "allOf",
+               Message.Array
+                 [
+                   obj255
+                     [
+                       ("type", str255 "object");
+                       ("properties", obj255 [ ("a", ty255 "string") ]);
+                       ("required", Message.Array [ str255 "a" ]);
+                     ];
+                 ] );
+           ])
+      = "{ a: string }");
+   check "D255 ref resolution missing bad and cycle"
+     (C255.to_typescript
+        (obj255
+           [
+             ("$ref", str255 "#/$defs/Thing");
+             ("$defs", obj255 [ ("Thing", ty255 "string") ]);
+           ])
+      = "string"
+      && C255.to_typescript (obj255 [ ("$ref", str255 "#/$defs/Nope") ])
+         = "unknown"
+      && C255.to_typescript (obj255 [ ("$ref", str255 "http://x/y") ])
+         = "unknown"
+      && C255.to_typescript
+           (obj255
+              [
+                ("$ref", str255 "#/$defs/A");
+                ("$defs", obj255 [ ("A", obj255 [ ("$ref", str255 "#/$defs/A") ]) ]);
+              ])
+         = "unknown");
+   check "D255 definition_name unescape"
+     (C255.definition_name "#/definitions/A~1B" = Some "A/B"
+      && C255.definition_name "#/$defs/A~0B" = Some "A~B"
+      && C255.definition_name "#/other/A" = None
+      && C255.definition_name "#/$defs/" = Some "");
+   check "D255 identifier_segment"
+     (C255.identifier_segment "a1" && C255.identifier_segment "$x_y"
+      && not (C255.identifier_segment "1a")
+      && not (C255.identifier_segment "")
+      && not (C255.identifier_segment "a-b"));
+   check "D255 pretty object with jsdoc"
+     (C255.to_typescript ~pretty:true
+        (obj255
+           [
+             ("type", str255 "object");
+             ( "properties",
+               obj255
+                 [
+                   ( "a",
+                     obj255
+                       [
+                         ("type", str255 "string");
+                         ("description", str255 "the a");
+                       ] );
+                 ] );
+             ("required", Message.Array [ str255 "a" ]);
+           ])
+      = "{\n  /** the a */\n  a: string,\n}");
+   check "D255 effect empty struct"
+     (C255.to_typescript
+        (obj255 [ ("not", obj255 [ ("type", str255 "null") ]) ])
+      = "{}");
+   check "D255 is_empty_input residual"
+     (not (C255.is_empty_input (obj255 []))
+      && C255.is_empty_input (ty255 "object")
+      && not (C255.is_empty_input (ty255 "string")));
+   check "D255 input_properties order description required"
+     (let props255 =
+        C255.input_properties
+          (obj255
+             [
+               ("type", str255 "object");
+               ( "properties",
+                 obj255
+                   [
+                     ( "a",
+                       obj255
+                         [
+                           ("type", str255 "string");
+                           ("description", str255 "da");
+                         ] );
+                     ("b", ty255 "number");
+                   ] );
+               ("required", Message.Array [ str255 "b" ]);
+             ])
+      in
+      List.map
+        (fun (p255 : C255.input_property) ->
+          (p255.name, p255.description, p255.required))
+        props255
+      = [ ("a", Some "da", false); ("b", None, true) ]
+      && C255.input_properties (ty255 "string") = []);
+   check "D255 string_parameter freeform only"
+     (let schema255 =
+        obj255
+          [
+            ("type", str255 "object");
+            ("properties", obj255 [ ("patchText", ty255 "string") ]);
+            ("required", Message.Array [ str255 "patchText" ]);
+          ]
+      in
+      C255.string_parameter ~freeform:true schema255
+      = Some ("patchText", "(patchText: string)")
+      && C255.string_parameter ~freeform:false schema255 = None);
+   check "D255 signature composition"
+     (C255.signature ~path:"fs.read-file" ~freeform:false
+        ~input:
+          (obj255
+             [
+               ("type", str255 "object");
+               ("properties", obj255 [ ("path", ty255 "string") ]);
+               ("required", Message.Array [ str255 "path" ]);
+             ])
+        ~output:(Some (ty255 "string"))
+      = "tools.fs[\"read-file\"]({\n  path: string,\n}): Promise<string>"
+      && C255.signature ~path:"ping" ~freeform:false ~input:(obj255 [])
+           ~output:None
+         = "tools.ping(unknown): Promise<void>");
+   check "D255 depth cap"
+     (C255.max_render_depth = 8
+      && (let rec nest255 n255 =
+            if n255 = 0 then ty255 "string"
+            else
+              obj255 [ ("type", str255 "array"); ("items", nest255 (n255 - 1)) ]
+          in
+          C255.to_typescript (nest255 3) = "Array<Array<Array<string>>>"
+          && C255.to_typescript (nest255 12)
+             = "Array<Array<Array<Array<Array<Array<Array<Array<Array<unknown>>>>>>>>>")));
   print_endline "test_serve_slice_a ok"
