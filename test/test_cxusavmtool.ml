@@ -192,6 +192,38 @@ let () =
        {|{"action":"delete_file","path":"src/deny.txt"}|});
   check "deny keeps file"
     (Sys.file_exists (Filename.concat workspace "src/deny.txt"));
+  (* copy_file directory recursive copy *)
+  ignore (expect_ok "write nested" (run cfg
+    {|{"action":"write_file","path":"tree/sub/nested.txt","content":"nested"}|}));
+  ignore (expect_ok "write tree top" (run cfg
+    {|{"action":"write_file","path":"tree/top.txt","content":"top"}|}));
+  Unix.symlink "top.txt" (Filename.concat workspace "tree/link.txt");
+  let tree_copy = expect_ok "copy dir" (run cfg
+    {|{"action":"copy_file","from":"tree","to":"tree2"}|}) in
+  check "copy dir file count"
+    (Json.find "files" tree_copy = Some (Json.Number "2"));
+  check "copy dir nested content"
+    (let ic = open_in_bin (Filename.concat workspace "tree2/sub/nested.txt") in
+     let c = really_input_string ic (in_channel_length ic) in
+     close_in ic; c = "nested");
+  check "copy dir symlink preserved"
+    ((Unix.lstat (Filename.concat workspace "tree2/link.txt")).Unix.st_kind
+     = Unix.S_LNK
+     && Unix.readlink (Filename.concat workspace "tree2/link.txt")
+        = "top.txt");
+  (* merge into existing destination dir, overwriting files *)
+  ignore (expect_ok "write stale" (run cfg
+    {|{"action":"write_file","path":"tree2/top.txt","content":"stale"}|}));
+  ignore (expect_ok "copy dir merge" (run cfg
+    {|{"action":"copy_file","from":"tree","to":"tree2"}|}));
+  check "copy dir merge overwrites"
+    (let ic = open_in_bin (Filename.concat workspace "tree2/top.txt") in
+     let c = really_input_string ic (in_channel_length ic) in
+     close_in ic; c = "top");
+  expect_error "copy dir into itself" "into itself"
+    (run cfg {|{"action":"copy_file","from":"tree","to":"tree/inner"}|});
+  expect_error "copy dir onto file" "not a directory"
+    (run cfg {|{"action":"copy_file","from":"tree","to":"src/a.txt"}|});
   ignore (expect_ok "ensure_dir" (run cfg
     {|{"action":"ensure_dir","path":"src/sub"}|}));
   check "dir made"

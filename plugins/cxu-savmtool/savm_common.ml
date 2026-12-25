@@ -4192,6 +4192,53 @@ let patch_action cfg ~workspace input =
                                      (List.rev !rollback_errors)))))
             with Sys_error message -> Error ("sa_vm_run: " ^ message)))
 
+(* Recursive directory copy for copy_file (reference fs.cp
+   recursive semantics): contents merge into an existing
+   destination directory, regular files overwrite, symlinks
+   copy as symlinks, permissions preserved. Returns the
+   number of regular files copied. *)
+let copy_tree abs_from abs_to =
+  let copied = ref 0 in
+  let rec go src dst =
+    let st = Unix.lstat src in
+    match st.Unix.st_kind with
+    | Unix.S_DIR ->
+        (match (try Some (Unix.lstat dst) with _ -> None) with
+         | Some dst_st when dst_st.Unix.st_kind <> Unix.S_DIR ->
+             raise
+               (Sys_error
+                  ("copy_file: destination exists and is not a directory: "
+                   ^ dst))
+         | _ -> ());
+        mkdir_p dst;
+        Array.iter
+          (fun name ->
+            go (Filename.concat src name) (Filename.concat dst name))
+          (Sys.readdir src);
+        (try Unix.chmod dst (st.Unix.st_perm land 0o777) with _ -> ())
+    | Unix.S_LNK ->
+        let target = Unix.readlink src in
+        mkdir_p (Filename.dirname dst);
+        (match (try Some (Unix.lstat dst) with _ -> None) with
+         | Some dst_st when dst_st.Unix.st_kind = Unix.S_DIR ->
+             raise
+               (Sys_error
+                  ("copy_file: cannot overwrite directory with symlink: "
+                   ^ dst))
+         | Some _ -> Sys.remove dst
+         | None -> ());
+        Unix.symlink target dst
+    | Unix.S_REG ->
+        mkdir_p (Filename.dirname dst);
+        write_preserving_perm dst (read_whole src);
+        (try Unix.chmod dst (st.Unix.st_perm land 0o777) with _ -> ());
+        incr copied
+    | _ ->
+        raise (Sys_error ("copy_file: unsupported file type: " ^ src))
+  in
+  go abs_from abs_to;
+  !copied
+
 let copy_move_action cfg ~workspace input action =
   let from = first_string [ "from"; "source"; "path" ] input in
   let to_ = first_string [ "to"; "dest"; "destination"; "target" ] input in
@@ -4230,10 +4277,27 @@ let copy_move_action cfg ~workspace input action =
                              Json.String ("moved " ^ from ^ " to " ^ to_) );
                          ])
                   end
-                  else
+                  else if
+                    under (normalize abs_from) (normalize abs_to)
+                  then
                     Error
                       ("sa_vm_run " ^ action
-                     ^ ": directory copy is not implemented yet")
+                     ^ ": cannot copy a directory into itself")
+                  else
+                    let copied = copy_tree abs_from abs_to in
+                    Ok
+                      (result_json ~action
+                         [
+                           ("from", Json.String from);
+                           ("to", Json.String to_);
+                           ( "files",
+                             Json.Number (string_of_int copied) );
+                           ( "output",
+                             Json.String
+                               (Printf.sprintf
+                                  "copied %s -> %s (%d file(s))" from
+                                  to_ copied) );
+                         ])
                 else
                   match backup_file cfg ~workspace abs_to with
                   | Error e -> Error e
