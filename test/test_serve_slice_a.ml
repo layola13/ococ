@@ -10511,4 +10511,147 @@ let () =
        inside := !ne);
    check "D103 batch defers to outermost" (!inside = 1 && !ne = 3));
 
+  (* D104 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D103 awaiting muse rerun): Bus boundary -- zero references
+     in this slice before this. Durable publish assigns per-
+     aggregate seq from 0 with version; ephemeral carries no
+     envelope; missing/non-string aggregate raises; persist
+     stores durable only with encode once; unlisten stops
+     delivery. Routing: created claims owner, moved delivers
+     both then transfers, forked routes via parent, deleted
+     releases to broadcast, unknown owner and non-session
+     broadcast, type filter holds, silent replay seeds ownership
+     without delivery. Extracted probe verified locally against
+     lib/json.ml + lib/bus.ml (15 checks). *)
+  (let obj fields = Json.Object fields in
+   let str s = Json.String s in
+    let module B = Bus in
+    let counted =
+      B.durable ~type_:"test.counted" ~version:2 ~aggregate:"id" ()
+    in
+    let ping = B.ephemeral ~type_:"test.ping" () in
+    let bus = B.create () in
+    let seen = ref [] in
+    let unlisten = B.listen bus (fun p -> seen := p.B.type_ :: !seen) in
+    let p1 = B.publish bus counted (obj [ ("id", str "one") ]) in
+    let p2 = B.publish bus counted (obj [ ("id", str "one") ]) in
+    let p3 = B.publish bus counted (obj [ ("id", str "two") ]) in
+    check "D104 seq per aggregate from 0"
+      (match (p1.B.durable, p2.B.durable, p3.B.durable) with
+       | Some a, Some b, Some c ->
+           a.B.seq = 0 && b.B.seq = 1 && c.B.seq = 0 && a.B.version = 2
+           && a.B.aggregate_id = "one" && c.B.aggregate_id = "two"
+       | _ -> false);
+    let pe = B.publish bus ping (obj []) in
+    check "D104 ephemeral no envelope, listeners see all"
+      (pe.B.durable = None
+      && List.rev !seen
+         = [ "test.counted"; "test.counted"; "test.counted"; "test.ping" ]);
+    check "D104 no persist stored empty" (B.stored bus = []);
+    let raised =
+      try
+        ignore (B.publish bus counted (obj [ ("id", Json.Number "3") ]));
+        false
+      with Failure msg -> msg = "Missing aggregate id for test.counted"
+    in
+    check "D104 missing/nonstring aggregate raises" raised;
+    unlisten ();
+    ignore (B.publish bus ping (obj []));
+    check "D104 unlisten stops delivery" (List.length !seen = 4);
+    let enc_calls = ref 0 in
+    let enc_def =
+      B.durable ~type_:"test.enc" ~version:1 ~aggregate:"id"
+        ~encode:(fun d -> incr enc_calls; d)
+        ()
+    in
+    let bus2 = B.create ~persist:true () in
+    ignore
+      (B.publish_all bus2
+         [ (enc_def, obj [ ("id", str "a") ]); (ping, obj []) ]);
+    check "D104 persist stores durable only, encode once"
+      (!enc_calls = 1
+      && match B.stored bus2 with [ ("test.enc", _) ] -> true | _ -> false);
+    (* Routing *)
+    let module R = B.Routing in
+    let loc_a : R.location = { directory = "/a"; workspace_id = None } in
+    let loc_b : R.location = { directory = "/b"; workspace_id = Some "w1" } in
+    let rt = R.create () in
+    let sub_a = R.subscribe ~scope:loc_a rt in
+    let sub_b = R.subscribe ~scope:loc_b rt in
+    let sub_all = R.subscribe rt in
+    let sub_typed = R.subscribe ~types:[ "session.created" ] rt in
+    let loc_json d = obj [ ("directory", str d) ] in
+    ignore
+      (R.publish rt ~type_:"session.created"
+         (obj [ ("sessionID", str "s1"); ("location", loc_json "/a") ]));
+    check "D104 created routes to owner only + global"
+      (List.length (R.received sub_a) = 1
+      && R.received sub_b = []
+      && List.length (R.received sub_all) = 1
+      && List.length (R.received sub_typed) = 1);
+    ignore
+      (R.publish rt ~type_:"session.updated"
+         (obj [ ("sessionID", str "s1") ]));
+    check "D104 owned update follows owner, type filter holds"
+      (List.length (R.received sub_a) = 2
+      && List.length (R.received sub_typed) = 1);
+    ignore
+      (R.publish rt ~type_:"session.moved"
+         (obj
+            [
+              ("sessionID", str "s1");
+              ( "location",
+                obj [ ("directory", str "/b"); ("workspaceID", str "w1") ] );
+            ]));
+    check "D104 moved delivers both owners"
+      (List.length (R.received sub_a) = 3
+      && List.length (R.received sub_b) = 1);
+    ignore
+      (R.publish rt ~type_:"session.updated"
+         (obj [ ("sessionID", str "s1") ]));
+    check "D104 after move only new owner"
+      (List.length (R.received sub_a) = 3
+      && List.length (R.received sub_b) = 2);
+    ignore
+      (R.publish rt ~type_:"session.forked"
+         (obj [ ("sessionID", str "s2"); ("parentID", str "s1") ]));
+    check "D104 forked routes via parent owner"
+      (List.length (R.received sub_b) = 3
+      && List.length (R.received sub_a) = 3);
+    ignore (R.publish rt ~type_:"app.heartbeat" (obj []));
+    check "D104 non-session broadcast to scoped"
+      (List.length (R.received sub_a) = 4
+      && List.length (R.received sub_b) = 4);
+    let ev =
+      R.publish rt ~type_:"session.updated"
+        (obj [ ("sessionID", str "ghost") ])
+    in
+    check "D104 unknown owner broadcast, auto id"
+      (List.length (R.received sub_a) = 5 && String.length ev.R.id > 4
+      && ev.R.location = None);
+    ignore
+      (R.publish rt ~type_:"session.deleted"
+         (obj [ ("sessionID", str "s1") ]));
+    let a_before = List.length (R.received sub_a) in
+    let b_before = List.length (R.received sub_b) in
+    ignore
+      (R.publish rt ~type_:"session.updated"
+         (obj [ ("sessionID", str "s1") ]));
+    check "D104 deleted releases ownership to broadcast"
+      (List.length (R.received sub_a) = a_before + 1
+      && List.length (R.received sub_b) = b_before + 1);
+    (* silent replay updates ownership, delivers nothing *)
+    let all_before = List.length (R.received sub_all) in
+    let rep =
+      R.replay rt ~id:"evt_replay" ~type_:"session.created"
+        (obj [ ("sessionID", str "s9"); ("location", loc_json "/a") ])
+    in
+    ignore
+      (R.publish rt ~type_:"session.updated"
+         (obj [ ("sessionID", str "s9") ]));
+    check "D104 silent replay seeds owner, no delivery"
+      (rep.R.id = "evt_replay"
+      && List.length (R.received sub_all) = all_before + 1
+      && List.length (R.received sub_b) = b_before + 1); );
+
   print_endline "test_serve_slice_a ok"
