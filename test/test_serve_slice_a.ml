@@ -13736,4 +13736,144 @@ let () =
          || String.contains W.gzip_base64 '\t'));
    check "D127 shell b64 no padding"
      (not (String.contains W.gzip_base64 '=')));
+  (* D128 Tui_graphics boundary (self-select, relay down; zero
+     direct slice_a refs): protocol names/fps, env selection
+     (multiplexer tmux/screen beats kitty ids, kitty beats
+     sixel, substring matching so xterm-prior reads as rio,
+     empty vars do not count, SIXEL=0 counts), base64 padding
+     shapes, kitty APC header/chunking at exactly 4096 payload
+     bytes vs one chunk over, delete form, cube quantization
+     boundaries (25/26, 76/77, 127/128, 229/230), sixel
+     palette (216 registers, 3130 bytes, percent levels),
+     alpha 127 unset vs 128 set, short pixel string unset,
+     run repeat at >=4 vs literal, trailing empty columns
+     dropped, 7-row image splits into two bands with '-'.
+     Exact values probed against lib/tui_graphics.ml verbatim
+     (70 checks). *)
+  (let module G = Tui_graphics in
+   let proto pairs =
+     G.protocol_of_env (fun name -> List.assoc_opt name pairs)
+   in
+   let count_sub hay needle =
+     let m = String.length needle and len = String.length hay in
+     let rec go i acc =
+       if i + m > len then acc
+       else if String.sub hay i m = needle then go (i + m) (acc + 1)
+       else go (i + 1) acc
+     in
+     go 0 0
+   in
+   let ends hay suffix =
+     let len = String.length hay and m = String.length suffix in
+     len >= m && String.sub hay (len - m) m = suffix
+   in
+   check "D128 gfx names"
+     (G.protocol_name G.Kitty = "kitty" && G.protocol_name G.Sixel = "sixel"
+      && G.protocol_name G.Blocks = "blocks");
+   check "D128 gfx fps"
+     (G.thumbnail_fps G.Kitty = 15 && G.thumbnail_fps G.Sixel = 10
+      && G.thumbnail_fps G.Blocks = 12);
+   check "D128 gfx env empty" (proto [] = G.Blocks);
+   check "D128 gfx env dumb" (proto [ ("TERM", "dumb") ] = G.Blocks);
+   check "D128 gfx kitty term" (proto [ ("TERM", "xterm-kitty") ] = G.Kitty);
+   check "D128 gfx kitty id" (proto [ ("KITTY_WINDOW_ID", "1") ] = G.Kitty);
+   check "D128 gfx kitty id empty"
+     (proto [ ("KITTY_WINDOW_ID", "") ] = G.Blocks);
+   check "D128 gfx tmux wins"
+     (proto [ ("TERM", "tmux-256color"); ("KITTY_WINDOW_ID", "1") ]
+      = G.Blocks);
+   check "D128 gfx screen wins"
+     (proto [ ("TERM", "screen.xterm-kitty") ] = G.Blocks);
+   check "D128 gfx wezterm prog"
+     (proto [ ("TERM_PROGRAM", "WezTerm") ] = G.Kitty);
+   check "D128 gfx kitty beats sixel"
+     (proto [ ("TERM", "foot"); ("TERM_PROGRAM", "wezterm") ] = G.Kitty);
+   check "D128 gfx wezterm pane" (proto [ ("WEZTERM_PANE", "3") ] = G.Kitty);
+   check "D128 gfx ghostty"
+     (proto [ ("TERM", "xterm-ghostty") ] = G.Kitty
+      && proto [ ("TERM_PROGRAM", "ghostty") ] = G.Kitty);
+   check "D128 gfx konsole upper" (proto [ ("TERM", "KONSOLE") ] = G.Kitty);
+   check "D128 gfx warp"
+     (proto [ ("TERM_PROGRAM", "WarpTerminal") ] = G.Kitty);
+   check "D128 gfx foot" (proto [ ("TERM", "foot-extra") ] = G.Sixel);
+   check "D128 gfx mlterm contour"
+     (proto [ ("TERM", "mlterm-256color") ] = G.Sixel
+      && proto [ ("TERM", "contour") ] = G.Sixel);
+   check "D128 gfx rio substring" (proto [ ("TERM", "xterm-prior") ] = G.Sixel);
+   check "D128 gfx sixel term" (proto [ ("TERM", "xterm-sixel") ] = G.Sixel);
+   check "D128 gfx sixel var zero" (proto [ ("SIXEL", "0") ] = G.Sixel);
+   check "D128 gfx sixel var empty" (proto [ ("SIXEL", "") ] = G.Blocks);
+   check "D128 gfx b64 shapes"
+     (G.base64_encode "" = "" && G.base64_encode "f" = "Zg=="
+      && G.base64_encode "fo" = "Zm8=" && G.base64_encode "foo" = "Zm9v"
+      && G.base64_encode "foobar" = "Zm9vYmFy");
+   check "D128 gfx b64 bytes"
+     (G.base64_encode "\255\255\255" = "////"
+      && G.base64_encode "\000\000\000" = "AAAA"
+      && G.base64_encode "\255" = "/w==");
+   check "D128 gfx kitty empty"
+     (G.kitty_encode ~id:1 ~width:1 ~height:1 ~cols:1 ~rows:1 "" = "");
+   check "D128 gfx kitty 1px"
+     (G.kitty_encode ~id:7 ~width:1 ~height:1 ~cols:2 ~rows:3
+        "\255\000\000\255"
+      = "\x1b_Ga=T,f=32,s=1,v=1,c=2,r=3,i=7,q=2,C=1,m=0;/wAA/w==\x1b\\");
+   let exact =
+     G.kitty_encode ~id:1 ~width:768 ~height:1 ~cols:1 ~rows:1
+       (String.make 3072 'a')
+   in
+   check "D128 gfx kitty exact chunk"
+     (count_sub exact "\x1b_G" = 1 && count_sub exact ",m=0;" = 1);
+   let over =
+     G.kitty_encode ~id:1 ~width:769 ~height:1 ~cols:1 ~rows:1
+       (String.make 3075 'a')
+   in
+   check "D128 gfx kitty over chunk"
+     (count_sub over "\x1b_G" = 2 && count_sub over ",m=1;" = 1
+      && ends over "\x1b_Gm=0;YWFh\x1b\\");
+   check "D128 gfx kitty delete"
+     (G.kitty_delete ~id:42 = "\x1b_Ga=d,d=I,i=42,q=2\x1b\\"
+      && G.kitty_delete ~id:0 = "\x1b_Ga=d,d=I,i=0,q=2\x1b\\");
+   check "D128 gfx cube anchors"
+     (G.cube_index 0 0 0 = 0 && G.cube_index 255 255 255 = 215
+      && G.cube_index 51 102 153 = 51 && G.cube_index 255 0 0 = 180);
+   check "D128 gfx cube boundaries"
+     (G.cube_index 25 0 0 = 0 && G.cube_index 26 0 0 = 36
+      && G.cube_index 0 76 0 = 6 && G.cube_index 0 77 0 = 12
+      && G.cube_index 0 0 127 = 2 && G.cube_index 0 0 128 = 3
+      && G.cube_index 229 0 0 = 144 && G.cube_index 230 0 0 = 180);
+   let pal = G.sixel_palette () in
+   check "D128 gfx palette"
+     (String.length pal = 3130 && count_sub pal "#" = 216
+      && String.sub pal 0 22 = "#0;2;0;0;0#1;2;0;0;20#"
+      && ends pal "#215;2;100;100;100");
+   check "D128 gfx sixel degenerate"
+     (G.sixel_encode ~width:0 ~height:1 "\255\000\000\255" = ""
+      && G.sixel_encode ~width:1 ~height:(-1) "\255\000\000\255" = "");
+   let one = G.sixel_encode ~width:1 ~height:1 "\255\000\000\255" in
+   check "D128 gfx sixel 1px"
+     (String.sub one 0 11 = "\x1bPq\"1;1;1;1" && ends one "#180@\x1b\\");
+   check "D128 gfx sixel alpha boundary"
+     (ends
+        (G.sixel_encode ~width:1 ~height:1 "\255\000\000\127")
+        "#215;2;100;100;100\x1b\\"
+      && ends
+           (G.sixel_encode ~width:1 ~height:1 "\255\000\000\128")
+           "#180@\x1b\\");
+   check "D128 gfx sixel short pixels"
+     (ends
+        (G.sixel_encode ~width:1 ~height:1 "\255\000")
+        "#215;2;100;100;100\x1b\\");
+   let reds n =
+     String.concat "" (List.init n (fun _ -> "\255\000\000\255"))
+   in
+   check "D128 gfx sixel run repeat"
+     (ends (G.sixel_encode ~width:5 ~height:1 (reds 5)) "#180!5@\x1b\\"
+      && ends (G.sixel_encode ~width:3 ~height:1 (reds 3)) "#180@@@\x1b\\");
+   check "D128 gfx sixel trailing dropped"
+     (ends
+        (G.sixel_encode ~width:2 ~height:1
+           "\255\000\000\255\000\255\000\000")
+        "#180@\x1b\\");
+   check "D128 gfx sixel two bands"
+     (ends (G.sixel_encode ~width:1 ~height:7 (reds 7)) "#180~-#180@\x1b\\"));
   print_endline "test_serve_slice_a ok"
