@@ -32937,4 +32937,366 @@ let () =
         && G.contains_sub "abc" "" && not (G.contains_sub "abc" "d")
         && G.parse_json "{} x" = None
         && G.as_int (G.Number 3.9) = Some 3));
+    (* D189 Tool_cd_classify Cd/Classify boundary (self-select,
+       relay down): Cd target classification (local/machine/
+       refused), machine-name and workspace-id gates, Cd input
+       decode and wording; Classify input/question decode with
+       field stripping and numeric choice stringify, question
+       validation, probability formatting, answer line rendering
+       and structured output. Residuals pinned as-is for muse
+       ruling: a 64-char prefix falls back to Local instead of
+       refused; wrk_ with empty suffix is refused as no machine;
+       an unknown machine name with a relative rest (gpu:rel,
+       gpu:) is a plain local directory; p rounds 0.995 to 1. *)
+    (let module Cd = Tool_cd_classify.Cd in
+     let module Cl = Tool_cd_classify.Classify in
+     let obj fields = Message.Object fields in
+     let str s = Message.String s in
+     check "D189 identity and wording"
+       (Cd.name = "cd" && Cd.id = "opencode.tool.cd"
+        && Cl.name = "classify" && Cl.id = "opencode.tool.classify"
+        && Cd.reset_content
+           = "Reset working directory to the session default from the next step."
+        && Cd.set_content "gpu:/w"
+           = "Working directory set to gpu:/w from the next step. Other tool calls in this step still use the previous working directory."
+        && Cd.not_exist "/x" = "Working directory does not exist: /x"
+        && Cd.not_directory "/x"
+           = "Working directory is not a directory: /x"
+        && Cd.unable None
+           = "Unable to change working directory to default"
+        && Cd.unable (Some "/x")
+           = "Unable to change working directory to /x"
+        && Cl.no_model = "No decision model is available."
+        && Cl.invalid_model "x"
+           = "Invalid model \"x\". Use \"providerID/modelID\"."
+        && Cl.unavailable_model "p" "m"
+           = "Model \"p/m\" is not an available decision model. Use the models tool with type: \"decision\" to see what is available."
+        && Cl.unable = "Unable to classify");
+     check "D189 Cd classify local forms"
+       (Cd.classify "/abs/path" = Cd.Local "/abs/path"
+        && Cd.classify "rel/path" = Cd.Local "rel/path"
+        && Cd.classify "~/x" = Cd.Local "~/x"
+        && Cd.classify "foo:bar" = Cd.Local "foo:bar"
+        && Cd.classify "a:b" = Cd.Local "a:b"
+        && Cd.classify "./x:y" = Cd.Local "./x:y"
+        && Cd.classify "http://x" = Cd.Local "http://x"
+        && Cd.classify "ab://x" = Cd.Local "ab://x"
+        && Cd.classify "-gpu:/x" = Cd.Local "-gpu:/x"
+        && Cd.classify "g:/x" = Cd.Local "g:/x"
+        && Cd.classify "" = Cd.Local "");
+     check "D189 Cd classify machine and local prefix"
+       (Cd.classify "gpu:/work" = Cd.Machine ("gpu", "/work")
+        && Cd.classify "gpu:~/p" = Cd.Machine ("gpu", "~/p")
+        && Cd.classify "gpu-1:/x" = Cd.Machine ("gpu-1", "/x")
+        && Cd.classify "wrk_abc:/ws" = Cd.Machine ("wrk_abc", "/ws")
+        && Cd.classify "local:/x" = Cd.Local "/x"
+        && Cd.classify "local:~/x" = Cd.Local "~/x");
+     check "D189 Cd classify refused forms"
+       (Cd.classify "GPU:/x" = Cd.Refused "No machine named \"GPU\"."
+        && Cd.classify "my.host:/x"
+           = Cd.Refused "No machine named \"my.host\"."
+        && Cd.classify "my_host:/x"
+           = Cd.Refused "No machine named \"my_host\"."
+        && Cd.classify "gpu_1:/x"
+           = Cd.Refused "No machine named \"gpu_1\"."
+        && Cd.classify "wrk_:/x" = Cd.Refused "No machine named \"wrk_\"."
+        && (match Cd.classify "local:rel" with
+            | Cd.Refused msg ->
+                String.length msg > 40
+                && String.sub msg 0 21 = "Machine paths are abs"
+            | _ -> false)
+        && (match Cd.classify "wrk_abc:rel" with
+            | Cd.Refused _ -> true
+            | _ -> false)
+        && (match Cd.classify "local:" with
+            | Cd.Refused _ -> true
+            | _ -> false));
+     check "D189 Cd classify residuals"
+       (Cd.classify "gpu:rel" = Cd.Local "gpu:rel"
+        && Cd.classify "gpu:" = Cd.Local "gpu:"
+        && Cd.classify (String.make 64 'a' ^ ":/x")
+           = Cd.Local (String.make 64 'a' ^ ":/x")
+        && Cd.classify (String.make 63 'a' ^ ":/x")
+           = Cd.Machine (String.make 63 'a', "/x")
+        && Cd.is_machine_name "gpu" && Cd.is_machine_name "a-b"
+        && not (Cd.is_machine_name "local")
+        && not (Cd.is_machine_name "a")
+        && not (Cd.is_machine_name "a_b")
+        && not (Cd.is_machine_name "1a")
+        && Cd.is_workspace_id "wrk_abc"
+        && not (Cd.is_workspace_id "wrk_"));
+     check "D189 Cd decode"
+       (Cd.decode (obj [ ("path", Message.Null) ]) = Ok None
+        && Cd.decode (obj [ ("path", str "  /x  ") ]) = Ok (Some "/x")
+        && Cd.decode
+             (obj [ ("path", str "/x"); ("extra", Message.Int 1) ])
+           = Ok (Some "/x")
+        && Cd.decode (obj [ ("path", str "   ") ])
+           = Error "Working directory path must not be empty."
+        && Cd.decode (obj [ ("path", Message.Int 3) ])
+           = Error "Expected string | null"
+        && Cd.decode (obj []) = Error "Missing key"
+        && Cd.decode (str "x") = Error "Expected an object"
+        && Cd.decode_issues (obj [])
+           = Error [ ("path", "Missing key") ]);
+     let q_pred =
+       obj
+         [
+           ("type", str "predicate");
+           ("name", str "bug");
+           ("instructions", str "is bug");
+           ("junk", Message.Int 1);
+         ]
+     in
+     let inp189 input questions =
+       obj [ ("input", input); ("questions", Message.Array questions) ]
+     in
+     let get189 key = function
+       | Message.Object fields -> List.assoc_opt key fields
+       | _ -> None
+     in
+     check "D189 Classify decode input forms"
+       (match Cl.decode (inp189 (str "hi") [ q_pred ]) with
+        | Ok j ->
+            get189 "input" j
+            = Some
+                (Message.Array
+                   [ obj [ ("type", str "text"); ("text", str "hi") ] ])
+            && (match get189 "questions" j with
+                | Some (Message.Array [ q ]) ->
+                    get189 "junk" q = None && get189 "name" q = Some (str "bug")
+                | _ -> false)
+            && get189 "model" j = None
+        | Error _ -> false);
+     check "D189 Classify decode object and part input"
+       (match
+          ( Cl.decode (inp189 (obj [ ("a", Message.Int 1) ]) [ q_pred ]),
+            Cl.decode
+              (inp189
+                 (obj
+                    [
+                      ("type", str "text");
+                      ("text", str "t");
+                      ("x", Message.Int 1);
+                    ])
+                 [ q_pred ]) )
+        with
+        | Ok j1, Ok j2 ->
+            get189 "input" j1
+            = Some
+                (Message.Array
+                   [
+                     obj
+                       [
+                         ("type", str "json");
+                         ("value", obj [ ("a", Message.Int 1) ]);
+                       ];
+                   ])
+            && get189 "input" j2
+               = Some
+                   (Message.Array
+                      [ obj [ ("type", str "text"); ("text", str "t") ] ])
+        | _ -> false);
+     check "D189 Classify decode errors"
+       (Cl.decode (inp189 (Message.Array []) [ q_pred ])
+        = Error Cl.part_message
+        && Cl.decode (inp189 (Message.Array [ str "x" ]) [ q_pred ])
+           = Error Cl.part_message
+        && Cl.decode (inp189 (Message.Int 3) [ q_pred ])
+           = Error Cl.part_message
+        && Cl.decode (obj [ ("input", str "hi") ])
+           = Error "Missing required field: questions"
+        && Cl.decode (obj [ ("questions", Message.Array [ q_pred ]) ])
+           = Error "Missing required field: input"
+        && Cl.decode (Message.Array []) = Error "Expected an object"
+        && Cl.decode (inp189 (str "hi") []) = Error Cl.question_message
+        && Cl.decode
+             (obj
+                [
+                  ("input", str "hi");
+                  ("questions", Message.Array [ q_pred ]);
+                  ("model", Message.Int 1);
+                ])
+           = Error "Expected string");
+     check "D189 Classify decode model kept"
+       (match
+          Cl.decode
+            (obj
+               [
+                 ("input", str "hi");
+                 ("questions", Message.Array [ q_pred ]);
+                 ("model", str "p/m");
+               ])
+        with
+        | Ok j -> get189 "model" j = Some (str "p/m")
+        | Error _ -> false);
+     check "D189 Classify choice numeric stringify and strip"
+       (let q_choice =
+          obj
+            [
+              ("type", str "choice");
+              ("name", str "c");
+              ("instructions", str "pick");
+              ( "choices",
+                Message.Array
+                  [
+                    obj
+                      [
+                        ("value", Message.Int 3);
+                        ("description", str "d");
+                        ("junk", Message.Bool true);
+                      ];
+                    obj [ ("value", Message.Float 2.5) ];
+                    obj [ ("value", Message.Float 100.) ];
+                    obj [ ("value", Message.Bool true) ];
+                  ] );
+            ]
+        in
+        match Cl.decode (inp189 (str "hi") [ q_choice ]) with
+        | Ok j -> (
+            match get189 "questions" j with
+            | Some (Message.Array [ q ]) -> (
+                match get189 "choices" q with
+                | Some (Message.Array cs) ->
+                    List.map (fun c -> get189 "value" c) cs
+                    = [
+                        Some (str "3");
+                        Some (str "2.5");
+                        Some (str "100");
+                        Some (Message.Bool true);
+                      ]
+                    && List.for_all (fun c -> get189 "junk" c = None) cs
+                | _ -> false)
+            | _ -> false)
+        | Error _ -> false);
+     check "D189 Classify valid_question gates"
+       (Cl.valid_question q_pred
+        && not
+             (Cl.valid_question
+                (obj
+                   [
+                     ("type", str "choice");
+                     ("name", str "c");
+                     ("instructions", str "i");
+                     ("choices", Message.Array []);
+                   ]))
+        && not
+             (Cl.valid_question
+                (obj
+                   [
+                     ("type", str "score");
+                     ("name", str "s");
+                     ("instructions", str "i");
+                     ( "levels",
+                       Message.Array [ obj [ ("label", Message.Int 1) ] ] );
+                   ]))
+        && not
+             (Cl.valid_question
+                (obj
+                   [
+                     ("type", str "predicate");
+                     ("name", str "p");
+                     ("instructions", str "i");
+                     ("criteria", obj [ ("true", Message.Int 1) ]);
+                   ]))
+        && Cl.valid_question
+             (obj
+                [
+                  ("type", str "score");
+                  ("name", str "s");
+                  ("instructions", str "i");
+                  ( "levels",
+                    Message.Array [ obj [ ("label", str "low") ] ] );
+                ])
+        && not (Cl.valid_question (str "x"))
+        && Cl.is_part (obj [ ("type", str "json"); ("value", Message.Null) ])
+        && not (Cl.is_part (obj [ ("type", str "json") ]))
+        && not (Cl.is_part (obj [ ("type", str "text") ])));
+     check "D189 Classify p formatting"
+       (Cl.p 0. = "0" && Cl.p 0.5 = "0.5" && Cl.p 0.505 = "0.51"
+        && Cl.p 0.995 = "1" && Cl.p 1. = "1" && Cl.p 0.1 = "0.1"
+        && Cl.p 0.123 = "0.12" && Cl.p 0.999 = "1"
+        && Cl.num (Message.Int 3) = 3. && Cl.num (str "x") = 0.
+        && Cl.label_of (Message.Bool true) = "true"
+        && Cl.label_of (Message.Int 3) = "3"
+        && Cl.label_of Message.Null = "");
+     check "D189 Classify line predicate and error"
+       (Cl.line
+          (obj
+             [
+               ("name", str "bug");
+               ("type", str "predicate");
+               ("probability", Message.Float 0.8);
+             ])
+        = "bug: true 0.8"
+        && Cl.line
+             (obj
+                [
+                  ("name", str "bug");
+                  ("type", str "predicate");
+                  ("probability", Message.Float 0.2);
+                ])
+           = "bug: false 0.8"
+        && Cl.line
+             (obj
+                [
+                  ("name", str "bug");
+                  ("type", str "error");
+                  ("reason", str "timeout");
+                  ("message", str "slow");
+                ])
+           = "bug: error timeout: slow"
+        && Cl.line
+             (obj
+                [
+                  ("name", str "bug");
+                  ("type", str "error");
+                  ("reason", str "timeout");
+                ])
+           = "bug: error timeout"
+        && Cl.line (str "x") = "");
+     check "D189 Classify line choice close options"
+       (Cl.line
+          (obj
+             [
+               ("name", str "c");
+               ("type", str "choice");
+               ( "probabilities",
+                 Message.Array
+                   [
+                     obj
+                       [
+                         ("value", str "a");
+                         ("probability", Message.Float 0.6);
+                       ];
+                     obj
+                       [
+                         ("value", str "b");
+                         ("probability", Message.Float 0.3);
+                       ];
+                     obj
+                       [
+                         ("value", str "d");
+                         ("probability", Message.Float 0.05);
+                       ];
+                   ] );
+             ])
+        = "c: a 0.6 (b 0.3)"
+        && Cl.line
+             (obj
+                [
+                  ("name", str "s");
+                  ("type", str "score");
+                  ("score", str "high");
+                  ("confidence", Message.Float 0.75);
+                ])
+           = "s: high 0.75");
+     check "D189 Classify output_of_answers"
+       (Cl.output_of_answers
+          [
+            obj [ ("name", str "a"); ("type", str "predicate") ];
+            str "junk";
+            obj [ ("type", str "x") ];
+          ]
+        = obj [ ("a", obj [ ("type", str "predicate") ]) ]));
   print_endline "test_serve_slice_a ok"
