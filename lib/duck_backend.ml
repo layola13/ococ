@@ -13,9 +13,14 @@
    codemode_repl_blob_ref, codemode_repl_session,
    session_part, credential and env_secret tables (all 33
    schema tables since phase 19) run on Duck_db instead of
-   sqlite.  [--db sqlite] (or OPENCODE_KV_BACKEND=sqlite)
-   forces the sqlite path exactly as before; an explicit
-   [--db] wins over the environment.  On the first duck start
+   sqlite.  Phase 175 deleted the sqlite fallback: [--db
+   sqlite] is refused by [extract_db_arg] and
+   OPENCODE_KV_BACKEND=sqlite by [env_error], both with
+   guidance to duck; [enabled] is always true and the
+   internal [Sqlite] constructor remains only so existing
+   callers compile -- setting it no longer hides duck
+   rows.  An explicit [--db duck] wins over the
+   environment.  On the first duck start
    beside an existing opencode.db, its rows are imported
    one-way read-only (phase 19, Sqlite_store.maybe_import_legacy)
    and the sqlite file is thereafter only a legacy source:
@@ -108,6 +113,11 @@ let override () = !backend_override
    remaining args and the requested backend, if any; the last
    occurrence wins.  Cli.run applies this before dispatch, so
    [--db duck serve] and [serve --db duck] both work. *)
+let removed_sqlite_guidance =
+  "the sqlite backend was removed; use duck (the default, \
+   --db duck): a stock opencode.db is imported read-only \
+   on first duck start"
+
 let extract_db_arg args =
   let rec loop acc backend = function
     | [] -> Ok (List.rev acc, backend)
@@ -115,42 +125,52 @@ let extract_db_arg args =
     | "--db" :: value :: rest -> (
         match value with
         | "duck" -> loop acc (Some Duck) rest
-        | "sqlite" -> loop acc (Some Sqlite) rest
+        | "sqlite" ->
+            Error
+              ("Invalid value for flag --db: \"sqlite\": "
+               ^ removed_sqlite_guidance)
         | _ ->
             Error
               (Printf.sprintf
-                 "Invalid value for flag --db: %S. Expected: duck | \
-                  sqlite"
+                 "Invalid value for flag --db: %S. Expected: duck"
                  value))
-    | [ "--db" ] ->
-        Error "Missing value for flag --db. Expected: duck | sqlite"
+    | [ "--db" ] -> Error "Missing value for flag --db. Expected: duck"
     | arg :: rest
       when String.length arg > 5 && String.sub arg 0 5 = "--db=" -> (
         match String.sub arg 5 (String.length arg - 5) with
         | "duck" -> loop acc (Some Duck) rest
-        | "sqlite" -> loop acc (Some Sqlite) rest
+        | "sqlite" ->
+            Error
+              ("Invalid value for flag --db: \"sqlite\": "
+               ^ removed_sqlite_guidance)
         | value ->
             Error
               (Printf.sprintf
-                 "Invalid value for flag --db: %S. Expected: duck | \
-                  sqlite"
+                 "Invalid value for flag --db: %S. Expected: duck"
                  value))
     | arg :: rest -> loop (arg :: acc) backend rest
   in
   loop [] None args
 
-(* Phase 26: duck is the default.  An explicit [--db] (the
-   override) wins; otherwise OPENCODE_KV_BACKEND=sqlite forces
-   the legacy sqlite path and anything else (unset, "duck", or
-   an unrecognised value) takes duck. *)
-let enabled () =
+(* Phase 175: duck is the only backend.  [enabled] is
+   always true -- neither the internal [Sqlite] switch nor
+   OPENCODE_KV_BACKEND=sqlite selects a sqlite path any
+   more (the env form is refused at startup by [env_error]
+   below; an explicit [--db duck] override wins over the
+   environment, as before). *)
+let enabled () = true
+
+let env_error () =
   match !backend_override with
-  | Some Duck -> true
-  | Some Sqlite -> false
-  | None -> (
+  | Some Duck -> None
+  | _ -> (
       match Sys.getenv_opt "OPENCODE_KV_BACKEND" with
-      | Some "sqlite" -> false
-      | _ -> true)
+      | Some "sqlite" ->
+          Some
+            ("OPENCODE_KV_BACKEND=sqlite: "
+             ^ removed_sqlite_guidance
+             ^ "; unset it or set OPENCODE_KV_BACKEND=duck")
+      | _ -> None)
 
 type state = {
   mutable duck : Duck_db.db;

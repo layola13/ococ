@@ -56,13 +56,37 @@ let temp_dir label =
 let open_sqlite ?(schema = true) path =
   Duck_backend.set_backend (Some Duck_backend.Sqlite);
   match Sqlite_store.open_store ~schema path with
-  | Ok db -> db
+  | Ok db ->
+      (* phase 175: schema bootstrap is fixture-side now *)
+      if schema then begin
+        let oc =
+          Unix.open_process_out
+            ("sqlite3 -batch -bail " ^ Filename.quote path)
+        in
+        output_string oc Sqlite_store.schema_sql;
+        match Unix.close_process_out oc with
+        | Unix.WEXITED 0 -> db
+        | _ -> failwith "fixture schema bootstrap failed"
+      end
+      else db
   | Error e -> failwith (Sqlite_store.error_to_string e)
 
-let exec_ok db sql =
-  match Sqlite_store.exec db sql with
-  | Ok _ -> ()
-  | Error e -> failwith (Sqlite_store.error_to_string e)
+let exec_ok (db : Sqlite_store.t) sql =
+  (* Phase 175: test-fixture only.  The library has no
+     sqlite3 subprocess any more; legacy sqlite files for
+     import/export differentials are seeded with the system
+     sqlite3 CLI directly, like a stock file in the wild. *)
+  let oc =
+    Unix.open_process_out
+      ("sqlite3 -batch -bail "
+       ^ Filename.quote db.Sqlite_store.path)
+  in
+  output_string oc sql;
+  output_string oc "
+";
+  match Unix.close_process_out oc with
+  | Unix.WEXITED 0 -> ()
+  | _ -> failwith ("fixture sqlite3 failed: " ^ sql)
 
 let t = "1735000000000"
 

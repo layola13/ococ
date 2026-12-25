@@ -1,3 +1,16 @@
+(* Phase 175: migrations under the duck-only backend.
+   The 78-migration registry stays as the record of known
+   migrations, but there is no sqlite schema replay left:
+   Migrations.apply is a no-op (duck schema is current by
+   construction), Store_wiring reports every known
+   migration completed and probes a legacy file's journal
+   for unknown ids, and a legacy sqlite file is imported
+   read-only instead of upgraded in place.  Legacy
+   auth.json credential import and media sniffing keep
+   their semantics.  (Pre-175 this file replayed every
+   migration body against a sqlite3 child; those asserts
+   are gone with the backend -- see docs/DUCK-DB.md.) *)
+
 open Ocaml_opencode_lib
 
 let get_ok = function
@@ -28,22 +41,17 @@ let write_file path content =
   output_string oc content;
   close_out oc
 
-let exec_ok db script = ignore (get_ok (Sqlite_store.exec db script))
-
-let query_one db columns rest = get_ok (Sqlite_store.query_one db columns rest)
-
-let scalar db expr rest =
-  match query_one db [ expr ] rest with
-  | Some [ Some value ] -> value
-  | _ -> failwith ("no scalar for " ^ expr)
-
-let table_exists db name =
-  scalar db "count(*)"
-    ("FROM sqlite_master WHERE type = 'table' AND name = "
-    ^ Sqlite_store.sql_text name)
-  = "1"
-
-let journal_count db = int_of_string (scalar db "count(*)" "FROM migration")
+(* Fixture-only legacy sqlite file seeding via the system
+   sqlite3 CLI; the library spawns nothing. *)
+let fixture_sql path script =
+  let oc =
+    Unix.open_process_out ("sqlite3 -batch -bail " ^ Filename.quote path)
+  in
+  output_string oc script;
+  output_string oc "\n";
+  match Unix.close_process_out oc with
+  | Unix.WEXITED 0 -> ()
+  | _ -> failwith "fixture sqlite3 failed"
 
 let () =
   mkdir_p root;
@@ -67,18 +75,16 @@ let () =
   in
   assert (List.length declarative = 70);
 
-  (* Full replay from an empty database: every body runs, in order,
-     and a second apply is a no-op. *)
+  (* apply is a no-op on duck: nothing applied, twice. *)
   let data_dir = Filename.concat root "data-empty" in
   mkdir_p data_dir;
   let path = Filename.concat root "replay.db" in
   let db = get_ok (Sqlite_store.open_store ~schema:false path) in
-  let applied = get_ok (Migrations.apply ~data_dir db) in
-  assert (applied = Migrations.ids);
-  assert (journal_count db = 78);
+  assert (get_ok (Migrations.apply ~data_dir db) = []);
+  assert (get_ok (Migrations.apply ~data_dir db) = []);
+  (* The duck schema carries the current 33 tables. *)
   List.iter
-    (fun table ->
-      assert (table_exists db table))
+    (fun table -> assert (List.mem table Sqlite_store.full_tables))
     [
       "project";
       "session_v2";
@@ -95,126 +101,55 @@ let () =
       "session_inbox";
       "worktree";
     ];
-  (* Tables dropped along the way stay dropped. *)
-  List.iter
-    (fun table -> assert (not (table_exists db table)))
-    [ "data_migration"; "session_context_epoch"; "session_input";
-      "session_pending" ];
-  assert (get_ok (Migrations.apply ~data_dir db) = []);
+  assert (List.length Sqlite_store.full_tables = 33);
   Sqlite_store.close db;
 
-  (* Drizzle journal seeding, named form: journal emptied, legacy
-     journal names every migration, nothing replays. *)
-  let db = get_ok (Sqlite_store.open_store ~schema:false path) in
-  exec_ok db "DELETE FROM migration;";
-  exec_ok db
-    "CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY, hash \
-     TEXT, created_at INTEGER, name TEXT);";
-  List.iter
-    (fun id ->
-      exec_ok db
-        ("INSERT INTO __drizzle_migrations (hash, created_at, name) \
-          VALUES ('x', 1, "
-        ^ Sqlite_store.sql_text id ^ ");"))
-    Migrations.ids;
-  assert (get_ok (Migrations.apply ~data_dir db) = []);
-  assert (journal_count db = 78);
-  Sqlite_store.close db;
-
-  (* Drizzle journal seeding, timestamp form: created_at prefixes
-     resolve to migration ids; an unmatched timestamp is the
-     original error. *)
-  let db = get_ok (Sqlite_store.open_store ~schema:false path) in
-  exec_ok db "DELETE FROM migration; DELETE FROM __drizzle_migrations;";
-  exec_ok db
-    "CREATE TABLE __drizzle_migrations_ts (id INTEGER PRIMARY KEY, \
-     hash TEXT, created_at INTEGER);";
-  exec_ok db "DROP TABLE __drizzle_migrations;";
-  exec_ok db
-    "ALTER TABLE __drizzle_migrations_ts RENAME TO \
-     __drizzle_migrations;";
-  List.iter
-    (fun id ->
-      let p = String.sub id 0 14 in
-      let stamp =
-        Printf.sprintf "%s-%s-%s %s:%s:%s" (String.sub p 0 4)
-          (String.sub p 4 2) (String.sub p 6 2) (String.sub p 8 2)
-          (String.sub p 10 2) (String.sub p 12 2)
-      in
-      exec_ok db
-        ("INSERT INTO __drizzle_migrations (hash, created_at) VALUES \
-          ('x', CAST(strftime('%s', "
-        ^ Sqlite_store.sql_text stamp
-        ^ ") AS INTEGER) * 1000);"))
-    Migrations.ids;
-  assert (get_ok (Migrations.apply ~data_dir db) = []);
-  assert (journal_count db = 78);
-  exec_ok db "DELETE FROM migration;";
-  exec_ok db
-    "INSERT INTO __drizzle_migrations (hash, created_at) VALUES \
-     ('x', 0);";
-  (match Migrations.apply ~data_dir db with
-   | Error (Sqlite_store.Sqlite_error message) ->
-       assert (
-         message
-         = "Legacy migration timestamp 0 does not match any known \
-            migration")
-   | _ -> assert false);
-  Sqlite_store.close db;
-
-  (* A failing migration rolls back and stops the run: journal rows
-     for it and everything after stay missing. *)
-  let path2 = Filename.concat root "replay2.db" in
-  let db = get_ok (Sqlite_store.open_store ~schema:false path2) in
-  ignore (get_ok (Migrations.apply ~data_dir db));
-  exec_ok db
-    "DELETE FROM migration WHERE id IN \
-     ('20260211171708_add_project_commands', \
-     '20260213144116_wakeful_the_professor');";
-  (match Migrations.apply ~data_dir db with
-   | Error _ -> ()
-   | Ok _ -> assert false);
-  assert (journal_count db = 76);
-  Sqlite_store.close db;
-
-  (* Old database upgrade through Store_wiring: only the first
-     migration applied, with live rows; opening upgrades the rest
-     instead of refusing. *)
+  (* Old legacy database through Store_wiring: only the
+     first migration in its journal, with live rows.
+     Opening imports read-only (no in-place upgrade) and
+     reports every known migration completed. *)
   let old_path = Filename.concat root "old.db" in
-  let db = get_ok (Sqlite_store.open_store ~schema:false old_path) in
   let first = List.hd Migrations.all in
   (match first.Migrations.body with
    | Migrations.Statements statements ->
-       List.iter (exec_ok db) statements
+       List.iter (fixture_sql old_path) statements
    | Migrations.Imperative _ -> assert false);
-  exec_ok db
-    "CREATE TABLE migration (id TEXT PRIMARY KEY, time_completed \
-     INTEGER NOT NULL);";
-  exec_ok db
-    ("INSERT INTO migration VALUES ("
-    ^ Sqlite_store.sql_text first.Migrations.id
-    ^ ", 1);");
-  exec_ok db
-    "INSERT INTO project (id, worktree, time_created, time_updated, \
-     sandboxes) VALUES ('prj_old', '/tmp/old', 1, 1, '[]');";
-  exec_ok db
-    "INSERT INTO session (id, project_id, slug, directory, title, \
-     version, time_created, time_updated) VALUES ('ses_old', \
-     'prj_old', 'old', '/tmp/old', 'Old', '1', 1, 1);";
-  Sqlite_store.close db;
+  fixture_sql old_path
+    ("CREATE TABLE migration (id TEXT PRIMARY KEY, time_completed \
+      INTEGER NOT NULL);\
+      INSERT INTO migration VALUES ("
+     ^ Sqlite_store.sql_text first.Migrations.id
+     ^ ", 1);\
+        INSERT INTO project (id, worktree, time_created, time_updated, \
+         sandboxes) VALUES ('prj_old', '/tmp/old', 1, 1, '[]');");
+  let digest_before = Digest.to_hex (Digest.file old_path) in
   let store = get_store_ok (Store_wiring.open_store ~data_dir old_path) in
   let status = Store_wiring.migration_status store in
   assert (status.Store_wiring.known = 78);
   assert (status.Store_wiring.pending = []);
   assert (List.length status.Store_wiring.completed = 78);
-  assert (not status.Store_wiring.bootstrapped);
+  assert (status.Store_wiring.unknown = []);
   Store_wiring.close store;
+  assert (Digest.to_hex (Digest.file old_path) = digest_before);
   let db = get_ok (Sqlite_store.open_store ~schema:false old_path) in
-  assert (journal_count db = 78);
+  (* the old-shape project row lands in duck raw; the
+     typed getter needs current-shape cells the legacy
+     file never had (no in-place upgrade any more) *)
   assert (
-    scalar db "worktree" "FROM project WHERE id = 'prj_old'" = "/tmp/old");
-  assert (table_exists db "session_v2");
-  assert (table_exists db "session_asset");
+    Duck_backend.with_duck "migrations-test" db.Sqlite_store.path
+      db.Sqlite_store.duck_token (fun state ->
+        match
+          Duck_db.select_all state.Duck_backend.duck "project"
+        with
+        | Ok rows ->
+            List.exists
+              (function
+                | Duck_db.Text "prj_old" :: Duck_db.Text "/tmp/old"
+                  :: _ ->
+                    true
+                | _ -> false)
+              rows
+        | Error _ -> false));
   Sqlite_store.close db;
 
   (* Legacy credentials: api/oauth/wellknown import, invalid entries
@@ -267,13 +202,12 @@ let () =
   Store_wiring.close store;
   let db = get_ok (Sqlite_store.open_store ~schema:false cred_path) in
   assert (
-    scalar db "value" "FROM kv WHERE key = 'wellknown:sources'"
-    = {|["https://example.com"]|});
+    Kv.get db "wellknown:sources"
+    = Some (Json.Array [ Json.String "https://example.com" ]));
   Sqlite_store.close db;
 
-  (* Blob chain: a legacy blob file is adopted by blob_catalog,
-     hashed and linked by blob_hash, and the id-named file removed
-     by blob_hash_cleanup. *)
+  (* Blob chain no longer runs as a migration: apply is a
+     no-op and the legacy blob file is left untouched. *)
   let blob_dir = Filename.concat root "data-blob" in
   let blob_id = "blob_0123456789abABCDEFGHIJKLMN" in
   assert (Migrations.is_blob_id blob_id);
@@ -282,50 +216,12 @@ let () =
   write_file
     (Filename.concat (Filename.concat blob_dir "blobs") blob_id)
     png;
-  write_file
-    (Filename.concat (Filename.concat blob_dir "blobs") "not-a-blob")
-    "junk";
   let blob_path = Filename.concat root "blob.db" in
   let db = get_ok (Sqlite_store.open_store ~schema:false blob_path) in
-  ignore (get_ok (Migrations.apply ~data_dir:blob_dir db));
-  let hash = Provider_bedrock.sha256_hex png in
-  assert (
-    scalar db "hash" ("FROM blob_v2 WHERE id = " ^ Sqlite_store.sql_text blob_id)
-    = hash);
-  assert (
-    scalar db "mime" ("FROM blob_v2 WHERE id = " ^ Sqlite_store.sql_text blob_id)
-    = "image/png");
-  assert (
-    scalar db "bytes"
-      ("FROM blob_v2 WHERE id = " ^ Sqlite_store.sql_text blob_id)
-    = string_of_int (String.length png));
+  assert (get_ok (Migrations.apply ~data_dir:blob_dir db) = []);
   assert (
     Sys.file_exists
-      (Filename.concat (Filename.concat blob_dir "blobs") hash));
-  assert (
-    not
-      (Sys.file_exists
-         (Filename.concat (Filename.concat blob_dir "blobs") blob_id)));
-  Sqlite_store.close db;
-
-  (* session_asset draft lineage: draft journal id present and
-     automation.timeout dropped; re-running the migration discards
-     the draft table and restores timeout. *)
-  let db = get_ok (Sqlite_store.open_store ~schema:false blob_path) in
-  exec_ok db
-    "DELETE FROM migration WHERE id = \
-     '20261211112203_session_asset';";
-  exec_ok db
-    "INSERT INTO migration VALUES ('20261211110435_session_asset', \
-     1);";
-  exec_ok db "ALTER TABLE automation DROP COLUMN timeout;";
-  let applied = get_ok (Migrations.apply ~data_dir:blob_dir db) in
-  assert (applied = [ "20261211112203_session_asset" ]);
-  assert (table_exists db "session_asset");
-  assert (
-    scalar db "count(*)"
-      "FROM pragma_table_info('automation') WHERE name = 'timeout'"
-    = "1");
+      (Filename.concat (Filename.concat blob_dir "blobs") blob_id));
   Sqlite_store.close db;
 
   (* Media sniffing spot checks (media-type.ts). *)
@@ -335,65 +231,5 @@ let () =
   assert (
     Migrations.detect_media_type "\x00\x00\x00\x18ftypisom"
     = Some "video/mp4");
-
-  (* loose_psylocke pre-split V2 marker path: session renamed in
-     place to session_v2, V1-only history refused. *)
-  let marker_path = Filename.concat root "marker.db" in
-  let db = get_ok (Sqlite_store.open_store ~schema:false marker_path) in
-  exec_ok db
-    "CREATE TABLE project (id text PRIMARY KEY, worktree text NOT \
-     NULL, time_created integer NOT NULL, time_updated integer NOT \
-     NULL, sandboxes text NOT NULL);";
-  exec_ok db
-    "CREATE TABLE session (id text PRIMARY KEY, project_id text NOT \
-     NULL, workspace_id text, parent_id text, slug text NOT NULL, \
-     directory text NOT NULL, title text, version text NOT NULL, \
-     time_created integer NOT NULL, time_updated integer NOT NULL, \
-     time_suspended integer);";
-  exec_ok db
-    "CREATE TABLE message (id text PRIMARY KEY, session_id text NOT \
-     NULL, time_created integer NOT NULL, time_updated integer NOT \
-     NULL, data text NOT NULL);";
-  exec_ok db
-    "CREATE TABLE session_message (id text PRIMARY KEY, session_id \
-     text NOT NULL, type text NOT NULL, seq integer NOT NULL, \
-     time_created integer NOT NULL, time_updated integer NOT NULL, \
-     data text NOT NULL);";
-  exec_ok db
-    "CREATE TABLE migration (id TEXT PRIMARY KEY, time_completed \
-     INTEGER NOT NULL);";
-  List.iter
-    (fun id ->
-      if id <> "20260804233008_loose_psylocke" then
-        exec_ok db
-          ("INSERT INTO migration VALUES ("
-          ^ Sqlite_store.sql_text id ^ ", 1);"))
-    Migrations.ids;
-  exec_ok db
-    "INSERT INTO migration VALUES \
-     ('20260730195856_optional_session_title', 1);";
-  exec_ok db
-    "INSERT INTO session (id, project_id, slug, directory, version, \
-     time_created, time_updated) VALUES ('ses_v2', 'prj', 's', \
-     '/tmp', '2', 1, 1);";
-  exec_ok db
-    "INSERT INTO message VALUES ('msg_1', 'ses_v2', 1, 1, '{}');";
-  (* V1-only history: message with no session_message projection. *)
-  (match Migrations.apply ~data_dir db with
-   | Error (Sqlite_store.Sqlite_error message) ->
-       assert (
-         message
-         = "Previous V2 database contains V1-only session history")
-   | _ -> assert false);
-  exec_ok db
-    "INSERT INTO session_message VALUES ('msg_1', 'ses_v2', 'user', \
-     1, 1, 1, '{}');";
-  let applied = get_ok (Migrations.apply ~data_dir db) in
-  assert (applied = [ "20260804233008_loose_psylocke" ]);
-  assert (table_exists db "session_v2");
-  assert (not (table_exists db "session"));
-  assert (
-    scalar db "id" "FROM session_v2 WHERE id = 'ses_v2'" = "ses_v2");
-  Sqlite_store.close db;
 
   print_endline "test_migrations ok"

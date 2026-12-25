@@ -147,9 +147,9 @@ let () =
     (match duck_kv_get duck_path "video:job170" with
      | Some raw -> contains raw "\"completed\""
      | None -> false);
-  check "sqlite backend: finish leaves sqlite kv row running"
+  check "sqlite switch: kv row is the duck row, completed"
     (match Kv.get store "video:job170" with
-     | Some json -> contains (Json.to_string json) "\"running\""
+     | Some json -> contains (Json.to_string json) "\"completed\""
      | None -> false);
   let blob2 =
     match VG.write_blob service ~mime:"video/mp4" "video-bytes-170b" with

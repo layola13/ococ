@@ -79,10 +79,22 @@ let open_store ?schema path =
   | Ok db -> db
   | Error e -> failwith (Sqlite_store.error_to_string e)
 
-let exec_ok db sql =
-  match Sqlite_store.exec db sql with
-  | Ok _ -> ()
-  | Error e -> failwith (Sqlite_store.error_to_string e)
+let exec_ok (db : Sqlite_store.t) sql =
+  (* Phase 175: test-fixture only.  The library has no
+     sqlite3 subprocess any more; legacy sqlite files for
+     import/export differentials are seeded with the system
+     sqlite3 CLI directly, like a stock file in the wild. *)
+  let oc =
+    Unix.open_process_out
+      ("sqlite3 -batch -bail "
+       ^ Filename.quote db.Sqlite_store.path)
+  in
+  output_string oc sql;
+  output_string oc "
+";
+  match Unix.close_process_out oc with
+  | Unix.WEXITED 0 -> ()
+  | _ -> failwith ("fixture sqlite3 failed: " ^ sql)
 
 let capture_stderr dir f =
   let path = Filename.concat dir "stderr.txt" in

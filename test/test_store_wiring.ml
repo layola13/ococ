@@ -11,7 +11,8 @@ let temp_db name =
 let remove_db path =
   List.iter
     (fun file -> try Sys.remove file with Sys_error _ -> ())
-    [ path; path ^ "-wal"; path ^ "-shm" ]
+    [ path; path ^ "-wal"; path ^ "-shm"; path ^ ".duck";
+      path ^ ".duck.lock" ]
 
 let () =
   (* :memory: opens fresh, bootstraps the migration journal, and
@@ -123,28 +124,28 @@ let () =
     Credential.get (Store_wiring.credentials store) "cred_persist" <> None);
   Store_wiring.close store;
 
-  (* A journal missing known migrations upgrades in place: the
-     pending migration body runs and the journal is completed. *)
-  let raw = match Sqlite_store.open_store path with Ok db -> db | Error e -> failwith (Sqlite_store.error_to_string e) in
-  ignore
-    (Sqlite_store.exec raw
-       "DELETE FROM migration WHERE id = \
-        '20261211112203_session_asset';");
-  Sqlite_store.close raw;
+  (* Phase 175: duck schema is current by construction;
+     reopening reports every known migration completed. *)
   let store = get_ok (Store_wiring.open_store path) in
   let status = Store_wiring.migration_status store in
   assert (status.Store_wiring.pending = []);
   assert (List.length status.Store_wiring.completed = 78);
   Store_wiring.close store;
-  (* Restore the journal and add an unknown future id: reported, not
-     fatal, mirroring applyOnly. *)
-  let raw = match Sqlite_store.open_store path with Ok db -> db | Error e -> failwith (Sqlite_store.error_to_string e) in
-  ignore
-    (Sqlite_store.exec raw
-       "INSERT OR IGNORE INTO migration (id, time_completed) VALUES \
-        ('20261211112203_session_asset', 1), \
-        ('20990101000000_future', 1);");
-  Sqlite_store.close raw;
+  (* A legacy sqlite file beside the duck file carrying an
+     unknown future journal id: reported, not fatal.  The
+     fixture file is seeded with the system sqlite3 CLI. *)
+  let oc =
+    Unix.open_process_out ("sqlite3 -batch -bail " ^ Filename.quote path)
+  in
+  output_string oc
+    "CREATE TABLE migration (id TEXT PRIMARY KEY, \
+     time_completed INTEGER NOT NULL);\
+     INSERT INTO migration VALUES \
+     ('20261211112203_session_asset', 1), \
+     ('20990101000000_future', 1);\n";
+  (match Unix.close_process_out oc with
+   | Unix.WEXITED 0 -> ()
+   | _ -> failwith "fixture sqlite3 failed");
   let store = get_ok (Store_wiring.open_store path) in
   assert (
     (Store_wiring.migration_status store).Store_wiring.unknown
@@ -312,8 +313,10 @@ let () =
   Store_wiring.close store;
   remove_db path;
 
-  (* Non-empty database without a session table: original wording,
-     and the file is left unmodified (no subset schema created). *)
+  (* Phase 175: a foreign sqlite file is a legacy source
+     only -- it imports nothing and the duck store opens;
+     the Database_not_empty wording stays for the error
+     type's other callers. *)
   let path = temp_db "foreign" in
   remove_db path;
   let rc =
@@ -323,9 +326,8 @@ let () =
   in
   assert (rc = 0);
   (match Store_wiring.open_store path with
-   | Error Store_wiring.Database_not_empty -> ()
-   | Error error -> failwith (Store_wiring.error_to_string error)
-   | Ok _ -> assert false);
+   | Ok store -> Store_wiring.close store
+   | Error error -> failwith (Store_wiring.error_to_string error));
   assert (
     Store_wiring.error_to_string Store_wiring.Database_not_empty
     = "Database is not empty and has no session table");

@@ -19,7 +19,7 @@ let global_flags =
       "  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)";
       "  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)";
       "  --print-logs                                                        Print logs to stderr (server logs require --standalone)";
-      "  --db <duck|sqlite>                                                  Database backend: duck (default) runs on Duck_db, sqlite forces the legacy sqlite path (choices: duck, sqlite)";
+      "  --db <duck>                                                         Database backend: duck (default, only backend; sqlite was removed, a stock opencode.db is imported read-only)";
     ]
 
 let server_global_flags =
@@ -1413,7 +1413,7 @@ let expected_of_flag ~command canonical =
   | _, "--log-level" ->
       "all | trace | debug | info | warn | warning | error | fatal | none"
   | _, "--completions" -> "bash | zsh | fish | powershell | sh | pwsh"
-  | _, "--db" -> "duck | sqlite"
+  | _, "--db" -> "duck"
   | "opencode auth list", "--format" -> "default | json"
   | "opencode session list", "--format" -> "table | json"
   | "opencode upgrade", "--method" ->
@@ -1694,11 +1694,10 @@ let parse_spec ?(server_flags = true) ?arity ~command ~value_flags ~bool_flags
                \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \
                \"pwsh\""
               value)
-     | "--db", value when not (List.mem value [ "duck"; "sqlite" ]) ->
+     | "--db", value when value <> "duck" ->
          add_validation "--db"
            (Printf.sprintf
-              "Invalid value for flag --db: %S. Expected: \"duck\" | \
-               \"sqlite\""
+              "Invalid value for flag --db: %S. Expected: \"duck\""
               value)
      | "--server", "" ->
          errors :=
@@ -26922,17 +26921,23 @@ let rec run argv =
   | [] -> 1
   | [ _ ] -> guard (fun () -> root_command [])
   | _ :: args -> (
-      (* Global startup parameter --db duck|sqlite (duck-db):
+      (* Global startup parameter --db duck (duck-db):
          consumed here before dispatch, wherever it appears before
-         [--]; absent means the default duck backend (phase 26),
-         --db sqlite forces the legacy sqlite path. *)
+         [--]; absent means the default duck backend (phase 26).
+         Phase 175: --db sqlite and OPENCODE_KV_BACKEND=sqlite
+         are refused with guidance to duck. *)
       match Kv.extract_db_arg args with
       | Error message ->
           prerr_endline ("Error: " ^ message);
           1
-      | Ok (args, backend) ->
+      | Ok (args, backend) -> (
           Kv.set_backend backend;
-          guard (fun () -> dispatch_with_precheck dispatch args))
+          match Duck_backend.env_error () with
+          | Some message ->
+              prerr_endline ("Error: " ^ message);
+              1
+          | None ->
+              guard (fun () -> dispatch_with_precheck dispatch args)))
 
 and dispatch = function
   | "run" :: rest -> run_command rest

@@ -212,52 +212,6 @@ let status_of completed bootstrapped =
     bootstrapped;
   }
 
-(* Fresh database (or this replica's schema bootstrap without a
-   journal): bootstrap as migration.ts apply does for an empty
-   database -- full schema.gen.ts schema created by open_store,
-   journal created, every known migration marked completed,
-   legacy auth.json credentials imported. *)
-let bootstrap db ~data_dir =
-  let* _ =
-    lift
-      (Sqlite_store.exec db
-         "CREATE TABLE IF NOT EXISTS \"migration\" (id TEXT PRIMARY           KEY, time_completed INTEGER NOT NULL);")
-  in
-  let now = Message.now_ms () in
-  let script =
-    "BEGIN IMMEDIATE;\n"
-    ^ String.concat "\n"
-        (List.map
-           (fun id ->
-             "INSERT OR IGNORE INTO \"migration\" (id, \
-              time_completed) VALUES ("
-             ^ Sqlite_store.sql_text id ^ ", " ^ Int64.to_string now
-             ^ ");")
-           known_migrations)
-    ^ "\nCOMMIT;"
-  in
-  let* _ = lift (Sqlite_store.exec db script) in
-  let* () =
-    lift
-      (Migrations.import_legacy_credentials
-         { Migrations.db; data_dir }
-         (Filename.concat data_dir "auth.json"))
-  in
-  Ok (status_of known_migrations true)
-
-(* Existing database: run pending migration bodies in place
-   (migration.ts applyOnly), on a connection without the full
-   schema pre-created. *)
-let upgrade db ~data_dir =
-  let* _applied = lift (Migrations.apply ~data_dir db) in
-  let* rows =
-    lift (Sqlite_store.query db [ "id" ] "FROM migration ORDER BY id ASC")
-  in
-  let completed =
-    List.filter_map (function [ Some id ] -> Some id | _ -> None) rows
-  in
-  Ok (status_of completed false)
-
 (* --- lazy session backend -------------------------------------------------
    The Session_store cache starts empty and fills on demand; see
    session_store.ml for the merge/limit argument. Callbacks are
@@ -407,89 +361,57 @@ let open_store ?(sqlite3 = "sqlite3") ?location ?data_dir path =
     Option.value data_dir
       ~default:(Global_paths.current ()).Global_paths.data
   in
-  if Duck_backend.enabled () && path <> ":memory:" then
-    (* phase 19/26: duck (the default since phase 26) owns all
-       33 tables.  No probe, no schema
-       bootstrap, no migration upgrade against the sqlite file
-       (Sqlite_store.open_store imports its rows read-only on
-       first duck start and opens it read-only afterwards);
-       legacy auth.json credentials import through the
-       credential dispatch.  Very old schemas should run once
-       with --db sqlite first so migrations upgrade them. *)
-    let* db = lift (Sqlite_store.open_store ~sqlite3 path) in
-    let status = status_of known_migrations false in
-    let location =
-      Option.value location ~default:(default_location (Sys.getcwd ()))
-    in
-    let store =
-      { db; path; location; sessions = Session_store.create_store ();
-        credentials = Credential.create_store (); status; closed = false }
-    in
-    install_backend store;
-    match
-      lift
-        (Migrations.import_legacy_credentials
-           { Migrations.db; data_dir }
-           (Filename.concat data_dir "auth.json"))
-    with
-    | Error error ->
-        Sqlite_store.close db;
-        Error error
-    | Ok () -> (
-        match sync store with
-        | Ok () -> Ok store
-        | Error error ->
-            Sqlite_store.close db;
-            Error error)
-  else
-  let* pre_tables, pre_completed = probe path in
-  if
-    pre_tables <> []
-    && not (List.mem "session" pre_tables)
-    && not (List.mem "session_v2" pre_tables)
-  then Error Database_not_empty
-  else
-    let fresh = pre_completed = None && subset_only pre_tables in
-    let* db, status =
-      if fresh then
-        let* db = lift (Sqlite_store.open_store ~sqlite3 path) in
-        match bootstrap db ~data_dir with
-        | Ok status -> Ok (db, status)
-        | Error error ->
-            Sqlite_store.close db;
-            Error error
-      else
-        (* Upgrade first, without schema tables pre-created, then
-           reopen with the full schema. *)
-        let* raw =
-          lift (Sqlite_store.open_store ~sqlite3 ~schema:false path)
-        in
-        let upgraded = upgrade raw ~data_dir in
-        Sqlite_store.close raw;
-        let* status = upgraded in
-        let* db = lift (Sqlite_store.open_store ~sqlite3 path) in
-        Ok (db, status)
-    in
-    let location =
-      Option.value location ~default:(default_location (Sys.getcwd ()))
-    in
-    let store =
-      {
-        db;
-        path;
-        location;
-        sessions = Session_store.create_store ();
-        credentials = Credential.create_store ();
-        status;
-        closed = false;
-      }
-    in
-    install_backend store;
-    match sync store with
-    | Ok () -> Ok store
-    | Error error ->
-        Sqlite_store.close db;
-        Error error
+  (* Phase 175: duck is the only backend, [:memory:]
+     included.  No schema bootstrap and no migration
+     upgrade against a sqlite file: Sqlite_store.open_store
+     imports a stock file's rows read-only on first duck
+     start, and the duck schema is current by construction
+     (all 78 known migrations completed).  A legacy file's
+     journal is still probed natively so unknown future
+     migration ids are reported, not silently dropped;
+     legacy auth.json credentials import through the
+     credential dispatch. *)
+  let bootstrapped =
+    path = ":memory:" || path = ""
+    || not (Sys.file_exists (path ^ ".duck"))
+  in
+  let legacy_unknown =
+    if path = ":memory:" || path = "" then []
+    else
+      match probe path with
+      | Ok (_tables, Some completed) ->
+          List.filter
+            (fun id -> not (List.mem id known_migrations))
+            completed
+      | _ -> []
+  in
+  let* db = lift (Sqlite_store.open_store ~sqlite3 path) in
+  let status =
+    status_of (known_migrations @ legacy_unknown) bootstrapped
+  in
+  let location =
+    Option.value location ~default:(default_location (Sys.getcwd ()))
+  in
+  let store =
+    { db; path; location; sessions = Session_store.create_store ();
+      credentials = Credential.create_store (); status; closed = false }
+  in
+  install_backend store;
+  match
+    lift
+      (Migrations.import_legacy_credentials
+         { Migrations.db; data_dir }
+         (Filename.concat data_dir "auth.json"))
+  with
+  | Error error ->
+      Sqlite_store.close db;
+      Error error
+  | Ok () -> (
+      match sync store with
+      | Ok () -> Ok store
+      | Error error ->
+          Sqlite_store.close db;
+          Error error)
 
 (* Global_paths.db already applies OPENCODE_DB / XDG rules, including
    the [:memory:] value passing through unchanged. *)

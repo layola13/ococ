@@ -304,11 +304,13 @@ let () =
     | Ok id -> id
     | Error e -> failwith e
   in
-  check "sqlite backend: finish completed lands on duck"
+  check "sqlite switch: finish completed lands on duck"
     (VG.finish service "jobs" (running ())
        (VG.Completed_outcome [ blob5 ]) now
      && blob_alive service blob5
-     && Kv.get store "video:jobs" = None);
+     && (match Kv.get store "video:jobs" with
+         | Some json -> contains (Json.to_string json) "completed"
+         | None -> false));
   let blob6 =
     match VG.write_blob service ~mime:"video/mp4" "video-bytes-6" with
     | Ok id -> id

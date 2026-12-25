@@ -9,9 +9,10 @@
    Phase 170: sqlite3 is no longer listed at all --
    full replacement, no fallback, users must not need
    sqlite installed; the duck stock import reads
-   natively since phase 53 and explicit --db sqlite
-   (kept for now) reports its own cannot-execute
-   error at use instead of a first-run install offer.
+   natively since phase 53; phase 175 deleted the
+   explicit --db sqlite backend entirely (refused with
+   guidance to duck), so no sqlite3 binary is needed
+   or used at runtime at all.
    optional: curl (HTTP fallback when the bundled sqrequest is
    absent; provider/catalog/OAuth/MCP/webfetch all run through
    sqrequest first, so a system without curl still works),

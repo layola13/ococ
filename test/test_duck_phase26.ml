@@ -44,16 +44,21 @@ let open_ok path =
   | Ok db -> db
   | Error e -> failwith (Sqlite_store.error_to_string e)
 
-let exec_ok db sql =
-  match Sqlite_store.exec db sql with
-  | Ok _ -> ()
-  | Error e -> failwith (Sqlite_store.error_to_string e)
+let exec_ok (db : Sqlite_store.t) sql =
+  (* Phase 175: fixture-only legacy-file seeding via the
+     system sqlite3 CLI; the library spawns nothing. *)
+  let oc =
+    Unix.open_process_out
+      ("sqlite3 -batch -bail "
+       ^ Filename.quote db.Sqlite_store.path)
+  in
+  output_string oc sql;
+  output_string oc "\n";
+  match Unix.close_process_out oc with
+  | Unix.WEXITED 0 -> ()
+  | _ -> failwith "fixture sqlite3 failed"
 
 let digest path = Digest.to_hex (Digest.file path)
-
-let location dir =
-  { Sqlite_store.project_id = "prj26"; directory = dir; slug = "p26";
-    version = "2.5.1"; workspace_id = None; path = None }
 
 let () =
   (* ---------- backend selection matrix ---------- *)
@@ -61,20 +66,26 @@ let () =
   Duck_backend.set_backend None;
   check "default (no flag, no env) is duck" (Duck_backend.enabled ());
   Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
-  check "env sqlite forces sqlite" (not (Duck_backend.enabled ()));
+  check "env sqlite refused, duck stays enabled (phase 175)"
+    (Duck_backend.enabled ()
+     && Duck_backend.env_error () <> None);
   Unix.putenv "OPENCODE_KV_BACKEND" "duck";
   check "env duck is duck" (Duck_backend.enabled ());
   Duck_backend.set_backend (Some Duck_backend.Sqlite);
-  check "explicit sqlite beats env duck" (not (Duck_backend.enabled ()));
+  check "internal sqlite switch no longer disables duck"
+    (Duck_backend.enabled ());
   Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
   Duck_backend.set_backend (Some Duck_backend.Duck);
   check "explicit duck beats env sqlite" (Duck_backend.enabled ());
   check "extract absent flag is None"
     (Duck_backend.extract_db_arg [ "session"; "list" ]
      = Ok ([ "session"; "list" ], None));
-  check "extract --db sqlite"
-    (Duck_backend.extract_db_arg [ "--db"; "sqlite"; "session" ]
-     = Ok ([ "session" ], Some Duck_backend.Sqlite));
+  check "extract --db sqlite refused (phase 175)"
+    (match
+       Duck_backend.extract_db_arg [ "--db"; "sqlite"; "session" ]
+     with
+     | Error _ -> true
+     | Ok _ -> false);
   (* Cli.run applies the extracted value verbatim; absent means
      set_backend None, which must now resolve to duck. *)
   Unix.putenv "OPENCODE_KV_BACKEND" "";
@@ -103,52 +114,61 @@ let () =
     (not (Sys.file_exists db_path));
   Sqlite_store.close db;
 
-  (* ---------- explicit sqlite still works ---------- *)
+  (* ---------- sqlite switch is duck now (phase 175) ---------- *)
   Duck_backend.set_backend (Some Duck_backend.Sqlite);
   let dir = temp_dir "duck26_sqlite" in
   let db_path = Filename.concat dir "opencode.db" in
   let db = open_ok db_path in
   Kv.set db "phase26:key" (Json.String "explicit-sqlite");
-  check "explicit sqlite: sqlite file created" (Sys.file_exists db_path);
-  check "explicit sqlite: no duck file"
-    (not (Sys.file_exists (db_path ^ ".duck")));
-  check "explicit sqlite: kv readable"
+  check "sqlite switch: no sqlite file created"
+    (not (Sys.file_exists db_path));
+  check "sqlite switch: duck file created"
+    (Sys.file_exists (db_path ^ ".duck"));
+  check "sqlite switch: kv readable"
     (Kv.get db "phase26:key" = Some (Json.String "explicit-sqlite"));
   Sqlite_store.close db;
   let db = open_ok db_path in
-  check "explicit sqlite restart: kv read back"
+  check "sqlite switch restart: kv read back"
     (Kv.get db "phase26:key" = Some (Json.String "explicit-sqlite"));
   Sqlite_store.close db;
-  (* env form of the same explicit choice *)
+  (* env form is refused at open *)
   Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
   Duck_backend.set_backend None;
   let dir = temp_dir "duck26_envsqlite" in
   let db_path = Filename.concat dir "opencode.db" in
-  let db = open_ok db_path in
-  Kv.set db "phase26:key" (Json.String "env-sqlite");
-  check "env sqlite: sqlite file created, no duck file"
-    (Sys.file_exists db_path
-    && not (Sys.file_exists (db_path ^ ".duck")));
-  Sqlite_store.close db;
+  check "env sqlite: open refused with removed guidance"
+    (match Sqlite_store.open_store db_path with
+     | Error e ->
+         let msg = Sqlite_store.error_to_string e in
+         String.length msg > 0
+         && not (Sys.file_exists db_path)
+     | Ok db ->
+         Sqlite_store.close db;
+         false);
   Unix.putenv "OPENCODE_KV_BACKEND" "";
 
   (* ---------- stock import on first default open ---------- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let dir = temp_dir "duck26_import" in
   let db_path = Filename.concat dir "opencode.db" in
-  let db = open_ok db_path in
-  Kv.set db "import:key" (Json.String "stock");
-  ignore (Sqlite_store.upsert_project db ~id:"prj26" ~worktree:dir ());
-  ignore
-    (Sqlite_store.create_session db ~id:"ses26"
-       ~location:(location dir) ());
-  ignore
-    (Sqlite_store.append_message db "ses26" (Message.user "stock hello"));
-  Sqlite_store.close db;
-  ignore
-    (Sys.command
-       (Printf.sprintf "sqlite3 %s 'PRAGMA wal_checkpoint(TRUNCATE);'"
-          (Filename.quote db_path)));
+  (* phase 175: seed the stock file with the fixture CLI
+     (schema_sql + typed rows, like a legacy install) *)
+  let seed_path = Filename.concat dir "seed.db" in
+  let fixture = open_ok seed_path in
+  let stock = { fixture with Sqlite_store.path = db_path } in
+  exec_ok stock Sqlite_store.schema_sql;
+  exec_ok stock
+    (Printf.sprintf
+       "INSERT INTO kv VALUES ('import:key', '\"stock\"', 1, 1);\
+        INSERT INTO project (id, worktree, sandboxes, \
+         time_created, time_updated) VALUES ('prj26', %s, '[]', 1, 1);\
+        INSERT INTO session_v2 (id, project_id, slug, directory, \
+         version, time_created, time_updated) VALUES \
+         ('ses26', 'prj26', 'p26', %s, '2.5.1', 1, 1);\
+        INSERT INTO session_message VALUES ('msg_2ac98ae2c001dMDJhtlH9K4mzo', 'ses26', \
+         'user', 0, 1, 1, \
+         '{\"time\":{\"created\":1},\"text\":\"stock hello\"}');"
+       (Sqlite_store.sql_text dir) (Sqlite_store.sql_text dir));
   let before = digest db_path in
   Duck_backend.set_backend None;
   let db = open_ok db_path in

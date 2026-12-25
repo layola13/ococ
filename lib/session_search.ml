@@ -474,6 +474,26 @@ let reset db layout =
    version is older or an object is gone, and starts a build. An
    index from a newer version is left alone. *)
 let ensure db =
+  (* Phase 175: duck is the only backend and its search
+     index is the Duck_db FTS surface, built on write --
+     there is no sqlite index to ensure (build_all already
+     no-ops on duck).  Report Ready/Done instead of
+     reaching the removed raw-SQL path. *)
+  if Duck_backend.enabled () then
+    Ok
+      (Ready
+         {
+           version;
+           layout = Text;
+           status = `Done;
+           phase = `Messages;
+           after = None;
+           processed = 0;
+           total = 0;
+           skipped = 0;
+           error = None;
+         })
+  else
   let* names = object_names db in
   match probe db (List.mem "session_search" names) with
   | Some reason -> Ok (Unsupported reason)

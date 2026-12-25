@@ -380,7 +380,7 @@ let () =
    | Ok store ->
        check "duck open spawns no sqlite3 child, creates no file"
          (not (Sys.file_exists lpath));
-       check "first stray SQL use reports cannot-execute honestly"
+       check "first stray SQL use reports backend removed"
          (match Sqlite_store.exec store "SELECT 1;" with
           | Error e ->
               let msg = Sqlite_store.error_to_string e in
@@ -388,15 +388,18 @@ let () =
           | Ok _ -> false);
        Sqlite_store.close store);
   Duck_backend.set_backend (Some Duck_backend.Sqlite);
-  check "explicit sqlite open still fails fast without sqlite3"
+  (* phase 175: the Sqlite switch no longer selects a
+     sqlite path, so this open is a duck open and needs
+     no sqlite3 binary either *)
+  check "sqlite switch open is duck, needs no sqlite3"
     (match
        Sqlite_store.open_store ~sqlite3:"/nonexistent/sqlite3-xyz"
          (Filename.concat dir "explicit.db")
      with
-     | Error _ -> true
+     | Error _ -> false
      | Ok store ->
          Sqlite_store.close store;
-         false);
+         true);
   Duck_backend.set_backend None;
   Printf.printf "%d/%d ok\n" (!total - !failures) !total;
   if !failures > 0 then exit 1

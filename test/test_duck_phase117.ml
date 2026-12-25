@@ -172,16 +172,14 @@ let () =
   let path = at "clean.db" in
   ignore (seed_duck path);
   let store = open_store path in
-  (* event rows stay in sqlite (FK to sqlite event_sequence);
-     seed the parent rows the duck appends will reference *)
-  (match
-     Sqlite_store.exec store
-       "INSERT INTO event_sequence (aggregate_id, seq) VALUES \
-        ('agg00042', 42); INSERT INTO event_sequence \
-        (aggregate_id, seq) VALUES ('aggfresh', -1);"
-   with
-   | Ok _ -> ()
-   | Error e -> failwith (Sqlite_store.error_to_string e));
+  (* phase 175: seed the event_sequence parent rows on
+     duck directly (no sqlite FK parent any more) *)
+  Duck_backend.with_duck "phase117" store.Sqlite_store.path
+    store.Sqlite_store.duck_token (fun state ->
+      ignore
+        (Duck_db.event_sequence_put state.Duck_backend.duck
+           "aggfresh" (-1) None);
+      Duck_backend.persist "phase117" state);
   check "clean artifact list 200 updated-desc order"
     (let rows = Artifact_automation_store.artifact_list store in
      List.length rows = 200

@@ -373,11 +373,20 @@ let () =
   Duck_backend.set_backend (Some Duck_backend.Sqlite);
   let sql_path = at "sqlite.db" in
   let store = open_store sql_path in
+  (* phase 175: seed a legacy sqlite file with the
+     fixture CLI, then reopen to import it into duck *)
   let exec_ok script =
-    match Sqlite_store.exec store script with
-    | Ok _ -> ()
-    | Error e -> failwith (Sqlite_store.error_to_string e)
+    let oc =
+      Unix.open_process_out
+        ("sqlite3 -batch -bail " ^ Filename.quote sql_path)
+    in
+    output_string oc script;
+    output_string oc "\n";
+    match Unix.close_process_out oc with
+    | Unix.WEXITED 0 -> ()
+    | _ -> failwith "fixture sqlite3 failed"
   in
+  exec_ok Sqlite_store.schema_sql;
   exec_ok
     "INSERT INTO project (id, worktree, sandboxes, time_created, \
      time_updated) VALUES ('proj1', '/work', '[]', 1, 1);";
@@ -393,11 +402,14 @@ let () =
         'user', 0, 1700000001000, 1700000001000, %s);"
        (Sqlite_store.sql_text
           (user_data "the database migration crashes")));
+  Sqlite_store.close store;
+  let store = open_store sql_path in
   (match Session_search.build_all store with
    | Ok () -> ()
    | Error message -> failwith message);
-  check "sqlite search hits" (search_ids store "database" = [ "ses_a" ]);
-  check "sqlite list answers" (list_ids store = [ "ses_a" ]);
+  check "sqlite-file import search hits"
+    (search_ids store "database" = [ "ses_a" ]);
+  check "sqlite-file import list answers" (list_ids store = [ "ses_a" ]);
   Sqlite_store.close store;
 
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;

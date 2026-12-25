@@ -2099,125 +2099,13 @@ let () = session_asset_impl := session_asset
 
 let ids = List.map (fun migration -> migration.id) all
 
-let execute ctx migration =
-  match migration.body with
-  | Statements statements -> run_statements ctx statements
-  | Imperative up -> up ctx
-
-let apply_one ctx migration =
-  let run () =
-    let* () = exec ctx "BEGIN IMMEDIATE;" in
-    let result =
-      let* () = execute ctx migration in
-      exec ctx
-        ("INSERT INTO \"migration\" (id, time_completed) VALUES ("
-        ^ Sqlite_store.sql_text migration.id ^ ", "
-        ^ Int64.to_string (Message.now_ms ())
-        ^ ");")
-    in
-    match result with
-    | Ok () -> exec ctx "COMMIT;"
-    | Error error ->
-        (* The sqlite3 CLI exits on the first SQL error (.bail on),
-           which already rolled the transaction back; a ROLLBACK on
-           the respawned connection is then a no-op error. Ignore
-           either way and propagate the migration error. *)
-        ignore (exec ctx "ROLLBACK;");
-        Error error
-  in
-  if migration.foreign_keys then run ()
-  else
-    let* () = exec ctx "PRAGMA foreign_keys = OFF;" in
-    let result = run () in
-    let* () = exec ctx "PRAGMA foreign_keys = ON;" in
-    result
-
-(* Seed the journal from a legacy Drizzle journal, once, when the
-   journal is empty (migration.ts applyOnly). *)
-let seed_from_drizzle ctx =
-  let* has_drizzle =
-    exists_row ctx [ "name" ]
-      "FROM sqlite_master WHERE type = 'table' AND name = \
-       '__drizzle_migrations'"
-  in
-  if not has_drizzle then Ok ()
-  else
-    let* columns = table_columns ctx "__drizzle_migrations" in
-    if List.mem "name" columns then
-      exec ctx
-        ("INSERT OR IGNORE INTO \"migration\" (id, time_completed) \
-          SELECT name, "
-        ^ Int64.to_string (Message.now_ms ())
-        ^ " FROM \"__drizzle_migrations\" WHERE name IS NOT NULL;")
-    else
-      let* entries =
-        query ctx
-          [
-            "created_at";
-            "strftime('%Y%m%d%H%M%S', created_at / 1000, 'unixepoch')";
-          ]
-          "FROM \"__drizzle_migrations\" WHERE created_at IS NOT NULL"
-      in
-      List.fold_left
-        (fun acc row ->
-          let* () = acc in
-          match row with
-          | [ Some created_at; Some prefix ] -> (
-              match
-                List.find_opt
-                  (fun migration ->
-                    String.length migration.id > String.length prefix
-                    && String.sub migration.id 0 (String.length prefix + 1)
-                       = prefix ^ "_")
-                  all
-              with
-              | None ->
-                  Error
-                    (Sqlite_store.Sqlite_error
-                       ("Legacy migration timestamp " ^ created_at
-                      ^ " does not match any known migration"))
-              | Some migration ->
-                  exec ctx
-                    ("INSERT OR IGNORE INTO \"migration\" (id, \
-                      time_completed) VALUES ("
-                    ^ Sqlite_store.sql_text migration.id ^ ", "
-                    ^ Int64.to_string (Message.now_ms ())
-                    ^ ");"))
-          | _ -> Ok ())
-        (Ok ()) entries
-
-let completed_ids ctx =
-  let* rows = query ctx [ "id" ] "FROM \"migration\"" in
-  Ok (List.filter_map (function [ Some id ] -> Some id | _ -> None) rows)
-
-(* migration.ts applyOnly. Returns the ids applied by this run, in
-   apply order. *)
-let apply ?data_dir db =
-  let ctx =
-    {
-      db;
-      data_dir =
-        Option.value data_dir
-          ~default:(Global_paths.current ()).Global_paths.data;
-    }
-  in
-  let* () =
-    exec ctx
-      "CREATE TABLE IF NOT EXISTS \"migration\" (id TEXT PRIMARY KEY, \
-       time_completed INTEGER NOT NULL);"
-  in
-  let* completed = completed_ids ctx in
-  let* completed =
-    if completed = [] then
-      let* () = seed_from_drizzle ctx in
-      completed_ids ctx
-    else Ok completed
-  in
-  List.fold_left
-    (fun acc migration ->
-      let* applied = acc in
-      if List.mem migration.id completed then Ok applied
-      else
-        let* () = apply_one ctx migration in
-        Ok (applied @ [ migration.id ]))
-    (Ok []) all
+(* Phase 175: duck is the only backend and its schema is
+   current by construction, so there is no migration
+   replay left to run: [apply] is a no-op returning no
+   applied ids.  The registry above stays as the record
+   of the 78 known migrations (Store_wiring reports them
+   completed and probes a legacy file's journal for
+   unknown ids); legacy sqlite files are imported
+   read-only by Sqlite_store.open_store, never upgraded
+   in place. *)
+let apply ?data_dir:_ _db = Ok []

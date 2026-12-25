@@ -138,16 +138,17 @@ let () =
       foreign
   in
   Duck_backend.set_backend (Some Duck_backend.Duck);
+  (* phase 175: no explicit-sqlite open remains; the
+     foreign file is a legacy source only -- its foreign
+     table imports nothing and the duck store opens *)
   (match opened with
-   | Error Store_wiring.Database_not_empty ->
-       check "foreign db not-empty without sqlite3" true
-   | Error e ->
-       check
-         ("foreign db not-empty without sqlite3: "
-          ^ Store_wiring.error_to_string e)
-         false
    | Ok store ->
        Store_wiring.close store;
-       check "foreign db not-empty without sqlite3" false);
+       check "foreign db opens as duck legacy source" true
+   | Error e ->
+       check
+         ("foreign db opens as duck legacy source: "
+          ^ Store_wiring.error_to_string e)
+         false);
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

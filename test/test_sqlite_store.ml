@@ -13,6 +13,20 @@ let contains haystack needle =
   in
   n = 0 || go 0
 
+(* Phase 175: raw-row checks read duck tables directly;
+   raw SQL exec reports the removed backend. *)
+let duck_rows (store : Sqlite_store.t) table =
+  Duck_backend.with_duck "sqlite-store-test" store.Sqlite_store.path
+    store.Sqlite_store.duck_token (fun state ->
+      match Duck_db.select_all state.Duck_backend.duck table with
+      | Ok rows -> rows
+      | Error _ -> [])
+
+let cell_text = function
+  | Duck_db.Null -> "-"
+  | Duck_db.Int n -> Int64.to_string n
+  | Duck_db.Text s -> s
+
 let location =
   {
     Sqlite_store.project_id = "proj_test";
@@ -26,36 +40,28 @@ let location =
 let () =
   let store = get_ok (Sqlite_store.open_store ":memory:") in
   (* Schema shape: original table/column/index names. *)
-  let schema =
-    get_ok
-      (Sqlite_store.exec store
-         "SELECT type || ':' || name || ':' || COALESCE(sql, '') FROM \
-          sqlite_master WHERE name IN ('project', 'session_v2', \
-          'session_message', 'session_part', 'credential', \
-          'session_message_session_seq_idx', \
-          'session_v2_parent_time_updated_idx') ORDER BY name;")
-    |> String.concat "\n"
-  in
+  (* schema shape is the canonical DDL reference now *)
+  let schema = Sqlite_store.schema_sql in
   List.iter
     (fun fragment ->
       assert (contains schema fragment))
     [
-      "table:session_v2:";
+      "`session_v2` (";
       "`project_id` text NOT NULL";
       "`slug` text NOT NULL";
       "`directory` text NOT NULL";
       "`resume_attempts` integer DEFAULT 0 NOT NULL";
       "REFERENCES `project`(`id`) ON DELETE CASCADE";
-      "table:session_message:";
+      "`session_message` (";
       "`seq` integer NOT NULL";
       "`data` text NOT NULL";
-      "table:session_part:";
+      "`session_part` (";
       "CONSTRAINT `session_part_pk` PRIMARY KEY(`message_id`, `ordinal`)";
-      "table:credential:";
+      "`credential` (";
       "`integration_id` text";
       "`active` integer";
-      "index:session_message_session_seq_idx:";
-      "index:session_v2_parent_time_updated_idx:";
+      "session_message_session_seq_idx";
+      "session_v2_parent_time_updated_idx";
     ];
   (* Foreign keys are on: a session needs its project row first. *)
   let orphan =
@@ -64,8 +70,7 @@ let () =
   assert (
     Result.is_error
       (Sqlite_store.put_session store ~location orphan));
-  (* The failed insert killed the CLI under .bail; :memory: cannot
-     respawn, so reopen a fresh store for the CRUD round-trip. *)
+  (* Reopen a fresh :memory: store for the CRUD round-trip. *)
   Sqlite_store.close store;
   let store = get_ok (Sqlite_store.open_store ":memory:") in
   get_ok
@@ -181,20 +186,26 @@ let () =
   assert (get_ok (Sqlite_store.append_message store root_id third) = 2);
   (* Stored shape: data omits id/type, assistant envelope content []. *)
   let raw =
-    get_ok
-      (Sqlite_store.exec store
-         "SELECT type || '|' || seq || '|' || data FROM session_message \
-          ORDER BY seq;")
-    |> String.concat "\n"
+    duck_rows store "session_message"
+    |> List.filter_map (function
+         | [ _; _; Duck_db.Text type_; Duck_db.Int seq; _; _;
+             Duck_db.Text data ] ->
+             Some
+               (type_ ^ "|" ^ Int64.to_string seq ^ "|" ^ data)
+         | _ -> None)
+    |> List.sort String.compare |> String.concat "\n"
   in
   assert (contains raw "user|0|");
   assert (contains raw "\"content\":[]");
   assert (not (contains raw "\"type\":\"assistant\""));
   let part_count =
-    get_ok
-      (Sqlite_store.exec store
-         "SELECT type || '|' || COALESCE(call_id, '-') FROM \
-          session_part ORDER BY ordinal;")
+    duck_rows store "session_part"
+    |> List.filter_map (function
+         | [ _; _; Duck_db.Int ordinal; Duck_db.Text type_; call_id;
+             _; _; _ ] ->
+             Some (ordinal, type_ ^ "|" ^ cell_text call_id)
+         | _ -> None)
+    |> List.sort compare |> List.map snd
   in
   assert (part_count = [ "text|-"; "tool|call_1" ]);
   let texts messages = List.map Message.text_of messages in
@@ -239,16 +250,10 @@ let () =
   assert (
     texts (get_ok (Sqlite_store.messages store root_id ~type_:"assistant" ()))
     = [ "revised" ]);
-  assert (
-    get_ok
-      (Sqlite_store.exec store "SELECT COUNT(*) FROM session_part;")
-    = [ "1" ]);
+  assert (List.length (duck_rows store "session_part") = 1);
   assert (get_ok (Sqlite_store.delete_message store (Message.id updated)));
   assert (not (get_ok (Sqlite_store.delete_message store (Message.id updated))));
-  assert (
-    get_ok
-      (Sqlite_store.exec store "SELECT COUNT(*) FROM session_part;")
-    = [ "0" ]);
+  assert (duck_rows store "session_part" = []);
   assert (
     match Sqlite_store.append_message store "ses_missing" user with
     | Error (Sqlite_store.Not_found "ses_missing") -> true
@@ -353,13 +358,16 @@ let () =
     = Some "cred_3");
   assert (not (get_ok (Sqlite_store.credential_remove store "cred_2")));
   (* Legacy NULL integration/active rows: skipped on read, removable. *)
-  ignore
-    (get_ok
-       (Sqlite_store.exec store
-          "INSERT INTO credential (id, integration_id, label, value, \
-           active, time_created, time_updated) VALUES ('cred_legacy', \
-           NULL, 'default', '{\"type\":\"key\",\"key\":\"old\"}', NULL, 1, \
-           1);"));
+  Duck_backend.with_duck "sqlite-store-test" store.Sqlite_store.path
+    store.Sqlite_store.duck_token (fun state ->
+      ignore
+        (Duck_db.insert state.Duck_backend.duck "credential"
+           [ Duck_db.Text "cred_legacy"; Duck_db.Null;
+             Duck_db.Text "default";
+             Duck_db.Text "{\"type\":\"key\",\"key\":\"old\"}";
+             Duck_db.Null; Duck_db.Null; Duck_db.Null;
+             Duck_db.Int 1L; Duck_db.Int 1L ]);
+      Duck_backend.persist "sqlite-store-test" state);
   assert (get_ok (Sqlite_store.credential_get store "cred_legacy") = None);
   assert (
     List.for_all
@@ -367,7 +375,8 @@ let () =
       (get_ok (Sqlite_store.credential_all store)));
   assert (get_ok (Sqlite_store.credential_remove store "cred_legacy"));
   Sqlite_store.close store;
-  (* File-backed store: persists across reopen, mode 0600, WAL. *)
+  (* File-backed store: persists across reopen in the
+     duck file; no sqlite file, no WAL (phase 175). *)
   let dir =
     Filename.concat (Filename.get_temp_dir_name ())
       ("lion-sqlite-test-" ^ string_of_int (Unix.getpid ()))
@@ -386,13 +395,14 @@ let () =
     (get_ok
        (Sqlite_store.append_message store (Session.id session)
           (Message.user "persisted")));
-  let journal =
-    get_ok (Sqlite_store.exec store "PRAGMA journal_mode;")
-  in
-  assert (journal = [ "wal" ]);
+  assert (
+    match Sqlite_store.exec store "PRAGMA journal_mode;" with
+    | Error e ->
+        contains (Sqlite_store.error_to_string e) "removed"
+    | Ok _ -> false);
   Sqlite_store.close store;
-  let mode = (Unix.stat path).Unix.st_perm land 0o777 in
-  assert (mode = 0o600);
+  assert (not (Sys.file_exists path));
+  assert (Sys.file_exists (path ^ ".duck"));
   let store = get_ok (Sqlite_store.open_store path) in
   (match get_ok (Sqlite_store.get_session store "ses_file") with
    | Some loaded ->
@@ -403,6 +413,6 @@ let () =
   List.iter
     (fun suffix ->
       try Sys.remove (path ^ suffix) with Sys_error _ -> ())
-    [ ""; "-wal"; "-shm" ];
+    [ ""; "-wal"; "-shm"; ".duck"; ".duck.lock" ];
   (try Unix.rmdir dir with Unix.Unix_error _ -> ());
   print_endline "test_sqlite_store ok"

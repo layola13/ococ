@@ -19,9 +19,9 @@
    duck-side; [delete_project] is the explicit compensation
    for callers that delete a project.  With the phase-19
    legacy import, pre-existing sqlite rows are copied into
-   duck on first [--db duck] start; rollback is deleting the
-   duck file and starting with [--db sqlite] (the sqlite file
-   is never written by the import).
+   duck on first duck start; phase 175 removed the
+   [--db sqlite] rollback (the sqlite file is never
+   written by the import and stays a read-only source).
 
    Phase 116: every duck call goes through the classified
    twins (phases 89/105) -- a corrupt env_secret segment no

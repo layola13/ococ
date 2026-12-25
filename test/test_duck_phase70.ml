@@ -38,10 +38,22 @@ let open_ok path =
   | Ok db -> db
   | Error e -> failwith (Sqlite_store.error_to_string e)
 
-let exec_ok db sql =
-  match Sqlite_store.exec db sql with
-  | Ok _ -> ()
-  | Error e -> failwith (Sqlite_store.error_to_string e)
+let exec_ok (db : Sqlite_store.t) sql =
+  (* Phase 175: test-fixture only.  The library has no
+     sqlite3 subprocess any more; legacy sqlite files for
+     import/export differentials are seeded with the system
+     sqlite3 CLI directly, like a stock file in the wild. *)
+  let oc =
+    Unix.open_process_out
+      ("sqlite3 -batch -bail "
+       ^ Filename.quote db.Sqlite_store.path)
+  in
+  output_string oc sql;
+  output_string oc "
+";
+  match Unix.close_process_out oc with
+  | Unix.WEXITED 0 -> ()
+  | _ -> failwith ("fixture sqlite3 failed: " ^ sql)
 
 (* ---------- deterministic corpus generation ---------- *)
 
@@ -481,6 +493,7 @@ let seed_sqlite () =
   let dir = temp_dir "duck70_fts_sql" in
   Duck_backend.set_backend (Some Duck_backend.Sqlite);
   let db = open_ok (Filename.concat dir "opencode.db") in
+  exec_ok db Sqlite_store.schema_sql;
   exec_ok db
     "INSERT INTO project (id, worktree, sandboxes, time_created, \
      time_updated) VALUES ('proj1', '/work', '[]', 1, 1);";
@@ -521,6 +534,10 @@ let seed_sqlite () =
                      (Json.Object [ ("text", Json.String text) ])))))
         doc.parts)
     corpus;
+  (* phase 175: reopen so the seeded legacy file is
+     imported read-only into duck, then search on duck *)
+  Sqlite_store.close db;
+  let db = open_ok db.Sqlite_store.path in
   (match Session_search.ensure db with
    | Ok _ -> ()
    | Error message -> failwith message);

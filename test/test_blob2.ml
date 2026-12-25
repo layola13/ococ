@@ -95,9 +95,8 @@ let () =
   let blob_dir = Filename.concat dir "blobs" in
   Sqlite_store.set_media_blob db ~enabled:true ~blob_dir:(Some blob_dir);
   ignore
-    (Sqlite_store.exec db
-       "INSERT INTO project (id, worktree, sandboxes, time_created, \
-        time_updated) VALUES ('proj_blob2', '/tmp', '[]', 0, 0);");
+    (Sqlite_store.upsert_project db ~id:"proj_blob2"
+       ~worktree:"/tmp" ());
   let session = Session.create "ses_blob2" in
   ignore (Session.add_message session message);
   (match Sqlite_store.save_session db ~location:{ Sqlite_store.project_id = "proj_blob2"; directory = dir; slug = "blob2"; version = "2.5.1"; workspace_id = None; path = None } session with
@@ -111,9 +110,12 @@ let () =
      close_in ic;
      data = blob.bytes);
   let count table =
-    match Sqlite_store.query db [ "COUNT(*)" ] ("FROM " ^ table) with
-    | Ok [ [ Some n ] ] -> int_of_string n
-    | _ -> -1
+    (* phase 175: count duck rows directly *)
+    Duck_backend.with_duck "blob2" db.Sqlite_store.path
+      db.Sqlite_store.duck_token (fun state ->
+        match Duck_db.select_all state.Duck_backend.duck table with
+        | Ok rows -> List.length rows
+        | Error _ -> -1)
   in
   check "blob_v2 row" (count "blob_v2" = 1);
   check "blob_ref_v2 row" (count "blob_ref_v2" = 1);

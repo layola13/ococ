@@ -139,31 +139,6 @@ let norm_cell col kind value =
     if kind = "integer" then "integer:TS" else kind ^ ":" ^ value
   else kind ^ ":" ^ value
 
-let sqlite_dump db table cols =
-  let exprs =
-    List.concat_map
-      (fun c -> [ "typeof(`" ^ c ^ "`)"; "`" ^ c ^ "`" ])
-      cols
-  in
-  match Sqlite_store.query db exprs ("FROM `" ^ table ^ "`") with
-  | Error e -> failwith (Sqlite_store.error_to_string e)
-  | Ok rows ->
-      rows
-      |> List.map (fun cells ->
-             let rec go cols cells acc =
-               match (cols, cells) with
-               | [], [] -> List.rev acc
-               | col :: cols, kind :: value :: rest ->
-                   go cols rest
-                     (norm_cell col
-                        (Option.value kind ~default:"null")
-                        (Option.value value ~default:"<null>")
-                      :: acc)
-               | _ -> failwith "dump shape"
-             in
-             String.concat "|" (go cols cells []))
-      |> List.sort String.compare
-
 let duck_dump db_path table cols =
   if not (Sys.file_exists (db_path ^ ".duck")) then []
   else
@@ -196,13 +171,13 @@ let identity_tables =
       [ "id"; "integration_id"; "label"; "value"; "connector_id";
         "method_id"; "active"; "time_created"; "time_updated" ] ) ]
 
-let dump_all backend db db_path =
+let dump_all _backend _db db_path =
   List.map
     (fun (table, cols) ->
       ( table,
-        match backend with
-        | Duck_backend.Duck -> duck_dump db_path table cols
-        | Duck_backend.Sqlite -> sqlite_dump db table cols ))
+        (* phase 175: both switches dump the duck rows;
+           the sqlite raw dump has no engine left *)
+        duck_dump db_path table cols ))
     identity_tables
 
 let exercise_identity label backend =
@@ -242,7 +217,8 @@ let exercise_identity label backend =
       active_org_id = Some "org73" };
   (* machine: mirror Machine_link persist dispatch *)
   let machine_write () =
-    match backend with
+    (* phase 175: sqlite switch writes duck too *)
+    match Duck_backend.Duck with
     | Duck_backend.Duck ->
         Duck_backend.with_duck "machine" db_path db.Sqlite_store.duck_token
           (fun state ->

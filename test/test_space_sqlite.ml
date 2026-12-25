@@ -24,10 +24,44 @@ let open_db path =
   | Ok db -> db
   | Error error -> failwith (Sqlite_store.error_to_string error)
 
-let query_one db columns rest =
-  match Sqlite_store.query_one db columns rest with
-  | Ok row -> row
-  | Error error -> failwith (Sqlite_store.error_to_string error)
+(* Phase 175: raw-row checks read the duck tables
+   directly; there is no SQL query path left. *)
+let duck_rows (db : Sqlite_store.t) table =
+  Duck_backend.with_duck "space-test" db.Sqlite_store.path
+    db.Sqlite_store.duck_token (fun state ->
+      match Duck_db.select_all state.Duck_backend.duck table with
+      | Ok rows -> rows
+      | Error _ -> [])
+
+let cell_text = function
+  | Duck_db.Null -> None
+  | Duck_db.Int n -> Some (Int64.to_string n)
+  | Duck_db.Text s -> Some s
+
+let space_row db space key =
+  List.find_map
+    (function
+      | [ Duck_db.Text sp; Duck_db.Text k; value; revision ]
+        when sp = space && k = key ->
+          Some [ cell_text value; cell_text revision ]
+      | _ -> None)
+    (duck_rows db "space")
+
+let machine_key db id =
+  List.find_map
+    (function
+      | [ Duck_db.Text i; key; _ ] when i = id ->
+          Some [ cell_text key ]
+      | _ -> None)
+    (duck_rows db "machine")
+
+let kv_value db key =
+  List.find_map
+    (function
+      | [ Duck_db.Text k; value; _; _ ] when k = key ->
+          Some [ cell_text value ]
+      | _ -> None)
+    (duck_rows db "kv")
 
 let change space key value = { Server_media.space; key; value }
 
@@ -52,13 +86,12 @@ let () =
     (string_of_int (List.assoc "alpha" (List.map (fun (s, r, _) -> (s, r)) heads)));
   let epoch = media.space.epoch in
   assert_true "epoch row stored"
-    (query_one db [ "value" ]
-       "FROM space WHERE space = '' AND key = 'epoch'"
-     = Some [ Some epoch ]);
+    (space_row db "" "epoch" = Some [ Some epoch; Some "0" ]
+     || (match space_row db "" "epoch" with
+         | Some [ Some value; _ ] -> value = epoch
+         | _ -> false));
   assert_true "tombstone row stored"
-    (query_one db [ "value"; "revision" ]
-       "FROM space WHERE space = 'alpha' AND key = 'a'"
-     = Some [ None; Some "3" ]);
+    (space_row db "alpha" "a" = Some [ None; Some "3" ]);
   Sqlite_store.close db;
 
   (* Restart: fresh state, same file. Epoch, rows, tombstone and
@@ -100,11 +133,13 @@ let () =
   assert_eq "reset epoch kept" epoch2 media3.space.epoch;
 
   (* floor meta row: purge writes it, attach reloads it *)
-  ignore
-    (Sqlite_store.exec db
-       "INSERT INTO space (space, key, value, revision) VALUES \
-        ('', 'floor:gamma', '41', 0) ON CONFLICT(space, key) DO UPDATE \
-        SET value = excluded.value;");
+  Duck_backend.with_duck "space-test" db.Sqlite_store.path
+    db.Sqlite_store.duck_token (fun state ->
+      ignore
+        (Duck_db.space_upsert state.Duck_backend.duck
+           { Duck_db.sp_space = ""; sp_key = "floor:gamma";
+             sp_value = Some "41"; sp_revision = 0L });
+      Duck_backend.persist "space-test" state);
   let media4 = Server_media.make_state () in
   Server_media.attach_db media4 db;
   assert_eq "floor kept" "41"
@@ -130,11 +165,8 @@ let () =
   in
   let decoded = Option.get (Machine_link.Join.decode join) in
   assert_true "machine row stored unpaired"
-    (query_one db [ "key" ] "FROM machine WHERE id = 'gpu'"
-     = Some [ None ]);
-  (match
-     query_one db [ "value" ] "FROM kv WHERE key = 'machine.invite:gpu'"
-   with
+    (machine_key db "gpu" = Some [ None ]);
+  (match kv_value db "machine.invite:gpu" with
    | Some [ Some value ] -> (
        match Json.parse value with
        | Ok json ->
@@ -163,10 +195,9 @@ let () =
   assert_eq "join after restart" "gpu"
     (Option.get (Machine_link.join registry2 ~secret:decoded.secret ~key:worker_key));
   assert_true "invitation spent"
-    (query_one db [ "value" ] "FROM kv WHERE key = 'machine.invite:gpu'"
-     = None);
+    (kv_value db "machine.invite:gpu" = None);
   assert_true "key stored base64url"
-    (query_one db [ "key" ] "FROM machine WHERE id = 'gpu'"
+    (machine_key db "gpu"
      = Some [ Some (Machine_link.base64url_encode worker_key) ]);
   (* Single use: the same secret never pairs again. *)
   assert_true "secret single use"
@@ -223,9 +254,9 @@ let () =
   in
   assert_true "remove box" (Machine_link.remove registry3 "box");
   assert_true "machine row gone"
-    (query_one db [ "id" ] "FROM machine WHERE id = 'box'" = None);
+    (machine_key db "box" = None);
   assert_true "invitation gone"
-    (query_one db [ "value" ] "FROM kv WHERE key = 'machine.invite:box'"
+    (kv_value db "machine.invite:box"
      = None);
   Sqlite_store.close db;
   let db = open_db path in

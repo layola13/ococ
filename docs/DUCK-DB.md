@@ -16973,3 +16973,68 @@ sqlite3/sqlite3.exe 一旦落入 stage（web 捆绑、
   真机（无目标可验）；主后端子进程（显式
   --db sqlite）仍在，待后续刀；不声称 lion
   合并门槛满足。
+
+## 第一百七十五阶段（2026-12-25，删 sqlite 回退第五刀：主后端子进程）
+
+主后端子进程删除：Sqlite_store 的 fork/execvp
+sqlite3 spawn、run_script 请求/响应协议、connect
+schema bootstrap 全删（9562→约 9200 行，子进程
+字段 pid/fds/counter/lazy_pending/bootstrapped 一并
+删）；raw SQL exec/query/ensure_open 明确报
+backend removed 类错误（sqlite backend removed:
+raw SQL exec/query is no longer available; use duck
+(default)…stock opencode.db imported read-only）。
+--db sqlite（extract_db_arg）与
+OPENCODE_KV_BACKEND=sqlite（Duck_backend.env_error，
+Cli.run 启动与 Sqlite_store.open_store 两处）明确
+报错指引 duck（默认，存量 opencode.db 自动只读
+导入）；--db duck 与缺省不变，help/completion/
+校验只剩 duck。设计选 enabled 恒真：内部 Sqlite
+枚举保留仅供既有调用方编译，set_backend
+(Some Sqlite) 不再隐藏 duck 行、不再隔离；域
+store 的 sqlite else SQL 路径成死代码待后续刀删，
+其 exec 调用只会拿到 removed 错误。连带收口：
+Session_search.ensure duck 守卫（Ready/Done，
+build_all 原已 no-op）；Store_wiring 全 duck 分支
+（含 :memory:，bootstrapped 按 duck 文件不存在，
+legacy journal 经原生 probe 合并 unknown id，
+foreign 文件作 legacy 源导入 0 行正常打开）；
+Migrations.apply 改 no-op Ok []（duck schema
+current by construction，78 注册表保留，legacy
+文件只读导入不原地升级）。保留评估：原生导入
+读者 Sqlite_file.with_tables（stock/v1/next/probe）
+保留；导出写者 Sqlite_file.write_sqlite_file
+保留——它是 duck->sqlite 文件互操作（导出给
+外部 sqlite 工具/回滚留档），不是回退后端，
+不 spawn、不读回主路径。修前复现：新测试对旧
+代码 8/21（--db sqlite 被接受、env/开关关 duck、
+bogus sqlite3 开库失败、exec 非 removed、源码
+含 fork/execvp 等 13 红），改后 21/21。
+- 新增 test_duck_phase175 21/21 ok（extract
+  sqlite/=sqlite 拒、duck/缺省/bogus、env 与开关
+  不关 duck、bogus sqlite3 路径开库、exec/query
+  removed、开关下 kv duck 往返、无 sqlite 文件
+  有 .duck、导出写者写 stock、自动只读导入且
+  digest 不变、源码无 fork/execvp）。
+- phase19–174 基线 4123 逐个亲跑全过、计数不变，
+  含 phase175 合计 4144/4144 ok/0 fail。受影响
+  26 阶段改新语义保计数：FTS 差分（20/22/61/70）
+  与导入/导出差分（64–69/75/76/78–81/121/135）
+  的 legacy fixture 改 test-only 系统 sqlite3 CLI
+  播种（lib 无子进程，播种后重开走原生导入）；
+  26/27/73/117/123/124/170/172 开关/隔离检查改
+  duck 可见语义。显式 sqlite 子集 10/10 rc=0
+  新语义（test/dune 去 env 钉；raw 行检查读 duck
+  表、legacy 文件 fixture 播种导入；test_migrations
+  assert 点 55→34，删 migration body 回放/drizzle
+  播种/blob chain 升级断言，registry/credentials/
+  media/apply no-op/old 导入保留，其余 9 个计数
+  基本不变）。lib+bin 构建 rc=0（4.14.1 -j2，含
+  pty_daemon）；CLI 烟测 --db sqlite rc=1、
+  env sqlite rc=1、--db duck --help rc=0。
+  TMPDIR 钉工作区并清理，_build-sq 未提交。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、域 store 死 else SQL
+  路径删除（后续刀）、test_persistver 等主测试
+  集全量（本阶段只跑 phase19–175+子集+lib/bin）、
+  Windows 真机；不声称 lion 合并门槛满足。

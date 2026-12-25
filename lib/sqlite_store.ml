@@ -2,12 +2,15 @@
    opencode's opencode.db (packages/core/src/database/database.ts,
    session/sql.ts, credential/sql.ts, database/schema.gen.ts).
 
-   Backend choice (see docs/SQLITE.md): the system [sqlite3] CLI as a
-   long-lived child process, so no new OCaml dependency is introduced.
-   The OCaml [sqlite3] bindings (5.4.2, MIT) need conf-sqlite3 build
-   headers that are not present on this machine; this module keeps the
-   same API shape a bindings backend would expose, so it can be swapped
-   later without changing callers.
+   Phase 175 deleted the sqlite fallback: there is no sqlite3
+   child process any more (the historical backend was the system
+   [sqlite3] CLI as a long-lived child).  Every domain operation
+   dispatches to Duck_db via Duck_backend (enabled is always
+   true); the raw SQL [exec]/[query] escape hatch reports the
+   removed backend.  What remains sqlite-shaped here is file
+   interoperation only: the native stock-import reader
+   (Sqlite_file.with_tables, one-way read-only) and, in
+   Sqlite_file, the duck->sqlite export writer (retained).
 
    Table shapes are the original ones: the full schema.gen.ts
    schema (33 tables) with the original column order, defaults,
@@ -29,31 +32,6 @@ let error_to_string = function
   | Invalid message -> message
 
 let ( let* ) = Result.bind
-
-(* Argument form for the sqlite3 CLI. Old sqlite3 releases (Debian 11
-   3.34, Ubuntu 22.04 3.37) reject a [--] separator with "unknown
-   option: -", so never pass one; a relative path whose first
-   component starts with [-] gets a [./] prefix instead, which names
-   the same file without looking like an option. Absolute paths and
-   [:memory:] pass through unchanged. *)
-let cli_path path =
-  if path = ":memory:" || path = "" || path.[0] <> '-' then path
-  else "./" ^ path
-
-(* sqlite URI for a read-only immutable open; percent-encode the
-   characters that would break URI parsing. *)
-let sqlite_ro_uri path =
-  let buf = Buffer.create (String.length path + 24) in
-  Buffer.add_string buf "file:";
-  String.iter
-    (fun c ->
-      match c with
-      | '%' | '?' | '#' ->
-          Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c))
-      | c -> Buffer.add_char buf c)
-    path;
-  Buffer.add_string buf "?mode=ro&immutable=1";
-  Buffer.contents buf
 
 (* --- SQL literal encoding -------------------------------------------------
    Every caller string reaches SQLite as CAST(x'<hex>' AS TEXT), never
@@ -127,33 +105,9 @@ let is_encoded_row line =
 
 type t = {
   path : string;
-  sqlite3 : string;
-  schema : bool;
-  mutable pid : int option;
-  mutable stdin_fd : Unix.file_descr option;
-  mutable stdout_fd : Unix.file_descr option;
-  mutable counter : int;
   mutable media_blob : bool;
   mutable blob_dir : string option;
   mutable in_transaction : bool;
-  mutable bootstrapped : bool;
-  (* phase 27: under the duck backend the sqlite3 child is
-     spawned lazily on first SQL use, not at open -- a pure
-     duck start needs no sqlite3 binary at all.  True while
-     that first connect is still pending (distinguishes
-     never-connected [:memory:] from closed/dead). *)
-  mutable lazy_pending : bool;
-  (* One sqlite3 subprocess speaks a request/response protocol on
-     its pipes; scheduler/heartbeat/watch threads share the store
-     with handlers, so scripts serialize here. *)
-  mutex : Mutex.t;
-  (* Incremental save cache: session_id -> message_id ->
-     (physical message, seq) as last written/loaded. Messages
-     are immutable records, so physical identity means the row
-     (data, parts, assets, blob refs) is already in the DB.
-     Without this every settle persist deleted and reinserted
-     the whole history, freezing the UI at final on long
-     sessions (0.1.57). *)
   saved_messages :
     (string, (string, Message.t * int) Hashtbl.t) Hashtbl.t;
   (* Phase 47: per-session duck save stamp -- the duck
@@ -191,191 +145,17 @@ type t = {
    deleted in remove_session below. *)
 let repl_release_hook : (string -> unit) ref = ref (fun _ -> ())
 
-let close_fds store =
-  (match store.stdin_fd with
-   | Some fd -> ( try Unix.close fd with Unix.Unix_error _ -> ())
-   | None -> ());
-  (match store.stdout_fd with
-   | Some fd -> ( try Unix.close fd with Unix.Unix_error _ -> ())
-   | None -> ());
-  store.stdin_fd <- None;
-  store.stdout_fd <- None
-
-let reap store =
-  match store.pid with
-  | None -> ()
-  | Some pid ->
-      store.pid <- None;
-      (try ignore (Unix.waitpid [] pid) with Unix.Unix_error _ -> ())
-
-let mark_dead store =
-  close_fds store;
-  reap store;
-  (* A dead connection rolls any open transaction back. *)
-  store.in_transaction <- false
-
-let spawn store =
-  let in_read, in_write = Unix.pipe ~cloexec:true () in
-  let out_read, out_write = Unix.pipe ~cloexec:true () in
-  match Unix.fork () with
-  | 0 ->
-      (* Child: stdin from pipe, stdout+stderr to pipe, exec sqlite3. *)
-      (try
-         Unix.dup2 in_read Unix.stdin;
-         Unix.dup2 out_write Unix.stdout;
-         Unix.dup2 out_write Unix.stderr;
-         List.iter Unix.close [ in_read; in_write; out_read; out_write ];
-         Unix.execvp store.sqlite3
-           [|
-             store.sqlite3;
-             "-batch";
-             "-noheader";
-             "-list";
-             (* phase 19: under --db duck the sqlite file is
-                legacy stock only -- open it read-only immutable
-                when it exists, and do not create it when it
-                does not (an in-memory connection keeps stray
-                sqlite readers on empty tables).  The backend
-                is chosen at open; toggling it afterwards does
-                not reopen the connection. *)
-             (if
-                Duck_backend.enabled ()
-                && store.path <> ":memory:" && store.path <> ""
-              then
-                if Sys.file_exists store.path then
-                  sqlite_ro_uri store.path
-                else ":memory:"
-              else cli_path store.path);
-           |]
-       with exn ->
-         (* Report on the pipe (stderr is dup'd onto it) so the
-            parent surfaces why the child never started instead of
-            a bare EOF. *)
-         (try
-            prerr_endline
-              (Printf.sprintf "sqlite3: cannot execute %s: %s" store.sqlite3
-                 (match exn with
-                  | Unix.Unix_error (error, _, _) -> Unix.error_message error
-                  | _ -> Printexc.to_string exn))
-          with _ -> ()));
-      Unix._exit 127
-  | pid ->
-      Unix.close in_read;
-      Unix.close out_write;
-      Unix.set_nonblock in_write;
-      Unix.set_nonblock out_read;
-      store.pid <- Some pid;
-      store.stdin_fd <- Some in_write;
-      store.stdout_fd <- Some out_read
-
-(* Send one script and collect output lines up to a unique sentinel row.
-   [.bail on] makes the CLI exit on the first SQL error; EOF before the
-   sentinel is therefore the error signal, with the CLI's stderr text
-   (merged into stdout) as the message. A file-backed store respawns
-   lazily on the next operation; [:memory:] cannot, its data is gone. *)
-let run_script_locked store script =
-  match (store.stdin_fd, store.stdout_fd) with
-  | Some stdin_fd, Some stdout_fd ->
-      store.counter <- store.counter + 1;
-      let sentinel =
-        Printf.sprintf "__lion_sqlite_done_%d__" store.counter
-      in
-      let payload =
-        script ^ "\nSELECT " ^ encoded_column (sql_text sentinel) ^ ";\n"
-      in
-      let deadline = Unix.gettimeofday () +. 30. in
-      let written = ref 0 in
-      let pending = Buffer.create 4096 in
-      let lines = ref [] in
-      let chunk = Bytes.create 8192 in
-      let rec pump () =
-        let remaining = deadline -. Unix.gettimeofday () in
-        if remaining <= 0. then begin
-          (match store.pid with
-           | Some pid -> ( try Unix.kill pid Sys.sigkill with _ -> ())
-           | None -> ());
-          mark_dead store;
-          Error (Sqlite_error "sqlite3 timed out")
-        end
-        else
-          let want_write = !written < String.length payload in
-          let readable, writable, _ =
-            try
-              Unix.select [ stdout_fd ]
-                (if want_write then [ stdin_fd ] else [])
-                [] remaining
-            with Unix.Unix_error (Unix.EINTR, _, _) -> ([], [], [])
-          in
-          (if writable <> [] then
-             try
-               let n =
-                 Unix.write stdin_fd
-                   (Bytes.unsafe_of_string payload)
-                   !written
-                   (String.length payload - !written)
-               in
-               written := !written + n
-             with
-             | Unix.Unix_error (Unix.EAGAIN, _, _) -> ()
-             | Unix.Unix_error _ -> written := String.length payload);
-          if readable = [] then pump ()
-          else
-            match
-              try Unix.read stdout_fd chunk 0 (Bytes.length chunk)
-              with Unix.Unix_error (Unix.EAGAIN, _, _) -> -1
-            with
-            | -1 -> pump ()
-            | 0 ->
-                (* EOF: CLI exited (SQL error under .bail, or crash). *)
-                let rest = Buffer.contents pending in
-                if rest <> "" then lines := rest :: !lines;
-                mark_dead store;
-                let output =
-                  List.rev !lines
-                  |> List.filter (fun line -> line <> "")
-                  |> String.concat "\n"
-                in
-                Error
-                  (Sqlite_error
-                     (if output = "" then "sqlite3 exited unexpectedly"
-                      else output))
-            | n ->
-                Buffer.add_subbytes pending chunk 0 n;
-                let text = Buffer.contents pending in
-                let parts = String.split_on_char '\n' text in
-                let complete, tail =
-                  match List.rev parts with
-                  | last :: rev_rest -> (List.rev rev_rest, last)
-                  | [] -> ([], "")
-                in
-                Buffer.clear pending;
-                Buffer.add_string pending tail;
-                let rec scan = function
-                  | [] -> pump ()
-                  | line :: rest ->
-                      if
-                        is_encoded_row line
-                        && decode_row line = [ Some sentinel ]
-                      then Ok (List.rev !lines)
-                      else begin
-                        lines := line :: !lines;
-                        scan rest
-                      end
-                in
-                scan complete
-      in
-      pump ()
-  | _ -> Error (Sqlite_error "sqlite3 connection is closed")
+(* Phase 175: no child process.  The raw SQL escape hatch
+   below reports the removed backend; domain operations
+   dispatch to Duck_db before ever reaching it. *)
+let backend_removed_error =
+  Sqlite_error
+    ("sqlite backend removed: raw SQL exec/query is no longer \
+      available; use duck (the default) -- " 
+     ^ Duck_backend.removed_sqlite_guidance)
 
 (* Full current schema, database/schema.gen.ts verbatim (33 tables
-   + indexes), with IF NOT EXISTS so opening an existing database
-   only fills what is missing. *)
-let run_script store script =
-  Mutex.lock store.mutex;
-  Fun.protect
-    ~finally:(fun () -> Mutex.unlock store.mutex)
-    (fun () -> run_script_locked store script)
-
+   + indexes); reference DDL since phase 175 (see below). *)
 let full_tables =
   [ "account_state"; "account"; "control_account"; "artifact"; "automation"; "blob_v2"; "codemode_repl_blob_ref"; "codemode_repl_blob"; "codemode_repl_session"; "credential"; "env_secret"; "event_sequence"; "event"; "job"; "kv"; "machine"; "permission"; "project_directory"; "project"; "blob_ref_v2"; "instruction_blob"; "instruction_entry"; "instruction_state"; "blob_ref"; "blob"; "session_asset"; "session_inbox"; "session_message"; "session_part"; "session_v2"; "space"; "workspace"; "worktree" ]
 
@@ -788,14 +568,11 @@ CREATE INDEX IF NOT EXISTS `space_live_idx` ON `space` (`space`,`revision`) WHER
 CREATE INDEX IF NOT EXISTS `space_tombstone_idx` ON `space` (`space`,`revision`,`value`) WHERE "space"."value" is null;
 |}
 
-(* database.ts pragmas, in the original order. *)
-let bootstrap_sql =
-  ".bail on\n.mode list\n.headers off\n"
-  ^ "PRAGMA journal_mode = WAL;\n"
-  ^ "PRAGMA synchronous = NORMAL;\n"
-  ^ "PRAGMA busy_timeout = 5000;\n"
-  ^ "PRAGMA cache_size = -64000;\n"
-  ^ "PRAGMA foreign_keys = ON;\n" ^ schema_sql
+(* Phase 175: bootstrap_sql/restrict_to_owner deleted with
+   the child process; [schema_sql] above stays as the
+   canonical 33-table DDL reference the import/export
+   interoperation is checked against. *)
+let _schema_sql_reference = schema_sql
 
 let mkdir_p dir =
   let rec go path =
@@ -806,69 +583,6 @@ let mkdir_p dir =
     end
   in
   go dir
-
-(* database.ts restrictToOwner: create missing file 0600, chmod the
-   database and any existing -wal/-shm sidecars to 0600 (non-Windows). *)
-let restrict_to_owner path =
-  if path <> ":memory:" then begin
-    mkdir_p (Filename.dirname path);
-    if not (Sys.file_exists path) then begin
-      let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_CREAT; Unix.O_WRONLY ] 0o600 in
-      Unix.close fd
-    end;
-    (* The database holds credentials: a chmod failure on an
-       existing file must surface, not leave it group/world
-       readable in silence. Missing -wal/-shm sidecars are the
-       only tolerated absence (ENOENT race included). *)
-    List.iter
-      (fun file ->
-        if Sys.file_exists file then
-          try Unix.chmod file 0o600
-          with Unix.Unix_error (Unix.ENOENT, _, _) -> ())
-      [ path; path ^ "-wal"; path ^ "-shm" ]
-  end
-
-(* ---- legacy stock import (phase 19; native reader
-   since phase 53) ----
-
-   First duck start (the default since phase 26, or [--db
-   duck]) with no duck file but an existing
-   sqlite database: copy every row of the 33 schema tables
-   into the duck file, one-way.  Phase 53: the read goes
-   through the native read-only reader ([Sqlite_file]),
-   no sqlite3 subprocess -- the [sqlite3] argument is
-   kept for signature stability and is unused on this
-   path, so a nonexistent sqlite3 path still imports.
-   The reader never writes the sqlite file, and it
-   replays an uncheckpointed -wal sidecar (the old
-   immutable subprocess read could not see those rows;
-   no checkpoint-first step is needed any more).  The
-   digests of the main file and the -wal sidecar are
-   verified identical before and after the read,
-   aborting if either changed under us; the duck file is
-   saved only at the very end, so an aborted or failed
-   import leaves no partial duck file.  Columns are
-   intersected with the duck table shape (older schemas
-   may lack newer columns; those import as NULL).
-   Declared-type affinity follows the sqlite substring
-   rules (INT / CHAR / CLOB / TEXT / BLOB / REAL / FLOA
-   / DOUB): integer-affinity columns keep Int cells (a
-   text/blob value that parses as an integer becomes
-   Int, otherwise it stays Text, as before), every
-   other column lands as Text -- integers rendered
-   decimal, FLOAT rendered "%.17g" so [float_of_string]
-   reads it back bit-exactly (session_v2.cost), text and
-   blob bytes verbatim (NULs included), NULL as NULL.
-   A reader refusal (corrupt file, a virtual table among
-   the 33, ...) fails the whole import with the table
-   and reason named -- no silent table skip.  A table
-   over the duck row bound or a cell over the 1MiB bound
-   likewise fails the whole import honestly, sqlite
-   untouched; start with --db sqlite to keep using the
-   stock database.  Rollback after a successful import
-   is deleting the duck file and starting with --db
-   sqlite; rows written to duck since the import are not
-   written back. *)
 
 let file_digest path =
   try Some (Digest.to_hex (Digest.file path)) with _ -> None
@@ -1053,10 +767,7 @@ let import_legacy_to_duck ~sqlite3:_ path duck_path =
    for [path]: duck enabled, file-backed, duck file absent,
    sqlite file present and non-empty. *)
 let maybe_import_legacy ~sqlite3 path =
-  if
-    (not (Duck_backend.enabled ()))
-    || path = ":memory:" || path = ""
-  then Ok ()
+  if path = ":memory:" || path = "" then Ok ()
   else
     match Duck_backend.file_of path with
     | None -> Ok ()
@@ -1069,8 +780,8 @@ let maybe_import_legacy ~sqlite3 path =
           | Ok rows ->
               Printf.eprintf
                 "duck-db: imported %d legacy rows from %s into %s \
-                 (sqlite file unchanged; delete the duck file and \
-                 start with --db sqlite to roll back)\n%!"
+                 (sqlite file unchanged and read-only; duck is \
+                 the only backend since phase 175)\n%!"
                 rows path duck_path;
               Ok ()
           | Error msg ->
@@ -1078,128 +789,50 @@ let maybe_import_legacy ~sqlite3 path =
               (try Sys.remove duck_path with _ -> ());
               Error (Sqlite_error msg)
 
-let connect store =
-  spawn store;
-  (* Schema bootstrap only on the first connect: a respawn after
-     an SQL error must not resurrect dropped/corrupt tables and
-     turn the failure into an empty result (par90d). *)
-  let duck_file =
-    Duck_backend.enabled () && store.path <> ":memory:"
-    && store.path <> ""
-  in
-  let script =
-    if duck_file && Sys.file_exists store.path then
-      (* read-only legacy connection: no WAL/schema writes *)
-      ".bail on\n.mode list\n.headers off\n"
-      ^ "PRAGMA busy_timeout = 5000;\n"
-      ^ "PRAGMA cache_size = -64000;\n"
-      ^ "PRAGMA foreign_keys = ON;\n"
-    else if store.schema && not store.bootstrapped then bootstrap_sql
-    else
-      (* Pragmas only: migrations own the schema on an existing
-         database, and pre-creating subset tables would collide
-         with their CREATE TABLE statements. *)
-      ".bail on\n.mode list\n.headers off\n"
-      ^ "PRAGMA journal_mode = WAL;\n"
-      ^ "PRAGMA synchronous = NORMAL;\n"
-      ^ "PRAGMA busy_timeout = 5000;\n"
-      ^ "PRAGMA cache_size = -64000;\n"
-      ^ "PRAGMA foreign_keys = ON;\n"
-  in
-  match run_script store script with
-  | Ok _ ->
-      store.bootstrapped <- true;
-      if not duck_file then restrict_to_owner store.path;
-      Ok ()
-  | Error error ->
-      mark_dead store;
-      Error error
-
 let open_store ?(sqlite3 = "sqlite3") ?(schema = true) path =
+  ignore sqlite3;
+  ignore schema;
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
-  (* phase 19 stock import runs before anything touches the
-     sqlite file; under --db duck the file is never created or
-     chmodded here either *)
-  let* () = maybe_import_legacy ~sqlite3 path in
-  if not (Duck_backend.enabled ()) then restrict_to_owner path
-  else if path <> ":memory:" && path <> "" then
-    mkdir_p (Filename.dirname path);
-  let store =
-    {
-      path;
-      sqlite3;
-      schema;
-      pid = None;
-      stdin_fd = None;
-      stdout_fd = None;
-      counter = 0;
-      media_blob = false;
-      blob_dir = None;
-      in_transaction = false;
-      bootstrapped = false;
-      lazy_pending = false;
-      mutex = Mutex.create ();
-      saved_messages = Hashtbl.create 16;
-      saved_duck_stamp = Hashtbl.create 16;
-      duck_save_storage_failed = false;
-      duck_token = ref ();
-    }
-  in
-  if Duck_backend.enabled () then begin
-    (* phase 27: defer the sqlite3 child until first SQL use
-       (stray/legacy readers); duck dispatch never touches it *)
-    store.lazy_pending <- true;
-    Ok store
-  end
-  else match connect store with Ok () -> Ok store | Error e -> Error e
+  (* Phase 175: OPENCODE_KV_BACKEND=sqlite is refused here
+     too, not only at Cli startup, so library entry points
+     cannot silently take a removed path. *)
+  match Duck_backend.env_error () with
+  | Some message -> Error (Sqlite_error message)
+  | None ->
+      (* stock import runs before anything touches the
+         sqlite file; the sqlite file is never created or
+         chmodded here *)
+      let* () = maybe_import_legacy ~sqlite3 path in
+      if path <> ":memory:" && path <> "" then
+        mkdir_p (Filename.dirname path);
+      Ok
+        {
+          path;
+          media_blob = false;
+          blob_dir = None;
+          in_transaction = false;
+          saved_messages = Hashtbl.create 16;
+          saved_duck_stamp = Hashtbl.create 16;
+          duck_save_storage_failed = false;
+          duck_token = ref ();
+        }
 
 (* Global_paths.db already applies OPENCODE_DB / XDG rules. *)
 let open_default ?sqlite3 () =
   open_store ?sqlite3 (Global_paths.current ()).Global_paths.db
 
-let close store =
-  store.lazy_pending <- false;
-  (match store.stdin_fd with
-   | Some _ -> ignore (run_script store ".quit")
-   | None -> ());
-  mark_dead store
+let close _store = ()
 
-let ensure_open store =
-  match store.pid with
-  | Some _ -> Ok ()
-  | None ->
-      if store.lazy_pending then
-        (* first SQL use under duck: spawn now (read-only
-           legacy file or :memory:, per [spawn]); keep the
-           pending flag on failure so a retry reports the
-           same cannot-execute error, not a closed store *)
-        match connect store with
-        | Ok () ->
-            store.lazy_pending <- false;
-            Ok ()
-        | Error e -> Error e
-      else if store.path = ":memory:" then
-        Error
-          (Sqlite_error
-             "sqlite3 connection is closed and :memory: cannot be reopened")
-      else connect store
+let ensure_open _store = Error backend_removed_error
 
-(* Low-level escape hatch: run caller-built SQL, return raw output
-   lines. Callers must not interpolate untrusted input; the typed CRUD
-   below never does. *)
-let exec store script =
-  let* () = ensure_open store in
-  run_script store script
+(* Low-level escape hatch, phase 175: raw SQL has no engine
+   left to run on.  Callers that still reach here (the dead
+   sqlite else-paths of domain stores, kept compiling until
+   a later cut removes them) get an explicit removed-backend
+   error instead of a spawned sqlite3. *)
+let exec _store _script = Error backend_removed_error
 
-let query store columns rest =
-  let* lines = exec store (select_encoded columns rest) in
-  try
-    Ok
-      (List.filter_map
-         (fun line ->
-           if is_encoded_row line then Some (decode_row line) else None)
-         lines)
-  with Invalid_argument message -> Error (Decode_error message)
+let query _store _columns _rest = Error backend_removed_error
 
 let query_one store columns rest =
   let* rows = query store columns rest in
@@ -7795,27 +7428,12 @@ let credential_remove store id =
    persisted on its own, so a mid-refresh exception left the
    earlier writes landed.  Explicit sqlite unchanged. *)
 let transaction (store : t) f =
-  if Duck_backend.enabled () then
-    match
-      Duck_backend.transaction "transaction" store.path
-        store.duck_token f
-    with
-    | Ok result -> Ok result
-    | Error e -> Error (Sqlite_error e.Duck_db.message)
-  else if store.in_transaction then Ok (f ())
-  else
-    let* _ = exec store "BEGIN IMMEDIATE;" in
-    store.in_transaction <- true;
-    match f () with
-    | result ->
-        let committed = exec store "COMMIT;" in
-        store.in_transaction <- false;
-        let* _ = committed in
-        Ok result
-    | exception exn ->
-        ignore (exec store "ROLLBACK;");
-        store.in_transaction <- false;
-        raise exn
+  match
+    Duck_backend.transaction "transaction" store.path
+      store.duck_token f
+  with
+  | Ok result -> Ok result
+  | Error e -> Error (Sqlite_error e.Duck_db.message)
 
 (* --- worktree ------------------------------------------------------------- *)
 
