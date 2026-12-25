@@ -73024,4 +73024,140 @@ None, None ));
                  && t.background_base = rgb274 248 248 242 255
              | Error _ -> false)
      | None -> false);
+  (* D275 Skill_builtins deep boundary (self-select): the verbatim
+     builtin skill payloads (opencode index, api index, report,
+     codemode agents, browser) and the 34-file opencode api bundle.
+     Existing test_par52/test_par85a/test_par86 assertions (length
+     floors, file count 34, browser heading/description contains)
+     are not repeated; this pins exact lengths and digests, first
+     lines, path order, uniqueness and trailing-newline shape.
+     Residuals pinned for muse ruling: browser_md is the only
+     payload without a trailing newline (ends with a period) while
+     every other payload and every api file ends with newline;
+     opencode_md references neither api.md nor the browser skill
+     by name; opencode_api_md is neither equal to nor contained in
+     the api.md bundle file (separate index text); api paths are
+     lexicographically sorted with api.md before api/agent.md. *)
+  let module SB275 = Skill_builtins in
+  let md5_275 s = Digest.to_hex (Digest.string s) in
+  let first275 s =
+    match String.index_opt s '\n' with
+    | Some i -> String.sub s 0 i
+    | None -> s
+  in
+  check "D275 main payload digests"
+    (String.length SB275.opencode_md = 6943
+     && md5_275 SB275.opencode_md = "23b89934f9d0c4af6a841d2d9115c373"
+     && first275 SB275.opencode_md = "# OpenCode"
+     && String.length SB275.opencode_api_md = 629
+     && md5_275 SB275.opencode_api_md = "a14435bee367b349d7d0dcdf8e46435e"
+     && first275 SB275.opencode_api_md
+        = "## [API](https://opencode.ai/docs/build/api)"
+     && String.length SB275.report_md = 5890
+     && md5_275 SB275.report_md = "2bf1c0f538e118c61405974a1b35eac8"
+     && first275 SB275.report_md = "<!--"
+     && String.length SB275.codemode_agents_md = 9249
+     && md5_275 SB275.codemode_agents_md = "202d053c5c7fd1ab798ff8bfe67f7d6a"
+     && first275 SB275.codemode_agents_md = "# Code Mode agents"
+     && String.length SB275.browser_md = 16750
+     && md5_275 SB275.browser_md = "ab397f88afe7bebe9d56d84c3acf8fac"
+     && first275 SB275.browser_md = "# In-app browser");
+  check "D275 description digests"
+    (String.length SB275.opencode_description = 455
+     && md5_275 SB275.opencode_description
+        = "3c2ddedb38433d449dc0fb2fa4e784f3"
+     && String.length SB275.report_description = 168
+     && md5_275 SB275.report_description = "16489fb1283a7aa1f595e3eceded21f3"
+     && String.length SB275.codemode_agents_description = 180
+     && md5_275 SB275.codemode_agents_description
+        = "b1df1f84b71d9963dbbfa525754b741b"
+     && String.length SB275.browser_description = 197
+     && md5_275 SB275.browser_description = "f4b1fe23b04117d146a49d81842ae9aa"
+     && List.for_all
+          (fun s ->
+            String.index_opt s '\n' = None
+            && s.[String.length s - 1] = '.')
+          [ SB275.opencode_description; SB275.report_description;
+            SB275.codemode_agents_description; SB275.browser_description ]);
+  check "D275 api bundle shape"
+    (List.length SB275.opencode_api_files = 34
+     && List.fold_left
+          (fun a (_, s) -> a + String.length s)
+          0 SB275.opencode_api_files
+        = 58089
+     && List.map fst SB275.opencode_api_files
+        = [ "api.md"; "api/agent.md"; "api/automation.md"; "api/blob.md"; "api/command.md"; "api/form.md"; "api/generate.md"; "api/info.md"; "api/location.md"; "api/model.md"; "api/permission.md"; "api/project.md"; "api/provider.md"; "api/session/active.md"; "api/session/agent.md"; "api/session/command.md"; "api/session/compact.md"; "api/session/context.md"; "api/session/diff.md"; "api/session/fork.md"; "api/session/form.md"; "api/session/generate.md"; "api/session/inbox.md"; "api/session/index.md"; "api/session/interrupt.md"; "api/session/message.md"; "api/session/model.md"; "api/session/permission.md"; "api/session/prompt.md"; "api/session/synthetic.md"; "api/session/wait.md"; "api/skill.md"; "api/vcs.md"; "api/worktree.md" ]);
+  check "D275 api file digests"
+    (List.map
+       (fun (p, s) -> (p, String.length s, md5_275 s))
+       SB275.opencode_api_files
+     = [ ("api.md", 5538, "c41ae0a9e86f9b994051ae0e0b9e4a70");
+       ("api/agent.md", 452, "7b39741fed75ed1b28036b7f64b74bd5");
+       ("api/automation.md", 4542, "43eba8c070e41c018065af4522cc314b");
+       ("api/blob.md", 3384, "e2f990fa7a8f31f1f36ef653cd3cfcbc");
+       ("api/command.md", 257, "20ed23c2d184dae83ef684893d855886");
+       ("api/form.md", 1761, "acd7f91d43e62c8645f2aef7805de1f1");
+       ("api/generate.md", 7822, "677903a00f94a74d14eb89d60402a263");
+       ("api/info.md", 270, "6f972c5495ff161921e6a7f7f457411a");
+       ("api/location.md", 533, "f0009b9c881e9a999e0e47081d5e1e12");
+       ("api/model.md", 971, "e240b45f07d4853469bffdba14bd4b84");
+       ("api/permission.md", 500, "e4aefefddbbc7ce335c5e447fe85e0d7");
+       ("api/project.md", 844, "66859176cdccf301d8fa0ee5906afdda");
+       ("api/provider.md", 581, "4901681cc316558341c24e76ea8664ce");
+       ("api/session/active.md", 210, "f47b045e7f8a6045447f702e859e654e");
+       ("api/session/agent.md", 163, "9b8afc6350e9e02b23a439d847bcf78b");
+       ("api/session/command.md", 1263, "2e678e244cc03a15ecf5c9e9cf6faf6b");
+       ("api/session/compact.md", 639, "d00548733f2e3f6d3f63272651aa7b6f");
+       ("api/session/context.md", 4017, "f9d29aaf503ea104567bc685de07fbee");
+       ("api/session/diff.md", 1079, "168c4b2ce68e13221ae9a7a6b3ac06c7");
+       ("api/session/fork.md", 389, "78f1a26a56d86dc074ab32696a51e6eb");
+       ("api/session/form.md", 2344, "8f0e994a8e9109baa77bae7ad8499691");
+       ("api/session/generate.md", 789, "5db4c52f08f2a187739c195be22af45e");
+       ("api/session/inbox.md", 2683, "bf407c4c007b0d3689315e50ddc5a646");
+       ("api/session/index.md", 3030, "1fec76497d8cbe2bc4bcc6addca62ced");
+       ("api/session/interrupt.md", 534, "4df18e02fe8366626fecf5f0a02198ee");
+       ("api/session/message.md", 4983, "65b4384dde3f04928df3eeabf2cc038c");
+       ("api/session/model.md", 247, "70f90c2d1552d49e8706169e330be312");
+       ("api/session/permission.md", 602, "1813dd2e2491ab9b03b3b4b203384f0c");
+       ("api/session/prompt.md", 2410, "6f8049033edbe95f6820a8c79bfb152d");
+       ("api/session/synthetic.md", 1327, "f6126e730ea3b837e302a2c8a5926603");
+       ("api/session/wait.md", 197, "e076aff8318812aff18ae37769680c8f");
+       ("api/skill.md", 312, "2ba7374671147c3945714ba4dc60a1ac");
+       ("api/vcs.md", 2325, "19d296a4bcebc5d8e5c6f6eb9782a398");
+       ("api/worktree.md", 1091, "f0cac45c37d7bd70500e142683404e2f") ]);
+  check "D275 api ordering uniqueness suffix"
+    (let paths = List.map fst SB275.opencode_api_files in
+     paths = List.sort compare paths
+     && List.length (List.sort_uniq compare paths) = 34
+     && List.length
+          (List.sort_uniq compare (List.map snd SB275.opencode_api_files))
+        = 34
+     && List.for_all
+          (fun (p, s) ->
+            s <> ""
+            && String.sub p (String.length p - 3) 3 = ".md"
+            && s.[String.length s - 1] = '\n')
+          SB275.opencode_api_files);
+  check "D275 api first headings"
+    (List.for_all
+       (fun (p, s) ->
+         if p = "api.md" then first275 s = "# OpenCode HTTP API"
+         else
+           first275 s
+           = "# " ^ String.sub p 4 (String.length p - 7))
+       SB275.opencode_api_files);
+  check "D275 trailing newline asymmetry"
+    (SB275.browser_md.[String.length SB275.browser_md - 1] = '.'
+     && List.for_all
+          (fun s -> s.[String.length s - 1] = '\n')
+          [ SB275.opencode_md; SB275.opencode_api_md; SB275.report_md;
+            SB275.codemode_agents_md ]);
+  check "D275 cross reference residuals"
+    (not (contains SB275.opencode_md "api.md")
+     && not (contains SB275.opencode_md "In-app browser")
+     && SB275.opencode_api_md <> snd (List.hd SB275.opencode_api_files)
+     && not
+          (contains
+             (snd (List.hd SB275.opencode_api_files))
+             SB275.opencode_api_md));
   print_endline "test_serve_slice_a ok"
