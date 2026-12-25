@@ -74366,4 +74366,214 @@ None, None ));
      && String.length boot = 36 && boot.[8] = '-' && boot.[13] = '-'
      && boot.[14] = '4' && boot.[18] = '-' && boot.[23] = '-' && String.contains "89ab" boot.[19]
      && Lazy.force A280.boot_id = boot) ;
+  (* D281 Mini_service deep boundary (self-select): session target
+     resolution (continue/session/fork), prompt queue submit/drain/
+     close and durable queued prompts, permission footer state,
+     form footer state/validation, footer blocker pick, agent/model/
+     variant menus and variant resolve/cycle, menu window state,
+     @mention query/candidates/apply, mono theme and paint helpers.
+     test_serve_slice_a had zero Mini_service mentions; the mini
+     rendering checks elsewhere are not repeated.
+     Residuals pinned for muse ruling: an explicit unknown session
+     id silently creates under that id (only fork errors);
+     continue picks the newest root unarchived same-directory
+     session and ignores children/archived/other-directory rows
+     however new; an empty prompt with a file part is admitted
+     with steer while an empty shell prompt is ignored; a queued
+     local command ahead forces later prompts to the local FIFO;
+     permission_always_lines with an empty save list yields only
+     the header line; form_commit_input of non-numeric text into
+     a number field clears the answer with no error, and a
+     required multiselect with no answer reports "Answer
+     required" (the "Select at least one option" wording needs
+     an explicit empty list); model_menu gives an opencode
+     zero-cost model the "Free" footer even when name = id;
+     cycle_variant of an unknown current variant returns None
+     rather than the first variant; resolve_variant lets an
+     explicit "default" input win over the session variant;
+     fuzzy_match of the empty query is false; take_last with a
+     negative limit is empty. *)
+  let module A281 = Mini_service in let si281 id dir parent arch upd agent : A281.session_info =
+    { A281.id; title = Some ("t-" ^ id); directory = dir;
+      parent_id = parent; archived = arch; agent; model = None; time_updated = upd } in let sessions281 =
+    [ si281 "old" "/d" None false 10L (Some "build"); si281 "new" "/d" None false 30L (Some "plan");
+      si281 "child" "/d" (Some "new") false 99L None; si281 "arch" "/d" None true 98L None;
+      si281 "other" "/e" None false 97L None ] in
+  check "D281 resolve target" (match A281.resolve_target ~sessions:sessions281 ~directory:"/d"
+             ~continue_:true () with | Ok t -> t.session_id = Some "new" && t.directory = "/d"
+               && t.agent = Some "plan" && t.resume && t.fork_from = None && t.create_id = None
+     | Error _ -> false);
+  check "D281 resolve ghost fork create" ((match A281.resolve_target ~sessions:sessions281 ~directory:"/d"
+              ~session_id:"ghost" () with | Ok t -> t.session_id = None && t.create_id = Some "ghost"
+                && not t.resume | Error _ -> false) && A281.resolve_target ~sessions:sessions281 ~directory:"/d"
+          ~session_id:"ghost" ~fork:true () = Error "Session not found"
+     && (match A281.resolve_target ~sessions:sessions281 ~directory:"/d"
+                 ~session_id:"old" ~fork:true ~agent:"req" () with | Ok t -> t.session_id = Some "old"
+                   && t.fork_from = Some "old" && t.agent = Some "req" && t.title = Some "t-old"
+         | Error _ -> false) && (match A281.resolve_target ~sessions:[] ~directory:"/x" ~continue_:true () with
+         | Ok t -> t.session_id = None && t.create_id = None && t.directory = "/x" | Error _ -> false));
+  let dec281 st pr = A281.submit_decision st pr in let active281 = { A281.empty_queue with
+                    active = Some (A281.prompt "run") } in
+  check "D281 queue submit decisions" (dec281 A281.empty_queue (A281.prompt "hi") = A281.Enqueue
+     && dec281 active281 (A281.prompt "hi") = A281.Admit A281.Steer
+     && dec281 active281 (A281.prompt ~delivery:A281.Queue "hi") = A281.Admit A281.Queue
+     && dec281 active281 (A281.prompt ~shell:true "ls") = A281.Enqueue
+     && dec281 active281 (A281.prompt "/exit") = A281.Close && dec281 active281 (A281.prompt "  ") = A281.Ignore
+     && dec281 active281 (A281.prompt ~has_file:true "") = A281.Admit A281.Steer
+     && dec281 { active281 with queued = [ A281.prompt "/new" ] } (A281.prompt "hi") = A281.Enqueue
+     && dec281 active281 (A281.prompt ~skill_command:true "/skill") = A281.Enqueue
+     && dec281 { active281 with closed = true } (A281.prompt "hi") = A281.Ignore
+     && dec281 A281.empty_queue (A281.prompt ~shell:true "/exit") = A281.Enqueue
+     && A281.delivery_to_string A281.Queue = "queue" && A281.delivery_to_string A281.Steer = "steer");
+  check "D281 queue drain close pending" (A281.can_queue (A281.prompt "hi")
+     && not (A281.can_queue (A281.prompt "/new")) && not (A281.can_queue (A281.prompt "/quit"))
+     && not (A281.can_queue (A281.prompt "/settings")) && not (A281.can_queue (A281.prompt ~shell:true "ls"))
+     && A281.cannot_queue_status = "this prompt cannot be queued"
+     && A281.drain_status (A281.prompt "/new") = "starting new session"
+     && A281.drain_status (A281.prompt "/compact") = "compacting session"
+     && A281.drain_status (A281.prompt "hi") = "sending prompt"
+     && A281.drain_status (A281.prompt ~shell:true "/new") = "sending prompt"
+     && (let st1, d1 = A281.submit A281.empty_queue (A281.prompt "a") in
+         let st2, _ = A281.submit st1 (A281.prompt "b") in let st3, nxt = A281.drain_next st2 in
+         d1 = A281.Enqueue && List.length st2.queued = 2 && (match nxt with
+             | Some (pr, s) -> pr.text = "a" && s = "sending prompt" | None -> false) && (match st3.active with
+             | Some pr -> pr.text = "a" | None -> false) && List.length st3.queued = 1)
+     && (let closed_st, abort = A281.close_queue { A281.empty_queue with
+               active = Some (A281.prompt ~shell:true "ls"); queued = [ A281.prompt "x" ] } in
+         abort && closed_st.queued = [] && closed_st.closed) && (let qp id d : A281.queued_prompt =
+           { A281.message_id = id; text = "t" ^ id; delivery = d; admitted_at = 1L; files = [] } in
+         A281.pending_label [] = None && A281.pending_label [ qp "1" A281.Queue; qp "2" A281.Steer ]
+            = Some "2 pending" && List.map (fun q -> (q.A281.message_id, q.delivery))
+              (A281.queued_action [ qp "1" A281.Queue; qp "2" A281.Queue ] A281.Steer_prompt "2")
+            = [ ("1", A281.Queue); ("2", A281.Steer) ] && List.map (fun q -> q.A281.message_id)
+              (A281.queued_action [ qp "1" A281.Queue; qp "2" A281.Queue ] A281.Cancel_prompt "1") = [ "2" ]));
+  let req281 save : Permission.request = { Permission.id = "per1"; session_id = "s1"; action = "edit";
+      resources = []; save; source = None; message = None;
+      required = false; metadata = []; metadata_json = None;
+      tool_name = None; tool_input = None; scope = None; files = None } in
+  let ps281 = A281.permission_create (req281 (Some [ "src/*" ])) in
+  check "D281 permission footer" (ps281.can_always && ps281.selected = A281.Once
+     && List.map A281.permission_label (A281.permission_options_of_state ps281)
+        = [ "Allow once"; "Always allow"; "Reject" ] && List.map A281.permission_label
+          (A281.permission_options_of_state (A281.permission_create (req281 (Some []))))
+        = [ "Allow once"; "Reject" ] && not (A281.permission_create (req281 None)).can_always
+     && A281.permission_always_lines ~action:"edit" ~save:[ "*" ]
+        = [ "This will always allow edit for this project." ]
+     && A281.permission_always_lines ~action:"edit" ~save:[ "a"; "b" ]
+        = [ "This will always allow the following patterns for this project."; "- a"; "- b" ]
+     && A281.permission_always_lines ~action:"edit" ~save:[]
+        = [ "This will always allow the following patterns for this project." ]
+     && (A281.permission_shift ps281 1).selected = A281.Always_option
+     && (A281.permission_shift ps281 (-1)).selected = A281.Reject_option
+     && (let st_always, r1 = A281.permission_run ps281 A281.Always_option in
+         let _, r2 = A281.permission_run st_always A281.Confirm in r1 = None && st_always.stage = A281.Always
+         && (match r2 with | Some r -> r.decision = Permission.Always
+                         && r.session_id = "s1" && r.request_id = "per1" | None -> false)
+         && (A281.permission_escape st_always).selected = A281.Always_option)
+     && (let st_rej, _ = A281.permission_run ps281 A281.Reject_option in st_rej.stage = A281.Reject_stage)
+     && (match A281.permission_reject { ps281 with message = "  no  " } with
+         | Some r -> r.decision = Permission.Reject && r.message = Some "no" | None -> false)
+     && A281.permission_reject { ps281 with submitting = true } = None); let opt281 v : A281.form_option =
+    { A281.value = v; label = "L" ^ v; description = None } in let form281 : A281.form =
+    { A281.id = "f1"; session_id = "s1"; fields = [ A281.form_field ~key:"name" ~required:true ~min_length:2
+            A281.F_string; A281.form_field ~key:"age" A281.F_integer;
+          A281.form_field ~key:"ok" ~default:(A281.Bool true) A281.F_boolean ] } in
+  let fs281 = A281.form_create form281 in
+  check "D281 form footer" (List.length fs281.answers = 1 && fs281.editing && fs281.selected = 0
+     && A281.form_validate form281 fs281 = Some "name: Answer required"
+     && (A281.form_commit_input fs281 form281 " x ").error = "Must be at least 2 characters"
+     && (let fs2 = A281.form_commit_input fs281 form281 " xy " in
+         List.assoc_opt "name" fs2.answers = Some (A281.Str "xy") && not fs2.editing && fs2.error = "")
+     && (let fs3 = A281.form_set_field fs281 form281 1 in (A281.form_commit_input fs3 form281 "3.5").error
+         = "Expected an integer" && (A281.form_commit_input fs3 form281 "abc").error = "")
+     && (let bool_form : A281.form = { A281.id = "f2"; session_id = "s1"; fields =
+               [ A281.form_field ~key:"ok" A281.F_boolean ] } in let bs = A281.form_create bool_form in
+         List.map (fun r -> r.A281.label) (A281.form_rows (Some (List.hd bool_form.fields))) = [ "Yes"; "No" ]
+         && A281.form_single bool_form && (A281.form_pick bs bool_form).field = 0
+         && A281.form_answer bool_form (A281.form_pick bs bool_form) = Some [ ("ok", A281.Bool true) ])
+     && (let multi : A281.form = { A281.id = "f3"; session_id = "s1"; fields =
+               [ A281.form_field ~key:"tags" ~required:true ~options:[ opt281 "a"; opt281 "b" ]
+                   A281.F_multiselect ] } in let ms = A281.form_create multi in
+         let ms1 = A281.form_pick ms multi in let ms2 = A281.form_pick { ms1 with selected = 1 } multi in
+         let ms3 = A281.form_pick ms2 multi in List.assoc_opt "tags" ms1.answers = Some (A281.Str_list [ "a" ])
+         && List.assoc_opt "tags" ms2.answers = Some (A281.Str_list [ "a"; "b" ])
+         && List.assoc_opt "tags" ms3.answers = Some (A281.Str_list [ "a" ]) && A281.form_validate multi ms
+            = Some "tags: Answer required")
+     && A281.form_unsupported { A281.id = "e"; session_id = "s"; fields = [] }
+        = Some "This form has no supported fields." && A281.form_unsupported
+          { A281.id = "e"; session_id = "s"; fields =
+              [ A281.form_field ~key:"k" ~conditional:true A281.F_string ] }
+        = Some "Conditional forms are not supported in Mini yet." && A281.form_unsupported
+          { A281.id = "e"; session_id = "s"; fields = [ A281.form_field ~key:"k" (A281.F_unknown "date") ] }
+        = Some "Field type date is not supported in Mini yet." && A281.blocker_status
+          (A281.pick_blocker_view ~permission:ps281 ~form:fs281 ()) = "awaiting permission"
+     && A281.blocker_status (A281.pick_blocker_view ~form:fs281 ()) = "awaiting form"
+     && A281.blocker_status (A281.pick_blocker_view ()) = ""); let agent281 id mode hidden =
+    { (Agent.default_info id) with Agent.name = "N" ^ id; description = Some ("d" ^ id); mode; hidden } in
+  let agents281 = [ agent281 "build" Agent.Primary false; agent281 "plan" Agent.All false;
+      agent281 "sub" Agent.Subagent false; agent281 "hid" Agent.Primary true ] in
+  let model281 id name cost status : A281.catalog_model =
+    { A281.id; name; cost_input = cost; status; variants = [] } in
+  let providers281 : A281.catalog_provider list = [ { A281.id = "zeta"; name = "Zeta"; models =
+          [ model281 "m2" "Beta" (Some 1.) "active"; model281 "m1" "Alpha" None "active";
+            model281 "old" "Old" None "deprecated" ] }; { A281.id = "opencode"; name = "OpenCode"; models =
+          [ model281 "free1" "Free One" (Some 0.) "active"; model281 "same" "same" (Some 0.) "active" ] } ] in
+  let cur281 = Model_ref.make ~provider_id:"zeta" ~model_id:"m1" () in
+  check "D281 menus variant window" (List.map (fun (m : A281.menu_item) -> (m.value, m.footer, m.current))
+       (A281.agent_menu ~current:(Some "plan") agents281)
+     = [ ("build", None, false); ("plan", Some "current", true) ]
+     && List.map (fun (m : A281.menu_item) -> (m.value, m.footer, m.category))
+          (A281.model_menu ~current:(Some cur281) providers281) = [ ("opencode/free1", Some "Free", "OpenCode");
+            ("opencode/same", Some "Free", "OpenCode"); ("zeta/m1", Some "current", "Zeta");
+            ("zeta/m2", Some "m2", "Zeta") ] && A281.model_menu_empty ~loaded:true = "No results found"
+     && A281.model_menu_empty ~loaded:false = "Models loading"
+     && List.map (fun (m : A281.menu_item) -> (m.display, m.value, m.footer))
+          (A281.variant_menu ~current:(Some "high") [ "low"; "high" ])
+        = [ ("Default", "", None); ("low", "low", None); ("high", "high", Some "current") ]
+     && A281.cycle_variant None [ "low"; "high" ] = Some "low"
+     && A281.cycle_variant (Some "low") [ "low"; "high" ] = Some "high"
+     && A281.cycle_variant (Some "high") [ "low"; "high" ] = None
+     && A281.cycle_variant (Some "bogus") [ "low"; "high" ] = None && A281.cycle_variant None [] = None
+     && A281.normalize_variant (Some "default") = None && A281.resolve_variant ~input:(Some "default")
+          ~session:(Some "low") ~saved:None ~variants:[ "low" ] = None
+     && A281.resolve_variant ~input:None ~session:(Some "low")
+          ~saved:(Some "high") ~variants:[ "low"; "high" ] = Some "low"
+     && A281.resolve_variant ~input:None ~session:(Some "bogus")
+          ~saved:(Some "high") ~variants:[ "low"; "high" ] = Some "high"
+     && A281.resolve_variant ~input:None ~session:(Some "any") ~saved:None ~variants:[] = Some "any"
+     && A281.format_model_label ~providers:providers281 cur281
+          (Some "high") = "Alpha \xc2\xb7 Zeta \xc2\xb7 high" && A281.format_model_label ~providers:providers281
+          (Model_ref.make ~provider_id:"nope" ~model_id:"x" ()) None = "x \xc2\xb7 nope"
+     && (let ms0 = A281.menu_create ~limit:3 () in let ms1 = A281.menu_move ms0 10 5 in
+         let ms2 = A281.menu_move ms1 10 100 in let ms3 = A281.menu_move ms2 10 (-100) in
+         ms1.selected = 5 && ms1.offset = 3 && ms2.selected = 9
+         && ms2.offset = 7 && ms3.selected = 0 && ms3.offset = 0
+         && A281.menu_visible ms2 [ 0; 1; 2; 3; 4; 5; 6; 7; 8; 9 ] = [ 7; 8; 9 ]
+         && (A281.menu_move ms0 0 1).selected = 0
+         && A281.footer_menu_rows = 8 && A281.footer_compact_width = 40));
+  let mono281 = A281.mono_theme Tui_theme.Dark in
+  check "D281 mention theme paint" (A281.mention_query "@bu" 3 = Some (0, "bu")
+     && A281.mention_query "hi @bu" 6 = Some (3, "bu") && A281.mention_query "hi@bu" 5 = None
+     && A281.mention_query "@a b" 4 = None && A281.mention_query "a@b.com" 7 = None
+     && A281.mention_query "@bu" 0 = None && List.map (fun c -> (c.A281.display, c.directory, c.mime))
+          (A281.mention_candidates ~query:"" ~agents:agents281 ~files:[ "src/"; "a.ml" ]
+             ~references:[ { A281.name = "docs"; description = None; source = "src-docs" } ])
+        = [ ("@Nplan", false, None); ("@Nsub", false, None); ("@src/", true, Some "application/x-directory");
+            ("@a.ml", false, Some "text/plain"); ("@docs", true, Some "application/x-directory") ]
+     && List.map (fun c -> c.A281.display) (A281.mention_candidates ~query:"sub" ~agents:agents281
+             ~files:[ "zzz.ml" ] ~references:[ { A281.name = "docs"; description = None; source = "s" } ])
+        = [ "@Nsub"; "@zzz.ml" ] && A281.fuzzy_match "sub" "Nsub" && not (A281.fuzzy_match "xyz" "Nsub")
+     && not (A281.fuzzy_match "" "anything") && (let cand = List.hd (A281.file_mentions [ "src/main.ml" ]) in
+         A281.apply_mention "hi @ma rest" 6 cand = ("hi @src/main.ml rest", 15)
+         && A281.apply_mention "hello" 5 cand = ("hello", 5))
+     && mono281.background.r = 0 && mono281.text.r = 255 && List.length mono281.categorical = 1
+     && (A281.mono_theme Tui_theme.Light).background.r = 255 && (A281.mono_theme Tui_theme.Light).text.r = 0
+     && (A281.entry_color mono281 Mini.User).r = 255 && A281.paint_entry ~enabled:false mono281
+          { Mini.kind = Mini.User; text = "x" } "hi" = "hi"
+     && A281.paint_entry mono281 { Mini.kind = Mini.User; text = "x" } "hi" = "\027[38;2;255;255;255mhi\027[0m"
+     && A281.paint_menu_item mono281 ~selected:true "row" = "\027[1;38;2;255;255;255;48;2;0;0;0mrow\027[0m"
+     && A281.paint_status mono281 A281.Prompt_view "st" = "\027[38;2;255;255;255mst\027[0m"
+     && A281.paint_prompt_rail mono281 "|" = "\027[38;2;255;255;255m|\027[0m"
+     && A281.paint_entry mono281 { Mini.kind = Mini.User; text = "x" } "" = ""
+     && A281.take_last 2 [ 1; 2; 3 ] = [ 2; 3 ] && A281.take_last (-1) [ 1; 2; 3 ] = []);
   print_endline "test_serve_slice_a ok"
