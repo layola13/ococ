@@ -1081,6 +1081,9 @@ let setups : (string * setup) list = [
 
   ("ab7-mini-fork-true-spacetab", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-continue-false-spacetab", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-mini-replay-true-spacetab", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-no-replay-false-spacetab", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5068,5 +5071,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mini-continue-false-spacetab", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mini"; "--continue=false \t"]))
+  );
+  ("ab7-mini-replay-true-spacetab", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--replay=true \t"]))
+  );
+  ("ab7-mini-no-replay-false-spacetab", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--no-replay=false \t"]))
   );
 ]
