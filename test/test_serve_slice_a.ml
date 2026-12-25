@@ -10365,4 +10365,53 @@ let () =
    check "D101 is_dir"
      (L.is_dir "/tmp" && not (L.is_dir "/no/such/dir-xhj1245")));
 
+  (* D102 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D101 awaiting muse rerun): Command_service boundary --
+     zero references in this slice before this. transform-registered
+     definitions append in order, a later same-name definition
+     replaces the earlier one in place; get/list project to info;
+     execute passes the invocation through, unknown names surface
+     Command.NotFoundError, callback errors surface
+     Command.ExecutionError with the callback message. Extracted
+     probe verified locally against the lib source. *)
+  (let module C = Command_service in
+   let s = C.create () in
+   let inv =
+     { C.session_id = "s1"; prompt_text = "hi"; prompt_files = [ "a" ];
+       delivery = "queue" }
+   in
+   check "D102 empty list/get" (C.list s = [] && C.get s "x" = None);
+   check "D102 not found tag/message"
+     (match C.execute s ~name:"nope" inv with
+      | Error e ->
+          C.error_tag e = "Command.NotFoundError"
+          && C.error_message e = "Command not found: nope"
+      | Ok () -> false);
+   let seen = ref [] in
+   C.transform s (fun ed ->
+       ed.add
+         { C.name = "a"; description = Some "first";
+           execute = (fun i -> seen := i :: !seen; Ok ()) };
+       ed.add
+         { C.name = "b"; description = None;
+           execute = (fun _ -> Error "boom") };
+       ed.add
+         { C.name = "a"; description = Some "second";
+           execute = (fun i -> seen := i :: !seen; Ok ()) });
+   check "D102 replace in place keeps order"
+     (C.list s
+      = [ { C.name = "a"; description = Some "second" };
+          { C.name = "b"; description = None } ]);
+   check "D102 get"
+     (C.get s "a" = Some { C.name = "a"; description = Some "second" }
+      && C.get s "zz" = None);
+   check "D102 execute ok passes invocation"
+     (C.execute s ~name:"a" inv = Ok () && !seen = [ inv ]);
+   check "D102 execution error tag/message"
+     (match C.execute s ~name:"b" inv with
+      | Error e ->
+          C.error_tag e = "Command.ExecutionError"
+          && C.error_message e = "boom"
+      | Ok () -> false));
+
   print_endline "test_serve_slice_a ok"
