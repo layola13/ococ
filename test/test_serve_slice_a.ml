@@ -59504,4 +59504,439 @@ let () =
                 ("status", Message.String "paused250") ])
          = Error "missing field: shellID")
   );
+  (* D251 Project_id / Media_limit_wire deep boundary
+     (self-select). Pricing: lib/project_id.ml (258 lines) is
+     NOT zero-ref in this file -- D97 pinned normalize_remote
+     authority/port/userinfo basics, slash/.git stripping edges,
+     empty/no-colon/file rejects and sha1 padding 56/64; audit
+     pins sha1 empty/abc and resolve happy paths. lib/
+     media_limit_wire.ml (220 lines) -- D136 pinned route,
+     of_history kinds, removed-note prefix, append_notes kinds,
+     measure, learned count/payload caps and clear_session.
+     Identity_wire was the first pick but its real dependency
+     closure reaches Connect -> Tui -> notty, which the 5.3.0
+     switch does not carry, so it cannot run standalone
+     no-stub; Media_limit_wire (closure mime/message/
+     media_limit) is the same-size already-pinned swap.
+     D251 pins the remainder neither block asserted: scheme
+     case sensitivity (only exact "file" rejected), authority
+     userinfo/port/IPv6-bracket edges, query/fragment/percent/
+     backslash/dot-segment preservation, repeated .git and
+     a/.git collapse, scp-like misparses (slash in host,
+     single-slash scheme, empty scheme, password colon),
+     sha1 block boundaries 55/57/63/65/119/120/1000 and
+     binary input, origin_url section-header exactness and
+     first-url precedence over pushurl/caps/comments/other
+     sections, cached_id trimming, .git-file gitdir forms
+     (relative/absolute/malformed fallback), resolve
+     precedence origin > cached > directory-hash and the
+     nonexistent-directory hash; attachment duplicate-key
+     first-wins, empty-data Base64 vs non-string-data Remote,
+     empty mime kept but uncounted, empty-text kinds kept as
+     Text parts, completed/error empty tool content kept as
+     Tool_result [], append_notes length-mismatch raise and
+     notes dropped on other kinds, removed-note ordering,
+     route whitespace/empty ids, recoverable exactness, and
+     clear_session on an unknown session. Filesystem fixtures
+     live under a pid-unique /tmp root removed at block end.
+     Native rerun deferred (memory), muse rerun queue. *)
+  (let module P251 = Project_id in
+   let module MW251 = Media_limit_wire in
+   let module ML251 = Media_limit in
+   check "D251 normalize scheme case only exact file rejected"
+     (P251.normalize_remote "FILE:///tmp/repo" = None
+      && P251.normalize_remote "File://Host.Example/a/b"
+         = Some "host.example/a/b"
+      && P251.normalize_remote "SSH://git@GitHub.com/a/b"
+         = Some "github.com/a/b"
+      && P251.normalize_remote "file://github.com/a/b" = None);
+   check "D251 normalize authority userinfo port bracket edges"
+     (P251.normalize_remote "https://a@b@github.com/a/b"
+      = Some "github.com/a/b"
+      && P251.normalize_remote "https://@github.com/a/b"
+         = Some "github.com/a/b"
+      && P251.normalize_remote "https://github.com:/a/b"
+         = Some "github.com/a/b"
+      && P251.normalize_remote "https://github.com:22:33/a/b"
+         = Some "github.com/a/b"
+      && P251.normalize_remote "https://:22/a/b" = None
+      && P251.normalize_remote "https://[::1]:8080/a/b" = Some "[/a/b"
+      && P251.normalize_remote "https://[::1]/a/b" = Some "[/a/b");
+   check "D251 normalize query fragment percent backslash preserved"
+     (P251.normalize_remote "https://github.com/a/b?x=1"
+      = Some "github.com/a/b?x=1"
+      && P251.normalize_remote "https://github.com/a/b#frag"
+         = Some "github.com/a/b#frag"
+      && P251.normalize_remote "https://github.com/a/b.git?x=1"
+         = Some "github.com/a/b.git?x=1"
+      && P251.normalize_remote "https://github.com/a%20b/c%2Fd"
+         = Some "github.com/a%20b/c%2Fd"
+      && P251.normalize_remote "git@github.com:a\\b"
+         = Some "github.com/a\\b"
+      && P251.normalize_remote "git@github.com:./a/../b"
+         = Some "github.com/./a/../b"
+      && P251.normalize_remote "git@github.com:~user/repo"
+         = Some "github.com/~user/repo");
+   check "D251 normalize repeated git suffix and dot-git collapse"
+     (P251.normalize_remote "git@github.com:a/b.git.git"
+      = Some "github.com/a/b.git"
+      && P251.normalize_remote "git@github.com:a/.git"
+         = Some "github.com/a"
+      && P251.normalize_remote "git@github.com:.git" = None
+      && P251.normalize_remote "git@github.com:a/b/.git/"
+         = Some "github.com/a/b"
+      && P251.normalize_remote "git@github.com:a/.git.git"
+         = Some "github.com/a/.git"
+      && P251.normalize_remote "ssh://git@github.com/a/b.git//"
+         = Some "github.com/a/b");
+   check "D251 normalize slash interior and single segment"
+     (P251.normalize_remote "git@github.com:a//b"
+      = Some "github.com/a//b"
+      && P251.normalize_remote "git@github.com:///a/b" = None
+      && P251.normalize_remote "https://github.com/a"
+         = Some "github.com/a"
+      && P251.normalize_remote "git@github.com:a" = Some "github.com/a"
+      && P251.normalize_remote ":" = None
+      && P251.normalize_remote ":/" = None
+      && P251.normalize_remote "a:" = None
+      && P251.normalize_remote ":a" = None);
+   check "D251 normalize scp misparse residuals"
+     (P251.normalize_remote "a/b:c" = Some "a/b/c"
+      && P251.normalize_remote "https:/github.com/a/b"
+         = Some "https/github.com/a/b"
+      && P251.normalize_remote "://github.com/a/b"
+         = Some "github.com/a/b"
+      && P251.normalize_remote "git@github.com:a:b"
+         = Some "github.com/a:b"
+      && P251.normalize_remote "a@b@github.com:x/y"
+         = Some "github.com/x/y"
+      && P251.normalize_remote "@github.com:x/y"
+         = Some "github.com/x/y"
+      && P251.normalize_remote "user:pass@github.com:a/b"
+         = Some "user/pass@github.com:a/b");
+   check "D251 normalize trim edges internal space kept"
+     (P251.normalize_remote "\t\r\n git@github.com:a/b \n"
+      = Some "github.com/a/b"
+      && P251.normalize_remote "git@github.com:a b/c"
+         = Some "github.com/a b/c"
+      && P251.normalize_remote "git@github.com.:a/b"
+         = Some "github.com./a/b");
+   check "D251 sha1 block boundaries binary long"
+     (P251.sha1_hex (String.make 55 'a')
+      = "c1c8bbdc22796e28c0e15163d20899b65621d65a"
+      && P251.sha1_hex (String.make 57 'a')
+         = "f08f24908d682555111be7ff6f004e78283d989a"
+      && P251.sha1_hex (String.make 63 'a')
+         = "03f09f5b158a7a8cdad920bddc29b81c18a551f5"
+      && P251.sha1_hex (String.make 65 'a')
+         = "11655326c708d70319be2610e8a57d9a5b959d3b"
+      && P251.sha1_hex (String.make 119 'a')
+         = "ee971065aaa017e0632a8ca6c77bb3bf8b1dfc56"
+      && P251.sha1_hex (String.make 120 'a')
+         = "f34c1488385346a55709ba056ddd08280dd4c6d6"
+      && P251.sha1_hex (String.make 1000 'a')
+         = "291e9a6c66994949b57ba5e650361e98fc36b1ba"
+      && P251.sha1_hex "\x00\xff\n\r"
+         = "aa5a89c487e2d9ab2d058ae377eba9b351a0559c");
+   let root251 =
+     Printf.sprintf "/tmp/d251-fixture-%d" (Unix.getpid ())
+   in
+   ignore (Sys.command ("rm -rf " ^ root251));
+   Unix.mkdir root251 0o755;
+   Unix.mkdir (root251 ^ "/.git") 0o755;
+   Unix.mkdir (root251 ^ "/sub") 0o755;
+   Unix.mkdir (root251 ^ "/sub/deep") 0o755;
+   let write251 path text =
+     let oc = open_out_bin path in
+     output_string oc text;
+     close_out oc
+   in
+   write251 (root251 ^ "/.git/config")
+     "url = https://outside.example/x/y\n\
+      [remote \"upstream\"]\n\
+      \turl = https://up.example/a/b\n\
+      [remote \"origin\"]\n\
+      \tpushurl = https://push.example/a/b\n\
+      \tURL = https://caps.example/a/b\n\
+      \t# url = https://comment.example/a/b\n\
+      \turl = https://first.example/a/b?x=y\n\
+      \turl = https://second.example/a/b\n\
+      [core]\n\
+      \turl = https://core.example/a/b\n";
+   check "D251 origin_url first origin url wins over decoys"
+     (P251.origin_url (root251 ^ "/.git")
+      = Some "https://first.example/a/b?x=y"
+      && P251.origin_normalized (root251 ^ "/sub/deep")
+         = Some "first.example/a/b?x=y"
+      && P251.resolve (root251 ^ "/sub")
+         = "02cda8392bff95ff76298baaf590398731753853");
+   let origin_case251 text =
+     write251 (root251 ^ "/.git/config") text;
+     P251.origin_url (root251 ^ "/.git")
+   in
+   check "D251 origin_url header exactness"
+     (origin_case251 "[ remote \"origin\" ]\nurl = https://x.example/a/b\n"
+      = None
+      && origin_case251 "[remote \"Origin\"]\nurl = https://x.example/a/b\n"
+         = None
+      && origin_case251
+           "[remote \"origin\"] extra\nurl = https://x.example/a/b\n"
+         = None
+      && origin_case251
+           "[remote \"origin\"]\n[core]\nx=1\n[remote \"origin\"]\n\
+            url = https://dup.example/a/b\n"
+         = Some "https://dup.example/a/b");
+   check "D251 origin_url crlf tab semicolon no-trailing-newline"
+     (origin_case251
+        "  [remote \"origin\"]  \r\n  url=https://crlf.example/a/b\r\n"
+      = Some "https://crlf.example/a/b"
+      && origin_case251
+           "[remote \"origin\"]\n\turl\t=\thttps://tab.example/a/b\t\n"
+         = Some "https://tab.example/a/b"
+      && origin_case251
+           "[remote \"origin\"]\n; url = https://semi.example/a/b\n\
+            url = https://real.example/a/b\n"
+         = Some "https://real.example/a/b"
+      && origin_case251
+           "[remote \"origin\"]\nurl = https://nonl.example/a/b"
+         = Some "https://nonl.example/a/b"
+      && origin_case251 "[remote \"origin\"]\nurl =\n" = Some "");
+   write251 (root251 ^ "/.git/opencode") "  cached-251 id \n";
+   check "D251 cached_id trim and read_file failures"
+     (P251.cached_id (root251 ^ "/.git") = Some "cached-251 id"
+      && P251.read_file "/tmp" = None
+      && P251.read_file "/nonexistent-d251/x" = None
+      && P251.cached_id "/nonexistent-d251" = None
+      && P251.origin_url "/nonexistent-d251" = None);
+   check "D251 resolve cached beats empty and file origin"
+     (origin_case251 "[remote \"origin\"]\nurl =\n" = Some ""
+      && P251.resolve root251 = "cached-251 id"
+      && origin_case251
+           "[remote \"origin\"]\nurl = file:///tmp/repo\n"
+         = Some "file:///tmp/repo"
+      && P251.resolve root251 = "cached-251 id"
+      && P251.origin_normalized root251 = None);
+   write251 (root251 ^ "/.git/opencode") "   \n";
+   check "D251 resolve fake git and nonexistent directory hash"
+     (P251.cached_id (root251 ^ "/.git") = None
+      && P251.resolve root251
+         = P251.sha1_hex ("directory:" ^ root251)
+      && P251.resolve "/nonexistent-d251/proj"
+         = "28c521f2ef24726f20527bc2160c668046a7da44"
+      && P251.origin_normalized "/nonexistent-d251/proj" = None
+      && P251.find_marker "/" = None);
+   let wt251 = root251 ^ "-wt" in
+   ignore (Sys.command ("rm -rf " ^ wt251));
+   Unix.mkdir wt251 0o755;
+   let gitdir_case251 text =
+     write251 (wt251 ^ "/.git") text;
+     P251.git_dir_of wt251
+   in
+   check "D251 git_dir_of gitfile relative absolute spaces"
+     (gitdir_case251 "gitdir: ../elsewhere/.git\n"
+      = Some (wt251, wt251 ^ "/../elsewhere/.git")
+      && gitdir_case251 "gitdir:   /abs/path  \n"
+         = Some (wt251, "/abs/path")
+      && gitdir_case251 "gitdir: a\n" = Some (wt251, wt251 ^ "/a")
+      && (match P251.git_dir_of (root251 ^ "/sub/deep") with
+          | Some (root, git) ->
+              root = root251 && git = root251 ^ "/.git"
+          | None -> false));
+   check "D251 git_dir_of malformed gitfile falls back"
+     (gitdir_case251 "gitdir:/abs/path\n"
+      = Some (wt251, wt251 ^ "/.git")
+      && gitdir_case251 "gitdir: \n" = Some (wt251, wt251 ^ "/.git")
+      && gitdir_case251 "garbage\n" = Some (wt251, wt251 ^ "/.git"));
+   ignore (Sys.command ("rm -rf " ^ root251 ^ " " ^ wt251));
+   check "D251 route whitespace empty ids recoverable exact"
+     (MW251.route ~provider_id:"p251" ~model_id:"m251" ~base_url:" "
+      = "p251/m251/ "
+      && MW251.route ~provider_id:"" ~model_id:"" ~base_url:"" = "//"
+      && not (MW251.recoverable "MEDIA-LIMIT")
+      && not (MW251.recoverable " media-limit")
+      && not (MW251.recoverable "payload-too-large ")
+      && MW251.is_removed_note "[This  x"
+      && not (MW251.is_removed_note "[This\tx")
+      && not (MW251.is_removed_note "[this x"));
+   let att251 fields = Message.Object fields in
+   let dup251 =
+     Message.user
+       ~files:
+         [ att251
+             [ ("mime", Message.String "image/png");
+               ("mime", Message.String "image/jpeg");
+               ("data", Message.String "AAAA");
+               ("data", Message.String "BBBBBBBB");
+               ("name", Message.Int 7) ] ]
+       "x251"
+   in
+   check "D251 attachment duplicate keys first wins name typed"
+     (MW251.of_history [ dup251 ]
+      = [ { ML251.role = "user";
+            content =
+              [ ML251.Text "x251";
+                ML251.Media
+                  { mime = "image/png"; name = None;
+                    source = ML251.Base64 "AAAA" } ] } ]);
+   let kinds251 =
+     Message.user
+       ~files:
+         [ att251
+             [ ("mime", Message.String "image/png");
+               ("data", Message.String "") ];
+           att251
+             [ ("mime", Message.String "image/png");
+               ("data", Message.Int 3) ];
+           att251 [ ("mime", Message.String "") ] ]
+       ""
+   in
+   check "D251 attachment empty data nonstring data empty mime"
+     (MW251.of_history [ kinds251 ]
+      = [ { ML251.role = "user";
+            content =
+              [ ML251.Media
+                  { mime = "image/png"; name = None;
+                    source = ML251.Base64 "" };
+                ML251.Media
+                  { mime = "image/png"; name = None;
+                    source = ML251.Remote };
+                ML251.Media
+                  { mime = ""; name = None; source = ML251.Remote } ]
+          } ]
+      && MW251.measure_history [ kinds251 ]
+         = ({ ML251.image = 2; pdf = 0; video = 0; audio = 0 }, 0));
+   check "D251 of_history empty texts kept as text parts"
+     (MW251.of_history
+        [ Message.synthetic ""; Message.system "";
+          Message.skill ~skill:"s251" ~name:"n251" "";
+          Message.shell ~shellID:"sh251" ~command:"" ~status:"exited"
+            ~output:
+              { Message.output = ""; cursor = 0; size = 0;
+                truncated = false }
+            ();
+          Message.location_switched
+            { Message.directory = ""; workspaceID = None } ]
+      = [ { ML251.role = "user"; content = [ ML251.Text "" ] };
+          { ML251.role = "system"; content = [ ML251.Text "" ] };
+          { ML251.role = "user"; content = [ ML251.Text "" ] };
+          { ML251.role = "user"; content = [ ML251.Text "\n" ] };
+          { ML251.role = "user";
+            content =
+              [ ML251.Text
+                  "The working directory has been changed to ." ] } ]);
+   check "D251 of_history user files none vs empty same"
+     (MW251.of_history [ Message.user ~files:[] "hi251" ]
+      = MW251.of_history [ Message.user "hi251" ]
+      && MW251.of_history []
+         = []
+      && MW251.measure_history []
+         = ({ ML251.image = 0; pdf = 0; video = 0; audio = 0 }, 0));
+   let model251 : Message.model_ref =
+     { id = "m251"; providerID = "p251"; variant = None }
+   in
+   let tool251 state : Message.assistant_content =
+     Message.Tool
+       { id = "call251"; name = "read"; executed = None; native = None;
+         state; time_created = 0L; time_ran = None;
+         time_completed = None }
+   in
+   check "D251 of_history empty tool content kept reasoning dropped"
+     (MW251.of_history
+        [ Message.assistant ~agent:"a251" ~model:model251
+            [ Message.Reasoning
+                { text = "secret251"; native = None;
+                  time_created = None; time_completed = None };
+              tool251
+                (Message.Completed
+                   { input = []; content = []; metadata = None });
+              tool251
+                (Message.Error
+                   { input = [];
+                     error = Message.error_of_message "boom251";
+                     content = Some []; metadata = None });
+              tool251 (Message.Streaming { input = "{" }) ] ]
+      = [ { ML251.role = "assistant";
+            content = [ ML251.Tool_result []; ML251.Tool_result [] ] } ]);
+   check "D251 of_history mixed order roles preserved"
+     (List.map
+        (fun (m : ML251.message) -> m.role)
+        (MW251.of_history
+           [ Message.system "s"; Message.user "u";
+             Message.assistant_text ~agent:"a251" ~model:model251 "a";
+             Message.synthetic "y"; Message.idle "done" ])
+      = [ "system"; "user"; "assistant"; "user"; "user" ]);
+   let raises251 f =
+     try
+       ignore (f ());
+       false
+     with Invalid_argument _ -> true
+   in
+   check "D251 append_notes length mismatch raises both ways"
+     (raises251 (fun () ->
+          MW251.append_notes [ Message.user "a" ] [ []; [] ])
+      && raises251 (fun () ->
+             MW251.append_notes
+               [ Message.user "a"; Message.user "b" ]
+               [ [] ])
+      && MW251.append_notes [] [] = []);
+   check "D251 append_notes other kinds drop notes silently"
+     (match
+        MW251.append_notes
+          [ Message.system "sys251";
+            Message.shell ~shellID:"sh251" ~command:"ls251"
+              ~status:"exited" ();
+            Message.skill ~skill:"s251" ~name:"n251" "skill251";
+            Message.idle "done" ]
+          [ [ "n1" ]; [ "n2" ]; [ "n3" ]; [ "n4" ] ]
+      with
+      | [ Message.System s; Message.Shell sh; Message.Skill sk;
+          Message.Idle _ ] ->
+          s.text = "sys251" && sh.command = "ls251"
+          && sk.text = "skill251"
+      | _ -> false);
+   check "D251 append_notes assistant empty and synthetic join"
+     (match
+        MW251.append_notes
+          [ Message.assistant ~agent:"a251" ~model:model251 [];
+            Message.synthetic "pre251"; Message.user "u251" ]
+          [ [ "note-a"; "note-b" ]; [ "note-c" ]; [ "note-d" ] ]
+      with
+      | [ Message.Assistant a; Message.Synthetic s; Message.User u ] ->
+          a.content
+          = [ Message.Text
+                { text = "note-a\n\nnote-b"; native = None } ]
+          && s.text = "pre251\n\nnote-c"
+          && u.text = "u251\n\nnote-d" && u.files = None
+      | _ -> false);
+   check "D251 removed_notes ordering across parts and messages"
+     (MW251.removed_notes
+        [ { ML251.role = "assistant";
+            content =
+              [ ML251.Tool_result
+                  [ ML251.Tool_text "[This one";
+                    ML251.Tool_text "plain";
+                    ML251.Tool_text "[This two" ];
+                ML251.Text "[This three" ] };
+          { ML251.role = "user";
+            content = [ ML251.Text "[This four" ] } ]
+      = [ [ "[This one"; "[This two"; "[This three" ];
+          [ "[This four" ] ]);
+   let bound_empty251, sent_empty251 =
+     MW251.bound_history ~session_id:"ses_d251" ~route:"r251" []
+   in
+   check "D251 bound_history empty and clear unknown session"
+     (bound_empty251 = []
+      && sent_empty251
+         = ({ ML251.image = 0; pdf = 0; video = 0; audio = 0 }, 0)
+      && (MW251.clear_session "ses_d251-unknown";
+          true)
+      && not
+           (MW251.record_failure ~session_id:"ses_d251" ~route:"r251"
+              ~problem:"Media-Limit" ~message:"x"
+              ~sent:(ML251.zero_counts, 10))
+      && not
+           (MW251.record_failure ~session_id:"ses_d251" ~route:"r251"
+              ~problem:"payload-too-large" ~message:"x"
+              ~sent:(ML251.zero_counts, -1)));
+  );
   print_endline "test_serve_slice_a ok"
