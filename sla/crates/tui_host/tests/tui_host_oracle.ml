@@ -197607,6 +197607,5689 @@ e_plain bytes
 end
 let dialogfuzzy111_script = Dialogfuzzy111.script
 
+module Dialogaccent112 = struct
+  let script spec =
+    let cw : Cw67.cw = {
+      Cw67.term = "xterm-kitty"; prog = "";
+      colorterm = "truecolor"; tmux = 0; sty = 0;
+      remote = 0; win = 0; line = 0; sync = 0; tc = 0;
+      sync_rep = -1; answered = 0; m1016 = -1;
+      m2027 = -1; m2031 = -1; m1004 = -1; m2004 = -1;
+      tc_rep = 0; kitty = -1; kgfx = 0; scheme = -1;
+      focused = 1; version = ""; query_sent = 0;
+      replies = 0; changes = 0; timeouts = 0;
+      qlen = 0; qhash = 0 } in
+    ignore (Cw67.recompute cw);
+    let st : Pw66.st = {
+      cols = 48; rows_n = 6; sync = cw.Cw67.sync;
+      tc = cw.Cw67.tc;
+      theme = 1; line = 0; prev_rows = []; prev_w = 0;
+      prev_h = 0; prev_cx = -1; prev_cy = -1;
+      prev_style = -1; force_full = true;
+      focus_pending = false; paints = 0; noops = 0;
+      line_noops = 0; invalidations = 0; last_len = 0;
+      last_hash = 0; last_kind = "none"; cursor_x = -1;
+      cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
+      hist = []; ac_visible = false; ac_query = "";
+      ac_selected = 0; phase = 0; footer = 0;
+      asking = false; loop_phase = 2;
+      mw_seen = 0; mw_x = -1; mw_y = -1; mw_press = 0;
+      mw_scroll = 0;
+      sel_active = 0; sel_x1 = -1; sel_y1 = -1;
+      sel_x2 = -1; sel_y2 = -1; toast_active = 0;
+      toast_col = 0; toast_lines = [];
+      td_over = [] } in
+    let tw : Tw68.tw = {
+      name = "opencode"; mode = 1; source = 0;
+      env_applied = 0; custom = 0; scheme = -1;
+      dir = ""; loads = 0; changes = 0;
+      pw_name = "opencode" } in
+    let mw : Mw69.mw = {
+      line = 0; seen = 0; x = -1; y = -1; button = 3;
+      mods = 0; press = 0; ax = -1; ay = -1;
+      dragging = 0; clicks = 0; plain = 0; hovers = 0;
+      converted = 0; stale_clears = 0; scroll_off = 0;
+      scroll_rem = 0; scroll_h = 0; scroll_h_rem = 0;
+      speed_milli = 3000; events = 0;
+      drive_consumed = 0; pasting = false;
+      accel = 0; burst_has = 0; burst_count = 0;
+      burst_last_ms = 0; now_ms = 0;
+      last_step_milli = 0; last_delta = 0 } in
+    let sel : Sel70.sel = {
+      line = 0; manual = 0; tmux = 0; sty = 0;
+      active = 0; selecting = 0; ax = -1; ay = -1;
+      bx = -1; by = -1; copies = 0; copy_bytes = 0;
+      manual_skips = 0; empty_skips = 0; clears = 0;
+      drops = 0; last_text_len = 0; last_text_hash = 0;
+      last_osc_len = 0; last_osc_hash = 0;
+      pasting = false } in
+    let cli_has = ref 0 and cli_text = ref "" in
+    let tui_has = ref 0 and tui_text = ref "" in
+    let envc_text = ref "" in
+    let tw_speed = ref 3000 and tw_accel = ref 0 in
+    let pending = ref "" in
+    let l_pasting = ref false in
+    let l_hist_index = ref 0 in
+    let l_hist_draft = ref None in
+    let toast = Toast72.new_toast () in
+    let right_copies = ref 0 and key_copies = ref 0 in
+    let key_clears = ref 0 and manual_empty = ref 0 in
+    let sel_keys = ref 0 in
+    let manual_right = ref false in
+    let st_agents = ref ["build"; "plan"] in
+    let st_agent_cur = ref "" in
+    let ct_tabs = ref ["tab-a"; "tab-b"] in
+    let ct_tab_cur = ref "" in
+    let ct_unread = ref ["tab-b"] in
+    let ct_closed = ref ["tab-c@1"] in
+    let ct_hist = ref ["tab-a"; "tab-c"; "tab-b"] in
+    let ct_hist_idx = ref 0 in
+    let ld_pending = ref 0 in
+    let ld_deadline = ref 0 in
+    let ld_now = ref 0 in
+    let ct_variants = ref ["default"; "low"; "high"] in
+    let ct_variant_cur = ref "" in
+    let ct_models = ref ["model-a"; "model-b"; "model-c"] in
+    let ct_model_cur = ref "" in
+    let ct_scroll_total = ref 100 in
+    let ct_scroll_view = ref 20 in
+    let ct_scroll_offset = ref 80 in
+    let ct_scroll_sticky = ref 1 in
+    let ct_msgs = ref
+      "msg-u1:user:hello,msg-a1:assistant:hi,msg-u2:user:again,msg-a2:assistant:done" in
+    let ct_msg_target = ref "" in
+    let ct_cmds = ref
+      "cmd-new,cmd-open,cmd-quit" in
+    let ct_pal_sel = ref 0 in
+    let ct_pal_open = ref 0 in
+    let ct_recents = ref
+      "recent-a,recent-b,recent-c" in
+    let ct_om_sel = ref 0 in
+    let ct_om_open = ref 0 in
+    let ct_bgjobs = ref
+      "job-a,job-b" in
+    let ct_bg_running = ref 1 in
+    let ct_bg_done = ref 0 in
+    let ct_clip = ref "clip-text" in
+    let ct_pal_filter = ref "" in
+    let ct_om_filter = ref "" in
+
+    (* widewire (TUI78): display-width paint,
+       cell selection/highlight/multiclick, toast
+       by display width; per-codepoint cp_width
+       sum, grapheme clusters not collapsed *)
+    let w_cp_w cp = max 1 (Pw66.cp_width cp) in
+    let w_char_size s i =
+      let lead = Char.code s.[i] in
+      let size =
+        if lead >= 240 then 4
+        else if lead >= 224 then 3
+        else if lead >= 192 then 2 else 1 in
+      min size (String.length s - i) in
+    let w_text_w s =
+      let n = ref 0 and i = ref 0 in
+      while !i < String.length s do
+        n := !n + Pw66.cp_width
+               (Pw66.utf8_decode s !i);
+        i := !i + w_char_size s !i
+      done; !n in
+    let w_trunc s width =
+      if width <= 0 then ""
+      else begin
+        let n = ref 0 and i = ref 0 in
+        let stop = ref false in
+        while not !stop
+            && !i < String.length s && !n < width do
+          let w = Pw66.cp_width
+                    (Pw66.utf8_decode s !i) in
+          if !n + w > width then stop := true
+          else begin
+            n := !n + w;
+            i := !i + w_char_size s !i
+          end
+        done; String.sub s 0 !i
+      end in
+    let w_pad text cols =
+      if w_text_w text <= cols then
+        text ^ String.make (cols - w_text_w text) ' '
+      else
+        let t = w_trunc text cols in
+        t ^ String.make
+              (max 0 (cols - w_text_w t)) ' ' in
+    let w_row text token flags =
+      let padded = w_pad text st.Pw66.cols in
+      if token < 0 then padded
+      else begin
+        let (r, g, b, a) = Pw66.token_rgba st token in
+        let params = ref [] in
+        if flags land 1 <> 0 then params := ["1"];
+        if a <> 0 then
+          params := !params
+            @ [Printf.sprintf "38;2;%d;%d;%d" r g b];
+        match !params with
+        | [] -> padded
+        | _ -> "\027[" ^ String.concat ";" !params
+               ^ "m" ^ padded ^ "\027[0m"
+      end in
+    let w_toast_wrap text width =
+      if width <= 0 then [text]
+      else
+        let paras = String.split_on_char '\n' text in
+        List.concat_map (fun para ->
+          let words = List.filter (fun w -> w <> "")
+              (String.split_on_char ' ' para) in
+          match words with
+          | [] -> [""]
+          | _ ->
+              let (lines, cur) = List.fold_left
+                (fun (lines, cur) word ->
+                  let word =
+                    if w_text_w word > width
+                    then w_trunc word width else word in
+                  if cur = "" then (lines, word)
+                  else if w_text_w cur + 1
+                          + w_text_w word <= width
+                  then (lines, cur ^ " " ^ word)
+                  else (lines @ [cur], word))
+                ([], "") words in
+              lines @ [cur]) paras in
+    let w_toast_style fg_token bold text =
+      if text = "" then ""
+      else begin
+        let (br, bgc, bb, ba) =
+          Pw66.token_rgba st 3 in
+        let params = ref [] in
+        if bold <> 0 then params := ["1"];
+        (match fg_token with
+         | Some tok ->
+             let (r, g, b, a) =
+               Pw66.token_rgba st tok in
+             if a <> 0 then
+               params := !params
+                 @ [Printf.sprintf
+                      "38;2;%d;%d;%d" r g b]
+         | None -> ());
+        if ba <> 0 then
+          params := !params
+            @ [Printf.sprintf
+                 "48;2;%d;%d;%d" br bgc bb];
+        match !params with
+        | [] -> text
+        | _ -> "\027[" ^ String.concat ";" !params
+               ^ "m" ^ text ^ "\027[0m"
+      end in
+    let w_toast_row inner text fg_token bold =
+      let variant = match toast.variant with
+        | 1 -> 12 | 2 -> 11 | 3 -> 10 | _ -> 13 in
+      let border = w_toast_style (Some variant) 0
+          "\xe2\x94\x83" in
+      let visible = w_trunc text inner in
+      let fill = max 0 (inner - w_text_w visible) in
+      border
+      ^ w_toast_style None 0 "  "
+      ^ w_toast_style (Some fg_token) bold visible
+      ^ w_toast_style None 0 (String.make fill ' ')
+      ^ w_toast_style None 0 "  "
+      ^ border in
+    let w_toast_lines () =
+      let cols = st.Pw66.cols in
+      if toast.has = 0 || toast.line <> 0 then []
+      else
+        let maxw = min 60 (cols - 6) in
+        if maxw < 8 then []
+        else begin
+          let inner = maxw - 6 in
+          let aff =
+            if toast.has_action <> 0
+            then "\xe2\x80\xba " ^ toast.action
+            else "x" in
+          let aff_w = w_text_w aff in
+          let blank = w_toast_row inner "" 0 0 in
+          let body =
+            if toast.has_title <> 0 then begin
+              let gap = max 1
+                  (inner - w_text_w toast.title
+                   - aff_w - 2) in
+              let title_line =
+                w_trunc toast.title
+                  (inner - aff_w - 2)
+                ^ String.make gap ' ' ^ "  " ^ aff in
+              w_toast_row inner title_line 0 1
+              :: List.map
+                   (fun l -> w_toast_row inner l 0 0)
+                   (w_toast_wrap toast.msg inner)
+            end else begin
+              let text_w = max 1 (inner - aff_w - 2) in
+              match w_toast_wrap toast.msg text_w with
+              | [] -> []
+              | first :: rest ->
+                  let gap = max 2
+                      (inner - w_text_w first - aff_w) in
+                  w_toast_row inner
+                    (first ^ String.make gap ' ' ^ aff)
+                    0 0
+                  :: List.map
+                       (fun l ->
+                         w_toast_row inner l 0 0)
+                       rest
+            end in
+          let pending =
+            if toast.queue <> [] then
+              [w_toast_row inner
+                 (Printf.sprintf "+%d more"
+                    (List.length toast.queue)) 1 0]
+            else [] in
+          blank :: body @ pending @ [blank]
+        end in
+    let w_toast_apply_pw (t : Toast72.toast) st =
+      let ls = w_toast_lines () in
+      match ls with
+      | [] ->
+          st.Pw66.toast_active <- 0;
+          st.Pw66.toast_col <- 0;
+          st.Pw66.toast_lines <- [];
+          t.box_col <- 0; t.box_w <- 0; t.box_h <- 0
+      | _ ->
+          let maxw = min 60 (st.Pw66.cols - 6) in
+          let col = max 0 (st.Pw66.cols - 2 - maxw) in
+          st.Pw66.toast_active <- 1;
+          st.Pw66.toast_col <- col;
+          st.Pw66.toast_lines <- ls;
+          t.box_col <- col; t.box_w <- maxw;
+          t.box_h <- List.length ls in
+    let w_toast_hit (t : Toast72.toast) st x y =
+      if t.has = 0 || t.line <> 0 then false
+      else
+        let ls = w_toast_lines () in
+        match ls with
+        | [] -> false
+        | _ ->
+            let maxw = min 60 (st.Pw66.cols - 6) in
+            let col =
+              max 0 (st.Pw66.cols - 2 - maxw) in
+            x >= col && x < col + maxw && y >= 1
+            && y < 1 + List.length ls in
+    let g_frame_rows () =
+      let rows = Array.make st.Pw66.rows_n
+          (w_pad "" st.Pw66.cols) in
+      let header =
+        "opencode"
+        ^ (if st.Pw66.mode = 1 then " shell" else "") in
+      rows.(0) <- w_row header 8 1;
+      if st.Pw66.rows_n > 1 then begin
+        let status =
+          Printf.sprintf "phase=%d drive=%d hist=%d"
+            st.Pw66.loop_phase st.Pw66.phase
+            (List.length st.Pw66.hist)
+          ^ (if st.Pw66.footer <> 0
+             then " permission?" else "")
+          ^ (if st.Pw66.mw_seen <> 0 then
+               Printf.sprintf " mouse=%d,%d%s scroll=%d"
+                 st.Pw66.mw_x st.Pw66.mw_y
+                 (if st.Pw66.mw_press <> 0
+                  then " press" else "")
+                 st.Pw66.mw_scroll
+             else "") in
+        rows.(1) <- w_row status
+          (if st.Pw66.footer <> 0 then 11 else 6) 0
+      end;
+      if st.Pw66.rows_n > 4 && st.Pw66.ac_visible then
+        rows.(2) <- w_row
+          (Printf.sprintf "ac:%s:%d" st.Pw66.ac_query
+             st.Pw66.ac_selected) 6 0;
+      if st.Pw66.rows_n > 2 then begin
+        let (footer, ftoken) =
+          if st.Pw66.footer <> 0
+          then ("permission", 11)
+          else if st.Pw66.phase = 1
+                  || st.Pw66.phase = 2 then
+            ("working", 6)
+          else ("ready", 6) in
+        rows.(st.Pw66.rows_n - 2) <-
+          w_row footer ftoken 0
+      end;
+      let prompt =
+        if st.Pw66.mode = 1 then "! " else "> " in
+      rows.(st.Pw66.rows_n - 1) <-
+        w_row (prompt ^ st.Pw66.edit) 8 0;
+      if st.Pw66.sel_active <> 0 then
+        for sy = st.Pw66.sel_y1 to st.Pw66.sel_y2 do
+          if sy >= 0 && sy < st.Pw66.rows_n then begin
+            let lo = if sy = st.Pw66.sel_y1
+                     then st.Pw66.sel_x1 else 0 in
+            let hi = if sy = st.Pw66.sel_y2
+                     then st.Pw66.sel_x2 + 1
+                     else st.Pw66.cols in
+            let line = rows.(sy) in
+            let out = Buffer.create
+                (String.length line + 16) in
+            let cell = ref 0 and on = ref false in
+            let n = String.length line in
+            let i = ref 0 in
+            while !i < n do
+              if line.[!i] = '\027' && !i + 1 < n
+                  && line.[!i + 1] = '[' then begin
+                let stop = ref (!i + 2) in
+                while !stop < n
+                    && not (line.[!stop] >= '@'
+                            && line.[!stop] <= '~') do
+                  incr stop
+                done;
+                if !stop < n then incr stop;
+                Buffer.add_substring out line !i
+                  (!stop - !i);
+                if !on then
+                  Buffer.add_string out "\027[7m";
+                i := !stop
+              end else begin
+                let size = w_char_size line !i in
+                let w = w_cp_w
+                    (Pw66.utf8_decode line !i) in
+                let sel = !cell + w > lo
+                          && !cell < hi in
+                if sel && not !on then begin
+                  Buffer.add_string out "\027[7m";
+                  on := true
+                end;
+                if not sel && !on then begin
+                  Buffer.add_string out "\027[27m";
+                  on := false
+                end;
+                Buffer.add_substring out line !i size;
+                cell := !cell + w;
+                i := !i + size
+              end
+            done;
+            if !on then
+              Buffer.add_string out "\027[27m";
+            rows.(sy) <- Buffer.contents out
+          end
+        done;
+      if st.Pw66.toast_active <> 0 then
+        List.iteri (fun ti tline ->
+          let ty = 1 + ti in
+          if ty >= 0 && ty < st.Pw66.rows_n then begin
+            let plain = Sel70.plain_row rows.(ty) in
+            let pre = w_trunc plain st.Pw66.toast_col in
+            let prefix = pre
+              ^ String.make
+                  (max 0 (st.Pw66.toast_col
+                          - w_text_w pre)) ' ' in
+            rows.(ty) <- prefix ^ tline ^ "  "
+          end) st.Pw66.toast_lines;
+      Array.to_list rows in
+    let g_paint () =
+      if st.Pw66.line <> 0 then begin
+        st.Pw66.line_noops <- st.Pw66.line_noops + 1;
+        st.Pw66.last_len <- 0;
+        st.Pw66.last_hash <- 0;
+        st.Pw66.last_kind <- "line";
+        st.Pw66.cursor_x <- -1;
+        st.Pw66.cursor_y <- -1
+      end else begin
+        if st.Pw66.focus_pending then begin
+          st.Pw66.focus_pending <- false;
+          Pw66.invalidate st
+        end;
+        let rows = g_frame_rows () in
+        let upto = max 0 (min
+            (String.length st.Pw66.edit)
+            st.Pw66.edit_cursor) in
+        let cx = max 0 (min (st.Pw66.cols - 1)
+          (2 + w_text_w
+             (String.sub st.Pw66.edit 0 upto))) in
+        let cy = st.Pw66.rows_n - 1 in
+        let was_full = st.Pw66.force_full
+          || st.Pw66.prev_w <> st.Pw66.cols
+          || st.Pw66.prev_h <> st.Pw66.rows_n
+          || List.length st.Pw66.prev_rows
+             <> st.Pw66.rows_n in
+        let out = Pw66.diff_output st rows cx cy in
+        st.Pw66.cursor_x <- cx;
+        st.Pw66.cursor_y <- cy;
+        st.Pw66.last_len <- String.length out;
+        st.Pw66.last_hash <- Pw66.checksum out;
+        if out = "" then begin
+          st.Pw66.noops <- st.Pw66.noops + 1;
+          st.Pw66.last_kind <- "noop"
+        end else begin
+          st.Pw66.paints <- st.Pw66.paints + 1;
+          if was_full then
+            st.Pw66.last_kind <- "full"
+          else st.Pw66.last_kind <- "diff"
+        end
+      end in
+    let w_line_cells line lo hi =
+      let out = Buffer.create 64 in
+      let cell = ref 0 and i = ref 0 in
+      while !i < String.length line do
+        let size = w_char_size line !i in
+        let w = w_cp_w (Pw66.utf8_decode line !i) in
+        if !cell + w > lo && !cell < hi then
+          Buffer.add_substring out line !i size;
+        cell := !cell + w;
+        i := !i + size
+      done;
+      Buffer.contents out in
+    let w_selection_text ax ay bx by =
+      let (x1, y1, x2, y2) =
+        if ay > by || (ay = by && ax > bx)
+        then (bx, by, ax, ay) else (ax, ay, bx, by) in
+      let rows = Array.of_list (g_frame_rows ()) in
+      let parts = ref [] in
+      for y = y1 to y2 do
+        if y >= 0 && y < Array.length rows then begin
+          let line = Sel70.plain_row rows.(y) in
+          let lo = max 0 (if y = y1 then x1 else 0) in
+          let hi = if y = y2 then x2 + 1 else 1000000 in
+          parts := Sel70.rtrim (w_line_cells line lo hi)
+            :: !parts
+        end
+      done;
+      String.concat "\n" (List.rev !parts) in
+
+    (* graphewire (TUI79): grapheme-cluster
+       paint/cursor/selection/highlight/
+       multiclick/toast; host th_grapheme_next/
+       width subset + keycap/skin-tone/VS16
+       wrapper, not full UAX29 (disclosed) *)
+    let g_cp_at s i = Pw66.utf8_decode s i in
+    let g_next_cp s i =
+      min (String.length s) (i + w_char_size s i) in
+    let g_raw_next s i le =
+      let cp = g_cp_at s i in
+      let j = ref (min le (g_next_cp s i)) in
+      if cp >= 127462 && cp <= 127487 && !j < le
+      then begin
+        let cp2 = g_cp_at s !j in
+        if cp2 >= 127462 && cp2 <= 127487 then
+          j := min le (g_next_cp s !j)
+      end;
+      let go = ref true in
+      while !go && !j < le do
+        let c = g_cp_at s !j in
+        if c = 8205 then begin
+          j := g_next_cp s !j;
+          if !j < le then j := g_next_cp s !j;
+          if !j > le then j := le
+        end else if Pw66.cp_width c = 0 && c >= 768
+        then begin
+          j := min le (g_next_cp s !j)
+        end else go := false
+      done; !j in
+    let g_next s i le =
+      let j = ref (g_raw_next s i le) in
+      let go = ref true in
+      while !go && !j < le do
+        let c = g_cp_at s !j in
+        if c = 8419
+            || (c >= 127995 && c <= 127999) then
+          j := g_next_cp s !j
+        else if c = 8205 then begin
+          j := g_next_cp s !j;
+          if !j < le then j := g_next_cp s !j
+        end else if Pw66.cp_width c = 0 && c >= 768
+        then j := g_next_cp s !j
+        else go := false;
+        if !j > le then j := le
+      done; !j in
+    let g_picto cp =
+      cp = 169 || cp = 174 || cp = 8252
+      || cp = 8265 || cp = 8482 || cp = 8505
+      || (cp >= 8596 && cp <= 8601)
+      || cp = 8617 || cp = 8618
+      || (cp >= 8986 && cp <= 8987)
+      || cp = 9000 || cp = 9096 || cp = 9167
+      || (cp >= 9193 && cp <= 9203)
+      || (cp >= 9208 && cp <= 9210)
+      || cp = 9410 || cp = 9642 || cp = 9643
+      || cp = 9654 || cp = 9664
+      || (cp >= 9723 && cp <= 9726)
+      || (cp >= 9728 && cp <= 10175)
+      || cp = 10548 || cp = 10549
+      || (cp >= 11013 && cp <= 11015)
+      || cp = 11035 || cp = 11036
+      || cp = 11088 || cp = 11093
+      || cp = 12336 || cp = 12349
+      || cp = 12951 || cp = 12953
+      || (cp >= 126976 && cp <= 129791) in
+    let g_raw_width s i stop =
+      let acc = ref 0 and j = ref i in
+      let out = ref (-1) in
+      while !out < 0 && !j < stop do
+        let cp = g_cp_at s !j in
+        if cp = 8205 || cp = 8419
+            || (cp >= 127462 && cp <= 127487)
+        then out := 2
+        else begin
+          acc := !acc + Pw66.cp_width cp;
+          j := g_next_cp s !j
+        end
+      done;
+      if !out >= 0 then !out else !acc in
+    let g_width s i stop =
+      let special = ref false and vs16 = ref false
+      and picto = ref false and skin = ref 0 in
+      let j = ref i in
+      while !j < stop do
+        let cp = g_cp_at s !j in
+        if cp = 8205 || cp = 8419
+            || (cp >= 127462 && cp <= 127487)
+        then special := true;
+        if cp = 65039 then vs16 := true;
+        if cp >= 127995 && cp <= 127999 then
+          incr skin;
+        if g_picto cp then picto := true;
+        j := g_next_cp s !j
+      done;
+      if !special then 2
+      else if !vs16 && !picto then 2
+      else g_raw_width s i stop - 2 * !skin in
+    let g_escape_end s i =
+      let n = String.length s in
+      if i + 1 >= n || s.[i] <> '\027' then i
+      else if s.[i + 1] = '[' then begin
+        let j = ref (i + 2) in
+        while !j < n
+            && not (Char.code s.[!j] >= 64
+                    && Char.code s.[!j] <= 126) do
+          incr j
+        done;
+        if !j < n then !j + 1 else n
+      end else if s.[i + 1] = ']' then begin
+        let j = ref (i + 2) in
+        let stop = ref n in
+        while !j < n && !stop = n do
+          if s.[!j] = '\007' then stop := !j + 1
+          else if s.[!j] = '\027' && !j + 1 < n
+                  && s.[!j + 1] = '\\'
+          then stop := !j + 2
+          else incr j
+        done; !stop
+      end else i in
+    let g_text_w s =
+      let n = String.length s in
+      let acc = ref 0 and i = ref 0 in
+      while !i < n do
+        let e = g_escape_end s !i in
+        if e > !i then i := e
+        else begin
+          let stop = g_next s !i n in
+          acc := !acc + g_width s !i stop;
+          i := stop
+        end
+      done; !acc in
+    let g_trunc s width =
+      if width <= 0 then ""
+      else if g_text_w s <= width then s
+      else begin
+        let n = String.length s in
+        let out = Buffer.create n in
+        let used = ref 0 and i = ref 0 in
+        let saw = ref false and stop = ref false in
+        while not !stop && !i < n do
+          let e = g_escape_end s !i in
+          if e > !i then begin
+            Buffer.add_substring out s !i (e - !i);
+            saw := true; i := e
+          end else begin
+            let gstop = g_next s !i n in
+            let w = g_width s !i gstop in
+            if !used + w > width then stop := true
+            else begin
+              Buffer.add_substring out s !i
+                (gstop - !i);
+              used := !used + w; i := gstop
+            end
+          end
+        done;
+        if !saw then Buffer.add_string out "\027[0m";
+        Buffer.contents out
+      end in
+    let g_toast_trunc s width =
+      if width <= 0 then ""
+      else begin
+        let n = ref 0 and i = ref 0 in
+        let stop = ref false in
+        while not !stop
+            && !i < String.length s && !n < width do
+          let gstop = g_next s !i
+              (String.length s) in
+          let w = g_width s !i gstop in
+          if !n + w > width then stop := true
+          else begin n := !n + w; i := gstop end
+        done; String.sub s 0 !i
+      end in
+    let g_pad text cols =
+      if g_text_w text <= cols then
+        text ^ String.make (cols - g_text_w text) ' '
+      else
+        let t = g_trunc text cols in
+        t ^ String.make
+              (max 0 (cols - g_text_w t)) ' ' in
+    let g_row text token flags =
+      let padded = g_pad text st.Pw66.cols in
+      if token < 0 then padded
+      else begin
+        let (r, g, b, a) = Pw66.token_rgba st token in
+        let params = ref [] in
+        if flags land 1 <> 0 then params := ["1"];
+        if a <> 0 then
+          params := !params
+            @ [Printf.sprintf "38;2;%d;%d;%d" r g b];
+        match !params with
+        | [] -> padded
+        | _ -> "\027[" ^ String.concat ";" !params
+               ^ "m" ^ padded ^ "\027[0m"
+      end in
+    let g_toast_wrap text width =
+      if width <= 0 then [text]
+      else
+        let paras = String.split_on_char '\n' text in
+        List.concat_map (fun para ->
+          let words = List.filter (fun w -> w <> "")
+              (String.split_on_char ' ' para) in
+          match words with
+          | [] -> [""]
+          | _ ->
+              let (lines, cur) = List.fold_left
+                (fun (lines, cur) word ->
+                  let word =
+                    if g_text_w word > width
+                    then g_toast_trunc word width
+                    else word in
+                  if cur = "" then (lines, word)
+                  else if g_text_w cur + 1
+                          + g_text_w word <= width
+                  then (lines, cur ^ " " ^ word)
+                  else (lines @ [cur], word))
+                ([], "") words in
+              lines @ [cur]) paras in
+    let g_toast_row inner text fg_token bold =
+      let variant = match toast.variant with
+        | 1 -> 12 | 2 -> 11 | 3 -> 10 | _ -> 13 in
+      let border = w_toast_style (Some variant) 0
+          "\xe2\x94\x83" in
+      let visible = g_toast_trunc text inner in
+      let fill = max 0 (inner - g_text_w visible) in
+      border
+      ^ w_toast_style None 0 "  "
+      ^ w_toast_style (Some fg_token) bold visible
+      ^ w_toast_style None 0 (String.make fill ' ')
+      ^ w_toast_style None 0 "  "
+      ^ border in
+    let g_toast_lines () =
+      let cols = st.Pw66.cols in
+      if toast.has = 0 || toast.line <> 0 then []
+      else
+        let maxw = min 60 (cols - 6) in
+        if maxw < 8 then []
+        else begin
+          let inner = maxw - 6 in
+          let aff =
+            if toast.has_action <> 0
+            then "\xe2\x80\xba " ^ toast.action
+            else "x" in
+          let aff_w = g_text_w aff in
+          let blank = g_toast_row inner "" 0 0 in
+          let body =
+            if toast.has_title <> 0 then begin
+              let gap = max 1
+                  (inner - g_text_w toast.title
+                   - aff_w - 2) in
+              let title_line =
+                g_toast_trunc toast.title
+                  (inner - aff_w - 2)
+                ^ String.make gap ' ' ^ "  " ^ aff in
+              g_toast_row inner title_line 0 1
+              :: List.map
+                   (fun l -> g_toast_row inner l 0 0)
+                   (g_toast_wrap toast.msg inner)
+            end else begin
+              let text_w = max 1 (inner - aff_w - 2) in
+              match g_toast_wrap toast.msg text_w with
+              | [] -> []
+              | first :: rest ->
+                  let gap = max 2
+                      (inner - g_text_w first - aff_w) in
+                  g_toast_row inner
+                    (first ^ String.make gap ' ' ^ aff)
+                    0 0
+                  :: List.map
+                       (fun l ->
+                         g_toast_row inner l 0 0)
+                       rest
+            end in
+          let pending =
+            if toast.queue <> [] then
+              [g_toast_row inner
+                 (Printf.sprintf "+%d more"
+                    (List.length toast.queue)) 1 0]
+            else [] in
+          blank :: body @ pending @ [blank]
+        end in
+    let g_toast_apply_pw (t : Toast72.toast) st =
+      let ls = g_toast_lines () in
+      match ls with
+      | [] ->
+          st.Pw66.toast_active <- 0;
+          st.Pw66.toast_col <- 0;
+          st.Pw66.toast_lines <- [];
+          t.box_col <- 0; t.box_w <- 0; t.box_h <- 0
+      | _ ->
+          let maxw = min 60 (st.Pw66.cols - 6) in
+          let col = max 0 (st.Pw66.cols - 2 - maxw) in
+          st.Pw66.toast_active <- 1;
+          st.Pw66.toast_col <- col;
+          st.Pw66.toast_lines <- ls;
+          t.box_col <- col; t.box_w <- maxw;
+          t.box_h <- List.length ls in
+    let g_toast_hit (t : Toast72.toast) st x y =
+      if t.has = 0 || t.line <> 0 then false
+      else
+        let ls = g_toast_lines () in
+        match ls with
+        | [] -> false
+        | _ ->
+            let maxw = min 60 (st.Pw66.cols - 6) in
+            let col =
+              max 0 (st.Pw66.cols - 2 - maxw) in
+            x >= col && x < col + maxw && y >= 1
+            && y < 1 + List.length ls in
+    let g_frame_rows () =
+      let rows = Array.make st.Pw66.rows_n
+          (g_pad "" st.Pw66.cols) in
+      let header =
+        "opencode"
+        ^ (if st.Pw66.mode = 1 then " shell" else "") in
+      rows.(0) <- g_row header 8 1;
+      if st.Pw66.rows_n > 1 then begin
+        let status =
+          Printf.sprintf "phase=%d drive=%d hist=%d"
+            st.Pw66.loop_phase st.Pw66.phase
+            (List.length st.Pw66.hist)
+          ^ (if st.Pw66.footer <> 0
+             then " permission?" else "")
+          ^ (if st.Pw66.mw_seen <> 0 then
+               Printf.sprintf " mouse=%d,%d%s scroll=%d"
+                 st.Pw66.mw_x st.Pw66.mw_y
+                 (if st.Pw66.mw_press <> 0
+                  then " press" else "")
+                 st.Pw66.mw_scroll
+             else "") in
+        rows.(1) <- g_row status
+          (if st.Pw66.footer <> 0 then 11 else 6) 0
+      end;
+      if st.Pw66.rows_n > 4 && st.Pw66.ac_visible then
+        rows.(2) <- g_row
+          (Printf.sprintf "ac:%s:%d" st.Pw66.ac_query
+             st.Pw66.ac_selected) 6 0;
+      if st.Pw66.rows_n > 2 then begin
+        let (footer, ftoken) =
+          if st.Pw66.footer <> 0
+          then ("permission", 11)
+          else if st.Pw66.phase = 1
+                  || st.Pw66.phase = 2 then
+            ("working", 6)
+          else ("ready", 6) in
+        rows.(st.Pw66.rows_n - 2) <-
+          g_row footer ftoken 0
+      end;
+      let prompt =
+        if st.Pw66.mode = 1 then "! " else "> " in
+      rows.(st.Pw66.rows_n - 1) <-
+        g_row (prompt ^ st.Pw66.edit) 8 0;
+      if st.Pw66.sel_active <> 0 then
+        for sy = st.Pw66.sel_y1 to st.Pw66.sel_y2 do
+          if sy >= 0 && sy < st.Pw66.rows_n then begin
+            let lo = if sy = st.Pw66.sel_y1
+                     then st.Pw66.sel_x1 else 0 in
+            let hi = if sy = st.Pw66.sel_y2
+                     then st.Pw66.sel_x2 + 1
+                     else st.Pw66.cols in
+            let line = rows.(sy) in
+            let out = Buffer.create
+                (String.length line + 16) in
+            let cell = ref 0 and on = ref false in
+            let n = String.length line in
+            let i = ref 0 in
+            while !i < n do
+              if line.[!i] = '\027' && !i + 1 < n
+                  && line.[!i + 1] = '[' then begin
+                let stop = ref (!i + 2) in
+                while !stop < n
+                    && not (line.[!stop] >= '@'
+                            && line.[!stop] <= '~') do
+                  incr stop
+                done;
+                if !stop < n then incr stop;
+                Buffer.add_substring out line !i
+                  (!stop - !i);
+                if !on then
+                  Buffer.add_string out "\027[7m";
+                i := !stop
+              end else begin
+                let gstop = g_next line !i n in
+                let w = max 1 (g_width line !i gstop) in
+                let sel = !cell + w > lo
+                          && !cell < hi in
+                if sel && not !on then begin
+                  Buffer.add_string out "\027[7m";
+                  on := true
+                end;
+                if not sel && !on then begin
+                  Buffer.add_string out "\027[27m";
+                  on := false
+                end;
+                Buffer.add_substring out line !i
+                  (gstop - !i);
+                cell := !cell + w;
+                i := gstop
+              end
+            done;
+            if !on then
+              Buffer.add_string out "\027[27m";
+            rows.(sy) <- Buffer.contents out
+          end
+        done;
+      if st.Pw66.toast_active <> 0 then
+        List.iteri (fun ti tline ->
+          let ty = 1 + ti in
+          if ty >= 0 && ty < st.Pw66.rows_n then begin
+            let plain = Sel70.plain_row rows.(ty) in
+            let pre = g_toast_trunc plain
+                st.Pw66.toast_col in
+            let prefix = pre
+              ^ String.make
+                  (max 0 (st.Pw66.toast_col
+                          - g_text_w pre)) ' ' in
+            rows.(ty) <- prefix ^ tline ^ "  "
+          end) st.Pw66.toast_lines;
+      Array.to_list rows in
+    let g_paint () =
+      if st.Pw66.line <> 0 then begin
+        st.Pw66.line_noops <- st.Pw66.line_noops + 1;
+        st.Pw66.last_len <- 0;
+        st.Pw66.last_hash <- 0;
+        st.Pw66.last_kind <- "line";
+        st.Pw66.cursor_x <- -1;
+        st.Pw66.cursor_y <- -1
+      end else begin
+        if st.Pw66.focus_pending then begin
+          st.Pw66.focus_pending <- false;
+          Pw66.invalidate st
+        end;
+        let rows = g_frame_rows () in
+        let upto = max 0 (min
+            (String.length st.Pw66.edit)
+            st.Pw66.edit_cursor) in
+        let cx = max 0 (min (st.Pw66.cols - 1)
+          (2 + g_text_w
+             (String.sub st.Pw66.edit 0 upto))) in
+        let cy = st.Pw66.rows_n - 1 in
+        let was_full = st.Pw66.force_full
+          || st.Pw66.prev_w <> st.Pw66.cols
+          || st.Pw66.prev_h <> st.Pw66.rows_n
+          || List.length st.Pw66.prev_rows
+             <> st.Pw66.rows_n in
+        let out = Pw66.diff_output st rows cx cy in
+        st.Pw66.cursor_x <- cx;
+        st.Pw66.cursor_y <- cy;
+        st.Pw66.last_len <- String.length out;
+        st.Pw66.last_hash <- Pw66.checksum out;
+        if out = "" then begin
+          st.Pw66.noops <- st.Pw66.noops + 1;
+          st.Pw66.last_kind <- "noop"
+        end else begin
+          st.Pw66.paints <- st.Pw66.paints + 1;
+          if was_full then
+            st.Pw66.last_kind <- "full"
+          else st.Pw66.last_kind <- "diff"
+        end
+      end in
+    let g_line_cells line lo hi =
+      let out = Buffer.create 64 in
+      let cell = ref 0 and i = ref 0 in
+      let n = String.length line in
+      while !i < n do
+        let gstop = g_next line !i n in
+        let w = max 1 (g_width line !i gstop) in
+        if !cell + w > lo && !cell < hi then
+          Buffer.add_substring out line !i
+            (gstop - !i);
+        cell := !cell + w;
+        i := gstop
+      done;
+      Buffer.contents out in
+    let g_selection_text ax ay bx by =
+      let (x1, y1, x2, y2) =
+        if ay > by || (ay = by && ax > bx)
+        then (bx, by, ax, ay) else (ax, ay, bx, by) in
+      let rows = Array.of_list (g_frame_rows ()) in
+      let parts = ref [] in
+      for y = y1 to y2 do
+        if y >= 0 && y < Array.length rows then begin
+          let line = Sel70.plain_row rows.(y) in
+          let lo = max 0 (if y = y1 then x1 else 0) in
+          let hi = if y = y2 then x2 + 1 else 1000000 in
+          parts := Sel70.rtrim (g_line_cells line lo hi)
+            :: !parts
+        end
+      done;
+      String.concat "\n" (List.rev !parts) in
+
+    let td_config = ref "/cfg" in
+    let td_cwd = ref "/work/proj" in
+    let td_dirs = ref [] and td_names = ref [] in
+    let td_docs = ref [] in
+    let td_files = ref 0 and td_errors = ref 0 in
+    let td_filtered = ref 0 in
+    let td_overridden = ref 0 and td_ok = ref 1 in
+    let td_discovers = ref 0 and td_applies = ref 0 in
+    let td_changes = ref 0 and td_state = ref 0 in
+    let td_applied = ref 0 and td_eff = ref 1 in
+    let td_resolved = ref 0 and td_missing = ref 0 in
+    let td_invalid = ref 0 in
+    let td_applied_name = ref "opencode" in
+    let td_inj = ref [] in
+    let td_dirname path =
+      let len = String.length path in
+      let stop = ref len in
+      while !stop > 1 && path.[!stop - 1] = '/' do
+        decr stop
+      done;
+      let last = ref (-1) in
+      for i = 0 to !stop - 1 do
+        if path.[i] = '/' then last := i
+      done;
+      if !last < 0 then "."
+      else if !last = 0 then "/"
+      else begin
+        let out = String.sub path 0 !last in
+        let ostop = ref (String.length out) in
+        while !ostop > 1 && out.[!ostop - 1] = '/' do
+          decr ostop
+        done;
+        String.sub out 0 !ostop
+      end in
+    let td_config_dirs config cwd =
+      let rec chain dir acc =
+        let parent = td_dirname dir in
+        if parent = dir then dir :: acc
+        else chain parent (dir :: acc) in
+      let dirs = config
+        :: List.map (fun d -> Tw68.join d ".opencode")
+             (chain cwd []) in
+      List.fold_left (fun acc d ->
+        if List.mem d acc then acc else acc @ [d])
+        [] dirs in
+    let td_ends s suffix =
+      String.length s >= String.length suffix
+      && String.sub s
+           (String.length s - String.length suffix)
+           (String.length suffix) = suffix in
+    let td_is_source text =
+      match JsonSu.parse text with
+      | Ok (JsonSu.Object _ as root) ->
+          JsonSu.find "theme" root <> None
+          || JsonSu.find "base" root <> None
+      | _ -> false in
+    let td_basename path =
+      let last = ref (-1) in
+      String.iteri (fun i c ->
+        if c = '/' then last := i) path;
+      if !last < 0 then path
+      else String.sub path (!last + 1)
+             (String.length path - !last - 1) in
+    let td_discover () =
+      td_dirs := td_config_dirs !td_config !td_cwd;
+      td_names := []; td_docs := [];
+      td_files := 0; td_errors := 0;
+      td_filtered := 0; td_overridden := 0;
+      List.iter (fun dir ->
+        let entries = List.filter
+            (fun (d, name, kind, _) ->
+              d = dir && kind <> 1
+              && td_ends name ".json") !td_inj in
+        let entries = List.sort
+            (fun (_, a, _, _) (_, b, _, _) ->
+              String.compare
+                (Tw68.join (Tw68.join dir "themes") a)
+                (Tw68.join (Tw68.join dir "themes") b))
+            entries in
+        List.iter (fun (_, name, kind, text) ->
+          incr td_files;
+          if kind = 2 then incr td_errors
+          else match JsonSu.parse text with
+          | Error _ -> incr td_errors
+          | Ok _ ->
+              let base = td_basename name in
+              let tname = String.sub base 0
+                  (String.length base - 5) in
+              if List.mem tname !td_names then begin
+                incr td_overridden;
+                let pairs = List.combine
+                    !td_names !td_docs in
+                let pairs = List.filter
+                    (fun (n, _) -> n <> tname) pairs in
+                td_names := List.map fst pairs;
+                td_docs := List.map snd pairs
+              end;
+              td_names := !td_names @ [tname];
+              td_docs := !td_docs @ [text]) entries)
+        !td_dirs;
+      incr td_discovers;
+      if !td_errors > 0 then begin
+        td_ok := 0; td_names := []; td_docs := []
+      end else begin
+        td_ok := 1;
+        let pairs = List.combine !td_names !td_docs in
+        let kept = List.filter (fun (_, text) ->
+          if td_is_source text then true
+          else begin incr td_filtered; false end)
+            pairs in
+        td_names := List.map fst kept;
+        td_docs := List.map snd kept
+      end in
+    let td_pack r g b a =
+      (r lsl 24) + (g lsl 16) + (b lsl 8) + a in
+    let td_hex_ok s =
+      let n = String.length s - 1 in
+      (n = 3 || n = 4 || n = 6 || n = 8)
+      && s.[0] = '#'
+      && (let ok = ref true in
+          for i = 1 to String.length s - 1 do
+            let c = s.[i] in
+            if not ((c >= '0' && c <= '9')
+                    || (c >= 'a' && c <= 'f')
+                    || (c >= 'A' && c <= 'F'))
+            then ok := false
+          done; !ok) in
+    let td_of_hex s =
+      let digit c =
+        if c >= '0' && c <= '9' then Char.code c - 48
+        else if c >= 'a' && c <= 'f'
+        then Char.code c - 87
+        else Char.code c - 55 in
+      let n = String.length s - 1 in
+      if n = 3 || n = 4 then
+        td_pack (digit s.[1] * 17) (digit s.[2] * 17)
+          (digit s.[3] * 17)
+          (if n = 4 then digit s.[4] * 17 else 255)
+      else
+        td_pack
+          (digit s.[1] * 16 + digit s.[2])
+          (digit s.[3] * 16 + digit s.[4])
+          (digit s.[5] * 16 + digit s.[6])
+          (if n = 8
+           then digit s.[7] * 16 + digit s.[8]
+           else 255) in
+    let td_ansi code =
+      if code < 16 then
+        td_of_hex (List.nth
+          ["#000000"; "#800000"; "#008000"; "#808000";
+           "#000080"; "#800080"; "#008080"; "#c0c0c0";
+           "#808080"; "#ff0000"; "#00ff00"; "#ffff00";
+           "#0000ff"; "#ff00ff"; "#00ffff"; "#ffffff"]
+          (max 0 code))
+      else if code < 232 then begin
+        let index = code - 16 in
+        let value p = if p = 0 then 0 else p * 40 + 55 in
+        td_pack (value (index / 36))
+          (value (index / 6 mod 6))
+          (value (index mod 6)) 255
+      end else if code < 256 then begin
+        let gray = (code - 232) * 10 + 8 in
+        td_pack gray gray gray 255
+      end else td_pack 0 0 0 255 in
+    let rec td_resolve_value defs theme node mode chain =
+      match node with
+      | JsonSu.String ("transparent" | "none") ->
+          td_pack 0 0 0 0
+      | JsonSu.String s
+          when String.length s > 0 && s.[0] = '#' ->
+          if td_hex_ok s then td_of_hex s else -1
+      | JsonSu.String name ->
+          if List.length chain >= 128
+              || List.mem name chain then -1
+          else begin
+            let next = match defs with
+              | Some d -> JsonSu.find name d
+              | None -> None in
+            let next = match next with
+              | Some _ as found -> found
+              | None -> JsonSu.find name theme in
+            match next with
+            | None -> -1
+            | Some next -> td_resolve_value defs theme
+                             next mode (name :: chain)
+          end
+      | JsonSu.Number raw ->
+          td_ansi (Scr71.num_milli raw / 1000)
+      | JsonSu.Object _ as obj ->
+          (match JsonSu.find
+                   (if mode = 1 then "dark" else "light")
+                   obj with
+           | None -> -1
+           | Some variant -> td_resolve_value defs
+                               theme variant mode chain)
+      | _ -> -1 in
+    let td_resolve_key defs theme key mode =
+      match JsonSu.find key theme with
+      | None -> -2
+      | Some node -> td_resolve_value defs theme node
+                       mode [] in
+    let td_luminance packed =
+      299 * (packed lsr 24 land 255)
+      + 587 * (packed lsr 16 land 255)
+      + 114 * (packed lsr 8 land 255) in
+    let td_apply () =
+      incr td_applies;
+      let over = ref [] in
+      td_state := 3; td_applied := 0;
+      td_eff := tw.Tw68.mode;
+      td_resolved := 0; td_missing := 0;
+      td_invalid := 0;
+      td_applied_name := tw.Tw68.name;
+      if !td_ok = 0 then begin
+        td_state := 2; td_applied_name := "opencode"
+      end else begin
+        let pairs = List.combine !td_names !td_docs in
+        match List.assoc_opt tw.Tw68.name pairs with
+        | None -> ()
+        | Some text ->
+            (match JsonSu.parse text with
+             | Ok (JsonSu.Object _ as root) ->
+                 (match JsonSu.find "theme" root with
+                  | None -> td_state := 4
+                  | Some (JsonSu.Object _ as theme) ->
+                      let defs = match
+                          JsonSu.find "defs" root with
+                        | Some (JsonSu.Object _ as d) ->
+                            Some d
+                        | _ -> None in
+                      let bg_l = td_resolve_key defs
+                          theme "background" 0 in
+                      let bg_d = td_resolve_key defs
+                          theme "background" 1 in
+                      let tx_l = td_resolve_key defs
+                          theme "text" 0 in
+                      let tx_d = td_resolve_key defs
+                          theme "text" 1 in
+                      if bg_l >= 0 && bg_l = bg_d
+                          && bg_l land 255 > 0
+                          && tx_l >= 0 && tx_d >= 0 then begin
+                        let det_l =
+                          if td_luminance tx_l
+                              > td_luminance bg_l
+                          then 1 else 0 in
+                        let det_d =
+                          if td_luminance tx_d
+                              > td_luminance bg_d
+                          then 1 else 0 in
+                        if det_l = det_d then
+                          td_eff := det_l
+                      end;
+                      List.iter (fun (key, id) ->
+                        let packed = td_resolve_key
+                            defs theme key !td_eff in
+                        if packed = -2 then incr td_missing
+                        else if packed < 0
+                        then incr td_invalid
+                        else begin
+                          over := (id, packed) :: !over;
+                          incr td_resolved
+                        end)
+                        [("text", 0); ("textMuted", 1);
+                         ("backgroundPanel", 3);
+                         ("border", 6); ("primary", 8);
+                         ("error", 10); ("warning", 11);
+                         ("success", 12); ("info", 13)];
+                      if !td_resolved > 0 then begin
+                        td_state := 1; td_applied := 1
+                      end else td_state := 5
+                  | Some _ ->
+                      td_state := 5; td_invalid := 9)
+             | _ -> td_state := 5; td_invalid := 9)
+      end;
+      let over = List.rev !over in
+      let cur_active =
+        if st.Pw66.td_over = [] then 0 else 1 in
+      let changed =
+        cur_active <> !td_applied
+        || st.Pw66.theme <> !td_eff
+        || tw.Tw68.pw_name <> !td_applied_name
+        || (!td_applied <> 0
+            && List.sort compare st.Pw66.td_over
+               <> List.sort compare over) in
+      if changed then begin
+        st.Pw66.td_over <-
+          (if !td_applied <> 0 then over else []);
+        st.Pw66.theme <- !td_eff;
+        tw.Tw68.pw_name <- !td_applied_name;
+        Pw66.invalidate st;
+        incr td_changes; 1
+      end else 0 in
+
+    let bw_state = ref 0 and bw_index = ref (-1) in
+    let bw_table = [
+      ("aura", [252645375; 3991727871; 3991727871; 1835888127; 353639423; 757935615; 2725773311; 4284966911; 4291462655; 1644153599; 2725773311], [252645375; 3991727871; 3991727871; 1835888127; 353639423; 757935615; 2725773311; 4284966911; 4291462655; 1644153599; 2725773311]);
+      ("ayu", [185472255; 3216881407; 3216881407; 1448830719; 252910335; 1819508991; 1505951743; 3646380031; 3870716927; 2144953087; 968550143], [185472255; 3216881407; 3216881407; 1448830719; 252910335; 1819508991; 1505951743; 3646380031; 3870716927; 2144953087; 968550143]);
+      ("catppuccin", [4025611775; 1280272895; 1280272895; 2088735743; 3874091007; 3436239615; 510064127; 3524213247; 3750632959; 1084238847; 395483647], [505294591; 3453416703; 3453416703; 2476323583; 404235775; 825378047; 2310339327; 4086016255; 4192382975; 2799935999; 2497893887]);
+      ("catppuccin-frappe", [808732415; 3335583231; 3335583231; 2493298943; 690765055; 1095064063; 2376393471; 3884090623; 3855126783; 2798750207; 2177416959], [808732415; 3335583231; 3335583231; 2493298943; 690765055; 1095064063; 2376393471; 3884090623; 3855126783; 2798750207; 2177416959]);
+      ("catppuccin-macchiato", [606550783; 3402888703; 3402888703; 2476390399; 505426175; 909791231; 2326656255; 3985086207; 4006911999; 2799343103; 2346044159], [606550783; 3402888703; 3402888703; 2476390399; 505426175; 909791231; 2326656255; 3985086207; 4006911999; 2799343103; 2346044159]);
+      ("cobalt2", [4294967295; 422922751; 422922751; 1550548479; 4126669567; 3554337791; 6737151; 3911083007; 4288151807; 1286557951; 4283900671], [422922751; 4294967295; 4294967295; 2914503167; 304560383; 524706559; 8978431; 4278225151; 4291166463; 2667544831; 4288479487]);
+      ("cursor", [4244438271; 336860415; 336860415; 336860333; 4092851199; 336860179; 1872471807; 3475855103; 3681569791; 529163775; 1014803455], [404232447; 3840206079; 3840206079; 3840205918; 336860415; 3840205843; 2294337791; 3813044735; 4055132159; 1067607807; 2174861823]);
+      ("dracula", [4177064703; 673855231; 673855231; 1651680511; 3907576575; 3368600319; 3180591615; 4283782655; 4059729151; 1358593023; 4290276607], [673855231; 4177064703; 4177064703; 1651680511; 555887871; 1145527039; 3180591615; 4283782655; 4059729151; 1358593023; 4290276607]);
+      ("everforest", [4260815871; 1550480127; 1550480127; 2796593407; 4025210111; 2476708351; 2376139263; 4166341375; 4118619903; 2376139263; 900168959], [758463487; 3553012479; 3553012479; 2055502079; 859587583; 2240973311; 2814411007; 3867050239; 3868751359; 2814411007; 2210435839]);
+      ("flexoki", [4294766847; 269422591; 269422591; 1869507071; 4075873791; 3082136831; 543074047; 2939169279; 3159496191; 1719667711; 612596735], [269422591; 3469591551; 3469591551; 1869507071; 471538431; 1465275391; 3664784639; 3511501311; 3664784639; 2275031551; 984195071]);
+      ("github", [4294967295; 606679039; 606679039; 1465936639; 4143512319; 3503808255; 157932287; 3475123967; 2590441727; 444545023; 3159097599], [219224063; 3385973247; 3385973247; 2341773055; 17041919; 808861183; 1487339519; 4166076927; 3820175871; 1069109503; 3533251327]);
+      ("gruvbox", [4226926591; 1010317055; 1010317055; 2087675135; 3957043967; 3182334975; 124156159; 2634024703; 2939814911; 2037649151; 3044414719], [673720575; 3957043967; 3957043967; 2458088703; 1010317055; 1717327103; 2208667903; 4215878911; 4269808127; 3099272959; 4206702591]);
+      ("kanagawa", [4075413247; 1413692159; 1413692159; 2660469247; 3940866047; 3570122751; 760178687; 3894682879; 3618002943; 2562419967; 1989438207], [522135807; 3705125631; 3705125631; 1920035327; 707409919; 1414819327; 2124208383; 3894682879; 3618002943; 2562419967; 1989438207]);
+      ("material", [4210752255; 640825599; 640825599; 2426711807; 4126537215; 3772834047; 1635956991; 3845731839; 4289921279; 2444777983; 4098957055], [640825599; 4009754623; 4009754623; 1416526591; 505883903; 927420415; 2192244735; 4033968383; 4291521535; 3286797823; 4291521535]);
+      ("matrix", [4008962815; 540025599; 540025599; 1954838271; 3840664063; 1954838271; 482495487; 4283124735; 3875493887; 482495487; 817102847], [168692479; 1660916991; 1660916991; 2359529983; 236129791; 506076159; 788491007; 4283124735; 3875493887; 1660916991; 817102847]);
+      ("mercury", [4294967295; 909526271; 909526271; 1886420479; 4227661311; 1886622490; 1382476799; 2954321919; 2755789055; 57558015; 8361471], [387391999; 3722307071; 3722307071; 2644355327; 269490943; 3031943199; 2376398335; 4237473023; 4238045183; 2009438719; 2008993791]);
+      ("monokai", [4210752255; 656941823; 656941823; 1970364159; 4042322175; 3503345919; 1725558783; 4180046591; 4254539775; 2799841023; 4254539775], [656941823; 4177064703; 4177064703; 1970364159; 505355519; 1044198143; 1725558783; 4180046591; 3873142015; 2799841023; 4254539775]);
+      ("nightowl", [18229247; 3604933631; 3604933631; 1602131967; 186989311; 1602131967; 2192244735; 4015214847; 3972304383; 3320084735; 2192244735], [18229247; 3604933631; 3604933631; 1602131967; 186989311; 1602131967; 2192244735; 4015214847; 3972304383; 3320084735; 2192244735]);
+      ("nord", [3975148799; 775176447; 775176447; 994202367; 3857314047; 1280731903; 1585556735; 3210832639; 3498537215; 2747174143; 1585556735], [775176447; 3975148799; 3975148799; 2341840895; 994202367; 1129078527; 2294337791; 3210832639; 3498537215; 2747174143; 2294337791]);
+      ("one-dark", [4210752255; 943342335; 943342335; 2694948863; 4042322431; 3520189183; 1081668351; 3830860287; 3246653951; 1352749055; 2556953087], [673985791; 2880618495; 2880618495; 1550020863; 556084223; 960449279; 1638920191; 3765204479; 3854597119; 2562947583; 3516557055]);
+      ("osaka-jade", [4143308287; 287054079; 287054079; 1399348223; 3907505407; 2829552895; 531271935; 3342413311; 3047170303; 1031426815; 531271935], [287054079; 3250886655; 3250886655; 1399348223; 438640895; 1028277503; 768980991; 4283647487; 3855038207; 1419668223; 768980991]);
+      ("orng", [4294967295; 437918463; 437918463; 2324335359; 4294439423; 3965398015; 3965398015; 3510124031; 3965398015; 6476287; 830969343], [168430335; 4008636159; 4008636159; 2155905279; 336860415; 3965398015; 3965398015; 3765204479; 3965398015; 1805772543; 1454818047]);
+      ("lucent-orng", [0; 437918463; 437918463; 2324335359; 0; 3965398015; 3965398015; 3510124031; 3965398015; 6476287; 830969343], [0; 4008636159; 4008636159; 2155905279; 0; 3965398015; 3965398015; 3765204479; 3965398015; 1805772543; 1454818047]);
+      ("palenight", [4210752255; 690831103; 690831103; 2274799871; 4126537215; 3772834047; 1232530431; 3845731839; 4289921279; 2444777983; 4098957055], [690831103; 2796342783; 2796342783; 1735300607; 505492223; 842418943; 2192244735; 4033968383; 4291521535; 3286797823; 4153175295]);
+      ("rosepine", [4210355711; 1465022975; 1465022975; 2559813119; 4294636543; 3755661823; 829722623; 3026418431; 3936171263; 678003711; 1452580863], [420947199; 3772708095; 3772708095; 1852475135; 522006271; 1077760767; 2630867199; 3949957887; 4139874303; 829722623; 2630867199]);
+      ("solarized", [4260815871; 1702593535; 1702593535; 2476843519; 4008236543; 4008236543; 646697727; 3694276607; 3045654783; 2241396991; 3410695935], [2832127; 2207553279; 2207553279; 1483634175; 120996607; 120996607; 646697727; 3694276607; 3045654783; 2241396991; 3410695935]);
+      ("synthwave84", [4210752255; 639841791; 639841791; 1549568767; 4126537215; 3772834047; 12375295; 4098045695; 4288151807; 1286557951; 4283900671], [639841791; 4294967295; 4294967295; 2223750655; 505031167; 1230280191; 922351359; 4265890047; 4275985919; 1928444159; 4287314431]);
+      ("tokyonight", [3789744127; 929087487; 929087487; 2307957759; 3587628031; 1937411327; 780003839; 4113196543; 2975596799; 1484077567; 780003839], [437987071; 3369334271; 3369334271; 2190194943; 505426175; 1937416959; 2192244735; 4285890559; 4288048383; 3286797823; 2192244735]);
+      ("vesper", [4294967295; 269488383; 269488383; 2694881535; 4042322175; 3503345919; 4291271167; 4286611711; 4291271167; 2583684351; 4291271167], [269488383; 4294967295; 4294967295; 2694881535; 269488383; 673720575; 4291271167; 4286611711; 4291271167; 2583684351; 4291271167]);
+      ("vercel", [4294967295; 387389439; 387389439; 1717987071; 4210752255; 3941264127; 7402495; 3694478847; 4287955199; 948845823; 7402495], [255; 3991793151; 3991793151; 2273806335; 437918463; 522133503; 7402495; 3846721023; 4289864959; 1185372415; 1386807295]);
+      ("zenburn", [4294963199; 1061109759; 1061109759; 1869574143; 4126533119; 3503341823; 1602195455; 2405392383; 2408538111; 1603231743; 2407489535], [1061109759; 3705457919; 3705457919; 2678038527; 1330597887; 1600086015; 2362495999; 3432223743; 4041191423; 2141159423; 3752824831]);
+      ("carbonfox", [4294967295; 370546431; 370546431; 1869574143; 4109694207; 3705462015; 4443903; 2669171711; 8223231; 427833599; 4443903], [370546431; 4076140799; 4076140799; 2105839615; 437918463; 808464639; 867303423; 3998455551; 4056030207; 633236223; 2024407039]);
+    ] in
+    let bw_commit over =
+      let cur_active =
+        if st.Pw66.td_over = [] then 0 else 1 in
+      let changed =
+        cur_active <> !td_applied
+        || st.Pw66.theme <> !td_eff
+        || tw.Tw68.pw_name <> !td_applied_name
+        || (!td_applied <> 0
+            && List.sort compare st.Pw66.td_over
+               <> List.sort compare over) in
+      if changed then begin
+        st.Pw66.td_over <-
+          (if !td_applied <> 0 then over else []);
+        st.Pw66.theme <- !td_eff;
+        tw.Tw68.pw_name <- !td_applied_name;
+        Pw66.invalidate st;
+        incr td_changes; 1
+      end else 0 in
+    let bw_apply () =
+      bw_index := -1;
+      if !td_ok = 0 then begin
+        bw_state := 6; td_apply ()
+      end else if List.mem tw.Tw68.name !td_names
+      then begin
+        bw_state := 2; td_apply ()
+      end else if tw.Tw68.name = "opencode" then begin
+        bw_state := 5; td_apply ()
+      end else begin
+        incr td_applies;
+        td_state := 3; td_applied := 0;
+        td_eff := tw.Tw68.mode;
+        td_resolved := 0; td_missing := 0;
+        td_invalid := 0;
+        td_applied_name := "opencode";
+        let found = ref None in
+        List.iteri (fun i (name, light, dark) ->
+          if name = tw.Tw68.name
+          then found := Some (i, light, dark))
+          bw_table;
+        match !found with
+        | None ->
+            bw_state :=
+              (if tw.Tw68.name = "opencode-classic"
+                  || tw.Tw68.name = "system"
+               then 4 else 3);
+            bw_commit []
+        | Some (idx, light, dark) ->
+            bw_state := 1; bw_index := idx;
+            let bg_l = List.nth light 0 in
+            let tx_l = List.nth light 1 in
+            let bg_d = List.nth dark 0 in
+            let tx_d = List.nth dark 1 in
+            if bg_l >= 0 && bg_l = bg_d
+                && bg_l land 255 > 0
+                && tx_l >= 0 && tx_d >= 0 then begin
+              let det_l =
+                if td_luminance tx_l
+                    > td_luminance bg_l
+                then 1 else 0 in
+              let det_d =
+                if td_luminance tx_d
+                    > td_luminance bg_d
+                then 1 else 0 in
+              if det_l = det_d then td_eff := det_l
+            end;
+            let vals =
+              if !td_eff = 1 then dark else light in
+            let over = ref [] in
+            List.iteri (fun k id ->
+              let packed = List.nth vals (k + 2) in
+              if packed = -2 then incr td_missing
+              else if packed < 0 then incr td_invalid
+              else begin
+                over := (id, packed) :: !over;
+                incr td_resolved
+              end)
+              [0; 1; 3; 6; 8; 10; 11; 12; 13];
+            if !td_resolved > 0 then begin
+              td_state := 1; td_applied := 1;
+              td_applied_name := tw.Tw68.name
+            end else td_state := 5;
+            bw_commit (List.rev !over)
+      end in
+
+    let v2_state = ref 0 in
+    let v2_classic_light = [437918463; 2324335359; 4210752255; 3099113727; 998103295; 3510124031; 3599509503; 1033525247; 830969343] in
+    let v2_classic_dark = [4008636159; 2155905279; 336860415; 1212696831; 4206003199; 3765204479; 4121379583; 2144899071; 1454818047] in
+    let v2_is_obj = function
+      | Some (JsonSu.Object _) -> true
+      | _ -> false in
+    let v2_find node key =
+      match node with
+      | Some (JsonSu.Object fields) ->
+          List.assoc_opt key fields
+      | _ -> None in
+    let rec v2_lookup root (b, o) path depth =
+      match path with
+      | [] -> (b, o)
+      | key :: rest ->
+          if depth > 128 then (None, None)
+          else if v2_is_obj b && v2_is_obj o then
+            let b2 = v2_find b key in
+            let o2 = v2_find o key in
+            if b2 = None && o2 = None
+            then (None, None)
+            else v2_lookup root (b2, o2) rest depth
+          else
+            let single =
+              match (b, o) with
+              | (Some _, Some _) -> o
+              | (Some _, None) -> b
+              | (None, Some _) -> o
+              | (None, None) -> None in
+            (match single with
+             | Some (JsonSu.String s)
+                 when String.length s > 1
+                      && s.[0] = '$' ->
+                 let target =
+                   String.split_on_char '.'
+                     (String.sub s 1
+                        (String.length s - 1)) in
+                 let resolved =
+                   v2_lookup root root target
+                     (depth + 1) in
+                 if resolved = (None, None)
+                 then (None, None)
+                 else v2_lookup root resolved path
+                        (depth + 1)
+             | Some (JsonSu.Object _) ->
+                 (match v2_find single key with
+                  | None -> (None, None)
+                  | Some child ->
+                      v2_lookup root
+                        (Some child, None) rest depth)
+             | _ -> (None, None)) in
+    let v2_leaf (b, o) =
+      match (b, o) with
+      | (None, None) -> None
+      | (Some _, Some _) ->
+          if v2_is_obj b && v2_is_obj o
+          then Some (JsonSu.Object []) else o
+      | (Some _, None) -> b
+      | (None, Some _) -> o in
+    let rec v2_resolve root node chain =
+      match node with
+      | Some (JsonSu.String "transparent") -> 0
+      | Some (JsonSu.String s)
+          when String.length s > 0 && s.[0] = '#' ->
+          if td_hex_ok s then td_of_hex s else -1
+      | Some (JsonSu.String s)
+          when String.length s > 1 && s.[0] = '$' ->
+          if List.mem s chain
+              || List.length chain >= 128 then -1
+          else
+            let target =
+              String.split_on_char '.'
+                (String.sub s 1
+                   (String.length s - 1)) in
+            let pair =
+              v2_lookup root root target 0 in
+            if pair = (None, None) then -1
+            else v2_resolve root (v2_leaf pair)
+                   (s :: chain)
+      | _ -> -1 in
+    let v2_color root path =
+      let pair = v2_lookup root root path 0 in
+      if pair = (None, None) then -2
+      else v2_resolve root (v2_leaf pair) [] in
+    let v2_commit_vals vals =
+      bw_commit (List.map2 (fun id v -> (id, v))
+        [0; 1; 3; 6; 8; 10; 11; 12; 13] vals) in
+    let v2_preset bwst =
+      incr td_applies; bw_state := bwst;
+      bw_index := -1;
+      td_state := 3; td_applied := 0;
+      td_eff := tw.Tw68.mode;
+      td_resolved := 0; td_missing := 0;
+      td_invalid := 0;
+      td_applied_name := tw.Tw68.name in
+    let v2_apply_doc root_json =
+      let base =
+        match JsonSu.find "base" root_json with
+        | Some v -> Some v
+        | None -> Some (JsonSu.Object []) in
+      let mode_doc =
+        match JsonSu.find
+                (if tw.Tw68.mode = 1
+                 then "dark" else "light")
+                root_json with
+        | Some v -> Some v
+        | None -> Some (JsonSu.Object []) in
+      let root = (base, mode_doc) in
+      let direct = List.map (v2_color root)
+        [["text"; "base"]; ["text"; "muted"];
+         ["background"; "raised"; "base"];
+         ["border"; "base"];
+         ["text"; "action"; "primary";
+          "$selected"];
+         ["text"; "feedback"; "error"; "base"];
+         ["text"; "feedback"; "warning"; "base"];
+         ["text"; "feedback"; "success"; "base"];
+         ["text"; "feedback"; "info"; "base"]] in
+      List.iter (fun p ->
+        if p = -2 then incr td_missing
+        else if p < 0 then incr td_invalid
+        else incr td_resolved) direct;
+      let text_base = List.nth direct 0 in
+      if text_base < 0 then begin
+        td_state := 6; td_applied := 0;
+        td_applied_name := "opencode";
+        v2_state := 3; bw_commit []
+      end else begin
+        let pick i fb =
+          let v = List.nth direct i in
+          if v >= 0 then v else fb in
+        let bg_base =
+          v2_color root ["background"; "base"] in
+        let prim_base = v2_color root
+          ["text"; "action"; "primary"; "base"] in
+        let vals =
+          [text_base; pick 1 text_base;
+           pick 2 (if bg_base >= 0
+                   then bg_base else 0);
+           pick 3 0;
+           pick 4 (if prim_base >= 0
+                   then prim_base else 0);
+           pick 5 0; pick 6 0; pick 7 0;
+           pick 8 0] in
+        td_state := 1; td_applied := 1;
+        v2_state := 2; v2_commit_vals vals
+      end in
+    let v2_apply () =
+      v2_state := 4;
+      if !td_ok = 0 then bw_apply ()
+      else if List.mem tw.Tw68.name !td_names
+      then begin
+        let pairs =
+          List.combine !td_names !td_docs in
+        match List.assoc_opt tw.Tw68.name pairs
+        with
+        | Some text ->
+            (match JsonSu.parse text with
+             | Ok (JsonSu.Object _ as root_json) ->
+                 if JsonSu.find "theme" root_json
+                     <> None
+                 then bw_apply ()
+                 else begin
+                   v2_preset 2;
+                   v2_apply_doc root_json
+                 end
+             | _ -> bw_apply ())
+        | None -> bw_apply ()
+      end else if tw.Tw68.name
+                    = "opencode-classic" then begin
+        v2_preset 4; v2_state := 1;
+        td_state := 1; td_applied := 1;
+        td_resolved := 9;
+        v2_commit_vals
+          (if tw.Tw68.mode = 1
+           then v2_classic_dark
+           else v2_classic_light)
+      end else bw_apply () in
+    let hist_has = ref 0 and hist_ms = ref 0 in
+    let hist_x = ref (-1) and hist_y = ref (-1) in
+    let hist_count = ref 0 and behavior = ref 0 in
+    let anchor_has = ref 0 in
+    let anchor_x1 = ref (-1) and anchor_y1 = ref (-1) in
+    let anchor_x2 = ref (-1) and anchor_y2 = ref (-1) in
+    let word_presses = ref 0 and line_presses = ref 0 in
+    let span_nones = ref 0 and multi_extends = ref 0 in
+    let multi_releases = ref 0 and hist_resets = ref 0 in
+    let row_classes y =
+      if y < 0 || y >= st.Pw66.rows_n then [||]
+      else begin
+        let rows = Array.of_list (g_frame_rows ()) in
+        let plain = Sel70.plain_row rows.(y) in
+        let classes = ref [] in
+        let i = ref 0 in
+        let n = String.length plain in
+        while !i < n do
+          let lead = Char.code plain.[!i] in
+          let gstop = g_next plain !i n in
+          let size = gstop - !i in
+          let cls =
+            if size > 1 then 1
+            else if lead = 32 || lead = 9 then 0
+            else if (lead >= 97 && lead <= 122)
+                || (lead >= 65 && lead <= 90)
+                || (lead >= 48 && lead <= 57)
+                || lead = 95 then 1
+            else 2 in
+          for _ = 1 to max 1
+              (g_width plain !i gstop) do
+            classes := cls :: !classes
+          done;
+          i := !i + size
+        done;
+        Array.of_list (List.rev !classes)
+      end in
+    let multi_span beh x y =
+      let classes = row_classes y in
+      let n = min (Array.length classes) st.Pw66.cols in
+      if beh = 2 then begin
+        let lo = ref (-1) and hi = ref (-1) in
+        for i = 0 to n - 1 do
+          if classes.(i) <> 0 then begin
+            if !lo < 0 then lo := i;
+            hi := i
+          end
+        done;
+        if !lo < 0 then None
+        else Some (!lo, y, !hi, y)
+      end else if x < 0 || x >= n then None
+      else begin
+        let cls = classes.(x) in
+        if cls = 0 then None
+        else begin
+          let lo = ref x in
+          while !lo > 0 && classes.(!lo - 1) = cls do
+            decr lo
+          done;
+          let hi = ref x in
+          while !hi + 1 < n && classes.(!hi + 1) = cls do
+            incr hi
+          done;
+          Some (!lo, y, !hi, y)
+        end
+      end in
+    let multi_extend x y =
+      let (tx1, ty1, tx2, ty2) =
+        match multi_span !behavior x y with
+        | Some span -> span
+        | None -> (x, y, x, y) in
+      let (x1, y1) =
+        if ty1 < !anchor_y1
+            || (ty1 = !anchor_y1 && tx1 < !anchor_x1)
+        then (tx1, ty1) else (!anchor_x1, !anchor_y1) in
+      let (x2, y2) =
+        if ty2 > !anchor_y2
+            || (ty2 = !anchor_y2 && tx2 > !anchor_x2)
+        then (tx2, ty2) else (!anchor_x2, !anchor_y2) in
+      (x1, y1, max 0 (min (st.Pw66.cols - 1) x2),
+       max 0 (min (st.Pw66.rows_n - 1) y2)) in
+    let copy_current () =
+      let text = Sel70.strip_nul
+          (g_selection_text sel.ax sel.ay
+             sel.bx sel.by) in
+      sel.last_text_len <- String.length text;
+      sel.last_text_hash <- Pw66.checksum text;
+      if text = "" then 0
+      else begin
+        let seq =
+          Sel70.osc52_sequences sel.tmux sel.sty text in
+        sel.copies <- sel.copies + 1;
+        sel.copy_bytes <-
+          sel.copy_bytes + String.length seq;
+        sel.last_osc_len <- String.length seq;
+        sel.last_osc_hash <- Pw66.checksum seq;
+        1
+      end in
+    let selkey_kind event =
+      if event = "plain:\003" then 1
+      else if event = "plain:\027" then 2
+      else if Toast72.starts event "key:" then begin
+        let f = String.split_on_char ':' event in
+        let kind = Mw69.field f 1 in
+        let code = Mw69.field f 2 in
+        let mods = Mw69.field f 3 in
+        if kind = 3 then 2
+        else if kind = 1 && (code = 99 || code = 67)
+            && mods land 4 <> 0 then 1
+        else 0
+      end else 0 in
+    let mouse_route event =
+      let pre_press = mw.Mw69.press in
+      let copies_before = sel.copies in
+      let pre_ax = mw.Mw69.ax and pre_ay = mw.Mw69.ay in
+      if mw.Mw69.line <> 0 then "mouse-line"
+      else begin
+        let (kind, button, x, y) =
+          if Toast72.starts event "hover:" then begin
+            let f = String.split_on_char ','
+                (Toast72.rest event 6) in
+            (6, 3, Mw69.field f 0, Mw69.field f 1)
+          end else begin
+            let f = String.split_on_char ':' event in
+            (Mw69.field f 1, Mw69.field f 2,
+             Mw69.field f 3, Mw69.field f 4)
+          end in
+        let mods =
+          if Toast72.starts event "hover:" then 0
+          else Mw69.field
+              (String.split_on_char ':' event) 5 in
+        let label0 =
+          Mw69.fact mw kind button x y mods in
+        Mw69.apply_pw mw st;
+        let label =
+          if Pw66.running st then begin
+            mw.Mw69.drive_consumed <-
+              mw.Mw69.drive_consumed + 1;
+            "mouse-drive-consume"
+          end else label0 in
+        let cx = Sel70.clamp x (st.Pw66.cols - 1) in
+        let cy = Sel70.clamp y (st.Pw66.rows_n - 1) in
+        let label = ref label in
+        if kind = 1 && button = 0 then begin
+          if sel.active <> 0 then
+            sel.clears <- sel.clears + 1;
+          sel.active <- 0; sel.selecting <- 0;
+          sel.ax <- cx; sel.ay <- cy;
+          sel.bx <- cx; sel.by <- cy;
+          let count =
+            if !hist_has <> 0
+                && mw.Mw69.now_ms - !hist_ms <= 500
+                && abs (x - !hist_x) <= 2
+                && abs (y - !hist_y) <= 1
+            then (if !hist_count >= 3 then 1
+                  else !hist_count + 1)
+            else 1 in
+          hist_has := 1; hist_ms := mw.Mw69.now_ms;
+          hist_x := x; hist_y := y; hist_count := count;
+          behavior := 0; anchor_has := 0;
+          if count = 2 then begin
+            behavior := 1; incr word_presses
+          end;
+          if count = 3 then begin
+            behavior := 2; incr line_presses
+          end;
+          if !behavior <> 0 then
+            match multi_span !behavior x y with
+            | Some (sx1, sy1, sx2, sy2) ->
+                anchor_has := 1;
+                anchor_x1 := sx1; anchor_y1 := sy1;
+                anchor_x2 := sx2; anchor_y2 := sy2;
+                sel.active <- 1; sel.selecting <- 1;
+                sel.ax <- sx1; sel.ay <- sy1;
+                sel.bx <- sx2; sel.by <- sy2
+            | None -> incr span_nones
+        end else if kind = 3 && pre_press <> 0 then begin
+          if abs (x - pre_ax) > 2
+              || abs (y - pre_ay) > 1 then begin
+            sel.selecting <- 1; sel.active <- 1;
+            sel.ax <- Sel70.clamp pre_ax (st.Pw66.cols - 1);
+            sel.ay <- Sel70.clamp pre_ay (st.Pw66.rows_n - 1);
+            sel.bx <- cx; sel.by <- cy
+          end;
+          if !anchor_has <> 0 && !behavior <> 0 then begin
+            let (ex1, ey1, ex2, ey2) = multi_extend x y in
+            incr multi_extends;
+            sel.active <- 1; sel.selecting <- 1;
+            sel.ax <- ex1; sel.ay <- ey1;
+            sel.bx <- ex2; sel.by <- ey2
+          end
+        end else if kind = 2 && pre_press <> 0
+            && sel.selecting <> 0 then begin
+          sel.selecting <- 0; sel.active <- 1;
+          if !anchor_has <> 0 && !behavior <> 0 then begin
+            let (ex1, ey1, ex2, ey2) = multi_extend x y in
+            incr multi_extends; incr multi_releases;
+            sel.ax <- ex1; sel.ay <- ey1;
+            sel.bx <- ex2; sel.by <- ey2
+          end else begin
+            sel.bx <- cx; sel.by <- cy
+          end;
+          let text = Sel70.strip_nul
+              (g_selection_text sel.ax sel.ay
+                 sel.bx sel.by) in
+          sel.last_text_len <- String.length text;
+          sel.last_text_hash <- Pw66.checksum text;
+          if sel.manual <> 0 then begin
+            sel.manual_skips <- sel.manual_skips + 1;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-manual"
+          end else if text = "" then begin
+            sel.empty_skips <- sel.empty_skips + 1;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-empty"
+          end else begin
+            let seq =
+              Sel70.osc52_sequences sel.tmux sel.sty text in
+            sel.copies <- sel.copies + 1;
+            sel.copy_bytes <-
+              sel.copy_bytes + String.length seq;
+            sel.last_osc_len <- String.length seq;
+            sel.last_osc_hash <- Pw66.checksum seq;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-copy"
+          end
+        end else if kind = 6
+            || ((kind = 3 || kind = 2)
+                && pre_press = 0) then begin
+          if sel.selecting <> 0 then begin
+            sel.selecting <- 0; sel.active <- 0;
+            sel.drops <- sel.drops + 1
+          end
+        end;
+        manual_right := false;
+        if kind = 1 && button = 2 && sel.manual <> 0
+            && sel.active <> 0 then begin
+          manual_right := true;
+          let copied = copy_current () in
+          if copied <> 0 then incr right_copies
+          else incr manual_empty;
+          if !label <> "mouse-drive-consume" then
+            label := (if copied <> 0
+                      then "sel-manual-copy"
+                      else "sel-manual-empty")
+        end;
+        Sel70.apply_pw sel st;
+        let label =
+          if toast.line <> 0 then begin
+            g_toast_apply_pw toast st; !label
+          end else if sel.copies > copies_before
+          then begin
+            ignore (Toast72.show toast 0 ""
+              "Copied to clipboard" 0 5000 0 "");
+            g_toast_apply_pw toast st; !label
+          end else if !manual_right then begin
+            g_toast_apply_pw toast st; !label
+          end else if kind = 4 || kind = 5
+              || kind = 7 || kind = 8 then begin
+            g_toast_apply_pw toast st; !label
+          end else if g_toast_hit toast st x y then begin
+            toast.hovered <- 1;
+            if kind = 2 then begin
+              if pre_press = 0 || mw.Mw69.plain = 0
+              then Toast72.pause toast;
+              let had_action =
+                toast.has <> 0
+                && toast.has_action <> 0 in
+              Toast72.activate toast;
+              g_toast_apply_pw toast st;
+              if !label = "mouse-drive-consume"
+              then !label
+              else if had_action then "toast-action"
+              else "toast-activate"
+            end else begin
+              Toast72.pause toast; g_toast_apply_pw toast st; !label
+            end
+          end else begin
+            toast.hovered <- 0; Toast72.resume toast;
+            g_toast_apply_pw toast st; !label
+          end in
+        label
+      end in
+
+    (* editwire (TUI80): grapheme edit step/delete
+       mirror; prev = last prefix cluster, next =
+       first suffix cluster (g_next wrapper),
+       anchor/undo/redo byte offsets, word and
+       line/buffer home/end unchanged *)
+    let e_anchor = ref (-1) in
+    let e_undo = ref [] in
+    let e_redo = ref [] in
+    let e_sel () =
+      if !e_anchor < 0
+          || !e_anchor = st.Pw66.edit_cursor
+      then None
+      else Some (min !e_anchor st.Pw66.edit_cursor,
+                 max !e_anchor st.Pw66.edit_cursor) in
+    let e_replace a b insert =
+      e_undo := (st.Pw66.edit, st.Pw66.edit_cursor)
+        :: !e_undo;
+      e_redo := [];
+      st.Pw66.edit <- String.sub st.Pw66.edit 0 a
+        ^ insert
+        ^ String.sub st.Pw66.edit b
+            (String.length st.Pw66.edit - b);
+      st.Pw66.edit_cursor <- a + String.length insert;
+      e_anchor := -1 in
+    let e_insert insert =
+      match e_sel () with
+      | Some (a, b) -> e_replace a b insert
+      | None -> e_replace st.Pw66.edit_cursor
+                  st.Pw66.edit_cursor insert in
+    let e_delete_range a b =
+      if a <> b then e_replace a b "" in
+    let e_prev () =
+      let cur = st.Pw66.edit_cursor in
+      if cur <= 0 then 0
+      else begin
+        let i = ref 0 and res = ref 0 in
+        let go = ref true in
+        while !go && !i < cur do
+          let stop = g_next st.Pw66.edit !i cur in
+          if stop >= cur || stop <= !i then begin
+            res := !i; go := false
+          end else i := stop
+        done; !res
+      end in
+    let e_next () =
+      let cur = st.Pw66.edit_cursor in
+      let n = String.length st.Pw66.edit in
+      if cur >= n then n
+      else if cur < 0 then 0
+      else g_next st.Pw66.edit cur n in
+    let e_move cur sel =
+      if sel then begin
+        if !e_anchor < 0 then
+          e_anchor := st.Pw66.edit_cursor
+      end else e_anchor := -1;
+      st.Pw66.edit_cursor <- cur in
+    let e_prev_cp s i =
+      let j = ref (i - 1) in
+      while !j > 0
+          && Char.code s.[!j] land 192 = 128 do
+        decr j
+      done; max 0 !j in
+    let e_is_space cp =
+      cp = 32 || cp = 9 || cp = 10 || cp = 13 in
+    let e_is_word cp =
+      (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90)
+      || (cp >= 97 && cp <= 122) || cp = 95
+      || cp >= 128 in
+    let e_word_fwd s i =
+      let n = String.length s in
+      let j = ref i in
+      while !j < n
+          && e_is_space (Pw66.utf8_decode s !j) do
+        j := g_next_cp s !j
+      done;
+      if !j >= n then n
+      else if e_is_word (Pw66.utf8_decode s !j) then
+        begin
+          while !j < n
+              && e_is_word (Pw66.utf8_decode s !j) do
+            j := g_next_cp s !j
+          done; !j
+        end
+      else begin
+        while !j < n
+            && not (e_is_space (Pw66.utf8_decode s !j))
+            && not (e_is_word (Pw66.utf8_decode s !j))
+        do j := g_next_cp s !j done; !j
+      end in
+    let e_word_bwd s i =
+      let j = ref i in
+      while !j > 0 && e_is_space
+          (Pw66.utf8_decode s (e_prev_cp s !j)) do
+        j := e_prev_cp s !j
+      done;
+      if !j <= 0 then 0
+      else if e_is_word
+          (Pw66.utf8_decode s (e_prev_cp s !j)) then
+        begin
+          while !j > 0 && e_is_word
+              (Pw66.utf8_decode s (e_prev_cp s !j)) do
+            j := e_prev_cp s !j
+          done; !j
+        end
+      else begin
+        let res = ref (-1) in
+        while !res < 0 && !j > 0 do
+          let cp = Pw66.utf8_decode s (e_prev_cp s !j) in
+          if e_is_space cp || e_is_word cp then
+            res := !j
+          else j := e_prev_cp s !j
+        done; if !res >= 0 then !res else !j
+      end in
+    let e_line_start s i =
+      let j = ref i in
+      while !j > 0 && s.[!j - 1] <> '\n' do decr j done;
+      !j in
+    let e_line_end s i =
+      let n = String.length s in
+      let j = ref i in
+      while !j < n && s.[!j] <> '\n' do incr j done;
+      !j in
+    let e_step key =
+      let cur = st.Pw66.edit_cursor in
+      let n = String.length st.Pw66.edit in
+      (match key with
+       | "Newline" -> e_insert "\n"
+       | "Left" ->
+           (match e_sel () with
+            | Some (a, _) -> e_move a false
+            | None -> e_move (e_prev ()) false)
+       | "Right" ->
+           (match e_sel () with
+            | Some (_, b) -> e_move b false
+            | None ->
+                if cur < n then e_move (e_next ()) false)
+       | "Select_left" -> e_move (e_prev ()) true
+       | "Select_right" ->
+           if cur < n then e_move (e_next ()) true
+       | "Line_home" ->
+           e_move (e_line_start st.Pw66.edit cur) false
+       | "Line_end" ->
+           e_move (e_line_end st.Pw66.edit cur) false
+       | "Select_line_home" ->
+           e_move (e_line_start st.Pw66.edit cur) true
+       | "Select_line_end" ->
+           e_move (e_line_end st.Pw66.edit cur) true
+       | "Visual_line_home" ->
+           e_move (e_line_start st.Pw66.edit cur) false
+       | "Visual_line_end" ->
+           e_move (e_line_end st.Pw66.edit cur) false
+       | "Select_visual_line_home" ->
+           e_move (e_line_start st.Pw66.edit cur) true
+       | "Select_visual_line_end" ->
+           e_move (e_line_end st.Pw66.edit cur) true
+       | "Buffer_home" -> e_move 0 false
+       | "Buffer_end" -> e_move n false
+       | "Select_buffer_home" -> e_move 0 true
+       | "Select_buffer_end" -> e_move n true
+       | "Select_all" ->
+           e_anchor := 0; st.Pw66.edit_cursor <- n
+       | "Word_forward" ->
+           e_move (e_word_fwd st.Pw66.edit cur) false
+       | "Word_backward" ->
+           e_move (e_word_bwd st.Pw66.edit cur) false
+       | "Select_word_forward" ->
+           e_move (e_word_fwd st.Pw66.edit cur) true
+       | "Select_word_backward" ->
+           e_move (e_word_bwd st.Pw66.edit cur) true
+       | "Backspace" ->
+           if st.Pw66.mode = 1 && cur = 0
+               && e_sel () = None then
+             st.Pw66.mode <- 0
+           else (match e_sel () with
+            | Some (a, b) -> e_delete_range a b
+            | None ->
+                if cur > 0 then
+                  e_delete_range (e_prev ()) cur)
+       | "Delete" ->
+           (match e_sel () with
+            | Some (a, b) -> e_delete_range a b
+            | None ->
+                if cur < n then
+                  e_delete_range cur (e_next ()))
+       | "Delete_line" ->
+           let a = ref (e_line_start st.Pw66.edit cur) in
+           let b = ref (e_line_end st.Pw66.edit cur) in
+           if !b < n then incr b;
+           if !b = n && !a > 0 then decr a;
+           e_delete_range !a !b
+       | "Delete_to_line_end" ->
+           e_delete_range cur
+             (e_line_end st.Pw66.edit cur)
+       | "Delete_to_line_start" ->
+           e_delete_range
+             (e_line_start st.Pw66.edit cur) cur
+       | "Delete_word_forward" ->
+           e_delete_range cur
+             (e_word_fwd st.Pw66.edit cur)
+       | "Delete_word_backward" ->
+           e_delete_range
+             (e_word_bwd st.Pw66.edit cur) cur
+       | "Undo" ->
+           (match !e_undo with
+            | (t, c) :: rest ->
+                e_redo := (st.Pw66.edit,
+                           st.Pw66.edit_cursor)
+                  :: !e_redo;
+                e_undo := rest;
+                st.Pw66.edit <- t;
+                st.Pw66.edit_cursor <- c;
+                e_anchor := -1
+            | [] -> ())
+       | "Redo" ->
+           (match !e_redo with
+            | (t, c) :: rest ->
+                e_undo := (st.Pw66.edit,
+                           st.Pw66.edit_cursor)
+                  :: !e_undo;
+                e_redo := rest;
+                st.Pw66.edit <- t;
+                st.Pw66.edit_cursor <- c;
+                e_anchor := -1
+            | [] -> ())
+       | "Escape" ->
+           if st.Pw66.mode = 1 then st.Pw66.mode <- 0
+       | "Ctrl_c" ->
+           if st.Pw66.mode = 1 && n = 0 then
+             st.Pw66.mode <- 0
+           else if n > 0 then begin
+             st.Pw66.edit <- "";
+             st.Pw66.edit_cursor <- 0;
+             e_anchor := -1
+           end
+       | _ -> ());
+      if key = "Editor"
+      then "editor:" ^ st.Pw66.edit
+      else "continue" in
+    let e_char text =
+      if text = "!" && st.Pw66.edit = ""
+          && st.Pw66.edit_cursor = 0
+          && st.Pw66.mode = 0 then
+        st.Pw66.mode <- 1
+      else e_insert text;
+      if String.length st.Pw66.edit > 0
+          && st.Pw66.edit.[0] = '/' then begin
+        st.Pw66.ac_visible <- true;
+        st.Pw66.ac_query <-
+          String.sub st.Pw66.edit 1
+            (String.length st.Pw66.edit - 1);
+        st.Pw66.ac_selected <- 0
+      end in
+    let e_utf8 cp =
+      let b = Buffer.create 4 in
+      if cp < 128 then Buffer.add_char b (Char.chr cp)
+      else if cp < 2048 then begin
+        Buffer.add_char b (Char.chr (192 + cp / 64));
+        Buffer.add_char b
+          (Char.chr (128 + cp mod 64))
+      end else if cp < 65536 then begin
+        Buffer.add_char b (Char.chr (224 + cp / 4096));
+        Buffer.add_char b
+          (Char.chr (128 + (cp / 64) mod 64));
+        Buffer.add_char b
+          (Char.chr (128 + cp mod 64))
+      end else begin
+        Buffer.add_char b
+          (Char.chr (240 + cp / 262144));
+        Buffer.add_char b
+          (Char.chr (128 + (cp / 4096) mod 64));
+        Buffer.add_char b
+          (Char.chr (128 + (cp / 64) mod 64));
+        Buffer.add_char b
+          (Char.chr (128 + cp mod 64))
+      end; Buffer.contents b in
+    (* undowire (TUI81): ctrl+- Undo, ctrl+.
+       Redo, ctrl+d Delete except empty normal
+       exit; successful undo/redo hide ac, empty
+       stack keeps it; drive consumes all three *)
+    let u_ac_refresh () =
+      if st.Pw66.ac_visible then begin
+        let cur = st.Pw66.edit_cursor in
+        let text = st.Pw66.edit in
+        if cur <= 0 || String.length text = 0
+            || text.[0] <> '/' then
+          st.Pw66.ac_visible <- false
+        else begin
+          let ws = ref false in
+          for i = 1 to cur - 1 do
+            if text.[i] = ' ' || text.[i] = '\t' || text.[i] = '\n'
+            then ws := true
+          done;
+          if !ws then st.Pw66.ac_visible <- false
+          else begin
+            st.Pw66.ac_query <-
+              String.sub text 1 (cur - 1);
+            st.Pw66.ac_selected <- 0
+          end
+        end
+      end in
+    let u_undo () =
+      if Pw66.running st then "drive-consume"
+      else if !e_undo = [] then "undo-empty"
+      else begin
+        ignore (e_step "Undo");
+        st.Pw66.ac_visible <- false;
+        "undo"
+      end in
+    let u_redo () =
+      if Pw66.running st then "drive-consume"
+      else if !e_redo = [] then "redo-empty"
+      else begin
+        ignore (e_step "Redo");
+        st.Pw66.ac_visible <- false;
+        "redo"
+      end in
+    let u_ctrld () =
+      if Pw66.running st then "drive-consume"
+      else if st.Pw66.edit = "" && st.Pw66.mode = 0
+      then begin
+        st.Pw66.loop_phase <- 4;
+        "exit"
+      end else begin
+        ignore (e_step "Delete");
+        u_ac_refresh ();
+        "continue"
+      end in
+    (* legacywire (TUI82): history recall, tab,
+       and key-continue arms the legacy key kinds
+       reach (up/down/tab/insert/page/function);
+       drive-phase keys are poll-consumed *)
+    (* visualwire (TUI86): meta a/e visual
+       row home/end + shift+up/down select by
+       visual row with goal_col, mirroring
+       th_visual_row / th_visual_move /
+       th_offset_at_visual_col over
+       th_wrap_rows (g_raw_next/g_raw_width)
+       at st.cols (= h.width, resize-synced);
+       no ac move, no history *)
+    let v_goal = ref (-1) in
+    let v_width_range s a b =
+      let acc = ref 0 and i = ref a in
+      while !i < b do
+        let stop = g_raw_next s !i b in
+        acc := !acc + g_raw_width s !i stop;
+        i := stop
+      done; !acc in
+    let v_wrap_rows width text =
+      let w = max 1 width in
+      let n = String.length text in
+      let rows = ref [] in
+      let ls = ref 0 and done_ = ref false in
+      while not !done_ do
+        let le = ref !ls in
+        while !le < n && text.[!le] <> '\n' do
+          incr le
+        done;
+        let row_start = ref !ls in
+        let row_w = ref 0 in
+        let last_break = ref !ls in
+        let pos = ref !ls in
+        while !pos < !le do
+          let stop = g_raw_next text !pos !le in
+          let gw = g_raw_width text !pos stop in
+          if !row_w + gw > w && !pos > !row_start
+          then begin
+            if !last_break > !row_start
+                && !last_break <= !pos then begin
+              rows := (!row_start, !last_break)
+                :: !rows;
+              row_start := !last_break;
+              row_w := v_width_range text
+                  !row_start !pos;
+              last_break := !row_start
+            end else begin
+              rows := (!row_start, !pos) :: !rows;
+              row_start := !pos;
+              row_w := 0;
+              last_break := !pos
+            end
+          end else begin
+            row_w := !row_w + gw;
+            if stop - !pos = 1
+                && text.[!pos] = ' '
+            then last_break := !pos + 1;
+            pos := stop
+          end
+        done;
+        rows := (!row_start, !le) :: !rows;
+        if !le < n then ls := !le + 1
+        else done_ := true
+      done;
+      Array.of_list (List.rev !rows) in
+    let v_row_index width text cursor =
+      let n = String.length text in
+      let cur = max 0 (min n cursor) in
+      let rows = v_wrap_rows width text in
+      let count = Array.length rows in
+      let index = ref 0 and out = ref 0 in
+      let go = ref true in
+      while !go && !index < count do
+        let next_start =
+          if !index + 1 < count
+          then fst rows.(!index + 1) else n + 1 in
+        if cur < next_start || !index + 1 >= count
+        then begin out := !index; go := false end
+        else incr index
+      done; !out in
+    let v_visual_row width text cursor =
+      let rows = v_wrap_rows width text in
+      let index = v_row_index width text cursor in
+      if index >= 0 && index < Array.length rows
+      then rows.(index)
+      else (String.length text,
+            String.length text) in
+    let v_offset_at_col text row_start row_end col =
+      let i = ref row_start and acc = ref 0 in
+      let out = ref (-1) in
+      while !out < 0 && !i < row_end && !acc < col do
+        let w = Pw66.cp_width
+            (Pw66.utf8_decode text !i) in
+        if !acc + w > col then out := !i
+        else begin
+          acc := !acc + w;
+          i := min (String.length text)
+              (!i + w_char_size text !i)
+        end
+      done;
+      if !out >= 0 then !out else !i in
+    let v_home_end to_end select =
+      let (start, stop) = v_visual_row st.Pw66.cols
+          st.Pw66.edit st.Pw66.edit_cursor in
+      e_move (if to_end then stop else start) select;
+      v_goal := -1;
+      "continue" in
+    let v_select direction =
+      let width = st.Pw66.cols in
+      let text = st.Pw66.edit in
+      let cursor = st.Pw66.edit_cursor in
+      let rows = v_wrap_rows width text in
+      let count = Array.length rows in
+      let index = v_row_index width text cursor in
+      let target = index + direction in
+      if target < 0 then begin
+        e_move 0 true; v_goal := -1; "continue"
+      end else if target >= count then begin
+        e_move (String.length text) true;
+        v_goal := -1; "continue"
+      end else begin
+        let col =
+          if !v_goal >= 0 then !v_goal
+          else v_width_range text
+              (fst rows.(index)) cursor in
+        let (rs, re) = rows.(target) in
+        e_move (v_offset_at_col text rs re col)
+          true;
+        v_goal := col;
+        "continue"
+      end in
+    let l_hist direction =
+      let cur = st.Pw66.edit_cursor in
+      let n = String.length st.Pw66.edit in
+      if direction < 0 && cur <> 0
+          && v_row_index st.Pw66.cols st.Pw66.edit
+              cur > 0
+      then "hist-visual-up"
+      else if direction < 0 && cur <> 0 then begin
+        st.Pw66.edit_cursor <- 0;
+        e_anchor := -1;
+        st.Pw66.ac_visible <- false;
+        "hist-jump0"
+      end else if direction > 0 && cur <> n
+          && v_row_index st.Pw66.cols st.Pw66.edit
+              cur
+             < Array.length
+                 (v_wrap_rows st.Pw66.cols
+                    st.Pw66.edit) - 1
+      then "hist-visual-down"
+      else if direction > 0 && cur <> n then begin
+        st.Pw66.edit_cursor <- n;
+        e_anchor := -1;
+        st.Pw66.ac_visible <- false;
+        "hist-jump-end"
+      end else begin
+        let count = List.length st.Pw66.hist in
+        let next = !l_hist_index + direction in
+        let shown =
+          if !l_hist_index < 0 then
+            fst (List.nth st.Pw66.hist
+                   (count + !l_hist_index))
+          else "" in
+        if next < -count || next > 0
+            || (!l_hist_index < 0
+                && st.Pw66.edit <> ""
+                && shown <> st.Pw66.edit)
+        then "hist-none"
+        else begin
+          if !l_hist_index = 0 then
+            l_hist_draft :=
+              Some (st.Pw66.edit, st.Pw66.mode);
+          if next <> 0 then begin
+            let (text, mode) =
+              List.nth st.Pw66.hist (count + next) in
+            st.Pw66.edit <- text;
+            st.Pw66.mode <- mode;
+            l_hist_index := next;
+            st.Pw66.edit_cursor <-
+              if direction < 0 then 0
+              else String.length text;
+            e_anchor := -1;
+            st.Pw66.ac_visible <- false;
+            if direction < 0 then "hist-prev"
+            else "hist-next"
+          end else
+            match !l_hist_draft with
+            | None -> "hist-none"
+            | Some (text, mode) ->
+                st.Pw66.edit <- text;
+                st.Pw66.mode <- mode;
+                l_hist_index := 0;
+                l_hist_draft := None;
+                st.Pw66.edit_cursor <-
+                  String.length text;
+                e_anchor := -1;
+                st.Pw66.ac_visible <- false;
+                "hist-next"
+        end
+      end in
+    let l_tab () =
+      if st.Pw66.ac_visible then begin
+        st.Pw66.ac_visible <- false;
+        if st.Pw66.ac_query = ""
+            && st.Pw66.ac_selected = 3 then begin
+          (* dialognavwire (TUI108) oracle
+             mirror fix, Dialognav108 only:
+             ac-up from sel 0 wraps to the
+             zzz command and tab runs it
+             (native ac-run:zzz, edit
+             cleared); the inherited l_tab
+             completed /compact instead.
+             Exposed by empty_cmds_ac
+             (ctrl+p ac-up then tab),
+             native unchanged, disclosed *)
+          e_replace 0 st.Pw66.edit_cursor "";
+          "ac-run:zzz"
+        end else if st.Pw66.ac_query = "he"
+            || st.Pw66.ac_selected = 1 then begin
+          e_replace 0 st.Pw66.edit_cursor "";
+          "ac-run:app.help"
+        end else begin
+          e_replace 0 st.Pw66.edit_cursor
+            "/compact ";
+          "ac-complete"
+        end
+      end else begin
+        let cur = st.Pw66.edit_cursor in
+        let text = st.Pw66.edit in
+        if cur > 0 && String.length text > 0
+            && text.[0] = '/' then begin
+          let ws = ref false in
+          for k = 1 to cur - 1 do
+            if text.[k] = ' ' || text.[k] = '\t'
+            then ws := true
+          done;
+          let query =
+            String.sub text 1 (cur - 1) in
+          let is_prefix q word =
+            String.length q <= String.length word
+            && String.sub word 0
+                 (String.length q) = q in
+          if not !ws
+              && (is_prefix query "compact"
+                  || is_prefix query "help")
+          then begin
+            st.Pw66.ac_visible <- true;
+            st.Pw66.ac_query <- query;
+            st.Pw66.ac_selected <- 0
+          end
+        end;
+        "tab-refresh"
+      end in
+    let l_ctrltab dir =
+      (* ctrltabwire (TUI93) / alttabwire
+         (TUI94): session.tab.next /
+         previous over ct_tabs (lib cycle_tab);
+         active outside lands first next / last
+         previous, empty silent no-op; ac state
+         untouched, no complete/refresh *)
+      match !ct_tabs with
+      | [] -> "session-tab-empty"
+      | tabs ->
+          let rec find i = function
+            | [] -> -1
+            | id :: rest ->
+                if id = !ct_tab_cur then i
+                else find (i + 1) rest in
+          let found = find 0 tabs in
+          let n = List.length tabs in
+          let next =
+            if found >= 0 then (found + dir + n) mod n
+            else if dir < 0 then n - 1 else 0 in
+          ct_tab_cur := List.nth tabs next;
+          "session-tab:" ^ !ct_tab_cur in
+    let l_unread dir =
+      (* unreadwire (TUI95): session.tab.
+         next_unread / previous_unread over
+         ct_tabs with ct_unread as the matches
+         set (lib cycle_tab ~matches unread);
+         scan offset 1..len wrapping, active
+         outside starts before first next / at
+         first previous, sole unread current
+         cycles onto itself, no match silent
+         no-op; ac state untouched, no
+         complete/refresh, no visual select *)
+      match !ct_tabs with
+      | [] -> "session-tab-unread-empty"
+      | tabs ->
+          let rec find i = function
+            | [] -> -1
+            | id :: rest ->
+                if id = !ct_tab_cur then i
+                else find (i + 1) rest in
+          let found = find 0 tabs in
+          let n = List.length tabs in
+          let start =
+            if found >= 0 then found
+            else if dir > 0 then -1 else 0 in
+          let rec go offset =
+            if offset > n then None
+            else
+              let idx =
+                ((start + dir * offset) mod n
+                 + n) mod n in
+              let id = List.nth tabs idx in
+              if List.mem id !ct_unread
+              then Some id else go (offset + 1) in
+          (match go 1 with
+           | Some id ->
+               ct_tab_cur := id;
+               "session-tab-unread:" ^ id
+           | None -> "session-tab-unread-empty") in
+    let l_tabselect code =
+      (* tabselectwire (TUI96): session.tab.
+         select.<n> over ct_tabs (lib
+         ctrl+1..ctrl+0, nth_opt activate,
+         0 is the tenth, out of range or
+         empty silent no-op); ac state
+         untouched, no complete/refresh *)
+      let n = code - 48 in
+      let n = if n = 0 then 10 else n in
+      match List.nth_opt !ct_tabs (n - 1) with
+      | Some id ->
+          ct_tab_cur := id;
+          "session-tab-select:" ^ id
+      | None -> "session-tab-empty" in
+    let l_reopen () =
+      (* reopenwire (TUI97): session.tab.
+         reopen over ct_closed (lib
+         ctrl+shift+t, reopen_tab reverse
+         scan skipping already-open entries,
+         insert at old index clamped,
+         activate; skipped newer entries
+         dropped, no reopenable entry or
+         empty stack silent no-op with the
+         stack unchanged); ac state
+         untouched, no complete/refresh *)
+      let parse e =
+        match String.index_opt e '@' with
+        | Some i ->
+            (String.sub e 0 i,
+             int_of_string
+               (String.sub e (i + 1)
+                  (String.length e - i - 1)))
+        | None -> (e, List.length !ct_tabs) in
+      let rec go = function
+        | [] -> None
+        | e :: rest ->
+            let id, idx = parse e in
+            if List.mem id !ct_tabs
+            then go rest
+            else Some (id, idx, rest) in
+      match go (List.rev !ct_closed) with
+      | None -> "session-tab-reopen-empty"
+      | Some (id, idx, rest) ->
+          ct_closed := List.rev rest;
+          let at =
+            max 0 (min idx
+                     (List.length !ct_tabs)) in
+          ct_tabs :=
+            List.filteri (fun i _ -> i < at)
+              !ct_tabs
+            @ [id]
+            @ List.filteri (fun i _ -> i >= at)
+                !ct_tabs;
+          ct_tab_cur := id;
+          "session-tab-reopen:" ^ id in
+    let l_tabhist () =
+      (* tabhistwire (TUI98): session.tab.
+         history.forward over ct_hist /
+         ct_hist_idx (lib ctrl+i,
+         move_history direction +1:
+         candidates after the index in
+         order, first id still in ct_tabs
+         wins, index advances to it and it
+         activates without recording; no
+         open candidate silent no-op with
+         the index unchanged); ac state
+         untouched, no complete/refresh *)
+      let rec go k = function
+        | [] -> None
+        | id :: rest ->
+            if k <= !ct_hist_idx then go (k + 1) rest
+            else if List.mem id !ct_tabs
+            then Some (k, id)
+            else go (k + 1) rest in
+      match go 0 !ct_hist with
+      | None -> "session-tab-history-empty"
+      | Some (k, id) ->
+          ct_hist_idx := k;
+          ct_tab_cur := id;
+          "session-tab-history:" ^ id in
+    let l_leader_expired () =
+      (* leaderwire (TUI99): now >= deadline
+         clears pending, key falls through *)
+      if !ld_pending <> 0 && !ld_now >= !ld_deadline
+      then begin ld_pending := 0; true end
+      else false in
+    let l_leader_arm () =
+      ld_pending := 1;
+      ld_deadline := !ld_now + 2000;
+      "leader-pending" in
+    let l_leader_cmd code =
+      (* leaderwire (TUI99): <leader><key>
+         command table label, q app.exit
+         only while the prompt is empty
+         (queued_prompts queue input and
+         prompt.images.view priority
+         unwired); "" is a miss *)
+      match code with
+      | 97 -> "agent.list"
+      | 98 -> "session.sidebar.toggle"
+      | 99 -> "session.compact"
+      | 101 -> "prompt.editor"
+      | 102 -> "session.find"
+      | 103 -> "session.timeline"
+      | 105 -> "session.media.view"
+      | 108 -> "session.list"
+      | 109 -> "model.list"
+      | 110 -> "session.new"
+      | 111 -> "media.pip.expand"
+      | 112 -> "media.pip.toggle"
+      | 113 ->
+          if st.Pw66.edit = "" then "app.exit"
+          else ""
+      | 114 -> "session.redo"
+      | 115 -> "opencode.status"
+      | 116 -> "terminal.toggle"
+      | 117 -> "session.undo"
+      | 120 -> "session.export"
+      | 121 -> "messages.copy"
+      | _ -> "" in
+    let l_leader_close () =
+      (* leaderwire (TUI99): Leader_w close
+         (close_tab next following else
+         previous else none; record_closed
+         dedupe-append cap 25; active
+         outside or empty silent no-op);
+         ac state untouched *)
+      let rec find i = function
+        | [] -> -1
+        | id :: rest ->
+            if id = !ct_tab_cur then i
+            else find (i + 1) rest in
+      let found = find 0 !ct_tabs in
+      if found < 0 then "session-tab-close-empty"
+      else begin
+        let id = List.nth !ct_tabs found in
+        let n = List.length !ct_tabs in
+        ct_tabs :=
+          List.filteri (fun i _ -> i <> found)
+            !ct_tabs;
+        (* next: following tab is now at
+           found, else previous found - 1 *)
+        ignore n;
+        ct_tab_cur :=
+          (match List.nth_opt !ct_tabs found with
+           | Some next -> next
+           | None ->
+               if found > 0
+               then List.nth !ct_tabs (found - 1)
+               else "");
+        let kept =
+          List.filter
+            (fun e ->
+              let eid =
+                match String.index_opt e '@' with
+                | Some i -> String.sub e 0 i
+                | None -> e in
+              eid <> id)
+            !ct_closed
+          @ [id ^ "@" ^ string_of_int found] in
+        let excess = List.length kept - 25 in
+        ct_closed :=
+          (if excess <= 0 then kept
+           else List.filteri
+             (fun i _ -> i >= excess) kept);
+        "session-tab-close:" ^ id
+      end in
+    let l_leader_resolve code =
+      if code = 27 || code = 8 || code = 127
+      then "leader-clear"
+      else if code >= 48 && code <= 57
+      then l_tabselect code
+      else if code = 119 then l_leader_close ()
+      else if code = 13 || code = 10
+      then "leader-cmd:prompt.queue"
+      else
+        let cmd = l_leader_cmd code in
+        if cmd <> "" then "leader-cmd:" ^ cmd
+        else "leader-consume" in
+    let l_leader_byte b =
+      (* leaderwire (TUI99): None falls
+         through to normal plain routing *)
+      if !ld_pending <> 0 then
+        if l_leader_expired () then None
+        else begin
+          ld_pending := 0;
+          Some (l_leader_resolve b)
+        end
+      else if b = 24 then Some (l_leader_arm ())
+      else None in
+    let l_variant () =
+      (* variantwire (TUI100): variant.cycle
+         over ct_variants / ct_variant_cur
+         (lib ctrl+t, cycle_variant_value:
+         named = variants minus "default"
+         in order; empty variants list is
+         the Continue no-op, current ""
+         (None) goes to the first named, a
+         named current to the following
+         named, the last named or a current
+         outside the named list wraps to
+         default/None); ac state untouched,
+         no complete/refresh *)
+      if !ct_variants = []
+      then "variant-cycle-empty"
+      else begin
+        let named =
+          List.filter
+            (fun v -> v <> "" && v <> "default")
+            !ct_variants in
+        let rec next = function
+          | [] -> None
+          | [_] -> None
+          | id :: (following :: _ as rest) ->
+              if id = !ct_variant_cur
+              then Some following
+              else next rest in
+        let result =
+          match named with
+          | [] -> None
+          | first :: _ ->
+              if !ct_variant_cur = ""
+              then Some first
+              else if List.mem !ct_variant_cur named
+              then next named
+              else None in
+        match result with
+        | Some v ->
+            ct_variant_cur := v;
+            "variant-cycle:" ^ v
+        | None ->
+            ct_variant_cur := "";
+            "variant-cycle:default"
+      end in
+    let l_modelcycle dir =
+      (* modelcyclewire (TUI101):
+         model.cycle_recent / reverse over
+         ct_models / ct_model_cur (lib f2 /
+         shift+f2, cycle_model
+         ~favorite:false: recent_rank
+         order, wrapping, a current
+         outside the table starts at the
+         first entry forward / the last
+         reverse, empty table is the
+         silent Continue no-op); ac state
+         untouched, no complete/refresh *)
+      match !ct_models with
+      | [] -> "model-cycle-empty"
+      | models ->
+          let count = List.length models in
+          let current =
+            let rec find i = function
+              | [] -> None
+              | id :: rest ->
+                  if id = !ct_model_cur
+                  then Some i
+                  else find (i + 1) rest in
+            find 0 models in
+          let next =
+            match current with
+            | None ->
+                if dir = 1 then 0 else count - 1
+            | Some index ->
+                (index + dir + count) mod count in
+          let entry = List.nth models next in
+          ct_model_cur := entry;
+          "model-cycle:" ^ entry in
+    let l_scroll mode =
+      (* scrollkeywire (TUI102): session
+         transcript scroll over
+         ct_scroll_total/view/offset/sticky
+         (lib session.page/line/half.page/
+         first/last, move_transcript:
+         max_offset = max 0 (total - view),
+         sticky reads as max_offset, set
+         clamps [0, max_offset] and
+         re-sticks at the bottom, page
+         max 1 (view/2), half max 1
+         (view/4), line 1, first 0, last
+         sticky); ac state untouched, no
+         complete/refresh. Mode 0 page up,
+         1 page down, 2 line up, 3 line
+         down, 4 half up, 5 half down, 6
+         first, 7 last *)
+      let total = max 0 !ct_scroll_total in
+      let view = max 0 !ct_scroll_view in
+      let maxoff = max 0 (total - view) in
+      let cur =
+        if !ct_scroll_sticky <> 0 then maxoff
+        else max 0 (min !ct_scroll_offset maxoff) in
+      let page = max 1 (view / 2) in
+      let half = max 1 (view / 4) in
+      let target =
+        match mode with
+        | 0 -> cur - page
+        | 1 -> cur + page
+        | 2 -> cur - 1
+        | 3 -> cur + 1
+        | 4 -> cur - half
+        | 5 -> cur + half
+        | 6 -> 0
+        | _ -> maxoff in
+      let target = max 0 (min target maxoff) in
+      ct_scroll_offset := target;
+      if target >= maxoff then begin
+        ct_scroll_sticky := 1;
+        "session-scroll-sticky"
+      end else begin
+        ct_scroll_sticky := 0;
+        "session-scroll:" ^ string_of_int target
+      end in
+    let l_homeend mode =
+      (* homeendwire (TUI103):
+         session.first / session.last /
+         session.messages_last_user over
+         ct_msgs id:role:text rows (lib
+         home/alt+home, end, alt+end;
+         first sets scroll offset 0,
+         last sticks, last-user scans in
+         reverse for role user with
+         non-space text and leaves the
+         scroll offset alone; empty
+         table is the *-empty no-op);
+         ac state untouched, no
+         complete/refresh. Mode 0 first,
+         1 last, 2 last user *)
+      let rows =
+        List.filter (fun x -> x <> "")
+          (String.split_on_char ',' !ct_msgs) in
+      let field row i =
+        let parts =
+          String.split_on_char ':' row in
+        try List.nth parts i with _ -> "" in
+      let total = max 0 !ct_scroll_total in
+      let view = max 0 !ct_scroll_view in
+      let maxoff = max 0 (total - view) in
+      match rows with
+      | [] ->
+          ct_msg_target := "";
+          if mode = 0 then "session-first-empty"
+          else if mode = 1
+          then "session-last-empty"
+          else "messages-last-user-empty"
+      | first :: _ when mode = 0 ->
+          ct_msg_target := field first 0;
+          ct_scroll_offset := 0;
+          ct_scroll_sticky :=
+            (if maxoff <= 0 then 1 else 0);
+          "session-first:" ^ !ct_msg_target
+      | _ when mode = 1 ->
+          let last =
+            List.nth rows (List.length rows - 1) in
+          ct_msg_target := field last 0;
+          ct_scroll_offset := maxoff;
+          ct_scroll_sticky := 1;
+          "session-last:" ^ !ct_msg_target
+      | _ ->
+          let rec scan = function
+            | [] -> None
+            | row :: rest ->
+                let parts =
+                  String.split_on_char ':' row in
+                let text_parts =
+                  List.filteri
+                    (fun i _ -> i >= 2) parts in
+                let has_text =
+                  List.exists
+                    (fun t ->
+                      String.exists
+                        (fun c -> c > ' ') t)
+                    text_parts in
+                if field row 1 = "user" && has_text
+                then Some (field row 0)
+                else scan rest in
+          (match scan (List.rev rows) with
+           | Some id ->
+               ct_msg_target := id;
+               "messages-last-user:" ^ id
+           | None ->
+               ct_msg_target := "";
+               "messages-last-user-empty") in
+    let l_df_subseq filter id =
+      (* dialogfilterwire (TUI109):
+         fuzzy-lite visible subset:
+         case-insensitive subsequence
+         over the bare id (lib
+         fuzzysort scoring/threshold
+         over title/category/searchText
+         stays unwired, disclosed) *)
+      let fn = String.length filter in
+      let rec go fi ii =
+        if fi >= fn then true
+        else if ii >= String.length id then false
+        else if Char.lowercase_ascii filter.[fi]
+                = Char.lowercase_ascii id.[ii]
+        then go (fi + 1) (ii + 1)
+        else go fi (ii + 1) in
+      go 0 0 in
+    let l_df_score filter id =
+      (* dialogfuzzywire (TUI111):
+         bare-id integer score mirroring
+         SLA th_df_score (lib
+         visible_scored best-first
+         subset, tui_dialog.ml:186-262) *)
+      let fn = String.length filter in
+      let n = String.length id in
+      let score = ref 0 in
+      if fn = n then score := !score + 1000;
+      let pref = ref true in
+      for k = 0 to fn - 1 do
+        if Char.lowercase_ascii filter.[k]
+           <> Char.lowercase_ascii id.[k]
+        then pref := false
+      done;
+      if !pref then score := !score + 500;
+      let fi = ref 0 in
+      let prev = ref (-2) in
+      let first = ref (-1) in
+      for ii = 0 to n - 1 do
+        if !fi < fn
+           && Char.lowercase_ascii filter.[!fi]
+              = Char.lowercase_ascii id.[ii]
+        then begin
+          if !first < 0 then first := ii;
+          score := !score + 10;
+          if filter.[!fi] = id.[ii]
+          then score := !score + 1;
+          if ii = !prev + 1
+          then score := !score + 15;
+          if !prev >= 0 && ii > !prev + 1
+          then score := !score
+                        - ((ii - !prev - 1) * 2);
+          if ii = 0 then score := !score + 20
+          else begin
+            let pb = id.[ii - 1] in
+            if pb = '-' || pb = '_' || pb = '.'
+               || pb = '/' || pb = ' '
+            then score := !score + 20;
+            if pb >= 'a' && pb <= 'z'
+               && id.[ii] >= 'A' && id.[ii] <= 'Z'
+            then score := !score + 20
+          end;
+          prev := ii;
+          fi := !fi + 1
+        end
+      done;
+      if !first > 0 then score := !score - !first;
+      score := !score - (n - fn);
+      !score in
+    let l_df_fold_base cp =
+      (* dialogaccentwire (TUI112):
+         Latin-1 + Latin Extended-A fold
+         subset mirroring SLA
+         th_df_fold_base (lib fuzzy.ml
+         lower_units/prepare_search
+         :98-190 remove_accents) *)
+      if cp >= 192 && cp <= 197 then 97
+      else if cp = 198 then 97
+      else if cp = 199 then 99
+      else if cp >= 200 && cp <= 203 then 101
+      else if cp >= 204 && cp <= 207 then 105
+      else if cp = 208 then 100
+      else if cp = 209 then 110
+      else if cp >= 210 && cp <= 214 then 111
+      else if cp = 216 then 111
+      else if cp >= 217 && cp <= 220 then 117
+      else if cp = 221 then 121
+      else if cp = 222 then 116
+      else if cp = 223 then 115
+      else if cp >= 224 && cp <= 229 then 97
+      else if cp = 230 then 97
+      else if cp = 231 then 99
+      else if cp >= 232 && cp <= 235 then 101
+      else if cp >= 236 && cp <= 239 then 105
+      else if cp = 240 then 100
+      else if cp = 241 then 110
+      else if cp >= 242 && cp <= 246 then 111
+      else if cp = 248 then 111
+      else if cp >= 249 && cp <= 252 then 117
+      else if cp = 253 then 121
+      else if cp = 254 then 116
+      else if cp = 255 then 121
+      else if cp >= 256 && cp <= 261 then 97
+      else if cp >= 262 && cp <= 269 then 99
+      else if cp >= 270 && cp <= 273 then 100
+      else if cp >= 274 && cp <= 283 then 101
+      else if cp >= 284 && cp <= 291 then 103
+      else if cp >= 292 && cp <= 295 then 104
+      else if cp >= 296 && cp <= 305 then 105
+      else if cp >= 306 && cp <= 307 then 105
+      else if cp >= 308 && cp <= 309 then 106
+      else if cp >= 310 && cp <= 312 then 107
+      else if cp >= 313 && cp <= 322 then 108
+      else if cp >= 323 && cp <= 331 then 110
+      else if cp >= 332 && cp <= 337 then 111
+      else if cp >= 338 && cp <= 339 then 111
+      else if cp >= 340 && cp <= 345 then 114
+      else if cp >= 346 && cp <= 353 then 115
+      else if cp >= 354 && cp <= 359 then 116
+      else if cp >= 360 && cp <= 371 then 117
+      else if cp >= 372 && cp <= 373 then 119
+      else if cp >= 374 && cp <= 376 then 121
+      else if cp >= 377 && cp <= 382 then 122
+      else if cp = 383 then 115
+      else 0 in
+    let l_df_fold_second cp =
+      if cp = 198 || cp = 230 then 101
+      else if cp = 222 || cp = 254 then 104
+      else if cp = 223 then 115
+      else if cp = 306 || cp = 307 then 106
+      else if cp = 338 || cp = 339 then 101
+      else 0 in
+    let l_df_fold_upper cp =
+      (cp >= 192 && cp <= 222)
+      || (cp >= 256 && cp <= 382
+          && cp <> 312 && cp mod 2 = 0) in
+    let l_df_fold s =
+      let buf = Buffer.create
+                  (String.length s) in
+      let n = String.length s in
+      let i = ref 0 in
+      while !i < n do
+        let b0 = Char.code s.[!i] in
+        if b0 < 128 then begin
+          Buffer.add_char buf s.[!i];
+          i := !i + 1
+        end else begin
+          let clen =
+            if b0 >= 194 && b0 <= 223 then 2
+            else if b0 >= 224 && b0 <= 239
+            then 3
+            else if b0 >= 240 && b0 <= 244
+            then 4 else 0 in
+          let valid = ref
+            (clen > 0 && !i + clen <= n) in
+          for j = 1 to clen - 1 do
+            if !valid then begin
+              let cb = Char.code s.[!i + j] in
+              if cb < 128 || cb > 191
+              then valid := false
+            end
+          done;
+          if not !valid then begin
+            Buffer.add_char buf s.[!i];
+            i := !i + 1
+          end else begin
+            let byte k =
+              Char.code s.[!i + k] in
+            let cp =
+              if clen = 2 then
+                ((b0 land 31) lsl 6)
+                lor (byte 1 land 63)
+              else if clen = 3 then
+                ((b0 land 15) lsl 12)
+                lor ((byte 1 land 63) lsl 6)
+                lor (byte 2 land 63)
+              else
+                ((b0 land 7) lsl 18)
+                lor ((byte 1 land 63) lsl 12)
+                lor ((byte 2 land 63) lsl 6)
+                lor (byte 3 land 63) in
+            if cp >= 768 && cp <= 879 then
+              i := !i + clen
+            else begin
+              let base = l_df_fold_base cp in
+              if base = 0 then
+                Buffer.add_substring buf s
+                  !i clen
+              else begin
+                let up = l_df_fold_upper cp in
+                Buffer.add_char buf
+                  (Char.chr
+                     (if up then base - 32
+                      else base));
+                let second =
+                  l_df_fold_second cp in
+                if second <> 0 then
+                  Buffer.add_char buf
+                    (Char.chr
+                       (if up then second - 32
+                        else second))
+              end;
+              i := !i + clen
+            end
+          end
+        end
+      done;
+      Buffer.contents buf in
+    let l_df_visible filter rows =
+      if filter = "" then rows
+      else begin
+        let ff = l_df_fold filter in
+        let segs = ref [] in
+        let start = ref (-1) in
+        let n = String.length ff in
+        for i = 0 to n do
+          let sep = i = n
+            || ff.[i] = ' ' || ff.[i] = '\t' in
+          if sep then begin
+            if !start >= 0 then begin
+              let seg = String.sub ff !start
+                          (i - !start) in
+              if not (List.exists
+                        (fun x ->
+                          String.lowercase_ascii x
+                          = String.lowercase_ascii
+                              seg)
+                        !segs)
+              then segs := !segs @ [seg];
+              start := -1
+            end
+          end else if !start < 0 then
+            start := i
+        done;
+        if !segs = [] then rows
+        else begin
+          let lo = ref 0 in
+          while !lo < n
+                && (ff.[!lo] = ' '
+                    || ff.[!lo] = '\t') do
+            lo := !lo + 1
+          done;
+          let hi = ref n in
+          while !hi > !lo
+                && (ff.[!hi - 1] = ' '
+                    || ff.[!hi - 1] = '\t') do
+            hi := !hi - 1
+          done;
+          let whole = String.sub ff !lo
+                        (!hi - !lo) in
+          let scored =
+            List.filter_map
+              (fun id ->
+                let fid = l_df_fold id in
+                if List.for_all
+                     (fun seg ->
+                       l_df_subseq seg fid)
+                     !segs
+                then begin
+                  let total =
+                    List.fold_left
+                      (fun acc seg ->
+                        acc + l_df_score seg fid)
+                      0 !segs in
+                  let total =
+                    if l_df_subseq whole fid
+                    then max total
+                           (l_df_score whole fid)
+                    else total in
+                  Some (total, id)
+                end else None)
+              rows in
+          let rec insert x = function
+            | [] -> [x]
+            | (y :: rest) as l ->
+                if fst x > fst y then x :: l
+                else y :: insert x rest in
+          List.map snd
+            (List.fold_left
+               (fun acc x -> insert x acc)
+               [] scored)
+        end
+      end in
+    let l_df_label prefix filter rows sel =
+      match rows with
+      | [] ->
+          if filter <> ""
+          then prefix ^ "-nomatch:" ^ filter
+          else prefix ^ "-empty"
+      | _ ->
+          if filter <> ""
+          then prefix ^ "-filter:" ^ filter
+               ^ ":" ^ List.nth rows sel
+          else prefix ^ ":" ^ List.nth rows sel in
+    let l_dg_cp s i =
+      (* dialoggrapheme (TUI110):
+         grapheme-cluster drop mirroring
+         SLA th_graphe_next over
+         th_grapheme_next (lib
+         drop_last_char, tui_dialog.ml:
+         1108-1111) *)
+      let lead = Char.code s.[i] in
+      if lead < 128 then lead
+      else if lead >= 240 && i + 3 < String.length s
+      then ((lead land 7) lsl 18)
+           lor ((Char.code s.[i + 1] land 63) lsl 12)
+           lor ((Char.code s.[i + 2] land 63) lsl 6)
+           lor (Char.code s.[i + 3] land 63)
+      else if lead >= 224 && i + 2 < String.length s
+      then ((lead land 15) lsl 12)
+           lor ((Char.code s.[i + 1] land 63) lsl 6)
+           lor (Char.code s.[i + 2] land 63)
+      else if lead >= 192 && i + 1 < String.length s
+      then ((lead land 31) lsl 6)
+           lor (Char.code s.[i + 1] land 63)
+      else lead in
+    let l_dg_next_cp s i =
+      let lead = Char.code s.[i] in
+      let size =
+        if lead >= 240 then 4
+        else if lead >= 224 then 3
+        else if lead >= 192 then 2
+        else 1 in
+      min (i + size) (String.length s) in
+    let l_dg_width0 cp =
+      (cp >= 768 && cp <= 879)
+      || (cp >= 65024 && cp <= 65039)
+      || cp = 8205 in
+    let l_dg_cluster_next s i le =
+      let cp = l_dg_cp s i in
+      let j = ref (min (l_dg_next_cp s i) le) in
+      if cp >= 127462 && cp <= 127487 && !j < le
+      then begin
+        let cp2 = l_dg_cp s !j in
+        if cp2 >= 127462 && cp2 <= 127487
+        then j := min (l_dg_next_cp s !j) le
+      end;
+      let rec loop () =
+        if !j < le then begin
+          let c = l_dg_cp s !j in
+          if c = 8419
+             || (c >= 127995 && c <= 127999)
+          then begin
+            j := min (l_dg_next_cp s !j) le;
+            loop ()
+          end else if c = 8205 then begin
+            j := l_dg_next_cp s !j;
+            if !j < le then j := l_dg_next_cp s !j;
+            if !j > le then j := le;
+            loop ()
+          end else if l_dg_width0 c && c >= 768
+          then begin
+            j := min (l_dg_next_cp s !j) le;
+            loop ()
+          end
+        end in
+      loop ();
+      !j in
+    let l_df_drop_last s =
+      let n = String.length s in
+      if n = 0 then s
+      else begin
+        let rec go i last =
+          if i >= n then last
+          else
+            let stop = l_dg_cluster_next s i n in
+            go (if stop <= i then i + 1 else stop) i in
+        String.sub s 0 (go 0 0)
+      end in
+    let l_pal_rows () =
+      List.filter (fun x -> x <> "")
+        (String.split_on_char ',' !ct_cmds) in
+    let l_pal_visible () =
+      l_df_visible !ct_pal_filter (l_pal_rows ()) in
+    let l_pal_filter_type text =
+      ct_pal_filter := !ct_pal_filter ^ text;
+      ct_pal_sel := 0;
+      l_df_label "command-palette" !ct_pal_filter
+        (l_pal_visible ()) 0 in
+    let l_pal_filter_bs () =
+      ct_pal_filter := l_df_drop_last !ct_pal_filter;
+      ct_pal_sel := 0;
+      l_df_label "command-palette" !ct_pal_filter
+        (l_pal_visible ()) 0 in
+    let l_pal_open () =
+      (* palettewire (TUI104):
+         command.palette.show over
+         ct_cmds ids (lib ctrl+p with
+         autocomplete None; open resets
+         the selection to the first row,
+         empty table is the
+         command-palette-empty no-op and
+         never opens); ac state
+         untouched, no complete/refresh *)
+      ct_pal_filter := "";
+      match l_pal_rows () with
+      | [] ->
+          ct_pal_open := 0;
+          ct_pal_sel := 0;
+          "command-palette-empty"
+      | first :: _ ->
+          ct_pal_open := 1;
+          ct_pal_sel := 0;
+          "command-palette:" ^ first in
+    let l_pal_move dir =
+      (* palettewire (TUI104):
+         dialog.select.prev/next wrapping
+         both ways over ct_cmds *)
+      if l_pal_rows () = [] then begin
+        ct_pal_open := 0;
+        ct_pal_sel := 0;
+        "command-palette-empty"
+      end else begin
+        let rows = l_pal_visible () in
+        let n = List.length rows in
+        if n <= 0 then begin
+          ct_pal_sel := 0;
+          l_df_label "command-palette"
+            !ct_pal_filter rows 0
+        end else begin
+          let sel = !ct_pal_sel + dir in
+          let sel =
+            if sel >= n then 0
+            else if sel < 0 then n - 1
+            else sel in
+          ct_pal_sel := sel;
+          l_df_label "command-palette"
+            !ct_pal_filter rows sel
+        end
+      end in
+    let l_pal_jump to_end =
+      (* dialognavwire (TUI108):
+         dialog.select.home/end over
+         ct_cmds (lib home sel 0, end
+         sel count-1) *)
+      if l_pal_rows () = [] then begin
+        ct_pal_open := 0;
+        ct_pal_sel := 0;
+        "command-palette-empty"
+      end else begin
+        let rows = l_pal_visible () in
+        let n = List.length rows in
+        if n <= 0 then begin
+          ct_pal_sel := 0;
+          l_df_label "command-palette"
+            !ct_pal_filter rows 0
+        end else begin
+          let sel =
+            if to_end <> 0 then n - 1 else 0 in
+          ct_pal_sel := sel;
+          l_df_label "command-palette"
+            !ct_pal_filter rows sel
+        end
+      end in
+    let l_pal_close () =
+      ct_pal_open := 0;
+      "command-palette-close" in
+    let l_pal_filter_ctrlc () =
+      (* dialogfilterwire (TUI109):
+         ctrl+c clears a non-empty
+         filter and stays open, closes
+         on empty (lib step_bound) *)
+      if !ct_pal_filter <> "" then begin
+        ct_pal_filter := "";
+        ct_pal_sel := 0;
+        l_df_label "command-palette" ""
+          (l_pal_visible ()) 0
+      end else l_pal_close () in
+    let l_pal_run () =
+      if l_pal_rows () = [] then begin
+        ct_pal_open := 0;
+        ct_pal_sel := 0;
+        "command-palette-empty"
+      end else if l_pal_visible () = [] then begin
+        ct_pal_sel := 0;
+        l_df_label "command-palette"
+          !ct_pal_filter [] 0
+      end else begin
+        let rows = l_pal_visible () in
+        let n = List.length rows in
+        let sel =
+          max 0 (min !ct_pal_sel (n - 1)) in
+        ct_pal_sel := sel;
+        ct_pal_open := 0;
+        "command-palette-run:"
+        ^ List.nth rows sel
+      end in
+    let l_pal_cmds_set csv =
+      ct_cmds := csv;
+      let n = List.length (l_pal_visible ()) in
+      if l_pal_rows () = [] then begin
+        ct_pal_open := 0;
+        ct_pal_sel := 0
+      end else if n <= 0 then
+        ct_pal_sel := 0
+      else if !ct_pal_sel >= n then
+        ct_pal_sel := n - 1
+      else if !ct_pal_sel < 0 then
+        ct_pal_sel := 0 in
+    let l_om_rows () =
+      List.filter (fun x -> x <> "")
+        (String.split_on_char ',' !ct_recents) in
+    let l_om_visible () =
+      l_df_visible !ct_om_filter (l_om_rows ()) in
+    let l_om_filter_type text =
+      ct_om_filter := !ct_om_filter ^ text;
+      ct_om_sel := 0;
+      l_df_label "open-menu" !ct_om_filter
+        (l_om_visible ()) 0 in
+    let l_om_filter_bs () =
+      ct_om_filter := l_df_drop_last !ct_om_filter;
+      ct_om_sel := 0;
+      l_df_label "open-menu" !ct_om_filter
+        (l_om_visible ()) 0 in
+    let l_om_open () =
+      (* openmenuwire (TUI105): open.menu
+         over ct_recents ids (lib ctrl+o
+         with no autocomplete guard; open
+         resets the selection to the first
+         row, empty table is the
+         open-menu-empty no-op and never
+         opens); ac state untouched, no
+         complete/refresh *)
+      ct_om_filter := "";
+      match l_om_rows () with
+      | [] ->
+          ct_om_open := 0;
+          ct_om_sel := 0;
+          "open-menu-empty"
+      | first :: _ ->
+          ct_om_open := 1;
+          ct_om_sel := 0;
+          "open-menu:" ^ first in
+    let l_om_move dir =
+      (* openmenuwire (TUI105):
+         dialog.select.prev/next wrapping
+         both ways over ct_recents *)
+      if l_om_rows () = [] then begin
+        ct_om_open := 0;
+        ct_om_sel := 0;
+        "open-menu-empty"
+      end else begin
+        let rows = l_om_visible () in
+        let n = List.length rows in
+        if n <= 0 then begin
+          ct_om_sel := 0;
+          l_df_label "open-menu" !ct_om_filter
+            rows 0
+        end else begin
+          let sel = !ct_om_sel + dir in
+          let sel =
+            if sel >= n then 0
+            else if sel < 0 then n - 1
+            else sel in
+          ct_om_sel := sel;
+          l_df_label "open-menu" !ct_om_filter
+            rows sel
+        end
+      end in
+    let l_om_jump to_end =
+      (* dialognavwire (TUI108):
+         dialog.select.home/end over
+         ct_recents (lib home sel 0,
+         end sel count-1) *)
+      if l_om_rows () = [] then begin
+        ct_om_open := 0;
+        ct_om_sel := 0;
+        "open-menu-empty"
+      end else begin
+        let rows = l_om_visible () in
+        let n = List.length rows in
+        if n <= 0 then begin
+          ct_om_sel := 0;
+          l_df_label "open-menu" !ct_om_filter
+            rows 0
+        end else begin
+          let sel =
+            if to_end <> 0 then n - 1 else 0 in
+          ct_om_sel := sel;
+          l_df_label "open-menu" !ct_om_filter
+            rows sel
+        end
+      end in
+    let l_om_close () =
+      ct_om_open := 0;
+      "open-menu-close" in
+    let l_om_filter_ctrlc () =
+      if !ct_om_filter <> "" then begin
+        ct_om_filter := "";
+        ct_om_sel := 0;
+        l_df_label "open-menu" ""
+          (l_om_visible ()) 0
+      end else l_om_close () in
+    let l_om_run () =
+      if l_om_rows () = [] then begin
+        ct_om_open := 0;
+        ct_om_sel := 0;
+        "open-menu-empty"
+      end else if l_om_visible () = [] then begin
+        ct_om_sel := 0;
+        l_df_label "open-menu" !ct_om_filter [] 0
+      end else begin
+        let rows = l_om_visible () in
+        let n = List.length rows in
+        let sel =
+          max 0 (min !ct_om_sel (n - 1)) in
+        ct_om_sel := sel;
+        ct_om_open := 0;
+        "open-menu-run:" ^ List.nth rows sel
+      end in
+    let l_om_recents_set csv =
+      ct_recents := csv;
+      let n = List.length (l_om_visible ()) in
+      if l_om_rows () = [] then begin
+        ct_om_open := 0;
+        ct_om_sel := 0
+      end else if n <= 0 then
+        ct_om_sel := 0
+      else if !ct_om_sel >= n then
+        ct_om_sel := n - 1
+      else if !ct_om_sel < 0 then
+        ct_om_sel := 0 in
+    let l_dialognav which kind code mods =
+      (* dialognavwire (TUI108):
+         dialog.select.page_up/
+         page_down/home/end (lib
+         pageup/pagedown/home/end;
+         move +-10 wraps out of range
+         to the opposite end, never
+         clamp/modulo); "" for any
+         non-nav or modifier form so
+         the modal continue / prior
+         route is kept *)
+      if mods <> 0 then ""
+      else if kind = 10 && code = 0 then
+        if which <> 0 then l_om_move (-10)
+        else l_pal_move (-10)
+      else if kind = 10 && code = 1 then
+        if which <> 0 then l_om_move 10
+        else l_pal_move 10
+      else if kind = 11 && code = 0 then
+        if which <> 0 then l_om_jump 0
+        else l_pal_jump 0
+      else if kind = 12 && code = 0 then
+        if which <> 0 then l_om_jump 1
+        else l_pal_jump 1
+      else "" in
+    let l_dialogfilter which kind code mods =
+      (* dialogfilterwire (TUI109):
+         plain Char appends, backspace
+         drops, ctrl+c clears/closes
+         (lib step_bound/step);
+         shift/ctrl/alt Char is "" so
+         the modal continue is kept *)
+      if kind = 1 && mods = 4
+          && (code = 99 || code = 67) then
+        if which <> 0 then l_om_filter_ctrlc ()
+        else l_pal_filter_ctrlc ()
+      else if kind = 6 && mods = 0 then
+        if which <> 0 then l_om_filter_bs ()
+        else l_pal_filter_bs ()
+      else if kind = 1 && mods = 0
+          && code >= 32 && code < 127 then
+        if which <> 0
+        then l_om_filter_type
+               (String.make 1 (Char.chr code))
+        else l_pal_filter_type
+               (String.make 1 (Char.chr code))
+      else if kind = 2 && mods = 0 then
+        if which <> 0
+        then l_om_filter_type (e_utf8 code)
+        else l_pal_filter_type (e_utf8 code)
+      else "" in
+    let l_bg_rows () =
+      List.filter (fun x -> x <> "")
+        (String.split_on_char ',' !ct_bgjobs) in
+    let l_bg () =
+      (* bgwire (TUI106): session.background
+         over ct_bgjobs ids (lib ctrl+b
+         guarded by autocomplete=None and
+         is_running; backgrounding labels
+         every job id, clears running and
+         sets done so a second ctrl+b
+         falls to Left); ac/cursor
+         untouched, no complete/refresh *)
+      ct_bg_running := 0;
+      ct_bg_done := 1;
+      "session-background:"
+      ^ String.concat "," (l_bg_rows ()) in
+    let l_bg_jobs_set csv =
+      ct_bgjobs := csv;
+      if l_bg_rows () <> [] then begin
+        ct_bg_running := 1;
+        ct_bg_done := 0
+      end else begin
+        ct_bg_running := 0;
+        ct_bg_done := 0
+      end in
+    let l_paste () =
+      (* pastewire (TUI107): prompt.paste
+         over ct_clip (lib ctrl+v, global
+         chain after app.exit and before
+         step_input, no autocomplete
+         guard; non-empty inserts through
+         the Paste edit step, selection
+         replaced, no ac refresh; empty
+         is the prompt-paste-empty no-op,
+         no complete/refresh/literal and
+         no clipboard read spawn) *)
+      if !ct_clip = "" then "prompt-paste-empty"
+      else begin
+        e_insert !ct_clip;
+        "prompt-paste:"
+        ^ string_of_int (String.length !ct_clip)
+      end in
+    let l_shiftab () =
+      (* shiftabwire (TUI92): agent.cycle
+         direction +1 over st_agents; current
+         outside lands second, single lands
+         head, empty silent no-op; ac state
+         untouched, no complete/refresh *)
+      match !st_agents with
+      | [] -> "agent-cycle-empty"
+      | agents ->
+          let rec find i = function
+            | [] -> -1
+            | id :: rest ->
+                if id = !st_agent_cur then i
+                else find (i + 1) rest in
+          let found = find 0 agents in
+          let n = List.length agents in
+          let next =
+            if found >= 0 then (found + 1) mod n
+            else if n >= 2 then 1 else 0 in
+          st_agent_cur := List.nth agents next;
+          "agent-cycle:" ^ !st_agent_cur in
+    (* acmovewire (TUI85): ctrl+p/n ac move,
+       wrap when visible, ctrl-continue when
+       hidden, no refresh either way *)
+    let am_count () =
+      match st.Pw66.ac_query with
+      | "" -> 4
+      | "x" -> 0
+      | _ -> 1 in
+    let am_move direction =
+      if not st.Pw66.ac_visible
+      then "ctrl-continue"
+      else begin
+        let count = am_count () in
+        if count > 0 then begin
+          let sel =
+            (st.Pw66.ac_selected + direction)
+            mod count in
+          st.Pw66.ac_selected <-
+            if sel < 0 then sel + count else sel
+        end;
+        if direction < 0 then "ac-up"
+        else "ac-down"
+      end in
+    let e_enter () =
+      (* keypadwire (TUI91): plain Enter --
+         ac-visible select like SLA hw_plain /
+         hw kind4, else submit *)
+      if st.Pw66.ac_visible then begin
+        st.Pw66.ac_visible <- false;
+        if st.Pw66.ac_query = "he" then begin
+          e_replace 0 st.Pw66.edit_cursor "";
+          "ac-run:app.help"
+        end else begin
+          e_replace 0 st.Pw66.edit_cursor
+            "/compact ";
+          "ac-select"
+        end
+      end else begin
+        let label = Pw66.submit st "" in
+        if Toast72.starts label "submit:" then begin
+          st.Pw66.edit_cursor <- 0;
+          e_anchor := -1
+        end;
+        label
+      end in
+    let e_key_raw kind code mods =
+      let shift = mods land 1 <> 0 in
+      let meta = mods land 2 <> 0 in
+      let ctrl = mods land 4 <> 0 in
+      let v_letter =
+        if code >= 65 && code <= 90
+        then code + 32 else code in
+      if kind <> 14 && !ld_pending <> 0
+          && not (l_leader_expired ())
+      then begin
+        (* leaderwire (TUI99): pending layer
+           first; release keeps its route *)
+        ld_pending := 0;
+        v_goal := -1;
+        if kind = 3 && mods = 0 then "leader-clear"
+        else if kind = 6 && mods = 0
+        then "leader-clear"
+        else if kind = 9 && mods = 0 && code = 0
+        then "leader-cmd:terminal.close"
+        else if kind = 9 && mods = 0 && code = 1
+        then "leader-cmd:terminal.select"
+        else if kind = 9 && mods = 0 && code = 3
+        then "leader-cmd:pane.focus.left"
+        else if kind = 9 && mods = 0 && code = 2
+        then "leader-cmd:pane.focus.right"
+        else if kind = 4 && mods = 0
+        then "leader-cmd:prompt.queue"
+        else if kind = 1 && mods = 0
+        then l_leader_resolve code
+        else "leader-consume"
+      end
+      else if kind = 1 && mods = 4
+          && (code = 88 || code = 120)
+          && !ld_pending = 0
+      then (v_goal := -1; l_leader_arm ())
+      else if !ct_pal_open <> 0 && kind <> 14
+          && not (kind = 1 && mods land 4 <> 0
+                  && mods <> 4
+                  && (code = 99 || code = 67))
+      then (v_goal := -1;
+            (* palettewire (TUI104): open
+               palette modal in the hw
+               layer; ctrl+p/up prev,
+               ctrl+n/down next, esc close,
+               return/ctrl+m run, other
+               keys swallowed; release and
+               ctrl+c keep their routes *)
+            let dn =
+              l_dialognav 0 kind code mods in
+            let df =
+              l_dialogfilter 0 kind code mods in
+            if dn <> "" then dn
+            else if df <> "" then df
+            else if kind = 1 && mods = 4
+                && (code = 112 || code = 80)
+            then l_pal_move (-1)
+            else if kind = 1 && mods = 4
+                && (code = 110 || code = 78)
+            then l_pal_move 1
+            else if kind = 9 && mods = 0
+                && code = 0
+            then l_pal_move (-1)
+            else if kind = 9 && mods = 0
+                && code = 1
+            then l_pal_move 1
+            else if kind = 3 && mods = 0
+            then l_pal_close ()
+            else if kind = 4 && mods = 0
+            then l_pal_run ()
+            else if kind = 1 && mods = 4
+                && (code = 109 || code = 77)
+            then l_pal_run ()
+            else "command-palette-continue")
+      else if kind = 1 && mods = 4
+          && (code = 112 || code = 80)
+          && not st.Pw66.ac_visible
+      then (v_goal := -1; l_pal_open ())
+      else if !ct_om_open <> 0 && kind <> 14
+          && not (kind = 1 && mods land 4 <> 0
+                  && mods <> 4
+                  && (code = 99 || code = 67))
+      then (v_goal := -1;
+            (* openmenuwire (TUI105): open
+               menu modal in the hw layer;
+               ctrl+p/up prev, ctrl+n/down
+               next, esc close, return/
+               ctrl+m run, other keys
+               swallowed; release and
+               ctrl+c keep their routes,
+               open palette resolved above *)
+            let dn =
+              l_dialognav 1 kind code mods in
+            let df =
+              l_dialogfilter 1 kind code mods in
+            if dn <> "" then dn
+            else if df <> "" then df
+            else if kind = 1 && mods = 4
+                && (code = 112 || code = 80)
+            then l_om_move (-1)
+            else if kind = 1 && mods = 4
+                && (code = 110 || code = 78)
+            then l_om_move 1
+            else if kind = 9 && mods = 0
+                && code = 0
+            then l_om_move (-1)
+            else if kind = 9 && mods = 0
+                && code = 1
+            then l_om_move 1
+            else if kind = 3 && mods = 0
+            then l_om_close ()
+            else if kind = 4 && mods = 0
+            then l_om_run ()
+            else if kind = 1 && mods = 4
+                && (code = 109 || code = 77)
+            then l_om_run ()
+            else "open-menu-continue")
+      else if kind = 1 && mods = 4
+          && (code = 111 || code = 79)
+      then (v_goal := -1; l_om_open ())
+      else if kind = 1 && mods = 4
+          && (code = 98 || code = 66)
+          && not st.Pw66.ac_visible
+          && !ct_bg_running <> 0
+          && !ct_bg_done = 0
+      then (v_goal := -1;
+            (* bgwire (TUI106): kitty ctrl+b
+               backgrounds only ac-hidden
+               and running; ac-visible or
+               not-running keeps Left
+               below, open palette/menu
+               resolved above *)
+            l_bg ())
+      else if kind = 1 && mods = 4
+          && (code = 118 || code = 86)
+      then (v_goal := -1;
+            (* pastewire (TUI107): kitty
+               ctrl+v pastes with no
+               autocomplete guard; empty
+               table is the
+               prompt-paste-empty no-op,
+               open palette/menu resolved
+               above *)
+            l_paste ())
+      else if code = 0
+          && ((kind = 11 && (mods = 0 || mods = 2))
+              || (kind = 12
+                  && (mods = 0 || mods = 2)))
+      then (v_goal := -1;
+            l_homeend
+              (if kind = 11 then 0
+               else if mods = 2 then 2
+               else 1))
+      else if kind = 10 && mods = 0
+          && (code = 0 || code = 1)
+      then (v_goal := -1; l_scroll code)
+      else if kind = 1 && mods = 6
+          && (code = 66 || code = 98
+              || code = 70 || code = 102
+              || code = 89 || code = 121
+              || code = 69 || code = 101
+              || code = 85 || code = 117
+              || code = 68 || code = 100
+              || code = 71 || code = 103)
+      then (v_goal := -1;
+            l_scroll
+              (if code = 66 || code = 98 then 0
+               else if code = 70 || code = 102
+               then 1
+               else if code = 89 || code = 121
+               then 2
+               else if code = 69 || code = 101
+               then 3
+               else if code = 85 || code = 117
+               then 4
+               else if code = 68 || code = 100
+               then 5
+               else 7))
+      else if kind = 1 && mods = 4
+          && (code = 71 || code = 103)
+      then (v_goal := -1; l_scroll 6)
+      else if kind = 13 && code = 2
+          && (mods = 0 || mods = 1)
+      then (v_goal := -1;
+            l_modelcycle
+              (if mods = 0 then 1 else -1))
+      else if kind = 1 && mods = 4
+          && (code = 84 || code = 116)
+      then (v_goal := -1; l_variant ())
+      else       if kind = 1 && mods = 4
+          && (code = 73 || code = 105)
+      then (v_goal := -1; l_tabhist ())
+      else       if kind = 1 && mods = 5
+          && (code = 84 || code = 116)
+      then (v_goal := -1; l_reopen ())
+      else       if kind = 1 && mods = 4
+          && code >= 48 && code <= 57
+      then (v_goal := -1; l_tabselect code)
+      else       if kind = 9 && code = 1 && mods = 3
+      then (v_goal := -1; l_unread 1)
+      else if kind = 9 && code = 0 && mods = 3
+      then (v_goal := -1; l_unread (-1))
+      else       if kind = 9 && (code = 0 || code = 1) && shift
+      then v_select (if code = 0 then -1 else 1)
+      else if kind = 1 && meta && not ctrl
+          && (v_letter = 97 || v_letter = 101)
+      then v_home_end (v_letter = 101) shift
+      else begin
+        if kind <> 14 then v_goal := -1;
+        if kind = 9 && code = 1 && mods = 2
+        then l_ctrltab 1
+        else if kind = 9 && code = 0 && mods = 2
+        then l_ctrltab (-1)
+        else         if kind = 9 && code = 0 then
+          (if st.Pw66.ac_visible then am_move (-1)
+           else l_hist (-1))
+        else if kind = 9 && code = 1 then
+          (if st.Pw66.ac_visible then am_move 1
+           else l_hist 1)
+      else if kind = 5 && mods = 4
+      then l_ctrltab 1
+      else if kind = 5 && mods = 5
+      then l_ctrltab (-1)
+      else if kind = 5 && mods = 1
+      then l_shiftab ()
+      else if kind = 5 then l_tab ()
+      else if kind = 7 || kind = 10 || kind = 13
+      then "key-continue"
+      else if kind = 14 then "release-drop"
+      else if kind = 3 && meta then "meta-continue"
+      else if kind = 3 then e_step "Escape"
+      else if kind = 4 then
+        (* altctrlwire (TUI90): modified
+           return is Newline, never submit;
+           keypadwire (TUI91): plain return
+           is e_enter (ac select / submit) *)
+        if shift || meta || ctrl
+        then e_step "Newline" else e_enter ()
+      else if kind = 6 then
+        e_step (if meta || ctrl
+                then "Delete_word_backward"
+                else "Backspace")
+      else if kind = 8 then
+        e_step (if meta || ctrl
+                then "Delete_word_forward" else "Delete")
+      else if kind = 9 && code = 3 then
+        e_step (if (meta || ctrl) && shift
+                then "Select_word_backward"
+                else if meta || ctrl
+                then "Word_backward"
+                else if shift then "Select_left"
+                else "Left")
+      else if kind = 9 && code = 2 then
+        e_step (if (meta || ctrl) && shift
+                then "Select_word_forward"
+                else if meta || ctrl
+                then "Word_forward"
+                else if shift then "Select_right"
+                else "Right")
+      else if kind = 11 then
+        e_step (if ctrl && shift
+                then "Select_buffer_home"
+                else if ctrl then "Buffer_home"
+                else if shift then "Select_line_home"
+                else "Line_home")
+      else if kind = 12 then
+        e_step (if ctrl && shift
+                then "Select_buffer_end"
+                else if ctrl then "Buffer_end"
+                else if shift then "Select_line_end"
+                else "Line_end")
+      else if kind = 1 && ctrl then
+        (* ctrlshiftwire (TUI84): lowercase the
+           ascii letter, ctrl+shift a/e/d first,
+           other letters as plain ctrl *)
+        (let letter =
+           if code >= 65 && code <= 90
+           then code + 32 else code in
+         match code with
+         | 45 -> u_undo ()
+         | 46 -> u_redo ()
+         | _ ->
+           if letter = 112 then am_move (-1)
+           else if letter = 110 then am_move 1
+           else if shift && letter = 97
+           then e_step "Select_line_home"
+           else if shift && letter = 101
+           then e_step "Select_line_end"
+           else if shift && letter = 100
+           then e_step "Delete_line"
+           else match letter with
+           | 100 -> u_ctrld ()
+           | 99 ->
+               if st.Pw66.edit = ""
+                   && st.Pw66.mode = 0
+               then "interrupt"
+               else e_step "Ctrl_c"
+           | 98 -> e_step "Left"
+           | 102 -> e_step "Right"
+           | 97 -> e_step "Line_home"
+           | 101 -> e_step "Line_end"
+           | 107 -> e_step "Delete_to_line_end"
+           | 117 -> e_step "Delete_to_line_start"
+           | 119 -> e_step "Delete_word_backward"
+           | 103 -> e_step "Editor"
+           | 122 -> "suspend"
+           | 108 -> "repaint"
+           | _ -> "ctrl-continue")
+      else if kind = 1 && meta then
+        (let letter =
+           if code >= 65 && code <= 90
+           then code + 32 else code in
+         if shift then
+           match letter with
+           | 97 -> e_step "Select_visual_line_home"
+           | 101 -> e_step "Select_visual_line_end"
+           | 102 -> e_step "Select_word_forward"
+           | 98 -> e_step "Select_word_backward"
+           | _ -> "meta-continue"
+         else
+           match letter with
+           | 102 -> e_step "Word_forward"
+           | 98 -> e_step "Word_backward"
+           | 100 -> e_step "Delete_word_forward"
+           | 97 -> e_step "Visual_line_home"
+           | 101 -> e_step "Visual_line_end"
+           | _ -> "meta-continue")
+      else if kind = 2 && ctrl then "ctrl-continue"
+      else if kind = 2 && meta then "meta-continue"
+      else if kind = 2 then begin
+        e_char (e_utf8 code); "continue"
+      end else if kind = 1 && code >= 32 then begin
+        e_char (e_utf8 code); "continue"
+        end else "unknown-continue" end in
+    let e_key kind code mods =
+      if Pw66.running st then "drive-consume"
+      else begin
+        let label = e_key_raw kind code mods in
+        if label = "continue" then u_ac_refresh ();
+        label
+      end in
+    (* legacywire (TUI82): decoder feed mirror
+       with legacy CSI/SS3 mapping through the
+       letter/tilde tables, paste state not
+       intercepting legacy bytes, caps/mouse/
+       paste/kitty priority unchanged, plain
+       flushed before extracted events *)
+    let l_mods wire =
+      let bits = max 0 (wire - 1) in
+      (bits land 1)
+      + (if bits land 2 <> 0 then 2 else 0)
+      + (if bits land 4 <> 0 then 4 else 0)
+      + (if bits land 56 <> 0 && bits land 2 = 0
+         then 2 else 0) in
+    let l_letter final mods =
+      match final with
+      | 'A' -> Some (9, 0, mods)
+      | 'B' -> Some (9, 1, mods)
+      | 'C' -> Some (9, 2, mods)
+      | 'D' -> Some (9, 3, mods)
+      | 'F' -> Some (12, 0, mods)
+      | 'H' -> Some (11, 0, mods)
+      | 'P' -> Some (13, 1, mods)
+      | 'Q' -> Some (13, 2, mods)
+      | 'R' -> Some (13, 3, mods)
+      | 'S' -> Some (13, 4, mods)
+      | 'Z' -> Some (5, 0, mods lor 1)
+      | _ -> None in
+    let l_tilde n mods =
+      match n with
+      | 1 -> Some (11, 0, mods)
+      | 2 -> Some (7, 0, mods)
+      | 3 -> Some (8, 0, mods)
+      | 4 -> Some (12, 0, mods)
+      | 5 -> Some (10, 0, mods)
+      | 6 -> Some (10, 1, mods)
+      | 7 -> Some (11, 0, mods)
+      | 8 -> Some (12, 0, mods)
+      | 11 -> Some (13, 1, mods)
+      | 12 -> Some (13, 2, mods)
+      | 13 -> Some (13, 3, mods)
+      | 14 -> Some (13, 4, mods)
+      | 15 -> Some (13, 5, mods)
+      | 17 -> Some (13, 6, mods)
+      | 18 -> Some (13, 7, mods)
+      | 19 -> Some (13, 8, mods)
+      | 20 -> Some (13, 9, mods)
+      | 21 -> Some (13, 10, mods)
+      | 23 -> Some (13, 11, mods)
+      | 24 -> Some (13, 12, mods)
+      | _ -> None in
+    let l_field body idx sub =
+      let f = String.split_on_char ';' body in
+      match List.nth_opt f idx with
+      | Some part ->
+          Mw69.field (String.split_on_char ':' part) sub
+      | None -> 0 in
+    let l_legacy_csi body final =
+      let fields = ref 1 and ok = ref true in
+      let blen = String.length body in
+      for k = 0 to blen - 1 do
+        let c = body.[k] in
+        if c = ';' then begin
+          incr fields;
+          if k = 0 || k + 1 = blen
+              || body.[k + 1] = ';' then ok := false
+        end else if c < '0' || c > '9' then ok := false
+      done;
+      if not !ok || !fields > 2 then None
+      else if final = '~' then begin
+        let n = l_field body 0 0 in
+        if n <= 0 then None
+        else
+          let wire = l_field body 1 0 in
+          l_tilde n (l_mods (if wire = 0 then 1 else wire))
+      end else if blen <> 0 then None
+      else l_letter final 0 in
+    (* fnkeywire (TUI87): F13-F20 tildes
+       with modifier field and one kitty
+       :event subfield, linux ESC[[A-E F1-F5
+       (split ESC[[ waits in pending), rxvt
+       SS3 a-d ctrl arrows, SS3 keypad p-y
+       digits; paste state not intercepting,
+       caps/mouse/paste/kitty/legacy priority
+       unchanged, plain flushed first *)
+    let l_fnkey_tilde n mods =
+      match n with
+      | 25 -> Some (13, 13, mods)
+      | 26 -> Some (13, 14, mods)
+      | 28 -> Some (13, 15, mods)
+      | 29 -> Some (13, 16, mods)
+      | 31 -> Some (13, 17, mods)
+      | 32 -> Some (13, 18, mods)
+      | 33 -> Some (13, 19, mods)
+      | 34 -> Some (13, 20, mods)
+      | _ -> None in
+    let l_fnkey_csi body final =
+      if final <> '~' then None
+      else begin
+        let fields = ref 1 and colons = ref 0
+        and ok = ref true in
+        let blen = String.length body in
+        for k = 0 to blen - 1 do
+          let c = body.[k] in
+          if c = ';' then begin
+            incr fields;
+            if k = 0 || k + 1 = blen
+                || body.[k + 1] = ';'
+                || body.[k + 1] = ':'
+            then ok := false
+          end else if c = ':' then begin
+            incr colons;
+            if !fields <> 2 || !colons > 1
+                || k = 0 || k + 1 = blen
+                || body.[k + 1] = ';'
+                || body.[k + 1] = ':'
+            then ok := false
+          end else if c < '0' || c > '9'
+          then ok := false
+        done;
+        if not !ok || !fields > 2 then None
+        else
+          let wire = l_field body 1 0 in
+          l_fnkey_tilde (l_field body 0 0)
+            (l_mods (if wire = 0 then 1 else wire))
+      end in
+    let l_fnkey_ss3 final =
+      match final with
+      | 'a' -> Some (9, 0, 4)
+      | 'b' -> Some (9, 1, 4)
+      | 'c' -> Some (9, 2, 4)
+      | 'd' -> Some (9, 3, 4)
+      | _ when final >= 'p' && final <= 'y' ->
+          Some (1, 48 + Char.code final - 112, 0)
+      | _ -> None in
+    let l_keypad_ss3 final =
+      (* keypadwire (TUI91): SS3 keypad
+         operators kind1 ascii, M kind4 *)
+      match final with
+      | 'm' -> Some (1, 45, 0)
+      | 'l' -> Some (1, 44, 0)
+      | 'n' -> Some (1, 46, 0)
+      | 'o' -> Some (1, 47, 0)
+      | 'j' -> Some (1, 42, 0)
+      | 'k' -> Some (1, 43, 0)
+      | 'X' -> Some (1, 61, 0)
+      | 'M' -> Some (4, 0, 0)
+      | _ -> None in
+    let l_kitty_key cp wire =
+      let mods = l_mods wire in
+      match cp with
+      | 27 -> Some (3, 0, mods)
+      | 13 -> if mods = 0 then Some (1, 77, 4)
+              else Some (4, 0, mods)
+      | 9 -> Some (5, 0, mods)
+      | 127 -> Some (6, 0, mods)
+      | 57399 -> Some (1, 48, mods)
+      | 57409 -> Some (1, 46, mods)
+      | 57410 -> Some (1, 47, mods)
+      | 57411 -> Some (1, 42, mods)
+      | 57412 -> Some (1, 45, mods)
+      | 57413 -> Some (1, 43, mods)
+      | 57414 -> if mods = 0 then Some (1, 77, 4)
+                 else Some (4, 0, mods)
+      | 57415 -> Some (1, 61, mods)
+      | 57416 -> Some (1, 44, mods)
+      | 57344 -> Some (3, 0, mods)
+      | 57345 -> Some (4, 0, mods)
+      | 57346 -> Some (5, 0, mods)
+      | 57347 -> Some (6, 0, mods)
+      | 57348 -> Some (7, 0, mods)
+      | 57349 -> Some (8, 0, mods)
+      | 57350 -> Some (9, 3, mods)
+      | 57351 -> Some (9, 2, mods)
+      | 57352 -> Some (9, 0, mods)
+      | 57353 -> Some (9, 1, mods)
+      | 57354 -> Some (10, 0, mods)
+      | 57355 -> Some (10, 1, mods)
+      | 57356 -> Some (11, 0, mods)
+      | 57357 -> Some (12, 0, mods)
+      | _ when cp >= 57400 && cp <= 57408 ->
+          Some (1, 49 + cp - 57400, mods)
+      | _ when cp >= 57364 && cp <= 57398 ->
+          Some (13, cp - 57363, mods)
+      | _ when cp >= 32 && cp < 127 ->
+          if mods land 4 <> 0 then
+            Some (1, Char.code
+                    (Char.uppercase_ascii (Char.chr cp)),
+                  mods)
+          else Some (1, cp, mods land 6)
+      | _ when cp > 127 && cp <= 1114111
+          && (cp < 55296 || cp > 57343) ->
+          Some (2, cp, mods)
+      | _ -> None in
+    let l_parse_kitty body final =
+      if l_field body 1 1 = 3 then Some (14, 0, 0)
+      else if final = 'u' then begin
+        let cp = l_field body 0 0 in
+        let wire = l_field body 1 0 in
+        let shifted = l_field body 0 1 in
+        let cp =
+          if shifted > 0 && cp >= 32 && cp < 127
+          then shifted else cp in
+        l_kitty_key cp (if wire = 0 then 1 else wire)
+      end else if
+        List.mem final
+          ['A';'B';'C';'D';'E';'F';'H';'P';'Q';'R';
+           'S';'Z']
+        && (String.contains body ':'
+            || l_field body 0 0 = 1)
+      then
+        let wire = l_field body 1 0 in
+        l_letter final
+          (l_mods (if wire = 0 then 1 else wire))
+      else if final = '~' && String.contains body ':'
+      then
+        let wire = l_field body 1 0 in
+        if l_field body 0 0 = 1
+            || l_field body 0 0 = 4 then None
+        else l_tilde (l_field body 0 0)
+               (l_mods (if wire = 0 then 1 else wire))
+      else None in
+    let l_urxvt body =
+      (* urxvt (TUI89): strict three-field
+         decimal Cb;Cx;Cy, each <= 1000000,
+         Cb >= 32, Cx/Cy >= 1; else plain *)
+      let num s =
+        if s = "" then None
+        else begin
+          let v = ref 0 in
+          let ok = ref true in
+          String.iter (fun ch ->
+            if ch >= '0' && ch <= '9' then
+              if !v > 1000000 then ok := false
+              else begin
+                v := !v * 10 + (Char.code ch - 48);
+                if !v > 1000000 then ok := false
+              end
+            else ok := false) s;
+          if !ok then Some !v else None
+        end in
+      match String.split_on_char ';' body with
+      | [a; b; c] ->
+          (match num a, num b, num c with
+           | Some cb, Some cx, Some cy
+             when cb >= 32 && cx >= 1 && cy >= 1 ->
+               Some (cb - 32, cx - 1, cy - 1)
+           | _ -> None)
+      | _ -> None in
+    let e_feed bytes =
+      let text = !pending ^ bytes in
+      pending := "";
+      let n = String.length text in
+      let plain = Buffer.create 16 in
+      let events = ref [] in
+      let flush () =
+        if Buffer.length plain > 0 then begin
+          events := ("plain:" ^ Buffer.contents plain, "")
+            :: !events;
+          Buffer.clear plain
+        end in
+      let enqueue ev =
+        if Mw69.starts (fst ev) "hover:" then
+          match !events with
+          | (h, _) :: rest when Mw69.starts h "hover:" ->
+              events := ev :: rest
+          | _ -> events := ev :: !events
+        else events := ev :: !events in
+      let enqueue_key = function
+        | Some (kind, code, mods) ->
+            flush ();
+            enqueue (Printf.sprintf "key:%d:%d:%d"
+                       kind code mods, "");
+            true
+        | None -> false in
+      let i = ref 0 in
+      while !i < n do
+        if text.[!i] = '\027' && !i + 1 < n
+            && (text.[!i + 1] = 'P'
+                || text.[!i + 1] = '_') then begin
+          let kind = text.[!i + 1] in
+          let stop = ref (-1) in
+          let j = ref (!i + 2) in
+          while !j + 1 < n && !stop < 0 do
+            if text.[!j] = '\027' && text.[!j + 1] = '\\'
+            then stop := !j else incr j
+          done;
+          if !stop < 0 then begin
+            flush ();
+            pending := String.sub text !i (n - !i);
+            i := n
+          end else begin
+            flush ();
+            let body =
+              String.sub text (!i + 2) (!stop - !i - 2) in
+            let note = ref 0 in
+            if kind = 'P' then begin
+              note := 2;
+              if String.length body > 2
+                  && (String.sub body 0 3 = "1+r"
+                      || String.sub body 0 3 = "0+r")
+              then note := 1
+            end else if String.length body > 0
+                && body.[0] = 'G' then note := 3;
+            let detail =
+              match !note with
+              | 1 -> "xtcap:" ^ body
+              | 2 -> "xtver:" ^ body
+              | 3 -> "kgfx"
+              | _ -> "dcs0" in
+            enqueue ("dcs:" ^ string_of_int !note, detail);
+            i := !stop + 2
+          end
+        end else if text.[!i] = '\027' && !i + 1 < n
+            && text.[!i + 1] = '[' then begin
+          let j = ref (!i + 2) in
+          while !j < n
+              && not (text.[!j] >= '@' && text.[!j] <= '~')
+          do incr j done;
+          if !j >= n then begin
+            flush ();
+            pending := String.sub text !i (n - !i);
+            i := n
+          end else begin
+            let body =
+              String.sub text (!i + 2) (!j - !i - 2) in
+            let final = text.[!j] in
+            let adv = ref (!j + 1) in
+            let kind = Cw67.caps_kind body final in
+            if kind <> 0 then begin
+              flush ();
+              enqueue ("caps:" ^ string_of_int kind,
+                       Cw67.caps_detail kind body)
+            end else if String.length body > 0
+                && body.[0] = '<'
+                && (final = 'M' || final = 'm') then begin
+              let f = String.split_on_char ';'
+                  (Mw69.rest body 1) in
+              let button = Mw69.field f 0 in
+              let x = Mw69.field f 1
+              and y = Mw69.field f 2 in
+              if button < 0 || x <= 0 || y <= 0 then
+                Buffer.add_string plain
+                  (String.sub text !i (!j - !i + 1))
+              else begin
+                let (mk, mb, mx, my, mm) =
+                  Mw69.mouse_of button (x - 1) (y - 1)
+                    (final = 'm') in
+                flush ();
+                if mk = 6 then
+                  enqueue (Printf.sprintf "hover:%d,%d"
+                             mx my, "")
+                else
+                  enqueue (Printf.sprintf
+                             "mouse:%d:%d:%d:%d:%d"
+                             mk mb mx my mm, "")
+              end
+            end else if final = '~' && body = "200" then begin
+              flush (); l_pasting := true;
+              enqueue ("paste:start", "")
+            end else if final = '~' && body = "201" then begin
+              flush (); l_pasting := false;
+              enqueue ("paste:end", "")
+            end else begin
+              match l_parse_kitty body final with
+              | Some (14, _, _) -> flush ()
+              | Some (9, (0 | 1), 2) when !l_pasting ->
+                  (* alttabwire (TUI94): paste
+                     alt+down/up plain literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (9, (0 | 1), 3) when !l_pasting ->
+                  (* unreadwire (TUI95): paste
+                     alt+shift+down/up plain
+                     literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (1, c, 4)
+                when !l_pasting
+                     && c >= 48 && c <= 57 ->
+                  (* tabselectwire (TUI96): paste
+                     ctrl+digit plain literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (1, (84 | 116), 5)
+                when !l_pasting ->
+                  (* reopenwire (TUI97): paste
+                     ctrl+shift+t plain literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (1, (73 | 105), 4)
+                when !l_pasting ->
+                  (* tabhistwire (TUI98): paste
+                     ctrl+i plain literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (1, (88 | 120), 4)
+                when !l_pasting ->
+                  (* leaderwire (TUI99): paste
+                     ctrl+x plain literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (1, (84 | 116), 4)
+                when !l_pasting ->
+                  (* variantwire (TUI100): paste
+                     ctrl+t plain literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (13, 2, (0 | 1))
+                when !l_pasting ->
+                  (* modelcyclewire (TUI101):
+                     paste f2/shift+f2 plain
+                     literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (1, (112 | 80 | 110 | 78
+                          | 109 | 77), 4)
+                when !l_pasting ->
+                  (* palettewire (TUI104):
+                     paste ctrl+p/n plain
+                     literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (9, (0 | 1), 0)
+                when !l_pasting ->
+                  (* palettewire (TUI104):
+                     paste up/down plain
+                     literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some ((3 | 4), 0, 0)
+                when !l_pasting ->
+                  (* palettewire (TUI104):
+                     paste esc/return plain
+                     literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (1, (111 | 79), 4)
+                when !l_pasting ->
+                  (* openmenuwire (TUI105):
+                     paste ctrl+o plain
+                     literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (1, (118 | 86), 4)
+                when !l_pasting ->
+                  (* pastewire (TUI107):
+                     paste ctrl+v plain
+                     literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (1, (98 | 66), 4)
+                when !l_pasting ->
+                  (* bgwire (TUI106):
+                     paste ctrl+b plain
+                     literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some ((11 | 12), 0, (0 | 2))
+                when !l_pasting ->
+                  (* homeendwire (TUI103):
+                     paste home/alt+home/
+                     end/alt+end plain
+                     literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (10, (0 | 1), 0)
+                when !l_pasting ->
+                  (* scrollkeywire (TUI102):
+                     paste pageup/pagedown
+                     plain literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (1, (66 | 98 | 70 | 102
+                         | 89 | 121 | 69 | 101
+                         | 85 | 117 | 68 | 100
+                         | 71 | 103), 6)
+                when !l_pasting ->
+                  (* scrollkeywire (TUI102):
+                     paste ctrl+alt scroll
+                     letter plain literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some (1, (71 | 103), 4)
+                when !l_pasting ->
+                  (* scrollkeywire (TUI102):
+                     paste ctrl+g plain
+                     literal *)
+                  Buffer.add_string plain
+                    (String.sub text !i
+                       (!j - !i + 1))
+              | Some _ as key -> ignore (enqueue_key key)
+              | None ->
+                  if not !l_pasting
+                      && enqueue_key
+                           (l_legacy_csi body final)
+                  then ()
+                  else if not !l_pasting
+                      && enqueue_key
+                           (l_fnkey_csi body final)
+                  then ()
+                  else if not !l_pasting
+                      && final = '[' && body = ""
+                  then
+                    if !j + 1 >= n then begin
+                      flush ();
+                      pending :=
+                        String.sub text !i (n - !i);
+                      adv := n
+                    end else if text.[!j + 1] >= 'A'
+                        && text.[!j + 1] <= 'E'
+                    then begin
+                      ignore (enqueue_key (Some
+                        (13, Char.code text.[!j + 1]
+                           - 64, 0)));
+                      adv := !j + 2
+                    end else
+                      Buffer.add_string plain
+                        (String.sub text !i
+                           (!j - !i + 1))
+                  else if not !l_pasting
+                      && final = 'M' && body = ""
+                  then
+                    (* x10wire (TUI88): legacy
+                       X10 ESC[M + three bytes
+                       through mouse_of into
+                       the same mouse:/hover:
+                       queue as SGR; split tail
+                       waits in pending; invalid
+                       bytes (< 32) stay plain;
+                       paste not intercepting *)
+                    if !j + 3 >= n then begin
+                      flush ();
+                      pending :=
+                        String.sub text !i (n - !i);
+                      adv := n
+                    end else begin
+                      let cb =
+                        Char.code text.[!j + 1] in
+                      let cx =
+                        Char.code text.[!j + 2] in
+                      let cy =
+                        Char.code text.[!j + 3] in
+                      if cb < 32 || cx < 32
+                          || cy < 32 then
+                        Buffer.add_string plain
+                          (String.sub text !i
+                             (!j - !i + 1))
+                      else begin
+                        let button = cb - 32 in
+                        let (mk, mb, mx, my, mm) =
+                          Mw69.mouse_of button
+                            (cx - 33) (cy - 33)
+                            (button land 3 = 3
+                             && button land 96 = 0)
+                        in
+                        flush ();
+                        if mk = 6 then
+                          enqueue (Printf.sprintf
+                            "hover:%d,%d" mx my, "")
+                        else
+                          enqueue (Printf.sprintf
+                            "mouse:%d:%d:%d:%d:%d"
+                            mk mb mx my mm, "");
+                        adv := !j + 4
+                      end
+                    end
+                  else if not !l_pasting
+                      && final = 'M' && body <> ""
+                  then
+                    (* urxvt (TUI89): ESC[Cb;Cx;CyM
+                       through mouse_of into the
+                       same mouse:/hover: queue
+                       as SGR/X10; strict body,
+                       invalid stays plain;
+                       paste not intercepting *)
+                    (match l_urxvt body with
+                     | Some (button, mx0, my0) ->
+                         let (mk, mb, mx, my, mm) =
+                           Mw69.mouse_of button
+                             mx0 my0
+                             (button land 3 = 3
+                              && button land 96 = 0)
+                         in
+                         flush ();
+                         if mk = 6 then
+                           enqueue (Printf.sprintf
+                             "hover:%d,%d" mx my, "")
+                         else
+                           enqueue (Printf.sprintf
+                             "mouse:%d:%d:%d:%d:%d"
+                             mk mb mx my mm, "")
+                     | None ->
+                         Buffer.add_string plain
+                           (String.sub text !i
+                              (!j - !i + 1)))
+                  else
+                    Buffer.add_string plain
+                      (String.sub text !i (!j - !i + 1))
+            end;
+            i := !adv
+          end
+        end else if text.[!i] = '\027' && !i + 1 < n
+            && text.[!i + 1] = 'O'
+            && not !l_pasting then begin
+          if !i + 2 >= n then begin
+            flush ();
+            pending := String.sub text !i (n - !i);
+            i := n
+          end else begin
+            let final = text.[!i + 2] in
+            let key =
+              match (if final = 'Z' then None
+                     else l_letter final 0) with
+              | Some _ as k -> k
+              | None ->
+                  (match l_fnkey_ss3 final with
+                   | Some _ as k -> k
+                   | None -> l_keypad_ss3 final) in
+            if enqueue_key key then i := !i + 3
+            else begin
+              Buffer.add_char plain text.[!i];
+              incr i
+            end
+          end
+        end else if text.[!i] = '\027' && !i + 1 < n
+            && not !l_pasting
+            && text.[!i + 1] <> '['
+            && text.[!i + 1] <> 'O'
+            && text.[!i + 1] <> 'P'
+            && text.[!i + 1] <> '_' then begin
+          (* altwire (TUI83): ESC+printable/utf8
+             meta key, ESC ESC one meta-escape,
+             ESC+DEL meta-backspace; truncated
+             utf8 tail waits in pending; other
+             ESC forms stay plain verbatim *)
+          let next = Char.code text.[!i + 1] in
+          let scan =
+            if next = 27 then Some (3, 0, 2, 2)
+            else if next = 127 then Some (6, 0, 2, 2)
+            else if next >= 32 && next <= 126 then
+              Some (1, next,
+                    (if next >= 65 && next <= 90
+                     then 3 else 2), 2)
+            else if next = 13 || next = 10 then
+              (* altctrlwire (TUI90): ESC+CR/LF
+                 kind4 meta, Newline *)
+              Some (4, 0, 2, 2)
+            else if next = 9 then Some (5, 0, 2, 2)
+            else if next = 8 then Some (6, 0, 2, 2)
+            else if (next >= 1 && next <= 26)
+                || (next >= 28 && next <= 31) then
+              Some (1, 64 + next, 6, 2)
+            else if next < 194 || next > 244 then None
+            else begin
+              let need =
+                if next >= 240 then 4
+                else if next >= 224 then 3 else 2 in
+              let avail = n - !i - 1 in
+              let have = min avail need in
+              let bad = ref false in
+              for k = 1 to have - 1 do
+                let cb =
+                  Char.code text.[!i + 1 + k] in
+                if cb < 128 || cb > 191 then bad := true
+              done;
+              if !bad then None
+              else if avail < need then
+                Some (0, 0, 0, -1)
+              else begin
+                let byte k =
+                  Char.code text.[!i + 1 + k] in
+                let cp =
+                  if need = 2 then
+                    ((next land 31) lsl 6)
+                    lor (byte 1 land 63)
+                  else if need = 3 then
+                    ((next land 15) lsl 12)
+                    lor ((byte 1 land 63) lsl 6)
+                    lor (byte 2 land 63)
+                  else
+                    ((next land 7) lsl 18)
+                    lor ((byte 1 land 63) lsl 12)
+                    lor ((byte 2 land 63) lsl 6)
+                    lor (byte 3 land 63) in
+                if (need = 2 && cp < 128)
+                    || (need = 3 && cp < 2048)
+                    || (cp >= 55296 && cp <= 57343)
+                    || (need = 4
+                        && (cp < 65536
+                            || cp > 1114111))
+                then None
+                else Some (2, cp, 2, need + 1)
+              end
+            end in
+          match scan with
+          | Some (_, _, _, -1) ->
+              flush ();
+              pending := String.sub text !i (n - !i);
+              i := n
+          | Some (kind, code, mods, len) ->
+              ignore (enqueue_key
+                        (Some (kind, code, mods)));
+              i := !i + len
+          | None ->
+              Buffer.add_char plain text.[!i];
+              incr i
+        end else begin
+          Buffer.add_char plain text.[!i]; incr i
+        end
+      done;
+      flush ();
+      List.rev !events in
+    let e_plain bytes =
+      if Pw66.running st then "drive-consume"
+      else begin
+        v_goal := -1;
+        if sel.pasting then begin
+        let i = ref 0 in
+        let n = String.length bytes in
+        while !i < n do
+          if bytes.[!i] = '\r' || bytes.[!i] = '\n'
+          then begin
+            e_insert "\n"; incr i;
+            if !i <= n && bytes.[!i - 1] = '\r'
+                && !i < n && bytes.[!i] = '\n'
+            then incr i
+          end else begin
+            let j = ref !i in
+            while !j < n && bytes.[!j] <> '\r'
+                && bytes.[!j] <> '\n' do incr j done;
+            e_insert (String.sub bytes !i (!j - !i));
+            i := !j
+          end
+        done; "paste-insert"
+      end else begin
+        let label = ref "continue" in
+        let i = ref 0 in
+        let n = String.length bytes in
+        while !i < n do
+          let b = Char.code bytes.[!i] in
+          if b >= 128 && !ld_pending <> 0
+              && not (l_leader_expired ())
+          then begin
+            (* leaderwire (TUI99): pending
+               non-ascii unit consumed whole *)
+            ld_pending := 0;
+            label := "leader-consume";
+            i := !i + w_char_size bytes !i
+          end else if (match l_leader_byte b with
+              | Some l -> label := l; true
+              | None -> false)
+          then incr i
+          else if !ct_pal_open <> 0
+          then begin
+            (* palettewire (TUI104): open
+               palette modal plain bytes;
+               ctrl+p prev, ctrl+n next,
+               esc close, CR/LF run, other
+               bytes swallowed; ctrl+c
+               keeps its route below *)
+            let adv = ref 1 in
+            label :=
+              (if b = 3 then l_pal_filter_ctrlc ()
+               else if b = 16 then l_pal_move (-1)
+               else if b = 14 then l_pal_move 1
+               else if b = 27 then l_pal_close ()
+               else if b = 13 || b = 10
+               then l_pal_run ()
+               else if b = 127 || b = 8
+               then l_pal_filter_bs ()
+               else if b >= 32 && b < 127
+               then l_pal_filter_type
+                      (String.make 1 bytes.[!i])
+               else if b >= 128 then begin
+                 adv := min (w_char_size bytes !i)
+                          (n - !i);
+                 l_pal_filter_type
+                   (String.sub bytes !i !adv)
+               end
+               else "command-palette-continue");
+            i := !i + !adv
+          end
+          else if b = 16
+              && not st.Pw66.ac_visible
+          then begin
+            (* palettewire (TUI104): plain
+               ctrl+p ac-hidden opens;
+               ac-visible keeps ac-up
+               below, leader pending
+               resolved above *)
+            label := l_pal_open ();
+            incr i
+          end
+          else if !ct_om_open <> 0
+          then begin
+            (* openmenuwire (TUI105): open
+               menu modal plain bytes;
+               ctrl+p prev, ctrl+n next,
+               esc close, CR/LF run, other
+               bytes swallowed; ctrl+c
+               keeps its route below, open
+               palette resolved above *)
+            let adv = ref 1 in
+            label :=
+              (if b = 3 then l_om_filter_ctrlc ()
+               else if b = 16 then l_om_move (-1)
+               else if b = 14 then l_om_move 1
+               else if b = 27 then l_om_close ()
+               else if b = 13 || b = 10
+               then l_om_run ()
+               else if b = 127 || b = 8
+               then l_om_filter_bs ()
+               else if b >= 32 && b < 127
+               then l_om_filter_type
+                      (String.make 1 bytes.[!i])
+               else if b >= 128 then begin
+                 adv := min (w_char_size bytes !i)
+                          (n - !i);
+                 l_om_filter_type
+                   (String.sub bytes !i !adv)
+               end
+               else "open-menu-continue");
+            i := !i + !adv
+          end
+          else if b = 15 then begin
+            (* openmenuwire (TUI105): plain
+               ctrl+o opens with no
+               autocomplete guard;
+               leader pending and open
+               palette resolved above *)
+            label := l_om_open ();
+            incr i
+          end
+          else if b = 2
+              && not st.Pw66.ac_visible
+              && !ct_bg_running <> 0
+              && !ct_bg_done = 0
+          then begin
+            (* bgwire (TUI106): plain ctrl+b
+               backgrounds only ac-hidden
+               and running; ac-visible or
+               not-running keeps the Left
+               route below, leader pending
+               and open palette/menu
+               resolved above *)
+            label := l_bg ();
+            incr i
+          end
+          else if b = 22 then begin
+            (* pastewire (TUI107): plain
+               ctrl+v pastes with no
+               autocomplete guard; empty
+               table is the
+               prompt-paste-empty no-op,
+               leader pending and open
+               palette/menu resolved
+               above *)
+            label := l_paste ();
+            incr i
+          end
+          else if b = 7 then begin
+            (* scrollkeywire (TUI102): plain
+               ctrl+g session.first; leader
+               pending resolved above *)
+            label := l_scroll 6;
+            incr i
+          end
+          else if b = 20 then begin
+            (* variantwire (TUI100): plain
+               ctrl+t variant.cycle; leader
+               pending resolved above *)
+            label := l_variant ();
+            incr i
+          end
+          else if b = 127 || b = 8 then begin
+            label := e_step "Backspace"; incr i
+          end else if b = 2 then begin
+            label := e_step "Left"; incr i
+          end else if b = 6 then begin
+            label := e_step "Right"; incr i
+          end else if b = 1 then begin
+            label := e_step "Line_home"; incr i
+          end else if b = 5 then begin
+            label := e_step "Line_end"; incr i
+          end else if b = 11 then begin
+            label := e_step "Delete_to_line_end";
+            incr i
+          end else if b = 21 then begin
+            label := e_step "Delete_to_line_start";
+            incr i
+          end else if b = 4 then begin
+            if st.Pw66.edit = ""
+                && st.Pw66.mode = 0 then begin
+              st.Pw66.loop_phase <- 4;
+              label := "exit";
+              i := n
+            end else begin
+              label := e_step "Delete";
+              u_ac_refresh ();
+              incr i
+            end
+          end else if b = 23 then begin
+            label := e_step "Delete_word_backward";
+            incr i
+          end else if b = 27 then begin
+            if st.Pw66.ac_visible then begin
+              st.Pw66.ac_visible <- false;
+              label := "ac-hide"
+            end else label := e_step "Escape";
+            incr i
+          end else if b = 9 then begin
+            label := l_tab (); incr i
+          end else if b = 13 || b = 10 then begin
+            (* keypadwire (TUI91): plain CR is
+               e_enter, ac select included *)
+            label := e_enter ();
+            if Toast72.starts !label "submit:"
+            then i := n else incr i
+          end else if b = 16 then begin
+            label := am_move (-1); incr i
+          end else if b = 14 then begin
+            label := am_move 1; incr i
+          end else if b = 3 then begin
+            (* palettewire (TUI104): plain
+               ctrl+c in a chunk keeps the
+               interrupt/clear route, as
+               the SLA hw plain unit does *)
+            label :=
+              (if st.Pw66.edit = ""
+                   && st.Pw66.mode = 0
+               then "interrupt"
+               else e_step "Ctrl_c");
+            incr i
+          end else if b = 26 then begin
+            (* bgwire (TUI106): plain ctrl+z
+               keeps the SLA suspend label
+               route (terminal.suspend
+               unwired, no SIGTSTP) *)
+            label := "suspend"; incr i
+          end else if b < 32 then begin
+            label := "ctrl-continue"; incr i
+          end else begin
+            let size = w_char_size bytes !i in
+            e_char (String.sub bytes !i size);
+            label := "continue";
+            i := !i + size
+          end
+        done;
+        if !label = "continue" then u_ac_refresh ();
+        !label
+        end
+      end in
+    let route event detail =
+      ignore (Toast72.tick toast);
+      if !ld_pending <> 0
+          && not (Pw66.running st)
+          && not sel.pasting
+          && selkey_kind event <> 0
+          && not (l_leader_expired ())
+      then begin
+        (* leaderwire (TUI99): pending escape
+           clears, ctrl+c consumed miss,
+           before the selection-key route *)
+        ld_pending := 0;
+        if selkey_kind event = 2
+            && (event = "plain:\027"
+                || event = "key:3:0:0")
+        then "leader-clear"
+        else "leader-consume"
+      end
+      else
+      if Toast72.starts event "mouse:" || Toast72.starts event "hover:"
+      then mouse_route event
+      else if selkey_kind event <> 0
+          && sel.active <> 0 && sel.line = 0
+          && not sel.pasting then begin
+        incr sel_keys;
+        let drive = Pw66.running st in
+        let copied = ref 0 and emptied = ref 0 in
+        if selkey_kind event = 1 && sel.manual <> 0
+        then begin
+          copied := copy_current ();
+          if !copied <> 0 then incr key_copies
+          else begin
+            incr manual_empty; emptied := 1;
+            sel.active <- 0; sel.selecting <- 0;
+            incr key_clears
+          end
+        end else begin
+          sel.active <- 0; sel.selecting <- 0;
+          incr key_clears
+        end;
+        if !copied = 0 then begin
+          hist_has := 0; hist_count := 0;
+          behavior := 0; anchor_has := 0;
+          incr hist_resets
+        end;
+        Sel70.apply_pw sel st;
+        if !copied <> 0 then begin
+          ignore (Toast72.show toast 0 ""
+            "Copied to clipboard" 0 5000 0 "");
+          g_toast_apply_pw toast st
+        end else g_toast_apply_pw toast st;
+        if drive then "sel-drive-consume"
+        else if !copied <> 0 then "sel-manual-copy"
+        else if !emptied <> 0 then "sel-manual-empty"
+        else "sel-clear"
+      end
+      else if !ct_pal_open <> 0
+          && (event = "plain:\027"
+              || event = "key:3:0:0")
+          && not sel.pasting
+          && not (Pw66.running st)
+      then (v_goal := -1; l_pal_close ())
+      else if !ct_om_open <> 0
+          && (event = "plain:\027"
+              || event = "key:3:0:0")
+          && not sel.pasting
+          && not (Pw66.running st)
+      then (v_goal := -1; l_om_close ())
+      else if !ct_pal_open <> 0
+          && (event = "plain:\003"
+              || event = "key:1:99:4"
+              || event = "key:1:67:4")
+          && not sel.pasting
+          && not (Pw66.running st)
+      then (v_goal := -1;
+            (* dialogfilterwire (TUI109):
+               ctrl+c clears a non-empty
+               filter / closes on empty,
+               before the selkey interrupt
+               route below (lib step_bound;
+               leader pending and manual
+               selection copy resolved
+               above, as in SLA) *)
+            l_pal_filter_ctrlc ())
+      else if !ct_om_open <> 0
+          && (event = "plain:\003"
+              || event = "key:1:99:4"
+              || event = "key:1:67:4")
+          && not sel.pasting
+          && not (Pw66.running st)
+      then (v_goal := -1; l_om_filter_ctrlc ())
+      else if selkey_kind event <> 0
+          && event <> "key:3:0:2"
+          && not sel.pasting then begin
+        if Pw66.running st then
+          if selkey_kind event = 2 then Pw66.esc_op st
+          else "drive-consume"
+        else if selkey_kind event = 1 then
+          if st.Pw66.edit = "" && st.Pw66.mode = 0
+          then "interrupt"
+          else begin
+            if st.Pw66.mode = 1 && st.Pw66.edit = ""
+            then st.Pw66.mode <- 0
+            else if st.Pw66.edit <> "" then begin
+              st.Pw66.edit <- "";
+              st.Pw66.edit_cursor <- 0;
+              e_anchor := -1
+            end;
+            "continue"
+          end
+        else if st.Pw66.ac_visible then begin
+          st.Pw66.ac_visible <- false; "ac-hide"
+        end else begin
+          if st.Pw66.mode = 1 then st.Pw66.mode <- 0;
+          "continue"
+        end
+      end
+      else if Toast72.starts event "key:" then begin
+        let f = String.split_on_char ':' event in
+        let kind = Mw69.field f 1 in
+        let code = Mw69.field f 2 in
+        let mods = Mw69.field f 3 in
+        e_key kind code mods
+      end
+      else if Toast72.starts event "caps:"
+          || Toast72.starts event "dcs:" then begin
+        let mask = Cw67.note cw detail in
+        if mask land 1 <> 0 then begin
+          st.Pw66.sync <- cw.Cw67.sync;
+          st.Pw66.tc <- cw.Cw67.tc;
+          Pw66.invalidate st
+        end;
+        if detail = "focus:1"
+            && not (Pw66.running st) then
+          st.Pw66.focus_pending <- true;
+        Cw67.detail_label detail
+      end else if event = "paste:start" then begin
+        sel.pasting <- true; "paste-start"
+      end else if event = "paste:end" then begin
+        sel.pasting <- false; "paste-end"
+      end else if Toast72.starts event "plain:" then begin
+        let bytes = Toast72.rest event 6 in
+e_plain bytes
+      end else "unknown-continue" in
+    let trace71 sel mw tw cw st idx label =
+      Sel70.trace sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          !tw_speed !tw_accel mw.Mw69.accel
+          mw.Mw69.burst_has mw.Mw69.burst_count
+          mw.Mw69.burst_last_ms mw.Mw69.now_ms
+          mw.Mw69.last_step_milli mw.Mw69.last_delta in
+    let trace72 sel mw tw cw st idx label =
+      trace71 sel mw tw cw st idx label
+      ^ Printf.sprintf
+          ":%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          toast.has toast.variant toast.duration
+          toast.remaining toast.started toast.paused
+          toast.hovered (List.length toast.queue)
+          toast.shows toast.coalesced toast.queued
+          toast.dismisses toast.activates toast.pauses
+          toast.resumes toast.expires
+          toast.action_count toast.last_action_len
+          toast.last_action_hash
+          (String.length toast.msg)
+          (Pw66.checksum toast.msg)
+          (String.length toast.title) toast.box_col
+          toast.box_w toast.box_h st.Pw66.toast_active
+          toast.line toast.now_ms in
+    let trace73 sel mw tw cw st idx label =
+      trace72 sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d,%d,%d,%d"
+          !right_copies !key_copies !key_clears
+          !manual_empty !sel_keys in
+    let trace74 sel mw tw cw st idx label =
+      trace73 sel mw tw cw st idx label
+      ^ Printf.sprintf
+          ":%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          !hist_has !hist_ms !hist_x !hist_y !hist_count
+          !behavior !anchor_has !anchor_x1 !anchor_y1
+          !anchor_x2 !anchor_y2 !word_presses
+          !line_presses !span_nones !multi_extends
+          !multi_releases !hist_resets in
+    let trace75 sel mw tw cw st idx label =
+      let over id =
+        match List.assoc_opt id st.Pw66.td_over with
+        | Some packed -> packed | None -> -1 in
+      trace74 sel mw tw cw st idx label
+      ^ Printf.sprintf
+          ":%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          (List.length !td_dirs)
+          (Pw66.checksum (String.concat "," !td_dirs))
+          !td_files !td_errors !td_filtered
+          !td_overridden !td_ok !td_discovers
+          !td_applies !td_changes !td_state
+          !td_applied !td_eff !td_resolved
+          !td_missing !td_invalid
+          (List.length !td_names)
+          (Pw66.checksum (String.concat "," !td_names))
+          (String.length !td_applied_name)
+          (Pw66.checksum !td_applied_name)
+          (if st.Pw66.td_over = [] then 0 else 1)
+          (over 8) (over 6) (over 11) (over 10)
+          (over 12) (over 13) (over 0) (over 1)
+          (over 3) in
+    let trace76 sel mw tw cw st idx label =
+      trace75 sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d" !bw_state !bw_index in
+    let trace77 sel mw tw cw st idx label =
+      trace76 sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d" !v2_state in
+    let trace78 sel mw tw cw st idx label =
+      trace77 sel mw tw cw st idx label
+      ^ ":1" in
+    let trace79 sel mw tw cw st idx label =
+      trace78 sel mw tw cw st idx label
+      ^ ":1" in
+    let trace80 sel mw tw cw st idx label =
+      let sel_len = match e_sel () with
+        | Some (a, b) -> b - a | None -> 0 in
+      trace79 sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d,%d,%d,%d,%d,%d,%d"
+          1 st.Pw66.edit_cursor !e_anchor
+          (String.length st.Pw66.edit)
+          (Pw66.checksum st.Pw66.edit)
+          (List.length !e_undo)
+          (List.length !e_redo) sel_len in
+    let trace81 sel mw tw cw st idx label =
+      trace80 sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d,%d" 1
+          (if st.Pw66.ac_visible then 1 else 0)
+          st.Pw66.mode in
+    let trace82 sel mw tw cw st idx label =
+      trace81 sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d,%d,%d" 1
+          (if !l_pasting then 1 else 0) 0
+          (String.length !pending) in
+    let trace83 sel mw tw cw st idx label =
+      trace81 sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d,%d,%d,%d" 1
+          (if !l_pasting then 1 else 0) 0
+          (String.length !pending) 1 in
+    let trace84 sel mw tw cw st idx label =
+      trace83 sel mw tw cw st idx label ^ ":1" in
+    let trace85 sel mw tw cw st idx label =
+      trace84 sel mw tw cw st idx label ^ ":1" in
+    let trace86 sel mw tw cw st idx label =
+      trace85 sel mw tw cw st idx label
+      ^ Printf.sprintf ":1,%d" !v_goal in
+    let trace87 sel mw tw cw st idx label =
+      trace86 sel mw tw cw st idx label ^ ":1" in
+    let trace88 sel mw tw cw st idx label =
+      trace87 sel mw tw cw st idx label ^ ":1" in
+    let trace89 sel mw tw cw st idx label =
+      trace88 sel mw tw cw st idx label ^ ":1" in
+    let trace90 sel mw tw cw st idx label =
+      trace89 sel mw tw cw st idx label ^ ":1,1" in
+    let trace91 sel mw tw cw st idx label =
+      trace90 sel mw tw cw st idx label ^ ":1" in
+    let trace92 sel mw tw cw st idx label =
+      trace91 sel mw tw cw st idx label
+      ^ ":1:" ^ !st_agent_cur in
+    let trace93 sel mw tw cw st idx label =
+      trace92 sel mw tw cw st idx label
+      ^ ":1:" ^ !ct_tab_cur in
+    let trace94 sel mw tw cw st idx label =
+      trace93 sel mw tw cw st idx label
+      ^ ":1" in
+    let trace95 sel mw tw cw st idx label =
+      trace94 sel mw tw cw st idx label
+      ^ ":1:" ^ String.concat "," !ct_unread in
+    let trace96 sel mw tw cw st idx label =
+      trace95 sel mw tw cw st idx label
+      ^ ":1" in
+    let trace97 sel mw tw cw st idx label =
+      trace96 sel mw tw cw st idx label
+      ^ ":1:" ^ String.concat "," !ct_closed
+      ^ ":" ^ String.concat "," !ct_tabs in
+    let trace98 sel mw tw cw st idx label =
+      trace97 sel mw tw cw st idx label
+      ^ ":1:" ^ String.concat "," !ct_hist
+      ^ ":" ^ string_of_int !ct_hist_idx in
+    let trace99 sel mw tw cw st idx label =
+      trace98 sel mw tw cw st idx label
+      ^ ":1:" ^ string_of_int !ld_pending
+      ^ ":" ^ string_of_int !ld_deadline
+      ^ ":" ^ string_of_int !ld_now in
+    let trace100 sel mw tw cw st idx label =
+      trace99 sel mw tw cw st idx label
+      ^ ":1:" ^ String.concat "," !ct_variants
+      ^ ":" ^ !ct_variant_cur in
+    let trace101 sel mw tw cw st idx label =
+      trace100 sel mw tw cw st idx label
+      ^ ":1:" ^ String.concat "," !ct_models
+      ^ ":" ^ !ct_model_cur in
+    let trace102 sel mw tw cw st idx label =
+      trace101 sel mw tw cw st idx label
+      ^ ":1:" ^ string_of_int !ct_scroll_total
+      ^ ":" ^ string_of_int !ct_scroll_view
+      ^ ":" ^ string_of_int !ct_scroll_offset
+      ^ ":" ^ string_of_int !ct_scroll_sticky in
+    let trace103 sel mw tw cw st idx label =
+      trace102 sel mw tw cw st idx label
+      ^ ":1:" ^ !ct_msgs
+      ^ ":" ^ !ct_msg_target in
+    let trace104 sel mw tw cw st idx label =
+      trace103 sel mw tw cw st idx label
+      ^ ":1:" ^ !ct_cmds
+      ^ ":" ^ string_of_int !ct_pal_sel
+      ^ ":" ^ string_of_int !ct_pal_open in
+    let trace105 sel mw tw cw st idx label =
+      trace104 sel mw tw cw st idx label
+      ^ ":1:" ^ !ct_recents
+      ^ ":" ^ string_of_int !ct_om_sel
+      ^ ":" ^ string_of_int !ct_om_open in
+    let trace106 sel mw tw cw st idx label =
+      trace105 sel mw tw cw st idx label
+      ^ ":1:" ^ !ct_bgjobs
+      ^ ":" ^ string_of_int !ct_bg_running
+      ^ ":" ^ string_of_int !ct_bg_done in
+    let trace107 sel mw tw cw st idx label =
+      trace106 sel mw tw cw st idx label
+      ^ ":1:" ^ !ct_clip in
+    let trace108 sel mw tw cw st idx label =
+      trace107 sel mw tw cw st idx label
+      ^ ":1" in
+    let trace109 sel mw tw cw st idx label =
+      trace108 sel mw tw cw st idx label
+      ^ ":1:"
+      ^ string_of_int
+          (String.length !ct_pal_filter)
+      ^ ":" ^ !ct_pal_filter
+      ^ ":"
+      ^ string_of_int
+          (String.length !ct_om_filter)
+      ^ ":" ^ !ct_om_filter in
+    let trace110 sel mw tw cw st idx label =
+      trace109 sel mw tw cw st idx label
+      ^ ":1" in
+    let trace111 sel mw tw cw st idx label =
+      trace110 sel mw tw cw st idx label
+      ^ ":1" in
+    let trace112 sel mw tw cw st idx label =
+      trace111 sel mw tw cw st idx label
+      ^ ":1" in
+    g_paint ();
+    let traces = ref [trace112 sel mw tw cw st 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw0 ->
+      let raw = Ke60.unesc raw0 in
+      let painted = ref false in
+      let label =
+        if Toast72.starts raw "reply|" then begin
+          let events = e_feed (Toast72.rest raw 6) in
+          let labels = List.map (fun (event, detail) ->
+            let l = route event detail in
+            tw.Tw68.scheme <- cw.Cw67.scheme;
+            g_paint ();
+            painted := true;
+            l) events in
+          match labels with
+          | [] -> "reply-none"
+          | _ -> String.concat "+" labels
+        end
+        else if Toast72.starts raw "ev|" then begin
+          let l = route (Toast72.rest raw 3) "" in
+          tw.Tw68.scheme <- cw.Cw67.scheme;
+          l
+        end
+        else if Toast72.starts raw "cfg|" then begin
+          let text = Toast72.rest raw 4 in
+          if text = "-" then begin
+            cli_has := 0; cli_text := ""
+          end else begin
+            cli_has := 1; cli_text := text
+          end;
+          "cfg"
+        end
+        else if Toast72.starts raw "tui|" then begin
+          let text = Toast72.rest raw 4 in
+          if text = "-" then begin
+            tui_has := 0; tui_text := ""
+          end else begin
+            tui_has := 1; tui_text := text
+          end;
+          "tui"
+        end
+        else if Toast72.starts raw "envc|" then begin
+          let text = Toast72.rest raw 5 in
+          envc_text := (if text = "-" then "" else text);
+          "envc"
+        end
+        else if Toast72.starts raw "tdirs|" then begin
+          (match String.split_on_char ','
+                   (Toast72.rest raw 6) with
+           | [config; cwd] ->
+               td_config :=
+                 (if config = "-" then "" else config);
+               td_cwd := (if cwd = "-" then "" else cwd)
+           | _ -> ());
+          "tdirs"
+        end
+        else if Toast72.starts raw "tfile|" then begin
+          let rest = Toast72.rest raw 6 in
+          let find_from i =
+            try String.index_from rest i ','
+            with Not_found -> -1 in
+          let c1 = find_from 0 in
+          let c2 = if c1 < 0 then -1
+                   else find_from (c1 + 1) in
+          let c3 = if c2 < 0 then -1
+                   else find_from (c2 + 1) in
+          if c3 >= 0 then begin
+            let dir = String.sub rest 0 c1 in
+            let name = String.sub rest (c1 + 1)
+                (c2 - c1 - 1) in
+            let kind_s = String.sub rest (c2 + 1)
+                (c3 - c2 - 1) in
+            let kind = if kind_s = "d" then 1
+                       else if kind_s = "x" then 2
+                       else 0 in
+            let text = String.sub rest (c3 + 1)
+                (String.length rest - c3 - 1) in
+            td_inj := !td_inj @ [(dir, name, kind, text)]
+          end;
+          "tfile"
+        end
+        else if raw = "tclear" then begin
+          td_inj := []; "tclear"
+        end
+        else if raw = "tdisc" then begin
+          td_discover ();
+          ignore (v2_apply ());
+          g_toast_apply_pw toast st;
+          if !td_state = 1 then "v2-applied"
+          else if !td_state = 2 then "v2-fallback"
+          else if !td_state = 4 then "v2-v2"
+          else if !td_state = 6 then "v2-error"
+          else if !td_state = 5 then "v2-invalid"
+          else "v2-notfound"
+        end
+        else if raw = "load" then begin
+          Tw68.resolve tw !cli_has !cli_text !tui_has
+            !tui_text !envc_text;
+          sel.manual <- Sel70.resolve_copy !cli_has
+              !cli_text !tui_has !tui_text
+              !envc_text;
+          let (sp, ac) = Scr71.resolve_scroll !cli_has
+              !cli_text !tui_has !tui_text
+              !envc_text in
+          tw_speed := sp; tw_accel := ac;
+          mw.Mw69.speed_milli <- sp;
+          mw.Mw69.accel <- ac;
+          let tw_changed = Tw68.apply_pw tw st in
+          td_discover ();
+          let td_changed = v2_apply () in
+          g_toast_apply_pw toast st;
+          if tw_changed <> 0 || td_changed <> 0
+          then "load-change"
+          else "load-same"
+        end
+        else if Toast72.starts raw "mux|" then begin
+          let f = String.split_on_char ',' (Toast72.rest raw 4) in
+          sel.tmux <- Mw69.field f 0;
+          sel.sty <- Mw69.field f 1;
+          "mux"
+        end
+        else if Toast72.starts raw "speed|" then begin
+          mw.Mw69.speed_milli <- Mw69.int_of (Toast72.rest raw 6);
+          "speed"
+        end
+        else if Toast72.starts raw "accel|" then begin
+          mw.Mw69.accel <- Mw69.int_of (Toast72.rest raw 6);
+          "accel"
+        end
+        else if Toast72.starts raw "now|" then begin
+          mw.Mw69.now_ms <- Mw69.int_of (Toast72.rest raw 4);
+          toast.now_ms <- mw.Mw69.now_ms;
+          ld_now := mw.Mw69.now_ms;
+          "now"
+        end
+        else if Toast72.starts raw "show|" then begin
+          ignore (Toast72.tick toast);
+          let f = String.split_on_char ','
+              (Toast72.rest raw 5) in
+          let field i =
+            match List.nth_opt f i with
+            | Some v -> Ke60.unesc v | None -> "" in
+          let msg =
+            let rec drop n = function
+              | [] -> []
+              | _ :: tl when n > 0 -> drop (n - 1) tl
+              | l -> l in
+            String.concat ","
+              (List.map Ke60.unesc (drop 6 f)) in
+          let rc = Toast72.show toast
+              (Mw69.int_of (field 2)) (field 3) msg
+              (Mw69.int_of (field 0))
+              (Mw69.int_of (field 1))
+              (Mw69.int_of (field 4)) (field 5) in
+          g_toast_apply_pw toast st;
+          if rc = 1 then "toast-coalesce"
+          else if rc = 2 then "toast-queue"
+          else "toast-show"
+        end
+        else if raw = "dismiss" then begin
+          Toast72.dismiss toast; g_toast_apply_pw toast st;
+          "toast-dismiss"
+        end
+        else if raw = "activate" then begin
+          Toast72.activate toast; g_toast_apply_pw toast st;
+          "toast-activate-op"
+        end
+        else if raw = "tick" then begin
+          let rc = Toast72.tick toast in
+          g_toast_apply_pw toast st;
+          if rc <> 0 then "toast-expire"
+          else "toast-tick"
+        end
+        else if raw = "enter" then begin
+          cw.Cw67.qlen <- 0; cw.Cw67.qhash <- 0;
+          if cw.Cw67.line <> 0 then "enter-line"
+          else if cw.Cw67.query_sent <> 0 then "enter-again"
+          else begin
+            cw.Cw67.query_sent <- cw.Cw67.query_sent + 1;
+            cw.Cw67.qlen <- String.length Cw67.query;
+            cw.Cw67.qhash <- Pw66.checksum Cw67.query;
+            "enter"
+          end
+        end
+        else if raw = "timeout" then begin
+          cw.Cw67.timeouts <- cw.Cw67.timeouts + 1;
+          ignore (Toast72.tick toast);
+          g_toast_apply_pw toast st;
+          "timeout"
+        end
+        else if raw = "paint" then "paint"
+        else if raw = "line|on" then begin
+          cw.Cw67.line <- 1; st.Pw66.line <- 1;
+          mw.Mw69.line <- 1; sel.line <- 1;
+          toast.line <- 1; g_toast_apply_pw toast st;
+          "line-on"
+        end
+        else if raw = "line|off" then begin
+          cw.Cw67.line <- 0; st.Pw66.line <- 0;
+          mw.Mw69.line <- 0; sel.line <- 0;
+          toast.line <- 0; g_toast_apply_pw toast st;
+          "line-off"
+        end
+        else if Toast72.starts raw "type|" then
+          e_plain (Toast72.rest raw 5)
+        else if Toast72.starts raw "submit|" then
+          begin
+            let l = Pw66.submit st
+                (Toast72.rest raw 7) in
+            if Toast72.starts l "submit:" then begin
+              st.Pw66.edit_cursor <- 0;
+              e_anchor := -1
+            end; l
+          end
+        else if Toast72.starts raw "tp|" then
+          Pw66.tp st (Toast72.rest raw 3)
+        else if raw = "esc" then Pw66.esc_op st
+        else if Toast72.starts raw "resize|" then begin
+          match String.split_on_char 'x' (Toast72.rest raw 7) with
+          | [c; r] ->
+              let c = Pw66.clamp_cols (int_of_string c) in
+              let r = Pw66.clamp_rows (int_of_string r) in
+              if c = st.Pw66.cols && r = st.Pw66.rows_n
+              then begin
+                g_toast_apply_pw toast st; "resize-same"
+              end
+              else begin
+                st.Pw66.cols <- c; st.Pw66.rows_n <- r;
+                Pw66.invalidate st;
+                g_toast_apply_pw toast st; "resize"
+              end
+          | _ -> "bogus-op"
+        end
+        else if Toast72.starts raw "edit|" then
+          e_step (Toast72.rest raw 5)
+        else if Toast72.starts raw "cursor|" then
+          begin
+            let pos = int_of_string
+                (Toast72.rest raw 7) in
+            let pos = max 0
+                (min pos (String.length st.Pw66.edit))
+            in
+            st.Pw66.edit_cursor <- pos;
+            "cursor-set"
+          end
+        else if Toast72.starts raw "agents|" then
+          begin
+            let csv = Toast72.rest raw 7 in
+            st_agents :=
+              (if csv = "" then []
+               else List.filter (fun x -> x <> "")
+                 (String.split_on_char ',' csv));
+            "agents-set"
+          end
+        else if Toast72.starts raw "agent|" then
+          begin
+            st_agent_cur := Toast72.rest raw 6;
+            "agent-set"
+          end
+        else if Toast72.starts raw "tabs|" then
+          begin
+            let csv = Toast72.rest raw 5 in
+            ct_tabs :=
+              (if csv = "" then []
+               else List.filter (fun x -> x <> "")
+                 (String.split_on_char ',' csv));
+            "tabs-set"
+          end
+        else if Toast72.starts raw "tab|" then
+          begin
+            ct_tab_cur := Toast72.rest raw 4;
+            "tab-set"
+          end
+        else if Toast72.starts raw "unread|" then
+          begin
+            let csv = Toast72.rest raw 7 in
+            ct_unread :=
+              (if csv = "" then []
+               else List.filter (fun x -> x <> "")
+                 (String.split_on_char ',' csv));
+            "unread-set"
+          end
+        else if Toast72.starts raw "closed|" then
+          begin
+            let csv = Toast72.rest raw 7 in
+            ct_closed :=
+              (if csv = "" then []
+               else List.filter (fun x -> x <> "")
+                 (String.split_on_char ',' csv));
+            "closed-set"
+          end
+        else if Toast72.starts raw "histidx|" then
+          begin
+            ct_hist_idx :=
+              int_of_string (Toast72.rest raw 8);
+            "histidx-set"
+          end
+        else if Toast72.starts raw "hist|" then
+          begin
+            let csv = Toast72.rest raw 5 in
+            ct_hist :=
+              (if csv = "" then []
+               else List.filter (fun x -> x <> "")
+                 (String.split_on_char ',' csv));
+            "hist-set"
+          end
+        else if Toast72.starts raw "variants|" then
+          begin
+            let csv = Toast72.rest raw 9 in
+            ct_variants :=
+              (if csv = "" then []
+               else List.filter (fun x -> x <> "")
+                 (String.split_on_char ',' csv));
+            "variants-set"
+          end
+        else if Toast72.starts raw "variant|" then
+          begin
+            ct_variant_cur := Toast72.rest raw 8;
+            "variant-set"
+          end
+        else if Toast72.starts raw "models|" then
+          begin
+            let csv = Toast72.rest raw 7 in
+            ct_models :=
+              (if csv = "" then []
+               else List.filter (fun x -> x <> "")
+                 (String.split_on_char ',' csv));
+            "models-set"
+          end
+        else if Toast72.starts raw "model|" then
+          begin
+            ct_model_cur := Toast72.rest raw 6;
+            "model-set"
+          end
+        else if Toast72.starts raw "scroll|" then
+          begin
+            let f =
+              String.split_on_char ','
+                (Toast72.rest raw 7) in
+            let nth i =
+              try int_of_string (List.nth f i)
+              with _ -> 0 in
+            ct_scroll_total := nth 0;
+            ct_scroll_view := nth 1;
+            ct_scroll_offset := nth 2;
+            ct_scroll_sticky := nth 3;
+            "scroll-set"
+          end
+        else if Toast72.starts raw "msgs|" then
+          begin
+            ct_msgs := Toast72.rest raw 5;
+            "msgs-set"
+          end
+        else if Toast72.starts raw "cmds|" then
+          begin
+            l_pal_cmds_set (Toast72.rest raw 5);
+            "cmds-set"
+          end
+        else if Toast72.starts raw "recents|" then
+          begin
+            l_om_recents_set (Toast72.rest raw 8);
+            "recents-set"
+          end
+        else if Toast72.starts raw "bgjobs|" then
+          begin
+            l_bg_jobs_set (Toast72.rest raw 7);
+            "bgjobs-set"
+          end
+        else if Toast72.starts raw "clip|" then
+          begin
+            ct_clip := Toast72.rest raw 5;
+            "clip-set"
+          end
+        else "bogus-op" in
+      if not !painted then g_paint ();
+      traces := trace112 sel mw tw cw st (idx + 1) label
+        :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let dialogaccent112_script = Dialogaccent112.script
+
 let () =
   line "selwire.drag_copy_header" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
   line "selwire.drag_copy_header_exact" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;8\\;1M;reply|\\x1b[<0\\;8\\;1m");
@@ -202119,3 +207802,131 @@ b🇨🇳;ev|paste:end;ev|key:11:0:0;ev|key:12:0:0;ev|key:11:0:4;ev|key:12:0:4")
   line "dialogfuzzywire.pal_home_end_scored_run" (dialogfuzzy111_script "cmds|xalpha,alpha,alphabet,beta-alpha,a-l-p-h-a,gamma,delta;reply|\\x10;type|a;reply|\\x1b[F;reply|\\x1b[H;reply|\\x0d");
   line "dialogfuzzywire.om_home_end_scored_run" (dialogfuzzy111_script "recents|xblue,blue,blueberry,sky-blue,b-l-u-e,green,red;reply|\\x0f;type|b;reply|\\x1b[F;reply|\\x1b[H;reply|\\x0d");
   line "dialogfuzzywire.final_mixed_pal_om" (dialogfuzzy111_script "cmds|xalpha,alpha,alphabet,beta-alpha,a-l-p-h-a,gamma,delta;recents|xblue,blue,blueberry,sky-blue,b-l-u-e,green,red;reply|\\x10;type|alp;reply|\\x0e;reply|\\x03;reply|\\x1b;reply|\\x0f;type|blu;reply|\\x0e;reply|\\x1b[F;reply|\\x0d;type|hi;reply|\\x16;type|X");
+  line "dialogaccentwire.pal_cafe_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_cafe_upper_filter" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|CAFE;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_accent_filter" (dialogaccent112_script "cmds|xcafe,cafe,cafeteria,beta-cafe;reply|\\x10;type|café;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_accent_upper_id" (dialogaccent112_script "cmds|xCAFÉ,CAFÉ,CAFE,cafe;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_combining_id" (dialogaccent112_script "cmds|xcafé,café,cafe,café;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_combining_filter" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|café;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_grave_resume" (dialogaccent112_script "cmds|xrésumé,résumé,resume,ré-sumé;reply|\\x10;type|resume;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_umlaut_uber" (dialogaccent112_script "cmds|xüber,über,uber,u-ber;reply|\\x10;type|uber;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_tilde_nino" (dialogaccent112_script "cmds|xniño,niño,nino,n-i-ñ-o;reply|\\x10;type|nino;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_cedilla_facade" (dialogaccent112_script "cmds|xfaçade,façade,facade;reply|\\x10;type|facade;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_ring_angstrom" (dialogaccent112_script "cmds|xångström,ångström,angstrom;reply|\\x10;type|angstrom;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_sz_strasse" (dialogaccent112_script "cmds|xstraße,straße,strasse,strase;reply|\\x10;type|strasse;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_sz_filter" (dialogaccent112_script "cmds|xstrasse,strasse,straße;reply|\\x10;type|straße;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_ae_aether" (dialogaccent112_script "cmds|xæther,æther,aether,ather;reply|\\x10;type|aether;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_oe_oeuvre" (dialogaccent112_script "cmds|xœuvre,œuvre,oeuvre;reply|\\x10;type|oeuvre;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_oslash_oya" (dialogaccent112_script "cmds|xøya,øya,oya;reply|\\x10;type|oya;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_dstroke_dakovo" (dialogaccent112_script "cmds|xđakovo,đakovo,dakovo;reply|\\x10;type|dakovo;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_lstroke_lodz" (dialogaccent112_script "cmds|xłódź,łódź,lodz;reply|\\x10;type|lodz;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_eth_edda" (dialogaccent112_script "cmds|xeðda,eðda,edda;reply|\\x10;type|edda;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_thorn_thing" (dialogaccent112_script "cmds|xþing,þing,thing;reply|\\x10;type|thing;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_exta_ace" (dialogaccent112_script "cmds|xąćę,ąćę,ace;reply|\\x10;type|ace;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_caron_szc" (dialogaccent112_script "cmds|xšžč,šžč,szc;reply|\\x10;type|szc;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_dotless_istanbul" (dialogaccent112_script "cmds|xıstanbul,ıstanbul,istanbul;reply|\\x10;type|istanbul;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_dotted_I_istanbul" (dialogaccent112_script "cmds|xİstanbul,İstanbul,istanbul;reply|\\x10;type|istanbul;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_ij_ijssel" (dialogaccent112_script "cmds|xĳssel,ĳssel,ijssel;reply|\\x10;type|ijssel;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_accent_nomatch" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|zzz;reply|\\x0e;reply|\\x1b[B;reply|\\x0d;reply|\\x7f;reply|\\x7f;reply|\\x7f");
+  line "dialogaccentwire.pal_accent_grows" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|c;type|a;type|f;type|e;reply|\\x0e");
+  line "dialogaccentwire.pal_accent_shrinks" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_accent_bs_empty" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|caf;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_accent_ctrlc_clear" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x03;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_accent_run_first" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x0d");
+  line "dialogaccentwire.pal_accent_run_second" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|caf;reply|\\x0e;reply|\\x0d");
+  line "dialogaccentwire.pal_accent_end_home" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|ca;reply|\\x1b[F;reply|\\x1b[A;reply|\\x1b[H");
+  line "dialogaccentwire.pal_accent_page" (dialogaccent112_script "cmds|cmd-é00,cmd-é01,cmd-é02,cmd-é03,cmd-é04,cmd-é05,cmd-é06,cmd-é07,cmd-é08,cmd-é09,cmd-é10,cmd-é11,cmd-é12,cmd-é13,cmd-é14,cmd-é15,cmd-é16,cmd-é17,cmd-é18,cmd-é19,cmd-é20,cmd-é21,cmd-é22,cmd-é23,cmd-é24;reply|\\x10;type|cmd-e1;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[F;reply|\\x1b[H");
+  line "dialogaccentwire.pal_accent_up_wrap" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x1b[A;reply|\\x1b[A;reply|\\x1b[B");
+  line "dialogaccentwire.pal_accent_down_wrap" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x1b[B;reply|\\x1b[B;reply|\\x1b[B;reply|\\x1b[B;reply|\\x1b[B");
+  line "dialogaccentwire.pal_sel_reset_type_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;reply|\\x0e;reply|\\x0e;type|cafe;reply|\\x0e");
+  line "dialogaccentwire.pal_sel_reset_bs_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x7f;reply|\\x0e");
+  line "dialogaccentwire.pal_empty_filter_accent_table" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x1b[H");
+  line "dialogaccentwire.pal_noaccent_unchanged" (dialogaccent112_script "cmds|xalpha,alpha,alphabet,beta-alpha,a-l-p-h-a,gamma,delta;reply|\\x10;type|alpha;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_case_accent_bonus" (dialogaccent112_script "cmds|Café,café,CAFE;reply|\\x10;type|café;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_grapheme_bs_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|caf;ev|key:2:769:0;reply|\\x7f;reply|\\x0e");
+  line "dialogaccentwire.pal_space_two_seg" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha beta;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_reversed" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|beta alpha;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_dedupe" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha alpha;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_dedupe_case" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|ALPHA alpha;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_trim" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|  alpha beta  ;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_only" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|   ;reply|\\x0e;reply|\\x0e;reply|\\x7f;reply|\\x0e");
+  line "dialogaccentwire.pal_space_seg_nomatch" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha zzz;reply|\\x0e;reply|\\x0d;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x0e");
+  line "dialogaccentwire.pal_space_whole_better" (dialogaccent112_script "cmds|alpha beta,beta-alpha,alphabeta;reply|\\x10;type|alpha beta;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_three_seg" (dialogaccent112_script "cmds|alpha-beta-gamma,gamma-alpha,alpha-beta;reply|\\x10;type|alpha beta gamma;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_accent_seg" (dialogaccent112_script "cmds|café-résumé,résumé-café,café;reply|\\x10;type|cafe resume;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_accent_filter" (dialogaccent112_script "cmds|cafe-resume,resume-cafe,cafe;reply|\\x10;type|café résumé;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_run_first" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|beta alpha;reply|\\x0d");
+  line "dialogaccentwire.pal_space_end_home" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha beta;reply|\\x1b[F;reply|\\x1b[H;reply|\\x0d");
+  line "dialogaccentwire.pal_space_page" (dialogaccent112_script "cmds|cmd-00,cmd-01,cmd-02,cmd-03,cmd-04,cmd-05,cmd-06,cmd-07,cmd-08,cmd-09,cmd-10,cmd-11,cmd-12,cmd-13,cmd-14,cmd-15,cmd-16,cmd-17,cmd-18,cmd-19,cmd-20,cmd-21,cmd-22,cmd-23,cmd-24;reply|\\x10;type|cmd cmd-1;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[F;reply|\\x1b[H");
+  line "dialogaccentwire.pal_space_ctrlc_clear" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha beta;reply|\\x03;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_bs_to_one_seg" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha beta;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_multi_gap" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha    beta;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_single_seg_trim" (dialogaccent112_script "cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type| alpha ;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_space_seg_prefix" (dialogaccent112_script "cmds|session-new,session-list,session;reply|\\x10;type|session new;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_cafe_accent" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_resume_accent" (dialogaccent112_script "recents|xrésumé,résumé,resume;reply|\\x0f;type|resume;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_sz_oeuvre" (dialogaccent112_script "recents|xstraße,straße,œuvre,oeuvre;reply|\\x0f;type|strasse;reply|\\x0e;reply|\\x0e;type| oeuvre");
+  line "dialogaccentwire.om_oslash_d_l" (dialogaccent112_script "recents|xøya,øya,đakovo,łódź;reply|\\x0f;type|oya;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_combining_id" (dialogaccent112_script "recents|xcafé,café,cafe,café;reply|\\x0f;type|cafe;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_accent_upper" (dialogaccent112_script "recents|xCAFÉ,CAFÉ,CAFE;reply|\\x0f;type|CAFE;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_accent_nomatch" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|zzz;reply|\\x0e;reply|\\x0d;reply|\\x7f;reply|\\x7f;reply|\\x7f");
+  line "dialogaccentwire.om_accent_grows" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|c;type|a;type|f;type|e;reply|\\x0e");
+  line "dialogaccentwire.om_accent_shrinks" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_accent_bs_empty" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|caf;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_accent_ctrlc_clear" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x03;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_accent_run_first" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x0d");
+  line "dialogaccentwire.om_accent_run_second" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|caf;reply|\\x0e;reply|\\x0d");
+  line "dialogaccentwire.om_accent_end_home" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|ca;reply|\\x1b[F;reply|\\x1b[A;reply|\\x1b[H");
+  line "dialogaccentwire.om_accent_page" (dialogaccent112_script "recents|recent-é00,recent-é01,recent-é02,recent-é03,recent-é04,recent-é05,recent-é06,recent-é07,recent-é08,recent-é09,recent-é10,recent-é11,recent-é12,recent-é13,recent-é14,recent-é15,recent-é16,recent-é17,recent-é18,recent-é19,recent-é20,recent-é21,recent-é22,recent-é23,recent-é24;reply|\\x0f;type|recent-e1;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[F;reply|\\x1b[H");
+  line "dialogaccentwire.om_accent_up_wrap" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x1b[A;reply|\\x1b[B");
+  line "dialogaccentwire.om_sel_reset_type_accent" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;reply|\\x0e;reply|\\x0e;type|cafe;reply|\\x0e");
+  line "dialogaccentwire.om_empty_filter_accent_table" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x1b[H");
+  line "dialogaccentwire.om_noaccent_unchanged" (dialogaccent112_script "recents|xblue,blue,blueberry,sky-blue,b-l-u-e,green,red;reply|\\x0f;type|blue;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_space_two_seg" (dialogaccent112_script "recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|blue sky;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_space_reversed" (dialogaccent112_script "recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|sky blue;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_space_dedupe" (dialogaccent112_script "recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|blue blue;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_space_trim" (dialogaccent112_script "recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|  blue sky  ;reply|\\x0e;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_space_only" (dialogaccent112_script "recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|   ;reply|\\x0e;reply|\\x0e;reply|\\x7f;reply|\\x0e");
+  line "dialogaccentwire.om_space_seg_nomatch" (dialogaccent112_script "recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|blue zzz;reply|\\x0e;reply|\\x0d;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x0e");
+  line "dialogaccentwire.om_space_accent_seg" (dialogaccent112_script "recents|café-résumé,résumé-café,café;reply|\\x0f;type|cafe resume;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_space_run_first" (dialogaccent112_script "recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|sky blue;reply|\\x0d");
+  line "dialogaccentwire.om_grapheme_bs_accent" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|caf;ev|key:2:769:0;reply|\\x7f;reply|\\x0e");
+  line "dialogaccentwire.om_bs8_accent" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x08;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_bs8_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x08;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_kitty_bs_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x1b[57347u;reply|\\x0e");
+  line "dialogaccentwire.pal_shift_char_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;ev|key:1:99:1;type|cafe;reply|\\x0e");
+  line "dialogaccentwire.om_alt_char_accent" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;ev|key:1:99:2;type|cafe;reply|\\x0e");
+  line "dialogaccentwire.pal_ctrl_char_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;ev|key:1:99:4;type|cafe;reply|\\x0e");
+  line "dialogaccentwire.pal_shift_bs_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;ev|key:6:0:1;reply|\\x0e;reply|\\x7f");
+  line "dialogaccentwire.om_ctrl_bs_accent" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;ev|key:6:0:4;reply|\\x0e;reply|\\x7f");
+  line "dialogaccentwire.pal_esc_reopen_resets" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x1b;reply|\\x10;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_esc_reopen_resets" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x1b;reply|\\x0f;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_run_reopen_resets" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x0d;reply|\\x10;reply|\\x0e");
+  line "dialogaccentwire.leader_pending_pal_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x18;type|h;reply|\\x0e");
+  line "dialogaccentwire.leader_pending_om_accent" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;reply|\\x18;type|c;type|cafe;reply|\\x0e");
+  line "dialogaccentwire.leader_expiry_pal_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;now|0;reply|\\x18;now|2000;type|cafe;reply|\\x0e");
+  line "dialogaccentwire.leader_expiry_om_accent" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|caf;now|0;reply|\\x18;now|2000;type|e;reply|\\x0e");
+  line "dialogaccentwire.paste_open_pal_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|ca;reply|\\x1b[200~;type|fe;reply|\\x1b[201~;type|f;reply|\\x0e;reply|\\x1b");
+  line "dialogaccentwire.paste_open_om_accent" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;reply|\\x1b[200~;type|cafe;reply|\\x1b[201~;type|c;reply|\\x0e;reply|\\x1b");
+  line "dialogaccentwire.paste_closed_accent" (dialogaccent112_script "reply|\\x1b[200~;type|cafe;reply|\\x1b[201~;reply|\\x7f;type|X");
+  line "dialogaccentwire.closed_typing_unchanged" (dialogaccent112_script "type|cafe;reply|\\x7f;reply|\\x03;type|X");
+  line "dialogaccentwire.empty_cmds_accent" (dialogaccent112_script "cmds|;reply|\\x10;type|cafe;reply|\\x7f;reply|\\x03;type|X");
+  line "dialogaccentwire.empty_recents_accent" (dialogaccent112_script "recents|;reply|\\x0f;type|cafe;reply|\\x7f;type|X");
+  line "dialogaccentwire.line_pal_accent" (dialogaccent112_script "line|on;cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x0e;line|off;reply|\\x1b;type|X");
+  line "dialogaccentwire.line_om_accent" (dialogaccent112_script "line|on;recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x0e;line|off;reply|\\x1b;type|X");
+  line "dialogaccentwire.pal_replace_table_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;cmds|xcafé,café,cafeteria;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.om_replace_table_accent" (dialogaccent112_script "recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;recents|xcafé,café,cafeteria;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_fixture_accent" (dialogaccent112_script "reply|\\x10;type|cmd;reply|\\x0e;reply|\\x0e");
+  line "dialogaccentwire.pal_long_table_accent_end" (dialogaccent112_script "cmds|cmd-é00,cmd-é01,cmd-é02,cmd-é03,cmd-é04,cmd-é05,cmd-é06,cmd-é07,cmd-é08,cmd-é09,cmd-é10,cmd-é11,cmd-é12,cmd-é13,cmd-é14,cmd-é15,cmd-é16,cmd-é17,cmd-é18,cmd-é19,cmd-é20,cmd-é21,cmd-é22,cmd-é23,cmd-é24;reply|\\x10;type|cmd-e2;reply|\\x1b[F;reply|\\x0d");
+  line "dialogaccentwire.om_long_table_accent_end" (dialogaccent112_script "recents|recent-é00,recent-é01,recent-é02,recent-é03,recent-é04,recent-é05,recent-é06,recent-é07,recent-é08,recent-é09,recent-é10,recent-é11,recent-é12,recent-é13,recent-é14,recent-é15,recent-é16,recent-é17,recent-é18,recent-é19,recent-é20,recent-é21,recent-é22,recent-é23,recent-é24;reply|\\x0f;type|recent-e2;reply|\\x1b[F;reply|\\x1b[A");
+  line "dialogaccentwire.pal_then_om_independent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x10;type|cafe;reply|\\x1b;reply|\\x0f;type|cafe;reply|\\x0e;reply|\\x1b;reply|\\x10;reply|\\x0e");
+  line "dialogaccentwire.om_then_pal_independent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x1b;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x1b;reply|\\x0f;reply|\\x0e");
+  line "dialogaccentwire.ac_visible_pal_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;type|/;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x1b;reply|\\x10;type|ca;reply|\\x0e");
+  line "dialogaccentwire.pal_accent_ac_kept" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x1b;type|/;reply|\\x09");
+  line "dialogaccentwire.pal_accent_submit_hist" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x1b;submit|hi;tp|ok;reply|\\x1b[A;reply|\\x7f");
+  line "dialogaccentwire.drive_accent_consumed" (dialogaccent112_script "submit|hi;type|cafe;reply|\\x7f;tp|ok;type|X");
+  line "dialogaccentwire.resize_pal_accent" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;resize|60x10;type|cafe;reply|\\x0e;reply|\\x1b[F");
+  line "dialogaccentwire.cursor_mid_closed_pal_accent" (dialogaccent112_script "type|hello;cursor|2;reply|\\x7f;cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x1b;type|X");
+  line "dialogaccentwire.pal_many_matches_page" (dialogaccent112_script "cmds|xcafé,caféx,caféa,caféb,caféc,caféd,cafée,caféf,cafég,caféh,caféi,caféj,cafék;reply|\\x10;type|cafe;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[F");
+  line "dialogaccentwire.om_many_matches_page" (dialogaccent112_script "recents|xcafé,caféx,caféa,caféb,caféc,caféd,cafée,caféf,cafég,caféh,caféi,caféj,cafék;reply|\\x0f;type|cafe;reply|\\x1b[6~;reply|\\x1b[F;reply|\\x1b[H");
+  line "dialogaccentwire.final_mixed_pal_om" (dialogaccent112_script "cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x03;reply|\\x1b;reply|\\x0f;type|cafe;reply|\\x0e;reply|\\x1b[F;reply|\\x0d;type|hi;reply|\\x16;type|X");

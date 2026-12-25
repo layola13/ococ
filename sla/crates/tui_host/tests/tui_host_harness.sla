@@ -2345,6 +2345,8 @@ fn h_visual_screens() {
             h_dialoggrapheme2();
             h_dialogfuzzywire();
             h_dialogfuzzywire2();
+            h_dialogaccentwire();
+            h_dialogaccentwire2();
         },
     }
 }
@@ -14668,6 +14670,14 @@ fn h_segment(seg: Str) -> bool {
                 h_dialogfuzzywire2();
                 return true;
             };
+            if th_eq(seg, th_s("dialogaccentwire")) {
+                h_dialogaccentwire();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogaccentwire2")) {
+                h_dialogaccentwire2();
+                return true;
+            };
     return false;
 }
 
@@ -20974,4 +20984,160 @@ fn h_dialogfuzzywire_7() {
     h_line("dialogfuzzywire.pal_home_end_scored_run", th_dialogfuzzy_script(th_s("cmds|xalpha,alpha,alphabet,beta-alpha,a-l-p-h-a,gamma,delta;reply|\\x10;type|a;reply|\\x1b[F;reply|\\x1b[H;reply|\\x0d")));
     h_line("dialogfuzzywire.om_home_end_scored_run", th_dialogfuzzy_script(th_s("recents|xblue,blue,blueberry,sky-blue,b-l-u-e,green,red;reply|\\x0f;type|b;reply|\\x1b[F;reply|\\x1b[H;reply|\\x0d")));
     h_line("dialogfuzzywire.final_mixed_pal_om", th_dialogfuzzy_script(th_s("cmds|xalpha,alpha,alphabet,beta-alpha,a-l-p-h-a,gamma,delta;recents|xblue,blue,blueberry,sky-blue,b-l-u-e,green,red;reply|\\x10;type|alp;reply|\\x0e;reply|\\x03;reply|\\x1b;reply|\\x0f;type|blu;reply|\\x0e;reply|\\x1b[F;reply|\\x0d;type|hi;reply|\\x16;type|X")));
+}
+fn h_dialogaccentwire() {
+    h_dialogaccentwire_0();
+    h_dialogaccentwire_1();
+    h_dialogaccentwire_2();
+    h_dialogaccentwire_3();
+}
+fn h_dialogaccentwire2() {
+    h_dialogaccentwire_4();
+    h_dialogaccentwire_5();
+    h_dialogaccentwire_6();
+    h_dialogaccentwire_7();
+}
+fn h_dialogaccentwire_0() {
+    h_line("dialogaccentwire.pal_cafe_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_cafe_upper_filter", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|CAFE;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_accent_filter", th_dialogaccent_script(th_s("cmds|xcafe,cafe,cafeteria,beta-cafe;reply|\\x10;type|café;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_accent_upper_id", th_dialogaccent_script(th_s("cmds|xCAFÉ,CAFÉ,CAFE,cafe;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_combining_id", th_dialogaccent_script(th_s("cmds|xcafé,café,cafe,café;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_combining_filter", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|café;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_grave_resume", th_dialogaccent_script(th_s("cmds|xrésumé,résumé,resume,ré-sumé;reply|\\x10;type|resume;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_umlaut_uber", th_dialogaccent_script(th_s("cmds|xüber,über,uber,u-ber;reply|\\x10;type|uber;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_tilde_nino", th_dialogaccent_script(th_s("cmds|xniño,niño,nino,n-i-ñ-o;reply|\\x10;type|nino;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_cedilla_facade", th_dialogaccent_script(th_s("cmds|xfaçade,façade,facade;reply|\\x10;type|facade;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_ring_angstrom", th_dialogaccent_script(th_s("cmds|xångström,ångström,angstrom;reply|\\x10;type|angstrom;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_sz_strasse", th_dialogaccent_script(th_s("cmds|xstraße,straße,strasse,strase;reply|\\x10;type|strasse;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_sz_filter", th_dialogaccent_script(th_s("cmds|xstrasse,strasse,straße;reply|\\x10;type|straße;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_ae_aether", th_dialogaccent_script(th_s("cmds|xæther,æther,aether,ather;reply|\\x10;type|aether;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_oe_oeuvre", th_dialogaccent_script(th_s("cmds|xœuvre,œuvre,oeuvre;reply|\\x10;type|oeuvre;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_oslash_oya", th_dialogaccent_script(th_s("cmds|xøya,øya,oya;reply|\\x10;type|oya;reply|\\x0e;reply|\\x0e")));
+}
+fn h_dialogaccentwire_1() {
+    h_line("dialogaccentwire.pal_dstroke_dakovo", th_dialogaccent_script(th_s("cmds|xđakovo,đakovo,dakovo;reply|\\x10;type|dakovo;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_lstroke_lodz", th_dialogaccent_script(th_s("cmds|xłódź,łódź,lodz;reply|\\x10;type|lodz;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_eth_edda", th_dialogaccent_script(th_s("cmds|xeðda,eðda,edda;reply|\\x10;type|edda;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_thorn_thing", th_dialogaccent_script(th_s("cmds|xþing,þing,thing;reply|\\x10;type|thing;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_exta_ace", th_dialogaccent_script(th_s("cmds|xąćę,ąćę,ace;reply|\\x10;type|ace;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_caron_szc", th_dialogaccent_script(th_s("cmds|xšžč,šžč,szc;reply|\\x10;type|szc;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_dotless_istanbul", th_dialogaccent_script(th_s("cmds|xıstanbul,ıstanbul,istanbul;reply|\\x10;type|istanbul;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_dotted_I_istanbul", th_dialogaccent_script(th_s("cmds|xİstanbul,İstanbul,istanbul;reply|\\x10;type|istanbul;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_ij_ijssel", th_dialogaccent_script(th_s("cmds|xĳssel,ĳssel,ijssel;reply|\\x10;type|ijssel;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_accent_nomatch", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|zzz;reply|\\x0e;reply|\\x1b[B;reply|\\x0d;reply|\\x7f;reply|\\x7f;reply|\\x7f")));
+    h_line("dialogaccentwire.pal_accent_grows", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|c;type|a;type|f;type|e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_accent_shrinks", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_accent_bs_empty", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|caf;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_accent_ctrlc_clear", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x03;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_accent_run_first", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x0d")));
+    h_line("dialogaccentwire.pal_accent_run_second", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|caf;reply|\\x0e;reply|\\x0d")));
+}
+fn h_dialogaccentwire_2() {
+    h_line("dialogaccentwire.pal_accent_end_home", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|ca;reply|\\x1b[F;reply|\\x1b[A;reply|\\x1b[H")));
+    h_line("dialogaccentwire.pal_accent_page", th_dialogaccent_script(th_s("cmds|cmd-é00,cmd-é01,cmd-é02,cmd-é03,cmd-é04,cmd-é05,cmd-é06,cmd-é07,cmd-é08,cmd-é09,cmd-é10,cmd-é11,cmd-é12,cmd-é13,cmd-é14,cmd-é15,cmd-é16,cmd-é17,cmd-é18,cmd-é19,cmd-é20,cmd-é21,cmd-é22,cmd-é23,cmd-é24;reply|\\x10;type|cmd-e1;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[F;reply|\\x1b[H")));
+    h_line("dialogaccentwire.pal_accent_up_wrap", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x1b[A;reply|\\x1b[A;reply|\\x1b[B")));
+    h_line("dialogaccentwire.pal_accent_down_wrap", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x1b[B;reply|\\x1b[B;reply|\\x1b[B;reply|\\x1b[B;reply|\\x1b[B")));
+    h_line("dialogaccentwire.pal_sel_reset_type_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;reply|\\x0e;reply|\\x0e;type|cafe;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_sel_reset_bs_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x7f;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_empty_filter_accent_table", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x1b[H")));
+    h_line("dialogaccentwire.pal_noaccent_unchanged", th_dialogaccent_script(th_s("cmds|xalpha,alpha,alphabet,beta-alpha,a-l-p-h-a,gamma,delta;reply|\\x10;type|alpha;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_case_accent_bonus", th_dialogaccent_script(th_s("cmds|Café,café,CAFE;reply|\\x10;type|café;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_grapheme_bs_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|caf;ev|key:2:769:0;reply|\\x7f;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_two_seg", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha beta;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_reversed", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|beta alpha;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_dedupe", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha alpha;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_dedupe_case", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|ALPHA alpha;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_trim", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|  alpha beta  ;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_only", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|   ;reply|\\x0e;reply|\\x0e;reply|\\x7f;reply|\\x0e")));
+}
+fn h_dialogaccentwire_3() {
+    h_line("dialogaccentwire.pal_space_seg_nomatch", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha zzz;reply|\\x0e;reply|\\x0d;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_whole_better", th_dialogaccent_script(th_s("cmds|alpha beta,beta-alpha,alphabeta;reply|\\x10;type|alpha beta;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_three_seg", th_dialogaccent_script(th_s("cmds|alpha-beta-gamma,gamma-alpha,alpha-beta;reply|\\x10;type|alpha beta gamma;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_accent_seg", th_dialogaccent_script(th_s("cmds|café-résumé,résumé-café,café;reply|\\x10;type|cafe resume;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_accent_filter", th_dialogaccent_script(th_s("cmds|cafe-resume,resume-cafe,cafe;reply|\\x10;type|café résumé;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_run_first", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|beta alpha;reply|\\x0d")));
+    h_line("dialogaccentwire.pal_space_end_home", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha beta;reply|\\x1b[F;reply|\\x1b[H;reply|\\x0d")));
+    h_line("dialogaccentwire.pal_space_page", th_dialogaccent_script(th_s("cmds|cmd-00,cmd-01,cmd-02,cmd-03,cmd-04,cmd-05,cmd-06,cmd-07,cmd-08,cmd-09,cmd-10,cmd-11,cmd-12,cmd-13,cmd-14,cmd-15,cmd-16,cmd-17,cmd-18,cmd-19,cmd-20,cmd-21,cmd-22,cmd-23,cmd-24;reply|\\x10;type|cmd cmd-1;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[F;reply|\\x1b[H")));
+    h_line("dialogaccentwire.pal_space_ctrlc_clear", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha beta;reply|\\x03;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_bs_to_one_seg", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha beta;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_multi_gap", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|alpha    beta;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_single_seg_trim", th_dialogaccent_script(th_s("cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type| alpha ;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_space_seg_prefix", th_dialogaccent_script(th_s("cmds|session-new,session-list,session;reply|\\x10;type|session new;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_cafe_accent", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_resume_accent", th_dialogaccent_script(th_s("recents|xrésumé,résumé,resume;reply|\\x0f;type|resume;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_sz_oeuvre", th_dialogaccent_script(th_s("recents|xstraße,straße,œuvre,oeuvre;reply|\\x0f;type|strasse;reply|\\x0e;reply|\\x0e;type| oeuvre")));
+}
+fn h_dialogaccentwire_4() {
+    h_line("dialogaccentwire.om_oslash_d_l", th_dialogaccent_script(th_s("recents|xøya,øya,đakovo,łódź;reply|\\x0f;type|oya;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_combining_id", th_dialogaccent_script(th_s("recents|xcafé,café,cafe,café;reply|\\x0f;type|cafe;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_accent_upper", th_dialogaccent_script(th_s("recents|xCAFÉ,CAFÉ,CAFE;reply|\\x0f;type|CAFE;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_accent_nomatch", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|zzz;reply|\\x0e;reply|\\x0d;reply|\\x7f;reply|\\x7f;reply|\\x7f")));
+    h_line("dialogaccentwire.om_accent_grows", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|c;type|a;type|f;type|e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_accent_shrinks", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_accent_bs_empty", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|caf;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_accent_ctrlc_clear", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x03;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_accent_run_first", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x0d")));
+    h_line("dialogaccentwire.om_accent_run_second", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|caf;reply|\\x0e;reply|\\x0d")));
+    h_line("dialogaccentwire.om_accent_end_home", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|ca;reply|\\x1b[F;reply|\\x1b[A;reply|\\x1b[H")));
+    h_line("dialogaccentwire.om_accent_page", th_dialogaccent_script(th_s("recents|recent-é00,recent-é01,recent-é02,recent-é03,recent-é04,recent-é05,recent-é06,recent-é07,recent-é08,recent-é09,recent-é10,recent-é11,recent-é12,recent-é13,recent-é14,recent-é15,recent-é16,recent-é17,recent-é18,recent-é19,recent-é20,recent-é21,recent-é22,recent-é23,recent-é24;reply|\\x0f;type|recent-e1;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[F;reply|\\x1b[H")));
+    h_line("dialogaccentwire.om_accent_up_wrap", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x1b[A;reply|\\x1b[B")));
+    h_line("dialogaccentwire.om_sel_reset_type_accent", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;reply|\\x0e;reply|\\x0e;type|cafe;reply|\\x0e")));
+    h_line("dialogaccentwire.om_empty_filter_accent_table", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x1b[H")));
+    h_line("dialogaccentwire.om_noaccent_unchanged", th_dialogaccent_script(th_s("recents|xblue,blue,blueberry,sky-blue,b-l-u-e,green,red;reply|\\x0f;type|blue;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+}
+fn h_dialogaccentwire_5() {
+    h_line("dialogaccentwire.om_space_two_seg", th_dialogaccent_script(th_s("recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|blue sky;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_space_reversed", th_dialogaccent_script(th_s("recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|sky blue;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_space_dedupe", th_dialogaccent_script(th_s("recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|blue blue;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_space_trim", th_dialogaccent_script(th_s("recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|  blue sky  ;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_space_only", th_dialogaccent_script(th_s("recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|   ;reply|\\x0e;reply|\\x0e;reply|\\x7f;reply|\\x0e")));
+    h_line("dialogaccentwire.om_space_seg_nomatch", th_dialogaccent_script(th_s("recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|blue zzz;reply|\\x0e;reply|\\x0d;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x0e")));
+    h_line("dialogaccentwire.om_space_accent_seg", th_dialogaccent_script(th_s("recents|café-résumé,résumé-café,café;reply|\\x0f;type|cafe resume;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_space_run_first", th_dialogaccent_script(th_s("recents|xblue-sky,blue-sky,sky-blue,blue,sky,green;reply|\\x0f;type|sky blue;reply|\\x0d")));
+    h_line("dialogaccentwire.om_grapheme_bs_accent", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|caf;ev|key:2:769:0;reply|\\x7f;reply|\\x0e")));
+    h_line("dialogaccentwire.om_bs8_accent", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x08;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_bs8_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x08;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_kitty_bs_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x1b[57347u;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_shift_char_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;ev|key:1:99:1;type|cafe;reply|\\x0e")));
+    h_line("dialogaccentwire.om_alt_char_accent", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;ev|key:1:99:2;type|cafe;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_ctrl_char_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;ev|key:1:99:4;type|cafe;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_shift_bs_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;ev|key:6:0:1;reply|\\x0e;reply|\\x7f")));
+}
+fn h_dialogaccentwire_6() {
+    h_line("dialogaccentwire.om_ctrl_bs_accent", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;ev|key:6:0:4;reply|\\x0e;reply|\\x7f")));
+    h_line("dialogaccentwire.pal_esc_reopen_resets", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x1b;reply|\\x10;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_esc_reopen_resets", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x1b;reply|\\x0f;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_run_reopen_resets", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x0d;reply|\\x10;reply|\\x0e")));
+    h_line("dialogaccentwire.leader_pending_pal_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x18;type|h;reply|\\x0e")));
+    h_line("dialogaccentwire.leader_pending_om_accent", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;reply|\\x18;type|c;type|cafe;reply|\\x0e")));
+    h_line("dialogaccentwire.leader_expiry_pal_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;now|0;reply|\\x18;now|2000;type|cafe;reply|\\x0e")));
+    h_line("dialogaccentwire.leader_expiry_om_accent", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|caf;now|0;reply|\\x18;now|2000;type|e;reply|\\x0e")));
+    h_line("dialogaccentwire.paste_open_pal_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|ca;reply|\\x1b[200~;type|fe;reply|\\x1b[201~;type|f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogaccentwire.paste_open_om_accent", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;reply|\\x1b[200~;type|cafe;reply|\\x1b[201~;type|c;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogaccentwire.paste_closed_accent", th_dialogaccent_script(th_s("reply|\\x1b[200~;type|cafe;reply|\\x1b[201~;reply|\\x7f;type|X")));
+    h_line("dialogaccentwire.closed_typing_unchanged", th_dialogaccent_script(th_s("type|cafe;reply|\\x7f;reply|\\x03;type|X")));
+    h_line("dialogaccentwire.empty_cmds_accent", th_dialogaccent_script(th_s("cmds|;reply|\\x10;type|cafe;reply|\\x7f;reply|\\x03;type|X")));
+    h_line("dialogaccentwire.empty_recents_accent", th_dialogaccent_script(th_s("recents|;reply|\\x0f;type|cafe;reply|\\x7f;type|X")));
+    h_line("dialogaccentwire.line_pal_accent", th_dialogaccent_script(th_s("line|on;cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x0e;line|off;reply|\\x1b;type|X")));
+    h_line("dialogaccentwire.line_om_accent", th_dialogaccent_script(th_s("line|on;recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x0e;line|off;reply|\\x1b;type|X")));
+}
+fn h_dialogaccentwire_7() {
+    h_line("dialogaccentwire.pal_replace_table_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;cmds|xcafé,café,cafeteria;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.om_replace_table_accent", th_dialogaccent_script(th_s("recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;recents|xcafé,café,cafeteria;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_fixture_accent", th_dialogaccent_script(th_s("reply|\\x10;type|cmd;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_long_table_accent_end", th_dialogaccent_script(th_s("cmds|cmd-é00,cmd-é01,cmd-é02,cmd-é03,cmd-é04,cmd-é05,cmd-é06,cmd-é07,cmd-é08,cmd-é09,cmd-é10,cmd-é11,cmd-é12,cmd-é13,cmd-é14,cmd-é15,cmd-é16,cmd-é17,cmd-é18,cmd-é19,cmd-é20,cmd-é21,cmd-é22,cmd-é23,cmd-é24;reply|\\x10;type|cmd-e2;reply|\\x1b[F;reply|\\x0d")));
+    h_line("dialogaccentwire.om_long_table_accent_end", th_dialogaccent_script(th_s("recents|recent-é00,recent-é01,recent-é02,recent-é03,recent-é04,recent-é05,recent-é06,recent-é07,recent-é08,recent-é09,recent-é10,recent-é11,recent-é12,recent-é13,recent-é14,recent-é15,recent-é16,recent-é17,recent-é18,recent-é19,recent-é20,recent-é21,recent-é22,recent-é23,recent-é24;reply|\\x0f;type|recent-e2;reply|\\x1b[F;reply|\\x1b[A")));
+    h_line("dialogaccentwire.pal_then_om_independent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x10;type|cafe;reply|\\x1b;reply|\\x0f;type|cafe;reply|\\x0e;reply|\\x1b;reply|\\x10;reply|\\x0e")));
+    h_line("dialogaccentwire.om_then_pal_independent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;reply|\\x0f;type|cafe;reply|\\x1b;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x1b;reply|\\x0f;reply|\\x0e")));
+    h_line("dialogaccentwire.ac_visible_pal_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;type|/;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x1b;reply|\\x10;type|ca;reply|\\x0e")));
+    h_line("dialogaccentwire.pal_accent_ac_kept", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x1b;type|/;reply|\\x09")));
+    h_line("dialogaccentwire.pal_accent_submit_hist", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x1b;submit|hi;tp|ok;reply|\\x1b[A;reply|\\x7f")));
+    h_line("dialogaccentwire.drive_accent_consumed", th_dialogaccent_script(th_s("submit|hi;type|cafe;reply|\\x7f;tp|ok;type|X")));
+    h_line("dialogaccentwire.resize_pal_accent", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;resize|60x10;type|cafe;reply|\\x0e;reply|\\x1b[F")));
+    h_line("dialogaccentwire.cursor_mid_closed_pal_accent", th_dialogaccent_script(th_s("type|hello;cursor|2;reply|\\x7f;cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x1b;type|X")));
+    h_line("dialogaccentwire.pal_many_matches_page", th_dialogaccent_script(th_s("cmds|xcafé,caféx,caféa,caféb,caféc,caféd,cafée,caféf,cafég,caféh,caféi,caféj,cafék;reply|\\x10;type|cafe;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[F")));
+    h_line("dialogaccentwire.om_many_matches_page", th_dialogaccent_script(th_s("recents|xcafé,caféx,caféa,caféb,caféc,caféd,cafée,caféf,cafég,caféh,caféi,caféj,cafék;reply|\\x0f;type|cafe;reply|\\x1b[6~;reply|\\x1b[F;reply|\\x1b[H")));
+    h_line("dialogaccentwire.final_mixed_pal_om", th_dialogaccent_script(th_s("cmds|xcafé,café,cafeteria,beta-café,c-a-f-e,gamma,delta;recents|xcafé,café,cafeteria,beta-café,c-a-f-e,green,red;cmds|xalpha-beta,alpha-beta,beta-alpha,alpha,beta,gamma;reply|\\x10;type|cafe;reply|\\x0e;reply|\\x03;reply|\\x1b;reply|\\x0f;type|cafe;reply|\\x0e;reply|\\x1b[F;reply|\\x0d;type|hi;reply|\\x16;type|X")));
 }

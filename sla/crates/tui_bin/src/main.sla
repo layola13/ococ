@@ -987,6 +987,49 @@ fn main() -> i64 {
     // paint, plugins clamp and the
     // other dialogs stay unwired,
     // disclosed.
+    // Dialogaccentwire (TUI112):
+    // hw.dialogaccent = 1 below --
+    // open palette/open menu filter
+    // and id are accent-folded
+    // (Latin-1 + Latin Extended-A
+    // subset, combining marks
+    // dropped, lib fuzzy.ml
+    // lower_units/prepare_search
+    // :98-190 remove_accents) before
+    // the TUI111 subsequence gate and
+    // integer score, and a space
+    // filter is trimmed, split and
+    // deduped with every segment
+    // required to hit (lib spaces()
+    // :375-436, order free, scores
+    // sum, whole string wins when
+    // better), sel reset 0 on edit,
+    // nav/page/home/end/return on
+    // the visible subset, labels
+    // along the filter/nomatch
+    // state; the bin cmds/recents
+    // tables stay empty until their
+    // faces wire, so neither dialog
+    // opens here and accent order is
+    // unreachable in the bin: closed
+    // typing/backspace/ctrl+c keep
+    // their prior routes, ctrl+p/
+    // ctrl+o stay the empty no-ops,
+    // no literal, no ac complete, no
+    // refresh. Shift/ctrl/alt Char
+    // keeps its route, leader
+    // pending is leader-consume,
+    // paste bytes stay plain literal,
+    // line mode never paints.
+    // Fuzzysort float full scoring/
+    // threshold/title/category/
+    // searchText weights, the fold
+    // table beyond the subset, JS
+    // whitespace full set, suggested-
+    // duplication, group_order,
+    // scroll_reveal paint, plugins
+    // clamp and the other dialogs
+    // stay unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -1028,6 +1071,7 @@ fn main() -> i64 {
     hw.dialogfilter = 1;
     hw.dialoggrapheme = 1;
     hw.dialogfuzzy = 1;
+    hw.dialogaccent = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
