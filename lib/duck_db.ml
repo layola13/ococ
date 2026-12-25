@@ -680,6 +680,29 @@
    diff still compares byte by byte.  No format
    change.  See docs/DUCK-DB.md phase 147.
 
+   Phase 148: incremental compaction, thirteenth
+   substep.  A rebuilt segment frame was still built
+   as one exact-size [Bytes] (up to the ~4 MiB
+   segment cap) and its trailer, packed chunk table
+   and per-row checksums computed out of that
+   buffer.  All three consumers are sequential, so
+   the payload is now emitted row by row through a
+   bounded 16 KiB staging buffer: each flush feeds
+   the incremental-lane64 trailer, the 256-byte
+   chunk table (flushes start chunk-aligned) and
+   the row checksums the flushed range completes or
+   crosses.  No segment-sized string is
+   materialized and the final file is
+   byte-identical; reused and prefix segment frames
+   are untouched.  [last_compaction_stats] reports
+   the rebuilt segment payload bytes streamed.
+   Honest bound: text bodies are copied once through
+   the staging buffer (the copy the whole-string
+   build also made), and index payloads are still
+   built whole -- their directory precedes the
+   blocks it checksums.  No format change.  See
+   docs/DUCK-DB.md phase 148.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -1039,7 +1062,13 @@ type change = {
    diffed against, through a bounded buffer instead
    of materializing and retaining it; 0 when no
    reuse context was accepted (first save, foreign
-   or corrupt base). *)
+   or corrupt base).  Phase 148:
+   [cs_segment_streamed_bytes] is the total payload
+   length of the segment frames this snapshot rewrite
+   rebuilt and emitted piecewise through a bounded
+   staging buffer instead of materializing each
+   segment payload as one string; reused and prefix
+   segment frames are not counted. *)
 type compaction_stats = {
   cs_reused_tables : int;
   cs_reused_bytes : int;
@@ -1063,6 +1092,9 @@ type compaction_stats = {
      parsed and diffed through a bounded buffer instead
      of materialized and retained *)
   cs_directory_old_streamed_bytes : int;
+  (* phase 148: rebuilt segment payload bytes emitted
+     piecewise instead of materialized whole *)
+  cs_segment_streamed_bytes : int;
 }
 
 type db = {
@@ -9877,51 +9909,173 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
 let snapshot_plan db =
   snapshot_plan_gen db ~reuse:(fun _ -> No_reuse) ~preserve_from:None
 
-(* Build one segment payload exact-size in place (phase
-   34 form), recording absolute row spans and checksums
-   into the plan arrays.  Returns the payload; the caller
-   writes and drops it. *)
-let build_segment_payload tp seg_idx =
+(* Phase 148: emit one segment payload piecewise
+   instead of building it as one exact-size [Bytes]
+   (phase 34 form, up to the ~4 MiB segment cap).
+   Every consumer of the payload is sequential: the
+   frame trailer is the phase-146 incremental lane64
+   over the whole payload, the packed chunk table is
+   one lane64 per 256-byte slice in order, and a
+   per-row checksum is the lane64 of that row's
+   bytes.  Rows are encoded into a bounded 16 KiB
+   staging buffer -- row lengths and cell headers
+   from a small scratch, text bodies passing through
+   in slices (the one copy the whole-string build
+   also made) -- and each flush feeds the trailer,
+   the chunk table and the row checksums the flushed
+   range completes or crosses (a row crossing a flush
+   boundary, or larger than the staging buffer, gets
+   an incremental lane64; a row inside one flush is
+   checksummed in place).  Flushes start at multiples
+   of the staging size, itself a multiple of the
+   256-byte chunk, so chunks are slices of a flush.
+   Absolute row spans and checksums are recorded into
+   the plan arrays exactly as the whole-string build
+   recorded them; the emitted bytes are identical.
+   Returns the frame trailer. *)
+let emit_segment_payload tp seg_idx emit =
   let first, count, payload_len = tp.tp_segments.(seg_idx) in
   let seg_offset = tp.tp_seg_offsets.(seg_idx) in
-  let buf = Bytes.create payload_len in
-  Bytes.set buf 0 'S';
-  Bytes.set_int32_be buf 1 (Int32.of_int count);
+  let staging = Bytes.create 16384 in
+  let staging_str = Bytes.unsafe_to_string staging in
+  let staged = ref 0 in
+  let flushed = ref 0 in
+  let trailer = lane64_stream_create payload_len in
+  let chunk_table =
+    if tp.tp_packed then
+      Bytes.create
+        (((payload_len + seg_chunk_bytes - 1) / seg_chunk_bytes)
+         * 8)
+    else Bytes.empty
+  in
+  let chunk_idx = ref 0 in
+  (* row checksums not yet completed by a flush:
+     (row index, payload start, payload stop, stream
+     once the row crosses a flush boundary) *)
+  let pending = Queue.create () in
+  let flush () =
+    let len = !staged in
+    let fs = !flushed in
+    let fe = fs + len in
+    if tp.tp_packed then begin
+      let off = ref 0 in
+      while !off < len do
+        let clen = min seg_chunk_bytes (len - !off) in
+        Bytes.set_int64_be chunk_table (8 * !chunk_idx)
+          (lane64_sub staging_str !off clen);
+        incr chunk_idx;
+        off := !off + clen
+      done
+    end;
+    let rec drain () =
+      match Queue.peek_opt pending with
+      | Some (i, start, stop, stream)
+        when start < fe || stop <= fe ->
+          let lo = max start fs in
+          let hi = min stop fe in
+          if stop <= fe then begin
+            ignore (Queue.pop pending);
+            (match !stream with
+             | None ->
+                 assert (start >= fs);
+                 Bytes.set_int64_be tp.tp_span_checksums (8 * i)
+                   (lane64_sub staging_str (start - fs)
+                      (stop - start))
+             | Some st ->
+                 lane64_stream_feed st staging_str (lo - fs)
+                   (hi - lo);
+                 Bytes.blit_string (lane64_stream_finish st) 0
+                   tp.tp_span_checksums (8 * i) 8);
+            drain ()
+          end
+          else begin
+            (* the row crosses this flush; later rows
+               start later still, so stop here *)
+            let st =
+              match !stream with
+              | Some st -> st
+              | None ->
+                  let st =
+                    lane64_stream_create (stop - start)
+                  in
+                  stream := Some st;
+                  st
+            in
+            lane64_stream_feed st staging_str (lo - fs) (hi - lo)
+          end
+      | _ -> ()
+    in
+    drain ();
+    if len > 0 then begin
+      lane64_stream_feed trailer staging_str 0 len;
+      emit staging_str 0 len
+    end;
+    flushed := fe;
+    staged := 0
+  in
+  let add_piece s off len =
+    let off = ref off in
+    let len = ref len in
+    while !len > 0 do
+      let take = min (Bytes.length staging - !staged) !len in
+      Bytes.blit_string s !off staging !staged take;
+      staged := !staged + take;
+      off := !off + take;
+      len := !len - take;
+      if !staged = Bytes.length staging then flush ()
+    done
+  in
+  let scratch = Bytes.create 16 in
+  let scratch_str = Bytes.unsafe_to_string scratch in
+  Bytes.set scratch 0 'S';
+  Bytes.set_int32_be scratch 1 (Int32.of_int count);
+  add_piece scratch_str 0 5;
   let pos = ref 5 in
   for k = 0 to count - 1 do
     (* phase 144: segment first-row fields are global;
        the row arrays start at [tp_base_rows] *)
     let i = first + k - tp.tp_base_rows in
     let size = tp.tp_sizes.(i) in
-    let start = write_uvarint_bytes buf !pos size in
-    let p = ref start in
-    List.iter
-      (fun cell -> p := write_cell_compact_bytes buf !p cell)
-      tp.tp_rows.(i);
-    assert (!p = start + size);
+    let start = !pos + uvarint_len size in
     if tp.tp_indexed then begin
       tp.tp_span_offsets.(i) <- seg_offset + 4 + start;
       if tp.tp_need_checksum then
-        Bytes.set_int64_be tp.tp_span_checksums (8 * i)
-          (lane64_sub_bytes buf start size)
+        Queue.push (i, start, start + size, ref None) pending
     end;
+    add_piece scratch_str 0 (write_uvarint_bytes scratch 0 size);
+    List.iter
+      (fun cell ->
+        match cell with
+        | Text s ->
+            (* header mirrors [write_cell_compact_bytes];
+               the body passes through the staging buffer *)
+            let len = String.length s in
+            if len <= 239 then begin
+              Bytes.set scratch 0 (Char.chr (16 + len));
+              add_piece scratch_str 0 1
+            end
+            else begin
+              Bytes.set scratch 0 '\009';
+              add_piece scratch_str 0
+                (write_uvarint_bytes scratch 1 len)
+            end;
+            add_piece s 0 len
+        | Null | Int _ ->
+            add_piece scratch_str 0
+              (write_cell_compact_bytes scratch 0 cell))
+      tp.tp_rows.(i);
     pos := start + size
   done;
   assert (!pos = payload_len);
+  flush ();
+  assert (!flushed = payload_len);
+  assert (Queue.is_empty pending);
   if tp.tp_packed then begin
-    let n_chunks =
-      (payload_len + seg_chunk_bytes - 1) / seg_chunk_bytes
-    in
-    let table = Bytes.create (n_chunks * 8) in
-    for i = 0 to n_chunks - 1 do
-      let start = i * seg_chunk_bytes in
-      Bytes.set_int64_be table (8 * i)
-        (lane64_sub_bytes buf start
-           (min seg_chunk_bytes (payload_len - start)))
-    done;
-    tp.tp_chunk_tables.(seg_idx) <- Bytes.unsafe_to_string table
+    assert (!chunk_idx = Bytes.length chunk_table / 8);
+    tp.tp_chunk_tables.(seg_idx) <-
+      Bytes.unsafe_to_string chunk_table
   end;
-  Bytes.unsafe_to_string buf
+  lane64_stream_finish trailer
 
 (* Phase 146: emit the directory payload as pieces
    instead of building it as one string: the small
@@ -18512,6 +18666,9 @@ let save_snapshot db path =
       | Some (_, old_dir_len, _, _, _) -> 4 + old_dir_len + 8
       | None -> 0
     in
+    (* phase 148: rebuilt segment payload bytes emitted
+       piecewise, never materialized whole *)
+    let segment_streamed = ref 0 in
     let hole_punched = ref 0 in
     let index_segments = ref [] in
     Fun.protect
@@ -18536,6 +18693,33 @@ let save_snapshot db path =
         let write_frame payload =
           write_frame_at !pos payload;
           pos := !pos + 4 + String.length payload + 8
+        in
+        (* phase 148: write one rebuilt segment frame
+           streaming its payload through the bounded
+           staging buffer in [emit_segment_payload];
+           the trailer comes back from the incremental
+           lane64 the flushes fed *)
+        let write_sub s off len =
+          let written = ref 0 in
+          while !written < len do
+            let n =
+              Unix.write_substring fd s (off + !written)
+                (len - !written)
+            in
+            if n = 0 then raise Short_write;
+            written := !written + n
+          done
+        in
+        let write_segment_frame tp si =
+          let _, _, payload_len = tp.tp_segments.(si) in
+          ignore (Unix.lseek fd !pos Unix.SEEK_SET);
+          Bytes.set_int32_be len_buf 0
+            (Int32.of_int payload_len);
+          write_all fd (Bytes.unsafe_to_string len_buf);
+          let trailer = emit_segment_payload tp si write_sub in
+          write_all fd trailer;
+          segment_streamed := !segment_streamed + payload_len;
+          pos := !pos + 4 + payload_len + 8
         in
         (* phase 145/146/147: write the directory frame.
            The payload is emitted as pieces
@@ -18863,7 +19047,7 @@ let save_snapshot db path =
                      | _ -> ())
                 | None ->
                     assert (!pos = tp.tp_seg_offsets.(si));
-                    write_frame (build_segment_payload tp si))
+                    write_segment_frame tp si)
               tp.tp_segments)
           plan.pl_tables;
         assert (!pos = plan.pl_segments_end);
@@ -19305,7 +19489,8 @@ let save_snapshot db path =
           cs_directory_skipped_bytes = !directory_skipped;
           cs_directory_streamed_bytes = !directory_streamed;
           cs_directory_old_streamed_bytes =
-            directory_old_streamed
+            directory_old_streamed;
+          cs_segment_streamed_bytes = !segment_streamed
         };
     (* phase 140: every frame in the new snapshot was
        freshly built, verified while reusing, or carried
