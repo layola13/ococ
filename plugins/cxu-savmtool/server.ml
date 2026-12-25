@@ -30,10 +30,10 @@ let savm_binary () =
 
 let run_engine ~workspace input =
   let binary = savm_binary () in
-  if not (Sys.file_exists binary) then
+  if not (Savm_config.engine_usable binary) then
     Error
-      ("cxu-savm engine executable not found at " ^ binary
-     ^ " (reinstall the cxu-savmtool plugin package)")
+      ("cxu-savm engine executable missing or not executable at "
+     ^ binary ^ " (reinstall the cxu-savmtool plugin package)")
   else
     try
       let stdin_read, stdin_write = Unix.pipe () in
@@ -140,8 +140,9 @@ let execute_before_hook =
            the replacement tool is absent would strand the
            model *)
         if not enabled_at_load then Ok event
-        else if not (Sys.file_exists (savm_binary ())) then
-          (* never strand the model: without the engine,
+        else if not (Savm_config.engine_usable (savm_binary ())) then
+          (* never strand the model: without a usable engine
+             (missing, a directory, or not executable),
              native tools stay open *)
           Ok event
         else
@@ -154,7 +155,7 @@ let execute_before_hook =
           match Savm_config.blocked_category cfg tool_name with
           | None -> Ok event
           | Some category ->
-              Error (Savm_config.block_message category tool_name));
+              Error (Savm_config.block_message cfg category tool_name));
   }
 
 let () =

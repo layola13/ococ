@@ -84,7 +84,7 @@ let () =
              fs_write = [ "src" ]; http_allow = [ "example.com" ];
              process_exec = [ "git" ]; timeout_ms = 12345 }
   in
-  save_config cfg;
+  check "save ok" (save_config cfg = Ok ());
   let loaded = load_config () in
   check "roundtrip enabled" loaded.enabled;
   check "roundtrip replace_read" loaded.replace_read;
@@ -305,7 +305,7 @@ let () =
    close_out oc);
   let _, corrupt = load_config_state () in
   check "corrupt detected" corrupt;
-  save_config default_config;
+  check "save after corrupt ok" (save_config default_config = Ok ());
   check "corrupt backed up"
     (Sys.readdir (Filename.dirname cfg_path) |> Array.to_list
      |> List.exists (fun name ->
@@ -321,6 +321,250 @@ let () =
   let stdin_out = expect_ok "run_host stdin" (run cfg
     {|{"action":"run_host","argv":["cat"],"stdin":"stdin-ok"}|}) in
   check "run_host stdin output" (output_of stdin_out = "stdin-ok");
+
+  (* ---- round 11: config adversarial ---- *)
+  let has h n =
+    let rec c i =
+      i + String.length n <= String.length h
+      && (String.sub h i (String.length n) = n || c (i + 1))
+    in
+    c 0
+  in
+  let write_cfg text =
+    let oc = open_out_bin cfg_path in
+    output_string oc text;
+    close_out oc
+  in
+  let corrupt_of text =
+    write_cfg text;
+    snd (load_config_state ())
+  in
+  check "half json corrupt" (corrupt_of "{\"enabled\":tr");
+  check "empty config corrupt" (corrupt_of "");
+  check "entries not array corrupt"
+    (corrupt_of {|{"fs":{"entries":{"path":"src"}}}|});
+  check "unknown engine corrupt" (corrupt_of {|{"engine":"quantum"}|});
+  check "unknown delete corrupt"
+    (corrupt_of {|{"fs":{"delete":"shred"}}|});
+  check "negative timeout corrupt" (corrupt_of {|{"timeoutMs":-5}|});
+  check "huge timeout corrupt"
+    (corrupt_of {|{"timeoutMs":99999999999999999999}|});
+  check "timeout string corrupt"
+    (corrupt_of {|{"timeoutMs":"5000"}|});
+  check "enabled string corrupt" (corrupt_of {|{"enabled":"yes"}|});
+  check "replace non-bool corrupt"
+    (corrupt_of {|{"tools":{"replaceRead":"true"}}|});
+  check "fs.read non-string corrupt"
+    (corrupt_of {|{"fs":{"read":["src",42]}}|});
+  check "unknown fields not corrupt"
+    (not
+       (corrupt_of
+          {|{"futureField":{"x":1},"execution":{"javascript":true}}|}));
+  check "entries weird items preserved not corrupt"
+    (not
+       (corrupt_of
+          {|{"fs":{"entries":[{"path":"s","access":"deny"},"str",{"path":42}]}}|}));
+  write_cfg
+    {|{"enabled":true,"fs":{"entries":[{"path":"only","access":"read"}],"read":["other"],"write":["w"]}}|};
+  let c = load_config () in
+  check "entries authoritative over read/write"
+    (c.fs_read = [ "only" ] && c.fs_write = []);
+  write_cfg ("{\"pad\":\"" ^ String.make (9 * 1024 * 1024) 'x' ^ "\"}");
+  check "oversized config corrupt" (snd (load_config_state ()));
+  let fifo_cfg = cfg_path ^ ".fifo" in
+  (try Unix.mkfifo fifo_cfg 0o644 with _ -> ());
+  Unix.putenv "CXU_SAVMTOOL_CONFIG" fifo_cfg;
+  check "fifo config corrupt, no hang" (snd (load_config_state ()));
+  check "fifo config save refused"
+    (match save_config default_config with
+     | Error _ -> true
+     | Ok () -> false);
+  Unix.putenv "CXU_SAVMTOOL_CONFIG" cfg_path;
+  let link = cfg_path ^ ".link" in
+  let target =
+    Filename.concat
+      (Filename.concat (Filename.dirname cfg_path) "link-target")
+      "real.json"
+  in
+  (try Sys.remove link with _ -> ());
+  Unix.symlink target link;
+  Unix.putenv "CXU_SAVMTOOL_CONFIG" link;
+  check "dangling symlink save ok"
+    (save_config { default_config with enabled = true } = Ok ());
+  check "dangling link kept, target created"
+    ((Unix.lstat link).Unix.st_kind = Unix.S_LNK
+    && Sys.file_exists target);
+  check "dangling target loaded" (load_config ()).enabled;
+  Unix.putenv "CXU_SAVMTOOL_CONFIG" workspace;
+  check "dir config save explicit error"
+    (match save_config default_config with
+     | Error m -> has m "not a regular file"
+     | Ok () -> false);
+  Unix.putenv "CXU_SAVMTOOL_CONFIG" cfg_path;
+  let threads =
+    List.init 8 (fun i ->
+        Thread.create
+          (fun () ->
+            for j = 1 to 25 do
+              ignore
+                (save_config
+                   {
+                     default_config with
+                     enabled = (i + j) mod 2 = 0;
+                     timeout_ms = 1000 + i;
+                   })
+            done)
+          ())
+  in
+  List.iter Thread.join threads;
+  check "concurrent saves leave valid config"
+    (not (snd (load_config_state ())));
+  (* ---- round 12: blocking matrix + engine + cache ---- *)
+  let only switch =
+    {
+      default_config with
+      enabled = true;
+      replace_read = switch = "read";
+      replace_write = switch = "write";
+      replace_apply_patch = switch = "patch";
+      replace_exec = switch = "exec";
+    }
+  in
+  List.iter
+    (fun (switch, blocked, passed) ->
+      let c = only switch in
+      List.iter
+        (fun t ->
+          check
+            ("only " ^ switch ^ " blocks " ^ t)
+            (blocked_category c t <> None))
+        blocked;
+      List.iter
+        (fun t ->
+          check
+            ("only " ^ switch ^ " passes " ^ t)
+            (blocked_category c t = None))
+        passed;
+      check
+        ("only " ^ switch ^ " blocks execute")
+        (blocked_category c "execute" = Some "exec");
+      check
+        ("only " ^ switch ^ " passes sa_vm_run")
+        (blocked_category c "sa_vm_run" = None))
+    [
+      ( "read",
+        [ "read"; "grep"; "glob"; "webfetch" ],
+        [ "write"; "edit"; "patch"; "shell" ] );
+      ("write", [ "write"; "edit" ], [ "read"; "grep"; "patch"; "shell" ]);
+      ( "patch",
+        [ "patch"; "apply_patch" ],
+        [ "read"; "write"; "shell" ] );
+      ("exec", [ "shell"; "bash" ], [ "read"; "write"; "patch" ]);
+    ];
+  check "execute message names the real switch"
+    (let m = block_message (only "write") "exec" "execute" in
+     has m "replaceWrite" && not (has m "replaceExec is on"));
+  check "engine missing unusable"
+    (not (engine_usable (cfg_path ^ ".nope")));
+  check "engine directory unusable" (not (engine_usable workspace));
+  let fake_engine = Filename.concat workspace "fake-engine" in
+  (let oc = open_out_bin fake_engine in
+   output_string oc "not a binary";
+   close_out oc);
+  Unix.chmod fake_engine 0o644;
+  check "engine non-executable unusable"
+    (not (engine_usable fake_engine));
+  Unix.chmod fake_engine 0o755;
+  check "engine executable usable" (engine_usable fake_engine);
+  write_cfg {|{"enabled":true ,"tools":{"replaceRead":true}}|};
+  check "cache sees on" (load_config_cached ()).enabled;
+  let st = Unix.stat cfg_path in
+  write_cfg {|{"enabled":false,"tools":{"replaceRead":true}}|};
+  Unix.utimes cfg_path st.Unix.st_atime st.Unix.st_mtime;
+  check "cache sees same-size same-mtime off"
+    (not (load_config_cached ()).enabled);
+  (* ---- round 13: read boundaries ---- *)
+  let write_ws name content =
+    let oc = open_out_bin (Filename.concat workspace name) in
+    output_string oc content;
+    close_out oc
+  in
+  write_ws "empty.txt" "";
+  let r = expect_ok "read empty" (run cfg {|{"action":"read_file","path":"empty.txt"}|}) in
+  check "empty output/lines"
+    (output_of r = "" && Json.find "lines" r = Some (Json.Number "0"));
+  write_ws "nonl.txt" "abc";
+  let r = expect_ok "read nonl" (run cfg {|{"action":"read_file","path":"nonl.txt"}|}) in
+  check "single line no newline" (output_of r = "1: abc");
+  write_ws "crlf.txt" "a\r\nb\r\n";
+  let r = expect_ok "read crlf" (run cfg {|{"action":"read_file","path":"crlf.txt"}|}) in
+  check "crlf stripped" (output_of r = "1: a\n2: b");
+  write_ws "bom.txt" "\xef\xbb\xbfhello\nworld\n";
+  let r = expect_ok "read bom" (run cfg {|{"action":"read_file","path":"bom.txt"}|}) in
+  check "bom stripped" (output_of r = "1: hello\n2: world");
+  write_ws "utf8.txt" "line1\n\xe4\xb8\xad\xe6\x96\x87\n";
+  let r =
+    expect_ok "read utf8 trunc"
+      (run cfg {|{"action":"read_file","path":"utf8.txt","max_bytes":8}|})
+  in
+  check "utf8 truncation on boundary"
+    (output_of r = "1: line1"
+    && Json.find "truncated" r = Some (Json.Bool true));
+  write_ws "long.txt" (String.make 1500000 'x' ^ "\nsecond\n");
+  let r =
+    expect_ok "tail long"
+      (run cfg {|{"action":"read_file_tail","path":"long.txt","lines":1}|})
+  in
+  check "tail keeps tail end + true line number"
+    (output_of r = "2: second");
+  let deep_rel =
+    String.concat "/" (List.init 40 (fun i -> "d" ^ string_of_int i))
+  in
+  mkdir_p (Filename.concat workspace deep_rel);
+  write_ws (deep_rel ^ "/deep.txt") "deep-content-xyz\n";
+  let r =
+    expect_ok "grep deep"
+      (run cfg {|{"action":"grep_search","query":"deep-content-xyz"}|})
+  in
+  check "grep finds 40-deep file"
+    (Json.find "count" r = Some (Json.Number "1"));
+  let r =
+    expect_ok "find deep"
+      (run cfg
+         {|{"action":"find_files","pattern":"deep.txt","max_depth":64}|})
+  in
+  check "find deep with max_depth"
+    (Json.find "count" r = Some (Json.Number "1"));
+  Unix.symlink "src/a.txt" (Filename.concat workspace "link.txt");
+  let r = expect_ok "read symlink" (run cfg {|{"action":"read_file","path":"link.txt"}|}) in
+  check "symlink file read" (has (output_of r) "goodbye");
+  Unix.symlink "src" (Filename.concat workspace "linkdir");
+  let r = expect_ok "list symlink dir" (run cfg {|{"action":"list_dir","dir":"linkdir"}|}) in
+  check "symlink dir listed" (has (output_of r) "a.txt");
+  Unix.symlink "nope.txt" (Filename.concat workspace "dangle.txt");
+  let r = expect_ok "read dangling" (run cfg {|{"action":"read_file","path":"dangle.txt"}|}) in
+  check "dangling exists false"
+    (Json.find "exists" r = Some (Json.Bool false));
+  let r = expect_ok "info dangling" (run cfg {|{"action":"file_info","path":"dangle.txt"}|}) in
+  check "dangling info symlink"
+    (Json.find "file_kind" r = Some (Json.String "symlink"));
+  (try Unix.mkfifo (Filename.concat workspace "fifo1") 0o644 with _ -> ());
+  expect_error "read fifo refused" "FIFO"
+    (run cfg {|{"action":"read_file","path":"fifo1"}|});
+  expect_error "count fifo refused" "FIFO"
+    (run cfg {|{"action":"count_lines","path":"fifo1"}|});
+  expect_error "count missing clean" "No such file"
+    (run cfg {|{"action":"count_lines","path":"nope.txt"}|});
+  expect_error "grep missing dir" "cannot search"
+    (run cfg {|{"action":"grep_search","query":"x","dir":"nope-dir"}|});
+  expect_error "find missing dir" "cannot search"
+    (run cfg {|{"action":"find_files","pattern":"*","dir":"nope-dir"}|});
+  let r =
+    expect_ok "read through file"
+      (run cfg {|{"action":"read_file","path":"src/a.txt/sub"}|})
+  in
+  check "ENOTDIR is exists false"
+    (Json.find "exists" r = Some (Json.Bool false));
   print_endline "harness ok"
 |harness}
 
@@ -512,4 +756,51 @@ let () =
   check "ast zig outline greet" (contains out "greet");
   check "ast json/toml/yaml keys" (contains out "greeter");
   check "ast mli outline greet" (contains out {|"language":"ocaml_interface"|});
+  (* round 12: engine present but not executable must not
+     strand the model -- hook passes native tools *)
+  let fake_engine = Filename.concat tmp "fake-engine" in
+  write_file fake_engine "not a binary";
+  Unix.chmod fake_engine 0o644;
+  let input = Filename.concat tmp "requests2.ndjson" in
+  write_file cfg_path on_config;
+  write_file input
+    (String.concat "\n" [ load_req; hook_read ] ^ "\n");
+  let out, _ =
+    run_capture
+      (Printf.sprintf "CXU_SAVMTOOL_CONFIG=%s CXU_SAVM_BIN=%s %s < %s 2>&1"
+         (Filename.quote cfg_path) (Filename.quote fake_engine)
+         (Filename.quote server) (Filename.quote input))
+  in
+  check "non-executable engine: hook passes"
+    (not (contains out "replaced by SA-VM"));
+  (* round 12: OFF applies immediately in the same server
+     process (config flipped mid-stream) *)
+  write_file cfg_path on_config;
+  let env =
+    Array.of_list
+      (("CXU_SAVMTOOL_CONFIG=" ^ cfg_path)
+       :: List.filter
+            (fun e ->
+              not
+                (String.length e >= 19
+                && String.sub e 0 19 = "CXU_SAVMTOOL_CONFIG"))
+            (Array.to_list (Unix.environment ())))
+  in
+  let server_in, server_out, server_err =
+    Unix.open_process_full server env
+  in
+  let send line =
+    output_string server_out (line ^ "\n");
+    flush server_out;
+    input_line server_in
+  in
+  ignore (send load_req);
+  let blocked = send hook_read in
+  check "same-process hook blocks while on"
+    (contains blocked "replaced by SA-VM");
+  write_file cfg_path {|{"enabled":false,"tools":{"replaceRead":true}}|};
+  let passed = send hook_read in
+  check "same-process off applies immediately"
+    (not (contains passed "replaced by SA-VM"));
+  ignore (Unix.close_process_full (server_in, server_out, server_err));
   print_endline "test_cxusavmtool ok"

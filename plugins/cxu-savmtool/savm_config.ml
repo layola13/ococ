@@ -78,14 +78,34 @@ let read_whole path =
   close_in ic;
   Buffer.contents buf
 
+(* resolve a write target through symlinks, including a
+   dangling final link: writing through a symlinked config
+   must update (or create) the target, never replace the
+   link itself. Loop-capped; unresolvable loops fall back
+   to the literal path so the write errors explicitly. *)
+let resolve_write_path path =
+  let rec go depth path =
+    if depth > 40 then path
+    else
+      match try Some (Unix.lstat path) with _ -> None with
+      | Some stat when stat.Unix.st_kind = Unix.S_LNK -> (
+          match try Some (Unix.readlink path) with _ -> None with
+          | Some target ->
+              let target =
+                if Filename.is_relative target then
+                  Filename.concat (Filename.dirname path) target
+                else target
+              in
+              go (depth + 1) target
+          | None -> path)
+      | _ -> path
+  in
+  go 0 path
+
 (* atomic write: random O_EXCL temp in target dir + rename,
    same discipline as Cxu_common.write_file *)
 let write_atomic ~perm path text =
-  let path =
-    (* writing through a symlinked config must update the
-       target, not replace the link *)
-    try Unix.realpath path with Unix.Unix_error _ -> path
-  in
+  let path = resolve_write_path path in
   mkdir_p (Filename.dirname path);
   let tmp, oc =
     Filename.open_temp_file ~mode:[ Open_wronly ]
@@ -236,31 +256,35 @@ let config_of_json json =
       (match get_int "timeoutMs" json with
        | Some ms when ms > 0 -> min ms 3600000
        | _ -> default_config.timeout_ms);
+    (* fs.entries is the web shape and wins when present;
+       read/write arrays are our materialization of it, so a
+       hand-edited read/write beside entries must not make
+       the two views diverge *)
     fs_read =
-      (match get "read" fs with
-       | Some (Json.Array _) -> get_strings "read" fs
+      (match get "entries" fs with
+       | Some (Json.Array items) ->
+           List.filter_map
+             (fun item ->
+               match get_string "access" item with
+               | Some ("read" | "write") -> get_string "path" item
+               | _ -> None)
+             items
        | _ -> (
-           match get "entries" fs with
-           | Some (Json.Array items) ->
-               List.filter_map
-                 (fun item ->
-                   match get_string "access" item with
-                   | Some ("read" | "write") -> get_string "path" item
-                   | _ -> None)
-                 items
+           match get "read" fs with
+           | Some (Json.Array _) -> get_strings "read" fs
            | _ -> default_config.fs_read));
     fs_write =
-      (match get "write" fs with
-       | Some (Json.Array _) -> get_strings "write" fs
+      (match get "entries" fs with
+       | Some (Json.Array items) ->
+           List.filter_map
+             (fun item ->
+               match get_string "access" item with
+               | Some "write" -> get_string "path" item
+               | _ -> None)
+             items
        | _ -> (
-           match get "entries" fs with
-           | Some (Json.Array items) ->
-               List.filter_map
-                 (fun item ->
-                   match get_string "access" item with
-                   | Some "write" -> get_string "path" item
-                   | _ -> None)
-                 items
+           match get "write" fs with
+           | Some (Json.Array _) -> get_strings "write" fs
            | _ -> default_config.fs_write));
     fs_transfer = strings_or "transfer" fs default_config.fs_transfer;
     fs_delete =
@@ -478,70 +502,267 @@ let json_of_config cfg =
   in
   Json.Object fields
 
+(* a config is a small policy file; anything bigger is
+   treated as corrupt instead of being read whole into
+   memory on every plugin load / hook cache miss *)
+let max_config_bytes = 8 * 1024 * 1024
+
+(* known fields with the wrong type or an unknown enum
+   value: config_of_json falls back to defaults for them,
+   and save would silently rewrite (destroy) the original
+   value, so flag corrupt -- status warns and save backs
+   the original bytes up first. Fields save preserves
+   verbatim (unknown keys, entries items, execution /
+   contextSavings / accountability sections) are NOT
+   flagged: flagging them would re-back-up on every save. *)
+let config_shape_corrupt json =
+  let section name =
+    Option.value (get name json) ~default:(Json.Object [])
+  in
+  let fs = section "fs" in
+  let http = section "http" in
+  let env = section "env" in
+  let process = section "process" in
+  let tools = section "tools" in
+  let bad_bool obj name =
+    match get name obj with
+    | None | Some (Json.Bool _) -> false
+    | Some _ -> true
+  in
+  let bad_strings obj name =
+    match get name obj with
+    | None -> false
+    | Some (Json.Array items) ->
+        List.exists
+          (function Json.String _ -> false | _ -> true)
+          items
+    | Some _ -> true
+  in
+  let bad_allow obj key_field =
+    match get "allow" obj with
+    | None -> false
+    | Some (Json.Array items) ->
+        List.exists
+          (function
+            | Json.String _ -> false
+            | Json.Object _ as item -> get_string key_field item = None
+            | _ -> true)
+          items
+    | Some _ -> true
+  in
+  let section_bad name =
+    match get name json with
+    | None | Some (Json.Object _) -> false
+    | Some _ -> true
+  in
+  List.exists section_bad [ "fs"; "http"; "env"; "process"; "tools" ]
+  || bad_bool json "enabled"
+  || (match get "engine" json with
+      | None | Some (Json.String ("native" | "vm")) -> false
+      | Some _ -> true)
+  || (match get "timeoutMs" json with
+      | None -> false
+      | Some (Json.Number _) -> (
+          match get_int "timeoutMs" json with
+          | Some ms -> ms <= 0 || ms > 3600000
+          | None -> true)
+      | Some _ -> true)
+  || (match get "entries" fs with
+      | None | Some (Json.Array _) -> false
+      | Some _ -> true)
+  || bad_strings fs "read" || bad_strings fs "write"
+  || bad_strings fs "transfer"
+  || (match get "delete" fs with
+      | None
+      | Some (Json.String ("move" | "rename" | "deny" | "delete")) ->
+          false
+      | Some _ -> true)
+  || (match get "backupDir" fs with
+      | None | Some (Json.String _) | Some Json.Null -> false
+      | Some _ -> true)
+  || bad_allow http "host" || bad_strings env "allow"
+  || bad_bool process "spawn"
+  || (match get "exec" process with
+      | None -> false
+      | Some (Json.Array items) ->
+          List.exists
+            (function
+              | Json.String _ -> false
+              | Json.Object _ as item -> get_string "path" item = None
+              | _ -> true)
+            items
+      | Some _ -> true)
+  || bad_bool tools "replaceRead" || bad_bool tools "replaceWrite"
+  || bad_bool tools "replaceApplyPatch" || bad_bool tools "replaceExec"
+
 (* (config, corrupt?) -- corrupt includes unparseable,
-   non-object, unreadable, or known sections of the wrong
-   shape; callers must surface it instead of silently
-   failing open to defaults *)
+   non-object, unreadable, oversized, non-regular (a FIFO
+   config must never hang plugin load), or known fields of
+   the wrong shape; callers must surface it instead of
+   silently failing open to defaults *)
 let load_config_state () =
   let path = config_path () in
-  if not (Sys.file_exists path) then (default_config, false)
-  else
-    try
-      match Json.parse (read_whole path) with
-      | Ok (Json.Object _ as json) ->
-          let section_bad name =
-            match get name json with
-            | None | Some (Json.Object _) -> false
-            | Some _ -> true
+  match try Some (Unix.stat path) with _ -> None with
+  | None ->
+      (* missing (or dangling symlink): defaults, not corrupt *)
+      (default_config, false)
+  | Some stat ->
+      if stat.Unix.st_kind <> Unix.S_REG then (default_config, true)
+      else if stat.Unix.st_size > max_config_bytes then
+        (default_config, true)
+      else
+        try
+          let ic = open_in_bin path in
+          let text =
+            Fun.protect
+              ~finally:(fun () -> close_in_noerr ic)
+              (fun () ->
+                let buf = Buffer.create 4096 in
+                let chunk = Bytes.create 8192 in
+                let rec go () =
+                  if Buffer.length buf <= max_config_bytes then begin
+                    let want =
+                      min 8192 (max_config_bytes + 1 - Buffer.length buf)
+                    in
+                    let got = Stdlib.input ic chunk 0 want in
+                    if got > 0 then begin
+                      Buffer.add_subbytes buf chunk 0 got;
+                      go ()
+                    end
+                  end
+                in
+                go ();
+                Buffer.contents buf)
           in
-          let corrupt =
-            List.exists section_bad
-              [ "fs"; "http"; "env"; "process"; "tools"; "execution";
-                "contextSavings"; "accountability" ]
-          in
-          (config_of_json json, corrupt)
-      | Ok _ -> (default_config, true)
-      | Error _ -> (default_config, true)
-    with _ -> (default_config, true)
+          if String.length text > max_config_bytes then
+            (default_config, true)
+          else
+            match Json.parse text with
+            | Ok (Json.Object _ as json) ->
+                (config_of_json json, config_shape_corrupt json)
+            | Ok _ -> (default_config, true)
+            | Error _ -> (default_config, true)
+        with _ -> (default_config, true)
 
 let load_config () = fst (load_config_state ())
 
+(* chunked copy for the corrupt backup: the original may
+   be oversized, never read it whole *)
+let copy_file_chunked ~perm src dst =
+  let dst = resolve_write_path dst in
+  mkdir_p (Filename.dirname dst);
+  let ic = open_in_bin src in
+  Fun.protect
+    ~finally:(fun () -> close_in_noerr ic)
+    (fun () ->
+      let tmp, oc =
+        Filename.open_temp_file ~mode:[ Open_wronly ]
+          ~temp_dir:(Filename.dirname dst) ".cxu-savm-" ".tmp"
+      in
+      Fun.protect
+        ~finally:(fun () ->
+          (try close_out oc with Sys_error _ -> ());
+          try Sys.remove tmp with Sys_error _ -> ())
+        (fun () ->
+          Unix.chmod tmp perm;
+          let chunk = Bytes.create 65536 in
+          let rec go () =
+            match Stdlib.input ic chunk 0 65536 with
+            | 0 -> ()
+            | got ->
+                output oc chunk 0 got;
+                go ()
+          in
+          go ();
+          flush oc;
+          (try Unix.fsync (Unix.descr_of_out_channel oc) with _ -> ());
+          close_out oc;
+          Unix.rename tmp dst))
+
 let save_config cfg =
   let path = config_path () in
-  (* never silently destroy a corrupt config: load falls
-     back to defaults, so preserve the original bytes
-     beside it before the first overwrite *)
-  (if Sys.file_exists path then
-     let _, corrupt = load_config_state () in
-     if corrupt then
-       let backup =
-         Printf.sprintf "%s.corrupt-%d-%d" path
-           (int_of_float (Unix.gettimeofday ()))
-           (Unix.getpid ())
-       in
-       write_atomic ~perm:0o600 backup (read_whole path));
-  write_atomic ~perm:0o600 path
-    (Json.to_string_pretty (json_of_config cfg) ^ "\n")
+  try
+    (* a directory / FIFO / device at the config path (or
+       through its symlink) is an explicit error, never a
+       silent replace of the node *)
+    (match
+       try Some (Unix.stat (resolve_write_path path)) with _ -> None
+     with
+     | Some stat when stat.Unix.st_kind <> Unix.S_REG ->
+         raise
+           (Sys_error
+              (path
+              ^ ": not a regular file (refusing to overwrite)"))
+     | _ -> ());
+    (* never silently destroy a corrupt config: load falls
+       back to defaults, so preserve the original bytes
+       beside it before the first overwrite *)
+    (match try Some (Unix.stat path) with _ -> None with
+     | Some stat when stat.Unix.st_kind = Unix.S_REG ->
+         let _, corrupt = load_config_state () in
+         if corrupt then
+           let backup =
+             Printf.sprintf "%s.corrupt-%d-%d" path
+               (int_of_float (Unix.gettimeofday ()))
+               (Unix.getpid ())
+           in
+           copy_file_chunked ~perm:0o600 (resolve_write_path path) backup
+     | _ -> ());
+    write_atomic ~perm:0o600 path
+      (Json.to_string_pretty (json_of_config cfg) ^ "\n");
+    Ok ()
+  with
+  | Sys_error message ->
+      Error ("cxu-savmtool: cannot save config " ^ path ^ ": " ^ message)
+  | Unix.Unix_error (err, _, _) ->
+      Error
+        ("cxu-savmtool: cannot save config " ^ path ^ ": "
+        ^ Unix.error_message err)
 
-(* mtime-cached load for the per-call hook path *)
-let cache : (string * float * int * config) option ref = ref None
+(* stat-keyed cache for the per-call hook path. The key
+   includes inode + ctime, not just mtime+size: an
+   in-place same-size edit with the mtime restored
+   (cp -p, touch -r) must still be seen, or OFF would not
+   apply immediately. *)
+let cache :
+    (string * int * float * float * int * config) option ref =
+  ref None
 
 let load_config_cached () =
   let path = config_path () in
-  let mtime, size =
+  let key =
     try
       let stat = Unix.stat path in
-      (stat.Unix.st_mtime, stat.Unix.st_size)
-    with Unix.Unix_error _ -> (0.0, -1)
+      ( stat.Unix.st_ino,
+        stat.Unix.st_mtime,
+        stat.Unix.st_ctime,
+        stat.Unix.st_size )
+    with Unix.Unix_error _ -> (0, 0.0, 0.0, -1)
   in
+  let ino, mtime, ctime, size = key in
   match !cache with
-  | Some (seen_path, seen_mtime, seen_size, cfg)
-    when seen_path = path && seen_mtime = mtime && seen_size = size ->
+  | Some (seen_path, seen_ino, seen_mtime, seen_ctime, seen_size, cfg)
+    when seen_path = path && seen_ino = ino && seen_mtime = mtime
+         && seen_ctime = ctime && seen_size = size ->
       cfg
   | _ ->
       let cfg = load_config () in
-      cache := Some (path, mtime, size, cfg);
+      cache := Some (path, ino, mtime, ctime, size, cfg);
       cfg
+
+(* the engine must be a regular executable file; a present
+   but non-executable path (or a directory) must not let
+   the hook block native tools the model cannot replace *)
+let engine_usable path =
+  try
+    let stat = Unix.stat path in
+    stat.Unix.st_kind = Unix.S_REG
+    &&
+    try
+      Unix.access path [ Unix.X_OK ];
+      true
+    with Unix.Unix_error _ -> false
+  with Unix.Unix_error _ -> false
 
 (* ---------- native-tool category blocking (pure) ---------- *)
 
@@ -584,23 +805,45 @@ let blocked_category cfg tool_name =
     | Some "exec" when cfg.replace_exec -> Some "exec"
     | _ -> None
 
-let block_message category tool_name =
-  let switch =
-    match category with
-    | "read" -> "replaceRead"
-    | "write" -> "replaceWrite"
-    | "patch" -> "replaceApplyPatch"
-    | "exec" -> "replaceExec"
-    | other -> "replace" ^ String.capitalize_ascii other
+let block_message cfg category tool_name =
+  let reason =
+    if tool_name = "execute" then
+      (* execute is blocked by ANY category replacement
+         (its file/http extensions bypass the hook); name
+         the switches that are actually on *)
+      let on =
+        List.filter_map
+          (fun (switch, enabled) -> if enabled then Some switch else None)
+          [
+            ("replaceRead", cfg.replace_read);
+            ("replaceWrite", cfg.replace_write);
+            ("replaceApplyPatch", cfg.replace_apply_patch);
+            ("replaceExec", cfg.replace_exec);
+          ]
+      in
+      Printf.sprintf
+        "SA-VM category replacement is on (%s), and execute's \
+         file/http extensions would bypass it"
+        (String.concat ", " on)
+    else
+      let switch =
+        match category with
+        | "read" -> "replaceRead"
+        | "write" -> "replaceWrite"
+        | "patch" -> "replaceApplyPatch"
+        | "exec" -> "replaceExec"
+        | other -> "replace" ^ String.capitalize_ascii other
+      in
+      Printf.sprintf "native %s tool '%s' is replaced by SA-VM (%s is on)"
+        category tool_name switch
   in
   Printf.sprintf
-    "cxu-savmtool: native %s tool '%s' is replaced by SA-VM \
-     (%s is on). Use the sa_vm_run tool instead (e.g. action \
-     read_file/read_lines/grep_search/find_files for reads, \
-     write_file/edit_file for writes, apply_patch for \
+    "cxu-savmtool: %s. Use the sa_vm_run tool instead (e.g. \
+     action read_file/read_lines/grep_search/find_files for \
+     reads, write_file/edit_file for writes, apply_patch for \
      patches, run_host for commands). Turn it off with \
      /cxu-savmtool off or /cxu-savmtool-config."
-    category tool_name switch
+    reason
 
 
 let batch1_actions =
@@ -754,16 +997,18 @@ let status_lines cfg =
   @ (if corrupt then
        [
          "WARNING: config file is corrupt/unreadable; showing \
-          defaults, original bytes are backed up on next save";
+          defaults (next save backs up the original bytes, or \
+          refuses a non-regular config path)";
        ]
      else [])
   @
   let binary =
     Filename.concat (Filename.dirname Sys.executable_name) "cxu-savm"
   in
-  if Sys.file_exists binary then []
+  if engine_usable binary then []
   else
     [
-      "WARNING: cxu-savm engine executable not found beside this \
-       plugin (" ^ binary ^ "); sa_vm_run cannot execute";
+      "WARNING: cxu-savm engine executable missing or not \
+       executable beside this plugin (" ^ binary
+      ^ "); sa_vm_run cannot execute and native tools stay open";
     ]

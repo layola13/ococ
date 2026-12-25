@@ -63,10 +63,15 @@ let () =
   | _ :: "status" :: _ ->
       List.iter print_endline
         (Savm_config.status_lines (Savm_config.load_config ()))
-  | _ :: ("on" | "off" as state) :: _ ->
+  | _ :: ("on" | "off" as state) :: _ -> (
       let cfg = Savm_config.load_config () in
-      Savm_config.save_config { cfg with enabled = state = "on" };
-      print_endline ("cxu-savmtool: " ^ state)
+      match
+        Savm_config.save_config { cfg with enabled = state = "on" }
+      with
+      | Ok () -> print_endline ("cxu-savmtool: " ^ state)
+      | Error message ->
+          prerr_endline message;
+          exit 1)
   | _ ->
       prerr_endline "usage: cxu-savm exec <workspace> | status | on | off";
       exit 2

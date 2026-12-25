@@ -231,22 +231,145 @@ let result_json ~action fields =
     | Some (Json.String text) -> text
     | _ -> ""
   in
-  Json.Object
-    ([
-       ("ok", Json.Bool true);
-       ("kind", Json.String "success");
-       ("exitCode", Json.Number "0");
-       ("action", Json.String action);
-       ("stdout", Json.String output);
-       ("stderr", Json.String "");
-       ("saVmEvents", Json.Array []);
-       ("saVmViolation", Json.Null);
-     ]
-    @ fields)
+  (* no duplicate keys: envelope identity fields win over
+     action fields; action stdout/stderr (run_host) win
+     over the envelope defaults *)
+  let protected =
+    [ "ok"; "kind"; "exitCode"; "action"; "saVmEvents"; "saVmViolation" ]
+  in
+  let fields =
+    List.filter (fun (key, _) -> not (List.mem key protected)) fields
+  in
+  let envelope =
+    [
+      ("ok", Json.Bool true);
+      ("kind", Json.String "success");
+      ("exitCode", Json.Number "0");
+      ("action", Json.String action);
+      ("stdout", Json.String output);
+      ("stderr", Json.String "");
+      ("saVmEvents", Json.Array []);
+      ("saVmViolation", Json.Null);
+    ]
+    |> List.filter (fun (key, _) -> not (List.mem_assoc key fields))
+  in
+  Json.Object (envelope @ fields)
 
 (* ---------- filesystem actions ---------- *)
 
 let max_read_bytes = 1024 * 1024
+
+(* strip a UTF-8 BOM and per-line CR, matching the native
+   read tool's TextDecoder semantics *)
+let strip_bom text =
+  if starts_with "\xef\xbb\xbf" text then
+    String.sub text 3 (String.length text - 3)
+  else text
+
+let strip_cr line =
+  let n = String.length line in
+  if n > 0 && line.[n - 1] = '\r' then String.sub line 0 (n - 1)
+  else line
+
+(* when byte-truncating, back off to a UTF-8 boundary so
+   the output never ends mid-character *)
+let utf8_trim_end text =
+  let n = String.length text in
+  let rec go i =
+    if i <= 0 then text
+    else
+      let byte = Char.code text.[i - 1] in
+      if byte < 0x80 then String.sub text 0 i
+      else if byte >= 0xc0 then String.sub text 0 (i - 1)
+      else go (i - 1)
+  in
+  if n = 0 then text else go n
+
+let kind_name = function
+  | Unix.S_REG -> "file"
+  | Unix.S_DIR -> "directory"
+  | Unix.S_LNK -> "symlink"
+  | Unix.S_FIFO -> "FIFO"
+  | Unix.S_SOCK -> "socket"
+  | Unix.S_BLK -> "block device"
+  | Unix.S_CHR -> "character device"
+
+(* chunked scan: total line count, plus the text from
+   [start_line] onward capped at [max_collect] bytes.
+   Used for read_file_tail (true line numbers, tail end
+   preserved) and deep read_lines starts, where a head
+   window would return the wrong slice. *)
+let scan_lines abs ~start_line ~max_collect =
+  let ic = open_in_bin abs in
+  Fun.protect
+    ~finally:(fun () -> close_in_noerr ic)
+    (fun () ->
+      let chunk = Bytes.create 65536 in
+      let collected = Buffer.create 8192 in
+      let collect_truncated = ref false in
+      let newlines = ref 0 in
+      let last = ref '\n' in
+      let seen_any = ref false in
+      let first_chunk = ref "" in
+      let rec go () =
+        match Stdlib.input ic chunk 0 65536 with
+        | 0 -> ()
+        | got ->
+            if not !seen_any then begin
+              seen_any := true;
+              first_chunk :=
+                Bytes.sub_string chunk 0 (min 8192 got)
+            end;
+            last := Bytes.get chunk (got - 1);
+            (* fast path: whole chunk before start_line *)
+            let chunk_newlines =
+              let count = ref 0 in
+              for j = 0 to got - 1 do
+                if Bytes.get chunk j = '\n' then incr count
+              done;
+              !count
+            in
+            if !newlines + chunk_newlines < start_line - 1 then begin
+              newlines := !newlines + chunk_newlines;
+              go ()
+            end
+            else
+            (* collect the part of this chunk at/after
+               start_line: line of byte i is newlines-before
+               + 1 *)
+            let rec collect i =
+              if i < got then
+                if !newlines + 1 >= start_line then begin
+                  let room = max_collect - Buffer.length collected in
+                  if room <= 0 then collect_truncated := true
+                  else begin
+                    let take = min room (got - i) in
+                    Buffer.add_subbytes collected chunk i take;
+                    if take < got - i then
+                      collect_truncated := true
+                  end;
+                  (* still need the newline count for the
+                     rest of the chunk *)
+                  for j = i to got - 1 do
+                    if Bytes.get chunk j = '\n' then incr newlines
+                  done
+                end
+                else begin
+                  if Bytes.get chunk i = '\n' then incr newlines;
+                  collect (i + 1)
+                end
+            in
+            collect 0;
+            go ()
+      in
+      go ();
+      let total =
+        if not !seen_any then 0
+        else if !last = '\n' then !newlines
+        else !newlines + 1
+      in
+      (total, Buffer.contents collected, !collect_truncated,
+       !first_chunk))
 
 let read_action cfg ~workspace input action =
   match pick_path input with
@@ -256,163 +379,226 @@ let read_action cfg ~workspace input action =
       | Error e -> Error e
       | Ok () -> (
           let abs = absolutize ~workspace path in
-          if not (Sys.file_exists abs) then
-            (* reference: missing file is exists:false success *)
-            Ok
-              (result_json ~action
-                 [
-                   ("path", Json.String path);
-                   ("exists", Json.Bool false);
-                   ( "output",
-                     Json.String ("[File not found: " ^ path ^ "]") );
-                 ])
-          else
-          try
-            let stat = Unix.stat abs in
-            if stat.Unix.st_kind = Unix.S_DIR then
-              Error ("sa_vm_run: " ^ path ^ " is a directory (use list_dir)")
-            else
-              let limit =
-                clamp_limit
-                  (get_int_any [ "max_bytes"; "maxBytes" ] input)
-                  ~default:max_read_bytes ~max:(16 * 1024 * 1024)
-              in
-              (* tail seeks from EOF; other reads cap at
-                 limit+1 bytes from the start *)
-              let text, base_line =
-                let ic = open_in_bin abs in
-                Fun.protect
-                  ~finally:(fun () -> close_in_noerr ic)
-                  (fun () ->
-                    if action = "read_file_tail" then begin
-                      let size = stat.Unix.st_size in
-                      let want = min size (4 * 1024 * 1024) in
-                      seek_in ic (size - want);
-                      let buf = Bytes.create want in
-                      really_input ic buf 0 want;
-                      (Bytes.to_string buf, 0)
-                    end
-                    else begin
-                      let buf = Buffer.create 8192 in
-                      let chunk = Bytes.create 8192 in
-                      let rec go () =
-                        if Buffer.length buf <= limit then begin
-                          let want =
-                            min 8192 (limit + 1 - Buffer.length buf)
-                          in
-                          let got = Stdlib.input ic chunk 0 want in
-                          if got > 0 then begin
-                            Buffer.add_subbytes buf chunk 0 got;
-                            go ()
-                          end
-                        end
-                      in
-                      go ();
-                      (Buffer.contents buf, 0)
-                    end)
-              in
-              ignore base_line;
-              if contains (String.sub text 0 (min 8192 (String.length text))) "\000"
-              then
-                Ok
-                  (result_json ~action
-                     [
-                       ("path", Json.String path);
-                       ("binary", Json.Bool true);
-                       ( "output",
-                         Json.String
-                           (Printf.sprintf
-                              "[Binary file detected: %s (%d bytes). \
-                               Text viewing is disabled.]"
-                              path stat.Unix.st_size) );
-                       ( "bytes",
-                         Json.Number (string_of_int stat.Unix.st_size) );
-                       ("truncated", Json.Bool false);
-                     ])
-              else
-              let truncated = String.length text > limit in
-              let text =
-                if truncated then String.sub text 0 limit else text
-              in
-              let lines = split_lines text in
-              let total = List.length lines in
-              let numbered = List.mapi (fun i line -> (i + 1, line)) lines in
-              let slice, capped =
-                match action with
-                | "read_file_tail" ->
-                    let count =
-                      clamp_limit
-                        (get_int_any
-                           [ "lines"; "tail_lines"; "count"; "limit" ]
-                           input)
-                        ~default:100 ~max:100000
-                    in
-                    let start = max 1 (total - count + 1) in
-                    ( List.filter (fun (n, _) -> n >= start) numbered,
-                      false )
-                | _ ->
-                    let start =
-                      max 1
-                        (match
-                           get_int_any [ "start_line"; "startLine" ] input
-                         with
-                         | Some n -> n
-                         | None -> (
-                             match get_int "offset" input with
-                             | Some offset -> offset + 1
-                             | None -> 1))
-                    in
-                    let max_lines =
-                      clamp_limit
-                        (get_int_any [ "max_lines"; "limit"; "lines" ] input)
-                        ~default:250 ~max:100000
-                    in
-                    let stop =
-                      match get_int_any [ "end_line"; "endLine" ] input with
-                      | Some n when n >= start -> n
-                      | _ -> start + max_lines - 1
-                    in
-                    let slice =
-                      List.filter
-                        (fun (n, _) -> n >= start && n <= stop)
-                        numbered
-                    in
-                    (slice, total > stop)
-              in
-              let output =
-                String.concat "\n"
-                  (List.map
-                     (fun (n, line) -> Printf.sprintf "%d: %s" n line)
-                     slice)
-                ^
-                if capped then
-                  Printf.sprintf
-                    "\n[... truncated at %d lines; continue with \
-                     start_line=%d]"
-                    (List.length slice)
-                    (match List.rev slice with
-                     | (n, _) :: _ -> n + 1
-                     | [] -> 1)
-                else ""
-              in
+          (* distinguish missing from permission-denied etc:
+             Sys.file_exists would report both as missing *)
+          match
+            try Ok (Unix.stat abs)
+            with Unix.Unix_error (err, _, _) -> Error err
+          with
+          | Error (Unix.ENOENT | Unix.ENOTDIR) ->
+              (* reference: missing file is exists:false success *)
               Ok
                 (result_json ~action
                    [
                      ("path", Json.String path);
-                     ("exists", Json.Bool true);
-                     ("output", Json.String output);
-                     ("lines", Json.Number (string_of_int total));
-                     ( "lines_shown",
-                       Json.Number (string_of_int (List.length slice)) );
-                     ("bytes", Json.Number (string_of_int stat.Unix.st_size));
-                     ("truncated", Json.Bool (truncated || capped));
+                     ("exists", Json.Bool false);
+                     ( "output",
+                       Json.String ("[File not found: " ^ path ^ "]") );
                    ])
-          with
-          | Unix.Unix_error (err, _, _) ->
+          | Error err ->
               Error
                 ("sa_vm_run: cannot read " ^ path ^ ": "
                 ^ Unix.error_message err)
-          | Sys_error message -> Error ("sa_vm_run: " ^ message)))
+          | Ok stat -> (
+              try
+                if stat.Unix.st_kind = Unix.S_DIR then
+                  Error
+                    ("sa_vm_run: " ^ path
+                   ^ " is a directory (use list_dir)")
+                else if
+                  (* opening a FIFO blocks forever; sockets and
+                     block devices are not text either *)
+                  List.mem stat.Unix.st_kind
+                    [ Unix.S_FIFO; Unix.S_SOCK; Unix.S_BLK ]
+                then
+                  Error
+                    ("sa_vm_run: " ^ path ^ " is a "
+                    ^ kind_name stat.Unix.st_kind
+                    ^ ", not a regular file; refusing to read")
+                else
+                  let limit =
+                    clamp_limit
+                      (get_int_any [ "max_bytes"; "maxBytes" ] input)
+                      ~default:max_read_bytes ~max:(16 * 1024 * 1024)
+                  in
+                  let start_param =
+                    max 1
+                      (match
+                         get_int_any [ "start_line"; "startLine" ] input
+                       with
+                       | Some n -> n
+                       | None -> (
+                           match get_int "offset" input with
+                           | Some offset -> offset + 1
+                           | None -> 1))
+                  in
+                  (* (text, first_line_number, total_lines,
+                     byte_truncated, first_chunk_for_binary) *)
+                  let text, first_line, total, truncated, first_chunk =
+                    if action = "read_file_tail" then begin
+                      let count =
+                        clamp_limit
+                          (get_int_any
+                             [ "lines"; "tail_lines"; "count"; "limit" ]
+                             input)
+                          ~default:100 ~max:100000
+                      in
+                      let total, _, _, first_chunk =
+                        scan_lines abs ~start_line:max_int
+                          ~max_collect:0
+                      in
+                      let start = max 1 (total - count + 1) in
+                      let _, text, trunc, _ =
+                        scan_lines abs ~start_line:start
+                          ~max_collect:limit
+                      in
+                      (text, start, total, trunc, first_chunk)
+                    end
+                    else if start_param > 1 then begin
+                      let total, text, trunc, first_chunk =
+                        scan_lines abs ~start_line:start_param
+                          ~max_collect:limit
+                      in
+                      (text, start_param, total, trunc, first_chunk)
+                    end
+                    else begin
+                      let ic = open_in_bin abs in
+                      let text =
+                        Fun.protect
+                          ~finally:(fun () -> close_in_noerr ic)
+                          (fun () ->
+                            let buf = Buffer.create 8192 in
+                            let chunk = Bytes.create 8192 in
+                            let rec go () =
+                              if Buffer.length buf <= limit then begin
+                                let want =
+                                  min 8192
+                                    (limit + 1 - Buffer.length buf)
+                                in
+                                let got =
+                                  Stdlib.input ic chunk 0 want
+                                in
+                                if got > 0 then begin
+                                  Buffer.add_subbytes buf chunk 0 got;
+                                  go ()
+                                end
+                              end
+                            in
+                            go ();
+                            Buffer.contents buf)
+                      in
+                      let truncated = String.length text > limit in
+                      let text =
+                        if truncated then
+                          utf8_trim_end (String.sub text 0 limit)
+                        else text
+                      in
+                      ( text,
+                        1,
+                        List.length (split_lines (strip_bom text)),
+                        truncated,
+                        String.sub text 0
+                          (min 8192 (String.length text)) )
+                    end
+                  in
+                  if contains first_chunk "\000" then
+                    Ok
+                      (result_json ~action
+                         [
+                           ("path", Json.String path);
+                           ("binary", Json.Bool true);
+                           ( "output",
+                             Json.String
+                               (Printf.sprintf
+                                  "[Binary file detected: %s (%d \
+                                   bytes). Text viewing is disabled.]"
+                                  path stat.Unix.st_size) );
+                           ( "bytes",
+                             Json.Number
+                               (string_of_int stat.Unix.st_size) );
+                           ("truncated", Json.Bool false);
+                         ])
+                  else
+                    let text =
+                      if truncated then utf8_trim_end text else text
+                    in
+                    let text =
+                      if first_line = 1 then strip_bom text else text
+                    in
+                    let lines =
+                      List.map strip_cr (split_lines text)
+                    in
+                    let numbered =
+                      List.mapi
+                        (fun i line -> (first_line + i, line))
+                        lines
+                    in
+                    let slice, capped =
+                      match action with
+                      | "read_file_tail" -> (numbered, false)
+                      | _ ->
+                          let max_lines =
+                            clamp_limit
+                              (get_int_any
+                                 [ "max_lines"; "limit"; "lines" ]
+                                 input)
+                              ~default:250 ~max:100000
+                          in
+                          let stop =
+                            match
+                              get_int_any [ "end_line"; "endLine" ]
+                                input
+                            with
+                            | Some n when n >= start_param -> n
+                            | _ -> start_param + max_lines - 1
+                          in
+                          let slice =
+                            List.filter
+                              (fun (n, _) ->
+                                n >= start_param && n <= stop)
+                              numbered
+                          in
+                          (slice, total > stop)
+                    in
+                    let output =
+                      String.concat "\n"
+                        (List.map
+                           (fun (n, line) ->
+                             Printf.sprintf "%d: %s" n line)
+                           slice)
+                      ^
+                      if capped then
+                        Printf.sprintf
+                          "\n[... truncated at %d lines; continue \
+                           with start_line=%d]"
+                          (List.length slice)
+                          (match List.rev slice with
+                           | (n, _) :: _ -> n + 1
+                           | [] -> 1)
+                      else ""
+                    in
+                    Ok
+                      (result_json ~action
+                         [
+                           ("path", Json.String path);
+                           ("exists", Json.Bool true);
+                           ("output", Json.String output);
+                           ("lines", Json.Number (string_of_int total));
+                           ( "lines_shown",
+                             Json.Number
+                               (string_of_int (List.length slice)) );
+                           ( "bytes",
+                             Json.Number
+                               (string_of_int stat.Unix.st_size) );
+                           ( "truncated",
+                             Json.Bool (truncated || capped) );
+                         ])
+              with
+              | Unix.Unix_error (err, _, _) ->
+                  Error
+                    ("sa_vm_run: cannot read " ^ path ^ ": "
+                    ^ Unix.error_message err)
+              | Sys_error message -> Error ("sa_vm_run: " ^ message))))
 
 let list_dir_action cfg ~workspace input =
   let dir =
@@ -490,7 +676,10 @@ let walk ?(max_files = 50000) ~workspace root =
   let acc = ref [] in
   let count = ref 0 in
   let rec go abs rel depth =
-    if depth <= 32 then
+    (* symlinked dirs are not followed (lstat), so no loop
+       risk; deep trees must not silently fall out of
+       grep/find *)
+    if depth <= 256 then
       match Sys.readdir abs with
       | exception Sys_error _ -> ()
       | entries ->
@@ -516,6 +705,17 @@ let walk ?(max_files = 50000) ~workspace root =
    | _ -> go abs "" 0);
   List.rev !acc
 
+(* a missing search root is an explicit error, not an
+   empty success the model reads as "no matches" *)
+let check_walk_root ~workspace dir =
+  let abs = absolutize ~workspace dir in
+  match try Ok (Unix.stat abs) with Unix.Unix_error (err, _, _) -> Error err with
+  | Ok _ -> Ok ()
+  | Error err ->
+      Error
+        ("sa_vm_run: cannot search " ^ dir ^ ": "
+        ^ Unix.error_message err)
+
 let find_files_action cfg ~workspace input =
   let dir =
     Option.value (first_string [ "dir"; "path" ] input) ~default:"."
@@ -526,7 +726,10 @@ let find_files_action cfg ~workspace input =
   in
   match check_read cfg ~workspace dir with
   | Error e -> Error e
-  | Ok () ->
+  | Ok () -> (
+      match check_walk_root ~workspace dir with
+      | Error e -> Error e
+      | Ok () ->
       let limit =
         clamp_limit
           (get_int_any
@@ -535,7 +738,7 @@ let find_files_action cfg ~workspace input =
           ~default:100 ~max:100000
       in
       let max_depth =
-        clamp_limit (get_int "max_depth" input) ~default:5 ~max:32
+        clamp_limit (get_int "max_depth" input) ~default:5 ~max:256
       in
       let depth_of rel =
         String.split_on_char '/' rel |> List.length
@@ -561,7 +764,7 @@ let find_files_action cfg ~workspace input =
              ("count", Json.Number (string_of_int (List.length matches)));
              ( "truncated",
                Json.Bool (List.length matches > List.length shown) );
-           ])
+           ]))
 
 let grep_action cfg ~workspace input =
   let dir =
@@ -574,7 +777,10 @@ let grep_action cfg ~workspace input =
   | Some query -> (
       match check_read cfg ~workspace dir with
       | Error e -> Error e
-      | Ok () ->
+      | Ok () -> (
+          match check_walk_root ~workspace dir with
+          | Error e -> Error e
+          | Ok () ->
           let limit =
             clamp_limit
               (get_int_any [ "max_results"; "max_matches"; "limit" ] input)
@@ -730,7 +936,7 @@ let grep_action cfg ~workspace input =
                  ("count", Json.Number (string_of_int !total_hits));
                  ( "truncated",
                    Json.Bool (!total_hits > List.length hits) );
-               ]))
+               ])))
 
 let file_info_action cfg ~workspace input =
   match pick_path input with
@@ -771,7 +977,8 @@ let file_info_action cfg ~workspace input =
                    ([
                       ("path", Json.String path);
                       ("exists", Json.Bool true);
-                      ("kind", Json.String kind);
+                      (* not "kind": that is the envelope field *)
+                      ("file_kind", Json.String kind);
                       ( "size",
                         Json.Number (string_of_int stat.Unix.st_size) );
                       ( "mtime",
@@ -3341,8 +3548,18 @@ let rec execute_at depth cfg ~workspace input =
               | Ok () -> (
                   try
                     let abs = absolutize ~workspace path in
-                    if (Unix.stat abs).Unix.st_kind = Unix.S_DIR then
+                    let stat = Unix.stat abs in
+                    if stat.Unix.st_kind = Unix.S_DIR then
                       raise (Sys_error (path ^ " is a directory"));
+                    if
+                      List.mem stat.Unix.st_kind
+                        [ Unix.S_FIFO; Unix.S_SOCK; Unix.S_BLK ]
+                    then
+                      raise
+                        (Sys_error
+                           (path ^ " is a "
+                           ^ kind_name stat.Unix.st_kind
+                           ^ ", not a regular file"));
                     let ic = open_in_bin abs in
                     let n =
                       Fun.protect
@@ -3376,8 +3593,13 @@ let rec execute_at depth cfg ~workspace input =
                              Json.String
                                (Printf.sprintf "%s: %d lines" path n) );
                          ])
-                  with Sys_error message ->
-                    Error ("sa_vm_run: " ^ message))))
+                  with
+                  | Sys_error message ->
+                      Error ("sa_vm_run: " ^ message)
+                  | Unix.Unix_error (err, _, _) ->
+                      Error
+                        ("sa_vm_run: cannot read " ^ path ^ ": "
+                        ^ Unix.error_message err))))
       | "exists" -> (
           match pick_path input with
           | None -> Error "sa_vm_run exists: missing path"

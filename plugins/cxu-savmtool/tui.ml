@@ -26,8 +26,10 @@ let savmtool_command args =
   let cfg = Savm_config.load_config () in
   match String.trim (String.lowercase_ascii args) with
   | "" | "status" -> Ok (Savm_config.status_lines cfg)
-  | "on" ->
-      Savm_config.save_config { cfg with enabled = true };
+  | "on" -> (
+      match Savm_config.save_config { cfg with enabled = true } with
+      | Error message -> Error message
+      | Ok () ->
       let on_off b = if b then "on" else "off" in
       Ok
         [
@@ -45,10 +47,13 @@ let savmtool_command args =
                " (all off: sa_vm_run is added, native tools stay \
                 open; set categories in /cxu-savmtool-config)");
           savmtool_reload_note;
-        ]
-  | "off" ->
-      Savm_config.save_config { cfg with enabled = false };
-      Ok [ "cxu-savmtool: off (native tools open, applies immediately)" ]
+        ])
+  | "off" -> (
+      match Savm_config.save_config { cfg with enabled = false } with
+      | Error message -> Error message
+      | Ok () ->
+          Ok
+            [ "cxu-savmtool: off (native tools open, applies immediately)" ])
   | other ->
       Error
         ("usage: /cxu-savmtool on|off|status (got '" ^ other ^ "')")
@@ -85,20 +90,28 @@ let savmtool_config_panel () =
     | None -> Ok []
     | Some index -> (
         let save cfg =
-          Savm_config.save_config cfg;
-          dialog_toast
-            "saved; category switches apply to a running server \
-             immediately, sa_vm_run registration needs reload";
+          (match Savm_config.save_config cfg with
+           | Ok () ->
+               dialog_toast
+                 "saved; category switches apply to a running server \
+                  immediately, sa_vm_run registration needs reload"
+           | Error message ->
+               dialog_alert ~title:"cxu-savmtool-config"
+                 ~message ());
           loop ()
         in
         match index with
         | 0 ->
             let cfg = { cfg with enabled = not cfg.enabled } in
-            Savm_config.save_config cfg;
-            dialog_toast
-              (if cfg.enabled then
-                 "cxu-savmtool on. " ^ savmtool_reload_note
-               else "cxu-savmtool off (applies immediately)");
+            (match Savm_config.save_config cfg with
+             | Ok () ->
+                 dialog_toast
+                   (if cfg.enabled then
+                      "cxu-savmtool on. " ^ savmtool_reload_note
+                    else "cxu-savmtool off (applies immediately)")
+             | Error message ->
+                 dialog_alert ~title:"cxu-savmtool-config"
+                   ~message ());
             loop ()
         | 1 -> save { cfg with replace_read = not cfg.replace_read }
         | 2 -> save { cfg with replace_write = not cfg.replace_write }
