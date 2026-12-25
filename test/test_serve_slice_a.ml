@@ -13100,4 +13100,171 @@ let () =
        (d121_fails_with "Cached tool checksum mismatch" (fun () ->
             Private_executable.install ~root:croot ~name:"tool" ~version:"1"
               ~sha256:digest ~read:(fun () -> bytes) ())););
+  (* D122 Session_execution hooks/interrupt/owner boundary
+     (self-select, relay down): deleted/settle hook order,
+     duplicate hooks, exception isolation, late registration,
+     interrupt idempotence and preservation across coalesced
+     begin/Adopted/Reentry/Busy, owner thread distinction,
+     await_idle wake, bare-prefix/unicode/case-distinct ids, unknown
+     finish/interrupt no-ops. Basic begin/claim/interrupt are in
+     test_ctx3/par58/srvfix/ut_core22/23; slice_a had zero
+     Session_execution refs. Hooks guard on the d122- prefix so
+     later sections are unaffected. *)
+  (let module SE = Session_execution in
+   let d122_prefixed id =
+     String.length id >= 5 && String.sub id 0 5 = "d122-" in
+   (* deleted hooks: order, duplicates, exception isolation *)
+   let deleted = ref [] in
+   let record tag id =
+     if d122_prefixed id then deleted := !deleted @ [ (tag, id) ] in
+   SE.on_deleted (record "h1");
+   SE.on_deleted (fun id ->
+       if d122_prefixed id then failwith "d122 hook boom");
+   SE.on_deleted (record "h2");
+   SE.on_deleted (record "h1");
+   SE.notify_deleted "d122-del";
+   check "D122 deleted hook order/dup/exception"
+     (!deleted
+      = [ ("h1", "d122-del"); ("h2", "d122-del"); ("h1", "d122-del") ]);
+   SE.notify_deleted "d122-unknown";
+   check "D122 deleted fires for unknown id"
+     (List.length !deleted = 6
+      && List.nth !deleted 3 = ("h1", "d122-unknown"));
+   (* late registration: only fires after registering *)
+   let late = ref 0 in
+   SE.notify_deleted "d122-late";
+   SE.on_deleted (fun id -> if id = "d122-late" then incr late);
+   check "D122 late hook not retroactive" (!late = 0);
+   SE.notify_deleted "d122-late";
+   check "D122 late hook fires once" (!late = 1);
+   (* settle hooks: same discipline, independent list *)
+   let settled = ref [] in
+   SE.on_settle_asks (fun id ->
+       if d122_prefixed id then settled := !settled @ [ ("s1", id) ]);
+   SE.on_settle_asks (fun id ->
+       if d122_prefixed id then failwith "d122 settle boom");
+   SE.on_settle_asks (fun id ->
+       if d122_prefixed id then settled := !settled @ [ ("s2", id) ]);
+   SE.settle_asks "d122-settle";
+   check "D122 settle hook order/exception"
+     (!settled = [ ("s1", "d122-settle"); ("s2", "d122-settle") ]);
+   check "D122 settle does not fire deleted"
+     (List.for_all (fun (_, id) -> id <> "d122-settle") !deleted);
+   SE.notify_deleted "d122-settle";
+   check "D122 deleted does not fire settle"
+     (List.length !settled = 2);
+   (* unknown session no-ops *)
+   check "D122 interrupt unknown false" (not (SE.interrupt "d122-none"));
+   check "D122 is_interrupted unknown false"
+     (not (SE.is_interrupted "d122-none"));
+   check "D122 is_active unknown false" (not (SE.is_active "d122-none"));
+   check "D122 is_owner unknown false" (not (SE.is_owner "d122-none"));
+   SE.finish_drain "d122-none";
+   SE.finish_drain "d122-none";
+   check "D122 finish unknown no-op" (not (SE.is_active "d122-none"));
+   SE.await_idle "d122-none";
+   check "D122 await_idle unknown returns" true;
+   (* interrupt lifecycle across coalescing paths *)
+   check "D122 begin a" (SE.begin_drain "d122-a");
+   check "D122 a active/owner"
+     (SE.is_active "d122-a" && SE.is_owner "d122-a");
+   check "D122 active contains a" (List.mem "d122-a" (SE.active ()));
+   check "D122 interrupt a" (SE.interrupt "d122-a");
+   check "D122 interrupt a idempotent" (SE.interrupt "d122-a");
+   check "D122 a interrupted" (SE.is_interrupted "d122-a");
+   check "D122 coalesced begin false" (not (SE.begin_drain "d122-a"));
+   check "D122 coalesced begin keeps interrupt"
+     (SE.is_interrupted "d122-a");
+   check "D122 claim Adopted" (SE.claim_drain "d122-a" = SE.Adopted);
+   check "D122 Adopted keeps interrupt" (SE.is_interrupted "d122-a");
+   check "D122 claim Reentry" (SE.claim_drain "d122-a" = SE.Reentry);
+   check "D122 Reentry keeps interrupt" (SE.is_interrupted "d122-a");
+   let busy = ref None in
+   let owner_elsewhere = ref None in
+   let t =
+     Thread.create
+       (fun () ->
+         busy := Some (SE.claim_drain "d122-a");
+         owner_elsewhere := Some (SE.is_owner "d122-a"))
+       ()
+   in
+   Thread.join t;
+   check "D122 other thread Busy" (!busy = Some SE.Busy);
+   check "D122 other thread not owner" (!owner_elsewhere = Some false);
+   check "D122 Busy keeps interrupt" (SE.is_interrupted "d122-a");
+   SE.finish_drain "d122-a";
+   check "D122 finish clears active/interrupt"
+     (not (SE.is_active "d122-a") && not (SE.is_interrupted "d122-a"));
+   check "D122 interrupt after finish false"
+     (not (SE.interrupt "d122-a"));
+   check "D122 active drops a" (not (List.mem "d122-a" (SE.active ())));
+   (* fresh begin after finish starts uninterrupted *)
+   check "D122 rebegin a" (SE.begin_drain "d122-a");
+   check "D122 rebegin not interrupted" (not (SE.is_interrupted "d122-a"));
+   SE.finish_drain "d122-a";
+   (* adoption by another thread transfers ownership *)
+   check "D122 begin b" (SE.begin_drain "d122-b");
+   let adopted = ref None in
+   let reentry = ref None in
+   let t2 =
+     Thread.create
+       (fun () ->
+         adopted := Some (SE.claim_drain "d122-b");
+         reentry := Some (SE.claim_drain "d122-b"))
+       ()
+   in
+   Thread.join t2;
+   check "D122 other thread Adopted/Reentry"
+     (!adopted = Some SE.Adopted && !reentry = Some SE.Reentry);
+   check "D122 adopter owns, main does not" (not (SE.is_owner "d122-b"));
+   check "D122 main Busy after adoption"
+     (SE.claim_drain "d122-b" = SE.Busy);
+   SE.finish_drain "d122-b";
+   check "D122 any thread may finish" (not (SE.is_active "d122-b"));
+   (* await_idle blocks until finish, other sessions unaffected *)
+   check "D122 begin c" (SE.begin_drain "d122-c");
+   SE.await_idle "d122-other";
+   check "D122 await other not blocked" true;
+   let woke = ref false in
+   let t3 =
+     Thread.create
+       (fun () ->
+         SE.await_idle "d122-c";
+         woke := true)
+       ()
+   in
+   Thread.delay 0.05;
+   check "D122 await c still blocked" (not !woke);
+   SE.finish_drain "d122-other";
+   Thread.delay 0.05;
+   check "D122 finish other does not wake c" (not !woke);
+   SE.finish_drain "d122-c";
+   Thread.join t3;
+   check "D122 await c wakes on finish" !woke;
+   (* id identity: empty, unicode, case, whitespace distinct *)
+   check "D122 begin bare-prefix id" (SE.begin_drain "d122-");
+   check "D122 begin unicode id" (SE.begin_drain "d122-\228\184\173\230\150\135");
+   check "D122 begin case id" (SE.begin_drain "D122-A");
+   check "D122 begin lower id" (SE.begin_drain "d122-a");
+   check "D122 begin space id" (SE.begin_drain "d122-a ");
+   let ours =
+     List.filter
+       (fun id -> d122_prefixed id || id = "D122-A")
+       (SE.active ())
+     |> List.sort String.compare in
+   check "D122 active exact id set"
+     (ours
+      = List.sort String.compare
+          [ "d122-"; "D122-A"; "d122-a"; "d122-a ";
+            "d122-\228\184\173\230\150\135" ]);
+   check "D122 interrupt bare-prefix id" (SE.interrupt "d122-");
+   check "D122 interrupt does not leak"
+     (not (SE.is_interrupted "d122-a"));
+   List.iter SE.finish_drain
+     [ "d122-"; "D122-A"; "d122-a"; "d122-a ";
+       "d122-\228\184\173\230\150\135" ];
+   check "D122 all finished"
+     (List.for_all
+        (fun id -> not (SE.is_active id))
+        [ "d122-"; "D122-A"; "d122-a"; "d122-a " ]));
   print_endline "test_serve_slice_a ok"
