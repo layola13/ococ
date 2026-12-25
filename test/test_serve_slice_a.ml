@@ -15865,4 +15865,213 @@ let () =
    check "D138 recovered remote refreshes after fetch failure"
      (ensure138 ~refresh:RC.Forced 6_000_001.
       = Ok { RC.status = RC.Refreshed; local_path = local138 }));
+  (* D139 Reference list/json/editor/ensure/polling boundary
+     (self-select, relay down). Injected ensure/publish/schedule. *)
+  (let module R = Reference in
+   let local139 : R.source =
+     R.Local
+       { path = "/docs139"; description = Some "Docs"; hidden = Some true }
+   in
+   let git139 : R.source =
+     R.Git
+       {
+         repository = "github:owner/repo139";
+         branch = Some "feature/x";
+         description = None;
+         hidden = Some false;
+       }
+   in
+   let infos139 =
+     R.list_of "/repos139"
+       [
+         ("docs", local139);
+         ( "bad",
+           R.Git
+             {
+               repository = "";
+               branch = None;
+               description = None;
+               hidden = None;
+             } );
+         ( "file",
+           R.Git
+             {
+               repository = "file:///tmp/repo139";
+               branch = None;
+               description = None;
+               hidden = None;
+             } );
+         ( "branch",
+           R.Git
+             {
+               repository = "owner/repo139";
+               branch = Some "-x";
+               description = None;
+               hidden = None;
+             } );
+         ("code", git139);
+       ]
+   in
+   check "D139 list_of drops invalid file bad-branch keeps order"
+     (List.map (fun (info : R.info) -> info.name) infos139
+      = [ "docs"; "code" ]
+     && (List.nth infos139 0).path = "/docs139"
+     && (List.nth infos139 0).description = Some "Docs"
+     && (List.nth infos139 0).hidden = Some true
+     && (List.nth infos139 0).source = local139
+     && (List.nth infos139 1).path
+        = "/repos139/github.com/owner/repo139@feature%2Fx"
+     && (List.nth infos139 1).description = None
+     && (List.nth infos139 1).hidden = Some false
+     && (List.nth infos139 1).source = git139);
+   check "D139 source_to_json exact fields and omissions"
+     (R.source_to_json local139
+      = Json.Object
+          [
+            ("type", Json.String "local");
+            ("path", Json.String "/docs139");
+            ("description", Json.String "Docs");
+            ("hidden", Json.Bool true);
+          ]
+     && R.source_to_json git139
+        = Json.Object
+            [
+              ("type", Json.String "git");
+              ("repository", Json.String "github:owner/repo139");
+              ("branch", Json.String "feature/x");
+              ("hidden", Json.Bool false);
+            ]
+     && R.source_to_json
+          (R.Git
+             {
+               repository = "owner/repo139";
+               branch = None;
+               description = None;
+               hidden = None;
+             })
+        = Json.Object
+            [
+              ("type", Json.String "git");
+              ("repository", Json.String "owner/repo139");
+            ]);
+   check "D139 infos_to_json name path source only"
+     (R.updated_event = "reference.updated"
+     && R.infos_to_json infos139
+        = Json.Array
+            [
+              Json.Object
+                [
+                  ("name", Json.String "docs");
+                  ("path", Json.String "/docs139");
+                  ("source", R.source_to_json local139);
+                ];
+              Json.Object
+                [
+                  ("name", Json.String "code");
+                  ( "path",
+                    Json.String
+                      "/repos139/github.com/owner/repo139@feature%2Fx" );
+                  ("source", R.source_to_json git139);
+                ];
+            ]);
+   let ensures139 = ref [] in
+   let fail139 = ref false in
+   let publishes139 = ref 0 in
+   let schedules139 = ref [] in
+   let cancels139 = ref 0 in
+   let service139 =
+     R.make_service ~repos:"/repos139"
+       ~ensure:(fun (input : R.ensure_input) ->
+         ensures139 :=
+           !ensures139
+           @ [ (input.reference.path, input.branch, input.refresh) ];
+         if !fail139 then failwith "D139 ensure boom")
+       ~publish:(fun () -> incr publishes139)
+       ~schedule:(fun ms callback ->
+         schedules139 := !schedules139 @ [ (ms, callback) ];
+         fun () -> incr cancels139)
+   in
+   check "D139 fresh service is empty and silent"
+     (R.list service139 = [] && !publishes139 = 0 && !ensures139 = []
+     && !schedules139 = []);
+   let editor_seen139 = ref [] in
+   R.transform service139 (fun (editor : R.editor) ->
+       editor.add "docs"
+         (R.Local
+            { path = "/old139"; description = None; hidden = None });
+       editor.add "temp"
+         (R.Local
+            { path = "/temp139"; description = None; hidden = None });
+       editor.add "docs" local139;
+       editor_seen139 :=
+         List.map fst (editor.list ())
+         @ [
+             (match editor.get "docs" with
+              | Some source when source = local139 -> "get-docs"
+              | _ -> "get-docs-miss");
+             (match editor.get "missing" with
+              | None -> "get-missing-none"
+              | Some _ -> "get-missing-some");
+           ];
+       editor.remove "temp";
+       editor.remove "missing");
+   check "D139 editor replace in place remove get list"
+     (!editor_seen139 = [ "docs"; "temp"; "get-docs"; "get-missing-none" ]
+     && List.map (fun (info : R.info) -> info.name) (R.list service139)
+        = [ "docs" ]
+     && (List.hd (R.list service139)).path = "/docs139");
+   check "D139 local-only publishes once no ensure no polling"
+     (!publishes139 = 1 && !ensures139 = [] && !schedules139 = []);
+   R.reload service139;
+   check "D139 reload same projection is deduped"
+     (!publishes139 = 1 && !ensures139 = [] && !schedules139 = []);
+   let unregister139 =
+     R.transform_scoped service139 (fun (editor : R.editor) ->
+         editor.add "code" git139)
+   in
+   check "D139 git add ensures daily publishes schedules hourly"
+     (List.map (fun (info : R.info) -> info.name) (R.list service139)
+      = [ "docs"; "code" ]
+     && !publishes139 = 2
+     && !ensures139 = [ ("owner/repo139", Some "feature/x", "daily") ]
+     && List.map fst !schedules139 = [ 3_600_000 ]
+     && !cancels139 = 0);
+   R.reload service139;
+   check "D139 reload with git does not re-ensure or reschedule"
+     (!publishes139 = 2 && List.length !ensures139 = 1
+     && List.length !schedules139 = 1);
+   (snd (List.nth !schedules139 0)) ();
+   check "D139 polling fire refreshes and reschedules no publish"
+     (List.length !ensures139 = 2 && List.length !schedules139 = 2
+     && List.map fst !schedules139 = [ 3_600_000; 3_600_000 ]
+     && !publishes139 = 2 && !cancels139 = 0);
+   fail139 := true;
+   (snd (List.nth !schedules139 1)) ();
+   fail139 := false;
+   check "D139 ensure failure swallowed polling still reschedules"
+     (List.length !ensures139 = 3 && List.length !schedules139 = 3
+     && !publishes139 = 2 && !cancels139 = 0);
+   unregister139 ();
+   check "D139 unregister git cancels polling publishes local only"
+     (List.map (fun (info : R.info) -> info.name) (R.list service139)
+      = [ "docs" ]
+     && !publishes139 = 3 && !cancels139 = 1
+     && List.length !ensures139 = 3);
+   unregister139 ();
+   check "D139 second unregister is a no-op"
+     (!publishes139 = 3 && !cancels139 = 1);
+   R.transform service139 (fun (editor : R.editor) ->
+       editor.add "bad"
+         (R.Git
+            {
+              repository = "";
+              branch = None;
+              description = None;
+              hidden = None;
+            }));
+   check "D139 invalid git add leaves projection deduped silent"
+     (List.map (fun (info : R.info) -> info.name) (R.list service139)
+      = [ "docs" ]
+     && !publishes139 = 3 && List.length !ensures139 = 3
+     && List.length !schedules139 = 3 && !cancels139 = 1));
   print_endline "test_serve_slice_a ok"
