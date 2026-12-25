@@ -51858,4 +51858,1027 @@ let () =
       && List.sort compare !tick_seen240 = [ "job11" ]);
    Sqlite_store.close db240);
 
+  (* D241 Push_sender/Push_crypto deep boundary (self-select).
+     Pricing: push_sender (751 lines) depends directly on Json,
+     Push_crypto and Tui_util; the transitive closure through
+     Push_crypto -> Machine_link/Provider_bedrock is 53 real modules
+     (~49.8k lines, machine_link/x25519/http_server/sqlite_store
+     included), no stubs and no C externals, so it compiles and
+     runs standalone like the D240 44-module closure. Push_crypto
+     hkdf/agree/seal basics were pinned in D131; this face pins the
+     sender/watcher state machines plus crypto residuals. Native
+     rerun deferred (memory), muse rerun queue. *)
+  (let module S = Push_sender in
+   let secret241 = Machine_link.base64_encode (String.make 32 'k') in
+   let notif241 ?(attention = false) ?(time = 123) id title body data :
+       S.notification =
+     {
+       S.id;
+       type_ = "turn"; session_id = "ses1"; directory = "/dir";
+       time;
+       title;
+       body;
+       data;
+       attention;
+     }
+   in
+   let obj241 fields = Json.Object fields in
+   let str241 s = Json.String s in
+   let parse241 s = Json.parse_exn s in
+   let field241 name json = Json.find name json in
+   check "D241 constants cap codepoints"
+     (S.max_message_bytes = 2600 && S.max_body_chars = 200 && S.attempts = 3 && S.viewed_after_ms = 5000
+      && S.capped_body "" = "" && S.capped_body (String.make 199 'x') = String.make 199 'x'
+      && S.capped_body (String.make 200 'x') = String.make 200 'x' && S.capped_body (String.make 201 'x')
+         = String.make 199 'x' ^ "\226\128\166"
+      && String.length (S.capped_body (String.make 201 'x')) = 202 && (let emoji = "\240\159\152\128" in
+          let many = String.concat "" (List.init 201 (fun _ -> emoji)) in
+          List.length (Tui_util.codepoints (S.capped_body many)) = 200
+          && String.length (S.capped_body many) = 799) && S.take_codepoints 2 "abcdef" = "ab"
+      && S.take_codepoints 9 "abc" = "abc" && S.take_codepoints 0 "abc" = ""
+      && S.take_codepoints (-1) "abc" = "" && S.last_codepoints 2 "abcdef" = "ef"
+      && S.last_codepoints 9 "abc" = "abc" && S.last_codepoints 0 "abc" = ""
+      && S.last_codepoints (-1) "abc" = ""
+      && S.take_codepoints 2 "\255\254a" = "\239\191\189\239\191\189"
+      && S.last_codepoints 2 "\255\254a" = "\239\191\189a" && S.sent_key "abc" = "push:sent:abc"
+      && S.sent_key "" = "push:sent:");
+   check "D241 message shape order"
+     (S.message_json (notif241 "i1" "T" "B" (obj241 [ ("a", Json.Number "1") ]))
+      = "{\"v\":1,\"type\":\"turn\",\"id\":\"i1\",\"time\":123,\
+         \"sessionID\":\"ses1\",\"directory\":\"/dir\",\"title\":\"T\",\
+         \"body\":\"B\",\"data\":{\"a\":1}}" && S.message_json
+           ~directory:false
+           (notif241 ~attention:true "i1" "T" "B" (Json.Array []))
+         = "{\"v\":1,\"type\":\"turn\",\"id\":\"i1\",\"time\":123,\
+            \"sessionID\":\"ses1\",\"attention\":true,\"title\":\"T\",\
+            \"body\":\"B\",\"data\":{}}" && S.message_json (notif241 "i1" "T" "B" (str241 "scalar"))
+         = S.message_json (notif241 "i1" "T" "B" Json.Null) && S.message_json
+           (notif241 "i1" "T" "B"
+              (obj241 [ ("a", Json.Number "1"); ("a", Json.Number "2") ]))
+         = "{\"v\":1,\"type\":\"turn\",\"id\":\"i1\",\"time\":123,\
+            \"sessionID\":\"ses1\",\"directory\":\"/dir\",\"title\":\"T\",\
+            \"body\":\"B\",\"data\":{\"a\":1,\"a\":2}}" && contains
+           (S.message_json (notif241 ~time:(-5) "i\"1" "T\n" "B\001" Json.Null))
+           "\"time\":-5,\"sessionID\"" && contains
+           (S.message_json (notif241 "i\"1" "T\n" "B\001" Json.Null))
+           "\"id\":\"i\\\"1\"" && contains
+           (S.message_json (notif241 "i1" "T\n" "B\001" Json.Null))
+           "\"body\":\"B\\u0001\"" && (let m =
+            S.message_json
+              (notif241 "i1" "T" (String.make 201 'x') Json.Null)
+          in
+          field241 "body" (parse241 m)
+          = Some (str241 (String.make 199 'x' ^ "\226\128\166"))));
+   let big241 = String.make 3000 'y' in
+   check "D241 ladder inlineReply text"
+     (S.message_json
+        (notif241 "i2" "T" "B"
+           (obj241 [ ("text", str241 big241); ("keep", str241 "k") ]))
+      = "{\"v\":1,\"type\":\"turn\",\"id\":\"i2\",\"time\":123,\
+         \"sessionID\":\"ses1\",\"directory\":\"/dir\",\"title\":\"T\",\
+         \"body\":\"B\",\"data\":{\"keep\":\"k\",\"truncated\":true}}" && (let m =
+            S.message_json
+              (notif241 "i2" "T" "B"
+                 (obj241
+                    [
+                      ("inlineReply", str241 big241);
+                      ("text", str241 "small");
+                    ]))
+          in
+          contains m "\"text\":\"small\"" && contains m "\"truncated\":true"
+          && not (contains m "inlineReply")) && (let m =
+            S.message_json
+              (notif241 "i2" "T" "B"
+                 (obj241
+                    [
+                      ("truncated", Json.Bool false);
+                      ("text", str241 big241);
+                    ]))
+          in
+          contains m "\"data\":{\"truncated\":true}" && not (contains m "\"truncated\":false"))
+      && (let m =
+            S.message_json
+              (notif241 "i2" "T" "B"
+                 (obj241 [ ("Text", str241 big241) ]))
+          in
+          (* key match is case sensitive: capital Text is not dropped
+             by the ladder, only by the final fallback keep-list *)
+          not (contains m "Text") && contains m "\"truncated\":true"
+          && not (contains m "\"directory\"")));
+   check "D241 ladder error shorten"
+     ((let m =
+         S.message_json
+           (notif241 "i2" "T" "B"
+              (obj241
+                 [
+                   ("truncated", Json.Bool false);
+                   ( "error",
+                     obj241
+                       [
+                         ("message", str241 big241);
+                         ("code", Json.Number "7");
+                       ] );
+                 ]))
+       in
+       String.length m <= 2600 && contains m "\"code\":7"
+       && contains m "\226\128\166\"" && contains m "\"directory\":\"/dir\"") && (let m =
+            S.message_json
+              (notif241 "i2" "T" "B"
+                 (obj241
+                    [
+                      ( "error",
+                        obj241
+                          [
+                            ("message", str241 big241);
+                            ("code", Json.Number "7");
+                          ] );
+                    ]))
+          in
+          (* shorten saves needed+3 but the appended truncated flag
+             pushes it back over, so the fallback drops error whole *)
+          m
+          = "{\"v\":1,\"type\":\"turn\",\"id\":\"i2\",\"time\":123,\
+             \"sessionID\":\"ses1\",\"title\":\"T\",\"body\":\"B\",\
+             \"data\":{\"truncated\":true}}") && (let m =
+            S.message_json
+              (notif241 "i2" "T" "B"
+                 (obj241
+                    [
+                      ("error", str241 big241);
+                      ("keep", str241 "k");
+                    ]))
+          in
+          not (contains m "\"error\"") && not (contains m "\"keep\"")));
+   check "D241 ladder resources"
+     ((let res =
+         List.init 10 (fun i ->
+             str241 (String.make 400 (Char.chr (97 + i))))
+       in
+       let m =
+         S.message_json
+           (notif241 "i2" "T" "B" (obj241 [ ("resources", Json.Array res) ]))
+       in
+       String.length m = 2600 && contains m "\"resourceCount\":10"
+       && contains m "\"truncated\":true" && contains m (String.make 400 'a')
+       && contains m (String.make 400 'f') && contains m (String.make 14 'g' ^ "\226\128\166")
+       && not (contains m (String.make 20 'h')))
+      && (let res = [ str241 (String.make 100 'a'); str241 "b" ] in
+          let m =
+            S.message_json
+              (notif241 "i2" "T" "B"
+                 (obj241 [ ("resources", Json.Array res) ]))
+          in
+          contains m "\"resources\":[\"" && not (contains m "resourceCount")
+          && not (contains m "truncated")) && (let m =
+            S.message_json
+              (notif241 "i2" "T" "B"
+                 (obj241
+                    [
+                      ( "resources",
+                        Json.Array
+                          [
+                            obj241 [ ("x", str241 big241) ];
+                            str241 "s";
+                          ] );
+                    ]))
+          in
+          (* non-string items are kept unconditionally by the ladder,
+             so an oversize object forces the fallback *)
+          not (contains m "resources") && contains m "\"data\":{\"truncated\":true}"));
+   check "D241 ladder fields options"
+     ((let opts =
+         List.init 5 (fun i ->
+             obj241
+               [
+                 ("label", str241 ("l" ^ string_of_int i));
+                 ("value", str241 "v");
+                 ("description", str241 (String.make 600 'd'));
+                 ("extra", Json.Bool true);
+               ])
+       in
+       let m =
+         S.message_json
+           (notif241 "i2" "T" "B"
+              (obj241
+                 [
+                   ( "fields",
+                     Json.Array
+                       [
+                         obj241
+                           [
+                             ("options", Json.Array opts);
+                             ("description", str241 "fd");
+                           ];
+                         obj241 [ ("description", str241 "second") ];
+                       ] );
+                 ]))
+       in
+       contains m "\"label\":\"l0\",\"value\":\"v\"" && contains m "\"label\":\"l4\",\"value\":\"v\""
+       && not (contains m "\"extra\"") && contains m "\"description\":\"fd\""
+       && contains m "\"description\":\"second\""
+       && contains m "\"truncated\":true" && String.length m <= 2600) && (let m =
+            S.message_json
+              (notif241 "i2" "T" "B"
+                 (obj241
+                    [
+                      ( "fields",
+                        Json.Array
+                          [
+                            obj241
+                              [
+                                ("description", str241 big241);
+                              ];
+                          ] );
+                    ]))
+          in
+          (* description shorten has the same truncated-flag
+             overshoot as error.message, so fallback wins *)
+          not (contains m "fields") && contains m "\"data\":{\"truncated\":true}"));
+   check "D241 ladder fallback exact oversize"
+     ((let m =
+         S.message_json
+           (notif241 "i2" "T" "B"
+              (obj241
+                 [
+                   ("requestID", str241 "r1");
+                   ("junk", str241 big241);
+                   ("background", Json.Bool true);
+                   ("truncated", Json.Bool false);
+                   ("outcome", str241 "failed");
+                 ]))
+       in
+       m
+       = "{\"v\":1,\"type\":\"turn\",\"id\":\"i2\",\"time\":123,\
+          \"sessionID\":\"ses1\",\"title\":\"T\",\"body\":\"B\",\
+          \"data\":{\"requestID\":\"r1\",\"background\":true,\
+          \"outcome\":\"failed\",\"truncated\":true}}") && String.length
+           (S.message_json
+              (notif241 "i2" (String.make 3000 't') "B"
+                 (obj241 [ ("junk", str241 big241) ])))
+         = 3109 && (let base =
+            S.message_json
+              (notif241 "i2" "T" "B" (obj241 [ ("text", str241 "") ]))
+          in
+          let pad = 2600 - String.length base in
+          let exact =
+            S.message_json
+              (notif241 "i2" "T" "B"
+                 (obj241 [ ("text", str241 (String.make pad 'p')) ]))
+          in
+          let over =
+            S.message_json
+              (notif241 "i2" "T" "B"
+                 (obj241 [ ("text", str241 (String.make (pad + 1) 'p')) ]))
+          in
+          String.length exact = 2600 && contains exact (String.make pad 'p')
+          && not (contains exact "truncated") && over
+             = "{\"v\":1,\"type\":\"turn\",\"id\":\"i2\",\"time\":123,\
+                \"sessionID\":\"ses1\",\"directory\":\"/dir\",\
+                \"title\":\"T\",\"body\":\"B\",\
+                \"data\":{\"truncated\":true}}"));
+   (* deliver / send / clear over an injected env *)
+   let kv241 = Hashtbl.create 8 in
+   let posts241 = ref [] in
+   let gone241 = ref [] in
+   let sleeps241 = ref [] in
+   let status241 = ref [ Ok 200 ] in
+   let targets241 = ref [] in
+   let paused241 = ref false in
+   let env241 : S.env =
+     {
+       S.paused = (fun () -> !paused241);
+       targets = (fun ~session_id:_ -> !targets241);
+       device =
+         (fun id ->
+           List.find_opt (fun (t : S.target) -> t.S.device_id = id)
+             !targets241);
+       kv_get = (fun k -> Hashtbl.find_opt kv241 k); kv_set = (fun k v -> Hashtbl.replace kv241 k v); kv_remove = (fun k -> Hashtbl.remove kv241 k);
+       kv_scan =
+         (fun prefix ->
+           Hashtbl.fold
+             (fun k v acc ->
+               if
+                 String.length k >= String.length prefix
+                 && String.sub k 0 (String.length prefix) = prefix
+               then (k, v) :: acc
+               else acc)
+             kv241 []);
+       post =
+         (fun ~url ~body ->
+           posts241 := (url, body) :: !posts241;
+           match !status241 with
+           | [ last ] -> last
+           | head :: rest ->
+               status241 := rest;
+               head
+           | [] -> Ok 200);
+       remove_gone =
+         (fun ~device_id ~callback_url ->
+           gone241 := (device_id, callback_url) :: !gone241);
+       sleep_ms = (fun ms -> sleeps241 := ms :: !sleeps241);
+     }
+   in
+   let target241 ?(level = "all") ?(paused = false) ?(secret = secret241)
+       id : S.target =
+     {
+       S.device_id = id;
+       callback_url = "https://push.example/" ^ id;
+       secret;
+       level;
+       paused;
+     }
+   in
+   let reset241 () =
+     Hashtbl.clear kv241;
+     posts241 := [];
+     gone241 := [];
+     sleeps241 := [];
+     status241 := [ Ok 200 ];
+     targets241 := [];
+     paused241 := false
+   in
+   let deliver241 status =
+     reset241 ();
+     status241 := status;
+     S.deliver env241 ~silent:false ~id:"n1" ~message:"hello"
+       (target241 "dev1");
+     (List.length !posts241, List.length !sleeps241, !gone241)
+   in
+   check "D241 deliver status matrix"
+     (deliver241 [ Ok 200 ] = (1, 0, []) && deliver241 [ Ok 299 ] = (1, 0, [])
+      && deliver241 [ Ok 0 ] = (1, 0, []) && deliver241 [ Ok (-1) ] = (1, 0, [])
+      && deliver241 [ Ok 300 ] = (1, 0, []) && deliver241 [ Ok 499 ] = (1, 0, [])
+      && deliver241 [ Ok 404 ]
+         = (1, 0, [ ("dev1", "https://push.example/dev1") ]) && deliver241 [ Ok 410 ]
+         = (1, 0, [ ("dev1", "https://push.example/dev1") ]) && deliver241 [ Ok 500 ] = (3, 2, [])
+      && deliver241 [ Error "boom" ] = (3, 2, []) && deliver241 [ Ok 503; Ok 200 ] = (2, 1, [])
+      && deliver241 [ Error "x"; Ok 410 ]
+         = (2, 1, [ ("dev1", "https://push.example/dev1") ]) && (reset241 ();
+          status241 := [ Ok 500 ];
+          S.deliver env241 ~silent:false ~id:"n1" ~message:"hello"
+            (target241 "dev1");
+          !sleeps241 = [ 1000; 1000 ]));
+   check "D241 deliver box silent bad secret"
+     ((reset241 ();
+       S.deliver env241 ~silent:false ~id:"n1" ~message:"hello"
+         (target241 "dev1");
+       match !posts241 with
+       | [ (url, body) ] ->
+           url = "https://push.example/dev1" && (match field241 "box" (parse241 body) with
+               | Some (Json.String box) ->
+                   Push_crypto.open_sealed ~secret:secret241 ~id:"dev1" box
+                   = Some "hello" && field241 "silent" (parse241 body) = None
+               | _ -> false)
+       | _ -> false) && (reset241 ();
+          S.deliver env241 ~silent:true ~id:"n1" ~message:"hello"
+            (target241 "dev1");
+          match !posts241 with
+          | [ (_, body) ] ->
+              field241 "silent" (parse241 body) = Some (Json.Bool true)
+          | _ -> false) && (reset241 ();
+          S.deliver env241 ~silent:false ~id:"n1" ~message:"hello"
+            (target241 ~secret:"!!!not-b64!!!" "dev1");
+          !posts241 = [] && !gone241 = []));
+   check "D241 send level paused filtering"
+     ((reset241 ();
+       paused241 := true;
+       targets241 := [ target241 "dev1" ];
+       S.send env241 (notif241 "n1" "T" "B" Json.Null);
+       !posts241 = [] && Hashtbl.length kv241 = 0) && (reset241 ();
+          targets241 :=
+            [
+              target241 ~level:"none" "d-none";
+              target241 ~level:"attention" "d-att";
+              target241 ~level:"all" "d-all";
+              target241 ~level:"ALL" "d-upper";
+              target241 ~level:"" "d-empty";
+              target241 ~level:"bogus" "d-bogus";
+              target241 ~paused:true "d-paused";
+            ];
+          S.send env241 (notif241 "n1" "T" "B" Json.Null);
+          List.sort compare (List.map fst !posts241)
+          = [
+              "https://push.example/d-all";
+              "https://push.example/d-bogus";
+              "https://push.example/d-empty";
+              "https://push.example/d-upper";
+            ]) && (reset241 ();
+          targets241 := [ target241 ~level:"attention" "d-att" ];
+          S.send env241
+            (notif241 ~attention:true "n1" "T" "B" Json.Null);
+          List.length !posts241 = 1) && (reset241 ();
+          targets241 := [ target241 ~level:"none" "d-none" ];
+          S.send env241 (notif241 "n1" "T" "B" Json.Null);
+          !posts241 = [] && Hashtbl.length kv241 = 0));
+   check "D241 send kv record union"
+     ((reset241 ();
+       Hashtbl.replace kv241 "push:sent:n1"
+         (obj241
+            [
+              ("sessionID", str241 "old");
+              ( "devices",
+                Json.Array
+                  [ str241 "dev0"; Json.Number "3"; str241 "dev1" ] );
+            ]);
+       targets241 := [ target241 "dev1"; target241 "dev2" ];
+       let seen_during_post = ref None in
+       let env2 =
+         {
+           env241 with
+           S.post =
+             (fun ~url:_ ~body:_ ->
+               seen_during_post := Hashtbl.find_opt kv241 "push:sent:n1";
+               Ok 200);
+         }
+       in
+       S.send env2 (notif241 "n1" "T" "B" Json.Null);
+       !seen_during_post
+       = Some
+           (obj241
+              [
+                ("sessionID", str241 "ses1");
+                ( "devices",
+                  Json.Array
+                    [ str241 "dev0"; str241 "dev1"; str241 "dev2" ] );
+              ])) && (reset241 ();
+          Hashtbl.replace kv241 "push:sent:n1" (str241 "junk");
+          targets241 := [ target241 "dev1" ];
+          S.send env241 (notif241 "n1" "T" "B" Json.Null);
+          Hashtbl.find_opt kv241 "push:sent:n1"
+          = Some
+              (obj241
+                 [
+                   ("sessionID", str241 "ses1");
+                   ("devices", Json.Array [ str241 "dev1" ]);
+                 ])) && (reset241 ();
+          Hashtbl.replace kv241 "push:sent:n1"
+            (obj241 [ ("devices", str241 "not-array") ]);
+          targets241 := [ target241 "dev1"; target241 "dev1" ];
+          S.send env241 (notif241 "n1" "T" "B" Json.Null);
+          (* duplicate targets both post and the record lists the
+             id twice: dedupe is only against the previous record *)
+          List.length !posts241 = 2 && Hashtbl.find_opt kv241 "push:sent:n1"
+             = Some
+                 (obj241
+                    [
+                      ("sessionID", str241 "ses1");
+                      ( "devices",
+                        Json.Array [ str241 "dev1"; str241 "dev1" ] );
+                    ])));
+   check "D241 clear semantics"
+     ((reset241 ();
+       targets241 := [ target241 "dev1"; target241 "dev2" ];
+       S.send env241 (notif241 "n1" "T" "B" Json.Null);
+       posts241 := [];
+       S.clear env241 ~ids:[ "n1"; "n1"; "missing" ] ~time:999;
+       List.length !posts241 = 2 && Hashtbl.find_opt kv241 "push:sent:n1" = None && List.for_all
+            (fun (_, body) ->
+              field241 "silent" (parse241 body) = Some (Json.Bool true)
+              && (match field241 "box" (parse241 body) with
+                  | Some (Json.String box) ->
+                      (match
+                         Push_crypto.open_sealed ~secret:secret241
+                           ~id:"dev1" box
+                       with
+                       | Some plain ->
+                           plain
+                           = "{\"v\":1,\"type\":\"clear\",\"ids\":[\"n1\"],\
+                              \"time\":999}"
+                       | None ->
+                           Push_crypto.open_sealed ~secret:secret241
+                             ~id:"dev2" box
+                           = Some
+                               "{\"v\":1,\"type\":\"clear\",\
+                                \"ids\":[\"n1\"],\"time\":999}")
+                  | _ -> false))
+            !posts241) && (reset241 ();
+          Hashtbl.replace kv241 "push:sent:n2" (str241 "junk");
+          targets241 := [ target241 "dev1" ];
+          S.clear env241 ~ids:[ "n2" ] ~time:1;
+          !posts241 = [] && Hashtbl.find_opt kv241 "push:sent:n2" = None) && (reset241 ();
+          Hashtbl.replace kv241 "push:sent:n3"
+            (obj241
+               [
+                 ( "devices",
+                   Json.Array
+                     [ str241 "ghost"; Json.Number "1"; str241 "dev1" ]
+                 );
+               ]);
+          targets241 := [ target241 "dev1" ];
+          S.clear env241 ~ids:[ "n3" ] ~time:(-1);
+          List.length !posts241 = 1));
+   check "D241 clear session scan"
+     (reset241 ();
+      let seed id session =
+        Hashtbl.replace kv241 ("push:sent:" ^ id)
+          (obj241
+             [
+               ("sessionID", str241 session);
+               ("devices", Json.Array [ str241 "dev1" ]);
+             ])
+      in
+      seed "a" "ses1";
+      seed "b" "ses2";
+      seed "c" "SES1";
+      Hashtbl.replace kv241 "push:sent:d" (str241 "junk");
+      Hashtbl.replace kv241 "other:key"
+        (obj241 [ ("sessionID", str241 "ses1") ]);
+      targets241 := [ target241 "dev1" ];
+      S.clear_session env241 ~session_id:"ses1" ~time:5;
+      List.length !posts241 = 1 && Hashtbl.find_opt kv241 "push:sent:a" = None
+      && Hashtbl.find_opt kv241 "push:sent:b" <> None && Hashtbl.find_opt kv241 "push:sent:c" <> None
+      && Hashtbl.find_opt kv241 "push:sent:d" <> None && Hashtbl.find_opt kv241 "other:key" <> None);
+   (* watcher *)
+   let sessions241 = Hashtbl.create 8 in
+   let sent241 = ref [] in
+   let cleared241 = ref [] in
+   let hook241 = ref None in
+   let now241 = ref 10000 in
+   let devices241 = ref true in
+   let wenv241 : S.watcher_env =
+     {
+       S.has_devices = (fun () -> !devices241);
+       lookup = (fun id -> Hashtbl.find_opt sessions241 id);
+       send = (fun n -> sent241 := n :: !sent241);
+       clear =
+         (fun ~ids ~time -> cleared241 := (ids, time) :: !cleared241);
+       hook = !hook241; now_ms = (fun () -> !now241);
+     }
+   in
+   let info241 ?parent_id ?(title = "Title") ?last_text ?last_message_id
+       ?(background = []) ?(subagent_running = false) id : S.session_info =
+     {
+       S.id;
+       parent_id;
+       title;
+       directory = "/work";
+       last_text;
+       last_message_id;
+       background;
+       subagent_running;
+     }
+   in
+   let fresh_watcher241 () =
+     Hashtbl.clear sessions241;
+     sent241 := [];
+     cleared241 := [];
+     now241 := 10000;
+     devices241 := true;
+     S.make_watcher { wenv241 with S.hook = !hook241 }
+   in
+   check "D241 watcher finished gating"
+     ((hook241 := None;
+       let w = fresh_watcher241 () in
+       Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+       S.watch w
+         (S.Execution_succeeded
+            { session_id = "ses1"; idle_message_id = None });
+       !sent241 = []) && (let w = fresh_watcher241 () in
+          Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+          S.watch w (S.Step_started { session_id = "ses1" });
+          S.watch w
+            (S.Execution_succeeded
+               { session_id = "ses1"; idle_message_id = Some "idle1" });
+          S.watch w
+            (S.Execution_succeeded
+               { session_id = "ses1"; idle_message_id = None });
+          match !sent241 with
+          | [ n ] ->
+              n.S.id = "ses1" && n.S.type_ = "turn" && n.S.session_id = "ses1" && n.S.directory = "/work"
+              && n.S.time = 10000 && n.S.title = "Title" && n.S.body = "Finished" && not n.S.attention
+              && n.S.data
+                 = obj241
+                     [
+                       ("outcome", str241 "succeeded");
+                       ("idleMessageID", str241 "idle1");
+                     ]
+          | _ -> false) && (let w = fresh_watcher241 () in
+          Hashtbl.replace sessions241 "ses1"
+            (info241 ~subagent_running:true "ses1");
+          S.watch w (S.Step_started { session_id = "ses1" });
+          S.watch w
+            (S.Execution_succeeded
+               { session_id = "ses1"; idle_message_id = None });
+          let blocked = !sent241 = [] in
+          S.watch w (S.Step_started { session_id = "ses1" });
+          S.watch w
+            (S.Execution_failed
+               {
+                 session_id = "ses1"; idle_message_id = None; error = Some (str241 "kaboom");
+               });
+          blocked && (match !sent241 with
+              | [ n ] ->
+                  n.S.body = "Failed" && n.S.data
+                     = obj241
+                         [
+                           ("outcome", str241 "failed");
+                           ("error", str241 "kaboom");
+                         ]
+              | _ -> false)) && (let w = fresh_watcher241 () in
+          Hashtbl.replace sessions241 "child"
+            (info241 ~parent_id:"ses1" "child");
+          Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+          S.watch w (S.Step_started { session_id = "child" });
+          S.watch w
+            (S.Execution_succeeded
+               { session_id = "child"; idle_message_id = None });
+          !sent241 = []) && (let w = fresh_watcher241 () in
+          devices241 := false;
+          Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+          S.watch w (S.Step_started { session_id = "ses1" });
+          S.watch w
+            (S.Execution_failed
+               {
+                 session_id = "ses1"; idle_message_id = None; error = None;
+               });
+          let blocked = !sent241 = [] in
+          devices241 := true;
+          S.watch w
+            (S.Execution_failed
+               {
+                 session_id = "ses1"; idle_message_id = None; error = None;
+               });
+          blocked && !sent241 = []));
+   check "D241 watcher finished data shaping"
+     ((let w = fresh_watcher241 () in
+       Hashtbl.replace sessions241 "ses1"
+         (info241 ~title:"" ~last_text:"  hello world  "
+            ~last_message_id:"msg1"
+            ~background:[ ("bash", 2); ("task", 0) ]
+            "ses1");
+       S.watch w (S.Step_started { session_id = "ses1" });
+       S.watch w
+         (S.Execution_succeeded
+            { session_id = "ses1"; idle_message_id = None });
+       match !sent241 with
+       | [ n ] ->
+           n.S.title = "OpenCode" && n.S.data
+              = obj241
+                  [
+                    ("outcome", str241 "succeeded");
+                    ("messageID", str241 "msg1");
+                    ("text", str241 "hello world");
+                    ( "background",
+                      obj241
+                        [
+                          ("bash", Json.Number "2");
+                          ("task", Json.Number "0");
+                        ] );
+                  ]
+       | _ -> false) && (let w = fresh_watcher241 () in
+          Hashtbl.replace sessions241 "ses1"
+            (info241 ~last_text:"   \n\t " "ses1");
+          S.watch w (S.Step_started { session_id = "ses1" });
+          S.watch w
+            (S.Execution_succeeded
+               { session_id = "ses1"; idle_message_id = None });
+          match !sent241 with
+          | [ n ] ->
+              n.S.data = obj241 [ ("outcome", str241 "succeeded") ]
+          | _ -> false) && (let w = fresh_watcher241 () in
+          let long = String.make 600 'z' in
+          Hashtbl.replace sessions241 "ses1"
+            (info241 ~last_text:long "ses1");
+          S.watch w (S.Step_started { session_id = "ses1" });
+          S.watch w
+            (S.Execution_succeeded
+               { session_id = "ses1"; idle_message_id = None });
+          match !sent241 with
+          | [ n ] ->
+              field241 "text" n.S.data
+              = Some (str241 (String.make 500 'z'))
+          | _ -> false));
+   check "D241 watcher form created"
+     ((let w = fresh_watcher241 () in
+       Hashtbl.replace sessions241 "child"
+         (info241 ~parent_id:"ses1" "child");
+       Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+       let field =
+         obj241
+           [
+             ("key", str241 "k");
+             ("type", str241 "choices");
+             ("title", str241 "Pick");
+             ("description", str241 "Choose one");
+             ("custom", Json.Bool true);
+             ("secret", str241 "drop-me");
+             ( "options",
+               Json.Array
+                 [
+                   obj241
+                     [
+                       ("label", str241 "Yes");
+                       ("value", str241 "Yes");
+                       ("description", str241 "kept here");
+                     ];
+                   obj241
+                     [ ("label", str241 "No"); ("value", str241 "n") ];
+                   str241 "raw";
+                 ] );
+           ]
+       in
+       S.watch w
+         (S.Form_created
+            {
+              form_id = "form1"; session_id = "child"; title = "Form title";
+              fields = [ field ];
+              metadata =
+                Some
+                  (obj241
+                     [
+                       ("kind", str241 "question");
+                       ( "source",
+                         obj241
+                           [
+                             ("type", str241 "tool");
+                             ("tool", str241 "question");
+                           ] );
+                     ]);
+            });
+       match !sent241 with
+       | [ n ] ->
+           n.S.id = "form1" && n.S.type_ = "form" && n.S.session_id = "ses1" && n.S.body = "Choose one"
+           && n.S.attention && field241 "formID" n.S.data = Some (str241 "form1")
+           && field241 "replySessionID" n.S.data = Some (str241 "child")
+           && field241 "kind" n.S.data = Some (str241 "question")
+           && field241 "fieldCount" n.S.data = Some (Json.Number "1")
+           && field241 "inlineReply" n.S.data = Some (Json.Bool true)
+           && field241 "source" n.S.data <> None && (match field241 "fields" n.S.data with
+               | Some (Json.Array [ Json.Object kept ]) ->
+                   List.mem_assoc "key" kept && not (List.mem_assoc "secret" kept)
+                   && (match List.assoc_opt "options" kept with
+                       | Some (Json.Array [ Json.Object o1; _; _ ]) ->
+                           List.mem_assoc "label" o1 && not (List.mem_assoc "value" o1)
+                           && List.mem_assoc "description" o1
+                       | _ -> false)
+               | _ -> false)
+       | _ -> false) && (let w = fresh_watcher241 () in
+          Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+          let fire metadata =
+            S.watch w
+              (S.Form_created
+                 {
+                   form_id = "f"; session_id = "ses1"; title = "T";
+                   fields = [];
+                   metadata;
+                 })
+          in
+          fire None;
+          fire (Some (obj241 [ ("kind", str241 "Question") ]));
+          fire (Some (obj241 [ ("kind", Json.Number "1") ]));
+          fire (Some (str241 "question"));
+          !sent241 = []) && (let w = fresh_watcher241 () in
+          Hashtbl.replace sessions241 "ses1" (info241 ~title:"" "ses1");
+          S.watch w
+            (S.Form_created
+               {
+                 form_id = "f2"; session_id = "ses1"; title = "Fallback body";
+                 fields =
+                   [
+                     obj241
+                       [
+                         ("type", str241 "text");
+                         ("description", str241 "");
+                         ("title", str241 "");
+                       ];
+                     obj241 [ ("type", str241 "choices") ];
+                   ];
+                 metadata =
+                   Some
+                     (obj241
+                        [
+                          ("kind", str241 "question");
+                          ( "source",
+                            obj241 [ ("type", str241 "user") ] );
+                        ]);
+               });
+          match !sent241 with
+          | [ n ] ->
+              n.S.body = "Fallback body" && n.S.title = "OpenCode"
+              && field241 "fieldCount" n.S.data = Some (Json.Number "2")
+              && field241 "inlineReply" n.S.data = None && field241 "source" n.S.data = None
+          | _ -> false));
+   check "D241 watcher permission asked replied"
+     ((let w = fresh_watcher241 () in
+       Hashtbl.replace sessions241 "child"
+         (info241 ~parent_id:"ses1" "child");
+       Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+       S.watch w
+         (S.Permission_asked
+            {
+              request_id = "req1"; session_id = "child"; action = "bash";
+              resources = [ str241 "ls" ]; save = []; message = None;
+              source = None;
+            });
+       S.watch w
+         (S.Permission_asked
+            {
+              request_id = "req2"; session_id = "child"; action = "edit";
+              resources = []; save = [ "always-allow" ]; message = Some "why";
+              source = Some (str241 "any-json");
+            });
+       let ok =
+         match List.rev !sent241 with
+         | [ n1; n2 ] ->
+             n1.S.body = "Needs permission: bash" && n1.S.session_id = "ses1" && n1.S.attention
+             && field241 "decisions" n1.S.data
+                = Some (Json.Array [ str241 "once"; str241 "reject" ])
+             && field241 "save" n1.S.data = None && field241 "message" n1.S.data = None
+             && field241 "decisions" n2.S.data
+                = Some
+                    (Json.Array
+                       [ str241 "once"; str241 "always"; str241 "reject" ]) && field241 "save" n2.S.data
+                = Some (Json.Array [ str241 "always-allow" ])
+             && field241 "message" n2.S.data = Some (str241 "why")
+             && field241 "source" n2.S.data = Some (str241 "any-json")
+             && field241 "replySessionID" n2.S.data
+                = Some (str241 "child")
+         | _ -> false
+       in
+       S.watch w
+         (S.Permission_replied
+            { request_id = "req1"; session_id = "child" });
+       ok && !cleared241 = [ ([ "req1" ], 10000) ]) && (let w = fresh_watcher241 () in
+          S.watch w
+            (S.Permission_asked
+               {
+                 request_id = "reqX"; session_id = "ghost"; action = "bash";
+                 resources = []; save = []; message = None;
+                 source = None;
+               });
+          let silent = !sent241 = [] in
+          S.watch w
+            (S.Execution_interrupted { session_id = "ghost" });
+          silent && !cleared241 = [ ([ "reqX" ], 10000) ]));
+   check "D241 watcher viewed idle deleted archived"
+     ((let w = fresh_watcher241 () in
+       Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+       S.watch w (S.Session_idle { session_id = "ses1"; time = 1000 });
+       S.watch w
+         (S.Session_viewed { session_id = "ses1"; created = 5999 });
+       let early = !cleared241 = [] in
+       S.watch w
+         (S.Session_viewed { session_id = "ses1"; created = 6000 });
+       early && !cleared241 = [ ([ "ses1" ], 6000) ]) && (let w = fresh_watcher241 () in
+          S.watch w
+            (S.Session_viewed { session_id = "ses1"; created = 99999 });
+          !cleared241 = []) && (let w = fresh_watcher241 () in
+          Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+          S.watch w (S.Step_started { session_id = "ses1" });
+          S.watch w (S.Session_archived { session_id = "ses1" });
+          S.watch w
+            (S.Execution_succeeded
+               { session_id = "ses1"; idle_message_id = None });
+          (* archived clears ids but keeps the stepped mark *)
+          List.length !sent241 = 1 && !cleared241 = [ ([ "ses1" ], 10000) ])
+      && (let w = fresh_watcher241 () in
+          Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+          S.watch w (S.Step_started { session_id = "ses1" });
+          S.watch w (S.Session_idle { session_id = "ses1"; time = 1000 });
+          S.watch w (S.Session_deleted { session_id = "ses1" });
+          S.watch w
+            (S.Execution_succeeded
+               { session_id = "ses1"; idle_message_id = None });
+          S.watch w
+            (S.Session_viewed { session_id = "ses1"; created = 99999 });
+          !sent241 = [] && !cleared241 = [ ([ "ses1" ], 10000) ]) && (let w = fresh_watcher241 () in
+          S.watch w (S.Inbox_user_enqueued { session_id = "ses9" });
+          S.watch w (S.Form_replied { form_id = "f1" });
+          S.watch w (S.Form_cancelled { form_id = "f2" });
+          !cleared241
+          = [ ([ "f2" ], 10000); ([ "f1" ], 10000); ([ "ses9" ], 10000) ]));
+   check "D241 watcher hook paths"
+     ((hook241 := Some (fun n -> Ok (Some { n with S.title = "Edited" }));
+       let w = fresh_watcher241 () in
+       Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+       S.watch w (S.Step_started { session_id = "ses1" });
+       S.watch w
+         (S.Execution_succeeded
+            { session_id = "ses1"; idle_message_id = None });
+       match !sent241 with [ n ] -> n.S.title = "Edited" | _ -> false)
+      && (hook241 := Some (fun _ -> Ok None);
+          let w = fresh_watcher241 () in
+          Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+          S.watch w (S.Step_started { session_id = "ses1" });
+          S.watch w
+            (S.Execution_succeeded
+               { session_id = "ses1"; idle_message_id = None });
+          !sent241 = []) && (hook241 := Some (fun _ -> Error "hook broke");
+          let w = fresh_watcher241 () in
+          Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+          S.watch w (S.Step_started { session_id = "ses1" });
+          S.watch w
+            (S.Execution_succeeded
+               { session_id = "ses1"; idle_message_id = None });
+          !sent241 = []) && (let wref = ref None in
+          hook241 :=
+            Some
+              (fun n ->
+                (match !wref with
+                 | Some w -> S.clear_ids w ~ids:[ n.S.id ] ~time:1
+                 | None -> ());
+                Ok (Some n));
+          let w = fresh_watcher241 () in
+          wref := Some w;
+          Hashtbl.replace sessions241 "ses1" (info241 "ses1");
+          S.watch w (S.Step_started { session_id = "ses1" });
+          S.watch w
+            (S.Execution_succeeded
+               { session_id = "ses1"; idle_message_id = None });
+          let suppressed = !sent241 = [] in
+          hook241 := None;
+          let w2 = fresh_watcher241 () in
+          S.clear_ids w2 ~ids:[ "ses1" ] ~time:1;
+          S.notify w2 (notif241 "ses1" "T" "B" Json.Null);
+          suppressed && List.length !sent241 = 1));
+   check "D241 watcher top level cycle"
+     (hook241 := None;
+      let w = fresh_watcher241 () in
+      Hashtbl.replace sessions241 "a" (info241 ~parent_id:"b" "a");
+      Hashtbl.replace sessions241 "b" (info241 ~parent_id:"a" "b");
+      Hashtbl.replace sessions241 "self"
+        (info241 ~parent_id:"self" "self");
+      Hashtbl.replace sessions241 "orphan"
+        (info241 ~parent_id:"ghost" "orphan");
+      (match S.top_level w "a" with
+       | Some info -> info.S.id = "a"
+       | None -> false) && (match S.top_level w "self" with
+          | Some info -> info.S.id = "self"
+          | None -> false) && S.top_level w "orphan" = None && S.top_level w "ghost" = None);
+   check "D241 crypto residuals"
+     ((try
+         ignore
+           (Push_crypto.hkdf_sha256 ~ikm:"i" ~salt:"s" ~info:"n" (-1));
+         false
+       with Invalid_argument msg -> msg = "String.sub / Bytes.sub") && String.length
+           (Push_crypto.hkdf_sha256 ~ikm:"i" ~salt:"s" ~info:"n"
+              (255 * 32))
+         = 8160 && (try
+            ignore
+              (Push_crypto.hkdf_sha256 ~ikm:"i" ~salt:"s" ~info:"n"
+                 (255 * 32 + 1));
+            false
+          with Invalid_argument msg -> msg = "Char.chr") && (try
+            ignore
+              (Push_crypto.seal ~nonce:(String.make 11 'n')
+                 ~secret:secret241 ~id:"dev1" "hi");
+            false
+          with Invalid_argument msg -> msg = "index out of bounds") && (match
+            Push_crypto.seal ~nonce:(String.make 13 'n')
+              ~secret:secret241 ~id:"dev1" "hi"
+          with
+          | Some sealed ->
+              Push_crypto.open_sealed ~secret:secret241 ~id:"dev1" sealed
+              = None
+          | None -> false) && (match
+            Push_crypto.seal ~nonce:(String.make 12 'n')
+              ~secret:secret241 ~id:"" "hi"
+          with
+          | Some sealed ->
+              Push_crypto.open_sealed ~secret:secret241 ~id:"" sealed
+              = Some "hi" && Push_crypto.open_sealed ~secret:secret241 ~id:"dev1"
+                   sealed
+                 = None
+          | None -> false));
+   check "D241 watcher to sender integration"
+     (hook241 := None;
+      reset241 ();
+      targets241 := [ target241 "dev1" ];
+      let w =
+        S.make_watcher
+          {
+            S.has_devices = (fun () -> true);
+            lookup =
+              (fun id ->
+                if id = "ses1" then Some (info241 "ses1") else None);
+            send = S.send env241; clear = S.clear env241; hook = None;
+            now_ms = (fun () -> 42000);
+          }
+      in
+      S.watch w (S.Step_started { session_id = "ses1" });
+      S.watch w
+        (S.Execution_succeeded
+           { session_id = "ses1"; idle_message_id = Some "idle9" });
+      let posted =
+        match !posts241 with
+        | [ (_, body) ] -> (
+            match field241 "box" (parse241 body) with
+            | Some (Json.String box) -> (
+                match
+                  Push_crypto.open_sealed ~secret:secret241 ~id:"dev1" box
+                with
+                | Some plain ->
+                    contains plain "\"type\":\"turn\"" && contains plain "\"time\":42000"
+                    && contains plain "\"idleMessageID\":\"idle9\""
+                    && contains plain "\"body\":\"Finished\""
+                | None -> false)
+            | _ -> false)
+        | _ -> false
+      in
+      let recorded = Hashtbl.mem kv241 "push:sent:ses1" in
+      S.watch w (S.Session_idle { session_id = "ses1"; time = 42000 });
+      S.watch w
+        (S.Session_viewed { session_id = "ses1"; created = 47000 });
+      posted && recorded && List.length !posts241 = 2 && not (Hashtbl.mem kv241 "push:sent:ses1")));
+
   print_endline "test_serve_slice_a ok"
