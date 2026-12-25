@@ -63084,4 +63084,849 @@ let () =
           && List.map Message.id (Session.history session260)
              = [ "msg_u260"; "msg_done260"; "msg_exit260" ])
   );
+  (* D261 Provider_meta deep boundary (self-select): adapter
+     constants, hosted web_search / image_generation definitions,
+     native-tool validation taxonomy, Responses/Messages/Chat body
+     defaults and tool lowering, image replay handle, video
+     hoisting, base64 + hosted-result decoding, hosted events,
+     annotation attachment, and stream-parser dedup/recovery.
+     Residuals pinned for muse ruling: validate_native passes
+     unknown extra fields through unchanged (identity); function_tool
+     extracts native.meta verbatim even when it is not an object;
+     lower_messages_tool forces name "web_search" and drops unknown
+     native fields; tool_choice is silently dropped by both
+     responses_body and messages_body when tools = [];
+     is_image_item accepts an empty-string id; decode_base64 treats
+     interior '=' as value 0 ("QQ=Q" and even "====" decode);
+     hosted image mime trusts output_format over byte sniffing;
+     attach_annotations drops non-meta native keys on Text_end;
+     hosted_events defaults a missing item id to "". *)
+  (let module M261 = Provider_meta in
+   let obj261 = M261.obj in
+   let str261 = M261.str in
+   let fld261 = M261.field in
+   let err261 problem261 message261 = function
+     | Error (e261 : Provider_openai.error) ->
+         e261.problem = problem261 && e261.message = message261
+         && e261.status = None && e261.code = None
+         && e261.retry_after_ms = None && e261.body = None
+         && e261.http = None && e261.cause = None
+     | Ok _ -> false
+   in
+   let fn_tool261 ?native261 ?async261 name261 : M261.tool =
+     {
+       M261.name = name261;
+       description = "desc " ^ name261;
+       input_schema = obj261 [ ("type", str261 "object") ];
+       native = native261;
+       async_ = async261;
+       freeform = None;
+     }
+   in
+   check "D261 adapter constants"
+     (M261.provider_id = "meta"
+      && M261.default_base_url = "https://api.meta.ai/v1"
+      && M261.env_var = "META_API_KEY"
+      && M261.metadata_key = "meta"
+      && M261.responses_adapter = "meta-responses"
+      && M261.responses_name = "Meta Responses"
+      && M261.responses_path = "/responses"
+      && M261.responses_transport = "http"
+      && M261.messages_adapter = "meta-messages"
+      && M261.messages_path = "/messages"
+      && M261.messages_headers = []
+      && M261.chat_adapter = "openai-chat"
+      && M261.chat_path = "/chat/completions"
+      && M261.chat_max_tokens_field = "max_completion_tokens"
+      && M261.chat_cache_affinity);
+   check "D261 error constructors taxonomy"
+     (let inv261 = M261.invalid_request "bad thing" in
+      let evt261 = M261.event_error "bad output" in
+      inv261.Provider_openai.problem = "invalid-request"
+      && inv261.message = "bad thing"
+      && inv261.status = None && inv261.code = None
+      && inv261.retry_after_ms = None && inv261.body = None
+      && inv261.http = None && inv261.cause = None
+      && evt261.problem = "invalid-output"
+      && evt261.message = "bad output"
+      && evt261.status = None && evt261.body = None);
+   check "D261 empty_input_schema shape"
+     (M261.empty_input_schema
+      = obj261
+          [
+            ("type", str261 "object");
+            ("properties", obj261 []);
+            ("additionalProperties", Message.Bool false);
+          ]);
+   check "D261 web_search bare and full"
+     (let bare261 = M261.web_search () in
+      let full261 =
+        M261.web_search ~search_context_size:"high"
+          ~user_location:
+            {
+              M261.city = Some "SF";
+              region = None;
+              country = Some "US";
+              timezone = None;
+            }
+          ()
+      in
+      bare261.M261.name = "web_search"
+      && bare261.description
+         = "Search the web with Meta's hosted search tool."
+      && bare261.input_schema = M261.empty_input_schema
+      && bare261.native = Some (obj261 [ ("type", str261 "web_search") ])
+      && bare261.async_ = None && bare261.freeform = None
+      && full261.native
+         = Some
+             (obj261
+                [
+                  ("type", str261 "web_search");
+                  ("search_context_size", str261 "high");
+                  ( "user_location",
+                    obj261
+                      [
+                        ("type", str261 "approximate");
+                        ("city", str261 "SF");
+                        ("country", str261 "US");
+                      ] );
+                ]));
+   check "D261 image_generation bare and full incl false bools"
+     (let bare261 = M261.image_generation () in
+      let full261 =
+        M261.image_generation ~size:"1024x1024" ~output_format:"png"
+          ~reasoning_strength:"low" ~enable_image_search:true
+          ~enable_web_search:false ~enable_shell:false ()
+      in
+      bare261.M261.name = "image_generation"
+      && bare261.description = "Generate or edit an image with Muse Image."
+      && bare261.native
+         = Some (obj261 [ ("type", str261 "image_generation") ])
+      && bare261.async_ = None && bare261.freeform = None
+      && full261.native
+         = Some
+             (obj261
+                [
+                  ("type", str261 "image_generation");
+                  ("size", str261 "1024x1024");
+                  ("output_format", str261 "png");
+                  ("reasoning_strength", str261 "low");
+                  ("enable_image_search", Message.Bool true);
+                  ("enable_web_search", Message.Bool false);
+                  ("enable_shell", Message.Bool false);
+                ]));
+   check "D261 function_tool native meta extraction"
+     (let base261 : Provider_openai.tool =
+        {
+          Provider_openai.name = "f261";
+          description = "d261";
+          input_schema = obj261 [];
+          async_ = Some true;
+          native =
+            Some
+              (obj261
+                 [
+                   ("meta", obj261 [ ("type", str261 "web_search") ]);
+                   ("openai", obj261 [ ("type", str261 "other") ]);
+                 ]);
+          freeform = None;
+        }
+      in
+      let got261 = M261.function_tool base261 in
+      got261.M261.name = "f261" && got261.description = "d261"
+      && got261.async_ = Some true
+      && got261.native = Some (obj261 [ ("type", str261 "web_search") ])
+      && (M261.function_tool { base261 with native = None }).native = None
+      && (M261.function_tool
+            { base261 with native = Some (obj261 [ ("openai", obj261 []) ]) })
+           .native
+         = None
+      && (M261.function_tool { base261 with native = Some (str261 "x") })
+           .native
+         = None
+      && (M261.function_tool
+            { base261 with native = Some (obj261 [ ("meta", str261 "raw") ]) })
+           .native
+         = Some (str261 "raw"));
+   check "D261 validate_native web_search ok and errors"
+     (let ok261 native261 = M261.validate_native native261 = Ok native261 in
+      ok261 (obj261 [ ("type", str261 "web_search") ])
+      && ok261
+           (obj261
+              [
+                ("type", str261 "web_search");
+                ("search_context_size", str261 "low");
+                ( "user_location",
+                  obj261
+                    [
+                      ("type", str261 "approximate");
+                      ("timezone", str261 "UTC");
+                    ] );
+              ])
+      && err261 "invalid-request" "Invalid Meta web_search tool"
+           (M261.validate_native
+              (obj261
+                 [
+                   ("type", str261 "web_search");
+                   ("search_context_size", Message.Int 3);
+                 ]))
+      && err261 "invalid-request" "Invalid Meta web_search tool"
+           (M261.validate_native
+              (obj261
+                 [
+                   ("type", str261 "web_search");
+                   ("user_location", obj261 [ ("city", str261 "SF") ]);
+                 ]))
+      && err261 "invalid-request" "Invalid Meta web_search tool"
+           (M261.validate_native
+              (obj261
+                 [
+                   ("type", str261 "web_search");
+                   ( "user_location",
+                     obj261
+                       [
+                         ("type", str261 "exact");
+                         ("city", str261 "SF");
+                       ] );
+                 ]))
+      && err261 "invalid-request" "Invalid Meta web_search tool"
+           (M261.validate_native
+              (obj261
+                 [
+                   ("type", str261 "web_search");
+                   ( "user_location",
+                     obj261
+                       [
+                         ("type", str261 "approximate");
+                         ("city", Message.Int 1);
+                       ] );
+                 ])));
+   check "D261 validate_native image_generation and unsupported"
+     (let ok261 native261 = M261.validate_native native261 = Ok native261 in
+      ok261
+        (obj261
+           [
+             ("type", str261 "image_generation");
+             ("size", str261 "auto");
+             ("enable_shell", Message.Bool false);
+           ])
+      && err261 "invalid-request" "Invalid Meta image_generation tool"
+           (M261.validate_native
+              (obj261
+                 [
+                   ("type", str261 "image_generation");
+                   ("enable_shell", str261 "yes");
+                 ]))
+      && err261 "invalid-request" "Invalid Meta image_generation tool"
+           (M261.validate_native
+              (obj261
+                 [
+                   ("type", str261 "image_generation");
+                   ("size", Message.Bool true);
+                 ]))
+      && err261 "invalid-request" "Unsupported Meta native tool"
+           (M261.validate_native (obj261 [ ("type", str261 "code_interpreter") ]))
+      && err261 "invalid-request" "Unsupported Meta native tool"
+           (M261.validate_native (obj261 [ ("size", str261 "auto") ]))
+      && err261 "invalid-request" "Unsupported Meta native tool"
+           (M261.validate_native (str261 "web_search"))
+      && err261 "invalid-request" "Unsupported Meta native tool"
+           (M261.validate_native Message.Null));
+   check "D261 validate_native unknown fields pass through"
+     (let extra261 =
+        obj261
+          [
+            ("type", str261 "web_search");
+            ("bogus", Message.Int 9);
+            ("enable_shell", str261 "not-a-bool-here");
+          ]
+      in
+      M261.validate_native extra261 = Ok extra261
+      && M261.validate_native
+           (obj261
+              [
+                ("type", str261 "image_generation");
+                ("search_context_size", Message.Int 1);
+              ])
+         = Ok
+             (obj261
+                [
+                  ("type", str261 "image_generation");
+                  ("search_context_size", Message.Int 1);
+                ]));
+   check "D261 set_field replace remove append passthrough"
+     (let base261 = obj261 [ ("a", Message.Int 1); ("b", Message.Int 2) ] in
+      M261.set_field "a" (Some (Message.Int 9)) base261
+      = obj261 [ ("b", Message.Int 2); ("a", Message.Int 9) ]
+      && M261.set_field "a" None base261 = obj261 [ ("b", Message.Int 2) ]
+      && M261.set_field "c" (Some (Message.Int 3)) base261
+         = obj261
+             [ ("a", Message.Int 1); ("b", Message.Int 2); ("c", Message.Int 3) ]
+      && M261.set_field "a" (Some (Message.Int 9)) (str261 "x") = str261 "x"
+      && M261.set_field "a" None Message.Null = Message.Null);
+   check "D261 openai_tool drops native lower_responses_tool function"
+     (let tool261 =
+        fn_tool261 ~native261:(obj261 [ ("type", str261 "web_search") ])
+          ~async261:true "f261"
+      in
+      let lowered261 = M261.openai_tool tool261 in
+      lowered261.Provider_openai.native = None
+      && lowered261.name = "f261" && lowered261.async_ = Some true
+      && M261.lower_responses_tool (fn_tool261 "g261")
+         = Ok
+             (obj261
+                [
+                  ("type", str261 "function");
+                  ("name", str261 "g261");
+                  ("description", str261 "desc g261");
+                  ("parameters", obj261 [ ("type", str261 "object") ]);
+                  ("strict", Message.Bool false);
+                ])
+      && (match
+            M261.lower_responses_tool (fn_tool261 ~async261:true "h261")
+          with
+          | Ok json261 -> fld261 "async" json261 = Some (Message.Bool true)
+          | Error _ -> false)
+      && (match
+            M261.lower_responses_tool (fn_tool261 ~async261:false "h261")
+          with
+          | Ok json261 -> fld261 "async" json261 = None
+          | Error _ -> false));
+   check "D261 lower_responses_tool native passthrough and errors"
+     (M261.lower_responses_tool (M261.web_search ())
+      = Ok (obj261 [ ("type", str261 "web_search") ])
+      && M261.lower_responses_tool (M261.image_generation ~size:"auto" ())
+         = Ok
+             (obj261
+                [ ("type", str261 "image_generation"); ("size", str261 "auto") ])
+      && err261 "invalid-request" "Unsupported Meta native tool"
+           (M261.lower_responses_tool
+              (fn_tool261
+                 ~native261:(obj261 [ ("type", str261 "file_search") ])
+                 "x261")));
+   check "D261 responses_body stateless defaults and explicit wins"
+     (let req261 =
+        Provider_responses.default_request ~provider:"openai" ~model:"m261" []
+      in
+      let body261 options261 =
+        M261.responses_body { req261 with options = options261 } []
+      in
+      (match body261 Provider_responses.default_options with
+       | Ok json261 ->
+           fld261 "store" json261 = Some (Message.Bool false)
+           && fld261 "include" json261
+              = Some (Message.Array [ str261 "reasoning.encrypted_content" ])
+           && fld261 "model" json261 = Some (str261 "m261")
+           && fld261 "tool_choice" json261 = None
+       | Error _ -> false)
+      && (match
+            body261
+              {
+                Provider_responses.default_options with
+                store = Some true;
+                include_ = Some [];
+              }
+          with
+          | Ok json261 ->
+              fld261 "store" json261 = Some (Message.Bool true)
+              && fld261 "include" json261 = None
+          | Error _ -> false)
+      && (match
+            body261
+              {
+                Provider_responses.default_options with
+                include_ = Some [ "a261"; "b261" ];
+              }
+          with
+          | Ok json261 ->
+              fld261 "include" json261
+              = Some (Message.Array [ str261 "a261"; str261 "b261" ])
+          | Error _ -> false)
+      && (match
+            M261.responses_body
+              { req261 with tool_choice = Some Provider_openai.Auto }
+              []
+          with
+          | Ok json261 -> fld261 "tool_choice" json261 = None
+          | Error _ -> false));
+   check "D261 responses_body tools order hosted and tool_choice"
+     (let req261 =
+        {
+          (Provider_responses.default_request ~provider:"openai"
+             ~model:"m261" [])
+          with
+          hosted_tools = [ obj261 [ ("type", str261 "hosted261") ] ];
+          tool_choice = Some (Provider_openai.Function "f261");
+        }
+      in
+      (match
+         M261.responses_body req261 [ fn_tool261 "f261"; M261.web_search () ]
+       with
+       | Ok json261 -> (
+           match fld261 "tools" json261 with
+           | Some (Message.Array [ fn261; ws261; hosted261 ]) ->
+               M261.string_field "type" fn261 = Some "function"
+               && M261.string_field "name" fn261 = Some "f261"
+               && ws261 = obj261 [ ("type", str261 "web_search") ]
+               && hosted261 = obj261 [ ("type", str261 "hosted261") ]
+               && fld261 "tool_choice" json261
+                  = Some
+                      (obj261
+                         [
+                           ("type", str261 "function");
+                           ("name", str261 "f261");
+                         ])
+           | _ -> false)
+       | Error _ -> false)
+      && err261 "invalid-request" "Unsupported Meta native tool"
+           (M261.responses_body req261
+              [
+                fn_tool261 "f261";
+                fn_tool261
+                  ~native261:(obj261 [ ("type", str261 "nope") ])
+                  "x261";
+              ]));
+   check "D261 image replay item and is_image_item"
+     (M261.image_replay_item "img261"
+      = obj261
+          [
+            ("type", str261 "image_generation_call");
+            ("id", str261 "img261");
+            ("status", str261 "completed");
+            ("result", Message.Null);
+          ]
+      && M261.is_image_item (M261.image_replay_item "img261")
+      && M261.is_image_item
+           (obj261
+              [ ("type", str261 "image_generation_call"); ("id", str261 "") ])
+      && not
+           (M261.is_image_item
+              (obj261 [ ("type", str261 "image_generation_call") ]))
+      && not
+           (M261.is_image_item
+              (obj261
+                 [
+                   ("type", str261 "image_generation_call");
+                   ("id", Message.Int 4);
+                 ]))
+      && not
+           (M261.is_image_item
+              (obj261
+                 [ ("type", str261 "web_search_call"); ("id", str261 "w") ])));
+   check "D261 lower_messages_tool shapes and errors"
+     (M261.lower_messages_tool (fn_tool261 "f261")
+      = Ok
+          (obj261
+             [
+               ("name", str261 "f261");
+               ("description", str261 "desc f261");
+               ("input_schema", obj261 [ ("type", str261 "object") ]);
+             ])
+      && M261.lower_messages_tool (M261.web_search ())
+         = Ok
+             (obj261
+                [ ("type", str261 "web_search"); ("name", str261 "web_search") ])
+      && (match
+            M261.lower_messages_tool
+              (M261.web_search
+                 ~user_location:
+                   {
+                     M261.city = Some "SF";
+                     region = None;
+                     country = None;
+                     timezone = None;
+                   }
+                 ())
+          with
+          | Ok json261 ->
+              fld261 "user_location" json261
+              = Some
+                  (obj261
+                     [
+                       ("type", str261 "approximate");
+                       ("city", str261 "SF");
+                     ])
+          | Error _ -> false)
+      && err261 "invalid-request"
+           "Meta Messages does not support searchContextSize"
+           (M261.lower_messages_tool
+              (M261.web_search ~search_context_size:"high" ()))
+      && err261 "invalid-request" "Unsupported Meta native tool"
+           (M261.lower_messages_tool (M261.image_generation ()))
+      && (match
+            M261.lower_messages_tool
+              {
+                (M261.web_search ()) with
+                M261.name = "renamed261";
+                native =
+                  Some
+                    (obj261
+                       [
+                         ("type", str261 "web_search");
+                         ("bogus", Message.Int 1);
+                       ]);
+              }
+          with
+          | Ok json261 ->
+              json261
+              = obj261
+                  [
+                    ("type", str261 "web_search");
+                    ("name", str261 "web_search");
+                  ]
+          | Error _ -> false));
+   check "D261 hoist_videos user tool_result only"
+     (let video261 n261 =
+        obj261 [ ("type", str261 "video"); ("id", str261 n261) ]
+      in
+      let text261 = obj261 [ ("type", str261 "text"); ("text", str261 "hi") ] in
+      let result261 items261 =
+        obj261
+          [
+            ("type", str261 "tool_result");
+            ("content", Message.Array items261);
+          ]
+      in
+      let user261 =
+        obj261
+          [
+            ("role", str261 "user");
+            ( "content",
+              Message.Array
+                [
+                  result261 [ text261; video261 "v1" ];
+                  text261;
+                  result261 [ video261 "v2" ];
+                ] );
+          ]
+      in
+      (match fld261 "content" (M261.hoist_videos user261) with
+       | Some (Message.Array [ r1_261; t261; r2_261; v1_261; v2_261 ]) ->
+           fld261 "content" r1_261 = Some (Message.Array [ text261 ])
+           && t261 = text261
+           && fld261 "content" r2_261 = Some (Message.Array [])
+           && v1_261 = video261 "v1" && v2_261 = video261 "v2"
+       | _ -> false)
+      && M261.hoist_videos
+           (obj261
+              [
+                ("role", str261 "assistant");
+                ("content", Message.Array [ result261 [ video261 "v" ] ]);
+              ])
+         = obj261
+             [
+               ("role", str261 "assistant");
+               ("content", Message.Array [ result261 [ video261 "v" ] ]);
+             ]
+      && M261.hoist_videos user261 <> user261
+      && (let plain261 =
+            obj261
+              [
+                ("role", str261 "user");
+                ("content", Message.Array [ text261; video261 "direct" ]);
+              ]
+          in
+          M261.hoist_videos plain261 = plain261)
+      && M261.hoist_videos (obj261 [ ("role", str261 "user") ])
+         = obj261 [ ("role", str261 "user") ]);
+   check "D261 messages_body thinking effort tools tool_choice"
+     (let req261 = Provider_anthropic.default_request ~model:"m261" [] in
+      (match M261.messages_body req261 [] with
+       | Ok json261 ->
+           fld261 "thinking" json261
+           = Some
+               (obj261
+                  [
+                    ("type", str261 "adaptive");
+                    ("display", str261 "omitted");
+                  ])
+           && fld261 "output_config" json261 = None
+           && fld261 "tools" json261 = None
+           && fld261 "model" json261 = Some (str261 "m261")
+       | Error _ -> false)
+      && (match M261.messages_body ~effort:"high" req261 [] with
+          | Ok json261 ->
+              fld261 "output_config" json261
+              = Some (obj261 [ ("effort", str261 "high") ])
+          | Error _ -> false)
+      && (match
+            M261.messages_body
+              { req261 with tool_choice = Some Provider_anthropic.Auto }
+              []
+          with
+          | Ok json261 -> fld261 "tool_choice" json261 = None
+          | Error _ -> false)
+      && List.for_all
+           (fun (choice261, expect261) ->
+             match
+               M261.messages_body { req261 with tool_choice = Some choice261 }
+                 [ fn_tool261 "f261" ]
+             with
+             | Ok json261 ->
+                 fld261 "tool_choice" json261 = Some expect261
+                 && (match fld261 "tools" json261 with
+                     | Some (Message.Array [ only261 ]) ->
+                         M261.string_field "name" only261 = Some "f261"
+                     | _ -> false)
+             | Error _ -> false)
+           [
+             (Provider_anthropic.Auto, obj261 [ ("type", str261 "auto") ]);
+             (Provider_anthropic.Any, obj261 [ ("type", str261 "any") ]);
+             ( Provider_anthropic.None_choice,
+               obj261 [ ("type", str261 "none") ] );
+             ( Provider_anthropic.Tool "f261",
+               obj261 [ ("type", str261 "tool"); ("name", str261 "f261") ] );
+           ]
+      && err261 "invalid-request" "Unsupported Meta native tool"
+           (M261.messages_body req261 [ M261.image_generation () ]));
+   check "D261 chat_body forces meta store omitted max_completion_tokens"
+     (let req261 =
+        {
+          (Provider_openai.default_request ~provider:"openai" ~model:"m261"
+             [])
+          with
+          max_tokens = Some 7;
+          store = Some true;
+        }
+      in
+      let json261 = M261.chat_body req261 in
+      fld261 "max_completion_tokens" json261 = Some (Message.Int 7)
+      && fld261 "max_tokens" json261 = None
+      && fld261 "store" json261 = None
+      && fld261 "model" json261 = Some (str261 "m261"));
+   check "D261 decode_base64 valid invalid and equals leniency"
+     (M261.decode_base64 "aGVsbG8=" = Some "hello"
+      && M261.decode_base64 "QQ==" = Some "A"
+      && M261.decode_base64 "QUI=" = Some "AB"
+      && M261.decode_base64 "QUJD" = Some "ABC"
+      && M261.decode_base64 "" = None
+      && M261.decode_base64 "QQ" = None
+      && M261.decode_base64 "aGVsbG8" = None
+      && M261.decode_base64 "aGV*sbG8" = None
+      && M261.decode_base64 "aGVsbG8=\n" = None
+      && M261.decode_base64 "QQ=Q" = Some "A\000\016"
+      && M261.decode_base64 "====" = Some "\000");
+   check "D261 hosted_result web_search wrap and error wrap"
+     (let item261 =
+        obj261
+          [
+            ("type", str261 "web_search_call");
+            ("id", str261 "ws261");
+            ("action", obj261 [ ("query", str261 "q") ]);
+          ]
+      in
+      M261.hosted_result item261
+      = Ok (obj261 [ ("type", str261 "json"); ("value", item261) ])
+      && M261.hosted_result
+           (obj261
+              [ ("type", str261 "web_search_call"); ("error", Message.Null) ])
+         = Ok
+             (obj261
+                [
+                  ("type", str261 "json");
+                  ( "value",
+                    obj261
+                      [
+                        ("type", str261 "web_search_call");
+                        ("error", Message.Null);
+                      ] );
+                ])
+      && M261.hosted_result
+           (obj261
+              [
+                ("type", str261 "web_search_call");
+                ("error", str261 "boom");
+              ])
+         = Ok (obj261 [ ("type", str261 "error"); ("value", str261 "boom") ])
+      && err261 "invalid-output"
+           "Meta returned an invalid hosted tool item"
+           (M261.hosted_result (obj261 [ ("type", str261 "message") ])));
+   check "D261 hosted_result image data uri mime rules"
+     (let img261 extra261 =
+        obj261
+          ([ ("type", str261 "image_generation_call"); ("id", str261 "i1") ]
+          @ extra261)
+      in
+      err261 "invalid-output" "Meta returned an image without data"
+        (M261.hosted_result (img261 []))
+      && err261 "invalid-output" "Meta returned an image without data"
+           (M261.hosted_result (img261 [ ("result", str261 "") ]))
+      && err261 "invalid-output" "Meta returned invalid image base64"
+           (M261.hosted_result (img261 [ ("result", str261 "!!") ]))
+      && (match
+            M261.hosted_result (img261 [ ("result", str261 "iVBORw0KGgo=") ])
+          with
+          | Ok json261 -> (
+              match fld261 "value" json261 with
+              | Some (Message.Array [ file261 ]) ->
+                  M261.string_field "type" json261 = Some "content"
+                  && M261.string_field "mime" file261 = Some "image/png"
+                  && M261.string_field "uri" file261
+                     = Some "data:image/png;base64,iVBORw0KGgo="
+              | _ -> false)
+          | Error _ -> false)
+      && (match
+            M261.hosted_result
+              (img261
+                 [
+                   ("result", str261 "aGVsbG8=");
+                   ("output_format", str261 "webp");
+                 ])
+          with
+          | Ok json261 -> (
+              match fld261 "value" json261 with
+              | Some (Message.Array [ file261 ]) ->
+                  M261.string_field "mime" file261 = Some "image/webp"
+              | _ -> false)
+          | Error _ -> false)
+      && (match
+            M261.hosted_result (img261 [ ("result", str261 "aGVsbG8=") ])
+          with
+          | Ok json261 -> (
+              match fld261 "value" json261 with
+              | Some (Message.Array [ file261 ]) ->
+                  M261.string_field "mime" file261
+                  = Some "application/octet-stream"
+              | _ -> false)
+          | Error _ -> false)
+      && M261.hosted_result
+           (img261 [ ("error", obj261 [ ("code", str261 "x") ]) ])
+         = Ok
+             (obj261
+                [
+                  ("type", str261 "error");
+                  ("value", obj261 [ ("code", str261 "x") ]);
+                ]));
+   check "D261 hosted_events call result native and defaults"
+     (let item261 =
+        obj261
+          [
+            ("type", str261 "web_search_call");
+            ("id", str261 "ws261");
+            ("action", obj261 [ ("query", str261 "q") ]);
+          ]
+      in
+      (match M261.hosted_events item261 with
+       | Ok
+           [
+             Turn.Tool_call call261;
+             Turn.Tool_result result261;
+           ] ->
+           call261.id = "ws261" && call261.name = "web_search"
+           && call261.namespace = None
+           && call261.input = obj261 [ ("query", str261 "q") ]
+           && call261.providerExecuted = Some true
+           && call261.native
+              = Some
+                  [ ("meta", obj261 [ ("itemId", str261 "ws261") ]) ]
+           && result261.id = "ws261" && result261.name = "web_search"
+           && result261.providerExecuted = Some true
+           && result261.metadata = None
+       | _ -> false)
+      && (match
+            M261.hosted_events
+              (obj261 [ ("type", str261 "web_search_call") ])
+          with
+          | Ok [ Turn.Tool_call call261; Turn.Tool_result _ ] ->
+              call261.id = "" && call261.input = obj261 []
+              && call261.native
+                 = Some [ ("meta", obj261 [ ("itemId", str261 "") ]) ]
+          | _ -> false)
+      && err261 "invalid-output"
+           "Meta returned an invalid hosted tool item"
+           (M261.hosted_events (obj261 [ ("type", str261 "message") ]))
+      && M261.native_item "id261"
+         = Some [ ("meta", obj261 [ ("itemId", str261 "id261") ]) ]);
+   check "D261 annotations_of and attach_annotations"
+     (let ann261 = obj261 [ ("type", str261 "url_citation") ] in
+      let item261 =
+        obj261
+          [
+            ( "content",
+              Message.Array
+                [
+                  obj261 [ ("annotations", Message.Array [ ann261 ]) ];
+                  obj261 [ ("text", str261 "x") ];
+                  obj261 [ ("annotations", str261 "nope") ];
+                ] );
+          ]
+      in
+      M261.annotations_of item261 = [ ann261 ]
+      && M261.annotations_of (obj261 []) = []
+      && M261.annotations_of (obj261 [ ("content", str261 "x") ]) = []
+      && (let events261 =
+            [
+              Turn.Text_end
+                {
+                  id = "t261";
+                  text = Some "hi";
+                  native =
+                    Some
+                      [
+                        ("meta", obj261 [ ("itemId", str261 "i261") ]);
+                        ("other", obj261 [ ("k", str261 "v") ]);
+                      ];
+                };
+              Turn.Text_delta { id = "t261"; text = "hi"; native = None };
+            ]
+          in
+          M261.attach_annotations [] events261 = events261
+          && (match M261.attach_annotations [ ann261 ] events261 with
+              | [
+                  Turn.Text_end end261;
+                  Turn.Text_delta delta261;
+                ] ->
+                  end261.native
+                  = Some
+                      [
+                        ( "meta",
+                          obj261
+                            [
+                              ("itemId", str261 "i261");
+                              ("annotations", Message.Array [ ann261 ]);
+                            ] );
+                      ]
+                  && delta261.native = None
+              | _ -> false)));
+   check "D261 is_hosted census"
+     (M261.is_hosted (obj261 [ ("type", str261 "web_search_call") ])
+      && M261.is_hosted (obj261 [ ("type", str261 "image_generation_call") ])
+      && not (M261.is_hosted (obj261 [ ("type", str261 "web_search") ]))
+      && not (M261.is_hosted (obj261 []))
+      && not (M261.is_hosted Message.Null));
+   check "D261 parser hosted done dedup and invalid payload"
+     (let parser261 = M261.create_parser () in
+      let payload261 =
+        "{\"type\":\"response.output_item.done\",\"output_index\":0,"
+        ^ "\"item\":{\"type\":\"web_search_call\",\"id\":\"ws261\","
+        ^ "\"action\":{\"query\":\"q\"}}}"
+      in
+      (match M261.step parser261 payload261 with
+       | Ok [ Turn.Tool_call call261; Turn.Tool_result _ ] ->
+           call261.id = "ws261" && call261.name = "web_search"
+       | _ -> false)
+      && M261.step parser261 payload261 = Ok []
+      && err261 "invalid-output" "Invalid meta-responses stream event"
+           (M261.step parser261 "not json")
+      && M261.parse_sse "" = Ok []
+      && (match M261.parse_sse ("data: " ^ payload261 ^ "\n\n") with
+          | Ok [ Turn.Tool_call call261; Turn.Tool_result _ ] ->
+              call261.id = "ws261"
+          | _ -> false));
+   check "D261 parser terminal recovery of hosted item"
+     (let parser261 = M261.create_parser () in
+      let payload261 =
+        "{\"type\":\"response.completed\",\"response\":{\"output\":["
+        ^ "{\"type\":\"web_search_call\",\"id\":\"term261\","
+        ^ "\"action\":{\"query\":\"q\"}}]}}"
+      in
+      match M261.step parser261 payload261 with
+      | Ok (Turn.Tool_call call261 :: Turn.Tool_result _ :: _) ->
+          call261.id = "term261"
+      | _ -> false);
+   check "D261 messages parser initial state and empty sse"
+     (let parser261 = M261.create_messages_parser () in
+      not (M261.messages_finished parser261)
+      && M261.messages_parse_sse "" = Ok [])
+  );
   print_endline "test_serve_slice_a ok"
