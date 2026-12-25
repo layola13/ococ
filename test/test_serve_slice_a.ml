@@ -47961,4 +47961,976 @@ let () =
       && List.mem "extraBody" A.sdk_settings
       && List.length A.sdk_settings = 15));
 
+
+  (* D236 (self-select, relay down): Decision/Embedding deep
+     boundary (neither had a D-face pin or any test reference).
+     Pins merge degenerates (duplicate keys kept or first-wins,
+     non-object patch erases the record, empty merge is None),
+     question validation (nameless and non-string names pass),
+     answers_match (fractional score and truncated probability
+     values accepted, error answers match any question type),
+     question encoding (numeric choice values collide on the
+     empty key, nameless questions duplicate the empty key),
+     embedding bodies (native dimensions duplicated beside the
+     typed one, empty values accepted, file_uri beats inline
+     data), vertex model selection (gemini-embedding-2 prefix
+     match, express-mode refusals, empty/GLOBAL locations pass
+     through into the host), response decoding (duplicate index
+     kept in order, missing embedding silently empty, base64
+     padding mid-string accepted, urlsafe rejected, total-only
+     usage dropped), client join/chunking (usage all-or-none,
+     max_values 0 sends one unchunked request then fails the
+     count check), answer mapping (score keys 1.9 and x both
+     land on index 0, unknown choice keys sort last), decision
+     encode/decode (http_body model duplicated beside the real
+     one, duplicate answer keys rejected, google native absent
+     without usage), media placement (unknown media_input falls
+     back to assets, root groups by kind in fixed order), and
+     generate wiring (provider media defaults, query encoding,
+     cloudflare path empty). *)
+  (let module D = Decision in
+   let module E = Embedding in
+   let j236 = Json.to_string in
+   let obj236 fields = Json.Object fields in
+   let s236 x = Json.String x in
+   let n236 x = Json.Number x in
+   let q236 name typ extra =
+     obj236 (("name", s236 name) :: ("type", s236 typ) :: extra)
+   in
+   let media236 kind media_type base64 url : D.part =
+     D.Media_part
+       { media =
+           { kind; media_type; base64; url; ref_provider = None;
+             ref_id = None };
+         filename = None }
+   in
+   let derr236 = function
+     | Ok _ -> "Ok"
+     | Error (e : D.error) -> e.tag ^ ":" ^ e.message
+   in
+   let eerr236 = function
+     | Ok _ -> "Ok"
+     | Error (e : E.error) -> e.tag ^ ":" ^ e.message
+   in
+   check "D236 decision merge_records degenerates"
+     (j236 (obj236 (D.merge_records
+                      (Some (obj236 [ ("a", n236 "1"); ("a", n236 "2") ]))
+                      None))
+      = "{\"a\":1,\"a\":2}"
+      && D.merge_records (Some (obj236 [ ("a", n236 "1") ]))
+           (Some (s236 "x"))
+         = []
+      && j236 (obj236 (D.merge_records (Some (s236 "x"))
+                         (Some (obj236 [ ("a", n236 "1") ]))))
+         = "{\"a\":1}"
+      && j236 (obj236 (D.merge_records
+                         (Some (obj236 [ ("a", obj236 [ ("b", n236 "1") ]) ]))
+                         (Some (obj236 [ ("a", Json.Null) ]))))
+         = "{\"a\":null}"
+      && j236 (obj236 (D.merge_records
+                         (Some (obj236 [ ("b", n236 "1"); ("a", n236 "2") ]))
+                         (Some (obj236 [ ("c", n236 "3"); ("a", n236 "9") ]))))
+         = "{\"b\":1,\"a\":9,\"c\":3}"
+      && j236 (obj236 (D.merge_records (Some (obj236 [ ("a", n236 "1") ]))
+                         (Some (obj236 [ ("a", n236 "2"); ("a", n236 "3") ]))))
+         = "{\"a\":2}"
+      && j236 (obj236 (D.merge_records
+                         (Some (obj236
+                                  [ ("a", obj236 [ ("x", n236 "1");
+                                                    ("y", n236 "2") ]) ]))
+                         (Some (obj236
+                                  [ ("a", obj236 [ ("y", n236 "9");
+                                                    ("z", n236 "3") ]) ]))))
+         = "{\"a\":{\"x\":1,\"y\":9,\"z\":3}}"
+      && D.merge_records None None = []);
+   check "D236 embedding merge_json_records degenerates"
+     (E.merge_json_records [ None; None ] = None
+      && E.merge_json_records [ Some (s236 "x"); Some (n236 "1") ] = None
+      && E.merge_json_records [ Some (obj236 []) ] = None
+      && (match E.merge_json_records
+                  [ Some (obj236 [ ("b", n236 "1"); ("a", n236 "2") ]);
+                    Some (obj236 [ ("c", n236 "3"); ("a", n236 "9") ]) ]
+          with
+          | Some v -> j236 v = "{\"b\":1,\"c\":3,\"a\":9}"
+          | None -> false)
+      && (match E.merge_json_records
+                  [ Some (obj236 [ ("a", n236 "1"); ("a", n236 "2") ]) ]
+          with
+          | Some v -> j236 v = "{\"a\":2}"
+          | None -> false)
+      && (match E.merge_json_records
+                  [ Some (obj236 [ ("a", obj236 [ ("b", n236 "1") ]) ]);
+                    Some (obj236 [ ("a", Json.Null) ]) ]
+          with
+          | Some v -> j236 v = "{\"a\":null}"
+          | None -> false)
+      && E.merge_native_options [ None ] = None);
+   check "D236 validate_questions"
+     (derr236 (D.validate_questions [])
+      = "InvalidRequest:Decision questions must not be empty"
+      && derr236 (D.validate_questions
+                    [ q236 "a" "predicate" []; q236 "a" "predicate" [] ])
+         = "InvalidRequest:Decision question names must be unique"
+      && D.validate_questions
+           [ q236 "" "predicate" []; obj236 [ ("type", s236 "predicate") ] ]
+         = Ok ()
+      && D.validate_questions
+           [ obj236 [ ("name", n236 "1") ]; obj236 [ ("name", n236 "1") ] ]
+         = Ok ());
+   let choice_q236 =
+     q236 "c" "choice"
+       [ ( "choices",
+           Json.Array [ obj236 [ ("value", s236 "a") ];
+                        obj236 [ ("value", Json.Bool true) ] ] ) ]
+   in
+   let score_q236 =
+     q236 "sc" "score"
+       [ ( "levels",
+           Json.Array [ obj236 [ ("label", s236 "lo") ];
+                        obj236 [ ("label", s236 "hi") ] ] ) ]
+   in
+   check "D236 answers_match choice"
+     (D.answers_match [ choice_q236 ]
+        [ obj236 [ ("name", s236 "c"); ("type", s236 "choice");
+                   ("choice", Json.Bool true);
+                   ( "probabilities",
+                     Json.Array [ obj236 [ ("value", s236 "a") ];
+                                  obj236 [ ("value", Json.Bool true) ] ] ) ] ]
+      && not (D.answers_match [ choice_q236 ]
+                [ obj236 [ ("name", s236 "c"); ("type", s236 "choice");
+                           ("choice", s236 "a");
+                           ( "probabilities",
+                             Json.Array [ obj236 [ ("value", s236 "a") ];
+                                          obj236 [ ("value", s236 "a") ] ] ) ] ])
+      && not (D.answers_match [ choice_q236 ]
+                [ obj236 [ ("name", s236 "c"); ("type", s236 "choice");
+                           ("choice", s236 "nope");
+                           ( "probabilities",
+                             Json.Array [ obj236 [ ("value", s236 "a") ];
+                                          obj236 [ ("value", Json.Bool true) ] ] ) ] ]));
+   check "D236 answers_match score and error"
+     (D.answers_match [ score_q236 ]
+        [ obj236 [ ("name", s236 "sc"); ("type", s236 "score");
+                   ("score", n236 "0.5");
+                   ( "probabilities",
+                     Json.Array [ obj236 [ ("value", n236 "0") ];
+                                  obj236 [ ("value", n236 "1") ] ] ) ] ]
+      && D.answers_match [ score_q236 ]
+           [ obj236 [ ("name", s236 "sc"); ("type", s236 "score");
+                      ("score", n236 "1");
+                      ( "probabilities",
+                        Json.Array [ obj236 [ ("value", n236 "0.9") ];
+                                     obj236 [ ("value", n236 "1.9") ] ] ) ] ]
+      && not (D.answers_match [ q236 "sc" "score" [] ]
+                [ obj236 [ ("name", s236 "sc"); ("type", s236 "score");
+                           ("score", n236 "0");
+                           ("probabilities", Json.Array []) ] ])
+      && D.answers_match [ q236 "x" "weird" [] ]
+           [ obj236 [ ("name", s236 "x"); ("type", s236 "error") ] ]
+      && not (D.answers_match [ q236 "x" "weird" [] ]
+                [ obj236 [ ("name", s236 "x"); ("type", s236 "weird") ] ])
+      && not (D.answers_match [ q236 "x" "predicate" [] ] []));
+   check "D236 encode_questions predicate and score"
+     ((match D.encode_questions
+               [ q236 "p" "predicate" [ ("criteria", s236 "raw") ] ]
+       with
+       | Ok v ->
+           j236 v
+           = "{\"p\":{\"type\":\"noul\",\"instructions\":\"\",\
+              \"criteria\":\"raw\"}}"
+       | Error _ -> false)
+      && (match D.encode_questions
+                  [ q236 "sc" "score"
+                      [ ( "levels",
+                          Json.Array
+                            [ obj236 [ ("description", s236 "d") ];
+                              s236 "plain";
+                              obj236 [ ("label", s236 "L");
+                                       ("description", s236 "") ] ] ) ] ]
+          with
+          | Ok v ->
+              j236 v
+              = "{\"sc\":{\"type\":\"score\",\"instructions\":\"\",\
+                 \"criteria\":[\": d\",\"\",\"L: \"]}}"
+          | Error _ -> false)
+      && derr236 (D.encode_questions [ q236 "z" "weird" [] ])
+         = "InvalidRequest:unknown decision question type for z");
+   check "D236 encode_questions choice collisions"
+     (derr236 (D.encode_questions
+                 [ q236 "c" "choice"
+                     [ ( "choices",
+                         Json.Array [ obj236 [ ("value", n236 "1") ];
+                                      obj236 [ ("value", n236 "2") ] ] ) ] ])
+      = "InvalidRequest:Decision choice options are sent as string keys; \
+         \"c\" has a boolean and a string with the same text"
+      && derr236 (D.encode_questions
+                    [ q236 "c" "choice"
+                        [ ( "choices",
+                            Json.Array [ obj236 [ ("value", s236 "true") ];
+                                         obj236 [ ("value", Json.Bool true) ] ] ) ] ])
+         = "InvalidRequest:Decision choice options are sent as string \
+            keys; \"c\" has a boolean and a string with the same text"
+      && (match D.encode_questions
+                  [ obj236 [ ("type", s236 "predicate") ];
+                    obj236 [ ("type", s236 "predicate") ] ]
+          with
+          | Ok v ->
+              j236 v
+              = "{\"\":{\"type\":\"noul\",\"instructions\":\"\"},\
+                 \"\":{\"type\":\"noul\",\"instructions\":\"\"}}"
+          | Error _ -> false));
+   let om236 = E.openai_model ~api_key:"k" "m1" in
+   let oreq236 values = E.request ~model:om236 ~values () in
+   check "D236 openai embedding body"
+     ((match E.body_of (oreq236 []) with
+       | Ok v ->
+           j236 v
+           = "{\"encoding_format\":\"float\",\"model\":\"m1\",\"input\":[]}"
+       | Error _ -> false)
+      && (match E.body_of
+                  { (oreq236 [ E.text "hi" ]) with
+                    native =
+                      Some (obj236 [ ("model", s236 "evil");
+                                     ("input", s236 "evil");
+                                     ("encoding_format", s236 "base64");
+                                     ("dimensions", n236 "7") ]);
+                    dimensions = Some 3 }
+          with
+          | Ok v ->
+              j236 v
+              = "{\"encoding_format\":\"base64\",\"dimensions\":7,\
+                 \"model\":\"m1\",\"input\":[\"hi\"],\"dimensions\":3}"
+          | Error _ -> false)
+      && (match E.body_of
+                  { (oreq236 [ E.text "hi" ]) with native = Some (s236 "x") }
+          with
+          | Ok v ->
+              j236 v
+              = "{\"encoding_format\":\"float\",\"model\":\"m1\",\
+                 \"input\":[\"hi\"]}"
+          | Error _ -> false)
+      && eerr236 (E.body_of (E.request
+                               ~model:{ om236 with api_name = "bogus" }
+                               ~values:[] ()))
+         = "Unsupported:unknown embedding api bogus");
+   let gm236 = E.google_model ~api_key:"k" "gem" in
+   check "D236 google embedding body and task type"
+     (E.task_type_of (Some "query") = Some "RETRIEVAL_QUERY"
+      && E.task_type_of (Some "QUERY") = None
+      && E.task_type_of (Some "") = None
+      && (match E.body_of (E.request ~model:gm236 ~values:[] ()) with
+          | Ok v -> j236 v = "{\"requests\":[]}"
+          | Error _ -> false)
+      && (match E.body_of (E.request ~model:gm236 ~values:[ E.text "a" ]
+                             ~input_type:"Query" ~dimensions:0 ()) with
+          | Ok v ->
+              j236 v
+              = "{\"requests\":[{\"model\":\"models/gem\",\"content\":\
+                 {\"parts\":[{\"text\":\"a\"}]},\"outputDimensionality\":0}]}"
+          | Error _ -> false)
+      && (match E.body_of (E.request ~model:gm236
+                             ~values:[ E.media_base64
+                                         ~media_type:"image/png" "AA==" ]
+                             ~native:(obj236 [ ("taskType", s236 "CUSTOM") ])
+                             ~input_type:"query" ()) with
+          | Ok v ->
+              j236 v
+              = "{\"requests\":[{\"model\":\"models/gem\",\"content\":\
+                 {\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\
+                 \"data\":\"AA==\"}}]},\"taskType\":\"CUSTOM\"}]}"
+          | Error _ -> false));
+   check "D236 gemini media precedence and text-only errors"
+     (let both236 : E.value =
+        E.Media { media_type = "image/png"; kind = "image";
+                  data = Some "AA"; file_uri = Some "gs://x";
+                  source_type = "url" }
+      in
+      let neither236 : E.value =
+        E.Media { media_type = "image/png"; kind = "image"; data = None;
+                  file_uri = None; source_type = "url" }
+      in
+      (match E.body_of (E.request ~model:gm236 ~values:[ both236 ] ()) with
+       | Ok v ->
+           j236 v
+           = "{\"requests\":[{\"model\":\"models/gem\",\"content\":\
+              {\"parts\":[{\"fileData\":{\"mimeType\":\"image/png\",\
+              \"fileUri\":\"gs://x\"}}]}}]}"
+       | Error _ -> false)
+      && (match E.body_of (E.request ~model:gm236 ~values:[ neither236 ] ())
+          with
+          | Error (e : E.error) ->
+              e.tag = "InvalidRequest" && e.operation = None
+              && e.provider = None && e.route = None
+              && e.message
+                 = "Google embedContent requires inline media (bytes or \
+                    base64); url sources must be materialized first"
+          | Ok _ -> false)
+      && (match E.body_of (oreq236 [ E.text "a"; both236 ]) with
+          | Error (e : E.error) ->
+              e.tag = "Unsupported"
+              && e.operation = Some "embedding.media"
+              && e.provider = Some "openai"
+              && e.route = Some "openai-embeddings"
+          | Ok _ -> false));
+   check "D236 vertex predict body"
+     (match E.vertex_model ~project:"p" "text-embedding-005" with
+      | Error _ -> false
+      | Ok vm ->
+          vm.max_values = Some 250
+          && vm.base_url ^ vm.path
+             = "https://aiplatform.googleapis.com/v1beta1/projects/p/\
+                locations/global/publishers/google/models/\
+                text-embedding-005:predict"
+          && (match E.body_of (E.request ~model:vm
+                                 ~values:[ E.text "a"; E.text "b" ]
+                                 ~input_type:"document" ~dimensions:5
+                                 ~native:(obj236
+                                            [ ("title", n236 "3");
+                                              ("outputDimensionality",
+                                               n236 "9");
+                                              ("taskType", s236 "RAW") ])
+                                 ()) with
+              | Ok v ->
+                  j236 v
+                  = "{\"instances\":[{\"content\":\"a\",\
+                     \"task_type\":\"RAW\",\"title\":3},{\"content\":\"b\",\
+                     \"task_type\":\"RAW\",\"title\":3}],\"parameters\":\
+                     {\"outputDimensionality\":9}}"
+              | Error _ -> false));
+   check "D236 vertex model express and tuned"
+     (eerr236 (E.vertex_model ~api_key:"k" "gemini-embedding-2")
+      = "InvalidRequest:Google Vertex embedContent does not support \
+         Express Mode API keys; use project credentials"
+      && (match E.vertex_model ~api_key:"k" ~base_url:"https://x"
+                  "gemini-embedding-2" with
+          | Ok m ->
+              m.api_name = "google-vertex-embed-content"
+              && m.base_url ^ m.path
+                 = "https://x/models/gemini-embedding-2:embedContent"
+              && m.max_values = Some 1
+              && m.auth_header = Some ("x-goog-api-key", "k")
+          | Error _ -> false)
+      && (match E.vertex_model ~project:"p" "gemini-embedding-2x" with
+          | Ok m -> m.api_name = "google-vertex-embed-content"
+                    && m.max_values = Some 1
+          | Error _ -> false)
+      && eerr236 (E.vertex_model ~api_key:"k" "endpoints/123")
+         = "InvalidRequest:Google Vertex tuned models do not support \
+            Express Mode API keys"
+      && (match E.vertex_model ~project:"p" ~location:"eu" "endpoints/123"
+          with
+          | Ok m ->
+              m.base_url ^ m.path
+              = "https://aiplatform.eu.rep.googleapis.com/v1beta1/\
+                 projects/p/locations/eu/endpoints/123:predict"
+              && m.max_values = Some 250
+          | Error _ -> false));
+   check "D236 vertex model location auth and caps"
+     ((match E.vertex_model ~project:"p" "gemini-embedding-001" with
+       | Ok m -> m.api_name = "google-vertex-predict-embeddings"
+                 && m.max_values = Some 1
+       | Error _ -> false)
+      && eerr236 (E.vertex_model ~api_key:"" "text-embedding-005")
+         = "InvalidRequest:Google Vertex requires a project when \
+            baseURL is not configured"
+      && eerr236 (E.vertex_model ~api_key:"k" ~access_token:"t"
+                    "text-embedding-005")
+         = "InvalidRequest:Google Vertex requires a project when \
+            baseURL is not configured"
+      && (match E.vertex_model ~project:"p" ~location:"" "m" with
+          | Ok m ->
+              m.base_url
+              = "https://-aiplatform.googleapis.com/v1beta1/projects/p/\
+                 locations//publishers/google"
+          | Error _ -> false)
+      && (match E.vertex_model ~project:"p" ~location:"GLOBAL" "m" with
+          | Ok m ->
+              m.base_url
+              = "https://GLOBAL-aiplatform.googleapis.com/v1beta1/\
+                 projects/p/locations/GLOBAL/publishers/google"
+          | Error _ -> false)
+      && (match E.vertex_model ~project:"p" ~location:"us" "m" with
+          | Ok m ->
+              m.base_url
+              = "https://aiplatform.us.rep.googleapis.com/v1beta1/\
+                 projects/p/locations/us/publishers/google"
+          | Error _ -> false));
+   check "D236 decode openai ordering and degenerates"
+     ((match E.decode (oreq236 [ E.text "a"; E.text "b" ])
+               (obj236 [ ( "data",
+                           Json.Array
+                             [ obj236 [ ("index", n236 "1");
+                                        ("embedding",
+                                         Json.Array [ n236 "2" ]) ];
+                               obj236 [ ("index", n236 "1");
+                                        ("embedding",
+                                         Json.Array [ n236 "9" ]) ] ] ) ])
+       with
+       | Ok r -> r.embeddings = [ [ 2. ]; [ 9. ] ] && r.usage = None
+                 && r.native = Some (obj236 [ ("openai", obj236 []) ])
+       | Error _ -> false)
+      && (match E.decode (oreq236 [ E.text "a" ])
+                  (obj236 [ ( "data",
+                              Json.Array
+                                [ obj236
+                                    [ ( "embedding",
+                                        Json.Array [ n236 "1"; s236 "x";
+                                                     Json.Null;
+                                                     n236 "2.5" ] ) ] ] ) ])
+          with
+          | Ok r -> r.embeddings = [ [ 1.; 2.5 ] ]
+          | Error _ -> false)
+      && (match E.decode (oreq236 [ E.text "a" ])
+                  (obj236 [ ("data", Json.Array [ obj236 [] ]) ]) with
+          | Ok r -> r.embeddings = [ [] ]
+          | Error _ -> false)
+      && (match E.decode (oreq236 [ E.text "a" ])
+                  (obj236 [ ( "data",
+                              Json.Array
+                                [ obj236 [ ("embedding",
+                                            Json.Array [ n236 "1" ]) ] ] );
+                            ( "usage",
+                              obj236 [ ("total_tokens", n236 "5") ] ) ])
+          with
+          | Ok r -> r.usage = None
+                    && (match r.native with
+                        | Some v ->
+                            j236 v
+                            = "{\"openai\":{\"usage\":\
+                               {\"total_tokens\":5}}}"
+                        | None -> false)
+          | Error _ -> false));
+   check "D236 decode openai base64 embeddings"
+     (let dec236 encoded =
+        E.decode (oreq236 [ E.text "a" ])
+          (obj236 [ ( "data",
+                      Json.Array
+                        [ obj236 [ ("embedding", s236 encoded) ] ] ) ])
+      in
+      (match dec236 "AA AAAA==" with
+       | Ok r -> r.embeddings = [ [ 0. ] ]
+       | Error _ -> false)
+      && (match dec236 "A===AAAA" with
+          | Ok r -> r.embeddings = [ [ 0. ] ]
+          | Error _ -> false)
+      && eerr236 (dec236 "-_8=")
+         = "InvalidOutput:OpenAI Embeddings returned an invalid base64 \
+            embedding"
+      && eerr236 (dec236 "AAAA")
+         = "InvalidOutput:OpenAI Embeddings returned an invalid base64 \
+            embedding: byte length 3 is not a multiple of 4");
+   check "D236 decode google and vertex degenerates"
+     ((match E.decode (E.request ~model:gm236 ~values:[ E.text "a" ] ())
+               (obj236 []) with
+       | Ok r -> r.embeddings = [] && r.usage = None
+                 && r.native = Some (obj236 [ ("google", obj236 []) ])
+       | Error _ -> false)
+      && (match E.decode (E.request ~model:gm236 ~values:[ E.text "a" ] ())
+                  (obj236 [ ( "embeddings",
+                              Json.Array
+                                [ obj236 [ ("values", s236 "x") ];
+                                  obj236 [ ( "values",
+                                             Json.Array [ n236 "1";
+                                                          s236 "y" ] ) ] ] );
+                            ( "usageMetadata",
+                              obj236 [ ("promptTokenCount", s236 "3") ] ) ])
+          with
+          | Ok r -> r.embeddings = [ []; [ 1. ] ] && r.usage = None
+          | Error _ -> false)
+      && (match E.vertex_model ~project:"p" "gemini-embedding-2" with
+          | Error _ -> false
+          | Ok vm ->
+              (match E.body_of (E.request ~model:vm ~values:[] ()) with
+               | Ok v -> j236 v = "{\"content\":{}}"
+               | Error _ -> false)
+              && (match E.body_of (E.request ~model:vm
+                                     ~values:[ E.text "a"; E.text "b" ] ())
+                  with
+                  | Ok v ->
+                      j236 v
+                      = "{\"content\":{\"parts\":[{\"text\":\"a\"}]}}"
+                  | Error _ -> false)
+              && (match E.decode (E.request ~model:vm
+                                     ~values:[ E.text "a" ] ()) (obj236 [])
+                  with
+                  | Ok r -> r.embeddings = [ [] ]
+                            && r.native
+                               = Some (obj236 [ ("vertex", obj236 []) ])
+                  | Error _ -> false))
+      && (match E.vertex_model ~project:"p" "text-embedding-005" with
+          | Error _ -> false
+          | Ok vm ->
+              (match E.decode (E.request ~model:vm
+                                 ~values:[ E.text "a"; E.text "b" ] ())
+                       (obj236
+                          [ ( "predictions",
+                              Json.Array
+                                [ obj236
+                                    [ ( "embeddings",
+                                        obj236
+                                          [ ( "values",
+                                              Json.Array [ n236 "1" ] );
+                                            ( "statistics",
+                                              obj236
+                                                [ ("token_count",
+                                                   n236 "3") ] ) ] ) ];
+                                  obj236
+                                    [ ( "embeddings",
+                                        obj236
+                                          [ ( "values",
+                                              Json.Array [ n236 "2" ] ) ] )
+                                    ] ] ) ])
+               with
+               | Ok r -> r.embeddings = [ [ 1. ]; [ 2. ] ] && r.usage = None
+               | Error _ -> false)));
+   check "D236 embedding generate chunking and count check"
+     (let calls236 = ref 0 in
+      let send_chunk236 _ _ _ =
+        incr calls236;
+        Ok (obj236 [ ( "embeddings",
+                       Json.Array [ obj236 [ ("values",
+                                              Json.Array [ n236 "1" ]) ] ] );
+                     ( "usageMetadata",
+                       obj236 [ ("promptTokenCount", n236 "2") ] ) ])
+      in
+      (match E.generate ~send:send_chunk236
+               (E.request ~model:{ gm236 with max_values = Some 1 }
+                  ~values:[ E.text "a"; E.text "b"; E.text "c" ] ()) with
+       | Ok r ->
+           !calls236 = 3 && r.embeddings = [ [ 1. ]; [ 1. ]; [ 1. ] ]
+           && (match r.usage with
+               | Some u -> u.input_tokens = Some 6.
+                           && u.total_tokens = None
+               | None -> false)
+           && (match r.native with
+               | Some v ->
+                   j236 v
+                   = "{\"google\":{\"responses\":[{\"usageMetadata\":\
+                      {\"promptTokenCount\":2}},{\"usageMetadata\":\
+                      {\"promptTokenCount\":2}},{\"usageMetadata\":\
+                      {\"promptTokenCount\":2}}]}}"
+               | None -> false)
+       | Error _ -> false)
+      && (calls236 := 0;
+          eerr236 (E.generate ~send:send_chunk236
+                     (E.request ~model:{ gm236 with max_values = Some 0 }
+                        ~values:[ E.text "a"; E.text "b" ] ()))
+          = "InvalidOutput:Expected 2 embeddings, got 1"
+          && !calls236 = 1)
+      && eerr236 (E.generate ~send:send_chunk236 (oreq236 []))
+         = "InvalidRequest:Embedding values must not be empty"
+      && eerr236 (E.generate
+                    ~send:(fun _ _ _ ->
+                      Ok (obj236 [ ("data", Json.Array []) ]))
+                    (oreq236 [ E.text "a" ]))
+         = "InvalidOutput:Expected 1 embeddings, got 0");
+   check "D236 join responses usage chunks headers url"
+     (let resp236 emb usage native : E.response =
+        { embeddings = emb; usage; native }
+      in
+      let u236 a b : E.usage option =
+        Some { input_tokens = a; total_tokens = b }
+      in
+      let joined236 = E.join_responses [] in
+      joined236.embeddings = [] && joined236.usage = None
+      && joined236.native = None
+      && (E.join_responses
+            [ resp236 [ [ 1. ] ] (u236 (Some 1.) None)
+                (Some (obj236 [ ("k", n236 "1") ])) ])
+           .native
+         = Some (obj236 [ ("k", n236 "1") ])
+      && (E.join_responses [ resp236 [ [ 1. ] ] (u236 (Some 1.) None) None;
+                             resp236 [ [ 2. ] ] None None ]).usage
+         = None
+      && (match (E.join_responses
+                   [ resp236 [ [ 1. ] ] (u236 (Some 1.) None) None;
+                     resp236 [ [ 2. ] ] (u236 None (Some 5.)) None ]).usage
+          with
+          | Some u -> u.input_tokens = Some 1. && u.total_tokens = Some 5.
+          | None -> false)
+      && (match (E.join_responses
+                   [ resp236 [ [ 1. ] ] None
+                       (Some (obj236 [ ("a", n236 "1") ]));
+                     resp236 [ [ 2. ] ] None
+                       (Some (obj236 [ ("b", n236 "2") ])) ]).native
+          with
+          | Some v ->
+              j236 v
+              = "{\"a\":{\"responses\":[1,{}]},\"b\":{\"responses\":\
+                 [{},2]}}"
+          | None -> false)
+      && List.length (E.chunks_of 0 [ 1; 2; 3 ]) = 1
+      && List.length (E.chunks_of (-1) [ 1; 2; 3 ]) = 1
+      && List.map List.length (E.chunks_of 2 [ 1; 2; 3; 4; 5 ])
+         = [ 2; 2; 1 ]
+      && E.headers_of (E.request
+                         ~model:{ om236 with
+                                  headers = [ ("Authorization", "x");
+                                              ("x-a", "1") ] }
+                         ~values:[] ())
+         = [ ("Authorization", "x"); ("x-a", "1") ]
+      && E.url_of (E.request
+                     ~model:{ om236 with base_url = "https://x/v1//" }
+                     ~values:[] ())
+         = "https://x/v1//embeddings"
+      && E.url_of (E.request ~model:{ om236 with base_url = "" }
+                     ~values:[] ())
+         = "/embeddings");
+   check "D236 media bytes and base64 decode"
+     ((match E.media_bytes ~media_type:"image/png" "\x00\xff\xfe" with
+       | E.Media m -> m.data = Some "AP/+" && m.kind = "image"
+                      && m.source_type = "bytes"
+       | E.Text _ -> false)
+      && (match E.media_bytes ~media_type:"image/png" "" with
+          | E.Media m -> m.data = Some ""
+          | E.Text _ -> false)
+      && (match E.media_base64 ~media_type:"image/png" "raw!" with
+          | E.Media m -> m.data = Some "raw!"
+                         && m.source_type = "base64"
+          | E.Text _ -> false)
+      && E.base64_decode "====" = Some "\x00"
+      && E.base64_decode "" = Some ""
+      && E.base64_decode "AAAAA" = None
+      && E.base64_decode "A A A A" = Some "\x00\x00\x00");
+   check "D236 decision to_answer score and choice"
+     (j236 (D.to_answer score_q236
+              (obj236 [ ("type", s236 "score"); ("score", n236 "1");
+                        ( "probabilities",
+                          obj236 [ ("1.9", n236 "0.5"); ("-1", n236 "0.2");
+                                   ("x", n236 "0.3"); ("0", n236 "0.1") ] ) ]))
+      = "{\"name\":\"sc\",\"type\":\"score\",\"score\":1,\
+         \"probabilities\":[{\"value\":-1,\"label\":\"-1\",\
+         \"probability\":0.2},{\"value\":0,\"label\":\"lo\",\
+         \"probability\":0.3},{\"value\":0,\"label\":\"lo\",\
+         \"probability\":0.1},{\"value\":1,\"label\":\"hi\",\
+         \"probability\":0.5}],\"confidence\":null}"
+      && j236 (D.to_answer choice_q236
+                 (obj236 [ ("type", s236 "choice");
+                           ("choice", s236 "unknown");
+                           ( "probabilities",
+                             obj236 [ ("true", n236 "0.5");
+                                      ("a", n236 "0.3");
+                                      ("zzz", n236 "0.2") ] ) ]))
+         = "{\"name\":\"c\",\"type\":\"choice\",\"choice\":\"unknown\",\
+            \"probabilities\":[{\"value\":\"a\",\"probability\":0.3},\
+            {\"value\":true,\"probability\":0.5},{\"value\":\"zzz\",\
+            \"probability\":0.2}],\"confidence\":null}"
+      && j236 (D.to_answer (q236 "p" "predicate" [])
+                 (obj236 [ ("type", s236 "refusal") ]))
+         = "{\"name\":\"p\",\"type\":\"error\",\"reason\":\"refusal\"}"
+      && j236 (D.to_answer (q236 "p" "predicate" []) Json.Null)
+         = "{\"name\":\"p\",\"type\":\"score\",\"score\":null,\
+            \"probabilities\":[],\"confidence\":null}");
+   check "D236 decode system one google cloudflare"
+     (derr236 (D.decode_system_one ~metadata_key:"mk"
+                 [ q236 "a" "predicate" [] ]
+                 (obj236 [ ( "answers",
+                             obj236
+                               [ ("a", obj236 [ ("type", s236 "noul");
+                                                ("noul", n236 "0.1") ]);
+                                 ("a", obj236 [ ("type", s236 "noul");
+                                                ("noul", n236 "0.9") ]) ] ) ]))
+      = "InvalidOutput:System One answers do not match the requested \
+         questions"
+      && derr236 (D.decode_system_one ~metadata_key:"mk"
+                    [ q236 "a" "predicate" [] ]
+                    (obj236 [ ( "answers",
+                                obj236
+                                  [ ("a", obj236 [ ("type", s236 "refusal") ]);
+                                    ("b", obj236 [ ("type", s236 "noul") ]) ] ) ]))
+         = "InvalidOutput:System One answers do not match the requested \
+            questions"
+      && (match D.decode_google ~metadata_key:"mk"
+                  [ q236 "a" "predicate" [] ]
+                  (obj236 [ ( "answers",
+                              obj236 [ ("a", obj236 [ ("type", s236 "noul");
+                                                      ("noul", n236 "1") ]) ] ) ])
+          with
+          | Ok r -> r.native = None && r.usage = None
+                    && List.map j236 r.answers
+                       = [ "{\"name\":\"a\",\"type\":\"predicate\",\
+                            \"probability\":1}" ]
+          | Error _ -> false)
+      && (match D.decode_cloudflare ~metadata_key:"mk"
+                  [ q236 "a" "predicate" [] ]
+                  (obj236 [ ( "result",
+                              obj236
+                                [ ( "result",
+                                    obj236
+                                      [ ( "answers",
+                                          obj236
+                                            [ ( "a",
+                                                obj236
+                                                  [ ("type", s236 "noul");
+                                                    ("noul", n236 "0.3") ] ) ] ) ] ) ] ) ])
+          with
+          | Ok r -> List.map j236 r.answers
+                    = [ "{\"name\":\"a\",\"type\":\"predicate\",\
+                         \"probability\":0.3}" ]
+          | Error _ -> false)
+      && derr236 (D.decode_cloudflare ~metadata_key:"mk"
+                    [ q236 "a" "predicate" [] ] (obj236 []))
+         = "InvalidOutput:Cloudflare Run response has no result"
+      && (match D.decode_openai ~metadata_key:"mk"
+                  [ q236 "a" "predicate" []; q236 "b" "predicate" [] ]
+                  (obj236 [ ( "answers",
+                              Json.Array
+                                [ obj236 [ ("name", s236 "b");
+                                           ("type", s236 "predicate") ];
+                                  obj236 [ ("name", s236 "a");
+                                           ("type", s236 "predicate") ];
+                                  obj236 [ ("name", s236 "extra");
+                                           ("type", s236 "predicate") ] ] ) ])
+          with
+          | Ok r -> List.map (D.str_field "name") r.answers
+                    = [ Some "b"; Some "a"; Some "extra" ]
+          | Error _ -> false));
+   check "D236 encode openai native http and json parts"
+     (let oq1_236 =
+        q236 "c" "choice"
+          [ ( "choices",
+              Json.Array [ obj236 [ ("value", s236 "a");
+                                    ("description", s236 "keep") ];
+                           obj236 [ ("value", s236 "b") ]; s236 "raw" ] ) ]
+      in
+      let oq2_236 =
+        q236 "p" "predicate"
+          [ ("criteria", obj236 [ ("true", n236 "1");
+                                  ("false", s236 "no") ]);
+            ("extra", s236 "drop") ]
+      in
+      (match D.encode_openai ~provider:"p" ~route:"r" ~model_id:"m"
+               ~native:(Some (obj236 [ ("promptCacheKey", s236 "ck");
+                                       ("temperature", n236 "1");
+                                       ("prompt_cache_key", s236 "snake") ]))
+               ~http_body:(Some (obj236 [ ("model", s236 "evil");
+                                          ("temperature", n236 "2") ]))
+               [ D.Text "hi" ] [ oq1_236; oq2_236 ] with
+       | Ok v ->
+           j236 v
+           = "{\"prompt_cache_key\":\"ck\",\"temperature\":2,\
+              \"prompt_cache_key\":\"ck\",\"model\":\"evil\",\"model\":\"m\",\
+              \"input\":[{\"role\":\"user\",\"content\":[{\"type\":\
+              \"input_text\",\"text\":\"hi\"}]}],\"questions\":[{\"name\":\
+              \"c\",\"type\":\"choice\",\"choices\":[{\"value\":\"a\",\
+              \"description\":\"keep\"},{\"value\":\"b\",\"description\":\
+              \"\"},\"raw\"]},{\"name\":\"p\",\"type\":\"predicate\",\
+              \"instructions\":\"\\n\\nFalse means: no\"}]}"
+       | Error _ -> false)
+      && (match D.encode_openai ~provider:"p" ~route:"r" ~model_id:"m"
+                  ~native:None ~http_body:None
+                  [ D.Json_part (Json.Array []);
+                    D.Json_part (Json.Array [ n236 "1" ]);
+                    D.Json_part (s236 "str") ]
+                  [ q236 "p" "predicate" [] ] with
+          | Ok v ->
+              j236 v
+              = "{\"model\":\"m\",\"input\":[{\"role\":\"user\",\
+                 \"content\":[{\"type\":\"input_json\",\"data\":[]},\
+                 {\"type\":\"input_text\",\"text\":\"[1]\"},{\"type\":\
+                 \"input_text\",\"text\":\"\\\"str\\\"\"}]}],\"questions\":\
+                 [{\"name\":\"p\",\"type\":\"predicate\",\
+                 \"instructions\":\"\"}]}"
+          | Error _ -> false)
+      && derr236 (D.encode_openai ~provider:"p" ~route:"r" ~model_id:"m"
+                    ~native:None ~http_body:None
+                    [ media236 "audio" "audio/wav" (Some "AA") None ]
+                    [ q236 "p" "predicate" [] ])
+         = "Unsupported:p/r: OpenAI Decisions takes images only; got \
+            audio media");
+   check "D236 encode google resolution urls and text merge"
+     ((match D.encode_google ~provider:"p" ~route:"r" ~model_id:"m"
+               ~native:(Some (obj236 [ ("mediaResolution",
+                                        s236 "ultra_high") ]))
+               ~http_body:None
+               [ D.Text "a"; D.Text "b";
+                 media236 "video" "VIDEO/MP4" (Some "AA") None;
+                 media236 "image" "image/png" (Some "BB") None;
+                 media236 "file" "Application/PDF" (Some "CC") None ]
+               [ q236 "p" "predicate" [] ] with
+       | Ok v ->
+           j236 v
+           = "{\"model\":\"m\",\"input\":[{\"type\":\"text\",\
+              \"text\":\"a\"},{\"type\":\"text\",\"text\":\"\\nb\"},\
+              {\"type\":\"video\",\"mime_type\":\"video/mp4\",\
+              \"data\":\"AA\"},{\"type\":\"image\",\"mime_type\":\
+              \"image/png\",\"resolution\":\"ultra_high\",\"data\":\"BB\"},\
+              {\"type\":\"document\",\"mime_type\":\"application/pdf\",\
+              \"data\":\"CC\"}],\"questions\":{\"p\":{\"type\":\"noul\",\
+              \"instructions\":\"\"}}}"
+       | Error _ -> false)
+      && derr236 (D.encode_google ~provider:"p" ~route:"r" ~model_id:"m"
+                    ~native:None ~http_body:None
+                    [ media236 "image" "image/png" None
+                        (Some "HTTP://x/y") ]
+                    [ q236 "p" "predicate" [] ])
+         = "InvalidRequest:Google Decisions accepts inline media, public \
+            HTTPS URLs and Google Files API URIs; materialize media first"
+      && (match D.encode_google ~provider:"p" ~route:"r" ~model_id:"m"
+                  ~native:None ~http_body:None
+                  [ media236 "image" "image/png" None
+                      (Some "HTTPS://x/y") ]
+                  [ q236 "p" "predicate" [] ] with
+          | Ok v ->
+              j236 v
+              = "{\"model\":\"m\",\"input\":[{\"type\":\"image\",\
+                 \"mime_type\":\"image/png\",\"uri\":\"HTTPS://x/y\"}],\
+                 \"questions\":{\"p\":{\"type\":\"noul\",\
+                 \"instructions\":\"\"}}}"
+          | Error _ -> false));
+   check "D236 system one media placement"
+     ((match D.encode_system_one ~provider:"p" ~route:"r"
+               ~media_input:"bogus" ~native:None ~http_body:None
+               [ media236 "image" "png" (Some "AA") None; D.Text "t" ]
+               [ q236 "p" "predicate" [] ] with
+       | Ok v ->
+           j236 v
+           = "{\"state\":[\"<image-1>\",\"t\"],\"assets\":{\"<image-1>\":\
+              {\"type\":\"image\",\"format\":\"png\",\"data_base64\":\
+              \"AA\"}},\"questions\":{\"p\":{\"type\":\"noul\",\
+              \"instructions\":\"\"}}}"
+       | Error _ -> false)
+      && (match D.encode_system_one ~provider:"p" ~route:"r"
+                  ~media_input:"root" ~native:None ~http_body:None
+                  [ media236 "video" "video/mp4" (Some "V") None;
+                    media236 "image" "image/png" (Some "I") None;
+                    media236 "audio" "audio/wav" (Some "A") None;
+                    D.Text "t" ]
+                  [ q236 "p" "predicate" [] ] with
+          | Ok v ->
+              j236 v
+              = "{\"state\":\"t\",\"images\":[\"data:image/png;base64,I\"],\
+                 \"audio\":[\"data:audio/wav;base64,A\"],\"videos\":\
+                 [\"data:video/mp4;base64,V\"],\"questions\":{\"p\":\
+                 {\"type\":\"noul\",\"instructions\":\"\"}}}"
+          | Error _ -> false)
+      && (match D.encode_system_one ~provider:"p" ~route:"r"
+                  ~media_input:"state" ~native:None ~http_body:None
+                  [ media236 "audio" "audio/X-WAV" (Some "AA") None;
+                    media236 "audio" "mpeg" (Some "BB") None;
+                    media236 "file" "text/plain" (Some "CC") None ]
+                  [ q236 "p" "predicate" [] ] with
+          | Ok v ->
+              j236 v
+              = "{\"state\":[{\"type\":\"input_audio\",\"input_audio\":\
+                 {\"data\":\"AA\",\"format\":\"wav\"}},{\"type\":\
+                 \"input_audio\",\"input_audio\":{\"data\":\"BB\",\
+                 \"format\":\"mpeg\"}},{\"type\":\"file\",\"file\":\
+                 {\"file_data\":\"data:text/plain;base64,CC\"}}],\
+                 \"questions\":{\"p\":{\"type\":\"noul\",\
+                 \"instructions\":\"\"}}}"
+          | Error _ -> false)
+      && derr236 (D.encode_system_one ~provider:"p" ~route:"r"
+                    ~media_input:"state" ~native:None ~http_body:None
+                    [ media236 "image" "image/png" None
+                        (Some "https://x/y.png") ]
+                    [ q236 "p" "predicate" [] ])
+         = "InvalidRequest:System One media must be inline; materialize \
+            https://x/y.png media first (p/r)"
+      && (match D.encode_system_one ~provider:"p" ~route:"r"
+                  ~media_input:"assets" ~native:None ~http_body:None []
+                  [ q236 "p" "predicate" [] ] with
+          | Ok v ->
+              j236 v
+              = "{\"state\":[],\"questions\":{\"p\":{\"type\":\"noul\",\
+                 \"instructions\":\"\"}}}"
+          | Error _ -> false));
+   check "D236 decision generate wiring and defaults"
+     (let dm236 : D.model =
+        { provider = "openrouter"; api = "system-one"; model_id = "m";
+          base_url = "https://x/v1///"; metadata_key = "mk";
+          media_input = None }
+      in
+      let seen236 = ref "" in
+      let send236 url body =
+        seen236 := url ^ " " ^ j236 body;
+        Ok (obj236 [ ( "answers",
+                       obj236 [ ("p", obj236 [ ("type", s236 "noul");
+                                               ("noul", n236 "0.7") ]) ] );
+                     ("model", s236 "mm");
+                     ( "usage",
+                       obj236 [ ("input_tokens", n236 "3") ] ) ])
+      in
+      (match D.generate ~send:send236 dm236 ~native:None ~http_body:None
+               ~query:[] [ D.Text "hi" ] [ q236 "p" "predicate" [] ] with
+       | Ok r ->
+           !seen236
+           = "https://x/v1/systemone {\"state\":\"hi\",\"questions\":\
+              {\"p\":{\"type\":\"noul\",\"instructions\":\"\"}},\
+              \"model\":\"m\"}"
+           && List.map j236 r.answers
+              = [ "{\"name\":\"p\",\"type\":\"predicate\",\
+                   \"probability\":0.7}" ]
+           && (match r.usage with
+               | Some v -> j236 v = "{\"inputTokens\":3,\"totalTokens\":3}"
+               | None -> false)
+           && (match r.native with
+               | Some v ->
+                   j236 v
+                   = "{\"mk\":{\"model\":\"mm\",\"usage\":\
+                      {\"input_tokens\":3}}}"
+               | None -> false)
+       | Error _ -> false)
+      && derr236 (D.generate ~send:send236
+                    { dm236 with provider = "baseten" } ~native:None
+                    ~http_body:None ~query:[]
+                    [ media236 "file" "text/plain" (Some "AA") None ]
+                    [ q236 "p" "predicate" [] ])
+         = "Unsupported:baseten/system-one: System One takes images, \
+            audio and video here; got text/plain"
+      && derr236 (D.generate ~send:send236
+                    { dm236 with provider = "openai-compatible" }
+                    ~native:None ~http_body:None ~query:[]
+                    [ media236 "file" "text/plain" (Some "AA") None ]
+                    [ q236 "p" "predicate" [] ])
+         = "Unsupported:openai-compatible/system-one: System One takes \
+            images, audio and video here; got text/plain"
+      && derr236 (D.generate ~send:send236 { dm236 with api = "bogus" }
+                    ~native:None ~http_body:None ~query:[] [ D.Text "t" ]
+                    [ q236 "p" "predicate" [] ])
+         = "InvalidRequest:unknown decision api: bogus"
+      && derr236 (D.generate
+                    ~send:(fun _ _ ->
+                      Ok (obj236 [ ( "answers",
+                                     obj236
+                                       [ ( "p",
+                                           obj236
+                                             [ ("type", s236 "choice");
+                                               ("choice", s236 "a") ] ) ] ) ]))
+                    dm236 ~native:None ~http_body:None ~query:[]
+                    [ D.Text "t" ] [ q236 "p" "predicate" [] ])
+         = "InvalidOutput:Decision answers do not match the requested \
+            questions");
+   check "D236 cloudflare encode and small helpers"
+     ((match D.encode_cloudflare ~provider:"p" ~route:"r" ~model_id:"m"
+               ~native:None ~http_body:None
+               [ media236 "image" "image/png" (Some "AA") None;
+                 D.Text "t" ]
+               [ q236 "p" "predicate" [] ] with
+       | Ok v ->
+           j236 v
+           = "{\"model\":\"m\",\"input\":{\"state\":\"t\",\"images\":\
+              [\"data:image/png;base64,AA\"],\"questions\":{\"p\":\
+              {\"type\":\"noul\",\"instructions\":\"\"}}}}"
+       | Error _ -> false)
+      && D.path_of_api "system-one" = "/systemone"
+      && D.path_of_api "openai-decisions" = "/decisions"
+      && D.path_of_api "cloudflare-run-decisions" = ""
+      && D.path_of_api "nope" = ""
+      && j236 (D.num 1e20) = "100000000000000000000"
+      && j236 (D.num (-0.)) = "-0"
+      && D.total_tokens None None None = None
+      && D.total_tokens (Some 1.) None None = Some 1.
+      && D.total_tokens (Some 1.) (Some 2.) (Some 9.) = Some 9.
+      && (let e = D.unsupported ~provider:"p" ~route:"r" "msg" in
+          e.tag = "Unsupported" && e.message = "p/r: msg")
+      && D.plain (D.Media_part
+                    { media = { kind = "image"; media_type = "image/png";
+                                base64 = Some "AA"; url = None;
+                                ref_provider = None; ref_id = None };
+                      filename = None })
+         = Json.Null
+      && D.state_of [] = Json.Array []
+      && D.state_of [ s236 "only" ] = s236 "only"));
+
   print_endline "test_serve_slice_a ok"
