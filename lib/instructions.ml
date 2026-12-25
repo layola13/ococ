@@ -1186,6 +1186,10 @@ let yaml_apply_tag tag value =
                                 || String.sub text 0 3 = "+0x")))) ->
           YNumber number
       | _ -> YInvalid)
+  (* Plain, quoted and block scalar text reaches the YString
+     branch above (par732 routes plain !!int text there); a
+     YNumber here is an aliased value or parse_value re-applying
+     the tag to the already-resolved scalar. *)
   | Some ("!!int" | "!!float" as tag), YNumber number ->
       if
         tag = "!!float"
@@ -2055,21 +2059,70 @@ let parse_flow ?(js = false) text =
           incr pos
         done;
       let token = String.sub text start (!pos - start) in
-      match value () with
-      | None -> None
-      | Some parsed ->
-          let parsed =
-            if token.[0] = '!' then yaml_apply_tag (Some token) parsed
-            else parsed
-          in
-          if token.[0] = '&' then
-            Hashtbl.replace yaml_anchors
-              (String.sub token 1 (String.length token - 1))
-              parsed;
-          (* A nested tag that cannot resolve its node fails the
-             whole flow collection, as js-yaml errors (par728);
-             the js engine keeps YInvalid for undefined. *)
-          if (not js) && parsed = YInvalid then None else Some parsed
+      (* !!int resolves on the plain scalar text itself (par732),
+         as in yaml_scalar: [!!int 1.0] is a parse error even
+         though the untagged scalar is integer-valued. Capture
+         the raw text (and an anchor after the tag) before the
+         untagged resolution loses it; quoted, aliased and
+         collection nodes keep the yaml_apply_tag path. *)
+      let flow_anchor = ref None in
+      let plain_text =
+        if
+          (not js) && token.[0] = '!'
+          && yaml_normalize_tag (Some token) = Some "!!int"
+        then begin
+          skip_space ();
+          if !pos < length && text.[!pos] = '&' then begin
+            let anchor_start = !pos in
+            while
+              !pos < length
+              && not (String.contains " \t\n[{,]}" text.[!pos])
+            do
+              incr pos
+            done;
+            flow_anchor :=
+              Some
+                (String.sub text (anchor_start + 1)
+                   (!pos - anchor_start - 1));
+            skip_space ()
+          end;
+          if
+            !pos < length
+            && not (String.contains "[{\"'*&!]},#" text.[!pos])
+          then Some (plain ",]}:")
+          else None
+        end
+        else None
+      in
+      match plain_text with
+      | Some raw ->
+          if yaml_plain_invalid raw then None
+          else
+            let parsed = yaml_apply_tag (Some token) (YString raw) in
+            (match !flow_anchor with
+             | Some name -> Hashtbl.replace yaml_anchors name parsed
+             | None -> ());
+            if parsed = YInvalid then None else Some parsed
+      | None -> (
+          match value () with
+          | None -> None
+          | Some parsed ->
+              let parsed =
+                if token.[0] = '!' then yaml_apply_tag (Some token) parsed
+                else parsed
+              in
+              if token.[0] = '&' then
+                Hashtbl.replace yaml_anchors
+                  (String.sub token 1 (String.length token - 1))
+                  parsed;
+              (match !flow_anchor with
+               | Some name -> Hashtbl.replace yaml_anchors name parsed
+               | None -> ());
+              (* A nested tag that cannot resolve its node fails
+                 the whole flow collection, as js-yaml errors
+                 (par728); the js engine keeps YInvalid for
+                 undefined. *)
+              if (not js) && parsed = YInvalid then None else Some parsed)
     end
     else
       match text.[!pos] with
@@ -2357,17 +2410,20 @@ let yaml_scalar raw =
            && not (yaml_verbatim_known token) ->
         parsed
     | Some token
-      when yaml_normalize_tag (Some token) = Some "!!binary"
+      when (yaml_normalize_tag (Some token) = Some "!!binary"
+           || yaml_normalize_tag (Some token) = Some "!!int")
            && value <> ""
            && (not (List.mem value.[0] [ '['; '{'; '*'; '#' ]))
            && parsed <> YInvalid ->
-        (* !!binary resolves on the scalar text itself (par731),
-           which the parsed value no longer carries: !!binary ~
-           and !!binary false do not resolve, !!binary null and
-           !!binary 0012 do, and a quoted scalar resolves on its
-           unquoted text. A collection node falls through to
-           yaml_apply_tag, which rejects it (par729); an alias
-           resolves on the aliased value there. *)
+        (* !!binary and !!int resolve on the scalar text itself
+           (par731/par732), which the parsed value no longer
+           carries: !!binary ~ and !!binary false do not resolve,
+           !!binary null and !!binary 0012 do, and !!int 1.0 /
+           !!int 1e3 do not resolve even though the untagged
+           plain scalar is integer-valued. A quoted scalar
+           resolves on its unquoted text. A collection node falls
+           through to yaml_apply_tag, which rejects it (par729);
+           an alias resolves on the aliased value there. *)
         let text =
           match parsed with
           | YString text when value.[0] = '"' || value.[0] = '\'' -> text
@@ -2380,7 +2436,9 @@ let yaml_scalar raw =
               in
               find 0
         in
-        if yaml_binary_resolves text then YOther else YInvalid
+        if yaml_normalize_tag (Some token) = Some "!!binary" then
+          if yaml_binary_resolves text then YOther else YInvalid
+        else yaml_apply_tag tag (YString text)
     | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!")
       when value <> "" && value.[0] <> '"' && value.[0] <> '\''
            && parsed <> YInvalid
