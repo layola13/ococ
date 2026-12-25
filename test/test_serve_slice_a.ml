@@ -36719,6 +36719,278 @@ let () =
         in
         let handled4, raw4 = run (req "GET" "/api/no-such-route") in
         event_ok && unauthorized_ok && invalid_ok && not handled4
-        && contains raw4 "HTTP/1.1 404"))
+        && contains raw4 "HTTP/1.1 404"));
+    (* D197 Session_usage boundary (self-select, relay down):
+       empty_usage, visible_output_tokens clamp, tokens safe
+       coercion (negative/NaN/inf to zero), cache_ttl native
+       lookup (cache_creation 1h before 5m, details fallback
+       input_tokens_details before prompt_tokens_details,
+       ttl_30m before ttl_12h, positive-only), calculate_cost
+       tier choice (strictly greater context, largest exceeded
+       tier, base fallback, no cost zero, non-finite rates
+       zero), context_sized_tokens grow/shrink/rounding,
+       record provider-cost authority vs estimate, add.
+       Residuals pinned as-is for muse ruling: negative
+       reasoning inflates visible output while stored reasoning
+       clamps to zero; provider cost is taken verbatim even
+       when negative or non-finite; shrink rounding can zero
+       cache_write entirely on tiny prompts. *)
+    (let module U = Session_usage in
+     let usage ?input ?read ?write ?output ?reasoning ?context ?cost
+         ?source ?(native = []) () : U.usage =
+       {
+         U.non_cached_input_tokens = input;
+         cache_read_input_tokens = read;
+         cache_write_input_tokens = write;
+         output_tokens = output;
+         reasoning_tokens = reasoning;
+         context_tokens = context;
+         cost_usd = cost;
+         cost_source = source;
+         native;
+       }
+     in
+     let tok input output reasoning cache_read cache_write :
+         Message.tokens =
+       { Message.input; output; reasoning; cache_read; cache_write }
+     in
+     let cost ?tier input output cache_read cache_write : U.cost =
+       {
+         U.tier_context_size = tier;
+         input;
+         output;
+         cache_read;
+         cache_write;
+       }
+     in
+     let obj fields = Message.Object fields in
+     check "D197 empty_usage and visible clamp"
+       (U.empty_usage = usage ()
+        && U.visible_output_tokens (usage ~output:10. ~reasoning:3. ())
+           = 7.
+        && U.visible_output_tokens (usage ~output:3. ~reasoning:10. ())
+           = 0.
+        && U.visible_output_tokens (usage ()) = 0.
+        && U.visible_output_tokens (usage ~output:(-5.) ()) = 0.
+        && U.visible_output_tokens (usage ~reasoning:5. ()) = 0.);
+     check "D197 negative reasoning inflates visible"
+       (U.visible_output_tokens (usage ~output:10. ~reasoning:(-3.) ())
+        = 13.
+        && (U.tokens (usage ~output:10. ~reasoning:(-3.) ())).output
+           = 13.
+        && (U.tokens (usage ~output:10. ~reasoning:(-3.) ())).reasoning
+           = 0.);
+     check "D197 tokens safe coercion"
+       (U.tokens
+          (usage ~input:Float.nan ~read:Float.infinity
+             ~write:(-5.) ~output:8. ~reasoning:2. ())
+        = tok 0. 6. 2. 0. 0.
+        && U.tokens (usage ~input:100. ~read:20. ~write:30. ())
+           = tok 100. 0. 0. 20. 30.);
+     check "D197 cache_ttl creation precedence"
+       (let native fields = [ ("anthropic", obj fields) ] in
+        U.cache_ttl
+          (usage
+             ~native:
+               (native
+                  [
+                    ( "cache_creation",
+                      obj
+                        [
+                          ("ephemeral_1h_input_tokens", Message.Int 5);
+                          ("ephemeral_5m_input_tokens", Message.Int 9);
+                        ] );
+                  ])
+             ())
+          "anthropic"
+        = Some "1h"
+        && U.cache_ttl
+             (usage
+                ~native:
+                  (native
+                     [
+                       ( "cache_creation",
+                         obj
+                           [
+                             ( "ephemeral_1h_input_tokens",
+                               Message.Int 0 );
+                             ( "ephemeral_5m_input_tokens",
+                               Message.Float 1.5 );
+                           ] );
+                     ])
+                ())
+             "anthropic"
+           = Some "5m"
+        && U.cache_ttl (usage ()) "anthropic" = None
+        && U.cache_ttl
+             (usage ~native:[ ("other", obj []) ] ())
+             "anthropic"
+           = None);
+     check "D197 cache_ttl details fallback and shorter wins"
+       (let writes fields =
+          obj [ ("cache_write_tokens_details", obj fields) ]
+        in
+        U.cache_ttl
+          (usage
+             ~native:
+               [
+                 ( "openai",
+                   obj
+                     [
+                       ( "input_tokens_details",
+                         writes
+                           [
+                             ("ttl_30m_tokens", Message.Int 1);
+                             ("ttl_12h_tokens", Message.Int 1);
+                           ] );
+                       ( "prompt_tokens_details",
+                         writes [ ("ttl_12h_tokens", Message.Int 1) ]
+                       );
+                     ] );
+               ]
+             ())
+          "openai"
+        = Some "30m"
+        && U.cache_ttl
+             (usage
+                ~native:
+                  [
+                    ( "openai",
+                      obj
+                        [
+                          ( "prompt_tokens_details",
+                            writes
+                              [ ("ttl_12h_tokens", Message.Int 2) ]
+                          );
+                        ] );
+                  ]
+                ())
+             "openai"
+           = Some "12h"
+        && U.cache_ttl
+             (usage
+                ~native:
+                  [
+                    ( "openai",
+                      obj
+                        [
+                          ( "input_tokens_details",
+                            writes
+                              [ ("ttl_30m_tokens", Message.Int 0) ]
+                          );
+                          ( "prompt_tokens_details",
+                            writes
+                              [ ("ttl_12h_tokens", Message.Int 2) ]
+                          );
+                        ] );
+                  ]
+                ())
+             "openai"
+           = None);
+     check "D197 cache_ttl non-object and non-number ignored"
+       (U.cache_ttl
+          (usage ~native:[ ("k", Message.String "x") ] ())
+          "k"
+        = None
+        && U.cache_ttl
+             (usage
+                ~native:
+                  [
+                    ( "k",
+                      obj
+                        [
+                          ( "cache_creation",
+                            obj
+                              [
+                                ( "ephemeral_1h_input_tokens",
+                                  Message.String "5" );
+                                ( "ephemeral_5m_input_tokens",
+                                  Message.Int (-1) );
+                              ] );
+                        ] );
+                  ]
+                ())
+             "k"
+           = None);
+     check "D197 calculate_cost base arithmetic"
+       (U.calculate_cost [ cost 2. 10. 1. 5. ]
+          (tok 1_000_000. 500_000. 500_000. 2_000_000. 1_000_000.)
+          None
+        = 19.
+        && U.calculate_cost [] (tok 100. 100. 0. 0. 0.) None = 0.
+        && U.calculate_cost
+             [ cost Float.nan Float.infinity 0. 0. ]
+             (tok 1_000_000. 1_000_000. 0. 0. 0.)
+             None
+           = 0.);
+     check "D197 calculate_cost tier strict greater largest wins"
+       (let costs =
+          [
+            cost 1. 0. 0. 0.;
+            cost ~tier:100. 10. 0. 0. 0.;
+            cost ~tier:1000. 100. 0. 0. 0.;
+          ]
+        in
+        U.calculate_cost costs (tok 2000. 0. 0. 0. 0.) None = 0.2
+        && U.calculate_cost costs (tok 1000. 0. 0. 0. 0.) None = 0.01
+        && U.calculate_cost costs (tok 100. 0. 0. 0. 0.) None = 0.0001
+        && U.calculate_cost costs (tok 50. 0. 0. 0. 0.) (Some 5000.)
+           = 0.005
+        && U.calculate_cost
+             [ cost ~tier:100. 10. 0. 0. 0. ]
+             (tok 50. 0. 0. 0. 0.) None
+           = 0.);
+     check "D197 context_sized grow equal none"
+       (U.context_sized_tokens (tok 10. 5. 1. 20. 30.) None
+        = tok 10. 5. 1. 20. 30.
+        && U.context_sized_tokens (tok 10. 5. 1. 20. 30.) (Some 60.)
+           = tok 10. 5. 1. 20. 30.
+        && U.context_sized_tokens (tok 10. 5. 1. 20. 30.) (Some 100.)
+           = tok 50. 5. 1. 20. 30.);
+     check "D197 context_sized shrink scaling and rounding"
+       (U.context_sized_tokens (tok 100. 5. 1. 100. 100.) (Some 150.)
+        = tok 50. 5. 1. 50. 50.
+        && U.context_sized_tokens (tok 0. 0. 0. 1. 1.) (Some 1.)
+           = tok 0. 0. 0. 1. 0.
+        && U.context_sized_tokens (tok 10. 0. 0. 0. 0.) (Some 0.)
+           = tok 0. 0. 0. 0. 0.);
+     check "D197 record provider zero authoritative"
+       (let costs = [ cost 2. 10. 1. 5. ] in
+        let u =
+          usage ~input:1_000_000. ~output:10. ~cost:0.
+            ~source:"provider" ()
+        in
+        (U.record u costs).cost = 0.
+        && (U.record { u with U.cost_source = Some "estimate" } costs)
+             .cost
+           > 0.
+        && (U.record { u with U.cost_usd = None } costs).cost > 0.
+        && (U.record { u with U.cost_source = None } costs).cost > 0.);
+     check "D197 record provider verbatim and context sizing"
+       (let r =
+          U.record
+            (usage ~input:10. ~read:20. ~write:30. ~context:100.
+               ~cost:(-1.5) ~source:"provider" ())
+            []
+        in
+        r.cost = -1.5 && r.tokens = tok 50. 0. 0. 20. 30.
+        && Float.is_nan
+             (U.record
+                (usage ~cost:Float.nan ~source:"provider" ())
+                [])
+               .cost);
+     check "D197 record estimate uses billed not context tokens"
+       (let r =
+          U.record
+            (usage ~input:100. ~context:10_000. ~source:"estimate"
+               ~cost:99. ())
+            [ cost 1_000_000. 0. 0. 0. ]
+        in
+        r.cost = 100. && r.tokens.input = 10_000.);
+     check "D197 add sums tokens and cost"
+       (U.add
+          { U.tokens = tok 1. 2. 3. 4. 5.; cost = 1.5 }
+          { U.tokens = tok 10. 20. 30. 40. 50.; cost = 2.5 }
+        = { U.tokens = tok 11. 22. 33. 44. 55.; cost = 4. }))
 ;
   print_endline "test_serve_slice_a ok"
