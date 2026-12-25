@@ -63929,4 +63929,606 @@ let () =
       not (M261.messages_finished parser261)
       && M261.messages_parse_sse "" = Ok [])
   );
+  (* D262 Provider_compact deep boundary (self-select): api
+     capabilities / can_compact matrix, compact + responses URL
+     construction, endpoint wire-field filtering and overlay merge,
+     trigger body history/stream validation, endpoint replacement
+     window decoding (developer drop, reasoning summary, media
+     replay, usage mapping), trigger checkpoint collection and
+     error taxonomy, compact dispatch (endpoint / trigger /
+     unsupported / unknown mechanism), transport injection and
+     error passthrough, and native replacement-window JSON.
+     Residuals pinned for muse ruling: endpoint_body emits kept
+     fields in reverse body order and overlay-replaced keys move
+     after the kept fields; endpoint accepts an empty-string
+     encrypted_content and multiple checkpoints while trigger
+     rejects both; reasoning summary silently drops non-text
+     parts and defaults to empty text; user output_text and
+     assistant input_text are both accepted; a developer item is
+     dropped whatever its content shape; a non-string compaction
+     id is silently dropped; duplicate JSON keys resolve to the
+     first occurrence; usage with non-numeric tokens still yields
+     a Some usage of all-None fields; trigger silently ignores
+     garbage / non-object / unknown payloads, output_item.added,
+     a missing done item and a float output_index; a trigger
+     checkpoint without id is collected under id Some ""; a
+     completed event without status is accepted; events after
+     response.completed are still processed (a late error fails
+     the whole parse); benign trigger overlay fields are silently
+     ignored rather than applied; compact_url of an empty or
+     bare "responses" base yields /responses/compact and
+     responses/responses/compact; replay_media treats ftp and
+     malformed data URLs as raw base64 under the fallback type. *)
+  (let module M262 = Provider_compact in let js262 = Provider_openai.json_to_string in
+   let keys262 = function | Message.Object fields262 -> List.map fst fields262
+     | _ -> [] in let fld262 name262 = function
+     | Message.Object fields262 -> List.assoc_opt name262 fields262 | _ -> None in
+   let err262 problem262 message262 = function
+     | Error (e262 : Provider_openai.error) ->
+         e262.problem = problem262 && e262.message = message262
+         && e262.code = None && e262.retry_after_ms = None
+         && e262.body = None && e262.http = None && e262.cause = None | Ok _ -> false
+   in let req262 = { (Provider_responses.default_request ~provider:"openai"
+          ~model:"gpt262" [ Provider_openai.User "hello262" ]) with
+       max_output_tokens = Some 100; temperature = Some 0.5;
+       prompt_cache_key = Some "pck262"; options = {
+           Provider_responses.default_options with store = Some false;
+           service_tier = Some "flex";
+           include_ = Some [ "reasoning.encrypted_content" ];
+           reasoning_effort = Some "high"; text_verbosity = Some "low";
+           parallel_tool_calls = Some true; }; hosted_tools =
+         [ Message.Object [ ("type", Message.String "web_search") ] ]; } in
+   let unsup262 = M262.Unsupported_api { provider = "anthropic"; route = "messages" }
+   in
+   check "D262 capabilities provider route can_compact matrix" (let caps262 api262 =
+        let c262 = M262.capabilities api262 in
+        (c262.Ai_core.Compaction.endpoint, c262.trigger) in
+      caps262 M262.Openai_responses = (true, true)
+      && caps262 M262.Xai_responses = (true, false)
+      && caps262 M262.Azure_responses = (true, false)
+      && caps262 unsup262 = (false, false)
+      && M262.provider_of M262.Openai_responses = "openai"
+      && M262.provider_of M262.Xai_responses = "xai"
+      && M262.provider_of M262.Azure_responses = "azure"
+      && M262.provider_of unsup262 = "anthropic"
+      && M262.route_of M262.Openai_responses = "responses"
+      && M262.route_of M262.Xai_responses = "responses"
+      && M262.route_of M262.Azure_responses = "responses"
+      && M262.route_of unsup262 = "messages" && M262.can_compact M262.Openai_responses
+      && M262.can_compact ~mechanism:"endpoint" M262.Openai_responses
+      && M262.can_compact ~mechanism:"trigger" M262.Openai_responses
+      && M262.can_compact M262.Xai_responses
+      && not (M262.can_compact ~mechanism:"trigger" M262.Xai_responses)
+      && M262.can_compact M262.Azure_responses
+      && not (M262.can_compact ~mechanism:"trigger" M262.Azure_responses)
+      && not (M262.can_compact unsup262)
+      && not (M262.can_compact ~mechanism:"endpoint" unsup262)
+      && not (M262.can_compact ~mechanism:"trigger" unsup262)
+      && not (M262.can_compact ~mechanism:"bogus" M262.Openai_responses)
+      && not (M262.can_compact ~mechanism:"" M262.Openai_responses)
+      && not (M262.can_compact ~mechanism:"ENDPOINT" M262.Openai_responses));
+   check "D262 compact and responses url construction"
+     (M262.compact_url "https://api.openai.com/v1"
+      = "https://api.openai.com/v1/responses/compact"
+      && M262.compact_url "https://api.openai.com/v1/"
+         = "https://api.openai.com/v1/responses/compact"
+      && M262.compact_url "https://api.openai.com/v1/responses"
+         = "https://api.openai.com/v1/responses/compact"
+      && M262.compact_url "https://api.openai.com/v1/responses///"
+         = "https://api.openai.com/v1/responses/compact"
+      && M262.compact_url "  https://x.test/v1  "
+         = "https://x.test/v1/responses/compact"
+      && M262.responses_url "https://api.openai.com/v1"
+         = "https://api.openai.com/v1/responses"
+      && M262.responses_url "https://api.openai.com/v1/responses/"
+         = "https://api.openai.com/v1/responses"
+      && M262.compact_url "" = "/responses/compact"
+      && M262.responses_url "" = "/responses"
+      && M262.compact_url "/" = "/responses/compact"
+      && M262.compact_url "https://x.test/responsesx"
+         = "https://x.test/responsesx/responses/compact"
+      && M262.compact_url "https://x.test/RESPONSES"
+         = "https://x.test/RESPONSES/responses/compact"
+      && M262.compact_url "responses" = "responses/responses/compact"
+      && M262.responses_url "responses" = "responses/responses");
+   check "D262 trim ends_with and endpoint_fields"
+     (M262.trim_trailing_slashes "a///" = "a" && M262.trim_trailing_slashes "///" = ""
+      && M262.trim_trailing_slashes "" = ""
+      && M262.trim_trailing_slashes "a/b" = "a/b" && M262.ends_with "" "abc"
+      && M262.ends_with "abc" "abc" && not (M262.ends_with "abcd" "abc")
+      && M262.endpoint_fields = [ "model"; "input"; "instructions";
+             "previous_response_id"; "service_tier"; "reasoning"; "text"; "include";
+             "parallel_tool_calls"; "tools"; "prompt_cache_key";
+             "prompt_cache_retention"; "prompt_cache_options"; ]);
+   check "D262 compact_overlay stripping" (M262.compact_overlay None = []
+      && M262.compact_overlay (Some (Message.String "x")) = []
+      && M262.compact_overlay (Some (Message.Array [])) = [] && M262.compact_overlay
+           (Some (Message.Object [ ("stream", Message.Bool true);
+                   ("store", Message.Bool false); ("model", Message.String "m2");
+                   ("bogus", Message.Int 1); ]))
+         = [ ("model", Message.String "m2"); ("bogus", Message.Int 1) ]
+      && M262.compact_overlay (Some (Message.Object [ ("stream", Message.Bool true);
+                   ("model", Message.String "a"); ("model", Message.String "b"); ]))
+         = [ ("model", Message.String "a"); ("model", Message.String "b") ]);
+   check "D262 endpoint_body keeps wire fields reversed order"
+     (let body262 = M262.endpoint_body req262 in keys262 body262 = [ "tools";
+          "parallel_tool_calls"; "service_tier"; "text"; "reasoning"; "include";
+          "prompt_cache_key"; "input"; "model"; ]
+      && fld262 "model" body262 = Some (Message.String "gpt262")
+      && fld262 "service_tier" body262 = Some (Message.String "flex")
+      && fld262 "parallel_tool_calls" body262 = Some (Message.Bool true)
+      && fld262 "stream" body262 = None && fld262 "store" body262 = None
+      && fld262 "max_output_tokens" body262 = None
+      && fld262 "temperature" body262 = None && js262 body262
+         = "{\"tools\":[{\"type\":\"web_search\"}],\"parallel_tool_calls\":true,\"service_tier\":\"flex\",\"text\":{\"verbosity\":\"low\"},\"reasoning\":{\"effort\":\"high\"},\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"pck262\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hello262\"}]}],\"model\":\"gpt262\"}");
+   check "D262 endpoint_body overlay merge" (let overlay262 = Message.Object [
+            ("stream", Message.Bool true); ("store", Message.Bool true);
+            ("model", Message.String "overlay-model");
+            ("service_tier", Message.String "priority");
+            ("instructions", Message.String "be terse"); ("bogus", Message.Int 9);
+            ("previous_response_id", Message.String "resp_prev"); ] in
+      let body262 = M262.endpoint_body ~overlay:overlay262 req262 in keys262 body262
+      = [ "tools"; "parallel_tool_calls"; "text"; "reasoning"; "include";
+          "prompt_cache_key"; "input"; "model"; "service_tier"; "instructions";
+          "previous_response_id"; ]
+      && fld262 "model" body262 = Some (Message.String "overlay-model")
+      && fld262 "service_tier" body262 = Some (Message.String "priority")
+      && fld262 "instructions" body262 = Some (Message.String "be terse")
+      && fld262 "previous_response_id" body262 = Some (Message.String "resp_prev")
+      && fld262 "stream" body262 = None && fld262 "store" body262 = None
+      && fld262 "bogus" body262 = None && fld262 "model" (M262.endpoint_body ~overlay:
+                (Message.Object [ ("model", Message.String "first");
+                     ("model", Message.String "second"); ]) req262)
+         = Some (Message.String "second")
+      && M262.endpoint_body ~overlay:(Message.Array []) req262
+         = M262.endpoint_body req262);
+   check "D262 trigger_body appends trigger item" (match M262.trigger_body req262 with
+      | Ok body262 -> keys262 body262 = [ "model"; "input"; "stream";
+              "max_output_tokens"; "temperature"; "store"; "prompt_cache_key";
+              "include"; "reasoning"; "text"; "service_tier"; "parallel_tool_calls";
+              "tools"; ] && js262 body262
+             = "{\"model\":\"gpt262\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hello262\"}]},{\"type\":\"compaction_trigger\"}],\"stream\":true,\"max_output_tokens\":100,\"temperature\":0.5,\"store\":false,\"prompt_cache_key\":\"pck262\",\"include\":[\"reasoning.encrypted_content\"],\"reasoning\":{\"effort\":\"high\"},\"text\":{\"verbosity\":\"low\"},\"service_tier\":\"flex\",\"parallel_tool_calls\":true,\"tools\":[{\"type\":\"web_search\"}]}"
+      | Error _ -> false);
+   check "D262 trigger_body overlay validation" (let history262 =
+        "Trigger compaction requires complete canonical history, not an \
+         input or continuation override" in
+      let stream262 = "Trigger compaction requires a streamed response" in
+      err262 "invalid-request" history262 (M262.trigger_body
+           ~overlay:(Message.Object [ ("input", Message.Array []) ]) req262)
+      && err262 "invalid-request" history262 (M262.trigger_body ~overlay:
+                (Message.Object [ ("previous_response_id", Message.String "r") ])
+              req262) && err262 "invalid-request" history262 (M262.trigger_body
+              ~overlay: (Message.Object [ ("conversation", Message.String "c") ])
+              req262) && err262 "invalid-request" stream262 (M262.trigger_body
+              ~overlay:(Message.Object [ ("stream", Message.Bool false) ]) req262)
+      && err262 "invalid-request" stream262 (M262.trigger_body
+              ~overlay:(Message.Object [ ("stream", Message.String "yes") ]) req262)
+      && err262 "invalid-request" stream262 (M262.trigger_body
+              ~overlay:(Message.Object [ ("stream", Message.Null) ]) req262) && (match
+            M262.trigger_body
+              ~overlay:(Message.Object [ ("stream", Message.Bool true) ]) req262 with
+          | Ok body262 -> fld262 "stream" body262 = Some (Message.Bool true)
+          | Error _ -> false) && (match M262.trigger_body ~overlay:
+                (Message.Object [ ("model", Message.String "zzz") ]) req262 with
+          | Ok body262 -> fld262 "model" body262 = Some (Message.String "gpt262")
+          | Error _ -> false)
+      && (match M262.trigger_body ~overlay:(Message.String "x") req262 with
+          | Ok _ -> true | Error _ -> false));
+   check "D262 endpoint parse full replacement window and usage" (match
+        M262.parse_endpoint_response ~provider:"openai"
+          {|{"object":"response.compaction","output":[{"type":"message","role":"developer","content":"sys"},{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"},{"type":"input_image","image_url":"https://img.test/a.png"},{"type":"input_file","file_data":"data:application/pdf;base64,QUJD","filename":"a.pdf"}]},{"type":"reasoning","id":"rs1","summary":[{"type":"summary_text","text":"think "},{"type":"summary_text","text":"more"}],"encrypted_content":"renc"},{"type":"compaction","id":"cmp1","encrypted_content":"secret"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"sum"},{"type":"output_text","text":"mary"}]}],"usage":{"input_tokens":10,"output_tokens":5,"input_tokens_details":{"cached_tokens":4,"cache_write_tokens":1}}}|}
+      with | Ok resp262 -> List.length resp262.M262.replacement = 4 && js262
+               (Message.Array (M262.replacement_window_json resp262.replacement))
+             = "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"},{\"type\":\"media\",\"media\":{\"source\":{\"type\":\"url\",\"url\":\"https://img.test/a.png\",\"mediaType\":\"image/*\"}}},{\"type\":\"media\",\"media\":{\"source\":{\"type\":\"base64\",\"data\":\"QUJD\",\"mediaType\":\"application/pdf\"}},\"filename\":\"a.pdf\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"reasoning\",\"text\":\"think more\",\"id\":\"rs1\",\"encrypted\":\"renc\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"id\":\"cmp1\",\"encrypted\":\"secret\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"summary\"}]}]"
+          && (match resp262.usage with | Some usage262 ->
+                  usage262.Turn.inputTokens = Some 10.
+                  && usage262.outputTokens = Some 5.
+                  && usage262.totalTokens = Some 15.
+                  && usage262.nonCachedInputTokens = Some 5.
+                  && usage262.cacheReadInputTokens = Some 4.
+                  && usage262.cacheWriteInputTokens = Some 1. | None -> false)
+      | Error _ -> false);
+   check "D262 endpoint parse invalid taxonomy"
+     (let invalid262 = "Invalid compaction response" in let parse262 text262 =
+        M262.parse_endpoint_response ~provider:"openai" text262 in
+      err262 "invalid-output" invalid262 (parse262 "not json")
+      && err262 "invalid-output" invalid262 (parse262 "")
+      && err262 "invalid-output" invalid262
+           (parse262 {|{"object":"response.compaction","output":[]} extra|})
+      && err262 "invalid-output" invalid262
+           (parse262 {|{"object":"response","output":[]}|})
+      && err262 "invalid-output" invalid262 (parse262 {|{"output":[]}|})
+      && err262 "invalid-output" invalid262
+           (parse262 {|{"object":"response.compaction","output":{}}|})
+      && err262 "invalid-output" "Compaction response did not contain a checkpoint"
+           (parse262
+              {|{"object":"response.compaction","output":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}|})
+      && err262 "invalid-output" "Compaction response did not contain a checkpoint"
+           (parse262 {|{"object":"response.compaction","output":[]}|})
+      && err262 "invalid-output" invalid262 (parse262
+              {|{"object":"response.compaction","output":[{"type":"function_call","name":"f"},{"type":"compaction","encrypted_content":"s"}]}|})
+      && err262 "invalid-output" invalid262 (parse262
+              {|{"object":"response.compaction","output":[{"type":"message","role":"system","content":[{"type":"input_text","text":"x"}]},{"type":"compaction","encrypted_content":"s"}]}|})
+      && err262 "invalid-output" invalid262 (parse262
+              {|{"object":"response.compaction","output":[{"type":"message","role":"user","content":[]},{"type":"compaction","encrypted_content":"s"}]}|})
+      && err262 "invalid-output" invalid262 (parse262
+              {|{"object":"response.compaction","output":[{"type":"message","role":"user","content":"hi"},{"type":"compaction","encrypted_content":"s"}]}|})
+      && err262 "invalid-output" invalid262 (parse262
+              {|{"object":"response.compaction","output":[{"type":"message","role":"user","content":[{"type":"input_text"}]},{"type":"compaction","encrypted_content":"s"}]}|})
+      && err262 "invalid-output" invalid262 (parse262
+              {|{"object":"response.compaction","output":[{"type":"message","role":"user","content":[{"type":"input_file","filename":"a.txt"}]},{"type":"compaction","encrypted_content":"s"}]}|})
+      && err262 "invalid-output" invalid262 (parse262
+              {|{"object":"response.compaction","output":[{"type":"message","role":"assistant","content":[{"type":"input_image","image_url":"https://i.test/x.png"}]},{"type":"compaction","encrypted_content":"s"}]}|})
+      && err262 "invalid-output" invalid262 (parse262
+              {|{"object":"response.compaction","output":[{"type":"compaction","id":"c1"}]}|})
+      && err262 "invalid-output" invalid262 (parse262
+              {|{"object":"response.compaction","output":["x",{"type":"compaction","encrypted_content":"s"}]}|}));
+   check "D262 endpoint parse silent acceptance residuals" (let window262 text262 =
+        match M262.parse_endpoint_response ~provider:"openai" text262 with
+        | Ok resp262 -> js262 (Message.Array
+                 (M262.replacement_window_json resp262.M262.replacement))
+        | Error e262 -> "Error:" ^ e262.message in window262
+        {|{"object":"response.compaction","output":[{"type":"compaction","encrypted_content":""}]}|}
+      = "[{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"\"}]}]"
+      && window262
+           {|{"object":"response.compaction","output":[{"type":"compaction","id":"a","encrypted_content":"s1"},{"type":"compaction","id":"b","encrypted_content":"s2"}]}|}
+         = "[{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"id\":\"a\",\"encrypted\":\"s1\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"id\":\"b\",\"encrypted\":\"s2\"}]}]"
+      && window262
+           {|{"object":"response.compaction","output":[{"type":"compaction","id":7,"encrypted_content":"s"}]}|}
+         = "[{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"s\"}]}]"
+      && window262
+           {|{"object":"response.compaction","output":[{"type":"message","role":"developer","content":42},{"type":"compaction","encrypted_content":"s"}]}|}
+         = "[{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"s\"}]}]"
+      && window262
+           {|{"object":"response.compaction","id":"resp1","output":[{"type":"compaction","encrypted_content":"s","extra":1}],"extra":true}|}
+         = "[{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"s\"}]}]"
+      && window262
+           {|{"object":"response","object":"response.compaction","output":[{"type":"compaction","encrypted_content":"s"}]}|}
+         = "Error:Invalid compaction response" && window262
+           {|{"object":"response.compaction","output":[{"type":"message","role":"user","content":[{"type":"output_text","text":"x"}]},{"type":"compaction","encrypted_content":"s"}]}|}
+         = "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"x\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"s\"}]}]"
+      && window262
+           {|{"object":"response.compaction","output":[{"type":"message","role":"assistant","content":[{"type":"input_text","text":"x"}]},{"type":"compaction","encrypted_content":"s"}]}|}
+         = "[{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"x\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"s\"}]}]");
+   check "D262 endpoint reasoning summary decoding" (let window262 text262 =
+        match M262.parse_endpoint_response ~provider:"openai" text262 with
+        | Ok resp262 -> js262 (Message.Array
+                 (M262.replacement_window_json resp262.M262.replacement))
+        | Error e262 -> "Error:" ^ e262.message in window262
+        {|{"object":"response.compaction","output":[{"type":"reasoning"},{"type":"compaction","encrypted_content":"s"}]}|}
+      = "[{\"role\":\"assistant\",\"content\":[{\"type\":\"reasoning\",\"text\":\"\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"s\"}]}]"
+      && window262
+           {|{"object":"response.compaction","output":[{"type":"reasoning","summary":"x"},{"type":"compaction","encrypted_content":"s"}]}|}
+         = "[{\"role\":\"assistant\",\"content\":[{\"type\":\"reasoning\",\"text\":\"\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"s\"}]}]"
+      && window262
+           {|{"object":"response.compaction","output":[{"type":"reasoning","summary":[{"text":"a"},{"nope":1},{"text":2},{"text":"b"}]},{"type":"compaction","encrypted_content":"s"}]}|}
+         = "[{\"role\":\"assistant\",\"content\":[{\"type\":\"reasoning\",\"text\":\"ab\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"s\"}]}]");
+   check "D262 endpoint media replay" (let window262 part262 = match
+          M262.parse_endpoint_response ~provider:"openai"
+            ("{\"object\":\"response.compaction\",\"output\":[{\"type\":\"message\",\"role\":\"user\",\"content\":["
+            ^ part262 ^ "]},{\"type\":\"compaction\",\"encrypted_content\":\"s\"}]}")
+        with | Ok resp262 -> js262 (Message.Array
+                 (M262.replacement_window_json resp262.M262.replacement))
+        | Error e262 -> "Error:" ^ e262.message in window262
+        {|{"type":"input_image","image_url":"data:image/png;base64,iVBOR"}|}
+      = "[{\"role\":\"user\",\"content\":[{\"type\":\"media\",\"media\":{\"source\":{\"type\":\"base64\",\"data\":\"iVBOR\",\"mediaType\":\"image/png\"}}}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"s\"}]}]"
+      && window262 {|{"type":"input_image","image_url":"iVBORw0KGgo="}|}
+         = "[{\"role\":\"user\",\"content\":[{\"type\":\"media\",\"media\":{\"source\":{\"type\":\"base64\",\"data\":\"iVBORw0KGgo=\",\"mediaType\":\"image/*\"}}}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"s\"}]}]"
+      && window262 {|{"type":"input_image","image_url":"HTTPS://IMG.TEST/A.PNG"}|}
+         = "[{\"role\":\"user\",\"content\":[{\"type\":\"media\",\"media\":{\"source\":{\"type\":\"url\",\"url\":\"HTTPS://IMG.TEST/A.PNG\",\"mediaType\":\"image/*\"}}}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"s\"}]}]"
+      && window262
+           {|{"type":"input_file","file_url":"https://f.test/a.txt","file_data":"QUJD"}|}
+         = "[{\"role\":\"user\",\"content\":[{\"type\":\"media\",\"media\":{\"source\":{\"type\":\"url\",\"url\":\"https://f.test/a.txt\",\"mediaType\":\"application/octet-stream\"}}}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"encrypted\":\"s\"}]}]");
+   check "D262 endpoint usage variants" (let usage262 text262 =
+        match M262.parse_endpoint_response ~provider:"openai" text262 with
+        | Ok resp262 -> resp262.M262.usage | Error _ -> None in
+      let base262 usage_json262 =
+        "{\"object\":\"response.compaction\",\"output\":[{\"type\":\"compaction\",\"encrypted_content\":\"s\"}],\"usage\":"
+        ^ usage_json262 ^ "}" in usage262 (base262 "null") = None
+      && (match usage262 (base262 {|{"input_tokens":"10"}|}) with | Some u262 ->
+              u262.Turn.inputTokens = None && u262.outputTokens = None
+              && u262.totalTokens = None && u262.cost_usd = None | None -> false)
+      && (match usage262 (base262
+                 {|{"input_tokens":10,"output_tokens":5,"total_tokens":99,"cost":0.25}|})
+          with | Some u262 -> u262.Turn.totalTokens = Some 99.
+              && u262.cost_usd = Some 0.25 && u262.cost_source = Some "provider"
+          | None -> false)
+      && (match usage262 (base262 {|{"input_tokens":1,"cost":-1}|}) with
+          | Some u262 -> u262.Turn.totalTokens = Some 1. && u262.cost_usd = None
+              && u262.cost_source = None | None -> false));
+   check "D262 trigger happy paths"
+     (let created262 = {|{"type":"response.created","response":{"id":"r1"}}|} in
+      let done262 =
+        {|{"type":"response.output_item.done","output_index":0,"item":{"type":"compaction","id":"cmp1","encrypted_content":"secret"}}|}
+      in let completed262 =
+        {|{"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"compaction","id":"cmp1","encrypted_content":"secret"}],"usage":{"input_tokens":3,"output_tokens":2}}}|}
+      in let ok262 payloads262 =
+        match M262.parse_trigger_payloads ~provider:"openai" payloads262 with
+        | Ok resp262 -> resp262.M262.response_id = "r1"
+            && resp262.checkpoint.Ai_core.Compaction.provider = "openai"
+            && resp262.checkpoint.id = Some "cmp1"
+            && resp262.checkpoint.representation = Turn.Encrypted "secret"
+        | Error _ -> false in ok262 [ created262; done262; completed262 ]
+      && ok262 [ completed262 ] && ok262 [ done262;
+             {|{"type":"response.completed","response":{"id":"r1","output":[]}}|}; ]
+      && ok262 [ done262; done262; completed262 ] && (match
+            M262.parse_trigger_payloads ~provider:"openai"
+              [ created262; done262; completed262 ] with | Ok resp262 -> (
+              match resp262.M262.usage with | Some u262 ->
+                  u262.Turn.inputTokens = Some 3. && u262.outputTokens = Some 2.
+                  && u262.totalTokens = Some 5. | None -> false) | Error _ -> false));
+   check "D262 trigger silently ignored payloads" (let completed262 =
+        {|{"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"compaction","id":"cmp1","encrypted_content":"secret"}]}}|}
+      in let ok262 payloads262 =
+        match M262.parse_trigger_payloads ~provider:"openai" payloads262 with
+        | Ok resp262 -> resp262.M262.response_id = "r1" | Error _ -> false in
+      ok262 [ "junk"; ""; completed262 ]
+      && ok262 [ {|"hello"|}; {|[1,2]|}; completed262 ] && ok262 [
+             {|{"type":"response.output_text.delta","delta":"x"}|}; completed262; ]
+      && ok262 [
+             {|{"type":"response.output_item.added","output_index":0,"item":{"type":"compaction","id":"cmp1","encrypted_content":"secret"}}|};
+             completed262; ] && ok262 [
+             {|{"type":"response.output_item.done","output_index":0}|}; completed262;
+           ] && ok262 [
+             {|{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"m1"}}|};
+             completed262; ] && ok262 [
+             {|{"type":"response.output_item.done","output_index":0.0,"item":{"type":"compaction","id":"cmp1","encrypted_content":"secret"}}|};
+             completed262; ]);
+   check "D262 trigger response id discipline" (let parse262 payloads262 =
+        M262.parse_trigger_payloads ~provider:"openai" payloads262 in
+      err262 "invalid-output" "Compaction response ID changed during execution"
+        (parse262 [ {|{"type":"response.created","response":{"id":"r1"}}|};
+             {|{"type":"response.created","response":{"id":"r2"}}|}; ])
+      && err262 "invalid-output" "Compaction response is missing its response ID"
+           (parse262 [
+                {|{"type":"response.completed","response":{"status":"completed","output":[]}}|};
+              ]) && err262 "invalid-output"
+           "Compaction response is missing its response ID" (parse262 [
+                {|{"type":"response.completed","response":{"id":"  ","status":"completed","output":[]}}|};
+              ]) && err262 "invalid-output"
+           "Compaction response is missing its response ID" (parse262 [
+                {|{"type":"response.created","response":{"id":"r1"}}|};
+                {|{"type":"response.completed","response":{"output":[{"type":"compaction","id":"c","encrypted_content":"s"}]}}|};
+              ]) && (match parse262 [ {|{"type":"response.created","response":{}}|};
+                {|{"type":"response.completed","response":{"id":"r1","output":[{"type":"compaction","id":"c","encrypted_content":"s"}]}}|};
+              ] with | Ok resp262 -> resp262.M262.response_id = "r1"
+          | Error _ -> false) && (match parse262 [
+                {|{"type":"response.output_item.done","output_index":0,"item":{"type":"compaction","id":"cmp1","encrypted_content":"secret"}}|};
+                {|{"type":"response.completed","response":{"id":"r9","status":"completed","output":[{"type":"compaction","id":"cmp1","encrypted_content":"secret"}]}}|};
+              ] with | Ok resp262 -> resp262.M262.response_id = "r9"
+          | Error _ -> false));
+   check "D262 trigger error taxonomy" (let parse262 payloads262 =
+        M262.parse_trigger_payloads ~provider:"openai" payloads262 in
+      err262 "invalid-output" "boom262"
+        (parse262 [ {|{"type":"error","error":{"message":"boom262"}}|} ])
+      && err262 "invalid-output" "nested262" (parse262 [
+                {|{"type":"response.failed","response":{"id":"r1","error":{"message":"nested262"}}}|};
+              ]) && err262 "invalid-output" "Compaction request failed" (parse262
+              [ {|{"type":"response.failed","response":{"id":"r1"}}|} ])
+      && err262 "invalid-output" "Compaction request failed"
+           (parse262 [ {|{"type":"error"}|} ])
+      && err262 "invalid-output" "Compaction request failed"
+           (parse262 [ {|{"type":"error","error":{"message":42}}|} ])
+      && err262 "invalid-output" "Compaction request failed"
+           (parse262 [ {|{"type":"error","error":"boom"}|} ])
+      && err262 "invalid-output" "Compaction response was incomplete" (parse262 [
+                {|{"type":"response.incomplete","response":{"id":"r1"}}|}; ])
+      && err262 "invalid-output" "Compaction response did not complete successfully"
+           (parse262 [
+                {|{"type":"response.completed","response":{"id":"r1","status":"in_progress","output":[]}}|};
+              ]) && (match parse262 [
+                {|{"type":"response.completed","response":{"id":"r1","output":[{"type":"compaction","id":"c","encrypted_content":"s"}]}}|};
+              ] with | Ok _ -> true | Error _ -> false)
+      && err262 "invalid-output" "late" (parse262 [
+                {|{"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"compaction","id":"c","encrypted_content":"s"}]}}|};
+                {|{"type":"error","error":{"message":"late"}}|}; ]));
+   check "D262 trigger checkpoint discipline" (let parse262 payloads262 =
+        M262.parse_trigger_payloads ~provider:"openai" payloads262 in
+      err262 "invalid-output"
+        "Compaction response must contain exactly one checkpoint" (parse262 [
+             {|{"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"compaction","id":"a","encrypted_content":"s1"},{"type":"compaction","id":"b","encrypted_content":"s2"}]}}|};
+           ]) && err262 "invalid-output"
+           "Compaction response must contain exactly one checkpoint" (parse262 [
+                {|{"type":"response.completed","response":{"id":"r1","status":"completed","output":[]}}|};
+              ]) && err262 "invalid-output"
+           "Compaction response must contain exactly one checkpoint" (parse262 [
+                {|{"type":"response.completed","response":{"id":"r1","output":{}}}|};
+              ]) && err262 "invalid-output"
+           "Compaction checkpoint appeared in multiple output slots" (parse262 [
+                {|{"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"compaction","id":"a","encrypted_content":"s1"},{"type":"compaction","id":"a","encrypted_content":"s1"}]}}|};
+              ]) && err262 "invalid-output"
+           "Compaction output changed after completion" (parse262 [
+                {|{"type":"response.output_item.done","output_index":0,"item":{"type":"compaction","id":"cmp1","encrypted_content":"secret"}}|};
+                {|{"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"compaction","id":"cmp1","encrypted_content":"OTHER"}]}}|};
+              ]) && err262 "invalid-output"
+           "Compaction output is missing its encrypted content" (parse262 [
+                {|{"type":"response.output_item.done","output_index":0,"item":{"type":"compaction","id":"cmp1"}}|};
+              ]) && err262 "invalid-output"
+           "Compaction output is missing its encrypted content" (parse262 [
+                {|{"type":"response.output_item.done","output_index":0,"item":{"type":"compaction","id":"cmp1","encrypted_content":""}}|};
+              ]) && err262 "invalid-output"
+           "Compaction response ended without a checkpoint" (parse262 [])
+      && err262 "invalid-output" "Compaction response ended without a checkpoint"
+           (parse262 [ {|{"type":"response.created","response":{"id":"r1"}}|} ])
+      && (match parse262 [
+                {|{"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"compaction","encrypted_content":"s"}]}}|};
+              ] with | Ok resp262 ->
+              resp262.M262.checkpoint.Ai_core.Compaction.id = Some ""
+              && resp262.checkpoint.representation = Turn.Encrypted "s"
+          | Error _ -> false));
+   check "D262 dispatch endpoint transport capture" (let seen262 = ref "" in
+      let cfg262 = { (M262.default_config ~base_url:"https://api.openai.com/v1") with
+          M262.headers = [ ("x-262", "yes") ]; curl_path = "/bin/curl262";
+          encoding = Some Ai_core.Request_encoding.Gzip; send_collect = Some
+              (fun transport262 -> seen262 :=
+                  transport262.Provider_transport.url ^ " "
+                  ^ transport262.method_ ^ " " ^ transport262.content_type ^ " "
+                  ^ String.concat "," (List.map fst transport262.headers)
+                  ^ " " ^ transport262.curl_path ^ " "
+                  ^ (match transport262.encoding with
+                     | Some Ai_core.Request_encoding.Gzip -> "gzip" | _ -> "other")
+                  ^ " " ^ (match transport262.auth with
+                     | Provider_transport.No_auth -> "none" | _ -> "other")
+                  ^ " " ^ transport262.body; Ok
+                  ( { Provider_transport.status = 200; headers = [] },
+                    {|{"object":"response.compaction","output":[{"type":"compaction","id":"c1","encrypted_content":"s"}]}|}
+                  )); } in
+      (match M262.compact cfg262 M262.Openai_responses req262 with
+       | Ok (`Endpoint resp262) -> List.length resp262.M262.replacement = 1
+       | Ok (`Trigger _) -> false | Error _ -> false) && !seen262
+         = "https://api.openai.com/v1/responses/compact POST application/json x-262 /bin/curl262 gzip none "
+           ^ js262 (M262.endpoint_body req262)
+      && (match M262.compact cfg262 M262.Azure_responses req262 with
+          | Ok (`Endpoint _) -> true | Ok (`Trigger _) -> false | Error _ -> false)
+      && (match M262.compact cfg262 M262.Openai_responses ~mechanism:"endpoint" req262
+          with | Ok (`Endpoint _) -> true | Ok (`Trigger _) -> false
+          | Error _ -> false));
+   check "D262 dispatch trigger transport capture" (let seen262 = ref "" in
+      let cfg262 = { (M262.default_config
+             ~base_url:"https://api.openai.com/v1/responses/") with
+          M262.send_payloads = Some (fun transport262 -> seen262 :=
+                  transport262.Provider_transport.url ^ " " ^ transport262.body; Ok [
+                    {|{"type":"response.created","response":{"id":"r1"}}|};
+                    {|{"type":"response.output_item.done","output_index":0,"item":{"type":"compaction","id":"cmp1","encrypted_content":"secret"}}|};
+                    {|{"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"compaction","id":"cmp1","encrypted_content":"secret"}]}}|};
+                  ]); } in (match
+         M262.compact cfg262 M262.Openai_responses ~mechanism:"trigger" req262 with
+       | Ok (`Trigger resp262) -> resp262.M262.response_id = "r1"
+       | Ok (`Endpoint _) -> false | Error _ -> false) && !seen262
+         = "https://api.openai.com/v1/responses "
+           ^ (match M262.trigger_body req262 with | Ok body262 -> js262 body262
+              | Error _ -> "error"));
+   check "D262 dispatch unsupported and unknown mechanism" (let calls262 = ref 0 in
+      let cfg262 = { (M262.default_config ~base_url:"https://x.test/v1") with
+          M262.send_collect = Some (fun _ -> incr calls262; Ok
+                  ( { Provider_transport.status = 200; headers = [] },
+                    {|{"object":"response.compaction","output":[{"type":"compaction","encrypted_content":"s"}]}|}
+                  )); send_payloads = Some (fun _ -> incr calls262; Ok []); } in
+      err262 "unsupported" "xai/responses does not support trigger compaction"
+        (M262.compact cfg262 M262.Xai_responses ~mechanism:"trigger" req262)
+      && err262 "unsupported" "azure/responses does not support trigger compaction"
+           (M262.compact cfg262 M262.Azure_responses ~mechanism:"trigger" req262)
+      && err262 "unsupported"
+           "anthropic/messages does not support explicit compaction"
+           (M262.compact cfg262 unsup262 req262) && err262 "unsupported"
+           "anthropic/messages does not support trigger compaction"
+           (M262.compact cfg262 unsup262 ~mechanism:"trigger" req262)
+      && err262 "invalid-request" "Unknown compaction mechanism: bogus"
+           (M262.compact cfg262 M262.Openai_responses ~mechanism:"bogus" req262)
+      && err262 "invalid-request" "Unknown compaction mechanism: "
+           (M262.compact cfg262 M262.Openai_responses ~mechanism:"" req262)
+      && err262 "invalid-request" "Unknown compaction mechanism: bogus"
+           (M262.compact cfg262 unsup262 ~mechanism:"bogus" req262)
+      && err262 "invalid-request"
+           "Trigger compaction requires complete canonical history, not \
+            an input or continuation override"
+           (M262.compact cfg262 M262.Openai_responses ~mechanism:"trigger"
+              ~overlay:(Message.Object [ ("input", Message.Array []) ]) req262)
+      && !calls262 = 0);
+   check "D262 transport error passthrough" (let terr262 : Provider_transport.error =
+        { Provider_transport.message = "net down262"; problem = "network";
+          status = Some 503; code = Some "overloaded"; retry_after_ms = Some 1500;
+          retryable = true; scope = Some "headers"; timeout_ms = Some 1000;
+          headers = []; body = Some "rawbody"; http = None; cause = Some "dns";
+          delivery = Some "ambiguous"; operation = Some "request"; } in
+      let matches262 = function | Error (e262 : Provider_openai.error) ->
+            e262.message = "net down262" && e262.problem = "network"
+            && e262.status = Some 503 && e262.code = Some "overloaded"
+            && e262.retry_after_ms = Some 1500
+            && e262.body = Some "rawbody" && e262.http = None
+            && e262.cause = Some "dns" | Ok _ -> false in let cfg262 = {
+          (M262.default_config ~base_url:"https://x.test/v1") with
+          M262.send_collect = Some (fun _ -> Error terr262);
+          send_payloads = Some (fun _ -> Error terr262); } in
+      matches262 (M262.compact cfg262 M262.Openai_responses req262) && matches262
+           (M262.compact cfg262 M262.Openai_responses ~mechanism:"trigger" req262));
+   check "D262 endpoint status passthrough" (let cfg262 = {
+          (M262.default_config ~base_url:"https://x.test/v1") with M262.send_collect =
+            Some (fun _ -> Ok
+                  ({ Provider_transport.status = 502; headers = [] }, "junk")); } in
+      (match M262.compact cfg262 M262.Openai_responses req262 with | Error e262 ->
+           e262.problem = "invalid-output"
+           && e262.message = "Invalid compaction response" && e262.status = Some 502
+       | Ok _ -> false) && (match
+            M262.parse_endpoint_response ~provider:"openai" ~status:502 "junk" with
+          | Error e262 -> e262.status = Some 502 | Ok _ -> false) && (match
+            M262.parse_endpoint_response ~provider:"openai" "junk" with
+          | Error e262 -> e262.status = None | Ok _ -> false));
+   check "D262 replacement window json shapes" (let part262 =
+        Ai_core.Compaction.make ~provider:"openai" ~id:"cmp1" (Turn.Encrypted "s") in
+      js262 (Message.Array (M262.replacement_window_json [ M262.Assistant_reasoning
+                  { text = "t"; item_id = None; encrypted_content = None };
+                M262.Assistant_reasoning { text = "t2"; item_id = Some "rs";
+                    encrypted_content = Some "enc"; }; M262.User_parts [
+                    Ai_core.Content_part.Text "hi"; Ai_core.Content_part.Media {
+                        asset = Ai_core.Media.url ~media_type:"image/png"
+                            "https://i.test/a.png"; filename = Some "a.png";
+                        native = None; }; Ai_core.Content_part.Media { asset =
+                          Ai_core.Media.base64 "QUJD" "application/pdf";
+                        filename = None; native = None; }; ];
+                M262.Assistant_text "done"; M262.Assistant_compaction part262; ]))
+      = "[{\"role\":\"assistant\",\"content\":[{\"type\":\"reasoning\",\"text\":\"t\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"reasoning\",\"text\":\"t2\",\"id\":\"rs\",\"encrypted\":\"enc\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"},{\"type\":\"media\",\"media\":{\"source\":{\"type\":\"url\",\"url\":\"https://i.test/a.png\",\"mediaType\":\"image/png\"}},\"filename\":\"a.png\"},{\"type\":\"media\",\"media\":{\"source\":{\"type\":\"base64\",\"data\":\"QUJD\",\"mediaType\":\"application/pdf\"}}}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"done\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"id\":\"cmp1\",\"encrypted\":\"s\"}]}]"
+      && M262.replacement_window_json [] = []);
+   check "D262 media part json variants" (js262 (M262.media_part_json {
+             Ai_core.Media.source = Ai_core.Media.Bytes
+                 { data = "ABC"; media_type = "text/plain" };
+             media_type = "text/plain"; } None)
+      = "{\"type\":\"media\",\"media\":{\"source\":{\"type\":\"bytes\",\"data\":\"QUJD\",\"mediaType\":\"text/plain\"}}}"
+      && js262 (M262.media_part_json { Ai_core.Media.source = Ai_core.Media.Ref {
+                      provider = "openai"; id = "file1"; media_type = None; };
+                media_type = "application/octet-stream"; } (Some "f.bin"))
+         = "{\"type\":\"media\",\"media\":{\"source\":{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"file1\"}},\"filename\":\"f.bin\"}"
+      && js262 (M262.media_part_json { Ai_core.Media.source = Ai_core.Media.Url {
+                      url = "https://i.test/a.png"; media_type = None;
+                      expires_at = Some 123.5; };
+                media_type = "application/octet-stream"; } None)
+         = "{\"type\":\"media\",\"media\":{\"source\":{\"type\":\"url\",\"url\":\"https://i.test/a.png\",\"expiresAt\":123.5}}}"
+      && js262 (M262.content_part_json (Ai_core.Content_part.Text "hi262"))
+         = "{\"type\":\"text\",\"text\":\"hi262\"}");
+   check "D262 checkpoint json representations" (js262 (M262.checkpoint_json
+           (Ai_core.Compaction.make ~provider:"openai" ~id:"cmp1"
+              (Turn.Encrypted "s")))
+      = "{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"openai\",\"id\":\"cmp1\",\"encrypted\":\"s\"}]}"
+      && js262 (M262.checkpoint_json
+              (Ai_core.Compaction.make ~provider:"xai" (Turn.Summary None)))
+         = "{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"xai\",\"text\":null}]}"
+      && js262 (M262.checkpoint_json
+              (Ai_core.Compaction.make ~provider:"xai" ~id:"sum1"
+                 (Turn.Summary (Some "recap262"))))
+         = "{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"provider\":\"xai\",\"id\":\"sum1\",\"text\":\"recap262\"}]}");
+   check "D262 error constructors field helpers replay media default config"
+     (err262 "invalid-request" "bad262" (Error (M262.invalid_request "bad262"))
+      && (match M262.invalid_output ~status:500 "badout262" with | e262 ->
+              e262.problem = "invalid-output" && e262.status = Some 500
+              && e262.code = None && e262.cause = None) && err262 "unsupported"
+           "xai/responses does not support explicit compaction"
+           (Error (M262.unsupported_error M262.Xai_responses (Some "endpoint")))
+      && err262 "unsupported" "azure/responses does not support explicit compaction"
+           (Error (M262.unsupported_error M262.Azure_responses None))
+      && err262 "invalid-request" "Unknown compaction mechanism: bogus" (Error
+              (M262.unsupported_error M262.Openai_responses (Some "bogus")))
+      && M262.field "a" (Message.Object [ ("a", Message.Int 1) ])
+         = Some (Message.Int 1) && M262.field "a" (Message.Array []) = None
+      && M262.string_field "a" (Message.Object [ ("a", Message.String "v") ])
+         = Some "v" && M262.string_field "a" (Message.Object [ ("a", Message.Int 1) ])
+         = None && (let show262 asset262 = match asset262.Ai_core.Media.source with
+            | Ai_core.Media.Base64 r262 -> "b64:" ^ r262.data ^ ":" ^ r262.media_type
+            | Ai_core.Media.Url r262 -> "url:" ^ r262.url ^ ":"
+                ^ Option.value r262.media_type ~default:"-"
+            | Ai_core.Media.Bytes r262 -> "bytes:" ^ r262.data
+            | Ai_core.Media.Ref r262 -> "ref:" ^ r262.id in List.map
+            (fun value262 -> show262 (M262.replay_media value262 "image/*")) [
+              "data:image/png;base64,QUJD"; "DATA:image/png;BASE64,QUJD";
+              "data:;base64,QUJD"; "data:image/png,QUJD"; "http://x.test/a";
+              "ftp://x.test/a"; "QUJD"; ""; ] = [ "b64:QUJD:image/png";
+              "b64:QUJD:image/png"; "b64:data:;base64,QUJD:image/*";
+              "b64:data:image/png,QUJD:image/*"; "url:http://x.test/a:image/*";
+              "b64:ftp://x.test/a:image/*"; "b64:QUJD:image/*"; "b64::image/*"; ])
+      && (let cfg262 = M262.default_config ~base_url:"https://api.openai.com/v1" in
+          cfg262.M262.base_url = "https://api.openai.com/v1"
+          && cfg262.headers = [] && cfg262.curl_path = "curl"
+          && cfg262.encoding = None && cfg262.send_collect = None
+          && cfg262.send_payloads = None
+          && cfg262.timeouts = Provider_transport.default_timeouts
+          && cfg262.auth = Provider_transport.No_auth)) );
   print_endline "test_serve_slice_a ok"
