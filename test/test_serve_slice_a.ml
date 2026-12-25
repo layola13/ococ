@@ -46431,4 +46431,187 @@ let () =
       && not (MP.plugin_denied [] ~target:"x" ~spec:"x")));
 
 
+  (* D231 (self-select, relay down): Which_util/Verbosity deep
+     boundary -- both had only D73/D64 remainder pins. Pins the
+     gpt-6 substring rule against -chat/-image anywhere in the id,
+     scan continuation past a failed gpt-5 candidate, slash as a
+     non-boundary after minor/mini/nano, case-sensitivity of the
+     raw supports check and of package names, bare-prefix ids
+     collapsing to Some "", non-object options/settings never
+     counting as textVerbosity, and which ordering (PATH before
+     bin), kind/permission/symlink handling, verbatim slash
+     commands, and the explicit-env fallback to the process
+     environment when neither PATH nor Path is present. *)
+  (let module V = Verbosity in
+   let module W = Which_util in
+   let obj fields = Some (Json.Object fields) in
+   check "D231 supports gpt-6 substring anywhere"
+     (V.supports_verbosity "agpt-6x"
+      && V.supports_verbosity "gpt-60"
+      && V.supports_verbosity "gpt-6.1"
+      && V.supports_verbosity "-image/gpt-6");
+   check "D231 supports chat image anywhere veto gpt-5"
+     (not (V.supports_verbosity "x-chat/gpt-5.2")
+      && not (V.supports_verbosity "gpt-5.2-chat")
+      && not (V.supports_verbosity "gpt-5.6-chat/gpt-5.6"));
+   check "D231 supports scan continues past failed candidate"
+     (V.supports_verbosity "gpt-5.7/gpt-5.2"
+      && V.supports_verbosity "gpt-5-pro/gpt-5"
+      && V.supports_verbosity "gpt-5.10/gpt-5.1"
+      && V.supports_verbosity "gpt-5-nanox/gpt-5-nano"
+      && V.supports_verbosity "foo-gpt-5.2/gpt-5.3"
+      && not (V.supports_verbosity "gpt-5.0/gpt-5.0"));
+   check "D231 supports slash is not boundary after"
+     (not (V.supports_verbosity "gpt-5.2/")
+      && not (V.supports_verbosity "gpt-5-mini/")
+      && not (V.supports_verbosity "gpt-5/")
+      && not (V.supports_verbosity "gpt-5.2x"));
+   check "D231 supports minor dotted tail and mini chains"
+     (V.supports_verbosity "gpt-5.2.1"
+      && V.supports_verbosity "gpt-5.2-gpt-5.9"
+      && V.supports_verbosity "gpt-5-mini-mini"
+      && V.supports_verbosity "gpt-5-nano."
+      && not (V.supports_verbosity "gpt-55")
+      && not (V.supports_verbosity "gpt-5.55"));
+   check "D231 supports raw check case and separator sensitive"
+     (not (V.supports_verbosity "GPT-5")
+      && not (V.supports_verbosity "foo_gpt-5.2")
+      && not (V.supports_verbosity "foo:gpt-5.2"));
+   check "D231 model id package exact spelling"
+     (V.openai_model_id ~package:"@opencode/ai/providers/openai "
+        ~model_id:"gpt-5"
+      = None
+      && V.openai_model_id ~package:"@OpenCode/ai/providers/openai"
+           ~model_id:"gpt-5"
+         = None
+      && V.openai_model_id ~package:"@opencode/ai/providers/openai"
+           ~model_id:""
+         = Some "");
+   check "D231 model id bare prefixes collapse empty"
+     (V.openai_model_id
+        ~package:"@opencode/ai/providers/amazon-bedrock/mantle/responses"
+        ~model_id:"openai."
+      = Some ""
+      && V.openai_model_id
+           ~package:"@opencode/ai/providers/amazon-bedrock/mantle/responses"
+           ~model_id:"openai.openai.gpt-5"
+         = Some "openai.gpt-5"
+      && V.openai_model_id
+           ~package:"@opencode/ai/providers/vercel-ai-gateway"
+           ~model_id:"openai/"
+         = Some ""
+      && V.openai_model_id
+           ~package:"@opencode/ai/providers/vercel-ai-gateway"
+           ~model_id:"openai.gpt-5"
+         = None);
+   check "D231 model id ascii-only lowercase"
+     (V.openai_model_id ~package:"@opencode/ai/providers/azure"
+        ~model_id:"GPT-\xc3\x84"
+      = Some "gpt-\xc3\x84");
+   check "D231 has verbosity key exact top level only"
+     (not (V.has_text_verbosity (obj [ ("textverbosity", Json.String "low") ]))
+      && not
+           (V.has_text_verbosity
+              (obj
+                 [ ("a", Json.Object [ ("textVerbosity", Json.String "low") ])
+                 ]))
+      && V.has_text_verbosity
+           (obj [ ("x", Json.Null); ("textVerbosity", Json.Null) ]));
+   check "D231 default non-object options settings ignored"
+     (let def ~options ~settings ~variant_settings =
+        V.default ~package:"@opencode/ai/providers/openai"
+          ~model_id:"gpt-5.2" ~options ~settings ~variant_settings
+      in
+      def ~options:(Some (Json.String "textVerbosity")) ~settings:None
+        ~variant_settings:None
+      = Some "low"
+      && def
+           ~options:
+             (Some
+                (Json.Array
+                   [ Json.Object [ ("textVerbosity", Json.Null) ] ]))
+           ~settings:None ~variant_settings:None
+         = Some "low"
+      && def ~options:None
+           ~settings:
+             (obj [ ("a", Json.Object [ ("textVerbosity", Json.Null) ]) ])
+           ~variant_settings:None
+         = Some "low"
+      && def ~options:None ~settings:None
+           ~variant_settings:(obj [ ("textVerbosity", Json.Bool false) ])
+         = None);
+   let root = Filename.temp_dir "d231" "" in
+   let d1 = Filename.concat root "d1" and d2 = Filename.concat root "d2" in
+   Unix.mkdir d1 0o755;
+   Unix.mkdir d2 0o755;
+   let mk path perm =
+     let oc = open_out path in
+     output_string oc "#!/bin/sh\n";
+     close_out oc;
+     Unix.chmod path perm
+   in
+   mk (Filename.concat d1 "tool") 0o755;
+   mk (Filename.concat d2 "tool") 0o755;
+   mk (Filename.concat d2 "only2") 0o111;
+   mk (Filename.concat d2 "noexec") 0o644;
+   mk (Filename.concat d2 "zero") 0o000;
+   Unix.mkdir (Filename.concat d2 "dirtool") 0o755;
+   Unix.symlink (Filename.concat d2 "only2") (Filename.concat d2 "linktool");
+   Unix.symlink (Filename.concat d2 "gone") (Filename.concat d2 "dangle");
+   Unix.symlink d2 (Filename.concat d2 "dirlink");
+   Unix.mkfifo (Filename.concat d2 "fifo") 0o777;
+   let env path = [ ("PATH", path) ] in
+   check "D231 which path order before bin"
+     (W.which ~env:(env (d1 ^ ":" ^ d2)) "tool"
+      = Some (Filename.concat d1 "tool")
+      && W.which ~env:(env d1) ~bin:d2 "tool"
+         = Some (Filename.concat d1 "tool")
+      && W.which ~env:(env d1) ~bin:d2 "only2"
+         = Some (Filename.concat d2 "only2"));
+   check "D231 which empty path with bin searches bin only"
+     (W.which ~env:(env "") ~bin:d2 "only2"
+      = Some (Filename.concat d2 "only2"));
+   check "D231 which empty path empty bin searches dot"
+     (let cwd = Sys.getcwd () in
+      Fun.protect
+        ~finally:(fun () -> Sys.chdir cwd)
+        (fun () ->
+          Sys.chdir d2;
+          W.which ~env:(env "") ~bin:"" "only2" = Some "./only2"));
+   check "D231 which permission bits"
+     (W.which ~env:(env d2) "only2" = Some (Filename.concat d2 "only2")
+      && W.which ~env:(env d2) "noexec" = None
+      && W.which ~env:(env d2) "zero" = None
+      && not (W.is_executable (Filename.concat d2 "zero")));
+   check "D231 which kind and symlink targets"
+     (W.which ~env:(env d2) "dirtool" = None
+      && W.which ~env:(env d2) "fifo" = None
+      && not (W.is_executable (Filename.concat d2 "fifo"))
+      && W.which ~env:(env d2) "linktool"
+         = Some (Filename.concat d2 "linktool")
+      && W.which ~env:(env d2) "dangle" = None
+      && W.which ~env:(env d2) "dirlink" = None);
+   check "D231 which dotdot backslash literal names"
+     (W.which ~env:(env d2) ".." = None
+      && W.which ~env:(env d2) "a\\only2" = None
+      && W.which ~env:(env d2) "." = None);
+   check "D231 which trailing slash segment normalized"
+     (W.which ~env:(env (d2 ^ "/")) "only2"
+      = Some (Filename.concat d2 "only2"));
+   check "D231 which slash command verbatim or none"
+     (W.which ~env:(env d2) (Filename.concat d1 "tool")
+      = Some (Filename.concat d1 "tool")
+      && W.which ~env:(env d2) (Filename.concat d1 "toolx") = None
+      && W.which ~env:(env d2) (d2 ^ "/") = None);
+   check "D231 which explicit env without path leaks process env"
+     (W.which ~env:[] "sh" = W.which "sh"
+      && W.which ~env:[ ("path", d2) ] "only2" = W.which "only2");
+   check "D231 which Path casing in explicit env"
+     (W.which ~env:[ ("Path", d2) ] "only2"
+      = Some (Filename.concat d2 "only2"));
+   check "D231 alias empty and any name false"
+     (not (W.is_app_execution_alias "")
+      && not (W.is_app_execution_alias (Filename.concat d2 "only2"))));
+
+
   print_endline "test_serve_slice_a ok"
