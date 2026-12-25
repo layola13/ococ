@@ -24,7 +24,7 @@ let swarm_tool =
        workflow.agent (spawn one worker), workflow.parallel (wave: \
        spawn N, join), workflow.log, config/config.set (maxWorkers, \
        coordinator/worker/reviewer models, cheap/standard/strong \
-       tiers). Workers run real `opencode run` subprocesses; model \
+       tiers). Workers run as real host child sessions (session.spawn, permission inheritance, coordinator wakeup on settle; opencode run subprocess fallback only when the host has no session handler); model \
        allocation rules are explicit and recorded per worker (see \
        config). Use action \"help\" for the full action list.";
     input =
@@ -153,6 +153,7 @@ let () =
     {
       (default_server ~id:"swarm") with
       tools = [ swarm_tool ];
+      on_event = Swarm_common.on_host_event;
       on_load =
         (fun _ ->
           (* wakeup scheduler + worker reaper: fires due

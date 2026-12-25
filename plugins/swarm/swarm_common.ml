@@ -184,6 +184,7 @@ type worker = {
   mutable state : string;
     (* creating | idle | running | done | error | killed | retired *)
   mutable pid : int option;
+  mutable session_id : string;
   mutable worktree : string;
   mutable branch : string;
   mutable repo : string;
@@ -346,6 +347,7 @@ let worker_known =
     "agent";
     "state";
     "pid";
+    "sessionID";
     "worktree";
     "branch";
     "repo";
@@ -380,6 +382,7 @@ let worker_of_json json =
           state =
             (match jstr "state" json with Some s -> s | None -> "idle");
           pid = jint "pid" json;
+          session_id = text "sessionID";
           worktree = text "worktree";
           branch = text "branch";
           repo = text "repo";
@@ -409,6 +412,7 @@ let worker_to_json (w : worker) =
        ("agent", str w.agent);
        ("state", str w.state);
        ("pid", opt_num w.pid);
+       ("sessionID", str w.session_id);
        ("worktree", str w.worktree);
        ("branch", str w.branch);
        ("repo", str w.repo);
@@ -1124,8 +1128,52 @@ let spawn_worker ~name ~worktree ~log_path ~model ~agent ~prompt =
    from any other process a finished-but-unreaped worker
    still answers kill(pid,0) and reads as running until
    the server reaps it (the server scheduler does). *)
+let host_session_enabled () =
+  env "OPENCODE_SWARM_HOST_SESSION" <> Some "0"
+
+(* call_host reads the plugin stdin: only the main loop (tool
+   call) may use it. The scheduler thread refreshes pid
+   workers only; host-session workers refresh on the next
+   tool call / panel read through handle. *)
+let host_calls_allowed = ref false
+
 let refresh_worker (w : worker) =
   if w.state <> "running" then false
+  else if w.session_id <> "" && !host_calls_allowed then
+    (* Host child session: status via generic session.status
+       reverse RPC; output tail is the child's last assistant
+       text. A host error keeps the worker running (transient)
+       rather than inventing a terminal state. *)
+    match
+      (try
+         Plugin_sdk.call_host "session.status"
+           (Json.Object [ ("sessionID", str w.session_id) ])
+       with exn -> Error (Printexc.to_string exn))
+    with
+    | Error _ -> false
+    | Ok result -> (
+        let output = Option.value (jstr "output" result) ~default:"" in
+        match jstr "state" result with
+        | Some "done" ->
+            w.state <- "done";
+            w.exit_code <- Some 0;
+            w.finished_at <- Some (now_ms ());
+            w.output_tail <- output;
+            touch w;
+            true
+        | Some "error" ->
+            w.state <- (if w.kill_requested then "killed" else "error");
+            w.finished_at <- Some (now_ms ());
+            if output <> "" then w.output_tail <- output;
+            touch w;
+            true
+        | _ ->
+            if output <> "" && output <> w.output_tail then begin
+              w.output_tail <- output;
+              touch w;
+              true
+            end
+            else false)
   else
     match w.pid with
     | None -> false
@@ -1264,6 +1312,7 @@ let create_worker input context =
             agent;
             state = "creating";
             pid = None;
+            session_id = "";
             worktree = "";
             branch = "";
             repo = "";
@@ -1379,7 +1428,7 @@ let worker_snapshot name =
    fields in the input (model/tier/role/kind/quota)
    re-allocate and are recorded; without them the pool
    assignment is kept as-is. *)
-let start_run name input prompt =
+let start_run ?parent_session_id name input prompt =
   let worktree, log_path, model, agent =
     transact (fun st ->
         let _ = refresh_all st in
@@ -1415,6 +1464,7 @@ let start_run name input prompt =
              | None -> ());
             w.state <- "running";
             w.pid <- None;
+            w.session_id <- "";
             w.task <- prompt;
             w.exit_code <- None;
             w.kill_requested <- false;
@@ -1424,17 +1474,65 @@ let start_run name input prompt =
             ((w.worktree, w.log_path, w.model, w.agent), true))
   in
   try
-    let pid =
-      spawn_worker ~name ~worktree ~log_path ~model ~agent ~prompt
+    (* Prefer a real host child session (session.spawn reverse
+       RPC: permission inheritance, coordinator wakeup on
+       settle). Fall back to the opencode run subprocess only
+       when the host has no session handler registered (older
+       host / offline tests); any other host error is explicit,
+       never a silent downgrade. OPENCODE_SWARM_HOST_SESSION=0
+       forces the subprocess path. *)
+    let host_spawn () =
+      if not (host_session_enabled ()) then
+        Error "host session disabled by OPENCODE_SWARM_HOST_SESSION=0"
+      else
+        try
+          Plugin_sdk.call_host "session.spawn"
+            (Json.Object
+               ([
+                  ("directory", str worktree);
+                  ("prompt", str prompt);
+                  ("title", str ("swarm-" ^ name));
+                  ("background", Json.Bool true);
+                ]
+               @ (if model <> "" then [ ("model", str model) ] else [])
+               @ (if agent <> "" then [ ("agent", str agent) ] else [])
+               @
+               match parent_session_id with
+               | Some id when id <> "" -> [ ("parentSessionID", str id) ]
+               | _ -> []))
+        with exn -> Error (Printexc.to_string exn)
     in
-    transact (fun st ->
-        match find_worker st name with
-        | Some w ->
-            w.pid <- Some pid;
-            touch w;
-            ((), true)
-        | None -> ((), false));
-    pid
+    match host_spawn () with
+    | Ok result -> (
+        match jstr "sessionID" result with
+        | Some session_id ->
+            transact (fun st ->
+                match find_worker st name with
+                | Some w ->
+                    w.session_id <- session_id;
+                    touch w;
+                    ((), true)
+                | None -> ((), false));
+            0
+        | None ->
+            fail "swarm: host session.spawn returned no sessionID")
+    | Error message
+      when contains message "no session handler"
+           || contains message "OPENCODE_SWARM_HOST_SESSION=0" ->
+        let pid =
+          spawn_worker ~name ~worktree ~log_path ~model ~agent ~prompt
+        in
+        transact (fun st ->
+            match find_worker st name with
+            | Some w ->
+                w.pid <- Some pid;
+                touch w;
+                ((), true)
+            | None -> ((), false));
+        pid
+    | Error message ->
+        fail "swarm: host session.spawn failed for worker %S: %s" name
+          message
   with Swarm_error message ->
     ignore
       (with_state (fun st ->
@@ -1504,15 +1602,21 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
   loop ()
 
 let kill_or_retire name ~retire ~remove_worktree =
-  let pid, state, repo, worktree =
+  let pid, state, repo, worktree, session_id =
     transact (fun st ->
         let _dirty = refresh_all st in
         match find_worker st name with
         | None -> fail "swarm: no worker named %S" name
         | Some w ->
             if w.state = "running" then w.kill_requested <- true;
-            ((w.pid, w.state, w.repo, w.worktree), true))
+            ((w.pid, w.state, w.repo, w.worktree, w.session_id), true))
   in
+  if state = "running" && session_id <> "" then
+    ignore
+      (try
+         Plugin_sdk.call_host "session.abort"
+           (Json.Object [ ("sessionID", str session_id) ])
+       with exn -> Error (Printexc.to_string exn));
   if state = "retired" && retire then
     (* idempotent retire: name already burned *)
     (worker_snapshot name, "")
@@ -1620,8 +1724,43 @@ let board_post input =
         in
         (entry, true))
   in
+  (* Mirror to the host board so subscribers (and the
+     coordinator wakeup surface) see it event-driven; the
+     local board log stays the plugin truth. Host absence is
+     explicit in the result, not silent. *)
+  let host =
+    if env "OPENCODE_SWARM_BOARD_HOST" = Some "0" then
+      Error "host board disabled by OPENCODE_SWARM_BOARD_HOST=0"
+    else
+      try
+        Plugin_sdk.call_host "board.post"
+          (Json.Object
+             [
+               ("channel", str entry.channel);
+               ("kind", str entry.kind);
+               ("text", str entry.text);
+               ( "meta",
+                 Json.Object
+                   [
+                     ("from", str entry.from_);
+                     ("to", str entry.to_);
+                     ("taskId", str entry.task_id);
+                     ("localSeq", num entry.seq);
+                   ] );
+             ])
+      with exn -> Error (Printexc.to_string exn)
+  in
   Json.Object
-    [ ("ok", Json.Bool true); ("entry", board_to_json entry); ("seq", num entry.seq) ]
+    [
+      ("ok", Json.Bool true);
+      ("entry", board_to_json entry);
+      ("seq", num entry.seq);
+      ( "hostBoard",
+        match host with
+        | Ok result -> result
+        | Error message ->
+            Json.Object [ ("error", str message) ] );
+    ]
 
 let sanitize_ref_component raw =
   let mapped =
@@ -2157,7 +2296,9 @@ let ensure_worker input context =
 let agent_action input context =
   let prompt = prompt_of input in
   let name = ensure_worker input context in
-  let pid = start_run name input prompt in
+  let pid =
+    start_run ?parent_session_id:(jstr "sessionID" context) name input prompt
+  in
   let background =
     Option.value (jbool "background" input) ~default:false
     || jbool "await" input = Some false
@@ -2256,7 +2397,10 @@ let parallel_action input context =
         try
           let prompt = prompt_of item in
           let name = ensure_worker item context in
-          let pid = start_run name item prompt in
+          let pid =
+            start_run ?parent_session_id:(jstr "sessionID" context) name item
+              prompt
+          in
           (name, Ok pid)
         with Swarm_error message ->
           ( Option.value (jstr "name" item) ~default:"(unnamed)",
@@ -2373,7 +2517,10 @@ let pool_add input context =
   let prompt = jstr_any [ "prompt"; "task" ] input in
   match prompt with
   | Some prompt when jbool "spawn" input <> Some false ->
-      let pid = start_run name input prompt in
+      let pid =
+        start_run ?parent_session_id:(jstr "sessionID" context) name input
+          prompt
+      in
       let await =
         Option.value (jbool "await" input) ~default:false
       in
@@ -2462,8 +2609,76 @@ let help_json =
       ("statePath", str (state_path ()));
     ]
 
-let handle ~input ~context =
+let board_subscribed = ref false
+
+let ensure_board_subscription () =
+  if not !board_subscribed then begin
+    board_subscribed := true;
+    ignore
+      (try
+         Plugin_sdk.call_host "board.subscribe"
+           (Json.Object [ ("channel", str "swarm") ])
+       with exn -> Error (Printexc.to_string exn))
+  end
+
+(* Host board/wakeup events: append to the local board (dedupe
+   worker-done by sessionID+state) so the panel and the next
+   coordinator tool call see the wakeup without polling. The
+   coordinator session itself is woken by the host notice. *)
+let on_host_event event =
   try
+    match jstr "type" event with
+    | Some "board.message" ->
+        let kind = Option.value (jstr "kind" event) ~default:"message" in
+        let text = Option.value (jstr "text" event) ~default:"" in
+        let meta =
+          Option.value (Json.find "meta" event) ~default:Json.Null
+        in
+        ignore
+          (with_state (fun st ->
+               let duplicate =
+                 (* own mirrored post echoes back via subscription *)
+                 (match meta with
+                  | Json.Object fields -> List.mem_assoc "localSeq" fields
+                  | _ -> false)
+                 || kind = "worker-done"
+                 && List.exists
+                      (fun (entry : board_entry) ->
+                        entry.kind = "worker-done" && entry.text = text)
+                      st.board
+               in
+               if duplicate then ((), false)
+               else begin
+                 ignore
+                   (append_board st
+                      ~channel:
+                        (Option.value (jstr "channel" event)
+                           ~default:"swarm")
+                      ~kind ~text ~from_:"host" ~to_:"coordinator"
+                      ~task_id:"" ~claim_ref:"" ~meta);
+                 ((), true)
+               end))
+    | Some "wakeup" ->
+        ignore
+          (with_state (fun st ->
+               ignore
+                 (append_board st ~channel:"swarm" ~kind:"wakeup"
+                    ~text:
+                      (Option.value (jstr "event" event)
+                         ~default:"scheduled wakeup")
+                    ~from_:"host" ~to_:"coordinator" ~task_id:""
+                    ~claim_ref:"" ~meta:Json.Null);
+               ((), true)))
+    | _ -> ()
+  with _ -> ()
+
+let handle ~input ~context =
+  host_calls_allowed := true;
+  Fun.protect
+    ~finally:(fun () -> host_calls_allowed := false)
+    (fun () ->
+  try
+    ensure_board_subscription ();
     tick ();
     let action = normalize_action input in
     let result =
@@ -2530,4 +2745,4 @@ let handle ~input ~context =
     Ok result
   with
   | Swarm_error message -> Error message
-  | exn -> Error ("swarm: " ^ Printexc.to_string exn)
+  | exn -> Error ("swarm: " ^ Printexc.to_string exn))

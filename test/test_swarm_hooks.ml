@@ -455,4 +455,21 @@ let () =
             ]))
   in
   check "seq after shutdown" (Json.find "seq" posted = Some (Json.Number "3"));
+  (* Host-side board post (cli worker-done signal) shares the
+     same log/seq as plugin board.post. *)
+  let posted =
+    expect_ok "host_board_post"
+      (Plugin_wiring.host_board_post ~channel:"hooks-live"
+         ~kind:"worker-done" ~text:"worker ses_x done"
+         ~meta:
+           (obj
+              [
+                ("to", str "coordinator");
+                ("sessionID", str "ses_x");
+                ("state", str "done");
+              ])
+         ())
+  in
+  check "host_board_post seq 4"
+    (Json.find "seq" posted = Some (Json.Number "4"));
   print_endline "test_swarm_hooks ok"

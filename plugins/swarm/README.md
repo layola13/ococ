@@ -52,7 +52,8 @@ All through the single `swarm` tool, `action` field:
   no token burn on idle). Worker terminal states likewise
   post `worker-done` / `worker-error` board entries.
 - `quota {providerID?}` — asks the host via the generic
-  `quota.query` reverse RPC. Unknown is explicit
+  `quota.query` reverse RPC (cxu quotaUsd/usedQuotaUsd +
+  cxu-requests.jsonl + session usage aggregates). Unknown is explicit
   (`source:"unknown"`, `hostError` says why), never invented
   numbers. Result is recorded in state and feeds model
   allocation. `OPENCODE_SWARM_QUOTA_HOST=0` skips the host
@@ -73,12 +74,17 @@ All through the single `swarm` tool, `action` field:
 
 ## Workers
 
-Real child processes: `opencode run [--model M]
-[--agent A] --title swarm-<name> <prompt>` executed in the
-worker's worktree (own process group via `setsid` when
-available). Binary: `OPENCODE_BIN` env, else `opencode`
-from PATH — tests point `OPENCODE_BIN` at a mock script,
-which receives exactly the argv a real opencode would.
+Real host child sessions via the generic `session.spawn`
+reverse RPC (parent = coordinator session, permission rules
++ prompt|autoaccept mode inherited, coordinator woken on
+settle via inbox notice + board `worker-done`); worker
+records carry `sessionID`, status/abort go through
+`session.status`/`session.abort`. Fallback, only when the
+host has no session handler (or
+`OPENCODE_SWARM_HOST_SESSION=0`): `opencode run [--model M]
+[--agent A] --title swarm-<name> <prompt>` subprocess in the
+worker's worktree (own process group via `setsid`).
+Binary: `OPENCODE_BIN` env, else `opencode` from PATH.
 pid, state (`creating|idle|running|done|error|killed|
 retired`), exit code and output tail (last 4KB of
 `swarm-logs/<name>.log`) are recorded in state. Workers

@@ -115,3 +115,38 @@ maps to configured models, quota unknown or exhausted falls
 back to the role default and the panel shows which rule
 fired for each assignment. Allocation result is shown in
 the panel before spawn and recorded in pool state.
+
+## Implementation status (segment 2, 2026-12-25 night)
+
+- cli registers the session/quota handlers per context
+  (`register_plugin_host_hooks`): `session.spawn` creates a
+  real child session (parent = coordinator, session
+  permission rules inherited verbatim, prompt|autoaccept
+  mode inherited via the ask closure, directory bounded to
+  workspace/worktree roots), runs `stream_turn`
+  settle_final on a thread for background spawns, and on
+  settle wakes the coordinator (background-result notice
+  into the parent inbox + host `board.post` kind
+  `worker-done` to coordinator). `session.status/abort/list`
+  read the session store + live job table; abort interrupts
+  the turn.
+- `quota.query` aggregates real sources only: cxu.json
+  `quotaUsd`/`usedQuotaUsd`, `cxu-requests.jsonl`
+  token/request/cost sums, session-store token/cost sums by
+  provider. No source = one explicit `source:"unknown"`
+  entry with null numbers.
+- The swarm plugin prefers host child sessions
+  (`OPENCODE_SWARM_HOST_SESSION=0` forces the subprocess
+  path; subprocess fallback only when the host has no
+  session handler, other host errors explicit), mirrors
+  board posts to the host board, subscribes lazily on first
+  tool call, and appends host board/wakeup events to its
+  local board (own-mirror echo deduped by localSeq).
+  `call_host` reads plugin stdin, so host refresh happens
+  only on the tool-call main loop, never the scheduler
+  thread.
+- Verified end to end against a 127.0.0.1 mock provider:
+  coordinator tool call -> workflow.agent -> host child
+  session inference -> worker done/outputTail -> board
+  worker-done wakeup entry; quota returns cxu used/limit +
+  stats tokens; board.post mirrors to host.

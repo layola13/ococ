@@ -2387,6 +2387,19 @@ let plugin_install_hook :
     (string -> (string * string option, string) result) option ref =
   ref None
 
+(* Generic plugin host hooks (docs/SWARM-HOOKS.md): the cli
+   layer registers session.*/quota.query handlers per context
+   (it owns sessions, worktrees and permission modes); the
+   registration function lives below stream_turn, load_context
+   reaches it through this hook. Last context wins, matching
+   the single active surface a plugin talks to. *)
+let plugin_host_hooks_register : (context -> unit) option ref = ref None
+
+(* Live permission mode for plugin-spawned child sessions:
+   root_tui keeps this in sync with its auto ref (prompt |
+   autoaccept); a worker inherits, never exceeds, it. *)
+let plugin_permission_auto : bool ref = ref false
+
 (* Flag.enabled over the resolved experimental flags
    (core/flag.ts), as the media_blob wiring resolves it. *)
 let flag_enabled ctx name =
@@ -5051,6 +5064,9 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
       config_wire;
     }
   in
+  (match !plugin_host_hooks_register with
+   | Some register -> (try register ctx with _ -> ())
+   | None -> ());
   catalog_refresh_apply :=
     (fun raw ->
       let prepared = Models_catalog.prepare raw in
@@ -13496,6 +13512,499 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
    (collecting text, overflow mapped to the goal layer's
    ContextOverflow convention), compaction admission, rpc changed
    onto the server event bus when serving. *)
+(* ---------- generic plugin host hooks (session.*/quota) ----------
+
+   docs/SWARM-HOOKS.md: core gains only generic reverse-RPC
+   handlers; swarm semantics stay in the plugin. session.spawn
+   creates a real child session (parent = coordinator when
+   given), inherits the parent's session permission rules and
+   the live prompt|autoaccept mode (never broader), runs its
+   turn on a thread through stream_turn (settle_final, like a
+   subagent child), and on settle wakes the coordinator: a
+   background-result notice into the parent inbox plus a
+   board.post on channel "swarm" kind "worker-done" addressed
+   to the coordinator, so subscribers wake event-driven.
+   quota.query aggregates real sources only: cxu.json
+   quotaUsd/usedQuotaUsd per provider, cxu-requests.jsonl
+   token/request/cost sums, and session-store token/cost sums
+   by provider. No source = explicit unknown, never invented. *)
+
+let swarm_child_jobs : (string, string) Hashtbl.t = Hashtbl.create 16
+(* child session id -> running | done | error *)
+
+let swarm_jobs_mutex = Mutex.create ()
+
+let with_swarm_jobs f =
+  Mutex.lock swarm_jobs_mutex;
+  let result =
+    try f () with exn -> Mutex.unlock swarm_jobs_mutex; raise exn
+  in
+  Mutex.unlock swarm_jobs_mutex;
+  result
+
+let json_string_field name json =
+  match Json.find name json with
+  | Some (Json.String value) when String.trim value <> "" -> Some value
+  | _ -> None
+
+let json_bool_field name json =
+  match Json.find name json with Some (Json.Bool value) -> value | _ -> false
+
+let path_within ~root path =
+  let root = if String.ends_with ~suffix:"/" root then root else root ^ "/" in
+  path = String.sub root 0 (String.length root - 1)
+  || String.starts_with ~prefix:root path
+
+let register_plugin_host_hooks ctx =
+  let spawn params =
+    let directory =
+      Option.value (json_string_field "directory" params) ~default:""
+    in
+    let prompt =
+      Option.value (json_string_field "prompt" params) ~default:""
+    in
+    if directory = "" || prompt = "" then
+      Error "session.spawn needs directory and prompt"
+    else if not (Sys.file_exists directory && Sys.is_directory directory)
+    then Error ("session.spawn directory does not exist: " ^ directory)
+    else
+      let parent =
+        match json_string_field "parentSessionID" params with
+        | Some id -> Session_store.get ctx.store id
+        | None -> None
+      in
+      (* Directory boundary: inside the parent session's
+         directory tree, a sibling swarm worktree of it, or
+         the process cwd tree. Anything else is refused, not
+         silently widened. *)
+      let roots =
+        (match parent with
+         | Some session -> [ session_directory session ]
+         | None -> [])
+        @ [ Sys.getcwd () ]
+      in
+      let sibling_worktree =
+        List.exists
+          (fun root ->
+            path_within ~root:(Filename.dirname root) directory
+            && String.starts_with
+                 ~prefix:(Filename.basename root ^ "-swarm")
+                 (Filename.basename (Filename.dirname directory)))
+          roots
+      in
+      if
+        not
+          (List.exists (fun root -> path_within ~root directory) roots
+          || sibling_worktree)
+      then
+        Error
+          ("session.spawn directory is outside the workspace/worktree \
+            roots: " ^ directory)
+      else
+        let agent_id =
+          Option.value (json_string_field "agent" params)
+            ~default:
+              (match parent with
+               | Some session ->
+                   Option.value session.Session.agent
+                     ~default:(default_agent_id ctx)
+               | None -> default_agent_id ctx)
+        in
+        let model =
+          match json_string_field "model" params with
+          | Some raw -> (
+              match String.index_opt raw '/' with
+              | Some slash when slash > 0 ->
+                  {
+                    Message.providerID = String.sub raw 0 slash;
+                    id =
+                      String.sub raw (slash + 1)
+                        (String.length raw - slash - 1);
+                    variant = None;
+                  }
+              | _ ->
+                  Option.value (default_model_ref ctx)
+                    ~default:empty_model_ref)
+          | None -> (
+              match parent with
+              | Some session ->
+                  Option.value session.Session.model
+                    ~default:
+                      (Option.value (default_model_ref ctx)
+                         ~default:empty_model_ref)
+              | None ->
+                  Option.value (default_model_ref ctx)
+                    ~default:empty_model_ref)
+        in
+        let child =
+          Session.create_new
+            ?parentID:
+              (Option.map (fun (s : Session.t) -> s.id) parent)
+            ~agent:agent_id ~model
+            ?title:(json_string_field "title" params)
+            ~location:
+              { Session.directory; workspaceID = None }
+            (* Permission inheritance: the coordinator's session
+               rules verbatim; mode inheritance via the ask
+               closure below. Never broader. *)
+            ?permissions:
+              (match parent with
+               | Some session -> session.Session.permissions
+               | None -> None)
+            ()
+        in
+        ignore (Session.add_message child (Message.user prompt));
+        ignore (Session_store.put ctx.store child);
+        persist_session ctx child;
+        with_swarm_jobs (fun () ->
+            Hashtbl.replace swarm_child_jobs child.Session.id "running");
+        let ask request =
+          Permission.noninteractive_reply
+            ~auto:!plugin_permission_auto request
+        in
+        let run () =
+          let outcome =
+            try
+              stream_turn ~ask ~settle_final:true ctx ~session:child
+                ~agent_id ~model ~emit:(fun _ -> ())
+            with exn -> Error (Printexc.to_string exn)
+          in
+          let state =
+            match outcome with Ok () -> "done" | Error _ -> "error"
+          in
+          with_swarm_jobs (fun () ->
+              Hashtbl.replace swarm_child_jobs child.Session.id state);
+          persist_session ctx child;
+          (* Wake the coordinator: parent inbox notice (steer)
+             + board signal for subscribers. *)
+          (match parent with
+           | Some session ->
+               let body =
+                 match outcome with
+                 | Ok () ->
+                     Option.value (last_assistant_text child)
+                       ~default:"Worker completed without a text response."
+                 | Error message -> message
+               in
+               let text =
+                 Printf.sprintf
+                   "<background-result kind=\"swarm-worker\" \
+                    sessionID=\"%s\" state=\"%s\">\n%s\n</background-result>"
+                   child.Session.id state body
+               in
+               ignore
+                 (Session_deep.admit ctx.deep
+                    ~session_id:session.Session.id
+                    ~id:("msg_" ^ Message.Identifier.ascending ())
+                    ~kind:"synthetic"
+                    ~payload:
+                      (Json.Object
+                         [
+                           ("text", Json.String text);
+                           ( "metadata",
+                             Json.Object
+                               [
+                                 ("source", Json.String "swarm");
+                                 ("childID", Json.String child.Session.id);
+                                 ("state", Json.String state);
+                               ] );
+                         ])
+                    ~delivery:"steer" ~admitted_after:0);
+               wake_for_notice ctx session.Session.id
+           | None -> ());
+          ignore
+            (Plugin_wiring.host_board_post ~channel:"swarm"
+               ~kind:"worker-done"
+               ~text:
+                 (Printf.sprintf "worker %s %s" child.Session.id state)
+               ~meta:
+                 (Json.Object
+                    [
+                      ("to", Json.String "coordinator");
+                      ("sessionID", Json.String child.Session.id);
+                      ("state", Json.String state);
+                    ])
+               ());
+          outcome
+        in
+        if json_bool_field "background" params then begin
+          ignore (Thread.create (fun () -> ignore (run ())) ());
+          Ok
+            (Json.Object
+               [
+                 ("sessionID", Json.String child.Session.id);
+                 ("state", Json.String "running");
+               ])
+        end
+        else
+          match run () with
+          | Ok () ->
+              Ok
+                (Json.Object
+                   [
+                     ("sessionID", Json.String child.Session.id);
+                     ("state", Json.String "done");
+                     ( "output",
+                       Json.String
+                         (Option.value (last_assistant_text child)
+                            ~default:"") );
+                   ])
+          | Error message -> Error message
+  in
+  let status params =
+    match json_string_field "sessionID" params with
+    | None -> Error "session.status needs sessionID"
+    | Some id -> (
+        match Session_store.get ctx.store id with
+        | None -> Error ("session.status: unknown session " ^ id)
+        | Some session ->
+            let state =
+              match
+                with_swarm_jobs (fun () ->
+                    Hashtbl.find_opt swarm_child_jobs id)
+              with
+              | Some state -> state
+              | None ->
+                  if session.Session.time_busy <> None
+                     && session.Session.time_idle = None
+                  then "running"
+                  else "idle"
+            in
+            Ok
+              (Json.Object
+                 [
+                   ("sessionID", Json.String id);
+                   ("state", Json.String state);
+                   ( "title",
+                     match session.Session.title with
+                     | Some title -> Json.String title
+                     | None -> Json.Null );
+                   ( "output",
+                     Json.String
+                       (Option.value (last_assistant_text session)
+                          ~default:"") );
+                   ( "updated",
+                     Json.Number
+                       (Int64.to_string session.Session.time_updated) );
+                 ]))
+  in
+  let abort params =
+    match json_string_field "sessionID" params with
+    | None -> Error "session.abort needs sessionID"
+    | Some id -> (
+        match Session_store.get ctx.store id with
+        | None -> Error ("session.abort: unknown session " ^ id)
+        | Some _ ->
+            ignore (Session_execution.interrupt id);
+            with_swarm_jobs (fun () ->
+                Hashtbl.replace swarm_child_jobs id "error");
+            Ok
+              (Json.Object
+                 [
+                   ("sessionID", Json.String id);
+                   ("state", Json.String "error");
+                 ]))
+  in
+  let list params =
+    let directory = json_string_field "directory" params in
+    let sessions =
+      Session_store.list ctx.store ?directory ~limit:200 ()
+    in
+    Ok
+      (Json.Array
+         (List.map
+            (fun (session : Session.t) ->
+              Json.Object
+                [
+                  ("sessionID", Json.String session.id);
+                  ( "title",
+                    match session.title with
+                    | Some title -> Json.String title
+                    | None -> Json.Null );
+                  ( "state",
+                    Json.String
+                      (match
+                         with_swarm_jobs (fun () ->
+                             Hashtbl.find_opt swarm_child_jobs session.id)
+                       with
+                       | Some state -> state
+                       | None -> "idle") );
+                  ("directory", Json.String session.location.directory);
+                  ( "parentID",
+                    match session.parentID with
+                    | Some parent -> Json.String parent
+                    | None -> Json.Null );
+                ])
+            sessions))
+  in
+  Plugin_wiring.set_session_handler { spawn; status; abort; list };
+  (* quota.query: real aggregates only. *)
+  let quota provider_id =
+    let config_dir = (Platform.Paths.current ()).config in
+    let read_json path =
+      try
+        let ic = open_in_bin path in
+        let text = really_input_string ic (in_channel_length ic) in
+        close_in ic;
+        match Json.parse text with Ok json -> Some json | Error _ -> None
+      with _ -> None
+    in
+    let float_field name json =
+      match Json.find name json with
+      | Some (Json.Number raw) -> float_of_string_opt raw
+      | _ -> None
+    in
+    (* cxu providers: quotaUsd limit + usedQuotaUsd used *)
+    let cxu_entries =
+      match read_json (Filename.concat config_dir "cxu.json") with
+      | None -> []
+      | Some json -> (
+          match Json.find "providers" json with
+          | Some (Json.Array providers) ->
+              List.filter_map
+                (fun provider ->
+                  match json_string_field "id" provider with
+                  | None -> None
+                  | Some id ->
+                      Some
+                        ( id,
+                          float_field "usedQuotaUsd" provider,
+                          float_field "quotaUsd" provider ))
+                providers
+          | _ -> [])
+    in
+    (* cxu gateway request log: tokens/requests/cost sums *)
+    let stats_path =
+      match Sys.getenv_opt "CXU_STATS" with
+      | Some path when path <> "" -> path
+      | _ -> Filename.concat config_dir "cxu-requests.jsonl"
+    in
+    let stats = Hashtbl.create 8 in
+    (try
+       let ic = open_in_bin stats_path in
+       (try
+          while true do
+            let line = input_line ic in
+            match Json.parse line with
+            | Ok json ->
+                let provider =
+                  Option.value (json_string_field "provider" json)
+                    ~default:"?"
+                in
+                let requests, tokens, cost =
+                  Option.value (Hashtbl.find_opt stats provider)
+                    ~default:(0, 0.0, 0.0)
+                in
+                let tok name =
+                  Option.value (float_field name json) ~default:0.0
+                in
+                Hashtbl.replace stats provider
+                  ( requests + 1,
+                    tokens +. tok "inputTokens" +. tok "outputTokens",
+                    cost +. Option.value (float_field "costUsd" json)
+                              ~default:0.0 )
+            | Error _ -> ()
+          done
+        with End_of_file -> ());
+       close_in ic
+     with _ -> ());
+    (* session store usage by provider *)
+    let session_usage = Hashtbl.create 8 in
+    List.iter
+      (fun (session : Session.t) ->
+        match session.model with
+        | None -> ()
+        | Some model ->
+            let tokens, cost =
+              Option.value
+                (Hashtbl.find_opt session_usage model.providerID)
+                ~default:(0.0, 0.0)
+            in
+            let t = session.tokens in
+            Hashtbl.replace session_usage model.providerID
+              ( tokens
+                +. float_of_int
+                     (t.input + t.output + t.reasoning + t.cache_read
+                    + t.cache_write),
+                cost +. session.cost ))
+      (Session_store.list ctx.store ~limit:1000 ());
+    let ids =
+      let all =
+        List.map (fun (id, _, _) -> id) cxu_entries
+        @ Hashtbl.fold (fun id _ acc -> id :: acc) stats []
+        @ Hashtbl.fold (fun id _ acc -> id :: acc) session_usage []
+      in
+      List.sort_uniq String.compare all
+      |> List.filter (fun id ->
+             match provider_id with
+             | None -> true
+             | Some wanted -> id = wanted || ("cxu-" ^ id) = wanted)
+    in
+    if ids = [] then
+      (* No real source: explicit unknown, never invented. *)
+      Ok
+        (Json.Array
+           [
+             Json.Object
+               [
+                 ( "providerID",
+                   match provider_id with
+                   | Some id -> Json.String id
+                   | None -> Json.Null );
+                 ("used", Json.Null);
+                 ("limit", Json.Null);
+                 ("resetsAt", Json.Null);
+                 ("source", Json.String "unknown");
+               ];
+           ])
+    else
+      Ok
+        (Json.Array
+           (List.map
+              (fun id ->
+                let cxu =
+                  List.find_opt (fun (entry_id, _, _) -> entry_id = id)
+                    cxu_entries
+                in
+                let used, limit, source =
+                  match cxu with
+                  | Some (_, used, limit) -> (used, limit, "cxu")
+                  | None -> (None, None, "usage")
+                in
+                let requests, stat_tokens, stat_cost =
+                  Option.value (Hashtbl.find_opt stats id)
+                    ~default:(0, 0.0, 0.0)
+                in
+                let sess_tokens, sess_cost =
+                  Option.value (Hashtbl.find_opt session_usage id)
+                    ~default:(0.0, 0.0)
+                in
+                let num value =
+                  Json.Number (Printf.sprintf "%.6g" value)
+                in
+                Json.Object
+                  [
+                    ("providerID", Json.String id);
+                    ( "used",
+                      match used with
+                      | Some value -> num value
+                      | None -> Json.Null );
+                    ( "limit",
+                      match limit with
+                      | Some value -> num value
+                      | None -> Json.Null );
+                    ("resetsAt", Json.Null);
+                    ("source", Json.String source);
+                    ("requests", Json.Number (string_of_int requests));
+                    ("tokens", num (stat_tokens +. sess_tokens));
+                    ("costUsd", num (stat_cost +. sess_cost));
+                  ])
+              ids))
+  in
+  Plugin_wiring.set_quota_handler quota
+
+let () = plugin_host_hooks_register := Some register_plugin_host_hooks
+
 let goal_event_producer : Server_events.t option ref = ref None
 
 (* Compaction execution (session/compaction.ts): the summary call
@@ -19661,6 +20170,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
           | None -> false)
       | Error _ -> false)
   in
+  plugin_permission_auto := !auto;
   Debug_log.logf "root_tui: enter stdin_tty=%b stdout_tty=%b"
     (Unix.isatty Unix.stdin) (Unix.isatty Unix.stdout);
   let ctx = load_context ~defer_plugins:true ~defer_catalog:true () in
@@ -21460,7 +21970,9 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                         | Error message -> (None, Some message)))
                    ()));
           on_permission_mode =
-            (fun permission -> auto := permission = "autoaccept");
+            (fun permission ->
+              auto := permission = "autoaccept";
+              plugin_permission_auto := !auto);
           on_plugin_panel_close =
             (fun () ->
               match !tui_plugin_panel_close_hook with

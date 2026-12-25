@@ -513,6 +513,19 @@ let board_post params =
   List.iter (fun host -> enqueue_event_delivery host event) subscribers;
   Ok (Json.Object [ ("seq", Json.Number (string_of_int seq)) ])
 
+(* Host-side board post (cli layer signalling worker terminal
+   state to subscribed plugins); same log/delivery as the
+   plugin board.post reverse RPC. *)
+let host_board_post ~channel ~kind ~text ?meta () =
+  board_post
+    (Json.Object
+       ([
+          ("channel", Json.String channel);
+          ("kind", Json.String kind);
+          ("text", Json.String text);
+        ]
+       @ match meta with Some meta -> [ ("meta", meta) ] | None -> []))
+
 let board_subscribe caller params =
   let* params = params_object "board.subscribe" params in
   let* channel =
