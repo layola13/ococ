@@ -54656,4 +54656,659 @@ let () =
          true))
   )
   ;
+  (* D244 Machine_link Mux codec deep boundary (self-select,
+     muse 94824 D244 continue). Pricing: test_machine_mux.ml
+     already pins three encode vectors (settings/open/data),
+     decode channel-0 data, encode control-fin refusal and the
+     session e2e; everything else in the pure codec subface
+     (lib/machine_link.ml 1342-1776: constants/budgets,
+     settings/open/ack json+parse, pack/truncate_reason/
+     encode_reason, is_mux_frame/continues, encode_frame/
+     decode_frame for all seven kinds, bulk-write outcome)
+     had no boundary pins. Session proper (channel state,
+     writer/reader loops, open_session) stays a later face.
+     Native rerun deferred (memory), muse rerun queue. *)
+  (let module M = Machine_link in
+   let module X = M.Mux in
+   let raw244 kind flags channel payload =
+     let out = Bytes.create (5 + String.length payload) in
+     Bytes.set out 0 (Char.chr ((kind lsl 4) lor flags));
+     for i = 0 to 3 do
+       Bytes.set out (1 + i)
+         (Char.chr ((channel lsr ((3 - i) * 8)) land 0xff))
+     done;
+     Bytes.blit_string payload 0 out 5 (String.length payload);
+     Bytes.to_string out
+   in
+   let obj244 fields = Json.Object fields in
+   let num244 n = Json.Number (string_of_int n) in
+   let str244 s = Json.String s in
+   check "D244 mux constants and budgets"
+     (X.header_len = 5 && X.max_payload = 65514
+      && X.control_channel = 1 && X.max_control_message = 16777216
+      && X.initial_control_credit = 262144
+      && X.default_control_credit = 524288
+      && X.default_bulk_credit = 4194304
+      && X.per_channel_bulk_credit = 1048576
+      && X.relayed_bulk_credit = 262144
+      && X.relayed_per_channel_bulk_credit = 131072
+      && X.relayed_bulk_payload = 16384
+      && X.min_channel_window = 65536
+      && X.max_concurrent_channels = 256
+      && X.reset_tombstone_cap = 512 && X.max_window = 4294967295
+      && X.max_reason_bytes = 512
+      && X.Kind.settings = 1 && X.Kind.open_ = 2
+      && X.Kind.open_ack = 3 && X.Kind.data = 4
+      && X.Kind.window_update = 5 && X.Kind.reset = 6
+      && X.Kind.go_away = 7 && X.Flag.fin = 1 && X.Flag.msg_end = 2
+      && X.Reset_code.cancel = 0 && X.Reset_code.protocol_error = 1
+      && X.Reset_code.flow_control = 2
+      && X.Reset_code.unsupported = 3 && X.Reset_code.io_error = 4
+      && X.Reset_code.denied = 5 && X.Reset_code.superseded = 6
+      && X.default_budgets
+         = { X.control = 524288; pty = 524288; mcp = 2097152;
+             bulk = 4194304 }
+      && X.workerd_budgets
+         = { X.control = 262144; pty = 262144; mcp = 1048576;
+             bulk = 2097152 });
+   check "D244 mux open accessors channel_error predicates"
+     (X.open_kind
+        (X.Bulk_read { path = "/a"; range = None; initial_credit = 7 })
+      = "bulk-read"
+      && X.open_kind
+           (X.Bulk_write { path = "/a"; mode = "write";
+                           initial_credit = 9 })
+         = "bulk-write"
+      && X.open_initial_credit
+           (X.Bulk_read { path = "/a"; range = Some (1, 2);
+                          initial_credit = 7 })
+         = 7
+      && X.open_initial_credit
+           (X.Bulk_write { path = "/a"; mode = "append";
+                           initial_credit = 9 })
+         = 9
+      && (match X.channel_error 3 "nope" with
+          | X.Channel_error { code; message; fs_error } ->
+              code = 3 && message = "nope" && fs_error = None
+          | _ -> false)
+      && X.is_uint32 0 && X.is_uint32 4294967295
+      && not (X.is_uint32 (-1)) && not (X.is_uint32 4294967296)
+      && X.is_reset_code 0 && X.is_reset_code 6
+      && not (X.is_reset_code (-1)) && not (X.is_reset_code 7));
+   let settings244 : X.settings =
+     { control_credit = 524288; max_bulk_payload = Some 16384;
+       channels = [ "bulk-read"; "bulk-write" ] }
+   in
+   check "D244 settings_json exact and parse roundtrip"
+     (Json.to_string (X.settings_json settings244)
+      = "{\"version\":1,\"controlCredit\":524288,\
+         \"maxBulkPayload\":16384,\
+         \"channels\":[\"bulk-read\",\"bulk-write\"]}"
+      && Json.to_string
+           (X.settings_json
+              { settings244 with max_bulk_payload = None;
+                                 channels = [] })
+         = "{\"version\":1,\"controlCredit\":524288,\"channels\":[]}"
+      && X.parse_settings (X.settings_json settings244)
+         = Some settings244
+      && X.parse_settings
+           (obj244
+              [ ("version", Json.Number "1.0");
+                ("controlCredit", num244 262144);
+                ("channels", Json.Array []) ])
+         = Some
+             { X.control_credit = 262144; max_bulk_payload = None;
+               channels = [] }
+      && X.parse_settings
+           (obj244
+              [ ("version", num244 1);
+                ("controlCredit", num244 4294967295);
+                ("maxBulkPayload", num244 65514);
+                ("channels", Json.Array [ str244 "x" ]);
+                ("extra", Json.Bool true) ])
+         = Some
+             { X.control_credit = 4294967295;
+               max_bulk_payload = Some 65514; channels = [ "x" ] });
+   check "D244 parse_settings rejection and lenient matrix"
+     (let base244 credit =
+        obj244
+          [ ("version", num244 1); ("controlCredit", num244 credit);
+            ("channels", Json.Array []) ]
+      in
+      let with244 fields = X.parse_settings (obj244 fields) in
+      X.parse_settings (base244 262143) = None
+      && X.parse_settings (base244 4294967296) = None
+      && X.parse_settings (base244 (-1)) = None
+      && with244
+           [ ("version", num244 2);
+             ("controlCredit", num244 524288);
+             ("channels", Json.Array []) ]
+         = None
+      && with244
+           [ ("controlCredit", num244 524288);
+             ("channels", Json.Array []) ]
+         = None
+      && with244
+           [ ("version", str244 "1");
+             ("controlCredit", num244 524288);
+             ("channels", Json.Array []) ]
+         = None
+      && with244
+           [ ("version", num244 1); ("channels", Json.Array []) ]
+         = None
+      && with244
+           [ ("version", num244 1);
+             ("controlCredit", Json.Number "524288.5");
+             ("channels", Json.Array []) ]
+         = None
+      && with244
+           [ ("version", num244 1);
+             ("controlCredit", num244 524288) ]
+         = None
+      && with244
+           [ ("version", num244 1);
+             ("controlCredit", num244 524288);
+             ("channels", str244 "bulk-read") ]
+         = None
+      && with244
+           [ ("version", num244 1);
+             ("controlCredit", num244 524288);
+             ("channels",
+              Json.Array [ str244 "bulk-read"; num244 3 ]) ]
+         = None
+      && with244
+           [ ("version", num244 1);
+             ("controlCredit", num244 524288);
+             ("maxBulkPayload", num244 1023);
+             ("channels", Json.Array []) ]
+         = None
+      && with244
+           [ ("version", num244 1);
+             ("controlCredit", num244 524288);
+             ("maxBulkPayload", num244 65515);
+             ("channels", Json.Array []) ]
+         = None
+      && with244
+           [ ("version", num244 1);
+             ("controlCredit", num244 524288);
+             ("maxBulkPayload", num244 1024);
+             ("channels", Json.Array []) ]
+         <> None
+      && with244
+           [ ("version", num244 1);
+             ("controlCredit", num244 524288);
+             ("maxBulkPayload", str244 "16384");
+             ("channels", Json.Array []) ]
+         = Some
+             { X.control_credit = 524288; max_bulk_payload = None;
+               channels = [] }
+      && with244
+           [ ("version", num244 2); ("version", num244 1);
+             ("controlCredit", num244 524288);
+             ("channels", Json.Array []) ]
+         = None
+      && with244
+           [ ("version", num244 1); ("version", num244 2);
+             ("controlCredit", num244 524288);
+             ("channels", Json.Array []) ]
+         <> None
+      && X.parse_settings (Json.Array []) = None);
+   check "D244 open_json exact and parse roundtrip"
+     (Json.to_string
+        (X.open_json
+           (X.Bulk_read
+              { path = "/a.bin"; range = Some (10, 20);
+                initial_credit = 7 }))
+      = "{\"kind\":\"bulk-read\",\"path\":\"/a.bin\",\
+         \"range\":{\"offset\":10,\"length\":20},\
+         \"initialCredit\":7}"
+      && Json.to_string
+           (X.open_json
+              (X.Bulk_read
+                 { path = ""; range = None; initial_credit = 0 }))
+         = "{\"kind\":\"bulk-read\",\"path\":\"\",\
+            \"initialCredit\":0}"
+      && Json.to_string
+           (X.open_json
+              (X.Bulk_write
+                 { path = "/b"; mode = "append";
+                   initial_credit = 4294967295 }))
+         = "{\"kind\":\"bulk-write\",\"path\":\"/b\",\
+            \"mode\":\"append\",\"initialCredit\":4294967295}"
+      && X.parse_open
+           (X.open_json
+              (X.Bulk_read
+                 { path = "/a"; range = Some (0, 0);
+                   initial_credit = 1 }))
+         = Some
+             (X.Bulk_read
+                { path = "/a"; range = Some (0, 0);
+                  initial_credit = 1 })
+      && X.parse_open
+           (obj244
+              [ ("kind", str244 "bulk-write"); ("path", str244 "/b");
+                ("mode", str244 "write");
+                ("initialCredit", num244 3);
+                ("range", obj244 [ ("offset", num244 (-1)) ]) ])
+         = Some
+             (X.Bulk_write
+                { path = "/b"; mode = "write"; initial_credit = 3 }));
+   check "D244 parse_open rejection matrix"
+     (let read244 fields = X.parse_open (obj244 fields) in
+      let ok244 =
+        [ ("kind", str244 "bulk-read"); ("path", str244 "/a");
+          ("initialCredit", num244 7) ]
+      in
+      read244 ok244 <> None
+      && read244
+           [ ("kind", str244 "bulk-delete"); ("path", str244 "/a");
+             ("initialCredit", num244 7) ]
+         = None
+      && read244 [ ("path", str244 "/a");
+                   ("initialCredit", num244 7) ]
+         = None
+      && read244 [ ("kind", str244 "bulk-read");
+                   ("initialCredit", num244 7) ]
+         = None
+      && read244
+           [ ("kind", str244 "bulk-read"); ("path", num244 1);
+             ("initialCredit", num244 7) ]
+         = None
+      && read244 [ ("kind", str244 "bulk-read");
+                   ("path", str244 "/a") ]
+         = None
+      && read244
+           [ ("kind", str244 "bulk-read"); ("path", str244 "/a");
+             ("initialCredit", num244 (-1)) ]
+         = None
+      && read244
+           [ ("kind", str244 "bulk-read"); ("path", str244 "/a");
+             ("initialCredit", num244 4294967296) ]
+         = None
+      && read244
+           (ok244
+            @ [ ("range",
+                 obj244
+                   [ ("offset", num244 (-1));
+                     ("length", num244 1) ]) ])
+         = None
+      && read244
+           (ok244
+            @ [ ("range",
+                 obj244
+                   [ ("offset", num244 0);
+                     ("length", num244 (-1)) ]) ])
+         = None
+      && read244
+           (ok244 @ [ ("range", obj244 [ ("offset", num244 0) ]) ])
+         = None
+      && read244 (ok244 @ [ ("range", Json.Array []) ]) = None
+      && read244 (ok244 @ [ ("range", Json.Null) ]) = None
+      && read244
+           (ok244
+            @ [ ("range",
+                 obj244
+                   [ ("offset", num244 0); ("length", num244 0);
+                     ("extra", Json.Bool false) ]) ])
+         <> None
+      && read244
+           [ ("kind", str244 "bulk-write"); ("path", str244 "/a");
+             ("mode", str244 "read"); ("initialCredit", num244 7) ]
+         = None
+      && read244
+           [ ("kind", str244 "bulk-write"); ("path", str244 "/a");
+             ("mode", str244 "WRITE"); ("initialCredit", num244 7) ]
+         = None
+      && read244
+           [ ("kind", str244 "bulk-write"); ("path", str244 "/a");
+             ("initialCredit", num244 7) ]
+         = None
+      && X.parse_open (Json.String "bulk-read") = None);
+   check "D244 ack_json exact and parse roundtrip"
+     (Json.to_string
+        (X.ack_json
+           (X.Ack_ok { initial_credit = 7; info = None }))
+      = "{\"ok\":true,\"initialCredit\":7}"
+      && Json.to_string
+           (X.ack_json
+              (X.Ack_ok
+                 { initial_credit = 7;
+                   info = Some (obj244 [ ("size", num244 3) ]) }))
+         = "{\"ok\":true,\"initialCredit\":7,\"info\":{\"size\":3}}"
+      && Json.to_string
+           (X.ack_json
+              (X.Ack_error
+                 { code = 5; message = "denied"; fs_error = None }))
+         = "{\"ok\":false,\"code\":5,\"message\":\"denied\"}"
+      && Json.to_string
+           (X.ack_json
+              (X.Ack_error
+                 { code = 4; message = "io";
+                   fs_error =
+                     Some (obj244 [ ("kind", str244 "not_found") ]) }))
+         = "{\"ok\":false,\"code\":4,\"message\":\"io\",\
+            \"fsError\":{\"kind\":\"not_found\"}}"
+      && X.parse_ack
+           (X.ack_json
+              (X.Ack_ok
+                 { initial_credit = 0; info = Some Json.Null }))
+         = Some (X.Ack_ok { initial_credit = 0; info = Some Json.Null })
+      && X.parse_ack
+           (obj244
+              [ ("ok", Json.Bool false); ("code", num244 6);
+                ("message", str244 ""); ("fsError", num244 1) ])
+         = Some
+             (X.Ack_error
+                { code = 6; message = ""; fs_error = Some (num244 1) }));
+   check "D244 parse_ack rejection matrix"
+     (let ack244 fields = X.parse_ack (obj244 fields) in
+      ack244 [ ("initialCredit", num244 7) ] = None
+      && ack244 [ ("ok", str244 "true");
+                  ("initialCredit", num244 7) ]
+         = None
+      && ack244 [ ("ok", Json.Bool true) ] = None
+      && ack244 [ ("ok", Json.Bool true);
+                  ("initialCredit", num244 (-1)) ]
+         = None
+      && ack244 [ ("ok", Json.Bool true);
+                  ("initialCredit", num244 4294967296) ]
+         = None
+      && ack244 [ ("ok", Json.Bool true);
+                  ("initialCredit", num244 4294967295) ]
+         <> None
+      && ack244 [ ("ok", Json.Bool false);
+                  ("message", str244 "x") ]
+         = None
+      && ack244 [ ("ok", Json.Bool false); ("code", num244 (-1));
+                  ("message", str244 "x") ]
+         = None
+      && ack244 [ ("ok", Json.Bool false); ("code", num244 7);
+                  ("message", str244 "x") ]
+         = None
+      && ack244 [ ("ok", Json.Bool false); ("code", num244 0) ]
+         = None
+      && ack244 [ ("ok", Json.Bool false); ("code", num244 0);
+                  ("message", num244 1) ]
+         = None
+      && ack244
+           [ ("ok", Json.Bool true); ("code", num244 99);
+             ("initialCredit", num244 7) ]
+         <> None
+      && X.parse_ack (Json.Array []) = None);
+   check "D244 settings frame encode decode and header gates"
+     (match X.encode_frame (X.Settings settings244) with
+      | Ok bytes ->
+          String.length bytes > 5
+          && bytes.[0] = '\x10'
+          && String.sub bytes 1 4 = "\x00\x00\x00\x00"
+          && String.sub bytes 5 (String.length bytes - 5)
+             = Json.to_string (X.settings_json settings244)
+          && X.decode_frame bytes = Ok (X.Settings settings244)
+          && X.decode_frame
+               (raw244 1 1 0 (Json.to_string (X.settings_json settings244)))
+             = Error X.Bad_frame
+          && X.decode_frame
+               (raw244 1 0 1 (Json.to_string (X.settings_json settings244)))
+             = Error X.Bad_frame
+          && X.decode_frame (raw244 1 0 0 "not json")
+             = Error X.Bad_frame
+          && X.decode_frame (raw244 1 0 0 "{}") = Error X.Bad_frame
+      | Error _ -> false);
+   check "D244 open and open_ack frame channel gates"
+     (let open244 =
+        X.Bulk_write { path = "/b"; mode = "write";
+                       initial_credit = 3 }
+      in
+      (match X.encode_frame (X.Open (4294967295, open244)) with
+       | Ok bytes ->
+           bytes.[0] = '\x20'
+           && String.sub bytes 1 4 = "\xff\xff\xff\xff"
+           && X.decode_frame bytes
+              = Ok (X.Open (4294967295, open244))
+       | Error _ -> false)
+      && X.encode_frame (X.Open (1, open244)) = Error X.Bad_frame
+      && X.encode_frame (X.Open (0, open244)) = Error X.Bad_frame
+      && X.encode_frame (X.Open (-2, open244)) = Error X.Bad_frame
+      && X.encode_frame (X.Open (4294967296, open244))
+         = Error X.Bad_frame
+      && X.decode_frame
+           (raw244 2 0 1 (Json.to_string (X.open_json open244)))
+         = Error X.Bad_frame
+      && X.decode_frame
+           (raw244 2 2 2 (Json.to_string (X.open_json open244)))
+         = Error X.Bad_frame
+      && (match
+            X.encode_frame
+              (X.Open_ack
+                 (2, X.Ack_error { code = 0; message = "x";
+                                   fs_error = None }))
+          with
+          | Ok bytes ->
+              bytes.[0] = '\x30'
+              && X.decode_frame bytes
+                 = Ok
+                     (X.Open_ack
+                        (2,
+                         X.Ack_error { code = 0; message = "x";
+                                       fs_error = None }))
+          | Error _ -> false)
+      && X.encode_frame
+           (X.Open_ack (1, X.Ack_ok { initial_credit = 1;
+                                      info = None }))
+         = Error X.Bad_frame
+      && X.decode_frame
+           (raw244 3 0 0
+              (Json.to_string
+                 (X.ack_json
+                    (X.Ack_ok { initial_credit = 1; info = None }))))
+         = Error X.Bad_frame);
+   check "D244 data frame flags payload and gates"
+     (let data244 channel fin msg_end payload =
+        X.Data { channel; fin; msg_end; payload }
+      in
+      (match X.encode_frame (data244 2 true true "\x00\xff") with
+       | Ok bytes ->
+           bytes = raw244 4 3 2 "\x00\xff"
+           && X.decode_frame bytes
+              = Ok (data244 2 true true "\x00\xff")
+       | Error _ -> false)
+      && (match X.encode_frame (data244 1 false false "") with
+          | Ok bytes ->
+              bytes = raw244 4 0 1 ""
+              && X.decode_frame bytes = Ok (data244 1 false false "")
+          | Error _ -> false)
+      && X.encode_frame (data244 1 true true "x")
+         = Error X.Bad_frame
+      && X.encode_frame (data244 0 false true "x")
+         = Error X.Bad_frame
+      && X.encode_frame (data244 (-1) false true "x")
+         = Error X.Bad_frame
+      && X.encode_frame (data244 4294967296 false true "x")
+         = Error X.Bad_frame
+      && X.decode_frame (raw244 4 1 1 "x") = Error X.Bad_frame
+      && X.decode_frame (raw244 4 4 2 "x") = Error X.Bad_frame
+      && X.decode_frame (raw244 4 15 2 "x") = Error X.Bad_frame
+      && X.decode_frame (raw244 4 2 0 "x") = Error X.Bad_frame
+      && X.decode_frame (raw244 4 3 4294967295 "x")
+         = Ok (data244 4294967295 true true "x"));
+   check "D244 window_update frame exact and gates"
+     (X.encode_frame (X.Window_update (1, 4294967295))
+      = Ok (raw244 5 0 1 "\xff\xff\xff\xff")
+      && X.encode_frame (X.Window_update (2, 1))
+         = Ok (raw244 5 0 2 "\x00\x00\x00\x01")
+      && X.decode_frame (raw244 5 0 1 "\x00\x01\x00\x00")
+         = Ok (X.Window_update (1, 65536))
+      && X.encode_frame (X.Window_update (1, 0))
+         = Error X.Bad_frame
+      && X.encode_frame (X.Window_update (0, 1))
+         = Error X.Bad_frame
+      && X.encode_frame (X.Window_update (1, -1))
+         = Error X.Bad_frame
+      && X.encode_frame (X.Window_update (1, 4294967296))
+         = Error X.Bad_frame
+      && X.decode_frame (raw244 5 0 1 "\x00\x00\x00\x00")
+         = Error X.Bad_frame
+      && X.decode_frame (raw244 5 0 1 "\x00\x00\x01")
+         = Error X.Bad_frame
+      && X.decode_frame (raw244 5 0 1 "\x00\x00\x00\x00\x01")
+         = Error X.Bad_frame
+      && X.decode_frame (raw244 5 1 1 "\x00\x00\x00\x01")
+         = Error X.Bad_frame
+      && X.decode_frame (raw244 5 0 0 "\x00\x00\x00\x01")
+         = Error X.Bad_frame);
+   check "D244 reset frame reason bounds and gates"
+     (X.encode_frame (X.Reset (2, 6, Some "bye"))
+      = Ok (raw244 6 0 2 "\x06bye")
+      && X.encode_frame (X.Reset (2, 0, None))
+         = Ok (raw244 6 0 2 "\x00")
+      && X.encode_frame (X.Reset (2, 0, Some ""))
+         = Ok (raw244 6 0 2 "\x00")
+      && X.decode_frame (raw244 6 0 2 "\x00")
+         = Ok (X.Reset (2, 0, None))
+      && X.decode_frame (raw244 6 0 2 "\x03why")
+         = Ok (X.Reset (2, 3, Some "why"))
+      && (match
+            X.encode_frame
+              (X.Reset (2, 1, Some (String.make 512 'r')))
+          with
+          | Ok bytes -> String.length bytes = 5 + 1 + 512
+          | Error _ -> false)
+      && X.encode_frame (X.Reset (2, 1, Some (String.make 513 'r')))
+         = Error X.Too_long
+      && X.decode_frame
+           (raw244 6 0 2 ("\x01" ^ String.make 513 'r'))
+         = Error X.Bad_frame
+      && X.encode_frame (X.Reset (1, 0, None)) = Error X.Bad_frame
+      && X.encode_frame (X.Reset (2, 7, None)) = Error X.Bad_frame
+      && X.encode_frame (X.Reset (2, -1, None)) = Error X.Bad_frame
+      && X.decode_frame (raw244 6 0 2 "") = Error X.Bad_frame
+      && X.decode_frame (raw244 6 0 2 "\x07") = Error X.Bad_frame
+      && X.decode_frame (raw244 6 1 2 "\x00") = Error X.Bad_frame
+      && X.decode_frame (raw244 6 0 1 "\x00") = Error X.Bad_frame);
+   check "D244 go_away frame exact bounds and gates"
+     (X.encode_frame (X.Go_away (4294967295, 6, Some "done"))
+      = Ok (raw244 7 0 0 "\xff\xff\xff\xff\x06done")
+      && X.encode_frame (X.Go_away (0, 0, None))
+         = Ok (raw244 7 0 0 "\x00\x00\x00\x00\x00")
+      && X.encode_frame (X.Go_away (0, 0, Some ""))
+         = Ok (raw244 7 0 0 "\x00\x00\x00\x00\x00")
+      && X.decode_frame (raw244 7 0 0 "\x00\x00\x00\x02\x01")
+         = Ok (X.Go_away (2, 1, None))
+      && X.decode_frame (raw244 7 0 0 "\x00\x00\x00\x02\x01why")
+         = Ok (X.Go_away (2, 1, Some "why"))
+      && X.encode_frame (X.Go_away (-1, 0, None))
+         = Error X.Bad_frame
+      && X.encode_frame (X.Go_away (4294967296, 0, None))
+         = Error X.Bad_frame
+      && X.encode_frame (X.Go_away (0, 7, None))
+         = Error X.Bad_frame
+      && X.encode_frame
+           (X.Go_away (0, 0, Some (String.make 513 'r')))
+         = Error X.Too_long
+      && X.decode_frame (raw244 7 0 0 "\x00\x00\x00\x00")
+         = Error X.Bad_frame
+      && X.decode_frame
+           (raw244 7 0 0
+              ("\x00\x00\x00\x00\x00" ^ String.make 513 'r'))
+         = Error X.Bad_frame
+      && X.decode_frame (raw244 7 0 1 "\x00\x00\x00\x00\x00")
+         = Error X.Bad_frame
+      && X.decode_frame (raw244 7 1 0 "\x00\x00\x00\x00\x00")
+         = Error X.Bad_frame
+      && X.decode_frame (raw244 7 0 0 "\x00\x00\x00\x00\x07")
+         = Error X.Bad_frame);
+   check "D244 decode_frame generic length and kind gates"
+     (X.decode_frame "" = Error X.Bad_frame
+      && X.decode_frame "\x40\x00\x00\x00" = Error X.Bad_frame
+      && X.decode_frame (raw244 0 0 1 "x") = Error X.Bad_frame
+      && X.decode_frame (raw244 8 0 1 "x") = Error X.Bad_frame
+      && X.decode_frame (raw244 15 0 1 "x") = Error X.Bad_frame
+      && (match
+            X.encode_frame
+              (X.Data
+                 { channel = 2; fin = false; msg_end = true;
+                   payload = String.make X.max_payload 'p' })
+          with
+          | Ok bytes ->
+              String.length bytes = 5 + X.max_payload
+              && (match X.decode_frame bytes with
+                  | Ok (X.Data { payload; _ }) ->
+                      String.length payload = X.max_payload
+                  | _ -> false)
+          | Error _ -> false)
+      && X.encode_frame
+           (X.Data
+              { channel = 2; fin = false; msg_end = true;
+                payload = String.make (X.max_payload + 1) 'p' })
+         = Error X.Too_long
+      && X.decode_frame
+           (raw244 4 2 2 (String.make (X.max_payload + 1) 'p'))
+         = Error X.Bad_frame);
+   check "D244 is_mux_frame kind window"
+     (not (X.is_mux_frame "")
+      && not (X.is_mux_frame "\x10\x00\x00\x00")
+      && X.is_mux_frame (raw244 1 0 0 "")
+      && X.is_mux_frame (raw244 7 15 4294967295 "junk")
+      && X.is_mux_frame (raw244 4 0 0 "")
+      && not (X.is_mux_frame (raw244 0 0 1 ""))
+      && not (X.is_mux_frame (raw244 8 0 1 ""))
+      && not (X.is_mux_frame (raw244 15 0 1 "")));
+   check "D244 continues control fragmentation predicate"
+     (X.continues "" && X.continues "\x42\x00"
+      && X.continues (raw244 4 0 1 "part")
+      && X.continues (raw244 4 1 1 "part")
+      && not (X.continues (raw244 4 2 1 "done"))
+      && not (X.continues (raw244 4 3 1 "done"))
+      && not (X.continues (raw244 4 0 2 "part"))
+      && not (X.continues (raw244 1 0 0 ""))
+      && not (X.continues (raw244 4 0 0 "")));
+   check "D244 truncate_reason utf8 boundary"
+     (X.truncate_reason None = None
+      && X.truncate_reason (Some "") = None
+      && X.truncate_reason (Some "short") = Some "short"
+      && X.truncate_reason (Some (String.make 512 'r'))
+         = Some (String.make 512 'r')
+      && X.truncate_reason (Some (String.make 513 'r'))
+         = Some (String.make 512 'r')
+      && X.truncate_reason
+           (Some (String.make 511 'a' ^ "\xc3\xa9"))
+         = Some (String.make 511 'a')
+      && X.truncate_reason
+           (Some (String.make 510 'a' ^ "\xc3\xa9" ^ "x"))
+         = Some (String.make 510 'a' ^ "\xc3\xa9")
+      && X.truncate_reason (Some (String.make 600 '\x80'))
+         = Some "");
+   check "D244 encode_reason and pack direct gates"
+     (X.encode_reason None = Ok "" && X.encode_reason (Some "") = Ok ""
+      && X.encode_reason (Some (String.make 512 'r'))
+         = Ok (String.make 512 'r')
+      && X.encode_reason (Some (String.make 513 'r'))
+         = Error X.Too_long
+      && X.pack 4 3 2 "xy" = Ok (raw244 4 3 2 "xy")
+      && X.pack 4 0 4294967296 "xy" = Error X.Bad_frame
+      && X.pack 4 0 (-1) "xy" = Error X.Bad_frame
+      && X.pack 4 0 2 (String.make (X.max_payload + 1) 'p')
+         = Error X.Too_long
+      && X.pack 0x1f 0x2f 2 "" = Ok (raw244 15 15 2 ""));
+   check "D244 bulk_write_outcome encode decode"
+     (X.encode_bulk_write_outcome (Ok ()) = "{\"ok\":true}"
+      && X.encode_bulk_write_outcome
+           (Error (obj244 [ ("kind", str244 "not_found") ]))
+         = "{\"ok\":false,\"error\":{\"kind\":\"not_found\"}}"
+      && X.decode_bulk_write_outcome "{\"ok\":true}" = Some (Ok ())
+      && X.decode_bulk_write_outcome
+           "{\"ok\":true,\"error\":{\"kind\":\"x\"}}"
+         = Some (Ok ())
+      && X.decode_bulk_write_outcome
+           "{\"ok\":false,\"error\":\"plain\"}"
+         = Some (Error (str244 "plain"))
+      && X.decode_bulk_write_outcome "{\"ok\":false}" = None
+      && X.decode_bulk_write_outcome "{\"ok\":\"true\"}" = None
+      && X.decode_bulk_write_outcome "{}" = None
+      && X.decode_bulk_write_outcome "not json" = None
+      && X.decode_bulk_write_outcome "[true]" = None
+      && X.decode_bulk_write_outcome
+           (X.encode_bulk_write_outcome (Error Json.Null))
+         = Some (Error Json.Null))
+  );
   print_endline "test_serve_slice_a ok"
