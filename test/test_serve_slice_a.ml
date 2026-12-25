@@ -10942,4 +10942,93 @@ let () =
       | Ok _ -> false));
 
 
+
+  (* D108 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D107 awaiting muse rerun): Session_view boundary -- zero
+     references in this slice before this. view copies the observed
+     idle watermark into viewed without touching updated/outcome, a
+     stale watermark never regresses viewed, a watermark newer than
+     idle is ignored; unread is idle>viewed (unviewed idle counts);
+     succeeded/failed/interrupted(non-shutdown) set idle+outcome,
+     interrupted(shutdown) leaves both; apply_execution advances
+     time_idle past the previous terminal even within one
+     millisecond. Extracted probe verified locally against
+     lib/session_view.ml verbatim + a Session stub (32 checks). *)
+  (let module S = Session_view in
+   let e = S.empty ~updated:50L in
+   check "D108 empty idle" (e.S.idle = None);
+   check "D108 empty viewed" (e.S.viewed = None);
+   check "D108 empty outcome" (e.S.outcome = None);
+   check "D108 empty updated" (e.S.updated = 50L);
+   check "D108 empty unread" (not (S.unread e));
+   check "D108 view no idle" (S.view e ~idle:100L = e);
+   let a =
+     {
+       S.idle = Some 100L;
+       viewed = None;
+       outcome = Some "succeeded";
+       updated = 50L;
+     }
+   in
+   check "D108 unread unviewed" (S.unread a);
+   let v = S.view a ~idle:100L in
+   check "D108 view copies" (v.S.viewed = Some 100L);
+   check "D108 view keeps updated" (v.S.updated = 50L);
+   check "D108 view keeps outcome" (v.S.outcome = Some "succeeded");
+   check "D108 view keeps idle" (v.S.idle = Some 100L);
+   check "D108 viewed not unread" (not (S.unread v));
+   let stale = S.view { a with S.viewed = Some 90L } ~idle:80L in
+   check "D108 stale no regress" (stale.S.viewed = Some 90L);
+   check "D108 stale still unread" (S.unread stale);
+   check "D108 newer ignored" (S.view a ~idle:101L = a);
+   let partial = S.view a ~idle:90L in
+   check "D108 partial view" (partial.S.viewed = Some 90L && S.unread partial);
+   check "D108 unread equal" (not (S.unread { a with S.viewed = Some 100L }));
+   check "D108 unread viewed ahead"
+     (not (S.unread { a with S.viewed = Some 101L }));
+   let ok =
+     S.execution_succeeded { a with S.idle = None; outcome = None } ~now:200L
+   in
+   check "D108 succeeded"
+     (ok.S.idle = Some 200L && ok.S.outcome = Some "succeeded");
+   let bad = S.execution_failed a ~now:200L in
+   check "D108 failed" (bad.S.idle = Some 200L && bad.S.outcome = Some "failed");
+   check "D108 failed keeps viewed"
+     (bad.S.viewed = a.S.viewed && bad.S.updated = 50L);
+   let user = S.execution_interrupted a ~now:200L ~reason:"user" in
+   check "D108 interrupted user"
+     (user.S.idle = Some 200L && user.S.outcome = Some "interrupted");
+   check "D108 interrupted shutdown unchanged"
+     (S.execution_interrupted a ~now:200L ~reason:"shutdown" = a);
+   check "D108 interrupted empty reason"
+     ((S.execution_interrupted a ~now:200L ~reason:"").S.outcome
+     = Some "interrupted");
+   let sess =
+     Session.create ~time_idle:100L ~time_updated:50L "ses_d108"
+   in
+   S.apply_view sess ~idle:90L;
+   check "D108 apply_view sets" (sess.Session.time_viewed = Some 90L);
+   check "D108 apply_view updated" (sess.Session.time_updated = 50L);
+   S.apply_view sess ~idle:200L;
+   check "D108 apply_view newer ignored" (sess.Session.time_viewed = Some 90L);
+   S.apply_execution sess ~now:100L ~outcome:"succeeded" ~reason:"";
+   check "D108 apply same-ms advance" (sess.Session.time_idle = Some 101L);
+   check "D108 apply outcome" (sess.Session.outcome = Some "succeeded");
+   let sess2 =
+     Session.create ~time_idle:100L ~outcome:"succeeded" "ses_d108b"
+   in
+   S.apply_execution sess2 ~now:300L ~outcome:"interrupted" ~reason:"shutdown";
+   check "D108 apply shutdown unchanged"
+     (sess2.Session.time_idle = Some 100L
+     && sess2.Session.outcome = Some "succeeded");
+   let sess3 = Session.create "ses_d108c" in
+   S.apply_execution sess3 ~now:100L ~outcome:"failed" ~reason:"";
+   check "D108 apply fresh failed"
+     (sess3.Session.time_idle = Some 100L
+     && sess3.Session.outcome = Some "failed");
+   let sess4 = Session.create ~time_idle:100L "ses_d108d" in
+   S.apply_execution sess4 ~now:90L ~outcome:"interrupted" ~reason:"user";
+   check "D108 apply earlier now advances" (sess4.Session.time_idle = Some 101L));
+
+
   print_endline "test_serve_slice_a ok"
