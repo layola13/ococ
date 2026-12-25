@@ -29385,4 +29385,102 @@ let () =
     State_group.reload d174g;
     check "D174 initial fresh per rebuild"
       (!calls174 >= 3 && !(State_group.get d174g) = [ 1 ]);
+    (* D175: Model_ref make/parse_exn/equal/to_string/parse_model
+       remainder (test_model_ref covers basic parse + invalid list).
+       Residuals pinned as-is for muse ruling: make/to_string do no
+       validation (empty or hash-bearing parts render strings parse
+       then rejects); variant may contain slashes; whitespace is
+       never trimmed. *)
+    (let module MR = Model_ref in
+     let ok175 input =
+       match MR.parse input with Ok r -> Some r | Error _ -> None
+     in
+     let err175 input =
+       match MR.parse input with
+       | Ok _ -> None
+       | Error m -> Some m
+     in
+     check "D175 make defaults variant none"
+       (MR.make ~provider_id:"p" ~model_id:"m" ()
+        = { MR.provider_id = "p"; model_id = "m"; variant = None });
+     check "D175 make with variant"
+       ((MR.make ~provider_id:"p" ~model_id:"m" ~variant:"v" ()).MR.variant
+        = Some "v");
+     check "D175 parse_exn ok"
+       (MR.parse_exn "p/a/b#v"
+        = { MR.provider_id = "p"; model_id = "a/b"; variant = Some "v" });
+     check "D175 parse_exn raises exact message"
+       ((try
+           ignore (MR.parse_exn "nope");
+           false
+         with Failure m -> m = "Invalid model reference: nope"));
+     check "D175 equal matrix"
+       (let a = MR.make ~provider_id:"p" ~model_id:"m" ~variant:"v" () in
+        MR.equal a a
+        && MR.equal a (MR.make ~provider_id:"p" ~model_id:"m" ~variant:"v" ())
+        && not (MR.equal a (MR.make ~provider_id:"q" ~model_id:"m" ~variant:"v" ()))
+        && not (MR.equal a (MR.make ~provider_id:"p" ~model_id:"n" ~variant:"v" ()))
+        && not (MR.equal a (MR.make ~provider_id:"p" ~model_id:"m" ()))
+        && not
+             (MR.equal a
+                (MR.make ~provider_id:"p" ~model_id:"m" ~variant:"w" ())));
+     check "D175 to_string shapes"
+       (MR.to_string (MR.make ~provider_id:"p" ~model_id:"m" ()) = "p/m"
+        && MR.to_string (MR.make ~provider_id:"p" ~model_id:"m" ~variant:"v" ())
+           = "p/m#v"
+        && MR.to_string (MR.make ~provider_id:"" ~model_id:"" ()) = "/"
+        && MR.to_string (MR.make ~provider_id:"p" ~model_id:"m" ~variant:"" ())
+           = "p/m#");
+     check "D175 unvalidated render does not roundtrip"
+       (err175 (MR.to_string (MR.make ~provider_id:"" ~model_id:"" ()))
+        = Some "Invalid model reference: /"
+        && err175
+             (MR.to_string
+                (MR.make ~provider_id:"p#x" ~model_id:"m" ()))
+           = Some "Invalid model reference: p#x/m");
+     check "D175 roundtrip valid refs"
+       (List.for_all
+          (fun s ->
+            match ok175 s with
+            | Some r -> MR.to_string r = s && ok175 (MR.to_string r) = Some r
+            | None -> false)
+          [ "p/m"; "p/a/b/c"; "p/m#v"; "openrouter/anthropic/claude#high" ]);
+     check "D175 variant may contain slash"
+       (ok175 "p/m#v/w"
+        = Some
+            { MR.provider_id = "p"; model_id = "m"; variant = Some "v/w" });
+     check "D175 double slash model keeps leading slash"
+       (ok175 "p//m"
+        = Some { MR.provider_id = "p"; model_id = "/m"; variant = None });
+     check "D175 empty model before variant invalid"
+       (err175 "p/#v" = Some "Invalid model reference: p/#v"
+        && err175 "#p/m" = Some "Invalid model reference: #p/m"
+        && err175 "p#/m" = Some "Invalid model reference: p#/m"
+        && err175 "#" = Some "Invalid model reference: #"
+        && err175 "/" = Some "Invalid model reference: /");
+     check "D175 whitespace preserved not trimmed"
+       (ok175 " p / m # v "
+        = Some
+            {
+              MR.provider_id = " p ";
+              model_id = " m ";
+              variant = Some " v ";
+            }
+        && ok175 "p/m# " <> None);
+     check "D175 hash only splits after first slash"
+       (err175 "p#v/m#w" = Some "Invalid model reference: p#v/m#w"
+        && ok175 "p/m#v#"
+           = None);
+     check "D175 parse_model no slash whole is provider"
+       (MR.parse_model "anthropic" = ("anthropic", "")
+        && MR.parse_model "" = ("", "")
+        && MR.parse_model "#" = ("#", ""));
+     check "D175 parse_model first slash only"
+       (MR.parse_model "p/m/n" = ("p", "m/n")
+        && MR.parse_model "/m" = ("", "m")
+        && MR.parse_model "p/" = ("p", "")
+        && MR.parse_model "/" = ("", ""));
+     check "D175 parse_model ignores variant hash"
+       (MR.parse_model "p/m#v" = ("p", "m#v")
+        && MR.parse_model "p#v/m" = ("p#v", "m")));
   print_endline "test_serve_slice_a ok"
