@@ -28704,4 +28704,479 @@ let () =
             ~model_name:None
           = [ "Tokens: 0"; "Cost: $-0.50" ])
   in
+  let () =
+    (* D173: Artifact_provider registry/render, slugify,
+       workspace_of, console_send/publish and console_provider
+       boundary (self-select, relay down). Happy-path publish is
+       covered by wire tests; pinned here are the branches
+       around them. *)
+    let module H173 = struct
+      let provider id ?(capabilities = [ "static" ])
+          ?(audiences = [ "private" ]) ?(prompt = "P") () :
+          Artifact_provider.provider =
+        {
+          id;
+          name = id;
+          capabilities;
+          audiences;
+          default_audience = "private";
+          prompt;
+          destination = (fun _ -> Ok "dest");
+          create = (fun _ -> Ok { url = None; receipt = None });
+          update = (fun _ _ -> Ok { url = None; receipt = None });
+          read = (fun _ _ -> Ok []);
+          delete = (fun _ _ -> Ok ());
+        }
+
+      let input ?(id = "art_ABC123") ?(title = "My Page")
+          ?(entry = "index.html") ?(assets = [ ("index.html", "<h1>x</h1>") ])
+          ?(session_id = None) () : Artifact_provider.publish_input =
+        {
+          id;
+          title;
+          entry;
+          visibility = "private";
+          destination = "console";
+          manifest = Json.Object [];
+          assets;
+          server_files = [];
+          receipt = None;
+          session_id;
+        }
+
+      (* recording transport: handler method path body -> result *)
+      let transport handler =
+        let calls = ref [] in
+        let send ~method_ ~path ~body =
+          calls := (method_, path, body) :: !calls;
+          handler method_ path body
+        in
+        (send, fun () -> List.rev !calls)
+
+      let ids registry =
+        List.map
+          (fun (p : Artifact_provider.provider) -> p.id)
+          registry.Artifact_provider.providers
+    end in
+    (* --- registry --- *)
+    let reg = Artifact_provider.create_registry () in
+    check "D173 empty registry"
+      (Artifact_provider.default_provider reg = None
+       && Artifact_provider.prompts reg = None
+       && Artifact_provider.render_create_description reg = None
+       && Artifact_provider.get reg "x" = None);
+    Artifact_provider.add reg (H173.provider "a" ());
+    Artifact_provider.add reg (H173.provider "b" ());
+    check "D173 add order, first is default"
+      (H173.ids reg = [ "a"; "b" ]
+       && (match Artifact_provider.default_provider reg with
+           | Some p -> p.id = "a"
+           | None -> false));
+    Artifact_provider.set_default reg "b";
+    check "D173 explicit default and prompts others"
+      (match Artifact_provider.prompts reg with
+       | Some (default, others) ->
+           default.id = "b"
+           && List.map
+                (fun (p : Artifact_provider.provider) -> p.id)
+                others
+              = [ "a" ]
+       | None -> false);
+    Artifact_provider.add reg (H173.provider "a" ~prompt:"A2" ());
+    check "D173 re-add same id replaces and moves last"
+      (H173.ids reg = [ "b"; "a" ]
+       && (match Artifact_provider.get reg "a" with
+           | Some p -> p.prompt = "A2"
+           | None -> false));
+    Artifact_provider.set_default reg "ghost";
+    check "D173 default naming missing id falls back to first"
+      (match Artifact_provider.default_provider reg with
+       | Some p -> p.id = "b"
+       | None -> false);
+    Artifact_provider.remove reg "ghost";
+    check "D173 remove missing is no-op" (H173.ids reg = [ "b"; "a" ]);
+    Artifact_provider.set_default reg "b";
+    Artifact_provider.remove reg "b";
+    check "D173 remove default clears default_id"
+      (H173.ids reg = [ "a" ] && reg.default_id = None
+       && (match Artifact_provider.default_provider reg with
+           | Some p -> p.id = "a"
+           | None -> false));
+    (* --- render_create_description --- *)
+    let solo = Artifact_provider.create_registry () in
+    Artifact_provider.add solo
+      (H173.provider "local" ~capabilities:[] ~audiences:[]
+         ~prompt:"Serve it." ());
+    check "D173 render solo provider, empty caps/audiences"
+      (match Artifact_provider.render_create_description solo with
+       | Some text ->
+           let lines = String.split_on_char '\n' text in
+           List.length lines = 3
+           && List.nth lines 1 = "Default provider (local [; ]): Serve it."
+       | None -> false);
+    let multi = Artifact_provider.create_registry () in
+    Artifact_provider.add multi
+      (H173.provider "local" ~capabilities:[ "static"; "server" ]
+         ~audiences:[ "private"; "public" ] ~prompt:"LP" ());
+    Artifact_provider.add multi (H173.provider "console" ~prompt:"CP" ());
+    check "D173 render with others line"
+      (match Artifact_provider.render_create_description multi with
+       | Some text ->
+           let lines = String.split_on_char '\n' text in
+           List.length lines = 4
+           && List.nth lines 1
+              = "Default provider (local [static, server; private, public]): LP"
+           && List.nth lines 2
+              = "Other active providers (pass provider to override): console [static; private]."
+       | None -> false);
+    (* --- slugify --- *)
+    check "D173 slugify basic and collapse"
+      (Artifact_provider.slugify "Hello,  World!" = Some "hello-world"
+       && Artifact_provider.slugify "--a--b--" = Some "a-b"
+       && Artifact_provider.slugify "a_b.c/d" = Some "a-b-c-d"
+       && Artifact_provider.slugify "123 Go" = Some "123-go");
+    check "D173 slugify junk and empty are None"
+      (Artifact_provider.slugify "" = None
+       && Artifact_provider.slugify "!!! ---" = None);
+    check "D173 slugify 54 cap"
+      (Artifact_provider.slugify (String.make 60 'a')
+       = Some (String.make 54 'a'));
+    check "D173 slugify cap landing on dash strips it"
+      (Artifact_provider.slugify (String.make 53 'a' ^ " bbbb")
+       = Some (String.make 53 'a'));
+    (* --- workspace_of --- *)
+    check "D173 workspace none and external not connected"
+      (Artifact_provider.workspace_of None
+       = Error "OpenCode Console is not connected"
+       && Artifact_provider.workspace_of
+            (Some
+               (Credential.External
+                  { method_id = "m"; metadata = None }))
+          = Error "OpenCode Console is not connected");
+    check "D173 workspace orgID wins for key and oauth"
+      (Artifact_provider.workspace_of
+         (Some
+            (Credential.Key
+               {
+                 key = "k";
+                 metadata = Some [ ("orgID", Json.String "org1") ];
+               }))
+       = Ok "console:org1"
+       && Artifact_provider.workspace_of
+            (Some
+               (Credential.OAuth
+                  {
+                    method_id = "m";
+                    refresh = "r";
+                    access = "a";
+                    expires = 0;
+                    metadata = Some [ ("orgID", Json.String "org2") ];
+                  }))
+          = Ok "console:org2");
+    check "D173 workspace key fingerprint fallback"
+      (Artifact_provider.workspace_of
+         (Some (Credential.Key { key = "secret-key"; metadata = None }))
+       = Ok
+           ("console:key-"
+           ^ String.sub (Provider_bedrock.sha256_hex "secret-key") 0 12));
+    check "D173 workspace oauth accountID fallback, non-string orgID skipped"
+      (Artifact_provider.workspace_of
+         (Some
+            (Credential.OAuth
+               {
+                 method_id = "m";
+                 refresh = "r";
+                 access = "a";
+                 expires = 0;
+                 metadata =
+                   Some
+                     [
+                       ("orgID", Json.Number "7");
+                       ("accountID", Json.String "acc9");
+                     ];
+               }))
+       = Ok "console:account-acc9");
+    check "D173 workspace oauth naming nothing errors"
+      (Artifact_provider.workspace_of
+         (Some
+            (Credential.OAuth
+               {
+                 method_id = "m";
+                 refresh = "r";
+                 access = "a";
+                 expires = 0;
+                 metadata = None;
+               }))
+       = Error "OpenCode Console's sign-in names no workspace");
+    (* Residual pinned for muse ruling: scheme-ful custom server
+       yields host "https:" -- index_opt finds the first slash of
+       "://" so the scheme strip never fires. Bare host works. *)
+    check "D173 workspace custom server names host"
+      (Artifact_provider.workspace_of
+         (Some
+            (Credential.Key
+               {
+                 key = "k";
+                 metadata =
+                   Some
+                     [
+                       ("orgID", Json.String "org1");
+                       ("server", Json.String "https://console.example.com/x");
+                     ];
+               }))
+       = Ok "console:https::org1"
+       && Artifact_provider.workspace_of
+            (Some
+               (Credential.Key
+                  {
+                    key = "k";
+                    metadata =
+                      Some
+                        [
+                          ("orgID", Json.String "org1");
+                          ("server", Json.String "bare.example.com");
+                        ];
+                  }))
+          = Ok "console:bare.example.com:org1");
+    (* --- console_send --- *)
+    let send_with status body ~method_ =
+      let transport, _ =
+        H173.transport (fun _ _ _ -> Ok (status, body))
+      in
+      Artifact_provider.console_send transport ~slug:"s1" ~method_
+        ~path:"/p" ()
+    in
+    check "D173 console_send success under 300, delete 404 ok"
+      (send_with 200 "body" ~method_:"GET" = Ok "body"
+       && send_with 299 "" ~method_:"PUT" = Ok ""
+       && send_with 404 "gone" ~method_:"DELETE" = Ok "gone");
+    check "D173 console_send owner refusal names slug"
+      (send_with 409 {|{"owner":"alice","message":"taken"}|} ~method_:"PUT"
+       = Error
+           "alice already shared an OpenCode Console artifact named s1; give this one another title");
+    check "D173 console_send 404 splits get vs other"
+      (send_with 404 "{}" ~method_:"GET"
+       = Error "OpenCode Console has no artifact named s1"
+       && send_with 404 "{}" ~method_:"POST"
+          = Error "Artifacts are off for this OpenCode Console workspace");
+    check "D173 console_send message and answered fallback"
+      (send_with 500 {|{"message":"boom"}|} ~method_:"POST" = Error "boom"
+       && send_with 503 "not json" ~method_:"POST"
+          = Error "OpenCode Console answered 503"
+       && send_with 300 {|{"message":7}|} ~method_:"POST"
+          = Error "OpenCode Console answered 300");
+    check "D173 console_send transport error passes through"
+      (let transport, _ =
+         H173.transport (fun _ _ _ -> Error "dial fail")
+       in
+       Artifact_provider.console_send transport ~slug:"s1" ~method_:"GET"
+         ~path:"/p" ()
+       = Error "dial fail");
+    (* --- console_publish --- *)
+    check "D173 publish rejects non-index entry without transport"
+      (let transport, calls =
+         H173.transport (fun _ _ _ -> Ok (200, "{}"))
+       in
+       Artifact_provider.console_publish transport ~slug:"s1"
+         ~replace:false ~wakes_session:None
+         (H173.input ~entry:"main.html" ())
+       = Error
+           "OpenCode Console opens artifacts at index.html or index.md, not main.html"
+       && calls () = []);
+    check "D173 publish uploads missing once per sha, replace and wake in bodies"
+      (let sha_a = Provider_bedrock.sha256_hex "AAA" in
+       let transport, calls =
+         H173.transport (fun method_ path _ ->
+             match (method_, path) with
+             | "POST", "/api/artifacts/prepare" ->
+                 Ok
+                   ( 200,
+                     Printf.sprintf {|{"missing":[%S,%S,7]}|} sha_a sha_a )
+             | "PUT", "/api/artifacts/s1" ->
+                 Ok (200, {|{"url":"https://x/s1"}|})
+             | "PUT", _ -> Ok (200, "")
+             | _ -> Ok (404, "{}"))
+       in
+       let result =
+         Artifact_provider.console_publish transport ~slug:"s1"
+           ~replace:true ~wakes_session:(Some "ses_1")
+           (H173.input
+              ~assets:
+                [ ("index.html", "AAA"); ("copy.txt", "AAA"); ("b.txt", "B") ]
+              ~title:"  Padded Title  " ())
+       in
+       let calls = calls () in
+       result = Ok "https://x/s1"
+       && List.map (fun (m, p, _) -> (m, p)) calls
+          = [
+              ("POST", "/api/artifacts/prepare");
+              ("PUT", "/api/artifacts/blobs/" ^ sha_a);
+              ("PUT", "/api/artifacts/s1");
+            ]
+       && (match List.nth calls 0 with
+           | _, _, Some body ->
+               String.length body > 0
+               && (match Json.parse body with
+                   | Ok json ->
+                       Json.find "replace" json = Some (Json.Bool true)
+                   | Error _ -> false)
+           | _ -> false)
+       && (match List.nth calls 2 with
+           | _, _, Some body -> (
+               match Json.parse body with
+               | Ok json ->
+                   Json.find "title" json = Some (Json.String "Padded Title")
+                   && Json.find "sessionID" json
+                      = Some (Json.String "ses_1")
+                   && Json.find "replace" json = Some (Json.Bool true)
+               | Error _ -> false)
+           | _ -> false));
+    check "D173 publish title capped at 200 then trimmed"
+      (let transport, calls =
+         H173.transport (fun method_ path _ ->
+             match (method_, path) with
+             | "POST", _ -> Ok (200, "not json")
+             | "PUT", _ -> Ok (200, {|{"url":"u"}|})
+             | _ -> Ok (404, "{}"))
+       in
+       let result =
+         Artifact_provider.console_publish transport ~slug:"s1"
+           ~replace:false ~wakes_session:None
+           (H173.input ~title:(String.make 250 't') ())
+       in
+       result = Ok "u"
+       && List.length (calls ()) = 2
+       && (match List.nth (calls ()) 1 with
+           | _, _, Some body -> (
+               match Json.parse body with
+               | Ok json ->
+                   Json.find "title" json
+                   = Some (Json.String (String.make 200 't'))
+                   && Json.find "sessionID" json = None
+                   && Json.find "replace" json = None
+               | Error _ -> false)
+           | _ -> false));
+    check "D173 publish missing url and invalid response split"
+      (let no_url, _ =
+         H173.transport (fun method_ _ _ ->
+             if method_ = "POST" then Ok (200, {|{"missing":[]}|})
+             else Ok (200, {|{"ok":true}|}))
+       in
+       let bad_json, _ =
+         H173.transport (fun method_ _ _ ->
+             if method_ = "POST" then Ok (200, {|{"missing":[]}|})
+             else Ok (200, "nope"))
+       in
+       Artifact_provider.console_publish no_url ~slug:"s1" ~replace:false
+         ~wakes_session:None (H173.input ())
+       = Error "OpenCode Console returned no artifact URL"
+       && Artifact_provider.console_publish bad_json ~slug:"s1"
+            ~replace:false ~wakes_session:None (H173.input ())
+          = Error "OpenCode Console returned an invalid response");
+    check "D173 publish upload failure stops before publish put"
+      (let sha = Provider_bedrock.sha256_hex "<h1>x</h1>" in
+       let transport, calls =
+         H173.transport (fun method_ path _ ->
+             match (method_, path) with
+             | "POST", _ ->
+                 Ok (200, Printf.sprintf {|{"missing":[%S]}|} sha)
+             | "PUT", _ -> Ok (500, {|{"message":"blob down"}|})
+             | _ -> Ok (404, "{}"))
+       in
+       Artifact_provider.console_publish transport ~slug:"s1"
+         ~replace:false ~wakes_session:None (H173.input ())
+       = Error "blob down"
+       && List.length (calls ()) = 2);
+    (* --- console_provider --- *)
+    let storage = Hashtbl.create 4 in
+    let transport, calls =
+      H173.transport (fun method_ path _ ->
+          match (method_, path) with
+          | "POST", "/api/artifacts/prepare" ->
+              Ok (200, {|{"missing":[]}|})
+          | "PUT", _ -> Ok (200, {|{"url":"https://x/pub"}|})
+          | "GET", "/api/artifacts/my-page-abc123/files" ->
+              Ok
+                ( 200,
+                  {|{"revision":3,"files":[{"path":"index.html","text":"<h1>x</h1>"},{"path":"a.bin","sha256":"deadbeef"},{"junk":1},7]}|}
+                )
+          | "GET", "/api/artifacts/my-page-abc123/blobs/deadbeef?revision=3" ->
+              Ok (200, "BIN")
+          | "DELETE", _ -> Ok (404, "gone")
+          | _ -> Ok (404, "{}"))
+    in
+    let console =
+      Artifact_provider.console_provider ~transport
+        ~credential:(fun () -> None)
+        ~storage_get:(fun key -> Hashtbl.find_opt storage key)
+        ~storage_set:(fun key value -> Hashtbl.replace storage key value)
+        ~storage_remove:(fun key -> Hashtbl.remove storage key)
+        ~wakes:true
+    in
+    check "D173 console descriptor and wakes prompt"
+      (console.id = "console" && console.name = "OpenCode Console"
+       && console.capabilities = [ "static" ]
+       && console.audiences = [ "private" ]
+       && console.default_audience = "private"
+       && String.length console.prompt > 0
+       && (let suffix = " Comments wake this session." in
+           String.sub console.prompt
+             (String.length console.prompt - String.length suffix)
+             (String.length suffix)
+           = suffix)
+       && console.destination
+            { id = "i"; title = "t"; receipt = None }
+          = Error "OpenCode Console is not connected");
+    check "D173 console create slug from title plus id tail, storage set"
+      (console.create (H173.input ())
+       = Ok { url = Some "https://x/pub"; receipt = None }
+       && Hashtbl.find_opt storage "artifact-slug:art_ABC123"
+          = Some "my-page-abc123");
+    check "D173 console read inline, blob and junk skip"
+      (console.read "art_ABC123" None
+       = Ok [ ("index.html", "<h1>x</h1>"); ("a.bin", "BIN") ]);
+    check "D173 console update reuses stored slug with replace"
+      (console.update "art_ABC123" (H173.input ())
+       = Ok { url = Some "https://x/pub"; receipt = None }
+       && List.exists
+            (fun (m, p, _) -> m = "PUT" && p = "/api/artifacts/my-page-abc123")
+            (calls ()));
+    check "D173 console unknown id errors on update/read/delete"
+      (console.update "nope" (H173.input ())
+       = Error "No OpenCode Console artifact for nope"
+       && console.read "nope" None
+          = Error "No OpenCode Console artifact for nope"
+       && console.delete "nope" None
+          = Error "No OpenCode Console artifact for nope");
+    check "D173 console delete 404 succeeds and clears storage"
+      (console.delete "art_ABC123" None = Ok ()
+       && Hashtbl.find_opt storage "artifact-slug:art_ABC123" = None);
+    check "D173 console create junk title and short id slug"
+      (let storage2 = Hashtbl.create 4 in
+       let transport2, _ =
+         H173.transport (fun method_ _ _ ->
+             if method_ = "POST" then Ok (200, {|{"missing":[]}|})
+             else Ok (200, {|{"url":"u2"}|}))
+       in
+       let console2 =
+         Artifact_provider.console_provider ~transport:transport2
+           ~credential:(fun () -> None)
+           ~storage_get:(fun key -> Hashtbl.find_opt storage2 key)
+           ~storage_set:(fun key value ->
+             Hashtbl.replace storage2 key value)
+           ~storage_remove:(fun key -> Hashtbl.remove storage2 key)
+           ~wakes:false
+       in
+       console2.create (H173.input ~id:"XY" ~title:"!!!" ())
+       = Ok { url = Some "u2"; receipt = None }
+       && Hashtbl.find_opt storage2 "artifact-slug:XY"
+          = Some "artifact-xy"
+       && not
+            (let suffix = " Comments wake this session." in
+             String.length console2.prompt >= String.length suffix
+             && String.sub console2.prompt
+                  (String.length console2.prompt - String.length suffix)
+                  (String.length suffix)
+                = suffix))
+  in
   print_endline "test_serve_slice_a ok"
