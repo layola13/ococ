@@ -41696,5 +41696,234 @@ let () =
       && loaded214b.config.Config.shell = Some "gsh"
       && loaded214b.config.Config.policies = None));
 
+  (* D215 (self-select, relay down): Config_discovery remaining
+     deep boundary (basics D176, ordering D206). Residuals pinned
+     as-is for muse ruling: join does not treat an absolute name
+     specially and keeps a trailing slash for an empty name;
+     normalize/resolve never expand "~" or backslashes; starting
+     in the system directory or in a global directory that equals
+     home walks only that directory, while starting inside
+     home/.claude or a config subdirectory walks all ancestors;
+     a symlinked start into the config directory triggers the
+     single-directory branch but keeps the symlink spelling in
+     project/claude/agents, and a missing global file reached
+     through that spelling leaks into direct (resolve falls back
+     to lexical normalize, missing the global-file filter);
+     candidates symlinked onto a global
+     root or global file are filtered by resolved path;
+     global_enabled=false prefix filtering spares prefix siblings;
+     a missing start still walks its lexical ancestors. *)
+  let module CD215 = Config_discovery in
+  let cwd215 = Sys.getcwd () in
+  check "D215 join empty absolute-name trailing edges"
+    (CD215.join "" "x" = "x" && CD215.join "" "" = ""
+    && CD215.join "/" "x" = "/x" && CD215.join "/a/" "x" = "/a/x"
+    && CD215.join "/a" "/x" = "/a//x" && CD215.join "/a" "" = "/a/");
+  check "D215 normalize tilde backslash dotdotdot verbatim"
+    (CD215.normalize "/a/.../..x/~user/back\\slash"
+     = "/a/.../..x/~user/back\\slash"
+    && CD215.normalize "//a///b" = "/a/b"
+    && CD215.normalize "/a/b/../../.." = "/"
+    && CD215.normalize "~/x" = cwd215 ^ "/~/x");
+  check "D215 normalize relative dotdot against cwd"
+    (CD215.normalize ".." = Filename.dirname cwd215
+    && CD215.normalize "a/../../b"
+       = CD215.normalize (cwd215 ^ "/../b"));
+  check "D215 resolve root empty dot missing-relative"
+    (CD215.resolve "/" = "/" && CD215.resolve "" = cwd215
+    && CD215.resolve "." = Unix.realpath cwd215
+    && CD215.resolve "nope215/../x" = cwd215 ^ "/x");
+  check "D215 parent trailing slash and dot segments"
+    (CD215.parent "/a/" = "/" && CD215.parent "//a//b//" = "/a"
+    && CD215.parent "/a/b/.." = "/" && CD215.parent "..." = cwd215);
+  check "D215 directories_up empty dotdot trailing"
+    (List.hd (CD215.directories_up "") = cwd215
+    && List.hd (CD215.directories_up "..") = Filename.dirname cwd215
+    && CD215.directories_up "/a//b/" = [ "/a/b"; "/a"; "/" ]);
+  check "D215 dedup polymorphic first occurrence"
+    (CD215.dedup [ 1; 2; 1; 3; 2; 1 ] = [ 1; 2; 3 ]
+    && CD215.dedup [ "a"; "a"; "a" ] = [ "a" ]);
+  let root215 =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "ocaml-d215-%d-%d" (Unix.getpid ())
+         (Random.int 1_000_000))
+  in
+  let home215 = Filename.concat root215 "home" in
+  let config215 = Filename.concat home215 ".config/opencode" in
+  let nested215 = Filename.concat root215 "proj/nested" in
+  Tool_output.ensure_dir nested215;
+  Tool_output.ensure_dir config215;
+  Tool_output.ensure_dir (Filename.concat home215 ".claude");
+  Tool_output.ensure_dir (Filename.concat home215 ".agents");
+  Tool_output.write_file (Filename.concat config215 "opencode.json") "{}";
+  let paths215 : Global_paths.t =
+    {
+      home = home215;
+      data = Filename.concat root215 "data";
+      cache = Filename.concat root215 "cache";
+      config = config215;
+      state = Filename.concat root215 "state";
+      tmp = Filename.concat root215 "tmp";
+      bin = Filename.concat root215 "bin";
+      log = Filename.concat root215 "log";
+      repos = Filename.concat root215 "repos";
+      db = Filename.concat root215 "db";
+    }
+  in
+  let last215 l =
+    match List.rev l with a :: _ -> a | [] -> ""
+  in
+  let count215 x l = List.length (List.filter (fun y -> y = x) l) in
+  let sys215 =
+    CD215.discover ~paths:paths215 ~start:"/etc/opencode" ()
+  in
+  check "D215 start in system directory single walk"
+    (sys215.direct = []
+    && sys215.project
+       = [ ("/etc/opencode/.opencode",
+            CD215.is_dir "/etc/opencode/.opencode") ]
+    && sys215.claude
+       = [ Filename.concat home215 ".claude"; "/etc/opencode/.claude" ]
+    && sys215.agents
+       = [ Filename.concat home215 ".agents"; "/etc/opencode/.agents" ]);
+  let in_claude215 =
+    CD215.discover ~paths:paths215
+      ~start:(Filename.concat home215 ".claude") ()
+  in
+  check "D215 start inside global claude walks ancestors"
+    (count215 (Filename.concat home215 ".claude") in_claude215.claude = 1
+    && last215 in_claude215.claude
+       = Filename.concat home215 ".claude/.claude"
+    && List.mem
+         (Filename.concat home215 ".claude/opencode.json")
+         in_claude215.direct
+    && List.mem (Filename.concat home215 "opencode.json")
+         in_claude215.direct);
+  let sub215 = Filename.concat config215 "sub" in
+  Tool_output.ensure_dir sub215;
+  let in_sub215 = CD215.discover ~paths:paths215 ~start:sub215 () in
+  check "D215 start in config subdirectory walks ancestors"
+    (List.mem (Filename.concat sub215 "opencode.json") in_sub215.direct
+    && not
+         (List.mem (Filename.concat config215 "opencode.json")
+            in_sub215.direct)
+    && List.mem (Filename.concat config215 ".claude") in_sub215.claude
+    && List.mem (Filename.concat config215 ".opencode", false)
+         in_sub215.project);
+  let no_glob_cfg215 =
+    CD215.discover ~global_enabled:false ~paths:paths215 ~start:config215
+      ()
+  in
+  check "D215 global disabled start in config empties all"
+    (no_glob_cfg215.system = None && no_glob_cfg215.global = None
+    && no_glob_cfg215.direct = [] && no_glob_cfg215.project = []
+    && no_glob_cfg215.claude = [] && no_glob_cfg215.agents = []);
+  let sibling215 = Filename.concat root215 "homex215/proj" in
+  Tool_output.ensure_dir sibling215;
+  let sib215 =
+    CD215.discover ~global_enabled:false ~paths:paths215 ~start:sibling215
+      ()
+  in
+  check "D215 global disabled prefix sibling spared"
+    (List.mem
+       (Filename.concat root215 "homex215/.claude")
+       sib215.claude
+    && not (List.mem (Filename.concat home215 ".claude") sib215.claude)
+    && List.hd sib215.claude = "/.claude");
+  let cfglink215 = Filename.concat root215 "cfglink" in
+  Unix.symlink config215 cfglink215;
+  let via_link215 =
+    CD215.discover ~paths:paths215 ~start:cfglink215 ()
+  in
+  check "D215 symlinked start into config keeps spelling"
+    (via_link215.direct
+     = [ Filename.concat cfglink215 "opencode.jsonc" ]
+    && via_link215.project
+       = [ (Filename.concat cfglink215 ".opencode", false) ]
+    && via_link215.claude
+       = [ Filename.concat home215 ".claude";
+           Filename.concat cfglink215 ".claude" ]);
+  let proj2_215 = Filename.concat root215 "proj2" in
+  Tool_output.ensure_dir proj2_215;
+  Unix.symlink (Filename.concat home215 ".claude")
+    (Filename.concat proj2_215 ".claude");
+  Unix.symlink (Filename.concat home215 ".agents")
+    (Filename.concat proj2_215 ".agents");
+  Unix.symlink (Filename.concat config215 "opencode.json")
+    (Filename.concat proj2_215 "opencode.json");
+  let linked215 = CD215.discover ~paths:paths215 ~start:proj2_215 () in
+  check "D215 candidates symlinked to global filtered"
+    (not (List.mem (Filename.concat proj2_215 ".claude") linked215.claude)
+    && count215 (Filename.concat home215 ".claude") linked215.claude = 1
+    && not (List.mem (Filename.concat proj2_215 ".agents") linked215.agents)
+    && not
+         (List.mem (Filename.concat proj2_215 "opencode.json")
+            linked215.direct)
+    && List.mem (Filename.concat proj2_215 "opencode.jsonc")
+         linked215.direct);
+  let expl215 explicit =
+    (CD215.discover ~project_enabled:false ~explicit ~paths:paths215
+       ~start:nested215 ())
+      .explicit
+  in
+  check "D215 explicit root trailing tilde"
+    (expl215 "/" = Some "/" && expl215 "/a/b/" = Some "/a/b"
+    && expl215 "~/.config/x.json" = Some (cwd215 ^ "/~/.config/x.json"));
+  let no_proj_glob215 =
+    CD215.discover ~global_enabled:false ~project_enabled:false
+      ~paths:paths215 ~start:nested215 ()
+  in
+  let no_proj_claude215 =
+    CD215.discover ~claude_enabled:false ~project_enabled:false
+      ~paths:paths215 ~start:nested215 ()
+  in
+  check "D215 project disabled flag combinations"
+    (no_proj_glob215.claude = [] && no_proj_glob215.agents = []
+    && no_proj_glob215.direct = [] && no_proj_glob215.project = []
+    && no_proj_claude215.claude = []
+    && no_proj_claude215.agents = [ Filename.concat home215 ".agents" ]);
+  let loop215 = Filename.concat root215 "loop" in
+  Unix.symlink loop215 loop215;
+  check "D215 symlink loop exists is_dir resolve"
+    (not (CD215.exists loop215) && not (CD215.is_dir loop215)
+    && CD215.resolve loop215 = CD215.normalize loop215);
+  let gone215 = Filename.concat root215 "gone/deeper" in
+  let missing215 = CD215.discover ~paths:paths215 ~start:gone215 () in
+  check "D215 missing start walks lexical ancestors"
+    (last215 missing215.direct
+     = Filename.concat gone215 "opencode.jsonc"
+    && last215 (List.map fst missing215.project)
+       = Filename.concat gone215 ".opencode"
+    && List.mem (Filename.concat root215 "opencode.json") missing215.direct);
+  let dotted215 =
+    CD215.discover ~paths:paths215 ~start:(nested215 ^ "/../nested/./") ()
+  in
+  check "D215 start dot segments normalized candidates"
+    (last215 dotted215.direct
+     = Filename.concat nested215 "opencode.jsonc"
+    && last215 (List.map fst dotted215.project)
+       = Filename.concat nested215 ".opencode");
+  check "D215 global_files empty and root config"
+    (CD215.global_files { paths215 with config = "" }
+     = [ "opencode.json"; "opencode.jsonc" ]
+    && CD215.global_files { paths215 with config = "/" }
+       = [ "/opencode.json"; "/opencode.jsonc" ]);
+  let home_cfg215 = { paths215 with config = home215 } in
+  let projx215 = Filename.concat home215 "projx" in
+  Tool_output.ensure_dir projx215;
+  let under215 = CD215.discover ~paths:home_cfg215 ~start:projx215 () in
+  check "D215 config equals home filters home candidates"
+    (not (List.mem (Filename.concat home215 "opencode.json") under215.direct)
+    && List.mem (Filename.concat projx215 "opencode.json") under215.direct
+    && count215 (Filename.concat home215 ".claude") under215.claude = 1
+    && List.mem (Filename.concat home215 ".opencode", false)
+         under215.project);
+  let at_home215 = CD215.discover ~paths:home_cfg215 ~start:home215 () in
+  check "D215 start at home when config equals home"
+    (at_home215.direct = []
+    && at_home215.project
+       = [ (Filename.concat home215 ".opencode", false) ]
+    && at_home215.claude = [ Filename.concat home215 ".claude" ]
+    && at_home215.agents = [ Filename.concat home215 ".agents" ]);
 
   print_endline "test_serve_slice_a ok"
