@@ -18868,4 +18868,470 @@ let () =
     && not (S9.accepts_brotli (Some "gzip, br;q=0"))
     && not (S9.accepts_brotli (Some "xbr"))
     && not (S9.accepts_brotli (Some "")));
+  (* D153: Oauth_refresh expiring/lock/refresh outcome matrix,
+     token endpoint parse/form/apply, external token cache,
+     resolve gate (zero refs in slice_a before this face).
+     In-memory stores only; file lock in a fresh temp dir. *)
+  let module OR = Oauth_refresh in
+  let oauth153 ?(method_id = "m1") ?(refresh = "r1") ?(access = "a1")
+      ?(expires = 1000) ?metadata () =
+    Credential.OAuth { method_id; refresh; access; expires; metadata }
+  in
+  let store153 value =
+    let store = Credential.create_store () in
+    ignore
+      (Credential.create store ~id:"cred153" ~integration_id:"int153" value);
+    store
+  in
+  let stored153 store =
+    match Credential.get store "cred153" with
+    | Some entry -> entry.Credential.value
+    | None -> Credential.Key { key = "gone153"; metadata = None }
+  in
+  check "D153 consts error message expiring boundary"
+    (OR.default_margin_ms = 300_000 && OR.refresh_timeout_ms = 30_000
+    && OR.error_message (OR.Authorization_error "boom153") = "boom153"
+    && not (OR.expiring ~now_ms:1000 (oauth153 ~expires:0 ()))
+    && OR.expiring ~now_ms:1000 (oauth153 ~expires:301_000 ())
+    && not (OR.expiring ~now_ms:1000 (oauth153 ~expires:301_001 ()))
+    && OR.expiring ~margin_ms:0 ~now_ms:1000 (oauth153 ~expires:1000 ())
+    && not (OR.expiring ~margin_ms:0 ~now_ms:1000 (oauth153 ~expires:1001 ()))
+    && not
+         (OR.expiring ~now_ms:1000
+            (Credential.Key { key = "k"; metadata = None }))
+    && not
+         (OR.expiring ~now_ms:1000
+            (Credential.External { method_id = "m"; metadata = None })));
+  check "D153 lock filename sanitize"
+    (OR.lock_filename "abc-DEF_09.x" = "credential-refresh-abc-DEF_09.x.lock"
+    && OR.lock_filename "a/b c:d" = "credential-refresh-a_b_c_d.lock"
+    && OR.lock_filename "" = "credential-refresh-.lock"
+    && OR.lock_filename "a+b@c" = "credential-refresh-a_b_c.lock");
+  check "D153 outcome value matrix"
+    (OR.outcome_value (OR.Refreshed (oauth153 ())) = Some (oauth153 ())
+    && OR.outcome_value (OR.Already_refreshed (oauth153 ()))
+       = Some (oauth153 ())
+    && OR.outcome_value (OR.Discarded_changed (oauth153 ()))
+       = Some (oauth153 ())
+    && OR.outcome_value OR.Gone = None);
+  check "D153 refresh gone missing key external"
+    (let calls = ref 0 in
+     let refresh_fn _ =
+       incr calls;
+       Ok (oauth153 ~access:"a2" ())
+     in
+     let stale _ _ = true in
+     OR.refresh (Credential.create_store ()) ~id:"nope153" ~stale
+       ~refresh:refresh_fn ()
+     = Ok OR.Gone
+     && OR.refresh
+          (store153 (Credential.Key { key = "k"; metadata = None }))
+          ~id:"cred153" ~stale ~refresh:refresh_fn ()
+        = Ok OR.Gone
+     && OR.refresh
+          (store153
+             (Credential.External { method_id = "m"; metadata = None }))
+          ~id:"cred153" ~stale ~refresh:refresh_fn ()
+        = Ok OR.Gone
+     && !calls = 0);
+  check "D153 refresh not stale skips refresh fn"
+    (let calls = ref 0 in
+     let store = store153 (oauth153 ()) in
+     OR.refresh store ~id:"cred153" ~stale:(fun _ _ -> false)
+       ~refresh:(fun _ ->
+         incr calls;
+         Ok (oauth153 ~access:"a2" ()))
+       ()
+     = Ok (OR.Already_refreshed (oauth153 ()))
+     && !calls = 0 && stored153 store = oauth153 ());
+  check "D153 refresh stale success saves"
+    (let store = store153 (oauth153 ()) in
+     let fresh = oauth153 ~access:"a2" ~refresh:"r2" ~expires:9999 () in
+     OR.refresh store ~id:"cred153" ~stale:(fun _ _ -> true)
+       ~refresh:(fun current ->
+         if current = oauth153 () then Ok fresh else Error "wrong current")
+       ()
+     = Ok (OR.Refreshed fresh)
+     && stored153 store = fresh);
+  check "D153 refresh error wrapped store unchanged"
+    (let store = store153 (oauth153 ()) in
+     OR.refresh store ~id:"cred153" ~stale:(fun _ _ -> true)
+       ~refresh:(fun _ -> Error "endpoint down153")
+       ()
+     = Error (OR.Authorization_error "endpoint down153")
+     && stored153 store = oauth153 ());
+  check "D153 refresh timeout boundary"
+    (let run advance =
+       let clock = ref 10_000 in
+       let store = store153 (oauth153 ()) in
+       OR.refresh store ~timeout_ms:5000 ~now_ms:(fun () -> !clock)
+         ~id:"cred153" ~stale:(fun _ _ -> true)
+         ~refresh:(fun _ ->
+           clock := !clock + advance;
+           Ok (oauth153 ~access:"a2" ()))
+         ()
+     in
+     (match run 5000 with Ok (OR.Refreshed _) -> true | _ -> false)
+     && run 5001
+        = Error
+            (OR.Authorization_error
+               "credential refresh timed out after 5 seconds"));
+  check "D153 refresh changed meanwhile discarded"
+    (let store = store153 (oauth153 ()) in
+     let latest = oauth153 ~access:"a-other" () in
+     OR.refresh store ~id:"cred153" ~stale:(fun _ _ -> true)
+       ~refresh:(fun _ ->
+         ignore (Credential.update store "cred153" ~value:latest ());
+         Ok (oauth153 ~access:"a2" ~refresh:"r2" ()))
+       ()
+     = Ok (OR.Discarded_changed latest)
+     && stored153 store = latest);
+  check "D153 refresh refresh-token-only change discarded"
+    (let store = store153 (oauth153 ()) in
+     let latest = oauth153 ~refresh:"r-other" () in
+     OR.refresh store ~id:"cred153" ~stale:(fun _ _ -> true)
+       ~refresh:(fun _ ->
+         ignore (Credential.update store "cred153" ~value:latest ());
+         Ok (oauth153 ~access:"a2" ()))
+       ()
+     = Ok (OR.Discarded_changed latest)
+     && stored153 store = latest);
+  check "D153 refresh gone meanwhile"
+    (let store = store153 (oauth153 ()) in
+     OR.refresh store ~id:"cred153" ~stale:(fun _ _ -> true)
+       ~refresh:(fun _ ->
+         ignore (Credential.remove store "cred153");
+         Ok (oauth153 ~access:"a2" ()))
+       ()
+     = Ok OR.Gone
+     && Credential.get store "cred153" = None);
+  check "D153 refresh empty token on updated"
+    (let seen = ref [] in
+     let on_updated ~integration_id ~credential_id =
+       seen := (integration_id, credential_id) :: !seen
+     in
+     let empty = oauth153 ~access:"" ~refresh:"" () in
+     let store = store153 (oauth153 ()) in
+     (match
+        OR.refresh store ~on_updated ~id:"cred153"
+          ~stale:(fun _ _ -> true) ~refresh:(fun _ -> Ok empty) ()
+      with
+     | Ok (OR.Refreshed _) -> true
+     | _ -> false)
+     && !seen = [ ("int153", "cred153") ]
+     && stored153 store = empty);
+  check "D153 refresh empty to empty and nonempty no callback"
+    (let seen = ref 0 in
+     let on_updated ~integration_id:_ ~credential_id:_ = incr seen in
+     let empty = oauth153 ~access:"" ~refresh:"" () in
+     let store = store153 empty in
+     ignore
+       (OR.refresh store ~on_updated ~id:"cred153"
+          ~stale:(fun _ _ -> true) ~refresh:(fun _ -> Ok empty) ());
+     let store2 = store153 (oauth153 ()) in
+     ignore
+       (OR.refresh store2 ~on_updated ~id:"cred153"
+          ~stale:(fun _ _ -> true)
+          ~refresh:(fun _ -> Ok (oauth153 ~access:"" ~refresh:"r2" ()))
+          ());
+     !seen = 0);
+  check "D153 refresh reentrant same id rejected outer ok"
+    (let store = store153 (oauth153 ()) in
+     let inner = ref None in
+     let result =
+       OR.refresh store ~id:"cred153" ~stale:(fun _ _ -> true)
+         ~refresh:(fun _ ->
+           inner :=
+             Some
+               (OR.refresh store ~id:"cred153" ~stale:(fun _ _ -> true)
+                  ~refresh:(fun _ -> Ok (oauth153 ~access:"inner" ()))
+                  ());
+           Ok (oauth153 ~access:"a2" ()))
+         ()
+     in
+     !inner
+     = Some
+         (Error
+            (OR.Authorization_error "credential refresh already in progress"))
+     && (match result with Ok (OR.Refreshed _) -> true | _ -> false)
+     && stored153 store = oauth153 ~access:"a2" ());
+  check "D153 refresh exception clears pending"
+    (let store = store153 (oauth153 ()) in
+     (try
+        ignore
+          (OR.refresh store ~id:"cred153" ~stale:(fun _ _ -> true)
+             ~refresh:(fun _ -> failwith "kaboom153")
+             ());
+        false
+      with Failure message -> message = "kaboom153")
+     && (match
+           OR.refresh store ~id:"cred153" ~stale:(fun _ _ -> false)
+             ~refresh:(fun _ -> Error "unused")
+             ()
+         with
+        | Ok (OR.Already_refreshed _) -> true
+        | _ -> false));
+  check "D153 refresh file lock created"
+    (let dir = Filename.temp_dir "d153" "" in
+     let store = store153 (oauth153 ()) in
+     let result =
+       OR.refresh store ~lock_dir:dir ~id:"cred153"
+         ~stale:(fun _ _ -> false) ~refresh:(fun _ -> Error "unused") ()
+     in
+     let path = Filename.concat dir "credential-refresh-cred153.lock" in
+     let exists = Sys.file_exists path in
+     let mode = if exists then (Unix.stat path).Unix.st_perm else 0 in
+     if exists then Sys.remove path;
+     Unix.rmdir dir;
+     (match result with Ok (OR.Already_refreshed _) -> true | _ -> false)
+     && exists && mode = 0o600);
+  check "D153 parse token response ok variants"
+    (OR.parse_token_response
+       "{\"access_token\":\"at\",\"refresh_token\":\"rt\",\"expires_in\":7200,\"scope\":\"read write\"}"
+     = Ok
+         {
+           OR.access_token = "at";
+           refresh_token = "rt";
+           expires_in = Some 7200;
+           scope = Some "read write";
+         }
+     && (match
+           OR.parse_token_response
+             "{\"access_token\":\"at\",\"refresh_token\":\"rt\",\"expires_in\":1.5,\"scope\":7}"
+         with
+        | Ok tokens -> tokens.OR.expires_in = None && tokens.OR.scope = None
+        | Error _ -> false)
+     && (match
+           OR.parse_token_response
+             "{\"access_token\":\"first\",\"access_token\":\"second\",\"refresh_token\":\"rt\"}"
+         with
+        | Ok tokens -> tokens.OR.access_token = "second"
+        | Error _ -> false));
+  check "D153 parse token response errors"
+    (OR.parse_token_response "not json"
+     = Error "token response is not valid JSON"
+     && OR.parse_token_response "{\"access_token\":\"at\"}"
+        = Error "token response is missing access_token or refresh_token"
+     && OR.parse_token_response "{\"access_token\":7,\"refresh_token\":\"rt\"}"
+        = Error "token response is missing access_token or refresh_token"
+     && OR.parse_token_response "[1,2]"
+        = Error "token response is missing access_token or refresh_token");
+  check "D153 is invalid grant matrix"
+    (OR.is_invalid_grant "{\"error\":\"invalid_grant\"}"
+    && not (OR.is_invalid_grant "{\"error\":\"invalid_client\"}")
+    && not (OR.is_invalid_grant "{\"error\":7}")
+    && not (OR.is_invalid_grant "{}")
+    && not (OR.is_invalid_grant "not json"));
+  check "D153 form encode matrix"
+    (OR.form_encode [] = ""
+    && OR.form_encode [ ("a b", "x+y&z=w") ] = "a+b=x%2By%26z%3Dw"
+    && OR.form_encode [ ("k", "Az09-_.~") ] = "k=Az09-_.~"
+    && OR.form_encode [ ("k", "/:?#") ] = "k=%2F%3A%3F%23"
+    && OR.form_encode [ ("a", ""); ("", "b") ] = "a=&=b");
+  check "D153 refresh request shape and resource"
+    (OR.refresh_request ~url:"https://example.invalid/token"
+       ~client_id:"cid 1" (oauth153 ~refresh:"r/1" ())
+     = Ok
+         {
+           OR.url = "https://example.invalid/token";
+           content_type = "application/x-www-form-urlencoded";
+           body = "grant_type=refresh_token&client_id=cid+1&refresh_token=r%2F1";
+         }
+     && (match
+           OR.refresh_request ~url:"u" ~client_id:"c" ~resource:"res 1"
+             (oauth153 ())
+         with
+        | Ok request ->
+            request.OR.body
+            = "grant_type=refresh_token&client_id=c&refresh_token=r1&resource=res+1"
+        | Error _ -> false)
+     && OR.refresh_request ~url:"u" ~client_id:"c"
+          (Credential.Key { key = "k"; metadata = None })
+        = Error "credential is not an OAuth credential");
+  check "D153 apply token response expiry defaults"
+    (let tokens expires_in =
+       {
+         OR.access_token = "at2";
+         refresh_token = "rt2";
+         expires_in;
+         scope = None;
+       }
+     in
+     OR.apply_token_response ~now_ms:10_000 (oauth153 ()) (tokens None)
+     = oauth153 ~access:"at2" ~refresh:"rt2" ~expires:3_610_000 ()
+     && OR.apply_token_response ~now_ms:10_000 (oauth153 ()) (tokens (Some 0))
+        = oauth153 ~access:"at2" ~refresh:"rt2" ~expires:10_000 ()
+     && OR.apply_token_response ~now_ms:10_000 (oauth153 ())
+          (tokens (Some (-5)))
+        = oauth153 ~access:"at2" ~refresh:"rt2" ~expires:5_000 ());
+  check "D153 apply token response scope metadata"
+    (let tokens =
+       {
+         OR.access_token = "at2";
+         refresh_token = "rt2";
+         expires_in = Some 60;
+         scope = Some " read  write ";
+       }
+     in
+     let before =
+       oauth153
+         ~metadata:
+           [
+             ("scopes", Json.Array [ Json.String "old" ]);
+             ("keep", Json.String "yes");
+           ]
+         ()
+     in
+     OR.apply_token_response ~now_ms:0 before tokens
+     = oauth153 ~access:"at2" ~refresh:"rt2" ~expires:60_000
+         ~metadata:
+           [
+             ("keep", Json.String "yes");
+             ( "scopes",
+               Json.Array [ Json.String "read"; Json.String "write" ] );
+           ]
+         ()
+     && OR.apply_token_response ~now_ms:0 (oauth153 ())
+          { tokens with OR.scope = Some "" }
+        = oauth153 ~access:"at2" ~refresh:"rt2" ~expires:60_000
+            ~metadata:[ ("scopes", Json.Array []) ]
+            ()
+     && OR.apply_token_response ~now_ms:0
+          (Credential.Key { key = "k"; metadata = None })
+          tokens
+        = Credential.Key { key = "k"; metadata = None });
+  check "D153 refresh via endpoint status matrix"
+    (let body = "{\"access_token\":\"at2\",\"refresh_token\":\"rt2\"}" in
+     let run status =
+       OR.refresh_via_endpoint ~url:"u" ~client_id:"c"
+         ~send:(fun _ -> Ok (status, body))
+         ~now_ms:0 (oauth153 ())
+     in
+     (match run 200 with
+      | Ok (Credential.OAuth { access = "at2"; expires = 3_600_000; _ }) ->
+          true
+      | _ -> false)
+     && (match run 299 with Ok _ -> true | Error _ -> false)
+     && run 300 = Error "Request failed: 300"
+     && run 199 = Error "Request failed: 199");
+  check "D153 refresh via endpoint invalid grant and errors"
+    (let grant = "{\"error\":\"invalid_grant\"}" in
+     OR.refresh_via_endpoint ~url:"u" ~client_id:"c"
+       ~rejected_message:"reconnect please153"
+       ~send:(fun _ -> Ok (400, grant))
+       ~now_ms:0 (oauth153 ())
+     = Error "reconnect please153"
+     && OR.refresh_via_endpoint ~url:"u" ~client_id:"c"
+          ~send:(fun _ -> Ok (400, grant))
+          ~now_ms:0 (oauth153 ())
+        = Error "Request failed: 400"
+     && OR.refresh_via_endpoint ~url:"u" ~client_id:"c"
+          ~rejected_message:"reconnect please153"
+          ~send:(fun _ -> Ok (200, grant))
+          ~now_ms:0 (oauth153 ())
+        = Error "token response is missing access_token or refresh_token"
+     && OR.refresh_via_endpoint ~url:"u" ~client_id:"c"
+          ~send:(fun _ -> Error "transport down153")
+          ~now_ms:0 (oauth153 ())
+        = Error "transport down153");
+  check "D153 external token cache boundary and scope"
+    (let calls = ref 0 in
+     let provider =
+       OR.external_provider ~method_id:"ext153" ~fetch:(fun _ ->
+           incr calls;
+           Ok { OR.access = "tok" ^ string_of_int !calls; expires = 1_000_000 })
+     in
+     let first = OR.external_token provider ~now_ms:0 None in
+     let cached = OR.external_token provider ~now_ms:699_999 None in
+     let boundary = OR.external_token provider ~now_ms:700_000 None in
+     let scoped =
+       OR.external_token provider ~scope:"s1" ~now_ms:700_000 None
+     in
+     first = Ok { OR.access = "tok1"; expires = 1_000_000 }
+     && cached = first
+     && boundary = Ok { OR.access = "tok2"; expires = 1_000_000 }
+     && scoped = Ok { OR.access = "tok3"; expires = 1_000_000 }
+     && !calls = 3);
+  check "D153 external token errors not cached"
+    (let calls = ref 0 in
+     let provider =
+       OR.external_provider ~method_id:"ext153" ~fetch:(fun _ ->
+           incr calls;
+           if !calls = 1 then Error "cli missing153"
+           else if !calls = 2 then Ok { OR.access = "tok"; expires = 0 }
+           else Ok { OR.access = "tok"; expires = 1_000_000 })
+     in
+     OR.external_token provider ~now_ms:0 None
+     = Error (OR.Authorization_error "cli missing153")
+     && OR.external_token provider ~now_ms:0 None
+        = Error
+            (OR.Authorization_error
+               "external provider returned an invalid token expiration")
+     && OR.external_token provider ~now_ms:0 None
+        = Ok { OR.access = "tok"; expires = 1_000_000 }
+     && !calls = 3);
+  check "D153 resolve missing key external as stored"
+    (let calls = ref 0 in
+     let impl _ =
+       incr calls;
+       Ok (oauth153 ~access:"a2" ())
+     in
+     OR.resolve (Credential.create_store ()) ~id:"nope153"
+       ~refresh_impl:(Some impl) ()
+     = Ok None
+     && OR.resolve
+          (store153 (Credential.Key { key = "k"; metadata = None }))
+          ~id:"cred153" ~refresh_impl:(Some impl) ()
+        = Ok (Some (Credential.Key { key = "k"; metadata = None }))
+     && OR.resolve
+          (store153
+             (Credential.External { method_id = "m"; metadata = None }))
+          ~id:"cred153" ~refresh_impl:(Some impl) ()
+        = Ok
+            (Some
+               (Credential.External { method_id = "m"; metadata = None }))
+     && !calls = 0);
+  check "D153 resolve oauth not expiring or no impl"
+    (let calls = ref 0 in
+     let impl _ =
+       incr calls;
+       Ok (oauth153 ~access:"a2" ())
+     in
+     let future = oauth153 ~expires:4_000_000_000_000 () in
+     OR.resolve (store153 future) ~id:"cred153"
+       ~refresh_impl:(Some impl) ()
+     = Ok (Some future)
+     && OR.resolve (store153 (oauth153 ~expires:1 ())) ~id:"cred153"
+          ~refresh_impl:None ()
+        = Ok (Some (oauth153 ~expires:1 ()))
+     && OR.resolve (store153 (oauth153 ~expires:0 ())) ~id:"cred153"
+          ~refresh_impl:(Some impl) ()
+        = Ok (Some (oauth153 ~expires:0 ()))
+     && !calls = 0);
+  check "D153 resolve expiring refreshes and saves"
+    (let store = store153 (oauth153 ~expires:1 ()) in
+     let fresh = oauth153 ~access:"a2" ~refresh:"r2" ~expires:9_999_999 () in
+     OR.resolve store ~id:"cred153"
+       ~refresh_impl:(Some (fun _ -> Ok fresh))
+       ()
+     = Ok (Some fresh)
+     && stored153 store = fresh);
+  check "D153 resolve refresh error wrapped"
+    (OR.resolve (store153 (oauth153 ~expires:1 ())) ~id:"cred153"
+       ~refresh_impl:(Some (fun _ -> Error "nope153"))
+       ()
+     = Error (OR.Authorization_error "nope153"));
+  check "D153 resolve now gate inner recheck real clock"
+    (let calls = ref 0 in
+     let future = oauth153 ~expires:4_000_000_000_000 () in
+     OR.resolve (store153 future) ~now_ms:(fun () -> 4_000_000_000_000)
+       ~id:"cred153"
+       ~refresh_impl:
+         (Some
+            (fun _ ->
+              incr calls;
+              Ok (oauth153 ~access:"a2" ())))
+       ()
+     = Ok (Some future)
+     && !calls = 0);
   print_endline "test_serve_slice_a ok"
