@@ -73917,4 +73917,249 @@ None, None ));
           ~full_output_path:None ~capped:true
         = "`sleep 9` was stopped at its 7200-second timeout, the \
            maximum.\n\nIt printed nothing.");
+  (* D279 Catalog_fetch deep boundary (self-select): event and
+     default options, base64 encode/decode, KV filename and cache
+     keys, curl -i response parsing, bundled snapshot shapes,
+     file KV roundtrip and old-key eviction, populate/get/write/
+     load/refresh-fresh/version-mismatch, cache base and decoded
+     marshal cache naming.
+     test_serve_slice_a had zero Catalog_fetch mentions; the fetch
+     integration checks in the catalog test files are not repeated.
+     Residuals pinned for muse ruling: base64_decode trims only
+     line-leading/trailing whitespace, an internal space makes the
+     length non-multiple-of-4 and yields None, and padding in the
+     middle of the stream is accepted ("Zg==Zg==" -> "ff");
+     kv_filename maps every non [A-Za-z0-9._-] byte to '_' and the
+     empty key is ".json"; parse_http_response needs CRLF block
+     separators (LF-only is None), a garbage status line still
+     yields Some with status 0, and duplicate headers are kept in
+     order; bundled_of_json only recognizes the compiled shape,
+     the raw/rawGzipBase64 shapes it writes do not read back;
+     decode_bundled of a provider object with no models is an
+     empty catalog, compile_snapshot "{}" compiles but "[]" does
+     not; a version-mismatched cache entry is evicted on load. *)
+  let module A279 = Catalog_fetch in
+  let opts279 =
+    A279.default_options ~app_version:"2.5.1" ~user_agent:"ua/1"
+      ~cache_dir:"/tmp/x279"
+  in
+  let dir279 () =
+    let base = Filename.temp_file "d279" "" in
+    Sys.remove base;
+    base ^ "/sub/deep"
+  in
+  check "D279 constants defaults"
+    (A279.event_type = "models-dev.refreshed"
+     && Json.to_string (A279.event_to_json A279.Refreshed) = "{}"
+     && opts279.A279.source = "https://models.opencode.ai"
+     && opts279.A279.file = None && opts279.A279.fetch_enabled
+     && opts279.A279.snapshot_enabled && opts279.A279.app_version = "2.5.1"
+     && opts279.A279.user_agent = "ua/1"
+     && opts279.A279.cache_dir = "/tmp/x279"
+     && opts279.A279.curl_path = "curl"
+     && opts279.A279.timeout_seconds = 10 && opts279.A279.retries = 2
+     && opts279.A279.retry_base_ms = 200
+     && (match opts279.A279.bundled with
+         | Some (A279.Raw_gzip_base64 text) -> String.length text > 0
+         | _ -> false));
+  check "D279 base64"
+    (A279.base64_encode "" = "" && A279.base64_encode "f" = "Zg=="
+     && A279.base64_encode "fo" = "Zm8="
+     && A279.base64_encode "foo" = "Zm9v"
+     && A279.base64_encode "foob" = "Zm9vYg=="
+     && A279.base64_encode "fooba" = "Zm9vYmE="
+     && A279.base64_encode "foobar" = "Zm9vYmFy"
+     && A279.base64_encode "\x00\xff\xfe" = "AP/+"
+     && A279.base64_decode "" = Some ""
+     && A279.base64_decode "Zg==" = Some "f"
+     && A279.base64_decode "Zm8=" = Some "fo"
+     && A279.base64_decode "Zm9v" = Some "foo"
+     && A279.base64_decode "Zm9vYg" = None
+     && A279.base64_decode "Zg=" = None
+     && A279.base64_decode "Z===" = None
+     && A279.base64_decode "====" = None
+     && A279.base64_decode "  Zg==  \n" = Some "f"
+     && A279.base64_decode "Zm9v\nYmFy" = Some "foobar"
+     && A279.base64_decode " Zg==\n Zm8=" = Some "ffo"
+     && A279.base64_decode "Z g==" = None
+     && A279.base64_decode "Zm9v YmFy" = None
+     && A279.base64_decode "!!!!" = None
+     && A279.base64_decode "Zm9*" = None
+     && A279.base64_decode "Zg==Zg==" = Some "ff");
+  check "D279 kv names keys"
+    (A279.kv_filename "models-dev:v8:catalog"
+     = "models-dev_v8_catalog.json"
+     && A279.kv_filename "a/b\\c:d e" = "a_b_c_d_e.json"
+     && A279.kv_filename "" = ".json"
+     && A279.kv_filename ".hidden" = ".hidden.json"
+     && A279.kv_filename "a.b_c-d" = "a.b_c-d.json"
+     && A279.kv_filename "caf\xc3\xa9" = "caf__.json"
+     && A279.kv_path opts279 "models-dev:v8:catalog"
+        = "/tmp/x279/models-dev_v8_catalog.json"
+     && A279.cache_key opts279 = "models-dev:v8:catalog"
+     && A279.meta_key opts279 = "models-dev:v8:catalog:meta"
+     && (let other =
+           A279.cache_key
+             { opts279 with A279.source = "https://example.com" }
+         in
+         String.length other = 62
+         && String.sub other 0 22 = "models-dev:v8:catalog:"));
+  check "D279 parse http"
+    (A279.parse_http_response
+       "HTTP/1.1 200 OK\r\nETag: \"abc\"\r\nContent-Type: \
+        application/json\r\n\r\n{\"a\":1}"
+     = Some
+         ( 200,
+           [ ("etag", "\"abc\""); ("content-type", "application/json") ],
+           "{\"a\":1}" )
+     && A279.parse_http_response
+          "HTTP/1.1 301 Moved\r\nLocation: /x\r\n\r\nHTTP/1.1 404 Not \
+           Found\r\nX-A:  b \r\nbadline\r\n\r\nnope"
+        = Some (404, [ ("x-a", "b") ], "nope")
+     && A279.parse_http_response "no headers at all" = None
+     && A279.parse_http_response "HTTP/2 304\r\n\r\n"
+        = Some (304, [], "")
+     && A279.parse_http_response "garbage line\r\nA: 1\r\n\r\nbody"
+        = Some (0, [ ("a", "1") ], "body")
+     && A279.parse_http_response "HTTP/1.1 abc\r\n\r\nbody"
+        = Some (0, [], "body")
+     && A279.parse_http_response "HTTP/1.1 200 OK\nA: 1\n\nbody" = None
+     && A279.parse_http_response "" = None
+     && A279.parse_http_response
+          "HTTP/1.1 200 OK\r\nX-Dup: 1\r\nX-Dup: 2\r\n\r\nb"
+        = Some (200, [ ("x-dup", "1"); ("x-dup", "2") ], "b"));
+  check "D279 bundled shapes"
+    (Json.to_string (A279.bundled_to_json (A279.Raw_text "hi"))
+     = "{\"raw\":\"hi\"}"
+     && Json.to_string (A279.bundled_to_json (A279.Raw_gzip_base64 "eJw="))
+        = "{\"rawGzipBase64\":\"eJw=\"}"
+     && Json.to_string
+          (A279.bundled_to_json
+             (A279.Compiled { base = "B"; date_costs = Json.Array [] }))
+        = "{\"base\":\"B\",\"dateCosts\":[]}"
+     && (match
+           Option.bind
+             (Result.to_option
+                (Json.parse "{\"base\":\"B\",\"dateCosts\":[]}"))
+             A279.bundled_of_json
+         with
+         | Some (A279.Compiled { base = "B"; _ }) -> true
+         | _ -> false)
+     && (match
+           Option.bind
+             (Result.to_option (Json.parse "{\"raw\":\"hi\"}"))
+             A279.bundled_of_json
+         with
+         | None -> true
+         | Some _ -> false)
+     && A279.decode_bundled (A279.Raw_text "{}") = Some []
+     && A279.decode_bundled (A279.Raw_text "[]") = Some []
+     && A279.decode_bundled (A279.Raw_text "not json") = None
+     && A279.decode_bundled
+          (A279.Raw_text "{\"p1\":{\"id\":\"p1\",\"models\":{}}}")
+        = Some []
+     && A279.decode_bundled (A279.Raw_gzip_base64 "!!!!") = None
+     && A279.decode_bundled
+          (A279.Compiled { base = "[]"; date_costs = Json.Array [] })
+        = Some []
+     && A279.decode_bundled
+          (A279.Compiled { base = "@@@"; date_costs = Json.Array [] })
+        = None
+     && (match A279.compile_snapshot "{}" with
+         | Some (A279.Compiled { date_costs; _ }) ->
+             Json.to_string date_costs = "[]"
+         | _ -> false)
+     && A279.compile_snapshot "[]" = None
+     && A279.compile_snapshot "garbage" = None);
+  check "D279 kv roundtrip evict"
+    (let options =
+       { opts279 with A279.cache_dir = dir279 (); A279.bundled = None }
+     in
+     A279.ensure_dir options.A279.cache_dir;
+     let missing = A279.kv_get options "k1" in
+     let set1 = A279.kv_set options "k:1" "hello" in
+     let got1 = A279.kv_get options "k:1" in
+     let set2 = A279.kv_set options "k:1" "bye" in
+     let got2 = A279.kv_get options "k:1" in
+     A279.kv_remove options "k:1";
+     let gone = A279.kv_get options "k:1" in
+     A279.kv_remove options "k:1";
+     let plant_old = A279.kv_set options "models-dev:v7:catalog" "old" in
+     let plant_old_meta =
+       A279.kv_set options "models-dev:v7:catalog:meta" "oldmeta"
+     in
+     let plant_keep = A279.kv_set options "models-dev:v8:catalog" "keep" in
+     let _created = A279.create options in
+     Sys.file_exists options.A279.cache_dir && missing = None && set1
+     && got1 = Some "hello" && set2 && got2 = Some "bye" && gone = None
+     && plant_old && plant_old_meta && plant_keep
+     && A279.kv_get options "models-dev:v7:catalog" = None
+     && A279.kv_get options "models-dev:v7:catalog:meta" = None
+     && A279.kv_get options "models-dev:v8:catalog" = Some "keep");
+  check "D279 populate write load refresh"
+    (let options =
+       {
+         opts279 with
+         A279.cache_dir = dir279 ();
+         A279.bundled = None;
+         A279.fetch_enabled = false;
+       }
+     in
+     let t = A279.create options in
+     let populated = A279.populate t in
+     let got = A279.get t in
+     A279.invalidate t;
+     A279.release_transient t;
+     let empty_meta = A279.read_meta t in
+     let empty_entry = A279.read_entry t in
+     let empty_load = A279.load_from_cache t in
+     let no_bundled = A279.bundled_snapshot t in
+     let no_pending = A279.consume_pending t in
+     let wrote =
+       A279.write_cache t ~now_ms:1000. [] ~etag:(Some "\"e1\"")
+         ~digest:"dig1"
+     in
+     let meta = A279.read_meta t in
+     let entry = A279.read_entry t in
+     let loaded = A279.load_from_cache t in
+     let refreshed = A279.refresh ~now_ms:2000. t in
+     let other =
+       A279.create { options with A279.app_version = "9.9.9" }
+     in
+     let mismatch_load = A279.load_from_cache other in
+     let mismatch_meta = A279.read_meta other in
+     populated = Ok [] && got = Ok [] && empty_meta = None
+     && empty_entry = None && empty_load = None && no_bundled = None
+     && no_pending = None && wrote
+     && (match meta with
+         | Some meta ->
+             meta.Models_catalog.updated_at = 1000.
+             && meta.Models_catalog.digest = Some "dig1"
+             && meta.Models_catalog.etag = Some "\"e1\""
+             && meta.Models_catalog.version = Some "2.5.1"
+         | None -> false)
+     && (match entry with
+         | Some entry ->
+             entry.Models_catalog.version = "2.5.1"
+             && String.length entry.Models_catalog.base > 0
+         | None -> false)
+     && loaded = Some [] && refreshed = A279.Skipped_fresh
+     && mismatch_load = None && mismatch_meta = None
+     && A279.read_file_catalog "/nonexistent/d279.json" = None);
+  check "D279 base decoded cache"
+    (let encoded = A279.encode_base [] in
+     String.length encoded > 0
+     && A279.decode_base encoded = Some []
+     && A279.decode_base "[]" = Some []
+     && A279.decode_base "@@@" = None
+     && A279.decoded_cache_schema = "ocaml-opencode-catalog-v2"
+     && (let name =
+           Filename.basename (A279.decoded_cache_path opts279 "payload")
+         in
+         String.length name = 16 + 32 + 8
+         && String.sub name 0 16 = "catalog-decoded-"
+         && Filename.check_suffix name ".marshal")
+     && A279.decoded_cache_shape_ok []
+     && (let day = A279.utc_day () in
+         String.length day = 10 && day.[4] = '-' && day.[7] = '-'));
   print_endline "test_serve_slice_a ok"
