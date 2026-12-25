@@ -48933,4 +48933,594 @@ let () =
       && D.state_of [] = Json.Array []
       && D.state_of [ s236 "only" ] = s236 "only"));
 
+  (* D237 (self-select, relay down): Plugin_sdk/Plugin_transform
+     deep boundary (neither had a D-face pin or any test
+     reference; closure is json only). Pins editor degenerates
+     (non-object update results stored as-is, duplicate ids both
+     updated and both removed, selectable is case-sensitive and
+     hidden only counts as boolean true, command add keeps a
+     numeric description then drops it on re-add, skill numeric
+     content normalizes to empty, provider update/models create
+     ghost providers, duplicate model ids kept, model update
+     cannot create a provider but default can name a ghost),
+     registry replay/dispose idempotence, reverse-handler
+     renaming and unavailable wording (skill.reload refused,
+     missing agentID gives empty-id not-found), State batch
+     coalescing/nesting/exception notification, grouped failure
+     disabling the whole group including earlier transforms,
+     ungrouped throw propagation, shutdown closing permanently,
+     changes projection dedupe, domain registry seed/snapshot/
+     dispose (duplicate seed ids kept, snapshot model for an
+     unknown provider dropped but its default kept, dispose
+     restores seed and re-notifies in reverse domain order),
+     snapshot_of_seed degenerates (missing fields become empty
+     objects, numeric default and string defaultModel pass
+     through, skill domain dropped), base64 laxity (invalid
+     chars decode as zero, short input dropped, mid padding
+     accepted), and load_result (rpc methods not advertised,
+     ghost artifactDefault passed through). *)
+  (let module T = Plugin_transform in
+   let module S = Plugin_sdk in
+   let j237 = Json.to_string in
+   let obj237 fields = Json.Object fields in
+   let s237 value = Json.String value in
+   check "D237 field set_field clone degenerates"
+     (j237 (T.set_field "a" (s237 "x") (s237 "str")) = "\"str\""
+      && j237
+           (T.set_field "a" (s237 "x")
+              (obj237 [ ("a", s237 "1"); ("b", s237 "2"); ("a", s237 "3") ]))
+         = "{\"a\":\"x\",\"b\":\"2\"}"
+      && j237 (T.clone (Json.Number "1.50e2")) = "1.50e2"
+      && T.field "a" (obj237 [ ("a", s237 "1"); ("a", s237 "2") ])
+         = Some (s237 "1")
+      && T.string_field "a" (obj237 [ ("a", Json.Number "1") ]) = None);
+   check "D237 agent editor non-object and default fallback"
+     (let editor, get = T.agent_editor T.empty_agents in
+      editor.agent_update "a" (fun _ -> s237 "notobj");
+      editor.agent_update "b"
+        (fun agent -> T.set_field "mode" (s237 "subagent") agent);
+      editor.agent_update "build" (fun agent -> agent);
+      editor.agent_default (Some "b");
+      let first = T.agent_selected_default (get ()) in
+      editor.agent_default (Some "ghost");
+      let second = T.agent_selected_default (get ()) in
+      editor.agent_remove "build";
+      editor.agent_default None;
+      j237 (Json.Array (editor.agent_list ()))
+      = "[\"notobj\",{\"id\":\"b\",\"mode\":\"subagent\"}]"
+      && first = Some (obj237 [ ("id", s237 "build") ])
+      && second = first
+      && T.agent_selected_default (get ()) = Some (s237 "notobj")
+      && j237 (Json.Array (T.agent_list_sorted (get ())))
+         = "[\"notobj\",{\"id\":\"b\",\"mode\":\"subagent\"}]");
+   check "D237 agent duplicate ids and selectable laxity"
+     (let state =
+        {
+          T.agents =
+            [
+              ("x", obj237 [ ("id", s237 "x"); ("n", s237 "1") ]);
+              ("x", obj237 [ ("id", s237 "x"); ("n", s237 "2") ]);
+            ];
+          default = None;
+        }
+      in
+      let editor, get = T.agent_editor state in
+      editor.agent_update "x"
+        (fun agent -> T.set_field "n" (s237 "9") agent);
+      let updated = j237 (Json.Array (List.map snd (get ()).agents)) in
+      editor.agent_remove "x";
+      updated
+      = "[{\"id\":\"x\",\"n\":\"9\"},{\"id\":\"x\",\"n\":\"9\"}]"
+      && (get ()).agents = []
+      && T.selectable (obj237 [ ("hidden", s237 "true") ])
+      && T.selectable (obj237 [ ("mode", s237 "Subagent") ])
+      && not (T.selectable (obj237 [ ("hidden", Json.Bool true) ])));
+   check "D237 command and skill editors"
+     (let commands, get_commands = T.command_editor [] in
+      commands.command_add
+        (obj237
+           [
+             ("name", s237 "c");
+             ("description", Json.Number "5");
+             ("extra", s237 "drop");
+           ]);
+      let first = j237 (Json.Object (get_commands ())) in
+      commands.command_add (obj237 [ ("name", Json.Number "5") ]);
+      commands.command_add (s237 "x");
+      commands.command_add (obj237 [ ("name", s237 "c") ]);
+      let skills, get_skills = T.skill_editor [] in
+      skills.skill_add
+        (obj237 [ ("id", s237 "k"); ("content", Json.Number "5") ]);
+      let skill_first = j237 (Json.Object (get_skills ())) in
+      skills.skill_add
+        (obj237 [ ("id", s237 "k2"); ("content", s237 "hi") ]);
+      skills.skill_update "ghost" (fun skill -> skill);
+      skills.skill_update "k" (fun _ -> s237 "str");
+      first = "{\"c\":{\"name\":\"c\",\"description\":5}}"
+      && j237 (Json.Object (get_commands ()))
+         = "{\"c\":{\"name\":\"c\"}}"
+      && skill_first = "{\"k\":{\"content\":\"\",\"id\":\"k\"}}"
+      && j237 (Json.Object (get_skills ()))
+         = "{\"k\":\"str\",\"k2\":{\"id\":\"k2\",\"content\":\"hi\"}}"
+      && T.command_not_found "c" = "Command not found: c");
+   check "D237 provider editor ghost creation and duplicate models"
+     (let editor, get = T.provider_editor [] in
+      editor.provider_update "ghost"
+        (fun provider -> T.set_field "name" (s237 "G") provider);
+      editor.provider_models_update "ghost" "m1" (fun model -> model);
+      editor.provider_models_set "newp"
+        [
+          obj237 [ ("id", s237 "a") ];
+          obj237 [ ("name", s237 "noid") ];
+          obj237 [ ("id", s237 "a"); ("v", s237 "2") ];
+          s237 "x";
+        ];
+      editor.provider_models_remove "absent" "a";
+      editor.provider_add
+        {
+          T.provider = obj237 [ ("name", s237 "noid") ];
+          models = [];
+          source_connection = None;
+        };
+      match get () with
+      | [ ("ghost", ghost); ("newp", newp) ] ->
+          j237 ghost.provider = "{\"id\":\"ghost\",\"name\":\"G\"}"
+          && j237 (Json.Object ghost.models)
+             = "{\"m1\":{\"id\":\"m1\",\"providerID\":\"ghost\"}}"
+          && j237 newp.provider = "{\"id\":\"newp\"}"
+          && j237 (Json.Object newp.models)
+             = "{\"a\":{\"id\":\"a\"},\"a\":{\"id\":\"a\",\"v\":\"2\"}}"
+      | _ -> false);
+   check "D237 model editor provider gate and ghost default"
+     (let editor, _get =
+        T.model_editor
+          {
+            T.models = [ ("p", [ ("m", obj237 [ ("id", s237 "m") ]) ]) ];
+            default_model = None;
+            providers = [];
+          }
+      in
+      editor.model_update "ghost" "m" (fun model -> model);
+      editor.model_update "p" "new" (fun _ -> s237 "str");
+      editor.model_default_set "ghost" "nope";
+      j237 (Json.Array (editor.model_list None))
+      = "[{\"id\":\"m\"},\"str\"]"
+      && editor.model_list (Some "ghost") = []
+      && editor.model_get "ghost" "m" = None
+      && editor.model_default_get () = Some ("ghost", "nope"));
+   check "D237 transform registry replay and dispose"
+     (let registry = T.registry (fun () -> ref []) in
+      let dispose_one =
+        T.register registry (fun cell -> cell := !cell @ [ "one" ])
+      in
+      let _dispose_two =
+        T.register registry (fun cell -> cell := !cell @ [ "two" ])
+      in
+      let before = !(T.rebuild registry) in
+      dispose_one ();
+      dispose_one ();
+      before = [ "one"; "two" ] && !(T.reload registry) = [ "two" ]);
+   check "D237 reverse handler session renaming"
+     (let client =
+        {
+          T.session = (fun _name params -> Ok params);
+          credential_activate = (fun params -> Ok params);
+          agent_list = (fun params -> Ok params);
+          agent_get = (fun id -> Ok (s237 id));
+          provider_list = (fun () -> Ok Json.Null);
+          provider_get = (fun id -> Ok (s237 id));
+          model_list = (fun params -> Ok params);
+          model_default = (fun () -> Ok Json.Null);
+          command_list = (fun () -> Ok Json.Null);
+          reload = (fun domain -> Ok (s237 domain));
+        }
+      in
+      T.reverse_handler client "session.command"
+        (obj237 [ ("name", s237 "go"); ("command", s237 "old") ])
+      = Ok (obj237 [ ("command", s237 "go"); ("name", s237 "go") ])
+      && T.reverse_handler client "session.command" (s237 "x")
+         = Ok (s237 "x")
+      && T.reverse_handler client "session.wait" Json.Null = Ok Json.Null
+      && T.reverse_handler client "session.form.reply" Json.Null
+         = Ok Json.Null
+      && T.reverse_handler client "session.instructions.entry.put"
+           Json.Null
+         = Ok Json.Null);
+   check "D237 reverse handler unavailable wording"
+     (let client =
+        {
+          T.session = (fun _name params -> Ok params);
+          credential_activate = (fun params -> Ok params);
+          agent_list = (fun params -> Ok params);
+          agent_get = (fun id -> Ok (s237 id));
+          provider_list = (fun () -> Ok Json.Null);
+          provider_get = (fun id -> Ok (s237 id));
+          model_list = (fun params -> Ok params);
+          model_default = (fun () -> Ok Json.Null);
+          command_list = (fun () -> Ok Json.Null);
+          reload = (fun domain -> Ok (s237 domain));
+        }
+      in
+      T.reverse_handler client "session.bogus" Json.Null
+      = Error "Reverse RPC is not available: session.bogus"
+      && T.reverse_handler client "skill.reload" Json.Null
+         = Error "Reverse RPC is not available: skill.reload"
+      && T.reverse_handler client "agent.reload" Json.Null
+         = Ok (s237 "agent")
+      && T.reverse_handler client "" Json.Null
+         = Error "Reverse RPC is not available: "
+      && T.reverse_handler client "agent.get" (obj237 [])
+         = Error "Agent not found: "
+      && T.reverse_handler client "agent.get"
+           (obj237 [ ("agentID", Json.Number "5") ])
+         = Error "Agent not found: "
+      && T.reverse_handler client "provider.get" (obj237 [])
+         = Error "Provider not found: "
+      && T.not_found "Agent" "x" = Error "Agent not found: x");
+   check "D237 state batch coalescing and nesting"
+     (let notes = ref 0 in
+      let state =
+        T.State.create ~name:"t237" ~initial:(fun () -> ref 0)
+          ~editor:(fun cell -> cell)
+          ~notify:(fun _ -> incr notes)
+          ()
+      in
+      let _dispose =
+        T.State.transform state (fun cell -> cell := !cell + 1)
+      in
+      let after_first = (!notes, !(T.State.get state)) in
+      let inside = ref (0, 0) in
+      T.State.batch (fun () ->
+          let _dispose =
+            T.State.transform state (fun cell -> cell := !cell + 10)
+          in
+          T.State.batch (fun () ->
+              let _dispose =
+                T.State.transform state (fun cell -> cell := !cell + 100)
+              in
+              inside := (!notes, !(T.State.get state))));
+      after_first = (1, 1) && !inside = (1, 111)
+      && !notes = 2 && !(T.State.get state) = 111
+      && T.State.revision state = 3);
+   check "D237 state batch exception still notifies"
+     (let notes = ref 0 in
+      let state =
+        T.State.create ~name:"t237b" ~initial:(fun () -> ref 0)
+          ~editor:(fun cell -> cell)
+          ~notify:(fun _ -> incr notes)
+          ()
+      in
+      let raised =
+        try
+          T.State.batch (fun () ->
+              T.State.reload state;
+              failwith "b237");
+          "none"
+        with Failure message -> message
+      in
+      raised = "b237" && !notes = 1);
+   check "D237 state ungrouped throw propagates"
+     (let state =
+        T.State.create ~name:"t237c" ~initial:(fun () -> ref 0)
+          ~editor:(fun cell -> cell) ()
+      in
+      let _dispose =
+        T.State.transform state (fun _ -> failwith "boom237")
+      in
+      (try
+         ignore (T.State.get state);
+         "none"
+       with Failure message -> message)
+      = "boom237");
+   check "D237 state grouped failure disables whole group"
+     (let reports = ref [] in
+      let group =
+        T.State.group (fun failure refresh ->
+            reports := failure.T.State.state :: !reports;
+            refresh ())
+      in
+      let state =
+        T.State.create ~name:"t237d" ~initial:(fun () -> ref [])
+          ~editor:(fun cell -> cell) ()
+      in
+      T.State.with_group group (fun () ->
+          let _dispose =
+            T.State.transform state (fun cell -> cell := "a" :: !cell)
+          in
+          let _dispose =
+            T.State.transform state (fun _ -> failwith "gboom237")
+          in
+          ());
+      let value = !(T.State.get state) in
+      T.State.with_group group (fun () ->
+          let dispose =
+            T.State.transform state (fun cell -> cell := "late" :: !cell)
+          in
+          dispose ());
+      value = [] && T.State.group_failed group
+      && !reports = [ "t237d" ] && !(T.State.get state) = []);
+   check "D237 state changes dedupe and shutdown"
+     (let pubs = ref 0 in
+      let changes =
+        T.State.changes (fun value -> s237 value) (fun _ -> incr pubs)
+      in
+      changes "x";
+      changes "x";
+      changes "y";
+      changes "y";
+      let notes = ref 0 in
+      let state =
+        T.State.create ~name:"t237e" ~initial:(fun () -> ref 0)
+          ~editor:(fun cell -> cell)
+          ~notify:(fun _ -> incr notes)
+          ()
+      in
+      T.State.shutdown (fun () -> T.State.reload state);
+      T.State.reload state;
+      !pubs = 2 && !notes = 0 && !(T.State.get state) = 0
+      && T.State.revision state = 1);
+   check "D237 domain registry seed duplicates kept"
+     (let seed =
+        obj237
+          [
+            ( "agent",
+              obj237
+                [
+                  ( "agents",
+                    Json.Array
+                      [
+                        obj237 [ ("id", s237 "build") ];
+                        obj237 [ ("name", s237 "noid") ];
+                        obj237
+                          [
+                            ("id", s237 "build");
+                            ("mode", s237 "subagent");
+                          ];
+                      ] );
+                  ("default", s237 "build");
+                ] );
+            ( "command",
+              obj237
+                [
+                  ( "go",
+                    obj237
+                      [
+                        ("name", s237 "other");
+                        ("description", s237 "d");
+                      ] );
+                ] );
+            ("skill", Json.Array [ obj237 [ ("id", s237 "k") ] ]);
+            ( "provider",
+              Json.Array
+                [
+                  obj237
+                    [
+                      ("provider", obj237 [ ("id", s237 "p") ]);
+                      ( "models",
+                        Json.Array
+                          [
+                            obj237 [ ("id", s237 "m") ];
+                            obj237 [ ("id", s237 "m"); ("v", s237 "2") ];
+                          ] );
+                      ("sourceConnection", Json.Null);
+                    ];
+                ] );
+            ( "model",
+              obj237
+                [
+                  ( "models",
+                    obj237
+                      [
+                        ( "p",
+                          Json.Array [ obj237 [ ("id", s237 "m") ] ] );
+                        ( "ghost",
+                          Json.Array [ obj237 [ ("id", s237 "g") ] ] );
+                      ] );
+                  ( "defaultModel",
+                    obj237 [ ("providerID", s237 "p") ] );
+                ] );
+          ]
+      in
+      let registry = T.create_registry ~seed () in
+      j237 (T.registry_seed_json registry)
+      = "{\"agent\":{\"agents\":{\"build\":{\"id\":\"build\"},\"build\":\
+         {\"id\":\"build\",\"mode\":\"subagent\"}},\"default\":\"build\"},\
+         \"command\":{\"go\":{\"name\":\"other\",\"description\":\"d\"}},\
+         \"skill\":{\"k\":{\"id\":\"k\"}},\"provider\":{\"p\":{\"provider\":\
+         {\"id\":\"p\"},\"models\":{\"m\":{\"id\":\"m\"},\"m\":{\"id\":\"m\",\
+         \"v\":\"2\"}}}},\"model\":{\"models\":{\"p\":{\"m\":{\"id\":\"m\"}},\
+         \"ghost\":{\"g\":{\"id\":\"g\"}}},\"providers\":{\"p\":{\"provider\":\
+         {\"id\":\"p\"},\"models\":{\"m\":{\"id\":\"m\"},\"m\":{\"id\":\"m\",\
+         \"v\":\"2\"}}}}}}"
+      && T.registry_events registry = []);
+   check "D237 apply snapshot and dispose restores seed"
+     (let seed =
+        obj237
+          [
+            ( "agent",
+              obj237
+                [
+                  ("agents", Json.Array [ obj237 [ ("id", s237 "build") ] ]);
+                  ("default", s237 "build");
+                ] );
+            ( "command",
+              obj237
+                [
+                  ( "go",
+                    obj237
+                      [
+                        ("name", s237 "other");
+                        ("description", s237 "d");
+                      ] );
+                ] );
+            ( "model",
+              obj237
+                [
+                  ( "models",
+                    obj237
+                      [
+                        ( "p",
+                          Json.Array [ obj237 [ ("id", s237 "m") ] ] );
+                      ] );
+                ] );
+          ]
+      in
+      let registry = T.create_registry ~seed () in
+      let before = j237 (T.registry_seed_json registry) in
+      let dispose =
+        T.apply_snapshot registry
+          ~report:(fun _ _ -> ())
+          (obj237
+             [
+               ( "agent",
+                 obj237
+                   [
+                     ( "agents",
+                       Json.Array [ obj237 [ ("id", s237 "new") ] ] );
+                     ("default", s237 "new");
+                   ] );
+               ( "command",
+                 Json.Array
+                   [
+                     obj237
+                       [
+                         ("name", s237 "go");
+                         ("description", s237 "d2");
+                       ];
+                     obj237 [ ("name", s237 "added") ];
+                   ] );
+               ( "model",
+                 obj237
+                   [
+                     ( "models",
+                       obj237
+                         [
+                           ( "ghost2",
+                             Json.Array [ obj237 [ ("id", s237 "x") ] ]
+                           );
+                         ] );
+                     ( "defaultModel",
+                       obj237
+                         [
+                           ("providerID", s237 "ghost2");
+                           ("modelID", s237 "x");
+                         ] );
+                   ] );
+             ])
+      in
+      let during = j237 (T.registry_seed_json registry) in
+      let events_during = T.registry_events registry in
+      dispose ();
+      during
+      = "{\"agent\":{\"agents\":{\"build\":{\"id\":\"build\"},\"new\":\
+         {\"id\":\"new\"}},\"default\":\"new\"},\"command\":{\"go\":\
+         {\"name\":\"go\",\"description\":\"d2\"},\"added\":{\"name\":\
+         \"added\"}},\"skill\":{},\"provider\":{},\"model\":{\"models\":\
+         {\"p\":{\"m\":{\"id\":\"m\"}}},\"providers\":{},\"defaultModel\":\
+         {\"providerID\":\"ghost2\",\"modelID\":\"x\"}}}"
+      && events_during
+         = [ "agent.updated"; "command.updated"; "model.updated" ]
+      && j237 (T.registry_seed_json registry) = before
+      && T.registry_events registry
+         = [
+             "agent.updated";
+             "command.updated";
+             "model.updated";
+             "model.updated";
+             "command.updated";
+             "agent.updated";
+           ]);
+   check "D237 snapshot of seed degenerates"
+     (j237 (S.snapshot_of_seed (obj237 []))
+      = "{\"agent\":{\"agents\":[]},\"command\":[],\"provider\":[],\
+         \"model\":{\"models\":{}}}"
+      && j237
+           (S.snapshot_of_seed
+              (obj237
+                 [
+                   ( "agent",
+                     obj237
+                       [
+                         ( "agents",
+                           obj237
+                             [ ("a", obj237 [ ("id", s237 "a") ]) ] );
+                         ("default", Json.Number "5");
+                       ] );
+                   ( "command",
+                     Json.Array
+                       [
+                         obj237 [ ("description", s237 "d") ];
+                         s237 "x";
+                       ] );
+                   ( "provider",
+                     obj237
+                       [ ("p", obj237 [ ("models", s237 "nope") ]) ] );
+                   ( "model",
+                     obj237
+                       [
+                         ( "models",
+                           Json.Array [ obj237 [ ("id", s237 "m") ] ] );
+                         ("defaultModel", s237 "x");
+                       ] );
+                   ("skill", Json.Array [ obj237 [ ("id", s237 "k") ] ]);
+                 ]))
+         = "{\"agent\":{\"agents\":[{\"id\":\"a\"}],\"default\":5},\
+            \"command\":[{\"name\":{},\"description\":\"d\"},{\"name\":\
+            {}}],\"provider\":[{\"provider\":{},\"models\":[]}],\"model\":\
+            {\"models\":{},\"defaultModel\":\"x\"}}");
+   check "D237 base64 encode and lax decode"
+     (S.base64_encode "" = "" && S.base64_encode "f" = "Zg=="
+      && S.base64_encode "fo" = "Zm8=" && S.base64_encode "foo" = "Zm9v"
+      && S.base64_encode "\255\254" = "//4="
+      && S.base64_decode "Zg==" = "f" && S.base64_decode "Zg" = ""
+      && S.base64_decode "Z===" = "d"
+      && S.base64_decode "====" = "\000"
+      && S.base64_decode "Zg==Zg==" = "ff"
+      && S.base64_decode "!!!!" = "\000\000\000"
+      && S.base64_decode "Zm9vYg" = "foo"
+      && S.base64_decode "Zm9vYg==" = "foob"
+      && S.base64_decode "-_8=" = "\000\015");
+   check "D237 load result and default server"
+     (let plugin =
+        {
+          (S.default_server ~id:"plug") with
+          hooks =
+            [
+              {
+                S.domain = "d";
+                name = "n";
+                provider_id = None;
+                run = (fun event -> Ok event);
+              };
+              {
+                S.domain = "d";
+                name = "n";
+                provider_id = Some "p";
+                run = (fun event -> Ok event);
+              };
+            ];
+          rpcs = [ { S.id = "r1"; methods = [ "m" ] } ];
+          artifact_default = Some "ghost";
+          transforms = (fun () -> obj237 [ ("x", s237 "y") ]);
+        }
+      in
+      j237 (S.load_result plugin)
+      = "{\"id\":\"plug\",\"hooks\":[{\"domain\":\"d\",\"name\":\"n\"},\
+         {\"domain\":\"d\",\"name\":\"n\",\"providerID\":\"p\"}],\"tools\":\
+         [],\"commands\":[],\"rpcs\":[\"r1\"],\"transforms\":{\"x\":\"y\"},\
+         \"artifactProviders\":[],\"vcsProviders\":[],\"worktreeProviders\":\
+         [],\"artifactDefault\":\"ghost\"}"
+      && (match
+            (S.default_server ~id:"x").on_rpc ~rpc_id:"r"
+              ~method_name:"m" Json.Null
+          with
+         | Error error ->
+             error.S.type_ = "rpc.internal"
+             && error.S.message = "RPC call failed" && error.S.data = None
+         | Ok _ -> false)
+      && j237 (S.strings_json [ "a"; "" ]) = "[\"a\",\"\"]"
+      && S.string_field "a" (obj237 [ ("a", Json.Number "1") ]) = None
+      && (S.rpc_error ~data:Json.Null "t" "m").S.data = Some Json.Null))
+;
+
   print_endline "test_serve_slice_a ok"
