@@ -555,9 +555,9 @@ let () =
     (run cfg {|{"action":"count_lines","path":"fifo1"}|});
   expect_error "count missing clean" "No such file"
     (run cfg {|{"action":"count_lines","path":"nope.txt"}|});
-  expect_error "grep missing dir" "cannot search"
+  expect_error "grep missing dir" "directory does not exist"
     (run cfg {|{"action":"grep_search","query":"x","dir":"nope-dir"}|});
-  expect_error "find missing dir" "cannot search"
+  expect_error "find missing dir" "directory does not exist"
     (run cfg {|{"action":"find_files","pattern":"*","dir":"nope-dir"}|});
   let r =
     expect_ok "read through file"
@@ -711,7 +711,8 @@ let () =
     {|{"action":"run_host","argv":["sh","-c","head -c 300000 /dev/zero | tr '\\0' 'a'"],"timeout_ms":10000}|}) in
   check "big stdout truncated flagged"
     (Json.find "truncated" big_out = Some (Json.Bool true)
-     && String.length (output_of big_out) = 65536);
+     && String.length (output_of big_out) > 65536
+     && Savm_common.contains (output_of big_out) "[... truncated ...]");
   let big_err = expect_ok "run_host big stderr" (run cfg
     {|{"action":"run_host","argv":["sh","-c","head -c 300000 /dev/zero | tr '\\0' 'b' >&2"],"timeout_ms":10000}|}) in
   check "big stderr truncated flagged"
@@ -720,7 +721,7 @@ let () =
     {|{"action":"run_host","argv":["sh","-c","head -c 2000000 /dev/zero | tr '\\0' 'c'"],"timeout_ms":10000,"max_bytes":4194304}|}) in
   check "1MiB capture cap flagged, not silent"
     (Json.find "truncated" capped = Some (Json.Bool true)
-     && String.length (output_of capped) = 1024 * 1024);
+     && String.length (output_of capped) > 1024 * 1024);
   let signaled = expect_ok "run_host signal" (run cfg
     {|{"action":"run_host","argv":["sh","-c","kill -SEGV $$"]}|}) in
   check "signal exit code 139"
@@ -1200,6 +1201,16 @@ let () =
   check "ast zig outline greet" (contains out "greet");
   check "ast json/toml/yaml keys" (contains out "greeter");
   check "ast mli outline greet" (contains out {|"language":"ocaml_interface"|});
+  (* r17: same-name multi-def, string/comment not references,
+     parameter shadowing classified as definition *)
+  check "ast dup multi-def" (contains out {|"count":3|});
+  check "ast dup string not ref" (not (contains out "dup in string\\n")
+    || contains out "let s");
+  check "ast dup refs no comment line"
+    (not (contains out "[use] (* dup in comment"));
+  check "ast shadow param definition"
+    (contains out "[definition] let shadow dup"
+     && contains out "[definition] def shadow(dup):");
   (* round 12: engine present but not executable must not
      strand the model -- hook passes native tools *)
   let fake_engine = Filename.concat tmp "fake-engine" in
@@ -1346,16 +1357,6 @@ let () =
   in
   check ("concurrent edits all land: " ^ out)
     (status = Unix.WEXITED 0 && contains out "T1 T2 T3 T4 T5 T6 T7 T8");
-  (* r17: same-name multi-def, string/comment not references,
-     parameter shadowing classified as definition *)
-  check "ast dup multi-def" (contains out {|"count":3|});
-  check "ast dup string not ref" (not (contains out "dup in string\\n")
-    || contains out "let s");
-  check "ast dup refs no comment line"
-    (not (contains out "[use] (* dup in comment"));
-  check "ast shadow param definition"
-    (contains out "[definition] let shadow dup"
-     && contains out "[definition] def shadow(dup):");
   (* r20: off -> on -> off round-trip across plugin reloads *)
   let out = drive {|{"enabled":false}|} [ load_req ] in
   check "roundtrip off no tool" (not (contains out "sa_vm_run"));

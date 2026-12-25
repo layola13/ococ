@@ -987,7 +987,7 @@ let find_files_action cfg ~workspace input =
              ("count", Json.Number (string_of_int (List.length matches)));
 
              ("truncated", Json.Bool truncated);
-           ]))
+           ])))
 
 let grep_action cfg ~workspace input =
   let dir = pick_dir input in
@@ -1164,7 +1164,7 @@ let grep_action cfg ~workspace input =
                  ("count", Json.Number (string_of_int !total_hits));
 
                  ("truncated", Json.Bool truncated);
-               ])))
+               ]))))
 
 let file_info_action cfg ~workspace input =
   match pick_path input with
