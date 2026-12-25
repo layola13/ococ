@@ -9378,3 +9378,28 @@ single process segfaults case ~1364 (arena
 offset crosses 2^31, 2100000000 same point),
 oracle 1-line discovery-probe clog ordering
 flake known; no default-basis PASS claim.
+
+AE12-S99 run --server generic-env residual 31
+deterministic subset (8 new cases,
+1830 total): RADV_FORCE_VRS=1,
+ANV_ENABLE_PIPELINE_CACHE=1,
+LIBGL_KOPPER_SWRAST=1,
+MESA_KOPPER_DISABLE=1,
+RADV_PROFILE_PSTATE=1, MESA_GLSL_DUMP=1,
+INTEL_DECODE=1, LIBGL_DRI2_DISABLE=1
+all code0, no observable effect.
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.
