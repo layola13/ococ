@@ -4936,9 +4936,18 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             | None -> dialog)
         | _ -> dialog
       in
+      let shown_dialog = ref None in
       let rec wait dialog =
-        state := Tui_app.open_plugin_dialog !state dialog;
-        draw ~force:true ();
+        (* Rebuilding state every poll defeated draw's
+           unchanged-state skip: a full frame render every
+           100ms (and per hover event) for the whole panel
+           session. Only re-open/redraw on a real change. *)
+        (match !shown_dialog with
+         | Some shown when shown == dialog -> ()
+         | _ ->
+             shown_dialog := Some dialog;
+             state := Tui_app.open_plugin_dialog !state dialog;
+             draw ~force:true ());
         (* ui.dialog.clear/set are live while open (dialog.tsx):
            poll the host between terminal events *)
         match request.clear_poll () with
@@ -4963,6 +4972,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         | `ColorScheme _ as event ->
             let next, _ = Tui_app.step_term_event !state event in
             state := Tui_app.open_plugin_dialog next dialog;
+            shown_dialog := None;
             wait dialog
         | `Paste `Start ->
             pasting := true;
@@ -4977,6 +4987,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         | `Resize _ as event ->
             let next, _ = Tui_app.step_term_event !state event in
             state := Tui_app.open_plugin_dialog next dialog;
+            shown_dialog := None;
             wait dialog
         | `Hover (x, y) -> (
             let dialog, action =

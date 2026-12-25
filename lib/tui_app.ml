@@ -3107,7 +3107,12 @@ let animation_active state =
   state.sel_autoscroll <> None
   || tab_marquee_active state
   || state.screens.plugin_panel <> None
-  || state.screens.plugin_slot_texts <> []
+  (* plugin slot texts alone are not animation: counting them
+     kept the loop at the 80ms tick forever once any plugin
+     with a sidebar slot (cxu) was installed, RPC-ing every
+     plugin and repainting 12.5x/s -- panels and typing felt
+     frozen on low-spec/web terminals. Slot texts still
+     refresh on the 1s idle tick. *)
   || Tui_live.is_running state.live
   || background_work_active state
   || state.btw_pending > 0
