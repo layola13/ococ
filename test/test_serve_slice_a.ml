@@ -21629,4 +21629,312 @@ let () =
      match state.Tui_app.connect_view with
      | Some (Tui_app.Connect_oauth view) -> view.attempt = None
      | _ -> false);
+  (* D158: Qr encode/render/internals boundary (zero refs in
+     slice_a before this face; codemode faces skipped per muse
+     89656). Byte-mode level-L encoder; golden hello rows and
+     version-40 limit already in test_qr, not repeated here. *)
+  let contains158 haystack needle =
+    let rec go i =
+      i + String.length needle <= String.length haystack
+      && (String.sub haystack i (String.length needle) = needle
+          || go (i + 1))
+    in
+    go 0
+  in
+  let dark158 modules =
+    let n = ref 0 in
+    Array.iter (Array.iter (fun c -> if c then incr n)) modules;
+    !n
+  in
+  let size158 text = Array.length (Qr.encode text) in
+  check "D158 ecc and block tables shape endpoints"
+    (Array.length Qr.ecc_per_block = 40
+     && Array.length Qr.blocks = 40
+     && Qr.ecc_per_block.(0) = 7 && Qr.blocks.(0) = 1
+     && Qr.ecc_per_block.(5) = 18 && Qr.blocks.(5) = 2
+     && Qr.ecc_per_block.(39) = 30 && Qr.blocks.(39) = 25);
+  check "D158 raw modules and data capacity spots"
+    (Qr.raw_modules 1 = 208 && Qr.data_capacity 1 = 19
+     && Qr.raw_modules 2 = 359 && Qr.data_capacity 2 = 34
+     && Qr.data_capacity 6 = 136 && Qr.data_capacity 7 = 156
+     && Qr.data_capacity 10 = 274 && Qr.data_capacity 40 = 2956
+     && Qr.raw_modules 40 = 29648);
+  check "D158 alignment positions v1 v2 v7 v32 v40"
+    (Qr.alignment_positions 1 21 = []
+     && Qr.alignment_positions 2 25 = [ 6; 18 ]
+     && Qr.alignment_positions 7 45 = [ 6; 22; 38 ]
+     && Qr.alignment_positions 32 145 = [ 6; 34; 60; 86; 112; 138 ]
+     && Qr.alignment_positions 40 177 = [ 6; 30; 58; 86; 114; 142; 170 ]);
+  check "D158 mask predicates seven point vectors"
+    (let points = [ (0, 0); (1, 0); (0, 1); (2, 3); (3, 3); (2, 0); (1, 2) ] in
+     Array.to_list
+       (Array.map
+          (fun mask -> List.map (fun (x, y) -> mask x y) points)
+          Qr.masks)
+     = [
+         [ true; false; false; false; true; true; false ];
+         [ true; true; false; false; false; true; true ];
+         [ true; false; true; false; true; false; false ];
+         [ true; false; false; false; true; false; true ];
+         [ true; true; true; false; true; true; false ];
+         [ true; true; true; true; false; true; false ];
+         [ true; true; true; true; false; true; true ];
+         [ true; false; false; false; true; true; false ];
+       ]);
+  check "D158 bch format and version bit patterns"
+    (Qr.bch ((1 lsl 3) lor 0) 10 0x537 lxor 0x5412 = 0x77c4
+     && Qr.bch ((1 lsl 3) lor 7) 10 0x537 lxor 0x5412 = 0x6976
+     && Qr.bch 7 12 0x1f25 = 0x7c94);
+  check "D158 gf multiply reduction identity zero commute"
+    (Qr.multiply 2 128 = 29 && Qr.multiply 255 255 = 226
+     && Qr.multiply 0 5 = 0 && Qr.multiply 5 0 = 0
+     && Qr.multiply 1 200 = 200 && Qr.multiply 200 1 = 200
+     && Qr.multiply 53 201 = Qr.multiply 201 53);
+  check "D158 reed solomon divisor degree seven one zero"
+    (Array.to_list (Qr.reed_solomon_divisor 7)
+     = [ 127; 122; 154; 164; 11; 68; 117 ]
+     && Qr.reed_solomon_divisor 1 = [| 1 |]
+     &&
+     match Qr.reed_solomon_divisor 0 with
+     | _ -> false
+     | exception Invalid_argument _ -> true);
+  check "D158 reed solomon remainder known and zero data"
+    (Array.to_list
+       (Qr.reed_solomon_remainder [ 0x40; 0x00 ]
+          (Qr.reed_solomon_divisor 7))
+     = [ 125; 139; 100; 74; 206; 104; 62 ]
+     && Qr.reed_solomon_remainder [ 0; 0; 0 ] (Qr.reed_solomon_divisor 7)
+        = Array.make 7 0
+     && Qr.reed_solomon_remainder [] (Qr.reed_solomon_divisor 7)
+        = Array.make 7 0);
+  check "D158 data codewords empty v1 exact pads"
+    (Qr.data_codewords "" 1
+     = [
+         0x40; 0x00; 0xec; 0x11; 0xec; 0x11; 0xec; 0x11; 0xec; 0x11;
+         0xec; 0x11; 0xec; 0x11; 0xec; 0x11; 0xec; 0x11; 0xec;
+       ]);
+  check "D158 data codewords byte packing and v10 header"
+    (List.filteri (fun i _ -> i < 5) (Qr.data_codewords "A" 1)
+     = [ 0x40; 0x14; 0x10; 0xec; 0x11 ]
+     && List.filteri (fun i _ -> i < 5) (Qr.data_codewords "" 10)
+        = [ 0x40; 0x00; 0x00; 0xec; 0x11 ]
+     && List.filteri (fun i _ -> i < 6) (Qr.data_codewords "A" 10)
+        = [ 0x40; 0x00; 0x14; 0x10; 0xec; 0x11 ]
+     && List.length (Qr.data_codewords "" 10) = 274);
+  check "D158 data codewords exact capacity over raises"
+    (let data = Qr.data_codewords (String.make 17 'a') 1 in
+     List.length data = 19 && List.nth data 18 = 0x10
+     &&
+     match Qr.data_codewords (String.make 18 'a') 1 with
+     | _ -> false
+     | exception Invalid_argument _ -> true);
+  check "D158 add error correction lengths single block prefix"
+    (let data = Qr.data_codewords "" 1 in
+     let coded = Qr.add_error_correction data 1 in
+     List.length coded = 26
+     && List.filteri (fun i _ -> i < 19) coded = data
+     && List.length (Qr.add_error_correction (Qr.data_codewords "" 6) 6)
+        = 172
+     && List.length (Qr.add_error_correction (Qr.data_codewords "" 40) 40)
+        = 3706);
+  check "D158 add error correction extra ignored short raises"
+    (let coded = Qr.add_error_correction (List.init 20 (fun i -> i)) 1 in
+     List.length coded = 26 && List.hd coded = 0
+     && List.nth coded 18 = 18
+     &&
+     match Qr.add_error_correction [ 1; 2 ] 1 with
+     | _ -> false
+     | exception Invalid_argument _ -> true);
+  check "D158 encode empty accepted v1 dark count"
+    (let modules = Qr.encode "" in
+     Array.length modules = 21
+     && Array.for_all (fun row -> Array.length row = 21) modules
+     && dark158 modules = 236);
+  check "D158 version thresholds at capacity edges"
+    (size158 (String.make 17 'a') = 21
+     && size158 (String.make 18 'a') = 25
+     && size158 (String.make 32 'a') = 25
+     && size158 (String.make 33 'a') = 29
+     && size158 (String.make 53 'a') = 29
+     && size158 (String.make 54 'a') = 33
+     && size158 (String.make 134 'a') = 41
+     && size158 (String.make 135 'a') = 45
+     && size158 (String.make 271 'a') = 57
+     && size158 (String.make 272 'a') = 61);
+  check "D158 finder separator timing dark module"
+    (let m = Qr.encode "" in
+     m.(0).(0) && m.(0).(20) && m.(20).(0) && m.(3).(3)
+     && not m.(1).(1)
+     && List.init 8 (fun x -> m.(7).(x)) = List.init 8 (fun _ -> false)
+     && List.init 8 (fun y -> m.(y).(7)) = List.init 8 (fun _ -> false)
+     && List.init 5 (fun i -> m.(6).(8 + i))
+        = [ true; false; true; false; true ]
+     && m.(13).(8));
+  check "D158 format copies agree mask zero chosen empty"
+    (let m = Qr.encode "" in
+     let bit1 i =
+       if i < 6 then m.(i).(8)
+       else if i = 6 then m.(7).(8)
+       else if i = 7 then m.(8).(8)
+       else if i = 8 then m.(8).(7)
+       else m.(8).(14 - i)
+     in
+     let bit2 i = if i < 8 then m.(8).(20 - i) else m.(6 + i).(8) in
+     let value f =
+       let r = ref 0 in
+       for i = 0 to 14 do
+         if f i then r := !r lor (1 lsl i)
+       done;
+       !r
+     in
+     value bit1 = 0x77c4 && value bit2 = 0x77c4);
+  check "D158 alignment pattern drawn v2"
+    (let m = Qr.encode (String.make 18 'a') in
+     Array.length m = 25 && m.(18).(18) && not m.(17).(18) && m.(16).(16)
+     && m.(20).(20));
+  check "D158 version info bits v7 transposed copies"
+    (let m = Qr.encode (String.make 135 'a') in
+     let bits = ref 0 in
+     for i = 0 to 17 do
+       if m.(i / 3).(34 + (i mod 3)) then bits := !bits lor (1 lsl i)
+     done;
+     Array.length m = 45 && !bits = 0x7c94
+     &&
+     let ok = ref true in
+     for i = 0 to 17 do
+       if m.(i / 3).(34 + (i mod 3)) <> m.(34 + (i mod 3)).(i / 3) then
+         ok := false
+     done;
+     !ok);
+  check "D158 encode deterministic case space sensitive"
+    (Qr.encode "hello" = Qr.encode "hello"
+     && Qr.encode "hello" <> Qr.encode "hellp"
+     && Qr.encode "hello" <> Qr.encode "Hello"
+     && Qr.encode "hello" <> Qr.encode "hello ");
+  check "D158 utf8 and nul counted as bytes"
+    (size158 (String.concat "" (List.init 8 (fun _ -> "\xc3\xa9"))) = 21
+     && size158 (String.concat "" (List.init 9 (fun _ -> "\xc3\xa9"))) = 25
+     && size158 "\x00" = 21 && Qr.encode "\x00" <> Qr.encode "");
+  check "D158 too long message counts bytes"
+    ((match
+        Qr.encode
+          (String.concat "" (List.init 2000 (fun _ -> "\xc3\xa9")))
+      with
+      | _ -> false
+      | exception Invalid_argument message ->
+          message = "Text is too long for a QR Code: 4000 bytes")
+     &&
+     match Qr.encode (String.make 3000 'a') with
+     | _ -> false
+     | exception Invalid_argument message ->
+         message = "Text is too long for a QR Code: 3000 bytes");
+  check "D158 line penalty runs alternating empty"
+    (Qr.line_penalty (Array.make 21 false) = 19
+     && Qr.line_penalty (Array.make 21 true) = 19
+     && Qr.line_penalty (Array.init 21 (fun i -> i mod 2 = 0)) = 0
+     && Qr.line_penalty [| true; true; true; true; true; false |] = 3
+     && Qr.line_penalty [||] = 0
+     && Qr.line_penalty [| true |] = 0
+     && Qr.line_penalty [| false |] = 0);
+  check "D158 penalty uniform matrix and empty encode"
+    (Qr.penalty (Array.make_matrix 21 21 false) = 2088
+     && Qr.penalty (Array.make_matrix 21 21 true) = 2088
+     && Qr.penalty (Qr.encode "") = 1076);
+  check "D158 escape attribute set quote untouched redoubled"
+    (Qr.escape_attribute "a&\"<>b'c" = "a&amp;&quot;&lt;&gt;b'c"
+     && Qr.escape_attribute "&lt;" = "&amp;lt;"
+     && Qr.escape_attribute "" = ""
+     && Qr.escape_attribute "plain-1_2" = "plain-1_2");
+  check "D158 add border zero copy geometry rect crop empty"
+    (let m = Qr.encode "" in
+     let copy = Qr.add_border m 0 in
+     let bordered = Qr.add_border m 2 in
+     let rect =
+       Qr.add_border [| [| true; false; true |]; [| false; true; false |] |] 1
+     in
+     let empty = Qr.add_border [||] 1 in
+     copy = m && not (copy == m)
+     && Array.length bordered = 25 && not bordered.(0).(0)
+     && bordered.(2).(2) = m.(0).(0)
+     && Array.length rect = 4 && Array.length rect.(0) = 4
+     && rect.(1).(1) && not rect.(1).(3)
+     && Array.length empty = 2 && not empty.(0).(0));
+  check "D158 negative border silently crops"
+    (Array.length (Qr.add_border (Qr.encode "") (-1)) = 19
+     && contains158 (Qr.render_svg ~border:(-1) "") "viewBox=\"0 0 190 190\""
+     && List.length
+          (String.split_on_char '\n'
+             (Qr.render_unicode_compact ~border:(-1) ""))
+        = 10);
+  check "D158 svg defaults border one colors suffix"
+    (let svg = Qr.render_svg "hello" in
+     contains158 svg "viewBox=\"0 0 230 230\""
+     && contains158 svg "<rect fill=\"white\" width=\"230\" height=\"230\"/>"
+     && contains158 svg "<path fill=\"black\" d=\"M10,10h10v10h-10z"
+     && String.sub svg (String.length svg - 7) 7 = "></svg>");
+  check "D158 svg border zero path count equals dark"
+    (let svg = Qr.render_svg ~border:0 "" in
+     let count = ref 0 in
+     String.iter (fun c -> if c = 'M' then incr count) svg;
+     contains158 svg "viewBox=\"0 0 210 210\""
+     && contains158 svg "d=\"M0,0h10v10h-10z"
+     && !count = dark158 (Qr.encode ""));
+  check "D158 svg colors escaped in attributes"
+    (let svg =
+       Qr.render_svg ~border:0 ~black_color:"a\"b&c" ~white_color:"<w>" ""
+     in
+     contains158 svg "<rect fill=\"&lt;w&gt;\""
+     && contains158 svg "<path fill=\"a&quot;b&amp;c\"");
+  check "D158 unicode defaults lines width no trailing newline"
+    (let text = Qr.render_unicode_compact "hello" in
+     let lines = String.split_on_char '\n' text in
+     let chars line =
+       let n = ref 0 in
+       String.iter
+         (fun c -> if Char.code c land 0xc0 <> 0x80 then incr n)
+         line;
+       !n
+     in
+     List.length lines = 12
+     && List.for_all (fun line -> chars line = 23) lines
+     && text.[String.length text - 1] <> '\n');
+  check "D158 unicode border zero first line exact"
+    (let lines =
+       String.split_on_char '\n' (Qr.render_unicode_compact ~border:0 "hello")
+     in
+     List.length lines = 11
+     && List.hd lines
+        = " \u{2584}\u{2584}\u{2584}\u{2584}\u{2584} \
+           \u{2588}\u{2580} \u{2588} \u{2584}\u{2588} \
+           \u{2584}\u{2584}\u{2584}\u{2584}\u{2584} ");
+  check "D158 unicode last odd row background pairing"
+    (let lines =
+       String.split_on_char '\n' (Qr.render_unicode_compact ~border:0 "")
+     in
+     let last = List.nth lines 10 in
+     List.length lines = 11
+     && not (contains158 last "\u{2588}")
+     && not (contains158 last "\u{2584}"));
+  check "D158 draw format recording calls dark module last"
+    (let acc = ref [] in
+     Qr.draw_format 0 21 (fun x y dark -> acc := (x, y, dark) :: !acc);
+     let calls = List.rev !acc in
+     List.length calls = 31
+     && List.hd calls = (8, 0, false)
+     && List.nth calls 30 = (8, 13, true)
+     && List.length (List.filter (fun (_, _, dark) -> dark) calls) = 19);
+  check "D158 draw codewords placement and reserved skip"
+    (let modules = Array.make_matrix 21 21 false in
+     let reserved = Array.make_matrix 21 21 false in
+     Qr.draw_codewords modules reserved [ 0x80 ];
+     let first = modules.(20).(20) && not modules.(20).(19) in
+     let modules = Array.make_matrix 21 21 false in
+     let reserved = Array.make_matrix 21 21 false in
+     reserved.(20).(20) <- true;
+     Qr.draw_codewords modules reserved [ 0x80 ];
+     first && not modules.(20).(20) && modules.(20).(19));
+  check "D158 encode sizes square monotonic spots"
+    (List.map (fun n -> size158 (String.make n 'x'))
+       [ 0; 18; 33; 54; 79; 107; 135; 155; 193; 231; 272 ]
+     = [ 21; 25; 29; 33; 37; 41; 45; 49; 53; 57; 61 ]);
   print_endline "test_serve_slice_a ok"
