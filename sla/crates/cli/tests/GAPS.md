@@ -1389,3 +1389,26 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S84 run --server generic-env residual 16
+deterministic subset (8 cases):
+GBM_BACKEND=gbm,
+WLR_RENDERER=vulkan,
+XCURSOR_PATH=/usr/share/icons,
+FONTCONFIG_PATH=/etc/fonts,
+GTK_PATH=/usr/lib/gtk-3.0,
+QT_QPA_FONTDIR=/usr/share/fonts,
+MESA_GLSL_CACHE_DIR=/tmp/mesa-cache,
+LIBGL_DEBUG=verbose
+all code0, no observable effect. Blk special
+(mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock
+real read, worktree real git, local
+attachment success turn, signal, poll
+timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
