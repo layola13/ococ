@@ -16418,3 +16418,76 @@ user_version 非零时 header 帧多一个可选 u32，未设过
   pragma 面已齐，余独立 CLI 接线；候选尾巴余
   格式级段共享（DUCKDB8 级）、索引帧整帧重写、
   持久索引 payload 整帧解析与合并门槛项。
+
+## 第一百六十五阶段（2026-12-25，ATTACH/DETACH API：多库挂载与限定名）
+
+### 缺口（盘点结论）
+
+- 此前无 ATTACH 基础：grep 代码与本文档，attach
+  命中全是 session/ACP 语义，duck 句柄只知一个
+  文件，无 schema 限定名、无 detach。新测试修前
+  编译红（Unbound value D.attached_databases）。
+
+### 机制（sqlite 语义对齐，口径写明）
+
+- attach_db/attach_db_classified（~name ~path
+  ?read_only）把 .duck 文件挂为命名 schema，
+  attached_databases 列挂载（名/路径/只读）；
+  create/insert/delete/select 的 _qualified 形
+  以 schema.table 读写挂载库，无限定与 main.table
+  仍主库。schema 名大小写不敏感；main/temp 已占、
+  重复挂载报 sqlite 形 "database <name> is
+  already in use"，detach 未挂载报 "no such
+  database: <name>"，detach main/temp 拒绝，
+  同挂上限 10（SQLITE_MAX_ATTACHED 默认）。
+- 挂载缺失文件按 sqlite ATTACH 新建空 duck 库；
+  read_only 挂载缺失文件为 Io_error 且一切限定
+  写报 "attempt to write a readonly database"；
+  损坏/未来格式透传 phase71 分类
+  （Corrupt_file/Unsupported_file），缺目录与
+  目录路径为 Io_error；失败挂载不留 schema。
+  同一文件不得二次挂载（含主库自身文件，
+  realpath 比对）——两活句柄同 journal 一文件
+  会互坏，此处严于 sqlite 并明记。
+- 限定写 journal 在挂载句柄内，detach_db 先
+  flush 落盘再卸载（flush 失败保持挂载），
+  save_schema 显式 flush 不卸载；主库 save 不写
+  挂载文件。detach 后限定读写一律 "no such
+  schema: <name>" 拒绝。无跨 schema 原子事务，
+  FK 检查只看所属 schema；表名含点者限定形
+  不可达（首点切分），无限定形仍可达主库。
+  挂载是连接态，不持久化（同 sqlite）。
+  PRAGMA database_list 三列形与 pragma 单列
+  返回不合，仍诚实 unsupported，attached_databases
+  为对应面。db-first 入口全入 per-db 锁包装。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase165 49/49 ok（挂载前后
+  限定访问、aux/main 同名表隔离、大小写不敏感、
+  限定建表/插入/删除、重复/main/temp/空名/带点
+  拒绝、同文件二次挂载与挂主库文件拒绝、detach
+  flush 后独立 load 见行、detach 后拒绝、重挂、
+  缺失文件新建与只读缺失 Io_error、缺目录/
+  损坏/未来格式/目录分类、只读读写分界、
+  save_schema flush、双 schema 并存、10 上限与
+  第 11 拒绝、字符串包装）。
+- phase19–164 基线 3841 逐个亲跑全过，含
+  phase165 合计 3890 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、跨 schema 事务/FK
+  （诚实不做，见机制）、legacy v1/v2 真文件
+  attach（无真 fixture）；不声称 lion 合并
+  门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；恢复族六入口、
+  pragma 面与 ATTACH/DETACH 已齐，余独立 CLI
+  接线；候选尾巴余格式级段共享（DUCKDB8 级）、
+  索引帧整帧重写、持久索引 payload 整帧解析
+  与合并门槛项。

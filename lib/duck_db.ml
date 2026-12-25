@@ -1552,6 +1552,13 @@ type db = {
      read of kernel-copied reused frames only while
      the base file still matches this fingerprint *)
   mutable verified_base : (int * int * float * float) option;
+  (* phase 165: ATTACHed schemas (name as given, file
+     path, read-only flag, the attached db value), in
+     attach order.  Connection state only, exactly as
+     sqlite: never persisted in the main file, and the
+     main [save] never writes attached files --
+     [detach_db] / [save_schema] flush them. *)
+  mutable attachments : (string * string * bool * db) list;
 }
 
 type error = string
@@ -1692,7 +1699,8 @@ let open_db () =
     read_buf = Bytes.empty;
     lock_mutex = Mutex.create (); lock_owner = None;
     lock_depth = 0; lock_pid = Unix.getpid ();
-    last_compaction = None; verified_base = None }
+    last_compaction = None; verified_base = None;
+    attachments = [] }
 
 (* Phase 84: run [f] under [db]'s recursive lock.  One db
    value may be shared by threads of one process: every
@@ -25124,6 +25132,250 @@ let pragma_file path name arg =
       Result.bind (load_no_migrate path) (fun db ->
           pragma db name arg)
 
+(* ---- Phase 165: ATTACH / DETACH (sqlite multi-db) ----
+
+   [attach_db db ~name ~path] mounts the duck file at
+   [path] as schema [name] on this connection;
+   [detach_db] flushes and unmounts it.  Qualified
+   names [schema.table] address attached tables
+   through the [_qualified] entries below; unqualified
+   and [main.table] stay the main db.  Semantics track
+   sqlite where duck honestly can:
+
+   - schema names are case-insensitive, [main]/[temp]
+     are taken, a duplicate attach refuses with
+     sqlite's "database <name> is already in use", a
+     detach of an unmounted name with "no such
+     database: <name>", and at most 10 schemas attach
+     at once (SQLITE_MAX_ATTACHED's default);
+   - attaching a missing file creates an empty duck
+     db there, as sqlite ATTACH creates; with
+     [~read_only:true] a missing file is [Io_error]
+     and every qualified write refuses with sqlite's
+     "attempt to write a readonly database";
+   - a corrupt / future-format file keeps its phase-71
+     kind ([Corrupt_file] / [Unsupported_file]) from
+     [load_classified]; a missing directory or a
+     directory path is [Io_error];
+   - the same file may not attach twice (nor as the
+     main db's own file): two live db values journaling
+     one file would corrupt each other's appends, so
+     this refuses where sqlite tolerates;
+   - qualified writes journal in the attached db value
+     and reach its file at [detach_db] or an explicit
+     [save_schema] -- the main [save] never writes
+     attached files, and there is no cross-schema
+     atomic transaction (each file saves on its own).
+     FK checks see only the owning schema's tables.
+   - a table name containing a dot is unreachable
+     through the qualified entries (first dot splits);
+     the unqualified entries still address it in main. *)
+
+type attached_database = {
+  att_name : string;
+  att_path : string;
+  att_read_only : bool;
+}
+
+let max_attached = 10
+
+let attached_databases db =
+  List.map
+    (fun (name, path, read_only, _) ->
+      { att_name = name; att_path = path;
+        att_read_only = read_only })
+    db.attachments
+
+let attach_canon path =
+  try Unix.realpath path
+  with Unix.Unix_error _ ->
+    if Filename.is_relative path then
+      Filename.concat (Sys.getcwd ()) path
+    else path
+
+let attach_find db name =
+  let wanted = String.lowercase_ascii name in
+  List.find_opt
+    (fun (n, _, _, _) -> String.lowercase_ascii n = wanted)
+    db.attachments
+
+let attach_db_classified db ~name ~path ?(read_only = false) () =
+  let lower = String.lowercase_ascii name in
+  if name = "" || String.contains name '.' then
+    Error
+      (classified Other_error
+         ("invalid schema name: " ^ name))
+  else if lower = "main" || lower = "temp"
+          || attach_find db name <> None
+  then
+    Error
+      (classified Other_error
+         ("database " ^ name ^ " is already in use"))
+  else if List.length db.attachments >= max_attached then
+    Error
+      (classified Other_error "too many attached databases")
+  else if
+    (match db.base_path with
+     | Some main_path -> attach_canon main_path = attach_canon path
+     | None -> false)
+    || List.exists
+         (fun (_, p, _, _) -> attach_canon p = attach_canon path)
+         db.attachments
+  then
+    Error
+      (classified Other_error
+         ("database file already attached: " ^ path))
+  else if
+    (try Sys.is_directory path with Sys_error _ -> false)
+  then
+    Error
+      (classified Io_error
+         ("attach: " ^ path ^ " is a directory"))
+  else
+    let loaded =
+      if Sys.file_exists path then load_classified path
+      else if read_only then
+        Error
+          (classified Io_error
+             ("attach: no such file: " ^ path))
+      else
+        (* sqlite ATTACH creates a missing database *)
+        let fresh = open_db () in
+        Result.map (fun () -> fresh) (save_classified fresh path)
+    in
+    Result.map
+      (fun attached ->
+        db.attachments <-
+          db.attachments @ [ (name, path, read_only, attached) ])
+      loaded
+
+let attach_db db ~name ~path ?read_only () =
+  Result.map_error classified_error_to_string
+    (attach_db_classified db ~name ~path ?read_only ())
+
+let detach_db_classified db ~name =
+  let lower = String.lowercase_ascii name in
+  if lower = "main" || lower = "temp" then
+    Error
+      (classified Other_error
+         ("cannot detach database " ^ name))
+  else
+    match attach_find db name with
+    | None ->
+        Error
+          (classified Other_error ("no such database: " ^ name))
+    | Some (_, path, read_only, attached) ->
+        let flushed =
+          if read_only then Ok ()
+          else save_classified attached path
+        in
+        Result.map
+          (fun () ->
+            db.attachments <-
+              List.filter
+                (fun (n, _, _, _) ->
+                  String.lowercase_ascii n <> lower)
+                db.attachments;
+            drop_snap_fd attached)
+          flushed
+
+let detach_db db ~name =
+  Result.map_error classified_error_to_string
+    (detach_db_classified db ~name)
+
+let save_schema_classified db ~name =
+  if String.lowercase_ascii name = "main" then
+    match db.base_path with
+    | Some path -> save_classified db path
+    | None ->
+        Error
+          (classified Other_error
+             "main database has no file to save")
+  else
+    match attach_find db name with
+    | None ->
+        Error
+          (classified Other_error ("no such database: " ^ name))
+    | Some (_, _, true, _) ->
+        Error
+          (classified Other_error
+             "attempt to write a readonly database")
+    | Some (_, path, false, attached) ->
+        save_classified attached path
+
+let save_schema db ~name =
+  Result.map_error classified_error_to_string
+    (save_schema_classified db ~name)
+
+(* Resolve [schema.table] (or a bare table, meaning
+   main) to the owning db value and its read-only flag.
+   An unmounted schema -- never attached, or already
+   detached -- refuses here, before any table lookup. *)
+let resolve_qualified db qualified =
+  match String.index_opt qualified '.' with
+  | None -> Ok (db, false, qualified)
+  | Some i ->
+      let schema = String.sub qualified 0 i in
+      let table =
+        String.sub qualified (i + 1)
+          (String.length qualified - i - 1)
+      in
+      if schema = "" || table = "" then
+        Error
+          (classified Other_error
+             ("no such table: " ^ qualified))
+      else if String.lowercase_ascii schema = "main" then
+        Ok (db, false, table)
+      else
+        match attach_find db schema with
+        | Some (_, _, read_only, attached) ->
+            Ok (attached, read_only, table)
+        | None ->
+            Error
+              (classified Other_error
+                 ("no such schema: " ^ schema))
+
+let qualified_write db qualified f =
+  Result.bind (resolve_qualified db qualified)
+    (fun (owner, read_only, table) ->
+      if read_only then
+        Error
+          (classified Other_error
+             "attempt to write a readonly database")
+      else f owner table)
+
+let create_table_qualified_classified db qualified columns =
+  qualified_write db qualified (fun owner table ->
+      create_table_classified owner table columns)
+
+let create_table_qualified db qualified columns =
+  Result.map_error classified_error_to_string
+    (create_table_qualified_classified db qualified columns)
+
+let insert_qualified_classified db qualified cells =
+  qualified_write db qualified (fun owner table ->
+      insert_classified owner table cells)
+
+let insert_qualified db qualified cells =
+  Result.map_error classified_error_to_string
+    (insert_qualified_classified db qualified cells)
+
+let delete_where_qualified_classified db qualified pred =
+  qualified_write db qualified (fun owner table ->
+      delete_where_classified owner table pred)
+
+let delete_where_qualified db qualified pred =
+  Result.map_error classified_error_to_string
+    (delete_where_qualified_classified db qualified pred)
+
+let select_all_qualified_classified db qualified =
+  Result.bind (resolve_qualified db qualified)
+    (fun (owner, _, table) -> select_all_classified owner table)
+
+let select_all_qualified db qualified =
+  Result.map_error classified_error_to_string
+    (select_all_qualified_classified db qualified)
+
 (* ---- Phase 84: thread serialization of entry points ----
 
    Every db-first function defined above is rebound here
@@ -27089,6 +27341,57 @@ let pragma db a1 a2 =
 
 let fk_violations_classified db a1 =
   with_db_lock db (fun () -> fk_violations_classified db a1)
+
+(* Phase 165: attach/detach and the qualified entries
+   are db-first and take the same per-db lock; the
+   attached db values are only touched inside it. *)
+let attached_databases db =
+  with_db_lock db (fun () -> attached_databases db)
+
+let attach_db_classified db ~name ~path ?read_only () =
+  with_db_lock db (fun () ->
+      attach_db_classified db ~name ~path ?read_only ())
+
+let attach_db db ~name ~path ?read_only () =
+  with_db_lock db (fun () -> attach_db db ~name ~path ?read_only ())
+
+let detach_db_classified db ~name =
+  with_db_lock db (fun () -> detach_db_classified db ~name)
+
+let detach_db db ~name =
+  with_db_lock db (fun () -> detach_db db ~name)
+
+let save_schema_classified db ~name =
+  with_db_lock db (fun () -> save_schema_classified db ~name)
+
+let save_schema db ~name =
+  with_db_lock db (fun () -> save_schema db ~name)
+
+let create_table_qualified_classified db a1 a2 =
+  with_db_lock db (fun () ->
+      create_table_qualified_classified db a1 a2)
+
+let create_table_qualified db a1 a2 =
+  with_db_lock db (fun () -> create_table_qualified db a1 a2)
+
+let insert_qualified_classified db a1 a2 =
+  with_db_lock db (fun () -> insert_qualified_classified db a1 a2)
+
+let insert_qualified db a1 a2 =
+  with_db_lock db (fun () -> insert_qualified db a1 a2)
+
+let delete_where_qualified_classified db a1 a2 =
+  with_db_lock db (fun () ->
+      delete_where_qualified_classified db a1 a2)
+
+let delete_where_qualified db a1 a2 =
+  with_db_lock db (fun () -> delete_where_qualified db a1 a2)
+
+let select_all_qualified_classified db a1 =
+  with_db_lock db (fun () -> select_all_qualified_classified db a1)
+
+let select_all_qualified db a1 =
+  with_db_lock db (fun () -> select_all_qualified db a1)
 
 let reconcile_schema db =
   with_db_lock db (fun () -> reconcile_schema db)
