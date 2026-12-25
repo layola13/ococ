@@ -14525,4 +14525,279 @@ let () =
            { A.provider_id = "openai"; A.id = "gpt-4" } ]
      = "anthropic/claude\nopenai/gpt-4\nopenai/gpt-5\n"
     && A.models_output [ { A.provider_id = "p"; A.id = "m" } ] = "p/m\n");
+  (* D134: Identity_wire configured/providers/shared/register/mcp
+     boundary. *)
+  let module IW = Identity_wire in
+  let oidc_json134 name =
+    Json.Object
+      [ ("type", Json.String "oidc"); ("name", Json.String name);
+        ("issuer", Json.String "https://idp.example.com");
+        ("client_id", Json.String "client-1") ]
+  in
+  let provider134 ?name ?identity () : Config.provider =
+    { Config.canonical = None; name; env = None; package = None;
+      settings = None; headers = None; body = None; identity;
+      discovery = None; models = None; compatibility = None }
+  in
+  let entry134 ?identities ?providers () : Config.t =
+    { Config.empty with identities; providers }
+  in
+  let entries134 =
+    [ entry134
+        ~identities:
+          [ ("corp", oidc_json134 "Acme");
+            ( "cmd",
+              Json.Object
+                [ ("type", Json.String "command");
+                  ("name", Json.String "Cmd");
+                  ("command", Json.Array [ Json.String "tok" ]) ] );
+            ("bad", Json.Object [ ("type", Json.String "wat") ]);
+            ( "broken",
+              Json.Object
+                [ ("type", Json.String "oidc");
+                  ("name", Json.String "Broken") ] ) ]
+        ~providers:
+          [ ("p1", provider134 ~name:"P One" ~identity:"corp" ());
+            ("p2", provider134 ()) ]
+        ();
+      entry134
+        ~identities:
+          [ ("corp", oidc_json134 "Acme2"); ("extra", oidc_json134 "Extra") ]
+        ~providers:
+          [ ("p1", provider134 ~identity:"corp" ());
+            ("p3", provider134 ~identity:"cmd" ());
+            ("p4", provider134 ~identity:"ghost" ()) ]
+        () ]
+  in
+  check "D134 configured order replace drop invalid"
+    (List.map
+       (fun (id, info) -> (id, Identity.name_of info))
+       (IW.configured entries134)
+     = [ ("cmd", "Cmd"); ("corp", "Acme2"); ("extra", "Extra") ]
+    && IW.configured [] = []
+    && IW.configured [ Config.empty ] = []);
+  check "D134 providers later wins no-identity skipped"
+    (IW.providers entries134
+     = [ ("p1", ("corp", None)); ("p3", ("cmd", None));
+         ("p4", ("ghost", None)) ]
+    && IW.providers [] = []);
+  let key134 = Credential.Key { key = "k"; metadata = None } in
+  let owned134 =
+    Credential.OAuth
+      { method_id = "oidc"; refresh = "r"; access = "a"; expires = 0;
+        metadata =
+          Some
+            [ ("issuer", Json.String "https://idp.example.com/");
+              ("client_id", Json.String "client-1") ] }
+  in
+  let rejected134 =
+    Credential.OAuth
+      { method_id = "oidc"; refresh = "r"; access = "a"; expires = 0;
+        metadata =
+          Some
+            [ ("issuer", Json.String "https://idp.example.com");
+              ("client_id", Json.String "client-1");
+              ("rejected", Json.Bool true) ] }
+  in
+  check "D134 shared groups oidc only"
+    (match IW.shared_groups ~entries:entries134 ~provider_id:"p1" with
+     | [ group ] ->
+         group.Auth_models.identity_name = "Acme2"
+         && group.shared_integration_id = "identity:corp"
+         && group.status_of owned134 = None
+         && group.status_of rejected134
+            = Some
+                { Auth_models.message = "The sign-in expired"; url = None }
+         && group.status_of key134
+            = Some
+                { Auth_models.message =
+                    "The saved sign-in is for a different identity provider";
+                  url = None }
+     | _ -> false);
+  check "D134 shared groups empty cases"
+    (IW.shared_groups ~entries:entries134 ~provider_id:"p3" = []
+    && IW.shared_groups ~entries:entries134 ~provider_id:"p4" = []
+    && IW.shared_groups ~entries:entries134 ~provider_id:"nope" = []);
+  let identity134 : Identity.oidc =
+    { Identity.name = "Acme2"; issuer = "https://idp.example.com";
+      client_id = "client-1"; client_secret = None; scope = None;
+      token = None; callback_port = None; redirect_uri = None }
+  in
+  check "D134 sign in method exact"
+    (IW.sign_in_method ~id:"corp" identity134
+     = Auth_login.OAuth_method
+         { id = "identity:corp"; label = "Sign in with Acme2"; form = None });
+  let integration134 id name : Connect.integration =
+    { Connect.id; name; metadata_source = None;
+      methods =
+        [ Auth_login.Key_method { label = None; form = None } ];
+      connections =
+        [ Auth_models.Env_connection { name = "P_KEY"; status = None } ];
+      experimental_status =
+        Some { Auth_models.message = "keep"; url = Some "u" } }
+  in
+  let named134 =
+    [ entry134
+        ~identities:[ ("corp", oidc_json134 "Acme2");
+                      ( "cmd",
+                        Json.Object
+                          [ ("type", Json.String "command");
+                            ("name", Json.String "Cmd");
+                            ( "command",
+                              Json.Array [ Json.String "tok" ] ) ] ) ]
+        ~providers:
+          [ ("p1", provider134 ~name:"P One" ~identity:"corp" ());
+            ("p3", provider134 ~identity:"cmd" ());
+            ("p4", provider134 ~identity:"ghost" ()) ]
+        () ]
+  in
+  let registered134 ~required ~credentials ?credential_entries items =
+    IW.register_connect ~entries:named134 ~required ~credentials
+      ?credential_entries items
+  in
+  check "D134 register untouched and command"
+    (registered134 ~required:true ~credentials:(fun _ -> None)
+       [ integration134 "other" "Other"; integration134 "p4" "P4" ]
+     = [ integration134 "other" "Other"; integration134 "p4" "P4" ]
+    && (match
+          registered134 ~required:true ~credentials:(fun _ -> None)
+            [ integration134 "p3" "P3" ]
+        with
+        | [ item ] ->
+            item.Connect.methods = [] && item.name = "P3"
+            && item.connections
+               = (integration134 "p3" "P3").connections
+        | _ -> false));
+  check "D134 register oidc signed out required"
+    (match
+       registered134 ~required:true ~credentials:(fun _ -> None)
+         [ integration134 "p1" "Orig" ]
+     with
+     | [ item ] ->
+         item.Connect.name = "P One"
+         && item.methods = [ IW.sign_in_method ~id:"corp" identity134 ]
+         && item.connections
+            = (integration134 "p1" "Orig").connections
+         && item.experimental_status
+            = Some
+                { Auth_models.message = "Sign in with Acme2"; url = None }
+     | _ -> false);
+  check "D134 register oidc signed out not required keeps status"
+    (match
+       registered134 ~required:false ~credentials:(fun _ -> None)
+         [ integration134 "p1" "Orig" ]
+     with
+     | [ item ] ->
+         item.Connect.experimental_status
+         = Some { Auth_models.message = "keep"; url = Some "u" }
+     | _ -> false);
+  check "D134 register oidc saved credential prepended"
+    (match
+       registered134 ~required:true
+         ~credentials:(fun id ->
+           if id = "identity:corp" then Some key134 else None)
+         [ integration134 "p1" "Orig" ]
+     with
+     | [ item ] -> (
+         item.Connect.experimental_status
+         = Some { Auth_models.message = "keep"; url = Some "u" }
+         &&
+         match item.connections with
+         | Auth_models.Credential_connection conn :: _ ->
+             conn.id = "identity:corp" && conn.label = "Acme2"
+             && conn.method_name = "oauth"
+             && conn.identity = Some "Acme2"
+             && conn.status
+                = Some
+                    { Auth_models.message =
+                        "The saved sign-in is for a different identity \
+                         provider";
+                      url = None }
+         | _ -> false)
+     | _ -> false);
+  let cred_entry134 id value : Credential.entry =
+    { Credential.id; integration_id = "identity:corp"; label = id;
+      active = true; value }
+  in
+  check "D134 register shared entries reversed real ids"
+    (match
+       registered134 ~required:true ~credentials:(fun _ -> None)
+         ~credential_entries:(fun id ->
+           if id = "identity:corp" then
+             [ cred_entry134 "c1" key134; cred_entry134 "c2" owned134 ]
+           else [])
+         [ integration134 "p1" "Orig" ]
+     with
+     | [ item ] -> (
+         (* saved=None + required still flags needs_auth even with
+            shared entries present *)
+         item.Connect.experimental_status
+         = Some
+             { Auth_models.message = "Sign in with Acme2"; url = None }
+         &&
+         match item.connections with
+         | Auth_models.Credential_connection first
+           :: Auth_models.Credential_connection second :: _ ->
+             first.id = "c2" && first.method_name = "oauth"
+             && first.status = None && second.id = "c1"
+             && second.method_name = "key"
+             && second.identity = Some "Acme2"
+         | _ -> false)
+     | _ -> false);
+  let remote134 ?identity ?(oauth = Mcp.Oauth_default) url : Mcp.server_config
+      =
+    Mcp.Remote
+      { Mcp.url; headers = None; oauth; identity; disabled = None;
+        codemode = None; timeout = None; protocol = None; pool = None }
+  in
+  let local134 : Mcp.server_config =
+    Mcp.Local
+      { Mcp.command = [ "srv" ]; cwd = None; environment = None;
+        disabled = None; codemode = None; timeout = None; protocol = None;
+        pool = None }
+  in
+  check "D134 mcp credentials integration"
+    (IW.mcp_credentials_integration ~name:"srv"
+       (remote134 ~identity:"corp" "https://example.com/mcp")
+     = Some "identity:corp"
+    && IW.mcp_credentials_integration ~name:"srv"
+         (remote134 "https://example.com/mcp")
+       = Some "mcp_fe64838d80356515"
+    && IW.mcp_credentials_integration ~name:"srv"
+         (remote134 ~oauth:Mcp.Oauth_disabled "https://example.com/mcp")
+       = None
+    && IW.mcp_credentials_integration ~name:"srv" local134 = None);
+  check "D134 mcp registration oidc command unknown local"
+    (match
+       IW.mcp_registration ~entries:named134 ~name:"srv"
+         (remote134 ~identity:"corp" "https://example.com/mcp")
+     with
+     | Some reg ->
+         reg.IW.integration_id = "mcp_fe64838d80356515"
+         && reg.identity = Some "corp"
+         && reg.method_ = IW.sign_in_method ~id:"corp" identity134
+     | None -> false);
+  check "D134 mcp registration none cases and plain remote"
+    (IW.mcp_registration ~entries:named134 ~name:"srv"
+       (remote134 ~identity:"cmd" "https://example.com/mcp")
+     = None
+    && IW.mcp_registration ~entries:named134 ~name:"srv"
+         (remote134 ~identity:"ghost" "https://example.com/mcp")
+       = None
+    && IW.mcp_registration ~entries:named134 ~name:"srv" local134 = None
+    && IW.mcp_registration ~entries:named134 ~name:"plain"
+         (remote134 ~oauth:Mcp.Oauth_disabled "https://x.test/")
+       = None
+    &&
+    match
+      IW.mcp_registration ~entries:named134 ~name:"plain"
+        (remote134 "https://x.test/")
+    with
+    | Some reg ->
+        reg.IW.integration_id = "mcp_3048b7cc208cca61"
+        && reg.identity = None
+        && reg.method_
+           = Auth_login.OAuth_method
+               { id = "mcp_3048b7cc208cca61"; label = "plain"; form = None }
+    | None -> false);
   print_endline "test_serve_slice_a ok"
