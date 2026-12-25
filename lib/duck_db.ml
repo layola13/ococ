@@ -23972,6 +23972,303 @@ let import_dump_file dump_path dst =
                   (classified Io_error
                      ("import: " ^ Unix.error_message e)))))
 
+(* ---- Phase 162: backup / backup-rotate (sqlite3
+   .backup / Online Backup analogue) ----
+
+   [backup_db db dst] takes an online consistent
+   snapshot of the open db's current logical state --
+   unsaved journal ops included, since the in-memory
+   tables already carry them -- into a fresh DUCKDB7
+   file at [dst].  [backup_file src dst] is the same
+   snapshot of a file's state, loaded without migrating
+   (the dump_file rule: the source is only read,
+   byte-identical afterwards whatever its format or
+   schema version; a torn journal tail backs up the
+   clean prefix, phase 42).  The snapshot is a state
+   copy, not a re-insert: tables (creation order,
+   columns, rows -- FK orphans and zero-column tables
+   included), declared indexes and the schema version
+   carry over exactly, materialized into a throwaway
+   db value whose snapshot lands at [dst] by the usual
+   unique-temp + rename, so an existing [dst] is
+   overwritten atomically (sqlite .backup semantics)
+   and a failed backup -- unreadable / corrupt /
+   future-format source, unwritable destination --
+   leaves any existing [dst] in place.  The source db
+   is not disturbed: its base file, journal and base
+   binding are untouched (lazy tables materialize in
+   memory, nothing more), so a later [save] still
+   appends to the source path and the backup never
+   gains later rows.  Backing up onto the source file
+   itself (same path, symlink or hard-link alias) is
+   an [Other_error] refusal, never a compaction in
+   disguise.  Errors are the phase-71 classified kinds:
+   missing source / unwritable destination [Io_error],
+   corrupt source [Corrupt_file], future format
+   [Unsupported_file]; no bare exceptions.  The whole
+   state materializes to snapshot it (the dump bound);
+   a streaming page-copy backup is future CLI work,
+   not claimed.  Concurrent writers are the caller's
+   bound, as with dump / integrity / recover: the
+   snapshot is consistent for this db value under its
+   lock, not against another process rewriting [src].
+
+   [backup_rotate src dir keep_n] is the periodic
+   interface: a timestamped snapshot
+   [<stem>-YYYYMMDD-HHMMSS-NNN.duck] in [dir] (created
+   if absent; [stem] is the source basename minus a
+   [.duck] suffix, [NNN] a same-second sequence so
+   names sort in creation order), then deletion of
+   this API's own older snapshots past the newest
+   [keep_n].  Only names matching that exact pattern
+   count or are deleted -- foreign files in [dir] are
+   never touched -- and a failed backup deletes
+   nothing.  Scheduling is external (cron / a timer
+   calls this); duck runs no background thread.
+   [keep_n < 1] is an [Other_error] before anything
+   is created or deleted. *)
+
+type backup_report = {
+  bk_tables : int;
+  bk_rows : int;
+  bk_indexes : int;
+  bk_bytes : int; (* destination file size *)
+  bk_schema_version : int;
+}
+
+type backup_rotate_report = {
+  br_path : string; (* snapshot just created *)
+  br_bytes : int;
+  br_tables : int;
+  br_rows : int;
+  br_deleted : string list; (* basenames, oldest first *)
+}
+
+let backup_same_file a b =
+  try
+    let sa = Unix.stat a and sb = Unix.stat b in
+    sa.Unix.st_ino = sb.Unix.st_ino
+    && sa.Unix.st_dev = sb.Unix.st_dev
+  with Unix.Unix_error _ -> a = b
+
+let backup_db db dst =
+  match db.base_path with
+  | Some base when backup_same_file base dst ->
+      Error
+        (classified Other_error
+           "backup: destination is the source file")
+  | _ -> (
+      (* clone the logical state into a throwaway db;
+         the source keeps its journal and base binding *)
+      let fresh = open_db () in
+      fresh.schema_version <- db.schema_version;
+      let rows_total = ref 0 in
+      let rec copy_tables acc = function
+        | [] -> Ok (List.rev acc)
+        | t :: rest -> (
+            match materialize_classified t with
+            | Error e -> Error e
+            | Ok () ->
+                if
+                  List.exists
+                    (fun row ->
+                      List.length row <> t.n_columns)
+                    t.rows
+                then
+                  Error
+                    (classified Other_error
+                       ("backup: row width mismatch in table "
+                       ^ t.name))
+                else begin
+                  rows_total := !rows_total + t.row_count;
+                  copy_tables
+                    (make_table t.name t.columns t.rows
+                       t.row_count None
+                    :: acc)
+                    rest
+                end)
+      in
+      match copy_tables [] db.tables with
+      | Error e -> Error e
+      | Ok tables -> (
+          fresh.tables <- tables;
+          let bad_index =
+            List.find_opt
+              (fun ki ->
+                match find_table fresh ki.ki_table with
+                | Some t ->
+                    column_index t.columns ki.ki_column
+                    = None
+                | None -> true)
+              db.indexes
+          in
+          match bad_index with
+          | Some ki ->
+              Error
+                (classified Other_error
+                   ("backup: declared index on unknown column: "
+                   ^ ki.ki_table ^ "." ^ ki.ki_column))
+          | None -> (
+              fresh.indexes <-
+                List.map
+                  (fun ki ->
+                    { ki_table = ki.ki_table;
+                      ki_column = ki.ki_column;
+                      ki_snap = None; ki_cache = None;
+                      ki_sorted = None;
+                      ki_cache_streamed_bytes = 0 })
+                  db.indexes;
+              match save_snapshot fresh dst with
+              | Error e ->
+                  (* save_snapshot already classified the
+                     failure; only the verb changes *)
+                  let message =
+                    if
+                      String.length e.message >= 6
+                      && String.sub e.message 0 6 = "save: "
+                    then
+                      "backup: "
+                      ^ String.sub e.message 6
+                          (String.length e.message - 6)
+                    else e.message
+                  in
+                  Error { e with message }
+              | Ok () -> (
+                  try
+                    Ok
+                      { bk_tables = List.length tables;
+                        bk_rows = !rows_total;
+                        bk_indexes = List.length db.indexes;
+                        bk_bytes =
+                          (Unix.stat dst).Unix.st_size;
+                        bk_schema_version =
+                          db.schema_version }
+                  with Unix.Unix_error (e, _, _) ->
+                    Error
+                      (classified Io_error
+                         ("backup: "
+                         ^ Unix.error_message e))))))
+
+let backup_file src dst =
+  if backup_same_file src dst then
+    Error
+      (classified Other_error
+         "backup: destination is the source file")
+  else
+    Result.bind (load_no_migrate src) (fun db ->
+        backup_db db dst)
+
+let backup_rotate src dir keep_n =
+  if keep_n < 1 then
+    Error
+      (classified Other_error
+         "backup-rotate: keep_n must be >= 1")
+  else
+    let dir_ready =
+      try
+        if Sys.is_directory dir then Ok ()
+        else
+          Error
+            (classified Io_error
+               ("backup-rotate: not a directory: " ^ dir))
+      with Sys_error _ -> (
+        try
+          Unix.mkdir dir 0o755;
+          Ok ()
+        with Unix.Unix_error (e, _, _) ->
+          Error
+            (classified Io_error
+               ("backup-rotate: " ^ Unix.error_message e)))
+    in
+    Result.bind dir_ready (fun () ->
+        let base = Filename.basename src in
+        let stem =
+          if Filename.check_suffix base ".duck" then
+            Filename.chop_suffix base ".duck"
+          else base
+        in
+        let tm = Unix.localtime (Unix.time ()) in
+        let stamp =
+          Printf.sprintf "%04d%02d%02d-%02d%02d%02d"
+            (tm.Unix.tm_year + 1900) (tm.Unix.tm_mon + 1)
+            tm.Unix.tm_mday tm.Unix.tm_hour tm.Unix.tm_min
+            tm.Unix.tm_sec
+        in
+        let rec pick n =
+          let path =
+            Filename.concat dir
+              (Printf.sprintf "%s-%s-%03d.duck" stem stamp n)
+          in
+          if Sys.file_exists path then pick (n + 1) else path
+        in
+        let dst = pick 0 in
+        Result.bind (backup_file src dst) (fun report ->
+            (* only this API's own snapshot names count:
+               <stem>-<8 digits>-<6 digits>-<3 digits>.duck *)
+            let prefix = stem ^ "-" in
+            let is_own name =
+              let plen = String.length prefix in
+              String.length name = plen + 8 + 1 + 6 + 1 + 3 + 5
+              && String.sub name 0 plen = prefix
+              && Filename.check_suffix name ".duck"
+              &&
+              let digits from len =
+                let rec go i =
+                  i = from + len
+                  || (name.[i] >= '0' && name.[i] <= '9'
+                     && go (i + 1))
+                in
+                go from
+              in
+              digits plen 8
+              && name.[plen + 8] = '-'
+              && digits (plen + 9) 6
+              && name.[plen + 15] = '-'
+              && digits (plen + 16) 3
+            in
+            match
+              (try Ok (Sys.readdir dir)
+               with Sys_error msg -> Error msg)
+            with
+            | Error msg ->
+                Error
+                  (classified Io_error
+                     ("backup-rotate: " ^ msg))
+            | Ok entries ->
+                let own =
+                  entries |> Array.to_list
+                  |> List.filter is_own
+                  |> List.sort String.compare
+                in
+                let excess = List.length own - keep_n in
+                let deleted = ref [] in
+                let failed = ref [] in
+                List.iteri
+                  (fun i name ->
+                    if i < excess then
+                      try
+                        Sys.remove (Filename.concat dir name);
+                        deleted := name :: !deleted
+                      with Sys_error _ ->
+                        failed := name :: !failed)
+                  own;
+                if !failed <> [] then
+                  Error
+                    (classified Io_error
+                       ("backup-rotate: snapshot created at "
+                       ^ dst
+                       ^ " but could not delete old \
+                          snapshot(s): "
+                       ^ String.concat ", "
+                           (List.rev !failed)))
+                else
+                  Ok
+                    { br_path = dst;
+                      br_bytes = report.bk_bytes;
+                      br_tables = report.bk_tables;
+                      br_rows = report.bk_rows;
+                      br_deleted = List.rev !deleted }))
+
 (* ---- Phase 84: thread serialization of entry points ----
 
    Every db-first function defined above is rebound here
@@ -25912,6 +26209,12 @@ let compact db a1 =
    db value. *)
 let dump_db db =
   with_db_lock db (fun () -> dump_db db)
+
+(* Phase 162: backup_db is db-first and takes the same
+   per-db lock; backup_file / backup_rotate work on
+   paths, not a shared db value. *)
+let backup_db db a1 =
+  with_db_lock db (fun () -> backup_db db a1)
 
 let reconcile_schema db =
   with_db_lock db (fun () -> reconcile_schema db)

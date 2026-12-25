@@ -16110,3 +16110,146 @@ duck-standalone/recovery.ml 的 dump/import 只作
   dump/import 四入口已齐）；候选尾巴余格式级段
   共享（DUCKDB8 级）、索引帧整帧重写、持久索引
   payload 整帧解析与合并门槛项。
+
+## 第一百六十二阶段（2026-12-25，backup API：在线一致性快照与 backup-rotate 轮转）
+
+选题理由：恢复族第四件。phase159 integrity_check
+定位损坏、phase160 recover 抢救行、phase161
+dump/import 文本导出之后，ococ 树内仍无在线备份
+入口（原型只在独立 CLI）：已 open 的库不能把含
+未 save 状态的一致性快照落成可独立打开的 .duck
+文件，也没有周期备份的轮转逻辑。本阶段在
+lib/duck_db.ml 暴露正式 backup API，对齐 sqlite3
+.backup / Online Backup 语义，供独立 CLI/daemon
+接线打底。无格式变更（DUCKDB7），只合成数据，
+未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+新测试 test_duck_phase162 修前编译红：
+Unbound value D.backup_db——backup 入口在 ococ
+树内不存在（独立原型 duck-standalone/recovery.ml
+的 backup/backup-rotate 只作语义参照，未改其
+文件）。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- 新增 backup_db / backup_file 与 backup_report，
+  backup_rotate 与 backup_rotate_report。
+  backup_db 对已 open 的 db 取在线一致性快照：
+  内存表已含未 save 的 journal op，快照含之；
+  backup_file 对文件状态取快照，走非迁移加载
+  （同 dump_file：源只读、逐字不动，任意格式/
+  schema 版本照原样，撕裂 journal 尾备份干净
+  前缀 phase42），产物一律 DUCKDB7 新快照、
+  schema 版本原样携带。
+- 快照是状态拷贝、不是重插入：表（建表序/列/
+  行，含 FK 孤儿行与零列表）、声明索引、schema
+  版本逐项搬进一个临时 db 值再落 snapshot，
+  故插入路径今天拒收的行也照样备份（原型
+  recovery.ml 是逐行重插入、FK 挂起，本实现
+  更保真）。源 db 不被扰动：base 文件、journal
+  与 base 绑定全不动（懒表仅在内存物化），
+  备份后 save 仍追加回源路径、备份不沾后来的
+  行。backup_db 是 db-first 入口，已加 phase84
+  per-db 锁重绑定。
+- 目标覆盖语义同 sqlite .backup：已有目标文件
+  经唯一临时文件 + rename 原子覆盖（垃圾文件、
+  别的有效库都换掉）；备份失败（源缺失/损坏/
+  未来格式、目标不可写）时已有目标原地保留，
+  不留半成品。目标即源文件本身（同路径、符号
+  链接/硬链接别名、或 open db 的 base）诚实
+  Other_error 拒绝，不冒充压实。错误走 phase71
+  分类：源缺失/目标不可写（父目录缺失、目标
+  是目录）Io_error，源损坏 Corrupt_file，未来
+  格式 Unsupported_file，不抛裸异常。
+- backup_rotate 是周期备份接口：时间戳命名
+  <stem>-YYYYMMDD-HHMMSS-NNN.duck 落进目录
+  （不存在则建；stem 为源 basename 去 .duck
+  后缀，NNN 为同秒序号使名字序即创建序——
+  原型首份无序号、同秒多份排序会错位，本实现
+  恒带序号），保留最近 keep_n 份、删更旧的。
+  只认本 API 的确切命名模式计数与删除，目录
+  里外国文件永不触碰；备份失败时一份不删；
+  keep_n<1 在建/删任何文件前 Other_error；
+  目录路径是文件 Io_error。调度由外部触发
+  （cron/定时器调本 API），duck 不起后台线程。
+  报告含新快照路径/字节/表行数与被删文件名
+  （最旧在前）；删旧失败时新快照已落地、报
+  Io_error 并点名未删文件。
+
+### 读数（合成 fixture）
+
+- alpha（引号/控制字节/NULL/int64 极值）+ 空表
+  + FK 子表 session_v2 建在父表 project 前，
+  快照后 journal 追加 1 行、再加 1 行未 save：
+  backup_db 报告 4 表/8 行/2 索引/字节数/
+  schema 版本全对，产物 integrity_check 回 ok、
+  独立 load 行与索引声明与源等、含未 save 行、
+  dump 与备份时刻源 dump 逐字一致，源文件
+  逐字不动；备份后源再 insert+save 落回源
+  路径且备份不沾新行（base 未被改绑）。
+- backup_file 报告 4 表/9 行/2 索引、源不动、
+  产物 integrity ok；覆盖垃圾目标成功；
+  源缺失 Io_error、源损坏 Corrupt_file、未来
+  格式 Unsupported_file 三形已有目标 sentinel
+  全保留；目标即源/符号链接别名/open db 的
+  base 三形 Other_error 且源不动；目标父目录
+  缺失与目标是目录均 Io_error、目录保留。
+- 空库备份 0 表/0 行 integrity ok；零列表 +
+  FK 孤儿行备份后 load 逐行等；2500 行跨段 +
+  journal 行备份 2501 行 integrity ok。
+- rotate：目录不存在自动建、首份报告与
+  integrity 对；连转 4 次 keep_n=2 后只剩最新
+  2 份、被删清单逐次对、幸存两份内容为最新
+  两态（同秒连转靠 NNN 排序）；外国文件
+  （同前缀非模式名与 notes.txt）不计数不删；
+  命名时间戳形状核；keep_n=0 Other_error 且
+  不删；源损坏 Corrupt_file 且已有备份全保留；
+  目录路径是文件 Io_error。
+
+### 诚实界
+
+- 快照全物化（表行全进内存再落盘），大库备份
+  的内存界同 dump/materialize；未做流式页拷
+  备份，独立 CLI 接线时再议。backup_db 的一致
+  性只对本 db 值（per-db 锁内）；并发写者下
+  backup_file 不取文件锁，调用方须保证源静止
+  （同 integrity/recover/dump 口径）。
+- rotate 用本地时钟命名、调度在外部；时钟回拨
+  时名字序可能与创建序不一致，保留策略按
+  名字序执行。删旧失败不回滚新快照（报告
+  点名），不假装轮转全成。
+- 未在 bear 真实图验证；真实 opencode.db 未碰，
+  只合成数据；不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase162 29/29 ok（报告与
+  未 save 行、源不动与不改绑、backup_file、
+  覆盖语义、失败保目标、源即目标三形、目标
+  不可写、空库、零列/FK 孤儿、2500 行规模、
+  rotate 建目录/保留删旧/外国文件/命名/
+  keep_n 界/失败不删）。修前编译红见复现节。
+- phase19–161 基线 3713 逐个亲跑全过，含
+  phase162 合计 3742 ok/0 fail（无 N/N 汇总行
+  的 13 个早期测试按 ok 行计数复核，rc 全 0）。
+  显式 sqlite 子集 10/10（OPENCODE_KV_BACKEND=
+  sqlite，第十九阶段清单）。TMPDIR 钉工作区
+  临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、legacy v1/v2 真文件
+  备份（无真 fixture，非迁移加载路与 load
+  同分发）；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收恢复族
+  第四件 backup/backup-rotate API，无格式
+  变化。恢复族五入口（integrity/recover/dump/
+  import/backup）已齐，余独立 CLI 接线；
+  候选尾巴余格式级段共享（DUCKDB8 级）、
+  索引帧整帧重写、持久索引 payload 整帧解析
+  与合并门槛项。
