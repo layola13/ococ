@@ -20119,4 +20119,482 @@ let () =
              first = second
              && String.length first = Web_shell_snapshot.raw_length
          | _ -> false));
+  (* D156: Api_with merge/with/url/auth-key/normalize/custom
+     boundary (zero refs in slice_a before this face; codemode
+     faces skipped per muse 89656). Pure record/JSON transforms
+     plus request normalization. *)
+  let module AW = Api_with in
+  let obj156 fields = Json.Object fields in
+  let str156 s = Json.String s in
+  let num156 n = Json.Number (string_of_int n) in
+  let api156 =
+    AW.make_api ~name:"chat" ~protocol:"chat-completions" ()
+  in
+  check "D156 make_api defaults"
+    (api156.kind = "language" && api156.path = ""
+     && api156.base_url = None && api156.base_url_lazy = None
+     && api156.query = None && api156.headers = []
+     && api156.auth = None && api156.metadata_key = None
+     && api156.capabilities = None && api156.compatibility = None
+     && api156.options = None && api156.custom_stream = None);
+  check "D156 defined drops none keeps order and duplicates"
+    (AW.defined [ ("a", Some "1"); ("b", None); ("a", Some "2") ]
+     = [ ("a", "1"); ("a", "2") ]
+     && AW.defined [] = []);
+  check "D156 merge_record none next and clean duplicates kept"
+    (AW.merge_record (Some [ ("a", "1") ]) None = Some [ ("a", "1") ]
+     && AW.merge_record None None = None
+     && AW.merge_record None
+          (Some [ ("a", Some "1"); ("a", Some "2"); ("b", None) ])
+        = Some [ ("a", "1"); ("a", "2") ]);
+  check "D156 merge_record override moves first key to end"
+    (AW.merge_record
+       (Some [ ("a", "1"); ("b", "2") ])
+       (Some [ ("a", Some "9"); ("c", Some "3"); ("b", None) ])
+     = Some [ ("b", "2"); ("a", "9"); ("c", "3") ]
+     && AW.merge_record
+          (Some [ ("a", "1"); ("b", "2") ])
+          (Some [ ("b", Some "9") ])
+        = Some [ ("a", "1"); ("b", "9") ]);
+  check "D156 merge_capabilities empty and non-object layers"
+    (AW.merge_capabilities [] = None
+     && AW.merge_capabilities [ None; None ] = None
+     && AW.merge_capabilities [ Some (str156 "x") ]
+        = Some (obj156 [])
+     && AW.merge_capabilities [ Some (obj156 []) ] = Some (obj156 []));
+  check "D156 merge_capabilities one level deep"
+    (AW.merge_capabilities
+       [ Some
+           (obj156
+              [ ( "tools",
+                  obj156
+                    [ ("a", num156 1); ("b", num156 2);
+                      ("deep", obj156 [ ("p", num156 1); ("q", num156 2) ]) ]
+                ) ]);
+         Some
+           (obj156
+              [ ( "tools",
+                  obj156
+                    [ ("b", num156 9);
+                      ("deep", obj156 [ ("p", num156 9) ]) ] );
+                ("vision", Json.Bool true) ]) ]
+     = Some
+         (obj156
+            [ ( "tools",
+                obj156
+                  [ ("a", num156 1); ("b", num156 9);
+                    ("deep", obj156 [ ("p", num156 9) ]) ] );
+              ("vision", Json.Bool true) ]));
+  check "D156 merge_capabilities scalar record replace and order"
+    (AW.merge_capabilities
+       [ Some (obj156 [ ("a", obj156 [ ("x", num156 1) ]); ("b", num156 2) ]);
+         Some (obj156 [ ("a", num156 5) ]) ]
+     = Some (obj156 [ ("b", num156 2); ("a", num156 5) ])
+     && AW.merge_capabilities
+          [ Some (obj156 [ ("a", num156 5) ]);
+            Some (obj156 [ ("a", obj156 [ ("x", num156 1) ]) ]) ]
+        = Some (obj156 [ ("a", obj156 [ ("x", num156 1) ]) ]));
+  check "D156 merge_request_options empty forms"
+    (AW.merge_request_options [] = None
+     && AW.merge_request_options [ None ] = None
+     && AW.merge_request_options [ Some (obj156 []) ] = None
+     && AW.merge_request_options
+          [ Some (obj156 [ ("native", obj156 []) ]) ]
+        = None
+     && AW.merge_request_options [ Some (str156 "x") ] = None);
+  check "D156 merge_request_options later wins order"
+    (AW.merge_request_options
+       [ Some (obj156 [ ("a", num156 1); ("b", num156 2) ]);
+         Some (obj156 [ ("a", num156 9) ]) ]
+     = Some (obj156 [ ("b", num156 2); ("a", num156 9) ]));
+  check "D156 merge_request_options native deep merged last"
+    (AW.merge_request_options
+       [ Some
+           (obj156
+              [ ( "native",
+                  obj156
+                    [ ( "x",
+                        obj156 [ ("p", num156 1); ("q", num156 2) ] ) ] );
+                ("a", num156 1) ]);
+         Some
+           (obj156
+              [ ( "native",
+                  obj156 [ ("x", obj156 [ ("p", num156 9) ]) ] );
+                ("b", num156 2) ]) ]
+     = Some
+         (obj156
+            [ ("a", num156 1); ("b", num156 2);
+              ( "native",
+                obj156
+                  [ ( "x",
+                      obj156 [ ("q", num156 2); ("p", num156 9) ] ) ] )
+            ]));
+  check "D156 merge_request_options scalar native dropped"
+    (AW.merge_request_options
+       [ Some (obj156 [ ("native", num156 5); ("a", num156 1) ]) ]
+     = Some (obj156 [ ("a", num156 1) ])
+     && AW.merge_request_options
+          [ Some (obj156 [ ("native", num156 5) ]) ]
+        = None);
+  check "D156 merge_compatibility none and non-object"
+    (AW.merge_compatibility None None = None
+     && AW.merge_compatibility (Some (obj156 [ ("a", num156 1) ])) None
+        = Some (obj156 [ ("a", num156 1) ])
+     && AW.merge_compatibility None (Some (obj156 [ ("a", num156 1) ]))
+        = Some (obj156 [ ("a", num156 1) ])
+     && AW.merge_compatibility (Some (str156 "x"))
+          (Some (obj156 [ ("a", num156 1) ]))
+        = Some (obj156 [ ("a", num156 1) ])
+     && AW.merge_compatibility (Some (str156 "x")) (Some (num156 1))
+        = Some (obj156 []));
+  check "D156 merge_compatibility override moves to end"
+    (AW.merge_compatibility
+       (Some (obj156 [ ("a", num156 1); ("b", num156 2) ]))
+       (Some (obj156 [ ("a", num156 9); ("c", num156 3) ]))
+     = Some
+         (obj156 [ ("b", num156 2); ("a", num156 9); ("c", num156 3) ]));
+  check "D156 by_model_value fixed and by model miss"
+    (AW.by_model_value (AW.Fixed (num156 1)) "m" = Some (num156 1)
+     && AW.by_model_value
+          (AW.By_model (fun id -> if id = "m" then Some (num156 2) else None))
+          "m"
+        = Some (num156 2)
+     && AW.by_model_value (AW.By_model (fun _ -> None)) "m" = None);
+  check "D156 merge_by_model none sides and fixed empty clears"
+    (AW.merge_by_model None None AW.merge_compatibility = None
+     && (match
+           AW.merge_by_model
+             (Some (AW.Fixed (obj156 [ ("a", num156 1) ])))
+             None AW.merge_compatibility
+         with
+         | Some (AW.Fixed json) -> json = obj156 [ ("a", num156 1) ]
+         | _ -> false)
+     && AW.merge_by_model
+          (Some (AW.Fixed (obj156 [])))
+          (Some (AW.Fixed (obj156 [])))
+          (fun base next -> AW.merge_request_options [ base; next ])
+        = None);
+  check "D156 merge_by_model mixed merges per model"
+    (let merged =
+       AW.merge_by_model
+         (Some (AW.Fixed (obj156 [ ("a", num156 1) ])))
+         (Some
+            (AW.By_model
+               (fun id ->
+                 if id = "m" then Some (obj156 [ ("b", num156 2) ])
+                 else None)))
+         AW.merge_compatibility
+     in
+     (match merged with
+      | Some (AW.By_model _) -> true
+      | _ -> false)
+     && Option.bind merged (fun v -> AW.by_model_value v "m")
+        = Some (obj156 [ ("a", num156 1); ("b", num156 2) ])
+     && Option.bind merged (fun v -> AW.by_model_value v "other")
+        = Some (obj156 [ ("a", num156 1) ]));
+  check "D156 with_language base url undefined ignored"
+    (let base =
+       AW.make_api ~name:"n" ~protocol:"p"
+         ~base_url:"https://old.test" ()
+     in
+     (AW.with_language base
+        { AW.empty_patch with p_base_url = Some (Some "https://new.test") })
+       .base_url
+     = Some "https://new.test"
+     && (AW.with_language base
+           { AW.empty_patch with p_base_url = Some None })
+          .base_url
+        = Some "https://old.test"
+     && (AW.with_language base AW.empty_patch).base_url
+        = Some "https://old.test"
+     && base.base_url = Some "https://old.test");
+  check "D156 with_language lazy query auth metadata"
+    (let base =
+       AW.make_api ~name:"n" ~protocol:"p" ~path:"/v1"
+         ~query:[ ("a", "1"); ("b", "2") ]
+         ~auth:(AW.Bearer "old") ~metadata_key:"mk" ()
+     in
+     let next =
+       AW.with_language base
+         { AW.empty_patch with
+           p_base_url_lazy = Some (fun () -> "https://lazy.test");
+           p_query = Some [ ("a", Some "9"); ("c", None) ];
+           p_auth = Some AW.No_auth }
+     in
+     AW.resolved_base_url next = Some "https://lazy.test"
+     && next.query = Some [ ("b", "2"); ("a", "9") ]
+     && next.auth = Some AW.No_auth
+     && next.metadata_key = Some "mk"
+     && next.name = "n" && next.path = "/v1"
+     && (AW.with_language next AW.empty_patch).auth = Some AW.No_auth);
+  check "D156 with_language ignores headers patch"
+    (let base =
+       AW.make_api ~name:"n" ~protocol:"p"
+         ~headers:[ ("x-a", "1") ] ()
+     in
+     (AW.with_language base
+        { AW.empty_patch with p_headers = Some [ ("x-b", Some "2") ] })
+       .headers
+     = [ ("x-a", "1") ]);
+  check "D156 with_language merges options caps compat"
+    (let base =
+       AW.make_api ~name:"n" ~protocol:"p"
+         ~options:(AW.Fixed (obj156 [ ("a", num156 1) ]))
+         ~capabilities:
+           (AW.Fixed (obj156 [ ("tools", obj156 [ ("x", num156 1) ]) ]))
+         ~compatibility:(AW.Fixed (obj156 [ ("k", num156 1) ]))
+         ()
+     in
+     let next =
+       AW.with_language base
+         { AW.empty_patch with
+           p_options = Some (AW.Fixed (obj156 [ ("b", num156 2) ]));
+           p_capabilities =
+             Some
+               (AW.Fixed (obj156 [ ("tools", obj156 [ ("y", num156 2) ]) ]));
+           p_compatibility = Some (AW.Fixed (obj156 [ ("k", num156 9) ])) }
+     in
+     AW.model_options next "m"
+     = Some (obj156 [ ("a", num156 1); ("b", num156 2) ])
+     && (match next.capabilities with
+         | Some (AW.Fixed json) ->
+             json
+             = obj156
+                 [ ("tools", obj156 [ ("x", num156 1); ("y", num156 2) ]) ]
+         | _ -> false)
+     && (match next.compatibility with
+         | Some (AW.Fixed json) -> json = obj156 [ ("k", num156 9) ]
+         | _ -> false));
+  check "D156 with_media headers merge undefined cannot delete"
+    (let base =
+       AW.make_api ~name:"n" ~protocol:"p" ~kind:"media"
+         ~headers:[ ("x-a", "1"); ("x-b", "2") ]
+         ~options:(AW.Fixed (obj156 [ ("a", num156 1) ]))
+         ()
+     in
+     let next =
+       AW.with_media base
+         { AW.empty_patch with
+           p_headers =
+             Some [ ("x-a", Some "9"); ("x-b", None); ("x-c", Some "3") ];
+           p_options = Some (AW.Fixed (obj156 [ ("b", num156 2) ]));
+           p_query = Some [ ("q", Some "1") ] }
+     in
+     next.headers = [ ("x-b", "2"); ("x-a", "9"); ("x-c", "3") ]
+     && AW.model_options next "m" = Some (obj156 [ ("a", num156 1) ])
+     && next.query = Some [ ("q", "1") ]
+     && (AW.with_media base AW.empty_patch).headers = base.headers);
+  check "D156 model_options none fixed by-model"
+    (AW.model_options api156 "m" = None
+     && AW.model_options
+          (AW.make_api ~name:"n" ~protocol:"p"
+             ~options:(AW.Fixed (num156 1)) ())
+          "m"
+        = Some (num156 1)
+     && AW.model_options
+          (AW.make_api ~name:"n" ~protocol:"p"
+             ~options:(AW.By_model (fun _ -> None)) ())
+          "m"
+        = None);
+  check "D156 resolved_base_url lazy reread wins"
+    (let cell = ref "https://one.test" in
+     let api =
+       AW.make_api ~name:"n" ~protocol:"p"
+         ~base_url:"https://static.test"
+         ~base_url_lazy:(fun () -> !cell) ()
+     in
+     AW.resolved_base_url api = Some "https://one.test"
+     && (cell := "https://two.test";
+         AW.resolved_base_url api = Some "https://two.test")
+     && AW.resolved_base_url api156 = None);
+  check "D156 request_url missing base and slash strip one"
+    (AW.request_url api156 = Error "needs a baseURL"
+     && AW.request_url
+          (AW.make_api ~name:"n" ~protocol:"p" ~path:"/v1"
+             ~base_url:"https://x.test/" ())
+        = Ok "https://x.test/v1"
+     && AW.request_url
+          (AW.make_api ~name:"n" ~protocol:"p" ~path:"/v1"
+             ~base_url:"https://x.test//" ())
+        = Ok "https://x.test//v1"
+     && AW.request_url
+          (AW.make_api ~name:"n" ~protocol:"p"
+             ~base_url:"https://x.test" ())
+        = Ok "https://x.test");
+  check "D156 request_url query raw join no encoding"
+    (AW.request_url
+       (AW.make_api ~name:"n" ~protocol:"p" ~path:"/v1"
+          ~base_url:"https://x.test" ~query:[] ())
+     = Ok "https://x.test/v1"
+     && AW.request_url
+          (AW.make_api ~name:"n" ~protocol:"p" ~path:"/v1"
+             ~base_url:"https://x.test"
+             ~query:[ ("q", "a b&c"); ("empty", "") ] ())
+        = Ok "https://x.test/v1?q=a b&c&empty=");
+  check "D156 compile_http ok and missing base naming"
+    (AW.compile_http ~provider:"prov"
+       (AW.make_api ~name:"chat" ~protocol:"p" ~path:"/v1"
+          ~base_url:"https://x.test" ())
+     = Ok "https://x.test/v1"
+     && AW.compile_http ~provider:"prov" api156
+        = Error ("InvalidRequest", "prov/chat needs a baseURL"));
+  check "D156 resolve_api_key request key wins and errors"
+    (let env _ = Some "env-key" in
+     AW.resolve_api_key ~env AW.Keyless_source (Some "req")
+     = Ok (Some "req")
+     && AW.resolve_api_key ~env (AW.Env_source [ "K" ]) (Some "")
+        = Error ("Authentication", "Missing auth credential: apiKey")
+     && AW.resolve_api_key ~env AW.No_source (Some "<redacted>")
+        = Error
+            ( "Authentication",
+              "The API key is the \"<redacted>\" placeholder a printed \
+               key leaves" ));
+  check "D156 resolve_api_key key source matrix"
+    (let env _ = None in
+     AW.resolve_api_key ~env (AW.Key_source "k") None = Ok (Some "k")
+     && AW.resolve_api_key ~env (AW.Key_source "") None
+        = Error ("Authentication", "Missing auth credential: apiKey")
+     && (match AW.resolve_api_key ~env (AW.Key_source "<redacted>") None with
+         | Error ("Authentication", _) -> true
+         | _ -> false));
+  check "D156 resolve_api_key env first nonempty redacted passes"
+    (let env = function
+       | "A" -> Some ""
+       | "B" -> Some "<redacted>"
+       | "C" -> Some "c-key"
+       | _ -> None
+     in
+     AW.resolve_api_key ~env (AW.Env_source [ "A"; "B"; "C" ]) None
+     = Ok (Some "<redacted>")
+     && AW.resolve_api_key ~env (AW.Env_source [ "A"; "ZZ" ]) None
+        = Ok None
+     && AW.resolve_api_key ~env (AW.Env_source []) None = Ok None);
+  check "D156 resolve_api_key non-key sources none"
+    (let env _ = Some "env-key" in
+     List.for_all
+       (fun source -> AW.resolve_api_key ~env source None = Ok None)
+       [ AW.Keyless_source; AW.Token_source; AW.Custom_source;
+         AW.No_source ]);
+  check "D156 escape and wrap system update"
+    (AW.escape_system_update "a<&>\"'&amp;" = "a&lt;&amp;&gt;\"'&amp;amp;"
+     && AW.escape_system_update "" = ""
+     && AW.wrap_system_update [ "one"; "<two>" ]
+        = "<system-update>\none\n&lt;two&gt;\n</system-update>"
+     && AW.wrap_system_update []
+        = "<system-update>\n\n</system-update>");
+  check "D156 normalize system to user update non-system kept"
+    (let req =
+       Ai_loop.request ~model_id:"m" ~provider:"p"
+         [ Ai_loop.system "be <nice>";
+           Ai_loop.user "hi";
+           Ai_loop.assistant [ Ai_loop.Text "yo" ] ]
+     in
+     let next = AW.normalize req in
+     List.map (fun (msg : Ai_loop.message) -> msg.role) next.messages
+     = [ "user"; "user"; "assistant" ]
+     && (List.hd next.messages).content
+        = [ Ai_loop.Text
+              "<system-update>\nbe &lt;nice&gt;\n</system-update>" ]
+     && (List.nth next.messages 2).content = [ Ai_loop.Text "yo" ]);
+  check "D156 normalize system non-text dropped empty wraps"
+    (let req =
+       Ai_loop.request ~model_id:"m" ~provider:"p"
+         [ Ai_loop.message "system"
+             [ Ai_loop.Text "keep"; Ai_loop.Other (num156 1) ];
+           Ai_loop.system "" ]
+     in
+     let next = AW.normalize req in
+     List.map (fun (msg : Ai_loop.message) -> msg.content) next.messages
+     = [ [ Ai_loop.Text "<system-update>\nkeep\n</system-update>" ];
+         [ Ai_loop.Text "<system-update>\n\n</system-update>" ] ]);
+  check "D156 normalize folds tool marker and flattens namespace"
+    (let def156 name = Tool_updates.define name "d" (obj156 []) in
+     let req =
+       Ai_loop.request ~model_id:"m" ~provider:"p"
+         ~tools:[ def156 "a" ]
+         [ Ai_loop.tools_message
+             ~add:
+               [ Tool_updates.namespace "ns"
+                   [ def156 "b";
+                     Tool_updates.namespace "inner" [ def156 "c" ] ] ]
+             ~remove:[ "a" ] ();
+           Ai_loop.user "hi" ]
+     in
+     let next = AW.normalize req in
+     Tool_updates.tool_names next.tools = [ "ns_b"; "ns_inner_c" ]
+     && List.map (fun (msg : Ai_loop.message) -> msg.role) next.messages
+        = [ "user" ]);
+  check "D156 run_custom not custom and incomplete stream"
+    (let env _ = None in
+     let req = Ai_loop.request ~model_id:"m" ~provider:"p" [] in
+     AW.run_custom ~env api156 AW.No_source None req
+     = Error ("Provider", "not a custom API")
+     && AW.run_custom ~env
+          (AW.make_api ~name:"n" ~protocol:"p"
+             ~custom_stream:(fun _ _ -> [ Ai_loop.Text_delta "x" ]) ())
+          AW.No_source None req
+        = Error ("Provider", "incomplete-stream")
+     && AW.run_custom ~env
+          (AW.make_api ~name:"n" ~protocol:"p"
+             ~custom_stream:(fun _ _ -> []) ())
+          AW.No_source None req
+        = Error ("Provider", "incomplete-stream"));
+  check "D156 run_custom normalized request key and finish anywhere"
+    (let seen = ref None in
+     let events =
+       [ Ai_loop.Finish { reason = "stop"; usage = None };
+         Ai_loop.Text_delta "late" ]
+     in
+     let api =
+       AW.make_api ~name:"n" ~protocol:"p"
+         ~custom_stream:(fun req key ->
+           seen := Some (req, key);
+           events)
+         ()
+     in
+     let req =
+       Ai_loop.request ~model_id:"m" ~provider:"p"
+         [ Ai_loop.system "sys"; Ai_loop.user "hi" ]
+     in
+     AW.run_custom ~env:(fun _ -> None) api (AW.Key_source "k") None req
+     = Ok events
+     && (match !seen with
+         | Some (got, Some "k") ->
+             List.map (fun (msg : Ai_loop.message) -> msg.role) got.messages
+             = [ "user"; "user" ]
+         | _ -> false));
+  check "D156 run_custom auth error stream not called"
+    (let called = ref false in
+     let api =
+       AW.make_api ~name:"n" ~protocol:"p"
+         ~custom_stream:(fun _ _ ->
+           called := true;
+           [ Ai_loop.Finish { reason = "stop"; usage = None } ])
+         ()
+     in
+     let req = Ai_loop.request ~model_id:"m" ~provider:"p" [] in
+     (match
+        AW.run_custom ~env:(fun _ -> None) api (AW.Key_source "") None req
+      with
+      | Error ("Authentication", _) -> true
+      | _ -> false)
+     && not !called);
+  check "D156 compile_custom name metadata body roles"
+    (let req =
+       Ai_loop.request ~model_id:"m" ~provider:"p"
+         [ Ai_loop.system "s"; Ai_loop.user "u" ]
+     in
+     AW.compile_custom ~provider:"prov" api156 req
+     = ( "chat", "chat", "prov",
+         obj156
+           [ ( "messages",
+               Json.Array
+                 [ obj156 [ ("role", str156 "system") ];
+                   obj156 [ ("role", str156 "user") ] ] ) ] )
+     && AW.compile_custom ~provider:"prov"
+          (AW.make_api ~name:"n" ~protocol:"other"
+             ~metadata_key:"mk" ())
+          (Ai_loop.request ~model_id:"m" ~provider:"p" [])
+        = ( "n", "n", "mk",
+            obj156 [ ("messages", Json.Array []) ] ));
   print_endline "test_serve_slice_a ok"
