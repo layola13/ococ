@@ -230,6 +230,12 @@ let with_write rw f =
 
 type server = {
   db_path : string;
+  socket_path : string;
+  (* Phase 191: [shutdown] op exits the process, so it
+     is enabled only for a real daemon process (CLI
+     serve / auto-spawned, i.e. install_signal_handlers),
+     never for an in-process test server. *)
+  allow_shutdown : bool;
   mutable db : D.db;
   mutable dirty : bool;
   rw : rwlock;
@@ -1333,31 +1339,53 @@ let handle_client srv fd =
     | Ok (Some fields) -> (
         match fields with
         | id :: op :: args ->
-            let reply, keep =
+            let reply, keep, shutdown =
               if not !greeted then
                 if op = "hello" then
                   match args with
                   | [ v ] when int_of_string_opt v = Some proto_version ->
                       greeted := true;
-                      (Ok [ "duck-daemon/1"; "proto=1" ], true)
+                      (Ok [ "duck-daemon/1"; "proto=1" ], true, false)
                   | _ ->
                       ( err D.Unsupported_file
                           "unsupported protocol version (want 1)",
-                        true )
+                        true, false )
                 else
                   ( err D.Unsupported_file
                       "hello required before other ops",
-                    true )
+                    true, false )
               else if op = "hello" then
-                (other "already greeted", true)
-              else if op = "close" && args = [] then (Ok [], false)
+                (other "already greeted", true, false)
+              else if op = "close" && args = [] then
+                (Ok [], false, false)
+              else if op = "shutdown" && args = [] then
+                (* Phase 191 orphan cleanup: ack, unlink
+                   the socket, exit the daemon process.
+                   Acked writes are already saved
+                   (save-before-ack); an uncommitted
+                   transaction on another connection is
+                   discarded, exactly as under SIGTERM.
+                   The client side identify-checks before
+                   sending this, so a wrong-db daemon is
+                   never shut down by mistake; anyone who
+                   can connect to the socket could already
+                   write/delete, so this grants no new
+                   trust. *)
+                if srv.allow_shutdown then
+                  (Ok [ "shutting down" ], false, true)
+                else
+                  ( other
+                      "shutdown is only enabled for a daemon \
+                       process (ococ duck serve), not an \
+                       in-process server",
+                    true, false )
               else if
                 op = "batch" || op = "begin" || op = "commit"
                 || op = "rollback" || op = "savepoint"
                 || op = "rollback_to" || op = "release"
                 || op = "idem" || batchable op
-              then (dispatch srv session op args, true)
-              else (other ("unknown op: " ^ op), true)
+              then (dispatch srv session op args, true, false)
+              else (other ("unknown op: " ^ op), true, false)
             in
             (match reply with
              | Ok payload -> write_frame fd (id :: "ok" :: payload)
@@ -1365,7 +1393,12 @@ let handle_client srv fd =
                  write_frame fd
                    [ id; "err"; D.error_kind_to_string e.kind;
                      e.message ]);
-            if keep then loop ()
+            if shutdown then begin
+              (try Unix.unlink srv.socket_path
+               with Unix.Unix_error _ -> ());
+              exit 0
+            end
+            else if keep then loop ()
         | _ ->
             write_frame fd
               [ "0"; "err"; "other"; "malformed request frame" ];
@@ -1408,7 +1441,9 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
         ~finally:(fun () -> release db_path lock_fd)
         (fun () ->
           let srv =
-            { db_path; db = D.open_db (); dirty = false;
+            { db_path; socket_path;
+              allow_shutdown = install_signal_handlers;
+              db = D.open_db (); dirty = false;
               rw = rw_create (); txn_counter = 0 }
           in
           match reload srv with

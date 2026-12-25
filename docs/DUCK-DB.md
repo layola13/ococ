@@ -17969,3 +17969,66 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   daemon.log 不自动清理；bear 真实图、断电耐久、
   真实 opencode.db 本体差分未验；不声称 lion 合并
   门槛满足。
+
+## 第一百九十一阶段（2026-12-25，daemon 默认化切换准备验证：演练开关与多进程/孤儿复用）
+
+- 演练开关 OPENCODE_DUCK_DAEMON_DEFAULT：恰为 1 且
+  OPENCODE_DUCK_DAEMON 未设/为空时按 phase190 auto
+  语义走 daemon（派生 socket、spawn 锁、identify
+  核对、atexit 清理自拉起 daemon 全不变）；非 1 值
+  （0/yes/空等）不启用、不报错，诚实惰性。关闭开关
+  OPENCODE_DUCK_DAEMON=off：即使 DEFAULT=1 也走内嵌
+  （将来默认化后的逃生口）；显式 socket/auto 语义
+  不变且优先于 DEFAULT（显式不可达 socket 在
+  DEFAULT=1 下仍明确报错、不拉起不回退，显式 auto
+  在 DEFAULT=0 下仍拉起）。env 逐调用现读不变，
+  解析集中在 Duck_client.socket 一处、全族共用。
+  无任何 env 仍内嵌直调、行为不变——这是演练开关，
+  不是默认化切换本身，默认仍关。
+- spawn 子进程 env 钉死 OPENCODE_DUCK_DAEMON=off 并
+  清空 DEFAULT，daemon 进程永不把自己当客户端
+  路由；顺带修 phase190 前缀过滤长度误（22 对
+  21 字符的 OPENCODE_DUCK_DAEMON= 永不匹配，当时
+  靠前置空值保内嵌，DEFAULT=1 本会 undo 之）。
+- 多进程并发冒烟（合成 fixture）：6 进程并发经
+  DEFAULT=1 auto daemon 各写 20 kv + 建 session +
+  建 credential（合成假值），spawn 计数恰 1（无双
+  daemon），父进程复用同一 daemon 读回 120 kv/
+  6 session/6 credential 无丢失，停 daemon 后
+  off+DEFAULT=1 内嵌读回一致。
+- 孤儿 daemon 复用与清理路径：拉起父进程 kill -9
+  后 daemon 成孤儿继续 serve，下个 DEFAULT=1 客户
+  端 identify 核对后复用（spawn 计数不增）。新增
+  明确清理路径：协议 shutdown op（仅 daemon 进程
+  模式启用、进程内测试 server 明确拒绝；ack 后删
+  socket 退出，已 ack 写已落盘、他连接未提交事务
+  丢弃，与 SIGTERM 同口径）+ Duck_client.stop_daemon
+  /stop_daemon_file 与 CLI `ococ duck stop <duck
+  文件>`：连派生 socket 先 hello+identify 核对所
+  服务文件恰为目标才发 shutdown，错库 daemon 拒绝
+  且不杀、无 daemon 明确报错、成功以 socket 文件
+  消失为准（2s 有界等待）。清理后 DEFAULT=1 重拉
+  读回落盘数据。真实二进制冒烟：隔离 HOME 下
+  DEFAULT=1 session list rc=0（daemon.log/spawn.lock
+  落盘、退出 socket 已清理）、off+DEFAULT=1 rc=0；
+  duck serve 后 duck stop 对库 rc=0 且 socket 清理、
+  无 daemon rc=1、错库 rc=1 且错库 daemon 仍活。
+- 新增 test_duck_phase191 28/28 ok（修前红 12/26：
+  DEFAULT 不生效、off 被当字面 socket 路径；stop
+  路径三项随实现补入。合成数据、credential 全假值：
+  解析八形、默认/DEFAULT=0 内嵌、DEFAULT=1 拉起、
+  显式优先、off 先写后 DEFAULT 接管、6 进程并发、
+  孤儿复用+stop 清理+重拉、错库 stop 拒绝）。
+- phase19–190 基线 4721 逐个亲跑全过计数不变，含
+  phase191 合计 4749/4749 ok/0 fail。lib+bin 构建
+  rc=0（4.14.1 -j2，含 pty_daemon）；相关既有测试
+  test_machine/test_permission/test_worktree rc=0。
+  TMPDIR 钉 .tmp-build191 并清理，_build-sq 未提交。
+- 未验证/诚实界：默认仍关（演练开关非默认化切换，
+  真正翻默认未做、未获批）；shutdown 对能连 socket
+  者开放（与既有写/删 op 同信任域，unix socket
+  本机前提），不做优雅排空、他连接在途请求随进程
+  退出丢弃；Windows socket/信号语义未验；spawn
+  锁文件与 daemon.log 不自动清理；bear 真实图、
+  断电耐久、真实 opencode.db 本体差分未验；不声称
+  lion 合并门槛满足。

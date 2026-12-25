@@ -29,7 +29,25 @@
    phase 182-189 semantics exactly: unreachable is an
    explicit error, no spawn, no retry, no fallback.
    Unset/empty still means embedded: auto is opt-in,
-   the default is unchanged).
+   the default is unchanged.
+
+   Phase 191 rehearses the defaulting flip without
+   flipping it: [OPENCODE_DUCK_DAEMON_DEFAULT=1] makes
+   an unset/empty [OPENCODE_DUCK_DAEMON] behave as
+   [auto]; [OPENCODE_DUCK_DAEMON=off] forces embedded
+   even under DEFAULT=1 (the escape hatch the flip
+   will need); an explicit socket/[auto] wins over
+   DEFAULT; any DEFAULT value other than exactly [1]
+   does not enable (no error, simply inert).  With no
+   env at all the behaviour is still embedded, byte
+   for byte.  [stop_daemon]/[stop_daemon_file] (CLI:
+   [ococ duck stop <duck file>]) is the explicit
+   cleanup path for an orphaned auto daemon: connect
+   to the derived socket, hello + identify must name
+   exactly this duck file, only then send the
+   [shutdown] op -- a daemon serving another file is
+   refused and left untouched, and no daemon at all
+   is an explicit error, never a silent success).
 
    [OPENCODE_DUCK_DAEMON=<socket>] routes the wired
    families through the phase-178 frame protocol to a
@@ -64,10 +82,23 @@
    first (the embedded init_tables shape), a corrupt
    one surfaces its classified error untouched. *)
 
+let auto_value = "auto"
+
+let off_value = "off"
+
+(* Switch resolution (phase 191), read per call:
+   [off] forces embedded; an explicit socket or [auto]
+   wins over the rehearsal default; unset/empty falls
+   to [auto] only when OPENCODE_DUCK_DAEMON_DEFAULT is
+   exactly [1], otherwise embedded. *)
 let socket () =
   match Sys.getenv_opt "OPENCODE_DUCK_DAEMON" with
+  | Some sock when sock = off_value -> None
   | Some sock when sock <> "" -> Some sock
-  | _ -> None
+  | _ -> (
+      match Sys.getenv_opt "OPENCODE_DUCK_DAEMON_DEFAULT" with
+      | Some "1" -> Some auto_value
+      | _ -> None)
 
 let mutex = Mutex.create ()
 
@@ -151,8 +182,6 @@ let connect sock expected =
   | Wrong_db e | Connect_failed e -> Error e
 
 (* ---- phase 190: OPENCODE_DUCK_DAEMON=auto ---- *)
-
-let auto_value = "auto"
 
 let is_auto sock = sock = auto_value
 
@@ -242,14 +271,29 @@ let spawn_default duck_file sock =
       Unix.openfile (duck_file ^ ".daemon.log")
         [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
     in
+    (* The daemon process must never route as a client
+       of itself: pin DAEMON=off and clear the phase-191
+       rehearsal default in its environment (the old
+       prefix filter compared 22 chars against the
+       21-char [OPENCODE_DUCK_DAEMON=] and never
+       matched; only the prepended empty value kept the
+       child embedded, and DEFAULT=1 would have undone
+       that). *)
+    let starts_with prefix s =
+      String.length s >= String.length prefix
+      && String.sub s 0 (String.length prefix) = prefix
+    in
     let env =
       Unix.environment ()
       |> Array.to_list
       |> List.filter (fun kv ->
              not
-               (String.length kv >= 22
-               && String.sub kv 0 22 = "OPENCODE_DUCK_DAEMON="))
-      |> fun kept -> Array.of_list ("OPENCODE_DUCK_DAEMON=" :: kept)
+               (starts_with "OPENCODE_DUCK_DAEMON=" kv
+               || starts_with "OPENCODE_DUCK_DAEMON_DEFAULT=" kv))
+      |> fun kept ->
+      Array.of_list
+        ("OPENCODE_DUCK_DAEMON=off"
+        :: "OPENCODE_DUCK_DAEMON_DEFAULT=" :: kept)
     in
     let pid =
       Unix.create_process_env exe
@@ -485,6 +529,57 @@ let call db_path sock op args =
   Fun.protect
     ~finally:(fun () -> Mutex.unlock mutex)
     (fun () -> call_locked db_path sock op args)
+
+(* Phase 191 explicit cleanup for an auto daemon
+   (typically an orphan whose spawning parent died):
+   connect to the derived socket and send [shutdown]
+   only after hello + identify prove the daemon serves
+   exactly [duck_file].  A wrong-db daemon is refused
+   and left running; no daemon is an explicit error.
+   Success means the socket file is gone (bounded
+   wait), not merely that the op was acked. *)
+let stop_daemon_file duck_file =
+  let sock = duck_file ^ ".sock" in
+  Mutex.lock mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock mutex)
+    (fun () ->
+      drop_locked ();
+      match connect_tagged sock (Some duck_file) with
+      | Wrong_db e -> Error e
+      | Connect_failed e -> Error e
+      | Connected client ->
+          let reply = Duck_serve.call client "shutdown" [] in
+          (try Duck_serve.close_client client
+           with Unix.Unix_error _ -> ());
+          spawned :=
+            List.filter (fun (s, _) -> s <> sock) !spawned;
+          let deadline = Unix.gettimeofday () +. 2.0 in
+          let rec wait_gone () =
+            if not (Sys.file_exists sock) then Ok ()
+            else if Unix.gettimeofday () >= deadline then
+              Error
+                (Duck_db.classified Duck_db.Io_error
+                   (Printf.sprintf
+                      "daemon at %s did not stop within 2 s%s"
+                      sock
+                      (match reply with
+                       | Ok _ -> ""
+                       | Error e -> ": " ^ e.Duck_db.message)))
+            else begin
+              Unix.sleepf 0.01;
+              wait_gone ()
+            end
+          in
+          wait_gone ())
+
+let stop_daemon db_path =
+  match Duck_backend.file_of db_path with
+  | None ->
+      Error
+        (Duck_db.classified Duck_db.Other_error
+           "no file-backed store, no auto daemon to stop")
+  | Some duck_file -> stop_daemon_file duck_file
 
 let batch_fields ops =
   string_of_int (List.length ops)

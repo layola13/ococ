@@ -36,6 +36,8 @@ let help =
       "  reindex <db> [name]           REINDEX: rebuild declared indexes";
       "  serve <db> <socket> [--busy-timeout-ms N]";
       "                                daemon: unix-socket frame protocol";
+      "  stop <db>                     stop the auto daemon serving <db>";
+      "                                (socket <db>.sock, identify-checked)";
       "";
       "  Dot commands and bare names are both accepted";
       "  (.dump = dump, .recover = recover, ...).";
@@ -240,6 +242,17 @@ let serve db socket busy =
   | Ok () -> 0
   | Error e -> classified_exit e
 
+(* Phase 191: explicit orphan-daemon cleanup.  [db] is
+   the duck file (same meaning as serve's <db>); the
+   derived socket [<db>.sock] must identify as serving
+   exactly that file or nothing is stopped. *)
+let stop db =
+  match Duck_client.stop_daemon_file db with
+  | Ok () ->
+      Printf.printf "stopped daemon for %s\n%!" db;
+      0
+  | Error e -> classified_exit e
+
 let run args =
   match args with
   | [] -> usage_exit ()
@@ -272,6 +285,7 @@ let run args =
           match int_of_string_opt n with
           | Some busy when busy >= 0 -> serve db socket busy
           | _ -> usage_exit ())
+      | "stop", [ db ] -> stop db
       | _ ->
           prerr_endline
             ("Error: unknown duck command or wrong arguments: "
