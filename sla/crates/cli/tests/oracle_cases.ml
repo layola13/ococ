@@ -1700,6 +1700,14 @@ let setups : (string * setup) list = [
   ("run-remote-genv13-clutter-backend", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("CLUTTER_BACKEND", "wayland")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-remote-genv13-libva-driver-name", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("LIBVA_DRIVER_NAME", "iHD")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-remote-genv13-vdpau-driver", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("VDPAU_DRIVER", "va_gl")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv14-qt-enable-highdpi-scaling", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("QT_ENABLE_HIGHDPI_SCALING", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv14-qt-font-dpi", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("QT_FONT_DPI", "96")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv14-gdk-disable", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("GDK_DISABLE", "gl")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv14-gtk-a11y", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("GTK_A11Y", "none")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv14-moz-use-xinput2", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("MOZ_USE_XINPUT2", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv14-libgl-always-indirect", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("LIBGL_ALWAYS_INDIRECT", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv14-egl-platform", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("EGL_PLATFORM", "wayland")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv14-xdg-menu-prefix", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("XDG_MENU_PREFIX", "gnome-")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -7672,6 +7680,30 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
   );
   ("run-remote-genv13-vdpau-driver", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv14-qt-enable-highdpi-scaling", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv14-qt-font-dpi", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv14-gdk-disable", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv14-gtk-a11y", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv14-moz-use-xinput2", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv14-libgl-always-indirect", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv14-egl-platform", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv14-xdg-menu-prefix", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
   );
 ]
