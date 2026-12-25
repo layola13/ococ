@@ -64965,4 +64965,417 @@ let () =
             "https://x/responses" "{}" Provider_transport.No_auth in
           M263.close "d263-exec-sticky";
           outcome263 = M263.Fallback)) );
+  (* D264 Plugin_js deep boundary (self-select): OCaml plugin
+     process NDJSON RPC client -- runtime/frame constants, provider
+     snapshot parsing and reloads, request/reply correlation over
+     fake pipe hosts (junk lines, events, stashed replies, reverse
+     RPC both key spellings), read_line timeout/EOF/oversize,
+     stderr tail draining, load definition parsing, method
+     wrappers with abort deadlines, rpc_call failure shapes, and
+     real spawn/shutdown against /bin/cat and a missing program.
+     Residuals pinned for muse ruling: a non-string error field is
+     ignored and the result kept; a missing result reads as null;
+     an event frame is queued even when it carries our request id;
+     a string id never matches and is dropped, while a numeric
+     other-id reply is stashed and served when that id comes
+     round; reverse RPC with no handler always replies under
+     reverse_id even when the plugin used reverseId, and a
+     non-string reverse method is not serviced at all; request
+     payloads are written from a writer thread, so wire order of
+     consecutive requests is not guaranteed; read_line keeps a
+     trailing CR, and the 16 MiB frame cap only fires when no
+     newline is buffered (an oversize line ending in newline is
+     accepted whole); apply_artifact_reload replaces the snapshot
+     unconditionally (empty params clear it) while
+     apply_callback_reload is a no-op when the kind Providers key
+     is absent, and any non-vcs kind falls into the worktree arm
+     guarded by its own kind key but parsed from
+     worktreeProviders; load filters hooks to known hook points,
+     tool native only when an object, async only when a bool;
+     callback abortAfterMs is timeout-50 floored at 1; rpc_call
+     maps a bare request error to rpc.internal; spawning a
+     missing program still returns Ok host and only the first
+     request surfaces the exit. *)
+  (let module M264 = Plugin_js in
+   let pj264 s264 = match Json.parse s264 with
+     | Ok v264 -> v264 | Error _ -> Json.Null in
+   let js264 = Json.to_string in
+   let make264 ?on_reverse () =
+     let cap_r264, cap_w264 = Unix.pipe () in
+     let feed_r264, feed_w264 = Unix.pipe () in
+     let err_r264, err_w264 = Unix.pipe () in
+     Unix.set_nonblock err_r264;
+     Unix.set_nonblock cap_r264;
+     let host264 : M264.host =
+       { M264.runtime = M264.Ocaml; on_reverse; events = []; stashed = [];
+         pid = Unix.getpid (); stdin = cap_w264; stdout = feed_r264;
+         stderr = err_r264; buffer = ""; stderr_tail = ""; next_id = 1;
+         closed = false } in
+     (host264, cap_r264, feed_w264, err_w264) in
+   let captured264 fd264 =
+     let buf264 = Bytes.create 65536 in
+     let rec go264 acc264 =
+       match Unix.read fd264 buf264 0 65536 with
+       | 0 -> acc264
+       | n264 -> go264 (acc264 ^ Bytes.sub_string buf264 0 n264)
+       | exception Unix.Unix_error (Unix.EAGAIN, _, _) -> acc264 in
+     go264 "" in
+   let captured_wait264 fd264 needle264 =
+     let deadline264 = Unix.gettimeofday () +. 2. in
+     let rec go264 acc264 =
+       let acc264 = acc264 ^ captured264 fd264 in
+       if contains acc264 needle264 || Unix.gettimeofday () > deadline264
+       then acc264
+       else (Unix.sleepf 0.01; go264 acc264) in
+     go264 "" in
+   check "D264 constants runtime string_field"
+     (M264.runtime_name M264.Ocaml = "ocaml"
+      && M264.max_frame = 16 * 1024 * 1024 && M264.stderr_tail_limit = 1000
+      && M264.string_field "a" (pj264 {|{"a":"x"}|}) = Some "x"
+      && M264.string_field "a" (pj264 {|{"a":1}|}) = None
+      && M264.string_field "a" (pj264 {|{}|}) = None
+      && M264.string_field "a" Json.Null = None);
+   check "D264 artifact providers parse defaults filter"
+     (let arts264 = M264.artifact_providers_of_json (pj264
+          {|{"artifactProviders":[{"id":"a1","capabilities":["c",1,"d"],
+             "audiences":"no","hasRead":true},{"name":"noid"},42,
+             {"id":"a2","name":"A2","defaultAudience":"team","prompt":"p",
+              "hasRead":"yes"}]}|}) in
+      (match arts264 with
+       | [ a1_264; a2_264 ] ->
+           a1_264.M264.artifact_id = "a1" && a1_264.M264.artifact_name = "a1"
+           && a1_264.M264.capabilities = [ "c"; "d" ]
+           && a1_264.M264.audiences = []
+           && a1_264.M264.default_audience = "local"
+           && a1_264.M264.prompt = "" && a1_264.M264.has_read
+           && a2_264.M264.artifact_name = "A2"
+           && a2_264.M264.default_audience = "team"
+           && a2_264.M264.prompt = "p" && not a2_264.M264.has_read
+       | _ -> false)
+      && M264.artifact_providers_of_json (pj264 {|{}|}) = []
+      && M264.artifact_providers_of_json
+           (pj264 {|{"artifactProviders":{}}|}) = []);
+   check "D264 callback providers parse"
+     (let cbs264 = M264.callback_providers_of_json "vcs" (pj264
+          {|{"vcsProviders":[{"id":"v1","hasInit":true},
+             {"id":"v2","name":"V2","hasBase":true},{"name":"x"}]}|}) in
+      (match cbs264 with
+       | [ v1_264; v2_264 ] ->
+           v1_264.M264.provider_id = "v1" && v1_264.M264.provider_name = None
+           && v1_264.M264.has_init && not v1_264.M264.has_base
+           && v2_264.M264.provider_name = Some "V2"
+           && not v2_264.M264.has_init && v2_264.M264.has_base
+       | _ -> false)
+      && M264.callback_providers_of_json "worktree" (pj264 {|{}|}) = []);
+   check "D264 reloads artifact unconditional callback guarded"
+     (let loaded264 : M264.loaded =
+        { M264.id = "x264"; hooks = []; tools = []; rpcs = []; commands = [];
+          transforms = Json.Object [];
+          artifact_providers =
+            M264.artifact_providers_of_json
+              (pj264 {|{"artifactProviders":[{"id":"a1"}]}|});
+          artifact_default = Some "a1";
+          vcs_providers =
+            M264.callback_providers_of_json "vcs"
+              (pj264 {|{"vcsProviders":[{"id":"v1"}]}|});
+          vcs_default = Some "v1"; worktree_providers = [];
+          worktree_default = None } in
+      M264.apply_artifact_reload loaded264 (pj264 {|{}|});
+      let cleared264 = loaded264.M264.artifact_providers = []
+        && loaded264.M264.artifact_default = None in
+      M264.apply_callback_reload loaded264 "vcs" (pj264 {|{}|});
+      let noop264 = List.length loaded264.M264.vcs_providers = 1
+        && loaded264.M264.vcs_default = Some "v1" in
+      M264.apply_callback_reload loaded264 "vcs"
+        (pj264 {|{"vcsProviders":[{"id":"v2"}],"vcsDefault":"v2"}|});
+      let vcs264 = (match loaded264.M264.vcs_providers with
+        | [ v264 ] -> v264.M264.provider_id = "v2" | _ -> false)
+        && loaded264.M264.vcs_default = Some "v2" in
+      M264.apply_callback_reload loaded264 "bogus"
+        (pj264 {|{"bogusProviders":[],"worktreeProviders":[{"id":"w1"}],
+                  "worktreeDefault":"w1"}|});
+      cleared264 && noop264 && vcs264
+      && (match loaded264.M264.worktree_providers with
+          | [ w264 ] -> w264.M264.provider_id = "w1" | _ -> false)
+      && loaded264.M264.worktree_default = Some "w1");
+   check "D264 request basic payload and id increment"
+     (let host264, cap264, feed264, _err264 = make264 () in
+      M264.write_all feed264 {|{"id":1,"result":{"a":1}}|} ;
+      M264.write_all feed264 "\n";
+      let reply264 = M264.request host264 "ping" (pj264 {|{}|}) in
+      let wire264 = captured_wait264 cap264 "\n" in
+      reply264 = Ok (pj264 {|{"a":1}|}) && host264.M264.next_id = 2
+      && wire264 = {|{"id":1,"method":"ping","params":{}}|} ^ "\n");
+   check "D264 request error shapes"
+     (let host264, _cap264, feed264, _err264 = make264 () in
+      M264.write_all feed264
+        "{\"id\":1,\"error\":\"boom\"}\n\
+         {\"id\":2,\"error\":42,\"result\":\"kept\"}\n{\"id\":3}\n";
+      let e1_264 = M264.request host264 "m" Json.Null in
+      let e2_264 = M264.request host264 "m" Json.Null in
+      let e3_264 = M264.request host264 "m" Json.Null in
+      e1_264 = Error "boom" && e2_264 = Ok (Json.String "kept")
+      && e3_264 = Ok Json.Null);
+   check "D264 request junk event stash string id"
+     (let host264, _cap264, feed264, _err264 = make264 () in
+      M264.write_all feed264
+        "not json\n{\"event\":\"x\",\"id\":1}\n\
+         {\"id\":99,\"result\":\"stashed\"}\n\
+         {\"id\":\"1\",\"result\":\"strid\"}\n{\"id\":1,\"result\":\"mine\"}\n";
+      let reply264 = M264.request host264 "m" Json.Null in
+      let events264 = M264.drain_events host264 in
+      let again264 = M264.drain_events host264 in
+      reply264 = Ok (Json.String "mine")
+      && js264 (Json.Array events264) = {|[{"event":"x","id":1}]|}
+      && again264 = [] && List.length host264.M264.stashed = 1);
+   check "D264 stashed reply served at its id"
+     (let host264, _cap264, feed264, _err264 = make264 () in
+      M264.write_all feed264
+        "{\"id\":99,\"result\":\"stashed\"}\n{\"id\":1,\"result\":\"mine\"}\n";
+      let first264 = M264.request host264 "m" Json.Null in
+      host264.M264.next_id <- 99;
+      let second264 = M264.request host264 "m" Json.Null in
+      first264 = Ok (Json.String "mine")
+      && second264 = Ok (Json.String "stashed")
+      && host264.M264.stashed = [] && host264.M264.next_id = 100);
+   check "D264 reverse rpc both keys handler outcomes"
+     (let seen264 = ref [] in
+      let handler264 meth264 params264 =
+        seen264 := (meth264 ^ js264 params264) :: !seen264;
+        if meth264 = "storage.get" then Ok (Json.String "v")
+        else Error "nope" in
+      let host264, cap264, feed264, _err264 =
+        make264 ~on_reverse:handler264 () in
+      M264.write_all feed264
+        "{\"reverse_id\":7,\"method\":\"storage.get\",\"params\":{\"k\":1}}\n\
+         {\"reverseId\":\"r2\",\"method\":\"agent.list\"}\n\
+         {\"id\":1,\"result\":true}\n";
+      let reply264 = M264.request host264 "m" Json.Null in
+      let wire264 = captured_wait264 cap264 "nope" in
+      reply264 = Ok (Json.Bool true)
+      && List.rev !seen264 = [ "storage.get{\"k\":1}"; "agent.list{}" ]
+      && contains wire264 {|{"reverse_id":7,"result":"v"}|}
+      && contains wire264 {|{"reverseId":"r2","error":"nope"}|});
+   check "D264 reverse rpc no handler and bad method"
+     (let host264, cap264, feed264, _err264 = make264 () in
+      M264.write_all feed264
+        "{\"reverseId\":9,\"method\":\"storage.get\"}\n\
+         {\"id\":1,\"result\":1}\n";
+      let reply264 = M264.request host264 "m" Json.Null in
+      let wire264 = captured_wait264 cap264 "not available" in
+      let host2_264, _cap2_264, feed2_264, _err2_264 =
+        make264 ~on_reverse:(fun _ _ -> Ok Json.Null) () in
+      M264.write_all feed2_264
+        "{\"reverse_id\":3,\"method\":42}\n{\"id\":1,\"result\":2}\n";
+      let reply2_264 = M264.request host2_264 "m" Json.Null in
+      reply264 = Ok (Json.Number "1")
+      && contains wire264
+           {|{"reverse_id":9,"error":"Reverse RPC is not available: storage.get"}|}
+      && reply2_264 = Ok (Json.Number "2"));
+   check "D264 closed host request keeps id"
+     (let host264, _cap264, _feed264, _err264 = make264 () in
+      host264.M264.closed <- true;
+      M264.request host264 "m" Json.Null
+        = Error "Plugin process is closed"
+      && host264.M264.next_id = 1);
+   check "D264 read_line crlf remainder and timeout"
+     (let host264, _cap264, _feed264, _err264 = make264 () in
+      host264.M264.buffer <- "abc\r\nrest";
+      let line264 = M264.read_line host264 ~timeout_ms:10 in
+      let rest264 = host264.M264.buffer in
+      let timed264 = M264.read_line host264 ~timeout_ms:30 in
+      line264 = Ok "abc\r" && rest264 = "rest"
+      && timed264 = Error "Plugin request timed out");
+   check "D264 read_line eof carries stderr tail"
+     (let host264, _cap264, feed264, err264 = make264 () in
+      M264.write_all err264 "  tail-msg  \n";
+      Unix.close feed264;
+      M264.read_line host264 ~timeout_ms:1000
+        = Error "Plugin process exited: tail-msg");
+   check "D264 read_line oversize frame cap"
+     (let host264, _cap264, _feed264, _err264 = make264 () in
+      host264.M264.buffer <- String.make (M264.max_frame + 1) 'x';
+      let capped264 = M264.read_line host264 ~timeout_ms:10 in
+      host264.M264.buffer <- String.make (M264.max_frame + 1) 'x' ^ "\n";
+      let whole264 = M264.read_line host264 ~timeout_ms:10 in
+      capped264 = Error "Plugin frame exceeds 16 MiB"
+      && (match whole264 with
+          | Ok s264 -> String.length s264 = M264.max_frame + 1
+          | Error _ -> false));
+   check "D264 drain_stderr tail truncation"
+     (let host264, _cap264, _feed264, err264 = make264 () in
+      M264.write_all err264 (String.make 600 'a' ^ String.make 600 'b');
+      M264.drain_stderr host264;
+      let tail264 = host264.M264.stderr_tail in
+      M264.drain_stderr host264;
+      String.length tail264 = 1000 && tail264.[0] = 'a'
+      && tail264.[399] = 'a' && tail264.[400] = 'b' && tail264.[999] = 'b'
+      && host264.M264.stderr_tail = tail264);
+   check "D264 write_all capture"
+     (let host264, cap264, _feed264, _err264 = make264 () in
+      M264.write_all host264.M264.stdin "hello264";
+      captured_wait264 cap264 "hello264" = "hello264");
+   check "D264 load missing path sends nothing"
+     (let host264, cap264, _feed264, _err264 = make264 () in
+      let reply264 = M264.load host264 ~path:"/nonexistent/d264/plugin" in
+      reply264 = Error "Plugin entrypoint not found: /nonexistent/d264/plugin"
+      && host264.M264.next_id = 1 && captured264 cap264 = "");
+   check "D264 load full definition parse"
+     (let host264, cap264, feed264, _err264 = make264 () in
+      M264.write_all feed264
+        "{\"id\":1,\"result\":{\"id\":\"plug1\",\"hooks\":[\
+         {\"domain\":\"tool\",\"name\":\"execute.before\",\"providerID\":\"p1\"},\
+         {\"domain\":\"tool\",\"name\":\"bogus\"},{\"domain\":\"session\"}],\
+         \"tools\":[{\"name\":\"t1\",\"input\":null,\"async\":true,\
+         \"native\":{\"x\":1},\"freeform\":{\"type\":\"lark\",\"grammar\":\"g\",\
+         \"field\":\"f\"}},{\"name\":\"t2\",\"description\":\"d2\",\"input\":{},\
+         \"async\":\"yes\",\"native\":\"str\",\"freeform\":{\"type\":\"bogus\"}},\
+         {\"description\":\"noname\"}],\"rpcs\":[\"r1\",2,\"r2\"],\
+         \"commands\":[{\"name\":\"c1\"},{\"name\":\"c2\",\"description\":\"cd\"},{}],\
+         \"artifactProviders\":[{\"id\":\"a1\"}],\"artifactDefault\":\"a1\",\
+         \"vcsProviders\":[{\"id\":\"v1\"}],\"vcsDefault\":\"v1\",\
+         \"worktreeProviders\":[],\"worktreeDefault\":42}}\n";
+      let reply264 = M264.load host264 ~path:"/bin/true" in
+      let wire264 = captured_wait264 cap264 "\n" in
+      (match reply264 with
+       | Ok l264 ->
+           l264.M264.id = "plug1"
+           && (match l264.M264.hooks with
+               | [ h264 ] ->
+                   h264.M264.domain = "tool"
+                   && h264.M264.name = "execute.before"
+                   && h264.M264.provider_id = Some "p1"
+               | _ -> false)
+           && (match l264.M264.tools with
+               | [ t1_264; t2_264 ] ->
+                   t1_264.M264.name = "t1" && t1_264.M264.description = ""
+                   && t1_264.M264.input = None
+                   && t1_264.M264.async_ = Some true
+                   && t1_264.M264.native = Some (pj264 {|{"x":1}|})
+                   && t1_264.M264.freeform
+                      = Some (Ai_freeform.Lark { grammar = "g";
+                                                 field = Some "f" })
+                   && t2_264.M264.description = "d2"
+                   && t2_264.M264.input = Some (pj264 {|{}|})
+                   && t2_264.M264.async_ = None && t2_264.M264.native = None
+                   && t2_264.M264.freeform = None
+               | _ -> false)
+           && l264.M264.rpcs = [ "r1"; "r2" ]
+           && (match l264.M264.commands with
+               | [ c1_264; c2_264 ] ->
+                   c1_264.M264.name = "c1" && c1_264.M264.description = None
+                   && c2_264.M264.description = Some "cd"
+               | _ -> false)
+           && l264.M264.transforms = Json.Object []
+           && List.length l264.M264.artifact_providers = 1
+           && l264.M264.artifact_default = Some "a1"
+           && List.length l264.M264.vcs_providers = 1
+           && l264.M264.vcs_default = Some "v1"
+           && l264.M264.worktree_providers = []
+           && l264.M264.worktree_default = None
+       | Error _ -> false)
+      && wire264
+         = {|{"id":1,"method":"load","params":{"path":"/bin/true","options":{},"location":{},"state":{}}}|}
+           ^ "\n");
+   check "D264 load missing id and error passthrough"
+     (let host264, _cap264, feed264, _err264 = make264 () in
+      M264.write_all feed264
+        "{\"id\":1,\"result\":{\"hooks\":[]}}\n\
+         {\"id\":2,\"error\":\"loadfail\"}\n";
+      let noid264 = M264.load host264 ~path:"/bin/true" in
+      let failed264 = M264.load host264 ~path:"/bin/true" in
+      noid264
+        = Error
+            "Plugin must export a default definition with an id and an \
+             effect or setup function."
+      && failed264 = Error "loadfail");
+   check "D264 method wrappers wire and results"
+     (let host264, cap264, feed264, _err264 = make264 () in
+      M264.write_all feed264
+        "{\"id\":1,\"result\":\"hooked\"}\n{\"id\":2,\"result\":\"tooled\"}\n\
+         {\"id\":3,\"result\":{}}\n{\"id\":4,\"result\":\"art\"}\n\
+         {\"id\":5,\"result\":\"vcs\"}\n{\"id\":6,\"result\":\"wt\"}\n\
+         {\"id\":7,\"error\":\"dispfail\"}\n{\"id\":8,\"result\":{}}\n\
+         {\"id\":9,\"result\":{}}\n";
+      let hook264 = M264.trigger_hook host264 ~plugin_id:"p" ~domain:"tool"
+          ~name:"execute.before" (pj264 {|{}|}) in
+      let tool264 = M264.call_tool host264 ~plugin_id:"p" ~name:"t"
+          ~input:(pj264 "1") in
+      let cmd264 = M264.command_execute host264 ~plugin_id:"p" ~name:"c"
+          ~invocation:(pj264 {|{}|}) in
+      let art264 = M264.artifact_call host264 ~plugin_id:"p" ~provider_id:"a"
+          ~op:"read" ~input:Json.Null in
+      let vcs264 = M264.vcs_call ~timeout_ms:1000 host264 ~plugin_id:"p"
+          ~provider_id:"v" ~op:"status" ~input:Json.Null in
+      let wt264 = M264.worktree_call ~timeout_ms:30 host264 ~plugin_id:"p"
+          ~provider_id:"w" ~op:"list" ~input:Json.Null in
+      let disp264 = M264.dispose host264 ~plugin_id:"p" in
+      let ping264 = M264.ping host264 in
+      let emit264 = M264.emit_event host264 (pj264 {|{"type":"x"}|}) in
+      let wire264 = captured_wait264 cap264 "emit_event" in
+      hook264 = Ok (Json.String "hooked")
+      && tool264 = Ok (Json.String "tooled") && cmd264 = Ok ()
+      && art264 = Ok (Json.String "art") && vcs264 = Ok (Json.String "vcs")
+      && wt264 = Ok (Json.String "wt") && disp264 = Error "dispfail"
+      && ping264 = Ok () && emit264 = Ok ()
+      && contains wire264
+           {|{"id":1,"method":"hook","params":{"pluginID":"p","domain":"tool","name":"execute.before","providerID":null,"event":{}}}|}
+      && contains wire264
+           {|{"id":2,"method":"tool","params":{"pluginID":"p","name":"t","input":1,"context":{}}}|}
+      && contains wire264 {|"method":"command_execute"|}
+      && contains wire264 {|"method":"artifact_call"|}
+      && contains wire264 {|"method":"vcs_call"|}
+      && contains wire264 {|"abortAfterMs":950|}
+      && contains wire264 {|"method":"worktree_call"|}
+      && contains wire264 {|"abortAfterMs":1|}
+      && contains wire264 {|"method":"dispose"|}
+      && contains wire264 {|{"id":8,"method":"ping","params":{}}|}
+      && contains wire264
+           {|{"id":9,"method":"emit_event","params":{"event":{"type":"x"}}}|});
+   check "D264 rpc_call outcome shapes"
+     (let host264, _cap264, feed264, _err264 = make264 () in
+      M264.write_all feed264
+        "{\"id\":1,\"result\":{\"ok\":true,\"result\":42}}\n\
+         {\"id\":2,\"result\":{\"ok\":true}}\n\
+         {\"id\":3,\"result\":{\"ok\":false,\"failure\":{\"type\":\"rpc.x\",\
+         \"message\":\"m\",\"data\":{\"d\":1}}}}\n\
+         {\"id\":4,\"result\":{}}\n{\"id\":5,\"error\":\"down\"}\n";
+      let show264 = function
+        | Ok v264 -> "Ok " ^ js264 v264
+        | Error (f264 : M264.rpc_failure) ->
+            "Error " ^ f264.M264.type_ ^ ":" ^ f264.M264.message ^ ":"
+            ^ (match f264.M264.data with
+               | None -> "-" | Some v264 -> js264 v264) in
+      let call264 () =
+        show264 (M264.rpc_call host264 ~rpc_id:"r" ~method_name:"m"
+                   ~input:Json.Null) in
+      let r1_264 = call264 () in
+      let r2_264 = call264 () in
+      let r3_264 = call264 () in
+      let r4_264 = call264 () in
+      let r5_264 = call264 () in
+      r1_264 = "Ok 42" && r2_264 = "Ok null"
+      && r3_264 = "Error rpc.x:m:{\"d\":1}"
+      && r4_264 = "Error rpc.internal:RPC call failed:-"
+      && r5_264 = "Error rpc.internal:down:-");
+   check "D264 spawn cat echo shutdown"
+     (match M264.spawn_ocaml ~program:"/bin/cat" () with
+      | Error _ -> false
+      | Ok host264 ->
+          let reply264 =
+            M264.request ~timeout_ms:2000 host264 "ping" (pj264 {|{}|}) in
+          M264.shutdown host264;
+          let closed264 = host264.M264.closed in
+          let after264 = M264.request host264 "ping" (pj264 {|{}|}) in
+          M264.shutdown host264;
+          reply264 = Ok Json.Null && closed264
+          && after264 = Error "Plugin process is closed");
+   check "D264 spawn missing program surfaces at request"
+     (match M264.spawn_program ~program:"/nonexistent/d264" ~args:[] () with
+      | Error _ -> false
+      | Ok host264 ->
+          let reply264 =
+            M264.request ~timeout_ms:2000 host264 "ping" (pj264 {|{}|}) in
+          M264.shutdown host264;
+          reply264 = Error "Plugin process exited: ") );
   print_endline "test_serve_slice_a ok"
