@@ -33299,4 +33299,346 @@ let () =
             obj [ ("type", str "x") ];
           ]
         = obj [ ("a", obj [ ("type", str "predicate") ]) ]));
+    (* D190 Tool_media boundary (self-select, relay down):
+       generate_image/generate_video identity and wording, model
+       ref parsing, setting decode, explicit/default resolution
+       with fallback notes, aspect validation, url type sniffing,
+       started/finished output rendering. Residuals pinned as-is
+       for muse ruling: accepts_images is a bare "image" prefix
+       (imagefoo counts, Image/png does not); a setting object
+       with an undecodable or absent model drops duration too;
+       url_type skips an unknown extension and keeps scanning;
+       Image finished_output with zero written and a failure
+       renders an empty list and plural paths. *)
+    (let module M = Tool_media in
+     let model provider_id id variants input : M.model =
+       { M.provider_id; id; variants; input }
+     in
+     let img1 = model "provA" "img1" [ "fast"; "hq" ] [ "text"; "image" ] in
+     let img2 = model "provB" "img2" [] [ "text" ] in
+     let img3 = model "provA" "img3" [ "v1" ] [ "image" ] in
+     let vid1 = model "provC" "vid1" [] [ "text" ] in
+     let cfg provider_id model variant duration : M.configured option =
+       Some { M.provider_id; model; variant; duration }
+     in
+     let resolve = M.resolve in
+     check "D190 identity and limits"
+       (M.Image.name = "generate_image"
+        && M.Image.id = "opencode.tool.image-generate"
+        && M.Image.max_input_bytes = 20971520
+        && M.Image.input_types
+           = [ "image/png"; "image/jpeg"; "image/webp"; "image/gif" ]
+        && M.Video.name = "generate_video"
+        && M.Video.id = "opencode.tool.video-generate"
+        && M.Video.max_input_bytes = 104857600
+        && List.length M.Image.extensions = 10
+        && List.assoc_opt "image/jpeg" M.Image.extensions = Some ".jpg"
+        && List.assoc_opt "image/tiff" M.Image.extensions = Some ".tiff"
+        && M.Image.format_list
+           = ".png, .jpg, .webp, .gif, .svg, .avif, .heic, .heif, .bmp or .tiff"
+        && List.length M.Video.url_types = 8
+        && List.assoc_opt "mov" M.Video.url_types = Some "video/quicktime");
+     check "D190 field description names"
+       (List.map fst M.Image.field_descriptions
+        = [ "prompt"; "images"; "aspect"; "resolution"; "model"; "path" ]
+        && List.map fst M.Video.field_descriptions
+           = [
+               "prompt";
+               "start";
+               "end";
+               "references";
+               "duration";
+               "aspect";
+               "resolution";
+               "sound";
+               "model";
+               "path";
+             ]
+        && String.length M.Image.description > 100
+        && String.length M.Video.description > 100);
+     check "D190 started hint and notices"
+       (M.started_hint true
+        = "Keep working on other tasks, or call `wait` when you have nothing else to do."
+        && M.started_hint false
+           = "Work on other tasks, or briefly tell the user what you started and end your response."
+        && M.background_notice ~kind:"image" ~id:"j1" ~state:"done" "body"
+           = "<background-result kind=\"image\" id=\"j1\" state=\"done\">\nbody\n</background-result>"
+        && M.Image.notice ~id:"j1" ~state:"failed" "x"
+           = "<background-result kind=\"image\" id=\"j1\" state=\"failed\">\nx\n</background-result>"
+        && M.Video.notice ~id:"j2" ~state:"done" "y"
+           = "<background-result kind=\"video\" id=\"j2\" state=\"done\">\ny\n</background-result>");
+     check "D190 parse_ref"
+       (M.parse_ref "prov/model" = Some ("prov", "model", None)
+        && M.parse_ref "prov/a/b/c" = Some ("prov", "a/b/c", None)
+        && M.parse_ref "prov/model#fast" = Some ("prov", "model", Some "fast")
+        && M.parse_ref "prov/a/b#v" = Some ("prov", "a/b", Some "v")
+        && M.parse_ref "model" = None
+        && M.parse_ref "/model" = None
+        && M.parse_ref "prov/" = None
+        && M.parse_ref "pro#v/model" = None
+        && M.parse_ref "prov/#v" = None
+        && M.parse_ref "prov/model#" = None
+        && M.parse_ref "prov/model#a#b" = None
+        && M.parse_ref "" = None);
+     check "D190 ref_string and accepts_images"
+       (M.ref_string img1 None = "provA/img1"
+        && M.ref_string img1 (Some "hq") = "provA/img1#hq"
+        && M.accepts_images img1
+        && not (M.accepts_images img2)
+        && M.accepts_images (model "p" "m" [] [ "imagefoo" ])
+        && M.accepts_images (model "p" "m" [] [ "image" ])
+        && not (M.accepts_images (model "p" "m" [] [ "imag" ]))
+        && not (M.accepts_images (model "p" "m" [] [ "Image/png" ]))
+        && not (M.accepts_images (model "p" "m" [] [])));
+     check "D190 setting_of_json basic"
+       (M.setting_of_json None = M.Enabled None
+        && M.setting_of_json (Some (Json.Bool false)) = M.Disabled
+        && M.setting_of_json (Some (Json.Bool true)) = M.Enabled None
+        && M.setting_of_json (Some (Json.String "provA/img1"))
+           = M.Enabled None
+        && M.setting_of_json (Some (Json.Object [])) = M.Enabled None
+        && M.setting_of_json
+             (Some
+                (Json.Object [ ("duration", Json.Number "8") ]))
+           = M.Enabled None);
+     check "D190 setting_of_json configured"
+       (M.setting_of_json
+          (Some
+             (Json.Object
+                [
+                  ("model", Json.String "provA/img1#fast");
+                  ("duration", Json.Number "8");
+                ]))
+        = M.Enabled
+            (Some
+               {
+                 M.provider_id = "provA";
+                 model = "img1";
+                 variant = Some "fast";
+                 duration = Some 8;
+               })
+        && M.setting_of_json
+             (Some
+                (Json.Object
+                   [
+                     ( "model",
+                       Json.Object
+                         [
+                           ("providerID", Json.String "provC");
+                           ("model", Json.String "vid1");
+                         ] );
+                   ]))
+           = M.Enabled
+               (Some
+                  {
+                    M.provider_id = "provC";
+                    model = "vid1";
+                    variant = None;
+                    duration = None;
+                  })
+        && M.setting_of_json
+             (Some
+                (Json.Object
+                   [
+                     ("model", Json.String "noslash");
+                     ("duration", Json.Number "8");
+                   ]))
+           = M.Enabled None);
+     check "D190 resolve explicit ok and invalid"
+       ((match
+          resolve ~kind:"image" ~available:[ img1; img2 ] ~configured:None
+            ~session_provider:None ~images:false (Some "provA/img1#hq")
+        with
+        | Ok r -> r.M.model = img1 && r.M.variant = Some "hq" && r.M.note = ""
+        | Error _ -> false)
+        && resolve ~kind:"image" ~available:[ img1 ] ~configured:None
+             ~session_provider:None ~images:false (Some "bogus")
+           = Error
+               "Invalid model \"bogus\". Use \"providerID/modelID\" or \"providerID/modelID#variant\"."
+        && resolve ~kind:"video" ~available:[ vid1 ] ~configured:None
+             ~session_provider:None ~images:false (Some "provX/nope")
+           = Error
+               "Model \"provX/nope\" is not an available video model. Use the models tool with type: \"video\" to see what is available.");
+     check "D190 resolve explicit variant errors"
+       (resolve ~kind:"image" ~available:[ img1 ] ~configured:None
+          ~session_provider:None ~images:false (Some "provA/img1#slow")
+        = Error
+            "Variant \"slow\" is not available for \"provA/img1\". Available: fast, hq."
+        && resolve ~kind:"image" ~available:[ img2 ] ~configured:None
+             ~session_provider:None ~images:false (Some "provB/img2#x")
+           = Error
+               "Model \"provB/img2\" has no variants. Omit the variant.");
+     check "D190 resolve explicit image input gate"
+       (resolve ~kind:"image" ~available:[ img2 ] ~configured:None
+          ~session_provider:None ~images:true (Some "provB/img2")
+        = Error
+            "Model \"provB/img2\" does not accept input images, and no available image model does."
+        && resolve ~kind:"image"
+             ~available:
+               [
+                 img2;
+                 img1;
+                 img3;
+                 model "provD" "img4" [] [ "image" ];
+                 model "provE" "img5" [] [ "image" ];
+               ]
+             ~configured:None ~session_provider:None ~images:true
+             (Some "provB/img2")
+           = Error
+               "Model \"provB/img2\" does not accept input images. Image models that do: provA/img1, provA/img3, provD/img4."
+        && (match
+              resolve ~kind:"video" ~available:[ vid1 ] ~configured:None
+                ~session_provider:None ~images:true (Some "provC/vid1")
+            with
+            | Ok r -> r.M.model = vid1
+            | Error _ -> false));
+     check "D190 resolve default preferred serves"
+       ((match
+           resolve ~kind:"image" ~available:[ img2; img1 ]
+             ~configured:(cfg "provA" "img1" (Some "fast") None)
+             ~session_provider:(Some "provB") ~images:true None
+         with
+         | Ok r ->
+             r.M.model = img1 && r.M.variant = Some "fast" && r.M.note = ""
+         | Error _ -> false)
+        && (match
+              resolve ~kind:"image" ~available:[ img2; img1 ]
+                ~configured:None ~session_provider:(Some "provA")
+                ~images:false (Some "")
+            with
+            | Ok r -> r.M.model = img1 && r.M.variant = None
+            | Error _ -> false)
+        && (match
+              resolve ~kind:"image" ~available:[ img2; img1 ]
+                ~configured:None ~session_provider:(Some "provZ")
+                ~images:false None
+            with
+            | Ok r -> r.M.model = img2
+            | Error _ -> false));
+     check "D190 resolve default fallback notes"
+       ((match
+           resolve ~kind:"image" ~available:[ img1 ]
+             ~configured:(cfg "provZ" "gone" None None)
+             ~session_provider:None ~images:false None
+         with
+         | Ok r ->
+             r.M.model = img1
+             && r.M.note = " provZ/gone isn't available; used provA/img1."
+         | Error _ -> false)
+        && (match
+              resolve ~kind:"image" ~available:[ img1 ]
+                ~configured:(cfg "provA" "img1" (Some "slow") None)
+                ~session_provider:None ~images:false None
+            with
+            | Ok r ->
+                r.M.model = img1 && r.M.variant = None
+                && r.M.note
+                   = " provA/img1#slow has no variant \"slow\"; used provA/img1."
+            | Error _ -> false)
+        && (match
+              resolve ~kind:"image" ~available:[ img2; img1 ]
+                ~configured:(cfg "provB" "img2" None None)
+                ~session_provider:None ~images:true None
+            with
+            | Ok r ->
+                r.M.model = img1
+                && r.M.note
+                   = " provB/img2 doesn't accept input images; used provA/img1."
+            | Error _ -> false)
+        && (match
+              resolve ~kind:"video" ~available:[ vid1 ]
+                ~configured:(cfg "provZ" "gone" None None)
+                ~session_provider:None ~images:false None
+            with
+            | Ok r -> r.M.model = vid1 && r.M.note = ""
+            | Error _ -> false));
+     check "D190 resolve default empty and duration"
+       (resolve ~kind:"video" ~available:[] ~configured:None
+          ~session_provider:None ~images:false None
+        = Error "No video model is available."
+        && resolve ~kind:"image" ~available:[ img2 ] ~configured:None
+             ~session_provider:None ~images:true None
+           = Error "None of the available image models accept input images."
+        && M.configured_duration (cfg "provC" "vid1" None (Some 8)) vid1
+           = Some 8
+        && M.configured_duration (cfg "provC" "other" None (Some 8)) vid1
+           = None
+        && M.configured_duration None vid1 = None);
+     check "D190 aspect validation"
+       (M.valid_aspect "16:9" && M.valid_aspect "1:1"
+        && M.valid_aspect "16.5:9" && M.valid_aspect "0:0"
+        && not (M.valid_aspect "auto")
+        && not (M.valid_aspect ".5:9")
+        && not (M.valid_aspect "16.:9")
+        && not (M.valid_aspect "16:9:1")
+        && not (M.valid_aspect "-16:9")
+        && not (M.valid_aspect " 16:9")
+        && not (M.valid_aspect "16 : 9")
+        && not (M.valid_aspect "")
+        && M.valid_video_aspect "auto"
+        && M.valid_video_aspect "9:16"
+        && not (M.valid_video_aspect "Auto"));
+     check "D190 video url_type"
+       (M.Video.url_type "https://x/a.mp4" = Some "video/mp4"
+        && M.Video.url_type "https://x/a.MP4?dl=1" = Some "video/mp4"
+        && M.Video.url_type "a.mov#t=3" = Some "video/quicktime"
+        && M.Video.url_type "a.mp3" = Some "audio/mpeg"
+        && M.Video.url_type "a.flac" = Some "audio/flac"
+        && M.Video.url_type "a.txt?f=b.mp4" = Some "video/mp4"
+        && M.Video.url_type "a..mp4" = Some "video/mp4"
+        && M.Video.url_type "a.mp4/x" = None
+        && M.Video.url_type "archive.tar.gz" = None
+        && M.Video.url_type "a.movx" = None
+        && M.Video.url_type "noext" = None
+        && M.Video.url_type "" = None);
+     check "D190 image started and finished output"
+       (let started =
+          M.Image.started_output ~id:"j1" ~ref:"provA/img1" ~stem:"/tmp/pic"
+            ~note:" NOTE" ~wait:true
+        in
+        String.length started > 100
+        && (let lines = String.split_on_char '\n' started in
+            List.length lines = 4
+            && List.nth lines 1
+               = "You will be notified automatically when it finishes or fails."
+            && List.nth lines 3 = M.started_hint true)
+        && M.Image.finished_output ~written:[ "/tmp/a.png" ] ~total:1
+             ~ref:"provA/img1" ~warnings:[] ~failed:None
+           = "Image request finished. Saved image: /tmp/a.png (provA/img1).\nUse the read tool on this path to view the image."
+        && M.Image.finished_output ~written:[ "/tmp/a.png"; "/tmp/b.png" ]
+             ~total:2 ~ref:"provA/img1" ~warnings:[ "resized" ] ~failed:None
+           = "Image request finished. Saved 2 images: /tmp/a.png, /tmp/b.png (provA/img1).\nNote: resized.\nUse the read tool on these paths to view the images."
+        && M.Image.finished_output ~written:[ "/tmp/a.png" ] ~total:3
+             ~ref:"provA/img1" ~warnings:[]
+             ~failed:(Some ("/tmp/b.png", "disk full"))
+           = "Saved 1 of 3 images: /tmp/a.png (provA/img1); stopped at /tmp/b.png: disk full.\nUse the read tool on the saved path to view the image."
+        && M.Image.finished_output ~written:[] ~total:2 ~ref:"provA/img1"
+             ~warnings:[] ~failed:(Some ("/tmp/a.png", "denied"))
+           = "Saved 0 of 2 images:  (provA/img1); stopped at /tmp/a.png: denied.\nUse the read tool on the saved paths to view the images.");
+     check "D190 video started and finished output"
+       ((let lines =
+           String.split_on_char '\n'
+             (M.Video.started_output ~id:"j2" ~ref:"provC/vid1"
+                ~model_given:false ~file:"/tmp/v.mp4" ~wait:false)
+         in
+         List.length lines = 4
+         && String.length (List.nth lines 0) > 50
+         && List.nth lines 3 = M.started_hint false)
+        && (let given =
+              M.Video.started_output ~id:"j2" ~ref:"provC/vid1"
+                ~model_given:true ~file:"/tmp/v.mp4" ~wait:true
+            in
+            not
+              (let n = String.length given in
+               let rec has i =
+                 i + 10 <= n
+                 && (String.sub given i 10 = "provC/vid1" || has (i + 1))
+               in
+               has 0))
+        && M.Video.finished_output [ "/tmp/v.mp4" ]
+           = "Video request finished. Saved video: /tmp/v.mp4."
+        && M.Video.finished_output [ "/tmp/a.mp4"; "/tmp/b.mp4" ]
+           = "Video request finished. Saved 2 videos: /tmp/a.mp4, /tmp/b.mp4."
+        && M.Video.finished_output []
+           = "Video request finished. Saved 0 videos: ."));
   print_endline "test_serve_slice_a ok"
