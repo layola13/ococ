@@ -61003,4 +61003,286 @@ let () =
       && (let now256 = C256.datetime_now () in
           String.length now256 = 16 && now256.[8] = 'T'
           && now256.[15] = 'Z')));
+  (* D257 (self-select 2026-12-26): System_prompt deep boundary --
+     zero slice-A mentions before this. Prompt assembly pure seams:
+     tool-guidance render (fixed shell/write/edit/question order,
+     duplicate tools do not duplicate lines, only the first
+     placeholder is substituted), contains/trim_end, combine modes
+     (override/append/after-first-line with blank-line stripping),
+     astra version parsing and openai prompt precedence, optimize
+     rule order (claude append, trinity override, muse append, kimi
+     family-vs-name fallback), date/platform/environment shape,
+     git/project directory resolution (.git file counts, .hg only
+     for project), builtin instruction sources (keys, read,
+     initial/changed, non-string decode rejection), identity /
+     worktree / skills shapes, codemode catalog grouping. Residuals
+     pinned as-is for muse ruling: astra_version accepts only
+     single-digit major/minor (gpt-10-astra and gpt-6.10-astra parse
+     as None and fall back to the plain astra prompt); a gpt-6.2
+     prefix wins over astra routing; a non-empty non-kimi family
+     blocks the kimi id/name fallback; trinity override wipes the
+     base and any earlier claude append; render leaves a second
+     placeholder untouched; after-first-line keeps a CR from CRLF in
+     the head; catalog namespace description comes from the first
+     entry of the namespace whether pinned or not. *)
+  (let module C257 = System_prompt in
+   let entry257 path257 description257 signature257 pinned257 ns257 =
+     { C257.path = path257; description = description257;
+       signature = signature257; pinned = pinned257;
+       namespace_description = ns257 }
+   in
+   let ends257 text257 suffix257 =
+     let n257 = String.length suffix257 in
+     String.length text257 >= n257
+     && String.sub text257 (String.length text257 - n257) n257 = suffix257
+   in
+   check "D257 render no tools and shell"
+     (C257.render "A${OPENCODE_TOOL_GUIDANCE}B" [] = "AB"
+      && C257.contains (C257.render "A${OPENCODE_TOOL_GUIDANCE}B" [ "shell" ])
+           "Prefer dedicated tools over shell commands"
+      && C257.contains (C257.render "A${OPENCODE_TOOL_GUIDANCE}B" [ "shell" ])
+           "Do not chain shell commands");
+   check "D257 render fixed order duplicates ignored"
+     (let rendered257 =
+        C257.render "X${OPENCODE_TOOL_GUIDANCE}Y"
+          [ "question"; "edit"; "write"; "shell"; "shell"; "unknown" ]
+      in
+      C257.contains rendered257 "Prefer dedicated tools"
+      && C257.contains rendered257 "Use the write tool"
+      && C257.contains rendered257 "Use the edit tool"
+      && C257.contains rendered257 "use the `question` tool"
+      && (let idx257 needle257 =
+            let rec go257 i257 =
+              if
+                i257 + String.length needle257 <= String.length rendered257
+                && String.sub rendered257 i257 (String.length needle257)
+                   = needle257
+              then i257
+              else go257 (i257 + 1)
+            in
+            go257 0
+          in
+          idx257 "Prefer dedicated" < idx257 "Use the write"
+          && idx257 "Use the write" < idx257 "Use the edit"
+          && idx257 "Use the edit" < idx257 "use the `question`"));
+   check "D257 render placeholder edges"
+     (C257.render "plain" [ "shell" ] = "plain"
+      && C257.render "${OPENCODE_TOOL_GUIDANCE" [ "shell" ]
+         = "${OPENCODE_TOOL_GUIDANCE"
+      && ends257
+           (C257.render "${OPENCODE_TOOL_GUIDANCE}|${OPENCODE_TOOL_GUIDANCE}"
+              [ "write" ])
+           "|${OPENCODE_TOOL_GUIDANCE}");
+   check "D257 make baseline"
+     (not (C257.contains (C257.make [ "shell" ]) "${OPENCODE_TOOL_GUIDANCE}")
+      && C257.contains (C257.make [ "shell" ]) "Prefer dedicated tools"
+      && not (C257.contains (C257.make []) "Prefer dedicated tools")
+      && C257.contains (C257.make []) "You are an AI agent running in OpenCode");
+   check "D257 contains and trim_end"
+     (C257.contains "abc" "" && C257.contains "" ""
+      && not (C257.contains "" "a") && C257.contains "abc" "bc"
+      && not (C257.contains "abc" "abcd")
+      && C257.trim_end "a \t\r\n\n" = "a" && C257.trim_end " \n\t" = ""
+      && C257.trim_end "a b  " = "a b" && C257.trim_end "" = "");
+   check "D257 combine modes"
+     (C257.combine "base" "rend" C257.Override = "rend"
+      && C257.combine "base" "rend" C257.Append = "base\n\nrend"
+      && C257.combine "base" "rend" C257.After_first_line = "base\n\nrend"
+      && C257.combine "head\ntail" "rend" C257.After_first_line
+         = "head\n\nrend\n\ntail");
+   check "D257 combine after first line edges"
+     (C257.combine "head\n\n\ntail" "rend\n\n" C257.After_first_line
+      = "head\n\nrend\n\ntail"
+      && C257.combine "head\n\n\n" "rend" C257.After_first_line = "head\n\nrend"
+      && C257.combine "head\r\ntail" "rend" C257.After_first_line
+         = "head\r\n\nrend\n\ntail"
+      && C257.combine "\ntail" "rend" C257.After_first_line
+         = "\n\nrend\n\ntail");
+   check "D257 astra version parse"
+     (C257.astra_version "gpt-6.3-astra" = Some (6, 3)
+      && C257.astra_version "gpt-6-astra" = Some (6, 0)
+      && C257.astra_version "gpt-7-astra" = Some (7, 0)
+      && C257.astra_version "gpt-6.3-astra-foo" = Some (6, 3)
+      && C257.astra_version "xgpt-6.3-astra" = Some (6, 3)
+      && C257.astra_version "gpt-0.0-astra" = Some (0, 0));
+   check "D257 astra version rejection"
+     (C257.astra_version "gpt-10-astra" = None
+      && C257.astra_version "gpt-6.10-astra" = None
+      && C257.astra_version "gpt-6.3-astra2" = None
+      && C257.astra_version "gpt-6.3-astra_x" = None
+      && C257.astra_version "GPT-6.3-astra" = None
+      && C257.astra_version "gpt--astra" = None
+      && C257.astra_version "gpt-6.-astra" = None
+      && C257.astra_version "gpt-6a-astra" = None);
+   check "D257 openai prompt precedence"
+     (C257.openai_prompt "gpt-astra-latest" = Some C257.prompt_gpt_astra_6_3
+      && C257.openai_prompt "gpt-6.2" = Some C257.prompt_gpt_6_2
+      && C257.openai_prompt "gpt-6-2-x" = Some C257.prompt_gpt_6_2
+      && C257.openai_prompt "gpt-62" = Some C257.prompt_gpt_6_2
+      && C257.openai_prompt "gpt-latest" = Some C257.prompt_gpt_6_2
+      && C257.openai_prompt "gpt-sol-latest" = Some C257.prompt_gpt_6_2
+      && C257.openai_prompt "gpt-terra-latest" = Some C257.prompt_gpt_6_2
+      && C257.openai_prompt "gpt-6.2-astra" = Some C257.prompt_gpt_6_2);
+   check "D257 openai prompt astra thresholds"
+     (C257.openai_prompt "gpt-5" = Some C257.prompt_gpt
+      && C257.openai_prompt "agptb" = Some C257.prompt_gpt
+      && C257.openai_prompt "gpt-6.2-astra-x" = Some C257.prompt_gpt_6_2
+      && C257.openai_prompt "gpt-6.3-astra" = Some C257.prompt_gpt_astra_6_3
+      && C257.openai_prompt "gpt-7-astra" = Some C257.prompt_gpt_astra_6_3
+      && C257.openai_prompt "gpt-6.1-astra" = Some C257.prompt_gpt_astra
+      && C257.openai_prompt "gpt-10-astra" = Some C257.prompt_gpt_astra
+      && C257.openai_prompt "claude-4" = None
+      && C257.openai_prompt "" = None);
+   check "D257 optimize single rules"
+     (C257.apply_optimize "BASE" ~model_id:"unknown-1" [] = "BASE"
+      && C257.contains (C257.apply_optimize "BASE" ~model_id:"CLAUDE-4" [])
+           "BASE\n\n# Code comments"
+      && C257.apply_optimize "BASE" ~model_id:"trinity-x" []
+         = C257.render C257.prompt_trinity []
+      && C257.contains (C257.apply_optimize "BASE" ~model_id:"muse-1" [])
+           "Truthfulness"
+      && C257.contains (C257.apply_optimize "BASE" ~model_id:"gpt-5" [ "shell" ])
+           "Prefer dedicated tools");
+   check "D257 optimize kimi family fallback"
+     (C257.contains (C257.apply_optimize "BASE" ~model_id:"x" ~family:"Kimi-K2" [])
+        "Handle known lookups"
+      && C257.contains
+           (C257.apply_optimize "BASE" ~model_id:"x" ~name:"KIMI thing" ~family:"" [])
+           "Handle known lookups"
+      && C257.contains (C257.apply_optimize "BASE" ~model_id:"kimi-x" [])
+           "Handle known lookups"
+      && not (C257.contains
+                (C257.apply_optimize "BASE" ~model_id:"kimi-x" ~family:"other" [])
+                "Handle known lookups")
+      && not (C257.contains
+                (C257.apply_optimize "BASE" ~model_id:"x" ~family:"kim" [])
+                "Handle known lookups"));
+   check "D257 optimize rule order"
+     (let multi257 =
+        C257.apply_optimize "BASE" ~model_id:"claude-trinity-muse-kimi" []
+      in
+      not (C257.contains multi257 "# Code comments")
+      && not (C257.contains multi257 "BASE")
+      && C257.contains multi257 "You are opencode"
+      && C257.contains multi257 "Truthfulness"
+      && C257.contains multi257 "Handle known lookups");
+   check "D257 date platform environment"
+     (let date257 = C257.date_string ~time:0.0 () in
+      String.length date257 = 15 && date257.[3] = ' ' && date257.[7] = ' '
+      && date257.[10] = ' '
+      && List.mem C257.platform [ "linux"; "darwin"; "win32"; "cygwin" ]
+      && C257.environment_block ~directory:"/d" ~project_directory:"/p"
+           ~git:true ~platform:"linux" ~tmp:"/t"
+         = "<env>\n  Working directory: /d\n  Workspace root folder: /p\n  \
+            Is directory a git repo: yes\n  Platform: linux\n  Prefer /t \
+            over generic system temporary directories such as /tmp; it is \
+            pre-created and approved for external access.\n</env>"
+      && C257.contains
+           (C257.environment_block ~directory:"" ~project_directory:""
+              ~git:false ~platform:"" ~tmp:"")
+           "Is directory a git repo: no");
+   check "D257 builtin instructions shape"
+     (match
+        C257.builtin_instructions ~directory:"/d" ~project_directory:"/p"
+          ~git:false ~tmp:"/t"
+      with
+      | [ first257; second257 ] ->
+          C257.contains first257 "Today's date: "
+          && String.length first257 = 29
+          && C257.contains second257
+               "Here is some useful information about the environment"
+          && C257.contains second257 "Working directory: /d"
+      | _ -> false);
+   check "D257 git and project directory"
+     (let root257 = Filename.temp_file "d257root-" "" in
+      Sys.remove root257;
+      Unix.mkdir root257 0o755;
+      let a257 = Filename.concat root257 "a" in
+      Unix.mkdir a257 0o755;
+      let sub257 = Filename.concat a257 "b" in
+      Unix.mkdir sub257 0o755;
+      let none257 =
+        (not (C257.is_git_directory sub257)) && C257.project_directory sub257 = sub257
+      in
+      Unix.mkdir (Filename.concat root257 ".hg") 0o755;
+      let hg257 =
+        (not (C257.is_git_directory sub257)) && C257.project_directory sub257 = root257
+      in
+      let oc257 = open_out (Filename.concat a257 ".git") in
+      output_string oc257 "gitdir: elsewhere";
+      close_out oc257;
+      let git257 =
+        C257.is_git_directory sub257 && C257.project_directory sub257 = a257
+        && C257.is_git_directory a257
+      in
+      Sys.remove (Filename.concat a257 ".git");
+      Unix.rmdir (Filename.concat root257 ".hg");
+      Unix.rmdir sub257;
+      Unix.rmdir a257;
+      Unix.rmdir root257;
+      none257 && hg257 && git257);
+   check "D257 builtin sources"
+     (match
+        C257.builtin_sources ~date:"Wed Dec 16 2026" ~directory:"/d"
+          ~project_directory:"/p" ~git:true ~platform:"linux" ~tmp:"/t"
+      with
+      | [ date_src257; env_src257 ] ->
+          date_src257.Instructions.source_key = "core/date"
+          && env_src257.Instructions.source_key = "core/environment"
+          && date_src257.Instructions.read ()
+             = Instructions.Observed_value (Json.String "Wed Dec 16 2026")
+          && date_src257.Instructions.initial (Json.String "D1")
+             = Some "Today's date: D1"
+          && date_src257.Instructions.initial (Json.Number "3") = None
+          && date_src257.Instructions.changed (Json.String "D1") (Json.String "D2")
+             = Some "Today's date is now: D2"
+          && date_src257.Instructions.changed (Json.Number "1") (Json.String "D2")
+             = Some "Today's date: D2"
+          && date_src257.Instructions.removed (Json.String "D1") = None
+          && env_src257.Instructions.initial (Json.String "ENV")
+             = Some
+                 "Here is some useful information about the environment you \
+                  are running in:\nENV"
+          && env_src257.Instructions.changed (Json.String "A") (Json.String "B")
+             = Some "The environment you are running in is now:\nB"
+      | _ -> false);
+   check "D257 identity worktree skills prompts"
+     (C257.identity ~name:"N" ~provider_id:"P" ~model_id:"M"
+      = "# Your Model\n- Name: N\n- Provider ID: P\n- Model ID: M"
+      && C257.contains C257.worktree_hint "tools.opencode.session.move"
+      && C257.contains C257.skills_guidance "<available_skills>"
+      && C257.contains C257.skills_guidance "<id>opencode</id>"
+      && C257.contains C257.skills_guidance "<id>report</id>"
+      && C257.contains C257.prompt_baseline "${OPENCODE_TOOL_GUIDANCE}"
+      && C257.contains C257.prompt_trinity "${OPENCODE_TOOL_GUIDANCE}"
+      && not (C257.contains C257.prompt_meta "${OPENCODE_TOOL_GUIDANCE}")
+      && not (C257.contains C257.prompt_kimi "${OPENCODE_TOOL_GUIDANCE}")
+      && C257.contains C257.prompt_kimi "Handle known lookups"
+      && C257.parallel_tools_line <> C257.codemode_parallel_line
+      && C257.contains C257.codemode_parallel_line "Promise.allSettled");
+   check "D257 codemode catalog"
+     (let empty257 = C257.codemode_catalog [] in
+      let mixed257 =
+        C257.codemode_catalog
+          [
+            entry257 "fs.read" "Read a file.\nMore." "(path)" true
+              [ "Filesystem tools.\nDetail" ];
+            entry257 "fs.write" "Write." "tools.fs.write(x)" false
+              [ "Other desc" ];
+            entry257 "ping" "Ping it." "()" true [];
+            entry257 "a.b.c" "Deep." "(y)" false [];
+          ]
+      in
+      C257.contains empty257 "## Code Mode tools"
+      && ends257 empty257 "## Code Mode tools (call only inside `execute`)\n\n"
+      && ends257 mixed257
+           "- a (1 tool, none shown)\n\
+            - fs (2 tools, 1 shown) // Filesystem tools.\n  \
+            - tools.fs.read(path) // Read a file.\n\
+            - ping (1 tool, 1 shown)\n  \
+            - tools.ping() // Ping it."
+      && ends257
+           (C257.codemode_catalog
+              [ entry257 "fs.read" "Read." "(p)" false [ "Unpinned desc" ] ])
+           "- fs (1 tool, none shown) // Unpinned desc"));
   print_endline "test_serve_slice_a ok"
