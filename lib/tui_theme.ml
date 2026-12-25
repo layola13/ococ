@@ -606,12 +606,17 @@ let terminal_hue theme target =
 (* cxu terminalMode (codex-react-ui terminalTheme.tsx):
    "cli" keeps the fixed CLI colours (bg #101418, fg
    #e7edf2, brightBlack #5b6570, xterm default ANSI), "web"
-   follows the cxu theme. Only consulted when the cxu theme
-   store exists, so users without the plugin keep the
-   original theme-derived palette untouched. *)
+   follows the cxu theme. Only consulted while a cxu theme is
+   the active host theme (cli.json theme.name is a cxu theme): users
+   without the plugin, and users who later pick a host theme
+   in /theme, keep the original theme-derived palette
+   untouched (last theme selection wins). *)
 let cxu_terminal_mode_cache :
-    (float * (float * int) option * string option) ref =
-  ref (0., None, None)
+    (float
+    * ((float * int) option * (float * int) option)
+    * string option)
+    ref =
+  ref (0., (None, None), None)
 
 let cxu_terminal_mode () =
   let now = Unix.gettimeofday () in
@@ -623,35 +628,59 @@ let cxu_terminal_mode () =
       | Some path when path <> "" -> path
       | _ -> Filename.concat (I18n.config_dir ()) "cxu-theme.json"
     in
-    let stamp' =
+    let cli_path =
+      Filename.concat (I18n.config_dir ()) "cli.json"
+    in
+    let stamp_of path =
       try
         let stat = Unix.stat path in
         Some (stat.Unix.st_mtime, stat.Unix.st_size)
       with Unix.Unix_error _ -> None
     in
+    let stamp' = (stamp_of path, stamp_of cli_path) in
     if stamp' = stamp then begin
       cxu_terminal_mode_cache := (now, stamp, mode);
       mode
     end
     else
+      let read_json path =
+        try
+          let ic = open_in_bin path in
+          let text =
+            really_input_string ic (in_channel_length ic)
+          in
+          close_in ic;
+          match Json.parse text with
+          | Ok (Json.Object fields) -> Some fields
+          | _ -> None
+        with _ -> None
+      in
+      let cxu_active =
+        match read_json cli_path with
+        | Some fields -> (
+            match List.assoc_opt "theme" fields with
+            | Some (Json.Object theme_fields) -> (
+                match List.assoc_opt "name" theme_fields with
+                | Some (Json.String name) ->
+                    String.length name > 4
+                    && String.sub name 0 4 = "cxu-"
+                | _ -> false)
+            | _ -> false)
+        | None -> false
+      in
       let mode' =
-        match stamp' with
-        | None -> None
-        | Some _ -> (
-            try
-              let ic = open_in_bin path in
-              let text =
-                really_input_string ic (in_channel_length ic)
-              in
-              close_in ic;
-              match Json.parse text with
-              | Ok (Json.Object fields) -> (
+        if not cxu_active then None
+        else
+          match fst stamp' with
+          | None -> None
+          | Some _ -> (
+              match read_json path with
+              | Some fields -> (
                   match List.assoc_opt "terminalMode" fields with
                   | Some (Json.String ("cli" | "web" as mode)) ->
                       Some mode
                   | _ -> Some "cli")
-              | _ -> Some "cli"
-            with _ -> None)
+              | None -> Some "cli")
       in
       cxu_terminal_mode_cache := (now, stamp', mode');
       mode'

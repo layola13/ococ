@@ -2895,18 +2895,22 @@ let theme_panel () =
   let rec loop () =
     let store = Cxu_theme_common.load_store () in
     let themes = Cxu_theme_common.all_themes () in
+    (* Current follows cli.json theme.name, the shared host
+       entry: a later /theme pick means no cxu theme is
+       current here (last selection wins). *)
+    let active_id = Cxu_theme_common.active_theme_id () in
     let current_index =
       let rec go i = function
         | [] -> None
         | (t : Cxu_theme_common.theme) :: _
-          when store.current = Some t.id ->
+          when active_id = Some t.id ->
             Some i
         | _ :: rest -> go (i + 1) rest
       in
       go 0 themes
     in
     let theme_option (t : Cxu_theme_common.theme) =
-      let active = store.current = Some t.id in
+      let active = active_id = Some t.id in
       let installed = Cxu_theme_common.is_installed store t in
       let marks =
         (if active then
@@ -2929,11 +2933,14 @@ let theme_panel () =
             (tr "settings.appearance.system" "System"
              ^ " · "
              ^ tr "settings.appearance.theme" "Theme"
-             ^ (if store.theme_mode = Some "system" then
+             ^ (if
+                  active_id <> None
+                  && store.theme_mode = Some "system"
+                then
                   " ("
                   ^ tr "themeQuickSwitcher.current" "Current"
                   ^ ": "
-                  ^ Option.value store.current ~default:"?"
+                  ^ Option.value active_id ~default:"?"
                   ^ ")"
                 else ""));
           opt ~category:(actions_category ())
@@ -2959,6 +2966,14 @@ let theme_panel () =
           opt ~category:(actions_category ())
             (tr "settings.theme.remove" "Remove" ^ "…");
           opt ~category:(actions_category ())
+            ~description:
+              (match active_id with
+               | Some id -> "cxu: " ^ id
+               | None ->
+                   "/theme: "
+                   ^ Option.value
+                       (Cxu_theme_common.cli_theme_name ())
+                       ~default:"(unset)")
             (tr "settings.theme.themeStatus" "Theme status");
         ]
     in
@@ -3023,7 +3038,7 @@ let theme_panel () =
             let rec go i = function
               | [] -> None
               | (t : Cxu_theme_common.theme) :: _
-                when store.current = Some t.id ->
+                when active_id = Some t.id ->
                   Some i
               | _ :: rest -> go (i + 1) rest
             in
@@ -3061,7 +3076,10 @@ let theme_panel () =
                   ~description:
                     (tr "settings.appearance.systemDescription"
                        "Follow OS light/dark preference."
-                     ^ if store.theme_mode = Some "system" then
+                     ^ if
+                         active_id <> None
+                         && store.theme_mode = Some "system"
+                       then
                          " · "
                          ^ tr "themeQuickSwitcher.current" "Current"
                          ^ ": " ^ resolved
@@ -3069,13 +3087,13 @@ let theme_panel () =
                   (tr "settings.appearance.system" "System");
                 opt
                   ~description:
-                    (if store.current = Some "official-black" then
+                    (if active_id = Some "official-black" then
                        tr "themeQuickSwitcher.current" "Current"
                      else "")
                   (tr "settings.appearance.dark" "Dark");
                 opt
                   ~description:
-                    (if store.current = Some "official-light" then
+                    (if active_id = Some "official-light" then
                        tr "themeQuickSwitcher.current" "Current"
                      else "")
                   (tr "settings.appearance.light" "Light");
@@ -3088,7 +3106,10 @@ let theme_panel () =
                    ^ " · "
                    ^ tr "settings.appearance.theme" "Theme")
                 ?current:
-                  (if store.theme_mode = Some "system" then Some 0
+                  (if
+                     active_id <> None
+                     && store.theme_mode = Some "system"
+                   then Some 0
                    else current_index |> Option.map (fun _ -> 0)
                         |> fun _ -> None)
                 options
