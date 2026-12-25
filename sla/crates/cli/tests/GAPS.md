@@ -329,3 +329,4 @@
   S202 mini bool replay trailing double-space value dispatch segment coverage (zero production increment).
   S203 mini bool double-tab-padded value dispatch segment coverage (zero production increment).
   S204 mini bool replay double-tab-padded value dispatch segment coverage (zero production increment).
+  S205 mini bool trailing double-tab value dispatch segment coverage (zero production increment).
