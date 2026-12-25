@@ -34740,4 +34740,576 @@ let () =
            | Error e ->
                e.H.Websearch.message = "Unknown web search provider: nope"
            | Ok _ -> false)));
+    (* D193 Free_models boundary (self-select, relay down):
+       provider identity/auth methods, disable switch parsing,
+       free/paid recognition, settings/env key precedence and the
+       public placeholder split between provider and model
+       transforms, access classification, with_public_api_key,
+       apply_provider/apply_models/apply_disable_free/prepare,
+       connected_ids, catalog/fetch URL and header shape,
+       body_digest SHA-256 vectors, decode_fetch_response,
+       should_refresh/revalidate_etag, apply_refresh outcomes and
+       choose_populate precedence. available_catalog,
+       available_free_models and default_model delegate to
+       Models_catalog and are not pinned here. Residuals pinned
+       as-is for muse ruling: a no-cost-row model is not free by
+       is_free_model yet has no paid input, so apply_models keeps
+       it enabled while apply_disable_free removes it; a negative
+       input price is neither free nor paid; the disable switch
+       does not trim whitespace; access reports Has_key for a
+       connected client even when free models are disabled; a
+       200 fetch whose body is a JSON array (not an object)
+       decodes as Updated with an empty catalog, not
+       Empty_catalog. *)
+    (let module F = Free_models in
+     let module MC = Models_catalog in
+     let no_env _ = None in
+     let env_of pairs name = List.assoc_opt name pairs in
+     let cost input output : MC.cost =
+       {
+         tier_size = None;
+         input;
+         output;
+         cache_read = 0.;
+         cache_write = 0.;
+       }
+     in
+     let caps : MC.capabilities =
+       {
+         tools = true;
+         input = [ "text/plain" ];
+         output = [ "text/plain" ];
+         temperature = None;
+         reasoning_updates = None;
+         reasoning_block_binding = None;
+         tools_async = None;
+         tools_freeform = None;
+         tools_updates = [];
+         system_updates = None;
+       }
+     in
+     let model ?(provider_id = "opencode") ?(costs = []) ?(enabled = true)
+         ?(status = "active") id : MC.model_info =
+       {
+         id;
+         model_id = id;
+         provider_id;
+         canonical = None;
+         type_ = "chat";
+         family = None;
+         name = id;
+         package = None;
+         settings = None;
+         headers = None;
+         body = None;
+         capabilities = caps;
+         variants = [];
+         released = 0.;
+         cost = costs;
+         status;
+         enabled;
+         speed = None;
+         promotion = None;
+         limit_context = 200000;
+         limit_input = None;
+         limit_output = 32000;
+       }
+     in
+     let snap ?settings ?(activation = MC.Auto) id models : MC.snapshot =
+       {
+         provider =
+           {
+             id;
+             canonical = None;
+             integration_id = None;
+             name = id;
+             activation;
+             package = "";
+             settings;
+             headers = None;
+             body = None;
+             identity = None;
+           };
+         models;
+         environment = [];
+       }
+     in
+     let free_m = model ~costs:[ cost 0. 5. ] "free-1" in
+     let paid_m = model ~costs:[ cost 2. 8. ] "paid-1" in
+     let nocost_m = model "nocost-1" in
+     let catalog =
+       [
+         snap "opencode" [ free_m; paid_m; nocost_m ];
+         snap "opencode-go"
+           [
+             model ~provider_id:"opencode-go" ~costs:[ cost 0. 0. ] "go-free";
+             model ~provider_id:"opencode-go" ~costs:[ cost 1. 4. ] "go-paid";
+           ];
+         snap "anthropic"
+           [ model ~provider_id:"anthropic" ~costs:[ cost 0. 0. ] "claude-x" ];
+       ]
+     in
+     let ids (models : MC.model_info list) =
+       List.map (fun (m : MC.model_info) -> m.id) models
+     in
+     let find_snap id catalog =
+       List.find
+         (fun (s : MC.snapshot) -> s.provider.id = id)
+         catalog
+     in
+     check "D193 constants"
+       (F.provider_id = "opencode" && F.go_provider_id = "opencode-go"
+        && F.provider_name = "OpenCode"
+        && F.provider_doc = "https://opencode.ai/v2/docs/console/models/"
+        && F.environment = [ "OPENCODE_API_KEY" ]
+        && F.plugin_id = "opencode.provider.opencode"
+        && F.models_dev_plugin_id = "opencode.models.dev"
+        && F.public_api_key = "public"
+        && F.disable_env_name = "OPENCODE_DISABLE_FREE_MODELS"
+        && F.preferred_free
+           = [
+               "big-pickle";
+               "deepseek-v4.1-flash-free";
+               "muse-spark-1.3-contributor-free";
+             ]
+        && F.provider_definition.id = "opencode"
+        && F.provider_definition.name = "OpenCode"
+        && F.provider_definition.doc = F.provider_doc
+        && F.provider_definition.environment = [ "OPENCODE_API_KEY" ]
+        && F.provider_definition.plugin_id = F.plugin_id
+        && List.map
+             (fun (m : F.auth_method) -> (m.id, m.type_, m.label))
+             F.auth_methods
+           = [
+               (Some "device", "oauth", "OpenCode account");
+               (None, "key", "API key (service account)");
+             ]
+        && F.provider_definition.auth_methods = F.auth_methods);
+     check "D193 disable switch parsing"
+       (F.disable_free_of_value (Some "1")
+        && F.disable_free_of_value (Some "true")
+        && F.disable_free_of_value (Some "TRUE")
+        && F.disable_free_of_value (Some "True")
+        && not (F.disable_free_of_value (Some "0"))
+        && not (F.disable_free_of_value (Some "yes"))
+        && not (F.disable_free_of_value (Some ""))
+        && not (F.disable_free_of_value (Some " true"))
+        && not (F.disable_free_of_value (Some "01"))
+        && not (F.disable_free_of_value None)
+        && F.disable_free
+             ~getenv:(env_of [ ("OPENCODE_DISABLE_FREE_MODELS", "1") ])
+        && not
+             (F.disable_free
+                ~getenv:(env_of [ ("OPENCODE_API_KEY", "1") ])));
+     check "D193 free and paid recognition"
+       (F.is_free_model free_m
+        && not (F.has_paid_input free_m)
+        && not (F.is_free_model paid_m)
+        && F.has_paid_input paid_m
+        && not (F.is_free_model nocost_m)
+        && not (F.has_paid_input nocost_m)
+        && F.is_free_model (model ~costs:[ cost 0. 0.; cost 0. 9. ] "tiers")
+        && not
+             (F.is_free_model
+                (model ~costs:[ cost 0. 0.; cost 0.5 9. ] "tiers-paid"))
+        && F.has_paid_input
+             (model ~costs:[ cost 0. 0.; cost 0.5 9. ] "tiers-paid")
+        && not (F.is_free_model (model ~costs:[ cost (-1.) 0. ] "neg"))
+        && not (F.has_paid_input (model ~costs:[ cost (-1.) 0. ] "neg"))
+        && F.is_opencode_model free_m
+        && not
+             (F.is_opencode_model
+                (model ~provider_id:"opencode-go" "go-free"))
+        && (match F.opencode_snapshot catalog with
+            | Some s -> s.provider.id = "opencode"
+            | None -> false)
+        && F.opencode_snapshot [] = None
+        && F.opencode_snapshot [ snap "anthropic" [] ] = None);
+     check "D193 settings and env key"
+       (let with_key key =
+          snap
+            ~settings:(Json.Object [ ("apiKey", Json.String key) ])
+            "opencode" []
+        in
+        F.settings_api_key (with_key "real") = Some "real"
+        && F.settings_api_key (snap "opencode" []) = None
+        && F.settings_api_key
+             (snap ~settings:(Json.String "x") "opencode" [])
+           = None
+        && F.settings_api_key
+             (snap
+                ~settings:(Json.Object [ ("apiKey", Json.Number "3") ])
+                "opencode" [])
+           = None
+        && F.settings_api_key
+             (snap ~settings:(Json.Object [ ("other", Json.String "v") ])
+                "opencode" [])
+           = None
+        && F.env_key ~getenv:no_env = None
+        && F.env_key ~getenv:(env_of [ ("OPENCODE_API_KEY", "") ]) = None
+        && F.env_key ~getenv:(env_of [ ("OPENCODE_API_KEY", "k") ])
+           = Some "k");
+     check "D193 provider vs model has_key"
+       (let with_key key =
+          snap
+            ~settings:(Json.Object [ ("apiKey", Json.String key) ])
+            "opencode" []
+        in
+        let bare = snap "opencode" [] in
+        F.provider_has_key ~getenv:no_env ~connected:false
+          (with_key "public")
+        && not
+             (F.model_has_key ~getenv:no_env ~connected:false
+                (with_key "public"))
+        && F.provider_has_key ~getenv:no_env ~connected:false
+             (with_key "real")
+        && F.model_has_key ~getenv:no_env ~connected:false (with_key "real")
+        && not
+             (F.provider_has_key ~getenv:no_env ~connected:false
+                (with_key ""))
+        && not
+             (F.model_has_key ~getenv:no_env ~connected:false (with_key ""))
+        && not (F.provider_has_key ~getenv:no_env ~connected:false bare)
+        && F.provider_has_key ~getenv:no_env ~connected:true bare
+        && F.model_has_key ~getenv:no_env ~connected:true bare
+        && F.model_has_key
+             ~getenv:(env_of [ ("OPENCODE_API_KEY", "k") ])
+             ~connected:false bare);
+     check "D193 access classification"
+       (let disabled =
+          env_of [ ("OPENCODE_DISABLE_FREE_MODELS", "true") ]
+        in
+        let with_key =
+          [
+            snap
+              ~settings:(Json.Object [ ("apiKey", Json.String "real") ])
+              "opencode" [];
+          ]
+        in
+        let public_only =
+          [
+            snap
+              ~settings:(Json.Object [ ("apiKey", Json.String "public") ])
+              "opencode" [];
+          ]
+        in
+        F.access ~getenv:no_env ~connected:false catalog
+        = F.Signed_out_free
+        && F.access ~getenv:disabled ~connected:false catalog
+           = F.Free_disabled
+        && F.access ~getenv:no_env ~connected:false [] = F.Signed_out_free
+        && F.access ~getenv:disabled ~connected:false [] = F.Free_disabled
+        && F.access ~getenv:no_env ~connected:false with_key = F.Has_key
+        && F.access ~getenv:disabled ~connected:false with_key = F.Has_key
+        && F.access ~getenv:no_env ~connected:false public_only
+           = F.Signed_out_free
+        && F.access ~getenv:disabled ~connected:false public_only
+           = F.Free_disabled
+        && F.access ~getenv:disabled ~connected:true catalog = F.Has_key);
+     check "D193 with_public_api_key"
+       (F.with_public_api_key None
+        = Some (Json.Object [ ("apiKey", Json.String "public") ])
+        && F.with_public_api_key (Some (Json.String "x"))
+           = Some (Json.Object [ ("apiKey", Json.String "public") ])
+        && F.with_public_api_key
+             (Some (Json.Object [ ("a", Json.Number "1") ]))
+           = Some
+               (Json.Object
+                  [ ("a", Json.Number "1"); ("apiKey", Json.String "public") ])
+        && F.with_public_api_key
+             (Some
+                (Json.Object
+                   [
+                     ("apiKey", Json.String "old");
+                     ("a", Json.Number "1");
+                   ]))
+           = Some
+               (Json.Object
+                  [ ("apiKey", Json.String "public"); ("a", Json.Number "1") ])
+        && F.with_public_api_key
+             (Some
+                (Json.Object
+                   [
+                     ("apiKey", Json.String "one");
+                     ("apiKey", Json.String "two");
+                   ]))
+           = Some
+               (Json.Object
+                  [
+                    ("apiKey", Json.String "public");
+                    ("apiKey", Json.String "public");
+                  ]));
+     check "D193 apply_provider"
+       (let applied = F.apply_provider ~getenv:no_env ~connected:false catalog in
+        let oc = find_snap "opencode" applied in
+        oc.provider.activation = MC.Enabled
+        && F.settings_api_key oc = Some "public"
+        && (find_snap "anthropic" applied).provider.activation = MC.Auto
+        && ids oc.models = [ "free-1"; "paid-1"; "nocost-1" ]
+        && F.apply_provider
+             ~getenv:(env_of [ ("OPENCODE_API_KEY", "k") ])
+             ~connected:false catalog
+           = catalog
+        && F.apply_provider ~getenv:no_env ~connected:true catalog = catalog
+        && F.apply_provider
+             ~getenv:(env_of [ ("OPENCODE_DISABLE_FREE_MODELS", "1") ])
+             ~connected:false catalog
+           = catalog
+        && F.apply_provider ~getenv:no_env ~connected:false [] = []);
+     check "D193 apply_models"
+       (let applied = F.apply_models ~getenv:no_env ~connected:false catalog in
+        let oc = find_snap "opencode" applied in
+        List.map
+          (fun (m : MC.model_info) -> (m.id, m.enabled))
+          oc.models
+        = [ ("free-1", true); ("paid-1", false); ("nocost-1", true) ]
+        && List.map
+             (fun (m : MC.model_info) -> (m.id, m.enabled))
+             (find_snap "opencode-go" applied).models
+           = [ ("go-free", true); ("go-paid", true) ]
+        && F.apply_models
+             ~getenv:(env_of [ ("OPENCODE_API_KEY", "k") ])
+             ~connected:false catalog
+           = catalog
+        && (let public_only =
+              [
+                snap
+                  ~settings:
+                    (Json.Object [ ("apiKey", Json.String "public") ])
+                  "opencode" [ paid_m ];
+              ]
+            in
+            match F.apply_models ~getenv:no_env ~connected:false public_only with
+            | [ s ] -> (
+                match s.models with
+                | [ m ] -> not m.enabled
+                | _ -> false)
+            | _ -> false));
+     check "D193 apply_disable_free"
+       (let disabled =
+          env_of [ ("OPENCODE_DISABLE_FREE_MODELS", "1") ]
+        in
+        let applied = F.apply_disable_free ~getenv:disabled catalog in
+        ids (find_snap "opencode" applied).models = [ "paid-1" ]
+        && ids (find_snap "opencode-go" applied).models = [ "go-paid" ]
+        && ids (find_snap "anthropic" applied).models = [ "claude-x" ]
+        && F.apply_disable_free ~getenv:no_env catalog = catalog);
+     check "D193 prepare"
+       (let signed_out = F.prepare ~getenv:no_env ~connected:false catalog in
+        let oc = find_snap "opencode" signed_out in
+        oc.provider.activation = MC.Enabled
+        && F.settings_api_key oc = Some "public"
+        && List.map
+             (fun (m : MC.model_info) -> (m.id, m.enabled))
+             oc.models
+           = [ ("free-1", true); ("paid-1", false); ("nocost-1", true) ]
+        && (let disabled =
+              F.prepare
+                ~getenv:(env_of [ ("OPENCODE_DISABLE_FREE_MODELS", "1") ])
+                ~connected:false catalog
+            in
+            let oc = find_snap "opencode" disabled in
+            oc.provider.activation = MC.Auto
+            && F.settings_api_key oc = None
+            && List.map
+                 (fun (m : MC.model_info) -> (m.id, m.enabled))
+                 oc.models
+               = [ ("paid-1", false) ]));
+     check "D193 connected_ids"
+       (F.connected_ids ~connected:true [] = [ "opencode" ]
+        && F.connected_ids ~connected:true [ "anthropic" ]
+           = [ "opencode"; "anthropic" ]
+        && F.connected_ids ~connected:true [ "opencode"; "anthropic" ]
+           = [ "opencode"; "anthropic" ]
+        && F.connected_ids ~connected:false [ "anthropic" ] = [ "anthropic" ]
+        && F.connected_ids ~connected:false [] = []);
+     check "D193 catalog url and fetch request"
+       (F.default_source = "https://models.opencode.ai"
+        && F.cache_ttl_ms = 300000
+        && F.cache_key F.default_source = "models-dev:v8:catalog"
+        && F.cache_meta_key F.default_source = "models-dev:v8:catalog:meta"
+        && F.catalog_url ()
+           = F.default_source ^ F.catalog_path
+        && F.catalog_url ~source:"https://mirror.example" ()
+           = "https://mirror.example" ^ F.catalog_path
+        && F.fallback_url () = None
+        && F.fallback_url ~source:F.default_source () = None
+        && F.fallback_url ~source:"https://mirror.example" ()
+           = Some "https://mirror.example/api.json"
+        && (let req = F.fetch_request ~user_agent:"ua/1" () in
+            req.url = F.catalog_url ()
+            && req.headers = [ ("User-Agent", "ua/1") ])
+        && (let req =
+              F.fetch_request ~source:"https://mirror.example"
+                ~user_agent:"ua/1" ~etag:"\"abc\"" ()
+            in
+            req.url = "https://mirror.example" ^ F.catalog_path
+            && req.headers
+               = [ ("User-Agent", "ua/1"); ("If-None-Match", "\"abc\"") ]));
+     check "D193 body_digest sha256 vectors"
+       (F.body_digest ""
+        = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        && F.body_digest "abc"
+           = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        && F.body_digest
+             "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+           = "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+     check "D193 decode_fetch_response"
+       (F.decode_fetch_response { status = 304; etag = None; body = "" }
+        = Ok F.Not_modified
+        && F.decode_fetch_response { status = 404; etag = None; body = "" }
+           = Error "models.dev fetch failed with status 404"
+        && F.decode_fetch_response { status = 500; etag = None; body = "" }
+           = Error "models.dev fetch failed with status 500"
+        && F.decode_fetch_response { status = 199; etag = None; body = "" }
+           = Error "models.dev fetch failed with status 199"
+        && F.decode_fetch_response { status = 200; etag = None; body = "{}" }
+           = Ok F.Empty_catalog
+        && (match
+              F.decode_fetch_response
+                { status = 200; etag = Some "e1"; body = "[]" }
+            with
+            | Ok (F.Updated u) ->
+                u.catalog = [] && u.etag = Some "e1"
+                && u.digest = F.body_digest "[]"
+            | _ -> false)
+        && (match
+              F.decode_fetch_response
+                { status = 200; etag = None; body = "bad" }
+            with
+            | Error _ -> true
+            | Ok _ -> false));
+     check "D193 should_refresh and revalidate_etag"
+       (let meta ?(updated_at = 0.) ?digest ?etag ?version () : MC.cache_meta =
+          { updated_at; digest; etag; version }
+        in
+        F.should_refresh ~now_ms:0. ~force:true ~app_version:"1" None
+        && F.should_refresh ~now_ms:0. ~force:false ~app_version:"1" None
+        && not
+             (F.should_refresh ~now_ms:1000. ~force:false ~app_version:"1"
+                (Some (meta ~updated_at:0. ~version:"1" ())))
+        && F.should_refresh ~now_ms:300000. ~force:false ~app_version:"1"
+             (Some (meta ~updated_at:0. ~version:"1" ()))
+        && F.should_refresh ~now_ms:1000. ~force:false ~app_version:"2"
+             (Some (meta ~updated_at:0. ~version:"1" ()))
+        && F.should_refresh ~now_ms:1000. ~force:false ~app_version:"1"
+             (Some (meta ~updated_at:0. ()))
+        && F.revalidate_etag ~force:false
+             (Some (meta ~digest:"d" ~etag:"e" ()))
+           = Some "e"
+        && F.revalidate_etag ~force:true
+             (Some (meta ~digest:"d" ~etag:"e" ()))
+           = None
+        && F.revalidate_etag ~force:false (Some (meta ~etag:"e" ())) = None
+        && F.revalidate_etag ~force:false None = None);
+     check "D193 apply_refresh"
+       (let entry ?(updated_at = 0.) ?digest ?etag ?(base = "[]") () :
+            MC.cache_entry =
+          {
+            meta = { updated_at; digest; etag; version = Some "1" };
+            version = "1";
+            base;
+            date_costs = Json.Array [];
+          }
+        in
+        let stored = entry ~digest:"d0" ~etag:"e0" () in
+        (let r =
+           F.apply_refresh ~now_ms:10. ~app_version:"1"
+             ~stored:(Some stored) F.Empty_catalog
+         in
+         r.entry = Some stored && not r.refreshed && r.catalog = Some [])
+        && (let r =
+              F.apply_refresh ~now_ms:10. ~app_version:"1" ~stored:None
+                F.Empty_catalog
+            in
+            r.entry = None && r.catalog = None && not r.refreshed)
+        && (let r =
+              F.apply_refresh ~now_ms:10. ~app_version:"1"
+                ~stored:(Some stored) F.Not_modified
+            in
+            (match r.entry with
+             | Some e ->
+                 e.meta.updated_at = 10. && e.meta.digest = Some "d0"
+                 && e.meta.etag = Some "e0"
+             | None -> false)
+            && not r.refreshed && r.catalog = Some [])
+        && (let r =
+              F.apply_refresh ~now_ms:10. ~app_version:"1" ~stored:None
+                F.Not_modified
+            in
+            r.entry = None && r.catalog = None && not r.refreshed)
+        && (let r =
+              F.apply_refresh ~now_ms:10. ~app_version:"1"
+                ~stored:(Some stored)
+                (F.Updated
+                   {
+                     catalog = [];
+                     date_costs = [];
+                     etag = None;
+                     digest = "d0";
+                   })
+            in
+            (match r.entry with
+             | Some e ->
+                 e.meta.updated_at = 10. && e.meta.etag = Some "e0"
+             | None -> false)
+            && not r.refreshed)
+        && (let r =
+              F.apply_refresh ~now_ms:10. ~app_version:"1"
+                ~stored:(Some stored)
+                (F.Updated
+                   {
+                     catalog = [];
+                     date_costs = [];
+                     etag = Some "e1";
+                     digest = "d0";
+                   })
+            in
+            (match r.entry with
+             | Some e -> e.meta.etag = Some "e1"
+             | None -> false)
+            && not r.refreshed)
+        && (let r =
+              F.apply_refresh ~now_ms:10. ~app_version:"2"
+                ~stored:(Some stored)
+                (F.Updated
+                   {
+                     catalog = [];
+                     date_costs = [];
+                     etag = Some "e2";
+                     digest = "d1";
+                   })
+            in
+            (match r.entry with
+             | Some e ->
+                 e.meta.updated_at = 10. && e.meta.digest = Some "d1"
+                 && e.meta.etag = Some "e2" && e.meta.version = Some "2"
+                 && e.version = "2"
+             | None -> false)
+            && r.refreshed && r.catalog = Some [])
+        && (let bad = entry ~base:"not json" () in
+            let r =
+              F.apply_refresh ~now_ms:10. ~app_version:"1"
+                ~stored:(Some bad) F.Empty_catalog
+            in
+            r.catalog = None && r.entry = Some bad));
+     check "D193 choose_populate precedence"
+       (F.choose_populate ~file:true ~pending:true ~cache:true ~bundled:true
+          ~fetch_enabled:true
+        = F.File_catalog
+        && F.choose_populate ~file:false ~pending:true ~cache:true
+             ~bundled:true ~fetch_enabled:true
+           = F.Pending_refresh
+        && F.choose_populate ~file:false ~pending:false ~cache:true
+             ~bundled:true ~fetch_enabled:true
+           = F.Cache
+        && F.choose_populate ~file:false ~pending:false ~cache:false
+             ~bundled:true ~fetch_enabled:true
+           = F.Bundled_snapshot
+        && F.choose_populate ~file:false ~pending:false ~cache:false
+             ~bundled:false ~fetch_enabled:true
+           = F.Fetch
+        && F.choose_populate ~file:false ~pending:false ~cache:false
+             ~bundled:false ~fetch_enabled:false
+           = F.Empty));
   print_endline "test_serve_slice_a ok"
