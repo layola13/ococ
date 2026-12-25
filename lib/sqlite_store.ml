@@ -841,6 +841,33 @@ let query_one store columns rest =
   let* rows = query store columns rest in
   Ok (match rows with row :: _ -> Some row | [] -> None)
 
+(* Phase 184 thin-client helpers shared by the instruction
+   and session_v2 families (Duck_client; whole-table
+   row_list reads, composite writes computed inside a
+   daemon transaction from the listed rows and applied as
+   one batch of row_replace/row_put/row_delete_keys,
+   classified errors passed through, no embedded
+   fallback).  Unset/empty OPENCODE_DUCK_DAEMON keeps the
+   embedded bodies byte for byte. *)
+let daemon_cell_text row i =
+  match List.nth_opt row i with
+  | Some (Duck_db.Text v) -> Some v
+  | _ -> None
+
+let daemon_session_rows call =
+  Result.map
+    (List.filter (fun r -> List.length r = 37))
+    (Duck_client.list_rows call "session_v2"
+       Duck_db.session_v2_columns)
+
+let daemon_session_exists call id =
+  Result.map
+    (List.exists (fun r -> daemon_cell_text r 0 = Some id))
+    (daemon_session_rows call)
+
+let daemon_apply call ops =
+  Result.map (fun _ -> ()) (Duck_client.apply_ops call ops)
+
 let exists store table id =
   if (table = "project" || table = "workspace")
   then
@@ -870,6 +897,21 @@ let exists store table id =
                    e.Duck_db.message;
                  false))
   else if table = "session_v2" then
+    match Duck_client.socket () with
+    | Some sock ->
+        (* phase 184: daemon probe; unreachable/wrong-db is
+           an explicit stderr line and the historical false
+           shape, never an embedded fallback read *)
+        let call = Duck_client.call store.path sock in
+        Ok
+          (match daemon_session_exists call id with
+           | Ok present -> present
+           | Error e ->
+               Printf.eprintf
+                 "session_v2 duck daemon: exists failed: %s\n%!"
+                 e.Duck_db.message;
+               false)
+    | None ->
     Ok
       (Duck_backend.with_duck "session_v2" store.path store.duck_token
          (fun state ->
@@ -975,14 +1017,14 @@ let instruction_preflight_classified db label checks =
         in
         go checks)
 
-let instruction_entry_rows db session_id =
+let instruction_entry_rows_embedded db session_id =
   Ok
     (instruction_duck_read_classified db "entries"
        (fun duck ->
          Duck_db.instruction_entry_list_classified duck session_id)
        [])
 
-let instruction_entry_put_row db session_id key value =
+let instruction_entry_put_row_embedded db session_id key value =
   let now = now_ms () in
   instruction_with_duck db (fun state ->
       if state.broken <> None then
@@ -1006,7 +1048,7 @@ let instruction_entry_put_row db session_id key value =
             Ok ()
         | Error e -> Error (Invalid e.Duck_db.message))
 
-let instruction_entries_copy_rows db ~parent_id ~child_id =
+let instruction_entries_copy_rows_embedded db ~parent_id ~child_id =
   let now = now_ms () in
   (* preflight the whole entry table: the keyed parent
      list can succeed via the index while another chunk
@@ -1023,13 +1065,13 @@ let instruction_entries_copy_rows db ~parent_id ~child_id =
               Duck_db.instruction_entry_copy_session_classified duck
                 ~parent_id ~child_id ~now_ms:now)))
 
-let instruction_state_get_row db session_id =
+let instruction_state_get_row_embedded db session_id =
   instruction_duck_read_classified db "state_get"
     (fun duck ->
       Duck_db.instruction_state_get_classified duck session_id)
     None
 
-let instruction_state_save_current_row db session_id current =
+let instruction_state_save_current_row_embedded db session_id current =
   instruction_duck_unit_classified db "state save" (fun duck ->
       Result.bind
         (instruction_fk_session_classified duck "instruction_state"
@@ -1038,12 +1080,12 @@ let instruction_state_save_current_row db session_id current =
           Duck_db.instruction_state_save_current_classified duck
             session_id current))
 
-let instruction_state_advance_row db session_id epoch_start =
+let instruction_state_advance_row_embedded db session_id epoch_start =
   instruction_duck_unit_classified db "advance" (fun duck ->
       Duck_db.instruction_state_advance_classified duck session_id
         epoch_start)
 
-let instruction_state_insert_ignore_row db row =
+let instruction_state_insert_ignore_row_embedded db row =
   instruction_duck_unit_classified db "fork seed" (fun duck ->
       Result.bind
         (instruction_fk_session_classified duck "instruction_state"
@@ -1058,7 +1100,7 @@ let instruction_state_insert_ignore_row db row =
    them.  [blob_put] is INSERT OR REPLACE; an over-bound duck
    write is dropped with a stderr note (honest bound, same as
    state_save_current), never truncated. *)
-let instruction_blob_get_row db hash =
+let instruction_blob_get_row_embedded db hash =
   match
     instruction_duck_read_classified db "blob_get"
       (fun duck -> Duck_db.instruction_blob_get_classified duck hash)
@@ -1067,10 +1109,272 @@ let instruction_blob_get_row db hash =
   | Some row -> row.Duck_db.ib_value
   | None -> None
 
-let instruction_blob_put_row db hash value =
+let instruction_blob_put_row_embedded db hash value =
   instruction_duck_unit_classified db "blob put" (fun duck ->
       Duck_db.instruction_blob_put_classified duck
         { Duck_db.ib_hash = hash; ib_value = value })
+
+(* Phase 184: instruction family thin-client dispatch.
+   Composite writes (entry upsert keeping time_created,
+   fork copy insert-ignore, state save-current/advance)
+   read the whole table inside a daemon transaction,
+   compute client-side and apply one batch, matching the
+   embedded lock hold; the FK session pre-check keeps the
+   embedded message.  Read shapes keep option/list with a
+   stderr line, unit writes keep the dropped shape, the
+   entry put keeps its result shape; an unreachable or
+   wrong-db daemon never falls back to the embedded
+   file. *)
+let instruction_daemon_entry_rows call =
+  Result.map
+    (List.filter_map Duck_db.instruction_entry_row_of_cells)
+    (Duck_client.list_rows call "instruction_entry"
+       Duck_db.instruction_entry_columns)
+
+let instruction_daemon_state_rows call =
+  Result.map
+    (List.filter_map Duck_db.instruction_state_row_of_cells)
+    (Duck_client.list_rows call "instruction_state"
+       Duck_db.instruction_state_columns)
+
+let instruction_daemon_blob_rows call =
+  Result.map
+    (List.filter_map Duck_db.instruction_blob_row_of_cells)
+    (Duck_client.list_rows call "instruction_blob"
+       Duck_db.instruction_blob_columns)
+
+let instruction_daemon_fk_session call table id =
+  let* present = daemon_session_exists call id in
+  if present then Ok ()
+  else Duck_db.fk_error_classified table "session_id" "session_v2"
+
+let instruction_daemon_read db sock label f default =
+  let call = Duck_client.call db.path sock in
+  match f call with
+  | Ok v -> v
+  | Error e ->
+      Printf.eprintf
+        "instruction duck daemon: %s failed: %s\n%!" label
+        e.Duck_db.message;
+      default
+
+let instruction_daemon_unit db sock label f =
+  match Duck_client.with_txn db.path sock f with
+  | Ok () -> ()
+  | Error e ->
+      Printf.eprintf
+        "instruction duck daemon: %s dropped: %s\n%!" label
+        e.Duck_db.message
+
+let instruction_entry_rows db session_id =
+  match Duck_client.socket () with
+  | None -> instruction_entry_rows_embedded db session_id
+  | Some sock ->
+      Ok
+        (instruction_daemon_read db sock "entries"
+           (fun call ->
+             Result.map
+               (List.filter
+                  (fun (r : Duck_db.instruction_entry_row) ->
+                    r.ie_session_id = session_id))
+               (instruction_daemon_entry_rows call))
+           [])
+
+let instruction_entry_put_row db session_id key value =
+  match Duck_client.socket () with
+  | None -> instruction_entry_put_row_embedded db session_id key value
+  | Some sock ->
+      let now = now_ms () in
+      let row =
+        { Duck_db.ie_session_id = session_id; ie_key = key;
+          ie_value = value; ie_removed = value = None;
+          ie_created = now; ie_updated = now }
+      in
+      (match
+         Duck_client.with_txn db.path sock (fun call ->
+             let* () =
+               instruction_daemon_fk_session call
+                 "instruction_entry" session_id
+             in
+             let* rows = instruction_daemon_entry_rows call in
+             let row =
+               match
+                 List.find_opt
+                   (fun (r : Duck_db.instruction_entry_row) ->
+                     r.ie_session_id = session_id
+                     && r.ie_key = key)
+                   rows
+               with
+               | Some old ->
+                   { row with Duck_db.ie_created = old.ie_created }
+               | None -> row
+             in
+             daemon_apply call
+               [ Duck_client.replace_op "instruction_entry"
+                   [ "session_id"; "key" ]
+                   (Duck_db.instruction_entry_cells row) ])
+       with
+       | Ok () -> Ok ()
+       | Error e ->
+           if e.Duck_db.kind <> Duck_db.Other_error then
+             Printf.eprintf
+               "instruction duck daemon: entry put failed: %s\n%!"
+               e.Duck_db.message;
+           Error (Invalid e.Duck_db.message))
+
+let instruction_entries_copy_ops rows ~parent_id ~child_id ~now_ms =
+  let child_keys =
+    List.filter_map
+      (fun (r : Duck_db.instruction_entry_row) ->
+        if r.ie_session_id = child_id then Some r.ie_key else None)
+      rows
+  in
+  rows
+  |> List.filter (fun (r : Duck_db.instruction_entry_row) ->
+         r.ie_session_id = parent_id
+         && not (List.mem r.ie_key child_keys))
+  |> List.map (fun (r : Duck_db.instruction_entry_row) ->
+         Duck_client.put_op "instruction_entry"
+           (Duck_db.instruction_entry_cells
+              { r with
+                Duck_db.ie_session_id = child_id;
+                ie_created = now_ms; ie_updated = now_ms }))
+
+let instruction_entries_copy_rows db ~parent_id ~child_id =
+  match Duck_client.socket () with
+  | None ->
+      instruction_entries_copy_rows_embedded db ~parent_id ~child_id
+  | Some sock ->
+      let now = now_ms () in
+      instruction_daemon_unit db sock "fork copy" (fun call ->
+          let* rows = instruction_daemon_entry_rows call in
+          let* () =
+            instruction_daemon_fk_session call "instruction_entry"
+              child_id
+          in
+          daemon_apply call
+            (instruction_entries_copy_ops rows ~parent_id ~child_id
+               ~now_ms:now))
+
+let instruction_state_get_row db session_id =
+  match Duck_client.socket () with
+  | None -> instruction_state_get_row_embedded db session_id
+  | Some sock ->
+      instruction_daemon_read db sock "state_get"
+        (fun call ->
+          Result.map
+            (List.find_opt
+               (fun (r : Duck_db.instruction_state_row) ->
+                 r.is_session_id = session_id))
+            (instruction_daemon_state_rows call))
+        None
+
+let instruction_state_save_current_op rows session_id current =
+  let row =
+    match
+      List.find_opt
+        (fun (r : Duck_db.instruction_state_row) ->
+          r.is_session_id = session_id)
+        rows
+    with
+    | Some old -> { old with Duck_db.is_current = current }
+    | None ->
+        { Duck_db.is_session_id = session_id; is_epoch_start = 0;
+          is_through_seq = 0; is_initial = current;
+          is_current = current }
+  in
+  Duck_client.replace_op "instruction_state" [ "session_id" ]
+    (Duck_db.instruction_state_cells row)
+
+let instruction_state_save_current_row db session_id current =
+  match Duck_client.socket () with
+  | None ->
+      instruction_state_save_current_row_embedded db session_id
+        current
+  | Some sock ->
+      instruction_daemon_unit db sock "state save" (fun call ->
+          let* () =
+            instruction_daemon_fk_session call "instruction_state"
+              session_id
+          in
+          let* rows = instruction_daemon_state_rows call in
+          daemon_apply call
+            [ instruction_state_save_current_op rows session_id
+                current ])
+
+let instruction_state_advance_row db session_id epoch_start =
+  match Duck_client.socket () with
+  | None ->
+      instruction_state_advance_row_embedded db session_id
+        epoch_start
+  | Some sock ->
+      instruction_daemon_unit db sock "advance" (fun call ->
+          let* rows = instruction_daemon_state_rows call in
+          match
+            List.find_opt
+              (fun (r : Duck_db.instruction_state_row) ->
+                r.is_session_id = session_id)
+              rows
+          with
+          | None -> Ok ()
+          | Some r ->
+              daemon_apply call
+                [ Duck_client.replace_op "instruction_state"
+                    [ "session_id" ]
+                    (Duck_db.instruction_state_cells
+                       { r with
+                         Duck_db.is_epoch_start = epoch_start;
+                         is_through_seq = epoch_start;
+                         is_initial = r.is_current }) ])
+
+let instruction_state_insert_ignore_row db row =
+  match Duck_client.socket () with
+  | None -> instruction_state_insert_ignore_row_embedded db row
+  | Some sock ->
+      instruction_daemon_unit db sock "fork seed" (fun call ->
+          let* () =
+            instruction_daemon_fk_session call "instruction_state"
+              row.Duck_db.is_session_id
+          in
+          let* rows = instruction_daemon_state_rows call in
+          if
+            List.exists
+              (fun (r : Duck_db.instruction_state_row) ->
+                r.is_session_id = row.Duck_db.is_session_id)
+              rows
+          then Ok ()
+          else
+            daemon_apply call
+              [ Duck_client.put_op "instruction_state"
+                  (Duck_db.instruction_state_cells row) ])
+
+let instruction_blob_get_row db hash =
+  match Duck_client.socket () with
+  | None -> instruction_blob_get_row_embedded db hash
+  | Some sock ->
+      (match
+         instruction_daemon_read db sock "blob_get"
+           (fun call ->
+             Result.map
+               (List.find_opt
+                  (fun (r : Duck_db.instruction_blob_row) ->
+                    r.ib_hash = hash))
+               (instruction_daemon_blob_rows call))
+           None
+       with
+       | Some row -> row.Duck_db.ib_value
+       | None -> None)
+
+let instruction_blob_put_row db hash value =
+  match Duck_client.socket () with
+  | None -> instruction_blob_put_row_embedded db hash value
+  | Some sock ->
+      instruction_daemon_unit db sock "blob put" (fun call ->
+          let* _ = instruction_daemon_blob_rows call in
+          daemon_apply call
+            [ Duck_client.replace_op "instruction_blob" [ "hash" ]
+                (Duck_db.instruction_blob_cells
+                   { Duck_db.ib_hash = hash; ib_value = value }) ])
 
 (* instruction-entry.ts: per-session instructions state rows
    (key -> stored value JSON text, removed flag). The codemode
@@ -1762,6 +2066,45 @@ let session_row_apply row sets =
    (and a torn tail then drops both, never a session row whose
    messages never landed).  Standalone [put_session] persists
    immediately, as before. *)
+(* The 37-cell row a put lands: existing row as base (or a
+   fresh NULL row for an insert, which requires a
+   location), session_cells over it.  Shared by the
+   embedded put and the phase-184 daemon put. *)
+let session_put_row existing ?location (session : Session.t) =
+  match (existing, location) with
+  | None, None ->
+      Error
+        (Invalid
+           "session_location is required to insert a new session row \
+            (project_id, directory, slug, version are NOT NULL)")
+  | _ ->
+      let base =
+        match existing with
+        | Some row -> row
+        | None ->
+            List.mapi
+              (fun i _ ->
+                if i = 36 then Duck_db.Int 0L else Duck_db.Null)
+              Duck_db.session_v2_columns
+      in
+      let extra =
+        match location with
+        | None -> []
+        | Some loc ->
+            [ ("slug", Duck_db.Text loc.slug);
+              ("version", Duck_db.Text loc.version) ]
+      in
+      let insert_sets =
+        match existing with
+        | Some _ -> []
+        | None ->
+            [ ("id", Duck_db.Text session.Session.id);
+              ("time_created", Duck_db.Int session.Session.time_created) ]
+      in
+      Ok
+        (session_row_apply base
+           (session_cells ?location session @ extra @ insert_sets))
+
 let put_session_duck_gen ~persist store ?location (session : Session.t) =
   duck_with_v2 store (fun state ->
       if state.broken <> None then Error (Invalid "duck backend broken")
@@ -1770,39 +2113,10 @@ let put_session_duck_gen ~persist store ?location (session : Session.t) =
           Duck_db.session_v2_get_classified state.duck session.Session.id
         with
         | Error e -> session_v2_write_error "get" e
-        | Ok None when location = None ->
-            Error
-              (Invalid
-                 "session_location is required to insert a new session row \
-                  (project_id, directory, slug, version are NOT NULL)")
-        | Ok existing ->
-            let base =
-              match existing with
-              | Some row -> row
-              | None ->
-                  List.mapi
-                    (fun i _ ->
-                      if i = 36 then Duck_db.Int 0L else Duck_db.Null)
-                    Duck_db.session_v2_columns
-            in
-            let extra =
-              match location with
-              | None -> []
-              | Some loc ->
-                  [ ("slug", Duck_db.Text loc.slug);
-                    ("version", Duck_db.Text loc.version) ]
-            in
-            let insert_sets =
-              match existing with
-              | Some _ -> []
-              | None ->
-                  [ ("id", Duck_db.Text session.Session.id);
-                    ("time_created", Duck_db.Int session.Session.time_created) ]
-            in
-            let row =
-              session_row_apply base
-                (session_cells ?location session @ extra @ insert_sets)
-            in
+        | Ok existing -> (
+            match session_put_row existing ?location session with
+            | Error _ as e -> e
+            | Ok row ->
             (* FK parent check (phase 20): a new session, or a
                location move, needs its project row, as sqlite
                foreign_keys=ON requires *)
@@ -1820,13 +2134,115 @@ let put_session_duck_gen ~persist store ?location (session : Session.t) =
             | Ok () ->
                 if persist then Duck_backend.persist "session_v2" state;
                 Ok session
-            | Error e -> session_v2_write_error "put" e)
+            | Error e -> session_v2_write_error "put" e))
 
 let put_session_duck store ?location session =
   put_session_duck_gen ~persist:true store ?location session
 
+(* Phase 184: session_v2 body thin-client dispatch.  The
+   put reads the existing row and the FK project parent
+   inside a daemon transaction, computes the same
+   37-cell row client-side and applies one row_replace
+   (parent key unchanged, so no FK cascade; a changed
+   project_id cell is FK-checked daemon-side with the
+   embedded message).  [put_session_duck_gen ~persist:false]
+   stays embedded: save_session journals the session row
+   with its message batch in one embedded persist, and
+   the message family is not rewired this phase. *)
+let session_daemon_write_error label (e : Duck_db.classified_error) =
+  if e.Duck_db.kind <> Duck_db.Other_error then
+    Printf.eprintf "session_v2 duck daemon: %s failed: %s\n%!" label
+      e.Duck_db.message;
+  Error (Invalid e.Duck_db.message)
+
+let session_daemon_fk_project call id =
+  let* rows =
+    Duck_client.list_rows call "project" Duck_db.project_columns
+  in
+  if List.exists (fun r -> daemon_cell_text r 0 = Some id) rows
+  then Ok ()
+  else
+    Duck_db.fk_error_classified "session_v2" "project_id" "project"
+
+let put_session_daemon (store : t) sock ?location (session : Session.t) =
+  match
+    Duck_client.with_txn store.path sock (fun call ->
+        let* rows = daemon_session_rows call in
+        let existing =
+          List.find_opt
+            (fun r -> daemon_cell_text r 0 = Some session.Session.id)
+            rows
+        in
+        match session_put_row existing ?location session with
+        | Error (Invalid msg) ->
+            Error (Duck_db.classified Duck_db.Other_error msg)
+        | Error e ->
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 (error_to_string e))
+        | Ok row ->
+            let* () =
+              match location with
+              | Some loc ->
+                  session_daemon_fk_project call loc.project_id
+              | None -> Ok ()
+            in
+            daemon_apply call
+              [ Duck_client.replace_op "session_v2" [ "id" ] row ])
+  with
+  | Ok () -> Ok session
+  | Error e -> session_daemon_write_error "put" e
+
 let put_session store ?location (session : Session.t) =
-  put_session_duck store ?location session
+  match Duck_client.socket () with
+  | None -> put_session_duck store ?location session
+  | Some sock -> put_session_daemon store sock ?location session
+
+(* UPDATE time_updated WHERE id; false when no such row.
+   The append_message internal touch stays embedded with
+   its message batch (message family not rewired). *)
+let touch_session store session_id =
+  match Duck_client.socket () with
+  | None ->
+      duck_with_v2 store (fun state ->
+          if state.broken <> None then
+            Error (Invalid "duck backend broken")
+          else
+            match
+              Duck_db.session_v2_touch_classified state.duck
+                session_id (now_ms ())
+            with
+            | Ok touched ->
+                if touched then
+                  Duck_backend.persist "session_v2" state;
+                Ok touched
+            | Error e -> session_v2_write_error "touch" e)
+  | Some sock -> (
+      match
+        Duck_client.with_txn store.path sock (fun call ->
+            let* rows = daemon_session_rows call in
+            match
+              List.find_opt
+                (fun r -> daemon_cell_text r 0 = Some session_id)
+                rows
+            with
+            | None -> Ok false
+            | Some row ->
+                let cells =
+                  List.mapi
+                    (fun i c ->
+                      if i = 28 then Duck_db.Int (now_ms ()) else c)
+                    row
+                in
+                let* () =
+                  daemon_apply call
+                    [ Duck_client.replace_op "session_v2" [ "id" ]
+                        cells ]
+                in
+                Ok true)
+      with
+      | Ok touched -> Ok touched
+      | Error e -> session_daemon_write_error "touch" e)
 
 (* --- message -------------------------------------------------------------- *)
 
@@ -2744,6 +3160,31 @@ type duck_asset_prepared = {
 }
 
 let duck_session_location (store : t) session_id =
+  match Duck_client.socket () with
+  | Some sock ->
+      (* phase 184: session_v2 body read over the daemon;
+         failure keeps the (cwd, None) shape with a stderr
+         line, no embedded fallback *)
+      let call = Duck_client.call store.path sock in
+      (match daemon_session_rows call with
+       | Error e ->
+           Printf.eprintf
+             "session_v2 duck daemon: get failed: %s\n%!"
+             e.Duck_db.message;
+           (Sys.getcwd (), None)
+       | Ok rows -> (
+           match
+             List.find_opt
+               (fun r -> daemon_cell_text r 0 = Some session_id)
+               rows
+           with
+           | Some cells -> (
+               match daemon_cell_text cells 7 with
+               | Some directory ->
+                   (directory, daemon_cell_text cells 2)
+               | None -> (Sys.getcwd (), None))
+           | None -> (Sys.getcwd (), None)))
+  | None ->
   duck_with store (fun state ->
       if state.broken <> None then (Sys.getcwd (), None)
       else
@@ -5881,14 +6322,29 @@ let list_sessions_sqlite store ?(order = Session_store.Desc)
 (* Duck session readers: cells back to the string-option row
    [session_of_row] already decodes. *)
 let duck_session_row (store : t) session_id =
-  duck_with_v2 store (fun state ->
-      if state.broken <> None then Ok None
-      else
-        match
-          Duck_db.session_v2_get_classified state.duck session_id
-        with
-        | Ok row -> Ok row
-        | Error e -> session_v2_read_error "get" e)
+  match Duck_client.socket () with
+  | Some sock ->
+      let call = Duck_client.call store.path sock in
+      (match daemon_session_rows call with
+       | Ok rows ->
+           Ok
+             (List.find_opt
+                (fun r -> daemon_cell_text r 0 = Some session_id)
+                rows)
+       | Error e ->
+           Printf.eprintf
+             "session_v2 duck daemon: get failed: %s\n%!"
+             e.Duck_db.message;
+           Error (Sqlite_error e.Duck_db.message))
+  | None ->
+      duck_with_v2 store (fun state ->
+          if state.broken <> None then Ok None
+          else
+            match
+              Duck_db.session_v2_get_classified state.duck session_id
+            with
+            | Ok row -> Ok row
+            | Error e -> session_v2_read_error "get" e)
 
 let cells_to_row cells =
   List.map
@@ -5980,10 +6436,23 @@ let glob_match pattern text =
   in
   go 0 0
 
-let list_sessions store ?(order = Session_store.Desc)
+let list_sessions (store : t) ?(order = Session_store.Desc)
     ?(parent = Session_store.All) ?search ?directory ?project_id ?archived
     ?(limit = 50) () =
   let* rows =
+    match Duck_client.socket () with
+    | Some sock ->
+        (* phase 184: whole-table row_list over the daemon;
+           the filters/order/limit below are unchanged *)
+        let call = Duck_client.call store.path sock in
+        (match daemon_session_rows call with
+         | Ok rows -> Ok rows
+         | Error e ->
+             Printf.eprintf
+               "session_v2 duck daemon: list failed: %s\n%!"
+               e.Duck_db.message;
+             Error (Sqlite_error e.Duck_db.message))
+    | None ->
     duck_with_v2 store (fun state ->
         if state.broken <> None then Ok []
         else
@@ -6090,7 +6559,40 @@ let session_v2_update_columns (store : t) session_id updates =
       updates
   in
   if not valid then Error (Invalid "unknown session_v2 column")
-  else duck_with_v2 store (fun state ->
+  else
+    match Duck_client.socket () with
+    | Some sock -> (
+        match
+          Duck_client.with_txn store.path sock (fun call ->
+              let* rows = daemon_session_rows call in
+              match
+                List.find_opt
+                  (fun r -> daemon_cell_text r 0 = Some session_id)
+                  rows
+              with
+              | None -> Ok false
+              | Some cells ->
+                  let cells' =
+                    List.mapi
+                      (fun i cell ->
+                        let name = List.nth session_columns i in
+                        match List.assoc_opt name updates with
+                        | None -> cell
+                        | Some None -> Duck_db.Null
+                        | Some (Some value) -> Duck_db.Text value)
+                      cells
+                  in
+                  let* () =
+                    daemon_apply call
+                      [ Duck_client.replace_op "session_v2" [ "id" ]
+                          cells' ]
+                  in
+                  Ok true)
+        with
+        | Ok updated -> Ok updated
+        | Error e -> session_daemon_write_error "put" e)
+    | None ->
+    duck_with_v2 store (fun state ->
       if state.broken <> None then
         Error (Invalid "session_v2 duck backend broken")
       else
@@ -6121,22 +6623,35 @@ let session_v2_update_columns (store : t) session_id updates =
 (* (id, project_id, directory, workspace_id, path,
    fork_session_id, fork_boundary, revert) for every session. *)
 let session_v2_location_rows (store : t) =
-  duck_with_v2 store (fun state ->
-      if state.broken <> None then []
-      else
-        match Duck_db.session_v2_all_classified state.duck with
-        | Error e ->
-            Printf.eprintf
-              "session_v2 duck backend: list failed: %s\n%!"
-              e.Duck_db.message;
-            []
-        | Ok rows ->
-            rows
-            |> List.map (fun cells ->
-               let row = cells_to_row cells in
-               List.map
-                 (fun i -> List.nth_opt row i |> Option.join)
-                 [ 0; 1; 7; 2; 8; 4; 5; 23 ]))
+  let project rows =
+    rows
+    |> List.map (fun cells ->
+       let row = cells_to_row cells in
+       List.map
+         (fun i -> List.nth_opt row i |> Option.join)
+         [ 0; 1; 7; 2; 8; 4; 5; 23 ])
+  in
+  match Duck_client.socket () with
+  | Some sock ->
+      let call = Duck_client.call store.path sock in
+      (match daemon_session_rows call with
+       | Error e ->
+           Printf.eprintf
+             "session_v2 duck daemon: list failed: %s\n%!"
+             e.Duck_db.message;
+           []
+       | Ok rows -> project rows)
+  | None ->
+      duck_with_v2 store (fun state ->
+          if state.broken <> None then []
+          else
+            match Duck_db.session_v2_all_classified state.duck with
+            | Error e ->
+                Printf.eprintf
+                  "session_v2 duck backend: list failed: %s\n%!"
+                  e.Duck_db.message;
+                []
+            | Ok rows -> project rows)
 
 let children store session_id =
   list_sessions store ~parent:(Session_store.Parent session_id)
@@ -6459,7 +6974,7 @@ let remove_session_sqlite store session_id =
     release_blob_files store hashes;
     Ok ()
 
-let remove_session store session_id =
+let remove_session_embedded store session_id =
   let* present = exists store "session_v2" session_id in
   if not present then Error (Not_found session_id)
   else
@@ -6571,6 +7086,228 @@ let remove_session store session_id =
          List.iter !repl_release_hook ids;
          release_blob_files store hashes);
     Ok ()
+
+(* Phase 184: remove cascade over the daemon.  One
+   transaction lists every table the embedded cascade
+   preflights, computes the descendant tree and the
+   blob hashes client-side, then applies one batch in
+   the embedded order: per session, session_asset rows,
+   blob_ref_v2 release (catalog row goes only when no
+   remaining ref and no remaining asset names it), the
+   session_v2 row (the raw-layer FK cascade takes
+   message/part/instruction/inbox/codemode/blob_ref
+   rows; the explicit deletes after it are the embedded
+   idempotent compensation and cover job, which has no
+   FK), then the codemode blob GC.  A refusal anywhere
+   rolls the whole cascade back: zero writes, no blob
+   file released, the [Ok ()] shape kept with a stderr
+   line, as the embedded preflight refusal.  Blob files
+   release after commit only when the daemon catalog no
+   longer names the hash. *)
+let remove_session_daemon (store : t) sock session_id =
+  let* present = exists store "session_v2" session_id in
+  if not present then Error (Not_found session_id)
+  else
+    let outcome =
+      Duck_client.with_txn store.path sock (fun call ->
+          let tables =
+            [ ("session_v2", Duck_db.session_v2_columns);
+              ("session_message", Duck_db.session_message_columns);
+              ("session_part", Duck_db.session_part_columns);
+              ("session_asset", Duck_db.session_asset_columns);
+              ("job", Duck_db.job_columns);
+              ("session_inbox", Duck_db.session_inbox_columns);
+              ( "instruction_entry",
+                Duck_db.instruction_entry_columns );
+              ( "instruction_state",
+                Duck_db.instruction_state_columns );
+              ("blob_ref", Duck_db.blob_ref_columns);
+              ("blob_ref_v2", Duck_db.blob_ref_v2_columns);
+              ("blob_v2", Duck_db.blob_v2_columns);
+              ( "codemode_repl_session",
+                Duck_db.codemode_repl_session_columns );
+              ( "codemode_repl_blob_ref",
+                Duck_db.codemode_repl_blob_ref_columns );
+              ( "codemode_repl_blob",
+                Duck_db.codemode_repl_blob_columns ) ]
+          in
+          let rec list_all acc = function
+            | [] -> Ok (List.rev acc)
+            | (table, columns) :: rest ->
+                let* rows =
+                  Duck_client.list_rows call table columns
+                in
+                list_all ((table, rows) :: acc) rest
+          in
+          let* listed = list_all [] tables in
+          let rows_of table =
+            Option.value (List.assoc_opt table listed) ~default:[]
+          in
+          let session_rows =
+            List.filter
+              (fun r -> List.length r = 37)
+              (rows_of "session_v2")
+          in
+          let rec descendants frontier acc =
+            let kids =
+              List.filter_map
+                (fun row ->
+                  match
+                    (daemon_cell_text row 0, daemon_cell_text row 3)
+                  with
+                  | Some id, Some pid
+                    when List.mem pid frontier
+                         && not (List.mem id acc) ->
+                      Some id
+                  | _ -> None)
+                session_rows
+            in
+            if kids = [] then acc
+            else descendants kids (acc @ kids)
+          in
+          let ids = session_id :: descendants [ session_id ] [] in
+          let refs = ref (rows_of "blob_ref_v2") in
+          let assets = ref (rows_of "session_asset") in
+          let blobs = rows_of "blob_v2" in
+          let hashes =
+            !refs
+            |> List.filter (fun r ->
+                   match daemon_cell_text r 0 with
+                   | Some sid -> List.mem sid ids
+                   | None -> false)
+            |> List.filter_map (fun r ->
+                   match daemon_cell_text r 2 with
+                   | Some blob_id ->
+                       List.find_map
+                         (fun b ->
+                           if daemon_cell_text b 0 = Some blob_id
+                           then daemon_cell_text b 2
+                           else None)
+                         blobs
+                   | None -> None)
+          in
+          let delete_session_rows table id =
+            Duck_client.delete_keys_op table
+              [ ("session_id", Duck_db.Text id) ]
+          in
+          let ops = ref [] in
+          let push op = ops := op :: !ops in
+          List.iter
+            (fun id ->
+              push (delete_session_rows "session_asset" id);
+              let released =
+                !refs
+                |> List.filter (fun r ->
+                       daemon_cell_text r 0 = Some id)
+                |> List.filter_map (fun r ->
+                       daemon_cell_text r 2)
+              in
+              push (delete_session_rows "blob_ref_v2" id);
+              refs :=
+                List.filter
+                  (fun r -> daemon_cell_text r 0 <> Some id)
+                  !refs;
+              assets :=
+                List.filter
+                  (fun r -> daemon_cell_text r 1 <> Some id)
+                  !assets;
+              List.iter
+                (fun blob_id ->
+                  let ref_left =
+                    List.exists
+                      (fun r -> daemon_cell_text r 2 = Some blob_id)
+                      !refs
+                  in
+                  let asset_left =
+                    List.exists
+                      (fun r ->
+                        daemon_cell_text r 11 = Some blob_id)
+                      !assets
+                  in
+                  if not (ref_left || asset_left) then
+                    push
+                      (Duck_client.delete_keys_op "blob_v2"
+                         [ ("id", Duck_db.Text blob_id) ]))
+                released;
+              push
+                (Duck_client.delete_keys_op "session_v2"
+                   [ ("id", Duck_db.Text id) ]);
+              List.iter
+                (fun table -> push (delete_session_rows table id))
+                [ "session_message"; "session_part";
+                  "instruction_entry"; "instruction_state";
+                  "session_inbox"; "job"; "codemode_repl_session";
+                  "codemode_repl_blob_ref"; "blob_ref" ])
+            ids;
+          let cm_refs_left =
+            rows_of "codemode_repl_blob_ref"
+            |> List.filter (fun r ->
+                   match daemon_cell_text r 0 with
+                   | Some sid -> not (List.mem sid ids)
+                   | None -> true)
+            |> List.filter_map (fun r -> daemon_cell_text r 1)
+          in
+          List.iter
+            (fun row ->
+              match daemon_cell_text row 0 with
+              | Some hash when not (List.mem hash cm_refs_left) ->
+                  push
+                    (Duck_client.delete_keys_op "codemode_repl_blob"
+                       [ ("hash", Duck_db.Text hash) ])
+              | _ -> ())
+            (rows_of "codemode_repl_blob");
+          let* () = daemon_apply call (List.rev !ops) in
+          Ok (ids, hashes))
+    in
+    (match outcome with
+     | Error e ->
+         Printf.eprintf
+           "session_v2 duck daemon: remove refused: %s\n%!"
+           e.Duck_db.message
+     | Ok (ids, hashes) ->
+         List.iter
+           (fun id ->
+             Hashtbl.remove store.saved_messages id;
+             Hashtbl.remove store.saved_duck_stamp id)
+           ids;
+         List.iter !repl_release_hook ids;
+         (* release blob files only when the daemon catalog
+            no longer names the hash; a failed recheck keeps
+            the file, as the embedded release does *)
+         let call = Duck_client.call store.path sock in
+         (match
+            Duck_client.list_rows call "blob_v2"
+              Duck_db.blob_v2_columns
+          with
+          | Error e ->
+              Printf.eprintf
+                "blob_v2 duck daemon: release check failed, \
+                 files kept: %s\n%!"
+                e.Duck_db.message
+          | Ok rows ->
+              List.iter
+                (fun hash ->
+                  if
+                    Session_blob.is_hash hash
+                    && not
+                         (List.exists
+                            (fun r ->
+                              daemon_cell_text r 2 = Some hash)
+                            rows)
+                  then begin
+                    let path =
+                      Filename.concat (blob_dir_of store) hash
+                    in
+                    (try Unix.chmod path 0o600 with _ -> ());
+                    (try Sys.remove path with _ -> ())
+                  end)
+                hashes));
+    Ok ()
+
+let remove_session store session_id =
+  match Duck_client.socket () with
+  | None -> remove_session_embedded store session_id
+  | Some sock -> remove_session_daemon store sock session_id
 
 let delete_session = remove_session
 
@@ -7909,7 +8646,7 @@ let instruction_values_load store session_id =
             fields
       | _ -> [])
 
-let instruction_values_save store session_id values =
+let instruction_values_save (store : t) session_id values =
   let hashes =
     List.map
       (fun (key, value) -> (key, Instructions.instruction_hash value))
@@ -7923,7 +8660,42 @@ let instruction_values_save store session_id values =
   (* instruction_blob dispatches with the state row (phase 13):
      both in sqlite by default, both in the shared duck file
      under --db duck.  Blobs written to sqlite before the
-     switch are not migrated. *)
+     switch are not migrated.  Phase 184: over the daemon
+     the blob replaces and the state save land as one
+     batch in one transaction (an over-bound blob refuses
+     the whole save instead of the embedded per-write
+     drop leaving a dangling hash). *)
+  match Duck_client.socket () with
+  | Some sock ->
+      (match
+         Duck_client.with_txn store.path sock (fun call ->
+             let* () =
+               instruction_daemon_fk_session call
+                 "instruction_state" session_id
+             in
+             let* _ = instruction_daemon_blob_rows call in
+             let* states = instruction_daemon_state_rows call in
+             let blob_ops =
+               List.map2
+                 (fun (_, value) (_, hash) ->
+                   Duck_client.replace_op "instruction_blob"
+                     [ "hash" ]
+                     (Duck_db.instruction_blob_cells
+                        { Duck_db.ib_hash = hash;
+                          ib_value = Some (Json.to_string value) }))
+                 values hashes
+             in
+             daemon_apply call
+               (blob_ops
+               @ [ instruction_state_save_current_op states
+                     session_id current ]))
+       with
+       | Ok () -> ()
+       | Error e ->
+           Printf.eprintf
+             "instruction duck daemon: values save refused: %s\n%!"
+             e.Duck_db.message)
+  | None ->
   if
     instruction_preflight_classified store "values save"
          [ (fun duck ->
@@ -7993,111 +8765,147 @@ let instruction_delta_of_json = function
       go [] fields
   | _ -> None
 
-let instruction_at store session_id seq =
-  match instruction_state_get_row store session_id with
-  | Some state_row -> (
-      let epoch = state_row.Duck_db.is_epoch_start in
-      let through = state_row.is_through_seq in
-      let initial = state_row.is_initial in
-      let current = state_row.is_current in
-      if seq < epoch then None
-      else if seq >= through then
-        Some
-          {
-            at_epoch_start = epoch;
-            at_through_seq = through;
-            at_initial = initial;
-            at_current = current;
-          }
-      else
-        (* notices live in session_message: duck rows under
-           --db duck (phase 6), sqlite rows otherwise.
-           Phase 131: classified read; a corrupt
-           session_message segment is None (fork seed
-           takes its fresh-baseline path), not a silent
-           empty notice list answering the stale epoch
-           baseline.  Broken backend keeps its historical
-           empty-list shape. *)
-        let notice_rows =
-          duck_with store (fun state ->
-              if state.broken <> None then Some []
-              else
-                match
-                  Duck_db.session_message_list_classified
-                    state.duck session_id ~type_:"system" ()
-                with
-                | Error e ->
-                    Printf.eprintf
-                      "session_message duck backend: \
-                       instruction_at failed: %s\n%!"
-                      e.Duck_db.message;
-                    None
-                | Ok rows ->
-                    Some
-                      (rows
-                      |> List.filter (fun r ->
-                          r.Duck_db.sm_seq >= epoch
-                          && r.sm_seq <= seq)
-                   |> List.filter_map (fun r ->
-                          match Json.parse r.Duck_db.sm_data with
-                          | Ok (Json.Object fields) -> (
-                              match
-                                List.assoc_opt "metadata" fields
-                              with
-                              | Some (Json.Object metadata)
-                                when List.assoc_opt "notice" metadata
-                                     = Some
-                                         (Json.String "instructions")
-                                ->
-                                  Some (r.Duck_db.sm_seq, r.Duck_db.sm_data)
-                              | _ -> None)
-                          | _ -> None)))
-        in
-        match notice_rows with
-        | None -> None
-        | Some rows -> (
-            let notices =
-              List.map
-                (fun (notice_seq, data) ->
-                  match Json.parse data with
-                  | Ok (Json.Object fields) -> (
-                          match List.assoc_opt "metadata" fields with
-                          | Some (Json.Object metadata) -> (
-                              match
-                                List.assoc_opt "instructionDelta" metadata
-                              with
-                              | Some delta ->
-                                  Option.map
-                                    (fun delta -> (notice_seq, delta))
-                                    (instruction_delta_of_json delta)
-                              | None -> None)
-                          | _ -> None)
+(* Notice rows (seq, data) from typed session_message
+   rows: system rows in [epoch, seq] carrying the
+   instructions notice.  Shared by the embedded and
+   daemon instruction_at reads and the daemon fork seed. *)
+let instruction_notice_rows rows session_id epoch seq =
+  rows
+  |> List.filter (fun (r : Duck_db.session_message_row) ->
+         r.sm_session_id = session_id && r.sm_type = "system"
+         && r.sm_seq >= epoch && r.sm_seq <= seq)
+  |> List.stable_sort (fun a b ->
+         compare a.Duck_db.sm_seq b.Duck_db.sm_seq)
+  |> List.filter_map (fun (r : Duck_db.session_message_row) ->
+         match Json.parse r.Duck_db.sm_data with
+         | Ok (Json.Object fields) -> (
+             match List.assoc_opt "metadata" fields with
+             | Some (Json.Object metadata)
+               when List.assoc_opt "notice" metadata
+                    = Some (Json.String "instructions") ->
+                 Some (r.Duck_db.sm_seq, r.Duck_db.sm_data)
+             | _ -> None)
+         | _ -> None)
+
+(* Pure InstructionState.at over a state row and its
+   notice rows ([None] notices = unreadable segment). *)
+let instruction_at_of state_row notice_rows seq =
+  let epoch = state_row.Duck_db.is_epoch_start in
+  let through = state_row.is_through_seq in
+  let initial = state_row.is_initial in
+  let current = state_row.is_current in
+  if seq < epoch then None
+  else if seq >= through then
+    Some
+      {
+        at_epoch_start = epoch;
+        at_through_seq = through;
+        at_initial = initial;
+        at_current = current;
+      }
+  else
+    match notice_rows with
+    | None -> None
+    | Some rows -> (
+        let notices =
+          List.map
+            (fun (notice_seq, data) ->
+              match Json.parse data with
+              | Ok (Json.Object fields) -> (
+                  match List.assoc_opt "metadata" fields with
+                  | Some (Json.Object metadata) -> (
+                      match
+                        List.assoc_opt "instructionDelta" metadata
+                      with
+                      | Some delta ->
+                          Option.map
+                            (fun delta -> (notice_seq, delta))
+                            (instruction_delta_of_json delta)
+                      | None -> None)
                   | _ -> None)
-                rows
-            in
-            if List.exists (fun notice -> notice = None) notices then None
-            else
-              let notices = List.filter_map (fun notice -> notice) notices in
-              match hash_map_of_json_text initial with
-              | None -> None
-              | Some initial_values ->
-                  let current_values =
-                    List.fold_left
-                      (fun values (_, delta) ->
-                        Instructions.apply_hash_delta values delta)
-                      initial_values notices
-                  in
-                  Some
-                    {
-                      at_epoch_start = epoch;
-                      at_through_seq =
-                        (match List.rev notices with
-                         | (last_seq, _) :: _ -> last_seq
-                         | [] -> epoch);
-                      at_initial = initial;
-                      at_current = hash_map_to_json_text current_values;
-                    }))
-  | _ -> None
+              | _ -> None)
+            rows
+        in
+        if List.exists (fun notice -> notice = None) notices then
+          None
+        else
+          let notices =
+            List.filter_map (fun notice -> notice) notices
+          in
+          match hash_map_of_json_text initial with
+          | None -> None
+          | Some initial_values ->
+              let current_values =
+                List.fold_left
+                  (fun values (_, delta) ->
+                    Instructions.apply_hash_delta values delta)
+                  initial_values notices
+              in
+              Some
+                {
+                  at_epoch_start = epoch;
+                  at_through_seq =
+                    (match List.rev notices with
+                     | (last_seq, _) :: _ -> last_seq
+                     | [] -> epoch);
+                  at_initial = initial;
+                  at_current =
+                    hash_map_to_json_text current_values;
+                })
+
+let instruction_at (store : t) session_id seq =
+  match instruction_state_get_row store session_id with
+  | Some state_row ->
+      let epoch = state_row.Duck_db.is_epoch_start in
+      (* notices live in session_message.  Phase 131:
+         classified read; a corrupt session_message
+         segment is None (fork seed takes its
+         fresh-baseline path), not a silent empty notice
+         list answering the stale epoch baseline.  Broken
+         backend keeps its historical empty-list shape.
+         Phase 184: over the daemon the notice rows ride
+         row_list in the same dispatch as the state row. *)
+      let notice_rows =
+        match Duck_client.socket () with
+        | Some sock ->
+            let call = Duck_client.call store.path sock in
+            (match
+               Duck_client.list_rows call "session_message"
+                 Duck_db.session_message_columns
+             with
+             | Error e ->
+                 Printf.eprintf
+                   "session_message duck daemon: \
+                    instruction_at failed: %s\n%!"
+                   e.Duck_db.message;
+                 None
+             | Ok rows ->
+                 Some
+                   (instruction_notice_rows
+                      (List.filter_map
+                         Duck_db.session_message_row_of_cells rows)
+                      session_id epoch seq))
+        | None ->
+            duck_with store (fun state ->
+                if state.broken <> None then Some []
+                else
+                  match
+                    Duck_db.session_message_list_classified
+                      state.duck session_id ~type_:"system" ()
+                  with
+                  | Error e ->
+                      Printf.eprintf
+                        "session_message duck backend: \
+                         instruction_at failed: %s\n%!"
+                        e.Duck_db.message;
+                      None
+                  | Ok rows ->
+                      Some
+                        (instruction_notice_rows rows session_id
+                           epoch seq))
+      in
+      instruction_at_of state_row notice_rows seq
+  | None -> None
 
 (* Fork seeding (projector.ts projectFork): the fork inherits the
    parent's instruction entries and instruction state. The parent
@@ -8107,7 +8915,88 @@ let instruction_at store session_id seq =
    that state is gone, so the newest values become a fresh
    baseline after the copied seq, superseding copied notices.
    No parent state: nothing seeded. *)
-let instruction_fork_seed store ~parent_id ~child_id ~copied_seq =
+let instruction_fork_seed (store : t) ~parent_id ~child_id ~copied_seq =
+  match Duck_client.socket () with
+  | Some sock ->
+      (* phase 184: preflight, entry copy, parent state,
+         notice read and state seed in one daemon
+         transaction, applied as one batch *)
+      (match
+         Duck_client.with_txn store.path sock (fun call ->
+             let* entries = instruction_daemon_entry_rows call in
+             let* states = instruction_daemon_state_rows call in
+             let* () =
+               instruction_daemon_fk_session call
+                 "instruction_entry" child_id
+             in
+             let copy_ops =
+               instruction_entries_copy_ops entries ~parent_id
+                 ~child_id ~now_ms:(now_ms ())
+             in
+             match
+               List.find_opt
+                 (fun (r : Duck_db.instruction_state_row) ->
+                   r.is_session_id = parent_id)
+                 states
+             with
+             | None -> daemon_apply call copy_ops
+             | Some parent_row ->
+                 let current = parent_row.Duck_db.is_current in
+                 let* at =
+                   if copied_seq < 0 then Ok None
+                   else
+                     let* rows =
+                       Duck_client.list_rows call "session_message"
+                         Duck_db.session_message_columns
+                     in
+                     Ok
+                       (instruction_at_of parent_row
+                          (Some
+                             (instruction_notice_rows
+                                (List.filter_map
+                                   Duck_db
+                                   .session_message_row_of_cells
+                                   rows)
+                                parent_id
+                                parent_row.Duck_db.is_epoch_start
+                                copied_seq))
+                          copied_seq)
+                 in
+                 let epoch_start, through_seq, initial_values,
+                     current_values =
+                   match at with
+                   | Some at ->
+                       ( at.at_epoch_start, at.at_through_seq,
+                         at.at_initial, at.at_current )
+                   | None ->
+                       ( copied_seq + 1, copied_seq + 1, current,
+                         current )
+                 in
+                 let child_has_state =
+                   List.exists
+                     (fun (r : Duck_db.instruction_state_row) ->
+                       r.is_session_id = child_id)
+                     states
+                 in
+                 let state_ops =
+                   if child_has_state then []
+                   else
+                     [ Duck_client.put_op "instruction_state"
+                         (Duck_db.instruction_state_cells
+                            { Duck_db.is_session_id = child_id;
+                              is_epoch_start = epoch_start;
+                              is_through_seq = through_seq;
+                              is_initial = initial_values;
+                              is_current = current_values }) ]
+                 in
+                 daemon_apply call (copy_ops @ state_ops))
+       with
+       | Ok () -> ()
+       | Error e ->
+           Printf.eprintf
+             "instruction duck daemon: fork seed refused: %s\n%!"
+             e.Duck_db.message)
+  | None ->
   if
     not ((instruction_preflight_classified store "fork seed"
             [ (fun duck ->
@@ -8191,6 +9080,32 @@ let instruction_advance_epoch_current (store : t) session_id =
      is kept but the advance is skipped (broken backend
      keeps the historical default) *)
   let seq =
+    match Duck_client.socket () with
+    | Some sock ->
+        (* phase 184: the event-seq read rides the daemon
+           too, so the advance below does not reset the
+           epoch from an embedded empty read *)
+        let call = Duck_client.call store.path sock in
+        (match
+           Duck_client.list_rows call "event" Duck_db.event_columns
+         with
+         | Ok rows ->
+             Some
+               (rows
+               |> List.filter_map Duck_db.event_row_of_cells
+               |> List.filter (fun (r : Duck_db.event_row) ->
+                      r.ev_aggregate_id = session_id)
+               |> List.fold_left
+                    (fun acc (r : Duck_db.event_row) ->
+                      max acc (Int64.to_int r.ev_seq))
+                    0)
+         | Error e ->
+             Printf.eprintf
+               "event duck daemon: advance_epoch_current \
+                failed: %s\n%!"
+               e.Duck_db.message;
+             None)
+    | None ->
     event_duck store (fun state ->
         if state.broken <> None then Some 0
         else
@@ -8299,23 +9214,15 @@ let stats_compaction_usage_sqlite store ~session_ids ~from_ms ~to_ms =
 (* Placement environment: a workspace session's sandbox is cold
    here (no environment answering), a local session's is ready. *)
 let session_environment_ready (store : t) session_id =
-  Duck_backend.with_duck "session_v2" store.path store.duck_token
-    (fun state ->
-      if state.broken <> None then true
-      else
-        match
-          Duck_db.session_v2_get_classified state.duck session_id
-        with
-        | Error e ->
-            Printf.eprintf
-              "session_v2 duck backend: get failed: %s\n%!"
-              e.Duck_db.message;
-            true
-        | Ok (Some cells) -> (
-            match List.nth_opt cells 2 with
-            | Some (Duck_db.Text _) -> false
-            | _ -> true)
-        | Ok None -> true)
+  (* phase 184: rides duck_session_row, so the daemon
+     dispatch applies; error/broken keep the true shape *)
+  match duck_session_row store session_id with
+  | Error _ -> true
+  | Ok (Some cells) -> (
+      match List.nth_opt cells 2 with
+      | Some (Duck_db.Text _) -> false
+      | _ -> true)
+  | Ok None -> true
 
 (* Stats main aggregation in SQL (session/stats.ts): sessions /
    subagents / prompts / steps / tokens / cost over
