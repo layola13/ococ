@@ -724,6 +724,28 @@
    payload the splice reads from.  No format
    change.  See docs/DUCK-DB.md phase 149.
 
+   Phase 150: incremental compaction, fifteenth
+   substep.  The journal append every ordinary save
+   takes still built its frame whole three times
+   over -- one payload string per op, the 'A' batch
+   payload copying them, the frame string copying
+   the batch -- for a payload bounded only by the
+   16 MiB journal cap.  Op payload lengths are exact
+   before any encoding, so the append plan is now
+   lengths only (computed before the base guard, so
+   a refused append still writes nothing) and the
+   payload streams through a bounded 16 KiB staging
+   buffer feeding the incremental lane64, text
+   bodies writing as slices of the row strings.
+   [last_append_streamed_bytes] reports the payload
+   bytes the most recent append streamed.  The
+   appended bytes are identical and the torn-tail /
+   per-op fallback semantics are unchanged.  Honest
+   bound: small fields still copy once through
+   staging, and the journal ops themselves (rows)
+   are retained in memory until the save, as before.
+   No format change.  See docs/DUCK-DB.md phase 150.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -1150,6 +1172,11 @@ type db = {
      real frames, so a batch save of many ops no longer
      compacts as if it were many frames *)
   mutable journal_base_real_frames : int;
+  (* phase 150: journal frame payload bytes the most
+     recent append streamed piecewise instead of
+     materializing whole (0 before any append; an
+     idle save that appends nothing leaves it) *)
+  mutable last_append_streamed_bytes : int;
   (* phase 47: per-table live-mutation counters, bumped
      in [journal] for every journaled op; a caller that
      captured [mutation_stamp] for the tables it read
@@ -1400,6 +1427,7 @@ let open_db () =
     journal = []; journal_bytes = 0;
     journal_overflow = false; journal_base_frames = 0;
     journal_base_real_frames = 0;
+    last_append_streamed_bytes = 0;
     table_mutations = Hashtbl.create 16;
     compact_max_frames = default_compact_max_frames;
     compact_max_bytes = default_compact_max_bytes;
@@ -10636,64 +10664,120 @@ let prepare_index_payload ~packed_allowed ki col n_cols rows tp =
           then assemble_wide true
           else assemble_wide false)
 
-let op_payload = function
+(* Phase 150: journal op payloads are emitted
+   piecewise, never built whole.  Lengths are exact
+   before any encoding (fixed cell tags, u32be string
+   lengths -- the [put_cell] shape [cell_size]
+   already measures), so [save_append] knows the
+   frame length up front and streams the payload
+   through a bounded staging buffer feeding the
+   incremental lane64, instead of building one
+   payload string per op, copying them into the 'A'
+   batch payload, and copying that into the frame
+   string again.  [emit] consumes each piece
+   synchronously (staging copy, lane feed or write),
+   so small fields share one scratch [Bytes] and
+   text bodies pass through as slices of the rows
+   already in memory.  The emitted bytes are exactly
+   what the whole-string build produced. *)
+let row_payload_len row =
+  List.fold_left (fun acc c -> acc + cell_size c) 0 row
+
+let op_payload_len = function
   | JCreate (name, columns) ->
-      let buf = Buffer.create 128 in
-      Buffer.add_char buf 'C';
-      put_str buf name;
-      put_u32 buf (List.length columns);
-      List.iter (put_str buf) columns;
-      Buffer.contents buf
-  | JInsert (name, row) ->
-      let buf = Buffer.create 256 in
-      Buffer.add_char buf 'I';
-      put_str buf name;
-      put_u32 buf (List.length row);
-      put_row buf row;
-      Buffer.contents buf
-  | JDelete (name, row) ->
-      let buf = Buffer.create 256 in
-      Buffer.add_char buf 'D';
-      put_str buf name;
-      put_u32 buf (List.length row);
-      put_row buf row;
-      Buffer.contents buf
+      1 + (4 + String.length name) + 4
+      + List.fold_left
+          (fun acc c -> acc + 4 + String.length c)
+          0 columns
+  | JInsert (name, row) | JDelete (name, row) ->
+      1 + (4 + String.length name) + 4 + row_payload_len row
   | JCreateIndex (name, column) ->
-      let buf = Buffer.create 128 in
-      Buffer.add_char buf 'K';
-      put_str buf name;
-      put_str buf column;
-      Buffer.contents buf
+      1 + (4 + String.length name) + (4 + String.length column)
   | JKeyedBatch (name, key_column, entries) ->
-      let buf = Buffer.create 4096 in
-      Buffer.add_char buf 'B';
-      put_str buf name;
-      put_str buf key_column;
-      put_u32 buf (List.length entries);
+      1 + (4 + String.length name)
+      + (4 + String.length key_column) + 4
+      + List.fold_left
+          (fun acc (key, row) ->
+            acc + cell_size key + 4 + row_payload_len row)
+          0 entries
+  | JKeyedDeleteBatch (name, key_column, keys) ->
+      1 + (4 + String.length name)
+      + (4 + String.length key_column) + 4
+      + List.fold_left (fun acc k -> acc + cell_size k) 0 keys
+  | JReplace (name, old_row, new_row) ->
+      1 + (4 + String.length name) + 4 + row_payload_len old_row
+      + 4 + row_payload_len new_row
+
+let batch_payload_len ops =
+  List.fold_left
+    (fun acc op -> acc + 4 + op_payload_len op)
+    5 ops
+
+let emit_u32 emit scratch n =
+  Bytes.set_int32_be scratch 0 (Int32.of_int n);
+  emit (Bytes.unsafe_to_string scratch) 0 4
+
+let emit_str emit scratch s =
+  emit_u32 emit scratch (String.length s);
+  emit s 0 (String.length s)
+
+let emit_cell emit scratch = function
+  | Null -> emit "\000" 0 1
+  | Int i ->
+      Bytes.set scratch 0 '\001';
+      Bytes.set_int64_be scratch 1 i;
+      emit (Bytes.unsafe_to_string scratch) 0 9
+  | Text s ->
+      emit "\002" 0 1;
+      emit_str emit scratch s
+
+let emit_row emit scratch row =
+  List.iter (emit_cell emit scratch) row
+
+let emit_op_payload emit scratch = function
+  | JCreate (name, columns) ->
+      emit "C" 0 1;
+      emit_str emit scratch name;
+      emit_u32 emit scratch (List.length columns);
+      List.iter (emit_str emit scratch) columns
+  | JInsert (name, row) ->
+      emit "I" 0 1;
+      emit_str emit scratch name;
+      emit_u32 emit scratch (List.length row);
+      emit_row emit scratch row
+  | JDelete (name, row) ->
+      emit "D" 0 1;
+      emit_str emit scratch name;
+      emit_u32 emit scratch (List.length row);
+      emit_row emit scratch row
+  | JCreateIndex (name, column) ->
+      emit "K" 0 1;
+      emit_str emit scratch name;
+      emit_str emit scratch column
+  | JKeyedBatch (name, key_column, entries) ->
+      emit "B" 0 1;
+      emit_str emit scratch name;
+      emit_str emit scratch key_column;
+      emit_u32 emit scratch (List.length entries);
       List.iter
         (fun (key, row) ->
-          put_cell buf key;
-          put_u32 buf (List.length row);
-          put_row buf row)
-        entries;
-      Buffer.contents buf
+          emit_cell emit scratch key;
+          emit_u32 emit scratch (List.length row);
+          emit_row emit scratch row)
+        entries
   | JKeyedDeleteBatch (name, key_column, keys) ->
-      let buf = Buffer.create 1024 in
-      Buffer.add_char buf 'E';
-      put_str buf name;
-      put_str buf key_column;
-      put_u32 buf (List.length keys);
-      List.iter (put_cell buf) keys;
-      Buffer.contents buf
+      emit "E" 0 1;
+      emit_str emit scratch name;
+      emit_str emit scratch key_column;
+      emit_u32 emit scratch (List.length keys);
+      List.iter (emit_cell emit scratch) keys
   | JReplace (name, old_row, new_row) ->
-      let buf = Buffer.create 256 in
-      Buffer.add_char buf 'R';
-      put_str buf name;
-      put_u32 buf (List.length old_row);
-      put_row buf old_row;
-      put_u32 buf (List.length new_row);
-      put_row buf new_row;
-      Buffer.contents buf
+      emit "R" 0 1;
+      emit_str emit scratch name;
+      emit_u32 emit scratch (List.length old_row);
+      emit_row emit scratch old_row;
+      emit_u32 emit scratch (List.length new_row);
+      emit_row emit scratch new_row
 
 (* Phase 36: one save appends as one frame.  A save carrying
    several journal ops (e.g. a kv replace journals delete +
@@ -10706,22 +10790,14 @@ let op_payload = function
    readable by older builds until a multi-op save lands;
    an older build meeting an 'A' frame fails the load
    honestly (bad log record type), never misreads it. *)
-let batch_payload ops =
-  let payloads = List.map op_payload ops in
-  let buf =
-    Buffer.create
-      (List.fold_left
-         (fun acc p -> acc + 4 + String.length p)
-         64 payloads)
-  in
-  Buffer.add_char buf 'A';
-  put_u32 buf (List.length payloads);
+let emit_batch_payload emit scratch ops =
+  emit "A" 0 1;
+  emit_u32 emit scratch (List.length ops);
   List.iter
-    (fun p ->
-      put_u32 buf (String.length p);
-      Buffer.add_string buf p)
-    payloads;
-  Buffer.contents buf
+    (fun op ->
+      emit_u32 emit scratch (op_payload_len op);
+      emit_op_payload emit scratch op)
+    ops
 
 exception Corrupt of string
 exception Unsupported of string
@@ -17997,6 +18073,25 @@ let write_all fd data =
     written := !written + n
   done
 
+(* phase 150: subrange variants for the streamed
+   journal append (staging flushes and text bodies
+   written as slices, never copied whole) *)
+let write_all_sub fd data off len =
+  let written = ref 0 in
+  while !written < len do
+    let n = Unix.write_substring fd data (off + !written) (len - !written) in
+    if n = 0 then raise Short_write;
+    written := !written + n
+  done
+
+let write_all_bytes fd data off len =
+  let written = ref 0 in
+  while !written < len do
+    let n = Unix.write fd data (off + !written) (len - !written) in
+    if n = 0 then raise Short_write;
+    written := !written + n
+  done
+
 let clear_journal db =
   db.journal <- [];
   db.journal_bytes <- 0;
@@ -19763,25 +19858,32 @@ let save_snapshot db path =
    the file still matches the base (or is torn past it). *)
 let save_append_inner db path =
   (* Phase 36: the whole save is one frame (see
-     [batch_payload]), so a torn append drops all of it.
-     Only a batch payload over the record bound falls back
-     to one frame per op -- reachable only with compaction
-     thresholds raised past the bound, since the default
-     byte threshold compacts long before; that fallback
-     keeps the pre-phase-36 frame-granular semantics. *)
-  let frames, frame_count =
-    match List.rev db.journal with
-    | [] -> ("", 0)
-    | [ op ] -> (frame (op_payload op), 1)
-    | ops ->
-        let payload = batch_payload ops in
-        if String.length payload <= max_record_bytes then
-          (frame payload, 1)
-        else
-          ( ops |> List.map (fun op -> frame (op_payload op))
-            |> String.concat "",
-            List.length ops )
+     [emit_batch_payload]), so a torn append drops all
+     of it.  Only a batch payload over the record bound
+     falls back to one frame per op -- reachable only
+     with compaction thresholds raised past the bound,
+     since the default byte threshold compacts long
+     before; that fallback keeps the pre-phase-36
+     frame-granular semantics.  Phase 150: the plan is
+     lengths only, computed analytically before the
+     guard; the payload itself is streamed after the
+     guard passes, so a refused append still writes
+     nothing and retains the journal. *)
+  let ops = List.rev db.journal in
+  let frame_plan =
+    match ops with
+    | [] -> []
+    | [ op ] -> [ (op_payload_len op, `Op op) ]
+    | _ ->
+        let len = batch_payload_len ops in
+        if len <= max_record_bytes then [ (len, `Batch) ]
+        else List.map (fun op -> (op_payload_len op, `Op op)) ops
   in
+  let frame_count = List.length frame_plan in
+  let streamed =
+    List.fold_left (fun acc (len, _) -> acc + len) 0 frame_plan
+  in
+  let frames_len = streamed + (12 * frame_count) in
   try
     let fd = Unix.openfile path [ Unix.O_WRONLY ] 0o600 in
     (* Phase 82: re-verify the opened file is still the
@@ -19846,14 +19948,57 @@ let save_append_inner db path =
           (fun () ->
             if db.base_torn then Unix.ftruncate fd db.base_len;
             ignore (Unix.lseek fd db.base_len Unix.SEEK_SET);
-            write_all fd frames;
+            (* phase 150: stream each frame -- u32be
+               length, payload pieces through a bounded
+               staging buffer feeding the incremental
+               lane64 (text bodies at or past the staging
+               size write as slices of the row strings),
+               then the trailer.  Byte-identical to the
+               whole-string frame build. *)
+            let staging = Bytes.create 16384 in
+            let scratch = Bytes.create 16 in
+            List.iter
+              (fun (payload_len, kind) ->
+                Bytes.set_int32_be scratch 0
+                  (Int32.of_int payload_len);
+                write_all_bytes fd scratch 0 4;
+                let lane = lane64_stream_create payload_len in
+                let fill = ref 0 in
+                let flush () =
+                  if !fill > 0 then begin
+                    lane64_stream_feed lane
+                      (Bytes.unsafe_to_string staging) 0 !fill;
+                    write_all_bytes fd staging 0 !fill;
+                    fill := 0
+                  end
+                in
+                let emit piece off len =
+                  if len >= Bytes.length staging then begin
+                    flush ();
+                    lane64_stream_feed lane piece off len;
+                    write_all_sub fd piece off len
+                  end
+                  else begin
+                    if !fill + len > Bytes.length staging
+                    then flush ();
+                    Bytes.blit_string piece off staging !fill len;
+                    fill := !fill + len
+                  end
+                in
+                (match kind with
+                 | `Op op -> emit_op_payload emit scratch op
+                 | `Batch -> emit_batch_payload emit scratch ops);
+                flush ();
+                write_all fd (lane64_stream_finish lane))
+              frame_plan;
             Unix.fsync fd);
         db.journal_base_frames <-
           db.journal_base_frames + List.length db.journal;
         db.journal_base_real_frames <-
           db.journal_base_real_frames + frame_count;
+        db.last_append_streamed_bytes <- streamed;
         clear_journal db;
-        db.base_len <- db.base_len + String.length frames;
+        db.base_len <- db.base_len + frames_len;
         db.base_torn <- false;
         db.base_torn_bytes <- 0;
         (* phase 140: our own append only extended the
@@ -19936,6 +20081,9 @@ let journal_totals db =
   in
   ( db.journal_base_real_frames + pending_frames,
     max 0 (db.base_len - db.snapshot_len) + db.journal_bytes )
+
+let last_append_streamed_bytes db =
+  db.last_append_streamed_bytes
 
 let compaction_due db =
   let total_frames, total_bytes = journal_totals db in
@@ -22237,6 +22385,9 @@ let journal_stats db =
 
 let journal_totals db =
   with_db_lock db (fun () -> journal_totals db)
+
+let last_append_streamed_bytes db =
+  with_db_lock db (fun () -> last_append_streamed_bytes db)
 
 let compaction_due db =
   with_db_lock db (fun () -> compaction_due db)

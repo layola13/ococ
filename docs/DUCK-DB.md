@@ -14749,3 +14749,107 @@ small 'U'）。首存每份索引先建成一整串
   射），无格式变化。候选尾巴余：格式级段共
   享（双目录槽，DUCKDB8 级变更）、索引帧整
   帧重写与合并门槛项。
+
+## 第一百五十阶段（2026-12-25，增量压实第十五子步：journal append 帧流式发射）
+
+选题理由：phase149 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）、索引帧整帧重写（改放置写回旧索引
+槽做差分 patch 会动 dead/rebuilt 账目与快照
+布局，风险高）与合并门槛项（真实 opencode.db
+本机为空壳不可做、FTS 无真实语料、断电不可
+真断、全量 runtest 9 个上游错误归 main）。
+phase148 诚实界点名的 journal batch 是余下最
+大的整串物化且每 save 都走：append 路径把帧
+整串建三遍（每 op 一份 payload 串、'A' batch
+payload 拷贝全部、frame 串再拷贝 batch 加
+trailer），payload 上限是 16MiB journal cap。
+op payload 长度在编码前解析精确（固定 tag、
+u32be 串长，cell_size 已有同形度量），故可无
+格式变更闭合。本阶段无格式变更（DUCKDB7），
+只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture：t 表 10 行首存快照后，单 save 批量
+insert 2000 行×1000B（一个 'A' batch 帧，
+payload 2,056,005B）。修前 append 分配
+13,185,080B（约 payload 的 6.4 倍：op 串、
+batch 串、frame 串加 Buffer 增长拷贝），
+stats 无 journal 流式口径（恒 0 桩）。新测试
+修前 7/16，红处全是未流式/计数为 0，正确性
+不变量（文件增长恰为 payload+12、重载完整、
+keyed batch、torn tail 截断续写、base 被换走
+快照回退、empty）全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- op_payload/batch_payload 改
+  op_payload_len/batch_payload_len（解析长度）
+  与 emit_op_payload/emit_batch_payload（逐件
+  发射）：小字段走共享 16B scratch，文本体以
+  行内字符串切片穿过 16KiB staging（不小于
+  staging 的文本体直接切片写），flush 时喂增
+  量 lane64 并写出，最后写 trailer。追加字节
+  与整串构建逐字相同（文件增长恒为
+  payload+12，形状/消息/sqlite 路径不变）。
+- append 计划是纯长度、guard 前算好：guard
+  拒绝时仍不写一字节、journal 保留；单 op 裸
+  帧、batch 超 record bound 回退逐 op 帧、
+  torn tail 截断语义全不变。新增
+  last_append_streamed_bytes（最近一次 append
+  流式的 payload 总长，逐 op 回退为各 op 之
+  和；快照保存与 idle save 不更新，初值 0）。
+
+### 读数（合成 fixture）
+
+- 批量 append payload 2,056,005B 精确流式，
+  分配 13,185,080 → 174,624B（staging/scratch
+  与计划数组量级），文件增长 2,056,017B 不变。
+- 单 op append、delete+insert batch、create
+  表+index+insert batch 均精确值且增长为
+  payload+12；sync_rows keyed batch 流式计数
+  与文件增长差恒 12；idle save 不追加、计数
+  不动；torn tail 截断后流式续写、重载完整；
+  base 被同尺寸新 inode 替换时走快照回退、
+  计数不动、行只落一次；empty 库 0。
+
+### 诚实界
+
+- 省的是帧整串物化三遍拷贝，不是 journal 本
+  身：待 save 的 ops（行）仍整份驻留内存，与
+  修前相同；小字段仍穿过 staging 拷一次。
+  batch 长度与逐 op 长度各算一遍（纯算术，
+  cell 长 O(1)）。逐 op 回退分支（batch 超
+  256MiB record bound）未在测试中真触发——
+  须抬高压实阈值且 journal 超 cap 先溢出转快
+  照，常规路径不可达，只与修前同形保留。未
+  在 bear 真实图验证；真实 opencode.db 未碰，
+  只合成数据；不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase150 16/16 ok（快照不计、
+  批量 batch 精确流式与分配有界、单 op 裸帧、
+  idle 不动、delete+insert 与 create/index
+  batch 精确值、keyed batch 计数与增长差、
+  torn tail 续写、base 替换快照回退、empty
+  为 0）。修前同 fixture 7/16（见复现）。
+- phase19–149 基线 3476 逐个亲跑全过，含
+  phase150 合计 3492 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、逐 op 回退分支真触
+  发（见诚实界）；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第十五子步（journal append 帧流式发
+  射），无格式变化。候选尾巴余：格式级段共
+  享（双目录槽，DUCKDB8 级变更）、索引帧整
+  帧重写与合并门槛项。
