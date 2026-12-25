@@ -1149,6 +1149,389 @@ let () =
   expect_error "ai dry_run type" "field 'dry_run' must be a boolean"
     (run cfg
        {|{"action":"add_import","path":"src/type.ts","symbol":"x","module":"y","dry_run":"yes"}|});
+  (* organize_imports / clean_unused_imports / sort_imports
+     (reference nativeOrganizeImports + organizeImportsInContent
+     semantics, policy gating deferred like add_import) *)
+  let oi_put rel content =
+    write_preserving_perm (Filename.concat workspace rel) content
+  in
+  let oi_event json =
+    match Json.find "saVmEvents" json with
+    | Some (Json.Array [ event ]) -> event
+    | _ -> failwith "organize_imports: expected one saVmEvent"
+  in
+  (* priority groups, unused removal, duplicate merge,
+     side-effect kept, named specifiers sorted *)
+  oi_put "src/org.ts"
+    "import { b, a } from \"./local\";\n\
+     import { z } from \"zeta\";\n\
+     import fs from \"node:fs\";\n\
+     import { unused1, used } from \"alpha\";\n\
+     import { other } from \"alpha\";\n\
+     import \"./setup\";\n\
+     import { helper } from \"@/lib/helper\";\n\
+     import styles from \"./styles.css\";\n\
+     import { parent } from \"../parent\";\n\n\
+     export const x = [b, a, z, fs, used, other, helper, parent, \
+     styles];\n";
+  let oi1 = expect_ok "oi organize" (run cfg
+    {|{"action":"organize_imports","path":"src/org.ts"}|}) in
+  check "oi output"
+    (output_of oi1
+     = "[organize_imports] APPLIED: Organized imports in \
+        src/org.ts: removed 1 unused specifier(s), merged 1 \
+        duplicate module(s).");
+  check "oi detail fields"
+    (Json.find "action" oi1 = Some (Json.String "organize_imports")
+     && Json.find "changed" oi1 = Some (Json.Bool true)
+     && Json.find "dry_run" oi1 = Some (Json.Bool false)
+     && Json.find "removed_count" oi1 = Some (Json.Number "1")
+     && Json.find "merged_count" oi1 = Some (Json.Number "1"));
+  check "oi event"
+    (let e = oi_event oi1 in
+     Json.find "type" e = Some (Json.String "imports_organized")
+     && Json.find "filePath" e = Some (Json.String "src/org.ts")
+     && Json.find "changed" e = Some (Json.Bool true)
+     && Json.find "removedCount" e = Some (Json.Number "1")
+     && Json.find "mergedCount" e = Some (Json.Number "1")
+     && Json.find "dryRun" e = Some (Json.Bool false));
+  check "oi content"
+    (ai_read "src/org.ts"
+     = "import fs from \"node:fs\";\n\
+        import { other, used } from \"alpha\";\n\
+        import { z } from \"zeta\";\n\
+        import { helper } from \"@/lib/helper\";\n\
+        import { parent } from \"../parent\";\n\
+        import { a, b } from \"./local\";\n\
+        import \"./setup\";\n\
+        import styles from \"./styles.css\";\n\n\
+        export const x = [b, a, z, fs, used, other, helper, \
+        parent, styles];\n");
+  (* dry_run previews without writing; camelCase dryRun;
+     sort_imports alias canonicalizes; then a clean file is
+     a changed=false no-op (summary still says Organized,
+     like the reference) *)
+  oi_put "src/org2.ts"
+    "import { b } from \"b\";\nimport { a } from \"a\";\n\n\
+     export const x = a + b;\n";
+  let oi_before = ai_read "src/org2.ts" in
+  let oi2 = expect_ok "oi dry run" (run cfg
+    {|{"action":"organize_imports","path":"src/org2.ts","dryRun":true}|}) in
+  check "oi dry run"
+    (ai_contains (output_of oi2)
+       "[organize_imports] DRY-RUN (preview only): Organized imports \
+        in src/org2.ts: removed 0"
+     && Json.find "changed" oi2 = Some (Json.Bool true)
+     && Json.find "dry_run" oi2 = Some (Json.Bool true)
+     && Json.find "dryRun" (oi_event oi2) = Some (Json.Bool true)
+     && ai_read "src/org2.ts" = oi_before);
+  let oi3 = expect_ok "oi sort alias" (run cfg
+    {|{"action":"sort_imports","path":"src/org2.ts"}|}) in
+  check "oi sort alias"
+    (Json.find "action" oi3 = Some (Json.String "organize_imports")
+     && ai_read "src/org2.ts"
+        = "import { a } from \"a\";\nimport { b } from \"b\";\n\n\
+           export const x = a + b;\n");
+  let oi4 = expect_ok "oi clean noop" (run cfg
+    {|{"action":"organize_imports","path":"src/org2.ts"}|}) in
+  check "oi clean noop"
+    (Json.find "changed" oi4 = Some (Json.Bool false)
+     && ai_contains (output_of oi4) "removed 0 unused specifier(s)"
+     && ai_read "src/org2.ts"
+        = "import { a } from \"a\";\nimport { b } from \"b\";\n\n\
+           export const x = a + b;\n");
+  (* clean_unused_imports alias *)
+  oi_put "src/org3.ts"
+    "import { a, gone } from \"a\";\n\nexport const x = a;\n";
+  let oi5 = expect_ok "oi clean alias" (run cfg
+    {|{"action":"clean_unused_imports","path":"src/org3.ts"}|}) in
+  check "oi clean alias"
+    (Json.find "action" oi5 = Some (Json.String "organize_imports")
+     && Json.find "removed_count" oi5 = Some (Json.Number "1")
+     && ai_read "src/org3.ts"
+        = "import { a } from \"a\";\n\nexport const x = a;\n");
+  (* no imports / dynamic import only / non-JS skipped /
+     file alias / uppercase extension *)
+  oi_put "src/none.ts" "export const x = 1;\n";
+  let oi6 = expect_ok "oi no imports" (run cfg
+    {|{"action":"organize_imports","file":"src/none.ts"}|}) in
+  check "oi no imports"
+    (output_of oi6
+     = "[organize_imports] APPLIED: No imports found in src/none.ts."
+     && Json.find "changed" oi6 = Some (Json.Bool false));
+  oi_put "src/dyn.ts" "export const p = import(\"./lazy\");\n";
+  let oi7 = expect_ok "oi dynamic only" (run cfg
+    {|{"action":"organize_imports","path":"src/dyn.ts"}|}) in
+  check "oi dynamic only"
+    (ai_contains (output_of oi7) "No imports found in src/dyn.ts."
+     && ai_read "src/dyn.ts" = "export const p = import(\"./lazy\");\n");
+  oi_put "src/x.py" "import os\nprint(os)\n";
+  let oi8 = expect_ok "oi skipped" (run cfg
+    {|{"action":"organize_imports","path":"src/x.py"}|}) in
+  check "oi skipped"
+    (output_of oi8
+     = "[organize_imports] APPLIED: Skipped: src/x.py is not a \
+        JavaScript/TypeScript file."
+     && Json.find "changed" oi8 = Some (Json.Bool false)
+     && ai_read "src/x.py" = "import os\nprint(os)\n");
+  oi_put "src/UP.TS"
+    "import { b } from \"b\";\nimport { a } from \"a\";\n\n\
+     export const x = a + b;\n";
+  ignore (expect_ok "oi uppercase ext" (run cfg
+    {|{"action":"organize_imports","path":"src/UP.TS"}|}));
+  check "oi uppercase ext organized"
+    (ai_contains (ai_read "src/UP.TS") "import { a } from \"a\";\nimport { b }");
+  (* reference errors + wrong-typed option fields *)
+  expect_error "oi missing path"
+    "path parameter is required for organize_imports"
+    (run cfg {|{"action":"organize_imports"}|});
+  expect_error "oi blank path"
+    "path parameter is required for organize_imports"
+    (run cfg {|{"action":"organize_imports","path":"  "}|});
+  expect_error "oi nonexistent" "File does not exist: src/nope.ts"
+    (run cfg {|{"action":"organize_imports","path":"src/nope.ts"}|});
+  expect_error "oi sort type" "field 'sort' must be a boolean"
+    (run cfg
+       {|{"action":"organize_imports","path":"src/org2.ts","sort":"yes"}|});
+  expect_error "oi remove_unused type"
+    "field 'remove_unused' must be a boolean"
+    (run cfg
+       {|{"action":"organize_imports","path":"src/org2.ts","remove_unused":42}|});
+  (* options off (camelCase): order, unused and duplicates
+     kept, but named specifiers still sort (reference) *)
+  oi_put "src/opts.ts"
+    "import { z, a } from \"zeta\";\n\
+     import { unused } from \"alpha\";\n\
+     import { b } from \"alpha\";\n\n\
+     export const x = z + a + b;\n";
+  let oi9 = expect_ok "oi options off" (run cfg
+    {|{"action":"organize_imports","path":"src/opts.ts","sort":false,"removeUnused":false,"mergeDuplicates":false}|}) in
+  check "oi options off"
+    (Json.find "removed_count" oi9 = Some (Json.Number "0")
+     && Json.find "merged_count" oi9 = Some (Json.Number "0")
+     && ai_read "src/opts.ts"
+        = "import { a, z } from \"zeta\";\n\
+           import { unused } from \"alpha\";\n\
+           import { b } from \"alpha\";\n\n\
+           export const x = z + a + b;\n");
+  (* empty named import: kept renders the reference
+     'import  from' form; default drops it entirely and
+     removing every import leaves leading blank lines *)
+  oi_put "src/empty.ts"
+    "import {} from \"x\";\n\nexport const y = 1;\n";
+  ignore (expect_ok "oi empty named kept" (run cfg
+    {|{"action":"organize_imports","path":"src/empty.ts","remove_unused":false}|}));
+  check "oi empty named render"
+    (ai_read "src/empty.ts"
+     = "import  from \"x\";\n\nexport const y = 1;\n");
+  ignore (expect_ok "oi empty named dropped" (run cfg
+    {|{"action":"organize_imports","path":"src/empty.ts"}|}));
+  check "oi all removed blank lines"
+    (ai_read "src/empty.ts" = "\n\nexport const y = 1;\n");
+  (* type-only merges separately from value imports of the
+     same module; inline type specifiers preserved *)
+  oi_put "src/types.ts"
+    "import type { Foo } from \"./foo\";\n\
+     import { type Bar, baz } from \"./bar\";\n\
+     import type { Foo2 } from \"./foo\";\n\
+     import { value } from \"./foo\";\n\n\
+     export const x: Foo = baz as unknown as Foo2;\n\
+     export type Y = Bar;\n\
+     export const v = value;\n";
+  let oi10 = expect_ok "oi types" (run cfg
+    {|{"action":"organize_imports","path":"src/types.ts"}|}) in
+  check "oi types"
+    (Json.find "merged_count" oi10 = Some (Json.Number "1")
+     && Json.find "removed_count" oi10 = Some (Json.Number "0")
+     && ai_read "src/types.ts"
+        = "import { type Bar, baz } from \"./bar\";\n\
+           import type { Foo, Foo2 } from \"./foo\";\n\
+           import { value } from \"./foo\";\n\n\
+           export const x: Foo = baz as unknown as Foo2;\n\
+           export type Y = Bar;\n\
+           export const v = value;\n");
+  (* fully unused default/namespace/named imports drop
+     entirely; side-effect imports always stay *)
+  oi_put "src/drop.ts"
+    "import goneDefault from \"gone\";\n\
+     import * as goneNs from \"gone-ns\";\n\
+     import \"./setup\";\n\
+     import { goneNamed } from \"gone-named\";\n\
+     import keepDefault, { keepNamed } from \"keep\";\n\n\
+     export const x = keepDefault + keepNamed;\n";
+  let oi11 = expect_ok "oi drop" (run cfg
+    {|{"action":"organize_imports","path":"src/drop.ts"}|}) in
+  check "oi drop"
+    (Json.find "removed_count" oi11 = Some (Json.Number "3")
+     && ai_read "src/drop.ts"
+        = "import keepDefault, { keepNamed } from \"keep\";\n\
+           import \"./setup\";\n\n\
+           export const x = keepDefault + keepNamed;\n");
+  (* default+named never merges; merged duplicates dedupe
+     by local name, first specifier wins *)
+  oi_put "src/merge.ts"
+    "import def, { a } from \"m\";\n\
+     import { b } from \"m\";\n\
+     import { c as x } from \"n\";\n\
+     import { d as x } from \"n\";\n\n\
+     export const y = [def, a, b, x];\n";
+  let oi12 = expect_ok "oi merge rules" (run cfg
+    {|{"action":"organize_imports","path":"src/merge.ts"}|}) in
+  check "oi merge rules"
+    (Json.find "merged_count" oi12 = Some (Json.Number "1")
+     && ai_read "src/merge.ts"
+        = "import def, { a } from \"m\";\n\
+           import { b } from \"m\";\n\
+           import { c as x } from \"n\";\n\n\
+           export const y = [def, a, b, x];\n");
+  (* used-identifier exclusions: object keys/methods,
+     property access, strings and comments do not keep an
+     import; export specifiers do *)
+  oi_put "src/excl.ts"
+    "import { foo } from \"foo\";\n\
+     import { bar } from \"bar\";\n\
+     import { baz } from \"baz\";\n\
+     import { ghost } from \"ghost\";\n\
+     import { kept } from \"kept\";\n\
+     // ghost in comment\n\
+     export const o = { foo: 1, bar() { return 2; } };\n\
+     export const y = o.baz;\n\
+     export const s = \"ghost\";\n\
+     export { kept };\n";
+  let oi13 = expect_ok "oi exclusions" (run cfg
+    {|{"action":"organize_imports","path":"src/excl.ts"}|}) in
+  check "oi exclusions"
+    (Json.find "removed_count" oi13 = Some (Json.Number "4")
+     && ai_contains (ai_read "src/excl.ts")
+          "import { kept } from \"kept\";\n\n// ghost in comment\n");
+  (* class fields/methods do not keep imports; a getter
+     name does (reference traversal quirk) *)
+  oi_put "src/cls.ts"
+    "import { size } from \"size\";\n\
+     import { render } from \"render\";\n\
+     import { label } from \"label\";\n\n\
+     export class W {\n  size = 1;\n\
+     \  render() { return this.label; }\n\
+     \  get label() { return \"x\"; }\n}\n";
+  let oi14 = expect_ok "oi class exclusions" (run cfg
+    {|{"action":"organize_imports","path":"src/cls.ts"}|}) in
+  check "oi class exclusions"
+    (Json.find "removed_count" oi14 = Some (Json.Number "2")
+     && ai_contains (ai_read "src/cls.ts")
+          "import { label } from \"label\";");
+  (* template expressions count, regex bodies do not *)
+  oi_put "src/tpl.ts"
+    "import { name } from \"name\";\n\
+     import { pat } from \"pat\";\n\n\
+     export const s = `hi ${name}`;\n\
+     export const r = /pat{2}/;\n";
+  let oi15 = expect_ok "oi template regex" (run cfg
+    {|{"action":"organize_imports","path":"src/tpl.ts"}|}) in
+  check "oi template regex"
+    (Json.find "removed_count" oi15 = Some (Json.Number "1")
+     && ai_contains (ai_read "src/tpl.ts")
+          "import { name } from \"name\";");
+  (* JSX: React kept for the classic runtime, component
+     tags used, attribute names count (reference quirk),
+     JSX text does not *)
+  oi_put "src/app.tsx"
+    "import React from \"react\";\n\
+     import { Widget } from \"./widget\";\n\
+     import { className } from \"./cn\";\n\
+     import { text } from \"./text\";\n\
+     import { unused } from \"./unused\";\n\n\
+     export const App = () =>\n\
+     \  <div className=\"app\"><Widget /><p>text here</p></div>;\n";
+  let oi16 = expect_ok "oi jsx" (run cfg
+    {|{"action":"organize_imports","path":"src/app.tsx"}|}) in
+  check "oi jsx"
+    (Json.find "removed_count" oi16 = Some (Json.Number "2")
+     && ai_contains (ai_read "src/app.tsx")
+          "import React from \"react\";\n\
+           import { className } from \"./cn\";\n\
+           import { Widget } from \"./widget\";\n");
+  (* CRLF file keeps CRLF endings *)
+  oi_put "src/crlf2.ts"
+    "import { b } from \"b\";\r\nimport { a } from \"a\";\r\n\r\n\
+     export const x = a + b;\r\n";
+  ignore (expect_ok "oi crlf" (run cfg
+    {|{"action":"organize_imports","path":"src/crlf2.ts"}|}));
+  check "oi crlf preserved"
+    (ai_read "src/crlf2.ts"
+     = "import { a } from \"a\";\r\nimport { b } from \"b\";\r\n\r\n\
+        export const x = a + b;\r\n");
+  (* header comment before the first import survives;
+     comments between imports are dropped (reference
+     splice), as are import attributes and any statement
+     interleaved between imports *)
+  oi_put "src/hdr.ts"
+    "// header\nimport { b } from \"b\";\n// between\n\
+     import { a } from \"a\";\n\nexport const x = a + b;\n";
+  ignore (expect_ok "oi header comment" (run cfg
+    {|{"action":"organize_imports","path":"src/hdr.ts"}|}));
+  check "oi header comment"
+    (ai_read "src/hdr.ts"
+     = "// header\nimport { a } from \"a\";\n\
+        import { b } from \"b\";\n\nexport const x = a + b;\n");
+  oi_put "src/attr.ts"
+    "import data from \"./data.json\" with { type: \"json\" };\n\n\
+     export const x = data;\n";
+  ignore (expect_ok "oi attributes dropped" (run cfg
+    {|{"action":"organize_imports","path":"src/attr.ts"}|}));
+  check "oi attributes dropped"
+    (ai_read "src/attr.ts"
+     = "import data from \"./data.json\";\n\nexport const x = data;\n");
+  oi_put "src/inter.ts"
+    "import { a } from \"a\";\nconst mid = 1;\n\
+     import { b } from \"b\";\n\nexport const x = a + b + mid;\n";
+  ignore (expect_ok "oi interleaved dropped" (run cfg
+    {|{"action":"organize_imports","path":"src/inter.ts"}|}));
+  check "oi interleaved dropped"
+    (ai_read "src/inter.ts"
+     = "import { a } from \"a\";\nimport { b } from \"b\";\n\n\
+        export const x = a + b + mid;\n");
+  (* localeCompare ordering is case-insensitive; bare
+     builtin names outrank external packages *)
+  oi_put "src/coll.ts"
+    "import { Zebra, apple } from \"m\";\n\
+     import { b } from \"B-mod\";\n\
+     import { a } from \"a-mod\";\n\
+     import { join } from \"path\";\n\n\
+     export const x = [Zebra, apple, a, b, join];\n";
+  ignore (expect_ok "oi collation" (run cfg
+    {|{"action":"organize_imports","path":"src/coll.ts"}|}));
+  check "oi collation"
+    (ai_contains (ai_read "src/coll.ts")
+       "import { join } from \"path\";\n\
+        import { a } from \"a-mod\";\n\
+        import { b } from \"B-mod\";\n\
+        import { apple, Zebra } from \"m\";\n");
+  (* default binding literally named type; string-named
+     specifier renders unquoted (reference quirk) *)
+  oi_put "src/typename.ts"
+    "import type from \"./type\";\n\nexport const x = type;\n";
+  let oi17 = expect_ok "oi default named type" (run cfg
+    {|{"action":"organize_imports","path":"src/typename.ts"}|}) in
+  check "oi default named type"
+    (Json.find "changed" oi17 = Some (Json.Bool false));
+  oi_put "src/strspec.ts"
+    "import { \"foo-bar\" as foo } from \"./foo\";\n\n\
+     export const x = foo;\n";
+  ignore (expect_ok "oi string specifier" (run cfg
+    {|{"action":"organize_imports","path":"src/strspec.ts"}|}));
+  check "oi string specifier"
+    (ai_contains (ai_read "src/strspec.ts")
+       "import { foo-bar as foo } from \"./foo\";");
+  (* dry_run succeeds on a read-only file *)
+  oi_put "src/ro.ts"
+    "import { b } from \"b\";\nimport { a } from \"a\";\n\n\
+     export const x = a + b;\n";
+  Unix.chmod (Filename.concat workspace "src/ro.ts") 0o444;
+  let oi18 = expect_ok "oi readonly dry run" (run cfg
+    {|{"action":"organize_imports","path":"src/ro.ts","dry_run":true}|}) in
+  check "oi readonly dry run"
+    (Json.find "changed" oi18 = Some (Json.Bool true));
+  Unix.chmod (Filename.concat workspace "src/ro.ts") 0o644;
   print_endline "harness ok"
 |harness}
 

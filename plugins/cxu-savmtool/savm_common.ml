@@ -8,7 +8,9 @@
    Batch 1 actions: read_file, read_lines, read_file_tail,
    read_many, list_dir, find_files, grep_search, file_info,
    count_lines, exists, write_file, edit_file, apply_patch,
-   add_import/insert_import, copy_file, move_file,
+   add_import/insert_import,
+   organize_imports/clean_unused_imports/sort_imports,
+   copy_file, move_file,
    delete_file/safe_delete, ensure_dir/mkdir, plus parallel
    batches and no-action alias sniffing. Every other
    reference action returns an
@@ -1893,6 +1895,1370 @@ let add_import_action cfg ~workspace input =
               Error
                 ("sa_vm_run add_import: " ^ Printexc.to_string exn))
 
+(* organize_imports / clean_unused_imports / sort_imports:
+   faithful port of the reference nativeOrganizeImports +
+   organizeImportsInContent (saVmTool.ts / saVmTreeSitter.ts),
+   minus policy gating (deferred like every other action
+   here; the reference organizeImports tool switch and write
+   path check are NOT enforced). The reference parses with
+   the TypeScript compiler AST; this port hand-lexes JS/TS
+   (strings, comments, template literals, regexes and JSX
+   in .tsx/.jsx) and reproduces the reference algorithm:
+   top-level import declarations only, used-identifier
+   collection from the other top-level statements with the
+   reference exclusions (property-assignment keys, property
+   accesses, method names, class property names), unused
+   specifier removal (a fully unused import is dropped, not
+   turned into a side-effect import; side-effect imports are
+   always kept), duplicate-module merging for named-only
+   imports (type-only and value imports merge separately;
+   default/namespace/side-effect imports never merge),
+   priority-group sorting (node builtins, external, @/ and
+   @codex-ui/ aliases, parent, local, local styles) with
+   localeCompare ordering, named specifiers always sorted
+   (even with sort off), and the exact splice: everything
+   between the first import start and the last import end is
+   replaced by the rendered block plus a blank line. That
+   splice reproduces the reference quirks: comments and any
+   interleaved statements between imports are dropped,
+   import attributes (with/assert) are dropped on render,
+   and removing every import leaves the leading blank
+   lines. JSX keeps React (classic runtime) and JSX
+   attribute names count as used identifiers, as in the
+   reference traversal. *)
+
+type oi_tok_kind =
+  | Oi_ident of string
+  | Oi_string of string
+  | Oi_punct of string
+  | Oi_other
+
+type oi_tok = { oi_kind : oi_tok_kind; oi_start : int; oi_stop : int }
+
+let oi_lex ~jsx content =
+  let n = String.length content in
+  let pos = ref 0 in
+  let toks : oi_tok list ref = ref [] in
+  let has_jsx = ref false in
+  let emit kind start stop =
+    toks := { oi_kind = kind; oi_start = start; oi_stop = stop } :: !toks
+  in
+  let at i = if i < n then content.[i] else '\x00' in
+  let starts_at i lit =
+    i + String.length lit <= n
+    && String.sub content i (String.length lit) = lit
+  in
+  let ident_start c =
+    (c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || c = '_' || c = '$' || Char.code c >= 0x80
+  in
+  let ident_char c = ident_start c || (c >= '0' && c <= '9') in
+  let rec skip_trivia () =
+    if !pos < n then
+      let c = content.[!pos] in
+      if c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\x0b'
+         || c = '\x0c' || starts_with "\xef\xbb\xbf" (String.sub content !pos (min 3 (n - !pos)))
+      then begin
+        pos :=
+          !pos
+          + if Char.code c = 0xef then 3 else 1;
+        skip_trivia ()
+      end
+      else if starts_at !pos "//" then begin
+        while !pos < n && content.[!pos] <> '\n' do
+          incr pos
+        done;
+        skip_trivia ()
+      end
+      else if starts_at !pos "/*" then begin
+        pos := !pos + 2;
+        while !pos < n && not (starts_at !pos "*/") do
+          incr pos
+        done;
+        pos := min n (!pos + 2);
+        skip_trivia ()
+      end
+  in
+  let prev_kind () =
+    match !toks with tok :: _ -> Some tok.oi_kind | [] -> None
+  in
+  let expr_keywords =
+    [ "return"; "typeof"; "case"; "delete"; "void"; "in"; "of";
+      "instanceof"; "new"; "throw"; "yield"; "await"; "else"; "do" ]
+  in
+  (* can a regex literal / JSX element start here? *)
+  let regex_position () =
+    match prev_kind () with
+    | None -> true
+    | Some (Oi_ident name) -> List.mem name expr_keywords
+    | Some (Oi_punct p) ->
+        not (List.mem p [ ")"; "]"; "}"; "++"; "--" ])
+    | Some _ -> false
+  in
+  let jsx_position () =
+    match prev_kind () with
+    | None -> true
+    | Some (Oi_ident name) -> List.mem name expr_keywords
+    | Some (Oi_punct p) -> not (List.mem p [ ")"; "]"; "++"; "--" ])
+    | Some _ -> false
+  in
+  let scan_string () =
+    let quote = content.[!pos] in
+    let start = !pos in
+    incr pos;
+    let buf = Buffer.create 16 in
+    let hex i len =
+      if i + len <= n then
+        int_of_string_opt ("0x" ^ String.sub content i len)
+      else None
+    in
+    let add_utf8 code =
+      if code < 0x80 then Buffer.add_char buf (Char.chr code)
+      else if code < 0x800 then begin
+        Buffer.add_char buf (Char.chr (0xc0 lor (code lsr 6)));
+        Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3f)))
+      end
+      else if code < 0x10000 then begin
+        Buffer.add_char buf (Char.chr (0xe0 lor (code lsr 12)));
+        Buffer.add_char buf
+          (Char.chr (0x80 lor ((code lsr 6) land 0x3f)));
+        Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3f)))
+      end
+      else begin
+        Buffer.add_char buf (Char.chr (0xf0 lor (code lsr 18)));
+        Buffer.add_char buf
+          (Char.chr (0x80 lor ((code lsr 12) land 0x3f)));
+        Buffer.add_char buf
+          (Char.chr (0x80 lor ((code lsr 6) land 0x3f)));
+        Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3f)))
+      end
+    in
+    let rec go () =
+      if !pos < n then
+        let c = content.[!pos] in
+        if c = quote then incr pos
+        else if c = '\n' then () (* unterminated: error recovery *)
+        else if c = '\\' && !pos + 1 < n then begin
+          let e = content.[!pos + 1] in
+          pos := !pos + 2;
+          (match e with
+           | 'n' -> Buffer.add_char buf '\n'
+           | 't' -> Buffer.add_char buf '\t'
+           | 'r' -> Buffer.add_char buf '\r'
+           | 'b' -> Buffer.add_char buf '\x08'
+           | 'f' -> Buffer.add_char buf '\x0c'
+           | 'v' -> Buffer.add_char buf '\x0b'
+           | '0' -> Buffer.add_char buf '\x00'
+           | '\n' -> ()
+           | '\r' -> if at !pos = '\n' then incr pos
+           | 'x' -> (
+               match hex !pos 2 with
+               | Some code ->
+                   add_utf8 code;
+                   pos := !pos + 2
+               | None -> Buffer.add_char buf 'x')
+           | 'u' -> (
+               if at !pos = '{' then
+                 match String.index_from_opt content !pos '}' with
+                 | Some close -> (
+                     match
+                       int_of_string_opt
+                         ("0x"
+                         ^ String.sub content (!pos + 1)
+                             (close - !pos - 1))
+                     with
+                     | Some code ->
+                         add_utf8 code;
+                         pos := close + 1
+                     | None -> Buffer.add_char buf 'u')
+                 | None -> Buffer.add_char buf 'u'
+               else
+                 match hex !pos 4 with
+                 | Some code ->
+                     add_utf8 code;
+                     pos := !pos + 4
+                 | None -> Buffer.add_char buf 'u')
+           | other -> Buffer.add_char buf other);
+          go ()
+        end
+        else begin
+          Buffer.add_char buf c;
+          incr pos;
+          go ()
+        end
+    in
+    go ();
+    emit (Oi_string (Buffer.contents buf)) start !pos
+  in
+  let scan_regex () =
+    (* at '/': succeeds only if a closing slash exists on
+       this line; flags are consumed, not identifiers *)
+    let start = !pos in
+    let i = ref (!pos + 1) in
+    let in_class = ref false in
+    let closed = ref false in
+    while !i < n && content.[!i] <> '\n' && not !closed do
+      let c = content.[!i] in
+      if c = '\\' then i := !i + 2
+      else if c = '[' then begin
+        in_class := true;
+        incr i
+      end
+      else if c = ']' then begin
+        in_class := false;
+        incr i
+      end
+      else if c = '/' && not !in_class then begin
+        closed := true;
+        incr i
+      end
+      else incr i
+    done;
+    if not !closed then false
+    else begin
+      while !i < n && ident_char content.[!i] do
+        incr i
+      done;
+      pos := !i;
+      emit Oi_other start !pos;
+      true
+    end
+  in
+  let scan_number () =
+    let start = !pos in
+    while
+      !pos < n
+      &&
+      let c = content.[!pos] in
+      ident_char c
+      || (c = '.' && at (!pos + 1) >= '0' && at (!pos + 1) <= '9')
+    do
+      incr pos
+    done;
+    emit Oi_other start !pos
+  in
+  let puncts =
+    [ ">>>="; "..."; "==="; "!=="; ">>>"; "**="; "<<="; ">>=";
+      "&&="; "||="; "??="; "=>"; "++"; "--"; "**"; "<<"; ">>";
+      "&&"; "||"; "??"; "?.";
+      "=="; "!="; "<="; ">="; "+="; "-="; "*="; "/="; "%=";
+      "&="; "|="; "^=" ]
+  in
+  let rec scan_code ~stop_brace =
+    let depth = ref 0 in
+    let rec loop () =
+      skip_trivia ();
+      if !pos < n then begin
+        let start = !pos in
+        let c = content.[!pos] in
+        if stop_brace && c = '}' && !depth = 0 then begin
+          incr pos;
+          emit (Oi_punct "}") start !pos
+        end
+        else begin
+          (if ident_start c then begin
+             while !pos < n && ident_char content.[!pos] do
+               incr pos
+             done;
+             emit
+               (Oi_ident (String.sub content start (!pos - start)))
+               start !pos
+           end
+           else if
+             (c >= '0' && c <= '9')
+             || (c = '.' && at (!pos + 1) >= '0' && at (!pos + 1) <= '9')
+           then scan_number ()
+           else if c = '"' || c = '\'' then scan_string ()
+           else if c = '`' then scan_template ()
+           else if c = '#' && ident_start (at (!pos + 1)) then begin
+             (* private identifier: not an Identifier node *)
+             pos := !pos + 1;
+             while !pos < n && ident_char content.[!pos] do
+               incr pos
+             done;
+             emit Oi_other start !pos
+           end
+           else if
+             c = '/' && regex_position () && scan_regex ()
+           then ()
+           else if
+             jsx && c = '<' && jsx_position ()
+             && (ident_start (at (!pos + 1)) || at (!pos + 1) = '>')
+             && scan_jsx ()
+           then ()
+           else begin
+             let multi =
+               List.find_opt
+                 (fun p ->
+                   starts_at !pos p
+                   && not (p = "?." && at (!pos + 2) >= '0'
+                           && at (!pos + 2) <= '9'))
+                 puncts
+             in
+             match multi with
+             | Some p ->
+                 pos := !pos + String.length p;
+                 emit (Oi_punct p) start !pos
+             | None ->
+                 incr pos;
+                 if c = '{' then incr depth
+                 else if c = '}' then decr depth;
+                 emit (Oi_punct (String.make 1 c)) start !pos
+           end);
+          loop ()
+        end
+      end
+    in
+    loop ()
+  and scan_template () =
+    let start = ref !pos in
+    incr pos;
+    let rec chunk () =
+      if !pos >= n then emit Oi_other !start !pos
+      else
+        let c = content.[!pos] in
+        if c = '\\' then begin
+          pos := min n (!pos + 2);
+          chunk ()
+        end
+        else if c = '`' then begin
+          incr pos;
+          emit Oi_other !start !pos
+        end
+        else if c = '$' && at (!pos + 1) = '{' then begin
+          emit Oi_other !start !pos;
+          emit (Oi_punct "{") !pos (!pos + 2);
+          pos := !pos + 2;
+          scan_code ~stop_brace:true;
+          start := !pos;
+          chunk ()
+        end
+        else begin
+          incr pos;
+          chunk ()
+        end
+    in
+    chunk ()
+  and scan_jsx () =
+    (* attempt a JSX element at '<'; on any mismatch restore
+       and return false so '<' lexes as an operator (generic
+       arrow <T,> / <T extends X> in .tsx land here) *)
+    let saved_pos = !pos in
+    let saved_toks = !toks in
+    let saved_jsx = !has_jsx in
+    let bail () =
+      pos := saved_pos;
+      toks := saved_toks;
+      has_jsx := saved_jsx;
+      false
+    in
+    let scan_name ~allow_hyphen =
+      (* one name segment, emitted as an identifier; JSX tag
+         and attribute names count as used in the reference *)
+      if ident_start (at !pos) then begin
+        let start = !pos in
+        while
+          !pos < n
+          && (ident_char content.[!pos]
+              || (allow_hyphen && content.[!pos] = '-'))
+        do
+          incr pos
+        done;
+        emit
+          (Oi_ident (String.sub content start (!pos - start)))
+          start !pos;
+        true
+      end
+      else false
+    in
+    let scan_tag_name () =
+      (* Foo, Foo.Bar, ns:Tag, my-element *)
+      if not (scan_name ~allow_hyphen:true) then false
+      else
+        let rec segments () =
+          let c = at !pos in
+          if (c = '.' || c = ':') && ident_start (at (!pos + 1))
+          then begin
+            emit (Oi_punct (String.make 1 c)) !pos (!pos + 1);
+            incr pos;
+            ignore (scan_name ~allow_hyphen:true);
+            segments ()
+          end
+        in
+        segments ();
+        true
+    in
+    let rec element () =
+      (* at '<', next is ident-start or '>' (fragment) *)
+      let lt = !pos in
+      incr pos;
+      emit (Oi_punct "<") lt !pos;
+      if at !pos = '>' then begin
+        incr pos;
+        emit (Oi_punct ">") (!pos - 1) !pos;
+        has_jsx := true;
+        children ()
+      end
+      else if not (scan_tag_name ()) then false
+      else begin
+        has_jsx := true;
+        attributes ()
+      end
+    and attributes () =
+      skip_trivia ();
+      if starts_at !pos "/>" then begin
+        emit (Oi_punct "/>") !pos (!pos + 2);
+        pos := !pos + 2;
+        true
+      end
+      else if at !pos = '>' then begin
+        incr pos;
+        emit (Oi_punct ">") (!pos - 1) !pos;
+        children ()
+      end
+      else if at !pos = '{' then begin
+        emit (Oi_punct "{") !pos (!pos + 1);
+        incr pos;
+        scan_code ~stop_brace:true;
+        attributes ()
+      end
+      else if ident_start (at !pos) then begin
+        (* attribute name; a leading extends means this was
+           a generic parameter list, not JSX *)
+        let name_start = !pos in
+        if not (scan_name ~allow_hyphen:true) then false
+        else if
+          String.sub content name_start (!pos - name_start)
+          = "extends"
+        then false
+        else begin
+          if at !pos = ':' && ident_start (at (!pos + 1)) then begin
+            emit (Oi_punct ":") !pos (!pos + 1);
+            incr pos;
+            ignore (scan_name ~allow_hyphen:true)
+          end;
+          skip_trivia ();
+          if at !pos = '=' then begin
+            emit (Oi_punct "=") !pos (!pos + 1);
+            incr pos;
+            skip_trivia ();
+            let c = at !pos in
+            if c = '"' || c = '\'' then begin
+              scan_string ();
+              attributes ()
+            end
+            else if c = '{' then begin
+              emit (Oi_punct "{") !pos (!pos + 1);
+              incr pos;
+              scan_code ~stop_brace:true;
+              attributes ()
+            end
+            else false
+          end
+          else attributes ()
+        end
+      end
+      else false
+    and children () =
+      if !pos >= n then false
+      else if starts_at !pos "</" then begin
+        emit (Oi_punct "</") !pos (!pos + 2);
+        pos := !pos + 2;
+        if at !pos = '>' then begin
+          incr pos;
+          emit (Oi_punct ">") (!pos - 1) !pos;
+          true
+        end
+        else if scan_tag_name () then begin
+          skip_trivia ();
+          if at !pos = '>' then begin
+            incr pos;
+            emit (Oi_punct ">") (!pos - 1) !pos;
+            true
+          end
+          else false
+        end
+        else false
+      end
+      else if
+        at !pos = '<'
+        && (ident_start (at (!pos + 1)) || at (!pos + 1) = '>')
+      then
+        (* nested element; if it does not parse, the '<' is
+           JSX text (reference would report a syntax error) *)
+        if element () then children ()
+        else begin
+          incr pos;
+          children ()
+        end
+      else if at !pos = '{' then begin
+        emit (Oi_punct "{") !pos (!pos + 1);
+        incr pos;
+        scan_code ~stop_brace:true;
+        children ()
+      end
+      else begin
+        incr pos;
+        children ()
+      end
+    in
+    if element () then true else bail ()
+  in
+  if starts_at 0 "#!" then
+    while !pos < n && content.[!pos] <> '\n' do
+      incr pos
+    done;
+  scan_code ~stop_brace:false;
+  (Array.of_list (List.rev !toks), !has_jsx)
+
+type oi_named = {
+  oi_name : string;
+  oi_prop : string option;
+  oi_is_type : bool;
+}
+
+type oi_import = {
+  oi_module : string;
+  oi_type_only : bool;
+  mutable oi_default : string option;
+  mutable oi_namespace : string option;
+  mutable oi_named : oi_named list;
+  oi_side_effect : bool;
+  oi_tok_first : int;
+  oi_tok_last : int;
+  oi_byte_first : int;
+  oi_byte_last : int;
+}
+
+(* JS String.localeCompare approximation: case-insensitive,
+   punctuation-insensitive primary ordering (ICU), then
+   case-insensitive full compare, lowercase before uppercase.
+   Exact ICU tertiary order for near-equal names may differ. *)
+let oi_collate a b =
+  let primary s =
+    let buf = Buffer.create (String.length s) in
+    String.iter
+      (fun c ->
+        if
+          (c >= 'a' && c <= 'z')
+          || (c >= 'A' && c <= 'Z')
+          || (c >= '0' && c <= '9')
+          || Char.code c >= 0x80
+        then Buffer.add_char buf (Char.lowercase_ascii c))
+      s;
+    Buffer.contents buf
+  in
+  match String.compare (primary a) (primary b) with
+  | 0 -> (
+      match
+        String.compare
+          (String.lowercase_ascii a)
+          (String.lowercase_ascii b)
+      with
+      | 0 -> String.compare b a
+      | c -> c)
+  | c -> c
+
+let oi_module_priority modu =
+  if
+    starts_with "node:" modu
+    || List.mem modu
+         [ "fs"; "path"; "os"; "crypto"; "http"; "https";
+           "child_process"; "events"; "stream"; "util"; "url";
+           "buffer" ]
+  then 1
+  else if not (starts_with "." modu) then
+    if starts_with "@/" modu || starts_with "@codex-ui/" modu then 3
+    else 2
+  else if starts_with ".." modu then 4
+  else if
+    ends_with ".css" modu || ends_with ".scss" modu
+    || ends_with ".less" modu
+  then 6
+  else 5
+
+(* node path.extname semantics, lowercased *)
+let oi_extension path =
+  let base =
+    match String.rindex_opt path '/' with
+    | Some i -> String.sub path (i + 1) (String.length path - i - 1)
+    | None -> path
+  in
+  match String.rindex_opt base '.' with
+  | Some 0 | None -> ""
+  | Some i ->
+      String.lowercase_ascii
+        (String.sub base i (String.length base - i))
+
+(* returns (new_content, changed, removed, merged, summary),
+   reference wording throughout *)
+let organize_imports_in_content path content ~sort ~remove_unused
+    ~merge_duplicates =
+  let ext = oi_extension path in
+  if
+    not
+      (List.mem ext
+         [ ".ts"; ".tsx"; ".js"; ".jsx"; ".mts"; ".cts"; ".mjs";
+           ".cjs" ])
+  then
+    ( content,
+      false,
+      0,
+      0,
+      Printf.sprintf
+        "Skipped: %s is not a JavaScript/TypeScript file." path )
+  else
+    let jsx = ext = ".tsx" || ext = ".jsx" in
+    let toks, has_jsx = oi_lex ~jsx content in
+    let ntok = Array.length toks in
+    let kind_at i =
+      if i >= 0 && i < ntok then Some toks.(i).oi_kind else None
+    in
+    let ident_at i =
+      match kind_at i with Some (Oi_ident name) -> Some name | _ -> None
+    in
+    let punct_at i p = kind_at i = Some (Oi_punct p) in
+    (* parse one import declaration starting at token i
+       (the import keyword); None means it is not one
+       (dynamic import, import.meta, import-equals, or
+       malformed -- the reference TS error recovery may
+       still salvage partial declarations, this port does
+       not) *)
+    let parse_import i =
+      let parse_named j type_only =
+        (* j at '{'; returns (named, index after '}') *)
+        let rec elements k acc =
+          match kind_at k with
+          | Some (Oi_punct "}") -> Some (List.rev acc, k + 1)
+          | Some (Oi_punct ",") -> elements (k + 1) acc
+          | Some (Oi_string prop) ->
+              if ident_at (k + 1) = Some "as" then
+                match ident_at (k + 2) with
+                | Some name ->
+                    elements (k + 3)
+                      ({ oi_name = name;
+                         oi_prop = Some prop;
+                         oi_is_type = type_only }
+                       :: acc)
+                | None -> None
+              else None
+          | Some (Oi_ident "type") -> (
+              match kind_at (k + 1) with
+              | Some (Oi_ident name) when name <> "as" ->
+                  if ident_at (k + 2) = Some "as" then
+                    match ident_at (k + 3) with
+                    | Some alias ->
+                        elements (k + 4)
+                          ({ oi_name = alias;
+                             oi_prop = Some name;
+                             oi_is_type = true }
+                           :: acc)
+                    | None -> None
+                  else
+                    elements (k + 2)
+                      ({ oi_name = name;
+                         oi_prop = None;
+                         oi_is_type = true }
+                       :: acc)
+              | Some (Oi_string prop) ->
+                  if ident_at (k + 2) = Some "as" then
+                    match ident_at (k + 3) with
+                    | Some name ->
+                        elements (k + 4)
+                          ({ oi_name = name;
+                             oi_prop = Some prop;
+                             oi_is_type = true }
+                           :: acc)
+                    | None -> None
+                  else None
+              | Some (Oi_ident "as") -> (
+                  match ident_at (k + 2) with
+                  | Some alias ->
+                      elements (k + 3)
+                        ({ oi_name = alias;
+                           oi_prop = Some "type";
+                           oi_is_type = type_only }
+                         :: acc)
+                  | None -> None)
+              | _ ->
+                  elements (k + 1)
+                    ({ oi_name = "type";
+                       oi_prop = None;
+                       oi_is_type = type_only }
+                     :: acc))
+          | Some (Oi_ident name) ->
+              if ident_at (k + 1) = Some "as" then
+                match ident_at (k + 2) with
+                | Some alias ->
+                    elements (k + 3)
+                      ({ oi_name = alias;
+                         oi_prop = Some name;
+                         oi_is_type = type_only }
+                       :: acc)
+                | None -> None
+              else
+                elements (k + 1)
+                  ({ oi_name = name;
+                     oi_prop = None;
+                     oi_is_type = type_only }
+                   :: acc)
+          | _ -> None
+        in
+        elements (j + 1) []
+      in
+      let parse_bindings j type_only =
+        (* '{' named or '* as ns' at j *)
+        if punct_at j "{" then
+          match parse_named j type_only with
+          | Some (named, after) -> Some (None, named, after)
+          | None -> None
+        else if punct_at j "*" && ident_at (j + 1) = Some "as" then
+          match ident_at (j + 2) with
+          | Some ns -> Some (Some ns, [], j + 3)
+          | None -> None
+        else None
+      in
+      let parse_clause j =
+        (* returns (type_only, default, namespace, named,
+           next index) *)
+        match kind_at j with
+        | Some (Oi_punct "{") | Some (Oi_punct "*") -> (
+            match parse_bindings j false with
+            | Some (ns, named, after) ->
+                Some (false, None, ns, named, after)
+            | None -> None)
+        | Some (Oi_ident "type") -> (
+            match kind_at (j + 1) with
+            | Some (Oi_punct "{") | Some (Oi_punct "*") -> (
+                match parse_bindings (j + 1) true with
+                | Some (ns, named, after) ->
+                    Some (true, None, ns, named, after)
+                | None -> None)
+            | Some (Oi_ident name) when name <> "from" ->
+                (* import type Foo [, {...}] from ... *)
+                if punct_at (j + 2) "," then
+                  match parse_bindings (j + 3) true with
+                  | Some (ns, named, after) ->
+                      Some (true, Some name, ns, named, after)
+                  | None -> None
+                else Some (true, Some name, None, [], j + 2)
+            | _ ->
+                (* import type from ... / import type, {...}:
+                   default binding literally named type *)
+                if punct_at (j + 1) "," then
+                  match parse_bindings (j + 2) false with
+                  | Some (ns, named, after) ->
+                      Some (false, Some "type", ns, named, after)
+                  | None -> None
+                else Some (false, Some "type", None, [], j + 1))
+        | Some (Oi_ident "from")
+          when (match kind_at (j + 1) with
+                | Some (Oi_string _) -> true
+                | _ -> false) ->
+            (* import  from "mod": the empty-clause form the
+               reference render itself emits for a kept empty
+               named import; accept it back as no bindings so
+               a second organize drops it like the reference
+               splice (default named from is import from,
+               {...} / import from from "mod", handled below) *)
+            Some (false, None, None, [], j)
+        | Some (Oi_ident name) ->
+            if punct_at (j + 1) "," then
+              match parse_bindings (j + 2) false with
+              | Some (ns, named, after) ->
+                  Some (false, Some name, ns, named, after)
+              | None -> None
+            else Some (false, Some name, None, [], j + 1)
+        | _ -> None
+      in
+      let finish type_only default ns named side_effect modu after =
+        (* optional with/assert attributes (dropped on
+           render, like the reference), optional semicolon *)
+        let after =
+          match ident_at after with
+          | Some ("with" | "assert") when punct_at (after + 1) "{" ->
+              let rec skip k depth =
+                if k >= ntok then k
+                else if punct_at k "{" then skip (k + 1) (depth + 1)
+                else if punct_at k "}" then
+                  if depth = 1 then k + 1 else skip (k + 1) (depth - 1)
+                else skip (k + 1) depth
+              in
+              skip (after + 1) 0
+          | _ -> after
+        in
+        let after =
+          if punct_at after ";" then after + 1 else after
+        in
+        if after - 1 < i then None
+        else
+          Some
+            { oi_module = modu;
+              oi_type_only = type_only;
+              oi_default = default;
+              oi_namespace = ns;
+              oi_named = named;
+              oi_side_effect = side_effect;
+              oi_tok_first = i;
+              oi_tok_last = after - 1;
+              oi_byte_first = toks.(i).oi_start;
+              oi_byte_last = toks.(after - 1).oi_stop }
+      in
+      match kind_at (i + 1) with
+      | Some (Oi_string modu) ->
+          if modu = "" then None
+          else finish false None None [] true modu (i + 2)
+      | _ -> (
+          match parse_clause (i + 1) with
+          | Some (type_only, default, ns, named, after)
+            when ident_at after = Some "from" -> (
+              match kind_at (after + 1) with
+              | Some (Oi_string modu) when modu <> "" ->
+                  finish type_only default ns named false modu
+                    (after + 2)
+              | _ -> None)
+          | _ -> None)
+    in
+    (* collect top-level import declarations *)
+    let imports = ref [] in
+    let in_import = Array.make ntok false in
+    let brace = ref 0 and paren = ref 0 and bracket = ref 0 in
+    let i = ref 0 in
+    while !i < ntok do
+      let parsed =
+        if
+          !brace = 0 && !paren = 0 && !bracket = 0
+          && ident_at !i = Some "import"
+          && not (punct_at (!i - 1) "." || punct_at (!i - 1) "?.")
+          && ident_at (!i - 1) <> Some "export"
+        then parse_import !i
+        else None
+      in
+      match parsed with
+      | Some imp ->
+          imports := imp :: !imports;
+          for k = imp.oi_tok_first to imp.oi_tok_last do
+            in_import.(k) <- true
+          done;
+          i := imp.oi_tok_last + 1
+      | None ->
+          (match kind_at !i with
+           | Some (Oi_punct "{") -> incr brace
+           | Some (Oi_punct "}") -> decr brace
+           | Some (Oi_punct "(") -> incr paren
+           | Some (Oi_punct ")") -> decr paren
+           | Some (Oi_punct "[") -> incr bracket
+           | Some (Oi_punct "]") -> decr bracket
+           | _ -> ());
+          incr i
+    done;
+    let imports = List.rev !imports in
+    if imports = [] then
+      ( content,
+        false,
+        0,
+        0,
+        Printf.sprintf "No imports found in %s." path )
+    else
+      (* used identifiers from everything that is not a
+         top-level import declaration, with the reference
+         parent-based exclusions approximated by token
+         context (object-literal keys/methods, property
+         accesses, class property/method names). Type-literal
+         property names after ':' in annotations may be
+         misread as object keys; see README. *)
+      let used = Hashtbl.create 64 in
+      let hard_keywords =
+        [ "break"; "case"; "catch"; "class"; "const"; "continue";
+          "debugger"; "default"; "delete"; "do"; "else"; "enum";
+          "export"; "extends"; "false"; "finally"; "for";
+          "function"; "if"; "import"; "in"; "instanceof"; "new";
+          "null"; "return"; "super"; "switch"; "this"; "throw";
+          "true"; "try"; "typeof"; "var"; "void"; "while"; "with";
+          "yield"; "let"; "await"; "implements"; "interface";
+          "package"; "private"; "protected"; "public" ]
+      in
+      let modifiers =
+        [ "async"; "get"; "set"; "static"; "private"; "public";
+          "protected"; "readonly"; "abstract"; "declare";
+          "override"; "accessor" ]
+      in
+      (* matching close paren index, for parameter lists *)
+      let matching_paren open_i =
+        let rec go k depth =
+          if k >= ntok then ntok - 1
+          else if punct_at k "(" then go (k + 1) (depth + 1)
+          else if punct_at k ")" then
+            if depth = 1 then k else go (k + 1) (depth - 1)
+          else go (k + 1) depth
+        in
+        go open_i 0
+      in
+      let is_params open_i =
+        let close_i = matching_paren open_i in
+        let after = kind_at (close_i + 1) in
+        match ident_at (open_i - 1) with
+        | Some ("function" | "catch") -> true
+        | Some ("if" | "for" | "while" | "switch" | "with") -> false
+        | _ ->
+            after = Some (Oi_punct "=>")
+            || (after = Some (Oi_punct "{")
+                && (match kind_at (open_i - 1) with
+                    | Some (Oi_ident _) | Some (Oi_string _)
+                    | Some Oi_other
+                    | Some (Oi_punct (")" | "]" | ">")) -> true
+                    | _ -> false))
+            || ident_at (open_i - 2) = Some "function"
+      in
+      (* brace frames: object literal, class body, pattern,
+         other; each with its brace depth *)
+      let frames : (string * int) list ref = ref [] in
+      let parens : bool list ref = ref [] in
+      let depth = ref 0 in
+      let paren_depth = ref 0 in
+      let pending_class = ref (-1) in
+      let pending_type = ref false in
+      let frame_at_direct () =
+        match !frames with
+        | (frame, frame_depth) :: _ when frame_depth = !depth ->
+            Some frame
+        | _ -> None
+      in
+      for idx = 0 to ntok - 1 do
+        let prev = kind_at (idx - 1) in
+        let next = kind_at (idx + 1) in
+        (match kind_at idx with
+         | Some (Oi_punct "(") ->
+             parens := is_params idx :: !parens;
+             incr paren_depth
+         | Some (Oi_punct ")") ->
+             parens :=
+               (match !parens with _ :: rest -> rest | [] -> []);
+             decr paren_depth
+         | Some (Oi_punct "{") ->
+             incr depth;
+             let frame =
+               if !pending_class = !paren_depth then begin
+                 pending_class := -1;
+                 "class"
+               end
+               else if !pending_type then "other"
+               else
+                 match prev with
+                 | Some (Oi_ident ("const" | "let" | "var")) ->
+                     "pattern"
+                 | Some (Oi_punct ("(" | ","))
+                   when (match !parens with
+                         | true :: _ -> true
+                         | _ -> false) ->
+                     "pattern"
+                 | Some (Oi_punct ":")
+                   when (match !frames with
+                         | ("pattern", _) :: _ -> true
+                         | _ -> false) ->
+                     "pattern"
+                 | Some
+                     (Oi_punct
+                        ("=" | "(" | "," | ":" | "?" | "[" | "!"
+                        | "~" | "+" | "-" | "*" | "/" | "%" | "&"
+                        | "|" | "^" | "<" | ">" | "==" | "==="
+                        | "!=" | "!==" | "<=" | ">=" | "&&" | "||"
+                        | "??" | "..." | "**" | "<<" | ">>" | ">>>"
+                        | "+=" | "-=" | "*=" | "/=" | "%=" | "&="
+                        | "|=" | "^=")) ->
+                     "object"
+                 | Some
+                     (Oi_ident
+                        ("return" | "case" | "typeof" | "void"
+                        | "delete" | "new" | "in" | "of"
+                        | "instanceof" | "yield" | "await" | "throw")) ->
+                     "object"
+                 | _ -> "other"
+             in
+             frames := (frame, !depth) :: !frames
+         | Some (Oi_punct "}") ->
+             frames :=
+               (match !frames with _ :: rest -> rest | [] -> []);
+             decr depth
+         | Some (Oi_punct ";") ->
+             if !depth = 0 then begin
+               pending_class := -1;
+               pending_type := false
+             end
+         | Some (Oi_ident "class")
+           when prev <> Some (Oi_punct ".")
+                && prev <> Some (Oi_punct "?.")
+                && next <> Some (Oi_punct ":")
+                && next <> Some (Oi_punct "(") ->
+             pending_class := !paren_depth
+         | Some (Oi_ident "type")
+           when !depth = 0
+                && (match prev with
+                    | None | Some (Oi_punct (";" | "}"))
+                    | Some (Oi_ident ("export" | "declare")) -> true
+                    | _ -> false)
+                && (match next with
+                    | Some (Oi_ident _) -> true
+                    | _ -> false) ->
+             pending_type := true
+         | Some (Oi_ident name)
+           when not in_import.(idx)
+                && not (List.mem name hard_keywords) ->
+             let direct = frame_at_direct () in
+             let member_start =
+               match prev with
+               | Some (Oi_punct ("{" | "}" | ";" | "*" | ",")) -> true
+               | Some (Oi_ident m) -> List.mem m modifiers
+               | _ -> false
+             in
+             let excluded =
+               prev = Some (Oi_punct ".")
+               || prev = Some (Oi_punct "?.")
+               ||
+               match direct with
+               | Some "object" ->
+                   (* { key: v } / { key() {} } / { async key() }
+                      / { *key() }; accessors { get key() }
+                      count, as in the reference *)
+                   (member_start
+                    && (next = Some (Oi_punct ":")
+                        || next = Some (Oi_punct "("))
+                    && prev <> Some (Oi_ident "get")
+                    && prev <> Some (Oi_ident "set"))
+                   || (List.mem name modifiers
+                       && (match next with
+                           | Some (Oi_ident _) -> true
+                           | Some (Oi_punct ("*" | "[")) -> true
+                           | _ -> false))
+               | Some "class" ->
+                   (member_start
+                    && (match next with
+                        | Some
+                            (Oi_punct
+                               ("=" | ":" | ";" | "?" | "!" | "("
+                               | "<")) -> true
+                        | _ -> false)
+                    && prev <> Some (Oi_ident "get")
+                    && prev <> Some (Oi_ident "set"))
+                   || (List.mem name modifiers
+                       && (match next with
+                           | Some (Oi_ident _) -> true
+                           | Some (Oi_punct ("*" | "[" | "{")) -> true
+                           | _ -> false))
+               | _ -> false
+             in
+             if not excluded then Hashtbl.replace used name ()
+         | _ -> ())
+      done;
+      if has_jsx then Hashtbl.replace used "React" ();
+      let is_used name = Hashtbl.mem used name in
+      (* remove unused specifiers; a fully unused import is
+         dropped entirely (side-effect imports always kept) *)
+      let removed = ref 0 in
+      let parsed =
+        List.filter_map
+          (fun imp ->
+            if imp.oi_side_effect || not remove_unused then Some imp
+            else begin
+              (match imp.oi_default with
+               | Some name when not (is_used name) ->
+                   incr removed;
+                   imp.oi_default <- None
+               | _ -> ());
+              (match imp.oi_namespace with
+               | Some name when not (is_used name) ->
+                   incr removed;
+                   imp.oi_namespace <- None
+               | _ -> ());
+              let before = List.length imp.oi_named in
+              imp.oi_named <-
+                List.filter
+                  (fun named -> is_used named.oi_name)
+                  imp.oi_named;
+              removed := !removed + (before - List.length imp.oi_named);
+              if
+                imp.oi_default = None && imp.oi_namespace = None
+                && imp.oi_named = []
+              then None
+              else Some imp
+            end)
+          imports
+      in
+      (* merge duplicate named-only imports of one module,
+         type-only and value separately, dedupe by local
+         name, first occurrence keeps the position *)
+      let merged = ref 0 in
+      let final =
+        let table : (string, oi_import) Hashtbl.t =
+          Hashtbl.create 16
+        in
+        List.filter_map
+          (fun imp ->
+            if
+              imp.oi_side_effect || imp.oi_namespace <> None
+              || imp.oi_default <> None || not merge_duplicates
+            then Some imp
+            else
+              let key =
+                (if imp.oi_type_only then "type:" else "val:")
+                ^ imp.oi_module
+              in
+              match Hashtbl.find_opt table key with
+              | Some existing ->
+                  incr merged;
+                  List.iter
+                    (fun named ->
+                      if
+                        not
+                          (List.exists
+                             (fun e -> e.oi_name = named.oi_name)
+                             existing.oi_named)
+                      then
+                        existing.oi_named <-
+                          existing.oi_named @ [ named ])
+                    imp.oi_named;
+                  None
+              | None ->
+                  Hashtbl.replace table key imp;
+                  Some imp)
+          parsed
+      in
+      let final =
+        if sort then
+          List.stable_sort
+            (fun a b ->
+              match
+                compare
+                  (oi_module_priority a.oi_module)
+                  (oi_module_priority b.oi_module)
+              with
+              | 0 -> oi_collate a.oi_module b.oi_module
+              | c -> c)
+            final
+        else final
+      in
+      let rendered =
+        List.map
+          (fun imp ->
+            if imp.oi_side_effect then
+              Printf.sprintf "import \"%s\";" imp.oi_module
+            else
+              let parts = ref [] in
+              (match imp.oi_default with
+               | Some name -> parts := name :: !parts
+               | None -> ());
+              (match imp.oi_namespace with
+               | Some name -> parts := ("* as " ^ name) :: !parts
+               | None -> ());
+              if imp.oi_named <> [] then begin
+                let named =
+                  List.stable_sort
+                    (fun a b -> oi_collate a.oi_name b.oi_name)
+                    imp.oi_named
+                in
+                let strings =
+                  List.map
+                    (fun named ->
+                      let type_prefix =
+                        if named.oi_is_type && not imp.oi_type_only
+                        then "type "
+                        else ""
+                      in
+                      match named.oi_prop with
+                      | Some prop when prop <> named.oi_name ->
+                          Printf.sprintf "%s%s as %s" type_prefix prop
+                            named.oi_name
+                      | _ -> type_prefix ^ named.oi_name)
+                    named
+                in
+                parts :=
+                  ("{ " ^ String.concat ", " strings ^ " }") :: !parts
+              end;
+              Printf.sprintf "import %s%s from \"%s\";"
+                (if imp.oi_type_only then "type " else "")
+                (String.concat ", " (List.rev !parts))
+                imp.oi_module)
+          final
+      in
+      let eol = if contains content "\r\n" then "\r\n" else "\n" in
+      let first = List.hd imports in
+      let last = List.nth imports (List.length imports - 1) in
+      let before =
+        String.sub content 0 first.oi_byte_first
+      in
+      let after =
+        String.sub content last.oi_byte_last
+          (String.length content - last.oi_byte_last)
+      in
+      let after =
+        if starts_with "\r\n" after then
+          String.sub after 2 (String.length after - 2)
+        else if starts_with "\n" after then
+          String.sub after 1 (String.length after - 1)
+        else after
+      in
+      (* JS trimStart: leading whitespace only *)
+      let after =
+        let rec lead i =
+          if
+            i < String.length after
+            && List.mem after.[i]
+                 [ ' '; '\t'; '\n'; '\r'; '\x0b'; '\x0c' ]
+          then lead (i + 1)
+          else i
+        in
+        let i = lead 0 in
+        String.sub after i (String.length after - i)
+      in
+      let new_content =
+        before ^ String.concat eol rendered ^ eol ^ eol ^ after
+      in
+      ( new_content,
+        new_content <> content,
+        !removed,
+        !merged,
+        Printf.sprintf
+          "Organized imports in %s: removed %d unused \
+           specifier(s), merged %d duplicate module(s)."
+          path !removed !merged )
+
+let organize_imports_action cfg ~workspace input =
+  let raw_path = Option.value (pick_path input) ~default:"" in
+  (* reference: trim, backslashes become slashes *)
+  let path =
+    String.map (fun c -> if c = '\\' then '/' else c) (String.trim raw_path)
+  in
+  if path = "" then
+    Error "path parameter is required for organize_imports"
+  else
+    match check_write cfg ~workspace path with
+    | Error e -> Error e
+    | Ok () -> (
+        let abs = absolutize ~workspace path in
+        if not (try ignore (Unix.lstat abs); true with _ -> false) then
+          Error ("File does not exist: " ^ path)
+        else
+          try
+            let stat = Unix.stat abs in
+            if stat.Unix.st_kind <> Unix.S_REG then
+              Error
+                (Printf.sprintf
+                   "sa_vm_run organize_imports: %s is not a regular \
+                    file"
+                   path)
+            else
+              let bool_field snake camel default =
+                Option.value
+                  (match get_bool snake input with
+                   | Some b -> Some b
+                   | None -> get_bool camel input)
+                  ~default
+              in
+              let sort = bool_field "sort" "sort" true in
+              let remove_unused =
+                bool_field "remove_unused" "removeUnused" true
+              in
+              let merge_duplicates =
+                bool_field "merge_duplicates" "mergeDuplicates" true
+              in
+              let dry_run = bool_field "dry_run" "dryRun" false in
+              let compute content =
+                organize_imports_in_content path content ~sort
+                  ~remove_unused ~merge_duplicates
+              in
+              (* read first unlocked: a dry-run or no-change
+                 result must succeed on a read-only file; only
+                 an actual write takes the cross-process write
+                 lock, then re-reads and recomputes under it *)
+              let _, changed, removed, merged, summary =
+                compute (read_whole abs)
+              in
+              let outcome =
+                if changed && not dry_run then
+                  with_write_locks [ abs ] (fun fds ->
+                      let current =
+                        match fds with
+                        | [ (_, fd) ] -> read_all_fd fd
+                        | _ -> read_whole abs
+                      in
+                      let new_content, changed, removed, merged,
+                          summary =
+                        compute current
+                      in
+                      if not changed then
+                        Ok (changed, removed, merged, summary, None)
+                      else
+                        match backup_file cfg ~workspace abs with
+                        | Error e -> Error e
+                        | Ok backup ->
+                            write_preserving_perm abs new_content;
+                            Ok
+                              (changed, removed, merged, summary, backup))
+                else Ok (changed, removed, merged, summary, None)
+              in
+              match outcome with
+              | Error e -> Error e
+              | Ok (changed, removed, merged, summary, backup) ->
+                  let mode =
+                    if dry_run then "DRY-RUN (preview only)"
+                    else "APPLIED"
+                  in
+                  let output =
+                    Printf.sprintf "[organize_imports] %s: %s" mode
+                      summary
+                  in
+                  Ok
+                    (result_json ~action:"organize_imports"
+                       ([
+                          ("path", Json.String path);
+                          ("changed", Json.Bool changed);
+                          ("dry_run", Json.Bool dry_run);
+                          ( "removed_count",
+                            Json.Number (string_of_int removed) );
+                          ( "merged_count",
+                            Json.Number (string_of_int merged) );
+                          ("output", Json.String output);
+                          ( "saVmEvents",
+                            Json.Array
+                              [
+                                Json.Object
+                                  [
+                                    ( "timestamp",
+                                      Json.Number
+                                        (string_of_int
+                                           (int_of_float
+                                              (Unix.gettimeofday ()
+                                              *. 1000.))) );
+                                    ( "type",
+                                      Json.String "imports_organized" );
+                                    ("filePath", Json.String path);
+                                    ("changed", Json.Bool changed);
+                                    ( "removedCount",
+                                      Json.Number
+                                        (string_of_int removed) );
+                                    ( "mergedCount",
+                                      Json.Number
+                                        (string_of_int merged) );
+                                    ("dryRun", Json.Bool dry_run);
+                                  ];
+                              ] );
+                        ]
+                       @
+                       match backup with
+                       | Some dest -> [ ("backup", Json.String dest) ]
+                       | None -> []))
+          with
+          | Sys_error message -> Error ("sa_vm_run: " ^ message)
+          | Unix.Unix_error (err, _, _) ->
+              Error
+                ("sa_vm_run organize_imports: " ^ path ^ ": "
+                ^ Unix.error_message err)
+          | exn ->
+              Error
+                ("sa_vm_run organize_imports: "
+                ^ Printexc.to_string exn))
+
 (* unified diff apply: multi-file, context-verified hunks.
    Also accepts the Codex *** Begin Patch envelope by
    translating its file sections into the same hunk model. *)
@@ -3174,12 +4540,26 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
           | 0, _ ->
               if Unix.gettimeofday () > deadline then begin
                 (* kill the whole tree: killing only the
-                   direct child orphans grandchildren *)
-                let tree = descendants_of pid in
-                List.iter
-                  (fun child ->
-                    try Unix.kill child Sys.sigkill with _ -> ())
-                  tree;
+                   direct child orphans grandchildren. Kill
+                   descendants first and give the child a
+                   brief window to reap them before killing
+                   it, otherwise killed grandchildren linger
+                   as zombies reparented to init *)
+                let reap_deadline = Unix.gettimeofday () +. 0.2 in
+                let rec kill_tree () =
+                  match descendants_of pid with
+                  | [] -> ()
+                  | tree ->
+                      List.iter
+                        (fun child ->
+                          try Unix.kill child Sys.sigkill with _ -> ())
+                        tree;
+                      if Unix.gettimeofday () < reap_deadline then begin
+                        Unix.sleepf 0.01;
+                        kill_tree ()
+                      end
+                in
+                kill_tree ();
                 (try Unix.kill pid Sys.sigkill with _ -> ());
                 let _, status = Unix.waitpid [] pid in
                 (status, true)
@@ -4755,6 +6135,7 @@ let canonical_action = function
   | "write" -> "write_file"
   | "edit" -> "edit_file"
   | "insert_import" -> "add_import"
+  | "clean_unused_imports" | "sort_imports" -> "organize_imports"
   | "patch" -> "apply_patch"
   | "delete" | "remove_file" -> "delete_file"
   | "move" | "rename" | "rename_file" -> "move_file"
@@ -4815,6 +6196,8 @@ let validate_input input =
           "replace_all"; "replaceAll"; "staged"; "stat_only";
           "force"; "check_references"; "is_regex"; "regex";
           "case_sensitive"; "is_type"; "isType"; "dry_run"; "dryRun";
+          "sort"; "remove_unused"; "removeUnused";
+          "merge_duplicates"; "mergeDuplicates";
         ]
       in
       let array_or_string_fields =
@@ -5217,6 +6600,8 @@ let rec execute_at depth cfg ~workspace input =
       | "write_file" -> write_action cfg ~workspace input
       | "edit_file" -> edit_action cfg ~workspace input
       | "add_import" -> add_import_action cfg ~workspace input
+      | "organize_imports" ->
+          organize_imports_action cfg ~workspace input
       | "apply_patch" -> patch_action cfg ~workspace input
       | "copy_file" -> copy_move_action cfg ~workspace input "copy_file"
       | "move_file" -> copy_move_action cfg ~workspace input "move_file"
