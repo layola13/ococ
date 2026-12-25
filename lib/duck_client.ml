@@ -1095,6 +1095,30 @@ let fts_bm25 (call : call) name query limit =
 let fts_create (call : call) name table column =
   Result.map (fun _ -> ()) (call "fts_create" [ name; table; column ])
 
+(* Phase 203: multi-column registration and weighted
+   bm25 over the same daemon ops. *)
+let fts_create_columns (call : call) name table columns =
+  fts_create call name table (String.concat "," columns)
+
+let fts_weights_arg weights =
+  String.concat "," (List.map (Printf.sprintf "%.17g") weights)
+
+let fts_search_weights (call : call) name query limit weights =
+  match
+    call "fts_search"
+      [ name; query; string_of_int limit; fts_weights_arg weights ]
+  with
+  | Error _ as e -> e
+  | Ok payload -> fts_hits_of_payload payload
+
+let fts_bm25_weights (call : call) name query limit weights =
+  match
+    call "fts_bm25"
+      [ name; query; string_of_int limit; fts_weights_arg weights ]
+  with
+  | Error _ as e -> e
+  | Ok payload -> fts_hits_of_payload payload
+
 let fts_drop (call : call) name =
   match call "fts_drop" [ name ] with
   | Ok [ n ] -> (

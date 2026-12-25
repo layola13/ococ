@@ -19071,3 +19071,86 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   真实 opencode.db 本体差分、FTS 真实
   语料（真实中文会话）同序/召回未验；
   不声称 lion 合并门槛满足。
+
+## 第二百零三阶段（2026-12-26，FTS 查询语法扩面 OR/NOT/NEAR/括号 + 多列 bm25 列权重）
+
+- 现状缺口（修前红亲证）：phase195/202 的
+  Duck_fts 只认隐式 AND、term* 前缀、"phrase"
+  短语，单列权重恒 1.0；合成探针四形
+  alpha OR zeta / alpha NOT beta /
+  NEAR(alpha beta, 0) / (alpha OR zeta) AND beta
+  全 0 命中（OR/NOT/NEAR 被当普通词项）。
+  本段扩 Duck_fts 查询语法与注册表多列面，
+  daemon fts_search/fts_bm25 与内嵌双子共用，
+  session_search 内存索引与 sqlite_file 的
+  MATCH/导出未动。
+- 新语法（FTS5 形）：大写 AND/OR/NOT（NOT
+  只有二元形，行首 NOT 报错，同 FTS5）、括号
+  分组（括号组只能经显式算子连接，
+  alpha (beta OR gamma) 与 (alpha) (beta)
+  报错，同 FTS5）、NEAR(叶 叶 …, n)（默认
+  距离 10；距离 = 最早起始叶的末尾与最晚
+  起始叶的开头之间的 token 数、同列，
+  重复叶可共用同一发生）、前缀短语
+  "alpha bet"*；旧隐式 AND/前缀/短语不变，
+  小写 and/or/not/near 仍是普通词项。
+  优先级 OR < AND < NOT（左结合），隐式 AND
+  只在短语形主元之间。计分结构化同 FTS5
+  bm25：叶只在其所在子表达式命中时贡献
+  （NOT 右侧永不贡献；未命中的 OR 分支即使
+  叶在文档中也不贡献）；NEAR 叶的 tf 只算
+  参与某个匹配组合的发生，idf 仍用叶的
+  普通 df（差分探针亲证后实施，初版全 tf
+  有三形红、修正后转绿）。
+- 多列与列权重：注册表 src_column 可为逗号
+  分隔列清单（title,body；未知列/重复列/空
+  项拒绝，单列旧形不变），postings 带逐列
+  位置，短语/NEAR 不跨列界，文档长为各索
+  引列 token 总数。bm25 权重为逐列参数
+  （缺省 1.0、缺位补 1.0、多余忽略、非有限
+  值拒绝；加权 tf 进饱和函数，即
+  bm25(ft, w1, w2, …) 形）：内嵌
+  search_weighted/search_embedded_weighted、
+  daemon fts_search/fts_bm25 可选第五参权重
+  串、薄客户端 fts_bm25_weights/
+  fts_search_weights/fts_create_columns。
+  sidecar magic DUCKFTS2 → DUCKFTS3（逐列
+  postings），旧 magic 忽略重建（phase202
+  测试的 magic 断言同步改 DUCKFTS3，降级
+  重建形保留）。
+- sqlite 差分（测试侧 python3 sqlite3 3.45.1
+  FTS5 tokenize='unicode61
+  remove_diacritics 2' 生成、fixture 钉入
+  test_duck_phase203，产品代码不 spawn
+  sqlite3）：单列 14 文档 29 查询（OR/NOT/
+  括号/NEAR 距离 0/1/2/3/默认/短语叶/前缀
+  叶/重复叶/前缀短语/结构计分形）与多列
+  8 文档 15 查询×权重形（[10,1]/[1,10]/
+  [0,1]/[2.5,0.5]/缺位/多余、跨列短语与
+  NEAR 不命中、加权 OR/NOT/NEAR）命中集、
+  序、bm25 分数逐项对齐（容差 1e-6 相对）。
+  16 形语法错误与 FTS5 同拒。CJK 结构
+  （搜索 OR 索引、数据库 NOT 索引、括号
+  AND、NEAR 短语距离 1 命中/0 不命中）为
+  duck 期望（bigram 分词无 sqlite 对应，
+  不造假对齐）。
+- 新增 test_duck_phase203 85/85 ok。
+  phase19–202 与 test_duck_db 基线 5252
+  逐个亲跑计数不变（OPENCODE_DUCK_DAEMON=off
+  基线环境；phase77 18/18 无计时抖动），含
+  phase203 合计 5337 ok 全过。既有 FTS 测试
+  phase195/180/202 不回归（202 仅 magic
+  断言随升版）。lib+bin 构建 rc=0（4.14.1
+  -j2，含 pty_daemon 与 duck_main）。
+  TMPDIR 钉 .tmp-build203 并清理，_build-sq
+  未提交。
+- 未验证/诚实界：无列过滤语法（title: alpha
+  仍按旧形 token 化为隐式 AND，与 FTS5
+  不同）；无一元 NOT（同 FTS5）；空短语 ""
+  报错（sqlite 返回空集）；列名含逗号不可
+  表示；NEAR 组合为发生数笛卡尔积暴力枚举
+  （高频叶大文档未做剪枝）；负权重按公式
+  直算（同 sqlite 形，未钉 fixture）；无
+  stemming；真实 opencode.db 本体差分、FTS
+  真实语料同序未验；不声称 lion 合并门槛
+  满足。

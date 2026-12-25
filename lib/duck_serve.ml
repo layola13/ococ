@@ -437,11 +437,34 @@ let bool_field b = [ if b then "1" else "0" ]
    the shared read lock; the manager mutex
    serializes index sync/persist between readers,
    and the exclusive write lock keeps the source
-   snapshot stable.  Honest bounds in Duck_fts:
-   ASCII-folding tokenization, no stemming, sidecar
+   snapshot stable.  Phase 203: the registry column
+   may be a comma-separated list (multi-column
+   index) and [fts_search]/[fts_bm25] take an
+   optional fifth weights argument (comma-separated
+   per-column bm25 weights); the query grammar is
+   the FTS5 shape (AND/OR/NOT/NEAR/parentheses).
+   Honest bounds in Duck_fts: no stemming, sidecar
    persist best-effort. *)
-let fts_payload srv name query limit signed =
-  match Duck_fts.search srv.fts srv.db name query limit with
+let fts_weights_of_string spec =
+  if spec = "" then Ok []
+  else
+    let parts = String.split_on_char ',' spec in
+    let rec go acc = function
+      | [] -> Ok (List.rev acc)
+      | part :: rest -> (
+          match float_of_string_opt part with
+          | Some w
+            when classify_float w <> FP_nan
+                 && classify_float w <> FP_infinite ->
+              go (w :: acc) rest
+          | _ -> other ("bad fts weights: " ^ spec))
+    in
+    go [] parts
+
+let fts_payload srv name query limit signed weights =
+  match
+    Duck_fts.search_weighted srv.fts srv.db name query limit weights
+  with
   | Error _ as e -> e
   | Ok (ncols, hits) ->
       Ok
@@ -1076,17 +1099,33 @@ let apply_op srv op args =
           :: List.concat_map (fun (n, t, c) -> [ n; t; c ]) defs)
         (Duck_fts.defs db)
   | "fts_search", [ name; query ] ->
-      fts_payload srv name query 1000 false
+      fts_payload srv name query 1000 false []
   | "fts_search", [ name; query; limit ] -> (
       match int_of_string_opt limit with
-      | Some limit -> fts_payload srv name query limit false
+      | Some limit -> fts_payload srv name query limit false []
       | None -> other ("bad fts limit: " ^ limit))
+  | "fts_search", [ name; query; limit; weights ] -> (
+      match
+        (int_of_string_opt limit, fts_weights_of_string weights)
+      with
+      | Some limit, Ok weights ->
+          fts_payload srv name query limit false weights
+      | None, _ -> other ("bad fts limit: " ^ limit)
+      | _, (Error _ as e) -> e)
   | "fts_bm25", [ name; query ] ->
-      fts_payload srv name query 1000 true
+      fts_payload srv name query 1000 true []
   | "fts_bm25", [ name; query; limit ] -> (
       match int_of_string_opt limit with
-      | Some limit -> fts_payload srv name query limit true
+      | Some limit -> fts_payload srv name query limit true []
       | None -> other ("bad fts limit: " ^ limit))
+  | "fts_bm25", [ name; query; limit; weights ] -> (
+      match
+        (int_of_string_opt limit, fts_weights_of_string weights)
+      with
+      | Some limit, Ok weights ->
+          fts_payload srv name query limit true weights
+      | None, _ -> other ("bad fts limit: " ^ limit)
+      | _, (Error _ as e) -> e)
   | "fts_stats", [ name ] -> fts_stats_payload srv name
   | "stats", [] ->
       let tables = D.table_names db in

@@ -56,6 +56,37 @@
    sidecar written by the old ASCII tokenizer is
    rebuilt, never trusted into wrong results.
 
+   Phase 203 widens the query syntax to FTS5 shape
+   and the index to multiple columns.  Grammar:
+   uppercase AND/OR/NOT (binary NOT only -- a
+   leading NOT is an error, as in FTS5), parentheses
+   (a parenthesized group joins only via an explicit
+   operator), [NEAR(leaf leaf ..., n)] (default
+   distance 10; distance is the token count between
+   the end of the earliest-starting leaf and the
+   start of the latest-starting leaf, same column),
+   prefix phrases (["alpha bet"*]), plus the old
+   implicit-AND / [term*] / ["phrase"] shapes.
+   Lowercase and/or/not/near stay ordinary terms.
+   Scoring is structural as in FTS5 bm25: a leaf
+   contributes only when the subexpression holding
+   it matches (the right side of NOT never
+   contributes; a non-matching OR branch does not
+   contribute leaves that happen to be present),
+   and a NEAR leaf's tf counts only occurrences
+   participating in a matching combination (its
+   idf still uses plain leaf df).
+   Registration takes a comma-separated column list
+   ([title,body] in the registry [src_column]);
+   postings carry per-column positions, phrase and
+   NEAR never cross a column boundary, document
+   length is over all indexed columns, and bm25
+   column weights (missing = 1.0, extra ignored)
+   scale each column's tf inside the saturation,
+   exactly the [bm25(ft, w1, w2, ...)] shape.
+   Sidecar magic DUCKFTS3 (per-column postings); an
+   older sidecar is rebuilt, never trusted.
+
    Sidecar persistence is best-effort: if the
    sidecar cannot be written (read-only directory)
    search still answers correctly from memory and
@@ -71,9 +102,10 @@ module D = Duck_db
 let registry = "_duck_fts"
 let sidecar_suffix = ".ftsidx"
 (* Phase 202: bumped from DUCKFTS1 with the
-   tokenizer widening; an old-magic sidecar is
+   tokenizer widening.  Phase 203: DUCKFTS3 for
+   per-column postings.  An old-magic sidecar is
    ignored and rebuilt. *)
-let sidecar_magic = "DUCKFTS2\n"
+let sidecar_magic = "DUCKFTS3\n"
 let tokenizer_version = "tok2-unicode61rd2-cjkbigram"
 let max_sidecar_bytes = 256 * 1024 * 1024
 
@@ -193,53 +225,295 @@ let tokenize text =
   flush_all ();
   List.rev !tokens
 
-type term = Term of string | Prefix of string | Phrase of string list
+(* Phase 203 query grammar (FTS5 shape).  A [leaf]
+   is a term, a prefix, or a phrase (optionally a
+   prefix phrase: the last token matches by
+   prefix).  [Near (leaves, n)] matches when one
+   occurrence of each leaf in a single column has
+   FTS5 distance <= n. *)
+type leaf =
+  | Term of string
+  | Prefix of string
+  | Phrase of string list * bool
 
-let parse_query query =
+type query =
+  | Leaf of leaf
+  | And of query list
+  | Or of query list
+  | Not of query * query
+  | Near of leaf list * int
+
+let syntax_error message = other ("fts syntax error: " ^ message)
+
+(* Leaves for one bare word: tokenize, implicit AND
+   between the tokens, trailing [*] makes the last
+   token a prefix (the phase-180 shape; a CJK word
+   expands to its unigram/bigram leaves). *)
+let leaves_of_word word =
+  let prefix =
+    String.length word > 1 && word.[String.length word - 1] = '*'
+  in
+  let word =
+    if prefix then String.sub word 0 (String.length word - 1)
+    else word
+  in
+  match tokenize word with
+  | [] -> []
+  | tokens ->
+      let rec go = function
+        | [ last ] -> [ if prefix then Prefix last else Term last ]
+        | t :: rest -> Term t :: go rest
+        | [] -> []
+      in
+      go tokens
+
+type token =
+  | TPrimary of query (* phrase-ish: implicit-ANDable *)
+  | TAnd
+  | TOr
+  | TNot
+  | TLParen
+  | TRParen
+
+let is_space c = c = ' ' || c = '\t' || c = '\n' || c = '\r'
+
+(* Lexer.  [NEAR] immediately (modulo whitespace)
+   before [(] opens a NEAR group, lexed by the
+   sub-scanner below; a bare [NEAR] is an ordinary
+   term, as in FTS5. *)
+let lex query =
   let n = String.length query in
-  let rec go i acc =
-    if i >= n then Ok (List.rev acc)
-    else if query.[i] = ' ' || query.[i] = '\t' then go (i + 1) acc
-    else if query.[i] = '"' then
-      match String.index_from_opt query (i + 1) '"' with
-      | None -> other "unterminated fts phrase"
-      | Some j -> (
-          match
-            tokenize (String.sub query (i + 1) (j - i - 1))
-          with
-          | [] -> other "empty fts phrase"
-          | tokens -> go (j + 1) (Phrase tokens :: acc))
-    else
+  let skip_ws i =
+    let rec go i =
+      if i < n && is_space query.[i] then go (i + 1) else i
+    in
+    go i
+  in
+  (* phrase starting at the quote at [i]; returns the
+     leaf and the index just past it *)
+  let lex_phrase i =
+    match String.index_from_opt query (i + 1) '"' with
+    | None -> Error "unterminated fts phrase"
+    | Some j -> (
+        match tokenize (String.sub query (i + 1) (j - i - 1)) with
+        | [] -> Error "empty fts phrase"
+        | tokens ->
+            if j + 1 < n && query.[j + 1] = '*' then
+              Ok (Phrase (tokens, true), j + 2)
+            else Ok (Phrase (tokens, false), j + 1))
+  in
+  (* NEAR group: [i] is just past the opening paren *)
+  let lex_near i =
+    let rec leaves i acc =
+      let i = skip_ws i in
+      if i >= n then Error "unterminated NEAR group"
+      else if query.[i] = ')' then
+        if acc = [] then Error "empty NEAR group"
+        else Ok (Near (List.rev acc, 10), i + 1)
+      else if query.[i] = ',' then distance (i + 1) acc
+      else if query.[i] = '"' then
+        match lex_phrase i with
+        | Error _ as e -> e
+        | Ok (leaf, j) -> leaves j (leaf :: acc)
+      else
+        let j =
+          let rec scan k =
+            if
+              k < n
+              && (not (is_space query.[k]))
+              && query.[k] <> ')' && query.[k] <> ','
+              && query.[k] <> '(' && query.[k] <> '"'
+            then scan (k + 1)
+            else k
+          in
+          scan i
+        in
+        if j = i then Error "bad NEAR group"
+        else
+          let word = String.sub query i (j - i) in
+          if word = "AND" || word = "OR" || word = "NOT"
+             || word = "NEAR"
+          then Error ("operator in NEAR group: " ^ word)
+          else
+            leaves j (List.rev_append (leaves_of_word word) acc)
+    and distance i acc =
+      let i = skip_ws i in
       let j =
         let rec scan k =
-          if k < n && query.[k] <> ' ' && query.[k] <> '\t' then
+          if k < n && query.[k] >= '0' && query.[k] <= '9' then
             scan (k + 1)
           else k
         in
         scan i
       in
-      let word = String.sub query i (j - i) in
-      let prefix =
-        String.length word > 1 && word.[String.length word - 1] = '*'
-      in
-      let word =
-        if prefix then String.sub word 0 (String.length word - 1)
-        else word
-      in
-      (match tokenize word with
-       | [] -> go j acc
-       | tokens ->
-           let rec add acc = function
-             | [ last ] ->
-                 (if prefix then Prefix last else Term last) :: acc
-             | t :: rest -> add (Term t :: acc) rest
-             | [] -> acc
-           in
-           go j (add acc tokens))
+      if j = i then Error "NEAR distance must be an integer"
+      else
+        match int_of_string_opt (String.sub query i (j - i)) with
+        | None -> Error "NEAR distance out of range"
+        | Some d ->
+            let j = skip_ws j in
+            if j < n && query.[j] = ')' then
+              if acc = [] then Error "empty NEAR group"
+              else Ok (Near (List.rev acc, d), j + 1)
+            else Error "expected ) after NEAR distance"
+    in
+    leaves i []
   in
-  match go 0 [] with
+  let rec go i acc =
+    let i = skip_ws i in
+    if i >= n then Ok (List.rev acc)
+    else if query.[i] = '(' then go (i + 1) (TLParen :: acc)
+    else if query.[i] = ')' then go (i + 1) (TRParen :: acc)
+    else if query.[i] = '"' then
+      match lex_phrase i with
+      | Error _ as e -> e
+      | Ok (leaf, j) -> go j (TPrimary (Leaf leaf) :: acc)
+    else
+      let j =
+        let rec scan k =
+          if
+            k < n
+            && (not (is_space query.[k]))
+            && query.[k] <> '(' && query.[k] <> ')'
+            && query.[k] <> '"'
+          then scan (k + 1)
+          else k
+        in
+        scan i
+      in
+      let word = String.sub query i (j - i) in
+      match word with
+      | "AND" -> go j (TAnd :: acc)
+      | "OR" -> go j (TOr :: acc)
+      | "NOT" -> go j (TNot :: acc)
+      | "NEAR" ->
+          let k = skip_ws j in
+          if k < n && query.[k] = '(' then
+            match lex_near (k + 1) with
+            | Error _ as e -> e
+            | Ok (near, j) -> go j (TPrimary near :: acc)
+          else go j (TPrimary (Leaf (Term "near")) :: acc)
+      | _ -> (
+          match leaves_of_word word with
+          | [] -> go j acc
+          | [ leaf ] -> go j (TPrimary (Leaf leaf) :: acc)
+          | leaves ->
+              go j
+                (TPrimary (And (List.map (fun l -> Leaf l) leaves))
+                 :: acc))
+  in
+  go 0 []
+
+(* Recursive descent with FTS5 precedence:
+   OR < AND < NOT (left-associative), implicit AND
+   only between phrase-ish primaries (a
+   parenthesized group must join via an explicit
+   operator, as in FTS5). *)
+let parse_query query =
+  match lex query with
+  | Error message -> syntax_error message
   | Ok [] -> other "empty fts query"
-  | result -> result
+  | Ok tokens -> (
+      let rest = ref tokens in
+      let peek () =
+        match !rest with t :: _ -> Some t | [] -> None
+      in
+      let bump () =
+        match !rest with _ :: tl -> rest := tl | [] -> ()
+      in
+      let rec parse_or () =
+        match parse_and () with
+        | Error _ as e -> e
+        | Ok first ->
+            let rec collect acc =
+              match peek () with
+              | Some TOr -> (
+                  bump ();
+                  match parse_and () with
+                  | Error _ as e -> e
+                  | Ok q -> collect (q :: acc))
+              | _ -> Ok (List.rev acc)
+            in
+            (match collect [ first ] with
+             | Error _ as e -> e
+             | Ok [ single ] -> Ok single
+             | Ok parts -> Ok (Or parts))
+      and parse_and () =
+        match parse_not () with
+        | Error _ as e -> e
+        | Ok first ->
+            let rec collect acc =
+              match peek () with
+              | Some TAnd -> (
+                  bump ();
+                  match parse_not () with
+                  | Error _ as e -> e
+                  | Ok q -> collect (q :: acc))
+              | _ -> Ok (List.rev acc)
+            in
+            (match collect [ first ] with
+             | Error _ as e -> e
+             | Ok [ single ] -> Ok single
+             | Ok parts -> Ok (And parts))
+      and parse_not () =
+        match parse_unary () with
+        | Error _ as e -> e
+        | Ok first ->
+            let rec collect lhs =
+              match peek () with
+              | Some TNot -> (
+                  bump ();
+                  match parse_unary () with
+                  | Error _ as e -> e
+                  | Ok rhs -> collect (Not (lhs, rhs)))
+              | _ -> Ok lhs
+            in
+            collect first
+      and parse_unary () =
+        match parse_primary () with
+        | Error _ as e -> e
+        | Ok (q, phraseish) ->
+            if not phraseish then Ok q
+            else
+              let rec collect acc =
+                match peek () with
+                | Some (TPrimary _) -> (
+                    match parse_primary () with
+                    | Error _ as e -> e
+                    | Ok (next, _) -> collect (next :: acc))
+                | _ -> Ok (List.rev acc)
+              in
+              (match collect [ q ] with
+               | Error _ as e -> e
+               | Ok [ single ] -> Ok single
+               | Ok parts -> Ok (And parts))
+      and parse_primary () =
+        match peek () with
+        | Some (TPrimary q) ->
+            bump ();
+            Ok (q, true)
+        | Some TLParen -> (
+            bump ();
+            match parse_or () with
+            | Error _ as e -> e
+            | Ok q -> (
+                match peek () with
+                | Some TRParen ->
+                    bump ();
+                    Ok (q, false)
+                | _ -> syntax_error "expected )"))
+        | Some TAnd -> syntax_error "unexpected AND"
+        | Some TOr -> syntax_error "unexpected OR"
+        | Some TNot -> syntax_error "unexpected NOT"
+        | Some TRParen -> syntax_error "unexpected )"
+        | None -> syntax_error "unexpected end of query"
+      in
+      match parse_or () with
+      | Error _ as e -> e
+      | Ok q -> (
+          match !rest with
+          | [] -> Ok q
+          | _ -> syntax_error "unexpected trailing input"))
 
 (* ---- posting index ---- *)
 
@@ -254,9 +528,12 @@ type doc = {
 type index = {
   name : string;
   table : string;
-  column : string;
+  columns : string list;
   docs : (string, doc) Hashtbl.t;
-  postings : (string, (string * int list) list ref) Hashtbl.t;
+  (* token -> (doc key, (column index, positions) list)
+     list; only columns where the token occurs *)
+  postings :
+    (string, (string * (int * int list) list) list ref) Hashtbl.t;
   mutable total_len : int;
   mutable fingerprint : string;
   mutable last_added : int;
@@ -266,11 +543,42 @@ type index = {
 
 type saved_index = {
   s_table : string;
-  s_column : string;
+  s_columns : string list;
   s_fingerprint : string;
   s_docs : (string * int) list;
-  s_postings : (string * (string * int list) list) list;
+  s_postings :
+    (string * (string * (int * int list) list) list) list;
 }
+
+(* Registry [src_column] is a comma-separated column
+   list (phase 203); a single column is the old
+   shape.  Column names containing commas are not
+   representable. *)
+let columns_of_string spec =
+  let parts =
+    List.map
+      (fun part ->
+        let rec trim_l i =
+          if i < String.length part && is_space part.[i] then
+            trim_l (i + 1)
+          else i
+        in
+        let rec trim_r i =
+          if i > 0 && is_space part.[i - 1] then trim_r (i - 1)
+          else i
+        in
+        let lo = trim_l 0 in
+        let hi = trim_r (String.length part) in
+        if hi <= lo then "" else String.sub part lo (hi - lo))
+      (String.split_on_char ',' spec)
+  in
+  if List.exists (fun part -> part = "") parts then
+    other ("bad fts column list: " ^ spec)
+  else if
+    List.length parts
+    <> List.length (List.sort_uniq compare parts)
+  then other ("duplicate fts column in list: " ^ spec)
+  else Ok parts
 
 type manager = {
   db_path : string;
@@ -323,7 +631,7 @@ let keyed_rows rows =
       (base ^ "#" ^ string_of_int occ, ord, row))
     rows
 
-let fingerprint_of table column keyed =
+let fingerprint_of table columns keyed =
   let buf = Buffer.create 256 in
   (* tokenizer version in the fingerprint: a sidecar
      built by another tokenizer never matches, even
@@ -331,8 +639,11 @@ let fingerprint_of table column keyed =
   Buffer.add_string buf tokenizer_version;
   Buffer.add_char buf '\x00';
   Buffer.add_string buf table;
-  Buffer.add_char buf '\x00';
-  Buffer.add_string buf column;
+  List.iter
+    (fun column ->
+      Buffer.add_char buf '\x00';
+      Buffer.add_string buf column)
+    columns;
   List.iter
     (fun (key, _, _) ->
       Buffer.add_char buf '\x00';
@@ -346,24 +657,43 @@ let cell_text row col_idx =
   | Some (D.Int i) -> Int64.to_string i
   | _ -> ""
 
-let add_doc idx key ord row col_idx =
-  let tokens = tokenize (cell_text row col_idx) in
+let add_doc idx key ord row col_idxs =
+  (* positions per (token, column) *)
   let positions = Hashtbl.create 16 in
+  let total = ref 0 in
   List.iteri
-    (fun pos token ->
-      let cur =
-        match Hashtbl.find_opt positions token with
-        | Some ps -> ps
-        | None -> []
-      in
-      Hashtbl.replace positions token (pos :: cur))
-    tokens;
+    (fun col_pos col_idx ->
+      let tokens = tokenize (cell_text row col_idx) in
+      total := !total + List.length tokens;
+      List.iteri
+        (fun pos token ->
+          let per_col =
+            match Hashtbl.find_opt positions token with
+            | Some per_col -> per_col
+            | None ->
+                let per_col = Hashtbl.create 2 in
+                Hashtbl.replace positions token per_col;
+                per_col
+          in
+          let cur =
+            match Hashtbl.find_opt per_col col_pos with
+            | Some ps -> ps
+            | None -> []
+          in
+          Hashtbl.replace per_col col_pos (pos :: cur))
+        tokens)
+    col_idxs;
   let terms =
     Hashtbl.fold (fun token _ acc -> token :: acc) positions []
   in
   List.iter
     (fun token ->
-      let ps = List.rev (Hashtbl.find positions token) in
+      let per_col = Hashtbl.find positions token in
+      let entry =
+        Hashtbl.fold
+          (fun col_pos ps acc -> (col_pos, List.rev ps) :: acc)
+          per_col []
+      in
       let cell =
         match Hashtbl.find_opt idx.postings token with
         | Some cell -> cell
@@ -372,11 +702,9 @@ let add_doc idx key ord row col_idx =
             Hashtbl.add idx.postings token cell;
             cell
       in
-      cell := (key, ps) :: !cell)
+      cell := (key, entry) :: !cell)
     terms;
-  let doc =
-    { key; row; ord; len = List.length tokens; terms }
-  in
+  let doc = { key; row; ord; len = !total; terms } in
   Hashtbl.replace idx.docs key doc;
   idx.total_len <- idx.total_len + doc.len
 
@@ -396,7 +724,7 @@ let remove_doc idx doc =
 (* Diff live rows against indexed docs; apply only
    added/removed docs.  Returns true when postings
    changed. *)
-let sync_index idx rows col_idx =
+let sync_index idx rows col_idxs =
   let keyed = keyed_rows rows in
   let live = Hashtbl.create (max 16 (List.length keyed)) in
   List.iter (fun (key, _, _) -> Hashtbl.replace live key ()) keyed;
@@ -416,7 +744,7 @@ let sync_index idx rows col_idx =
           doc.ord <- ord
       | None ->
           incr added;
-          add_doc idx key ord row col_idx)
+          add_doc idx key ord row col_idxs)
     keyed;
   (* last_* describe the most recent change, so a
      no-change sync (e.g. stats right after search)
@@ -425,17 +753,17 @@ let sync_index idx rows col_idx =
     idx.last_added <- !added;
     idx.last_removed <- List.length removed
   end;
-  idx.fingerprint <- fingerprint_of idx.table idx.column keyed;
+  idx.fingerprint <- fingerprint_of idx.table idx.columns keyed;
   !added > 0 || removed <> []
 
-let empty_index name table column =
-  { name; table; column; docs = Hashtbl.create 64;
+let empty_index name table columns =
+  { name; table; columns; docs = Hashtbl.create 64;
     postings = Hashtbl.create 64; total_len = 0;
     fingerprint = ""; last_added = 0; last_removed = 0;
     source = "build" }
 
 let saved_of_index idx =
-  { s_table = idx.table; s_column = idx.column;
+  { s_table = idx.table; s_columns = idx.columns;
     s_fingerprint = idx.fingerprint;
     s_docs =
       Hashtbl.fold
@@ -447,7 +775,7 @@ let saved_of_index idx =
         idx.postings [] }
 
 let index_of_saved name saved =
-  let idx = empty_index name saved.s_table saved.s_column in
+  let idx = empty_index name saved.s_table saved.s_columns in
   let terms_of = Hashtbl.create 64 in
   List.iter
     (fun (token, entries) ->
@@ -581,76 +909,101 @@ let ensure_index mgr db name =
   | Ok all -> (
       match List.find_opt (fun (n, _, _) -> n = name) all with
       | None -> other ("unknown fts index: " ^ name)
-      | Some (_, table, column) -> (
-          match D.table_columns db table with
-          | None -> other ("no such table: " ^ table)
-          | Some columns -> (
-              match column_index columns column with
-              | None -> other ("no such column: " ^ column)
-              | Some col_idx -> (
-                  match D.select_all_classified db table with
-                  | Error _ as e -> e
-                  | Ok rows ->
-                      let ncols = List.length columns in
-                      (match Hashtbl.find_opt mgr.indexes name with
-                       | Some idx
-                         when idx.table = table
-                              && idx.column = column ->
-                           if sync_index idx rows col_idx then begin
-                             idx.source <- "sync";
-                             persist mgr
-                           end
-                           else if idx.source = "sync" then
-                             idx.source <- "cache";
-                           Ok (idx, ncols)
-                       | _ ->
-                           load_sidecar mgr;
-                           let keyed = keyed_rows rows in
-                           let fp =
-                             fingerprint_of table column keyed
-                           in
-                           let idx =
-                             match
-                               Hashtbl.find_opt mgr.saved name
-                             with
-                             | Some saved
-                               when saved.s_table = table
-                                    && saved.s_column = column
-                                    && saved.s_fingerprint = fp ->
-                                 let idx =
-                                   index_of_saved name saved
-                                 in
-                                 ignore
-                                   (sync_index idx rows col_idx);
-                                 idx.last_added <- 0;
-                                 idx.last_removed <- 0;
-                                 idx
-                             | _ ->
-                                 let idx =
-                                   empty_index name table column
-                                 in
-                                 ignore
-                                   (sync_index idx rows col_idx);
-                                 idx
-                           in
-                           Hashtbl.replace mgr.indexes name idx;
-                           if idx.source = "build" then
-                             persist mgr
-                           else mgr.persisted <- true;
-                           Ok (idx, ncols))))))
+      | Some (_, table, column_spec) -> (
+          match columns_of_string column_spec with
+          | Error _ as e -> e
+          | Ok columns -> (
+              match D.table_columns db table with
+              | None -> other ("no such table: " ^ table)
+              | Some table_columns -> (
+                  let col_idxs =
+                    List.map
+                      (column_index table_columns)
+                      columns
+                  in
+                  if List.exists Option.is_none col_idxs then
+                    other
+                      ("no such column: "
+                      ^ List.find
+                          (fun column ->
+                            column_index table_columns column
+                            = None)
+                          columns)
+                  else
+                    let col_idxs = List.map Option.get col_idxs in
+                    match D.select_all_classified db table with
+                    | Error _ as e -> e
+                    | Ok rows ->
+                        let ncols = List.length table_columns in
+                        (match Hashtbl.find_opt mgr.indexes name with
+                         | Some idx
+                           when idx.table = table
+                                && idx.columns = columns ->
+                             if sync_index idx rows col_idxs then begin
+                               idx.source <- "sync";
+                               persist mgr
+                             end
+                             else if idx.source = "sync" then
+                               idx.source <- "cache";
+                             Ok (idx, ncols)
+                         | _ ->
+                             load_sidecar mgr;
+                             let keyed = keyed_rows rows in
+                             let fp =
+                               fingerprint_of table columns keyed
+                             in
+                             let idx =
+                               match
+                                 Hashtbl.find_opt mgr.saved name
+                               with
+                               | Some saved
+                                 when saved.s_table = table
+                                      && saved.s_columns = columns
+                                      && saved.s_fingerprint = fp ->
+                                   let idx =
+                                     index_of_saved name saved
+                                   in
+                                   ignore
+                                     (sync_index idx rows col_idxs);
+                                   idx.last_added <- 0;
+                                   idx.last_removed <- 0;
+                                   idx
+                               | _ ->
+                                   let idx =
+                                     empty_index name table columns
+                                   in
+                                   ignore
+                                     (sync_index idx rows col_idxs);
+                                   idx
+                             in
+                             Hashtbl.replace mgr.indexes name idx;
+                             if idx.source = "build" then
+                               persist mgr
+                             else mgr.persisted <- true;
+                             Ok (idx, ncols))))))
 
-let leaf_tf_map idx = function
-  | Term token -> (
+(* ---- leaf evaluation ---- *)
+
+(* Occurrences of one token (or every token with a
+   prefix): doc key -> (column, position) list. *)
+let token_occurrences idx = function
+  | `Token token ->
       let map = Hashtbl.create 16 in
       (match Hashtbl.find_opt idx.postings token with
        | None -> ()
        | Some cell ->
            List.iter
-             (fun (key, ps) ->
-               Hashtbl.replace map key (List.length ps))
+             (fun (key, per_col) ->
+               let occ =
+                 List.concat_map
+                   (fun (col, ps) ->
+                     List.map (fun pos -> (col, pos)) ps)
+                   per_col
+               in
+               Hashtbl.replace map key occ)
              !cell);
-      map)
-  | Prefix prefix ->
+      map
+  | `Prefix prefix ->
       let map = Hashtbl.create 16 in
       let plen = String.length prefix in
       Hashtbl.iter
@@ -660,170 +1013,388 @@ let leaf_tf_map idx = function
             && String.sub token 0 plen = prefix
           then
             List.iter
-              (fun (key, ps) ->
+              (fun (key, per_col) ->
+                let occ =
+                  List.concat_map
+                    (fun (col, ps) ->
+                      List.map (fun pos -> (col, pos)) ps)
+                    per_col
+                in
                 let cur =
                   match Hashtbl.find_opt map key with
-                  | Some n -> n
-                  | None -> 0
+                  | Some occ0 -> occ0
+                  | None -> []
                 in
-                Hashtbl.replace map key (cur + List.length ps))
+                Hashtbl.replace map key (occ @ cur))
               !cell)
         idx.postings;
       map
-  | Phrase tokens ->
+
+(* Leaf occurrences: doc key -> (column, start,
+   length) list.  Phrase occurrences never cross a
+   column boundary. *)
+let leaf_occurrences idx = function
+  | Term token ->
       let map = Hashtbl.create 16 in
-      (match tokens with
-       | [] -> ()
-       | first :: rest ->
-           let entries token =
-             match Hashtbl.find_opt idx.postings token with
-             | None -> []
-             | Some cell -> !cell
-           in
-           let rest_maps =
-             List.map
-               (fun token ->
-                 let m = Hashtbl.create 16 in
-                 List.iter
-                   (fun (key, ps) -> Hashtbl.replace m key ps)
-                   (entries token);
-                 m)
-               rest
-           in
-           List.iter
-             (fun (key, starts) ->
-               let rest_positions =
-                 List.map
-                   (fun m -> Hashtbl.find_opt m key)
-                   rest_maps
-               in
-               if List.for_all Option.is_some rest_positions then begin
-                 let sets =
-                   List.map
-                     (fun ps ->
-                       let s = Hashtbl.create 8 in
-                       List.iter
-                         (fun p -> Hashtbl.replace s p ())
-                         (Option.get ps);
-                       s)
-                     rest_positions
-                 in
-                 let count =
-                   List.fold_left
-                     (fun acc start ->
-                       let rec matches offset = function
-                         | [] -> true
-                         | set :: sets ->
-                             Hashtbl.mem set (start + offset)
-                             && matches (offset + 1) sets
-                       in
-                       if matches 1 sets then acc + 1 else acc)
-                     0 starts
-                 in
-                 if count > 0 then Hashtbl.replace map key count
-               end)
-             (entries first));
+      Hashtbl.iter
+        (fun key occ ->
+          Hashtbl.replace map key
+            (List.map (fun (col, pos) -> (col, pos, 1)) occ))
+        (token_occurrences idx (`Token token));
       map
+  | Prefix prefix ->
+      let map = Hashtbl.create 16 in
+      Hashtbl.iter
+        (fun key occ ->
+          Hashtbl.replace map key
+            (List.map (fun (col, pos) -> (col, pos, 1)) occ))
+        (token_occurrences idx (`Prefix prefix));
+      map
+  | Phrase (tokens, prefix_last) -> (
+      let map = Hashtbl.create 16 in
+      match tokens with
+      | [] -> map
+      | first :: rest ->
+          let rest_maps =
+            List.mapi
+              (fun i token ->
+                let is_last = i = List.length rest - 1 in
+                if is_last && prefix_last then
+                  token_occurrences idx (`Prefix token)
+                else token_occurrences idx (`Token token))
+              rest
+          in
+          Hashtbl.iter
+            (fun key starts ->
+              let rest_occ =
+                List.map
+                  (fun m -> Hashtbl.find_opt m key)
+                  rest_maps
+              in
+              if List.for_all Option.is_some rest_occ then begin
+                (* position sets per (rest index, column) *)
+                let sets =
+                  List.map
+                    (fun occ ->
+                      let by_col = Hashtbl.create 2 in
+                      List.iter
+                        (fun (col, pos) ->
+                          let set =
+                            match Hashtbl.find_opt by_col col with
+                            | Some set -> set
+                            | None ->
+                                let set = Hashtbl.create 8 in
+                                Hashtbl.replace by_col col set;
+                                set
+                          in
+                          Hashtbl.replace set pos ())
+                        (Option.get occ);
+                      by_col)
+                    rest_occ
+                in
+                let hits =
+                  List.filter_map
+                    (fun (col, start) ->
+                      let rec matches offset = function
+                        | [] -> true
+                        | by_col :: rest_sets -> (
+                            match Hashtbl.find_opt by_col col with
+                            | None -> false
+                            | Some set ->
+                                Hashtbl.mem set (start + offset)
+                                && matches (offset + 1) rest_sets)
+                      in
+                      if matches 1 sets then
+                        Some (col, start, List.length tokens)
+                      else None)
+                    starts
+                in
+                if hits <> [] then Hashtbl.replace map key hits
+              end)
+            (token_occurrences idx (`Token first));
+          map)
+
+type leaf_info = {
+  (* weighted tf per doc; membership is presence,
+     even when the weighted tf is zero *)
+  tf : (string, float) Hashtbl.t;
+  idf : float;
+  occ : (string, (int * int * int) list) Hashtbl.t;
+}
+
+let leaf_info idx n_docs weights leaf =
+  let occ = leaf_occurrences idx leaf in
+  let weight_of col =
+    match List.nth_opt weights col with
+    | Some w -> w
+    | None -> 1.0
+  in
+  let tf = Hashtbl.create 16 in
+  Hashtbl.iter
+    (fun key occs ->
+      let weighted =
+        List.fold_left
+          (fun acc (col, _, _) -> acc +. weight_of col)
+          0.0 occs
+      in
+      Hashtbl.replace tf key weighted)
+    occ;
+  let df = float_of_int (Hashtbl.length tf) in
+  let idf =
+    max 1e-6
+      (log
+         ((float_of_int n_docs -. df +. 0.5) /. (df +. 0.5)))
+  in
+  { tf; idf; occ }
+
+(* FTS5 NEAR distance: tokens between the end of
+   the earliest-starting leaf occurrence and the
+   start of the latest-starting one, all in one
+   column.  Brute force over occurrence
+   combinations (the same occurrence may serve
+   repeated leaves, as in FTS5).  Returns the
+   per-leaf weighted tf over occurrences that
+   participate in at least one matching
+   combination -- FTS5 bm25 counts only those for a
+   NEAR leaf (its idf still uses the leaf's plain
+   document frequency) -- or [None] when no
+   combination matches. *)
+let near_participating_tf occ_lists weights key distance =
+  let weight_of col =
+    match List.nth_opt weights col with
+    | Some w -> w
+    | None -> 1.0
+  in
+  let per_leaf =
+    List.map
+      (fun occ ->
+        match Hashtbl.find_opt occ key with
+        | Some occs -> occs
+        | None -> [])
+      occ_lists
+  in
+  if List.exists (fun occs -> occs = []) per_leaf then None
+  else begin
+    let participating =
+      Array.init (List.length per_leaf) (fun _ -> Hashtbl.create 8)
+    in
+    let matched = ref false in
+    let rec go col min_start min_len max_start chosen = function
+      | [] ->
+          if max_start - (min_start + min_len) <= distance then begin
+            matched := true;
+            List.iteri
+              (fun i occ ->
+                Hashtbl.replace participating.(i) occ ())
+              (List.rev chosen)
+          end
+      | occs :: rest ->
+          List.iter
+            (fun ((c, start, len) as occ) ->
+              if col < 0 || c = col then begin
+                let col = if col < 0 then c else col in
+                let min_start, min_len =
+                  if start < min_start then (start, len)
+                  else if start = min_start then
+                    (min_start, max min_len len)
+                  else (min_start, min_len)
+                in
+                go col min_start min_len (max max_start start)
+                  (occ :: chosen) rest
+              end)
+            occs
+    in
+    go (-1) max_int 0 min_int [] per_leaf;
+    if not !matched then None
+    else
+      Some
+        (Array.to_list
+           (Array.map
+              (fun set ->
+                Hashtbl.fold
+                  (fun (col, _, _) () acc -> acc +. weight_of col)
+                  set 0.0)
+              participating))
+  end
 
 (* bm25 hits: (sqlite-signed score, row) ascending
-   score, ties in source row order. *)
-let search_index idx query limit =
-  match parse_query query with
-  | Error _ as e -> e
-  | Ok terms ->
-      let n_docs = Hashtbl.length idx.docs in
-      if n_docs = 0 then Ok []
-      else begin
-        let avg_len =
-          let avg =
-            float_of_int idx.total_len /. float_of_int n_docs
+   score, ties in source row order.  Structural
+   scoring: a leaf contributes only when the
+   subexpression holding it matches. *)
+let search_index idx query limit weights =
+  if
+    List.exists
+      (fun w -> classify_float w = FP_nan || classify_float w = FP_infinite)
+      weights
+  then other "bad fts weight: not finite"
+  else
+    match parse_query query with
+    | Error _ as e -> e
+    | Ok parsed ->
+        let n_docs = Hashtbl.length idx.docs in
+        if n_docs = 0 then Ok []
+        else begin
+          let avg_len =
+            let avg =
+              float_of_int idx.total_len /. float_of_int n_docs
+            in
+            if avg <= 0.0 then 1.0 else avg
           in
-          if avg <= 0.0 then 1.0 else avg
-        in
-        let leaves =
-          List.map
-            (fun term ->
-              let tf_map = leaf_tf_map idx term in
-              let df = float_of_int (Hashtbl.length tf_map) in
-              let idf =
-                max 1e-6
-                  (log
-                     ((float_of_int n_docs -. df +. 0.5)
-                      /. (df +. 0.5)))
-              in
-              (tf_map, idf))
-            terms
-        in
-        let candidates =
-          match leaves with
-          | [] -> []
-          | (first, _) :: rest ->
-              Hashtbl.fold
-                (fun key _ acc ->
-                  if
-                    List.for_all
-                      (fun (map, _) -> Hashtbl.mem map key)
-                      rest
-                  then key :: acc
-                  else acc)
-                first []
-        in
-        let hits =
-          List.filter_map
-            (fun key ->
-              match Hashtbl.find_opt idx.docs key with
-              | None -> None
-              | Some doc ->
-                  let score =
+          (* number the leaves; collect positive ones
+             (not under the right side of NOT) for the
+             candidate union *)
+          let leaves = ref [] in
+          let positive = ref [] in
+          let rec annotate under_not = function
+            | Leaf leaf ->
+                let id = List.length !leaves in
+                leaves := leaf :: !leaves;
+                if not under_not then positive := id :: !positive;
+                `Leaf id
+            | And parts -> `And (List.map (annotate under_not) parts)
+            | Or parts -> `Or (List.map (annotate under_not) parts)
+            | Not (lhs, rhs) ->
+                `Not (annotate under_not lhs, annotate true rhs)
+            | Near (near_leaves, distance) ->
+                let ids =
+                  List.map
+                    (fun leaf ->
+                      let id = List.length !leaves in
+                      leaves := leaf :: !leaves;
+                      if not under_not then
+                        positive := id :: !positive;
+                      id)
+                    near_leaves
+                in
+                `Near (ids, distance)
+          in
+          let annotated = annotate false parsed in
+          let infos =
+            Array.of_list
+              (List.rev_map
+                 (leaf_info idx n_docs weights)
+                 !leaves)
+          in
+          let candidates = Hashtbl.create 64 in
+          List.iter
+            (fun id ->
+              Hashtbl.iter
+                (fun key _ -> Hashtbl.replace candidates key ())
+                infos.(id).tf)
+            !positive;
+          let leaf_contrib id key doc_len =
+            let info = infos.(id) in
+            match Hashtbl.find_opt info.tf key with
+            | None -> None
+            | Some f ->
+                Some
+                  (info.idf *. f *. 2.2
+                   /. (f
+                       +. 1.2
+                          *. (0.25
+                              +. 0.75 *. float_of_int doc_len
+                                 /. avg_len)))
+          in
+          (* (matches, positive score contribution);
+             the contribution is meaningful only when
+             the subexpression matches *)
+          let rec eval key doc_len = function
+            | `Leaf id -> (
+                match leaf_contrib id key doc_len with
+                | Some contrib -> (true, contrib)
+                | None -> (false, 0.0))
+            | `And parts ->
+                let results = List.map (eval key doc_len) parts in
+                if List.for_all fst results then
+                  ( true,
                     List.fold_left
-                      (fun acc (tf_map, idf) ->
-                        let tf =
-                          float_of_int (Hashtbl.find tf_map key)
-                        in
-                        acc
-                        +. idf *. tf *. 2.2
-                           /. (tf
-                               +. 1.2
-                                  *. (0.25
-                                      +. 0.75
-                                         *. float_of_int doc.len
-                                         /. avg_len)))
-                      0.0 leaves
-                  in
-                  Some (-.score, doc.ord, doc.row))
-            candidates
-        in
-        let hits =
-          List.sort
-            (fun (a, ord_a, _) (b, ord_b, _) ->
-              match compare a b with
-              | 0 -> compare ord_a ord_b
-              | order -> order)
-            hits
-        in
-        let rec take n acc = function
-          | [] -> List.rev acc
-          | _ when n <= 0 -> List.rev acc
-          | x :: rest -> take (n - 1) (x :: acc) rest
-        in
-        Ok
-          (List.map
-             (fun (score, _, row) -> (score, row))
-             (take (max 0 limit) [] hits))
-      end
+                      (fun acc (_, contrib) -> acc +. contrib)
+                      0.0 results )
+                else (false, 0.0)
+            | `Or parts ->
+                let results = List.map (eval key doc_len) parts in
+                let matching =
+                  List.filter fst results
+                in
+                if matching = [] then (false, 0.0)
+                else
+                  ( true,
+                    List.fold_left
+                      (fun acc (_, contrib) -> acc +. contrib)
+                      0.0 matching )
+            | `Not (lhs, rhs) ->
+                let lhs_matches, lhs_score = eval key doc_len lhs in
+                let rhs_matches, _ = eval key doc_len rhs in
+                if lhs_matches && not rhs_matches then
+                  (true, lhs_score)
+                else (false, 0.0)
+            | `Near (ids, distance) -> (
+                match
+                  near_participating_tf
+                    (List.map (fun id -> infos.(id).occ) ids)
+                    weights key distance
+                with
+                | None -> (false, 0.0)
+                | Some tfs ->
+                    ( true,
+                      List.fold_left2
+                        (fun acc id f ->
+                          acc
+                          +. infos.(id).idf *. f *. 2.2
+                             /. (f
+                                 +. 1.2
+                                    *. (0.25
+                                        +. 0.75
+                                           *. float_of_int doc_len
+                                           /. avg_len)))
+                        0.0 ids tfs ))
+          in
+          let hits =
+            Hashtbl.fold
+              (fun key () acc ->
+                match Hashtbl.find_opt idx.docs key with
+                | None -> acc
+                | Some doc -> (
+                    match eval key doc.len annotated with
+                    | true, contrib ->
+                        (-.contrib, doc.ord, doc.row) :: acc
+                    | false, _ -> acc))
+              candidates []
+          in
+          let hits =
+            List.sort
+              (fun (a, ord_a, _) (b, ord_b, _) ->
+                match compare a b with
+                | 0 -> compare ord_a ord_b
+                | order -> order)
+              hits
+          in
+          let rec take n acc = function
+            | [] -> List.rev acc
+            | _ when n <= 0 -> List.rev acc
+            | x :: rest -> take (n - 1) (x :: acc) rest
+          in
+          Ok
+            (List.map
+               (fun (score, _, row) -> (score, row))
+               (take (max 0 limit) [] hits))
+        end
 
 let with_manager mgr f =
   Mutex.lock mgr.mutex;
   Fun.protect ~finally:(fun () -> Mutex.unlock mgr.mutex) f
 
-let search mgr db name query limit =
+let search_weighted mgr db name query limit weights =
   with_manager mgr (fun () ->
       match ensure_index mgr db name with
       | Error _ as e -> e
       | Ok (idx, ncols) ->
           Result.map
             (fun hits -> (ncols, hits))
-            (search_index idx query limit))
+            (search_index idx query limit weights))
+
+let search mgr db name query limit =
+  search_weighted mgr db name query limit []
 
 type stats = {
   docs : int;
@@ -863,35 +1434,46 @@ let forget mgr name =
 (* Returns [Ok changed]: false when the same
    definition already exists (idempotent). *)
 let create db name table column =
-  match D.table_columns db table with
-  | None -> other ("no such table: " ^ table)
-  | Some columns when not (List.mem column columns) ->
-      other ("no such column: " ^ column)
-  | Some _ -> (
-      match defs db with
-      | Error _ as e -> e
-      | Ok all -> (
-          match List.find_opt (fun (n, _, _) -> n = name) all with
-          | Some (_, t, c) when t = table && c = column -> Ok false
-          | Some _ ->
-              other
-                ("fts index exists with different definition: "
-                 ^ name)
-          | None ->
-              let ensure =
-                if D.table_columns db registry <> None then Ok ()
-                else
-                  D.create_table_classified db registry
-                    [ "name"; "src_table"; "src_column" ]
-              in
-              (match ensure with
-               | Error _ as e -> e
-               | Ok () ->
-                   Result.map
-                     (fun () -> true)
-                     (D.insert_classified db registry
-                        [ D.Text name; D.Text table;
-                          D.Text column ]))))
+  match columns_of_string column with
+  | Error _ as e -> e
+  | Ok columns -> (
+      match D.table_columns db table with
+      | None -> other ("no such table: " ^ table)
+      | Some table_columns
+        when List.exists
+               (fun column -> not (List.mem column table_columns))
+               columns ->
+          other
+            ("no such column: "
+            ^ List.find
+                (fun column -> not (List.mem column table_columns))
+                columns)
+      | Some _ -> (
+          let spec = String.concat "," columns in
+          match defs db with
+          | Error _ as e -> e
+          | Ok all -> (
+              match List.find_opt (fun (n, _, _) -> n = name) all with
+              | Some (_, t, c) when t = table && c = spec -> Ok false
+              | Some _ ->
+                  other
+                    ("fts index exists with different definition: "
+                     ^ name)
+              | None ->
+                  let ensure =
+                    if D.table_columns db registry <> None then Ok ()
+                    else
+                      D.create_table_classified db registry
+                        [ "name"; "src_table"; "src_column" ]
+                  in
+                  (match ensure with
+                   | Error _ as e -> e
+                   | Ok () ->
+                       Result.map
+                         (fun () -> true)
+                         (D.insert_classified db registry
+                            [ D.Text name; D.Text table;
+                              D.Text spec ])))))
 
 let drop db name =
   if D.table_columns db registry = None then Ok 0
@@ -906,6 +1488,10 @@ let drop db name =
 
 let search_embedded ~db_path db name query limit =
   search (create_manager db_path) db name query limit
+
+let search_embedded_weighted ~db_path db name query limit weights =
+  search_weighted (create_manager db_path) db name query limit
+    weights
 
 let stats_embedded ~db_path db name =
   stats (create_manager db_path) db name

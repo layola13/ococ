@@ -244,7 +244,7 @@ let () =
     close_in ic;
     s
   in
-  check "sidecar magic DUCKFTS2" (header = "DUCKFTS2\n");
+  check "sidecar magic DUCKFTS3 (phase203)" (header = "DUCKFTS3\n");
   (* downgrade the magic in place: payload digest
      still valid, but the old tokenizer version must
      not be trusted *)
