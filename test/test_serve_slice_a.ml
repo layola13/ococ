@@ -74799,4 +74799,456 @@ None, None ));
          | A282.Opaque _ -> false)
      && parse282 ~shell:"/bin/zsh" ~cwd:"/home/u/proj" "cd /etc && ls"
         = ([ ("ls", "ls *") ], [ "/etc" ]));
+  (* D283 Provider_media deep boundary (self-select): media route
+     table and path fill, JSON merge, image sizing (tier/aspect/fit/
+     nearest/exact), OpenAI image sizes/reference/mask/native
+     lowering and body guards, base64/mime sniff and image decode,
+     speech body/SSE gate/event decode, transcription fields/decode
+     and AssemblyAI status, embedding bodies/decode (OpenAI/Google/
+     Vertex/Cohere), decision questions/body/answer decode and the
+     Cloudflare run envelope.
+     test_serve_slice_a had zero Provider_media mentions.
+     Residuals pinned for muse ruling: find_route returns the
+     first route with a duplicated id (interactions-images is the
+     google one, system-one the digitalocean one, openai-images
+     the openai one) and is case-sensitive; fill_path replaces
+     {model} before {voice}, so a model literally named {voice}
+     is then substituted as the voice; merge with a non-object
+     overlay returns the base unchanged; tier accepts a leading
+     space and a negative tier (" 1K" is 1, "-1K" is -1) but not
+     a trailing space; aspect_ratio keeps 0:9 as 0 and -4:2 as -2
+     while spaced or malformed aspects fall back to 1;
+     describe_size of 0x100 is "0x100 (0:1)" and 100x0 is
+     "100x0 (1:0)"; openai_sizes prefix-matches, so
+     gpt-image-1-mini takes the gpt-image-1 fixed list and
+     DALL-E-2 falls through to free limits; openai_reference
+     needs the file_ prefix with a fifth character ("filex" is an
+     image_url); the ChatGPT JSON-edits gate needs the trailing
+     slash in https://chatgpt.com/ ; one_per_request without
+     any lets n=0 through; a per-item revised_prompt is not read
+     by decode_images; empty b64_json falls back to the url item;
+     tts-10 and TTS-1 support SSE (only lowercase tts-1 family
+     does not); an empty transcript text decodes Ok; an unknown
+     AssemblyAI status is Unknown, not Pending; google_task_type
+     passes unknown input types through verbatim; cohere_embed_body
+     embeds its error as an {"error":...} object instead of a
+     result error; decode_openai_embeddings of empty data is Ok
+     with no embeddings; floats_of_json silently drops non-number
+     items; a Json_part array of non-objects lowers to input_text
+     of its JSON text; decode_decisions keeps answers whose name
+     matches no question, and a boolean choice decodes as
+     "true". *)
+  let module A283 = Provider_media in
+  let j283 = Json.parse_exn in
+  let js283 = Json.to_string in
+  let res283 = function
+    | Ok v -> "Ok " ^ js283 v
+    | Error (e : A283.error) -> "Err " ^ e.operation ^ " | " ^ e.message
+  in
+  check "D283 routes path"
+    (List.length A283.routes = 58
+     && List.map
+          (fun k -> (A283.kind_name k, List.length (A283.routes_of_kind k)))
+          [ A283.Image; A283.Speech; A283.Transcription; A283.Embedding;
+            A283.Decision ]
+        = [ ("image", 17); ("speech", 9); ("transcription", 7);
+            ("embedding", 14); ("decision", 11) ]
+     && (match A283.find_route "interactions-images" with
+         | Some r -> r.provider = "google" && r.queued
+         | None -> false)
+     && (match A283.find_route "system-one" with
+         | Some r -> r.provider = "digitalocean"
+         | None -> false)
+     && A283.find_route "OPENAI-IMAGES" = None
+     && A283.find_route "" = None
+     && A283.fill_path "/models/{model}:x/{voice}/{model}" ~model:"m1"
+          ~voice:"v1"
+        = "/models/m1:x/v1/m1"
+     && A283.fill_path "{model}{voice}" ~model:"{voice}" ~voice:"V" = "VV"
+     && (let r = Option.get (A283.find_route "openai-images") in
+         A283.path_of r ~model:"m" ~voice:"v" ~edit:true = "/images/edits"
+         && A283.path_of r ~model:"m" ~voice:"v" ~edit:false
+            = "/images/generations"
+         && r.streaming && r.base_url = Some "https://api.openai.com/v1")
+     && (let r = Option.get (A283.find_route "google-images") in
+         A283.path_of r ~model:"m" ~voice:"v" ~edit:true
+         = "/models/m:generateContent"));
+  check "D283 merge tier aspect"
+    (js283
+       (A283.merge
+          (j283 {|{"a":{"x":1,"y":2},"b":[1],"c":1}|})
+          (j283 {|{"a":{"y":3,"z":4},"b":[2],"c":null,"d":true}|}))
+     = {|{"a":{"x":1,"y":3,"z":4},"b":[2],"c":null,"d":true}|}
+     && js283 (A283.merge (j283 {|{"a":1}|}) (j283 {|[1]|})) = {|{"a":1}|}
+     && js283 (A283.merge (j283 {|[1]|}) (j283 {|{"a":1}|})) = {|{"a":1}|}
+     && js283 (A283.merge (j283 {|{"a":{"x":1}}|}) (j283 {|{"a":5}|}))
+        = {|{"a":5}|}
+     && js283
+          (A283.obj
+             [ ("a", A283.str "x"); ("b", None); ("c", A283.int_ 3);
+               ("d", A283.bool_ false) ])
+        = {|{"a":"x","c":3,"d":false}|}
+     && List.map A283.tier
+          [ "1K"; "2k"; "0.5K"; "1024"; "K"; ""; "-1K"; " 1K"; "1K " ]
+        = [ Some 1.; Some 2.; Some 0.5; None; None; None; Some (-1.);
+            Some 1.; None ]
+     && List.map
+          (fun a -> A283.aspect_ratio { A283.aspect = a; resolution = None })
+          [ None; Some "16:9"; Some "0:9"; Some "16:0"; Some "abc";
+            Some "16:9:2"; Some "-4:2"; Some " 16 : 9 " ]
+        = [ 1.; 16. /. 9.; 0.; 1.; 1.; 1.; -2.; 1. ]);
+  check "D283 sizing exact"
+    (let fit283 aspect resolution limits =
+       let s = A283.fit { A283.aspect; resolution } limits in
+       (s.width, s.height)
+     in
+     fit283 None None (A283.limits 16) = (1024, 1024)
+     && fit283 (Some "16:9") None (A283.limits 16) = (1360, 768)
+     && fit283 (Some "9:16") (Some "2K") (A283.limits 16) = (1536, 2736)
+     && fit283 (Some "1:1") (Some "0.5K") (A283.limits 16) = (512, 512)
+     && fit283 (Some "16:9") None
+          (A283.limits ~max_edge:1024 ~max_ratio:1.5 16)
+        = (1024, 672)
+     && fit283 None None (A283.limits ~min_edge:2048 16) = (2048, 2048)
+     && A283.nearest { A283.aspect = None; resolution = None } [] = None
+     && (match
+           A283.nearest
+             { A283.aspect = Some "16:9"; resolution = None }
+             [ { A283.width = 1024; height = 1024 };
+               { width = 1792; height = 1024 };
+               { width = 1024; height = 1792 } ]
+         with
+         | Some s -> (s.width, s.height) = (1792, 1024)
+         | None -> false)
+     && List.map
+          (fun (w, h) -> A283.describe_size { A283.width = w; height = h })
+          [ (1024, 1024); (1792, 1024); (1000, 333); (0, 100); (100, 0) ]
+        = [ "1024x1024 (1:1)"; "1792x1024 (7:4)"; "1000x333 (3.00:1)";
+            "0x100 (0:1)"; "100x0 (1:0)" ]
+     && (let r = Option.get (A283.find_route "openai-images") in
+         A283.exact r { A283.aspect = None; resolution = None }
+           (A283.limits 16)
+         = Ok None
+         && (match
+               A283.exact r
+                 { A283.aspect = Some "16:9"; resolution = Some "1K" }
+                 (A283.limits 16)
+             with
+             | Ok (Some s) -> (s.width, s.height) = (1360, 768)
+             | _ -> false)
+         && (match
+               A283.exact r
+                 { A283.aspect = None; resolution = Some "huge" }
+                 (A283.limits 16)
+             with
+             | Error e ->
+                 e.operation = "media.resolution"
+                 && e.message
+                    = "OpenAI Images can't render huge; the closest size \
+                       it takes is 1024x1024 (1:1). Change aspect or \
+                       resolution, or set the size in native"
+             | Ok _ -> false)));
+  check "D283 openai image body"
+    (let sizes283 m =
+       match A283.openai_sizes m with
+       | `Fixed ss -> "Fixed " ^ String.concat "," (List.map A283.size_string ss)
+       | `Limits l -> "Limits " ^ string_of_int l.multiple
+     in
+     List.map sizes283
+       [ "dall-e-2"; "dall-e-3-x"; "gpt-image-1-mini"; "chatgpt-image-latest";
+         "gpt-image-2"; "openai/gpt-image-1"; "DALL-E-2"; "" ]
+     = [ "Fixed 256x256,512x512,1024x1024";
+         "Fixed 1024x1024,1792x1024,1024x1792";
+         "Fixed 1024x1024,1536x1024,1024x1536";
+         "Fixed 1024x1024,1536x1024,1024x1536"; "Limits 16";
+         "Fixed 1024x1024,1536x1024,1024x1536"; "Limits 16"; "Limits 16" ]
+     && js283 (A283.openai_reference "file_abc") = {|{"file_id":"file_abc"}|}
+     && js283 (A283.openai_reference "filex") = {|{"image_url":"filex"}|}
+     && A283.openai_image_input ~provider:"openrouter" ~base_url:None
+        = A283.References
+     && A283.openai_image_input ~provider:"openai"
+          ~base_url:(Some "https://chatgpt.com/backend")
+        = A283.Json_edits
+     && A283.openai_image_input ~provider:"openai"
+          ~base_url:(Some "https://chatgpt.com")
+        = A283.Edits
+     && (let img283 ?n ?aspect ?images ?mask ?native () =
+           A283.image_request ~model:"gpt-image-1" ~prompt:"a cat" ?n ?aspect
+             ?images ?mask ?native ()
+         in
+         A283.image_mask (img283 ~mask:"m1" ()) = Some "m1"
+         && A283.image_mask
+              (img283
+                 ~native:(j283 {|{"mask":{"data":"AA","mediaType":"image/jpeg"}}|})
+                 ())
+            = Some "data:image/jpeg;base64,AA"
+         && (match
+               A283.lower_native
+                 (img283
+                    ~native:(j283 {|{"outputFormat":"png","output_format":"jpg"}|})
+                    ())
+                 [ ("outputFormat", "output_format") ]
+             with
+             | Some v -> js283 v = {|{"output_format":"jpg"}|}
+             | None -> false)
+         && (let r = Option.get (A283.find_route "openai-images") in
+             A283.one_per_request r (img283 ~n:0 ()) = Ok ()
+             && (match A283.one_per_request ~any:true ~verb:"returns" r
+                         (img283 ~n:0 ()) with
+                 | Error e -> e.operation = "media.n"
+                 | Ok () -> false))
+         && res283 (A283.openai_images_body (img283 ()))
+            = {|Ok {"model":"gpt-image-1","prompt":"a cat"}|}
+         && res283 (A283.openai_images_body (img283 ~aspect:"16:9" ~n:2 ()))
+            = {|Ok {"model":"gpt-image-1","prompt":"a cat","n":2,"size":"1536x1024"}|}
+         && res283 (A283.openai_images_body (img283 ~mask:"m" ()))
+            = "Err media.invalid | An OpenAI image mask requires at least \
+               one input image"
+         && res283
+              (A283.openai_images_body ~provider:"openrouter"
+                 (img283 ~images:[ "https://x/a.png" ] ~mask:"m" ()))
+            = "Err media.mask | openrouter image edits take no mask"
+         && res283
+              (A283.openai_images_body ~provider:"deepinfra"
+                 (img283 ~images:[ "a"; "b" ] ()))
+            = "Err media.images | deepinfra image edits take one input image"));
+  check "D283 image decode"
+    (List.map A283.valid_base64
+       [ "QUJD"; "QUI="; "QQ=="; "QQ"; ""; "QUJ*"; "===="; "QUJDRA==" ]
+     = [ true; true; true; false; false; false; false; true ]
+     && List.map A283.sniff_image_mime
+          [ "iVBORw0KGgo="; "/9j/4AAQ"; "R0lGODlh"; "UklGRiQAAABXRUJQ";
+            "QUJD"; "" ]
+        = [ Some "image/png"; Some "image/jpeg"; Some "image/gif";
+            Some "image/webp"; None; None ]
+     && (let route = Option.get (A283.find_route "openai-images") in
+         let dec283 body =
+           match A283.decode_images route (j283 body) with
+           | Ok r ->
+               "Ok "
+               ^ String.concat ","
+                   (List.map
+                      (fun (k, v, m) ->
+                        k ^ ":" ^ v ^ ":" ^ Option.value m ~default:"-")
+                      r.A283.images)
+               ^ " revised=" ^ Option.value r.revised_prompt ~default:"-"
+           | Error e -> "Err " ^ e.operation ^ " | " ^ e.message
+         in
+         dec283 {|{"data":[{"b64_json":"iVBORw0KGgo=","revised_prompt":"rp"}]}|}
+         = "Ok b64:iVBORw0KGgo=:image/png revised=-"
+         && dec283 {|{"data":[{"url":"https://x/a.png"}]}|}
+            = "Ok url:https://x/a.png:- revised=-"
+         && dec283 {|{"data":[{"url":"data:image/jpeg;base64,/9j/4AAQ"}]}|}
+            = "Ok b64:/9j/4AAQ:image/jpeg revised=-"
+         && dec283 {|{"data":[{"b64_json":"","url":"https://x/a.png"}]}|}
+            = "Ok url:https://x/a.png:- revised=-"
+         && dec283 {|{"data":[{"b64_json":"!!"}]}|}
+            = "Err media.invalid_output | OpenAI Images result 0 contains \
+               invalid base64 data"
+         && dec283 {|{"data":[]}|}
+            = "Err media.invalid_output | OpenAI Images returned no images"));
+  check "D283 speech"
+    (List.map A283.openai_speech_supports_sse
+       [ "tts-1"; "tts-1-hd"; "tts-1-1106"; "tts-10"; "gpt-4o-mini-tts";
+         "TTS-1" ]
+     = [ false; false; false; true; true; true ]
+     && A283.openai_speech_formats
+        = [ "mp3"; "opus"; "aac"; "flac"; "wav"; "pcm" ]
+     && A283.openai_pcm_sample_rate = 24000
+     && (let sp283 ?voice ?format ?speed ?language ?timestamps ?native
+               ?http_body () =
+           A283.speech_request ~model:"tts-1" ~text:"hello" ?voice ?format
+             ?speed ?language ?timestamps ?native ?http_body ()
+         in
+         res283 (A283.openai_speech_body (sp283 ()))
+         = {|Ok {"model":"tts-1","input":"hello"}|}
+         && res283
+              (A283.openai_speech_body
+                 (sp283 ~voice:"alloy" ~format:"wav" ~speed:1.5 ()))
+            = {|Ok {"model":"tts-1","input":"hello","voice":"alloy","response_format":"wav","speed":1.5}|}
+         && res283 (A283.openai_speech_body (sp283 ~language:"en" ()))
+            = "Err media.language | openai/openai-speech does not support \
+               language"
+         && res283
+              (A283.openai_speech_body ~language_allowed:true
+                 (sp283 ~language:"en" ()))
+            = {|Ok {"model":"tts-1","input":"hello","language":"en"}|}
+         && res283 (A283.openai_speech_body (sp283 ~timestamps:true ()))
+            = "Err media.timestamps | OpenAI Speech does not return \
+               timestamps"
+         && res283
+              (A283.openai_speech_body
+                 (sp283 ~native:(j283 {|{"voice":"echo","x":{"a":1}}|})
+                    ~http_body:(j283 {|{"x":{"b":2}}|}) ()))
+            = {|Ok {"model":"tts-1","input":"hello","voice":"echo","x":{"a":1,"b":2}}|})
+     && (let ev283 body =
+           match A283.decode_speech_event (j283 body) with
+           | Ok (A283.Speech_delta s) -> "delta " ^ s
+           | Ok (A283.Speech_done (a, b, c)) ->
+               Printf.sprintf "done %s %s %s"
+                 (match a with Some f -> string_of_float f | None -> "-")
+                 (match b with Some f -> string_of_float f | None -> "-")
+                 (match c with Some f -> string_of_float f | None -> "-")
+           | Ok (A283.Speech_unknown s) -> "unknown " ^ s
+           | Error e -> "Err " ^ e.operation ^ " | " ^ e.message
+         in
+         ev283 {|{"type":"speech.audio.delta","audio":"AA"}|} = "delta AA"
+         && ev283
+              {|{"type":"speech.audio.done","usage":{"input_tokens":3,"total_tokens":5}}|}
+            = "done 3. - 5."
+         && ev283 {|{"type":"other"}|} = "unknown other"
+         && ev283 {|{}|} = "Err media.invalid | missing type"
+         && ev283 {|{"type":"speech.audio.delta"}|}
+            = "Err media.invalid | missing audio")
+     && A283.encode_uri_component "a b/c?d=e&f" = "a%20b%2Fc%3Fd%3De%26f");
+  check "D283 transcription embeddings"
+    (A283.openai_transcription_fields
+       (A283.transcription_request ~model:"whisper-1" ~language:"en"
+          ~prompt:"hi" ~format:"json" ())
+     = [ ("model", "whisper-1"); ("language", "en"); ("prompt", "hi");
+         ("response_format", "json") ]
+     && (let route = Option.get (A283.find_route "openai-transcription") in
+         let dtr283 body =
+           match A283.decode_transcription route (j283 body) with
+           | Ok r ->
+               Printf.sprintf "Ok %s lang=%s dur=%s" r.A283.text
+                 (Option.value r.language ~default:"-")
+                 (match r.duration with
+                  | Some f -> string_of_float f
+                  | None -> "-")
+           | Error e -> "Err " ^ e.operation ^ " | " ^ e.message
+         in
+         dtr283 {|{"text":"hi","language":"en","duration":1.5}|}
+         = "Ok hi lang=en dur=1.5"
+         && dtr283 {|{"transcript":"yo"}|} = "Ok yo lang=- dur=-"
+         && dtr283 {|{"text":""}|} = "Ok  lang=- dur=-"
+         && dtr283 {|{}|}
+            = "Err media.invalid | OpenAI Transcription returned no \
+               transcript")
+     && List.map
+          (fun body ->
+            match A283.assemblyai_job_status (j283 body) with
+            | `Pending -> "Pending"
+            | `Completed -> "Completed"
+            | `Failed -> "Failed"
+            | `Unknown -> "Unknown")
+          [ {|{"status":"queued"}|}; {|{"status":"completed"}|};
+            {|{"status":"error"}|}; {|{"status":"weird"}|}; {|{}|} ]
+        = [ "Pending"; "Completed"; "Failed"; "Unknown"; "Unknown" ]
+     && A283.google_embed_max_batch = 100
+     && List.map A283.google_task_type
+          [ Some "query"; Some "document"; Some "classification"; None ]
+        = [ Some "RETRIEVAL_QUERY"; Some "RETRIEVAL_DOCUMENT";
+            Some "classification"; None ]
+     && (let emb283 ?dimensions ?input_type () =
+           A283.embedding_request ~model:"text-embedding-3-small"
+             ~values:[ "a"; "b" ] ?dimensions ?input_type ()
+         in
+         js283 (A283.openai_embeddings_body (emb283 ~dimensions:256 ()))
+         = {|{"encoding_format":"float","model":"text-embedding-3-small","input":["a","b"],"dimensions":256}|}
+         && js283 (A283.vertex_predict_embeddings_body (emb283 ~input_type:"document" ()))
+            = {|{"instances":[{"content":"a","task_type":"RETRIEVAL_DOCUMENT"},{"content":"b","task_type":"RETRIEVAL_DOCUMENT"}],"parameters":{}}|}
+         && js283
+              (A283.cohere_embed_body
+                 (emb283 ~input_type:"search_query" ~dimensions:4 ()))
+            = {|{"model":"text-embedding-3-small","texts":["a","b"],"input_type":"search_query","embedding_types":["float"],"output_dimension":4}|}
+         && js283
+              (A283.cohere_embed_body
+                 (A283.embedding_request ~model:"m" ~values:[] ()))
+            = {|{"error":"Cohere Embed requires texts or images"}|})
+     && A283.floats_of_json (j283 {|[1,"x",2.5,null]|}) = [ 1.; 2.5 ]
+     && (let demb283 f body =
+           match f (j283 body) with
+           | Ok r ->
+               Printf.sprintf "Ok n=%d first=%s"
+                 (List.length r.A283.embeddings)
+                 (match r.embeddings with
+                  | x :: _ -> String.concat "," (List.map string_of_float x)
+                  | [] -> "-")
+           | Error (e : A283.error) -> "Err " ^ e.operation ^ " | " ^ e.message
+         in
+         demb283 A283.decode_openai_embeddings
+           {|{"data":[{"index":1,"embedding":[0.5,1]},{"index":0,"embedding":[2]}]}|}
+         = "Ok n=2 first=2."
+         && demb283 A283.decode_openai_embeddings {|{"data":[]}|}
+            = "Ok n=0 first=-"
+         && demb283 A283.decode_google_embeddings
+              {|{"embeddings":[{"values":[0.25]}]}|}
+            = "Ok n=1 first=0.25"
+         && demb283 A283.decode_cohere_embeddings
+              {|{"embeddings":{"float":[[0.5]]},"meta":{"billed_units":{"input_tokens":3}}}|}
+            = "Ok n=1 first=0.5"));
+  check "D283 decisions"
+    (let qs283 =
+       [ A283.Predicate
+           { name = "p"; instructions = "is it?"; criteria_true = Some "yes";
+             criteria_false = None };
+         A283.Choice
+           { name = "c"; instructions = "pick";
+             choices = [ ("a", Some "first"); ("b", None) ] };
+         A283.Score { name = "s"; instructions = "rate"; labels = [ "low"; "high" ] } ]
+     in
+     List.map A283.question_name qs283 = [ "p"; "c"; "s" ]
+     && js283
+          (A283.openai_decisions_body ~model:"m"
+             ~input:
+               [ A283.Text_part "hi"; A283.Json_part (j283 {|{"k":1}|});
+                 A283.Json_part (j283 {|[1,2]|});
+                 A283.Image_part "https://x/a.png" ]
+             ~questions:qs283 ())
+        = {|{"model":"m","input":[{"role":"user","content":[{"type":"input_text","text":"hi"},{"type":"input_json","data":{"k":1}},{"type":"input_text","text":"[1,2]"},{"type":"input_image","image_url":"https://x/a.png"}]}],"questions":[{"name":"p","type":"predicate","instructions":"is it?\n\nTrue means: yes"},{"name":"c","type":"choice","instructions":"pick","choices":[{"value":"a","description":"first"},{"value":"b","description":""}]},{"name":"s","type":"score","instructions":"rate","labels":["low","high"]}]}|}
+     && List.map A283.probability_ok [ 0.; 1.; -0.1; 1.1; Float.nan ]
+        = [ true; true; false; false; false ]
+     && (let route = Option.get (A283.find_route "openai-decisions") in
+         let ddec283 body =
+           match A283.decode_decisions route ~questions:qs283 (j283 body) with
+           | Ok ans ->
+               "Ok "
+               ^ String.concat ","
+                   (List.map
+                      (fun a ->
+                        A283.answer_name a ^ ":"
+                        ^
+                        match a with
+                        | A283.Predicate_answer x -> string_of_float x.probability
+                        | A283.Choice_answer x -> x.choice
+                        | A283.Score_answer x -> string_of_float x.score
+                        | A283.Refusal_answer x ->
+                            "refusal:" ^ Option.value x.message ~default:"-")
+                      ans)
+           | Error e -> "Err " ^ e.operation ^ " | " ^ e.message
+         in
+         ddec283
+           {|{"answers":[{"name":"c","type":"choice","choice":"a"},{"name":"p","type":"predicate","probability":0.25},{"name":"s","type":"score","score":1}]}|}
+         = "Ok p:0.25,c:a,s:1."
+         && ddec283 {|{"answers":[{"name":"p","type":"predicate","probability":1.5}]}|}
+            = "Err media.invalid | OpenAI Decisions returned an invalid \
+               probability"
+         && ddec283 {|{"answers":[{"name":"p","type":"weird"}]}|}
+            = "Err media.invalid | OpenAI Decisions returned an unknown \
+               answer type"
+         && ddec283 {|{}|}
+            = "Err media.invalid | OpenAI Decisions returned no answers"
+         && ddec283 {|{"answers":[{"name":"c","type":"choice","choice":true}]}|}
+            = "Ok c:true"
+         && ddec283 {|{"answers":[{"name":"zzz","type":"predicate","probability":0.5}]}|}
+            = "Ok zzz:0.5")
+     && js283
+          (A283.cloudflare_decisions_body ~model:"m"
+             ~input_json:(j283 {|{"x":1}|}))
+        = {|{"model":"m","input":{"x":1}}|}
+     && (match
+           A283.cloudflare_decisions_unwrap (j283 {|{"result":{"answers":[]}}|})
+         with
+         | Some v -> js283 v = {|{"answers":[]}|}
+         | None -> false)
+     && (match
+           A283.cloudflare_decisions_unwrap
+             (j283 {|{"result":{"state":"Completed","result":{"answers":[1]}}}|})
+         with
+         | Some v -> js283 v = {|{"answers":[1]}|}
+         | None -> false)
+     && A283.cloudflare_decisions_unwrap
+          (j283 {|{"result":{"state":"Running"}}|})
+        = None);
   print_endline "test_serve_slice_a ok"
