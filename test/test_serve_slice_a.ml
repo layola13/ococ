@@ -15665,4 +15665,204 @@ let () =
      && (Option.get (GW.read t137s "ses137t")).status = Goal.Paused
      && (Option.get (GW.read t137s "parent137")).status = Goal.Active);
    GW.set_current t137);
+  (* D138 Repository_cache clone/cached/refresh/branch/failure
+     boundary (self-select, relay down). Local git repo as remote. *)
+  (let module RC = Repository_cache in
+   let root138 =
+     let path = Filename.temp_file "d138" "" in
+     Unix.unlink path;
+     Unix.mkdir path 0o755;
+     path
+   in
+   let src138 = Filename.concat root138 "src" in
+   let repos138 = Filename.concat root138 "repos" in
+   let git138 args =
+     let code, _, stderr = RC.run_capture ("git" :: args) in
+     if code <> 0 then failwith ("D138 git setup: " ^ stderr)
+   in
+   let write138 path text =
+     let oc = open_out path in
+     output_string oc text;
+     close_out oc
+   in
+   let read138 path =
+     let ic = open_in path in
+     let text = really_input_string ic (in_channel_length ic) in
+     close_in ic;
+     text
+   in
+   Unix.mkdir src138 0o755;
+   git138 [ "init"; "-q"; "-b"; "main"; src138 ];
+   git138 [ "-C"; src138; "config"; "user.email"; "a@b.c" ];
+   git138 [ "-C"; src138; "config"; "user.name"; "a" ];
+   write138 (Filename.concat src138 "f.txt") "one\n";
+   git138 [ "-C"; src138; "add"; "." ];
+   git138 [ "-C"; src138; "commit"; "-qm"; "one" ];
+   git138 [ "-C"; src138; "checkout"; "-qb"; "feature/x" ];
+   write138 (Filename.concat src138 "f.txt") "feat\n";
+   git138 [ "-C"; src138; "commit"; "-qam"; "feat" ];
+   git138 [ "-C"; src138; "checkout"; "-q"; "main" ];
+   let advance138 text =
+     write138 (Filename.concat src138 "f.txt") text;
+     git138 [ "-C"; src138; "commit"; "-qam"; text ]
+   in
+   let kv138 = Hashtbl.create 8 in
+   let kv_get138 key = Hashtbl.find_opt kv138 key in
+   let kv_set138 key value = Hashtbl.replace kv138 key value in
+   let reference138 : Repository.reference =
+     {
+       host = "example.com";
+       path = "owner/repo138";
+       segments = [ "owner"; "repo138" ];
+       repo = "repo138";
+       remote = src138;
+       label = "example.com/owner/repo138";
+       protocol = None;
+     }
+   in
+   let ensure138 ?branch ?refresh now =
+     RC.ensure ~repos:repos138 ~kv_get:kv_get138 ~kv_set:kv_set138
+       ?branch ?refresh ~now_ms:(fun () -> now) reference138
+   in
+   let local138 =
+     Filename.concat repos138 "example.com/owner/repo138"
+   in
+   let key138 = "repository-cache:" ^ local138 in
+   let attempted138 () =
+     match kv_get138 key138 with
+     | Some json -> Json.find "attemptedAt" json
+     | None -> None
+   in
+   check "D138 day_ms and error_message"
+     (RC.day_ms = 86_400_000.
+     && RC.error_message (RC.Invalid_branch "m") = "m"
+     && RC.error_message (RC.Clone_failed "c") = "c"
+     && RC.error_message (RC.Fetch_failed "f") = "f");
+   check "D138 invalid branch refused before any work"
+     (ensure138 ~branch:"-x" 1_000_000.
+      = Error
+          (RC.Invalid_branch
+             "Branch must contain only alphanumeric characters, /, _, \
+              ., and -, and cannot start with - or contain ..")
+     && (match ensure138 ~branch:"a..b" 1_000_000. with
+         | Error (RC.Invalid_branch _) -> true
+         | _ -> false)
+     && not (Sys.file_exists local138)
+     && Hashtbl.length kv138 = 0);
+   check "D138 first ensure clones and records attempt"
+     (ensure138 1_000_000.
+      = Ok { RC.status = RC.Cloned; local_path = local138 }
+     && read138 (Filename.concat local138 "f.txt") = "one\n"
+     && attempted138 () = Some (Json.Number "1000000"));
+   advance138 "two\n";
+   check "D138 daily fresh is cached despite upstream advance"
+     (ensure138 (1_000_000. +. RC.day_ms -. 1.)
+      = Ok { RC.status = RC.Cached; local_path = local138 }
+     && read138 (Filename.concat local138 "f.txt") = "one\n"
+     && attempted138 () = Some (Json.Number "1000000"));
+   check "D138 daily due at exactly one day refreshes"
+     (ensure138 (1_000_000. +. RC.day_ms)
+      = Ok { RC.status = RC.Refreshed; local_path = local138 }
+     && read138 (Filename.concat local138 "f.txt") = "two\n"
+     && attempted138 () = Some (Json.Number "87400000"));
+   Hashtbl.replace kv138 key138
+     (Json.Object [ ("attemptedAt", Json.Number "0") ]);
+   check "D138 never refresh stays cached when stale"
+     (ensure138 ~refresh:RC.Never 999_000_000.
+      = Ok { RC.status = RC.Cached; local_path = local138 });
+   advance138 "three\n";
+   check "D138 forced refresh ignores fresh attempt"
+     (ensure138 ~refresh:RC.Forced 87_400_001.
+      = Ok { RC.status = RC.Refreshed; local_path = local138 }
+     && read138 (Filename.concat local138 "f.txt") = "three\n");
+   advance138 "four\n";
+   Hashtbl.replace kv138 key138
+     (Json.Object [ ("refreshedAt", Json.Number "87400001") ]);
+   check "D138 legacy refreshedAt alone does not suppress daily"
+     (ensure138 87_400_002.
+      = Ok { RC.status = RC.Refreshed; local_path = local138 }
+     && read138 (Filename.concat local138 "f.txt") = "four\n");
+   advance138 "five\n";
+   Hashtbl.replace kv138 key138
+     (Json.Object [ ("attemptedAt", Json.String "junk") ]);
+   check "D138 garbage attemptedAt is due"
+     (ensure138 87_400_003.
+      = Ok { RC.status = RC.Refreshed; local_path = local138 }
+     && read138 (Filename.concat local138 "f.txt") = "five\n");
+   let branch_local138 = local138 ^ "@feature%2Fx" in
+   check "D138 branch clone gets encoded own directory"
+     (ensure138 ~branch:"feature/x" 2_000_000.
+      = Ok { RC.status = RC.Cloned; local_path = branch_local138 }
+     && read138 (Filename.concat branch_local138 "f.txt") = "feat\n"
+     && read138 (Filename.concat local138 "f.txt") = "five\n");
+   git138 [ "-C"; src138; "checkout"; "-q"; "feature/x" ];
+   advance138 "feat2\n";
+   git138 [ "-C"; src138; "checkout"; "-q"; "main" ];
+   check "D138 branch forced refresh resets to origin branch"
+     (ensure138 ~branch:"feature/x" ~refresh:RC.Forced 2_000_001.
+      = Ok { RC.status = RC.Refreshed; local_path = branch_local138 }
+     && read138 (Filename.concat branch_local138 "f.txt") = "feat2\n"
+     && read138 (Filename.concat local138 "f.txt") = "five\n");
+   git138
+     [
+       "-C";
+       local138;
+       "config";
+       "remote.origin.url";
+       Filename.concat root138 "elsewhere";
+     ];
+   check "D138 mismatched origin reclones even when never"
+     (ensure138 ~refresh:RC.Never 3_000_000.
+      = Ok { RC.status = RC.Cloned; local_path = local138 }
+     && read138 (Filename.concat local138 "f.txt") = "five\n"
+     && attempted138 () = Some (Json.Number "3000000"));
+   let stale138 =
+     Filename.concat repos138 "example.com/owner/repo138b"
+   in
+   RC.mkdir_p stale138;
+   write138 (Filename.concat stale138 "junk.txt") "junk";
+   check "D138 stale non-checkout tree is replaced by clone"
+     (RC.ensure ~repos:repos138 ~kv_get:kv_get138 ~kv_set:kv_set138
+        ~now_ms:(fun () -> 4_000_000.)
+        { reference138 with
+          path = "owner/repo138b";
+          segments = [ "owner"; "repo138b" ];
+          repo = "repo138b";
+        }
+      = Ok { RC.status = RC.Cloned; local_path = stale138 }
+     && not (Sys.file_exists (Filename.concat stale138 "junk.txt"))
+     && read138 (Filename.concat stale138 "f.txt") = "five\n");
+   let missing138 = Filename.concat root138 "missing138" in
+   check "D138 clone failure reports remote and records nothing"
+     (match
+        RC.ensure ~repos:repos138 ~kv_get:kv_get138 ~kv_set:kv_set138
+          ~now_ms:(fun () -> 5_000_000.)
+          { reference138 with
+            path = "owner/missing138";
+            segments = [ "owner"; "missing138" ];
+            repo = "missing138";
+            remote = missing138;
+          }
+      with
+      | Error (RC.Clone_failed message) ->
+          String.length message > 17
+          && String.sub message 0 17 = "Failed to clone "
+          && kv_get138
+               ("repository-cache:"
+               ^ Filename.concat repos138
+                   "example.com/owner/missing138")
+             = None
+      | _ -> false);
+   Unix.rename src138 (src138 ^ "-gone");
+   check "D138 fetch failure reports and attempt already recorded"
+     (match ensure138 ~refresh:RC.Forced 6_000_000. with
+      | Error (RC.Fetch_failed message) ->
+          String.length message > 17
+          && String.sub message 0 17 = "Failed to fetch "
+          && attempted138 () = Some (Json.Number "6000000")
+      | _ -> false);
+   Unix.rename (src138 ^ "-gone") src138;
+   check "D138 recovered remote refreshes after fetch failure"
+     (ensure138 ~refresh:RC.Forced 6_000_001.
+      = Ok { RC.status = RC.Refreshed; local_path = local138 }));
   print_endline "test_serve_slice_a ok"
