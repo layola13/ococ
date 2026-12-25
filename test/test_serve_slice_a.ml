@@ -81481,4 +81481,934 @@ None, None ));
           ~stream:(fun _ ~on_event:_ -> Ok "done") rq (fun _ -> ())
           (fun _ -> (Permission.Reject, None))
         = Ok ());
+  (* D293 Compaction_exec deep boundary (self-select): admission
+     wake + inbox drain, summary execution (deliver shrink /
+     template nudge / retry hook), native compaction, held
+     precompute + idle resume, and compaction_jobs lists.
+     test_serve_slice_a had zero Compaction_exec mentions;
+     smallest non-codemode unmentioned face
+     (lib/compaction_exec.ml, 1751 lines; the three smaller
+     unmentioned faces are codemode). Residuals pinned for muse
+     ruling: a manual execute publishes no Compaction_started
+     and appends no running message (only the settled message
+     and Compaction_ended), while auto/overflow append running
+     and publish started with input_id None; any reason other
+     than manual/overflow is planned as auto (a weird reason
+     on a not-due session silently Skips) and a proceeding
+     non-manual run is relabelled reason auto in message and
+     events; empty-history manual settles Failed
+     compaction.unavailable with a failed message and event
+     but still no started; the template nudge resends prompt
+     plus nudge as two trailing user messages and a second
+     template miss fails with the empty-reply wording when
+     the second reply is blank, billed usage from both calls
+     summed into the failed message; the retry hook first
+     sees attempt 2 (the attempt counter starts at 1), may
+     refuse a proposed retry or flip an unproposed one with
+     an exact override delay, and is never consulted for a
+     certificate failure (policy returns None); default
+     classify_error marks rate-limit/internal/unknown
+     retryable but not quota or auth; payload-too-large on
+     the unchanged window resends once as flattened text
+     without consuming a shrink step, while repeated
+     context-overflow walks all four shrink steps (5 calls)
+     then settles the last error normalized to
+     provider.invalid-request; a queued compaction behind a
+     steer user prompt is never consumed by wake at either
+     promotable scope (the boundary promotes prompts, which
+     belongs to the runner), so it stays in the inbox;
+     plan_items maps unknown kinds to User and unknown
+     deliveries to Steer; re-admitting the same compaction
+     id after completion conflicts (the id is owned by the
+     settled message); a summarize exception inside the
+     drain publishes Compaction_failed compaction.failed but
+     leaves the running compaction message running forever
+     and swallows the outcome; swapping the stored session
+     object mid-summarize settles Skipped with no events and
+     the old history untouched; direct execute with jobs
+     true but no lists argument records no subagents/
+     background metadata (lists only flow through wake/
+     run_trigger collect_lists); collect_background drops
+     kind-less and foreign-session items and subagent items,
+     truncates shell commands to a 202-byte ellipsis form,
+     and defaults a missing video path to empty;
+     collect_subagents excludes ses_aut_ and archived
+     children unless delegated, caps idle at 10 and
+     background at 20, and a grandchild job marks its direct
+     child running; native compaction ignores model_of,
+     settles an empty summary with native_messages, and
+     passes keep=settings.keep with the capped budget; a
+     session with no model still compacts (limit_of sees the
+     empty model ref, completed model is None); held
+     precompute reuse spends no second summary call, and
+     resume only fires at/after the idle window expiry. *)
+  let module A293 = Compaction_exec in
+  let model293 : Message.model_ref =
+    { id = "m293"; providerID = "prov293"; variant = None }
+  in
+  let summary293 = "## Objective\n- did things293" in
+  let err293 type_ message : Message.error =
+    { type_; message; status = None; retryAfterMs = None }
+  in
+  let usage293 cost : Session_usage.recorded =
+    { tokens =
+        { input = 10.; output = 2.; reasoning = 1.; cache_read = 3.;
+          cache_write = 4. };
+      cost }
+  in
+  let ev293 = function
+    | A293.Inbox_delivered { inbox_id; _ } -> "delivered:" ^ inbox_id
+    | A293.Compaction_started { reason; input_id; _ } ->
+        "started:" ^ reason ^ ":" ^ Option.value input_id ~default:"-"
+    | A293.Compaction_delta { text; _ } -> "delta:" ^ text
+    | A293.Compaction_ended { reason; summary; cost; native_messages; _ } ->
+        "ended:" ^ reason ^ ":sumlen="
+        ^ string_of_int (String.length summary)
+        ^ ":cost="
+        ^ (match cost with Some c -> string_of_float c | None -> "-")
+        ^ ":native="
+        ^ (match native_messages with
+           | Some items -> string_of_int (List.length items)
+           | None -> "-")
+    | A293.Compaction_failed { reason; error; _ } ->
+        "failed:" ^ reason ^ ":" ^ error.type_ ^ ":" ^ error.message
+  in
+  let out293 = function
+    | A293.Completed { summary } ->
+        "completed:sumlen=" ^ string_of_int (String.length summary)
+    | A293.Failed e -> "failed:" ^ e.type_ ^ ":" ^ e.message
+    | A293.Skipped -> "skipped"
+    | A293.Nothing_to_compact -> "nothing"
+  in
+  let setup293 ?(settings = Compaction.default_settings) ?(jobs = false)
+      ?(limit = { Compaction.context = 200_000; input = 0; output = 8_000 })
+      script =
+    let store = Session_store.create_store () in
+    let deep = Session_deep.make_state () in
+    let events = ref [] in
+    let calls = ref [] in
+    let queue = ref script in
+    let summarize ~session_id:_ ~messages =
+      calls := messages :: !calls;
+      match !queue with
+      | [] -> Ok { A293.text = summary293; usage = None }
+      | r :: rest -> queue := rest; r
+    in
+    let ops =
+      { (A293.default_ops ~summarize) with
+        publish = (fun e -> events := ev293 e :: !events);
+        settings; jobs;
+        limit_of = (fun _ -> limit);
+        retry_sleep = (fun _ -> ()) }
+    in
+    let t = A293.create ~deep ~store ~ops in
+    (store, deep, ops, t, events, calls)
+  in
+  let mk293 store id ?parent ?(model = Some model293) ?title ?agent
+      ?metadata texts =
+    let session =
+      match
+        Session_store.create store ~id ?parentID:parent ?model ?title
+          ?agent ?metadata
+          ~location:{ Session.directory = "/tmp"; workspaceID = None } ()
+      with
+      | Ok s -> s
+      | Error _ -> failwith ("D293 create " ^ id)
+    in
+    List.iteri
+      (fun i text ->
+        ignore
+          (Session.add_message session
+             (Message.user ~id:(Printf.sprintf "msg_%s_%d" id i) text)))
+      texts;
+    session
+  in
+  let hist293 session =
+    Session.history session
+    |> List.map (fun m ->
+           Message.id m ^ "/" ^ Message.type_name m
+           ^ (match m with
+              | Message.Compaction { reason; status; base } ->
+                  ":" ^ reason ^ ":"
+                  ^ (match status with
+                     | Message.Compaction_running { summary } ->
+                         "running(" ^ summary ^ ")"
+                     | Message.Compaction_completed c ->
+                         "completed(sumlen="
+                         ^ string_of_int (String.length c.summary)
+                         ^ ",cost="
+                         ^ (match c.cost with
+                            | Some f -> string_of_float f
+                            | None -> "-")
+                         ^ ",model="
+                         ^ (match c.model with
+                            | Some m -> m.id
+                            | None -> "-")
+                         ^ ",cred="
+                         ^ Option.value c.credentialID ~default:"-"
+                         ^ ")"
+                     | Message.Compaction_failed f ->
+                         "failed(" ^ f.error.type_ ^ ",cost="
+                         ^ (match f.cost with
+                            | Some x -> string_of_float x
+                            | None -> "-")
+                         ^ ")")
+                  ^ ":meta="
+                  ^ (match base.metadata with
+                     | None -> "-"
+                     | Some fields ->
+                         fields
+                         |> List.map (fun (k, v) ->
+                                k ^ "="
+                                ^ (match v with
+                                   | Message.String s -> s
+                                   | Message.Array items ->
+                                       "arr"
+                                       ^ string_of_int (List.length items)
+                                   | _ -> "?"))
+                         |> String.concat ",")
+              | _ -> ""))
+    |> String.concat " "
+  in
+  let evs293 events = String.concat ";" (List.rev !events) in
+  let perr293 type_ retryable =
+    Error
+      ( Session_runner.provider_error ~retryable (err293 type_ "boom293"),
+        Some (usage293 0.5) )
+  in
+  let big293 n = String.make n 'x' in
+  let anchor293 session id =
+    ignore
+      (Session.add_message session
+         (Message.assistant ~id ~agent:"build" ~model:model293
+            ~time_created:900_000L
+            ~tokens:
+              { input = 210_000.; output = 10.; reasoning = 0.;
+                cache_read = 0.; cache_write = 0. }
+            [ Message.Text { text = "answer293"; native = None } ]))
+  in
+  check "D293 manual execute settled only"
+    (let store, _d, ops, _t, events, calls =
+       setup293 [ Ok { A293.text = summary293; usage = Some (usage293 1.5) } ]
+     in
+     let s = mk293 store "ses_a293" [ "hello293"; "world293" ] in
+     let out =
+       A293.execute ops store ~session_id:"ses_a293" ~reason:"manual"
+         ~input_id:(Some "msg_in293") ()
+     in
+     out293 out = "completed:sumlen=28"
+     && evs293 events = "ended:manual:sumlen=28:cost=1.5:native=-"
+     && List.length !calls = 1
+     && hist293 s
+        = "msg_ses_a293_0/user msg_ses_a293_1/user \
+           msg_in293/compaction:manual:completed(sumlen=28,cost=1.5,\
+           model=m293,cred=-):meta=keepID=msg_ses_a293_1"
+     && (match !calls with
+         | msgs :: _ ->
+             List.map Message.type_name msgs = [ "user"; "user"; "user" ]
+         | [] -> false));
+  check "D293 skipped unknown empty auto-off weird"
+    (let store, _d, ops, _t, events, _c = setup293 [] in
+     let _s = mk293 store "ses_b293" [ "hi293" ] in
+     let o1 =
+       A293.execute ops store ~session_id:"ses_b293" ~reason:"auto"
+         ~input_id:None ()
+     in
+     let o2 =
+       A293.execute ops store ~session_id:"ses_no293" ~reason:"manual"
+         ~input_id:None ()
+     in
+     let o3 =
+       A293.execute ops store ~session_id:"ses_b293" ~reason:"weird293"
+         ~input_id:None ()
+     in
+     out293 o1 = "skipped" && out293 o2 = "skipped" && out293 o3 = "skipped"
+     && !events = []
+     && (let store, _d, ops, _t, events, _c = setup293 [] in
+         let s = mk293 store "ses_e293" [] in
+         let out =
+           A293.execute ops store ~session_id:"ses_e293" ~reason:"manual"
+             ~input_id:(Some "msg_e293") ()
+         in
+         out293 out
+         = "failed:compaction.unavailable:Nothing to compact yet"
+         && evs293 events
+            = "failed:manual:compaction.unavailable:Nothing to compact yet"
+         && hist293 s
+            = "msg_e293/compaction:manual:failed(compaction.unavailable,\
+               cost=-):meta=-")
+     && (let store, _d, ops, _t, events, _c =
+           setup293
+             ~settings:{ Compaction.default_settings with auto = false } []
+         in
+         let s = mk293 store "ses_off293" [ "hello293" ] in
+         let o1 =
+           A293.execute ops store ~session_id:"ses_off293" ~reason:"auto"
+             ~input_id:None ()
+         in
+         let o2 =
+           A293.execute ops store ~session_id:"ses_off293" ~reason:"manual"
+             ~input_id:None ()
+         in
+         out293 o1 = "skipped" && out293 o2 = "completed:sumlen=28"
+         && evs293 events = "ended:manual:sumlen=28:cost=-:native=-"
+         && String.length (hist293 s) > 0));
+  check "D293 template nudge reject billed"
+    (let store, _d, ops, _t, _e, calls =
+       setup293
+         [ Ok { A293.text = "no template293"; usage = None };
+           Ok { A293.text = summary293; usage = None } ]
+     in
+     let _s = mk293 store "ses_n293" [ "hello293" ] in
+     let out =
+       A293.execute ops store ~session_id:"ses_n293" ~reason:"manual"
+         ~input_id:None ()
+     in
+     out293 out = "completed:sumlen=28" && List.length !calls = 2
+     && List.map List.length (List.rev !calls) = [ 2; 3 ]
+     && (let store, _d, ops, _t, events, calls =
+           setup293
+             [ Ok { A293.text = "junk293"; usage = Some (usage293 2.) };
+               Ok { A293.text = "  "; usage = Some (usage293 3.) } ]
+         in
+         let s = mk293 store "ses_r293" [ "hello293" ] in
+         let out =
+           A293.execute ops store ~session_id:"ses_r293" ~reason:"manual"
+             ~input_id:None ()
+         in
+         out293 out
+         = "failed:compaction.failed:Compaction produced no summary"
+         && List.length !calls = 2
+         && evs293 events
+            = "failed:manual:compaction.failed:Compaction produced no \
+               summary"
+         && hist293 s
+            = "msg_ses_r293_0/user "
+              ^ (match Session.history s with
+                 | [ _; Message.Compaction { base; _ } ] -> base.id
+                 | _ -> "?")
+              ^ "/compaction:manual:failed(compaction.failed,cost=5.):meta=-"));
+  check "D293 provider error retry hook"
+    (let store, _d, ops, _t, _e, calls = setup293 [ perr293 "auth" false ] in
+     let _s = mk293 store "ses_f293" [ "hello293" ] in
+     let out =
+       A293.execute ops store ~session_id:"ses_f293" ~reason:"manual"
+         ~input_id:None ()
+     in
+     out293 out = "failed:provider.auth:boom293" && List.length !calls = 1
+     && (let store, _d, ops, _t, _e, calls =
+           setup293
+             [ perr293 "rate-limit" true;
+               Ok { A293.text = summary293; usage = None } ]
+         in
+         let sleeps = ref [] in
+         let hooks = ref [] in
+         let ops =
+           { ops with
+             retry_sleep = (fun ms -> sleeps := ms :: !sleeps);
+             retry_hook =
+               (fun ~session_id:_ ~agent ~model:_ ~attempt ~error ~body:_
+                    ~delay_ms ->
+                 hooks := (agent, attempt, error.type_, delay_ms) :: !hooks;
+                 Some delay_ms) }
+         in
+         let _s = mk293 store "ses_g293" [ "hello293" ] in
+         let out =
+           A293.execute ops store ~session_id:"ses_g293" ~reason:"manual"
+             ~input_id:None ()
+         in
+         out293 out = "completed:sumlen=28" && List.length !calls = 2
+         && (match !hooks with
+             | [ ("build", 2, "rate-limit", delay) ] ->
+                 delay >= 1600 && delay <= 2400 && !sleeps = [ delay ]
+             | _ -> false))
+     && (let store, _d, ops, _t, _e, calls =
+           setup293
+             [ perr293 "rate-limit" true;
+               Ok { A293.text = summary293; usage = None } ]
+         in
+         let ops =
+           { ops with
+             retry_hook =
+               (fun ~session_id:_ ~agent:_ ~model:_ ~attempt:_ ~error:_
+                    ~body:_ ~delay_ms:_ -> None) }
+         in
+         let _s = mk293 store "ses_h293" [ "hello293" ] in
+         let out =
+           A293.execute ops store ~session_id:"ses_h293" ~reason:"manual"
+             ~input_id:None ()
+         in
+         out293 out = "failed:provider.rate-limit:boom293"
+         && List.length !calls = 1)
+     && (let store, _d, ops, _t, _e, calls =
+           setup293
+             [ perr293 "auth" false;
+               Ok { A293.text = summary293; usage = None } ]
+         in
+         let sleeps = ref [] in
+         let ops =
+           { ops with
+             retry_sleep = (fun ms -> sleeps := ms :: !sleeps);
+             retry_hook =
+               (fun ~session_id:_ ~agent:_ ~model:_ ~attempt:_ ~error:_
+                    ~body:_ ~delay_ms:_ -> Some 42) }
+         in
+         let _s = mk293 store "ses_i293x" [ "hello293" ] in
+         let out =
+           A293.execute ops store ~session_id:"ses_i293x" ~reason:"manual"
+             ~input_id:None ()
+         in
+         out293 out = "completed:sumlen=28" && List.length !calls = 2
+         && !sleeps = [ 42 ])
+     && (let store, _d, ops, _t, _e, calls =
+           setup293
+             [ Error
+                 ( Session_runner.provider_error ~retryable:true
+                     ~code:"CERT_HAS_EXPIRED" (err293 "network" "cert293"),
+                   None );
+               Ok { A293.text = summary293; usage = None } ]
+         in
+         let hook_calls = ref 0 in
+         let ops =
+           { ops with
+             retry_hook =
+               (fun ~session_id:_ ~agent:_ ~model:_ ~attempt:_ ~error:_
+                    ~body:_ ~delay_ms ->
+                 incr hook_calls;
+                 Some delay_ms) }
+         in
+         let _s = mk293 store "ses_cert293" [ "hello293" ] in
+         let out =
+           A293.execute ops store ~session_id:"ses_cert293" ~reason:"manual"
+             ~input_id:None ()
+         in
+         out293 out = "failed:provider.transport:cert293"
+         && List.length !calls = 1 && !hook_calls = 0));
+  check "D293 payload text shrink giveup"
+    (let store, _d, ops, _t, _e, calls =
+       setup293
+         [ perr293 "payload-too-large" false;
+           Ok { A293.text = summary293; usage = None } ]
+     in
+     let _s = mk293 store "ses_p293" [ "hello293"; "world293" ] in
+     let out =
+       A293.execute ops store ~session_id:"ses_p293" ~reason:"manual"
+         ~input_id:None ()
+     in
+     out293 out = "completed:sumlen=28" && List.length !calls = 2
+     && List.map List.length (List.rev !calls) = [ 3; 2 ]
+     && (let store, _d, ops, _t, _e, calls =
+           setup293 (List.init 8 (fun _ -> perr293 "context-overflow" false))
+         in
+         let _s =
+           mk293 store "ses_sh293" [ big293 8000; big293 8000; "tail293" ]
+         in
+         let out =
+           A293.execute ops store ~session_id:"ses_sh293" ~reason:"manual"
+             ~input_id:None ()
+         in
+         out293 out = "failed:provider.invalid-request:boom293"
+         && List.length !calls = 5
+         && List.map List.length (List.rev !calls) = [ 4; 2; 2; 2; 2 ]));
+  check "D293 overflow stream auto relabel"
+    (let store, _d, ops, _t, events, calls = setup293 [] in
+     let ops =
+       { ops with
+         summarize_stream =
+           Some
+             (fun ~session_id:_ ~messages ~on_delta ->
+               calls := messages :: !calls;
+               on_delta "part293-";
+               on_delta "end293";
+               Ok { A293.text = summary293; usage = None }) }
+     in
+     let s = mk293 store "ses_o293" [ big293 4000; "tail293" ] in
+     let out =
+       A293.execute ops store ~session_id:"ses_o293" ~reason:"overflow"
+         ~input_id:None ()
+     in
+     out293 out = "completed:sumlen=28"
+     && evs293 events
+        = "started:auto:-;delta:part293-;delta:end293;\
+           ended:auto:sumlen=28:cost=-:native=-"
+     && List.length !calls = 1
+     && hist293 s
+        = "msg_ses_o293_0/user msg_ses_o293_1/user "
+          ^ (match Session.history s with
+             | [ _; _; Message.Compaction { base; _ } ] -> base.id
+             | _ -> "?")
+          ^ "/compaction:auto:completed(sumlen=28,cost=-,model=m293,\
+             cred=-):meta=keepID=msg_ses_o293_1");
+  check "D293 compact drain conflict unknown"
+    (let store, deep, _ops, t, events, _c = setup293 [] in
+     let s = mk293 store "ses_c293" [ "hello293"; "world293" ] in
+     let adm = A293.compact t ~session_id:"ses_c293" ~id:"msg_c293" () in
+     (match adm with
+      | Session_deep.Compaction_admitted item -> item.id = "msg_c293"
+      | _ -> false)
+     && evs293 events
+        = "delivered:msg_c293;started:manual:msg_c293;\
+           ended:manual:sumlen=28:cost=-:native=-"
+     && Session_deep.inbox_list deep "ses_c293" = []
+     && hist293 s
+        = "msg_ses_c293_0/user msg_ses_c293_1/user \
+           msg_c293/compaction:manual:completed(sumlen=28,cost=-,\
+           model=m293,cred=-):meta=keepID=msg_ses_c293_1"
+     && not (A293.is_active t "ses_c293")
+     && not (Session_deep.is_active deep "ses_c293")
+     && (let adm2 = A293.compact t ~session_id:"ses_c293" ~id:"msg_c293" () in
+         match adm2 with
+         | Session_deep.Compaction_conflict id -> id = "msg_c293"
+         | _ -> false)
+     && (let adm3 = A293.compact t ~session_id:"ses_nope293" () in
+         match adm3 with
+         | Session_deep.Compaction_session_not_found -> true
+         | _ -> false));
+  check "D293 wake parked queue plan_items"
+    (let store, deep, _ops, t, events, _c = setup293 [] in
+     let _s = mk293 store "ses_q293" [ "hello293" ] in
+     ignore
+       (Session_deep.admit deep ~session_id:"ses_q293" ~id:"msg_u293"
+          ~kind:"user" ~payload:(Json.Object []) ~delivery:"steer"
+          ~admitted_after:1);
+     ignore
+       (Session_deep.admit deep ~session_id:"ses_q293" ~id:"msg_qc293"
+          ~kind:"compaction" ~payload:(Json.Object []) ~delivery:"queue"
+          ~admitted_after:1);
+     A293.wake t ~session_id:"ses_q293"
+       ~promotable:Session_runner.Promotable_steer ();
+     let after_steer =
+       (!events, List.length (Session_deep.inbox_list deep "ses_q293"))
+     in
+     A293.wake t ~session_id:"ses_q293" ();
+     after_steer = ([], 2) && !events = []
+     && List.length (Session_deep.inbox_list deep "ses_q293") = 2
+     && (let store, deep, _ops, t, _e, _c = setup293 [] in
+         let _s = mk293 store "ses_pl293" [] in
+         List.iter
+           (fun (id, kind, delivery) ->
+             ignore
+               (Session_deep.admit deep ~session_id:"ses_pl293" ~id ~kind
+                  ~payload:(Json.Object []) ~delivery ~admitted_after:0))
+           [ ("i1", "compaction", "queue"); ("i2", "move", "steer");
+             ("i3", "synthetic", "bogus"); ("i4", "user", "steer");
+             ("i5", "weird", "queue") ];
+         (A293.plan_items t "ses_pl293"
+          |> List.map (fun (p : Session_runner.plan_item) ->
+                 p.plan_id ^ ":"
+                 ^ (match p.kind with
+                    | Session_runner.Compaction -> "compaction"
+                    | Session_runner.Move -> "move"
+                    | Session_runner.Synthetic -> "synthetic"
+                    | Session_runner.User -> "user")
+                 ^ ":"
+                 ^ (match p.delivery with
+                    | Session_runner.Steer -> "steer"
+                    | Session_runner.Queue -> "queue"))
+          |> String.concat ",")
+         = "i1:compaction:queue,i2:move:steer,i3:synthetic:steer,\
+            i4:user:steer,i5:user:queue"));
+  check "D293 auto due native model select"
+    (let store, _d, _ops, t, events, calls = setup293 [] in
+     let s = mk293 store "ses_d293" [ "hello293" ] in
+     ignore
+       (Session.add_message s
+          (Message.assistant ~id:"msg_asst293" ~agent:"build"
+             ~model:model293
+             ~tokens:
+               { input = 190_000.; output = 10.; reasoning = 0.;
+                 cache_read = 0.; cache_write = 0. }
+             [ Message.Text { text = "answer293"; native = None } ]));
+     let out = A293.auto t ~session_id:"ses_d293" in
+     out293 out = "completed:sumlen=28"
+     && evs293 events
+        = "started:auto:-;ended:auto:sumlen=28:cost=-:native=-"
+     && List.length !calls = 1
+     && (let store, _d, ops, _t, events, _c = setup293 [] in
+         let nat_calls = ref [] in
+         let ops =
+           { ops with
+             native_of = (fun _ -> true);
+             model_of = (fun _ -> Some { model293 with id = "other293" });
+             native_compact =
+               (fun ~session_id:_ ~messages ~keep ~budget ->
+                 nat_calls :=
+                   (List.length messages, keep, budget) :: !nat_calls;
+                 Ok
+                   { A293.native_messages =
+                       [ Message.Object
+                           [ ("role", Message.String "user") ] ];
+                     usage = Some (usage293 4.) }) }
+         in
+         let s = mk293 store "ses_nat293" [ "hello293" ] in
+         let out =
+           A293.execute ops store ~session_id:"ses_nat293" ~reason:"manual"
+             ~input_id:None ()
+         in
+         out293 out = "completed:sumlen=0"
+         && evs293 events = "ended:manual:sumlen=0:cost=4.:native=1"
+         && !nat_calls = [ (1, 15000, 170000) ]
+         && (match Session.history s with
+             | [ _; Message.Compaction { status; _ } ] -> (
+                 match status with
+                 | Message.Compaction_completed c ->
+                     c.summary = "" && c.model = Some model293
+                     && (match c.native_messages with
+                         | Some [ _ ] -> true
+                         | _ -> false)
+                 | _ -> false)
+             | _ -> false))
+     && (let store, _d, ops, _t, _e, _c = setup293 [] in
+         let ops =
+           { ops with
+             model_of = (fun _ -> Some { model293 with id = "sel293" });
+             credential_id_of = (fun m -> Some ("cred-" ^ m.id)) }
+         in
+         let s = mk293 store "ses_m293" [ "hello293" ] in
+         let out =
+           A293.execute ops store ~session_id:"ses_m293" ~reason:"manual"
+             ~input_id:None ()
+         in
+         out293 out = "completed:sumlen=28"
+         && (match Session.history s with
+             | [ _; Message.Compaction { status; _ } ] -> (
+                 match status with
+                 | Message.Compaction_completed c ->
+                     (match c.model with
+                      | Some m -> m.id = "sel293"
+                      | None -> false)
+                     && c.credentialID = Some "cred-sel293"
+                 | _ -> false)
+             | _ -> false))
+     && (let store, _d, ops, _t, _e, _c = setup293 [] in
+         let s = mk293 store "ses_nm293" ~model:None [ "hello293" ] in
+         let out =
+           A293.execute ops store ~session_id:"ses_nm293" ~reason:"manual"
+             ~input_id:None ()
+         in
+         out293 out = "completed:sumlen=28"
+         && (match Session.history s with
+             | [ _; Message.Compaction { status; _ } ] -> (
+                 match status with
+                 | Message.Compaction_completed c -> c.model = None
+                 | _ -> false)
+             | _ -> false)));
+  check "D293 collect lists caps grandchild"
+    (let store, _d, ops, _t, _e, _c = setup293 ~jobs:true [] in
+     let _s = mk293 store "ses_j293" [ "hello293" ] in
+     let _child =
+       mk293 store "ses_child293" ~parent:"ses_j293" ~title:"Kid293"
+         ~agent:"sub293" []
+     in
+     let _auto = mk293 store "ses_aut_x293" ~parent:"ses_j293" [] in
+     let arch = mk293 store "ses_arch293" ~parent:"ses_j293" [] in
+     arch.Session.time_archived <- Some 1L;
+     let bg =
+       [ Message.Object
+           [ ("kind", Message.String "shell");
+             ("sessionID", Message.String "ses_j293");
+             ("command", Message.String (big293 300)) ];
+         Message.Object
+           [ ("kind", Message.String "subagent");
+             ("sessionID", Message.String "ses_j293");
+             ("childSessionID", Message.String "ses_child293") ];
+         Message.Object
+           [ ("kind", Message.String "video");
+             ("sessionID", Message.String "ses_j293") ];
+         Message.Object
+           [ ("kind", Message.String "shell");
+             ("sessionID", Message.String "ses_other293");
+             ("command", Message.String "ls") ];
+         Message.Object [ ("sessionID", Message.String "ses_j293") ];
+         Message.String "junk" ]
+     in
+     let ops = { ops with running_background = (fun () -> bg) } in
+     let t = A293.create ~deep:(Session_deep.make_state ()) ~store ~ops in
+     let lists = A293.collect_lists t "ses_j293" () in
+     (lists
+      |> List.map (fun (k, v) ->
+             k ^ "="
+             ^ (match v with
+                | Message.Array items ->
+                    items
+                    |> List.map (function
+                         | Message.Object fields ->
+                             fields
+                             |> List.map (fun (kk, vv) ->
+                                    kk ^ ":"
+                                    ^ (match vv with
+                                       | Message.String s ->
+                                           if String.length s > 30 then
+                                             "len"
+                                             ^ string_of_int
+                                                 (String.length s)
+                                           else s
+                                       | _ -> "?"))
+                             |> String.concat ","
+                         | _ -> "?")
+                    |> String.concat " | "
+                | _ -> "?"))
+      |> String.concat " ;; ")
+     = "subagents=id:ses_child293,agent:sub293,title:Kid293,\
+        status:running ;; background=kind:shell,sessionID:ses_j293,\
+        command:len202 | kind:video,sessionID:ses_j293,path:"
+     && (let out =
+           A293.execute ops store ~session_id:"ses_j293" ~reason:"manual"
+             ~input_id:None ()
+         in
+         let s = Option.get (Session_store.get store "ses_j293") in
+         out293 out = "completed:sumlen=28"
+         && (match Session.history s with
+             | [ _; Message.Compaction { base; _ } ] -> base.metadata = None
+             | _ -> false))
+     && (let store, _d, ops, _t, _e, _c = setup293 ~jobs:true [] in
+         let _s = mk293 store "ses_cap2_293" [] in
+         for i = 1 to 15 do
+           ignore
+             (mk293 store
+                (Printf.sprintf "ses_kid%02d_293" i)
+                ~parent:"ses_cap2_293" [])
+         done;
+         let bg =
+           List.init 25 (fun i ->
+               Message.Object
+                 [ ("kind", Message.String "shell");
+                   ("sessionID", Message.String "ses_cap2_293");
+                   ("command", Message.String ("cmd" ^ string_of_int i)) ])
+         in
+         let ops = { ops with running_background = (fun () -> bg) } in
+         let t =
+           A293.create ~deep:(Session_deep.make_state ()) ~store ~ops
+         in
+         (A293.collect_lists t "ses_cap2_293" ()
+          |> List.map (fun (k, v) ->
+                 k ^ "="
+                 ^ (match v with
+                    | Message.Array items ->
+                        string_of_int (List.length items)
+                    | _ -> "?"))
+          |> String.concat ",")
+         = "subagents=10,background=20")
+     && (let store, _d, ops, _t, _e, _c = setup293 ~jobs:true [] in
+         let _s = mk293 store "ses_root293" [] in
+         let _c1 = mk293 store "ses_mid293" ~parent:"ses_root293" [] in
+         let _g1 = mk293 store "ses_grand293" ~parent:"ses_mid293" [] in
+         let bg =
+           [ Message.Object
+               [ ("kind", Message.String "shell");
+                 ("sessionID", Message.String "ses_grand293");
+                 ("command", Message.String "ls") ] ]
+         in
+         let ops = { ops with running_background = (fun () -> bg) } in
+         let t =
+           A293.create ~deep:(Session_deep.make_state ()) ~store ~ops
+         in
+         A293.direct_child t ~from:"ses_grand293" ~root:"ses_root293"
+         = Some "ses_mid293"
+         && A293.direct_child t ~from:"ses_root293" ~root:"ses_root293"
+            = None
+         && (match A293.collect_subagents t "ses_root293" with
+             | [ Message.Object fields ] ->
+                 List.assoc_opt "status" fields
+                 = Some (Message.String "running")
+             | _ -> false)));
+  check "D293 defaults merge cap swap raise reentrant"
+    (let ops0 =
+       A293.default_ops
+         ~summarize:(fun ~session_id:_ ~messages:_ ->
+           Ok { A293.text = summary293; usage = None })
+     in
+     let cls type_ =
+       (ops0.classify_error
+          (Session_runner.provider_error (err293 type_ "x")))
+         .Session_runner.retryable
+     in
+     cls "rate-limit" && cls "internal" && cls "unknown"
+     && not (cls "quota") && not (cls "auth")
+     && ops0.settings.auto && ops0.settings.keep = 15000
+     && ops0.settings.background && not ops0.jobs
+     && not ops0.idle_compaction
+     && (ops0.limit_of model293).context = 0
+     && ops0.summarize_stream = None
+     && (match
+           ops0.native_compact ~session_id:"s" ~messages:[] ~keep:1
+             ~budget:2
+         with
+         | Error (e, _) ->
+             e.error.type_ = "provider.unsupported-operation"
+             && e.error.message = "Native compaction is not supported"
+         | Ok _ -> false)
+     && A293.merge_metadata
+          [ ("a", Message.Int 1); ("b", Message.Int 2) ]
+          [ ("b", Message.Int 3); ("c", Message.Int 4) ]
+        = [ ("a", Message.Int 1); ("b", Message.Int 3);
+            ("c", Message.Int 4) ]
+     && (let store, _d, ops, _t, _e, _c = setup293 [] in
+         let persisted = ref 0 in
+         let cleared = ref [] in
+         let cap_seen = ref (-1) in
+         let ops =
+           { ops with
+             persist = (fun _ -> incr persisted);
+             clear_media = (fun id -> cleared := id :: !cleared);
+             summarize =
+               (fun ~session_id ~messages:_ ->
+                 cap_seen :=
+                   Option.value
+                     (Hashtbl.find_opt ops.output_cap session_id)
+                     ~default:(-2);
+                 Ok { A293.text = summary293; usage = None }) }
+         in
+         let _s = mk293 store "ses_cap293" [ "hello293" ] in
+         let out =
+           A293.execute ops store ~session_id:"ses_cap293" ~reason:"manual"
+             ~input_id:None ()
+         in
+         out293 out = "completed:sumlen=28" && !cap_seen = 8000
+         && not (Hashtbl.mem ops.output_cap "ses_cap293")
+         && !persisted = 1 && !cleared = [ "ses_cap293" ])
+     && (let store, _d, ops, _t, events, _c = setup293 [] in
+         let ops =
+           { ops with
+             summarize =
+               (fun ~session_id:_ ~messages:_ ->
+                 let fresh =
+                   Session.create ~model:model293
+                     ~location:
+                       { Session.directory = "/tmp"; workspaceID = None }
+                     "ses_swap293"
+                 in
+                 ignore (Session_store.put store fresh);
+                 Ok { A293.text = summary293; usage = None }) }
+         in
+         let s = mk293 store "ses_swap293" [ "hello293" ] in
+         let out =
+           A293.execute ops store ~session_id:"ses_swap293"
+             ~reason:"manual" ~input_id:None ()
+         in
+         out293 out = "skipped" && !events = []
+         && hist293 s = "msg_ses_swap293_0/user")
+     && (let store, _d, ops, _t, events, _c = setup293 [] in
+         let ops =
+           { ops with
+             summarize =
+               (fun ~session_id:_ ~messages:_ -> failwith "kaboom293") }
+         in
+         let t =
+           A293.create ~deep:(Session_deep.make_state ()) ~store ~ops
+         in
+         let s = mk293 store "ses_raise293" [ "hello293" ] in
+         let adm =
+           A293.compact t ~session_id:"ses_raise293" ~id:"msg_raise293" ()
+         in
+         (match adm with
+          | Session_deep.Compaction_admitted item ->
+              item.id = "msg_raise293"
+          | _ -> false)
+         && evs293 events
+            = "delivered:msg_raise293;started:manual:msg_raise293;\
+               failed:manual:compaction.failed:Failure(\"kaboom293\")"
+         && hist293 s
+            = "msg_ses_raise293_0/user \
+               msg_raise293/compaction:manual:running():meta=-"
+         && not (A293.is_active t "ses_raise293"))
+     && (let store, deep, ops, _t, events, calls = setup293 [] in
+         let t_ref = ref None in
+         let inner_auto = ref "" in
+         let ops =
+           { ops with
+             summarize =
+               (fun ~session_id ~messages ->
+                 calls := messages :: !calls;
+                 (match !t_ref with
+                  | Some t ->
+                      inner_auto := out293 (A293.auto t ~session_id);
+                      A293.wake t ~session_id ()
+                  | None -> ());
+                 Ok { A293.text = summary293; usage = None }) }
+         in
+         let t = A293.create ~deep ~store ~ops in
+         t_ref := Some t;
+         let _s = mk293 store "ses_re293" [ "hello293" ] in
+         let adm = A293.compact t ~session_id:"ses_re293" ~id:"msg_re293" () in
+         (match adm with
+          | Session_deep.Compaction_admitted item -> item.id = "msg_re293"
+          | _ -> false)
+         && !inner_auto = "skipped" && List.length !calls = 1
+         && evs293 events
+            = "delivered:msg_re293;started:manual:msg_re293;\
+               ended:manual:sumlen=28:cost=-:native=-"
+         && Session_deep.inbox_list deep "ses_re293" = []));
+  check "D293 precompute held resume"
+    (let store, _d, ops, _t, events, calls = setup293 [] in
+     let now = ref 1_000_000L in
+     let ops =
+       { ops with
+         idle_compaction = true;
+         now_ms = (fun () -> !now);
+         cache_ttl_of = (fun _ -> Some "1h") }
+     in
+     let t = A293.create ~deep:(Session_deep.make_state ()) ~store ~ops in
+     let s = mk293 store "ses_i293" [ big293 2000 ] in
+     anchor293 s "msg_anchor293";
+     A293.precompute t ~session_id:"ses_i293" ~estimate_total:200_000 ();
+     let held1 = A293.held t "ses_i293" in
+     (match held1 with
+      | Some h ->
+          h.A293.keep_id = "msg_anchor293" && h.A293.failures = 0
+      | None -> false)
+     && (match held1 with
+         | Some h ->
+             Option.iter Thread.join !(h.A293.thread);
+             (match !(h.A293.result) with
+              | Some (Ok r) -> String.length r.A293.summary = 28
+              | _ -> false)
+         | None -> false)
+     && List.length !calls = 1
+     && (let out = A293.auto t ~session_id:"ses_i293" in
+         out293 out = "completed:sumlen=28" && List.length !calls = 1
+         && A293.held t "ses_i293" = None
+         && evs293 events
+            = "started:auto:-;ended:auto:sumlen=28:cost=-:native=-")
+     && not (A293.resume t ~session_id:"ses_i293")
+     && (let store, _d, ops, _t, events, calls = setup293 [] in
+         let now = ref 1_000_000L in
+         let ops =
+           { ops with
+             idle_compaction = true;
+             now_ms = (fun () -> !now);
+             cache_ttl_of = (fun _ -> Some "1h") }
+         in
+         let t =
+           A293.create ~deep:(Session_deep.make_state ()) ~store ~ops
+         in
+         let s = mk293 store "ses_res293" [ big293 2000 ] in
+         anchor293 s "msg_anch2_293";
+         A293.precompute t ~session_id:"ses_res293"
+           ~estimate_total:200_000 ~idle:(1_000_000L, Some "1h") ();
+         (match A293.held t "ses_res293" with
+          | Some h ->
+              Option.iter Thread.join !(h.A293.thread);
+              (match !(h.A293.idle) with
+               | Some w ->
+                   w.A293.id = "msg_anch2_293" && w.A293.start = 4_240_000L
+                   && w.A293.expires = 4_600_000L
+               | None -> false)
+          | None -> false)
+         && not (A293.resume t ~session_id:"ses_res293")
+         && (now := 4_600_000L;
+             A293.resume t ~session_id:"ses_res293")
+         && List.length !calls = 1
+         && evs293 events
+            = "started:auto:-;ended:auto:sumlen=28:cost=-:native=-")
+     && (let store, _d, _ops, t, _e, _c =
+           setup293
+             ~settings:
+               { Compaction.default_settings with background = false } []
+         in
+         let _s = mk293 store "ses_bg293" [ "hello293" ] in
+         A293.precompute t ~session_id:"ses_bg293" ~estimate_total:999_999
+           ();
+         A293.held t "ses_bg293" = None
+         && A293.held t "ses_nope293" = None));
   print_endline "test_serve_slice_a ok"
