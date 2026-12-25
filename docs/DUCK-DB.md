@@ -17602,3 +17602,84 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   daemon 启动竞态只报错不重试等待；bear 真实图、
   断电耐久、真实 opencode.db 本体差分、Windows
   真机未验；不声称 lion 合并门槛满足。
+
+## 第一百八十六阶段（2026-12-25，ococ 薄客户端 codemode、project 与 save_session journal 批改线）
+
+- 环境开关 OPENCODE_DUCK_DAEMON=<socket> 扩至三件：
+  codemode 全族（Codemode_repl_store session/blob/
+  blob_ref 行级 get/list/commit 单调/put/delete、
+  blob_ref insert-ignore、delete_persisted+GC、fork、
+  release_from）；project 族（Sqlite_store
+  upsert/get_project 与 exists project 分支、
+  Project_store ensure/ensure_global/ensure_owner/
+  insert_ignore_full/all_id_worktree/get/commands/
+  remove 级联、Project_directory_store
+  list/get/upsert/insert_ignore/remove）；save_session
+  journal 批（session 行 + message/part/asset/
+  blob_ref 同步）。未设或为空仍内嵌直调、行为不变；
+  env 逐调用现读。无新通用 op，复用 row_list/
+  row_put/row_replace/row_delete_keys/batch 与
+  phase181 事务。
+- codemode/project 复合语义在 daemon 单事务内读全表、
+  客户端计算、单 batch 应用：commit 的 visible_seq
+  单调、fork 的目标清理+GC+快照/引用复制、
+  delete_persisted 的 GC、project upsert 冲突只改
+  vcs/time_updated、ensure/insert-ignore 既有行
+  no-op、project_directory upsert 保 time_created。
+  FK 预检沿用内嵌消息（codemode 的 session 父行、
+  project_directory 的 project 父行），row_put/
+  row_replace 的 daemon 侧 FK 检查同样生效（fork
+  目标 session 不存在时 daemon 拒绝、内嵌会落行，
+  已注明差异）。project remove 先在 daemon 上预检
+  级联全表（与内嵌同集），逐 session 走 phase184
+  daemon 级联，再单 batch 删 permission/
+  project_directory/worktree/env_secret/project 行。
+  缺表按族已知列 create_table 对齐内嵌 init，损坏段
+  classified 原样透传。
+- save_session：分类/encode/asset 预备镜像内嵌 slow
+  路径（cache 命中不 encode、行+part 相同降级
+  unchanged/seq-only、foreign id 走 legacy wholesale
+  形状），对预读快照计算；session 行与整个
+  message/part/asset/blob_ref 同步在单个 daemon
+  事务内以一个 batch 落地，事务内重读重验分类，
+  并发变更整批重试（至多 3 次）后明确拒绝。
+  deleted/changed 的 asset 删、ref 释放、part 重写、
+  seq-only 的 asset/ref seq 戳、media blob 二阶段
+  均在批内；blob 文件仅当 daemon 目录不再命名该
+  hash 才释放。拒绝时 session 行随批回滚（强于
+  内嵌 error-exit flush 的终态，已注明）；不记录
+  内嵌 stamp，prepend 快路径在 daemon 下保持关闭。
+  asset 预备的 location 读在 session 行落地前，
+  首存 mention draft 的 directory/workspace 取
+  预读值（内嵌取 journal 后行值），已注明。
+- daemon 不可达/错库：明确 stderr 报错、保持内嵌
+  形状（codemode/project 读 miss/[]、result 写
+  Error、unit 写丢弃、exists false、save_session
+  Error），绝不静默回退内嵌文件（已测文件字节
+  不变）；daemon classified kind/message 透传
+  （save 超 16MiB 格整批拒绝、session 行不落地
+  已测）。
+- 新增 test_duck_phase186 39/39 ok（修前红 18/36，
+  另 media/截断/超界三项随实现补入；合成数据：
+  默认内嵌、daemon 三族读写/删除/列表/FK/级联/
+  GC/fork、save 增/改/删/重复 id 原子拒绝/
+  foreign wholesale/media 二阶段、8 线程并发
+  codemode+project+save 不丢写、不可达不回退且
+  内嵌文件未触碰、错库拒绝、重启重连）。
+- phase19–185 基线 4557 逐个亲跑全过计数不变，
+  含 phase186 合计 4596/4596 ok/0 fail。lib+bin
+  构建 rc=0（4.14.1 -j2，含 pty_daemon）；相关既有
+  测试 test_session_cmd/test_codemode/test_worktree/
+  test_message/test_compaction rc=0。TMPDIR
+  钉 .tmp-build186 并清理，_build-sq 未提交。
+- 未验证/诚实界：stats 扫描、session_search/
+  v1_migration/server_gap/session_deep 直触、
+  worktree_list/find 与 exists workspace 分支、
+  permission_saved/env_secret 的 project 父行探针
+  仍内嵌直调，daemon 服务同一文件时勿与内嵌写者
+  混跑；读为全表 row_list 传输（无 keyed 读 op，
+  损坏可见性按全表口径），复合写事务持 daemon
+  写锁期间阻塞其他客户端；daemon 启动竞态只报错
+  不重试等待；bear 真实图、断电耐久、真实
+  opencode.db 本体差分、Windows 真机未验；不声称
+  lion 合并门槛满足。

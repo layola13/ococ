@@ -25,7 +25,12 @@
    project_directory segment no longer reads as a silent
    None / [], and a corrupt project parent is reported
    as corruption, not a missing FK parent.  Read shapes
-   kept, write drops keep their verbatim message. *)
+   kept, write drops keep their verbatim message.
+   Phase 186: OPENCODE_DUCK_DAEMON routes the family
+   through the daemon (project FK pre-check with the
+   embedded message); unset/empty keeps the embedded
+   bodies, unreachable/wrong-db keeps the embedded
+   shapes with no silent fallback. *)
 
 type row = Duck_db.project_directory_row
 
@@ -59,7 +64,7 @@ let row_of_sql = function
               ~default:0L }
   | _ -> None
 
-let list (db : Sqlite_store.t) project_id =
+let list_embedded (db : Sqlite_store.t) project_id =
   with_pd db (fun state ->
       if state.broken <> None then []
       else
@@ -74,7 +79,7 @@ let list (db : Sqlite_store.t) project_id =
               e.Duck_db.message;
             [])
 
-let get (db : Sqlite_store.t) project_id directory =
+let get_embedded (db : Sqlite_store.t) project_id directory =
   with_pd db (fun state ->
       if state.broken <> None then None
       else
@@ -89,7 +94,7 @@ let get (db : Sqlite_store.t) project_id directory =
               e.Duck_db.message;
             None)
 
-let upsert (db : Sqlite_store.t) row =
+let upsert_embedded (db : Sqlite_store.t) row =
   with_pd db (fun state ->
       if state.broken = None then
         match
@@ -109,7 +114,7 @@ let upsert (db : Sqlite_store.t) row =
                %!"
               e.Duck_db.message)
 
-let insert_ignore (db : Sqlite_store.t) row =
+let insert_ignore_embedded (db : Sqlite_store.t) row =
   with_pd db (fun state ->
       if state.broken = None then
         match
@@ -129,7 +134,7 @@ let insert_ignore (db : Sqlite_store.t) row =
                %!"
               e.Duck_db.message)
 
-let remove (db : Sqlite_store.t) project_id directory =
+let remove_embedded (db : Sqlite_store.t) project_id directory =
   with_pd db (fun state ->
       if state.broken <> None then false
       else
@@ -147,3 +152,145 @@ let remove (db : Sqlite_store.t) project_id directory =
                %!"
               e.Duck_db.message;
             false)
+
+(* ---- Phase 186: thin-client dispatch ---- *)
+
+let ( let* ) = Result.bind
+
+let daemon_rows call =
+  Duck_client.rows call "project_directory"
+    Duck_db.project_directory_columns
+    Duck_db.project_directory_row_of_cells
+
+let daemon_fk_project call project_id =
+  Duck_client.fk call ~table:"project_directory"
+    ~column:"project_id" ~parent:"project"
+    ~parent_columns:Duck_db.project_columns project_id
+
+let daemon_read (db : Sqlite_store.t) sock label f default =
+  let call = Duck_client.call db.Sqlite_store.path sock in
+  match f call with
+  | Ok v -> v
+  | Error e ->
+      Printf.eprintf
+        "project_directory duck daemon: %s failed: %s\n%!" label
+        e.Duck_db.message;
+      default
+
+let list db project_id =
+  match Duck_client.socket () with
+  | None -> list_embedded db project_id
+  | Some sock ->
+      daemon_read db sock "list"
+        (fun call ->
+          Result.map
+            (fun rows ->
+              rows
+              |> List.filter (fun r ->
+                     r.Duck_db.pd_project_id = project_id)
+              |> List.sort (fun a b ->
+                     match
+                       Int64.compare b.Duck_db.pd_created
+                         a.pd_created
+                     with
+                     | 0 ->
+                         String.compare a.pd_directory
+                           b.pd_directory
+                     | n -> n))
+            (daemon_rows call))
+        []
+
+let get db project_id directory =
+  match Duck_client.socket () with
+  | None -> get_embedded db project_id directory
+  | Some sock ->
+      daemon_read db sock "get"
+        (fun call ->
+          Result.map
+            (List.find_opt (fun r ->
+                 r.Duck_db.pd_project_id = project_id
+                 && r.Duck_db.pd_directory = directory))
+            (daemon_rows call))
+        None
+
+let daemon_write_unit (db : Sqlite_store.t) sock label f =
+  match Duck_client.with_txn db.Sqlite_store.path sock f with
+  | Ok () -> ()
+  | Error e ->
+      Printf.eprintf
+        "project_directory duck daemon: %s dropped: %s\n%!" label
+        e.Duck_db.message
+
+let upsert db row =
+  match Duck_client.socket () with
+  | None -> upsert_embedded db row
+  | Some sock ->
+      daemon_write_unit db sock "upsert" (fun call ->
+          let* () =
+            Duck_db.check_cells_classified
+              (Duck_db.project_directory_cells row)
+          in
+          let* () =
+            daemon_fk_project call row.Duck_db.pd_project_id
+          in
+          let* rows = daemon_rows call in
+          let row =
+            match
+              List.find_opt
+                (fun r ->
+                  r.Duck_db.pd_project_id = row.Duck_db.pd_project_id
+                  && r.Duck_db.pd_directory = row.Duck_db.pd_directory)
+                rows
+            with
+            | Some old -> { row with pd_created = old.Duck_db.pd_created }
+            | None -> row
+          in
+          Duck_client.apply call
+            [ Duck_client.replace_op "project_directory"
+                [ "project_id"; "directory" ]
+                (Duck_db.project_directory_cells row) ])
+
+let insert_ignore db row =
+  match Duck_client.socket () with
+  | None -> insert_ignore_embedded db row
+  | Some sock ->
+      daemon_write_unit db sock "insert" (fun call ->
+          let* () =
+            Duck_db.check_cells_classified
+              (Duck_db.project_directory_cells row)
+          in
+          let* () =
+            daemon_fk_project call row.Duck_db.pd_project_id
+          in
+          let* rows = daemon_rows call in
+          if
+            List.exists
+              (fun r ->
+                r.Duck_db.pd_project_id = row.Duck_db.pd_project_id
+                && r.Duck_db.pd_directory = row.Duck_db.pd_directory)
+              rows
+          then Ok ()
+          else
+            Duck_client.apply call
+              [ Duck_client.put_op "project_directory"
+                  (Duck_db.project_directory_cells row) ])
+
+let remove db project_id directory =
+  match Duck_client.socket () with
+  | None -> remove_embedded db project_id directory
+  | Some sock -> (
+      match
+        Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
+            let* _ = daemon_rows call in
+            Result.map (fun n -> n > 0)
+              (Duck_client.apply_count call
+                 [ Duck_client.delete_keys_op "project_directory"
+                     [ ("project_id", Duck_db.Text project_id);
+                       ("directory", Duck_db.Text directory) ] ]))
+      with
+      | Ok deleted -> deleted
+      | Error e ->
+          Printf.eprintf
+            "project_directory duck daemon: delete dropped: %s\n%!"
+            e.Duck_db.message;
+          false)

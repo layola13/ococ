@@ -1,7 +1,8 @@
 (* Thin-client routing over the duck daemon (phase 182
    kv, phase 183 blob + credential/env_secret, phase 184
    instruction + session_v2, phase 185 session
-   child-table + job families).
+   child-table + job, phase 186 codemode + project +
+   save_session journal batch families).
 
    [OPENCODE_DUCK_DAEMON=<socket>] routes the wired
    families through the phase-178 frame protocol to a

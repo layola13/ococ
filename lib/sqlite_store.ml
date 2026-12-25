@@ -905,7 +905,39 @@ let daemon_asset_list_session rows session_id =
          | n -> n)
 
 let exists store table id =
-  if (table = "project" || table = "workspace")
+  if table = "project" then
+    match Duck_client.socket () with
+    | Some sock ->
+        (* phase 186: daemon probe, same shape as session_v2 *)
+        let call = Duck_client.call store.path sock in
+        Ok
+          (match
+             Duck_client.list_rows call "project"
+               Duck_db.project_columns
+           with
+           | Ok rows ->
+               List.exists
+                 (fun r -> daemon_cell_text r 0 = Some id)
+                 rows
+           | Error e ->
+               Printf.eprintf
+                 "project duck daemon: exists failed: %s\n%!"
+                 e.Duck_db.message;
+               false)
+    | None ->
+        Ok
+          (Duck_backend.with_duck table store.path store.duck_token
+             (fun state ->
+               state.broken = None
+               &&
+               match Duck_db.project_get_classified state.duck id with
+               | Ok row -> row <> None
+               | Error e ->
+                   Printf.eprintf
+                     "project duck backend: exists failed: %s\n%!"
+                     e.Duck_db.message;
+                   false))
+  else if table = "workspace"
   then
     Ok
       (Duck_backend.with_duck table store.path store.duck_token
@@ -1626,7 +1658,7 @@ type project = {
    corrupt project segment refuses the upsert instead of
    blind-inserting a duplicate id, and a failed get logs to
    stderr instead of silently reading as absent. *)
-let upsert_project store ~id ~worktree ?vcs ?name () =
+let upsert_project_embedded store ~id ~worktree ?vcs ?name () =
   let now = now_ms () in
   Duck_backend.with_duck "project" store.path store.duck_token
     (fun state ->
@@ -1642,7 +1674,7 @@ let upsert_project store ~id ~worktree ?vcs ?name () =
             Ok ()
         | Error e -> Error (Sqlite_error e.Duck_db.message))
 
-let get_project store id =
+let get_project_embedded store id =
   Ok
     (Duck_backend.with_duck "project" store.path store.duck_token
        (fun state ->
@@ -1660,6 +1692,80 @@ let get_project store id =
                  "project duck backend: get failed: %s\n%!"
                  e.Duck_db.message;
                None))
+
+(* Phase 186: project thin-client dispatch.  Upsert
+   conflict semantics mirror project_upsert_classified
+   (vcs + time_updated only); get keeps the Ok/option
+   shape with a stderr line on daemon failure. *)
+let daemon_project_rows call =
+  Duck_client.rows call "project" Duck_db.project_columns
+    Duck_db.project_row_of_cells
+
+let upsert_project store ~id ~worktree ?vcs ?name () =
+  match Duck_client.socket () with
+  | None -> upsert_project_embedded store ~id ~worktree ?vcs ?name ()
+  | Some sock -> (
+      let now = now_ms () in
+      match
+        Duck_client.with_txn store.path sock (fun call ->
+            let* () =
+              Duck_db.check_cells_classified
+                [ Duck_db.Text id; Duck_db.Text worktree;
+                  (match vcs with
+                   | Some v -> Duck_db.Text v
+                   | None -> Duck_db.Null);
+                  (match name with
+                   | Some v -> Duck_db.Text v
+                   | None -> Duck_db.Null) ]
+            in
+            let* rows = daemon_project_rows call in
+            let row =
+              match
+                List.find_opt
+                  (fun r -> r.Duck_db.pr_id = id)
+                  rows
+              with
+              | Some old ->
+                  { old with pr_vcs = vcs; pr_updated = now }
+              | None ->
+                  { Duck_db.pr_id = id; pr_worktree = worktree;
+                    pr_vcs = vcs; pr_name = name;
+                    pr_icon_url = None;
+                    pr_icon_url_override = None;
+                    pr_icon_color = None; pr_created = now;
+                    pr_updated = now; pr_initialized = None;
+                    pr_active = now; pr_archived = None;
+                    pr_sandboxes = "[]"; pr_commands = None }
+            in
+            Duck_client.apply call
+              [ Duck_client.replace_op "project" [ "id" ]
+                  (Duck_db.project_cells row) ])
+      with
+      | Ok () -> Ok ()
+      | Error e -> Error (Sqlite_error e.Duck_db.message))
+
+let get_project store id =
+  match Duck_client.socket () with
+  | None -> get_project_embedded store id
+  | Some sock ->
+      let call = Duck_client.call store.path sock in
+      Ok
+        (match daemon_project_rows call with
+         | Ok rows -> (
+             match
+               List.find_opt (fun r -> r.Duck_db.pr_id = id) rows
+             with
+             | Some r ->
+                 Some
+                   { project_id = r.Duck_db.pr_id;
+                     worktree = r.pr_worktree; vcs = r.pr_vcs;
+                     name = r.pr_name }
+             | None -> None)
+         | Error e ->
+             Printf.eprintf
+               "project duck daemon: get failed: %s\n%!"
+               e.Duck_db.message;
+             None)
 
 (* --- session -------------------------------------------------------------- *)
 
@@ -7242,7 +7348,766 @@ let save_session_duck_slow store (session : Session.t) rev0 =
             Ok session
 
 
-let save_session store ?location (session : Session.t) =
+(* Phase 186: save_session journal batch over the daemon.
+   Classification/encode/asset-prepare mirror the embedded
+   slow path (cache hits stay unencoded) against a pre-read
+   snapshot; the session row and the whole message/part/
+   asset/blob_ref sync then land in ONE daemon transaction
+   as one batch, revalidated against rows re-read inside
+   the transaction (a concurrent change retries the whole
+   save, then refuses).  Foreign message ids keep the
+   legacy wholesale shape inside the same transaction.
+   Refusals roll the session row back with the batch --
+   stronger than the embedded error-exit flush, noted in
+   docs/DUCK-DB.md.  No embedded stamp is recorded, so the
+   prepend fast path stays off under the daemon. *)
+type daemon_save_prepared = {
+  dsp2_stored : Message.t;
+  dsp2_blobs : Session_blob.blob list;
+  dsp2_part_rows : Duck_db.session_part_row list;
+  dsp2_asset : duck_asset_prepared;
+}
+
+let save_session_daemon store sock ?location (session : Session.t) =
+  let session_id = session.Session.id in
+  let history = Session.history session in
+  let indexed = List.mapi (fun seq m -> (seq, m)) history in
+  let ids = List.map (fun (_, m) -> Message.id m) indexed in
+  if
+    List.length (List.sort_uniq String.compare ids)
+    <> List.length ids
+  then Error (Invalid "session_message id exists in history")
+  else
+    let cache =
+      match Hashtbl.find_opt store.saved_messages session_id with
+      | Some cache -> cache
+      | None -> Hashtbl.create 64
+    in
+    let encode message =
+      match externalize_for_store store message with
+      | Error _ as e -> e
+      | Ok (stored, blobs) ->
+          let data, parts = message_data_sql stored in
+          let created = Message.time_created stored in
+          Ok
+            ( stored, blobs, data,
+              duck_part_rows session_id stored parts ~created
+                ~updated:created )
+    in
+    let row_of seq stored data =
+      { Duck_db.sm_id = Message.id stored;
+        sm_session_id = session_id;
+        sm_type = Message.type_name stored; sm_seq = seq;
+        sm_created = Message.time_created stored;
+        sm_updated = Message.time_created stored; sm_data = data }
+    in
+    let parts_match existing_parts part_rows =
+      List.length existing_parts = List.length part_rows
+      && List.for_all2
+           (fun (a : Duck_db.session_part_row)
+                (b : Duck_db.session_part_row) ->
+             a.sp_session_id = b.sp_session_id
+             && a.sp_ordinal = b.sp_ordinal
+             && a.sp_type = b.sp_type
+             && a.sp_call_id = b.sp_call_id
+             && a.sp_created = b.sp_created
+             && a.sp_data = b.sp_data)
+           (List.sort
+              (fun a b -> compare a.Duck_db.sp_ordinal b.sp_ordinal)
+              existing_parts)
+           part_rows
+    in
+    (* one attempt: pre-read + classify + prepare, then the
+       journal batch transaction *)
+    let attempt () =
+      let call = Duck_client.call store.path sock in
+      match daemon_message_rows call with
+      | Error e ->
+          Error (save_session_write_error store "session_message" e)
+      | Ok all_messages -> (
+          match daemon_part_rows call with
+          | Error e ->
+              Error (save_session_write_error store "session_part" e)
+          | Ok all_parts ->
+              let existing =
+                List.filter
+                  (fun r -> r.Duck_db.sm_session_id = session_id)
+                  all_messages
+              in
+              let foreign =
+                List.exists
+                  (fun r ->
+                    r.Duck_db.sm_session_id <> session_id
+                    && List.mem r.sm_id ids)
+                  all_messages
+              in
+              let existing_by_id = Hashtbl.create 64 in
+              List.iter
+                (fun r ->
+                  Hashtbl.replace existing_by_id r.Duck_db.sm_id r)
+                existing;
+              let parts_by_id = Hashtbl.create 64 in
+              List.iter
+                (fun r ->
+                  let cur =
+                    Option.value
+                      (Hashtbl.find_opt parts_by_id
+                         r.Duck_db.sp_message_id)
+                      ~default:[]
+                  in
+                  Hashtbl.replace parts_by_id r.sp_message_id
+                    (r :: cur))
+                all_parts;
+              (* classify: unchanged / seq-only / write *)
+              let classify () =
+                let rec go acc = function
+                  | [] -> Ok (List.rev acc)
+                  | (seq, message) :: rest -> (
+                      let id = Message.id message in
+                      let old = Hashtbl.find_opt existing_by_id id in
+                      let cache_hit =
+                        match Hashtbl.find_opt cache id with
+                        | Some (saved, _) -> saved == message
+                        | None -> false
+                      in
+                      match (foreign, cache_hit, old) with
+                      | false, true, Some row
+                        when row.Duck_db.sm_seq = seq ->
+                          go ((seq, message, `Unchanged) :: acc) rest
+                      | false, true, Some row ->
+                          go
+                            ((seq, message,
+                              `Seq_only { row with sm_seq = seq })
+                            :: acc)
+                            rest
+                      | _ -> (
+                          match encode message with
+                          | Error _ as e -> e
+                          | Ok (stored, blobs, data, part_rows) ->
+                              let row = row_of seq stored data in
+                              let downgrade =
+                                match old with
+                                | Some o
+                                  when (not foreign)
+                                       && o.sm_type = row.sm_type
+                                       && o.sm_created
+                                          = row.sm_created
+                                       && o.sm_data = row.sm_data
+                                       && parts_match
+                                            (Option.value
+                                               (Hashtbl.find_opt
+                                                  parts_by_id id)
+                                               ~default:[])
+                                            part_rows ->
+                                    Some o
+                                | _ -> None
+                              in
+                              (match downgrade with
+                               | Some o when o.sm_seq = seq ->
+                                   go
+                                     ((seq, message, `Unchanged)
+                                     :: acc)
+                                     rest
+                               | Some o ->
+                                   go
+                                     (( seq, message,
+                                        `Seq_only
+                                          { o with sm_seq = seq } )
+                                     :: acc)
+                                     rest
+                               | None ->
+                                   go
+                                     (( seq, message,
+                                        `Write
+                                          ( stored, blobs, row,
+                                            part_rows,
+                                            old = None ) )
+                                     :: acc)
+                                     rest)))
+                in
+                go [] indexed
+              in
+              (match classify () with
+               | Error _ as e -> Error e
+               | Ok classified ->
+                   let writes =
+                     List.filter_map
+                       (function
+                         | seq, _, `Write (stored, blobs, row, pr, added)
+                           ->
+                             Some (seq, stored, blobs, row, pr, added)
+                         | _ -> None)
+                       classified
+                   in
+                   let batch =
+                     duck_asset_prepare_batch store session_id
+                       (List.map (fun (_, stored, _, _, _, _) -> stored)
+                          writes)
+                   in
+                   let prepared = Hashtbl.create 64 in
+                   List.iter2
+                     (fun (seq, stored, blobs, row, pr, added) asset ->
+                       Hashtbl.replace prepared row.Duck_db.sm_id
+                         ( seq,
+                           { dsp2_stored = stored; dsp2_blobs = blobs;
+                             dsp2_part_rows = pr; dsp2_asset = asset },
+                           row, added ))
+                     writes batch;
+                   let cell_error =
+                     List.exists
+                       (fun (_, _, _, row, _, _) ->
+                         String.length row.Duck_db.sm_data
+                         > Duck_db.max_cell_bytes
+                         || String.length row.sm_id
+                            > Duck_db.max_cell_bytes
+                         || String.length row.sm_type
+                            > Duck_db.max_cell_bytes)
+                       writes
+                   in
+                   let parts_error =
+                     List.exists
+                       (fun (_, _, _, _, pr, _) ->
+                         not (duck_parts_valid pr))
+                       writes
+                   in
+                   if cell_error then
+                     Error
+                       (Error
+                          (Invalid
+                             "session_message data over duck cell                               bound"))
+                   else if parts_error then
+                     Error
+                       (Error
+                          (Invalid
+                             "session_part data over duck cell                               bound"))
+                   else
+                     (* journal batch transaction *)
+                     let exception
+                       Save_refused of
+                         string * Duck_db.classified_error
+                     in
+                     let refused_family = ref "session_message" in
+                     let txn =
+                       try
+                         Duck_client.with_txn store.path sock
+                           (fun call ->
+                             let fam family = function
+                               | Ok v -> v
+                               | Error e ->
+                                   raise (Save_refused (family, e))
+                             in
+                             let session_rows =
+                               fam "session_v2"
+                                 (daemon_session_rows call)
+                             in
+                             let messages =
+                               fam "session_message"
+                                 (daemon_message_rows call)
+                             in
+                             let parts =
+                               fam "session_part"
+                                 (daemon_part_rows call)
+                             in
+                             let assets =
+                               fam "session_asset"
+                                 (daemon_asset_rows call)
+                             in
+                             let blob_rows =
+                               fam "blob_v2"
+                                 (daemon_blob_v2_rows call)
+                             in
+                             let ref_rows =
+                               fam "blob_ref_v2"
+                                 (daemon_blob_ref_v2_rows call)
+                             in
+                           (* revalidate the classification *)
+                           let existing_now =
+                             List.filter
+                               (fun r ->
+                                 r.Duck_db.sm_session_id = session_id)
+                               messages
+                           in
+                           let foreign_now =
+                             List.exists
+                               (fun r ->
+                                 r.Duck_db.sm_session_id
+                                 <> session_id
+                                 && List.mem r.sm_id ids)
+                               messages
+                           in
+                           let stale =
+                             foreign_now <> foreign
+                             || List.length existing_now
+                                <> List.length existing
+                             || List.exists
+                                  (fun r ->
+                                    match
+                                      Hashtbl.find_opt
+                                        existing_by_id r.Duck_db.sm_id
+                                    with
+                                    | Some o -> o <> r
+                                    | None -> true)
+                                  existing_now
+                           in
+                           if stale then Ok `Retry
+                           else
+                             let present = Hashtbl.create 64 in
+                             List.iter
+                               (fun id ->
+                                 Hashtbl.replace present id ())
+                               ids;
+                             let deleted =
+                               List.filter_map
+                                 (fun r ->
+                                   if Hashtbl.mem present r.Duck_db.sm_id
+                                   then None
+                                   else Some r.sm_id)
+                                 existing_now
+                             in
+                             let seq_only =
+                               List.filter_map
+                                 (function
+                                   | _, _, `Seq_only row -> Some row
+                                   | _ -> None)
+                                 classified
+                             in
+                             let added_count =
+                               List.length
+                                 (List.filter
+                                    (fun (_, _, _, _, _, added) ->
+                                      added)
+                                    writes)
+                             in
+                             let part_delta =
+                               List.fold_left
+                                 (fun acc id ->
+                                   acc
+                                   - List.length
+                                       (List.filter
+                                          (fun r ->
+                                            r.Duck_db.sp_message_id
+                                            = id)
+                                          parts))
+                                 0 deleted
+                               + List.fold_left
+                                   (fun acc
+                                        (_, _, _, row, pr, added) ->
+                                     acc
+                                     - (if added then 0
+                                        else
+                                          List.length
+                                            (List.filter
+                                               (fun r ->
+                                                 r.Duck_db
+                                                  .sp_message_id
+                                                 = row.Duck_db.sm_id)
+                                               parts))
+                                     + List.length pr)
+                                   0 writes
+                             in
+                             let foreign_parts =
+                               List.exists
+                                 (fun r ->
+                                   r.Duck_db.sp_session_id
+                                   <> session_id
+                                   && List.mem r.sp_message_id ids)
+                                 parts
+                             in
+                             if
+                               (not foreign)
+                               && List.length messages
+                                  - List.length deleted + added_count
+                                  > Duck_db.max_rows
+                             then
+                               raise
+                                 (Save_refused
+                                    ( "session_message",
+                                      Duck_db.classified
+                                        Duck_db.Other_error
+                                        "session_message over duck \
+                                         row bound" ))
+                             else if
+                               (not foreign)
+                               && List.length parts + part_delta
+                                  > Duck_db.max_rows
+                             then
+                               raise
+                                 (Save_refused
+                                    ( "session_part",
+                                      Duck_db.classified
+                                        Duck_db.Other_error
+                                        "session_part over duck row \
+                                         bound" ))
+                             else if (not foreign) && foreign_parts
+                             then
+                               raise
+                                 (Save_refused
+                                    ( "session_part",
+                                      Duck_db.classified
+                                        Duck_db.Other_error
+                                        "session_part rows exist for \
+                                         another session" ))
+                             else
+                               (* session row op *)
+                               let existing_session =
+                                 List.find_opt
+                                   (fun r ->
+                                     daemon_cell_text r 0
+                                     = Some session_id)
+                                   session_rows
+                               in
+                               (match
+                                  session_put_row existing_session
+                                    ?location session
+                                with
+                                | Error (Invalid msg) ->
+                                    raise
+                                      (Save_refused
+                                         ( "session_v2",
+                                           Duck_db.classified
+                                             Duck_db.Other_error msg ))
+                                | Error e ->
+                                    raise
+                                      (Save_refused
+                                         ( "session_v2",
+                                           Duck_db.classified
+                                             Duck_db.Other_error
+                                             (error_to_string e) ))
+                                | Ok session_row ->
+                                    let () =
+                                      fam "session_v2"
+                                        (match location with
+                                         | Some loc ->
+                                             session_daemon_fk_project
+                                               call loc.project_id
+                                         | None -> Ok ())
+                                    in
+                                    let touched =
+                                      if foreign then
+                                        List.map
+                                          (fun r -> r.Duck_db.sm_id)
+                                          existing_now
+                                      else
+                                        deleted
+                                        @ List.filter_map
+                                            (fun
+                                              (_, _, _, row, _, added)
+                                            ->
+                                              if added then None
+                                              else
+                                                Some row.Duck_db.sm_id)
+                                            writes
+                                    in
+                                    let old_hashes =
+                                      daemon_referenced_hashes
+                                        blob_rows ref_rows
+                                        (fun r ->
+                                          List.mem
+                                            r.Duck_db.br2_message_id
+                                            touched)
+                                    in
+                                    let assets_left =
+                                      List.filter
+                                        (fun a ->
+                                          not
+                                            (List.mem
+                                               a.Duck_db.sa_message_id
+                                               touched))
+                                        assets
+                                    in
+                                    let release_ops, blob_rows1,
+                                        ref_rows1 =
+                                      daemon_release_ref_ops blob_rows
+                                        ref_rows assets_left
+                                        (fun r ->
+                                          List.mem
+                                            r.Duck_db.br2_message_id
+                                            touched)
+                                    in
+                                    let delete_ops =
+                                      (if foreign then
+                                         [ Duck_client.delete_keys_op
+                                             "session_asset"
+                                             [ ("session_id",
+                                                Duck_db.Text
+                                                  session_id) ];
+                                           Duck_client.delete_keys_op
+                                             "session_part"
+                                             [ ("session_id",
+                                                Duck_db.Text
+                                                  session_id) ];
+                                           Duck_client.delete_keys_op
+                                             "session_message"
+                                             [ ("session_id",
+                                                Duck_db.Text
+                                                  session_id) ] ]
+                                       else
+                                         List.concat_map
+                                           (fun id ->
+                                             [ Duck_client
+                                               .delete_keys_op
+                                                 "session_asset"
+                                                 [ ("message_id",
+                                                    Duck_db.Text id) ];
+                                               Duck_client
+                                               .delete_keys_op
+                                                 "session_part"
+                                                 [ ("message_id",
+                                                    Duck_db.Text id) ];
+                                               Duck_client
+                                               .delete_keys_op
+                                                 "session_message"
+                                                 [ ("id",
+                                                    Duck_db.Text id) ]
+                                             ])
+                                           deleted)
+                                      @ release_ops
+                                    in
+                                    (* writes, evolving catalog *)
+                                    let write_ops =
+                                      List.fold_left
+                                        (fun acc
+                                             ( seq, stored, blobs,
+                                               row, pr, added ) ->
+                                          Result.bind acc
+                                            (fun (ops, brows, rrows) ->
+                                              let asset =
+                                                (Hashtbl.find prepared
+                                                   row.Duck_db.sm_id)
+                                                |> fun (_, p, _, _) ->
+                                                p.dsp2_asset
+                                              in
+                                              let message_op =
+                                                if foreign then
+                                                  Duck_client.put_op
+                                                    "session_message"
+                                                    (Duck_db
+                                                     .session_message_cells
+                                                       row)
+                                                else
+                                                  Duck_client.replace_op
+                                                    "session_message"
+                                                    [ "id" ]
+                                                    (Duck_db
+                                                     .session_message_cells
+                                                       row)
+                                              in
+                                              let part_ops =
+                                                (if added || foreign
+                                                 then []
+                                                 else
+                                                   [ Duck_client
+                                                     .delete_keys_op
+                                                       "session_part"
+                                                       [ ("message_id",
+                                                          Duck_db.Text
+                                                            row.sm_id)
+                                                       ] ])
+                                                @ List.map
+                                                    (fun r ->
+                                                      Duck_client.put_op
+                                                        "session_part"
+                                                        (Duck_db
+                                                         .session_part_cells
+                                                           r))
+                                                    pr
+                                              in
+                                              let asset_delete =
+                                                if added || foreign then
+                                                  []
+                                                else
+                                                  [ Duck_client
+                                                    .delete_keys_op
+                                                      "session_asset"
+                                                      [ ("message_id",
+                                                         Duck_db.Text
+                                                           row.sm_id)
+                                                      ] ]
+                                              in
+                                              match
+                                                daemon_blob_ref_ops
+                                                  store session_id seq
+                                                  stored blobs brows
+                                                  rrows
+                                              with
+                                              | Error e ->
+                                                  Error
+                                                    ("blob_ref_v2", e)
+                                              | Ok (ref_ops, brows) -> (
+                                                  match
+                                                    duck_asset_rows_gen
+                                                      (fun () ->
+                                                        Ok brows)
+                                                      session_id seq
+                                                      stored asset
+                                                  with
+                                                  | Error e ->
+                                                      Error
+                                                        ("blob_v2", e)
+                                                  | Ok asset_rows ->
+                                                      (* ref rows stay
+                                                         the pre-write
+                                                         view: catalog
+                                                         reuse reads
+                                                         [brows], which
+                                                         does evolve *)
+                                                      Ok
+                                                        ( ops
+                                                          @ [ message_op ]
+                                                          @ part_ops
+                                                          @ asset_delete
+                                                          @ ref_ops
+                                                          @ List.map
+                                                              (fun r ->
+                                                                Duck_client
+                                                                .replace_op
+                                                                  "session_asset"
+                                                                  [ "id" ]
+                                                                  (Duck_db
+                                                                   .session_asset_cells
+                                                                     r))
+                                                              asset_rows,
+                                                          brows, rrows ))))
+                                        (Ok ([], blob_rows1, ref_rows1))
+                                        writes
+                                    in
+                                    (match write_ops with
+                                     | Error (family, e) ->
+                                         raise
+                                           (Save_refused (family, e))
+                                     | Ok (write_ops, _, _) ->
+                                         let seq_by_id =
+                                           Hashtbl.create 16
+                                         in
+                                         List.iter
+                                           (fun r ->
+                                             Hashtbl.replace seq_by_id
+                                               r.Duck_db.sm_id
+                                               r.sm_seq)
+                                           seq_only;
+                                         let seq_ops =
+                                           List.map
+                                             (fun r ->
+                                               Duck_client.replace_op
+                                                 "session_message"
+                                                 [ "id" ]
+                                                 (Duck_db
+                                                  .session_message_cells
+                                                    r))
+                                             seq_only
+                                           @ (assets
+                                             |> List.filter_map
+                                                  (fun a ->
+                                                    match
+                                                      Hashtbl
+                                                      .find_opt
+                                                        seq_by_id
+                                                        a.Duck_db
+                                                         .sa_message_id
+                                                    with
+                                                    | Some seq
+                                                      when a.sa_seq
+                                                           <> Int64
+                                                              .of_int
+                                                                seq ->
+                                                        Some
+                                                          (Duck_client
+                                                           .replace_op
+                                                             "session_asset"
+                                                             [ "id" ]
+                                                             (Duck_db
+                                                              .session_asset_cells
+                                                                { a with
+                                                                  sa_seq =
+                                                                    Int64
+                                                                    .of_int
+                                                                      seq }))
+                                                    | _ -> None))
+                                           @ (ref_rows
+                                             |> List.filter_map
+                                                  (fun r ->
+                                                    match
+                                                      Hashtbl
+                                                      .find_opt
+                                                        seq_by_id
+                                                        r.Duck_db
+                                                         .br2_message_id
+                                                    with
+                                                    | Some seq
+                                                      when r.br2_seq
+                                                           <> Int64
+                                                              .of_int
+                                                                seq ->
+                                                        Some
+                                                          (Duck_client
+                                                           .replace_op
+                                                             "blob_ref_v2"
+                                                             [ "session_id";
+                                                               "message_id";
+                                                               "blob_id" ]
+                                                             (Duck_db
+                                                              .blob_ref_v2_cells
+                                                                { r with
+                                                                  br2_seq =
+                                                                    Int64
+                                                                    .of_int
+                                                                      seq }))
+                                                    | _ -> None))
+                                         in
+                                         let ops =
+                                           [ Duck_client.replace_op
+                                               "session_v2" [ "id" ]
+                                               session_row ]
+                                           @ delete_ops @ write_ops
+                                           @ seq_ops
+                                         in
+                                         (match
+                                            Duck_client.apply call
+                                              ops
+                                          with
+                                          | Ok () ->
+                                              Ok (`Done old_hashes)
+                                          | Error e ->
+                                              raise
+                                                (Save_refused
+                                                   ( "session_message",
+                                                     e ))))))
+                       with Save_refused (family, e) ->
+                         refused_family := family;
+                         Error e
+                     in
+                     (match txn with
+                      | Ok (`Done old_hashes) -> Ok (`Done old_hashes)
+                      | Ok `Retry -> Ok `Retry
+                      | Error e ->
+                          Error
+                            (save_session_write_error store
+                               !refused_family e))))
+    in
+    let rec go attempts =
+      match attempt () with
+      | Ok (`Done old_hashes) ->
+          let new_cache = Hashtbl.create 64 in
+          List.iter
+            (fun (seq, message) ->
+              Hashtbl.replace new_cache (Message.id message)
+                (message, seq))
+            indexed;
+          Hashtbl.replace store.saved_messages session_id new_cache;
+          Hashtbl.remove store.saved_duck_stamp session_id;
+          release_blob_files store old_hashes;
+          Ok session
+      | Ok `Retry ->
+          if attempts > 1 then go (attempts - 1)
+          else
+            Error
+              (Invalid
+                 "save_session concurrent change under daemon")
+      | Error e -> e
+    in
+    go 3
+
+let save_session_embedded store ?location (session : Session.t) =
   (* Phase 46: the session row journals without its own
      persist; the sync mutation's persist below flushes
      session + messages as one batch frame / one fsync
@@ -7310,6 +8175,13 @@ let save_session store ?location (session : Session.t) =
          duck_with store (fun state ->
              Duck_backend.persist "session_v2" state);
        result)
+
+let save_session store ?location (session : Session.t) =
+  match Duck_client.socket () with
+  | None -> save_session_embedded store ?location session
+  | Some sock ->
+      store.duck_save_storage_failed <- false;
+      save_session_daemon store sock ?location session
 
 let get_session_sqlite store session_id =
   let* row =
@@ -7455,9 +8327,9 @@ let get_session store session_id =
      relevant write racing the load invalidates the
      prepend fast path instead of being trusted *)
   let stamp_before =
-    (* phase 185: daemon history reads take no embedded
-       stamp (save_session stays embedded; a missing stamp
-       only disables its prepend fast path) *)
+    (* phase 185/186: daemon history reads take no embedded
+       stamp (daemon save_session records none either; a
+       missing stamp only disables the prepend fast path) *)
     match Duck_client.socket () with
     | Some _ -> None
     | None ->
