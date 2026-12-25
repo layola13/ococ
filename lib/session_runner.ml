@@ -861,6 +861,7 @@ let drain runner ~session_id ?(reach_queue = true) () =
                         Message.id = item.id;
                         metadata = None;
                         time_created = item.time_created;
+                        extra = [];
                       };
                     text = item.text;
                     files = None;

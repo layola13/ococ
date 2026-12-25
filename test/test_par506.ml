@@ -30,7 +30,7 @@ let chip ?(name = None) ?(description = None) ?(path = None) label start stop
   { uri; name; description; path; server = None; label; start; stop }
 
 let entry ?(mode = Tui_input.Normal) text : Tui_input.history_entry =
-  { text; mode; pasted = []; mentions = []; files = [] }
+  { text; mode; pasted = []; mentions = []; files = []; raw = None }
 
 let () =
   (* content.ts normalizePromptContent: only a single trailing

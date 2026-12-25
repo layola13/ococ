@@ -263,6 +263,26 @@ let call_host method_name params =
   in
   await ()
 
+(* Publish a tui.* bus event (schema/tui-event.ts) to the
+   host: tui.prompt.append {text}, tui.command.execute
+   {command}, tui.toast.show {title?, message, variant,
+   duration?}, tui.session.select {sessionID}. [directory] is
+   the location the event targets; the TUI drops events for
+   another location. *)
+let publish_tui_event ?directory ~type_ data =
+  let fields =
+    [ ("type", Json.String type_); ("data", data) ]
+    @
+    match directory with
+    | Some directory ->
+        [
+          ( "location",
+            Json.Object [ ("directory", Json.String directory) ] );
+        ]
+    | None -> []
+  in
+  call_host "event.publish" (Json.Object fields)
+
 (* Canonical transform snapshot for a seeded registry state
    (the [state] load param): agent {agents:[...], default},
    command [{name, description}], provider [{provider,
@@ -707,7 +727,7 @@ let default_tui_command ~key =
    no exit/re-enter, no help-text-only commands. *)
 let dialog_seq = ref 0
 
-let dialog_request fields =
+let dialog_emit fields =
   incr dialog_seq;
   let seq = !dialog_seq in
   emit
@@ -715,6 +735,9 @@ let dialog_request fields =
        (("type", Json.String "dialog")
         :: ("seq", Json.Number (string_of_int seq))
         :: fields));
+  seq
+
+let dialog_await () =
   let rec await () =
     match input_line stdin with
     | exception End_of_file -> Json.Null
@@ -726,6 +749,94 @@ let dialog_request fields =
         | _ -> await ())
   in
   await ()
+
+let dialog_request fields =
+  ignore (dialog_emit fields);
+  dialog_await ()
+
+(* Async panel work (user order 2026-12-25: every panel
+   async): run [work] on a background thread while a loading
+   dialog is presented, so the host TUI keeps drawing and
+   answering keys instead of freezing on the plugin pipe for
+   the whole slow operation (git/fetch/scan). Completion
+   emits dialog_clear with this dialog's seq (the host only
+   clears that seq, a late clear never closes a later
+   dialog); Esc/Enter on the loading dialog cancels the
+   wait and returns None -- the work thread may still finish
+   in the background, its result is discarded. Work that
+   settles inside the grace window never flashes a dialog,
+   so fast local operations keep their old instant feel.
+   Exceptions from [work] re-raise here, in-panel. *)
+let dialog_loading ~title ?message work =
+  let outcome = ref None in
+  let cancelled = ref false in
+  let _thread =
+    Thread.create
+      (fun () ->
+        let result =
+          try Ok (work ()) with exn -> Error exn
+        in
+        outcome := Some result)
+      ()
+  in
+  (* grace window: poll briefly before presenting *)
+  let deadline = Unix.gettimeofday () +. 0.08 in
+  let rec grace () =
+    match !outcome with
+    | Some _ -> ()
+    | None ->
+        if Unix.gettimeofday () < deadline then begin
+          Thread.delay 0.005;
+          grace ()
+        end
+  in
+  grace ();
+  match !outcome with
+  | Some (Ok value) -> Some value
+  | Some (Error exn) -> raise exn
+  | None ->
+      let seq =
+        dialog_emit
+          [
+            ("kind", Json.String "alert");
+            ("title", Json.String title);
+            ( "message",
+              Json.String
+                (Option.value message
+                   ~default:"Loading…\nEsc to cancel") );
+          ]
+      in
+      (* watcher: clear exactly this dialog when work settles *)
+      let _watcher =
+        Thread.create
+          (fun () ->
+            let rec poll () =
+              match !outcome with
+              | Some _ ->
+                  if not !cancelled then
+                    emit
+                      (Json.Object
+                         [
+                           ("type", Json.String "dialog_clear");
+                           ( "seq",
+                             Json.Number (string_of_int seq) );
+                         ])
+              | None ->
+                  if not !cancelled then begin
+                    Thread.delay 0.02;
+                    poll ()
+                  end
+            in
+            poll ())
+          ()
+      in
+      ignore (dialog_await ());
+      (match !outcome with
+       | Some (Ok value) -> Some value
+       | Some (Error exn) -> raise exn
+       | None ->
+           cancelled := true;
+           None)
 
 type dialog_option = {
   title : string;

@@ -1351,9 +1351,18 @@ let data_of ?commands ?(plugin_commands = []) ?(server_commands = [])
     match theme_mode with
     | Some mode -> mode
     | None -> (
+        (* context/theme.tsx init: lock ?? renderer.themeMode ??
+           props.mode; props.mode is waitForThemeMode(1000) ??
+           "dark" (app.tsx). The ?997 reply usually lands after
+           data_of, so system/absent starts from the last report
+           or dark and the live ColorScheme event corrects it. *)
         match setting_string [ "theme"; "mode" ] with
         | Some "light" -> Tui_theme.Light
-        | _ -> Tui_theme.Dark)
+        | Some "dark" -> Tui_theme.Dark
+        | _ -> (
+            match Tui_notty.color_scheme_mode () with
+            | Some `Light -> Tui_theme.Light
+            | Some `Dark | None -> Tui_theme.Dark))
   in
   let t_models = Unix.gettimeofday () in
   let models = models_of_catalog ?workspace_name catalog in
@@ -2365,6 +2374,7 @@ let hooks_of_env (env : Tui_data.env) =
           pasted = [];
           mentions = [];
           files = [];
+          raw = None;
         }
   in
   let stash_remove_by_id stash_id current =
@@ -2540,6 +2550,27 @@ let hooks_of_env (env : Tui_data.env) =
               if error = None then None
               else Some (Tui_effects.stored_lookup !config) )
         | None -> (None, None));
+    (* context/theme.tsx set(): a confirmed /theme pick persists
+       theme.name in cli.json (config.update), so the last theme
+       chosen anywhere wins at startup -- including over a plugin
+       theme (cxu writes the same entry). Preview moves and esc
+       restore never reach this hook. save_setting re-reads the
+       file, so external writes (cxu) are not clobbered. *)
+    on_theme_selected =
+      (fun name ->
+        match
+          List.find_opt
+            (fun (setting : Tui_dialogs.setting) ->
+              setting.path = [ "theme"; "name" ])
+            Tui_dialogs.settings
+        with
+        | Some setting ->
+            let next, _error =
+              Tui_effects.save_setting_result ~path:config_path !config
+                setting (Tui_dialogs.SString name)
+            in
+            config := next
+        | None -> ());
     on_experiment_changed =
       (fun id next ->
         config := Tui_data.save_experiment ~path:config_path !config id next);
@@ -2651,13 +2682,29 @@ let hooks_of_env (env : Tui_data.env) =
               ignore (Session_store.put env.store session);
               session
         in
+        let blob_dir = Filename.concat env.paths.data "blobs" in
+        (* dialog-fork.tsx: the prompt is restored before the
+           fork, allowMissing:false -- a gone blob rejects and
+           no fork is made *)
+        let missing =
+          match before with
+          | Some message_id -> (
+              match Tui_app.message_by_id state message_id with
+              | Some message ->
+                  Prompt_attach.restored_media_missing ~blob_dir message
+              | None -> [])
+          | None -> []
+        in
+        match missing with
+        | hash :: _ -> Error ("Media blob not found: " ^ hash)
+        | [] ->
         let restored, entry =
           match before with
           | Some message_id -> (
               match Tui_app.message_by_id state message_id with
               | Some message ->
                   ( Tui_feature.restored_prompt_text message,
-                    Prompt_attach.restored_prompt_entry message )
+                    Prompt_attach.restored_prompt_entry ~blob_dir message )
               | None -> (None, None))
           | None -> (None, None)
         in
@@ -2695,7 +2742,9 @@ let hooks_of_env (env : Tui_data.env) =
           match Tui_app.message_by_id state message_id with
           | Some message ->
               ( Tui_feature.restored_prompt_text message,
-                Prompt_attach.restored_prompt_entry message )
+                Prompt_attach.restored_prompt_entry
+                  ~blob_dir:(Filename.concat env.paths.data "blobs")
+                  message )
           | None -> (None, None)
         in
         let deep =
@@ -3898,16 +3947,42 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          typing, queueing, dialogs and tab clicks survive stream
          renders; surface-moving actions are deferred by
          Tui_app.drive and applied below once the turn settles *)
+      (* tui.* external events (schema/tui-event.ts) land
+         mid-turn too: apply the whole mailbox at once, hand
+         the drive one action per poll and stash the rest for
+         the following polls (50ms cadence). *)
+      let tui_event_actions : Tui_app.action list ref = ref [] in
       let poll_event drive_state =
-        if Tui_notty.reader_pending !reader then begin
-          let event = next_event () in
-          let next, action = Tui_app.step_term_event drive_state event in
+        if !tui_event_actions = [] && Tui_app.tui_events_pending ()
+        then begin
+          let next, actions = Tui_app.apply_tui_events drive_state in
           Mutex.lock draw_mutex;
           state := next;
           Mutex.unlock draw_mutex;
-          (next, action)
+          tui_event_actions := actions;
+          match actions with
+          | action :: rest ->
+              tui_event_actions := rest;
+              (next, action)
+          | [] -> (next, Tui_app.Continue)
         end
-        else (drive_state, Tui_app.Continue)
+        else
+          match !tui_event_actions with
+          | action :: rest ->
+              tui_event_actions := rest;
+              (drive_state, action)
+          | [] ->
+              if Tui_notty.reader_pending !reader then begin
+                let event = next_event () in
+                let next, action =
+                  Tui_app.step_term_event drive_state event
+                in
+                Mutex.lock draw_mutex;
+                state := next;
+                Mutex.unlock draw_mutex;
+                (next, action)
+              end
+              else (drive_state, Tui_app.Continue)
       in
       let on_pending_action action pending_state =
         state := pending_state;
@@ -4575,9 +4650,18 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             | None -> dialog)
         | _ -> dialog
       in
+      let shown_dialog = ref None in
       let rec wait dialog =
-        state := Tui_app.open_plugin_dialog !state dialog;
-        draw ~force:true ();
+        (* Rebuilding state every poll defeated draw's
+           unchanged-state skip: a full frame render every
+           100ms (and per hover event) for the whole panel
+           session. Only re-open/redraw on a real change. *)
+        (match !shown_dialog with
+         | Some shown when shown == dialog -> ()
+         | _ ->
+             shown_dialog := Some dialog;
+             state := Tui_app.open_plugin_dialog !state dialog;
+             draw ~force:true ());
         (* ui.dialog.clear/set are live while open (dialog.tsx):
            poll the host between terminal events *)
         match request.clear_poll () with
@@ -4599,6 +4683,11 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             | Some event -> (
         match event with
         | `End -> Json.Null
+        | `ColorScheme _ as event ->
+            let next, _ = Tui_app.step_term_event !state event in
+            state := Tui_app.open_plugin_dialog next dialog;
+            shown_dialog := None;
+            wait dialog
         | `Paste `Start ->
             pasting := true;
             paste_buffer := "";
@@ -4612,6 +4701,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         | `Resize _ as event ->
             let next, _ = Tui_app.step_term_event !state event in
             state := Tui_app.open_plugin_dialog next dialog;
+            shown_dialog := None;
             wait dialog
         | `Hover (x, y) -> (
             let dialog, action =
@@ -4937,6 +5027,10 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
           | None -> wait ()
           | Some `End -> finish Form_present.Cancelled
           | Some (`Resize _ as event) ->
+              let next, _ = Tui_app.step_term_event !state event in
+              state := next;
+              wait ()
+          | Some (`ColorScheme _ as event) ->
               let next, _ = Tui_app.step_term_event !state event in
               state := next;
               wait ()
@@ -5329,11 +5423,27 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                true
              end
              else if starts "session.revert:" then begin
+               let missing =
+                 match
+                   Tui_app.message_by_id !state (arg "session.revert:")
+                 with
+                 | Some message ->
+                     List.length
+                       (Prompt_attach.restored_media_missing message)
+                 | None -> 0
+               in
                (match hooks.on_revert !state (arg "session.revert:") with
                 | Ok (restored, entry) ->
                     state :=
                       Tui_app.revert_settled !state ?restored_entry:entry
-                        ~restored_prompt:restored
+                        ~restored_prompt:restored;
+                    (match Prompt_attach.missing_media_warning missing with
+                     | Some warning ->
+                         state :=
+                           Tui_app.show_toast !state
+                             (Tui_screens.toast_make
+                                ~variant:Tui_screens.Toast_warning warning)
+                     | None -> ())
                 | Error message ->
                     state :=
                       Tui_app.show_toast !state
@@ -6857,6 +6967,17 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
           | None -> ());
          notify_session_changed ();
          apply_goal_changed ();
+         (* tui.* external events: append/toast land in state,
+            command/session actions run through the shared
+            executor like a keypress produced them *)
+         if Tui_app.tui_events_pending () then begin
+           let next, actions = Tui_app.apply_tui_events !state in
+           state := next;
+           needs_draw := true;
+           List.iter
+             (fun action -> ignore (execute_action ~idle:true action))
+             actions
+         end;
          let before_refresh = !state in
          apply_pending_refresh ();
          if !state != before_refresh then needs_draw := true;
@@ -6905,6 +7026,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     (session-tabs.tsx MARQUEE_INTERVAL); plugin
                     slots re-render on the same tick *)
                  Some 0.08
+               else if Tui_app.tui_events_pending () then Some 0.05
                else if Tui_app.toast_active !state then Some 0.5
                else Some 1.0
          in

@@ -310,7 +310,34 @@ let with_store_lock f =
     Fun.protect ~finally:(fun () -> decr store_lock_depth) f
   end
   else begin
-    Mutex.lock store_lock_mutex;
+    (* Bounded wait: a wedged holder (stopped process, hung
+       filesystem, a fetch that never returns) must not freeze
+       every panel/CLI/gateway accounting call forever on
+       flock/mutex. Legit holders finish within the fetch /
+       catalog / gateway-start deadlines; past the bound the
+       caller gets a clear error instead of a silent hang. *)
+    let lock_deadline =
+      Unix.gettimeofday ()
+      +. (match Sys.getenv_opt "CXU_STORE_LOCK_TIMEOUT_SEC" with
+          | Some text -> (
+              match float_of_string_opt (String.trim text) with
+              | Some seconds when seconds > 0.0 -> seconds
+              | _ -> 60.0)
+          | None -> 60.0)
+    in
+    let rec lock_mutex () =
+      if Mutex.try_lock store_lock_mutex then ()
+      else if Unix.gettimeofday () >= lock_deadline then
+        failwith
+          "cxu: store lock held by another cxu process for over \
+           the CXU_STORE_LOCK_TIMEOUT_SEC bound; not waiting \
+           forever (check for a wedged cxu process)"
+      else begin
+        Unix.sleepf 0.05;
+        lock_mutex ()
+      end
+    in
+    lock_mutex ();
     Fun.protect
       ~finally:(fun () ->
         store_lock_owner := None;
@@ -330,7 +357,30 @@ let with_store_lock f =
              with Unix.Unix_error _ -> ());
             Unix.close fd)
           (fun () ->
-            Unix.lockf fd Unix.F_LOCK 0;
+            let rec lock_file () =
+              match
+                try
+                  Unix.lockf fd Unix.F_TLOCK 0;
+                  `Locked
+                with Unix.Unix_error (Unix.EACCES, _, _)
+                   | Unix.Unix_error (Unix.EAGAIN, _, _) ->
+                  `Busy
+              with
+              | `Locked -> ()
+              | `Busy ->
+                  if Unix.gettimeofday () >= lock_deadline then
+                    failwith
+                      "cxu: store lock held by another cxu \
+                       process for over the \
+                       CXU_STORE_LOCK_TIMEOUT_SEC bound; not \
+                       waiting forever (check for a wedged cxu \
+                       process)"
+                  else begin
+                    Unix.sleepf 0.05;
+                    lock_file ()
+                  end
+            in
+            lock_file ();
             f ()))
   end
 
@@ -3038,6 +3088,7 @@ let http_get_local port path =
   try
     let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
     Unix.setsockopt_float sock Unix.SO_RCVTIMEO 2.0;
+    Unix.setsockopt_float sock Unix.SO_SNDTIMEO 2.0;
     Unix.connect sock
       (Unix.ADDR_INET (Unix.inet_addr_of_string "127.0.0.1", port));
     let auth =
@@ -3100,20 +3151,25 @@ let ensure_gateway () =
              devnull log_fd log_fd);
         Unix.close log_fd;
         Unix.close devnull;
-        let rec wait tries =
+        (* overall deadline, not a try count: each probe can
+           itself block up to the 2s read timeout, so 25 tries
+           could stall the caller (often under the store lock,
+           freezing panels) for ~55s *)
+        let deadline = Unix.gettimeofday () +. 10.0 in
+        let rec wait () =
           match gateway_alive () with
           | Some port -> Ok port
           | None ->
-              if tries <= 0 then
+              if Unix.gettimeofday () >= deadline then
                 Error
-                  ("gateway did not start; see "
+                  ("gateway did not start within 10s; see "
                   ^ gateway_log_path ())
               else begin
                 Unix.sleepf 0.2;
-                wait (tries - 1)
+                wait ()
               end
         in
-        wait 25
+        wait ()
       end
 
 (* ---- sync into opencode config ---- *)
@@ -3581,6 +3637,35 @@ let sync store =
           save_store !store;
           Ok (List.rev entry_ids, List.rev !warnings)
 
+(* Host restart leaves synced cxu-* entries pointing at a
+   dead gateway port (random per start): selecting a cxu
+   model then spun forever on connection-refused retries.
+   On plugin load, if relays exist and the gateway is down,
+   re-sync in the background: sync restarts the gateway and
+   rewrites baseURLs to the new port, and config hot-reload
+   picks it up in the same session. No relays / gateway
+   disabled / gateway already alive: zero writes. *)
+let ensure_gateway_on_startup () =
+  try
+    if Sys.file_exists (store_path ()) then begin
+      let store = load_store () in
+      if
+        providers_of store <> []
+        && gateway_enabled store
+        && gateway_alive () = None
+      then
+        with_store_lock (fun () ->
+            (* recheck under the lock: a panel sync may have
+               started the gateway while we waited *)
+            let store = load_store () in
+            if
+              providers_of store <> []
+              && gateway_enabled store
+              && gateway_alive () = None
+            then ignore (sync store))
+    end
+  with _ -> ()
+
 let unsync () =
   let path = opencode_config_path () in
   if not (Sys.file_exists path) then Ok []
@@ -3707,10 +3792,18 @@ let log_request ~provider_id ~group_id ~model ~key ~status ~started
           (fun () -> output_string oc (Json.to_string entry ^ "\n"))
       with Sys_error _ | Unix.Unix_error _ -> ())
 
+(* Request head: capped size and overall deadline. The
+   per-read SO_RCVTIMEO alone lets a trickling client hold a
+   gateway thread (and an ever-growing buffer) forever. *)
 let read_until sock marker =
   let buf = Buffer.create 8192 in
   let chunk = Bytes.create 4096 in
+  let deadline = Unix.gettimeofday () +. 30.0 in
   let rec loop () =
+    if Buffer.length buf > 65536 then
+      raise (Failure "cxu gateway: request head too large");
+    if Unix.gettimeofday () > deadline then
+      raise (Failure "cxu gateway: request head timed out");
     let text = Buffer.contents buf in
     match
       let rec find i =
@@ -3753,6 +3846,7 @@ let read_exact sock initial count =
 let read_chunked sock initial =
   let pending = ref initial in
   let buf = Buffer.create 8192 in
+  let total = ref 0 in
   let fill () =
     let chunk = Bytes.create 16384 in
     let got = Unix.read sock chunk 0 16384 in
@@ -3769,6 +3863,8 @@ let read_chunked sock initial =
               (String.length !pending - index - 1);
           String.trim text
       | None ->
+          if String.length !pending > 8192 then
+            raise (Failure "cxu gateway: chunk size line too long");
           fill ();
           find ()
     in
@@ -3785,6 +3881,9 @@ let read_chunked sock initial =
       |> Option.value ~default:0
     in
     if size > 0 then begin
+      total := !total + size;
+      if !total > 67108864 then
+        raise (Failure "cxu gateway: request body too large");
       while String.length !pending < size + 2 do
         fill ()
       done;
@@ -3798,16 +3897,24 @@ let read_chunked sock initial =
   loop ();
   Buffer.contents buf
 
-let send_all sock text =
-  let bytes = Bytes.of_string text in
-  let rec loop offset =
-    if offset < Bytes.length bytes then
+let write_all_bytes sock bytes offset length =
+  let rec loop sent_total =
+    if sent_total < length then begin
       let sent =
-        Unix.write sock bytes offset (Bytes.length bytes - offset)
+        Unix.write sock bytes (offset + sent_total)
+          (length - sent_total)
       in
-      loop (offset + sent)
+      (* a 0 return would spin this loop forever *)
+      if sent = 0 then
+        raise (Unix.Unix_error (Unix.EPIPE, "cxu write", ""));
+      loop (sent_total + sent)
+    end
   in
   loop 0
+
+let send_all sock text =
+  write_all_bytes sock (Bytes.of_string text) 0
+    (String.length text)
 
 let send_json sock status body =
   send_all sock
@@ -5035,19 +5142,54 @@ type upstream = {
   mutable closed : bool;
 }
 
+exception Upstream_error of string
+
 let close_upstream up =
   if not up.closed then begin
     up.closed <- true;
     (try close_in_noerr up.ic with Sys_error _ -> ());
     (try close_out_noerr up.oc with Sys_error _ -> ());
     (try Unix.kill up.pid Sys.sigterm with Unix.Unix_error _ -> ());
-    (try ignore (Unix.waitpid [] up.pid)
+    (* bounded reap: a curl that ignores SIGTERM must not hang
+       the gateway thread (and every later close) forever *)
+    (try
+       let grace = Unix.gettimeofday () +. 2.0 in
+       let rec reap () =
+         match Unix.waitpid [ Unix.WNOHANG ] up.pid with
+         | 0, _ ->
+             if Unix.gettimeofday () >= grace then begin
+               (try Unix.kill up.pid Sys.sigkill
+                with Unix.Unix_error _ -> ());
+               ignore (Unix.waitpid [] up.pid)
+             end
+             else begin
+               Unix.sleepf 0.02;
+               reap ()
+             end
+         | _ -> ()
+       in
+       reap ()
      with Unix.Unix_error _ -> ());
     (try Sys.remove up.config_path with Sys_error _ -> ());
     match up.body_path with
     | Some path -> (try Sys.remove path with Sys_error _ -> ())
     | None -> ()
   end
+
+(* Body reads get an idle bound, not just the 30s headers
+   deadline: a relay that sends headers then stalls mid-stream
+   otherwise hangs the gateway thread and the client session
+   forever (the cxu freeze). Raw-fd select+read, never the
+   buffered channel, so no bytes hide in a channel buffer
+   while select waits. CXU_UPSTREAM_IDLE_TIMEOUT_SEC overrides;
+   0 disables (explicit opt-out only). *)
+let upstream_idle_timeout () =
+  match Sys.getenv_opt "CXU_UPSTREAM_IDLE_TIMEOUT_SEC" with
+  | Some text -> (
+      match float_of_string_opt (String.trim text) with
+      | Some seconds when seconds >= 0.0 -> seconds
+      | _ -> 180.0)
+  | None -> 180.0
 
 let read_upstream up buf offset length =
   let pending = String.length up.leftover in
@@ -5058,9 +5200,30 @@ let read_upstream up buf offset length =
       String.sub up.leftover count (pending - count);
     count
   end
-  else input up.ic buf offset length
-
-exception Upstream_error of string
+  else begin
+    let idle = upstream_idle_timeout () in
+    let fd = Unix.descr_of_in_channel up.ic in
+    if idle > 0.0 then begin
+      let deadline = Unix.gettimeofday () +. idle in
+      let rec wait_ready () =
+        let remaining = deadline -. Unix.gettimeofday () in
+        if remaining <= 0.0 then
+          raise
+            (Upstream_error
+               (Printf.sprintf
+                  "upstream stalled: no body bytes for %.0fs (CXU_UPSTREAM_IDLE_TIMEOUT_SEC)"
+                  idle));
+        match
+          try Unix.select [ fd ] [] [] remaining
+          with Unix.Unix_error (Unix.EINTR, _, _) -> ([], [], [])
+        with
+        | [], _, _ -> wait_ready ()
+        | _ -> ()
+      in
+      wait_ready ()
+    end;
+    Unix.read fd buf offset length
+  end
 
 let upstream_attempt ~timeout ~meth ~url ~headers ~body =
   (* auth headers + url via a 0600 curl config file, never
@@ -6999,7 +7162,11 @@ let buffer_upstream_body up =
        if count = 0 then raise End_of_file;
        Buffer.add_subbytes buffer chunk 0 count
      done
-   with End_of_file -> ());
+   with
+   | End_of_file -> ()
+   | Upstream_error _ as error ->
+       close_upstream up;
+       raise error);
   Buffer.contents buffer
 
 (* runAsyncVideoImageGeneration after a 2xx submit: task_id
@@ -8586,20 +8753,50 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
        log_provider := provider_name;
        log_group := group_name;
        let store = load_store () in
+       (* A key set through opencode /connect for a synced
+          cxu-* entry is stored as a credential and, per
+          original precedence (stored credential > env >
+          config options.apiKey), replaces the gateway token
+          on the wire. Treat any non-token presented key as
+          the explicit upstream key for this request only:
+          single attempt, no pool failover, no auto-ban, not
+          persisted. Deleting the /connect account restores
+          gateway-token + pool rotation. *)
+       let presented_key =
+         List.find_map
+           (fun (name, value) ->
+             let name = String.lowercase_ascii name in
+             let value = String.trim value in
+             if name = "authorization" then
+               let prefix = "Bearer " in
+               if
+                 String.length value > String.length prefix
+                 && String.sub value 0 (String.length prefix)
+                    = prefix
+               then
+                 Some
+                   (String.trim
+                      (String.sub value (String.length prefix)
+                         (String.length value
+                        - String.length prefix)))
+               else None
+             else if
+               (name = "x-api-key" || name = "x-goog-api-key")
+               && value <> ""
+             then Some value
+             else None)
+           headers
+       in
+       let explicit_key =
+         match (gateway_token store, presented_key) with
+         | _, None -> None
+         | Some token, Some key when key = token -> None
+         | _, Some key -> Some key
+       in
        let authorized =
          match gateway_token store with
          | None | Some "" -> true
-         | Some token ->
-             List.exists
-               (fun (name, value) ->
-                 let name = String.lowercase_ascii name in
-                 let value = String.trim value in
-                 (name = "authorization"
-                  && value = "Bearer " ^ token)
-                 || ((name = "x-api-key"
-                      || name = "x-goog-api-key")
-                     && value = token))
-               headers
+         | Some _ -> presented_key <> None
        in
        if not authorized then
          reply 401
@@ -9227,6 +9424,9 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             else pass_headers
                           in
                           let attempts_list =
+                            match explicit_key with
+                            | Some key -> [ key ]
+                            | None -> (
                             match key_attempts provider group with
                             | [] -> (
                                 match
@@ -9237,7 +9437,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                     if is_free_group provider group
                                     then [ "" ]
                                     else [])
-                            | attempts -> attempts
+                            | attempts -> attempts)
                           in
                           if attempts_list = [] then
                             reply 400
@@ -9392,6 +9592,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                         end
                                         else if
                                           status >= 400
+                                          && explicit_key = None
                                           && fallback () <> None
                                           && not (budget_exhausted ())
                                         then begin
@@ -9407,8 +9608,13 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                           | None -> ()
                                         end
                                         else begin
-                                          auto_ban provider group
-                                            status;
+                                          (* an explicit
+                                             /connect key failing
+                                             must not ban the
+                                             configured pool *)
+                                          if explicit_key = None then
+                                            auto_ban provider group
+                                              status;
                                           let mapped_status =
                                             match
                                               get "statusCodeMapping"
@@ -9830,6 +10036,9 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                             let stream_terminal =
                                               ref false
                                             in
+                                            let stream_stalled =
+                                              ref false
+                                            in
                                             let pending = ref "" in
                                             let emit_text text =
                                               if text <> "" then begin
@@ -9930,13 +10139,33 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                    send_all sock
                                                      (Printf.sprintf
                                                         "%x\r\n" count);
-                                                   ignore
-                                                     (Unix.write sock
-                                                        chunk 0 count);
+                                                   (* write_all, not a
+                                                      single write: a
+                                                      partial write
+                                                      desyncs chunk
+                                                      framing and the
+                                                      client waits
+                                                      forever *)
+                                                   write_all_bytes sock
+                                                     chunk 0 count;
                                                    send_all sock "\r\n"
                                                  end
                                                done
-                                             with End_of_file -> ());
+                                             with
+                                             | End_of_file -> ()
+                                             | Upstream_error _ ->
+                                                 (* stalled relay:
+                                                    abort below
+                                                    without the
+                                                    clean terminal
+                                                    chunk, so the
+                                                    client sees a
+                                                    truncated stream
+                                                    instead of
+                                                    hanging or a
+                                                    fake success *)
+                                                 stream_stalled :=
+                                                   true);
                                             if
                                               track_sse
                                               && !pending <> ""
@@ -10001,12 +10230,19 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                      (incomplete_tool_arguments_event
                                                         inbound));
                                             close_upstream up;
-                                            send_all sock "0\r\n\r\n";
-                                            log_status := Some status;
+                                            if !stream_stalled then
+                                              log_status := Some 502
+                                            else begin
+                                              send_all sock
+                                                "0\r\n\r\n";
+                                              log_status :=
+                                                Some status
+                                            end;
                                             (* error responses are
                                                never billed *)
                                             if
-                                              status >= 200
+                                              (not !stream_stalled)
+                                              && status >= 200
                                               && status < 300
                                             then begin
                                               match
@@ -10046,6 +10282,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
 let handle_connection sock =
   try
     Unix.setsockopt_float sock Unix.SO_RCVTIMEO 30.0;
+    Unix.setsockopt_float sock Unix.SO_SNDTIMEO 30.0;
     let head, rest = read_until sock "\r\n\r\n" in
     let lines = String.split_on_char '\n' head in
     match lines with
@@ -10113,6 +10350,10 @@ let handle_connection sock =
                              ~default:0
                          in
                          if count = 0 then ""
+                         else if count > 67108864 then
+                           raise
+                             (Failure
+                                "cxu gateway: request body too large")
                          else read_exact sock rest count
                      | None -> "")
                in
@@ -10125,6 +10366,17 @@ let handle_connection sock =
   | End_of_file -> ()
   | Unix.Unix_error _ -> ()
   | Sys_error _ -> ()
+  | Failure message ->
+      (* explicit error, never a silent hang or fake success;
+         if response bytes already went out this send simply
+         fails/closes and the client sees truncation *)
+      (try send_json sock 502 (error_body message)
+       with Unix.Unix_error _ | Sys_error _ -> ())
+  | Upstream_error message ->
+      (try
+         send_json sock 502
+           (error_body ("cxu upstream: " ^ message))
+       with Unix.Unix_error _ | Sys_error _ -> ())
 
 let gateway_serve () =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
@@ -10157,13 +10409,26 @@ let gateway_serve () =
     ^ "\n");
   Printf.eprintf "cxu gateway listening on 127.0.0.1:%d\n%!" port;
   while true do
-    let client, _ = Unix.accept sock in
-    ignore
-      (Thread.create
-         (fun () ->
-           handle_connection client;
-           try Unix.close client with Unix.Unix_error _ -> ())
-         ())
+    (* a transient accept/thread failure must not kill the
+       whole gateway (every later request then hangs on a
+       dead port) *)
+    match
+      try Ok (Unix.accept sock)
+      with Unix.Unix_error _ as error -> Error error
+    with
+    | Error _ -> Unix.sleepf 0.05
+    | Ok (client, _) -> (
+        try
+          ignore
+            (Thread.create
+               (fun () ->
+                 handle_connection client;
+                 try Unix.close client
+                 with Unix.Unix_error _ -> ())
+               ())
+        with _ ->
+          (try Unix.close client with Unix.Unix_error _ -> ());
+          Unix.sleepf 0.05)
   done
 
 (* ---- display ---- *)
@@ -10496,7 +10761,11 @@ let test_group provider group model_opt =
                          if count = 0 then raise End_of_file;
                          Buffer.add_subbytes buf chunk 0 count
                        done
-                     with End_of_file -> ());
+                     with
+                     | End_of_file -> ()
+                     | Upstream_error message ->
+                         Buffer.add_string buf
+                           ("cxu upstream: " ^ message));
                     close_upstream up;
                     Buffer.contents buf
                   in
@@ -11220,8 +11489,39 @@ let exec_args_unlocked name args =
               Error ("provider already exists: " ^ new_name)
           | _ -> Ok ()
         in
+        let old_api_key =
+          get_string_default "apiKey" "" provider
+        in
         let* provider =
           assign_all assign_provider provider assignments
+        in
+        (* Quick create mirrors the key into provider.apiKey
+           and the default group's pool; the pool wins at
+           dispatch, so editing provider.apiKey alone used to
+           change nothing. Propagate to groups whose pool is
+           exactly the old mirrored single key; multi-key
+           pools are left untouched. *)
+        let provider =
+          let new_api_key =
+            get_string_default "apiKey" "" provider
+          in
+          if
+            new_api_key <> "" && new_api_key <> old_api_key
+            && old_api_key <> ""
+          then
+            set_field "groups"
+              (Json.Array
+                 (List.map
+                    (fun group ->
+                      if get_strings "keys" group = [ old_api_key ]
+                      then
+                        set_field "keys"
+                          (strings_json [ new_api_key ])
+                          group
+                      else group)
+                    (groups_of provider)))
+              provider
+          else provider
         in
         let provider =
           set_field "updatedAt" (num_int (now_ms ())) provider
@@ -11304,8 +11604,20 @@ let exec_args_unlocked name args =
               Error ("group already exists: " ^ new_name)
           | _ -> Ok ()
         in
+        let old_keys = get_strings "keys" group in
         let* group = assign_all assign_group group assignments in
         let provider = replace_group provider group in
+        (* keep the quick-create mirror in step: a group pool
+           that was exactly [provider.apiKey] and is edited to
+           a new single key updates provider.apiKey too *)
+        let provider =
+          match (old_keys, get_strings "keys" group) with
+          | [ old ], [ new_key ]
+            when old = get_string_default "apiKey" "" provider
+                 && new_key <> old ->
+              set_field "apiKey" (Json.String new_key) provider
+          | _ -> provider
+        in
         let store = replace_provider store provider in
         save_store store;
         let* _entries, warnings = sync store in
@@ -13411,8 +13723,10 @@ let exec_args name args =
     | "cxu-gateway", ([] | [ "status" ]) -> true
     | _ -> false
   in
-  if read_only then exec_args_unlocked name args
-  else with_store_lock (fun () -> exec_args_unlocked name args)
+  try
+    if read_only then exec_args_unlocked name args
+    else with_store_lock (fun () -> exec_args_unlocked name args)
+  with Failure message -> Error message
 
 let exec name input = exec_args name (split_args input)
 

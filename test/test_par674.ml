@@ -288,7 +288,7 @@ let () =
 (* --- prompt/history.tsx move / appendPrompt --- *)
 
 let entry text mode : Tui_input.history_entry =
-  { text; mode; pasted = []; mentions = []; files = [] }
+  { text; mode; pasted = []; mentions = []; files = []; raw = None }
 
 let () =
   let history = [ entry "one" Normal; entry "two" Shell ] in

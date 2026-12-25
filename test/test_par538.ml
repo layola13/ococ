@@ -83,6 +83,7 @@ let () =
       pasted = [];
       mentions = [];
       files = [];
+      raw = None;
     }
   in
   let appended = Tui_input.append_entry draft restored in

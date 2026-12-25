@@ -210,7 +210,7 @@ let () =
   let compaction status =
     Message.Compaction
       {
-        base = { Message.id = "comp684"; metadata = None; time_created = 0L };
+        base = { Message.id = "comp684"; metadata = None; time_created = 0L; extra = [] };
         reason = "auto";
         status;
       }
@@ -344,6 +344,7 @@ let () =
             Message.id = "comp684s";
             metadata = Some [];
             time_created = 0L;
+            extra = [];
           };
         reason = "auto";
         status =

@@ -54,7 +54,7 @@ let file_mention name start : Tui_input.mention =
   }
 
 let mk_entry text mentions files : Tui_input.history_entry =
-  { text; mode = Tui_input.Normal; pasted = []; mentions; files }
+  { text; mode = Tui_input.Normal; pasted = []; mentions; files; raw = None }
 
 (* The uris of the written files array, in order. *)
 let written_uris entry =

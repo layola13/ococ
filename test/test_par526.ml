@@ -98,7 +98,7 @@ let () =
      && values "a" = [ "a.ts"; "src/" ])
 
 let entry text : Tui_input.history_entry =
-  { text; mode = Normal; pasted = []; mentions = []; files = [] }
+  { text; mode = Normal; pasted = []; mentions = []; files = []; raw = None }
 
 let () =
   (* --- prompt/history.tsx move: a stale index past a shrunk

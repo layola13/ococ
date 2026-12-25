@@ -36,7 +36,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.195)";
+      "  OpenCode command line interface (opencode-fast 0.1.196)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -9210,6 +9210,15 @@ let maybe_generate_title ctx ?(regenerate = false) ~session ~model () =
    tool events on the SSE bus, publish-stream-event.ts). *)
 let serve_event_producer : unit option ref = ref None
 
+(* Plugin event.publish (tui events): also fan out to serve SSE
+   subscribers when a producer is mounted; the TUI mailbox
+   half is delivered by Plugin_wiring itself. *)
+let () =
+  Plugin_wiring.set_tui_event_publisher (fun json ->
+      match !serve_event_producer with
+      | Some producer -> Server_events.publish_tui_event producer json
+      | None -> ())
+
 (* stream_turn's result is a bare message for its many surfaces;
    the structured SessionError (type/status/retryAfterMs) parks
    here per session for the surface that settles the turn: serve
@@ -13070,6 +13079,3014 @@ let run_command args =
    mutex-serialized and seq-guarded against out-of-order frames
    from the turn thread; the cursor parks at the input insertion
    point after every paint. *)
+=======
+let mini_live_terminal ?(plugin_frontend = false) ?layout ?renderer ctx
+    ~options session =
+  match Mini.validate_options options with
+  | Error message -> Mini.fail message
+  | Ok () ->
+      if not (Unix.isatty Unix.stdout) then
+        Mini.fail "opencode mini requires a TTY stdout"
+      else
+        let piped =
+          if Unix.isatty Unix.stdin then None
+          else Some (Mini.read_all_stdin ())
+        in
+        let initial = Mini.merge_input piped options.Mini.prompt in
+        let input_fd, close_input =
+          if Unix.isatty Unix.stdin then (Unix.stdin, fun () -> ())
+          else
+            try
+              let fd =
+                Unix.openfile Platform.Terminal.controlling_terminal_path
+                  [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+              in
+              (fd, fun () -> Unix.close fd)
+            with Unix.Unix_error _ -> (Unix.stdin, fun () -> ())
+        in
+        if (not (Unix.isatty Unix.stdin)) && input_fd = Unix.stdin then
+          Mini.fail "opencode mini requires a controlling terminal for input"
+        else begin
+          let options =
+            if options.Mini.directory = "" then
+              { options with Mini.directory = Sys.getcwd () }
+            else options
+          in
+          let options =
+            if plugin_frontend then
+              {
+                options with
+                Mini.thinking_show = true;
+                show_tokens = true;
+              }
+            else options
+          in
+          (* No --model: footer/request model is the resolved
+             default (configured -> recent -> free), as root TUI. *)
+          let options =
+            match options.Mini.model with
+            | Some _ -> options
+            | None -> (
+                match default_model_ref ctx with
+                | Some ref ->
+                    {
+                      options with
+                      Mini.model =
+                        Some
+                          (ref.Message.providerID ^ "/" ^ ref.Message.id
+                          ^
+                          match ref.Message.variant with
+                          | Some variant -> "#" ^ variant
+                          | None -> "");
+                    }
+                | None -> options)
+          in
+          (* The turn runs against the session the prompt was
+             admitted to (request.session), never the startup
+             session: after /new the startup object is the old
+             conversation. Register the live object so id-keyed
+             lookups find a /new session, persist on settle. *)
+          let transport (request : Mini_live.request) emit ask =
+            Mini_live.set_structured_error None;
+            let session = request.Mini_live.session in
+            ignore (Session_store.put ctx.store session);
+            ignore (Session.switch_agent session request.agent);
+            (if request.Mini_live.model.Message.id <> "" then
+               ignore
+                 (Session.switch_model session
+                    request.Mini_live.model));
+            let prompt = String.trim request.prompt in
+            let goal_text =
+              if prompt = "/goal" then Some ""
+              else if
+                String.length prompt > 6
+                && String.sub prompt 0 5 = "/goal"
+                && (prompt.[5] = ' ' || prompt.[5] = '\t'
+                   || prompt.[5] = '\n' || prompt.[5] = '\r')
+              then
+                Some (String.sub prompt 6 (String.length prompt - 6))
+              else None
+            in
+            let result =
+              match (goal_text, goal_of ctx) with
+              | Some text, Some goal -> (
+                  match
+                    Goal_wire.execute_outcome goal
+                      ~session_id:session.Session.id
+                      {
+                        Goal_wire.text;
+                        files =
+                          List.map Acp.json_of_message
+                            (Option.value
+                               (Prompt_attach.files_json request.files)
+                               ~default:[]);
+                        agents = [];
+                        skills = [];
+                        delivery =
+                          (match request.Mini_live.delivery with
+                           | Mini_service.Steer -> Session_runner.Steer
+                           | Mini_service.Queue -> Session_runner.Queue);
+                      }
+                  with
+                  | Error message -> Error message
+                  | Ok false -> Ok ()
+                  | Ok true ->
+                      stream_turn ~ask ctx ~session
+                        ~agent_id:request.agent
+                        ~model:request.Mini_live.model ~emit)
+              | _ ->
+                  stream_turn ~ask ctx ~session
+                    ~agent_id:request.agent
+                    ~model:request.Mini_live.model ~emit
+            in
+            persist_session ctx session;
+            match result with
+            | Ok () -> Ok ()
+            | Error message ->
+                Mini_live.set_structured_error
+                  (take_turn_error session.Session.id message);
+                Error message
+          in
+          (* Shell turn: async in the engine, stdout/stderr drained
+             concurrently, esc kills the process group. Record a
+             Shell message (never a user prompt); scrollback shows
+             "$ cmd" plus output only when shell_output=show. *)
+          let shell ~register_kill state command =
+            let session = state.Mini_live.mini.Mini.session in
+            let directory =
+              session.Session.location.Session.directory
+            in
+            let result =
+              Mini_live.run_shell_command ~directory ~register_kill command
+            in
+            ignore
+              (Session.add_message session
+                 (Message.shell
+                    ~shellID:("shl_" ^ Message.Identifier.ascending ())
+                    ~command ~status:"exited"
+                    ~exit:(float_of_int result.Mini_live.exit_code)
+                    ~output:
+                      {
+                        Message.output = result.output;
+                        cursor = String.length result.output;
+                        size = String.length result.output;
+                        truncated = false;
+                      }
+                    ~time_completed:(Message.now_ms ()) ()));
+            persist_session ctx session;
+            result
+          in
+          let startup_start = Unix.gettimeofday () in
+          let paint_mutex = Mutex.create () in
+          let printed = ref 0 in
+          let frame_height = ref 0 in
+          let parked_row = ref 0 in
+          let paint_width = ref 0 in
+          let last_seq = ref (-1) in
+          let paint_suppressed = ref false in
+          (* plugin frontend renderer: the plugin's own TUI
+             process owns layout/cells/composer/footer and all
+             frontend logic (slash parsing, dialogue tools,
+             notices); host forwards snapshots, executes generic
+             core actions and paints returned lines *)
+          let renderer = renderer in
+          let renderer_cursor = ref (0, 0) in
+          (* goal snapshot cache: storage read only when the
+             session/message/running key moves (paint is hot) *)
+          let goal_cache = ref None in
+          (* terminal default fg/bg probed once after raw mode
+             (generic snapshot extra for plugin frontends) *)
+          let terminal_colors = ref (None, None) in
+          (* unloaded transcript history for plugin frontends:
+             replay only loads the newest replay-limit messages;
+             the older prefix (frozen per session at first paint,
+             so appended turns never slide it) is served in
+             bounded chunks when a renderer asks with the generic
+             "load-older-history" action (frame or key). *)
+          let older_history_session = ref "" in
+          let older_history_total = ref 0 in
+          let older_history_loaded = ref 0 in
+          let older_history_pending = ref false in
+          (* OSC 7501 program status (mini/footer.ts): blocked on
+             the permission/form footer, working while a turn
+             runs, prompts queue, or a subagent runs. Synced on
+             paint (deduped by the sent list, subagent scan
+             throttled), queried before the first report, root
+             cleared on exit. *)
+          let program_sent = ref [] in
+          let program_queried = ref false in
+          let program_last_sync = ref 0. in
+          let sync_mini_program_status state =
+            (* plugin frontends run inside the root TUI, which
+               already reports program status for the session *)
+            let now = Unix.gettimeofday () in
+            if (not plugin_frontend) && now -. !program_last_sync >= 0.2
+            then begin
+              program_last_sync := now;
+              if not !program_queried then begin
+                program_queried := true;
+                print_string Tui_program_status.query
+              end;
+              let mini = state.Mini_live.mini in
+              let session = mini.Mini.session in
+              let subagent_running =
+                Session_store.children ctx.store session.Session.id
+                |> List.exists (fun child ->
+                       Tui_app.drive_running child.Session.id
+                       || Session_claim.foreign_active child.Session.id)
+              in
+              let pending =
+                Tui_program_status.mini_pending
+                  ~session_id:session.Session.id ~title:session.title
+                  ~view:
+                    (match Mini_live.footer_view state with
+                     | Mini_live.Permission_blocker -> `Permission
+                     | Mini_live.Form_blocker -> `Form
+                     | Mini_live.Prompt_blocker -> `Prompt)
+                  ~running:(Mini_live.is_running state)
+                  ~queued:(Mini_live.pending_count state)
+                  ~subagent_running
+              in
+              program_sent :=
+                Tui_program_status.sync ~sent:!program_sent pending
+                  (fun record ->
+                    print_string (Tui_program_status.encode record);
+                    true);
+              flush stdout
+            end
+          in
+          let clear_mini_program_status () =
+            if !program_queried then begin
+              program_sent :=
+                Tui_program_status.clear_root ~sent:!program_sent
+                  (fun record ->
+                    print_string (Tui_program_status.encode record);
+                    true);
+              flush stdout
+            end
+          in
+          let paint_state seq state =
+            Mutex.lock paint_mutex;
+            (try sync_mini_program_status state with _ -> ());
+            if (not !paint_suppressed) && seq >= !last_seq then begin
+              last_seq := seq;
+              let width, height = Mini.terminal_size () in
+              let renderer_frame =
+                match renderer with
+                | Some renderer when plugin_frontend && renderer.Frontend_plugin.alive ->
+                    let mini = state.Mini_live.mini in
+                    let kind_name = function
+                      | Mini.User -> "user"
+                      | Mini.Assistant -> "assistant"
+                      | Mini.Reasoning -> "reasoning"
+                      | Mini.Tool -> "tool"
+                      | Mini.System -> "system"
+                      | Mini.Error_entry -> "error"
+                      | Mini.Summary -> "summary"
+                    in
+                    let entry_pair (entry : Mini.entry) =
+                      ( kind_name entry.Mini.kind,
+                        entry.Mini.text,
+                        entry.Mini.detail )
+                    in
+                    let totals =
+                      Session.history mini.Mini.session
+                      |> List.fold_left
+                           (fun (acc : Message.tokens) message ->
+                             match message with
+                             | Message.Assistant { tokens = Some t; _ } ->
+                                 {
+                                   Message.input = acc.input +. t.input;
+                                   output = acc.output +. t.output;
+                                   reasoning = acc.reasoning +. t.reasoning;
+                                   cache_read = acc.cache_read +. t.cache_read;
+                                   cache_write = acc.cache_write +. t.cache_write;
+                                 }
+                             | _ -> acc)
+                           {
+                             Message.input = 0.; output = 0.; reasoning = 0.;
+                             cache_read = 0.; cache_write = 0.;
+                           }
+                    in
+                    (* generic snapshot extras: question form,
+                       goal, agent roster, blocker kind. Any
+                       frontend may render them; missing on old
+                       hosts, null/[] when absent. *)
+                    let option_json ~label ~description ~checked =
+                      Json.Object
+                        [
+                          ("label", Json.String label);
+                          ( "description",
+                            Json.String
+                              (Option.value description ~default:"") );
+                          ("checked", Json.Bool checked);
+                        ]
+                    in
+                    let field_json ~key ~label ~description ~type_
+                        ~required ~custom ~options ~answer =
+                      Json.Object
+                        [
+                          ("key", Json.String key);
+                          ("label", Json.String label);
+                          ( "description",
+                            Json.String
+                              (Option.value description ~default:"") );
+                          ("type", Json.String type_);
+                          ("required", Json.Bool required);
+                          ("custom", Json.Bool custom);
+                          ("options", Json.Array options);
+                          ("answer", Json.String answer);
+                        ]
+                    in
+                    let question_json =
+                      match state.Mini_live.form_view with
+                      | Some view ->
+                          Json.Object
+                            [
+                              ("title", Json.String view.Form_present.view_title);
+                              ( "fields",
+                                Json.Array
+                                  (List.map
+                                     (fun (field : Form_present.field) ->
+                                       let checked value =
+                                         match
+                                           Form_present.answer_of view
+                                             field.key
+                                         with
+                                         | Some (Json.Array values) ->
+                                             List.mem value values
+                                         | Some answer -> answer = value
+                                         | None -> false
+                                       in
+                                       field_json ~key:field.key
+                                         ~label:
+                                           (Form_present.field_label field)
+                                         ~description:field.description
+                                         ~type_:field.type_
+                                         ~required:field.required
+                                         ~custom:
+                                           (Form_present.has_custom field)
+                                         ~options:
+                                           (List.map
+                                              (fun (value, label, desc) ->
+                                                option_json ~label
+                                                  ~description:desc
+                                                  ~checked:(checked value))
+                                              (Form_present.rows_of view field))
+                                         ~answer:
+                                           (Form_present.display_value view
+                                              field))
+                                     (Form_present.active_fields view)) );
+                              ("tab", Json.Number (string_of_int view.tab));
+                              ( "selected",
+                                Json.Number (string_of_int view.selected) );
+                              ("editing", Json.Bool view.editing);
+                              ("text", Json.String view.text);
+                              ("error", Json.String view.error);
+                              ("review", Json.Bool (Form_present.confirm view));
+                              ("single", Json.Bool (Form_present.single view));
+                            ]
+                      | None -> (
+                          match state.Mini_live.form with
+                          | None -> Json.Null
+                          | Some (form, footer) ->
+                              let type_name = function
+                                | Mini_service.F_string -> "string"
+                                | Mini_service.F_number -> "number"
+                                | Mini_service.F_integer -> "integer"
+                                | Mini_service.F_boolean -> "boolean"
+                                | Mini_service.F_multiselect -> "multiselect"
+                                | Mini_service.F_external -> "external"
+                                | Mini_service.F_unknown name -> name
+                              in
+                              let answer_text field =
+                                match
+                                  List.assoc_opt field.Mini_service.key
+                                    footer.Mini_service.answers
+                                with
+                                | None -> ""
+                                | Some (Mini_service.Str value) -> value
+                                | Some (Mini_service.Num value) ->
+                                    if Float.is_integer value then
+                                      string_of_int (int_of_float value)
+                                    else string_of_float value
+                                | Some (Mini_service.Bool value) ->
+                                    string_of_bool value
+                                | Some (Mini_service.Str_list values) ->
+                                    String.concat ", " values
+                              in
+                              Json.Object
+                                [
+                                  ("title", Json.String "");
+                                  ( "fields",
+                                    Json.Array
+                                      (List.map
+                                         (fun (field : Mini_service.form_field) ->
+                                           let checked row_value =
+                                             match
+                                               List.assoc_opt field.key
+                                                 footer.answers
+                                             with
+                                             | Some (Mini_service.Str_list vs) ->
+                                                 (match row_value with
+                                                  | Mini_service.Str v ->
+                                                      List.mem v vs
+                                                  | _ -> false)
+                                             | Some value -> value = row_value
+                                             | None -> false
+                                           in
+                                           field_json ~key:field.key
+                                             ~label:
+                                               (Mini_service.form_label field)
+                                             ~description:None
+                                             ~type_:(type_name field.field_type)
+                                             ~required:field.required
+                                             ~custom:
+                                               (Mini_service.form_custom
+                                                  (Some field))
+                                             ~options:
+                                               (List.map
+                                                  (fun (row : Mini_service.form_row) ->
+                                                    option_json
+                                                      ~label:row.label
+                                                      ~description:
+                                                        row.description
+                                                      ~checked:
+                                                        (checked row.value))
+                                                  (Mini_service.form_rows
+                                                     (Some field)))
+                                             ~answer:(answer_text field))
+                                         form.fields) );
+                                  ( "tab",
+                                    Json.Number (string_of_int footer.field) );
+                                  ( "selected",
+                                    Json.Number
+                                      (string_of_int footer.selected) );
+                                  ("editing", Json.Bool footer.editing);
+                                  ( "text",
+                                    Json.String
+                                      (if footer.editing then mini.Mini.input
+                                       else "") );
+                                  ("error", Json.String footer.error);
+                                  ( "review",
+                                    Json.Bool
+                                      (Mini_service.form_confirm form footer) );
+                                  ( "single",
+                                    Json.Bool (Mini_service.form_single form) );
+                                ])
+                    in
+                    let goal_json =
+                      let key =
+                        ( mini.Mini.session.Session.id,
+                          Session.count mini.Mini.session,
+                          Mini_live.is_running state )
+                      in
+                      match !goal_cache with
+                      | Some (cached_key, json) when cached_key = key -> json
+                      | _ ->
+                          let json =
+                            match goal_of ctx with
+                            | None -> Json.Null
+                            | Some goal -> (
+                                match
+                                  Goal_wire.rpc_get goal
+                                    mini.Mini.session.Session.id
+                                with
+                                | None -> Json.Null
+                                | Some goal_state ->
+                                    Json.Object
+                                      [
+                                        ( "objective",
+                                          Json.String goal_state.Goal.objective );
+                                        ( "status",
+                                          Json.String
+                                            (Goal.status_to_string
+                                               goal_state.status) );
+                                        ( "reason",
+                                          Json.String
+                                            (Option.value goal_state.reason
+                                               ~default:"") );
+                                        ( "rounds",
+                                          Json.Number
+                                            (string_of_int goal_state.rounds) );
+                                        ( "maxRounds",
+                                          Json.Number
+                                            (string_of_int
+                                               goal_state.max_rounds) );
+                                      ])
+                          in
+                          goal_cache := Some (key, json);
+                          json
+                    in
+                    let agents_json =
+                      Json.Array
+                        (Agent.list ctx.agents
+                         |> List.filter (fun (agent : Agent.info) ->
+                                not agent.hidden)
+                         |> List.map (fun (agent : Agent.info) ->
+                                Json.Object
+                                  [
+                                    ("id", Json.String agent.id);
+                                    ("name", Json.String agent.name);
+                                    ( "description",
+                                      Json.String
+                                        (Option.value agent.description
+                                           ~default:"") );
+                                    ( "mode",
+                                      Json.String
+                                        (Agent.mode_to_string agent.mode) );
+                                    ( "current",
+                                      Json.Bool (agent.id = mini.Mini.agent) );
+                                  ]))
+                    in
+                    let older_fields =
+                      let session_id = mini.Mini.session.Session.id in
+                      if session_id <> !older_history_session then begin
+                        older_history_session := session_id;
+                        older_history_loaded := 0;
+                        older_history_pending := false;
+                        let replayed =
+                          Session.history mini.Mini.session
+                          |> List.filter (fun message ->
+                                 Mini.replayed_type
+                                   (Message.type_name message))
+                          |> List.length
+                        in
+                        older_history_total :=
+                          if not mini.Mini.options.Mini.replay then replayed
+                          else
+                            let limit =
+                              Option.value
+                                mini.Mini.options.Mini.replay_limit
+                                ~default:Mini.default_replay_limit
+                            in
+                            max 0 (replayed - limit)
+                      end;
+                      let chunk_entries =
+                        if not !older_history_pending then []
+                        else begin
+                          older_history_pending := false;
+                          let remaining =
+                            !older_history_total - !older_history_loaded
+                          in
+                          if remaining <= 0 then []
+                          else
+                            let take = min 50 remaining in
+                            let start =
+                              !older_history_total
+                              - !older_history_loaded - take
+                            in
+                            older_history_loaded :=
+                              !older_history_loaded + take;
+                            Session.history mini.Mini.session
+                            |> List.filter (fun message ->
+                                   Mini.replayed_type
+                                     (Message.type_name message))
+                            |> List.filteri (fun i _ ->
+                                   i >= start && i < start + take)
+                            |> List.concat_map
+                                 (Mini.entries_of_message
+                                    mini.Mini.options)
+                            |> List.map (fun entry ->
+                                   let kind, text, detail =
+                                     entry_pair entry
+                                   in
+                                   Json.Object
+                                     [
+                                       ("kind", Json.String kind);
+                                       ("text", Json.String text);
+                                       ("detail", Json.String detail);
+                                     ])
+                        end
+                      in
+                      [
+                        ( "hasOlderHistory",
+                          Json.Bool
+                            (!older_history_loaded
+                             < !older_history_total) );
+                        ("olderEntries", Json.Array chunk_entries);
+                      ]
+                    in
+                    Frontend_plugin.frame renderer ~width ~height
+                      ~settled:(List.map entry_pair mini.Mini.entries)
+                      ~live:
+                        (List.map entry_pair
+                           (Mini_live.live_entries state))
+                      ~state_fields:
+                        ([
+                          ("input", Json.String mini.Mini.input);
+                          ("cursor", Json.Number (string_of_int mini.Mini.cursor));
+                          ("model", Json.String mini.Mini.model);
+                          ("provider", Json.String mini.Mini.provider);
+                          ("agent", Json.String mini.Mini.agent);
+                          ( "variant",
+                            Json.String
+                              (Option.value mini.Mini.variant ~default:"") );
+                          ("directory", Json.String (Sys.getcwd ()));
+                          ("version", Json.String options.Mini.version);
+                          ( "tokens",
+                            Json.String (Mini_live.format_tokens totals) );
+                          ("running", Json.Bool (Mini_live.is_running state));
+                          ("notice", Json.String mini.Mini.notice);
+                          ( "pending",
+                            Json.Number
+                              (string_of_int
+                                 (Mini_live.pending_count state)) );
+                          ("shell", Json.Bool (mini.Mini.mode = Mini.Shell));
+                          ("exitArmed", Json.Bool mini.Mini.exit_armed);
+                          ("now", Json.Number (string_of_float (Unix.gettimeofday ())));
+                          ( "sessionID",
+                            Json.String mini.Mini.session.Session.id );
+                          ( "messages",
+                            Json.Number
+                              (string_of_int
+                                 (Session.count mini.Mini.session)) );
+                          (* generic snapshot extras for plugin
+                             frontends: queued prompt texts,
+                             context usage vs model limit, and
+                             the pending permission/form ask *)
+                          ( "pendingTexts",
+                            Json.Array
+                              (List.map
+                                 (fun (q : Mini_service.queued_prompt) ->
+                                   Json.Object
+                                     [
+                                       ("text", Json.String q.text);
+                                       ( "delivery",
+                                         Json.String
+                                           (match q.delivery with
+                                            | Mini_service.Steer ->
+                                                "steer"
+                                            | Mini_service.Queue ->
+                                                "queue") );
+                                     ])
+                                 state.Mini_live.pending) );
+                          (* contextUsed = last completed step's
+                             usage (tokens in the window now),
+                             not the cumulative session total *)
+                          ( "contextUsed",
+                            Json.Number
+                              (string_of_int
+                                 (Mini.last_context_used
+                                    (Session.history
+                                       mini.Mini.session))) );
+                          ( "contextUsedTotal",
+                            Json.Number
+                              (string_of_int
+                                 (int_of_float
+                                    (totals.input +. totals.cache_read
+                                   +. totals.cache_write
+                                   +. totals.output))) );
+                          ( "approvalDecisions",
+                            Json.Array
+                              (List.map
+                                 (fun (d : Mini_live.permission_decision) ->
+                                   Json.Object
+                                     [
+                                       ("id", Json.String d.request_id);
+                                       ("action", Json.String d.action);
+                                       ( "resources",
+                                         Json.Array
+                                           (List.map
+                                              (fun r -> Json.String r)
+                                              d.resources) );
+                                       ( "decision",
+                                         Json.String d.decision );
+                                       ("actor", Json.String d.actor);
+                                       ( "message",
+                                         Json.String
+                                           (Option.value d.message
+                                              ~default:"") );
+                                     ])
+                                 state.Mini_live.permission_decisions) );
+                          ( "terminalFg",
+                            Json.String
+                              (match fst !terminal_colors with
+                               | Some (r, g, b) ->
+                                   Printf.sprintf "%d;%d;%d" r g b
+                               | None -> "") );
+                          ( "terminalBg",
+                            Json.String
+                              (match snd !terminal_colors with
+                               | Some (r, g, b) ->
+                                   Printf.sprintf "%d;%d;%d" r g b
+                               | None -> "") );
+                          ( "contextLimit",
+                            Json.Number
+                              (string_of_int
+                                 (match
+                                    Models_catalog.find_model
+                                      ctx.catalog mini.Mini.provider
+                                      mini.Mini.model
+                                  with
+                                  | Some info -> info.limit_context
+                                  | None -> 0)) );
+                          ( "approval",
+                            match state.Mini_live.permission with
+                            | None -> Json.Null
+                            | Some (request, footer) ->
+                                let options =
+                                  Mini_service.permission_options_of_state
+                                    footer
+                                in
+                                let selected =
+                                  let rec find index = function
+                                    | [] -> 0
+                                    | option :: _
+                                      when option = footer.selected ->
+                                        index
+                                    | _ :: rest -> find (index + 1) rest
+                                  in
+                                  find 0 options
+                                in
+                                Json.Object
+                                  [
+                                    ( "action",
+                                      Json.String request.Permission.action );
+                                    ( "resources",
+                                      Json.Array
+                                        (List.map
+                                           (fun r -> Json.String r)
+                                           request.Permission.resources) );
+                                    ( "message",
+                                      Json.String
+                                        (Option.value request.Permission.message
+                                           ~default:"") );
+                                    ( "stage",
+                                      Json.String
+                                        (match footer.stage with
+                                         | Mini_service.Permission ->
+                                             "permission"
+                                         | Mini_service.Always -> "always"
+                                         | Mini_service.Reject_stage ->
+                                             "reject") );
+                                    ( "options",
+                                      Json.Array
+                                        (List.map
+                                           (fun option ->
+                                             Json.String
+                                               (Mini_service.permission_label
+                                                  option))
+                                           options) );
+                                    ( "selected",
+                                      Json.Number (string_of_int selected) );
+                                    ( "alwaysLines",
+                                      Json.Array
+                                        (if footer.stage = Mini_service.Always
+                                         then
+                                           List.map
+                                             (fun line -> Json.String line)
+                                             (Mini_service
+                                              .permission_always_lines
+                                                ~action:request.action
+                                                ~save:
+                                                  (Option.value request.save
+                                                     ~default:[ "*" ]))
+                                         else []) );
+                                    ( "rejectMessage",
+                                      Json.String
+                                        (if
+                                           footer.stage
+                                           = Mini_service.Reject_stage
+                                         then footer.message
+                                         else "") );
+                                  ] );
+                          ("question", question_json);
+                          ("goal", goal_json);
+                          ("agents", agents_json);
+                          ( "blocker",
+                            Json.String
+                              (match Mini_live.footer_view state with
+                               | Mini_live.Permission_blocker -> "permission"
+                               | Mini_live.Form_blocker -> "form"
+                               | Mini_live.Prompt_blocker -> "prompt") );
+                        ]
+                        @ older_fields)
+                | _ -> None
+              in
+              (match renderer_frame with
+               | Some frame
+                 when frame.Frontend_plugin.action
+                      = Some "load-older-history" ->
+                   older_history_pending := true
+               | _ -> ());
+              let fallback_entry_lines entries =
+                List.concat_map
+                  (fun (entry : Mini.entry) ->
+                    match layout with
+                    | Some layout ->
+                        Mini.layout_entry_lines ~width
+                          ~mono:options.Mini.mono layout entry
+                    | None ->
+                        Mini.entry_lines ~width
+                          ~mono:options.Mini.mono entry)
+                  entries
+              in
+              let settled =
+                match renderer_frame with
+                | Some frame -> frame.Frontend_plugin.settled
+                | None -> (
+                    match layout with
+                    | Some layout ->
+                        let mini = state.Mini_live.mini in
+                        Mini.layout_header_lines ~width layout
+                          ~model:mini.Mini.model
+                          ~provider:mini.Mini.provider
+                          ~agent:mini.Mini.agent
+                          ~directory:(Sys.getcwd ())
+                          ~version:options.Mini.version
+                        @ fallback_entry_lines
+                            state.Mini_live.mini.Mini.entries
+                    | None ->
+                        Mini.scrollback_lines ~width state.Mini_live.mini)
+              in
+              (* resize rewraps settled scrollback, so its line
+                 count no longer matches what was printed: skip
+                 reprinting it and repaint the live frame whole *)
+              if !paint_width <> 0 && width <> !paint_width then begin
+                printed :=
+                  (match renderer_frame with
+                   | Some _ -> 0
+                   | None -> List.length settled);
+                print_string "\027[H\027[2J";
+                frame_height := 0;
+                parked_row := 0
+              end;
+              paint_width := width;
+              (match renderer_frame with
+               | Some _ -> ()
+               | None ->
+                   if List.length settled < !printed then
+                     printed := List.length settled);
+              let fresh =
+                match renderer_frame with
+                | Some _ -> settled
+                | None -> List.filteri (fun i _ -> i >= !printed) settled
+              in
+              let live =
+                match renderer_frame with
+                | Some frame -> frame.Frontend_plugin.live
+                | None ->
+                    fallback_entry_lines (Mini_live.live_entries state)
+              in
+              let renderer_owns_footer =
+                match (renderer, renderer_frame) with
+                | Some renderer, Some _ ->
+                    (not (Mini_live.awaiting_blocker state))
+                    || renderer.Frontend_plugin.blockers
+                | _ -> false
+              in
+              let footer =
+                match renderer_frame with
+                | Some frame when renderer_owns_footer ->
+                    renderer_cursor :=
+                      (frame.Frontend_plugin.cursor_row,
+                       frame.Frontend_plugin.cursor_col);
+                    frame.Frontend_plugin.footer
+                | _ -> (
+                    match layout with
+                    | Some layout
+                      when not (Mini_live.awaiting_blocker state) ->
+                        let mini = state.Mini_live.mini in
+                        let totals =
+                          Session.history mini.Mini.session
+                          |> List.fold_left
+                               (fun (acc : Message.tokens) message ->
+                                 match message with
+                                 | Message.Assistant
+                                     { tokens = Some t; _ } ->
+                                     {
+                                       Message.input =
+                                         acc.input +. t.input;
+                                       output = acc.output +. t.output;
+                                       reasoning =
+                                         acc.reasoning +. t.reasoning;
+                                       cache_read =
+                                         acc.cache_read +. t.cache_read;
+                                       cache_write =
+                                         acc.cache_write +. t.cache_write;
+                                     }
+                                 | _ -> acc)
+                               {
+                                 Message.input = 0.;
+                                 output = 0.;
+                                 reasoning = 0.;
+                                 cache_read = 0.;
+                                 cache_write = 0.;
+                               }
+                        in
+                        (if Mini_live.is_running state then
+                           [ Mini.pad width layout.Mini.working_label ]
+                         else [])
+                        @ [
+                            Mini.layout_composer_line ~width layout mini;
+                            Mini.layout_footer_line ~width layout
+                              ~model:mini.Mini.model
+                              ~provider:mini.Mini.provider
+                              ~agent:mini.Mini.agent
+                              ~directory:(Sys.getcwd ())
+                              ~version:options.Mini.version
+                              ~tokens:(Mini_live.format_tokens totals);
+                          ]
+                    | _ -> Mini_live.footer_lines ~width ~height state)
+              in
+              let frame = live @ footer in
+              (* No trailing newline after the last frame line:
+                 printing it at the bottom row scrolls the screen,
+                 the parked-row math then lands one row off and
+                 every repaint leaves a copy of the footer info
+                 line in the scrollback.
+                 Lines are joined, stale lines below are erased
+                 with ED instead of newline-clearing. *)
+              if !frame_height > 0 && !parked_row > 0 then
+                Printf.printf "\r\027[%dA" !parked_row
+              else print_string "\r";
+              let lines = fresh @ frame in
+              List.iteri
+                (fun i line ->
+                  if i > 0 then print_string "\r\n";
+                  print_string ("\r\027[2K" ^ line))
+                lines;
+              if lines = [] then print_string "\r\027[2K";
+              print_string "\027[J";
+              printed :=
+                (match renderer_frame with
+                 | Some _ -> !printed + List.length settled
+                 | None -> List.length settled);
+              frame_height := List.length frame;
+              (match
+                 if renderer_owns_footer then Some !renderer_cursor
+                 else
+                   match layout with
+                   | Some layout
+                     when not (Mini_live.awaiting_blocker state) ->
+                       Some
+                         ( (if Mini_live.is_running state then 1 else 0),
+                           Mini.text_width layout.Mini.composer_prompt
+                           + Mini.text_width
+                               state.Mini_live.mini.Mini.input )
+                   | _ -> Mini_live.footer_cursor ~width ~height state
+               with
+               | Some (row, col) ->
+                   let row = List.length live + row in
+                   parked_row := row;
+                   let up = List.length frame - 1 - row in
+                   if up > 0 then Printf.printf "\027[%dA" up;
+                   print_string "\r";
+                   if col > 0 then Printf.printf "\027[%dC" col
+               | None ->
+                   parked_row := max 0 (List.length frame - 1));
+              flush stdout
+            end;
+            Mutex.unlock paint_mutex
+          in
+          (* Mid-turn admission into the session inbox, as the
+             root TUI wires it: Enter steer promotes before the
+             next model call, leader+return queue stays parked. *)
+          Mini_live.set_pending_hooks
+            ~admit:(fun session_id (queued : Mini_service.queued_prompt) ->
+              let rec json_of_message = function
+                | Message.Null -> Json.Null
+                | Message.Bool value -> Json.Bool value
+                | Message.Int value -> Json.Number (string_of_int value)
+                | Message.Float value ->
+                    Json.Number (Printf.sprintf "%g" value)
+                | Message.String value -> Json.String value
+                | Message.Array items ->
+                    Json.Array (List.map json_of_message items)
+                | Message.Object fields ->
+                    Json.Object
+                      (List.map
+                         (fun (key, value) -> (key, json_of_message value))
+                         fields)
+              in
+              let payload =
+                Json.Object
+                  ([ ("text", Json.String queued.text) ]
+                  @
+                  match Prompt_attach.files_json queued.files with
+                  | Some files ->
+                      [ ("files", Json.Array (List.map json_of_message files)) ]
+                  | None -> [])
+              in
+              ignore
+                (Session_deep.admit_at ctx.deep
+                   ~time_created:queued.admitted_at ~session_id
+                   ~id:queued.message_id ~kind:"user" ~payload
+                   ~delivery:
+                     (match queued.delivery with
+                      | Mini_service.Steer -> "steer"
+                      | Mini_service.Queue -> "queue")
+                   ~admitted_after:0))
+            ~update:(fun session_id inbox_id action ->
+              match action with
+              | `Cancel ->
+                  Session_deep.cancel_inbox ctx.deep ~session_id ~inbox_id
+              | `Steer ->
+                  ignore
+                    (Session_deep.change_delivery ctx.deep ~session_id
+                       ~inbox_id ~delivery:"steer")
+              | `Queue ->
+                  ignore
+                    (Session_deep.change_delivery ctx.deep ~session_id
+                       ~inbox_id ~delivery:"queue"));
+          (* Catalog slash commands execute like session.command
+             (footer.prompt.tsx parseSlashCommand), sharing the
+             main TUI's server-command execution; the MCP
+             registry builds lazily on first command so plain
+             mini startup stays untouched. Register the live
+             session first: after /new it is a draft the store
+             has never seen, and template execution resolves it
+             by id. *)
+          let mini_mcp_registry = ref None in
+          Mini_live.set_server_command_hook
+            (fun ~session ~name ~args ->
+              match !tui_server_command_hook with
+              | None -> None
+              | Some execute ->
+                  ignore (Session_store.put ctx.store session);
+                  let directory =
+                    session.Session.location.Session.directory
+                  in
+                  let registry =
+                    match !mini_mcp_registry with
+                    | Some registry -> registry
+                    | None ->
+                        let registry =
+                          Mcp_wiring.of_config
+                            ~refresh_send:mcp_refresh_send ~directory
+                            ~version
+                            ~managed:
+                              (Managed_policy.statements_of_entries
+                                 ctx.config_entries)
+                            ~apps:(flag_enabled ctx "mcp_apps")
+                            ~form_state:ctx.deep
+                            ?kv_db:
+                              (Option.map Store_wiring.db ctx.wired)
+                            ?workspace_id:None
+                            ~credentials:ctx.credentials
+                            ?identity_service:(identity_service_of ctx)
+                            ~identities:
+                              (Identity_wire.configured
+                                 (Cli_wire.entries_configs
+                                    ctx.config_entries))
+                            ctx.config
+                        in
+                        mini_mcp_registry := Some registry;
+                        registry
+                  in
+                  execute ctx ~directory ~mcp_registry:registry
+                    ~session_id:session.Session.id ~name ~args);
+          (* Subagent inspector tabs (stream-v2.subagent.ts): the
+             current session's child family (BFS over parentID,
+             capped at the tracker's 100) with the in-process
+             subagent jobs supplying agent/description/status for
+             children this process started; a child with no job
+             reads running only while its drain is active, else
+             completed, as the tracker's hydration reconcile
+             does. Detail entries are the child's replayed
+             transcript (80-message cap). The snapshot is cached
+             for a second: the footer refreshes on tick/key and
+             must not walk the store on every frame. *)
+          let subagent_cache = ref (0., "", []) in
+          Mini_live.set_subagent_hooks
+            ~tabs:(fun parent_id ->
+              let now = Unix.gettimeofday () in
+              let cached_at, cached_parent, cached = !subagent_cache in
+              if cached_parent = parent_id && now -. cached_at < 1. then
+                cached
+              else begin
+                let jobs =
+                  with_subagent_jobs (fun () ->
+                      Hashtbl.fold
+                        (fun child_id job acc ->
+                          (child_id, job) :: acc)
+                        subagent_jobs [])
+                in
+                let job_of child_id = List.assoc_opt child_id jobs in
+                let titlecase agent =
+                  if agent = "" then "Subagent"
+                  else
+                    String.make 1 (Char.uppercase_ascii agent.[0])
+                    ^ String.sub agent 1 (String.length agent - 1)
+                in
+                let tab_of (child : Session.t) =
+                  let job = job_of child.id in
+                  let agent =
+                    match job with
+                    | Some job -> job.agent
+                    | None -> Option.value child.agent ~default:""
+                  in
+                  let status =
+                    match job with
+                    | Some job ->
+                        Mini_service.subagent_status_of_string job.status
+                    | None ->
+                        if Session_execution.is_active child.id then
+                          Mini_service.Subagent_running
+                        else Mini_service.Subagent_completed
+                  in
+                  ( {
+                      Mini_service.tab_session_id = child.id;
+                      tab_label = titlecase agent;
+                      tab_description =
+                        (match job with
+                         | Some job -> job.description
+                         | None -> "");
+                      tab_status = status;
+                      tab_title = child.title;
+                    },
+                    Mini.replay_entries
+                      {
+                        options with
+                        Mini.replay = true;
+                        replay_limit = Some 80;
+                      }
+                      child )
+                in
+                let rec family queue seen acc =
+                  match queue with
+                  | [] -> List.rev acc
+                  | owner :: rest ->
+                      if List.length acc >= 100 then List.rev acc
+                      else
+                        let children =
+                          Session_store.list ctx.store
+                            ~parent:(Session_store.Parent owner)
+                            ~limit:(100 - List.length acc) ()
+                          |> List.filter (fun (child : Session.t) ->
+                                 not (List.mem child.id seen))
+                        in
+                        family
+                          (rest
+                          @ List.map
+                              (fun (child : Session.t) -> child.id)
+                              children)
+                          (seen
+                          @ List.map
+                              (fun (child : Session.t) -> child.id)
+                              children)
+                          (List.fold_left
+                             (fun acc child -> tab_of child :: acc)
+                             acc children)
+                in
+                (* jobs whose child session is not in the store
+                   yet still get a tab, as the tracker admits a
+                   child from the tool metadata before hydration *)
+                let stored = family [ parent_id ] [ parent_id ] [] in
+                let stored_ids =
+                  List.map
+                    (fun (tab, _) -> tab.Mini_service.tab_session_id)
+                    stored
+                in
+                let extra =
+                  jobs
+                  |> List.filter (fun (child_id, job) ->
+                         job.parent_id = parent_id
+                         && not (List.mem child_id stored_ids))
+                  |> List.map (fun (child_id, job) ->
+                         ( {
+                             Mini_service.tab_session_id = child_id;
+                             tab_label = titlecase job.agent;
+                             tab_description = job.description;
+                             tab_status =
+                               Mini_service.subagent_status_of_string
+                                 job.status;
+                             tab_title = None;
+                           },
+                           [] ))
+                in
+                let tabs = stored @ extra in
+                subagent_cache := (now, parent_id, tabs);
+                tabs
+              end)
+            ~interrupt:(fun child_id ->
+              ignore (Session_execution.interrupt child_id));
+          let engine =
+            Mini_live.create_engine ~on_frame:paint_state ~shell
+              ~on_settle:(persist_session ctx) transport
+              (Mini_live.create ~options session)
+          in
+          let paint_current () =
+            let seq, state = Mini_live.engine_snapshot engine in
+            paint_state seq state
+          in
+          let clear_and_repaint () =
+            Mutex.lock paint_mutex;
+            print_string "\027[H\027[2J";
+            printed := 0;
+            frame_height := 0;
+            parked_row := 0;
+            last_seq := -1;
+            Mutex.unlock paint_mutex;
+            paint_current ()
+          in
+          let cycle_agent () =
+            let ids =
+              Agent.list ctx.agents
+              |> List.filter (fun (agent : Agent.info) ->
+                     agent.mode <> Agent.Subagent && not agent.hidden)
+              |> List.map (fun (agent : Agent.info) -> agent.id)
+            in
+            match ids with
+            | [] -> ()
+            | _ ->
+                Mini_live.engine_update engine (fun state ->
+                    let current = state.Mini_live.mini.Mini.agent in
+                    let rec next = function
+                      | a :: b :: _ when a = current -> b
+                      | _ :: rest -> next rest
+                      | [] -> List.hd ids
+                    in
+                    {
+                      state with
+                      Mini_live.mini =
+                        { state.Mini_live.mini with Mini.agent = next ids };
+                    })
+          in
+          (* Windows: console VT raw mode (Enter is CR, ctrl+c
+             is a byte); POSIX: the exact termios transform. *)
+          let term_mode =
+            Platform.Terminal.create input_fd ~windows:Platform.Terminal.Raw_no_isig
+              (fun original ->
+                {
+                  original with
+                  Unix.c_icanon = false;
+                  c_echo = false;
+                  c_isig = false;
+                  c_ixon = false;
+                  c_icrnl = false;
+                  c_vmin = 1;
+                  c_vtime = 0;
+                })
+          in
+          let exit_now = ref false in
+          let open_editor () =
+            if Mini_live.is_running (Mini_live.engine_state engine) then
+              Mini_live.engine_update engine (fun state ->
+                  {
+                    state with
+                    Mini_live.mini =
+                      {
+                        state.Mini_live.mini with
+                        Mini.notice = "editor unavailable while running";
+                      };
+                  })
+            else begin
+              let editor =
+                match Sys.getenv_opt "VISUAL" with
+                | Some editor when editor <> "" -> editor
+                | _ -> (
+                    match Sys.getenv_opt "EDITOR" with
+                    | Some editor when editor <> "" -> editor
+                    | _ -> "vi")
+              in
+              let file = Filename.temp_file "opencode-mini" ".md" in
+              let draft =
+                (Mini_live.engine_state engine).Mini_live.mini.Mini.input
+              in
+              Mutex.lock paint_mutex;
+              paint_suppressed := true;
+              Mutex.unlock paint_mutex;
+              (try
+                 let oc = open_out file in
+                 output_string oc draft;
+                 close_out oc;
+                 print_string "\027[?2004l\027[?1004l";
+                 flush stdout;
+                 Platform.Terminal.restore term_mode;
+                 let code =
+                   Sys.command (editor ^ " " ^ Filename.quote file)
+                 in
+                 Platform.Terminal.apply term_mode;
+                 print_string "\027[?2004h\027[?1004h";
+                 flush stdout;
+                 if code = 0 then begin
+                   let ic = open_in file in
+                   let text =
+                     really_input_string ic (in_channel_length ic)
+                   in
+                   close_in ic;
+                   let text =
+                     if
+                       String.length text > 0
+                       && text.[String.length text - 1] = '\n'
+                     then String.sub text 0 (String.length text - 1)
+                     else text
+                   in
+                   Mini_live.engine_update engine (fun state ->
+                       {
+                         state with
+                         Mini_live.mini =
+                           {
+                             state.Mini_live.mini with
+                             Mini.input = text;
+                             cursor =
+                               List.length (Mini.codepoints text);
+                           };
+                       })
+                 end
+                 else
+                   Mini_live.engine_update engine (fun state ->
+                       {
+                         state with
+                         Mini_live.mini =
+                           {
+                             state.Mini_live.mini with
+                             Mini.notice = "failed to open editor";
+                           };
+                       })
+               with _ ->
+                 (try Platform.Terminal.apply term_mode with _ -> ());
+                 print_string "\027[?2004h\027[?1004h";
+                 flush stdout;
+                 Mini_live.engine_update engine (fun state ->
+                     {
+                       state with
+                       Mini_live.mini =
+                         {
+                           state.Mini_live.mini with
+                           Mini.notice = "failed to open editor";
+                         };
+                     }));
+              (try Sys.remove file with _ -> ());
+              Mutex.lock paint_mutex;
+              paint_suppressed := false;
+              Mutex.unlock paint_mutex;
+              clear_and_repaint ()
+            end
+          in
+          (* Plugin frontend logic lives in the renderer process
+             (slash parsing, dialogue-tool validation, notices,
+             memory/status/help text). The host forwards the
+             submitted line / tool call with a live state
+             snapshot and executes the generic core action the
+             plugin returns. *)
+          let frontend_notice text =
+            Mini_live.engine_update engine (fun state ->
+                let mini = state.Mini_live.mini in
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      mini with
+                      Mini.input = "";
+                      cursor = 0;
+                      entries =
+                        mini.Mini.entries
+                        @ [ { Mini.kind = Mini.System; text; detail = "" } ];
+                    };
+                })
+          in
+          let frontend_error_notice text =
+            Mini_live.engine_update engine (fun state ->
+                let mini = state.Mini_live.mini in
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      mini with
+                      Mini.input = "";
+                      cursor = 0;
+                      entries =
+                        mini.Mini.entries
+                        @ [
+                            {
+                              Mini.kind = Mini.Error_entry;
+                              text;
+                              detail = "";
+                            };
+                          ];
+                    };
+                })
+          in
+          let frontend_mini () =
+            (Mini_live.engine_state engine).Mini_live.mini
+          in
+          (* One conversation, resumed on every start: clearing
+             archives the old transcript and resets the same
+             session in place. Reset requested mid-turn is
+             applied once the turn settles. The notice text is
+             the plugin's. *)
+          let frontend_pending_reset = ref false in
+          let frontend_pending_reset_notice = ref "" in
+          let frontend_reset notice =
+            let mini = frontend_mini () in
+            let session = mini.Mini.session in
+            let archived = Session.archive_and_reset session in
+            ignore (Session_store.put ctx.store archived);
+            persist_session ctx archived;
+            ignore (Session_store.put ctx.store session);
+            persist_session ctx session;
+            (match goal_of ctx with
+             | Some goal ->
+                 ignore
+                   (Goal_wire.execute_outcome goal
+                      ~session_id:session.Session.id
+                      {
+                        Goal_wire.text = "clear";
+                        files = [];
+                        agents = [];
+                        skills = [];
+                        delivery = Session_runner.Steer;
+                      })
+             | None -> ());
+            Mini_live.engine_update engine (fun state ->
+                let m = state.Mini_live.mini in
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      m with
+                      Mini.input = "";
+                      cursor = 0;
+                      first = true;
+                      entries =
+                        [
+                          {
+                            Mini.kind = Mini.System;
+                            text = notice;
+                            detail = "";
+                          };
+                        ];
+                      history = [];
+                      history_keys = [];
+                      history_parts_list = [];
+                      history_index = None;
+                      history_draft = "";
+                      history_draft_parts = Mini.empty_history_parts;
+                      draft_mentions = [];
+                      attachments = [];
+                    };
+                });
+            clear_and_repaint ()
+          in
+          let shell_text command =
+            let ic =
+              Unix.open_process_in
+                (command ^ " 2>&1 | head -c 4000")
+            in
+            let buf = Buffer.create 1024 in
+            (try
+               while true do
+                 Buffer.add_string buf (input_line ic ^ "\n")
+               done
+             with End_of_file -> ());
+            ignore (Unix.close_process_in ic);
+            String.trim (Buffer.contents buf)
+          in
+          let live_models () =
+            Models_catalog.available_catalog ~getenv:Sys.getenv_opt
+              ~connected_ids:ctx.connected_ids ctx.catalog
+            |> Models_catalog.available_models
+          in
+          let live_agents () =
+            Agent.list ctx.agents
+            |> List.filter (fun (agent : Agent.info) ->
+                   agent.mode <> Agent.Subagent && not agent.hidden)
+          in
+          (* mini catalog (footer.prompt.tsx catalog event +
+             footer.command.tsx panels): slash commands, mention
+             agents/references/files, model providers and the
+             current model's variants. Built lazily and cached;
+             the file walk is the main TUI's candidate walk,
+             ranked per query like reference completion. *)
+          Mini_live.set_completion_enabled (not plugin_frontend);
+          (* variants.rs context_limit for the mini statusline
+             usage percent *)
+          Mini_live.set_context_limit_hook (fun mini ->
+              live_models ()
+              |> List.find_opt
+                   (fun (model : Models_catalog.model_info) ->
+                     model.provider_id = mini.Mini.provider
+                     && model.id = mini.Mini.model)
+              |> Option.map
+                   (fun (model : Models_catalog.model_info) ->
+                     model.limit_context)
+              |> Option.value ~default:0
+              |> fun limit -> if limit > 0 then Some limit else None);
+          let mini_catalog_cache = ref None in
+          let mini_file_cache = ref None in
+          Mini_live.set_catalog_hook (fun mini ->
+              match !mini_catalog_cache with
+              | Some catalog ->
+                  let variants =
+                    live_models ()
+                    |> List.find_opt
+                         (fun (model : Models_catalog.model_info) ->
+                           model.provider_id = mini.Mini.provider
+                           && model.id = mini.Mini.model)
+                    |> Option.map (fun (model : Models_catalog.model_info) ->
+                           List.map
+                             (fun (variant : Models_catalog.variant) ->
+                               variant.id)
+                             model.variants)
+                    |> Option.value ~default:[]
+                  in
+                  { catalog with Mini_live.variants }
+              | None ->
+                  let directory = options.Mini.directory in
+                  let commands =
+                    Server_seed.commands_with
+                      ~plugin_commands:ctx.plugin_commands
+                      ~entries:ctx.config_entries
+                      ~mcp_prompts:
+                        (match !mini_mcp_registry with
+                         | Some registry -> Mcp_wiring.prompts registry
+                         | None -> [])
+                      ctx.config
+                    |> List.filter_map (fun command ->
+                           match Json.find "name" command with
+                           | Some (Json.String name) ->
+                               Some
+                                 {
+                                   Mini_service.name;
+                                   description =
+                                     (match
+                                        Json.find "description" command
+                                      with
+                                      | Some (Json.String description) ->
+                                          Some description
+                                      | _ -> None);
+                                   source = None;
+                                 }
+                           | _ -> None)
+                  in
+                  let paths = Platform.Paths.current () in
+                  let references =
+                    Server_seed.references ~directory
+                      ~home:paths.home ~repos:paths.repos
+                      ctx.config_entries
+                    |> List.filter_map (fun item ->
+                           match
+                             ( Option.bind (Json.find "name" item)
+                                 Json.as_string,
+                               Option.bind (Json.find "path" item)
+                                 Json.as_string )
+                           with
+                           | Some name, Some path ->
+                               let source = Json.find "source" item in
+                               let field key =
+                                 Option.bind source (fun source ->
+                                     Option.bind (Json.find key source)
+                                       Json.as_string)
+                               in
+                               Some
+                                 {
+                                   Mini_service.name;
+                                   description = None;
+                                   source =
+                                     Option.value
+                                       (match field "type" with
+                                        | Some "git" ->
+                                            field "repository"
+                                        | _ -> field "path")
+                                       ~default:path;
+                                   path;
+                                 }
+                           | _ -> None)
+                  in
+                  let providers =
+                    let snapshots =
+                      Models_catalog.available_catalog
+                        ~getenv:Sys.getenv_opt
+                        ~connected_ids:ctx.connected_ids ctx.catalog
+                    in
+                    List.map
+                      (fun (snapshot : Models_catalog.snapshot) ->
+                        {
+                          Mini_service.id = snapshot.provider.id;
+                          name = snapshot.provider.name;
+                          models =
+                            List.map
+                              (fun (model : Models_catalog.model_info) ->
+                                {
+                                  Mini_service.id = model.id;
+                                  name = model.name;
+                                  cost_input =
+                                    Models_catalog.default_cost_input
+                                      model.cost;
+                                  status = model.status;
+                                  variants =
+                                    List.map
+                                      (fun
+                                        (variant : Models_catalog.variant)
+                                      -> variant.id)
+                                      model.variants;
+                                })
+                              snapshot.models;
+                        })
+                      snapshots
+                  in
+                  let find_files query =
+                    let candidates =
+                      match !mini_file_cache with
+                      | Some candidates -> candidates
+                      | None ->
+                          let candidates =
+                            Tui_wiring.file_candidates directory
+                          in
+                          mini_file_cache := Some candidates;
+                          candidates
+                    in
+                    Tui_input.rank_files query candidates
+                    |> List.map
+                         (fun (option : Tui_input.completion_option) ->
+                           option.value)
+                  in
+                  let catalog =
+                    {
+                      Mini_live.commands = Some commands;
+                      agents = Agent.list ctx.agents;
+                      references;
+                      providers = Some providers;
+                      variants = [];
+                      find_files;
+                    }
+                  in
+                  mini_catalog_cache := Some catalog;
+                  catalog);
+          (* settings panel persistence: cli.json mini section,
+             merged over the existing document *)
+          let persist_mini_settings () =
+            let mini =
+              (Mini_live.engine_state engine).Mini_live.mini
+            in
+            let options = mini.Mini.options in
+            let show value =
+              Json.String (if value then "show" else "hide")
+            in
+            let mini_fields =
+              [
+                ("thinking", show options.Mini.thinking_show);
+                ("tools", show options.Mini.tools_show);
+                ("shell_output", show options.Mini.shell_output_show);
+                ("turn_summary", show options.Mini.turn_summary_show);
+                ("footer", show options.Mini.footer_show);
+                ("splash", show options.Mini.splash_show);
+                ("work_spinner", Json.String options.Mini.work_spinner);
+                ("mono", Json.Bool options.Mini.mono);
+              ]
+            in
+            let path =
+              Filename.concat (Platform.Paths.current ()).config
+                "cli.json"
+            in
+            let document =
+              match
+                (try
+                   let ic = open_in_bin path in
+                   let text =
+                     really_input_string ic (in_channel_length ic)
+                   in
+                   close_in ic;
+                   Some text
+                 with _ -> None)
+              with
+              | Some text -> (
+                  match Json.parse text with
+                  | Ok (Json.Object fields) -> fields
+                  | _ -> [])
+              | None -> []
+            in
+            let existing_mini =
+              match List.assoc_opt "mini" document with
+              | Some (Json.Object fields) -> fields
+              | _ -> []
+            in
+            let merged_mini =
+              List.fold_left
+                (fun acc (key, value) ->
+                  (key, value) :: List.remove_assoc key acc)
+                existing_mini mini_fields
+              |> List.rev
+            in
+            let document =
+              ("mini", Json.Object merged_mini)
+              :: List.remove_assoc "mini" document
+              |> List.rev
+            in
+            (try
+               let oc = open_out_bin path in
+               output_string oc
+                 (Json.to_string_pretty (Json.Object document) ^ "\n");
+               close_out oc
+             with Sys_error _ ->
+               Mini_live.engine_update engine (fun state ->
+                   {
+                     state with
+                     Mini_live.mini =
+                       {
+                         state.Mini_live.mini with
+                         Mini.notice = "failed to save settings";
+                       };
+                   }))
+          in
+          (* Live state snapshot for plugin command/tool/header
+             decisions: core data only, no frontend logic. *)
+          let frontend_state_json () =
+            let mini = frontend_mini () in
+            let goal_fields =
+              match goal_of ctx with
+              | None -> [ ("goalEnabled", Json.Bool false) ]
+              | Some goal -> (
+                  match
+                    Goal_wire.rpc_get goal mini.Mini.session.Session.id
+                  with
+                  | Some state ->
+                      [
+                        ("goalEnabled", Json.Bool true);
+                        ("goalText", Json.String (Goal.describe state));
+                        ( "goalRounds",
+                          Json.Number (string_of_int state.Goal.rounds) );
+                        ( "goalMaxRounds",
+                          Json.Number
+                            (string_of_int state.Goal.max_rounds) );
+                      ]
+                  | None -> [ ("goalEnabled", Json.Bool true) ])
+            in
+            Json.Object
+              ([
+                 ("provider", Json.String mini.Mini.provider);
+                 ("model", Json.String mini.Mini.model);
+                 ( "variant",
+                   match mini.Mini.variant with
+                   | Some variant -> Json.String variant
+                   | None -> Json.Null );
+                 ("agent", Json.String mini.Mini.agent);
+                 ("directory", Json.String (Sys.getcwd ()));
+                 ("sessionID", Json.String mini.Mini.session.Session.id);
+                 ( "messages",
+                   Json.Number
+                     (string_of_int (Session.count mini.Mini.session)) );
+                 ( "running",
+                   Json.Bool
+                     (Mini_live.is_running
+                        (Mini_live.engine_state engine)) );
+                 ( "thinking",
+                   Json.Bool mini.Mini.options.Mini.thinking_show );
+                 ( "toolsDisplay",
+                   Json.Bool mini.Mini.options.Mini.tools_show );
+                 ( "models",
+                   Json.Array
+                     (List.map
+                        (fun (m : Models_catalog.model_info) ->
+                          Json.Object
+                            [
+                              ("provider", Json.String m.provider_id);
+                              ("id", Json.String m.id);
+                              ("name", Json.String m.name);
+                              ( "variants",
+                                Json.Array
+                                  (List.map
+                                     (fun
+                                       (v : Models_catalog.variant) ->
+                                       Json.String v.id)
+                                     m.variants) );
+                            ])
+                        (live_models ())) );
+                 ( "agents",
+                   Json.Array
+                     (List.map
+                        (fun (agent : Agent.info) ->
+                          Json.String agent.id)
+                        (live_agents ())) );
+                 ( "themes",
+                   Json.Array
+                     (List.map
+                        (fun name -> Json.String name)
+                        (Tui_themes.all_names
+                           Tui_themes.empty_registry)) );
+                 ( "connected",
+                   Json.Array
+                     (List.map
+                        (fun id -> Json.String id)
+                        ctx.connected_ids) );
+               ]
+              @ goal_fields)
+          in
+          let action_str fields name =
+            match List.assoc_opt name fields with
+            | Some (Json.String value) -> value
+            | _ -> ""
+          in
+          let action_opt fields name =
+            match List.assoc_opt name fields with
+            | Some (Json.String value) -> Some value
+            | _ -> None
+          in
+          let action_bool fields name =
+            List.assoc_opt name fields = Some (Json.Bool true)
+          in
+          (* Generic core mutations shared by command and tool
+             actions. [entry] adds the system entry command
+             actions show; tool actions stay silent (receipt). *)
+          let apply_switch_model ~entry fields =
+            let provider = action_str fields "provider" in
+            let model = action_str fields "model" in
+            let name = action_str fields "name" in
+            Mini_live.engine_update engine (fun state ->
+                let mini = state.Mini_live.mini in
+                if
+                  Session.switch_model mini.Mini.session
+                    {
+                      Message.id = model;
+                      providerID = provider;
+                      variant = None;
+                    }
+                then persist_session ctx mini.Mini.session;
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      mini with
+                      Mini.model;
+                      provider;
+                      variant = None;
+                      input = (if entry then "" else mini.Mini.input);
+                      cursor = (if entry then 0 else mini.Mini.cursor);
+                      entries =
+                        (if entry then
+                           mini.Mini.entries
+                           @ [
+                               {
+                                 Mini.kind = Mini.System;
+                                 text =
+                                   Printf.sprintf
+                                     "已切换到模型 %s/%s（%s）" provider
+                                     model name;
+                                 detail = "";
+                               };
+                             ]
+                         else mini.Mini.entries);
+                    };
+                })
+          in
+          let apply_switch_agent ~entry name =
+            Mini_live.engine_update engine (fun state ->
+                let mini = state.Mini_live.mini in
+                if Session.switch_agent mini.Mini.session name then
+                  persist_session ctx mini.Mini.session;
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      mini with
+                      Mini.agent = name;
+                      input = (if entry then "" else mini.Mini.input);
+                      cursor = (if entry then 0 else mini.Mini.cursor);
+                      entries =
+                        (if entry then
+                           mini.Mini.entries
+                           @ [
+                               {
+                                 Mini.kind = Mini.System;
+                                 text = "已切换到 agent " ^ name;
+                                 detail = "";
+                               };
+                             ]
+                         else mini.Mini.entries);
+                    };
+                })
+          in
+          let apply_switch_variant ~entry variant =
+            Mini_live.engine_update engine (fun state ->
+                let mini = state.Mini_live.mini in
+                if
+                  Session.switch_model mini.Mini.session
+                    {
+                      Message.id = mini.Mini.model;
+                      providerID = mini.Mini.provider;
+                      variant;
+                    }
+                then persist_session ctx mini.Mini.session;
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      mini with
+                      Mini.variant;
+                      input = (if entry then "" else mini.Mini.input);
+                      cursor = (if entry then 0 else mini.Mini.cursor);
+                      entries =
+                        (if entry then
+                           mini.Mini.entries
+                           @ [
+                               {
+                                 Mini.kind = Mini.System;
+                                 text =
+                                   "思考强度已切换到 "
+                                   ^ Option.value variant
+                                       ~default:"default";
+                                 detail = "";
+                               };
+                             ]
+                         else mini.Mini.entries);
+                    };
+                })
+          in
+          let apply_switch_dir ~entry dir =
+            try
+              Unix.chdir dir;
+              let cwd = Sys.getcwd () in
+              Mini_live.engine_update engine (fun state ->
+                  let mini = state.Mini_live.mini in
+                  mini.Mini.session.Session.location <-
+                    {
+                      mini.Mini.session.Session.location with
+                      Session.directory = cwd;
+                    };
+                  {
+                    state with
+                    Mini_live.mini =
+                      {
+                        mini with
+                        Mini.input =
+                          (if entry then "" else mini.Mini.input);
+                        cursor =
+                          (if entry then 0 else mini.Mini.cursor);
+                        options =
+                          { mini.Mini.options with
+                            Mini.directory = cwd };
+                        entries =
+                          (if entry then
+                             mini.Mini.entries
+                             @ [
+                                 {
+                                   Mini.kind = Mini.System;
+                                   text = "工作目录已切换到 " ^ cwd;
+                                   detail = "";
+                                 };
+                               ]
+                           else mini.Mini.entries);
+                      };
+                  });
+              persist_session ctx (frontend_mini ()).Mini.session;
+              Ok cwd
+            with Unix.Unix_error (err, _, _) ->
+              Error
+                (Printf.sprintf "chdir %s: %s" dir
+                   (Unix.error_message err))
+          in
+          let apply_display ~entry ~thinking on =
+            Mini_live.engine_update engine (fun state ->
+                let mini = state.Mini_live.mini in
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      mini with
+                      Mini.options =
+                        (if thinking then
+                           {
+                             mini.Mini.options with
+                             Mini.thinking_show = on;
+                           }
+                         else
+                           {
+                             mini.Mini.options with
+                             Mini.tools_show = on;
+                           });
+                      input = (if entry then "" else mini.Mini.input);
+                      cursor = (if entry then 0 else mini.Mini.cursor);
+                      entries =
+                        (if entry then
+                           mini.Mini.entries
+                           @ [
+                               {
+                                 Mini.kind = Mini.System;
+                                 text =
+                                   (if thinking then
+                                      if on then "思考内容已显示"
+                                      else "思考内容已隐藏"
+                                    else if on then "工具行已显示"
+                                    else "工具行已隐藏");
+                                 detail = "";
+                               };
+                             ]
+                         else mini.Mini.entries);
+                    };
+                })
+          in
+          let contains_text hay needle =
+            let n = String.length needle and h = String.length hay in
+            let rec go i =
+              i + n <= h
+              && (String.sub hay i n = needle || go (i + 1))
+            in
+            n = 0 || go 0
+          in
+          (* Execute one generic host action from a plugin
+             command decision. Returns true when consumed. *)
+          let execute_command_action fields =
+            match action_str fields "op" with
+            | "reset" ->
+                if Mini_live.is_running (Mini_live.engine_state engine)
+                then begin
+                  frontend_pending_reset := true;
+                  frontend_pending_reset_notice :=
+                    action_str fields "notice";
+                  frontend_notice (action_str fields "runningNotice")
+                end
+                else frontend_reset (action_str fields "notice");
+                true
+            | "compact" ->
+                compact_session_now ctx
+                  (frontend_mini ()).Mini.session.Session.id;
+                frontend_notice "已压缩上下文";
+                paint_current ();
+                true
+            | "switch_model" ->
+                apply_switch_model ~entry:true fields;
+                true
+            | "switch_agent" ->
+                apply_switch_agent ~entry:true (action_str fields "name");
+                true
+            | "switch_variant" ->
+                apply_switch_variant ~entry:true
+                  (action_opt fields "variant");
+                true
+            | "switch_dir" -> (
+                match
+                  apply_switch_dir ~entry:true (action_str fields "path")
+                with
+                | Ok _ -> true
+                | Error message ->
+                    frontend_error_notice message;
+                    true)
+            | "set_thinking" ->
+                apply_display ~entry:true ~thinking:true
+                  (action_bool fields "enabled");
+                true
+            | "set_tools" ->
+                apply_display ~entry:true ~thinking:false
+                  (action_bool fields "enabled");
+                true
+            | "goal_submit" ->
+                ignore
+                  (Mini_live.engine_submit engine
+                     (action_str fields "text"));
+                true
+            | "rename" ->
+                let title = action_str fields "title" in
+                let mini = frontend_mini () in
+                mini.Mini.session.Session.title <- Some title;
+                persist_session ctx mini.Mini.session;
+                frontend_notice ("会话已重命名为 " ^ title);
+                true
+            | "undo" ->
+                let mini = frontend_mini () in
+                let session_id = mini.Mini.session.Session.id in
+                let last_user =
+                  Session.history mini.Mini.session
+                  |> List.rev
+                  |> List.find_opt (function
+                       | Message.User _ -> true
+                       | _ -> false)
+                in
+                (match last_user with
+                 | None ->
+                     frontend_error_notice
+                       "undo failed: 没有可撤销的消息"
+                 | Some message -> (
+                     match
+                       Session_deep.stage_revert ctx.deep ctx.store
+                         ~session_id
+                         ~message_id:(Message.id message) ()
+                     with
+                     | Ok _ ->
+                         frontend_notice
+                           "已撤销上一条（revert 已暂存，说「重做」可恢复）"
+                     | Error _ ->
+                         frontend_error_notice
+                           "undo failed: revert 暂存失败"));
+                true
+            | "redo" -> (
+                let session_id =
+                  (frontend_mini ()).Mini.session.Session.id
+                in
+                match
+                  Session_deep.clear_revert ctx.deep ctx.store
+                    ~session_id
+                with
+                | Ok () -> frontend_notice "已重做（revert 已清除）"
+                | Error _ ->
+                    frontend_error_notice
+                      "redo failed: 没有可重做的撤销");
+                true
+            | "copy_last" ->
+                let mini = frontend_mini () in
+                let last =
+                  Session.history mini.Mini.session
+                  |> List.rev
+                  |> List.find_map (function
+                       | Message.Assistant { content; _ } ->
+                           let text =
+                             content
+                             |> List.filter_map (function
+                                  | Message.Text { text; _ } -> Some text
+                                  | _ -> None)
+                             |> String.concat "\n"
+                           in
+                           if String.trim text = "" then None
+                           else Some text
+                       | _ -> None)
+                in
+                frontend_notice
+                  (match last with
+                   | Some text -> "上一条回答：\n" ^ text
+                   | None -> "还没有回答可复制");
+                true
+            | "export" ->
+                let mini = frontend_mini () in
+                let path =
+                  Filename.concat (Sys.getcwd ())
+                    ("opencode-session-" ^ mini.Mini.session.Session.id
+                   ^ ".md")
+                in
+                (try
+                   ignore
+                     (Session_store.put ctx.store mini.Mini.session);
+                   (match
+                      Session_cmd.export_by_id ctx.store
+                        ~project_id:mini.Mini.session.Session.projectID
+                        ~directory:(Sys.getcwd ())
+                        mini.Mini.session.Session.id
+                    with
+                    | Ok text ->
+                        let oc = open_out path in
+                        output_string oc text;
+                        close_out oc;
+                        frontend_notice ("会话已导出到 " ^ path)
+                    | Error message -> frontend_error_notice message)
+                 with e ->
+                   frontend_error_notice
+                     ("export failed: " ^ Printexc.to_string e));
+                true
+            | "timeline" ->
+                let mini = frontend_mini () in
+                let lines =
+                  Session.history mini.Mini.session
+                  |> List.filter_map (function
+                       | Message.User { text; _ } ->
+                           Some ("› " ^ Mini.truncate 70 text)
+                       | Message.Assistant _ -> Some "  (assistant)"
+                       | Message.Shell { command; _ } ->
+                           Some ("$ " ^ Mini.truncate 70 command)
+                       | Message.Compaction _ -> Some "  (compaction)"
+                       | _ -> None)
+                in
+                frontend_notice
+                  ("时间线：\n"
+                  ^ if lines = [] then "(空会话)"
+                    else String.concat "\n" lines);
+                true
+            | "find" ->
+                let query = action_str fields "query" in
+                let mini = frontend_mini () in
+                let hits =
+                  Session.history mini.Mini.session
+                  |> List.filter_map (fun message ->
+                         let text =
+                           match message with
+                           | Message.User { text; _ } -> text
+                           | Message.Assistant { content; _ } ->
+                               content
+                               |> List.filter_map (function
+                                    | Message.Text { text; _ } -> Some text
+                                    | _ -> None)
+                               |> String.concat "\n"
+                           | _ -> ""
+                         in
+                         if text <> "" && contains_text text query then
+                           Some (Mini.truncate 100 text)
+                         else None)
+                in
+                frontend_notice
+                  (Printf.sprintf "找到 %d 条含「%s」的消息%s"
+                     (List.length hits) query
+                     (if hits = [] then ""
+                      else "：\n" ^ String.concat "\n" hits));
+                true
+            | "usage" ->
+                let mini = frontend_mini () in
+                let totals, cost =
+                  Session.history mini.Mini.session
+                  |> List.fold_left
+                       (fun ((acc : Message.tokens), cost) message ->
+                         match message with
+                         | Message.Assistant
+                             { tokens = Some t; cost = c; _ } ->
+                             ( {
+                                 Message.input = acc.input +. t.input;
+                                 output = acc.output +. t.output;
+                                 reasoning =
+                                   acc.reasoning +. t.reasoning;
+                                 cache_read =
+                                   acc.cache_read +. t.cache_read;
+                                 cache_write =
+                                   acc.cache_write +. t.cache_write;
+                               },
+                               cost +. Option.value c ~default:0. )
+                         | _ -> (acc, cost))
+                       ( {
+                           Message.input = 0.;
+                           output = 0.;
+                           reasoning = 0.;
+                           cache_read = 0.;
+                           cache_write = 0.;
+                         },
+                         0. )
+                in
+                frontend_notice
+                  (Printf.sprintf "用量 %s · 费用 $%.4f"
+                     (Mini_live.format_tokens totals) cost);
+                true
+            | "list_mcps" ->
+                let names =
+                  match List.assoc_opt "mcp" ctx.config.Config.extra with
+                  | Some (Json.Object fields) -> (
+                      match List.assoc_opt "servers" fields with
+                      | Some (Json.Object servers) ->
+                          List.map fst servers
+                      | _ -> List.map fst fields)
+                  | _ -> []
+                in
+                frontend_notice
+                  (if names = [] then
+                     "没有配置 MCP server（config 的 mcp.servers 为空）"
+                   else
+                     "MCP server（懒连接，工具调用时拉起）："
+                     ^ String.concat ", " names);
+                true
+            | "list_plugins" ->
+                let names =
+                  Option.value ctx.config.Config.plugins ~default:[]
+                  |> List.map (function
+                       | Json.String s -> s
+                       | Json.Array (Json.String s :: _) -> s
+                       | other -> Json.to_string other)
+                in
+                frontend_notice
+                  ((if names = [] then "没有配置插件"
+                    else "插件：" ^ String.concat ", " names)
+                  ^ "\n内置：goal（/goal）、question/permission 表单");
+                true
+            | "list_skills" ->
+                let skills = skills_of ctx in
+                frontend_notice
+                  (if skills = [] then "没有可用技能"
+                   else
+                     "技能：\n"
+                     ^ String.concat "\n"
+                         (List.map
+                            (fun (s : Instructions.skill) ->
+                              "· " ^ s.name
+                              ^
+                              match s.description with
+                              | Some d -> " — " ^ Mini.truncate 60 d
+                              | None -> "")
+                            skills));
+                true
+            | "diff" ->
+                let stat = shell_text "git diff --stat" in
+                let status = shell_text "git status --short" in
+                frontend_notice
+                  ("工作区改动：\n"
+                  ^ (if status = "" then "(干净)" else status)
+                  ^ if stat = "" then "" else "\n" ^ stat);
+                true
+            | "todo" ->
+                let mini = frontend_mini () in
+                let latest =
+                  Session.history mini.Mini.session
+                  |> List.rev
+                  |> List.find_map (function
+                       | Message.Assistant { content; _ } ->
+                           content
+                           |> List.rev
+                           |> List.find_map (function
+                                | Message.Tool
+                                    {
+                                      name = "todowrite";
+                                      state =
+                                        Message.Completed { content; _ };
+                                      _;
+                                    } ->
+                                    let text =
+                                      content
+                                      |> List.filter_map (function
+                                           | Message.ToolText { text } ->
+                                               Some text
+                                           | _ -> None)
+                                      |> String.concat "\n"
+                                    in
+                                    if text = "" then None else Some text
+                                | _ -> None)
+                       | _ -> None)
+                in
+                frontend_notice
+                  (match latest with
+                   | Some text -> "待办：\n" ^ text
+                   | None ->
+                       "当前会话还没有 todo（模型用 todowrite 后显示）");
+                true
+            | "jobs" ->
+                let mini = frontend_mini () in
+                let jobs =
+                  Background_jobs.list mini.Mini.session.Session.id
+                in
+                frontend_notice
+                  (if jobs = [] then "没有后台任务"
+                   else
+                     "后台任务：\n"
+                     ^ String.concat "\n"
+                         (List.map
+                            (fun (j : Background_jobs.job) ->
+                              "· " ^ j.id ^ " "
+                              ^ Option.value j.command
+                                  ~default:
+                                    (Option.value j.path ~default:""))
+                            jobs));
+                true
+            | "subagents" ->
+                let mini = frontend_mini () in
+                let children =
+                  Session_store.children ctx.store
+                    mini.Mini.session.Session.id
+                in
+                frontend_notice
+                  (if children = [] then "没有子会话/subagent"
+                   else
+                     "子会话：\n"
+                     ^ String.concat "\n"
+                         (List.map
+                            (fun s ->
+                              "· "
+                              ^ Option.value s.Session.title
+                                  ~default:s.Session.id
+                              ^ "（" ^ s.Session.id ^ "）")
+                            children));
+                true
+            | "worktrees" ->
+                let out = shell_text "git worktree list" in
+                frontend_notice
+                  ("worktree：\n" ^ if out = "" then "(无)" else out);
+                true
+            | "settings" ->
+                ignore (Mini_live.engine_submit engine "/settings");
+                true
+            | "editor" ->
+                open_editor ();
+                true
+            | "clear_screen" ->
+                clear_and_repaint ();
+                true
+            | "btw" ->
+                ignore
+                  (Mini_live.engine_submit engine
+                     (action_str fields "question"));
+                true
+            | _ -> false
+          in
+          (* Execute one generic host action delegated by a
+             plugin dialogue tool; the plugin's receipt becomes
+             the tool result. *)
+          let execute_tool_action fields =
+            let receipt = action_str fields "receipt" in
+            match action_str fields "op" with
+            | "switch_model" ->
+                apply_switch_model ~entry:false fields;
+                Ok receipt
+            | "switch_agent" ->
+                apply_switch_agent ~entry:false
+                  (action_str fields "name");
+                Ok receipt
+            | "set_variant" ->
+                apply_switch_variant ~entry:false
+                  (action_opt fields "variant");
+                Ok receipt
+            | "change_directory" -> (
+                match
+                  apply_switch_dir ~entry:false
+                    (action_str fields "path")
+                with
+                | Ok _ -> Ok receipt
+                | Error message ->
+                    Error
+                      (Printf.sprintf "Cannot change directory to %s"
+                         message))
+            | "new_session" ->
+                frontend_pending_reset := true;
+                frontend_pending_reset_notice :=
+                  action_str fields "notice";
+                Ok receipt
+            | "compact" ->
+                ignore (Mini_live.engine_submit engine "/compact");
+                Ok receipt
+            | "set_thinking" ->
+                apply_display ~entry:false ~thinking:true
+                  (action_bool fields "enabled");
+                Ok receipt
+            | "set_tools" ->
+                apply_display ~entry:false ~thinking:false
+                  (action_bool fields "enabled");
+                Ok receipt
+            | "goal" -> (
+                match goal_of ctx with
+                | None -> Error "Goal is not enabled in this config."
+                | Some goal -> (
+                    match
+                      Goal_wire.execute_outcome goal
+                        ~session_id:
+                          (frontend_mini ()).Mini.session.Session.id
+                        {
+                          Goal_wire.text = action_str fields "text";
+                          files = [];
+                          agents = [];
+                          skills = [];
+                          delivery = Session_runner.Steer;
+                        }
+                    with
+                    | Error message -> Error message
+                    | Ok _ -> Ok receipt))
+            | other -> Error ("Unknown frontend action: " ^ other)
+          in
+          let message_json_of_json json =
+            let rec go = function
+              | Json.Null -> Message.Null
+              | Json.Bool value -> Message.Bool value
+              | Json.Number n -> (
+                  match int_of_string_opt n with
+                  | Some value -> Message.Int value
+                  | None ->
+                      Message.Float
+                        (Option.value (float_of_string_opt n)
+                           ~default:0.))
+              | Json.String value -> Message.String value
+              | Json.Array items -> Message.Array (List.map go items)
+              | Json.Object fields ->
+                  Message.Object
+                    (List.map (fun (key, value) -> (key, go value)) fields)
+            in
+            go json
+          in
+          let json_of_message_json json =
+            let rec go = function
+              | Message.Null -> Json.Null
+              | Message.Bool value -> Json.Bool value
+              | Message.Int value -> Json.Number (string_of_int value)
+              | Message.Float value ->
+                  Json.Number (Printf.sprintf "%g" value)
+              | Message.String value -> Json.String value
+              | Message.Array items -> Json.Array (List.map go items)
+              | Message.Object fields ->
+                  Json.Object
+                    (List.map (fun (key, value) -> (key, go value)) fields)
+            in
+            go json
+          in
+          (* Dialogue tool call: the plugin decides (validate /
+             answer / delegate a generic core action). *)
+          let frontend_tool_handler renderer name input =
+            match
+              Frontend_plugin.capability renderer "tool"
+                [
+                  ("name", Json.String name);
+                  ("input", json_of_message_json input);
+                  ("state", frontend_state_json ());
+                ]
+            with
+            | Some fields -> (
+                match List.assoc_opt "action" fields with
+                | Some (Json.Object action_fields) ->
+                    execute_tool_action action_fields
+                | _ -> (
+                    match List.assoc_opt "result" fields with
+                    | Some (Json.String text) -> Ok text
+                    | _ -> (
+                        match List.assoc_opt "error" fields with
+                        | Some (Json.String text) -> Error text
+                        | _ -> Error ("Unknown settings tool: " ^ name))))
+            | None -> Error ("Unknown settings tool: " ^ name)
+          in
+          let frontend_submit text =
+            (* Plugin frontend exit slashes leave back to the
+               original opencode frontend, same session. *)
+            let layout_exit =
+              let trimmed = String.trim text in
+              (match layout with
+               | Some layout ->
+                   List.exists
+                     (fun slash -> trimmed = "/" ^ slash)
+                     layout.Mini.exit_slashes
+               | None -> false)
+              ||
+              match renderer with
+              | Some renderer ->
+                  List.exists
+                    (fun slash -> trimmed = "/" ^ slash)
+                    renderer.Frontend_plugin.exit_slashes
+              | None -> false
+            in
+            if layout_exit then begin
+              pending_frontend :=
+                Some
+                  ( "opencode",
+                    (frontend_mini ()).Mini.session.Session.id,
+                    None );
+              exit_now := true;
+              true
+            end
+            else
+              match renderer with
+              | None -> false
+              | Some renderer -> (
+                  match
+                    Frontend_plugin.capability renderer "command"
+                      [
+                        ("text", Json.String text);
+                        ("state", frontend_state_json ());
+                      ]
+                  with
+                  | Some fields -> (
+                      match List.assoc_opt "action" fields with
+                      | Some (Json.Object action_fields) -> (
+                          match action_str action_fields "kind" with
+                          | "prompt" -> false
+                          | "exit" ->
+                              exit_now := true;
+                              true
+                          | "mode" ->
+                              pending_frontend :=
+                                Some
+                                  ( action_str action_fields "mode",
+                                    (frontend_mini ()).Mini.session
+                                      .Session.id,
+                                    None );
+                              exit_now := true;
+                              true
+                          | "notice" ->
+                              frontend_notice
+                                (action_str action_fields "text");
+                              true
+                          | "host" ->
+                              execute_command_action action_fields
+                          | _ -> false)
+                      | _ -> false)
+                  | None -> false)
+          in
+          (* Register the generic frontend context hook: per
+             turn, the renderer injects its dialogue tools for
+             this session only. *)
+          (match renderer with
+           | Some renderer when plugin_frontend ->
+               frontend_context_host :=
+                 Some
+                   (fun session_id ->
+                     if
+                       session_id
+                       <> (frontend_mini ()).Mini.session.Session.id
+                     then None
+                     else
+                       match
+                         Frontend_plugin.capability renderer "context"
+                           [ ("sessionID", Json.String session_id) ]
+                       with
+                       | Some fields ->
+                           let definitions =
+                             match List.assoc_opt "tools" fields with
+                             | Some (Json.Array items) ->
+                                 List.filter_map
+                                   (function
+                                     | Json.Object tool_fields ->
+                                         let name =
+                                           action_str tool_fields "name"
+                                         in
+                                         if name = "" then None
+                                         else
+                                           Some
+                                             {
+                                               Provider_openai.name;
+                                               description =
+                                                 action_str tool_fields
+                                                   "description";
+                                               input_schema =
+                                                 message_json_of_json
+                                                   (Option.value
+                                                      (List.assoc_opt
+                                                         "inputSchema"
+                                                         tool_fields)
+                                                      ~default:
+                                                        (Json.Object []));
+                                               async_ = None;
+                                               native = None;
+                                               freeform = None;
+                                             }
+                                     | _ -> None)
+                                   items
+                             | _ -> []
+                           in
+                           Some
+                             {
+                               definitions;
+                               instruction =
+                                 (match
+                                    List.assoc_opt "instruction" fields
+                                  with
+                                  | Some (Json.String text)
+                                    when text <> "" ->
+                                      Some text
+                                  | _ -> None);
+                               handler =
+                                 frontend_tool_handler renderer;
+                             }
+                       | None -> None)
+           | _ -> ());
+          let handle_action = function
+            | Mini_live.Exit -> exit_now := true
+            | Mini_live.Clear_screen -> clear_and_repaint ()
+            | Mini_live.Agent_cycle -> cycle_agent ()
+            | Mini_live.Settings -> paint_current ()
+            | Mini_live.Agent_select name ->
+                apply_switch_agent ~entry:false name;
+                paint_current ()
+            | Mini_live.Model_select (provider, model) ->
+                apply_switch_model ~entry:false
+                  [ ("provider", Json.String provider);
+                    ("model", Json.String model);
+                    ("name", Json.String model) ];
+                paint_current ()
+            | Mini_live.Variant_select variant ->
+                apply_switch_variant ~entry:false variant;
+                paint_current ()
+            | Mini_live.Setting_changed _key ->
+                persist_mini_settings ();
+                paint_current ()
+            | Mini_live.Editor -> open_editor ()
+            | Mini_live.New_session ->
+                (* scrollback is append-only (runtime.ts): /new
+                   appends its system row below the old
+                   conversation, never clears the terminal *)
+                paint_current ()
+            | Mini_live.Memory args ->
+                let message =
+                  match apply_memory_command ctx args with
+                  | Ok message -> message
+                  | Error message -> message
+                in
+                Mini_live.engine_update engine (fun state ->
+                    {
+                      state with
+                      Mini_live.mini =
+                        {
+                          state.Mini_live.mini with
+                          Mini.entries =
+                            state.Mini_live.mini.Mini.entries
+                            @ [
+                                {
+                                  Mini.kind = Mini.System;
+                                  text = message;
+                                  detail = "";
+                                };
+                              ];
+                        };
+                    });
+                paint_current ()
+            | Mini_live.Fps args ->
+                let message =
+                  match apply_fps_command args with
+                  | Ok message -> message
+                  | Error message -> message
+                in
+                Mini_live.engine_update engine (fun state ->
+                    {
+                      state with
+                      Mini_live.mini =
+                        {
+                          state.Mini_live.mini with
+                          Mini.entries =
+                            state.Mini_live.mini.Mini.entries
+                            @ [
+                                {
+                                  Mini.kind = Mini.System;
+                                  text = message;
+                                  detail = "";
+                                };
+                              ];
+                        };
+                    });
+                paint_current ()
+            | Mini_live.Compact ->
+                compact_session_now ctx
+                  (Mini_live.engine_state engine).Mini_live.mini.Mini
+                    .session.Session.id;
+                paint_current ()
+            | _ -> ()
+          in
+          let previous_presenter = !Form_present.presenter in
+          let restore () =
+            if plugin_frontend then frontend_context_host := None;
+            Form_present.presenter := previous_presenter;
+            (try clear_mini_program_status () with _ -> ());
+            print_string "\027[?1000l\027[?1006l\027[?2004l";
+            flush stdout;
+            Platform.Terminal.restore term_mode;
+            close_input ()
+          in
+          Platform.Terminal.apply term_mode;
+          print_string "\027[?2004h\027[?1004h";
+          flush stdout;
+          (* one bounded OSC 10/11 probe for plugin frontends;
+             terminals that do not answer keep the empty fields *)
+          (if renderer <> None then
+             terminal_colors := Mini.probe_terminal_colors input_fd);
+          (* form/question asks render in the mini footer and
+             block the turn thread until answered/cancelled;
+             without this they fell to terminal_form, which hangs
+             against raw-mode input *)
+          Form_present.presenter :=
+            Some (Mini_live.engine_present_form engine);
+          (try
+             if options.Mini.show_timing then
+               Mini_live.engine_update engine (fun state ->
+                   let ms =
+                     max 0
+                       (int_of_float
+                          ((Unix.gettimeofday () -. startup_start)
+                           *. 1000.))
+                   in
+                   {
+                     state with
+                     Mini_live.mini =
+                       {
+                         state.Mini_live.mini with
+                         Mini.entries =
+                           state.Mini_live.mini.Mini.entries
+                           @ [
+                               {
+                                 Mini.kind = Mini.System;
+                                 text = Printf.sprintf "startup %dms" ms; detail = "";
+                               };
+                             ];
+                       };
+                   });
+             (* plugin frontend header entry (plugin text) *)
+             (match renderer with
+              | Some renderer when plugin_frontend -> (
+                  match
+                    Frontend_plugin.capability renderer "header"
+                      [ ("state", frontend_state_json ()) ]
+                  with
+                  | Some fields -> (
+                      match List.assoc_opt "text" fields with
+                      | Some (Json.String text) when text <> "" ->
+                          Mini_live.engine_update engine (fun state ->
+                              let mini = state.Mini_live.mini in
+                              {
+                                state with
+                                Mini_live.mini =
+                                  {
+                                    mini with
+                                    Mini.entries =
+                                      mini.Mini.entries
+                                      @ [
+                                          {
+                                            Mini.kind = Mini.System;
+                                            text;
+                                            detail = "";
+                                          };
+                                        ];
+                                  };
+                              })
+                      | _ -> ())
+                  | None -> ())
+              | _ -> ());
+             paint_current ();
+             (match initial with
+              | Some text when String.trim text <> "" ->
+                  if not (plugin_frontend && frontend_submit text) then
+                    handle_action (Mini_live.engine_submit engine text)
+              | _ -> ());
+             while not !exit_now do
+               List.iter handle_action
+                 (Mini_live.engine_drain_events engine);
+               (if
+                  !frontend_pending_reset
+                  && not
+                       (Mini_live.is_running
+                          (Mini_live.engine_state engine))
+                then begin
+                  frontend_pending_reset := false;
+                  frontend_reset !frontend_pending_reset_notice
+                end);
+               if not !exit_now then
+                 match Mini.read_key_timeout input_fd (Some 0.1) with
+                 | None ->
+                    Mini_live.engine_tick engine;
+                    (* an older-history chunk request riding a
+                       frame needs a paint to deliver the chunk
+                       (idle tick alone does not paint) *)
+                    if !older_history_pending then paint_current ()
+                 | Some key ->
+                     let renderer_key =
+                       match renderer with
+                       | Some renderer when plugin_frontend ->
+                           let name =
+                             match key with
+                             | Mini.Ctrl_t -> Some "ctrl+t"
+                             | Mini.Ctrl_p -> Some "ctrl+p"
+                             | Mini.Ctrl_l -> Some "ctrl+l"
+                             | Mini.Ctrl_k -> Some "ctrl+k"
+                             | Mini.Ctrl_u -> Some "ctrl+u"
+                             | Mini.Tab -> Some "tab"
+                             | Mini.Shift_tab -> Some "shift+tab"
+                             | Mini.Ctrl_space -> Some "ctrl+space"
+                             | Mini.Ctrl_f -> Some "ctrl+f"
+                             | Mini.Ctrl_n -> Some "ctrl+n"
+                             | Mini.Function_key n ->
+                                 Some ("f" ^ string_of_int n)
+                             | Mini.Wheel_up -> Some "wheel-up"
+                             | Mini.Wheel_down -> Some "wheel-down"
+                             | _ -> None
+                           in
+                           (* while the renderer owns a modal
+                              surface (transcript pager), navigation
+                              keys go to it *)
+                           let modal_name =
+                             if renderer.Frontend_plugin.modal then
+                               (* modal surface owns the keyboard:
+                                  forward navigation, search typing,
+                                  selection and wheel events *)
+                               match key with
+                               | Mini.Up -> Some "up"
+                               | Mini.Down -> Some "down"
+                               | Mini.Left -> Some "left"
+                               | Mini.Right -> Some "right"
+                               | Mini.Page_up -> Some "pageup"
+                               | Mini.Page_down -> Some "pagedown"
+                               | Mini.Home -> Some "home"
+                               | Mini.End -> Some "end"
+                               | Mini.Escape -> Some "esc"
+                               | Mini.Enter | Mini.Newline -> Some "enter"
+                               | Mini.Backspace -> Some "backspace"
+                               | Mini.Ctrl_c -> Some "ctrl+c"
+                               | Mini.Ctrl_u -> Some "ctrl+u"
+                               | Mini.Ctrl_d -> Some "ctrl+d"
+                               | Mini.Ctrl_n -> Some "ctrl+n"
+                               | Mini.Ctrl_p -> Some "ctrl+p"
+                               | Mini.Ctrl_f -> Some "ctrl+f"
+                               | Mini.Ctrl_space -> Some "ctrl+space"
+                               | Mini.Function_key n ->
+                                   Some ("f" ^ string_of_int n)
+                               | Mini.Wheel_up -> Some "wheel-up"
+                               | Mini.Wheel_down -> Some "wheel-down"
+                               | Mini.Shift_up -> Some "shift+up"
+                               | Mini.Shift_down -> Some "shift+down"
+                               | Mini.Shift_left -> Some "shift+left"
+                               | Mini.Shift_right -> Some "shift+right"
+                               | Mini.Mouse (button, x, y, pressed) ->
+                                   Some
+                                     (Printf.sprintf "mouse:%d:%d:%d:%s"
+                                        button x y
+                                        (if pressed then "press"
+                                         else "release"))
+                               | Mini.Char c -> Some c
+                               | _ -> None
+                             else None
+                           in
+                           let name =
+                             match modal_name with
+                             | Some _ -> modal_name
+                             | None -> name
+                           in
+                           (match name with
+                            | Some name
+                              when modal_name <> None
+                                   || List.mem name
+                                        renderer.Frontend_plugin.keys ->
+                                let was_modal =
+                                  renderer.Frontend_plugin.modal
+                                in
+                                (match
+                                   Frontend_plugin.key renderer name
+                                 with
+                                 | Some "load-older-history" ->
+                                     older_history_pending := true
+                                 | Some action
+                                   when String.length action > 5
+                                        && String.sub action 0 5
+                                           = "copy:" ->
+                                     (* generic clipboard hook: the
+                                        renderer asks the host (tty
+                                        owner) to copy plain text *)
+                                     ignore
+                                       (Tui_effects.copy_to_clipboard
+                                          (String.sub action 5
+                                             (String.length action - 5)))
+                                 | _ -> ());
+                                (* mouse reporting only while a
+                                   renderer modal surface is up, so
+                                   native selection/scrollback keep
+                                   working in the main view *)
+                                if renderer.Frontend_plugin.modal
+                                   && not was_modal
+                                then begin
+                                  print_string "\027[?1000h\027[?1006h";
+                                  flush stdout
+                                end
+                                else if
+                                  (not renderer.Frontend_plugin.modal)
+                                  && was_modal
+                                then begin
+                                  print_string "\027[?1000l\027[?1006l";
+                                  flush stdout
+                                end;
+                                paint_current ();
+                                true
+                            | _ -> false)
+                       | _ -> false
+                     in
+                     if renderer_key then ()
+                     else
+                     let frontend_esc =
+                       plugin_frontend && key = Mini.Escape
+                       && not
+                            (Mini_live.awaiting_blocker
+                               (Mini_live.engine_state engine))
+                     in
+                     if frontend_esc then begin
+                       (* plugin frontend esc: busy -> interrupt
+                          the current turn with a single press;
+                          idle -> clear the input. Dialog/question
+                          esc is handled by the engine blocker
+                          path above. *)
+                       let state = Mini_live.engine_state engine in
+                       if Mini_live.is_running state then begin
+                         ignore (Mini_live.engine_interrupt engine);
+                         Mini_live.engine_update engine (fun state ->
+                             {
+                               state with
+                               Mini_live.mini =
+                                 {
+                                   state.Mini_live.mini with
+                                   Mini.notice = "interrupting";
+                                   interrupt_armed = false;
+                                 };
+                             })
+                       end
+                       else
+                         Mini_live.engine_update engine (fun state ->
+                             {
+                               state with
+                               Mini_live.mini =
+                                 {
+                                   state.Mini_live.mini with
+                                   Mini.input = "";
+                                   cursor = 0;
+                                   mode = Mini.Normal;
+                                   interrupt_armed = false;
+                                   exit_armed = false;
+                                 };
+                             })
+                     end
+                     else
+                       let consumed =
+                         plugin_frontend && key = Mini.Enter
+                         && not
+                              (Mini_live.awaiting_blocker
+                                 (Mini_live.engine_state engine))
+                         && frontend_submit
+                              (Mini_live.engine_state engine)
+                                .Mini_live.mini.Mini.input
+                       in
+                       if not consumed then
+                         handle_action
+                           (Mini_live.engine_step_key engine key)
+             done
+           with e ->
+             Mini_live.engine_close engine;
+             restore ();
+             raise e);
+          Mini_live.engine_close engine;
+          (match renderer with
+           | Some renderer -> Frontend_plugin.close renderer
+           | None -> ());
+          restore ();
+          let final_state = Mini_live.engine_state engine in
+          if
+            (not plugin_frontend)
+            && (not final_state.Mini_live.mini.Mini.first)
+            && options.Mini.splash_show
+          then begin
+            let width, _ = Mini.terminal_size () in
+            List.iter print_endline
+              (Mini.exit_splash_lines ~width final_state.Mini_live.mini)
+          end;
+          0
+        end
+
+>>>>>>> origin/main
 let plugin_frontend_entry = ref false
 
 (* Lite: mini / plugin frontends are not included. *)
@@ -14160,6 +17177,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
      it (plugin JS hooks, MCP registry cache, session reads are not
      safe for concurrent builds) *)
   let build_data_mutex = Mutex.create () in
+  (* Plugin pipe exclusivity (slot_render vs dispatch on the
+     same NDJSON pipe) is NOT build_data: sharing that mutex
+     made every plugin panel wait for a whole refresh build
+     (git scans/catalog, seconds on a real HOME) before its
+     first frame, and held the build lock for the whole
+     dialog session. Separate mutex: dispatch locks only
+     this, slot poll try-locks it. *)
+  let plugin_pipe_mutex = Mutex.create () in
   let last_plugin_slot_texts = ref [] in
   let build_data_inner ?(light = false) () =
     ctx.refresh_connected ();
@@ -14312,8 +17337,18 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                         | _ -> None )
                 | _ -> None))
       ~plugin_slot_texts:
+        (* Never slot_render into a plugin pipe a dispatch is
+           using: the plugin is blocked awaiting dialog_result
+           and discards the slot_render line, so this build
+           would wait out the 120s pipe deadline holding
+           build_data_mutex while the panel's Esc answer
+           queues behind it (config panel toggle -> Esc ->
+           composer dead, toast frozen). Serve last texts
+           while a dispatch holds the pipe, like the idle
+           slot poll. *)
         (match !tui_plugin_slots_hook with
          | Some slots ->
+<<<<<<< HEAD
              let texts =
                fst
                  (slots
@@ -14916,9 +17951,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                  here queued keystrokes behind it -- the first-key
                  echo lag at startup. Serve the last texts while a
                  build is in flight; the next tick re-polls. *)
-              if Mutex.try_lock build_data_mutex then
+              if
+                Mutex.try_lock build_data_mutex
+                && Mutex.try_lock plugin_pipe_mutex
+              then
                 Fun.protect
-                  ~finally:(fun () -> Mutex.unlock build_data_mutex)
+                  ~finally:(fun () ->
+                    Mutex.unlock plugin_pipe_mutex;
+                    Mutex.unlock build_data_mutex)
                   (fun () ->
                     match !tui_plugin_slots_hook with
                     | Some slots ->
@@ -14926,12 +17966,16 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                         last_plugin_slot_texts := texts;
                         (texts, events)
                     | None -> ([], []))
-              else (!last_plugin_slot_texts, []));
+              else begin
+                (try Mutex.unlock build_data_mutex
+                 with Sys_error _ -> ());
+                (!last_plugin_slot_texts, [])
+              end);
           on_plugin_command =
             (fun on_dialog on_toast id input ->
-              Mutex.lock build_data_mutex;
+              Mutex.lock plugin_pipe_mutex;
               Fun.protect
-                ~finally:(fun () -> Mutex.unlock build_data_mutex)
+                ~finally:(fun () -> Mutex.unlock plugin_pipe_mutex)
                 (fun () ->
                   match !tui_plugin_dispatch_hook with
                   | Some dispatch ->
@@ -18650,6 +21694,27 @@ let admit_command_prompt ctx ~session_id ~text ~payload =
                     ~default:(Message.create_id ());
                 metadata = None;
                 time_created = Message.now_ms ();
+                extra =
+                  (match payload with
+                   | Json.Object fields ->
+                       fields
+                       |> List.filter (fun (name, _) ->
+                              not
+                                (List.mem name
+                                   [
+                                     "id";
+                                     "text";
+                                     "files";
+                                     "agents";
+                                     "skills";
+                                     "delivery";
+                                     "tui_expand";
+                                     "metadata";
+                                   ]))
+                       |> List.map (fun (name, value) ->
+                              ( name,
+                                Session_cmd.message_json_of_json value ))
+                   | _ -> []);
               };
             text;
             files =

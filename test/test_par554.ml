@@ -50,7 +50,7 @@ let lines state =
     ~height:(Tui_app.height state) state
 
 let entry ?(mode = Tui_input.Normal) ?(pasted = []) text : Tui_input.history_entry =
-  { text; mode; pasted; mentions = []; files = [] }
+  { text; mode; pasted; mentions = []; files = []; raw = None }
 
 let staged ?delivery entry : Tui_app.staged_submit =
   {

@@ -105,7 +105,7 @@ let png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
 let base ?metadata id =
-  { Message.id; metadata; time_created = 100L }
+  { Message.id; metadata; time_created = 100L; extra = [] }
 
 let user_message ?metadata ~files text =
   Message.User

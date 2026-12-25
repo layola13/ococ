@@ -3757,10 +3757,18 @@ let select_image ?base ?(new_designs = true) ?(frame = 0)
             Option.value (List.nth_opt footer_lines i) ~default:""
           else ""
         in
-        let title_shown = Tui.truncate (max 0 budget) title_line in
+        (* Ellipsis, never a hard cut mid-value at the box
+           edge (theme colour hexes sliced). *)
+        let ellipsize budget text =
+          if budget <= 0 then ""
+          else if Tui.text_width text <= budget then text
+          else if budget = 1 then "\xe2\x80\xa6"
+          else Tui.truncate (budget - 1) text ^ "\xe2\x80\xa6"
+        in
+        let title_shown = ellipsize (max 0 budget) title_line in
         let description_shown =
           let rest = budget - Tui.text_width title_shown in
-          if rest <= 0 then "" else Tui.truncate rest description_line
+          ellipsize rest description_line
         in
         (* ui/select.rs description spans (automations columns):
            each span keeps its color; the active row takes the

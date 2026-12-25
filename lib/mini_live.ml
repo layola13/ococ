@@ -122,6 +122,7 @@ type panel_kind =
   | Panel_variant
   | Panel_settings
   | Panel_queued
+  | Panel_subagent
 
 (* footer.command.tsx searchable panel *)
 type panel = {
@@ -155,7 +156,18 @@ type state = {
   (* footer.form.tsx scrollbox offset over the form content
      (pgup/pgdn page it, selection changes reveal the row) *)
   form_scroll : int;
-  leader : bool; (* ctrl+x pressed: next Enter queues *)
+  leader : bool; (* ctrl+x pressed: leader+return queues,
+                      leader+q opens the pending menu *)
+  (* Subagent tabs of the current session (footer.view.tsx
+     subagent state), refreshed from the host hook on tick/key;
+     each tab carries its detail transcript entries for the
+     inspector. [inspector] is the open child session plus how
+     many detail lines are scrolled up from the sticky bottom;
+     [subagent_active] is the select menu's active/inactive
+     toggle (tab), reset to active on every open. *)
+  subagent_tabs : (Mini_service.subagent_tab * Mini.entry list) list;
+  inspector : (string * int) option;
+  subagent_active : bool;
   (* statusline context/cost usage (replay.rs Usage tracker) *)
   usage : Mini.usage_tracker;
   frame : int;
@@ -187,6 +199,7 @@ type action =
   | Model_select of string * string (* provider, model *)
   | Variant_select of string option
   | Setting_changed of string (* settings key; host persists *)
+  | Subagent_interrupt of string (* child session id *)
   | Permission_reply of Mini_service.permission_reply
   | Form_reply of Mini_service.form_reply
   | Form_outcome of Form_present.outcome
@@ -224,6 +237,9 @@ let create ?options session =
     form_view = None;
     form_scroll = 0;
     leader = false;
+    subagent_tabs = [];
+    inspector = None;
+    subagent_active = true;
     frame = 0;
     started_at = None;
     last_error = None;
@@ -246,6 +262,9 @@ let of_mini mini =
     form_view = None;
     form_scroll = 0;
     leader = false;
+    subagent_tabs = [];
+    inspector = None;
+    subagent_active = true;
     frame = 0;
     started_at = None;
     last_error = None;
@@ -273,6 +292,48 @@ let pending_update_hook :
 let set_pending_hooks ~admit ~update =
   pending_admit_hook := admit;
   pending_update_hook := update
+
+(* Subagent tabs (stream-v2.subagent.ts tracker): the host lists
+   the current session's child sessions with their detail
+   entries and interrupts a running child (session.interrupt).
+   The footer refreshes its snapshot on tick and on key steps,
+   so a child that appears, settles or vanishes is reflected
+   without the paint path touching the session store; an open
+   inspector/menu whose tab vanished closes, exactly like the
+   footer.view.tsx route effects. *)
+let subagent_tabs_hook :
+    (string -> (Mini_service.subagent_tab * Mini.entry list) list) ref =
+  ref (fun _ -> [])
+
+let subagent_interrupt_hook : (string -> unit) ref = ref (fun _ -> ())
+
+let set_subagent_hooks ~tabs ~interrupt =
+  subagent_tabs_hook := tabs;
+  subagent_interrupt_hook := interrupt
+
+let refresh_subagents state =
+  let tabs =
+    !subagent_tabs_hook (Session.id state.mini.Mini.session)
+  in
+  let inspector =
+    match state.inspector with
+    | Some (session_id, scroll)
+      when List.exists
+             (fun (tab, _) ->
+               tab.Mini_service.tab_session_id = session_id)
+             tabs ->
+        Some (session_id, scroll)
+    | _ -> None
+  in
+  let panel =
+    match state.panel with
+    | Some panel when panel.panel_kind = Panel_subagent && tabs = [] ->
+        None
+    | panel -> panel
+  in
+  { state with subagent_tabs = tabs; inspector; panel }
+
+let subagent_tab_list state = List.map fst state.subagent_tabs
 
 (* Catalog slash commands (footer.prompt.tsx parseSlashCommand ->
    stream-v2.transport.ts admitPrompt session.command): a typed
@@ -1552,9 +1613,10 @@ let panel_title = function
   | Panel_variant -> "Select variant"
   | Panel_settings -> "Settings"
   | Panel_queued -> "Pending prompts"
+  | Panel_subagent -> "Select subagent"
 
 let panel_limit = function
-  | Panel_queued -> Mini_service.subagent_list_rows
+  | Panel_queued | Panel_subagent -> Mini_service.subagent_list_rows
   | _ -> Mini_service.panel_list_rows
 
 let panel_empty state = function
@@ -1568,12 +1630,13 @@ let panel_empty state = function
   | Panel_queued ->
       ignore state;
       "No pending prompts"
+  | Panel_subagent -> "No subagents found"
 
 let panel_grouped panel =
   match panel.panel_kind with
   | Panel_command | Panel_model | Panel_settings ->
       Form_present.rust_trim panel.panel_query = ""
-  | Panel_agent | Panel_variant | Panel_queued -> false
+  | Panel_agent | Panel_variant | Panel_queued | Panel_subagent -> false
 
 (* footer.menu.tsx groupOffset effect: runs while grouped, on
    every selection/items change; ungrouped it leaves the state
@@ -1603,6 +1666,10 @@ let panel_footer_lines ~width ~height state panel =
   let hint =
     match panel.panel_kind with
     | Panel_settings -> Some "left/right change"
+    | Panel_subagent ->
+        Some
+          ("tab show "
+          ^ if state.subagent_active then "inactive" else "active")
     | Panel_queued ->
         let selected =
           List.nth_opt panel.panel_entries panel.panel_menu.selected
@@ -1631,7 +1698,7 @@ let panel_footer_lines ~width ~height state panel =
   in
   let rows =
     match panel.panel_kind with
-    | Panel_queued ->
+    | Panel_queued | Panel_subagent ->
         Mini_service.menu_rows panel.panel_menu
           (List.length panel.panel_entries)
     | _ -> panel_limit panel.panel_kind
@@ -1683,9 +1750,197 @@ let completion_footer_lines ~width ~height state completion =
     ~offset:completion.menu.offset ~rows:menu_rows items
   |> List.map (style_menu_line state)
 
+(* footer.subagent.tsx RunFooterSubagentBody: a 14-row inspector
+   under one blank row, left rail, header with the running
+   spinner (aged like the statusline's) or the status icon,
+   title + muted label subtitle, "ctrl+d interrupt" and
+   "i of n" header controls when they fit, the detail transcript
+   sticky to the bottom, and the esc/tab/pgup hint row when the
+   header controls do not fit. Compact below 56 cells or a
+   12-row body: no padding, one-row header. *)
+let inspector_rows = 14
+
+let inspector_lines ~width ~height state =
+  match state.inspector with
+  | None -> []
+  | Some (session_id, scroll) -> (
+      match
+        List.find_opt
+          (fun (tab, _) -> tab.Mini_service.tab_session_id = session_id)
+          state.subagent_tabs
+      with
+      | None -> []
+      | Some (tab, entries) ->
+          let mono = state.mini.Mini.options.mono in
+          let total_rows =
+            max 3 (min (1 + inspector_rows) (max 3 (height - 1)))
+          in
+          let body_rows = total_rows - 1 in
+          let compact = width < 56 || body_rows < 12 in
+          let rail = if mono then "|" else "\u{2503}" in
+          let pad_left = if compact then 0 else 1 in
+          let pad_right = if compact then 0 else 3 in
+          let inner = max 1 (width - 1 - pad_left - pad_right) in
+          let blank = Mini.pad width "" in
+          let line text =
+            Mini.pad width
+              (rail ^ String.make pad_left ' ' ^ Mini.truncate inner text)
+          in
+          let title = Mini_service.subagent_tab_title tab in
+          let subtitle = Mini_service.subagent_tab_subtitle tab in
+          let index =
+            let rec find i = function
+              | [] -> 0
+              | (item, _) :: _
+                when item.Mini_service.tab_session_id = session_id ->
+                  i + 1
+              | _ :: rest -> find (i + 1) rest
+            in
+            find 0 state.subagent_tabs
+          in
+          let total = List.length state.subagent_tabs in
+          let running = tab.Mini_service.tab_status = Mini_service.Subagent_running in
+          let interrupt_hint =
+            if running then Some "ctrl+d interrupt" else None
+          in
+          let count =
+            if total > 1 && index > 0 then
+              Some (string_of_int index ^ " of " ^ string_of_int total)
+            else None
+          in
+          let controls_width =
+            (match interrupt_hint with
+             | Some hint -> Mini.text_width hint + 1
+             | None -> 0)
+            + match count with
+              | Some count -> Mini.text_width count + 1
+              | None -> 0
+          in
+          let header_controls =
+            (not compact)
+            && Mini.text_width title + 2 + controls_width <= width - 4
+          in
+          let icon =
+            if running then
+              let elapsed_ms =
+                match state.started_at with
+                | Some started ->
+                    (Unix.gettimeofday () -. started) *. 1000.
+                | None -> float_of_int (state.frame * 100)
+              in
+              if mono then
+                Mini.work_spinner_glyph ~name:"" ~mono:true ~elapsed_ms
+              else
+                (* SPINNER_FRAMES at 80ms (component/spinner-frames) *)
+                let frames =
+                  [ "\u{280b}"; "\u{2819}"; "\u{2839}"; "\u{2838}";
+                    "\u{283c}"; "\u{2834}"; "\u{2826}"; "\u{2827}";
+                    "\u{2807}"; "\u{280f}" ]
+                in
+                List.nth frames
+                  (int_of_float (elapsed_ms /. 80.) mod List.length frames)
+            else Mini_service.subagent_status_icon ~mono tab.tab_status
+          in
+          let title_width =
+            max 1
+              (width - (if compact then 2 else 6)
+              - if header_controls then controls_width else 0)
+          in
+          let header_text =
+            let shown = Mini.truncate title_width title in
+            match subtitle with
+            | Some subtitle
+              when title_width
+                   >= Mini.text_width title + Mini.text_width subtitle + 2 ->
+                shown ^ "  " ^ subtitle
+            | _ -> shown
+          in
+          let header =
+            line
+              (icon ^ " " ^ header_text
+              ^ if header_controls then
+                  let controls =
+                    List.filter_map Fun.id [ interrupt_hint; count ]
+                  in
+                  let text = String.concat " " controls in
+                  let gap =
+                    inner - Mini.text_width icon - 1
+                    - Mini.text_width header_text - Mini.text_width text
+                  in
+                  if text = "" then ""
+                  else String.make (max 1 gap) ' ' ^ text
+                else "")
+          in
+          let hint_row =
+            if header_controls then []
+            else
+              let parts =
+                [ "esc back" ]
+                @ (match interrupt_hint with
+                   | Some _ ->
+                       [
+                         "ctrl+d "
+                         ^ if width >= 16 then "interrupt" else "stop";
+                       ]
+                   | None -> [])
+                @ (if width >= 56 then
+                     [ "pgup/pgdn scroll" ]
+                     @ if total > 1 && index > 0 then
+                         [
+                           "tab next " ^ string_of_int index ^ "/"
+                           ^ string_of_int total;
+                         ]
+                       else []
+                   else [])
+              in
+              [ line (String.concat " " parts) ]
+          in
+          let header_rows = if compact then 1 else 2 in
+          let detail_rows =
+            max 0 (body_rows - header_rows - List.length hint_row)
+          in
+          let detail =
+            List.concat_map
+              (Mini.entry_lines ~width:inner ~mono)
+              entries
+          in
+          let detail =
+            if detail = [] then [ "No subagent activity yet" ]
+            else detail
+          in
+          let scroll =
+            max 0 (min scroll (max 0 (List.length detail - detail_rows)))
+          in
+          let window =
+            detail
+            |> List.filteri (fun i _ ->
+                   i < List.length detail - scroll)
+            |> Mini.take_last detail_rows
+          in
+          let fill =
+            List.init
+              (detail_rows - List.length window)
+              (fun _ -> line "")
+          in
+          [ blank; header ]
+          @ (if compact then [] else [ line "" ])
+          @ List.map line window @ fill @ hint_row)
+
+(* The busy spinner glyph, aged from the turn start exactly
+   like footer.view.tsx OneCellSpinner age (performance.now -
+   started); the frame counter is the fallback clock. *)
+let spinner_glyph state =
+  let elapsed_ms =
+    match state.started_at with
+    | Some started -> (Unix.gettimeofday () -. started) *. 1000.
+    | None -> float_of_int (state.frame * 100)
+  in
+  Mini.work_spinner_glyph ~name:state.mini.Mini.options.work_spinner
+    ~mono:state.mini.Mini.options.mono ~elapsed_ms
+
 let footer_lines ~width ~height state =
   let statusline_with status =
-    Mini.statusline_lines ~width
+    Mini.statusline_lines ~spinner_glyph:(spinner_glyph state) ~width
       { state.mini with Mini.notice = status; status = "" }
   in
   match footer_view state with
@@ -1704,6 +1959,8 @@ let footer_lines ~width ~height state =
   | Prompt_blocker -> (
       match state.panel with
       | Some panel -> panel_footer_lines ~width ~height state panel
+      | None when state.inspector <> None ->
+          inspector_lines ~width ~height state
       | None -> (
           match state.completion with
           | Some completion ->
@@ -1716,6 +1973,10 @@ let footer_lines ~width ~height state =
                  "N pending") admitted by the statusline policy,
                  not a notice takeover hiding agent/model/menu *)
               Mini.footer_lines ~queued:(List.length state.pending)
+                ~subagents:
+                  (Mini_service.subagent_running_count
+                     (subagent_tab_list state))
+                ~spinner_glyph:(spinner_glyph state)
                 ?context:
                   (Option.bind state.usage.Mini.tracker_last
                      Mini.usage_context_pair)
@@ -1729,6 +1990,8 @@ let footer_lines ~width ~height state =
    custom form). *)
 let footer_cursor ~width ~height state =
   match footer_view state with
+  | Prompt_blocker when state.panel = None && state.inspector <> None ->
+      None
   | Prompt_blocker -> (
       match state.panel with
       | Some panel ->
@@ -1799,7 +2062,9 @@ let render ~width ~height state =
   String.concat "\r\n" (render_lines ~width ~height state)
 
 let tick state =
-  if is_running state then { state with frame = state.frame + 1 } else state
+  if is_running state then
+    refresh_subagents { state with frame = state.frame + 1 }
+  else state
 
 (* --- key step --- *)
 
@@ -2639,7 +2904,9 @@ let panel_all_entries state kind =
   in
   match kind with
   | Panel_command ->
-      Mini_service.command_panel_entries ~subagents:None
+      Mini_service.command_panel_entries
+        ~subagents:
+          (Mini_service.subagent_command_row (subagent_tab_list state))
         ~queued_count:(List.length state.pending)
         ~queued_keywords:
           (String.concat " "
@@ -2673,6 +2940,10 @@ let panel_all_entries state kind =
   | Panel_settings ->
       Mini_service.settings_panel_entries state.mini.Mini.options
   | Panel_queued -> Mini_service.queued_panel_entries state.pending
+  | Panel_subagent ->
+      Mini_service.subagent_panel_entries ~active:state.subagent_active
+        ~current:(Option.map fst state.inspector)
+        (subagent_tab_list state)
 
 let open_panel state kind =
   let entries = panel_all_entries state kind in
@@ -2775,9 +3046,18 @@ let footer_status state =
            match Mini.usage_cost_text usage with
            | Some cost -> [ cost ]
            | None -> [])
+    @ (if state.pending <> [] then
+         [ string_of_int (List.length state.pending) ^ " pending" ]
+       else [])
     @
-    if state.pending <> [] then
-      [ string_of_int (List.length state.pending) ^ " pending" ]
+    let active =
+      Mini_service.subagent_running_count (subagent_tab_list state)
+    in
+    if active > 0 then
+      [
+        string_of_int active ^ " subagent"
+        ^ if active = 1 then "" else "s";
+      ]
     else []
   in
   String.concat separator details
@@ -2909,6 +3189,17 @@ let panel_select state entry =
   | "variant.list" -> (open_panel state Panel_variant, Continue)
   | "settings" -> (!open_settings_panel state, Settings)
   | "queued" -> (open_panel state Panel_queued, Continue)
+  | "subagent" ->
+      ( open_panel { state with subagent_active = true } Panel_subagent,
+        Continue )
+  | "subagent.select" ->
+      (* openTab: the inspector replaces the composer; the
+         detail sticks to the bottom until scrolled *)
+      ( {
+          (close_panel state) with
+          inspector = Some (entry.item.value, 0);
+        },
+        Continue )
   | "editor" -> (close_panel state, Editor)
   | "status" ->
       ( {
@@ -3049,6 +3340,17 @@ let step_panel ?height state panel key =
     (refresh_panel ~limit state, Continue)
   in
   match key with
+  | Mini.Tab when panel.panel_kind = Panel_subagent ->
+      (* RunSubagentSelectBody onKey: tab toggles active/inactive *)
+      ( refresh_panel ~limit
+          { state with subagent_active = not state.subagent_active },
+        Continue )
+  | (Mini.Up | Mini.Ctrl_p)
+    when panel.panel_kind = Panel_subagent
+         && panel.panel_menu.selected = 0 ->
+      (* closeOnFirstUp: moving up from the first subagent
+         returns to the composer (the down that opened it) *)
+      (close_panel state, Continue)
   | Mini.Escape | Mini.Ctrl_c -> (close_panel state, Continue)
   | Mini.Up | Mini.Ctrl_p -> move (-1)
   | Mini.Down | Mini.Ctrl_n -> move 1
@@ -3197,7 +3499,72 @@ let step_panel ?height state panel key =
       set_query (panel.panel_query ^ text)
   | _ -> (state, Continue)
 
+(* footer.subagent.tsx keyboard + footer.view.tsx cycleTab /
+   composer.subagent.interrupt (ctrl+d, running tabs only):
+   esc back to the composer, tab cycles to the next tab
+   (wrapping), up/k and down/j scroll one line, pgup/pgdn a
+   viewport. Every other key is the inspector's to ignore --
+   the composer underneath does not see it. *)
+let step_inspector ?height state key =
+  match state.inspector with
+  | None -> (state, Continue)
+  | Some (session_id, scroll) ->
+      let viewport =
+        match height with
+        | Some height -> max 1 (min inspector_rows (height - 3))
+        | None -> inspector_rows
+      in
+      let with_scroll scroll =
+        ({ state with inspector = Some (session_id, max 0 scroll) }, Continue)
+      in
+      (match key with
+       | Mini.Escape -> ({ state with inspector = None }, Continue)
+       | Mini.Tab -> (
+           match state.subagent_tabs with
+           | [] -> ({ state with inspector = None }, Continue)
+           | tabs ->
+               let ids =
+                 List.map
+                   (fun (tab, _) -> tab.Mini_service.tab_session_id)
+                   tabs
+               in
+               let rec index i = function
+                 | [] -> -1
+                 | id :: _ when id = session_id -> i
+                 | _ :: rest -> index (i + 1) rest
+               in
+               let next =
+                 List.nth ids
+                   ((index 0 ids + 1) mod List.length ids)
+               in
+               ({ state with inspector = Some (next, 0) }, Continue))
+       | Mini.Ctrl_d -> (
+           match
+             List.find_opt
+               (fun (tab, _) ->
+                 tab.Mini_service.tab_session_id = session_id)
+               state.subagent_tabs
+           with
+           | Some (tab, _)
+             when tab.Mini_service.tab_status
+                  = Mini_service.Subagent_running ->
+               !subagent_interrupt_hook session_id;
+               (state, Subagent_interrupt session_id)
+           | _ -> (state, Continue))
+       | Mini.Up | Mini.Char "k" -> with_scroll (scroll + 1)
+       | Mini.Down | Mini.Char "j" -> with_scroll (scroll - 1)
+       | Mini.Page_up -> with_scroll (scroll + viewport)
+       | Mini.Page_down -> with_scroll (scroll - viewport)
+       | _ -> (state, Continue))
+
 let step_key ?(async = false) ?width ?height state key =
+  let state = refresh_subagents state in
+  let state =
+    match state.panel with
+    | Some panel when panel.panel_kind = Panel_subagent ->
+        refresh_panel state
+    | _ -> state
+  in
   match footer_view state with
   | Permission_blocker -> step_permission state key
   | Form_blocker ->
@@ -3206,6 +3573,8 @@ let step_key ?(async = false) ?width ?height state key =
   | Prompt_blocker -> (
       match state.panel with
       | Some panel -> step_panel ?height state panel key
+      | None when state.inspector <> None ->
+          step_inspector ?height state key
       | None -> (
           let delivery =
             if state.leader then Mini_service.Queue
@@ -3227,17 +3596,25 @@ let step_key ?(async = false) ?width ?height state key =
                 ~delivery
           | _ -> (
               match key with
-              | Mini.Ctrl_x ->
-                  ( {
-                      state with
-                      leader = true;
-                      mini =
-                        {
-                          state.mini with
-                          Mini.notice = "leader: enter to queue";
-                        };
-                    },
+              | Mini.Char "q" when state.leader && state.pending <> [] ->
+                  (* session.queued_prompts (<leader>q): the
+                     pending menu the statusline advertises;
+                     the layer is disabled with nothing pending,
+                     so leader+q then types like any leader miss *)
+                  ( open_panel { state with leader = false } Panel_queued,
                     Continue )
+              | Mini.Down
+                when state.completion = None && state.subagent_tabs <> [] ->
+                  (* session.child.first (down): the subagent
+                     picker, enabled only while tabs exist *)
+                  ( open_panel
+                      { state with leader = false; subagent_active = true }
+                      Panel_subagent,
+                    Continue )
+              | Mini.Ctrl_x ->
+                  (* leader pending shows nothing in the original
+                     mini footer; it only arms the next key *)
+                  ({ state with leader = true }, Continue)
               | Mini.Ctrl_p when !completion_enabled ->
                   (* command.palette.show *)
                   (open_panel { state with leader = false } Panel_command,

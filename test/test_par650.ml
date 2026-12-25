@@ -32,7 +32,7 @@ let contains haystack needle =
 let step state key = fst (Tui_input.step state key)
 
 let entry ?(mode = Tui_input.Normal) text : Tui_input.history_entry =
-  { text; mode; pasted = []; mentions = []; files = [] }
+  { text; mode; pasted = []; mentions = []; files = []; raw = None }
 
 (* --- prompt/history.tsx + prompt.clear (cli-rs prompt.rs) --- *)
 

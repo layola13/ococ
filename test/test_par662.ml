@@ -19,7 +19,7 @@ open Ocaml_opencode_lib
 let check name cond = if not cond then failwith ("par662: " ^ name)
 
 let entry text mode : Tui_input.history_entry =
-  { text; mode; pasted = []; mentions = []; files = [] }
+  { text; mode; pasted = []; mentions = []; files = []; raw = None }
 
 (* --- prompt/history.tsx usePromptHistory.move --- *)
 

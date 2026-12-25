@@ -478,6 +478,51 @@ let base_fields (base : Message.base) =
        (Option.map record_to_json base.metadata)
        [ ("time", time_to_json [ ("created", Some base.time_created) ]) ]
 
+(* Fields [of_json] reads per message type. Anything else on a
+   stored row is an unknown field from another writer version:
+   it rides in [base.extra] and is written back verbatim, as the
+   original fork projection copies row.data raw. A known field
+   that is absent stays absent (its deletion is intentional),
+   so only names outside this set are carried. *)
+let known_fields = function
+  | "user" -> [ "text"; "files"; "agents"; "skills" ]
+  | "assistant" ->
+      [
+        "agent";
+        "model";
+        "credentialID";
+        "content";
+        "snapshot";
+        "finish";
+        "rawFinish";
+        "native";
+        "cost";
+        "tokens";
+        "error";
+        "retry";
+      ]
+  | "system" | "synthetic" -> [ "text"; "description" ]
+  | "agent-switched" -> [ "agent"; "previous" ]
+  | "model-switched" -> [ "model"; "previous" ]
+  | "idle" -> [ "outcome"; "error" ]
+  | "compaction" ->
+      [
+        "status";
+        "reason";
+        "summary";
+        "model";
+        "credentialID";
+        "native";
+        "cost";
+        "tokens";
+        "error";
+      ]
+  | "location-switched" ->
+      [ "location"; "projectID"; "subpath"; "previous" ]
+  | "skill" -> [ "skill"; "name"; "text" ]
+  | "shell" -> [ "shellID"; "command"; "status"; "exit"; "output" ]
+  | _ -> []
+
 let base_of_json fields =
   let* id = Result.bind (required "id" fields) as_string in
   if not (String.length id >= 4 && String.sub id 0 4 = "msg_") then
@@ -485,7 +530,18 @@ let base_of_json fields =
   else
     let* metadata = opt_record fields "metadata" in
     let* time_created = time_field fields "created" in
-    Ok { Message.id; metadata; time_created }
+    let type_ =
+      match field "type" fields with
+      | Some (Message.String type_) -> type_
+      | _ -> ""
+    in
+    let known =
+      "id" :: "type" :: "metadata" :: "time" :: known_fields type_
+    in
+    let extra =
+      List.filter (fun (name, _) -> not (List.mem name known)) fields
+    in
+    Ok { Message.id; metadata; time_created; extra }
 
 let opt_json_array fields name =
   match field name fields with
@@ -715,7 +771,14 @@ let to_json message =
                    (Option.map shell_output_to_json m.output)
                    []))
   in
-  Message.Object fields
+  (* Unknown fields ride back out after the known ones; a name
+     the encoder now writes wins over a carried copy. *)
+  let extra =
+    List.filter
+      (fun (name, _) -> not (List.mem_assoc name fields))
+      (Message.base_of message).extra
+  in
+  Message.Object (fields @ extra)
 
 let of_json value =
   let* fields = record_of_json value in

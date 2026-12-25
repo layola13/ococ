@@ -248,15 +248,26 @@ type base = {
   id : string;
   metadata : (string * json) list option;
   time_created : int64;
+  (* Top-level fields this build does not know, carried verbatim
+     from a stored row (a newer/older writer's fields). The
+     original fork projection copies row.data raw, so they
+     survive a fork; a typed decode/encode round trip here used
+     to drop them on every history rewrite (fork copy,
+     compaction/assistant update, save_session cache miss),
+     losing content the row still held. Nested unknown fields
+     are preserved at the sqlite rewrite layer
+     (Sqlite_store.merge_unknown). *)
+  extra : (string * json) list;
 }
 
 let now_ms () = Int64.of_float (Unix.gettimeofday () *. 1000.)
 
-let base ?id ?metadata ?time_created () =
+let base ?id ?metadata ?time_created ?(extra = []) () =
   {
     id = Option.value id ~default:(create_id ());
     metadata;
     time_created = Option.value time_created ~default:(now_ms ());
+    extra;
   }
 
 (* publish-stream-event.ts failUnsettledTools: a tool call left

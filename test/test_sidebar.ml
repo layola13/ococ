@@ -26,7 +26,7 @@ let () =
     (Session.add_message session
        (Message.User
           {
-            base = { id = "msg_u"; metadata = None; time_created = 1L };
+            base = { id = "msg_u"; metadata = None; time_created = 1L; extra = [] };
             text = "hi";
             files = None;
             agents = None;

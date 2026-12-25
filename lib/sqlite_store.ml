@@ -145,7 +145,18 @@ type t = {
      sessions (0.1.57). *)
   saved_messages :
     (string, (string, Message.t * int) Hashtbl.t) Hashtbl.t;
+  (* Fork copies not yet persisted: new message id -> (source
+     session, source message). The original fork projection
+     copies row.data raw; here the copy is a typed message, so
+     its first save merges the source row under the encoding
+     (merge_unknown) instead of dropping nested unknown fields.
+     Entries are consumed by that save. *)
+  fork_sources : (string, string * string) Hashtbl.t;
 }
+
+let note_fork_copy store ~new_id ~source_session_id ~source_message_id =
+  Hashtbl.replace store.fork_sources new_id
+    (source_session_id, source_message_id)
 
 (* projector session delete: repl.releaseSession per deleted
    session (parent and descendants). The cli registers the warm
@@ -880,6 +891,7 @@ let open_store ?(sqlite3 = "sqlite3") ?(schema = true) path =
       closed = false;
       mutex = Mutex.create ();
       saved_messages = Hashtbl.create 16;
+      fork_sources = Hashtbl.create 16;
     }
   in
   match connect store with
@@ -1640,14 +1652,132 @@ let put_session store ?location (session : Session.t) =
 
 (* --- message -------------------------------------------------------------- *)
 
+(* Every field name the message/part schema knows, at any depth.
+   A rewrite of a stored row (assistant/compaction update,
+   save_session cache miss) re-encodes the typed message, which
+   drops nested fields this build does not know (in model,
+   tokens, error, a part, its state, ...). The original only
+   rewrites the row an event touches and copies fork rows raw,
+   so an untouched nested field is never lost there. Merging
+   the old row back under the new encoding keeps unknown names
+   verbatim while a known name absent from the new encoding
+   stays deleted. Arrays merge by index only when they did not
+   shrink, so a removed item's unknown fields cannot migrate
+   onto its neighbour. *)
+let known_schema_keys =
+  [
+    "id"; "type"; "metadata"; "time"; "created"; "completed";
+    "firstToken"; "streamed"; "ran"; "text"; "files"; "agents";
+    "skills"; "agent"; "model"; "providerID"; "variant";
+    "credentialID"; "content"; "snapshot"; "start"; "end";
+    "finish"; "rawFinish"; "native"; "cost"; "tokens"; "input";
+    "output"; "reasoning"; "cache"; "read"; "write"; "error";
+    "message"; "status"; "response"; "body"; "retryAfterMs";
+    "retry"; "attempt"; "at"; "description"; "previous";
+    "outcome"; "reason"; "summary"; "messages"; "location";
+    "directory"; "workspaceID"; "projectID"; "subpath"; "skill";
+    "name"; "shellID"; "command"; "exit"; "cursor"; "size";
+    "truncated"; "executed"; "state"; "data"; "uri"; "mime";
+    "source"; "mention"; "provider"; "encrypted"; "keepID";
+    "subagents"; "background"; "recent";
+  ]
+
+let rec merge_unknown old_json new_json =
+  match (old_json, new_json) with
+  | Message.Object old_fields, Message.Object new_fields ->
+      let merged =
+        List.map
+          (fun (name, value) ->
+            match List.assoc_opt name old_fields with
+            | Some old_value -> (name, merge_unknown old_value value)
+            | None -> (name, value))
+          new_fields
+      in
+      let carried =
+        List.filter
+          (fun (name, _) ->
+            (not (List.mem_assoc name new_fields))
+            && not (List.mem name known_schema_keys))
+          old_fields
+      in
+      Message.Object (merged @ carried)
+  | Message.Array old_items, Message.Array new_items
+    when List.length new_items >= List.length old_items ->
+      Message.Array
+        (List.mapi
+           (fun index item ->
+             match List.nth_opt old_items index with
+             | Some old_item -> merge_unknown old_item item
+             | None -> item)
+           new_items)
+  | _, new_json -> new_json
+
+let json_of_text_opt = function
+  | Some text -> (
+      match Message_json.json_of_string text with
+      | Ok json -> Some json
+      | Error _ -> None)
+  | None -> None
+
+(* The stored row being rewritten, for [merge_unknown]: envelope
+   data plus part rows in ordinal order. *)
+let old_row_json store session_id message_id =
+  let read session_id message_id =
+    let data =
+      match
+        query_one store [ "data" ]
+          ("FROM session_message WHERE id = " ^ sql_text message_id
+         ^ " AND session_id = " ^ sql_text session_id)
+      with
+      | Ok (Some [ data ]) -> json_of_text_opt data
+      | _ -> None
+    in
+    let parts =
+      match
+        query store [ "data" ]
+          ("FROM session_part WHERE message_id = " ^ sql_text message_id
+         ^ " ORDER BY ordinal ASC")
+      with
+      | Ok rows ->
+          List.filter_map
+            (function [ data ] -> json_of_text_opt data | _ -> None)
+            rows
+      | Error _ -> []
+    in
+    (data, parts)
+  in
+  match read session_id message_id with
+  | Some _ as data, parts -> (data, parts)
+  | None, _ -> (
+      (* a fork copy's first save merges its source row *)
+      match Hashtbl.find_opt store.fork_sources message_id with
+      | Some (source_session_id, source_message_id) ->
+          Hashtbl.remove store.fork_sources message_id;
+          read source_session_id source_message_id
+      | None -> (None, []))
+
 (* Stored data: encoded message without id/type (columns carry them);
    assistant content moves to session_part rows, envelope keeps
-   content: [] exactly like the original projector. *)
-let message_data_sql message =
+   content: [] exactly like the original projector. [old] is the
+   row being rewritten, merged under the new encoding so nested
+   unknown fields survive. *)
+let message_data_sql ?old message =
   match Message_json.to_json message with
   | Message.Object fields ->
       let fields =
         List.filter (fun (name, _) -> name <> "id" && name <> "type") fields
+      in
+      let old_data, old_parts =
+        match old with Some old -> old | None -> (None, [])
+      in
+      (* a legacy row's inline content is its parts *)
+      let old_parts =
+        match (old_parts, old_data) with
+        | [], Some (Message.Object fields) -> (
+            match List.assoc_opt "content" fields with
+            | Some (Message.Array items) -> items
+            | _ -> [])
+        | parts, _ -> parts
       in
       let fields, parts =
         match message with
@@ -1657,16 +1787,55 @@ let message_data_sql message =
                   if name = "content" then (name, Message.Array [])
                   else (name, value))
                 fields,
-              m.content )
+              List.mapi
+                (fun ordinal part ->
+                  let json =
+                    Message_json.assistant_content_to_json part
+                  in
+                  match List.nth_opt old_parts ordinal with
+                  | Some old_part -> merge_unknown old_part json
+                  | None -> json)
+                m.content )
         | _ -> (fields, [])
+      in
+      let fields =
+        match old_data with
+        | Some (Message.Object _ as old_json) -> (
+            match merge_unknown old_json (Message.Object fields) with
+            | Message.Object merged ->
+                (* the envelope content split above stands: a
+                   legacy inline content merged back in would
+                   duplicate the part rows on the next read *)
+                if parts = [] then merged
+                else
+                  List.map
+                    (fun (name, value) ->
+                      if name = "content" then
+                        (name, Message.Array [])
+                      else (name, value))
+                    merged
+            | _ -> fields)
+        | _ -> fields
       in
       (Message_json.json_to_string (Message.Object fields), parts)
   | _ -> assert false
 
-let part_insert_sql session_id message_id ordinal part time_created time_updated
-    =
+let part_insert_sql session_id message_id ordinal part_json time_created
+    time_updated =
+  let field name =
+    match part_json with
+    | Message.Object fields -> List.assoc_opt name fields
+    | _ -> None
+  in
+  let type_ =
+    match field "type" with
+    | Some (Message.String type_) -> type_
+    | _ -> "text"
+  in
   let call_id =
-    match part with Message.Tool t -> Some t.id | _ -> None
+    match (type_, field "id") with
+    | "tool", Some (Message.String id) -> Some id
+    | _ -> None
   in
   "INSERT INTO session_part (message_id, session_id, ordinal, type, \
    call_id, time_created, time_updated, data) VALUES ("
@@ -1675,18 +1844,16 @@ let part_insert_sql session_id message_id ordinal part time_created time_updated
         sql_text message_id;
         sql_text session_id;
         sql_int ordinal;
-        sql_text (Message.assistant_content_type part);
+        sql_text type_;
         sql_text_opt call_id;
         sql_int64 time_created;
         sql_int64 time_updated;
-        sql_text
-          (Message_json.json_to_string
-             (Message_json.assistant_content_to_json part));
+        sql_text (Message_json.json_to_string part_json);
       ]
   ^ ");"
 
-let message_insert_sql session_id seq message =
-  let data, parts = message_data_sql message in
+let message_insert_sql ?old session_id seq message =
+  let data, parts = message_data_sql ?old message in
   let time_created = Message.time_created message in
   "INSERT INTO session_message (id, session_id, type, seq, \
    time_created, time_updated, data) VALUES ("
@@ -2412,7 +2579,11 @@ let update_message store session_id message =
       referenced_hashes store
         ("r.message_id = " ^ sql_text (Message.id message))
     in
-    let data, parts = message_data_sql stored in
+    let data, parts =
+      message_data_sql
+        ~old:(old_row_json store session_id (Message.id message))
+        stored
+    in
     let now = now_ms () in
     let script =
       "BEGIN IMMEDIATE;\nUPDATE session_message SET type = "
@@ -2514,7 +2685,11 @@ let save_session store ?location (session : Session.t) =
           | Error _ as e -> e
           | Ok items -> (
               match externalize_for_store store message with
-              | Ok (stored, blobs) -> Ok ((seq, stored, blobs) :: items)
+              | Ok (stored, blobs) ->
+                  let old =
+                    old_row_json store session_id (Message.id message)
+                  in
+                  Ok ((seq, stored, blobs, old) :: items)
               | Error _ as e -> e))
         (Ok []) changed
       |> Result.map List.rev
@@ -2550,8 +2725,8 @@ let save_session store ?location (session : Session.t) =
       ^ "\n"
       ^ String.concat "\n"
           (List.map
-             (fun (seq, stored, blobs) ->
-               message_insert_sql session_id seq stored ^ "\n"
+             (fun (seq, stored, blobs, old) ->
+               message_insert_sql ~old session_id seq stored ^ "\n"
                ^ blob_refs_sql store session_id seq stored blobs ^ "\n"
                ^ asset_rows_sql store session_id seq stored)
              stored_changed)

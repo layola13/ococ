@@ -270,6 +270,32 @@ let publish producer ~type_ ~data =
   publish_id producer ~metadata:None ~location:None
     ~id:(Server_sse.create_event_id ()) ~type_ ~data
 
+(* schema/tui-event.ts ephemeral events on the serve bus: the
+   envelope location is the publisher's directory (the TUI
+   handlers drop events for another location, and location-less
+   ones); without one the event still reaches SSE subscribers. *)
+let publish_tui_event producer json =
+  match (Json.find "type" json, Json.find "data" json) with
+  | Some (Json.String type_), Some data
+    when List.mem type_
+           [
+             "tui.prompt.append";
+             "tui.command.execute";
+             "tui.toast.show";
+             "tui.session.select";
+           ] ->
+      let location =
+        match Json.find "location" json with
+        | Some loc -> (
+            match Json.find "directory" loc with
+            | Some (Json.String directory) -> Some directory
+            | _ -> None)
+        | None -> None
+      in
+      publish_id producer ~metadata:None ~location
+        ~id:(Server_sse.create_event_id ()) ~type_ ~data
+  | _ -> ()
+
 let publish_with producer ?metadata ?location ~type_ ~data () =
   publish_id producer ~metadata
     ~location:
