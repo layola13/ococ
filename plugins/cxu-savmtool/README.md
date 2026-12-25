@@ -165,6 +165,37 @@ undone) with an explicit error. Template-literal and
 member (`obj.require(...)`) specifiers, tsconfig path
 aliases, and non-JS/TS referencers are not rewritten.
 
+`extract_to_file` (no reference text for this action
+exists in the repo -- only its name in the gap list -- so
+its semantics follow the action name and the existing
+savm conventions, not a verified reference port):
+`from`/`source`/`path` + `to`/`dest`/`destination`/
+`target`/`new_path` (copy_move aliases, `from` beats
+`path`), `start_line`/`end_line` 1-based inclusive
+(`startLine`/`endLine`/`start`/`end` also accepted),
+`dry_run` previews with a `preview` of the extracted
+content and modifies nothing. Removes the line range
+from the source and writes it to the destination
+(`copy=true` leaves the source unchanged; extracting
+every line leaves an empty source file). The
+destination must not exist unless `append=true`
+(append, newline-separated) or `overwrite=true`
+(replace); both together, same-file source/destination,
+missing inputs, empty or binary source, and reversed or
+out-of-range ranges are explicit errors. Line segments
+are sliced as exact bytes, so CRLF/mixed endings survive
+on both sides; extracted content always ends with a
+newline. Destination parent directories are created,
+like `write_file`. Result carries `from`/`path`,
+`to`/`destination`, `start_line`/`end_line`,
+`lines_extracted`/`line_count`, `bytes`, `source_lines`,
+`changed`, `copy`, `appended`/`overwritten`/`created`;
+stdout is `[extract_to_file] APPLIED|DRY-RUN ...`.
+Writes take the cross-process write lock, read-only
+targets fail before anything is touched, the destination
+is written before the source shrinks, and a source-write
+failure rolls the destination back.
+
 Process/http/git: `run_host` (argv spawn, timeout,
 head/tail/max_bytes truncation), `http_fetch` (curl argv,
 same transport as cxu fetch), `git_status`, `git_diff`
@@ -226,7 +257,6 @@ warns loudly.
   (no Bun/TS/JS); they return an explicit error.
 - Remaining reference actions (~60): SLA `source`
   execution, `run_py`, `clear_tool_history`,
-  `extract_to_file`,
   `get_diagnostics`, `analyze_scope`,
   `code_graph`, connector_* actions. Unknown actions return
   an explicit unimplemented error.

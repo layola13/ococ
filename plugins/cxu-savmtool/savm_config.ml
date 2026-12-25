@@ -908,6 +908,7 @@ let batch1_actions =
     "copy_file";
     "move_file";
     "move_file_with_imports";
+    "extract_to_file";
     "delete_file";
     "safe_delete";
     "ensure_dir";
@@ -949,6 +950,11 @@ let tool_description =
    import/export-from/require/dynamic-import specifiers \
    that resolve to it plus its own relative specifiers; \
    dry_run previews), \
+   extract_to_file (from/to or path/destination, \
+   start_line/end_line 1-based inclusive; removes that \
+   line range from the source into the destination, \
+   append/overwrite for an existing destination, \
+   copy=true keeps the source; dry_run previews), \
    delete_file, ensure_dir, run_host (exe+args or argv, \
    timeout_ms, head_lines/tail_lines/max_bytes truncation), \
    http_fetch (url, method, headers, body), \

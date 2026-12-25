@@ -12,6 +12,7 @@
    organize_imports/clean_unused_imports/sort_imports,
    rename_symbol/symbol_rename,
    copy_file, move_file, move_file_with_imports,
+   extract_to_file,
    delete_file/safe_delete, ensure_dir/mkdir, plus parallel
    batches and no-action alias sniffing. Every other
    reference action returns an
@@ -5030,6 +5031,442 @@ let move_file_with_imports_action cfg ~workspace input =
                     ("sa_vm_run " ^ action ^ ": "
                    ^ Unix.error_message err)))
 
+(* extract_to_file: remove a 1-based inclusive line range
+   from a source file into a destination file. No reference
+   text for this action exists in the repo (only its name in
+   the README gap list), so semantics follow the action name
+   and existing savm conventions (copy_move from/to aliases,
+   read_lines start_line/end_line, dry_run/result shape),
+   not a verified reference port. Line segments are sliced
+   as exact bytes (terminator included), so CRLF and mixed
+   endings survive untouched on both sides; the extracted
+   content always ends with a newline (the source's CRLF
+   style when it has one). Destination must not exist
+   unless append=true (append, newline-separated) or
+   overwrite=true (replace); copy=true leaves the source
+   unchanged. Same-file, empty/binary source, and
+   out-of-range or reversed ranges are explicit errors.
+   Destination parent directories are created, like
+   write_file. Writes take the cross-process write lock,
+   read-only targets fail before anything is touched, the
+   destination is written before the source shrinks (a
+   failure duplicates rather than loses content), and a
+   source-write failure rolls the destination back. *)
+let extract_to_file_action cfg ~workspace input =
+  let action = "extract_to_file" in
+  let nonempty = function
+    | Some s when String.trim s <> "" -> Some s
+    | _ -> None
+  in
+  let from =
+    nonempty (first_string [ "from"; "source"; "path" ] input)
+  in
+  let to_ =
+    nonempty
+      (first_string
+         [ "to"; "dest"; "destination"; "target"; "new_path"; "newPath" ]
+         input)
+  in
+  let start_line =
+    get_int_any [ "start_line"; "startLine"; "start" ] input
+  in
+  let end_line = get_int_any [ "end_line"; "endLine"; "end" ] input in
+  let bool_flag names =
+    Option.value
+      (List.find_map (fun name -> get_bool name input) names)
+      ~default:false
+  in
+  let dry_run = bool_flag [ "dry_run"; "dryRun" ] in
+  let append = bool_flag [ "append" ] in
+  let overwrite = bool_flag [ "overwrite" ] in
+  let copy_mode = bool_flag [ "copy" ] in
+  match (from, to_, start_line, end_line) with
+  | None, _, _, _ ->
+      Error ("sa_vm_run " ^ action ^ ": missing from (or source/path)")
+  | _, None, _, _ ->
+      Error
+        ("sa_vm_run " ^ action
+       ^ ": missing to (or dest/destination/target/new_path)")
+  | _, _, None, _ ->
+      Error ("sa_vm_run " ^ action ^ ": missing start_line")
+  | _, _, _, None -> Error ("sa_vm_run " ^ action ^ ": missing end_line")
+  | Some from, Some to_, Some start_line, Some end_line -> (
+      if append && overwrite then
+        Error
+          ("sa_vm_run " ^ action
+         ^ ": append and overwrite are mutually exclusive")
+      else if start_line < 1 || end_line < 1 then
+        Error
+          (Printf.sprintf
+             "sa_vm_run %s: start_line/end_line are 1-based (got \
+              %d-%d)"
+             action start_line end_line)
+      else if end_line < start_line then
+        Error
+          (Printf.sprintf
+             "sa_vm_run %s: end_line %d is before start_line %d"
+             action end_line start_line)
+      else
+        match check_read cfg ~workspace from with
+        | Error e -> Error e
+        | Ok () -> (
+            match check_write cfg ~workspace to_ with
+            | Error e -> Error e
+            | Ok () -> (
+                match
+                  if copy_mode then Ok ()
+                  else check_write cfg ~workspace from
+                with
+                | Error e -> Error e
+                | Ok () ->
+                    let abs_from = absolutize ~workspace from in
+                    let abs_to = absolutize ~workspace to_ in
+                    let same_file () =
+                      canonical ~workspace from
+                      = canonical ~workspace to_
+                      ||
+                      match
+                        ( (try Some (Unix.stat abs_from) with _ -> None),
+                          try Some (Unix.stat abs_to) with _ -> None )
+                      with
+                      | Some a, Some b ->
+                          a.Unix.st_dev = b.Unix.st_dev
+                          && a.Unix.st_ino = b.Unix.st_ino
+                      | _ -> false
+                    in
+                    let validate_source () =
+                      match
+                        try Some (Unix.lstat abs_from) with _ -> None
+                      with
+                      | None ->
+                          raise
+                            (Sys_error
+                               (action ^ ": source does not exist: "
+                              ^ from))
+                      | Some _ -> (
+                          let stat =
+                            try Unix.stat abs_from
+                            with Unix.Unix_error (err, _, _) ->
+                              raise
+                                (Sys_error
+                                   (action ^ ": cannot stat source "
+                                  ^ from ^ ": "
+                                  ^ Unix.error_message err))
+                          in
+                          if stat.Unix.st_kind = Unix.S_DIR then
+                            raise
+                              (Sys_error
+                                 (action
+                                ^ ": source is a directory: " ^ from))
+                          else if stat.Unix.st_kind <> Unix.S_REG then
+                            raise
+                              (Sys_error
+                                 (action
+                                ^ ": source is not a regular file: "
+                                ^ from)))
+                    in
+                    (* existing destination content, or None;
+                       raises on directory / non-regular /
+                       dangling symlink / exists without
+                       append or overwrite *)
+                    let dest_existing read =
+                      match
+                        try Some (Unix.lstat abs_to) with _ -> None
+                      with
+                      | None -> None
+                      | Some _ -> (
+                          let stat =
+                            try Unix.stat abs_to
+                            with Unix.Unix_error (err, _, _) ->
+                              raise
+                                (Sys_error
+                                   (action
+                                  ^ ": destination exists but cannot \
+                                     be stat'ed (dangling symlink?): "
+                                  ^ to_ ^ ": "
+                                  ^ Unix.error_message err))
+                          in
+                          if stat.Unix.st_kind = Unix.S_DIR then
+                            raise
+                              (Sys_error
+                                 (action
+                                ^ ": destination is a directory: "
+                                ^ to_))
+                          else if stat.Unix.st_kind <> Unix.S_REG then
+                            raise
+                              (Sys_error
+                                 (action
+                                ^ ": destination is not a regular \
+                                   file: " ^ to_))
+                          else if not (append || overwrite) then
+                            raise
+                              (Sys_error
+                                 (action
+                                ^ ": destination already exists: "
+                                ^ to_
+                                ^ " (pass append=true to append or \
+                                   overwrite=true to replace)"))
+                          else Some (read abs_to))
+                    in
+                    (* line segments with terminators kept, so
+                       both sides keep their exact bytes *)
+                    let segments_of text =
+                      let n = String.length text in
+                      let rec go start i acc =
+                        if i >= n then
+                          if start < n then
+                            List.rev
+                              (String.sub text start (n - start) :: acc)
+                          else List.rev acc
+                        else if text.[i] = '\n' then
+                          go (i + 1) (i + 1)
+                            (String.sub text start (i + 1 - start)
+                            :: acc)
+                        else go start (i + 1) acc
+                      in
+                      go 0 0 []
+                    in
+                    (* (extracted, remaining, dest_content,
+                       source_total_lines, appended,
+                       overwritten, created) *)
+                    let plan source_content existing =
+                      if source_content = "" then
+                        raise
+                          (Sys_error
+                             (action ^ ": source is empty: " ^ from));
+                      if contains source_content "\000" then
+                        raise
+                          (Sys_error
+                             (action
+                            ^ ": source appears to be binary: "
+                            ^ from));
+                      let segments = segments_of source_content in
+                      let total = List.length segments in
+                      if start_line > total || end_line > total then
+                        raise
+                          (Sys_error
+                             (Printf.sprintf
+                                "%s: line range %d-%d is out of \
+                                 range: %s has %d line(s)"
+                                action start_line end_line from total));
+                      let extracted_raw =
+                        segments
+                        |> List.filteri (fun i _ ->
+                               i + 1 >= start_line && i + 1 <= end_line)
+                        |> String.concat ""
+                      in
+                      let remaining =
+                        segments
+                        |> List.filteri (fun i _ ->
+                               i + 1 < start_line || i + 1 > end_line)
+                        |> String.concat ""
+                      in
+                      let extracted =
+                        if ends_with "\n" extracted_raw then
+                          extracted_raw
+                        else
+                          extracted_raw
+                          ^
+                          if contains source_content "\r\n" then
+                            "\r\n"
+                          else "\n"
+                      in
+                      let dest_content, appended, overwritten, created =
+                        match existing with
+                        | None -> (extracted, false, false, true)
+                        | Some old when append ->
+                            let separator =
+                              if old = "" || ends_with "\n" old then ""
+                              else if contains old "\r\n" then "\r\n"
+                              else "\n"
+                            in
+                            (old ^ separator ^ extracted, true, false, false)
+                        | Some _ -> (extracted, false, true, false)
+                      in
+                      ( extracted,
+                        remaining,
+                        dest_content,
+                        total,
+                        appended,
+                        overwritten,
+                        created )
+                    in
+                    let result_of ~changed
+                        ( extracted,
+                          _remaining,
+                          _dest_content,
+                          total,
+                          appended,
+                          overwritten,
+                          created ) =
+                      let line_count = end_line - start_line + 1 in
+                      let bytes = String.length extracted in
+                      let preview, preview_truncated =
+                        if bytes <= 4096 then (extracted, false)
+                        else
+                          ( utf8_trim_end (String.sub extracted 0 4096),
+                            true )
+                      in
+                      let mode =
+                        if dry_run then
+                          "DRY-RUN (preview only, no files modified)"
+                        else "APPLIED"
+                      in
+                      let verb =
+                        match (dry_run, copy_mode) with
+                        | true, true -> "would copy"
+                        | true, false -> "would extract"
+                        | false, true -> "copied"
+                        | false, false -> "extracted"
+                      in
+                      let suffix =
+                        if appended then
+                          " (appended to existing destination)"
+                        else if overwritten then
+                          " (overwrote existing destination)"
+                        else if created then " (created destination)"
+                        else ""
+                      in
+                      result_json ~action
+                        [
+                          ("from", Json.String from);
+                          ("path", Json.String from);
+                          ("to", Json.String to_);
+                          ("destination", Json.String to_);
+                          ( "start_line",
+                            Json.Number (string_of_int start_line) );
+                          ( "end_line",
+                            Json.Number (string_of_int end_line) );
+                          ( "lines_extracted",
+                            Json.Number (string_of_int line_count) );
+                          ( "line_count",
+                            Json.Number (string_of_int line_count) );
+                          ("bytes", Json.Number (string_of_int bytes));
+                          ( "source_lines",
+                            Json.Number (string_of_int total) );
+                          ("dry_run", Json.Bool dry_run);
+                          ("dryRun", Json.Bool dry_run);
+                          ("changed", Json.Bool changed);
+                          ("copy", Json.Bool copy_mode);
+                          ("appended", Json.Bool appended);
+                          ("overwritten", Json.Bool overwritten);
+                          ("created", Json.Bool created);
+                          ("preview", Json.String preview);
+                          ("preview_truncated", Json.Bool preview_truncated);
+                          ( "output",
+                            Json.String
+                              (Printf.sprintf
+                                 "[extract_to_file] %s: %s lines \
+                                  %d-%d (%d line(s), %d bytes) from \
+                                  %s to %s%s."
+                                 mode verb start_line end_line
+                                 line_count bytes from to_ suffix) );
+                        ]
+                    in
+                    let check_readonly abs rel =
+                      match try Some (Unix.stat abs) with _ -> None with
+                      | Some stat
+                        when stat.Unix.st_kind = Unix.S_REG
+                             && stat.Unix.st_perm land 0o222 = 0 ->
+                          raise
+                            (Sys_error
+                               (action ^ ": " ^ rel
+                              ^ " is read-only (no write permission \
+                                 bits); no changes applied"))
+                      | _ -> ()
+                    in
+                    let check_same_file () =
+                      if same_file () then
+                        raise
+                          (Sys_error
+                             (action
+                            ^ ": source and destination are the same \
+                               file: " ^ from ^ " -> " ^ to_
+                            ^ "; refusing"))
+                    in
+                    (try
+                       check_same_file ();
+                       validate_source ();
+                       if dry_run then
+                         let existing = dest_existing read_whole in
+                         let source_content = read_whole abs_from in
+                         Ok
+                           (result_of ~changed:false
+                              (plan source_content existing))
+                       else begin
+                         (* read-only targets fail before either
+                            file is touched *)
+                         if not copy_mode then
+                           check_readonly abs_from from;
+                         check_readonly abs_to to_;
+                         Ok
+                           (with_write_locks
+                              ((if copy_mode then [] else [ abs_from ])
+                              @ [ abs_to ])
+                              (fun fds ->
+                                let read_locked abs =
+                                  match List.assoc_opt abs fds with
+                                  | Some fd -> read_all_fd fd
+                                  | None -> read_whole abs
+                                in
+                                (* re-validate under the locks so a
+                                   concurrent edit/creation is not
+                                   silently overwritten *)
+                                check_same_file ();
+                                validate_source ();
+                                let existing =
+                                  dest_existing read_locked
+                                in
+                                let source_content =
+                                  read_locked abs_from
+                                in
+                                let ( ( _extracted,
+                                        remaining,
+                                        dest_content,
+                                        _total,
+                                        _appended,
+                                        _overwritten,
+                                        _created ) as planned ) =
+                                  plan source_content existing
+                                in
+                                write_preserving_perm abs_to
+                                  dest_content;
+                                if not copy_mode then
+                                  (try
+                                     write_preserving_perm abs_from
+                                       remaining
+                                   with exn ->
+                                     let rollback =
+                                       try
+                                         (match existing with
+                                          | Some old ->
+                                              write_preserving_perm
+                                                abs_to old
+                                          | None -> Sys.remove abs_to);
+                                         "destination rolled back"
+                                       with rex ->
+                                         "rollback of destination \
+                                          failed: "
+                                         ^ Printexc.to_string rex
+                                     in
+                                     raise
+                                       (Sys_error
+                                          (Printf.sprintf
+                                             "%s: writing source %s \
+                                              failed: %s; %s"
+                                             action from
+                                             (Printexc.to_string exn)
+                                             rollback)));
+                                result_of ~changed:true planned))
+                       end
+                     with
+                     | Sys_error message ->
+                         Error ("sa_vm_run: " ^ message)
+                     | Unix.Unix_error (err, _, _) ->
+                         Error
+                           ("sa_vm_run " ^ action ^ ": "
+                          ^ Unix.error_message err)))))
+
 let delete_action cfg ~workspace input action =
   match pick_path input with
   | None -> Error "sa_vm_run delete_file: missing path"
@@ -7395,7 +7832,8 @@ let validate_input input =
           "old_name"; "new_name"; "content"; "contents"; "body"; "data"; "patch";
           "diff"; "old_text"; "oldText"; "old_string"; "oldString";
           "old"; "new_text"; "newText"; "new_string"; "newString";
-          "new"; "from"; "source"; "to"; "dest"; "destination";
+          "new"; "from"; "source"; "to"; "dest"; "destination"; "new_path";
+          "newPath";
           "exe"; "cwd"; "stdin"; "filter"; "url"; "method"; "repo";
           "revision"; "range"; "statement"; "import_statement";
           "importStatement"; "module";
@@ -7403,7 +7841,8 @@ let validate_input input =
       in
       let int_fields =
         [
-          "start_line"; "startLine"; "end_line"; "endLine"; "offset";
+          "start_line"; "startLine"; "end_line"; "endLine"; "start"; "end";
+          "offset";
           "lines"; "tail_lines"; "head_lines"; "count"; "limit";
           "max_lines"; "max_bytes"; "maxBytes"; "max_entries";
           "maxEntries"; "max_results"; "max_matches"; "max_files";
@@ -7418,7 +7857,8 @@ let validate_input input =
           "force"; "check_references"; "is_regex"; "regex";
           "case_sensitive"; "is_type"; "isType"; "dry_run"; "dryRun";
           "sort"; "remove_unused"; "removeUnused";
-          "merge_duplicates"; "mergeDuplicates"; "detail";
+          "merge_duplicates"; "mergeDuplicates"; "detail"; "append";
+          "overwrite"; "copy";
         ]
       in
       let array_or_string_fields =
@@ -7830,6 +8270,8 @@ let rec execute_at depth cfg ~workspace input =
       | "move_file" -> copy_move_action cfg ~workspace input "move_file"
       | "move_file_with_imports" ->
           move_file_with_imports_action cfg ~workspace input
+      | "extract_to_file" ->
+          extract_to_file_action cfg ~workspace input
       | ("delete_file" | "safe_delete") as action ->
           delete_action cfg ~workspace input action
       | "ensure_dir" | "mkdir" -> ensure_dir_action cfg ~workspace input

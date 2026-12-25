@@ -1763,6 +1763,144 @@ let () =
   check "mw same path output"
     (ai_contains (output_of mw3) "is already"
      && Json.find "updated_count" mw3 = Some (Json.Number "0"));
+  (* extract_to_file: semantics follow the action name +
+     existing savm conventions (no reference text in repo);
+     removes a 1-based inclusive line range into the
+     destination, exact bytes on both sides *)
+  oi_put "src/ex/main.txt" "one\ntwo\nthree\nfour\nfive\n";
+  (* dry_run (camelCase) previews, modifies nothing *)
+  let ex1 = expect_ok "ex dry run" (run cfg
+    {|{"action":"extract_to_file","from":"src/ex/main.txt","to":"src/ex/part.txt","start_line":2,"end_line":3,"dryRun":true}|}) in
+  check "ex dry run output"
+    (ai_contains (output_of ex1)
+       "[extract_to_file] DRY-RUN (preview only, no files \
+        modified): would extract lines 2-3 (2 line(s), 10 \
+        bytes) from src/ex/main.txt to src/ex/part.txt \
+        (created destination).");
+  check "ex dry run fields"
+    (Json.find "changed" ex1 = Some (Json.Bool false)
+     && Json.find "dry_run" ex1 = Some (Json.Bool true)
+     && Json.find "lines_extracted" ex1 = Some (Json.Number "2")
+     && Json.find "preview" ex1 = Some (Json.String "two\nthree\n"));
+  check "ex dry run no change"
+    (ai_read "src/ex/main.txt" = "one\ntwo\nthree\nfour\nfive\n"
+     && not (Sys.file_exists
+               (Filename.concat workspace "src/ex/part.txt")));
+  (* applied: source shrinks, destination exact *)
+  let ex2 = expect_ok "ex applied" (run cfg
+    {|{"action":"extract_to_file","from":"src/ex/main.txt","to":"src/ex/part.txt","start_line":2,"end_line":3}|}) in
+  check "ex applied output"
+    (ai_contains (output_of ex2)
+       "[extract_to_file] APPLIED: extracted lines 2-3 (2 \
+        line(s), 10 bytes) from src/ex/main.txt to \
+        src/ex/part.txt (created destination).");
+  check "ex applied fields"
+    (Json.find "changed" ex2 = Some (Json.Bool true)
+     && Json.find "created" ex2 = Some (Json.Bool true)
+     && Json.find "appended" ex2 = Some (Json.Bool false)
+     && Json.find "path" ex2 = Some (Json.String "src/ex/main.txt")
+     && Json.find "destination" ex2
+        = Some (Json.String "src/ex/part.txt")
+     && Json.find "source_lines" ex2 = Some (Json.Number "5"));
+  check "ex source shrunk"
+    (ai_read "src/ex/main.txt" = "one\nfour\nfive\n");
+  check "ex dest exact" (ai_read "src/ex/part.txt" = "two\nthree\n");
+  (* existing destination without a flag is refused and
+     nothing changes; append separates with a newline *)
+  expect_error "ex dest exists" "destination already exists"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/main.txt","to":"src/ex/part.txt","start_line":1,"end_line":1}|});
+  check "ex dest exists no change"
+    (ai_read "src/ex/main.txt" = "one\nfour\nfive\n"
+     && ai_read "src/ex/part.txt" = "two\nthree\n");
+  oi_put "src/ex/acc.txt" "head";
+  let ex3 = expect_ok "ex append" (run cfg
+    {|{"action":"extract_to_file","path":"src/ex/main.txt","destination":"src/ex/acc.txt","start_line":1,"end_line":1,"append":true}|}) in
+  check "ex append fields"
+    (Json.find "appended" ex3 = Some (Json.Bool true)
+     && Json.find "created" ex3 = Some (Json.Bool false));
+  check "ex append content"
+    (ai_read "src/ex/acc.txt" = "head\none\n"
+     && ai_read "src/ex/main.txt" = "four\nfive\n");
+  (* overwrite replaces an existing destination *)
+  let ex4 = expect_ok "ex overwrite" (run cfg
+    {|{"action":"extractToFile","from":"src/ex/main.txt","new_path":"src/ex/acc.txt","start_line":2,"end_line":2,"overwrite":true}|}) in
+  check "ex overwrite fields"
+    (Json.find "overwritten" ex4 = Some (Json.Bool true));
+  check "ex overwrite content"
+    (ai_read "src/ex/acc.txt" = "five\n"
+     && ai_read "src/ex/main.txt" = "four\n");
+  (* copy=true leaves the source unchanged *)
+  let ex5 = expect_ok "ex copy" (run cfg
+    {|{"action":"extract_to_file","from":"src/ex/main.txt","to":"src/ex/copy.txt","start_line":1,"end_line":1,"copy":true}|}) in
+  check "ex copy fields"
+    (Json.find "copy" ex5 = Some (Json.Bool true)
+     && ai_contains (output_of ex5) "copied lines 1-1");
+  check "ex copy content"
+    (ai_read "src/ex/main.txt" = "four\n"
+     && ai_read "src/ex/copy.txt" = "four\n");
+  (* aliases + parent creation + final-newline handling:
+     last line without a terminator gains one in the
+     destination, the source keeps its remaining bytes *)
+  oi_put "src/ex/tail.txt" "a\nb\nc";
+  ignore (expect_ok "ex tail" (run cfg
+    {|{"action":"extract_to_file","source":"src/ex/tail.txt","target":"src/ex/deep/last.txt","start":3,"end":3}|}));
+  check "ex tail content"
+    (ai_read "src/ex/deep/last.txt" = "c\n"
+     && ai_read "src/ex/tail.txt" = "a\nb\n");
+  (* extracting every line leaves an empty source file *)
+  oi_put "src/ex/all.txt" "x\ny\n";
+  ignore (expect_ok "ex all" (run cfg
+    {|{"action":"extract_to_file","from":"src/ex/all.txt","to":"src/ex/all-out.txt","start_line":1,"end_line":2}|}));
+  check "ex all content"
+    (ai_read "src/ex/all.txt" = ""
+     && ai_read "src/ex/all-out.txt" = "x\ny\n");
+  (* CRLF bytes survive on both sides *)
+  oi_put "src/ex/crlf.txt" "one\r\ntwo\r\nthree\r\n";
+  ignore (expect_ok "ex crlf" (run cfg
+    {|{"action":"extract_to_file","from":"src/ex/crlf.txt","to":"src/ex/crlf-out.txt","start_line":2,"end_line":2}|}));
+  check "ex crlf content"
+    (ai_read "src/ex/crlf.txt" = "one\r\nthree\r\n"
+     && ai_read "src/ex/crlf-out.txt" = "two\r\n");
+  (* explicit errors, nothing modified: same file,
+     out-of-range, reversed, 0-based, missing inputs,
+     missing/empty source, append+overwrite conflict *)
+  oi_put "src/ex/err.txt" "l1\nl2\n";
+  expect_error "ex same file" "same file"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"./src/ex/err.txt","start_line":1,"end_line":1}|});
+  expect_error "ex out of range" "out of range"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"src/ex/err-out.txt","start_line":1,"end_line":3}|});
+  expect_error "ex reversed" "before start_line"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"src/ex/err-out.txt","start_line":2,"end_line":1}|});
+  expect_error "ex zero based" "1-based"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"src/ex/err-out.txt","start_line":0,"end_line":1}|});
+  expect_error "ex missing to" "missing to"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","start_line":1,"end_line":1}|});
+  expect_error "ex missing start" "missing start_line"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"src/ex/err-out.txt","end_line":1}|});
+  expect_error "ex missing end" "missing end_line"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"src/ex/err-out.txt","start_line":1}|});
+  expect_error "ex missing source" "source does not exist"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/nope.txt","to":"src/ex/err-out.txt","start_line":1,"end_line":1}|});
+  oi_put "src/ex/empty.txt" "";
+  expect_error "ex empty source" "source is empty"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/empty.txt","to":"src/ex/err-out.txt","start_line":1,"end_line":1}|});
+  expect_error "ex append overwrite conflict" "mutually exclusive"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"src/ex/part.txt","start_line":1,"end_line":1,"append":true,"overwrite":true}|});
+  check "ex errors no change"
+    (ai_read "src/ex/err.txt" = "l1\nl2\n"
+     && not (Sys.file_exists
+               (Filename.concat workspace "src/ex/err-out.txt")));
   print_endline "harness ok"
 |harness}
 
