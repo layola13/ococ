@@ -17348,7 +17348,6 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
            slot poll. *)
         (match !tui_plugin_slots_hook with
          | Some slots ->
-<<<<<<< HEAD
              let texts =
                fst
                  (slots
