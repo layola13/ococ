@@ -31981,4 +31981,387 @@ let () =
              (R.Media
                 { mime = "audio/wav"; name = "f"; uri = "u"; bytes = "" })
            = "Audio read successfully"));
+    (* D185 Tool_task pure-helper boundary (self-select, relay
+       down): Subagent/Question/Todo meta, depth limit, field
+       descriptions, description/background wording variants,
+       normalize/validate/input_of_json issue paths,
+       output_to_json, Question to_model_content/to_field/
+       form_request/execute callbacks, Todo status/summarize/
+       json/state/execute/validate. Subagent execute/depth/
+       available_description stay with their store/agent tests.
+       Residuals pinned as-is for muse ruling: depth limit
+       accepts 2.0 as 2 (Json.as_int integer-float) but rejects
+       2.5/negative to default 2; sessionID ses prefix is the
+       only shape check (ses alone passes, SES fails); extra
+       input keys are ignored everywhere; Question execute
+       answers default missing keys to [] and ignores unknown
+       answer keys; Todo summarize quotes active contents as
+       JSON strings. *)
+    (let module T = Tool_task in
+     let module S = T.Subagent in
+     let module Q = T.Question in
+     let module D = T.Todo in
+     let obj185 fields = Json.Object fields in
+     let str185 s = Json.String s in
+     check "D185 meta and permission requests"
+       (S.name = "subagent" && S.id = "opencode.tool.subagent"
+        && not S.codemode && S.default_depth_limit = 2
+        && Q.name = "question" && Q.id = "opencode.tool.question"
+        && not Q.codemode && Q.cancelled_message
+           = "The user dismissed this question"
+        && Q.permission_request
+           = { T.action = "question"; resources = [ "*" ]; save = None }
+        && D.name = "todowrite" && D.id = "opencode.tool.todo"
+        && not D.codemode && D.available ~enabled:true
+        && not (D.available ~enabled:false)
+        && D.permission_request
+           = { T.action = "todowrite";
+               resources = [ "*" ];
+               save = Some [ "*" ] }
+        && List.map fst S.field_descriptions
+           = [ "agent"; "description"; "prompt"; "model"; "sessionID" ]
+        && List.assoc "prompt" S.field_descriptions
+           = "The task for the subagent to perform"
+        && T.failure "boom"
+           = { T.message = "boom"; type_ = "tool.execution" }
+        && T.failure ~type_:"x" "boom"
+           = { T.message = "boom"; type_ = "x" }
+        && T.unknown_failure "boom"
+           = { T.message = "boom"; type_ = "unknown" });
+     check "D185 depth limit of experimental"
+       (S.depth_limit_of_experimental None = 2
+        && S.depth_limit_of_experimental (Some Json.Null) = 2
+        && S.depth_limit_of_experimental (Some (obj185 [])) = 2
+        && S.depth_limit_of_experimental
+             (Some (obj185 [ ("subagent_depth", Json.Number "0") ]))
+           = 0
+        && S.depth_limit_of_experimental
+             (Some (obj185 [ ("subagent_depth", Json.Number "5") ]))
+           = 5
+        && S.depth_limit_of_experimental
+             (Some (obj185 [ ("subagent_depth", Json.Number "2.0") ]))
+           = 2
+        && S.depth_limit_of_experimental
+             (Some (obj185 [ ("subagent_depth", Json.Number "2.5") ]))
+           = 2
+        && S.depth_limit_of_experimental
+             (Some (obj185 [ ("subagent_depth", Json.Number "-1") ]))
+           = 2
+        && S.depth_limit_of_experimental
+             (Some (obj185 [ ("subagent_depth", str185 "3") ]))
+           = 2);
+     check "D185 subagent description variants"
+       (let plain = S.description () in
+        let wait = S.description ~wait:true () in
+        let join = S.description ~join:true () in
+        String.length plain > 0 && plain <> wait && plain <> join
+        && wait <> join
+        && S.description ~wait:true ~join:true ()
+           <> S.description ~wait:false ~join:true ());
+     check "D185 subagent background result"
+       (let r = S.background_result "ses_1" in
+        r.S.session_id = "ses_1" && r.S.status = "running"
+        && String.length r.S.output > 0
+        && (S.background_result ~join:true "ses_1").S.output <> r.S.output
+        && (S.background_result ~wait:true "ses_1").S.output <> r.S.output
+        && S.output_to_json r
+           = obj185
+               [ ("sessionID", str185 "ses_1");
+                 ("status", str185 "running");
+                 ("output", str185 r.S.output) ]);
+     check "D185 subagent normalize and validate ok"
+       (let input : S.input =
+          { agent = "a";
+            description = "d";
+            prompt = "p";
+            model = Some "";
+            session_id = Some "" }
+        in
+        S.normalize_input input
+        = { input with model = None; session_id = None }
+        && S.normalize_input { input with model = Some "m" }
+           = { input with model = Some "m"; session_id = None }
+        && S.validate
+             (obj185
+                [ ("agent", str185 "a");
+                  ("description", str185 "d");
+                  ("prompt", str185 "p");
+                  ("extra", Json.Number "1") ])
+           = Ok
+               { S.agent = "a";
+                 description = "d";
+                 prompt = "p";
+                 model = None;
+                 session_id = None }
+        && S.validate
+             (obj185
+                [ ("agent", str185 "a");
+                  ("description", str185 "d");
+                  ("prompt", str185 "p");
+                  ("model", str185 "");
+                  ("sessionID", str185 "ses") ])
+           = Ok
+               { S.agent = "a";
+                 description = "d";
+                 prompt = "p";
+                 model = None;
+                 session_id = Some "ses" });
+     check "D185 subagent validate issues"
+       (S.validate Json.Null = Error [ ("root", "Expected an object") ]
+        && S.validate (obj185 [])
+           = Error
+               [ ("agent", "Missing key");
+                 ("description", "Missing key");
+                 ("prompt", "Missing key") ]
+        && S.validate
+             (obj185
+                [ ("agent", Json.Number "1");
+                  ("description", str185 "d");
+                  ("prompt", str185 "p");
+                  ("model", Json.Bool true);
+                  ("sessionID", str185 "SES_1") ])
+           = Error
+               [ ("agent", "Expected string");
+                 ("model", "Expected string");
+                 ("sessionID", "Expected a string starting with \"ses\"") ]
+        && S.input_of_json (obj185 [])
+           = Error "agent: Missing key"
+        && S.input_of_json Json.Null
+           = Error "root: Expected an object");
+     let prompt185 : Q.prompt =
+       { question = "Pick?";
+         header = "Pick";
+         options =
+           [ { Q.label = "A"; description = "first" };
+             { Q.label = "B"; description = "second" } ];
+         multiple = None }
+     in
+     check "D185 question model content and field"
+       (Q.to_model_content [ prompt185 ] [ [ "A" ] ]
+        = "User has answered your questions: \"Pick?\"=\"A\". You can now \
+           continue with the user's answers in mind."
+        && Q.to_model_content [ prompt185; prompt185 ] [ [ "A"; "B" ] ]
+           = "User has answered your questions: \"Pick?\"=\"A, B\", \
+              \"Pick?\"=\"Unanswered\". You can now continue with the \
+              user's answers in mind."
+        && Q.to_model_content [] []
+           = "User has answered your questions: . You can now continue \
+              with the user's answers in mind."
+        && Q.to_field prompt185 2
+           = { Q.key = "q2";
+               title = "Pick";
+               description = "Pick?";
+               type_ = "string";
+               options = [ ("A", "A", "first"); ("B", "B", "second") ];
+               custom = true }
+        && (Q.to_field { prompt185 with multiple = Some true } 0).Q.type_
+           = "multiselect"
+        && (Q.to_field { prompt185 with multiple = Some false } 0).Q.type_
+           = "string");
+     check "D185 question form request metadata"
+       (let req =
+          Q.form_request ~session_id:"ses_1" ~call_id:"call1"
+            { Q.questions = [ prompt185 ] }
+        in
+        req.Q.session_id = "ses_1" && req.Q.title = "Questions"
+        && List.length req.Q.fields = 1
+        && req.Q.metadata
+           = obj185
+               [ ("kind", str185 "question");
+                 ("tool", obj185 [ ("id", str185 "call1") ]) ]
+        && (Q.form_request ~session_id:"ses_1" ~message_id:"msg1"
+              ~parent_id:"parent1" ~call_id:"call1"
+              { Q.questions = [] })
+             .Q.metadata
+           = obj185
+               [ ("kind", str185 "question");
+                 ( "tool",
+                   obj185
+                     [ ("messageID", str185 "msg1");
+                       ("id", str185 "parent1") ] ) ]);
+     check "D185 question execute callbacks"
+       (Q.execute ~authorize:(fun _ -> false)
+          ~ask:(fun _ -> Q.Answered []) ~session_id:"ses_1"
+          ~call_id:"c" { Q.questions = [ prompt185 ] }
+        = Error "Permission denied: question"
+        && Q.execute ~authorize:(fun _ -> true)
+             ~ask:(fun _ -> Q.Cancelled (Some "nope"))
+             ~session_id:"ses_1" ~call_id:"c"
+             { Q.questions = [ prompt185 ] }
+           = Error "nope"
+        && (match
+              Q.execute ~authorize:(fun _ -> true)
+                ~ask:(fun _ ->
+                  Q.Answered
+                    [ ("q0", Q.Single "A"); ("q9", Q.Single "Z") ])
+                ~session_id:"ses_1" ~call_id:"c"
+                { Q.questions = [ prompt185; prompt185 ] }
+            with
+           | Ok r ->
+               r.Q.output.Q.answers = [ [ "A" ]; [] ]
+               && r.Q.metadata
+                  = obj185
+                      [ ( "answers",
+                          Json.Array
+                            [ Json.Array [ str185 "A" ]; Json.Array [] ] )
+                      ]
+           | Error _ -> false)
+        && (match
+              Q.execute ~authorize:(fun _ -> true)
+                ~ask:(fun _ -> Q.Answered [ ("q0", Q.Multiple [ "A"; "B" ]) ])
+                ~session_id:"ses_1" ~call_id:"c"
+                { Q.questions = [ prompt185 ] }
+            with
+           | Ok r -> r.Q.output.Q.answers = [ [ "A"; "B" ] ]
+           | Error _ -> false));
+     check "D185 question validate"
+       (let good =
+          obj185
+            [ ( "questions",
+                Json.Array
+                  [ obj185
+                      [ ("question", str185 "Pick?");
+                        ("header", str185 "Pick");
+                        ( "options",
+                          Json.Array
+                            [ obj185
+                                [ ("label", str185 "A");
+                                  ("description", str185 "first") ] ] );
+                        ("multiple", Json.Bool true) ] ] ) ]
+        in
+        (match Q.validate good with
+        | Ok input ->
+            List.length input.Q.questions = 1
+            && (List.hd input.Q.questions).Q.multiple = Some true
+        | Error _ -> false)
+        && Q.validate Json.Null = Error [ ("root", "Expected an object") ]
+        && Q.validate (obj185 [])
+           = Error [ ("questions", "Missing key") ]
+        && Q.validate (obj185 [ ("questions", Json.Array []) ])
+           = Error
+               [ ( "questions",
+                   "Expected a value with a length of at least 1" ) ]
+        && Q.validate (obj185 [ ("questions", str185 "x") ])
+           = Error [ ("questions", "Expected an array") ]
+        && Q.input_of_json (obj185 []) = Error "questions: Missing key");
+     check "D185 question validate nested issues"
+       (Q.validate
+          (obj185
+             [ ( "questions",
+                 Json.Array
+                   [ obj185
+                       [ ("header", Json.Number "1");
+                         ( "options",
+                           Json.Array
+                             [ obj185 [ ("label", str185 "A") ];
+                               str185 "x" ] );
+                         ("multiple", str185 "yes") ];
+                     Json.Number "2" ] ) ])
+        = Error
+            [ ("questions[0].question", "Missing key");
+              ("questions[0].header", "Expected string");
+              ("questions[0].options[0].description", "Missing key");
+              ("questions[0].options[1]", "Expected an object");
+              ("questions[0].multiple", "Expected boolean");
+              ("questions[1]", "Expected an object") ]
+        && Q.validate
+             (obj185
+                [ ( "questions",
+                    Json.Array
+                      [ obj185
+                          [ ("question", str185 "q");
+                            ("header", str185 "h") ] ] ) ])
+           = Error [ ("questions[0].options", "Missing key") ]
+        && Q.validate
+             (obj185
+                [ ( "questions",
+                    Json.Array
+                      [ obj185
+                          [ ("question", str185 "q");
+                            ("header", str185 "h");
+                            ("options", str185 "x") ] ] ) ])
+           = Error [ ("questions[0].options", "Expected an array") ]);
+     check "D185 todo status and summarize"
+       (List.map D.status_to_string
+          [ D.Pending; D.In_progress; D.Completed; D.Cancelled ]
+        = [ "pending"; "in_progress"; "completed"; "cancelled" ]
+        && D.status_of_string "in_progress" = Some D.In_progress
+        && D.status_of_string "done" = None
+        && D.status_of_string "" = None
+        && D.summarize [] = "Todos cleared"
+        && D.summarize
+             [ { D.content = "a"; status = D.Completed };
+               { D.content = "b"; status = D.In_progress };
+               { D.content = "c"; status = D.Pending };
+               { D.content = "d"; status = D.Cancelled } ]
+           = "Todos updated: 1/4 completed, 1 in progress, 1 pending, \
+              1 cancelled. In progress: \"b\""
+        && D.summarize [ { D.content = "a"; status = D.Completed } ]
+           = "Todos updated: 1/1 completed");
+     check "D185 todo json state execute"
+       (let todos =
+          [ { D.content = "a"; status = D.Pending };
+            { D.content = "b"; status = D.Completed } ]
+        in
+        D.todos_to_json todos
+        = Json.Array
+            [ obj185
+                [ ("content", str185 "a"); ("status", str185 "pending") ];
+              obj185
+                [ ("content", str185 "b");
+                  ("status", str185 "completed") ] ]
+        && D.execute ~authorize:(fun _ -> false) { D.todos }
+           = Error "Unable to update todos"
+        && (let state = D.create_state () in
+            state.D.current = []
+            && (match
+                  D.execute ~authorize:(fun _ -> true) ~state { D.todos }
+                with
+               | Ok r ->
+                   r.D.output.D.todos = todos
+                   && r.D.content = D.summarize todos
+                   && state.D.current = todos
+                   && r.D.metadata
+                      = obj185 [ ("todos", D.todos_to_json todos) ]
+               | Error _ -> false)));
+     check "D185 todo validate"
+       (D.validate
+          (obj185
+             [ ( "todos",
+                 Json.Array
+                   [ obj185
+                       [ ("content", str185 "a");
+                         ("status", str185 "pending") ] ] ) ])
+        = Ok { D.todos = [ { D.content = "a"; status = D.Pending } ] }
+        && D.validate (obj185 [ ("todos", Json.Array []) ])
+           = Ok { D.todos = [] }
+        && D.validate Json.Null = Error [ ("root", "Expected an object") ]
+        && D.validate (obj185 []) = Error [ ("todos", "Missing key") ]
+        && D.validate (obj185 [ ("todos", str185 "x") ])
+           = Error [ ("todos", "Expected an array") ]
+        && D.input_of_json (obj185 []) = Error "todos: Missing key");
+     check "D185 todo validate nested issues"
+       (let status_msg =
+          "Expected \"pending\" | \"in_progress\" | \"completed\" | \
+           \"cancelled\""
+        in
+        D.validate
+          (obj185
+             [ ( "todos",
+                 Json.Array
+                   [ obj185 [ ("status", str185 "done") ];
+                     obj185
+                       [ ("content", str185 "b");
+                         ("status", Json.Number "1") ];
+                     str185 "x" ] ) ])
+        = Error
+            [ ("todos[0].content", "Missing key");
+              ("todos[0].status", status_msg);
+              ("todos[1].status", status_msg);
+              ("todos[2]", "Expected an object") ]
+        && D.validate
+             (obj185
+                [ ( "todos",
+                    Json.Array [ obj185 [ ("content", str185 "a") ] ] ) ])
+           = Error [ ("todos[0].status", "Missing key") ]));
   print_endline "test_serve_slice_a ok"
