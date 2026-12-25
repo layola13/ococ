@@ -134,6 +134,37 @@ set (conflict error, nothing written); the reference
 `tools.renameSymbol` policy gate is enforcement and
 deferred like the other enhance switches.
 
+`move_file_with_imports` (no reference text for this
+action exists in the repo -- only its name in the gap
+list -- so its semantics follow the action name and the
+existing savm conventions, not a verified reference
+port): `from`/`source`/`path` + `to`/`dest`/
+`destination`/`target` (copy_move aliases), `dry_run`
+previews. Moves one regular file (directory source,
+missing source, and existing destination are explicit
+errors; same path is a no-op) and rewrites relative
+JS/TS specifiers (`.js/.jsx/.ts/.tsx/.mjs/.cjs/.mts/
+.cts` files in the workspace, `node_modules`/`.git`/
+`_build` etc. skipped) in static import/export-from,
+side-effect import, `require()`, and dynamic `import()`
+string literals that resolve to the old path; the moved
+file's own relative specifiers recompute from the new
+directory (self-imports follow the move). Bare
+specifiers (package names, aliases, absolute paths)
+never change, and extension style is preserved:
+extensionless stays extensionless, a `.js` specifier
+pointing at a `.ts` file keeps `.js`, `/index` and
+directory-index forms keep their form while the moved
+file is still an index file. Result carries `from`/`to`,
+`moved {from,to}`, `updated_files`, `updated_count`,
+`total_edits`; stdout is `[move_file_with_imports]
+APPLIED|DRY-RUN ...`. Writes take the cross-process
+write lock, read-only targets fail before the move, and
+a mid-apply failure rolls back (files restored, move
+undone) with an explicit error. Template-literal and
+member (`obj.require(...)`) specifiers, tsconfig path
+aliases, and non-JS/TS referencers are not rewritten.
+
 Process/http/git: `run_host` (argv spawn, timeout,
 head/tail/max_bytes truncation), `http_fetch` (curl argv,
 same transport as cxu fetch), `git_status`, `git_diff`
@@ -195,7 +226,7 @@ warns loudly.
   (no Bun/TS/JS); they return an explicit error.
 - Remaining reference actions (~60): SLA `source`
   execution, `run_py`, `clear_tool_history`,
-  `move_file_with_imports`, `extract_to_file`,
+  `extract_to_file`,
   `get_diagnostics`, `analyze_scope`,
   `code_graph`, connector_* actions. Unknown actions return
   an explicit unimplemented error.

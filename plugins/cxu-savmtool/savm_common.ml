@@ -11,7 +11,7 @@
    add_import/insert_import,
    organize_imports/clean_unused_imports/sort_imports,
    rename_symbol/symbol_rename,
-   copy_file, move_file,
+   copy_file, move_file, move_file_with_imports,
    delete_file/safe_delete, ensure_dir/mkdir, plus parallel
    batches and no-action alias sniffing. Every other
    reference action returns an
@@ -4336,6 +4336,700 @@ let copy_move_action cfg ~workspace input action =
                     ("sa_vm_run " ^ action ^ ": " ^ Unix.error_message err)
               | Sys_error message -> Error ("sa_vm_run: " ^ message))))
 
+(* move_file_with_imports: move one regular file and rewrite
+   relative JS/TS module specifiers that resolve to it, plus
+   the moved file's own relative specifiers. No reference
+   text for this action exists in the repo (only its name in
+   the README gap list), so the semantics here follow the
+   action name and the existing savm conventions (copy_move
+   input aliases, add_import/organize_imports/rename_symbol
+   dry_run + result shape, walk skip dirs, write locks,
+   explicit errors, rollback on failure) -- not a verified
+   reference port. Specifier contexts: static import /
+   export-from, side-effect import, require(), dynamic
+   import() with a string literal. Bare specifiers (package
+   names, aliases, absolute paths) are never touched.
+   Extension style is preserved: extensionless stays
+   extensionless, a .js-style specifier pointing at a .ts
+   file keeps .js, /index and directory-index forms keep
+   their form when the moved file is still an index file. *)
+
+let mw_js_exts =
+  [ ".js"; ".jsx"; ".ts"; ".tsx"; ".mjs"; ".cjs"; ".mts"; ".cts" ]
+
+let mw_is_js path = List.mem (oi_extension path) mw_js_exts
+
+let mw_strip_ext path =
+  let ext = oi_extension path in
+  if ext = "" then path
+  else String.sub path 0 (String.length path - String.length ext)
+
+let mw_stem path = Filename.basename (mw_strip_ext path)
+
+(* relative specifier from a directory to a target path
+   (both normalized absolute); "./" prefix when descending *)
+let mw_rel_spec ~from_dir target =
+  let parts path =
+    String.split_on_char '/' path |> List.filter (fun p -> p <> "")
+  in
+  let from_parts = parts from_dir in
+  let target_parts = parts target in
+  let rec common a b =
+    match (a, b) with
+    | x :: xs, y :: ys when x = y -> 1 + common xs ys
+    | _ -> 0
+  in
+  let shared = common from_parts target_parts in
+  let ups = List.length from_parts - shared in
+  let rest =
+    List.filteri (fun i _ -> i >= shared) target_parts
+  in
+  let segments = List.init ups (fun _ -> "..") @ rest in
+  match segments with
+  | [] -> "."
+  | ".." :: _ -> String.concat "/" segments
+  | _ -> "./" ^ String.concat "/" segments
+
+type mw_form =
+  | Mw_exact of string (* specifier extension, kept/mapped *)
+  | Mw_extless
+  | Mw_index_extless (* ".../index" *)
+  | Mw_dir_index of bool (* ".../dir" or ".../dir/" *)
+
+let mw_is_relative_spec spec =
+  starts_with "./" spec || starts_with "../" spec || spec = "."
+  || spec = ".."
+
+(* does [spec], written in a file in [importer_dir], resolve
+   to [old_abs]? Returns the specifier form so the rewrite
+   can preserve its style. Ambiguous extensionless/index
+   resolution (another candidate file also exists) does not
+   count as resolving to the moved file. *)
+let mw_match_spec ~importer_dir ~old_abs spec =
+  if not (mw_is_relative_spec spec) then None
+  else
+    let trailing_slash =
+      String.length spec > 1 && ends_with "/" spec
+    in
+    let trimmed =
+      if trailing_slash then
+        String.sub spec 0 (String.length spec - 1)
+      else spec
+    in
+    let resolved = normalize (importer_dir ^ "/" ^ trimmed) in
+    let ext = oi_extension trimmed in
+    let is_reg path =
+      try (Unix.stat path).Unix.st_kind = Unix.S_REG with _ -> false
+    in
+    let mapped_exts =
+      match ext with
+      | ".js" -> [ ".ts"; ".tsx" ]
+      | ".jsx" -> [ ".tsx" ]
+      | ".mjs" -> [ ".mts" ]
+      | ".cjs" -> [ ".cts" ]
+      | _ -> []
+    in
+    if ext <> "" && resolved = old_abs then Some (Mw_exact ext)
+    else if
+      ext <> ""
+      && List.exists
+           (fun e -> mw_strip_ext resolved ^ e = old_abs)
+           mapped_exts
+    then Some (Mw_exact ext)
+    else
+      (* extensionless (or "./foo.test" style) and
+         directory-index resolution *)
+      let extless_match =
+        List.exists (fun e -> resolved ^ e = old_abs) mw_js_exts
+      in
+      let index_match =
+        List.exists
+          (fun e -> resolved ^ "/index" ^ e = old_abs)
+          mw_js_exts
+      in
+      if extless_match then
+        let other_candidate =
+          List.exists
+            (fun e ->
+              resolved ^ e <> old_abs && is_reg (resolved ^ e))
+            mw_js_exts
+          || List.exists
+               (fun e -> is_reg (resolved ^ "/index" ^ e))
+               mw_js_exts
+        in
+        if other_candidate then None
+        else if Filename.basename resolved = "index" then
+          Some Mw_index_extless
+        else Some Mw_extless
+      else if index_match && ext = "" then
+        let shadowed =
+          List.exists (fun e -> is_reg (resolved ^ e)) mw_js_exts
+        in
+        if shadowed then None
+        else Some (Mw_dir_index trailing_slash)
+      else None
+
+let mw_new_spec ~importer_dir ~old_abs ~new_abs form =
+  match form with
+  | Mw_exact ext ->
+      (* exact-extension specifier follows a renamed
+         extension; a mapped one (.js -> .ts file) keeps
+         its written extension *)
+      let target =
+        if ext = oi_extension old_abs then new_abs
+        else mw_strip_ext new_abs ^ ext
+      in
+      mw_rel_spec ~from_dir:importer_dir target
+  | Mw_extless ->
+      mw_rel_spec ~from_dir:importer_dir (mw_strip_ext new_abs)
+  | Mw_index_extless ->
+      if mw_stem new_abs = "index" then
+        mw_rel_spec ~from_dir:importer_dir
+          (Filename.dirname new_abs ^ "/index")
+      else mw_rel_spec ~from_dir:importer_dir (mw_strip_ext new_abs)
+  | Mw_dir_index trailing_slash ->
+      if mw_stem new_abs = "index" then
+        let spec =
+          mw_rel_spec ~from_dir:importer_dir
+            (Filename.dirname new_abs)
+        in
+        if not trailing_slash then spec
+        else if spec = "." then "./"
+        else spec ^ "/"
+      else mw_rel_spec ~from_dir:importer_dir (mw_strip_ext new_abs)
+
+(* string-literal specifier tokens in import/export-from/
+   require()/dynamic-import() position: (start, stop, spec)
+   with start/stop covering the quotes. Reuses the
+   organize_imports lexer, so comments, ordinary strings,
+   templates and regexes never produce specifiers. *)
+let mw_specifier_tokens ~jsx content =
+  let toks, _has_jsx = oi_lex ~jsx content in
+  let ntok = Array.length toks in
+  let kind_at i =
+    if i >= 0 && i < ntok then Some toks.(i).oi_kind else None
+  in
+  let ident_at i =
+    match kind_at i with Some (Oi_ident name) -> Some name | _ -> None
+  in
+  let punct_at i p = kind_at i = Some (Oi_punct p) in
+  let string_at i =
+    match kind_at i with
+    | Some (Oi_string spec) ->
+        Some (toks.(i).oi_start, toks.(i).oi_stop, spec)
+    | _ -> None
+  in
+  let found = Hashtbl.create 16 in
+  let collect i =
+    match string_at i with
+    | Some entry -> Hashtbl.replace found i entry
+    | None -> ()
+  in
+  (* import/export clause: the string after a depth-0
+     [from]; stops at ;, a depth-0 =, or the next
+     import/export statement (ASI) *)
+  let scan_from_clause i =
+    let rec go j depth =
+      if j < ntok then
+        match kind_at j with
+        | Some (Oi_punct ";") when depth = 0 -> ()
+        | Some (Oi_punct "=") when depth = 0 -> ()
+        | Some (Oi_ident ("import" | "export")) when depth = 0 && j > i ->
+            ()
+        | Some (Oi_ident "from") when depth = 0 -> collect (j + 1)
+        | Some (Oi_punct "{") -> go (j + 1) (depth + 1)
+        | Some (Oi_punct "}") -> go (j + 1) (max 0 (depth - 1))
+        | _ -> go (j + 1) depth
+    in
+    go (i + 1) 0
+  in
+  for i = 0 to ntok - 1 do
+    let prev_is_dot = i > 0 && punct_at (i - 1) "." in
+    if not prev_is_dot then
+      match ident_at i with
+      | Some "import" ->
+          if punct_at (i + 1) "(" then collect (i + 2)
+          else if punct_at (i + 1) "." then ()
+          else if string_at (i + 1) <> None then collect (i + 1)
+          else scan_from_clause i
+      | Some "export" -> scan_from_clause i
+      | Some "require" ->
+          if punct_at (i + 1) "(" then collect (i + 2)
+      | _ -> ()
+  done;
+  Hashtbl.fold (fun _ entry acc -> entry :: acc) found []
+  |> List.sort (fun (a, _, _) (b, _, _) -> compare a b)
+
+(* rewrite specifiers in one file. [own] is the moved file
+   itself: specifiers that pointed at the old location
+   (self-import) follow the move, and every other relative
+   specifier is recomputed from the new directory so it
+   still points at the same target path. *)
+let mw_rewrite_content ~path ~importer_dir_old ~importer_dir_new
+    ~old_abs ~new_abs ~own content =
+  let jsx =
+    let ext = oi_extension path in
+    ext = ".tsx" || ext = ".jsx"
+  in
+  let edits =
+    List.filter_map
+      (fun (start, stop, spec) ->
+        if not (mw_is_relative_spec spec) then None
+        else
+          let replacement =
+            match
+              mw_match_spec ~importer_dir:importer_dir_old ~old_abs
+                spec
+            with
+            | Some form ->
+                Some
+                  (mw_new_spec ~importer_dir:importer_dir_new
+                     ~old_abs ~new_abs form)
+            | None when own && importer_dir_old <> importer_dir_new ->
+                let trailing_slash =
+                  String.length spec > 1 && ends_with "/" spec
+                in
+                let trimmed =
+                  if trailing_slash then
+                    String.sub spec 0 (String.length spec - 1)
+                  else spec
+                in
+                let target =
+                  normalize (importer_dir_old ^ "/" ^ trimmed)
+                in
+                let spec' =
+                  mw_rel_spec ~from_dir:importer_dir_new target
+                in
+                let spec' =
+                  if not trailing_slash then spec'
+                  else if spec' = "." then "./"
+                  else spec' ^ "/"
+                in
+                Some spec'
+            | None -> None
+          in
+          match replacement with
+          | Some spec' when spec' <> spec ->
+              (* replace inside the quotes, keeping quote style *)
+              Some (start + 1, stop - 1, spec')
+          | _ -> None)
+      (mw_specifier_tokens ~jsx content)
+  in
+  if edits = [] then (content, 0)
+  else
+    let buf = Buffer.create (String.length content + 64) in
+    let pos = ref 0 in
+    List.iter
+      (fun (start, stop, spec') ->
+        Buffer.add_substring buf content !pos (start - !pos);
+        Buffer.add_string buf spec';
+        pos := stop)
+      edits;
+    Buffer.add_substring buf content !pos
+      (String.length content - !pos);
+    (Buffer.contents buf, List.length edits)
+
+type mw_plan = {
+  mw_rel : string;
+  mw_abs : string;
+  mw_old : string;
+  mw_new : string;
+  mw_edits : int;
+}
+
+let move_file_with_imports_action cfg ~workspace input =
+  let action = "move_file_with_imports" in
+  let from = first_string [ "from"; "source"; "path" ] input in
+  let to_ =
+    first_string [ "to"; "dest"; "destination"; "target" ] input
+  in
+  match (from, to_) with
+  | None, _ -> Error ("sa_vm_run " ^ action ^ ": missing from")
+  | _, None -> Error ("sa_vm_run " ^ action ^ ": missing to")
+  | Some from, Some to_ -> (
+      match check_read cfg ~workspace from with
+      | Error e -> Error e
+      | Ok () -> (
+          match check_write cfg ~workspace to_ with
+          | Error e -> Error e
+          | Ok () ->
+              let dry_run =
+                Option.value
+                  (match get_bool "dry_run" input with
+                   | Some b -> Some b
+                   | None -> get_bool "dryRun" input)
+                  ~default:false
+              in
+              let abs_from = absolutize ~workspace from in
+              let abs_to = absolutize ~workspace to_ in
+              let norm_from = normalize abs_from in
+              let norm_to = normalize abs_to in
+              let rel_of abs =
+                let ws = normalize workspace in
+                let abs = normalize abs in
+                if starts_with (ws ^ "/") abs then
+                  String.sub abs (String.length ws + 1)
+                    (String.length abs - String.length ws - 1)
+                else abs
+              in
+              let result_of plans own =
+                let updated =
+                  List.sort
+                    (fun a b -> String.compare a.mw_rel b.mw_rel)
+                    (plans @ Option.to_list own)
+                in
+                let total_edits =
+                  List.fold_left
+                    (fun acc plan -> acc + plan.mw_edits)
+                    0 updated
+                in
+                let mode =
+                  if dry_run then
+                    "DRY-RUN (preview only, no files modified)"
+                  else "APPLIED"
+                in
+                let lines =
+                  Printf.sprintf
+                    "[move_file_with_imports] %s: %s %s -> %s; \
+                     updated %d file(s) with %d edit(s) total."
+                    mode
+                    (if dry_run then "would move" else "moved")
+                    from to_ (List.length updated) total_edits
+                  :: List.map
+                       (fun plan ->
+                         Printf.sprintf "- %s: %d edit(s)" plan.mw_rel
+                           plan.mw_edits)
+                       updated
+                in
+                result_json ~action
+                  [
+                    ("from", Json.String from);
+                    ("to", Json.String to_);
+                    ( "moved",
+                      Json.Object
+                        [
+                          ("from", Json.String from);
+                          ("to", Json.String to_);
+                        ] );
+                    ("dry_run", Json.Bool dry_run);
+                    ("dryRun", Json.Bool dry_run);
+                    ("changed", Json.Bool true);
+                    ( "updated_files",
+                      Json.Array
+                        (List.map
+                           (fun plan -> Json.String plan.mw_rel)
+                           updated) );
+                    ( "updated_count",
+                      Json.Number
+                        (string_of_int (List.length updated)) );
+                    ( "file_count",
+                      Json.Number
+                        (string_of_int (List.length updated)) );
+                    ( "total_edits",
+                      Json.Number (string_of_int total_edits) );
+                    ("output", Json.String (String.concat "\n" lines));
+                  ]
+              in
+              try
+                if norm_from = norm_to then
+                  Ok
+                    (result_json ~action
+                       [
+                         ("from", Json.String from);
+                         ("to", Json.String to_);
+                         ( "moved",
+                           Json.Object
+                             [
+                               ("from", Json.String from);
+                               ("to", Json.String to_);
+                             ] );
+                         ("dry_run", Json.Bool dry_run);
+                         ("dryRun", Json.Bool dry_run);
+                         ("changed", Json.Bool false);
+                         ("updated_files", Json.Array []);
+                         ("updated_count", Json.Number "0");
+                         ("file_count", Json.Number "0");
+                         ("total_edits", Json.Number "0");
+                         ( "output",
+                           Json.String
+                             (Printf.sprintf
+                                "[move_file_with_imports] %s is \
+                                 already %s; no changes applied."
+                                from to_) );
+                       ])
+                else begin
+                  (* validate before touching anything *)
+                  (match try Some (Unix.lstat abs_from) with _ -> None with
+                   | None ->
+                       raise
+                         (Sys_error
+                            (action ^ ": source does not exist: "
+                           ^ from))
+                   | Some _ -> ());
+                  let source_stat =
+                    try Unix.stat abs_from
+                    with Unix.Unix_error (err, _, _) ->
+                      raise
+                        (Sys_error
+                           (action ^ ": cannot stat source " ^ from
+                          ^ ": " ^ Unix.error_message err))
+                  in
+                  if source_stat.Unix.st_kind = Unix.S_DIR then
+                    raise
+                      (Sys_error
+                         (action
+                        ^ ": source is a directory (only regular \
+                           files can be moved with imports): "
+                        ^ from));
+                  if source_stat.Unix.st_kind <> Unix.S_REG then
+                    raise
+                      (Sys_error
+                         (action ^ ": source is not a regular file: "
+                        ^ from));
+                  (match try Some (Unix.lstat abs_to) with _ -> None with
+                   | Some _ ->
+                       raise
+                         (Sys_error
+                            (action ^ ": destination already exists: "
+                           ^ to_))
+                   | None -> ());
+                  (* nearest existing ancestor of the destination
+                     must be a directory *)
+                  let rec check_ancestor dir =
+                    match try Some (Unix.stat dir) with _ -> None with
+                    | Some stat ->
+                        if stat.Unix.st_kind <> Unix.S_DIR then
+                          raise
+                            (Sys_error
+                               (action ^ ": destination parent " ^ dir
+                              ^ " is not a directory"))
+                    | None ->
+                        let parent = Filename.dirname dir in
+                        if parent <> dir then check_ancestor parent
+                  in
+                  check_ancestor (Filename.dirname abs_to);
+                  (* plan: referencing JS/TS files in the
+                     workspace (walk skips node_modules/.git/
+                     _build/...), plus the moved file itself *)
+                  let plan_referencers read =
+                    List.filter_map
+                      (fun (rel, full) ->
+                        if
+                          (not (mw_is_js full))
+                          || normalize full = norm_from
+                        then None
+                        else
+                          let content = read rel full in
+                          let dir = Filename.dirname (normalize full) in
+                          let new_content, edits =
+                            mw_rewrite_content ~path:full
+                              ~importer_dir_old:dir
+                              ~importer_dir_new:dir ~old_abs:norm_from
+                              ~new_abs:norm_to ~own:false content
+                          in
+                          if edits = 0 then None
+                          else
+                            Some
+                              {
+                                mw_rel = rel;
+                                mw_abs = full;
+                                mw_old = content;
+                                mw_new = new_content;
+                                mw_edits = edits;
+                              })
+                      (walk ~workspace ".")
+                  in
+                  let plan_own content =
+                    if not (mw_is_js abs_from) then None
+                    else
+                      let new_content, edits =
+                        mw_rewrite_content ~path:abs_from
+                          ~importer_dir_old:(Filename.dirname norm_from)
+                          ~importer_dir_new:(Filename.dirname norm_to)
+                          ~old_abs:norm_from ~new_abs:norm_to
+                          ~own:true content
+                      in
+                      if edits = 0 then None
+                      else
+                        Some
+                          {
+                            mw_rel = rel_of norm_to;
+                            mw_abs = abs_to;
+                            mw_old = content;
+                            mw_new = new_content;
+                            mw_edits = edits;
+                          }
+                  in
+                  let read_or_raise rel full =
+                    try read_whole full
+                    with Sys_error message ->
+                      raise
+                        (Sys_error
+                           (action ^ ": cannot read " ^ rel ^ ": "
+                          ^ message ^ "; no changes applied"))
+                  in
+                  if dry_run then
+                    let plans = plan_referencers read_or_raise in
+                    let own =
+                      plan_own (read_or_raise from abs_from)
+                    in
+                    Ok (result_of plans own)
+                  else
+                    let initial_plans =
+                      plan_referencers read_or_raise
+                    in
+                    let lock_paths =
+                      abs_from
+                      :: List.map (fun plan -> plan.mw_abs) initial_plans
+                    in
+                    Ok
+                      (with_write_locks lock_paths (fun fds ->
+                           let read_locked rel full =
+                             match List.assoc_opt full fds with
+                             | Some fd -> read_all_fd fd
+                             | None -> read_or_raise rel full
+                           in
+                           (* re-validate and re-plan under the
+                              locks so a concurrent edit is not
+                              silently overwritten *)
+                           (match
+                              try Some (Unix.lstat abs_to)
+                              with _ -> None
+                            with
+                            | Some _ ->
+                                raise
+                                  (Sys_error
+                                     (action
+                                    ^ ": destination already \
+                                       exists: "
+                                    ^ to_))
+                            | None -> ());
+                           let source_content =
+                             read_locked from abs_from
+                           in
+                           let plans =
+                             plan_referencers (fun rel full ->
+                                 match List.assoc_opt full fds with
+                                 | Some fd -> read_all_fd fd
+                                 | None -> read_or_raise rel full)
+                           in
+                           let own = plan_own source_content in
+                           (* read-only targets fail before the
+                              move, not halfway through *)
+                           let check_writable abs rel =
+                             match
+                               try Some (Unix.stat abs) with _ -> None
+                             with
+                             | Some stat
+                               when stat.Unix.st_perm land 0o222 = 0 ->
+                                 raise
+                                   (Sys_error
+                                      (action ^ ": " ^ rel
+                                     ^ " is read-only (no write \
+                                        permission bits); no \
+                                        changes applied"))
+                             | _ -> ()
+                           in
+                           List.iter
+                             (fun plan ->
+                               check_writable plan.mw_abs plan.mw_rel)
+                             plans;
+                           (match own with
+                            | Some _ -> check_writable abs_from from
+                            | None -> ());
+                           let applied = ref [] in
+                           let moved = ref false in
+                           try
+                             mkdir_p (Filename.dirname abs_to);
+                             (try Unix.rename abs_from abs_to
+                              with Unix.Unix_error _ ->
+                                write_preserving_perm abs_to
+                                  source_content;
+                                Sys.remove abs_from);
+                             moved := true;
+                             (match own with
+                              | Some plan ->
+                                  write_preserving_perm abs_to
+                                    plan.mw_new;
+                                  applied :=
+                                    (abs_to, plan.mw_old) :: !applied
+                              | None -> ());
+                             List.iter
+                               (fun plan ->
+                                 write_preserving_perm plan.mw_abs
+                                   plan.mw_new;
+                                 applied :=
+                                   (plan.mw_abs, plan.mw_old)
+                                   :: !applied)
+                               plans;
+                             result_of plans own
+                           with exn ->
+                             (* roll back: restore written files,
+                                move the file back, restore its
+                                original content; say exactly
+                                what happened *)
+                             let rollback_errors = ref [] in
+                             let note message =
+                               rollback_errors :=
+                                 message :: !rollback_errors
+                             in
+                             List.iter
+                               (fun (abs, old_content) ->
+                                 if abs <> abs_to then
+                                   try
+                                     write_preserving_perm abs
+                                       old_content
+                                   with rex ->
+                                     note
+                                       (abs ^ ": "
+                                       ^ Printexc.to_string rex))
+                               !applied;
+                             if !moved then begin
+                               (try Unix.rename abs_to abs_from
+                                with _ -> (
+                                  try
+                                    write_preserving_perm abs_from
+                                      (read_whole abs_to);
+                                    Sys.remove abs_to
+                                  with rex ->
+                                    note
+                                      ("move back " ^ to_ ^ " -> "
+                                     ^ from ^ ": "
+                                     ^ Printexc.to_string rex)));
+                               (match own with
+                                | Some plan
+                                  when List.mem_assoc abs_to !applied ->
+                                    (try
+                                       write_preserving_perm abs_from
+                                         plan.mw_old
+                                     with rex ->
+                                       note
+                                         (from ^ ": "
+                                         ^ Printexc.to_string rex))
+                                | _ -> ())
+                             end;
+                             raise
+                               (Sys_error
+                                  (Printf.sprintf
+                                     "%s: move %s -> %s failed: %s; \
+                                      %s"
+                                     action from to_
+                                     (Printexc.to_string exn)
+                                     (if !rollback_errors = [] then
+                                        "all changes rolled back"
+                                      else
+                                        "rollback incomplete: "
+                                        ^ String.concat "; "
+                                            (List.rev
+                                               !rollback_errors))))))
+                end
+              with
+              | Sys_error message -> Error ("sa_vm_run: " ^ message)
+              | Unix.Unix_error (err, _, _) ->
+                  Error
+                    ("sa_vm_run " ^ action ^ ": "
+                   ^ Unix.error_message err)))
+
 let delete_action cfg ~workspace input action =
   match pick_path input with
   | None -> Error "sa_vm_run delete_file: missing path"
@@ -7134,6 +7828,8 @@ let rec execute_at depth cfg ~workspace input =
       | "apply_patch" -> patch_action cfg ~workspace input
       | "copy_file" -> copy_move_action cfg ~workspace input "copy_file"
       | "move_file" -> copy_move_action cfg ~workspace input "move_file"
+      | "move_file_with_imports" ->
+          move_file_with_imports_action cfg ~workspace input
       | ("delete_file" | "safe_delete") as action ->
           delete_action cfg ~workspace input action
       | "ensure_dir" | "mkdir" -> ensure_dir_action cfg ~workspace input

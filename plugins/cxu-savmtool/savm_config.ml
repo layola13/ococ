@@ -907,6 +907,7 @@ let batch1_actions =
     "apply_patch";
     "copy_file";
     "move_file";
+    "move_file_with_imports";
     "delete_file";
     "safe_delete";
     "ensure_dir";
@@ -943,6 +944,11 @@ let tool_description =
    when new_name is already defined), \
    apply_patch (unified diff or *** \
    Begin Patch), copy_file/move_file (from/to), \
+   move_file_with_imports (from/to or path/destination; \
+   moves one regular file and rewrites relative JS/TS \
+   import/export-from/require/dynamic-import specifiers \
+   that resolve to it plus its own relative specifiers; \
+   dry_run previews), \
    delete_file, ensure_dir, run_host (exe+args or argv, \
    timeout_ms, head_lines/tail_lines/max_bytes truncation), \
    http_fetch (url, method, headers, body), \
