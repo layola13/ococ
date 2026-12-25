@@ -40921,4 +40921,148 @@ let () =
      !seen
      = [ "/home/d210/wt"; "/home/d210/"; "/proj210/"; "/proj210/./wt";
          "/proj210/../wt"; "/proj210/~other/wt" ]);
+  (* D211 Config_model deep boundary (self-select, relay down):
+     beyond D87/D119. Pins validator punctuation/control-byte
+     tables, slash-only model/variant, provider punctuation,
+     control bytes preserved end to end, verbatim error text
+     (newline/NUL/empty string dispatch), duplicate variant and
+     non-string-first duplicate keys (first wins), key order and
+     near-key ignoring, nested/array field values, and the
+     string-vs-non-string error wording contrast. *)
+  (let module CM = Config_model in
+   let sel p m v : CM.selection =
+     { provider_id = p; model = m; variant = v }
+   in
+   let obj fields = CM.decode (Json.Object fields) in
+   let str s = Json.String s in
+   let plain_err = Error "Invalid model selection" in
+   check "D211 valid_provider_id punctuation and control bytes"
+     (CM.valid_provider_id "." && CM.valid_provider_id ":"
+      && CM.valid_provider_id "@" && CM.valid_provider_id "\\"
+      && CM.valid_provider_id "\t" && CM.valid_provider_id "\n"
+      && CM.valid_provider_id "\000" && CM.valid_provider_id "a b"
+      && not (CM.valid_provider_id "/")
+      && not (CM.valid_provider_id "#"));
+   check "D211 valid_model_id slash-only and hash placement"
+     (CM.valid_model_id "/" && CM.valid_model_id "/m"
+      && CM.valid_model_id "m/" && CM.valid_model_id "."
+      && CM.valid_model_id "\000"
+      && not (CM.valid_model_id "#")
+      && not (CM.valid_model_id "#m")
+      && not (CM.valid_model_id "m#"));
+   check "D211 valid_variant_id aliases model rules"
+     (CM.valid_variant_id "/" && CM.valid_variant_id "v/w"
+      && CM.valid_variant_id "\t"
+      && not (CM.valid_variant_id "#")
+      && not (CM.valid_variant_id ""));
+   check "D211 decode_short slash-only model"
+     (CM.decode_short "p//" = Ok (sel "p" "/" None)
+      && CM.decode_short "p///#v" = Ok (sel "p" "//" (Some "v")));
+   check "D211 decode_short slash-only variant"
+     (CM.decode_short "p/m#/" = Ok (sel "p" "m" (Some "/"))
+      && CM.decode_short "p/m#//" = Ok (sel "p" "m" (Some "//")));
+   check "D211 decode_short provider punctuation"
+     (CM.decode_short "./m" = Ok (sel "." "m" None)
+      && CM.decode_short "a:b/m" = Ok (sel "a:b" "m" None)
+      && CM.decode_short "a@b/m#c:d" = Ok (sel "a@b" "m" (Some "c:d")));
+   check "D211 decode_short control bytes preserved"
+     (CM.decode_short "p\t/m\n#v\000"
+      = Ok (sel "p\t" "m\n" (Some "v\000")));
+   check "D211 decode_short deep rejects"
+     (CM.decode_short "//m" = Error "Invalid model selection: //m"
+      && CM.decode_short "p/m##v"
+         = Error "Invalid model selection: p/m##v"
+      && CM.decode_short "p##/m" = Error "Invalid model selection: p##/m"
+      && CM.decode_short "#/m" = Error "Invalid model selection: #/m"
+      && CM.decode_short "p/#" = Error "Invalid model selection: p/#"
+      && CM.decode_short "p//#" = Error "Invalid model selection: p//#");
+   check "D211 decode_short error text verbatim control bytes"
+     (CM.decode_short "a\nb" = Error "Invalid model selection: a\nb"
+      && CM.decode_short "\000" = Error "Invalid model selection: \000");
+   check "D211 decode empty string error keeps trailing space"
+     (CM.decode (str "") = Error "Invalid model selection: ");
+   check "D211 decode object duplicate variant first wins"
+     (obj
+        [ ("providerID", str "p"); ("model", str "m");
+          ("variant", str "good"); ("variant", str "a#b") ]
+      = Ok (sel "p" "m" (Some "good"))
+      && obj
+           [ ("providerID", str "p"); ("model", str "m");
+             ("variant", str "a#b"); ("variant", str "good") ]
+         = plain_err
+      && obj
+           [ ("providerID", str "p"); ("model", str "m");
+             ("variant", Json.Null); ("variant", str "good") ]
+         = plain_err);
+   check "D211 decode object duplicate non-string first wins"
+     (obj
+        [ ("providerID", Json.Number "1"); ("providerID", str "p");
+          ("model", str "m") ]
+      = plain_err
+      && obj
+           [ ("providerID", str "p"); ("providerID", Json.Number "1");
+             ("model", str "m"); ("model", Json.Bool true) ]
+         = Ok (sel "p" "m" None)
+      && obj
+           [ ("providerID", str "p"); ("model", Json.Null);
+             ("model", str "m") ]
+         = plain_err);
+   check "D211 decode object key order and nested extras ignored"
+     (obj
+        [ ("variant", str "v");
+          ("extra", Json.Object [ ("providerID", str "nested") ]);
+          ("model", str "m");
+          ("list", Json.Array [ str "providerID" ]);
+          ("providerID", str "p") ]
+      = Ok (sel "p" "m" (Some "v")));
+   check "D211 decode object slash-only and reserved ids"
+     (obj [ ("providerID", str "."); ("model", str "/");
+            ("variant", str "/") ]
+      = Ok (sel "." "/" (Some "/"))
+      && obj [ ("providerID", str "/"); ("model", str "m") ] = plain_err
+      && obj [ ("providerID", str "p"); ("model", str "#") ] = plain_err
+      && obj
+           [ ("providerID", str "p"); ("model", str "m");
+             ("variant", str "#") ]
+         = plain_err);
+   check "D211 decode object nested and array field values reject"
+     (obj
+        [ ("providerID", Json.Object [ ("id", str "p") ]);
+          ("model", str "m") ]
+      = plain_err
+      && obj [ ("providerID", str "p"); ("model", Json.Array [ str "m" ]) ]
+         = plain_err
+      && obj
+           [ ("providerID", str "p"); ("model", str "m");
+             ("variant", Json.Object []) ]
+         = plain_err
+      && obj
+           [ ("providerID", str "p"); ("model", str "m");
+             ("variant", Json.Array [ str "v" ]) ]
+         = plain_err
+      && obj
+           [ ("providerID", str "p"); ("model", str "m");
+             ("variant", Json.Bool false) ]
+         = plain_err);
+   check "D211 decode object whitespace and control ids preserved"
+     (obj
+        [ ("providerID", str " p\t"); ("model", str " m\n");
+          ("variant", str " v\000") ]
+      = Ok (sel " p\t" " m\n" (Some " v\000")));
+   check "D211 decode object near keys ignored not matched"
+     (obj [ ("providerId", str "p"); ("model", str "m") ] = plain_err
+      && obj [ ("provider_id", str "p"); ("Model", str "m") ] = plain_err
+      && obj
+           [ ("providerID", str "p"); ("model", str "m");
+             ("Variant", str "ignored"); ("variant ", str "ignored") ]
+         = Ok (sel "p" "m" None));
+   check "D211 decode error wording string carries input others plain"
+     (CM.decode (str "p/m#v#w")
+      = Error "Invalid model selection: p/m#v#w"
+      && CM.decode (Json.Number "0") = plain_err
+      && CM.decode
+           (Json.Array
+              [ Json.Object
+                  [ ("providerID", str "p"); ("model", str "m") ] ])
+         = plain_err));
   print_endline "test_serve_slice_a ok"
