@@ -1184,3 +1184,24 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S75 run --server generic-env residual 7
+deterministic subset (8 cases):
+SSH_CONNECTION=10.0.0.1 12345 10.0.0.2 22,
+SSH_CLIENT=10.0.0.1 12345 22,
+LC_MESSAGES=C, LC_TIME=C,
+TERM_SESSION_ID=test-session,
+KONSOLE_VERSION=230800, VTE_VERSION=7600,
+ZELLIJ_SESSION_NAME=test
+all code0, no observable effect. Blk special
+(mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock
+real read, worktree real git, local
+attachment success turn, signal, poll
+timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
