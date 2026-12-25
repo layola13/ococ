@@ -458,6 +458,9 @@ fn cl_global_paths(st: &ClState) -> GlobalPaths {
 
 fn cl_ensure_directories(st: &ClState, paths: &GlobalPaths) {
     cl_fs_mkdir_p(st, paths.data);
+    if !cl_starts_with(paths.config, cl_s("/")) {
+        cl_fs_mkdir_p(st, cl_cat(cl_cat(st.cwd, cl_s("/")), paths.config));
+    };
     cl_fs_mkdir_p(st, paths.config);
     cl_fs_mkdir_p(st, paths.state);
     cl_fs_mkdir_p(st, paths.log);

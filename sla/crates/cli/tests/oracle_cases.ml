@@ -1252,6 +1252,9 @@ let setups : (string * setup) list = [
 
   ("ab7-debug-config-envfile-theme", { env = [("OPENCODE_CONFIG", "cwd/custom.json")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/custom.json", "{\"theme\":\"dark\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-config-envfile-model", { env = [("OPENCODE_CONFIG", "cwd/custom.json")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/custom.json", "{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-debug-config-envdir-theme", { env = [("OPENCODE_CONFIG_DIR", "home/customdir")]; dirs = ["cwd"; "home"; "tmp"; "home/customdir"]; files = [("home/customdir/opencode.json", "{\"theme\":\"dark\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-config-envdir-model", { env = [("OPENCODE_CONFIG_DIR", "home/customdir")]; dirs = ["cwd"; "home"; "tmp"; "home/customdir"]; files = [("home/customdir/opencode.json", "{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5580,6 +5583,12 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
   );
   ("ab7-debug-config-envfile-model", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
+  );
+  ("ab7-debug-config-envdir-theme", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
+  );
+  ("ab7-debug-config-envdir-model", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
   );
 ]

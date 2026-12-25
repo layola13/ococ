@@ -23792,6 +23792,50 @@ fn h_seg_250() {
     h_run_case(cl_s("ab7-debug-config-envfile-model"), code, &st, &detail);
 }
 
+fn h_seg_251() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/customdir"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/customdir"));
+    cl_fs_add_file(&st, cl_s("/tmp/clifix/home/customdir/opencode.json"), cl_s("{\"theme\":\"dark\"}\n"));
+    cl_env_set(&st, cl_s("OPENCODE_CONFIG_DIR"), cl_s("home/customdir"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("debug"));
+    argv.push(cl_s("config"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-debug-config-envdir-theme"), code, &st, &detail);
+}
+
+fn h_seg_252() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/customdir"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/customdir"));
+    cl_fs_add_file(&st, cl_s("/tmp/clifix/home/customdir/opencode.json"), cl_s("{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}\n"));
+    cl_env_set(&st, cl_s("OPENCODE_CONFIG_DIR"), cl_s("home/customdir"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("debug"));
+    argv.push(cl_s("config"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-debug-config-envdir-model"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_seg_1();
     h_seg_2();
@@ -24043,5 +24087,7 @@ fn main() -> i64 {
     h_seg_248();
     h_seg_249();
     h_seg_250();
+    h_seg_251();
+    h_seg_252();
     return 0;
 }

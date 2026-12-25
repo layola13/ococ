@@ -393,3 +393,4 @@
   S266 mcp add OPENCODE_CONFIG_CONTENT merge segment coverage.
   S267 plugin list OPENCODE_CONFIG file seeded segment coverage.
   S268 debug config OPENCODE_CONFIG file seeded segment coverage.
+  S269 debug config OPENCODE_CONFIG_DIR seeded segment coverage.
