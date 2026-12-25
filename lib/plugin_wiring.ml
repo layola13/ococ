@@ -484,59 +484,6 @@ let plugin_tools wiring =
         loaded.tools)
     (active wiring)
 
-(* Registry view: built-ins first, plugin tools appended by name;
-   a plugin tool shadowing a built-in name is dropped, matching
-   the transform editor applying over the existing registry. *)
-let definitions wiring : Tool_loop.definition list =
-  let builtin_names = Tool_loop.names in
-  let extra =
-    plugin_tools wiring
-    |> List.filter (fun tool -> not (List.mem tool.info.name builtin_names))
-    |> List.map (fun tool ->
-           {
-             Tool_loop.name = tool.info.name;
-             id = tool.plugin_id ^ "." ^ tool.info.name;
-             description = tool.info.description;
-             codemode_description = None;
-             permission_action = tool.info.name;
-             codemode = Tool_loop.Codemode;
-             namespace = None;
-             leaf_name = tool.info.name;
-             idempotent = false;
-             pinned = false;
-             async_ = tool.info.async_;
-             native =
-               Option.map
-                 (fun json ->
-                   let rec convert : Json.t -> Message.json = function
-                     | Json.Null -> Message.Null
-                     | Json.Bool value -> Message.Bool value
-                     | Json.Number text -> (
-                         match int_of_string_opt text with
-                         | Some value -> Message.Int value
-                         | None -> (
-                             match float_of_string_opt text with
-                             | Some value -> Message.Float value
-                             | None -> Message.String text))
-                     | Json.String text -> Message.String text
-                     | Json.Array items ->
-                         Message.Array (List.map convert items)
-                     | Json.Object fields ->
-                         Message.Object
-                           (List.map
-                              (fun (key, value) -> (key, convert value))
-                              fields)
-                   in
-                   convert json)
-                 tool.info.native;
-             freeform = tool.info.freeform;
-           })
-  in
-  Tool_loop.registry @ extra
-
-let find_plugin_tool wiring name =
-  List.find_opt (fun tool -> tool.info.name = name) (plugin_tools wiring)
-
 let rec json_of_message : Message.json -> Json.t = function
   | Message.Null -> Json.Null
   | Message.Bool value -> Json.Bool value
@@ -563,6 +510,88 @@ let rec message_of_json : Json.t -> Message.json = function
   | Json.Object fields ->
       Message.Object
         (List.map (fun (key, value) -> (key, message_of_json value)) fields)
+
+(* Registry view (tool.ts editor.add/commit): transforms apply in
+   load order over the built-in registry; a plugin tool whose
+   effective name already exists replaces that entry in place
+   (Map.set keeps position), a new name appends. Later plugins
+   win over earlier ones with the same tool name. *)
+let definition_of_tool (tool : plugin_tool) : Tool_loop.definition =
+  {
+    Tool_loop.name = tool.info.name;
+    id = tool.plugin_id ^ "." ^ tool.info.name;
+    description = tool.info.description;
+    codemode_description = None;
+    permission_action =
+      Option.value tool.info.permission ~default:tool.info.name;
+    codemode =
+      (match tool.info.codemode with
+       | Some false -> Tool_loop.Direct
+       | _ -> Tool_loop.Codemode);
+    namespace = None;
+    leaf_name = tool.info.name;
+    idempotent = false;
+    pinned = false;
+    async_ = tool.info.async_;
+    native = Option.map message_of_json tool.info.native;
+    freeform = tool.info.freeform;
+  }
+
+let definitions wiring : Tool_loop.definition list =
+  List.fold_left
+    (fun registry tool ->
+      let definition = definition_of_tool tool in
+      if
+        List.exists
+          (fun (existing : Tool_loop.definition) ->
+            existing.name = definition.name)
+          registry
+      then
+        List.map
+          (fun (existing : Tool_loop.definition) ->
+            if existing.name = definition.name then definition else existing)
+          registry
+      else registry @ [ definition ])
+    Tool_loop.registry (plugin_tools wiring)
+
+(* Plugin tools for the model surface (Runner_provider.model_tools):
+   definition plus the declared input schema. Later registrations
+   win on a name clash, matching commit. *)
+let surface_tools wiring :
+    (Tool_loop.definition * Message.json option) list =
+  List.fold_left
+    (fun acc tool ->
+      let entry =
+        ( definition_of_tool tool,
+          Option.map message_of_json tool.info.input )
+      in
+      if
+        List.exists
+          (fun ((existing : Tool_loop.definition), _) ->
+            existing.name = tool.info.name)
+          acc
+      then
+        List.map
+          (fun (((existing : Tool_loop.definition), _) as item) ->
+            if existing.name = tool.info.name then entry else item)
+          acc
+      else acc @ [ entry ])
+    [] (plugin_tools wiring)
+
+(* Whether the plugin layer can affect a turn's tool surface or
+   settlement at all; when false the caller keeps the plain
+   Tool_loop path so the tool surface and prompt shape are
+   byte-identical to a plugin-free run. *)
+let has_tool_surface wiring =
+  plugin_tools wiring <> []
+  || has_hook_point wiring ~domain:"tool" ~name:"execute.before"
+  || has_hook_point wiring ~domain:"tool" ~name:"execute.after"
+
+(* Later registrations win on a name clash (commit Map.set). *)
+let find_plugin_tool wiring name =
+  List.fold_left
+    (fun found tool -> if tool.info.name = name then Some tool else found)
+    None (plugin_tools wiring)
 
 (* session.experimental.step hook output (plugin session.ts
    SessionStep.messages): {text, description?, metadata?} items
@@ -799,118 +828,267 @@ let normalize_result (result : Json.t) :
                 | _ -> None)
               parts
           in
-          (content, output)
-      | _ -> ([], Some (message_of_json result)))
-  | other -> ([], Some (message_of_json other))
+          (* runtime.ts normalizeContent: empty content falls
+             back to the stringified output *)
+          ( (match content with
+             | [] ->
+                 text_part
+                   (match output with
+                    | Some (Message.String text) -> text
+                    | Some value -> Json.to_string (json_of_message value)
+                    | None -> Json.to_string result)
+             | _ -> content),
+            output )
+      | _ ->
+          ( text_part
+              (match output with
+               | Some (Message.String text) -> text
+               | _ -> Json.to_string result),
+            Some (message_of_json result) ))
+  | other ->
+      (text_part (Json.to_string other), Some (message_of_json other))
 
-(* Execute one call with plugin hooks around it: execute.before
-   may mutate the input or reject the call; plugin tools run in
-   the host, built-ins delegate to Tool_loop.execute_call;
-   execute.after observes (and may annotate) the settled output
-   but cannot fail the call. *)
+(* Run a plugin-registered tool in its host process, without the
+   execute.before/after hooks (the Code Mode runtime fires those
+   itself for inner calls). [None] when no plugin tool claims the
+   name, so the caller falls through to the built-ins. A plugin
+   tool shadowing a built-in name claims it (commit replacement). *)
+let execute_plugin_tool ?timeout_ms wiring (context : Tool_loop.context)
+    (call : Tool_loop.call) : Tool_loop.settled option =
+  match find_plugin_tool wiring call.name with
+  | None -> None
+  | Some tool ->
+      Some
+        (if call.provider_executed then
+           Tool_loop.settle call (Tool_loop.Failed Tool_loop.result_missing)
+         else if
+           context.last_step && Some call.name <> context.ends_turn_tool
+         then
+           Tool_loop.failed call "tool.execution"
+             "Tools are disabled on the last step."
+         else
+           match tool.host with
+           | None ->
+               Tool_loop.failed call "tool.execution"
+                 "Plugin host is not running"
+           | Some host -> (
+               let tool_context =
+                 Json.Object
+                   [
+                     ("sessionID", Json.String context.session_id);
+                     ("callID", Json.String call.id);
+                     ("directory", Json.String context.cwd);
+                     ( "agent",
+                       match context.agent_id with
+                       | Some agent -> Json.String agent
+                       | None -> Json.Null );
+                     ( "messageID",
+                       match context.message_id with
+                       | Some id -> Json.String id
+                       | None -> Json.Null );
+                     ("codemode", Json.Bool context.codemode);
+                   ]
+               in
+               match
+                 Plugin_js.call_tool ?timeout_ms ~context:tool_context host
+                   ~plugin_id:tool.plugin_id ~name:call.name
+                   ~input:(json_of_message call.input)
+               with
+               | Error message ->
+                   Tool_loop.failed call "tool.execution" message
+               | Ok result ->
+                   let content, output = normalize_result result in
+                   Tool_loop.settle call
+                     (Tool_loop.Completed
+                        { content; metadata = None; output })))
+
+let content_json content =
+  Json.Array
+    (List.map
+       (fun part ->
+         match part with
+         | Message.ToolText { text } ->
+             Json.Object
+               [ ("type", Json.String "text"); ("text", Json.String text) ]
+         | Message.ToolFile { uri; mime; name } ->
+             Json.Object
+               ([
+                  ("type", Json.String "file");
+                  ("uri", Json.String uri);
+                  ("mime", Json.String mime);
+                ]
+               @
+               match name with
+               | Some name -> [ ("name", Json.String name) ]
+               | None -> []))
+       content)
+
+let content_of_json = function
+  | Json.Array items ->
+      List.filter_map
+        (fun item ->
+          match (Json.find "type" item, Json.find "text" item) with
+          | Some (Json.String "text"), Some (Json.String text) ->
+              Some (Message.ToolText { text })
+          | Some (Json.String "file"), _ -> (
+              match (Json.find "uri" item, Json.find "mime" item) with
+              | Some (Json.String uri), Some (Json.String mime) ->
+                  Some
+                    (Message.ToolFile
+                       {
+                         uri;
+                         mime;
+                         name =
+                           (match Json.find "name" item with
+                            | Some (Json.String name) -> Some name
+                            | _ -> None);
+                       })
+              | _ -> None)
+          | _ -> None)
+        items
+  | Json.String text -> [ Message.ToolText { text } ]
+  | _ -> []
+
+(* Execute one direct call with plugin hooks around it (tool.ts
+   snapshot.execute + run): execute.before may mutate the input,
+   rename the call to another registered tool, or reject it with
+   an error the model sees; plugin tools run in the host,
+   built-ins delegate to Tool_loop.execute_call; execute.after
+   observes status/result (or error) and may rewrite the result,
+   but cannot fail the call. The settled call keeps the name the
+   model used. *)
 let execute_call ?timeout_ms wiring (context : Tool_loop.context)
     (call : Tool_loop.call) : Tool_loop.settled =
-  let before_event =
+  let hook_event name input =
     Json.Object
-      [
-        ("tool", Json.String call.name);
-        ("sessionID", Json.String context.session_id);
-        ("callID", Json.String call.id);
-        ("input", json_of_message call.input);
-      ]
+      ([
+         ("tool", Json.String name);
+         ("sessionID", Json.String context.session_id);
+         ("callID", Json.String call.id);
+         ("codemode", Json.Bool context.codemode);
+         ("input", json_of_message input);
+       ]
+      @
+      match context.agent_id with
+      | Some agent -> [ ("agent", Json.String agent) ]
+      | None -> [])
   in
   match
     trigger ?timeout_ms wiring ~domain:"tool" ~name:"execute.before"
-      before_event
+      (hook_event call.name call.input)
   with
   | Error message -> Tool_loop.failed call "tool.execution" message
   | Ok mutated ->
-      let call =
+      let input =
         match Json.find "input" mutated with
-        | Some input -> { call with input = message_of_json input }
-        | None -> call
+        | Some input -> message_of_json input
+        | None -> call.input
       in
+      let renamed =
+        match Json.find "tool" mutated with
+        | Some (Json.String name) when name <> "" -> name
+        | _ -> call.name
+      in
+      let dispatch = { call with name = renamed; input } in
       let settled =
-        match find_plugin_tool wiring call.name with
-        | None -> Tool_loop.execute_call context call
-        | Some tool -> (
-            if call.provider_executed then
-              Tool_loop.settle call (Tool_loop.Failed Tool_loop.result_missing)
-            else if
-              context.last_step && Some call.name <> context.ends_turn_tool
-            then
-              Tool_loop.failed call "tool.execution"
-                "Tools are disabled on the last step."
-            else
-              match tool.host with
-              | None ->
-                  Tool_loop.failed call "tool.execution"
-                    "Plugin host is not running"
-              | Some host -> (
-                  let tool_context =
-                    Json.Object
+        match execute_plugin_tool ?timeout_ms wiring context dispatch with
+        | Some settled -> settled
+        | None -> Tool_loop.execute_call context dispatch
+      in
+      (* settle under the model's call name with the mutated input *)
+      let settled =
+        if renamed = call.name then settled
+        else
+          Tool_loop.settle ?error_metadata:settled.error_metadata
+            { call with input } settled.outcome
+      in
+      let after_fields =
+        match settled.outcome with
+        | Tool_loop.Completed { content; metadata; output } ->
+            [
+              ("status", Json.String "completed");
+              ( "result",
+                Json.Object
+                  ((match output with
+                    | Some output -> [ ("output", json_of_message output) ]
+                    | None -> [])
+                  @ [ ("content", content_json content) ]
+                  @
+                  match metadata with
+                  | Some metadata ->
                       [
-                        ("sessionID", Json.String context.session_id);
-                        ("callID", Json.String call.id);
-                        ("directory", Json.String context.cwd);
+                        ( "metadata",
+                          Json.Object
+                            (List.map
+                               (fun (key, value) ->
+                                 (key, json_of_message value))
+                               metadata) );
                       ]
-                  in
-                  match
-                    Plugin_js.call_tool ?timeout_ms ~context:tool_context host
-                      ~plugin_id:tool.plugin_id ~name:call.name
-                      ~input:(json_of_message call.input)
-                  with
-                  | Error message ->
-                      Tool_loop.failed call "tool.execution" message
-                  | Ok result ->
-                      let content, output = normalize_result result in
-                      Tool_loop.settle call
-                        (Tool_loop.Completed
-                           { content; metadata = None; output })))
+                  | None -> []) );
+              ( "output",
+                match output with
+                | Some output -> json_of_message output
+                | None -> content_json content );
+            ]
+        | Tool_loop.Failed error ->
+            [
+              ("status", Json.String "error");
+              ( "error",
+                Json.Object [ ("message", Json.String error.message) ] );
+              ("output", Json.String error.message);
+            ]
+        | Tool_loop.Declined ->
+            [
+              ("status", Json.String "error");
+              ( "error",
+                Json.Object
+                  [
+                    ( "message",
+                      Json.String Tool_loop.declined_error.message );
+                  ] );
+              ("output", Json.String Tool_loop.declined_error.message);
+            ]
       in
       let after_event =
-        Json.Object
-          [
-            ("tool", Json.String call.name);
-            ("sessionID", Json.String context.session_id);
-            ("callID", Json.String call.id);
-            ("input", json_of_message call.input);
-            ( "output",
-              match settled.outcome with
-              | Tool_loop.Completed { output = Some output; _ } ->
-                  json_of_message output
-              | Tool_loop.Completed { content; _ } ->
-                  Json.Array
-                    (List.map
-                       (fun part ->
-                         match part with
-                         | Message.ToolText { text } ->
-                             Json.Object
-                               [
-                                 ("type", Json.String "text");
-                                 ("text", Json.String text);
-                               ]
-                         | Message.ToolFile { uri; mime; name } ->
-                             Json.Object
-                               ([
-                                  ("type", Json.String "file");
-                                  ("uri", Json.String uri);
-                                  ("mime", Json.String mime);
-                                ]
-                               @
-                               match name with
-                               | Some name -> [ ("name", Json.String name) ]
-                               | None -> []))
-                       content)
-              | Tool_loop.Failed error -> Json.String error.message
-              | Tool_loop.Declined ->
-                  Json.String Tool_loop.declined_error.message );
-          ]
+        match hook_event renamed input with
+        | Json.Object fields -> Json.Object (fields @ after_fields)
+        | other -> other
       in
-      ignore
-        (trigger ?timeout_ms wiring ~domain:"tool" ~name:"execute.after"
-           after_event);
-      settled
+      (match
+         trigger ?timeout_ms wiring ~domain:"tool" ~name:"execute.after"
+           after_event
+       with
+       | Ok mutated -> (
+           (* complete(): the after hook's result is what settles *)
+           match (settled.outcome, Json.find "result" mutated) with
+           | Tool_loop.Completed _, Some (Json.Object _ as result) ->
+               let content =
+                 match Json.find "content" result with
+                 | Some content -> content_of_json content
+                 | None -> (
+                     match settled.outcome with
+                     | Tool_loop.Completed { content; _ } -> content
+                     | _ -> [])
+               in
+               let output =
+                 match Json.find "output" result with
+                 | Some output -> Some (message_of_json output)
+                 | None -> None
+               in
+               let metadata =
+                 match Json.find "metadata" result with
+                 | Some (Json.Object fields) ->
+                     Some
+                       (List.map
+                          (fun (key, value) ->
+                            (key, message_of_json value))
+                          fields)
+                 | _ -> None
+               in
+               Tool_loop.settle settled.call
+                 (Tool_loop.Completed { content; metadata; output })
+           | _ -> settled)
+       | Error _ -> settled)
 
 (* Code Mode execute hooks (codemode/tool.ts progressHooks over the
    registry): inner tool calls fire the plugin tool
@@ -929,6 +1107,7 @@ let codemode_hooks wiring ~session_id : Codemode_exec.hooks =
                 ("tool", Json.String invocation.name);
                 ("sessionID", Json.String session_id);
                 ("callID", Json.String invocation.key);
+                ("codemode", Json.Bool true);
                 ("input", json_of_message invocation.input);
               ]
           in
@@ -948,15 +1127,48 @@ let codemode_hooks wiring ~session_id : Codemode_exec.hooks =
             | Codemode_exec.Interrupted_result ->
                 Json.String Tool_loop.declined_error.message
           in
+          let status, extra =
+            match result with
+            | Codemode_exec.Success_result value ->
+                ( "completed",
+                  [
+                    ( "result",
+                      Json.Object
+                        [ ("output", json_of_message value) ] );
+                  ] )
+            | Codemode_exec.Failure_result diagnostic ->
+                ( "error",
+                  [
+                    ( "error",
+                      Json.Object
+                        [
+                          ("message", Json.String diagnostic.message);
+                        ] );
+                  ] )
+            | Codemode_exec.Interrupted_result ->
+                ( "error",
+                  [
+                    ( "error",
+                      Json.Object
+                        [
+                          ( "message",
+                            Json.String
+                              Tool_loop.declined_error.message );
+                        ] );
+                  ] )
+          in
           let event =
             Json.Object
-              [
-                ("tool", Json.String invocation.name);
-                ("sessionID", Json.String session_id);
-                ("callID", Json.String invocation.key);
-                ("input", json_of_message invocation.input);
-                ("output", output);
-              ]
+              ([
+                 ("tool", Json.String invocation.name);
+                 ("sessionID", Json.String session_id);
+                 ("callID", Json.String invocation.key);
+                 ("codemode", Json.Bool true);
+                 ("input", json_of_message invocation.input);
+                 ("status", Json.String status);
+                 ("output", output);
+               ]
+              @ extra)
           in
           ignore
             (trigger wiring ~domain:"tool" ~name:"execute.after" event));
@@ -971,6 +1183,11 @@ let execute_calls ?timeout_ms wiring context calls =
   Tool_loop.execute_calls_with
     (execute_call ?timeout_ms wiring context)
     calls
+
+(* A whole step through the plugin layer: every direct call in the
+   main and subagent turns settles here when has_tool_surface. *)
+let settle_turn wiring context turn =
+  Tool_loop.settle_turn_with (execute_calls wiring) context turn
 
 (* ---------- generation activation (core/src/plugin.ts,
    core/src/plugin/supervisor.ts) ---------- *)

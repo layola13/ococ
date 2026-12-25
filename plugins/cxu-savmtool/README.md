@@ -1,0 +1,170 @@
+# cxu-savmtool plugin
+
+Independent plugin (split from cxu 2026-12-25; cxu itself is
+untouched). OCaml re-implementation of the cxu web SA-VM tool
+semantics: one `sa_vm_run` tool plus category replacement
+switches. No Bun, no TS, no Node, no wasm.
+
+## Commands
+
+- `/cxu-savmtool on|off|status` — master switch.
+- `/cxu-savmtool-config` — in-TUI panel: master enabled,
+  replaceRead / replaceWrite / replaceApplyPatch /
+  replaceExec (all default **off**: native opencode tools
+  stay open), timeoutMs, status.
+
+Enabling a category blocks the native tools of that category
+via the `tool execute.before` hook and directs the model to
+`sa_vm_run`: read/glob/grep/skill/webfetch/websearch and
+artifact/session/mcp read surfaces (replaceRead),
+write/edit plus artifact/machine/generate write surfaces
+(replaceWrite), patch (replaceApplyPatch), shell
+(replaceExec). Codemode `execute` is blocked while any
+category is replaced, because its file/http extensions do
+not pass through the hook. If the `cxu-savm` engine binary
+is missing, nothing is blocked (the model is never stranded
+without tools) and status warns.
+
+**OFF = zero impact.** While disabled, `sa_vm_run` is not
+registered at all (tool surface / prompt shape identical to
+no plugin — free-model gateway safe), and no engine or
+grammar is loaded. Turning ON applies after plugin
+reload/restart (tool registration happens at plugin load;
+the toast says so). Turning OFF stops blocking/executing immediately; the
+registered tool leaves the tool surface on reload.
+
+## Architecture
+
+- `server` / `tui`: thin parts (config, registration, hook,
+  panel). ~3.4MB each, no engine, no tree-sitter.
+- `cxu-savm`: standalone execution engine executable
+  (~32MB unstripped; package size is not a constraint),
+  spawned on demand per `sa_vm_run` call. Contains the
+  OCaml action engine plus native tree-sitter runtime and
+  grammars compiled in (C stubs FFI, no wasm runtime).
+- Config: `~/.config/opencode/cxu-savmtool.json`
+  (`OPENCODE_CONFIG_DIR` / `XDG_CONFIG_HOME` respected;
+  `CXU_SAVMTOOL_CONFIG` overrides). Shape mirrors the web
+  `SaVmPolicyConfig` (enabled/engine/fs/http/env/process/
+  execution/tools/contextSavings/accountability) so web
+  configs are recognizable; unknown fields round-trip.
+
+## Actions (batch 1, genuinely implemented)
+
+File: `read_file`, `read_lines`, `read_file_tail`,
+`read_many`, `list_dir`, `find_files`, `grep_search`,
+`file_info`, `count_lines`, `exists`, `write_file`,
+`edit_file` (unique unless `replace_all`), `apply_patch`
+(unified diff multi-file + `*** Begin Patch` envelope;
+git rename/copy/mode sections understood, corrupt hunks
+and binary diffs are explicit whole-patch errors, sections
+for one file chain, write failures roll back; write-class
+actions take a cross-process file lock so concurrent edits
+cannot silently lose each other, and read-only files are
+refused instead of rename-overwritten),
+`copy_file`, `move_file`, `delete_file`/`safe_delete`,
+`ensure_dir`/`mkdir`, `parallel` batch, no-action alias
+sniffing (`{path,old_text,new_text}` → edit, etc.).
+`add_import`/`insert_import` (reference `nativeAddImport` +
+`addImportToContent`): `statement` (alias
+`import_statement`) or `symbol`+`module` construction
+(`is_type` → `import { type X } from "mod";`, the
+reference's in-braces form); merges missing symbols into an
+existing named import of the same module, already-present
+is an applied=false no-op, otherwise inserts after the
+last import/`const … require(` line, or after
+shebang/header comments/`"use client"`-style directives
+and leading blank lines with a blank line after. `dry_run`
+previews without writing (applied still reports whether it
+would change). Stdout is `[add_import] APPLIED|DRY-RUN
+(preview only): <message>` with an `import_added` event
+(`filePath`/`applied`/`dryRun`); missing path and
+nonexistent file are the reference errors, missing
+statement/symbol+module is the reference applied=false
+success. CamelCase `isType`/`dryRun`/`importStatement`
+also accepted, like other actions.
+
+Process/http/git: `run_host` (argv spawn, timeout,
+head/tail/max_bytes truncation), `http_fetch` (curl argv,
+same transport as cxu fetch), `git_status`, `git_diff`
+(`staged`), `git_log`.
+
+AST (native tree-sitter): `file_outline` (OutlineSymbol
+name/kind/startLine/endLine/signature/children + formatted
+tree + `parseErrors` count when the source has syntax
+errors), `find_definition`, `find_references`
+(definition/use, comments/strings skipped by construction),
+`workspace_outline`/`repo_map`, `find_implementations`
+(basic: rust impl blocks, TS/JS implements/extends).
+Languages: bash, javascript, typescript, tsx, python, rust,
+go, json, toml, yaml, zig, c, cpp, java, c_sharp, ocaml,
+ocaml_interface. Results carry `engine: "tree-sitter"`;
+languages without a grammar (or a build that could not
+fetch grammar sources) fall back to a declaration-line
+lexer labeled `engine: "lexer-fallback"` — never fake AST.
+
+Result envelope (every action, success or failure):
+`ok/kind/exitCode/action/stdout/stderr/saVmEvents/
+saVmViolation/output/truncated` plus action detail fields;
+failures add `error`. `file_info` detail kind is
+`file_kind` (envelope owns `kind`); `run_host` stdout/stderr
+are the raw streams while `output` combines them.
+`parallel`/`read_many` partial failure reports
+`ok=false, failed=N` with a stderr summary. Truncation
+always sets `truncated=true` and appends a
+`[... truncated ...]` marker to `output`
+(`file_outline` caps at 500 top-level symbols by default,
+`max_symbols` to raise). Input: action names normalize
+case/hyphen/camelCase (`READ_FILE`/`read-file`/`readFile`);
+wrong-typed known fields are explicit errors, numeric and
+`"true"/"false"` strings coerce, null means absent,
+unknown fields are ignored. Alias priority is fixed:
+`path`>`file`, `symbol`>`name`, `dir`>`path` (search/AST),
+`from`>`path`, `max_results`>`limit`.
+
+Grammar sources are fetched at build time by
+`fetch-treesitter.sh` (pinned versions + sha256 from
+github.com, cached under `~/workspace/.cache/cxu-treesitter`
+or `$CXU_TREESITTER_CACHE`); generated `parser.c` files are
+not committed. Fetch failure builds a no-grammar engine and
+warns loudly.
+
+## Deferred / gaps (explicit, no fake success)
+
+- **Security/policy enforcement deferred** (functional
+  features first): fs allowlists, symlink escape checks,
+  write backups, http/exec/env allowlists, accountability.
+  Config fields keep their shape and round-trip but are not
+  enforced and not panel-edited; status says so. Delete
+  semantics do follow config: `fs.delete=move` (default)
+  moves to the trash dir, `deny` refuses, `delete` deletes
+  directly; `safe_delete` always moves to trash.
+- jev_* actions are intentionally not copied: opencode
+  core already provides the TypeSafe Jev decision model via
+  the `classify` tool. run_bun/run_js are not introduced
+  (no Bun/TS/JS); they return an explicit error.
+- Remaining reference actions (~60): SLA `source`
+  execution, `run_py`, `clear_tool_history`, `rename_symbol`,
+  `move_file_with_imports`, `extract_to_file`,
+  `get_diagnostics`, `organize_imports`, `analyze_scope`,
+  `code_graph`, connector_* actions. Unknown actions return
+  an explicit unimplemented error.
+- contextSavings optimizations not implemented.
+- Cross-platform: Linux built/tested. Windows/mac C
+  compilation of grammars into the plugin is not yet wired
+  (build.sh assumes cc + POSIX paths).
+- Per-thread policy isolation (web) is global config here.
+
+## Build / package
+
+```bash
+./build.sh            # server tui cxu-savm
+./package.sh 0.1.x    # cxu-savmtool-plugin-0.1.x-linux-x64.tgz
+```
+
+Install: unpack into the opencode plugin directory like
+other cxu-family plugins; `cxu-savm` must sit beside
+`server` (or set `CXU_SAVM_BIN`). Disable via `/plugins`
+toggle or `/cxu-savmtool off`; uninstall by removing the
+plugin directory (config file can stay or be deleted).
+Lite builds have no plugin host and are unaffected.

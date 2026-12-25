@@ -2792,21 +2792,118 @@ let workspace_file_changes_image ?base ?(new_designs = true) ~theme ~width
    bottom; new-designs primary copy response c (✓ copied
    success, no key), legacy secondary copy c / scroll j/k ↑/↓
    (copied keeps the success color, drops the key). The answer
-   markdown renders as plain paragraphs in the cell model. *)
+   is the original's concealed markdown
+   (<markdown conceal ref={useSessionLinks()} fg=markdown.text
+   bg=background.raised.high>): rendered through
+   Tui_message.markdown_lines with the session-link label
+   resolver, so a known ses_ mention paints @displayLabel and
+   clicks navigate (btw_link_at below). *)
+
+let btw_inner_width ~width =
+  max 0 (box_width ~width Tui_dialog.Large - (2 * inset))
+
+(* Rendered answer rows at the dialog's inner width. An empty
+   answer is an empty markdown document: no rows, only the
+   padded top/bottom fills remain. *)
+let btw_answer_lines ~theme ~width ?session_label answer =
+  if answer = "" then []
+  else
+    Tui_message.markdown_lines ~theme ~mode:Tui_message.Rendered
+      ?session_label ~width:(max 1 (btw_inner_width ~width)) answer
+
+(* Scroll total of the padded scrollbox content: rendered rows
+   plus the paddingTop/paddingBottom fill rows, matching the
+   body scroll_image windows (its offset clamps to
+   total - view), so End/wheel reach the last row. *)
+let btw_scroll_total ~theme ~width ?session_label answer =
+  List.length (btw_answer_lines ~theme ~width ?session_label answer) + 2
+
+(* Geometry shared by btw_image and btw_link_at: the large
+   centered box dialog_image builds (pad, header, pad, bleed
+   body, footer tail; fit is off so it never goes tight), the
+   scrollbox view over the padded answer, and the offset
+   clamped exactly as scroll_image clamps it. *)
+type btw_layout = {
+  btw_box_x : int;
+  btw_body_y : int;
+  btw_inner : int;
+  btw_content_rows : int;
+  btw_view_rows : int;
+  btw_clamped_offset : int;
+}
+
+let btw_layout ?(new_designs = true) ~theme ~width ~height ~offset
+    ~question ~answer ?session_label () =
+  let bw = box_width ~width Tui_dialog.Large in
+  let inner = btw_inner_width ~width in
+  let content_rows =
+    List.length (btw_answer_lines ~theme ~width ?session_label answer)
+  in
+  let padded_rows = content_rows + 2 in
+  let view_rows =
+    min (Tui_screens.btw_max_height ~terminal_height:height) padded_rows
+  in
+  let header_rows =
+    I.height
+      (header_image ~new_designs ~gap:2 ~title_bold:true
+         ~extra:(Fuzzy.collapse_js_whitespace question, theme.text_muted)
+         ~theme ~width:inner Tui_screens.btw_title)
+  in
+  (* dialog_image tail: new-designs footer_gap 1 + the 3-row
+     footer band; legacy pad + footer (two secondary actions
+     stack under width 60) + pad *)
+  let tail_rows =
+    if new_designs then 1 + 3
+    else 1 + (if width < 60 then 2 else 1) + 1
+  in
+  let box_height = 1 + header_rows + 1 + view_rows + tail_rows in
+  {
+    btw_box_x = max 0 ((width - bw) / 2);
+    btw_body_y = max 0 ((height - box_height) / 2) + 1 + header_rows + 1;
+    btw_inner = inner;
+    btw_content_rows = content_rows;
+    btw_view_rows = view_rows;
+    btw_clamped_offset =
+      max 0 (min offset (max 0 (padded_rows - view_rows)));
+  }
+
+(* session-link.ts targetAt inside the Answer dialog: map the
+   screen cell through the dialog/scrollbox geometry to a
+   rendered answer row/col and resolve the marked re-render.
+   Cells on the padding fills, the inset, or outside the
+   scrollbox view resolve nothing. *)
+let btw_link_at ?(new_designs = true) ~theme ~width ~height
+    ?(offset = 0) ?session_label ~question ~answer ~x ~y () =
+  let layout =
+    btw_layout ~new_designs ~theme ~width ~height ~offset ~question
+      ~answer ?session_label ()
+  in
+  let col = x - layout.btw_box_x - inset in
+  let view_row = y - layout.btw_body_y in
+  if
+    col < 0 || col >= layout.btw_inner || view_row < 0
+    || view_row >= layout.btw_view_rows
+  then None
+  else
+    (* padded row 0 is the top fill; answer rows follow *)
+    let row = view_row + layout.btw_clamped_offset - 1 in
+    if row < 0 || row >= layout.btw_content_rows then None
+    else
+      Tui_message.markdown_session_link_at ~theme ?session_label
+        ~width:layout.btw_inner ~row ~col answer
+
 let btw_image ?base ?(new_designs = true) ~theme ~width ~height
-    ?(offset = 0) ~copied ~question ~answer () =
+    ?(offset = 0) ?session_label ~copied ~question ~answer () =
   let band = theme.Tui_theme.background_raised_high in
   let bw = box_width ~width Tui_dialog.Large in
-  let inner = max 0 (bw - (2 * inset)) in
+  let inner = btw_inner_width ~width in
   let content =
-    match String.split_on_char '\n' answer with
-    | [] -> blank ~width:inner ~height:0
-    | lines ->
-        lines
-        |> List.map (fun line ->
-               if line = "" then row ~bg:band ~width:inner (blank ~width:inner ~height:1)
-               else paragraph ~fg:theme.markdown.text ~bg:band ~width:inner line)
-        |> I.vcat
+    btw_answer_lines ~theme ~width ?session_label answer
+    |> List.map (fun line ->
+           row ~bg:band ~width:inner
+             (Tui_notty.image_of_line
+                ~default_bg:(Tui_notty.notty_color band) line))
+    |> I.vcat
   in
   let padded =
     I.vcat

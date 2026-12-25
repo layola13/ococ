@@ -2735,13 +2735,17 @@ let bound_outcome context (settled : settled) =
             (settle settled.call (Failed { error with message }))
             (error_metadata settled))
 
-let settle_turn context turn =
+(* Settlement with an injected executor: the plugin wiring passes
+   its execute_calls so plugin tools dispatch and tool
+   execute.before/after hooks wrap every direct call (tool.ts
+   snapshot.execute), sharing the same decline/bounding semantics. *)
+let settle_turn_with execute context turn =
   let local_calls, hosted_calls =
     List.partition
       (fun call -> not call.provider_executed)
       (calls_of_turn turn)
   in
-  let settled_local = execute_calls context local_calls in
+  let settled_local = execute context local_calls in
   let settled_hosted =
     List.map (fun call -> settle call (Failed result_missing)) hosted_calls
   in
@@ -2773,6 +2777,8 @@ let settle_turn context turn =
     && (local_calls <> [] || settled_invalid <> [])
   in
   { turn; settled; needs_continuation; declined; ends_turn }
+
+let settle_turn context turn = settle_turn_with execute_calls context turn
 
 (* ---------- multi-step loop (runner/llm.ts) ---------- *)
 

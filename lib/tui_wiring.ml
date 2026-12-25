@@ -2184,6 +2184,7 @@ type hooks = {
      toast messages shown by the host run *)
   on_plugin_command :
     (Lite_stub.Tui_plugin_js.dialog_request -> Json.t) ->
+    (Lite_stub.Tui_plugin_js.toast -> unit) ->
     string ->
     string option ->
     Lite_stub.Tui_plugin_js.toast list * Json.t option * Json.t option
@@ -2312,7 +2313,8 @@ let default_hooks =
               (Tui_feature.message_copy_text message)
         | None -> false);
     on_plugin_action = (fun _ -> Ok None);
-    on_plugin_command = (fun _ _ _ -> ([], None, None, None, None));
+    on_plugin_command =
+      (fun _ _ _ _ -> ([], None, None, None, None));
     on_permission_mode = (fun _ -> ());
     on_plugin_panel_close = (fun () -> ());
     on_plugin_slots = (fun _ -> ([], []));
@@ -4526,6 +4528,53 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         | Some item -> int_of_string_opt item.Tui_dialog.value
         | None -> None
       in
+      (* bracketed paste: text between Paste Start/End is
+         inserted literally at the filter cursor -- a pasted
+         newline must not submit the prompt or select *)
+      let pasting = ref false in
+      let paste_buffer = ref "" in
+      let insert_paste dialog text =
+        let text =
+          if request.kind = "prompt" then
+            String.concat ""
+              (String.split_on_char '\r' text)
+          else
+            String.map
+              (fun c ->
+                if c = '\n' || c = '\r' || c = '\t' then ' '
+                else c)
+              text
+        in
+        let cursor =
+          max 0
+            (min (String.length dialog.Tui_dialog.filter)
+               dialog.Tui_dialog.filter_cursor)
+        in
+        let filter =
+          String.sub dialog.Tui_dialog.filter 0 cursor
+          ^ text
+          ^ String.sub dialog.Tui_dialog.filter cursor
+              (String.length dialog.Tui_dialog.filter - cursor)
+        in
+        let dialog =
+          {
+            dialog with
+            Tui_dialog.filter;
+            filter_cursor = cursor + String.length text;
+            selected = 0;
+          }
+        in
+        match (request.kind, request.search_fn) with
+        | "select", Some search -> (
+            match search filter with
+            | Some indices ->
+                {
+                  dialog with
+                  Tui_dialog.options = select_items indices;
+                }
+            | None -> dialog)
+        | _ -> dialog
+      in
       let rec wait dialog =
         state := Tui_app.open_plugin_dialog !state dialog;
         draw ~force:true ();
@@ -4550,6 +4599,16 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             | Some event -> (
         match event with
         | `End -> Json.Null
+        | `Paste `Start ->
+            pasting := true;
+            paste_buffer := "";
+            wait dialog
+        | `Paste `End ->
+            pasting := false;
+            let text = !paste_buffer in
+            paste_buffer := "";
+            if text = "" then wait dialog
+            else wait (insert_paste dialog text)
         | `Resize _ as event ->
             let next, _ = Tui_app.step_term_event !state event in
             state := Tui_app.open_plugin_dialog next dialog;
@@ -4563,6 +4622,12 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             match action with
             | Tui_dialog.Mouse_continue -> wait dialog
             | _ -> wait dialog)
+        | `Mouse (`Press (`Scroll direction), _, _) ->
+            wait
+              (Tui_dialog.wheel_step
+                 ~width:(Tui_app.width !state)
+                 ~height:(Tui_app.height !state) dialog
+                 (match direction with `Down -> 3 | `Up -> -3))
         | `Mouse (kind, (x, y), _) -> (
             let mouse_kind =
               match kind with
@@ -4594,6 +4659,20 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     | "prompt" -> Json.String dialog.filter
                     | _ -> Json.Null)
                 | Tui_dialog.Mouse_select value -> answer dialog value))
+        | #Notty.Unescape.event as event when !pasting -> (
+            (match event with
+             | `Key (`ASCII c, _) ->
+                 paste_buffer := !paste_buffer ^ String.make 1 c
+             | `Key (`Uchar u, _) ->
+                 let buf = Buffer.create 4 in
+                 Buffer.add_utf_8_uchar buf u;
+                 paste_buffer := !paste_buffer ^ Buffer.contents buf
+             | `Key (`Enter, _) ->
+                 paste_buffer := !paste_buffer ^ "\n"
+             | `Key (`Tab, _) ->
+                 paste_buffer := !paste_buffer ^ "\t"
+             | _ -> ());
+            wait dialog)
         | #Notty.Unescape.event as event -> (
             let key = Tui_notty.dialog_key_of_event event in
             (* DialogSelect actions: bound keys trigger without
@@ -4646,6 +4725,15 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                 Json.Bool false
             | "prompt", Tui_dialog.Enter, _ -> Json.String dialog.filter
             | ("alert" | "show"), Tui_dialog.Enter, _ -> Json.Null
+            | _, Tui_dialog.Ctrl_c, _
+              when dialog.Tui_dialog.filter <> "" ->
+                wait
+                  {
+                    dialog with
+                    Tui_dialog.filter = "";
+                    filter_cursor = 0;
+                    selected = 0;
+                  }
             | _, (Tui_dialog.Escape | Tui_dialog.Ctrl_c), _ ->
                 if request.kind = "select" && request.return_filter
                 then
@@ -5447,7 +5535,11 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                      layout_request,
                      mode_request,
                      permission_request ) =
-                 hooks.on_plugin_command on_dialog id input
+                 hooks.on_plugin_command on_dialog
+                   (fun toast ->
+                     show_plugin_toast toast;
+                     draw ~force:true ())
+                   id input
                in
                (* Generic plugin layout request (dispatch_result
                   layout): {"split": ...} splits/closes/focuses a
@@ -5505,9 +5597,34 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     match
                       ( List.assoc_opt "name" fields,
                         List.assoc_opt "document" fields,
-                        List.assoc_opt "restore" fields )
+                        List.assoc_opt "restore" fields,
+                        List.assoc_opt "terminalMode" fields )
                     with
-                    | Some (Json.String name), Some document, _ ->
+                    | _, _, _, Some (Json.String _mode) ->
+                        (* cxu terminalMode: the store already
+                           carries the new mode; re-apply the
+                           embedded-terminal palette (cli fixed
+                           colours / web follows the theme) *)
+                        state :=
+                          Tui_app.refresh_terminal_palette !state
+                    | Some (Json.String name), Some document,
+                      Some (Json.Bool true), _ ->
+                        (* restore to a named cxu theme: register
+                           its document, then apply it -- screen
+                           and the plugin's cli.json agree *)
+                        plugin_theme_previous := None;
+                        state :=
+                          Tui_app.set_themes !state
+                            (Tui_themes.register_custom_theme
+                               !state.Tui_app.themes name document);
+                        let next, _ = Tui_app.set_theme !state name in
+                        state := next
+                    | Some (Json.String name), _,
+                      Some (Json.Bool true), _ ->
+                        plugin_theme_previous := None;
+                        let next, _ = Tui_app.set_theme !state name in
+                        state := next
+                    | Some (Json.String name), Some document, _, _ ->
                         if !plugin_theme_previous = None then
                           plugin_theme_previous :=
                             Some !state.Tui_app.theme_name;
@@ -5517,7 +5634,13 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                                !state.Tui_app.themes name document);
                         let next, _ = Tui_app.set_theme !state name in
                         state := next
-                    | _, _, Some (Json.Bool true) -> (
+                    | Some (Json.String name), None, _, _ ->
+                        if !plugin_theme_previous = None then
+                          plugin_theme_previous :=
+                            Some !state.Tui_app.theme_name;
+                        let next, _ = Tui_app.set_theme !state name in
+                        state := next
+                    | _, _, Some (Json.Bool true), _ -> (
                         match !plugin_theme_previous with
                         | Some previous ->
                             plugin_theme_previous := None;
@@ -5597,7 +5720,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                      (fun c -> c.Tui_slash.id = command)
                      Tui_slash.registry
                  with
-                 | Some c -> c.Tui_slash.title
+                 | Some c -> (Tui_slash.localized c).Tui_slash.title
                  | None -> command
                in
                (* routes/session session.compact: no success

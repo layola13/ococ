@@ -2165,6 +2165,12 @@ let structured_output_tool schema : Provider_openai.tool =
    a Drive-registered tool is discoverable inside execute. *)
 let simulated_catalog_entries : Codemode_catalog.tool_entry list ref = ref []
 
+(* Plugin codemode entries from the latest model_tools call, same
+   catalog-render contract as the simulated entries. Empty when no
+   plugin tool is registered, so the catalog (and prompt shape)
+   is unchanged. *)
+let plugin_catalog_entries : Codemode_catalog.tool_entry list ref = ref []
+
 (* Hidden / whole-tool-denied names from the latest model_tools
    call, for the same catalog render: tool.ts snapshot drops them
    from the Code Mode inventory, not just the direct table. *)
@@ -2179,7 +2185,8 @@ let model_tools ?(mode = Codemode.plain_mode) ?(wait = false)
     ?(denied_actions = []) ?(gates = Tool_namespace.all_gates)
     ?artifact_description ?(image = false) ?(video = false)
     ?(machines = false) ?(decision = false) ?(simulated = [])
-    ?(codemode_shell_timeout = false) ?shell_name ?(local = true)
+    ?(plugin_tools = []) ?(codemode_shell_timeout = false) ?shell_name
+    ?(local = true)
     ?(local_id = true) () =
   let policy_hidden =
     Codemode.model_tools_hidden ?model ~websearch ~full_codemode:mode.full ()
@@ -2204,10 +2211,19 @@ let model_tools ?(mode = Codemode.plain_mode) ?(wait = false)
     @ (if machines then [] else [ "cd" ])
     @ (if decision then [] else [ "classify" ])
   in
+  (* Plugin tools (tool.ts transform/commit): a claimed name
+     replaces the built-in registration, so the built-in leaves
+     the surface even when the plugin tool joins the catalog. *)
+  let plugin_claimed =
+    List.map
+      (fun ((definition : Tool_loop.definition), _) -> definition.name)
+      plugin_tools
+  in
   let direct =
     Tool_loop.registry
     |> List.filter (fun (definition : Tool_loop.definition) ->
-           (not (List.mem definition.name hidden))
+           (not (List.mem definition.name plugin_claimed))
+           && (not (List.mem definition.name hidden))
            && (not (List.mem definition.permission_action denied_actions))
            &&
            (match Tool_namespace.find_effective definition.name with
@@ -2275,7 +2291,50 @@ let model_tools ?(mode = Codemode.plain_mode) ?(wait = false)
          simulated_catalog)
   in
   simulated_catalog_entries := simulated_entries;
-  catalog_hidden := hidden;
+  (* Plugin tools: codemode:false direct, otherwise catalog
+     (direct when execute is denied, tool.ts snapshot); hidden and
+     whole-tool-denied registrations drop out. *)
+  let plugin_visible =
+    List.filter
+      (fun ((definition : Tool_loop.definition), _) ->
+        (not (List.mem definition.name hidden))
+        && not (List.mem definition.permission_action denied_actions))
+      plugin_tools
+  in
+  let plugin_direct, plugin_catalog =
+    List.partition
+      (fun ((definition : Tool_loop.definition), _) ->
+        execute_denied || definition.codemode = Tool_loop.Direct)
+      plugin_visible
+  in
+  let direct =
+    direct
+    @ List.map
+        (fun ((definition : Tool_loop.definition), input_schema) ->
+          {
+            Provider_openai.name = definition.name;
+            description = definition.description;
+            input_schema =
+              Option.value input_schema ~default:(schema [] []);
+            async_ = definition.async_;
+            native = definition.native;
+            freeform = definition.freeform;
+          })
+        plugin_direct
+  in
+  let plugin_entries =
+    Codemode_catalog.entries_of_schemas
+      (List.map
+         (fun ((definition : Tool_loop.definition), input_schema) ->
+           ( definition.name,
+             definition.description,
+             Option.value input_schema ~default:(schema [] []),
+             None,
+             definition.freeform <> None ))
+         plugin_catalog)
+  in
+  plugin_catalog_entries := plugin_entries;
+  catalog_hidden := hidden @ plugin_claimed;
   catalog_local := (local, local_id);
   catalog_denied_actions := denied_actions;
   let direct =
@@ -2295,8 +2354,10 @@ let model_tools ?(mode = Codemode.plain_mode) ?(wait = false)
     @ [
         execute_tool ~mode ~wait ~gates ?artifact_description ~image ~video
           ~local ~local_id
-          ~machines ~decision ~hidden ~denied_actions
-          ~extra_entries:simulated_entries ~subagent_join
+          ~machines ~decision ~hidden:(hidden @ plugin_claimed)
+          ~denied_actions
+          ~extra_entries:(simulated_entries @ plugin_entries)
+          ~subagent_join
           ~codemode_shell_timeout ?shell_name ();
       ]
 
@@ -5130,7 +5191,7 @@ let optimize_system config (request : Session_runner.request)
                 ~image:config.catalog_image ~video:config.catalog_video
                 ~hidden:!catalog_hidden
                 ~denied_actions:!catalog_denied_actions
-                ~extra_entries:!simulated_catalog_entries
+                ~extra_entries:(!simulated_catalog_entries @ !plugin_catalog_entries)
                 ~local:(fst !catalog_local) ~local_id:(snd !catalog_local)
                 ()
             in
@@ -5206,7 +5267,7 @@ let optimize_system config (request : Session_runner.request)
                 ~image:config.catalog_image ~video:config.catalog_video
                 ~hidden:!catalog_hidden
                 ~denied_actions:!catalog_denied_actions
-                ~extra_entries:!simulated_catalog_entries
+                ~extra_entries:(!simulated_catalog_entries @ !plugin_catalog_entries)
                 ~local:(fst !catalog_local) ~local_id:(snd !catalog_local)
                 ()
             in

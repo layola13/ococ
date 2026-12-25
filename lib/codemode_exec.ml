@@ -6929,7 +6929,11 @@ let record_inner_changes name input settled =
   | None -> ()
   | Some collector -> record_diffs collector (inner_changes name input settled)
 
-let registry_handler ?agents (context : Tool_loop.context) =
+(* [plugin_execute] claims plugin-registered tool names (incl.
+   shadowing a built-in); the runtime already fired the
+   execute.before/after hooks for the inner call, so it must not
+   fire them again. *)
+let registry_handler ?agents ?plugin_execute (context : Tool_loop.context) =
   let context = { context with Tool_loop.codemode = true } in
   {
     call_tool =
@@ -6942,7 +6946,14 @@ let registry_handler ?agents (context : Tool_loop.context) =
         let call =
           Tool_loop.call ~id:("codemode:" ^ path) ~name input
         in
-        let settled = Tool_loop.execute_call context call in
+        let settled =
+          match plugin_execute with
+          | Some execute -> (
+              match execute context call with
+              | Some settled -> settled
+              | None -> Tool_loop.execute_call context call)
+          | None -> Tool_loop.execute_call context call
+        in
         record_inner_changes name input settled;
         match settled.outcome with
         | Tool_loop.Completed { content; output; _ } -> (

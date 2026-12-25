@@ -25,21 +25,32 @@ let command ~slash ~title ~description ?run_theme ?run_layout run =
       Option.value run_layout ~default:(fun _ -> None);
   }
 
+let tr key fallback =
+  let text = Cxu_lang_common.t key in
+  if text = key then fallback else text
+
 (* tab right-click split entries (context menu, not slash
-   commands): cxu pane menu order *)
-let split_context_menu =
+   commands): cxu pane menu order. Titles re-translate on
+   every provider read; the label rides the layout request
+   so the host toasts only when the layout really changed
+   (no fake success toast from run). *)
+let split_context_menu () =
   List.map
-    (fun (key, title, value) ->
+    (fun (key, title_key, title, value) ->
+      let title = tr title_key title in
       {
         (default_tui_command ~key) with
         id = Some key;
         title = Some title;
-        description = Some "Split the current session into two panes";
+        description =
+          Some
+            (tr "cxu.command.split"
+               "Split the current session into two panes");
         context_menu = Some title;
-        run = (fun _ -> Ok [ title ]);
+        run = (fun _ -> Ok []);
         run_layout =
           (fun input ->
-            Cxu_panels.split_layout value;
+            Cxu_panels.split_layout ~label:title value;
             let request = !Cxu_panels.pending_layout_request in
             Cxu_panels.pending_layout_request := None;
             match (request, input) with
@@ -52,61 +63,74 @@ let split_context_menu =
             | _ -> request);
       })
     [
-      ("cxu.split-left", "Split left", "pick-left");
-      ("cxu.split-right", "Split right", "pick-right");
-      ("cxu.split-up", "Split up", "pick-up");
-      ("cxu.split-down", "Split down", "pick-down");
-      ("cxu.split-maximize", "Maximize pane", "maximize");
-      ("cxu.split-restore", "Restore pane", "restore");
-      ("cxu.split-close-pane", "Close pane", "close-live");
-      ("cxu.split-reverse", "Reverse Views", "reverse");
-      ("cxu.split-close-left", "Close Left View", "close-left");
-      ("cxu.split-close-right", "Close Right View", "close-right");
-      ("cxu.split-columns", "Two columns", "preset-columns");
-      ("cxu.split-rows", "Two rows", "preset-rows");
-      ("cxu.split-focus", "Focus other pane", "focus");
-      ("cxu.split-close", "Separate View", "close");
-      ("cxu.split-grow", "Grow main pane", "resize-grow");
-      ("cxu.split-shrink", "Shrink main pane", "resize-shrink");
-      ("cxu.split-scroll-up", "Scroll other pane up", "scroll-up");
-      ("cxu.split-scroll-down", "Scroll other pane down", "scroll-down");
+      ("cxu.split-left", "splitView.splitLeft", "Split left", "pick-left");
+      ("cxu.split-right", "splitView.splitRight", "Split right", "pick-right");
+      ("cxu.split-up", "splitView.splitUp", "Split up", "pick-up");
+      ("cxu.split-down", "splitView.splitDown", "Split down", "pick-down");
+      ("cxu.split-maximize", "splitView.maximizePane", "Maximize pane", "maximize");
+      ("cxu.split-restore", "splitView.restorePane", "Restore pane", "restore");
+      ("cxu.split-close-pane", "splitView.closePane", "Close pane", "close-live");
+      ("cxu.split-reverse", "splitView.reverse", "Reverse Views", "reverse");
+      ("cxu.split-close-left", "splitView.closeLeft", "Close Left View", "close-left");
+      ("cxu.split-close-right", "splitView.closeRight", "Close Right View", "close-right");
+      ("cxu.split-columns", "splitView.presetColumns", "Two columns", "preset-columns");
+      ("cxu.split-rows", "splitView.presetRows", "Two rows", "preset-rows");
+      ("cxu.split-focus", "splitView.focusOther", "Focus other pane", "focus");
+      ("cxu.split-close", "splitView.separate", "Separate View", "close");
+      ("cxu.split-grow", "splitView.growMain", "Grow main pane", "resize-grow");
+      ("cxu.split-shrink", "splitView.shrinkMain", "Shrink main pane", "resize-shrink");
+      ("cxu.split-scroll-up", "splitView.scrollUp", "Scroll other pane up", "scroll-up");
+      ("cxu.split-scroll-down", "splitView.scrollDown", "Scroll other pane down", "scroll-down");
     ]
 
-let () =
-  serve_tui
-    {
-      id = "cxu";
-      commands =
-        [
-          command ~slash:"cxu-replay" ~title:"cxu replay"
-            ~description:
-              "Relay （中转站） panel: providers, groups, keys, models"
-            Cxu_panels.replay_panel;
-          command ~slash:"cxu-git" ~title:"cxu git"
-            ~description:
-              "Git panel: changes, commit, branches, history, stash"
-            Cxu_panels.git_panel;
-          command ~slash:"cxu-explorer" ~title:"cxu explorer"
-            ~description:"File explorer panel"
-            Cxu_panels.explorer_panel;
-          command ~slash:"cxu-theme" ~title:"cxu theme"
-            ~description:"Theme panel"
+let panel_commands () =
+  [
+    command ~slash:"cxu-replay" ~title:"cxu replay"
+      ~description:
+        (tr "cxu.command.replay"
+           "Relay panel: providers, groups, keys, models")
+      Cxu_panels.replay_panel;
+    command ~slash:"cxu-git" ~title:"cxu git"
+      ~description:
+        (tr "cxu.command.git"
+           "Git panel: changes, commit, branches, history, stash")
+      Cxu_panels.git_panel;
+    command ~slash:"cxu-explorer" ~title:"cxu explorer"
+      ~description:(tr "cxu.command.explorer" "File explorer panel")
+      Cxu_panels.explorer_panel;
+    command ~slash:"cxu-theme" ~title:"cxu theme"
+      ~description:(tr "cxu.command.theme" "Theme panel")
             ~run_theme:(fun _ ->
               let request = !Cxu_panels.pending_theme_request in
               Cxu_panels.pending_theme_request := None;
               request)
-            Cxu_panels.theme_panel;
-          command ~slash:"cxu-lang" ~title:"cxu lang"
-            ~description:"UI language panel" Cxu_panels.lang_panel;
-          command ~slash:"cxu-splitview" ~title:"cxu splitview"
-            ~description:"Split view panel"
+      Cxu_panels.theme_panel;
+    command ~slash:"cxu-lang" ~title:"cxu lang"
+      ~description:(tr "cxu.command.lang" "UI language panel")
+      Cxu_panels.lang_panel;
+    command ~slash:"cxu-splitview" ~title:"cxu splitview"
+      ~description:(tr "cxu.command.splitview" "Split view panel")
             ~run_layout:(fun _ ->
               let request = !Cxu_panels.pending_layout_request in
               Cxu_panels.pending_layout_request := None;
               request)
-            Cxu_panels.splitview_panel;
-        ]
-        @ split_context_menu;
+      Cxu_panels.splitview_panel;
+  ]
+  @ split_context_menu ()
+
+let () =
+  (* live slot text + command descriptions: a language
+     switch re-renders the sidebar slot and slash menu
+     instead of freezing startup values *)
+  set_slot_texts_provider (fun () ->
+      [
+        ("append", "sidebar.content", Cxu_lang_common.slot_text ());
+      ]);
+  set_commands_provider panel_commands;
+  serve_tui
+    {
+      id = "cxu";
+      commands = panel_commands ();
       toasts = [];
       slots = [ "append:sidebar.content" ];
       slot_texts =

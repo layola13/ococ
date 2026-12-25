@@ -23,6 +23,12 @@ type tool = {
   name : string;
   description : string;
   input : Json.t option;
+  (* Tool.Options: [codemode = Some false] registers a direct
+     model tool; [None]/[Some true] joins the Code Mode catalog
+     (the original default). [permission] names the whole-tool
+     permission action, defaulting to the tool name. *)
+  codemode : bool option;
+  permission : string option;
   run : input:Json.t -> context:Json.t -> (Json.t, string) result;
 }
 
@@ -131,9 +137,19 @@ let default_server ~id =
 let string_field name json =
   match Json.find name json with Some (Json.String s) -> Some s | _ -> None
 
+(* The dispatch heartbeat emits from another thread; one
+   lock keeps NDJSON lines whole. *)
+let emit_mutex = Mutex.create ()
+
 let emit json =
-  output_string stdout (Json.to_string json ^ "\n");
-  flush stdout
+  Mutex.lock emit_mutex;
+  (try
+     output_string stdout (Json.to_string json ^ "\n");
+     flush stdout
+   with exn ->
+     Mutex.unlock emit_mutex;
+     raise exn);
+  Mutex.unlock emit_mutex
 
 let reply id result =
   emit (Json.Object [ ("id", id); ("result", result) ])
@@ -367,10 +383,22 @@ let load_result (plugin : server_plugin) =
                      ("name", Json.String tool.name);
                      ("description", Json.String tool.description);
                    ]
+                  @ (match tool.input with
+                     | Some input -> [ ("input", input) ]
+                     | None -> [])
                   @
-                  match tool.input with
-                  | Some input -> [ ("input", input) ]
-                  | None -> []))
+                  let options =
+                    (match tool.codemode with
+                     | Some value -> [ ("codemode", Json.Bool value) ]
+                     | None -> [])
+                    @
+                    match tool.permission with
+                    | Some value -> [ ("permission", Json.String value) ]
+                    | None -> []
+                  in
+                  match options with
+                  | [] -> []
+                  | _ -> [ ("options", Json.Object options) ]))
               plugin.tools) );
        ( "commands",
          Json.Array
@@ -773,7 +801,36 @@ let serve_tui (plugin : tui_plugin) =
                             ("slotTexts", slot_texts_json);
                           ])
                  | Some command -> (
-                     match command.run input with
+                     match
+                       (let beating = ref true in
+                        let _thread =
+                          Thread.create
+                            (fun () ->
+                              while !beating do
+                                Thread.delay 30.0;
+                                if !beating then
+                                  try
+                                    emit
+                                      (Json.Object
+                                         [
+                                           ( "type",
+                                             Json.String
+                                               "heartbeat" );
+                                         ])
+                                  with _ -> ()
+                              done)
+                            ()
+                        in
+                        let result =
+                          try command.run input
+                          with exn ->
+                            Error
+                              ("plugin command failed: "
+                               ^ Printexc.to_string exn)
+                        in
+                        beating := false;
+                        result)
+                     with
                      | Ok toasts ->
                          emit
                            (Json.Object

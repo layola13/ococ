@@ -1445,11 +1445,11 @@ let scrollback_lines ~width state =
 (* footer.prompt.tsx placeholder *)
 let placeholder_text state =
   match state.mode with
-  | Shell -> "Run a command… \"git status\""
+  | Shell -> I18n.tr "Run a command" ^ "… \"git status\""
   | Normal ->
       if not state.first then ""
       else
-        "Ask anything, / for commands, @ for context"
+        I18n.tr "Ask anything, / for commands, @ for context"
         ^ if state.options.mono then "..." else "…"
 
 (* --- generic plugin frontend layout descriptor ---

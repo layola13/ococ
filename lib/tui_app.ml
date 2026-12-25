@@ -639,6 +639,13 @@ type state = {
      picker to choose the new pane's session. (direction,
      base session id, renderer path) *)
   split_pick : (split_direction * string * string option) option;
+  (* plugin split state file (layout request stateFile): the
+     host writes the layout it actually applied back here, so
+     the plugin's stored state can never claim a split the
+     screen does not show. split_label is the pending pick
+     toast, shown only when the pick really splits. *)
+  split_state_file : string option;
+  split_label : string option;
   pending_steer_target : string option;
   (* routes/session session.undo while running (interrupt, wait,
      then revert.stage) and prompt/index.tsx interrupt take-back
@@ -3406,6 +3413,16 @@ let effective_prompt_scroll state =
 
 (* --- theme fan-out --- *)
 
+(* Re-apply the embedded-terminal palette after a plugin
+   terminalMode change (the store carries the new mode). *)
+let refresh_terminal_palette state =
+  (match state.terminal_screen with
+   | Some screen ->
+       Tui_feature.vt_apply_theme_palette screen
+         (tui state).Tui.theme
+   | None -> ());
+  state
+
 let apply_theme_to_state state theme =
   (* terminal-pane createEffect: theme change rewrites the
      embedded terminal palette *)
@@ -3849,6 +3866,8 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       plugin_menu_items = [];
       split = None;
       split_pick = None;
+      split_state_file = None;
+      split_label = None;
       pending_steer_target = None;
       interrupt_revert = None;
       compaction_queued = None;
@@ -6514,7 +6533,16 @@ let switch_session state (session : Session.t) =
     :: List.filter (fun (id, _) -> id <> outgoing) state.live_by_session
   in
   let live =
-    if Session.id session = outgoing then state.live
+    if Session.id session = outgoing then
+      (* same session: keep the live turn, but the recomputed tui
+         (directory/agent/model from the session) must land --
+         /cd moves the current session in place, and keeping the
+         old live wholesale left tui.directory on the old path,
+         so the footer/completion root never moved *)
+      {
+        state.live with
+        Tui_live.app = { state.live.Tui_live.app with tui };
+      }
     else
       match List.assoc_opt (Session.id session) live_by_session with
       | Some stashed ->
@@ -6734,6 +6762,95 @@ let set_plugin_menu_items state plugin_menu_items =
    live session becomes the other pane with its in-flight
    output and running status -- a busy session keeps working
    in the pane, it does not freeze at the swap. *)
+let split_direction_name = function
+  | Split_left -> "left"
+  | Split_right -> "right"
+  | Split_up -> "up"
+  | Split_down -> "down"
+
+(* Write the applied layout to the plugin state file.
+   Direction names the OTHER pane's side (the stored
+   convention the plugin frontend matches against the frame
+   direction); focused is always the live pane ("main").
+   Closing keeps the last direction/session/ratio so a
+   later toggle/panel status still shows where it was. *)
+let write_split_state state =
+  match state.split_state_file with
+  | None -> ()
+  | Some path ->
+      let previous =
+        match
+          (try
+             let ic = open_in_bin path in
+             let text =
+               really_input_string ic (in_channel_length ic)
+             in
+             close_in ic;
+             Json.parse text
+           with _ -> Error { Json.message = ""; offset = 0; line = 1; column = 1 })
+        with
+        | Ok (Json.Object fields) -> fields
+        | _ -> []
+      in
+      let prev_string name default =
+        match List.assoc_opt name previous with
+        | Some (Json.String value) when value <> "" -> value
+        | _ -> default
+      in
+      let prev_int name default =
+        match List.assoc_opt name previous with
+        | Some (Json.Number n) ->
+            Option.value (int_of_string_opt n) ~default
+        | _ -> default
+      in
+      let on, direction, session, ratio, maximized =
+        match state.split with
+        | Some pane ->
+            ( true,
+              split_direction_name pane.split_dir,
+              pane.other_id,
+              pane.ratio,
+              pane.maximized )
+        | None ->
+            ( false,
+              prev_string "direction" "right",
+              prev_string "session" "",
+              prev_int "ratio" 50,
+              false )
+      in
+      let json =
+        Json.Object
+          [
+            ("on", Json.Bool on);
+            ("direction", Json.String direction);
+            ("session", Json.String session);
+            ("ratio", Json.Number (string_of_int ratio));
+            ("focused", Json.String "main");
+            ("maximized", Json.Bool maximized);
+          ]
+      in
+      (try
+         let dir = Filename.dirname path in
+         if dir <> "" && dir <> "." then
+           ignore
+             (Sys.command
+                ("mkdir -p " ^ Filename.quote dir ^ " 2>/dev/null"));
+         let tmp = path ^ ".tmp" in
+         let oc = open_out_bin tmp in
+         output_string oc (Json.to_string json ^ "\n");
+         close_out oc;
+         Sys.rename tmp path
+       with _ -> ())
+
+(* layout signature for no-op detection (label toast) *)
+let split_signature state =
+  match state.split with
+  | None -> "off"
+  | Some pane ->
+      Printf.sprintf "on:%s:%s:%d:%b:%d"
+        (split_direction_name pane.split_dir) pane.other_id
+        pane.ratio pane.maximized pane.scroll
+
 let split_focus_other state =
   match state.split with
   | None -> (state, Continue)
@@ -6771,7 +6888,9 @@ let activation_failed state target_id =
               };
         }
       in
-      split_refresh ~force:true state
+      let state = split_refresh ~force:true state in
+      write_split_state state;
+      state
   | _ -> state
 
 (* open_dialog is defined below apply_layout_request; the
@@ -6792,7 +6911,10 @@ let split_pick_apply state chosen_id =
   match state.split_pick with
   | None -> (state, Continue)
   | Some (direction, base_id, renderer_path) ->
-      let state = { state with split_pick = None } in
+      let label = state.split_label in
+      let state =
+        { state with split_pick = None; split_label = None }
+      in
       if chosen_id = "" || chosen_id = base_id then (state, Continue)
       else
         let other_dir =
@@ -6852,7 +6974,14 @@ let split_pick_apply state chosen_id =
           }
         in
         let state = { state with split = Some pane } in
-        (split_refresh ~force:true state, Activate_session chosen_id)
+        let state = split_refresh ~force:true state in
+        write_split_state state;
+        let state =
+          match label with
+          | Some label -> set_toast state (Some label)
+          | None -> state
+        in
+        (state, Activate_session chosen_id)
 
 (* dispatch_result layout request:
    {"split":"left|right|up|down"} opens a second pane holding
@@ -6861,7 +6990,7 @@ let split_pick_apply state chosen_id =
    re-splitting only changes direction (and refreshes the
    pane). {"split":"close"} closes, {"split":"focus"} swaps
    panes. *)
-let rec apply_layout_request state (request : Json.t) =
+let rec apply_layout_request_inner state (request : Json.t) =
   let field name =
     match request with
     | Json.Object fields -> (
@@ -7035,7 +7164,7 @@ let rec apply_layout_request state (request : Json.t) =
       match state.split with
       | Some _ -> ({ state with split = None }, Continue)
       | None ->
-          apply_layout_request state
+          apply_layout_request_inner state
             (Json.Object
                ([ ("split", Json.String "right") ]
                @
@@ -7118,6 +7247,43 @@ let rec apply_layout_request state (request : Json.t) =
                 Continue )))
   | None -> (state, Continue)
 
+(* Layout request entry: record the plugin state file and
+   label, apply, then write the applied layout back (a
+   pending pick writes back when the pick lands, and its
+   label toasts then; a no-op never toasts). *)
+let apply_layout_request state (request : Json.t) =
+  let field name =
+    match request with
+    | Json.Object fields -> (
+        match List.assoc_opt name fields with
+        | Some (Json.String value) -> Some value
+        | _ -> None)
+    | _ -> None
+  in
+  let before = split_signature state in
+  let state =
+    {
+      state with
+      split_state_file =
+        (match field "stateFile" with
+         | Some _ as path -> path
+         | None -> state.split_state_file);
+      split_label = field "label";
+    }
+  in
+  let state, action = apply_layout_request_inner state request in
+  if state.split_pick <> None then (state, action)
+  else begin
+    write_split_state state;
+    let state =
+      match state.split_label with
+      | Some label when split_signature state <> before ->
+          set_toast { state with split_label = None } (Some label)
+      | _ -> { state with split_label = None }
+    in
+    (state, action)
+  end
+
 (* Generic layout-renderer frame client: one cached renderer
    process per path, and the last geometry it requested (so a
    steady frame costs one request; a size/direction/ratio
@@ -7142,12 +7308,6 @@ let layout_renderer path =
           layout_renderer_cache := Some (path, renderer);
           Some renderer
       | None -> None)
-
-let split_direction_name = function
-  | Split_left -> "left"
-  | Split_right -> "right"
-  | Split_up -> "up"
-  | Split_down -> "down"
 
 let split_other_hit state ~x ~y =
   match (state.split, !layout_geometry_cache) with
@@ -22537,6 +22697,13 @@ let render_split ?color ~width ~height state pane =
                        (fun line -> Json.String line)
                        pane.other_lines) );
                 ("otherTitle", Json.String pane.other_title);
+                ("on", Json.Bool true);
+                ("session", Json.String pane.other_id);
+                (* the live pane holds focus by construction;
+                   the other pane is a refreshed snapshot *)
+                ("focused", Json.String "main");
+                ("otherFocused", Json.Bool false);
+                ("maximized", Json.Bool pane.maximized);
                 ("otherRunning", Json.Bool pane.other_running);
                 ( "otherStatus",
                   match pane.other_status with
@@ -22955,8 +23122,10 @@ let feature_panel_lines state kind =
           ~title:state.go_connect_title ()
     | Btw ->
         Tui_pixel.btw_image ~new_designs:nd ~theme ~width ~height
-          ~offset:state.screen_scroll ~copied:state.btw_copied
-          ~question:state.btw_question ~answer:state.btw_answer ()
+          ~offset:state.screen_scroll
+          ~session_label:(session_link_label_of state)
+          ~copied:state.btw_copied ~question:state.btw_question
+          ~answer:state.btw_answer ()
     | Goal_panel -> (
         match state.goal_view with
         | Some goal ->
@@ -27097,8 +27266,12 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                let total =
                  match pkind with
                  | Btw ->
-                     List.length
-                       (String.split_on_char '\n' state.btw_answer)
+                     (* padded scrollbox total (rendered markdown
+                        rows + top/bottom fills), matching the
+                        offset scroll_image clamps to *)
+                     Tui_pixel.btw_scroll_total ~theme ~width:w
+                       ~session_label:(session_link_label_of state)
+                       state.btw_answer
                  | Workspace_changes ->
                      List.length state.workspace_changes
                  | _ -> 100000
@@ -27178,7 +27351,43 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                    (state, Continue)
                | Tui_dialog.Mouse_close -> (close_dialog state, Continue)
                | Tui_dialog.Mouse_button _ -> (state, Continue))
-           | `Drag | `Release ->
+           | `Drag | `Release -> (
+               (* session-link.ts onMouseUp inside the btw Answer
+                  dialog (useSessionLinks): an exact plain click
+                  (press+release same cell, no modifiers, no
+                  selection -- tighter than the tolerant
+                  plain_click the URL/button paths use, matching
+                  the transcript) on a session link clears the
+                  dialog stack and navigates, winning over the
+                  URL link / button / backdrop handling below *)
+               let btw_session_link =
+                 if
+                   pkind = Btw && kind = `Release
+                   && press_cell = Some (x, y)
+                   && state.text_selection = None
+                   && not
+                        (List.exists
+                           (fun m ->
+                             m = `Ctrl || m = `Meta || m = `Shift)
+                           mods)
+                 then
+                   session_link_click ~plain_click:true
+                     ~dialog_open:true
+                     (Tui_pixel.btw_link_at
+                        ~new_designs:(new_designs state) ~theme
+                        ~width:w ~height:h
+                        ~offset:state.screen_scroll
+                        ~session_label:(session_link_label_of state)
+                        ~question:state.btw_question
+                        ~answer:state.btw_answer ~x ~y ())
+                 else None
+               in
+               match btw_session_link with
+               | Some (clear_dialogs, session_id) ->
+                   ( (if clear_dialogs then close_dialog state
+                      else state),
+                     Activate_session session_id )
+               | None ->
                let lines = feature_panel_lines state pkind in
                let link =
                  if plain_click then
@@ -27361,7 +27570,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                             (close_dialog state, Export_result_close)
                           else (close_dialog state, Continue)
                         else (state, Continue)
-                    | _ -> (state, Continue)))
+                    | _ -> (state, Continue))))
            | _ -> (state, Continue))
        | Some (Diff, _), _ ->
            (* fullscreen diff viewer: no backdrop dismiss;
@@ -29010,8 +29219,11 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 | _ ->
                     panel_scroll state Btw
                       ~total:
-                        (List.length
-                           (String.split_on_char '\n' state.btw_answer))
+                        (Tui_pixel.btw_scroll_total
+                           ~theme:(tui state).Tui.theme
+                           ~width:(width state)
+                           ~session_label:(session_link_label_of state)
+                           state.btw_answer)
                       ~max_height:
                         (Tui_screens.btw_max_height
                            ~terminal_height:(height state))
@@ -32110,8 +32322,10 @@ let image_of_state state =
   | Some (Btw, _) ->
       Tui_pixel.btw_image ~base:(base ())
         ~new_designs:(new_designs state) ~theme ~width ~height
-        ~offset:state.screen_scroll ~copied:state.btw_copied
-        ~question:state.btw_question ~answer:state.btw_answer ()
+        ~offset:state.screen_scroll
+        ~session_label:(session_link_label_of state)
+        ~copied:state.btw_copied ~question:state.btw_question
+        ~answer:state.btw_answer ()
   | Some (Goal_panel, _) -> (
       match state.goal_view with
       | Some goal ->

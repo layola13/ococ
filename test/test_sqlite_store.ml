@@ -399,6 +399,16 @@ let () =
        assert (loaded.Session.title = Some "on disk");
        assert (texts (Session.history loaded) = [ "persisted" ])
    | None -> assert false);
+  (* A multi-MB single row (large session history JSON) must
+     round-trip through pump intact; pump used to re-split the
+     whole pending buffer per 8K chunk, quadratic in row size. *)
+  let big = String.make (3 * 1024 * 1024) 'x' in
+  let rows =
+    get_ok
+      (Sqlite_store.query store [ "v" ]
+         ("FROM (SELECT " ^ Sqlite_store.sql_text big ^ " AS v)"))
+  in
+  assert (rows = [ [ Some big ] ]);
   (* Idle exit (lite10-static): the child quits after a quiet
      window and the next operation respawns it with data and
      pragmas intact; a transaction and [:memory:] never exit. *)

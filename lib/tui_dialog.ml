@@ -2964,6 +2964,30 @@ let prompt_edit (state : state) key =
            (cursor + String.length inserted))
   | _ -> None
 
+(* Select search box cursor editing: same editor as the
+   prompt (Left/Right/Ctrl-A/E/U/W/K/Delete/Backspace/Char
+   at the cursor), Home/End stay list navigation. A filter
+   change reconciles the selection like typing always did. *)
+let filter_edit (state : state) key =
+  if
+    state.hide_list || not state.render_filter || state.locked
+  then None
+  else
+    match key with
+    | Left | Right | Ctrl_a | Ctrl_e | Ctrl_u | Ctrl_w | Ctrl_k
+    | Delete | Backspace | Char _ -> (
+        match prompt_edit state key with
+        | None -> None
+        | Some edited ->
+            if edited.filter = state.filter then Some edited
+            else
+              Some
+                {
+                  (with_filter state edited.filter) with
+                  filter_cursor = edited.filter_cursor;
+                })
+    | _ -> None
+
 (* alert/confirm body scrolling: Up/Down line, PageUp/Down
    page, Home/End ends; clamped at render/layout *)
 let body_scroll_step (state : state) key =
@@ -2991,7 +3015,7 @@ let step_bound bindings key_string (state : state) key =
   let preempt =
     if prompt_mode state then prompt_edit state key
     else if body_mode state then body_scroll_step state key
-    else None
+    else filter_edit state key
   in
   match preempt with
   | Some state -> (state, Continue)
@@ -3046,7 +3070,7 @@ let step (state : state) key =
   let preempt =
     if prompt_mode state then prompt_edit state key
     else if body_mode state then body_scroll_step state key
-    else None
+    else filter_edit state key
   in
   match preempt with
   | Some state -> (state, Continue)

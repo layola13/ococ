@@ -16,12 +16,48 @@
    touched; the rest of the config is preserved. *)
 
 let config_dir () =
-  match Sys.getenv_opt "XDG_CONFIG_HOME" with
-  | Some dir when dir <> "" -> Filename.concat dir "opencode"
-  | _ ->
-      Filename.concat
-        (Filename.concat (Sys.getenv "HOME") ".config")
-        "opencode"
+  (* Unified host/plugin resolution (lib/platform.ml
+     Paths.config): OPENCODE_CONFIG_DIR, then
+     $XDG_CONFIG_HOME/opencode, then on Win32
+     %APPDATA%\opencode (roaming; USERPROFILE\AppData\Roaming
+     when APPDATA is unset), then $HOME/.config/opencode,
+     and with no home at all a cwd-relative
+     .config/opencode instead of crashing. *)
+  let env name =
+    match Sys.getenv_opt name with
+    | Some value when value <> "" -> Some value
+    | _ -> None
+  in
+  match env "OPENCODE_CONFIG_DIR" with
+  | Some dir -> dir
+  | None -> (
+      match env "XDG_CONFIG_HOME" with
+      | Some dir -> Filename.concat dir "opencode"
+      | None ->
+          if Sys.os_type = "Win32" then
+            match env "APPDATA" with
+            | Some dir -> Filename.concat dir "opencode"
+            | None -> (
+                match env "USERPROFILE" with
+                | Some home ->
+                    Filename.concat
+                      (Filename.concat
+                         (Filename.concat home "AppData")
+                         "Roaming")
+                      "opencode"
+                | None -> (
+                    match env "HOME" with
+                    | Some home ->
+                        Filename.concat
+                          (Filename.concat home ".config")
+                          "opencode"
+                    | None -> ".config/opencode"))
+          else
+            match env "HOME" with
+            | Some home ->
+                Filename.concat
+                  (Filename.concat home ".config") "opencode"
+            | None -> ".config/opencode")
 
 let store_path () =
   match Sys.getenv_opt "CXU_STORE" with
@@ -88,44 +124,24 @@ let secure_random_hex bytes =
 
 let write_file ~perm path text =
   mkdir_p (Filename.dirname path);
-<<<<<<< HEAD
   (* random O_EXCL temp in the target directory: a fixed
      [path ^ ".tmp"] name is symlink-plantable and races
-     concurrent writers (export/store/config all share this) *)
+     concurrent writers (export/store/config all share this);
+     Fun.protect removes the temp on every path *)
   let tmp, oc =
     Filename.open_temp_file ~mode:[ Open_wronly ]
       ~temp_dir:(Filename.dirname path) ".cxu-" ".tmp"
   in
-  (try
-     Unix.chmod tmp perm;
-     output_string oc text;
-     close_out oc;
-     Unix.rename tmp path
-   with error ->
-     (try close_out oc with Sys_error _ -> ());
-     (try Sys.remove tmp with Sys_error _ -> ());
-     raise error);
-  (try Unix.chmod path perm with Unix.Unix_error _ -> ())
-=======
-  (* unique tmp per writer: concurrent writers must not
-     truncate each other's tmp and rename a torn file *)
-  let tmp =
-    Printf.sprintf "%s.tmp.%d.%s" path (Unix.getpid ())
-      (secure_random_hex 6)
-  in
   Fun.protect
     ~finally:(fun () ->
+      (try close_out oc with Sys_error _ -> ());
       try Sys.remove tmp with Sys_error _ -> ())
     (fun () ->
-      let oc =
-        open_out_gen [ Open_wronly; Open_creat; Open_excl ] perm tmp
-      in
-      Fun.protect
-        ~finally:(fun () -> close_out_noerr oc)
-        (fun () -> output_string oc text);
+      Unix.chmod tmp perm;
+      output_string oc text;
+      close_out oc;
       Unix.rename tmp path;
       try Unix.chmod path perm with Unix.Unix_error _ -> ())
->>>>>>> cxu100-b
 
 (* ---- JSON field helpers ---- *)
 
@@ -271,22 +287,52 @@ let save_store store =
     (Json.to_string_pretty store ^ "\n")
 
 (* Cross-process store lock: gateway usage/auto-ban updates
-   reload-modify-save under an flock so concurrent requests
-   (and CLI writes that take the same lock) cannot lose
-   each other's increments or rename over a torn store. *)
+   and every CLI/TUI-panel store mutation reload-modify-save
+   under the same flock, so a concurrent gateway increment
+   cannot be lost by a CLI save of a stale store (or the
+   reverse), and no writer renames over a torn store.
+
+   Re-entrant in-process: a locked CLI command may call
+   [update_store]/[sync] helpers that take the lock again;
+   POSIX fcntl locks are per-process, so a naive nested
+   lockf would succeed and its unlock would drop the outer
+   lock early. The owner/depth pair (guarded by the mutex
+   for cross-thread exclusion, which flock alone does not
+   give inside one process) makes nesting a no-op. *)
+let store_lock_mutex = Mutex.create ()
+let store_lock_owner = ref None
+let store_lock_depth = ref 0
+
 let with_store_lock f =
-  mkdir_p (Filename.dirname (store_path ()));
-  let fd =
-    Unix.openfile (store_path () ^ ".lock")
-      [ Unix.O_WRONLY; Unix.O_CREAT ] 0o600
-  in
-  Fun.protect
-    ~finally:(fun () ->
-      (try Unix.lockf fd Unix.F_ULOCK 0 with Unix.Unix_error _ -> ());
-      Unix.close fd)
-    (fun () ->
-      Unix.lockf fd Unix.F_LOCK 0;
-      f ())
+  let self = Thread.id (Thread.self ()) in
+  if !store_lock_owner = Some self then begin
+    incr store_lock_depth;
+    Fun.protect ~finally:(fun () -> decr store_lock_depth) f
+  end
+  else begin
+    Mutex.lock store_lock_mutex;
+    Fun.protect
+      ~finally:(fun () ->
+        store_lock_owner := None;
+        store_lock_depth := 0;
+        Mutex.unlock store_lock_mutex)
+      (fun () ->
+        store_lock_owner := Some self;
+        store_lock_depth := 1;
+        mkdir_p (Filename.dirname (store_path ()));
+        let fd =
+          Unix.openfile (store_path () ^ ".lock")
+            [ Unix.O_WRONLY; Unix.O_CREAT ] 0o600
+        in
+        Fun.protect
+          ~finally:(fun () ->
+            (try Unix.lockf fd Unix.F_ULOCK 0
+             with Unix.Unix_error _ -> ());
+            Unix.close fd)
+          (fun () ->
+            Unix.lockf fd Unix.F_LOCK 0;
+            f ()))
+  end
 
 let update_store f =
   with_store_lock (fun () ->
@@ -1025,62 +1071,10 @@ let assign_group group assignment =
             set_field key (model_mapping_json pairs) group)
           (parse_model_mapping_text value)
       else if key = "statusCodeMapping" then
-<<<<<<< HEAD
         Result.map
           (fun pairs ->
             set_field key (status_mapping_json pairs) group)
           (parse_status_mapping_text value)
-=======
-        (* every entry must be from:to with both codes in
-           200..599; malformed entries are an error, never
-           silently dropped *)
-        let entries =
-          if String.trim value = "" then []
-          else String.split_on_char ',' value
-        in
-        let parsed =
-          List.map
-            (fun entry ->
-              match String.split_on_char ':' (String.trim entry) with
-              | [ from_; to_ ] -> (
-                  match
-                    ( int_of_string_opt (String.trim from_),
-                      int_of_string_opt (String.trim to_) )
-                  with
-                  | Some from_, Some to_
-                    when from_ >= 200 && from_ <= 599 && to_ >= 200
-                         && to_ <= 599 ->
-                      Ok (from_, to_)
-                  | _ -> Error entry)
-              | _ -> Error entry)
-            entries
-        in
-        (match
-           List.find_map
-             (function Error entry -> Some entry | Ok _ -> None)
-             parsed
-         with
-         | Some entry ->
-             Error
-               ("statusCodeMapping: invalid entry " ^ entry
-                ^ " (expected from:to, both 200-599)")
-         | None ->
-             Ok
-               (set_field key
-                  (Json.Array
-                     (List.filter_map
-                        (function
-                          | Ok (from_, to_) ->
-                              Some
-                                (Json.Object
-                                   [
-                                     ("from", num_int from_);
-                                     ("to", num_int to_);
-                                   ])
-                          | Error _ -> None)
-                        parsed))
-                  group))
->>>>>>> cxu100-b
       else if key = "advancedModelMapping" then
         let existing =
           match get "advancedModelMapping" group with
@@ -1932,11 +1926,7 @@ let fetch_models_full provider group =
         auth_type = "google_query_key" && protocol = "gemini"
       then ([], url ^ "?key=" ^ uri_encode_component key)
       else if auth_type = "google_query_key" then
-<<<<<<< HEAD
-        ([], url ^ "?key=" ^ uri_encode_component key)
-=======
         ([ "x-goog-api-key: " ^ key ], url)
->>>>>>> cxu100-b
       else
         let bearer = [ "Authorization: Bearer " ^ key ] in
         if
@@ -1960,12 +1950,8 @@ let fetch_models_full provider group =
     let ic, oc, _ec =
       Unix.open_process_args_full "curl"
         [|
-<<<<<<< HEAD
-          "curl"; "-sS"; "-L"; "--max-filesize"; "10485760";
+          "curl"; "-s"; "-L"; "--max-filesize"; "10485760";
           "-m"; "12"; "-K"; "-"; "-w";
-=======
-          "curl"; "-s"; "-m"; "12"; "-K"; "-"; "-w";
->>>>>>> cxu100-b
           "\nCXU_HTTP_STATUS:%{http_code}";
         |]
         (Unix.environment ())
@@ -2101,6 +2087,10 @@ let fetch_models_full provider group =
                       descriptors
                   in
                   Ok (models, Json.Object capabilities)))
+    | Unix.WEXITED 28 ->
+        Error
+          ("fetch models timed out after 12s: " ^ redact_url url
+           ^ " (check the relay/network and retry)")
     | _ -> Error ("curl failed fetching " ^ redact_url url)
 
 let fetch_models provider group =
@@ -2127,6 +2117,877 @@ let stats_path () =
   match Sys.getenv_opt "CXU_STATS" with
   | Some path when path <> "" -> path
   | _ -> Filename.concat (config_dir ()) "cxu-requests.jsonl"
+
+(* ---- gateway stats charts ----
+   Text rendering of the analytics semantics (dimension share
+   + time trend): request share per provider/group and per
+   model, and request volume over time buckets. Bars scale
+   to the largest row at a fixed width; '#' is the success
+   (2xx) segment and 'x' the error segment, split in
+   proportion to the row's own success/error counts. *)
+
+let stats_chart_width = 30
+let stats_chart_max_rows = 15
+let stats_chart_max_buckets = 24
+
+(* Reference GatewayCharts formatCount/formatMoney, exact
+   thresholds and precision: counts abbreviate at K/M/B
+   with one decimal, plain rounded integer below 1000;
+   money is $ + 0 decimals from 100, 2 from 1, else 4;
+   non-finite renders as an em dash in both. *)
+let stats_format_count n =
+  if not (Float.is_finite n) then "\xe2\x80\x94"
+  else
+    let abs = Float.abs n in
+    if abs >= 1_000_000_000.0 then
+      Printf.sprintf "%.1fB" (n /. 1_000_000_000.0)
+    else if abs >= 1_000_000.0 then
+      Printf.sprintf "%.1fM" (n /. 1_000_000.0)
+    else if abs >= 1_000.0 then
+      Printf.sprintf "%.1fK" (n /. 1_000.0)
+    else
+      (* JS Math.round is floor (n + 0.5), not half-away *)
+      string_of_int (int_of_float (floor (n +. 0.5)))
+
+let stats_format_money n =
+  if not (Float.is_finite n) then "\xe2\x80\x94"
+  else if Float.abs n >= 100.0 then Printf.sprintf "$%.0f" n
+  else if Float.abs n >= 1.0 then Printf.sprintf "$%.2f" n
+  else Printf.sprintf "$%.4f" n
+
+(* Reference range filters. RangeTabs keys map to rolling
+   day windows (GatewayCharts RANGE_DAYS: all 365, month
+   30, week 7, day 1) and the backend keeps
+   created_at >= now - days, no upper bound; "all" is a
+   365-day window, not unbounded. Analytics start/end
+   dates are local YYYY-MM-DD, end inclusive
+   (parseAnalyticsRange: defaults now-29d..now, reversed
+   bounds swap, span capped at 366 days). *)
+let stats_day_ms = 86_400_000.0
+
+let stats_range_days = function
+  | "all" -> Some 365
+  | "month" -> Some 30
+  | "week" -> Some 7
+  | "day" -> Some 1
+  | _ -> None
+
+let stats_parse_day_ms ~end_of_day text =
+  let digit i =
+    let c = text.[i] in
+    c >= '0' && c <= '9'
+  in
+  if
+    String.length text <> 10
+    || text.[4] <> '-' || text.[7] <> '-'
+    || not
+         (digit 0 && digit 1 && digit 2 && digit 3 && digit 5
+         && digit 6 && digit 8 && digit 9)
+  then None
+  else
+    let year = int_of_string (String.sub text 0 4) in
+    let month = int_of_string (String.sub text 5 2) in
+    let day = int_of_string (String.sub text 8 2) in
+    let tm =
+      {
+        Unix.tm_sec = (if end_of_day then 59 else 0);
+        tm_min = (if end_of_day then 59 else 0);
+        tm_hour = (if end_of_day then 23 else 0);
+        tm_mday = day;
+        tm_mon = month - 1;
+        tm_year = year - 1900;
+        tm_wday = 0;
+        tm_yday = 0;
+        tm_isdst = false;
+      }
+    in
+    let seconds, normalized = Unix.mktime tm in
+    (* mktime normalizes impossible dates (Feb 30 rolls
+       into March); the reference Date parse rejects or
+       shifts them, so require an exact round trip. *)
+    if
+      normalized.Unix.tm_year = year - 1900
+      && normalized.Unix.tm_mon = month - 1
+      && normalized.Unix.tm_mday = day
+    then
+      Some
+        (seconds *. 1000.0 +. if end_of_day then 999.0 else 0.0)
+    else None
+
+(* Bounds for an explicit start/end date filter, following
+   parseAnalyticsRange defaults/swap/cap. Unparseable
+   dates fall back to the defaults, as in the reference. *)
+let stats_analytics_bounds ~now_ms ~start_date ~end_date =
+  let end_ms =
+    match end_date with
+    | Some text -> (
+        match stats_parse_day_ms ~end_of_day:true text with
+        | Some ms -> ms
+        | None -> now_ms)
+    | None -> now_ms
+  in
+  let start_ms =
+    match start_date with
+    | Some text -> (
+        match stats_parse_day_ms ~end_of_day:false text with
+        | Some ms -> ms
+        | None -> now_ms -. (29.0 *. stats_day_ms))
+    | None -> now_ms -. (29.0 *. stats_day_ms)
+  in
+  let start_ms, end_ms =
+    if start_ms > end_ms then (end_ms, start_ms)
+    else (start_ms, end_ms)
+  in
+  let start_ms =
+    if end_ms -. start_ms > 366.0 *. stats_day_ms then
+      end_ms -. (366.0 *. stats_day_ms)
+    else start_ms
+  in
+  (start_ms, end_ms)
+
+let stats_entry_in_bounds ~start_ms ~end_ms json =
+  match get_float "at" json with
+  | Some at -> at >= start_ms && at <= end_ms
+  | None -> false
+
+let stats_bar ~max_count ~count ~success =
+  if count <= 0 || max_count <= 0 then ""
+  else
+    let cells =
+      max 1
+        (int_of_float
+           (Float.round
+              (float_of_int stats_chart_width
+               *. float_of_int count
+               /. float_of_int max_count)))
+    in
+    let success = max 0 (min count success) in
+    let errors = count - success in
+    let success_cells =
+      if success = 0 then 0
+      else if errors = 0 then cells
+      else if cells = 1 then if success >= errors then 1 else 0
+      else
+        (* keep both segments visible when both are present *)
+        let raw =
+          int_of_float
+            (Float.round
+               (float_of_int cells *. float_of_int success
+                /. float_of_int count))
+        in
+        max 1 (min (cells - 1) raw)
+    in
+    String.make success_cells '#'
+    ^ String.make (cells - success_cells) 'x'
+
+(* RankLegend rank (#1, #2, ...) prefixes each row, in
+   sorted order; the folded (other) row ranks last.
+   [entries] is (name, count, success) per dimension value.
+   Rows sort by count descending (name ascending on ties);
+   past [stats_chart_max_rows] the tail folds into one
+   "(other)" row so shares still add up to the total. *)
+let stats_dimension_chart_lines ~title ~total entries =
+  let sorted =
+    List.sort
+      (fun (a_name, a_count, _) (b_name, b_count, _) ->
+        if a_count <> b_count then compare b_count a_count
+        else String.compare a_name b_name)
+      entries
+  in
+  let rows =
+    if List.length sorted <= stats_chart_max_rows then sorted
+    else
+      let rec take n = function
+        | [] -> ([], [])
+        | x :: rest ->
+            if n <= 0 then ([], x :: rest)
+            else
+              let head, tail = take (n - 1) rest in
+              (x :: head, tail)
+      in
+      let head, tail = take stats_chart_max_rows sorted in
+      let other_count, other_success =
+        List.fold_left
+          (fun (count, success) (_, c, s) -> (count + c, success + s))
+          (0, 0) tail
+      in
+      head @ [ ("(other)", other_count, other_success) ]
+  in
+  let max_count =
+    List.fold_left (fun m (_, count, _) -> max m count) 0 rows
+  in
+  let name_width =
+    List.fold_left
+      (fun m (name, _, _) -> max m (String.length name))
+      0 rows
+  in
+  title
+  :: List.mapi
+       (fun rank (name, count, success) ->
+         Printf.sprintf "  #%d %-*s |%-*s| %s (%.1f%%)"
+           (rank + 1) name_width name stats_chart_width
+           (stats_bar ~max_count ~count ~success)
+           (stats_format_count (float_of_int count))
+           (if total > 0 then
+              100.0 *. float_of_int count /. float_of_int total
+            else 0.0))
+       rows
+
+(* Metric share chart (tokens, cost): [entries] is
+   (name, value) per dimension value, values already
+   clamped non-negative by the caller. Same layout, sort
+   and (other) folding as the request dimension chart;
+   bars are all '#' scaled to the largest row. Returns []
+   when the metric total is not positive, so logs without
+   usage/cost fields keep the previous output unchanged. *)
+let stats_metric_chart_lines ~title ~format_value entries =
+  let total =
+    List.fold_left (fun acc (_, value) -> acc +. value) 0.0 entries
+  in
+  if total <= 0.0 then []
+  else
+    let sorted =
+      List.sort
+        (fun (a_name, a_value) (b_name, b_value) ->
+          if a_value <> b_value then compare b_value a_value
+          else String.compare a_name b_name)
+        entries
+    in
+    let rows =
+      if List.length sorted <= stats_chart_max_rows then sorted
+      else
+        let rec take n = function
+          | [] -> ([], [])
+          | x :: rest ->
+              if n <= 0 then ([], x :: rest)
+              else
+                let head, tail = take (n - 1) rest in
+                (x :: head, tail)
+        in
+        let head, tail = take stats_chart_max_rows sorted in
+        let other =
+          List.fold_left
+            (fun acc (_, value) -> acc +. value)
+            0.0 tail
+        in
+        head @ [ ("(other)", other) ]
+    in
+    let max_value =
+      List.fold_left (fun m (_, value) -> max m value) 0.0 rows
+    in
+    let name_width =
+      List.fold_left
+        (fun m (name, _) -> max m (String.length name))
+        0 rows
+    in
+    let bar value =
+      if value <= 0.0 || max_value <= 0.0 then ""
+      else
+        String.make
+          (max 1
+             (int_of_float
+                (Float.round
+                   (float_of_int stats_chart_width *. value
+                    /. max_value))))
+          '#'
+    in
+    title
+    :: List.mapi
+         (fun rank (name, value) ->
+           Printf.sprintf "  #%d %-*s |%-*s| %s (%.1f%%)"
+             (rank + 1) name_width name stats_chart_width
+             (bar value)
+             (format_value value)
+             (100.0 *. value /. total))
+         rows
+
+(* Requests+cost bars, the reference ReqCostBars dual-axis
+   semantics in text: the '#' bar is the request count
+   scaled to the largest count, the 'o' marker is the cost
+   scaled independently to the largest cost (the web chart
+   overlays a cost line+dots on count bars with a money
+   axis on the right), so a row can be short on requests
+   yet carry the cost marker at the far right. [entries]
+   is (name, count, cost), cost clamped non-negative by
+   the caller; rows sort by count descending (name
+   ascending on ties) and fold past [stats_chart_max_rows]
+   into "(other)" summing both metrics. Returns [] when
+   the cost total is not positive, so logs without cost
+   fields keep the previous output unchanged. *)
+let stats_req_cost_chart_lines ~title entries =
+  let total_cost =
+    List.fold_left (fun acc (_, _, cost) -> acc +. cost) 0.0 entries
+  in
+  if total_cost <= 0.0 then []
+  else
+    let sorted =
+      List.sort
+        (fun (a_name, a_count, _) (b_name, b_count, _) ->
+          if a_count <> b_count then compare b_count a_count
+          else String.compare a_name b_name)
+        entries
+    in
+    let rows =
+      if List.length sorted <= stats_chart_max_rows then sorted
+      else
+        let rec take n = function
+          | [] -> ([], [])
+          | x :: rest ->
+              if n <= 0 then ([], x :: rest)
+              else
+                let head, tail = take (n - 1) rest in
+                (x :: head, tail)
+        in
+        let head, tail = take stats_chart_max_rows sorted in
+        let other =
+          List.fold_left
+            (fun (_, count, cost) (_, count', cost') ->
+              ("(other)", count + count', cost +. cost'))
+            ("(other)", 0, 0.0) tail
+        in
+        head @ [ other ]
+    in
+    let max_count =
+      List.fold_left (fun m (_, count, _) -> max m count) 0 rows
+    in
+    let max_cost =
+      List.fold_left (fun m (_, _, cost) -> max m cost) 0.0 rows
+    in
+    let name_width =
+      List.fold_left
+        (fun m (name, _, _) -> max m (String.length name))
+        0 rows
+    in
+    let field count cost =
+      let cells =
+        if count <= 0 || max_count <= 0 then 0
+        else
+          max 1
+            (int_of_float
+               (Float.round
+                  (float_of_int stats_chart_width
+                   *. float_of_int count
+                   /. float_of_int max_count)))
+      in
+      let marker =
+        if max_cost <= 0.0 then 0
+        else
+          int_of_float
+            (Float.round
+               (float_of_int (stats_chart_width - 1) *. cost
+                /. max_cost))
+      in
+      String.init stats_chart_width (fun i ->
+          if i = marker then 'o'
+          else if i < cells then '#'
+          else ' ')
+    in
+    title
+    :: List.mapi
+         (fun rank (name, count, cost) ->
+           Printf.sprintf "  #%d %-*s |%s| %s %s" (rank + 1)
+             name_width name (field count cost)
+             (stats_format_count (float_of_int count))
+             (stats_format_money cost))
+         rows
+    @ [
+        Printf.sprintf "  axis: requests 0..%s, cost %s..%s"
+          (stats_format_count (float_of_int max_count))
+          (stats_format_money 0.0)
+          (stats_format_money max_cost);
+      ]
+
+(* Grouped token bars, the reference TokenGroupedBars
+   semantics in text: per dimension value, input/output/
+   cached as separate bars all scaled to the largest
+   single series value across rows (not to the row total),
+   series told apart by fill character where the web chart
+   uses opacity steps of one colour. Cached input is a
+   subset of input, plotted alongside for comparison, so
+   the row total and share stay input+output. [entries]
+   is (name, input, output, cached), values clamped
+   non-negative by the caller; rows sort by input+output
+   descending (name ascending on ties) and fold past
+   [stats_chart_max_rows] into "(other)" like the other
+   dimension charts. The cached series only renders when
+   [show_cached] (some entry actually logged the field),
+   and [] comes back when nothing is positive so logs
+   without usage keep the previous output unchanged. *)
+let stats_grouped_token_chart_lines ~title ~show_cached entries =
+  let grand =
+    List.fold_left
+      (fun acc (_, input, output, _) -> acc + input + output)
+      0 entries
+  in
+  let any_positive =
+    List.exists
+      (fun (_, input, output, cached) ->
+        input > 0 || output > 0 || cached > 0)
+      entries
+  in
+  if not any_positive then []
+  else
+    let sorted =
+      List.sort
+        (fun (a_name, a_in, a_out, a_cached)
+             (b_name, b_in, b_out, b_cached) ->
+          let a_total = a_in + a_out and b_total = b_in + b_out in
+          if a_total <> b_total then compare b_total a_total
+          else if a_cached <> b_cached then
+            compare b_cached a_cached
+          else String.compare a_name b_name)
+        entries
+    in
+    let rows =
+      if List.length sorted <= stats_chart_max_rows then sorted
+      else
+        let rec take n = function
+          | [] -> ([], [])
+          | x :: rest ->
+              if n <= 0 then ([], x :: rest)
+              else
+                let head, tail = take (n - 1) rest in
+                (x :: head, tail)
+        in
+        let head, tail = take stats_chart_max_rows sorted in
+        let other =
+          List.fold_left
+            (fun (_, i, o, c) (_, i', o', c') ->
+              ("(other)", i + i', o + o', c + c'))
+            ("(other)", 0, 0, 0) tail
+        in
+        head @ [ other ]
+    in
+    let max_value =
+      List.fold_left
+        (fun m (_, input, output, cached) ->
+          max m (max input (max output cached)))
+        0 rows
+    in
+    let bar fill value =
+      if value <= 0 || max_value <= 0 then ""
+      else
+        String.make
+          (max 1
+             (int_of_float
+                (Float.round
+                   (float_of_int stats_chart_width
+                    *. float_of_int value
+                    /. float_of_int max_value))))
+          fill
+    in
+    let series label fill value =
+      Printf.sprintf "    %-6s |%-*s| %s" label
+        stats_chart_width (bar fill value)
+        (stats_format_count (float_of_int value))
+    in
+    title
+    :: List.concat
+         (List.mapi
+            (fun rank (name, input, output, cached) ->
+              Printf.sprintf "  #%d %s total %s (%.1f%%)"
+                (rank + 1) name
+             (stats_format_count
+                (float_of_int (input + output)))
+             (if grand > 0 then
+                100.0
+                *. float_of_int (input + output)
+                /. float_of_int grand
+              else 0.0)
+           :: series "in" '#' input
+           :: series "out" '=' output
+              :: (if show_cached then
+                    [ series "cached" '.' cached ]
+                  else []))
+            rows)
+
+(* Shared bucket plan for the trend charts: bucket size is
+   an hour when that fits the bucket cap, else a day, else
+   whole multiples of a day. Empty buckets between the
+   first and last sample stay as zero rows so gaps in
+   traffic are visible. Bucket starts align to the epoch;
+   labels render in local time. *)
+let stats_trend_plan ats =
+  match ats with
+  | [] -> None
+  | _ ->
+      let min_at, max_at =
+        List.fold_left
+          (fun (lo, hi) at -> (min lo at, max hi at))
+          (Float.infinity, Float.neg_infinity)
+          ats
+      in
+      let hour_ms = 3600000.0 in
+      let day_ms = 86400000.0 in
+      let bucket_count size =
+        int_of_float (floor (max_at /. size) -. floor (min_at /. size))
+        + 1
+      in
+      let size, size_label =
+        if bucket_count hour_ms <= stats_chart_max_buckets then
+          (hour_ms, "hour")
+        else if bucket_count day_ms <= stats_chart_max_buckets then
+          (day_ms, "day")
+        else
+          let days =
+            int_of_float
+              (ceil
+                 (float_of_int (bucket_count day_ms)
+                  /. float_of_int stats_chart_max_buckets))
+          in
+          (float_of_int days *. day_ms,
+           Printf.sprintf "%d-day" days)
+      in
+      let first_bucket = floor (min_at /. size) in
+      Some (size, size_label, first_bucket, bucket_count size)
+
+let stats_bucket_index ~size ~first_bucket at =
+  int_of_float (floor (at /. size) -. first_bucket)
+
+let stats_bucket_label ~size ~first_bucket index =
+  let start_s =
+    (first_bucket +. float_of_int index) *. size /. 1000.0
+  in
+  let tm = Unix.localtime start_s in
+  if size < 86400000.0 then
+    Printf.sprintf "%04d-%02d-%02d %02d:00"
+      (tm.Unix.tm_year + 1900)
+      (tm.Unix.tm_mon + 1) tm.Unix.tm_mday tm.Unix.tm_hour
+  else
+    Printf.sprintf "%04d-%02d-%02d" (tm.Unix.tm_year + 1900)
+      (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
+
+(* [samples] is (at_ms, success) for entries that carry a
+   usable timestamp; [total] counts every entry so the
+   untimestamped remainder is reported, not dropped. *)
+let stats_trend_chart_lines ~total samples =
+  match stats_trend_plan (List.map fst samples) with
+  | None ->
+      [ "requests over time:"; "  (no timestamps logged)" ]
+  | Some (size, size_label, first_bucket, buckets) ->
+      let counts = Array.make buckets 0 in
+      let successes = Array.make buckets 0 in
+      List.iter
+        (fun (at, success) ->
+          let index = stats_bucket_index ~size ~first_bucket at in
+          if index >= 0 && index < buckets then begin
+            counts.(index) <- counts.(index) + 1;
+            if success then
+              successes.(index) <- successes.(index) + 1
+          end)
+        samples;
+      let max_count = Array.fold_left max 0 counts in
+      Printf.sprintf
+        "requests over time (%s buckets, # success 2xx, x \
+         error):"
+        size_label
+      :: List.init buckets (fun index ->
+             Printf.sprintf "  %s |%-*s| %s"
+               (stats_bucket_label ~size ~first_bucket index)
+               stats_chart_width
+               (stats_bar ~max_count ~count:counts.(index)
+                  ~success:successes.(index))
+               (stats_format_count
+                  (float_of_int counts.(index))))
+      @ (let missing = total - List.length samples in
+         if missing > 0 then
+           [
+             Printf.sprintf
+               "  (%d requests without timestamp not shown)"
+               missing;
+           ]
+         else [])
+
+(* Metric trend (tokens, cost over time): the multi-metric
+   half of the reference daily combo chart, where count,
+   tokens and cost each scale to their own maximum.
+   [samples] is (at_ms, value) for timestamped entries
+   carrying the metric, values clamped non-negative by the
+   caller; [missing] counts metric-carrying entries with
+   no usable timestamp. Returns [] when there is nothing
+   positive to chart, so logs without the metric keep the
+   previous output unchanged. *)
+let stats_metric_trend_chart_lines ~title ~format_value ~missing
+    samples =
+  let total =
+    List.fold_left (fun acc (_, value) -> acc +. value) 0.0 samples
+  in
+  if total <= 0.0 then []
+  else
+    match stats_trend_plan (List.map fst samples) with
+    | None -> []
+    | Some (size, size_label, first_bucket, buckets) ->
+        let sums = Array.make buckets 0.0 in
+        List.iter
+          (fun (at, value) ->
+            let index = stats_bucket_index ~size ~first_bucket at in
+            if index >= 0 && index < buckets then
+              sums.(index) <- sums.(index) +. value)
+          samples;
+        let max_value = Array.fold_left max 0.0 sums in
+        let bar value =
+          if value <= 0.0 || max_value <= 0.0 then ""
+          else
+            String.make
+              (max 1
+                 (int_of_float
+                    (Float.round
+                       (float_of_int stats_chart_width *. value
+                        /. max_value))))
+              '#'
+        in
+        Printf.sprintf "%s (%s buckets):" title size_label
+        :: List.init buckets (fun index ->
+               Printf.sprintf "  %s |%-*s| %s"
+                 (stats_bucket_label ~size ~first_bucket index)
+                 stats_chart_width (bar sums.(index))
+                 (format_value sums.(index)))
+        @ (if missing > 0 then
+             [
+               Printf.sprintf
+                 "  (%d requests without timestamp not shown)"
+                 missing;
+             ]
+           else [])
+
+(* Chart section for parsed stats entries; [] when there is
+   nothing to chart. Missing fields degrade the same way as
+   the text summary: provider/group/model default to "?",
+   a missing status counts as an error, a missing or
+   non-positive [at] only excludes the entry from the trend. *)
+let stats_chart_lines entries =
+  match entries with
+  | [] -> []
+  | _ ->
+      let total = List.length entries in
+      let is_success json =
+        let status =
+          Option.value (get_int "status" json) ~default:0
+        in
+        status >= 200 && status < 300
+      in
+      let aggregate key_of =
+        let table = Hashtbl.create 16 in
+        List.iter
+          (fun json ->
+            let key = key_of json in
+            let count, success =
+              Option.value (Hashtbl.find_opt table key)
+                ~default:(0, 0)
+            in
+            Hashtbl.replace table key
+              (count + 1, success + if is_success json then 1 else 0))
+          entries;
+        Hashtbl.fold
+          (fun name (count, success) acc ->
+            (name, count, success) :: acc)
+          table []
+      in
+      let samples =
+        List.filter_map
+          (fun json ->
+            match get_float "at" json with
+            | Some at when at > 0.0 -> Some (at, is_success json)
+            | _ -> None)
+          entries
+      in
+      "charts:"
+      :: stats_dimension_chart_lines
+           ~title:
+             "requests by provider/group (# success 2xx, x \
+              error):"
+           ~total
+           (aggregate (fun json ->
+                get_string_default "provider" "?" json
+                ^ "/"
+                ^ get_string_default "group" "?" json))
+      @ stats_dimension_chart_lines
+          ~title:"requests by model (# success 2xx, x error):"
+          ~total
+          (aggregate (fun json ->
+               get_string_default "model" "?" json))
+      @ (let aggregate_metric key_of value_of =
+           let table = Hashtbl.create 16 in
+           List.iter
+             (fun json ->
+               let key = key_of json in
+               let value =
+                 Option.value (Hashtbl.find_opt table key)
+                   ~default:0.0
+               in
+               Hashtbl.replace table key (value +. value_of json))
+             entries;
+           Hashtbl.fold
+             (fun name value acc -> (name, value) :: acc)
+             table []
+         in
+         let group_key json =
+           get_string_default "provider" "?" json
+           ^ "/"
+           ^ get_string_default "group" "?" json
+         in
+         let model_key json =
+           get_string_default "model" "?" json
+         in
+         let cost_of json =
+           max 0.0
+             (Option.value (get_float "costUsd" json) ~default:0.0)
+         in
+         let missing_note present label =
+           let missing =
+             List.length
+               (List.filter (fun json -> not (present json)) entries)
+           in
+           if missing > 0 then
+             [
+               Printf.sprintf
+                 "  (%d requests without %s not shown)" missing
+                 label;
+             ]
+           else []
+         in
+         let aggregate_grouped key_of =
+           let table = Hashtbl.create 16 in
+           let field name json =
+             max 0
+               (Option.value (get_int name json) ~default:0)
+           in
+           List.iter
+             (fun json ->
+               let key = key_of json in
+               let input, output, cached =
+                 Option.value (Hashtbl.find_opt table key)
+                   ~default:(0, 0, 0)
+               in
+               Hashtbl.replace table key
+                 ( input + field "inputTokens" json,
+                   output + field "outputTokens" json,
+                   cached + field "cachedInputTokens" json ))
+             entries;
+           Hashtbl.fold
+             (fun name (input, output, cached) acc ->
+               (name, input, output, cached) :: acc)
+             table []
+         in
+         let show_cached =
+           List.exists
+             (fun json -> get_int "cachedInputTokens" json <> None)
+             entries
+         in
+         let grouped_title dimension =
+           if show_cached then
+             Printf.sprintf
+               "tokens by %s (in/out/cached, # in, = out, . \
+                cached):"
+               dimension
+           else
+             Printf.sprintf
+               "tokens by %s (in/out, # in, = out):" dimension
+         in
+         let token_lines =
+           stats_grouped_token_chart_lines
+             ~title:(grouped_title "provider/group") ~show_cached
+             (aggregate_grouped group_key)
+           @ stats_grouped_token_chart_lines
+               ~title:(grouped_title "model") ~show_cached
+               (aggregate_grouped model_key)
+         in
+         let cost_lines =
+           stats_metric_chart_lines
+             ~title:"cost by provider/group (USD):"
+             ~format_value:stats_format_money
+             (aggregate_metric group_key cost_of)
+           @ stats_metric_chart_lines
+               ~title:"cost by model (USD):"
+               ~format_value:stats_format_money
+               (aggregate_metric model_key cost_of)
+         in
+         let aggregate_req_cost key_of =
+           let table = Hashtbl.create 16 in
+           List.iter
+             (fun json ->
+               let key = key_of json in
+               let count, cost =
+                 Option.value (Hashtbl.find_opt table key)
+                   ~default:(0, 0.0)
+               in
+               Hashtbl.replace table key
+                 (count + 1, cost +. cost_of json))
+             entries;
+           Hashtbl.fold
+             (fun name (count, cost) acc -> (name, count, cost) :: acc)
+             table []
+         in
+         let req_cost_lines =
+           stats_req_cost_chart_lines
+             ~title:
+               "requests+cost by provider/group (# requests, o \
+                cost):"
+             (aggregate_req_cost group_key)
+           @ stats_req_cost_chart_lines
+               ~title:"requests+cost by model (# requests, o cost):"
+               (aggregate_req_cost model_key)
+         in
+         (if token_lines = [] then []
+          else
+            token_lines
+            @ missing_note
+                (fun json ->
+                  get_int "inputTokens" json <> None
+                  || get_int "outputTokens" json <> None)
+                "token usage")
+         @ (if cost_lines = [] then []
+            else
+              cost_lines
+              @ missing_note
+                  (fun json -> get_float "costUsd" json <> None)
+                  "cost")
+         @ req_cost_lines)
+      @ stats_trend_chart_lines ~total samples
+      @ (let metric_samples present value_of =
+           let samples, missing =
+             List.fold_left
+               (fun (samples, missing) json ->
+                 if not (present json) then (samples, missing)
+                 else
+                   match get_float "at" json with
+                   | Some at when at > 0.0 ->
+                       ((at, value_of json) :: samples, missing)
+                   | _ -> (samples, missing + 1))
+               ([], 0) entries
+           in
+           (List.rev samples, missing)
+         in
+         let token_samples, token_missing =
+           metric_samples
+             (fun json ->
+               get_int "inputTokens" json <> None
+               || get_int "outputTokens" json <> None)
+             (fun json ->
+               float_of_int
+                 (max 0
+                    (Option.value (get_int "inputTokens" json)
+                       ~default:0)
+                  + max 0
+                      (Option.value (get_int "outputTokens" json)
+                         ~default:0)))
+         in
+         let cost_samples, cost_missing =
+           metric_samples
+             (fun json -> get_float "costUsd" json <> None)
+             (fun json ->
+               max 0.0
+                 (Option.value (get_float "costUsd" json)
+                    ~default:0.0))
+         in
+         stats_metric_trend_chart_lines
+           ~title:"tokens over time (in+out)"
+           ~format_value:stats_format_count
+           ~missing:token_missing token_samples
+         @ stats_metric_trend_chart_lines
+             ~title:"cost over time (USD)"
+             ~format_value:stats_format_money
+             ~missing:cost_missing cost_samples)
 
 let suppress_gateway_start = ref false
 
@@ -3026,12 +3887,6 @@ let auth_headers provider group key =
   let auth_type =
     get_string_default "authType" "inherit" group
   in
-<<<<<<< HEAD
-  ignore provider;
-  if key = "" || auth_type = "none" then ([], None)
-  else if auth_type = "google_query_key" then
-    ([], Some (uri_encode_component key))
-=======
   if key = "" then ([], None)
   else if is_freebuff_group provider group then
     ( [
@@ -3042,7 +3897,6 @@ let auth_headers provider group key =
   else if auth_type = "none" then ([], None)
   else if auth_type = "google_query_key" && protocol = "gemini"
   then ([], Some key)
->>>>>>> cxu100-b
   else
     let key =
       if is_cline_group provider group then format_cline_token key
@@ -3106,6 +3960,835 @@ let rewrite_model body upstream_model =
       Json.to_string
         (set_field "model" (Json.String upstream_model) json)
   | _ -> body
+
+(* normalizeResponsesToolPairing (reference
+   relayProtocolGateway): strict Responses upstreams close a
+   function_call group at the first non-tool item and then
+   reject with 400 Missing function_call_output when that
+   call's output appears later; an interrupted turn can also
+   leave a call with no output at all. Reorder the input so
+   each call group is immediately followed by its outputs:
+   intervening items are deferred until the group closes,
+   and calls that were never answered get a placeholder
+   output right after the group. *)
+let synthetic_tool_result =
+  "[No result was returned for this tool call before the \
+   turn ended.]"
+
+let normalize_responses_tool_pairing input =
+  let item_type item = get_string "type" item in
+  let item_call_id item =
+    match get_string "call_id" item with
+    | Some id when id <> "" -> Some id
+    | _ -> None
+  in
+  let is_call item =
+    match item_type item with
+    | Some ("function_call" | "custom_tool_call") -> true
+    | _ -> false
+  in
+  let is_output item =
+    match item_type item with
+    | Some ("function_call_output" | "custom_tool_call_output") ->
+        true
+    | _ -> false
+  in
+  if not (List.exists is_call input) then input
+  else begin
+    let remaining = Hashtbl.create 16 in
+    List.iter
+      (fun item ->
+        if is_output item then
+          match item_call_id item with
+          | Some id ->
+              let count =
+                Option.value (Hashtbl.find_opt remaining id)
+                  ~default:0
+              in
+              Hashtbl.replace remaining id (count + 1)
+          | None -> ())
+      input;
+    let result = ref [] in
+    let deferred = ref [] in
+    let pending = ref [] in
+    let emit item = result := item :: !result in
+    let flush_deferred () =
+      List.iter emit (List.rev !deferred);
+      deferred := []
+    in
+    let emit_placeholder (id, output_type) =
+      emit
+        (Json.Object
+           [
+             ("type", Json.String output_type);
+             ("call_id", Json.String id);
+             ("output", Json.String synthetic_tool_result);
+           ])
+    in
+    let drop_pending id =
+      let rec go = function
+        | [] -> []
+        | (entry_id, _) :: rest when entry_id = id -> rest
+        | entry :: rest -> entry :: go rest
+      in
+      pending := go !pending
+    in
+    List.iter
+      (fun item ->
+        if is_call item then begin
+          emit item;
+          match item_call_id item with
+          | Some id ->
+              let output_type =
+                if item_type item = Some "custom_tool_call" then
+                  "custom_tool_call_output"
+                else "function_call_output"
+              in
+              pending := !pending @ [ (id, output_type) ]
+          | None -> ()
+        end
+        else if is_output item then begin
+          (match item_call_id item with
+           | Some id ->
+               let count =
+                 Option.value (Hashtbl.find_opt remaining id)
+                   ~default:0
+               in
+               Hashtbl.replace remaining id (max 0 (count - 1));
+               drop_pending id
+           | None -> ());
+          emit item;
+          if !pending = [] then flush_deferred ()
+        end
+        else if !pending = [] then emit item
+        else begin
+          let unanswered =
+            List.filter
+              (fun (id, _) ->
+                Option.value (Hashtbl.find_opt remaining id)
+                  ~default:0
+                <= 0)
+              !pending
+          in
+          List.iter
+            (fun entry ->
+              emit_placeholder entry;
+              drop_pending (fst entry))
+            unanswered;
+          if !pending = [] then begin
+            flush_deferred ();
+            emit item
+          end
+          else deferred := item :: !deferred
+        end)
+      input;
+    List.iter emit_placeholder !pending;
+    flush_deferred ();
+    List.rev !result
+  end
+
+(* Namespace tool compatibility (reference
+   relayProtocolGateway prepareResponsesRequestForRelay /
+   buildRelayToolCompatibility / flattenResponsesTools /
+   restoreRelayToolNamespaces): strict Responses upstreams
+   do not accept namespace tool groups, so a forwarded
+   request flattens each group into its member tools under
+   transport names -- the plain member name when it is
+   unique across all seeds, namespace__name when the same
+   member name appears in more than one seed, with __2,
+   __3, ... suffixes on transport-name collisions in seed
+   insertion order. Input function/custom tool calls and
+   tool_choice are rewritten to the transport name with
+   their namespace field deleted, and replies restore
+   name + namespace from the compatibility built out of
+   the forwarded request. Empty strings are falsy in the
+   reference and never resolve as a name or namespace. *)
+type relay_tool_identity = {
+  rt_name : string;
+  rt_namespace : string option;
+  rt_transport : string;
+}
+
+type relay_tool_compatibility = {
+  rt_identities : relay_tool_identity list;
+}
+
+let empty_relay_tool_compatibility = { rt_identities = [] }
+
+let truthy_string = function
+  | Some value when value <> "" -> Some value
+  | _ -> None
+
+(* Order-preserving field write, mirroring JS spread /
+   assignment: an existing key keeps its position, a new
+   key is appended. *)
+let replace_field name value = function
+  | Json.Object fields ->
+      if List.exists (fun (key, _) -> key = name) fields then
+        Json.Object
+          (List.map
+             (fun (key, entry) ->
+               if key = name then (key, value) else (key, entry))
+             fields)
+      else Json.Object (fields @ [ (name, value) ])
+  | other -> other
+
+(* responsesToolName: name, else function.name; a present
+   but empty/non-string name only falls through when it is
+   not a string at all (JS ??), and the empty string then
+   fails the truthiness checks at the call sites. *)
+let responses_tool_name tool =
+  match get_string "name" tool with
+  | Some _ as name -> name
+  | None -> (
+      match get "function" tool with
+      | Some fn -> get_string "name" fn
+      | None -> None)
+
+(* Namespace group name: name, else namespace field. *)
+let responses_namespace_name tool =
+  match get_string "name" tool with
+  | Some _ as name -> name
+  | None -> get_string "namespace" tool
+
+(* responsesRequestTools: top-level tools plus the tools
+   of every input additional_tools item, in order. *)
+let responses_request_tools record =
+  let tools =
+    match get "tools" record with
+    | Some (Json.Array tools) -> tools
+    | _ -> []
+  in
+  match get "input" record with
+  | Some (Json.Array input) ->
+      tools
+      @ List.concat_map
+          (fun item ->
+            if
+              get_string "type" item = Some "additional_tools"
+            then
+              match get "tools" item with
+              | Some (Json.Array tools) -> tools
+              | _ -> []
+            else [])
+          input
+  | _ -> tools
+
+let build_relay_tool_compatibility tools =
+  (* Seeds keyed by (namespace, name); re-seeding an
+     existing key keeps its original insertion position,
+     like a JS Map. *)
+  let seeds = ref [] in
+  let seed namespace name =
+    if
+      not
+        (List.exists
+           (fun (seed_namespace, seed_name) ->
+             seed_namespace = namespace && seed_name = name)
+           !seeds)
+    then seeds := !seeds @ [ (namespace, name) ]
+  in
+  List.iter
+    (fun tool ->
+      if get_string "type" tool = Some "namespace" then begin
+        match
+          ( truthy_string (responses_namespace_name tool),
+            get "tools" tool )
+        with
+        | Some namespace, Some (Json.Array members) ->
+            List.iter
+              (fun member ->
+                match
+                  truthy_string (responses_tool_name member)
+                with
+                | Some name -> seed (Some namespace) name
+                | None -> ())
+              members
+        | _ -> ()
+      end
+      else
+        match truthy_string (responses_tool_name tool) with
+        | Some name -> seed None name
+        | None -> ())
+    tools;
+  let name_count name =
+    List.length
+      (List.filter (fun (_, seed_name) -> seed_name = name) !seeds)
+  in
+  let used = ref [] in
+  (* Fold, not map: transport names are claimed in seed
+     insertion order, and List.map evaluation order is
+     unspecified. *)
+  let identities =
+    List.rev
+      (List.fold_left
+         (fun identities (namespace, name) ->
+           let base =
+             match namespace with
+             | Some namespace when name_count name > 1 ->
+                 namespace ^ "__" ^ name
+             | _ -> name
+           in
+           let rec claim transport suffix =
+             if List.mem transport !used then
+               claim
+                 (base ^ "__" ^ string_of_int suffix)
+                 (suffix + 1)
+             else transport
+           in
+           let transport = claim base 2 in
+           used := transport :: !used;
+           {
+             rt_name = name;
+             rt_namespace = namespace;
+             rt_transport = transport;
+           }
+           :: identities)
+         [] !seeds)
+  in
+  { rt_identities = identities }
+
+(* resolveRelayToolIdentity: with a (truthy) namespace,
+   exact source match only; without one, transport name
+   first, then a unique namespaced response name. *)
+let resolve_relay_tool_identity name namespace compatibility =
+  match truthy_string namespace with
+  | Some namespace ->
+      List.find_opt
+        (fun identity ->
+          identity.rt_namespace = Some namespace
+          && identity.rt_name = name)
+        compatibility.rt_identities
+  | None -> (
+      match
+        List.find_opt
+          (fun identity -> identity.rt_transport = name)
+          compatibility.rt_identities
+      with
+      | Some _ as identity -> identity
+      | None -> (
+          match
+            List.filter
+              (fun identity ->
+                identity.rt_namespace <> None
+                && identity.rt_name = name)
+              compatibility.rt_identities
+          with
+          | [ identity ] -> Some identity
+          | _ -> None))
+
+(* rewriteResponsesToolName: a function object carries
+   the transport name, otherwise the top-level name. *)
+let rewrite_responses_tool_name tool name =
+  match get "function" tool with
+  | Some (Json.Object _ as fn) ->
+      replace_field "function"
+        (replace_field "name" (Json.String name) fn)
+        tool
+  | _ -> replace_field "name" (Json.String name) tool
+
+(* flattenResponsesTools: non-namespace tools pass
+   through unchanged; namespace groups without a name or
+   a tools array, and members without a resolvable
+   identity, are dropped. *)
+let flatten_responses_tools tools compatibility =
+  List.concat_map
+    (fun tool ->
+      if get_string "type" tool <> Some "namespace" then [ tool ]
+      else
+        match
+          ( truthy_string (responses_namespace_name tool),
+            get "tools" tool )
+        with
+        | Some namespace, Some (Json.Array members) ->
+            List.filter_map
+              (fun member ->
+                match
+                  truthy_string (responses_tool_name member)
+                with
+                | None -> None
+                | Some name -> (
+                    match
+                      List.find_opt
+                        (fun identity ->
+                          identity.rt_namespace = Some namespace
+                          && identity.rt_name = name)
+                        compatibility.rt_identities
+                    with
+                    | Some identity ->
+                        Some
+                          (rewrite_responses_tool_name member
+                             identity.rt_transport)
+                    | None -> None))
+              members
+        | _ -> [])
+    tools
+
+(* prepareResponsesInputItem *)
+let prepare_responses_input_item item compatibility =
+  match item with
+  | Json.Object [] -> item
+  | Json.Object _ -> (
+      match get_string "type" item with
+      | Some "additional_tools" -> (
+          match get "tools" item with
+          | Some (Json.Array tools) ->
+              replace_field "tools"
+                (Json.Array
+                   (flatten_responses_tools tools compatibility))
+                item
+          | _ -> item)
+      | Some ("function_call" | "custom_tool_call") -> (
+          match truthy_string (get_string "name" item) with
+          | None -> item
+          | Some name -> (
+              match
+                resolve_relay_tool_identity name
+                  (get_string "namespace" item)
+                  compatibility
+              with
+              | None -> item
+              | Some identity ->
+                  remove_field "namespace"
+                    (replace_field "name"
+                       (Json.String identity.rt_transport)
+                       item)))
+      | _ -> item)
+  | _ -> item
+
+(* prepareResponsesToolChoice *)
+let prepare_responses_tool_choice choice compatibility =
+  let name =
+    match get_string "name" choice with
+    | Some _ as name -> name
+    | None -> (
+        match get "function" choice with
+        | Some fn -> get_string "name" fn
+        | None -> None)
+  in
+  match truthy_string name with
+  | None -> choice
+  | Some name -> (
+      match
+        resolve_relay_tool_identity name
+          (get_string "namespace" choice)
+          compatibility
+      with
+      | None -> choice
+      | Some identity ->
+          let prepared =
+            if get_string "name" choice <> None then
+              replace_field "name"
+                (Json.String identity.rt_transport)
+                choice
+            else choice
+          in
+          let prepared =
+            match get "function" prepared with
+            | Some (Json.Object _ as fn) ->
+                replace_field "function"
+                  (replace_field "name"
+                     (Json.String identity.rt_transport)
+                     fn)
+                  prepared
+            | _ -> prepared
+          in
+          remove_field "namespace" prepared)
+
+(* prepareResponsesRequestForRelay, with the tool-pairing
+   normalization still applied after input-item
+   preparation. Returns the forwarded body and the
+   compatibility replies are restored with; a request
+   with no namespace tools and no rewrites (and no
+   pairing change) passes through byte-identical. *)
+let normalize_responses_body body =
+  match Json.parse body with
+  | Ok (Json.Object _ as json) ->
+      let compatibility =
+        build_relay_tool_compatibility
+          (responses_request_tools json)
+      in
+      let prepared =
+        match get "tools" json with
+        | Some (Json.Array tools) ->
+            replace_field "tools"
+              (Json.Array
+                 (flatten_responses_tools tools compatibility))
+              json
+        | _ -> json
+      in
+      let prepared =
+        match get "input" prepared with
+        | Some (Json.Array input) ->
+            replace_field "input"
+              (Json.Array
+                 (normalize_responses_tool_pairing
+                    (List.map
+                       (fun item ->
+                         prepare_responses_input_item item
+                           compatibility)
+                       input)))
+              prepared
+        | _ -> prepared
+      in
+      let prepared =
+        match get "tool_choice" prepared with
+        | Some (Json.Object _ as choice) ->
+            replace_field "tool_choice"
+              (prepare_responses_tool_choice choice compatibility)
+              prepared
+        | _ -> prepared
+      in
+      ( (if prepared = json then body
+         else Json.to_string prepared),
+        compatibility )
+  | _ -> (body, empty_relay_tool_compatibility)
+
+(* restoreRelayToolNamespaces: recursive; function/custom
+   tool call names first get the reference sa_vm_run /
+   mcp__sa_vm__ / mcp__sa-vm__ / __<name> suffix fixups
+   (first transport name in seed order wins), then, when
+   no namespace string is already present, a resolved
+   namespaced identity restores name + namespace. *)
+let rec restore_relay_tool_namespaces compatibility = function
+  | Json.Array items ->
+      Json.Array
+        (List.map
+           (restore_relay_tool_namespaces compatibility)
+           items)
+  | Json.Object fields ->
+      let restored =
+        Json.Object
+          (List.map
+             (fun (key, entry) ->
+               ( key,
+                 restore_relay_tool_namespaces compatibility
+                   entry ))
+             fields)
+      in
+      (match get_string "type" restored with
+       | Some ("function_call" | "custom_tool_call") -> (
+           match truthy_string (get_string "name" restored) with
+           | None -> restored
+           | Some name ->
+               let ends_with text suffix =
+                 let text_len = String.length text in
+                 let suffix_len = String.length suffix in
+                 text_len >= suffix_len
+                 && String.sub text (text_len - suffix_len)
+                      suffix_len
+                    = suffix
+               in
+               let fixed =
+                 if name = "sa_vm_run" then
+                   match
+                     List.find_opt
+                       (fun identity ->
+                         identity.rt_transport
+                         = "mcp__sa_vm__sa_vm_run"
+                         || identity.rt_transport
+                            = "mcp__sa-vm__sa_vm_run")
+                       compatibility.rt_identities
+                   with
+                   | Some identity -> identity.rt_transport
+                   | None -> name
+                 else if
+                   List.exists
+                     (fun identity ->
+                       identity.rt_transport = name)
+                     compatibility.rt_identities
+                 then name
+                 else
+                   match
+                     List.find_opt
+                       (fun identity ->
+                         identity.rt_transport
+                         = "mcp__sa_vm__" ^ name
+                         || identity.rt_transport
+                            = "mcp__sa-vm__" ^ name
+                         || ends_with identity.rt_transport
+                              ("__" ^ name))
+                       compatibility.rt_identities
+                   with
+                   | Some identity -> identity.rt_transport
+                   | None -> name
+               in
+               let restored =
+                 if fixed = name then restored
+                 else
+                   replace_field "name" (Json.String fixed)
+                     restored
+               in
+               if get_string "namespace" restored <> None then
+                 restored
+               else
+                 match
+                   resolve_relay_tool_identity fixed None
+                     compatibility
+                 with
+                 | Some
+                     {
+                       rt_name;
+                       rt_namespace = Some namespace;
+                       _;
+                     } ->
+                     replace_field "namespace"
+                       (Json.String namespace)
+                       (replace_field "name"
+                          (Json.String rt_name) restored)
+                 | _ -> restored)
+       | _ -> restored)
+  | other -> other
+
+(* normalizeCustomToolInputs / unwrapCustomToolInput
+   (reference relayProtocolGateway): some upstreams wrap a
+   custom tool's free-form input as a JSON object with a
+   single string "input" field; clients expect the raw
+   string back. Applied recursively to Responses response
+   payloads (custom_tool_call items and
+   response.custom_tool_call_input.done events). Input that
+   is not a single-field object is genuinely free-form and
+   kept unchanged. *)
+let unwrap_custom_tool_input value =
+  let trimmed = String.trim value in
+  let len = String.length trimmed in
+  if len < 2 || trimmed.[0] <> '{' || trimmed.[len - 1] <> '}'
+  then value
+  else
+    match Json.parse trimmed with
+    | Ok (Json.Object [ ("input", Json.String inner) ]) -> inner
+    | _ -> value
+
+let rec normalize_custom_tool_inputs = function
+  | Json.Array items ->
+      Json.Array (List.map normalize_custom_tool_inputs items)
+  | Json.Object fields ->
+      let json =
+        Json.Object
+          (List.map
+             (fun (key, entry) ->
+               (key, normalize_custom_tool_inputs entry))
+             fields)
+      in
+      (match get_string "type" json with
+       | Some
+           ("custom_tool_call"
+           | "response.custom_tool_call_input.done") -> (
+           match get_string "input" json with
+           | Some input ->
+               set_field "input"
+                 (Json.String (unwrap_custom_tool_input input))
+                 json
+           | None -> json)
+       | _ -> json)
+  | other -> other
+
+(* normalizeRelayResponsePayload: custom-tool input
+   unwrapping first, then namespace restore with the
+   compatibility built from the forwarded request.
+   Unchanged payloads pass through byte-identical. *)
+let normalize_custom_tool_body compatibility body =
+  match Json.parse body with
+  | Ok json ->
+      let normalized =
+        restore_relay_tool_namespaces compatibility
+          (normalize_custom_tool_inputs json)
+      in
+      if normalized = json then body
+      else Json.to_string normalized
+  | Error _ -> body
+
+(* One SSE line (without its newline): only data: payloads
+   are normalized; [DONE], comments and other fields pass
+   through untouched. *)
+let normalize_custom_tool_sse_line compatibility line =
+  let len = String.length line in
+  let body, suffix =
+    if len > 0 && line.[len - 1] = '\r' then
+      (String.sub line 0 (len - 1), "\r")
+    else (line, "")
+  in
+  if String.length body >= 5 && String.sub body 0 5 = "data:"
+  then
+    let payload =
+      String.trim
+        (String.sub body 5 (String.length body - 5))
+    in
+    if payload = "" || payload = "[DONE]" then line
+    else
+      let normalized =
+        normalize_custom_tool_body compatibility payload
+      in
+      if normalized = payload then line
+      else "data: " ^ normalized ^ suffix
+  else line
+
+(* Incomplete tool-arguments stream detection
+   (classifyRemoteTurnError / incompleteToolArguments): a
+   stream that ends while tool arguments are still open
+   must surface an explicit error instead of closing
+   cleanly, so the client never executes a truncated
+   write and never replays the request automatically.
+   [open_items] holds one key per tool call whose argument
+   deltas started but never completed; [terminal] records
+   a formal completion event. *)
+let sse_data_payload line =
+  let len = String.length line in
+  let body =
+    if len > 0 && line.[len - 1] = '\r' then
+      String.sub line 0 (len - 1)
+    else line
+  in
+  if String.length body >= 5 && String.sub body 0 5 = "data:"
+  then
+    Some
+      (String.trim
+         (String.sub body 5 (String.length body - 5)))
+  else None
+
+let track_tool_stream_line open_items terminal line =
+  let add key =
+    if not (List.mem key !open_items) then
+      open_items := key :: !open_items
+  in
+  let remove key =
+    open_items :=
+      List.filter (fun item -> item <> key) !open_items
+  in
+  match sse_data_payload line with
+  | None | Some "" | Some "[DONE]" -> ()
+  | Some payload -> (
+      match Json.parse payload with
+      | Error _ -> ()
+      | Ok json -> (
+          let item_key prefix =
+            match get_string "item_id" json with
+            | Some id -> prefix ^ id
+            | None ->
+                prefix
+                ^ string_of_int
+                    (Option.value
+                       (get_int "output_index" json)
+                       ~default:0)
+          in
+          match get_string "type" json with
+          | Some
+              ( "response.function_call_arguments.delta"
+              | "response.custom_tool_call_input.delta" ) ->
+              add (item_key "responses:")
+          | Some
+              ( "response.function_call_arguments.done"
+              | "response.custom_tool_call_input.done" ) ->
+              remove (item_key "responses:")
+          | Some "response.output_item.done" -> (
+              match get "item" json with
+              | Some item
+                when get_string "type" item
+                     = Some "function_call"
+                     || get_string "type" item
+                        = Some "custom_tool_call" ->
+                  (match get_string "id" item with
+                   | Some id -> remove ("responses:" ^ id)
+                   | None -> ());
+                  remove
+                    ("responses:"
+                    ^ string_of_int
+                        (Option.value
+                           (get_int "output_index" json)
+                           ~default:0))
+              | _ -> ())
+          | Some
+              ( "response.completed" | "response.incomplete"
+              | "response.failed" ) ->
+              terminal := true;
+              open_items := []
+          | Some "error" -> terminal := true
+          | Some "content_block_start" -> (
+              match get "content_block" json with
+              | Some block
+                when get_string "type" block
+                     = Some "tool_use" ->
+                  add
+                    ("anthropic:"
+                    ^ string_of_int
+                        (Option.value
+                           (get_int "index" json)
+                           ~default:0))
+              | _ -> ())
+          | Some "content_block_delta" -> (
+              match get "delta" json with
+              | Some delta
+                when get_string "type" delta
+                     = Some "input_json_delta" ->
+                  add
+                    ("anthropic:"
+                    ^ string_of_int
+                        (Option.value
+                           (get_int "index" json)
+                           ~default:0))
+              | _ -> ())
+          | Some "content_block_stop" ->
+              remove
+                ("anthropic:"
+                ^ string_of_int
+                    (Option.value (get_int "index" json)
+                       ~default:0))
+          | Some "message_stop" -> terminal := true
+          | _ -> (
+              (* OpenAI chat chunks carry no top-level type:
+                 tool_calls deltas open an item, a non-null
+                 finish_reason completes the stream. *)
+              match get "choices" json with
+              | Some (Json.Array choices) ->
+                  List.iter
+                    (fun choice ->
+                      (match get "delta" choice with
+                       | Some delta -> (
+                           match get "tool_calls" delta with
+                           | Some (Json.Array (_ :: _)) ->
+                               add
+                                 ("chat:"
+                                 ^ string_of_int
+                                     (Option.value
+                                        (get_int "index"
+                                           choice)
+                                        ~default:0))
+                           | _ -> ())
+                       | None -> ());
+                      match get "finish_reason" choice with
+                      | Some (Json.String _) ->
+                          terminal := true;
+                          open_items := []
+                      | _ -> ())
+                    choices
+              | _ -> ())))
+
+let incomplete_tool_arguments_event inbound =
+  let message =
+    "incomplete_function_call_arguments: remote model \
+     stream ended before tool arguments were complete; \
+     the request was not replayed automatically"
+  in
+  if inbound = "anthropic" then
+    "event: error\ndata: "
+    ^ Json.to_string
+        (Json.Object
+           [ ("type", Json.String "error");
+             ( "error",
+               Json.Object
+                 [ ("type", Json.String "api_error");
+                   ("message", Json.String message) ] ) ])
+    ^ "\n\n"
+  else
+    "event: error\ndata: "
+    ^ Json.to_string
+        (Json.Object
+           [ ("type", Json.String "error");
+             ( "code",
+               Json.String
+                 "incomplete_function_call_arguments" );
+             ("message", Json.String message) ])
+    ^ "\n\n"
 
 let body_model body =
   match Json.parse body with
@@ -3379,15 +5062,11 @@ let read_upstream up buf offset length =
 
 exception Upstream_error of string
 
-<<<<<<< HEAD
-(* One upstream attempt via curl -i; returns status,
-   response headers, and a body reader channel. *)
 let upstream_attempt ~timeout ~meth ~url ~headers ~body =
   (* auth headers + url via a 0600 curl config file, never
-     argv (ps-visible); deleted once curl has read it *)
-=======
-let upstream_attempt ~meth ~url ~headers ~body =
->>>>>>> cxu100-b
+     argv (ps-visible); [timeout] (cxu-test) caps the whole
+     attempt via curl -m, gateway attempts leave it unset so
+     only the 30s headers deadline applies *)
   let config_path, config_oc =
     Filename.open_temp_file ~mode:[ Open_wronly ] "cxu-curl" ".conf"
   in
@@ -3402,92 +5081,12 @@ let upstream_attempt ~meth ~url ~headers ~body =
           headers)
      ^ "url = \"" ^ config_escape url ^ "\"\n");
   close_out config_oc;
-<<<<<<< HEAD
-  let args =
-    [ "curl"; "-sS"; "-L"; "-N"; "-i"; "-m";
-      string_of_int timeout; "-X"; meth; "-K"; config_path ]
-    @ (if body = "" then [] else [ "--data-binary"; "@-" ])
-  in
-  let ic, oc, _ec =
-    Unix.open_process_args_full "curl"
-      (Array.of_list args) (Unix.environment ())
-  in
-  if body <> "" then begin
-    output_string oc body;
-    flush oc
-  end;
-  close_out oc;
-  (* parse header blocks (skip 100-continue) *)
-  let rec read_block () =
-    let status_line = input_line ic in
-    let rec read_headers acc =
-      let line = input_line ic in
-      if line = "" || line = "\r" then List.rev acc
-      else read_headers (String.trim line :: acc)
-    in
-    let header_lines = read_headers [] in
-    let status =
-      match String.split_on_char ' ' (String.trim status_line) with
-      | _ :: code :: _ ->
-          Option.value (int_of_string_opt code) ~default:502
-      | _ -> 502
-    in
-    if status >= 100 && status < 200 && status <> 101 then
-      read_block ()
-    else (status, parse_headers header_lines)
-  in
-  let status, response_headers = read_block () in
-  (try Sys.remove config_path with Sys_error _ -> ());
-  (status, response_headers, ic)
-
-(* ---- usage accounting / tiered ratios / auto-ban ---- *)
-
-(* Largest integer following any of [keys] in a response body
-   (plain JSON or SSE): the final usage block carries the
-   totals, Anthropic splits input (message_start) and output
-   (message_delta), so max-per-key is the right aggregate. *)
-let max_token_field keys text =
-  List.fold_left
-    (fun acc key ->
-      let needle = "\"" ^ key ^ "\"" in
-      let nlen = String.length needle in
-      let tlen = String.length text in
-      let rec scan i acc =
-        if i + nlen > tlen then acc
-        else if String.sub text i nlen = needle then begin
-          let j = ref (i + nlen) in
-          while
-            !j < tlen
-            && (text.[!j] = ' ' || text.[!j] = ':' || text.[!j] = '\t')
-          do
-            incr j
-          done;
-          let start = !j in
-          while
-            !j < tlen && text.[!j] >= '0' && text.[!j] <= '9'
-          do
-            incr j
-          done;
-          let acc =
-            if !j > start then
-              max acc
-                (Option.value
-                   (int_of_string_opt
-                      (String.sub text start (!j - start)))
-                   ~default:0)
-            else acc
-          in
-          scan (i + nlen) acc
-        end
-        else scan (i + 1) acc
-=======
   let body_path =
     if body = "" || meth = "HEAD" || meth = "GET" then None
     else begin
       let path, oc =
         Filename.open_temp_file ~mode:[ Open_wronly ] "cxu-body"
           ".bin"
->>>>>>> cxu100-b
       in
       Unix.chmod path 0o600;
       output_string oc body;
@@ -3498,6 +5097,8 @@ let max_token_field keys text =
   let args =
     [ "curl"; "-s"; "-N"; "-i"; "-L"; "--max-redirs"; "20";
       "--connect-timeout"; "30" ]
+    @ (if timeout > 0 then [ "-m"; string_of_int timeout ]
+       else [])
     @ (if meth = "HEAD" then [ "--head" ] else [ "-X"; meth ])
     @ [ "-K"; config_path ]
     @ (match body_path with
@@ -3546,7 +5147,12 @@ let max_token_field keys text =
   try
     close_out oc;
     (* buffered header reader with a 30s deadline *)
-    let deadline = Unix.gettimeofday () +. 30.0 in
+    let deadline =
+      Unix.gettimeofday ()
+      +. (if timeout > 0 then
+            min 30.0 (float_of_int timeout)
+          else 30.0)
+    in
     let pending = ref "" in
     let fill () =
       let remaining = deadline -. Unix.gettimeofday () in
@@ -4803,6 +6409,10 @@ let inbound_protocol rest =
   else if contains_sub path "/responses" then
     Some "openai-response"
   else if contains_sub path "/chat/completions" then Some "openai"
+  else if
+    contains_sub path "/images/generations"
+    || contains_sub path "/images/edits"
+  then Some "openai"
   else None
 
 let percent_decode text =
@@ -4925,6 +6535,2031 @@ let free_retry_delay headers retry_index =
           | _ -> [| 2.0; 5.0; 10.0 |].(min retry_index 2))
       | None -> [| 2.0; 5.0; 10.0 |].(min retry_index 2))
 
+(* Image protocol translation (reference
+   imageProtocols.ts selectImageGenerationProtocol +
+   runGeminiChatCompletions / runGeminiGenerateContent /
+   runAsyncVideoImageGeneration +
+   extractImagesFromUnknown): an OpenAI-shaped
+   /images/generations request for a gemini-*-image-preview
+   or nano_banana model (or a provider whose
+   image.defaultProtocol / image.protocols select a
+   translated protocol) is translated upstream and the
+   result normalized back to the OpenAI images shape. *)
+let is_gemini_image_preview_model model =
+  let lower = String.lowercase_ascii model in
+  let prefix = "gemini-" and suffix = "-image-preview" in
+  let len = String.length lower in
+  len > String.length prefix + String.length suffix
+  && String.sub lower 0 (String.length prefix) = prefix
+  && Filename.check_suffix lower suffix
+  &&
+  let middle =
+    String.sub lower (String.length prefix)
+      (len - String.length prefix - String.length suffix)
+  in
+  String.for_all
+    (fun c ->
+      (c >= 'a' && c <= 'z')
+      || (c >= '0' && c <= '9')
+      || c = '_' || c = '.' || c = '-')
+    middle
+
+(* isAsyncGeminiImageModel:
+   ^nano_banana(?:_[\w-]+)?(?:-\dK)?$ case-insensitive *)
+let is_async_gemini_image_model model =
+  let lower = String.lowercase_ascii model in
+  let prefix = "nano_banana" in
+  let len = String.length lower in
+  if
+    len < String.length prefix
+    || String.sub lower 0 (String.length prefix) <> prefix
+  then false
+  else
+    let rest =
+      String.sub lower (String.length prefix)
+        (len - String.length prefix)
+    in
+    if rest = "" then true
+    else if rest.[0] = '_' then
+      String.length rest > 1
+      && String.for_all
+           (fun c ->
+             (c >= 'a' && c <= 'z')
+             || (c >= '0' && c <= '9')
+             || c = '_' || c = '-')
+           (String.sub rest 1 (String.length rest - 1))
+    else
+      String.length rest = 3
+      && rest.[0] = '-'
+      && rest.[1] >= '0' && rest.[1] <= '9'
+      && rest.[2] = 'k'
+
+let should_use_gemini_generate_content base =
+  contains_sub (String.lowercase_ascii base)
+    "generativelanguage.googleapis.com"
+  && not (Filename.check_suffix base "/openai")
+
+(* geminiNativeBaseUrl: strip /models and /openai tails,
+   /v1 becomes /v1beta, otherwise append /v1beta *)
+let gemini_native_base_url base =
+  let strip_suffix suffix text =
+    if Filename.check_suffix text suffix then
+      String.sub text 0 (String.length text - String.length suffix)
+    else text
+  in
+  let base =
+    base |> strip_suffix "/" |> strip_suffix "/models"
+    |> strip_suffix "/openai"
+  in
+  if Filename.check_suffix base "/v1beta" then base
+  else if Filename.check_suffix base "/v1" then
+    strip_suffix "/v1" base ^ "/v1beta"
+  else base ^ "/v1beta"
+
+(* Some protocol when the image generation request must be
+   translated; None passes through as OpenAI images.
+   Selection order mirrors selectImageGenerationProtocol:
+   defaultProtocol, async model, Gemini preview model,
+   openaiImages, then configured[0]. *)
+let image_generation_protocol provider model base =
+  let image = Option.value (get "image" provider) ~default:Json.Null in
+  let configured =
+    List.filter
+      (fun protocol -> protocol <> "openaiImageEdits")
+      (get_strings "protocols" image)
+  in
+  let allowed protocol =
+    configured = [] || List.mem protocol configured
+  in
+  let translated = function
+    | ("geminiGenerateContent" | "geminiChatCompletions"
+      | "deepkeyAsyncVideos") as protocol ->
+        Some protocol
+    | _ -> None
+  in
+  let gemini_choice () =
+    if
+      should_use_gemini_generate_content base
+      && allowed "geminiGenerateContent"
+    then Some "geminiGenerateContent"
+    else if allowed "geminiChatCompletions" then
+      Some "geminiChatCompletions"
+    else if allowed "geminiGenerateContent" then
+      Some "geminiGenerateContent"
+    else None
+  in
+  match get_string "defaultProtocol" image with
+  | Some protocol when protocol <> "openaiImageEdits" && allowed protocol
+    ->
+      translated protocol
+  | _ ->
+      if is_async_gemini_image_model model && allowed "deepkeyAsyncVideos"
+      then Some "deepkeyAsyncVideos"
+      else if is_gemini_image_preview_model model then
+        match gemini_choice () with
+        | Some _ as choice -> choice
+        | None ->
+            if allowed "openaiImages" then None
+            else
+              (match configured with
+               | first :: _ -> translated first
+               | [] -> None)
+      else if allowed "openaiImages" then None
+      else
+        match configured with
+        | first :: _ -> translated first
+        | [] -> None
+
+(* (url, body, protocol) for a translated image
+   request, or None to pass the request through unchanged
+   (no prompt to translate) *)
+let image_translation provider model base body =
+  match image_generation_protocol provider model base with
+  | None -> None
+  | Some protocol -> (
+      match Json.parse body with
+      | Ok json -> (
+          match get_string "prompt" json with
+          | Some prompt when prompt <> "" ->
+              if protocol = "deepkeyAsyncVideos" then
+                (* runAsyncVideoImageGeneration submit body:
+                   size/n/response_format options with the
+                   reference defaults *)
+                let string_option name default =
+                  match get_string name json with
+                  | Some value when String.trim value <> "" -> value
+                  | _ -> default
+                in
+                Some
+                  ( base
+                    ^ (if Filename.check_suffix base "/v1" then
+                         "/videos"
+                       else "/v1/videos"),
+                    Json.to_string
+                      (Json.Object
+                         [
+                           ("model", Json.String model);
+                           ("prompt", Json.String prompt);
+                           ( "size",
+                             Json.String
+                               (string_option "size" "1024x1024") );
+                           ( "n",
+                             num_float
+                               (Option.value (get_float "n" json)
+                                  ~default:1.0) );
+                           ( "response_format",
+                             Json.String
+                               (string_option "response_format" "url")
+                           );
+                         ]),
+                    protocol )
+              else if protocol = "geminiGenerateContent" then
+                Some
+                  ( gemini_native_base_url base ^ "/models/"
+                    ^ encode_path_segment model
+                    ^ ":generateContent",
+                    Json.to_string
+                      (Json.Object
+                         [
+                           ( "contents",
+                             Json.Array
+                               [
+                                 Json.Object
+                                   [
+                                     ( "parts",
+                                       Json.Array
+                                         [
+                                           Json.Object
+                                             [
+                                               ( "text",
+                                                 Json.String prompt
+                                               );
+                                             ];
+                                         ] );
+                                   ];
+                               ] );
+                           ( "generationConfig",
+                             Json.Object
+                               [
+                                 ( "responseModalities",
+                                   strings_json [ "TEXT"; "IMAGE" ]
+                                 );
+                               ] );
+                         ]),
+                    protocol )
+              else
+                Some
+                  ( base
+                    ^ (if Filename.check_suffix base "/v1" then
+                         "/chat/completions"
+                       else "/v1/chat/completions"),
+                    Json.to_string
+                      (Json.Object
+                         [
+                           ("model", Json.String model);
+                           ( "messages",
+                             Json.Array
+                               [
+                                 Json.Object
+                                   [
+                                     ("role", Json.String "user");
+                                     ( "content",
+                                       Json.Array
+                                         [
+                                           Json.Object
+                                             [
+                                               ( "type",
+                                                 Json.String "text" );
+                                               ( "text",
+                                                 Json.String prompt );
+                                             ];
+                                         ] );
+                                   ];
+                               ] );
+                           ( "modalities",
+                             strings_json [ "text"; "image" ] );
+                         ]),
+                    protocol )
+          | _ -> None)
+      | Error _ -> None)
+
+(* extractUrlValue: bare http(s)/data:image values, else
+   every such URL embedded in the text *)
+let extract_image_urls text =
+  let trimmed = String.trim text in
+  let lower = String.lowercase_ascii trimmed in
+  if
+    String.length lower >= 11
+    && String.sub lower 0 11 = "data:image/"
+    || String.length lower >= 7
+       && String.sub lower 0 7 = "http://"
+    || String.length lower >= 8
+       && String.sub lower 0 8 = "https://"
+  then [ trimmed ]
+  else begin
+    let len = String.length text in
+    let lower_text = String.lowercase_ascii text in
+    let starts_at index needle =
+      index + String.length needle <= len
+      && String.sub lower_text index (String.length needle)
+         = needle
+    in
+    let rec scan index acc =
+      if index >= len then List.rev acc
+      else if
+        starts_at index "https://" || starts_at index "http://"
+        || starts_at index "data:image/"
+      then begin
+        let stop = ref index in
+        while
+          !stop < len
+          && not
+               (List.mem text.[!stop]
+                  [ ' '; '\t'; '\n'; '\r'; '\''; '"'; '<'; '>';
+                    ')' ])
+        do
+          incr stop
+        done;
+        scan !stop (String.sub text index (!stop - index) :: acc)
+      end
+      else scan (index + 1) acc
+    in
+    scan 0 []
+  end
+
+(* normalizeImageData + extractImagesFromUnknown, emitted in
+   the OpenAI images shape ({url} / {b64_json}) *)
+let extract_image_data json =
+  let found = ref [] in
+  let push entry = found := entry :: !found in
+  let push_url url =
+    push (Json.Object [ ("url", Json.String url) ])
+  in
+  let rec visit = function
+    | Json.String text ->
+        List.iter push_url (extract_image_urls text)
+    | Json.Array items -> List.iter visit items
+    | Json.Object _ as record ->
+        let b64 =
+          match get_string "b64_json" record with
+          | Some _ as value -> value
+          | None -> (
+              match get_string "b64Json" record with
+              | Some _ as value -> value
+              | None -> get_string "data" record)
+        in
+        let raw_url =
+          match get_string "url" record with
+          | Some _ as value -> value
+          | None -> get_string "image_url" record
+        in
+        let url =
+          match raw_url with
+          | Some url
+            when not
+                   (String.length url >= 5
+                   && String.lowercase_ascii (String.sub url 0 5)
+                      = "data:") ->
+              Some url
+          | _ -> None
+        in
+        (match (url, b64) with
+         | None, None -> ()
+         | _ ->
+             let fields =
+               (match url with
+                | Some url -> [ ("url", Json.String url) ]
+                | None -> [])
+               @ (match b64 with
+                  | Some b64 -> [ ("b64_json", Json.String b64) ]
+                  | None -> [])
+               @
+               match
+                 match get_string "revised_prompt" record with
+                 | Some _ as value -> value
+                 | None -> get_string "revisedPrompt" record
+               with
+               | Some revised ->
+                   [ ("revised_prompt", Json.String revised) ]
+               | None -> []
+             in
+             push (Json.Object fields));
+        (match get "image_url" record with
+         | Some (Json.String url) ->
+             List.iter push_url (extract_image_urls url)
+         | Some nested -> (
+             match get_string "url" nested with
+             | Some url -> List.iter push_url (extract_image_urls url)
+             | None -> ())
+         | None -> ());
+        let inline =
+          match get "inlineData" record with
+          | Some _ as value -> value
+          | None -> get "inline_data" record
+        in
+        (match inline with
+         | Some inline -> (
+             match get_string "data" inline with
+             | Some data ->
+                 push
+                   (Json.Object [ ("b64_json", Json.String data) ])
+             | None -> ())
+         | None -> ());
+        let file_data =
+          match get "fileData" record with
+          | Some _ as value -> value
+          | None -> get "file_data" record
+        in
+        (match file_data with
+         | Some file_data -> (
+             match
+               match get_string "fileUri" file_data with
+               | Some _ as value -> value
+               | None -> get_string "file_uri" file_data
+             with
+             | Some uri -> push_url uri
+             | None -> ())
+         | None -> ());
+        List.iter
+          (fun key ->
+            match get key record with
+            | Some nested -> visit nested
+            | None -> ())
+          [ "content"; "parts"; "candidates"; "message";
+            "images"; "output"; "result" ]
+    | _ -> ()
+  in
+  (* geminiChatCompletions: choices[].message first, then the
+     whole body (uniqueImageData dedups by url/b64) *)
+  (match get "choices" json with
+   | Some (Json.Array choices) ->
+       List.iter
+         (fun choice ->
+           match get "message" choice with
+           | Some message -> visit message
+           | None -> ())
+         choices
+   | _ -> ());
+  visit json;
+  let seen = ref [] in
+  List.rev !found
+  |> List.filter (fun entry ->
+         let key =
+           match get_string "url" entry with
+           | Some _ as value -> value
+           | None -> get_string "b64_json" entry
+         in
+         match key with
+         | Some key when not (List.mem key !seen) ->
+             seen := key :: !seen;
+             true
+         | _ -> false)
+
+(* normalized OpenAI images result for a translated Gemini
+   response body; None when the body is not JSON *)
+let normalize_gemini_image_body text =
+  match Json.parse text with
+  | Ok json ->
+      Some
+        (Json.to_string
+           (Json.Object
+              [
+                ( "created",
+                  num_int (int_of_float (Unix.gettimeofday ())) );
+                ("data", Json.Array (extract_image_data json));
+              ]))
+  | Error _ -> None
+
+(* errorText: error.message, else error, else message *)
+let image_error_text json =
+  match get "error" json with
+  | Some error -> (
+      match get_string "message" error with
+      | Some message -> message
+      | None -> (
+          match error with
+          | Json.String message -> message
+          | _ -> Option.value (get_string "message" json) ~default:""))
+  | None -> Option.value (get_string "message" json) ~default:""
+
+(* readJson: unparseable bodies become {error: text} *)
+let image_read_json text =
+  match Json.parse text with
+  | Ok json -> json
+  | Error _ ->
+      Json.Object
+        [ ("error", Json.String (if text = "" then "empty upstream body" else text)) ]
+
+let buffer_upstream_body up =
+  let buffer = Buffer.create 8192 in
+  let chunk = Bytes.create 16384 in
+  (try
+     while true do
+       let count = read_upstream up chunk 0 16384 in
+       if count = 0 then raise End_of_file;
+       Buffer.add_subbytes buffer chunk 0 count
+     done
+   with End_of_file -> ());
+  Buffer.contents buffer
+
+(* runAsyncVideoImageGeneration after a 2xx submit: task_id
+   (else id) is required, then pollAsyncImageTask GETs
+   /videos/<task> every 2s for up to 300s until completed /
+   succeeded / success; failed / error / cancelled /
+   canceled and query failures surface the reference error
+   text (400, or 504 when it reads as a timeout, matching
+   imageRequestErrorResponse). Returns (status, body). *)
+let async_image_result ~submit_url ~headers ~query_key ~submit_status
+    submitted_text =
+  let submitted = image_read_json submitted_text in
+  let task_id =
+    match get_string "task_id" submitted with
+    | Some _ as value -> value
+    | None -> get_string "id" submitted
+  in
+  match task_id with
+  | None | Some "" ->
+      ( 502,
+        Json.to_string
+          (Json.Object
+             [
+               ( "error",
+                 Json.String "Async image API returned no task id" );
+               ("statusCode", num_int submit_status);
+               ("endpoint", Json.String "videos");
+               ("raw", submitted);
+             ]) )
+  | Some task_id ->
+      let poll_url =
+        submit_url ^ "/" ^ uri_encode_component task_id
+        ^
+        match query_key with
+        | Some query_key ->
+            "?key=" ^ uri_encode_component query_key
+        | None -> ""
+      in
+      let deadline = Unix.gettimeofday () +. 300.0 in
+      let last = ref (Json.Object []) in
+      let error_result message =
+        let lower = String.lowercase_ascii message in
+        if contains_sub lower "timed out" || contains_sub lower "timeout"
+        then
+          ( 504,
+            Json.to_string
+              (Json.Object
+                 [ ("error", Json.String "Image request timed out") ]) )
+        else
+          ( 400,
+            Json.to_string
+              (Json.Object [ ("error", Json.String message) ]) )
+      in
+      let rec poll () =
+        if Unix.gettimeofday () >= deadline then
+          let message = image_error_text !last in
+          error_result
+            (if message <> "" then message
+             else "Async image task timed out")
+        else begin
+          Unix.sleepf 2.0;
+          match
+            try
+              Ok
+                (upstream_attempt ~timeout:0 ~meth:"GET" ~url:poll_url
+                   ~headers ~body:"")
+            with
+            | End_of_file -> Error "upstream closed"
+            | Upstream_error message -> Error message
+            | Unix.Unix_error (error, _, _) ->
+                Error (Unix.error_message error)
+          with
+          | Error message -> error_result message
+          | Ok up ->
+              let status = up.status in
+              let text = buffer_upstream_body up in
+              close_upstream up;
+              let body = image_read_json text in
+              last := body;
+              if status < 200 || status >= 300 then
+                let message = image_error_text body in
+                error_result
+                  (if message <> "" then message
+                   else
+                     Printf.sprintf
+                       "Async image task query failed (%d)" status)
+              else
+                let task_status =
+                  String.lowercase_ascii
+                    (get_string_default "status" "" body)
+                in
+                if
+                  List.mem task_status
+                    [ "completed"; "succeeded"; "success" ]
+                then
+                  (* normalizeAsyncImageTask: extracted images
+                     plus the top-level url, deduped by
+                     extract_image_data; created from
+                     created_at / created when present *)
+                  let created =
+                    match get_float "created_at" body with
+                    | Some _ as value -> value
+                    | None -> get_float "created" body
+                  in
+                  ( 200,
+                    Json.to_string
+                      (Json.Object
+                         [
+                           ( "created",
+                             num_int
+                               (match created with
+                                | Some value -> int_of_float value
+                                | None ->
+                                    int_of_float
+                                      (Unix.gettimeofday ())) );
+                           ( "data",
+                             Json.Array (extract_image_data body) );
+                         ]) )
+                else if
+                  List.mem task_status
+                    [ "failed"; "error"; "cancelled"; "canceled" ]
+                then
+                  let message = image_error_text body in
+                  error_result
+                    (if message <> "" then message
+                     else "Async image task failed: " ^ task_status)
+                else poll ()
+        end
+      in
+      poll ()
+
+(* ---- canonical cross-protocol translation slice:
+   Anthropic Messages inbound -> OpenAI Chat upstream
+   (reference relayProtocolGateway.ts
+   anthropicRequestToCanonical + canonicalToChat +
+   chatResponseToCanonical + canonicalResultToAnthropic +
+   translateCanonicalEventsToAnthropic /
+   chatChunkToCanonicalEvents, with repairCanonicalToolPairs,
+   anthropicBudgetToEffort, sanitizeResponsesEffort,
+   chatToolChoice, parseContent / contentText /
+   contentValueToText / normalizedFunctionArguments /
+   parseArguments). Other canonical pairs (Responses / Chat /
+   Anthropic / Gemini remaining directions) are not
+   translated yet and keep the existing refusals /
+   passthrough. ---- *)
+
+type a2c_part =
+  | A2c_text of string * Json.t option
+  | A2c_image of string * Json.t option
+
+type a2c_tool_call = {
+  a2c_id : string;
+  a2c_name : string;
+  a2c_arguments : string;
+}
+
+type a2c_message = {
+  a2c_role : string;
+  a2c_parts : a2c_part list;
+  a2c_tool_call_id : string option;
+  a2c_tool_calls : a2c_tool_call list;
+}
+
+let a2c_uuid () =
+  let hex = secure_random_hex 16 in
+  Printf.sprintf "%s-%s-%s-%s-%s" (String.sub hex 0 8)
+    (String.sub hex 8 4) (String.sub hex 12 4)
+    (String.sub hex 16 4) (String.sub hex 20 12)
+
+(* finiteNumber: only real JSON numbers *)
+let a2c_number json =
+  match json with
+  | Some (Json.Number text) -> (
+      match float_of_string_opt text with
+      | Some value
+        when classify_float value <> FP_nan
+             && classify_float value <> FP_infinite ->
+          Some value
+      | _ -> None)
+  | _ -> None
+
+let a2c_field_number name json = a2c_number (get name json)
+
+(* JS truthiness for a parsed JSON value (jsonValue result) *)
+let a2c_truthy = function
+  | None | Some Json.Null | Some (Json.Bool false) -> false
+  | Some (Json.String "") -> false
+  | Some (Json.Number text) ->
+      (match float_of_string_opt text with
+       | Some value -> value <> 0.0
+       | None -> false)
+  | Some _ -> true
+
+(* String(value) for the scalar shapes a message content can
+   carry; objects stringify as in JS *)
+let rec a2c_js_string = function
+  | Json.String text -> text
+  | Json.Number text -> text
+  | Json.Bool value -> if value then "true" else "false"
+  | Json.Null -> "null"
+  | Json.Object _ -> "[object Object]"
+  | Json.Array items ->
+      String.concat ","
+        (List.map
+           (function Json.Null -> "" | item -> a2c_js_string item)
+           items)
+
+let a2c_normalized_arguments value =
+  let trimmed = String.trim value in
+  if trimmed = "" then "{}" else trimmed
+
+(* parseArguments: object result, {input: raw} on parse
+   failure, {} for a parsed non-object *)
+let a2c_parse_arguments value =
+  match Json.parse value with
+  | Ok (Json.Object _ as json) -> json
+  | Ok _ -> Json.Object []
+  | Error _ -> Json.Object [ ("input", Json.String value) ]
+
+let a2c_content_text parts =
+  String.concat "\n"
+    (List.map
+       (function
+         | A2c_text (text, _) -> text
+         | A2c_image _ -> "[Image attached]")
+       parts)
+
+let a2c_content_value_text = function
+  | Some (Json.String text) -> text
+  | Some (Json.Array items) ->
+      String.concat ""
+        (List.map
+           (fun item ->
+             Option.value (get_string "text" item) ~default:"")
+           items)
+  | _ -> ""
+
+(* parseContent (tool_result content). Anthropic image blocks
+   ({type:image, source:{...}}) are also carried so
+   canonicalToChat can repost them as a follow-up user
+   image_url message; the reference parseContent drops that
+   shape, which would lose tool-result images here. *)
+let a2c_parse_content value =
+  match value with
+  | None | Some Json.Null -> []
+  | Some (Json.String text) -> [ A2c_text (text, None) ]
+  | Some (Json.Array items) ->
+      List.filter_map
+        (fun item ->
+          match item with
+          | Json.String text -> Some (A2c_text (text, None))
+          | Json.Object _ ->
+              let cache =
+                match get "cache_control" item with
+                | Some _ as control when a2c_truthy control ->
+                    control
+                | _ -> None
+              in
+              let text =
+                match get_string "text" item with
+                | Some _ as value -> value
+                | None -> (
+                    match get_string "output_text" item with
+                    | Some _ as value -> value
+                    | None -> get_string "input_text" item)
+              in
+              let kind = get_string "type" item in
+              if
+                text <> None
+                || List.mem kind
+                     [ Some "text"; Some "input_text";
+                       Some "output_text" ]
+              then
+                Some
+                  (A2c_text
+                     (Option.value text ~default:"", cache))
+              else
+                let url =
+                  match get_string "image_url" item with
+                  | Some _ as value -> value
+                  | None -> (
+                      match get "image_url" item with
+                      | Some nested -> (
+                          match get_string "url" nested with
+                          | Some _ as value -> value
+                          | None -> get_string "url" item)
+                      | None -> get_string "url" item)
+                in
+                let url =
+                  match url with
+                  | Some _ as value -> value
+                  | None -> (
+                      (* Anthropic image source *)
+                      match get "source" item with
+                      | Some source -> (
+                          match get_string "url" source with
+                          | Some _ as value -> value
+                          | None -> (
+                              match get_string "data" source with
+                              | Some data ->
+                                  let media =
+                                    match
+                                      get_string "media_type"
+                                        source
+                                    with
+                                    | Some _ as value -> value
+                                    | None ->
+                                        get_string "mime_type"
+                                          source
+                                  in
+                                  Some
+                                    ("data:"
+                                    ^ Option.value media
+                                        ~default:"image/*"
+                                    ^ ";base64," ^ data)
+                              | None -> None))
+                      | None -> None)
+                in
+                (match url with
+                 | Some url when url <> "" ->
+                     Some (A2c_image (url, cache))
+                 | _ -> None)
+          | _ -> None)
+        items
+  | Some other -> [ A2c_text (a2c_js_string other, None) ]
+
+(* repairCanonicalToolPairs: a tool result with no pending
+   call becomes a user message; calls left unanswered when
+   the next non-tool message arrives (or at the end) get a
+   synthetic tool result *)
+let a2c_repair_tool_pairs messages =
+  let out = ref [] in
+  let pending = ref [] in
+  let flush () =
+    List.iter
+      (fun id ->
+        out :=
+          {
+            a2c_role = "tool";
+            a2c_parts = [ A2c_text (synthetic_tool_result, None) ];
+            a2c_tool_call_id = Some id;
+            a2c_tool_calls = [];
+          }
+          :: !out)
+      !pending;
+    pending := []
+  in
+  List.iter
+    (fun message ->
+      if message.a2c_role = "tool" then begin
+        let id =
+          Option.value message.a2c_tool_call_id ~default:""
+        in
+        if id <> "" && List.mem id !pending then begin
+          (* remove only the first matching pending call *)
+          let rec remove_first = function
+            | [] -> []
+            | item :: rest ->
+                if item = id then rest
+                else item :: remove_first rest
+          in
+          pending := remove_first !pending;
+          out := message :: !out
+        end
+        else
+          out :=
+            { message with
+              a2c_role = "user";
+              a2c_tool_call_id = None;
+            }
+            :: !out
+      end
+      else begin
+        flush ();
+        out := message :: !out;
+        List.iter
+          (fun call -> pending := !pending @ [ call.a2c_id ])
+          message.a2c_tool_calls
+      end)
+    messages;
+  flush ();
+  List.rev !out
+
+(* anthropicBudgetToEffort *)
+let a2c_budget_effort thinking =
+  if get_string "type" thinking <> Some "enabled" then None
+  else
+    let budget =
+      match a2c_field_number "budget_tokens" thinking with
+      | Some _ as value -> value
+      | None -> (
+          match get_string "budget_tokens" thinking with
+          | Some text ->
+              float_of_string_opt (String.trim text)
+          | None -> None)
+    in
+    match budget with
+    | Some budget when budget > 0.0 ->
+        if budget <= 1024.0 then Some "low"
+        else if budget <= 2048.0 then Some "medium"
+        else if budget <= 4096.0 then Some "high"
+        else Some "xhigh"
+    | _ -> None
+
+(* sanitizeResponsesEffort (incl. the SubQ Savant levels from
+   modelCapabilities.ts): max/ultra map to xhigh, unknown
+   levels are dropped instead of forwarded *)
+let a2c_sanitize_effort model value =
+  match value with
+  | None -> None
+  | Some value -> (
+      let normalized =
+        String.lowercase_ascii (String.trim value)
+      in
+      if normalized = "" then None
+      else
+        let base, _ = split_context_variant model in
+        let lower = String.lowercase_ascii base in
+        let subq =
+          List.exists
+            (fun suffix ->
+              lower = suffix
+              || Filename.check_suffix lower ("/" ^ suffix))
+            [ "subq-savant-1.4"; "subq-savant-1-4";
+              "subq-savant-latest" ]
+        in
+        if subq then
+          if List.mem normalized [ "low"; "high"; "max" ] then
+            Some normalized
+          else None
+        else if normalized = "max" || normalized = "ultra" then
+          Some "xhigh"
+        else if
+          List.mem normalized
+            [ "minimal"; "low"; "medium"; "high"; "xhigh" ]
+        then Some normalized
+        else None)
+
+(* chatToolChoice: a string passes through, a named choice
+   becomes a function choice, anything else (Anthropic
+   {type:auto|any|none}) is dropped *)
+let a2c_chat_tool_choice = function
+  | Some (Json.String _ as value) -> Some value
+  | Some json -> (
+      match get_string "name" json with
+      | Some name ->
+          Some
+            (Json.Object
+               [ ("type", Json.String "function");
+                 ( "function",
+                   Json.Object
+                     [ ("name", Json.String name) ] ) ])
+      | None -> None)
+  | None -> None
+
+(* resolveCanonicalToolName against the request tool names *)
+let a2c_resolve_tool_name tool_names raw =
+  match raw with
+  | None -> (
+      match tool_names with [ only ] -> Some only | _ -> None)
+  | Some raw ->
+      if raw = "sa_vm_run" then
+        match
+          List.find_opt
+            (fun name ->
+              name = "mcp__sa_vm__sa_vm_run"
+              || name = "mcp__sa-vm__sa_vm_run")
+            tool_names
+        with
+        | Some _ as found -> found
+        | None -> Some raw
+      else if List.mem raw tool_names then Some raw
+      else
+        match
+          List.find_opt
+            (fun name ->
+              name = "mcp__sa_vm__" ^ raw
+              || name = "mcp__sa-vm__" ^ raw
+              || Filename.check_suffix name ("__" ^ raw))
+            tool_names
+        with
+        | Some _ as found -> found
+        | None -> Some raw
+
+(* anthropicRequestToCanonical + canonicalToChat.
+   Returns (chat body, request tool names, stream flag), or
+   None when the inbound body is not a JSON object. *)
+let a2c_translate_request body model =
+  match Json.parse body with
+  | Ok (Json.Object _ as record) ->
+      let instructions, system_cache =
+        match get "system" record with
+        | Some (Json.String text) -> (Some text, None)
+        | Some (Json.Array blocks) ->
+            let text =
+              blocks
+              |> List.filter_map (fun block ->
+                     match get_string "text" block with
+                     | Some text when text <> "" -> Some text
+                     | _ -> None)
+              |> String.concat "\n\n"
+            in
+            (* trailing system block cache_control *)
+            let cache =
+              List.fold_left
+                (fun acc block ->
+                  match get "cache_control" block with
+                  | Some _ as control
+                    when a2c_truthy control ->
+                      control
+                  | _ -> acc)
+                None blocks
+            in
+            ((if text = "" then None else Some text), cache)
+        | _ -> (None, None)
+      in
+      let messages = ref [] in
+      let raw_messages =
+        match get "messages" record with
+        | Some (Json.Array items) -> items
+        | _ -> []
+      in
+      List.iter
+        (fun message ->
+          let role =
+            match get_string "role" message with
+            | Some ("system" | "developer") -> "system"
+            | Some "assistant" -> "assistant"
+            | Some "tool" -> "tool"
+            | _ -> "user"
+          in
+          let content =
+            match get "content" message with
+            | Some (Json.Array items) -> items
+            | Some Json.Null | None ->
+                [ Json.Object
+                    [ ("type", Json.String "text");
+                      ("text", Json.String "") ] ]
+            | Some other ->
+                [ Json.Object
+                    [ ("type", Json.String "text");
+                      ("text", Json.String (a2c_js_string other))
+                    ] ]
+          in
+          let parts = ref [] in
+          let tool_calls = ref [] in
+          List.iter
+            (fun part ->
+              let cache =
+                match get "cache_control" part with
+                | Some _ as control when a2c_truthy control ->
+                    control
+                | _ -> None
+              in
+              match get_string "type" part with
+              | Some ("text" | "thinking") ->
+                  let text =
+                    match get_string "text" part with
+                    | Some _ as value -> value
+                    | None -> get_string "thinking" part
+                  in
+                  let text = Option.value text ~default:"" in
+                  if text <> "" then
+                    parts := A2c_text (text, cache) :: !parts
+              | Some ("image" | "image_url") ->
+                  let source =
+                    match get "source" part with
+                    | Some Json.Null | None ->
+                        Option.value (get "image_url" part)
+                          ~default:Json.Null
+                    | Some source -> source
+                  in
+                  let media =
+                    match get_string "media_type" source with
+                    | Some _ as value -> value
+                    | None -> get_string "mime_type" source
+                  in
+                  let url =
+                    match get_string "url" source with
+                    | Some _ as value -> value
+                    | None -> (
+                        match get_string "url" part with
+                        | Some _ as value -> value
+                        | None -> (
+                            match get_string "data" source with
+                            | Some data ->
+                                Some
+                                  ("data:"
+                                  ^ Option.value media
+                                      ~default:"image/*"
+                                  ^ ";base64," ^ data)
+                            | None -> None))
+                  in
+                  (match url with
+                   | Some url when url <> "" ->
+                       parts := A2c_image (url, cache) :: !parts
+                   | _ -> ())
+              | Some "tool_use" ->
+                  let input =
+                    match get "input" part with
+                    | Some Json.Null | None -> Json.Object []
+                    | Some input -> input
+                  in
+                  tool_calls :=
+                    {
+                      a2c_id =
+                        Option.value (get_string "id" part)
+                          ~default:(a2c_uuid ());
+                      a2c_name =
+                        Option.value (get_string "name" part)
+                          ~default:"tool";
+                      a2c_arguments = Json.to_string input;
+                    }
+                    :: !tool_calls
+              | Some "tool_result" ->
+                  let content =
+                    match get "content" part with
+                    | Some Json.Null | None ->
+                        Some (Json.String "")
+                    | some -> some
+                  in
+                  messages :=
+                    {
+                      a2c_role = "tool";
+                      a2c_parts = a2c_parse_content content;
+                      a2c_tool_call_id =
+                        Some
+                          (Option.value
+                             (get_string "tool_use_id" part)
+                             ~default:"");
+                      a2c_tool_calls = [];
+                    }
+                    :: !messages
+              | _ -> ())
+            content;
+          let parts = List.rev !parts in
+          let tool_calls = List.rev !tool_calls in
+          if
+            role <> "tool"
+            && (parts <> [] || tool_calls <> [])
+          then
+            messages :=
+              {
+                a2c_role = role;
+                a2c_parts = parts;
+                a2c_tool_call_id = None;
+                a2c_tool_calls = tool_calls;
+              }
+              :: !messages)
+        raw_messages;
+      let messages = List.rev !messages in
+      let messages =
+        if messages = [] then
+          [ {
+              a2c_role = "user";
+              a2c_parts = [ A2c_text ("(empty request)", None) ];
+              a2c_tool_call_id = None;
+              a2c_tool_calls = [];
+            } ]
+        else messages
+      in
+      let messages = a2c_repair_tool_pairs messages in
+      let tools =
+        match get "tools" record with
+        | Some (Json.Array items) ->
+            List.filter_map
+              (fun tool ->
+                match get_string "name" tool with
+                | Some name when name <> "" ->
+                    let schema =
+                      match get "input_schema" tool with
+                      | Some (Json.Object _ as schema) -> schema
+                      | _ -> Json.Object []
+                    in
+                    Some
+                      ( name,
+                        Option.value
+                          (get_string "description" tool)
+                          ~default:"",
+                        schema )
+                | _ -> None)
+              items
+        | _ -> []
+      in
+      let thinking =
+        Option.value (get "thinking" record)
+          ~default:Json.Null
+      in
+      let output_config =
+        Option.value (get "output_config" record)
+          ~default:Json.Null
+      in
+      let effort =
+        match get_string "effort" output_config with
+        | Some _ as value -> value
+        | None ->
+            if get_string "type" thinking = Some "adaptive"
+            then Some "medium"
+            else a2c_budget_effort thinking
+      in
+      (* canonicalToChat *)
+      let chat_messages = ref [] in
+      (match instructions with
+       | Some text when text <> "" ->
+           let content =
+             match system_cache with
+             | Some cache ->
+                 Json.Array
+                   [ Json.Object
+                       [ ("type", Json.String "text");
+                         ("text", Json.String text);
+                         ("cache_control", cache) ] ]
+             | None -> Json.String text
+           in
+           chat_messages :=
+             Json.Object
+               [ ("role", Json.String "system");
+                 ("content", content) ]
+             :: !chat_messages
+       | _ -> ());
+      List.iter
+        (fun message ->
+          if message.a2c_role = "tool" then begin
+            chat_messages :=
+              Json.Object
+                [ ("role", Json.String "tool");
+                  ( "tool_call_id",
+                    Json.String
+                      (Option.value message.a2c_tool_call_id
+                         ~default:"") );
+                  ( "content",
+                    Json.String
+                      (a2c_content_text message.a2c_parts) ) ]
+              :: !chat_messages;
+            let images =
+              List.filter_map
+                (function
+                  | A2c_image (url, _) -> Some url | _ -> None)
+                message.a2c_parts
+            in
+            if images <> [] then
+              chat_messages :=
+                Json.Object
+                  [ ("role", Json.String "user");
+                    ( "content",
+                      Json.Array
+                        (List.map
+                           (fun url ->
+                             Json.Object
+                               [ ("type", Json.String "image_url");
+                                 ( "image_url",
+                                   Json.Object
+                                     [ ("url", Json.String url) ]
+                                 ) ])
+                           images) ) ]
+                :: !chat_messages
+          end
+          else begin
+            let has_image =
+              List.exists
+                (function A2c_image _ -> true | _ -> false)
+                message.a2c_parts
+            in
+            let content =
+              if has_image then
+                Json.Array
+                  (List.map
+                     (function
+                       | A2c_text (text, cache) ->
+                           Json.Object
+                             ([ ("type", Json.String "text");
+                                ("text", Json.String text) ]
+                             @
+                             match cache with
+                             | Some cache ->
+                                 [ ("cache_control", cache) ]
+                             | None -> [])
+                       | A2c_image (url, _) ->
+                           Json.Object
+                             [ ("type", Json.String "image_url");
+                               ( "image_url",
+                                 Json.Object
+                                   [ ("url", Json.String url) ] )
+                             ])
+                     message.a2c_parts)
+              else
+                match message.a2c_parts with
+                | A2c_text (_, Some cache) :: _ ->
+                    Json.Array
+                      [ Json.Object
+                          [ ("type", Json.String "text");
+                            ( "text",
+                              Json.String
+                                (a2c_content_text
+                                   message.a2c_parts) );
+                            ("cache_control", cache) ] ]
+                | _ ->
+                    Json.String
+                      (a2c_content_text message.a2c_parts)
+            in
+            let content =
+              if message.a2c_role = "user" then
+                match content with
+                | Json.String text
+                  when String.trim text = "" ->
+                    Json.String "(empty)"
+                | Json.Array [] -> Json.String "(empty)"
+                | content -> content
+              else content
+            in
+            let entry =
+              [ ("role", Json.String message.a2c_role);
+                ("content", content) ]
+              @
+              if message.a2c_tool_calls = [] then []
+              else
+                [ ( "tool_calls",
+                    Json.Array
+                      (List.map
+                         (fun call ->
+                           Json.Object
+                             [ ("id", Json.String call.a2c_id);
+                               ("type", Json.String "function");
+                               ( "function",
+                                 Json.Object
+                                   [ ( "name",
+                                       Json.String call.a2c_name
+                                     );
+                                     ( "arguments",
+                                       Json.String
+                                         (a2c_normalized_arguments
+                                            call.a2c_arguments)
+                                     ) ] ) ])
+                         message.a2c_tool_calls) ) ]
+            in
+            chat_messages := Json.Object entry :: !chat_messages
+          end)
+        messages;
+      let stream = get_bool "stream" record = Some true in
+      let fields =
+        [ ("model", Json.String model);
+          ("messages", Json.Array (List.rev !chat_messages));
+          ("stream", Json.Bool stream) ]
+      in
+      let fields =
+        if stream then
+          fields
+          @ [ ( "stream_options",
+                Json.Object
+                  [ ("include_usage", Json.Bool true) ] ) ]
+        else fields
+      in
+      let fields =
+        match a2c_sanitize_effort model effort with
+        | Some effort ->
+            fields
+            @ [ ("reasoning_effort", Json.String effort) ]
+        | None -> fields
+      in
+      let fields =
+        match get "max_tokens" record with
+        | Some _ as value when a2c_number value <> None ->
+            let value = Option.get value in
+            (* muse-spark floor in canonicalToChat *)
+            let value =
+              if
+                String.length model >= 10
+                && String.sub model 0 10 = "muse-spark"
+              then
+                match a2c_number (Some value) with
+                | Some tokens when tokens < 512.0 ->
+                    num_int 512
+                | _ -> value
+              else value
+            in
+            fields @ [ ("max_tokens", value) ]
+        | _ -> fields
+      in
+      let fields =
+        match get "temperature" record with
+        | Some _ as value when a2c_number value <> None ->
+            fields @ [ ("temperature", Option.get value) ]
+        | _ -> fields
+      in
+      let fields =
+        match get "top_p" record with
+        | Some _ as value when a2c_number value <> None ->
+            fields @ [ ("top_p", Option.get value) ]
+        | _ -> fields
+      in
+      let fields =
+        if tools = [] then fields
+        else begin
+          let seen = ref [] in
+          let unique =
+            List.filter
+              (fun (name, _, _) ->
+                if List.mem name !seen then false
+                else begin
+                  seen := name :: !seen;
+                  true
+                end)
+              tools
+          in
+          let fields =
+            fields
+            @ [ ( "tools",
+                  Json.Array
+                    (List.map
+                       (fun (name, description, schema) ->
+                         Json.Object
+                           [ ("type", Json.String "function");
+                             ( "function",
+                               Json.Object
+                                 [ ("name", Json.String name);
+                                   ( "description",
+                                     Json.String description );
+                                   ("parameters", schema) ] ) ])
+                       unique) ) ]
+          in
+          match a2c_chat_tool_choice (get "tool_choice" record)
+          with
+          | Some choice -> fields @ [ ("tool_choice", choice) ]
+          | None -> fields
+        end
+      in
+      Some
+        ( Json.to_string (Json.Object fields),
+          List.map (fun (name, _, _) -> name) tools,
+          stream )
+  | _ -> None
+
+(* chatResponseToCanonical + canonicalResultToAnthropic.
+   None when the upstream body is not a JSON object (the
+   caller then passes it through unchanged). *)
+let a2c_translate_response raw fallback_model tool_names =
+  match Json.parse raw with
+  | Ok (Json.Object _ as parsed) ->
+      let record =
+        if
+          get_bool "success" parsed = Some true
+          &&
+          match get "data" parsed with
+          | Some (Json.Object _) -> true
+          | _ -> false
+        then Option.get (get "data" parsed)
+        else parsed
+      in
+      let choice =
+        match get "choices" record with
+        | Some (Json.Array (first :: _)) -> first
+        | _ -> Json.Null
+      in
+      let message =
+        Option.value (get "message" choice) ~default:Json.Null
+      in
+      let tool_calls =
+        match get "tool_calls" message with
+        | Some (Json.Array items) ->
+            List.map
+              (fun call ->
+                let fn =
+                  Option.value (get "function" call)
+                    ~default:Json.Null
+                in
+                let raw_name =
+                  match get_string "name" fn with
+                  | Some name when String.trim name <> "" ->
+                      Some (String.trim name)
+                  | _ -> (
+                      match tool_names with
+                      | [ only ] -> Some only
+                      | _ -> Some "tool")
+                in
+                let name =
+                  Option.value
+                    (a2c_resolve_tool_name tool_names raw_name)
+                    ~default:(Option.value raw_name ~default:"tool")
+                in
+                let id =
+                  match get_string "id" call with
+                  | Some id when String.trim id <> "" ->
+                      String.trim id
+                  | _ -> a2c_uuid ()
+                in
+                {
+                  a2c_id = id;
+                  a2c_name = name;
+                  a2c_arguments =
+                    a2c_normalized_arguments
+                      (Option.value
+                         (get_string "arguments" fn)
+                         ~default:"");
+                })
+              items
+        | _ -> []
+      in
+      let usage =
+        Option.value (get "usage" record) ~default:Json.Null
+      in
+      let details =
+        Option.value (get "prompt_tokens_details" usage)
+          ~default:Json.Null
+      in
+      (* usage numbers keep their upstream token, as the
+         reference re-emits the parsed number *)
+      let number_field names json =
+        List.find_map
+          (fun name ->
+            match get name json with
+            | Some (Json.Number _ as value)
+              when a2c_number (Some value) <> None ->
+                Some value
+            | _ -> None)
+          names
+      in
+      let input_tokens =
+        Option.value
+          (number_field [ "prompt_tokens"; "input_tokens" ]
+             usage)
+          ~default:(num_int 0)
+      in
+      let output_tokens =
+        Option.value
+          (number_field
+             [ "completion_tokens"; "output_tokens" ] usage)
+          ~default:(num_int 0)
+      in
+      let cached = number_field [ "cached_tokens" ] details in
+      let cache_write =
+        number_field [ "cache_write_tokens" ] details
+      in
+      let reasoning =
+        match get_string "reasoning_content" message with
+        | Some _ as value -> value
+        | None -> get_string "reasoning" message
+      in
+      let text = a2c_content_value_text (get "content" message) in
+      let content =
+        (match reasoning with
+         | Some reasoning when reasoning <> "" ->
+             [ Json.Object
+                 [ ("type", Json.String "thinking");
+                   ("thinking", Json.String reasoning);
+                   ("signature", Json.String "relay") ] ]
+         | _ -> [])
+        @ (if text <> "" then
+             [ Json.Object
+                 [ ("type", Json.String "text");
+                   ("text", Json.String text) ] ]
+           else [])
+        @ List.map
+            (fun call ->
+              Json.Object
+                [ ("type", Json.String "tool_use");
+                  ("id", Json.String call.a2c_id);
+                  ( "name",
+                    Json.String
+                      (if String.trim call.a2c_name = "" then
+                         "tool"
+                       else String.trim call.a2c_name) );
+                  ( "input",
+                    a2c_parse_arguments call.a2c_arguments ) ])
+            tool_calls
+      in
+      let finish_reason = get_string "finish_reason" choice in
+      let stop_reason =
+        if tool_calls <> [] then "tool_use"
+        else if
+          finish_reason = Some "length"
+          || finish_reason = Some "max_output_tokens"
+        then "max_tokens"
+        else "end_turn"
+      in
+      let usage_fields =
+        [ ("input_tokens", input_tokens);
+          ("output_tokens", output_tokens) ]
+        @ (match cached with
+           | Some value ->
+               [ ("cache_read_input_tokens", value) ]
+           | None -> [])
+        @
+        match cache_write with
+        | Some value ->
+            [ ("cache_creation_input_tokens", value) ]
+        | None -> []
+      in
+      Some
+        (Json.to_string
+           (Json.Object
+              [ ( "id",
+                  Json.String
+                    ("msg_" ^ secure_random_hex 16) );
+                ("type", Json.String "message");
+                ("role", Json.String "assistant");
+                ( "model",
+                  Json.String
+                    (Option.value (get_string "model" record)
+                       ~default:fallback_model) );
+                ("content", Json.Array content);
+                ("stop_reason", Json.String stop_reason);
+                ("stop_sequence", Json.Null);
+                ("usage", Json.Object usage_fields) ]))
+  | _ -> None
+
+(* upstreamErrorMessage for a chat error chunk *)
+let a2c_upstream_error_message record =
+  let from_error =
+    match get "error" record with
+    | Some error -> (
+        match get_string "message" error with
+        | Some _ as value -> value
+        | None -> (
+            match error with
+            | Json.String text -> Some text
+            | _ -> None))
+    | None -> None
+  in
+  match from_error with
+  | Some message -> message
+  | None -> (
+      match get_string "message" record with
+      | Some message -> message
+      | None -> "openai upstream request failed")
+
+(* translateCanonicalEventsToAnthropic over chat chunks
+   (chatChunkToCanonicalEvents): feed raw SSE lines, get
+   Anthropic SSE text back. Tool blocks are accumulated and
+   emitted at the end with one input_json_delta, as in the
+   reference. *)
+type a2c_stream = {
+  a2c_model : string;
+  a2c_tool_names : string list;
+  mutable a2c_next_block : int;
+  mutable a2c_active_block : int option;
+  mutable a2c_closed_blocks : int list;
+  mutable a2c_text_block : int option;
+  mutable a2c_thinking_block : int option;
+  (* (index, id option, name option, arguments) in first-seen
+     order *)
+  mutable a2c_tool_blocks :
+    (int * string option * string option * string) list;
+  mutable a2c_input_tokens : float;
+  mutable a2c_output_tokens : float;
+  mutable a2c_cached_tokens : float;
+  mutable a2c_cache_write_tokens : float;
+  mutable a2c_finish_reason : string option;
+  mutable a2c_failed : bool;
+  mutable a2c_done : bool;
+  mutable a2c_frame_data : string list;
+}
+
+let a2c_sse_event kind fields =
+  "event: " ^ kind ^ "\ndata: "
+  ^ Json.to_string
+      (Json.Object (("type", Json.String kind) :: fields))
+  ^ "\n\n"
+
+let a2c_stream_create model tool_names =
+  let state =
+    {
+      a2c_model = model;
+      a2c_tool_names = tool_names;
+      a2c_next_block = 0;
+      a2c_active_block = None;
+      a2c_closed_blocks = [];
+      a2c_text_block = None;
+      a2c_thinking_block = None;
+      a2c_tool_blocks = [];
+      a2c_input_tokens = 0.0;
+      a2c_output_tokens = 0.0;
+      a2c_cached_tokens = 0.0;
+      a2c_cache_write_tokens = 0.0;
+      a2c_finish_reason = None;
+      a2c_failed = false;
+      a2c_done = false;
+      a2c_frame_data = [];
+    }
+  in
+  let start =
+    a2c_sse_event "message_start"
+      [ ( "message",
+          Json.Object
+            [ ("id", Json.String ("msg_" ^ secure_random_hex 16));
+              ("type", Json.String "message");
+              ("role", Json.String "assistant");
+              ("model", Json.String model);
+              ("content", Json.Array []);
+              ("stop_reason", Json.Null);
+              ("stop_sequence", Json.Null);
+              ( "usage",
+                Json.Object
+                  [ ("input_tokens", num_int 0);
+                    ("output_tokens", num_int 0);
+                    ("cache_read_input_tokens", num_int 0);
+                    ("cache_creation_input_tokens", num_int 0) ]
+              ) ] ) ]
+  in
+  (state, start)
+
+let a2c_stream_dispatch state data =
+  if state.a2c_failed || state.a2c_done then ""
+  else if data = "[DONE]" then begin
+    state.a2c_done <- true;
+    ""
+  end
+  else
+    let record =
+      match Json.parse data with
+      | Ok (Json.Object _ as json) -> json
+      | _ -> Json.Object []
+    in
+    let record =
+      if
+        get_bool "success" record = Some true
+        &&
+        match get "data" record with
+        | Some (Json.Object _) -> true
+        | _ -> false
+      then Option.get (get "data" record)
+      else record
+    in
+    if a2c_truthy (get "error" record) then begin
+      state.a2c_failed <- true;
+      a2c_sse_event "error"
+        [ ( "error",
+            Json.Object
+              [ ("type", Json.String "api_error");
+                ( "message",
+                  Json.String
+                    (a2c_upstream_error_message record) ) ] ) ]
+    end
+    else begin
+      let out = Buffer.create 1024 in
+      let close_block index =
+        match index with
+        | Some index
+          when not (List.mem index state.a2c_closed_blocks) ->
+            Buffer.add_string out
+              (a2c_sse_event "content_block_stop"
+                 [ ("index", num_int index) ]);
+            state.a2c_closed_blocks <-
+              index :: state.a2c_closed_blocks;
+            if state.a2c_active_block = Some index then
+              state.a2c_active_block <- None
+        | _ -> ()
+      in
+      let start_block kind fields =
+        close_block state.a2c_active_block;
+        let index = state.a2c_next_block in
+        state.a2c_next_block <- index + 1;
+        Buffer.add_string out
+          (a2c_sse_event "content_block_start"
+             [ ("index", num_int index);
+               ( "content_block",
+                 Json.Object
+                   (("type", Json.String kind) :: fields) ) ]);
+        state.a2c_active_block <- Some index;
+        index
+      in
+      let choice =
+        match get "choices" record with
+        | Some (Json.Array (first :: _)) -> first
+        | _ -> Json.Null
+      in
+      let delta =
+        Option.value (get "delta" choice) ~default:Json.Null
+      in
+      (* metadata *)
+      let usage =
+        Option.value (get "usage" record) ~default:Json.Null
+      in
+      let finish_reason = get_string "finish_reason" choice in
+      if
+        get_string "model" record <> None
+        || fields_of usage <> []
+        || (match finish_reason with
+            | Some reason -> reason <> ""
+            | None -> false)
+      then begin
+        (match a2c_field_number "prompt_tokens" usage with
+         | Some value -> state.a2c_input_tokens <- value
+         | None -> ());
+        (match a2c_field_number "completion_tokens" usage with
+         | Some value -> state.a2c_output_tokens <- value
+         | None -> ());
+        let details =
+          Option.value (get "prompt_tokens_details" usage)
+            ~default:Json.Null
+        in
+        (match a2c_field_number "cached_tokens" details with
+         | Some value -> state.a2c_cached_tokens <- value
+         | None -> ());
+        (match
+           a2c_field_number "cache_write_tokens" details
+         with
+         | Some value -> state.a2c_cache_write_tokens <- value
+         | None -> ());
+        match finish_reason with
+        | Some _ as reason -> state.a2c_finish_reason <- reason
+        | None -> ()
+      end;
+      let text = a2c_content_value_text (get "content" delta) in
+      if text <> "" then begin
+        let index =
+          match state.a2c_text_block with
+          | Some index
+            when not
+                   (List.mem index state.a2c_closed_blocks) ->
+              index
+          | _ ->
+              let index =
+                start_block "text" [ ("text", Json.String "") ]
+              in
+              state.a2c_text_block <- Some index;
+              index
+        in
+        Buffer.add_string out
+          (a2c_sse_event "content_block_delta"
+             [ ("index", num_int index);
+               ( "delta",
+                 Json.Object
+                   [ ("type", Json.String "text_delta");
+                     ("text", Json.String text) ] ) ])
+      end;
+      let reasoning =
+        match get_string "reasoning_content" delta with
+        | Some _ as value -> value
+        | None -> get_string "reasoning" delta
+      in
+      (match reasoning with
+       | Some reasoning when reasoning <> "" ->
+           let index =
+             match state.a2c_thinking_block with
+             | Some index
+               when not
+                      (List.mem index
+                         state.a2c_closed_blocks) ->
+                 index
+             | _ ->
+                 let index =
+                   start_block "thinking"
+                     [ ("thinking", Json.String "");
+                       ("signature", Json.String "") ]
+                 in
+                 state.a2c_thinking_block <- Some index;
+                 index
+           in
+           Buffer.add_string out
+             (a2c_sse_event "content_block_delta"
+                [ ("index", num_int index);
+                  ( "delta",
+                    Json.Object
+                      [ ("type", Json.String "thinking_delta");
+                        ("thinking", Json.String reasoning) ] ) ])
+       | _ -> ());
+      (match get "tool_calls" delta with
+       | Some (Json.Array calls) ->
+           List.iter
+             (fun call ->
+               let fn =
+                 Option.value (get "function" call)
+                   ~default:Json.Null
+               in
+               let index =
+                 int_of_float
+                   (Option.value
+                      (a2c_field_number "index" call)
+                      ~default:0.0)
+               in
+               let id = get_string "id" call in
+               let raw_name =
+                 match get_string "name" fn with
+                 | Some name when String.trim name <> "" ->
+                     Some (String.trim name)
+                 | _ -> (
+                     match state.a2c_tool_names with
+                     | [ only ] -> Some only
+                     | _ -> None)
+               in
+               let name =
+                 a2c_resolve_tool_name state.a2c_tool_names
+                   raw_name
+               in
+               let arguments = get_string "arguments" fn in
+               let has_start =
+                 (match id with
+                  | Some id -> id <> ""
+                  | None -> false)
+                 || name <> None
+               in
+               let has_delta =
+                 match arguments with
+                 | Some arguments -> arguments <> ""
+                 | None -> false
+               in
+               if has_start || has_delta then begin
+                 let existing =
+                   List.find_opt
+                     (fun (tool_index, _, _, _) ->
+                       tool_index = index)
+                     state.a2c_tool_blocks
+                 in
+                 let _, old_id, old_name, old_arguments =
+                   Option.value existing
+                     ~default:(index, None, None, "")
+                 in
+                 let entry =
+                   ( index,
+                     (match id with
+                      | Some _ as value -> value
+                      | None -> old_id),
+                     (match name with
+                      | Some _ as value -> value
+                      | None -> old_name),
+                     old_arguments
+                     ^ Option.value arguments ~default:"" )
+                 in
+                 state.a2c_tool_blocks <-
+                   (match existing with
+                    | Some _ ->
+                        List.map
+                          (fun ((tool_index, _, _, _) as item) ->
+                            if tool_index = index then entry
+                            else item)
+                          state.a2c_tool_blocks
+                    | None -> state.a2c_tool_blocks @ [ entry ])
+               end)
+             calls
+       | _ -> ());
+      Buffer.contents out
+    end
+
+(* Feed one raw SSE line (without the newline); frames are
+   dispatched on the blank line, data lines joined, as in
+   the reference consumeSse / dispatchSseFrame. *)
+let a2c_stream_feed_line state line =
+  let line =
+    let len = String.length line in
+    if len > 0 && line.[len - 1] = '\r' then
+      String.sub line 0 (len - 1)
+    else line
+  in
+  if line = "" then begin
+    match state.a2c_frame_data with
+    | [] -> ""
+    | data ->
+        state.a2c_frame_data <- [];
+        a2c_stream_dispatch state
+          (String.concat "\n" (List.rev data))
+  end
+  else if
+    String.length line >= 5 && String.sub line 0 5 = "data:"
+  then begin
+    let payload =
+      String.trim (String.sub line 5 (String.length line - 5))
+    in
+    state.a2c_frame_data <- payload :: state.a2c_frame_data;
+    ""
+  end
+  else ""
+
+let a2c_stream_flush_frame state =
+  match state.a2c_frame_data with
+  | [] -> ""
+  | data ->
+      state.a2c_frame_data <- [];
+      a2c_stream_dispatch state
+        (String.concat "\n" (List.rev data))
+
+let a2c_stream_failed state = state.a2c_failed
+
+(* End of upstream stream: flush a pending frame, then tool
+   blocks, message_delta and message_stop (nothing after an
+   upstream error event). *)
+let a2c_stream_finish state =
+  let flushed = a2c_stream_flush_frame state in
+  if state.a2c_failed then flushed
+  else begin
+    let out = Buffer.create 1024 in
+    Buffer.add_string out flushed;
+    let close_block index =
+      match index with
+      | Some index
+        when not (List.mem index state.a2c_closed_blocks) ->
+          Buffer.add_string out
+            (a2c_sse_event "content_block_stop"
+               [ ("index", num_int index) ]);
+          state.a2c_closed_blocks <-
+            index :: state.a2c_closed_blocks;
+          if state.a2c_active_block = Some index then
+            state.a2c_active_block <- None
+      | _ -> ()
+    in
+    close_block state.a2c_active_block;
+    List.iter
+      (fun (_, id, name, arguments) ->
+        let index = state.a2c_next_block in
+        state.a2c_next_block <- index + 1;
+        Buffer.add_string out
+          (a2c_sse_event "content_block_start"
+             [ ("index", num_int index);
+               ( "content_block",
+                 Json.Object
+                   [ ("type", Json.String "tool_use");
+                     ( "id",
+                       Json.String
+                         (Option.value id
+                            ~default:
+                              ("toolu_"
+                              ^ secure_random_hex 16)) );
+                     ( "name",
+                       Json.String
+                         (Option.value name ~default:"tool") );
+                     ("input", Json.Object []) ] ) ]);
+        state.a2c_active_block <- Some index;
+        if arguments <> "" then
+          Buffer.add_string out
+            (a2c_sse_event "content_block_delta"
+               [ ("index", num_int index);
+                 ( "delta",
+                   Json.Object
+                     [ ("type", Json.String "input_json_delta");
+                       ("partial_json", Json.String arguments) ]
+                 ) ]);
+        close_block (Some index))
+      state.a2c_tool_blocks;
+    let stop_reason =
+      if state.a2c_tool_blocks <> [] then "tool_use"
+      else if
+        List.mem state.a2c_finish_reason
+          [ Some "length"; Some "max_tokens";
+            Some "incomplete" ]
+      then "max_tokens"
+      else "end_turn"
+    in
+    Buffer.add_string out
+      (a2c_sse_event "message_delta"
+         [ ( "delta",
+             Json.Object
+               [ ("stop_reason", Json.String stop_reason);
+                 ("stop_sequence", Json.Null) ] );
+           ( "usage",
+             Json.Object
+               [ ( "input_tokens",
+                   num_float
+                     state.a2c_input_tokens );
+                 ( "output_tokens",
+                   num_float
+                     state.a2c_output_tokens );
+                 ( "cache_read_input_tokens",
+                   num_float
+                     state.a2c_cached_tokens );
+                 ( "cache_creation_input_tokens",
+                   num_float state.a2c_cache_write_tokens ) ]
+             ) ]);
+    Buffer.add_string out (a2c_sse_event "message_stop" []);
+    Buffer.contents out
+  end
+
 let forward_request sock ~meth ~path ~query ~headers ~body =
   let started = Unix.gettimeofday () in
   let model = body_model body in
@@ -4944,11 +8579,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
   let segments =
     String.split_on_char '/' path
     |> List.filter (fun part -> part <> "")
-<<<<<<< HEAD
     |> List.map url_decode_segment
-=======
-    |> List.map percent_decode
->>>>>>> cxu100-b
   in
   (match segments with
    | "cxu" :: provider_name :: group_name :: rest ->
@@ -5007,6 +8638,25 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                     || Filename.check_suffix rest_path suffix)
                   route_suffixes
               in
+              (* image endpoints are served by image groups
+                 (kind=image / image capabilities) through the
+                 same rotation/quota/mapping dispatch; chat
+                 routes to an image group stay refused *)
+              let is_image_route =
+                Filename.check_suffix rest_path
+                  "/images/generations"
+                || Filename.check_suffix rest_path "/images/edits"
+              in
+              (* /responses/compact is a raw passthrough in
+                 the reference gateway: no Responses request
+                 preparation (namespace flattening, tool
+                 pairing) and no reply normalization (custom
+                 unwrap, namespace restore); model mapping,
+                 key rotation and usage logging still apply *)
+              let is_compact_route =
+                Filename.check_suffix rest_path
+                  "/responses/compact"
+              in
               if is_models && meth <> "GET" && meth <> "HEAD" then begin
                 log_status := Some 405;
                 send_all sock
@@ -5062,12 +8712,6 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           match get_string "banReason" group with
                           | Some reason -> " (" ^ reason ^ ")"
                           | None -> ""))
-                | [ group ]
-                  when group_name <> "auto" && group_is_image group
-                  ->
-                    reply 400
-                      (error_body
-                         "cxu: image group does not serve chat")
                 | groups ->
                     let models =
                       List.concat_map sync_models groups
@@ -5112,12 +8756,27 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                 let group_opt =
                   if group_name = "auto" then begin
                     let enabled =
-                      List.filter
-                        (fun group ->
-                          group_enabled group
-                          && not (group_is_image group)
-                          && group_protocol group = "openai")
-                        (groups_of provider)
+                      (* image routes auto-pick image groups;
+                         with none configured, keep the text
+                         pool so existing image-model-on-text
+                         setups keep working *)
+                      let image_groups =
+                        if is_image_route then
+                          List.filter
+                            (fun group ->
+                              group_enabled group
+                              && group_is_image group)
+                            (groups_of provider)
+                        else []
+                      in
+                      if image_groups <> [] then image_groups
+                      else
+                        List.filter
+                          (fun group ->
+                            group_enabled group
+                            && not (group_is_image group)
+                            && group_protocol group = "openai")
+                          (groups_of provider)
                     in
                     let matching =
                       List.filter
@@ -5142,242 +8801,6 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                    ~default:0))
                             min_int pool
                         in
-<<<<<<< HEAD
-                        [
-                          ( "User-Agent",
-                            "claude-cli/"
-                            ^ get_string_default
-                                "claudeCodeVersion" "2.1.223"
-                                group
-                            ^ " (external, cli)" );
-                          ("X-App", "cli");
-                          ("Anthropic-Beta", beta);
-                        ]
-                        @ List.filter
-                            (fun (name, _) ->
-                              not
-                                (List.mem
-                                   (String.lowercase_ascii name)
-                                   [
-                                     "user-agent"; "x-app";
-                                     "anthropic-beta";
-                                   ]))
-                            pass_headers
-                      else pass_headers
-                    in
-                    let attempts =
-                      match key_attempts provider group with
-                      | [] when is_free_group provider group ->
-                          [ "" ]
-                      | attempts -> attempts
-                    in
-                    if attempts = [] then
-                      send_json sock 400
-                        (error_body
-                           (Printf.sprintf
-                              "cxu: Relay provider and group                                have no upstream credential                                (%s/%s); add a key or set                                authType=none"
-                              (provider_id provider)
-                              (group_id group)))
-                    else
-                    let rec try_keys = function
-                      | [] ->
-                          send_json sock 502
-                            (error_body
-                               "cxu: all keys failed upstream")
-                      | key :: remaining ->
-                          if budget_exhausted () then
-                            send_json sock 502
-                              (error_body
-                                 "cxu: Relay key failover                                   budget exhausted")
-                          else begin
-                          decr attempts_left;
-                          let auth, query_key =
-                            auth_headers provider group key
-                          in
-                          let url =
-                            match query_key with
-                            | Some query_key ->
-                                url
-                                ^ (if String.contains url '?'
-                                   then "&key="
-                                   else "?key=")
-                                ^ query_key
-                            | None -> url
-                          in
-                          (match
-                             try
-                               Ok
-                                 (upstream_attempt ~timeout:600 ~meth ~url
-                                    ~headers:
-                                      (pass_headers @ auth)
-                                    ~body)
-                             with
-                             | End_of_file ->
-                                 Error "upstream closed"
-                             | Unix.Unix_error (error, _, _) ->
-                                 Error (Unix.error_message error)
-                           with
-                           | Error message ->
-                               if remaining <> [] then
-                                 try_keys remaining
-                               else begin
-                                 log_request provider group model
-                                   key 502 started;
-                                 match fallback () with
-                                 | Some (fb_provider, fb_group) ->
-                                     dispatch visited fb_provider
-                                       fb_group
-                                 | None ->
-                                     send_json sock 502
-                                       (error_body
-                                          ("cxu upstream: "
-                                          ^ message))
-                               end
-                           | Ok (status, response_headers, ic) ->
-                               if
-                                 status >= 400 && remaining <> []
-                                 && not (budget_exhausted ())
-                               then begin
-                                 (* rotate to next key *)
-                                 (try close_in ic
-                                  with Sys_error _ -> ());
-                                 log_request provider group model
-                                   key status started;
-                                 try_keys remaining
-                               end
-                               else if
-                                 status >= 400
-                                 && fallback () <> None
-                                 && not (budget_exhausted ())
-                               then begin
-                                 (* drain + discard, re-dispatch
-                                    to the fallback group *)
-                                 (try
-                                    let chunk =
-                                      Bytes.create 16384
-                                    in
-                                    while
-                                      input ic chunk 0 16384 > 0
-                                    do
-                                      ()
-                                    done
-                                  with End_of_file -> ());
-                                 (try close_in ic
-                                  with Sys_error _ -> ());
-                                 log_request provider group model
-                                   key status started;
-                                 match fallback () with
-                                 | Some (fb_provider, fb_group) ->
-                                     dispatch visited fb_provider
-                                       fb_group
-                                 | None -> ()
-                               end
-                               else begin
-                                 auto_ban provider group status;
-                                 let status =
-                                   match
-                                     get "statusCodeMapping" group
-                                   with
-                                   | Some (Json.Array rules) ->
-                                       List.find_map
-                                         (fun rule ->
-                                           if
-                                             get_int "from" rule
-                                             = Some status
-                                           then get_int "to" rule
-                                           else None)
-                                         rules
-                                       |> Option.value
-                                            ~default:status
-                                   | _ -> status
-                                 in
-                                 let out_headers =
-                                   List.filter
-                                     (fun (name, _) ->
-                                       let lower =
-                                         String.lowercase_ascii
-                                           name
-                                       in
-                                       not
-                                         (List.mem lower
-                                            [
-                                              "content-length";
-                                              "transfer-encoding";
-                                              "connection";
-                                            ]))
-                                     response_headers
-                                 in
-                                 send_all sock
-                                   (Printf.sprintf
-                                      "HTTP/1.1 %d Status\r\n%s\
-                                       Transfer-Encoding: chunked\r\n\
-                                       Connection: close\r\n\r\n"
-                                      status
-                                      (String.concat ""
-                                         (List.map
-                                            (fun (name, value) ->
-                                              name ^ ": " ^ value
-                                              ^ "\r\n")
-                                            out_headers)));
-                                 (* tee the tail for usage
-                                    accounting (final SSE usage
-                                    block / JSON usage) *)
-                                 let tail = Buffer.create 8192 in
-                                 let chunk = Bytes.create 16384 in
-                                 (try
-                                    while true do
-                                      let count =
-                                        input ic chunk 0 16384
-                                      in
-                                      if count = 0 then
-                                        raise End_of_file;
-                                      Buffer.add_subbytes tail
-                                        chunk 0 count;
-                                      if Buffer.length tail > 1048576
-                                      then begin
-                                        let text =
-                                          Buffer.contents tail
-                                        in
-                                        Buffer.clear tail;
-                                        Buffer.add_string tail
-                                          (String.sub text
-                                             (String.length text
-                                             - 524288)
-                                             524288)
-                                      end;
-                                      send_all sock
-                                        (Printf.sprintf "%x\r\n"
-                                           count);
-                                      ignore
-                                        (Unix.write sock chunk 0
-                                           count);
-                                      send_all sock "\r\n"
-                                    done
-                                  with End_of_file -> ());
-                                 (try close_in ic
-                                  with Sys_error _ -> ());
-                                 send_all sock "0\r\n\r\n";
-                                 let usage =
-                                   match
-                                     usage_of_body
-                                       (Buffer.contents tail)
-                                   with
-                                   | Some (input, output) ->
-                                       Some
-                                         ( input,
-                                           output,
-                                           record_usage provider
-                                             group input output )
-                                   | None -> None
-                                 in
-                                 log_request ?usage provider group
-                                   model key status started
-                               end)
-                          end
-                    in
-                    try_keys attempts
-                    end
-=======
                         let bucket =
                           List.filter
                             (fun group ->
@@ -5411,7 +8834,6 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                               else choose (acc + weight) tail
                         in
                         Some (choose 0 bucket)
->>>>>>> cxu100-b
                   end
                   else find_group provider group_name
                 in
@@ -5452,7 +8874,9 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             dispatch visited fb_provider fb_group
                         | _ -> reply status body
                       in
-                      if group_is_image group then
+                      if
+                        group_is_image group && not is_image_route
+                      then
                         gate_error 400
                           (error_body
                              "cxu: image group does not serve chat")
@@ -5491,6 +8915,27 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           effective_protocol provider group
                             upstream_model
                         in
+                        (* canonical slice trigger: Anthropic
+                           Messages inbound (never
+                           count_tokens, which is not a
+                           gateway route) to an OpenAI Chat
+                           target, no image route, no
+                           endpoint override *)
+                        let anthropic_to_chat =
+                          inbound = "anthropic"
+                          && target_protocol = "openai"
+                          && not is_image_route
+                          && Filename.check_suffix
+                               ("/" ^ String.concat "/" rest)
+                               "/messages"
+                          &&
+                          match
+                            get_string "endpointPathOverride"
+                              group
+                          with
+                          | Some override -> override = ""
+                          | None -> true
+                        in
                         (* advanced mapping target re-checked
                            against every gate the source passed *)
                         let target_gate =
@@ -5498,7 +8943,10 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             entry_id provider group
                             = entry_id source_provider source_group
                           then None
-                          else if group_is_image group then
+                          else if
+                            group_is_image group
+                            && not is_image_route
+                          then
                             Some
                               ( 400,
                                 error_body
@@ -5534,7 +8982,8 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             gate_error status body
                         | None ->
                         if
-                          advanced_used
+                          advanced_used && not is_image_route
+                          && not anthropic_to_chat
                           && target_protocol <> inbound
                         then
                           reply 400
@@ -5549,9 +8998,11 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                   (provider_id provider)
                                   (group_id group)))
                         else if
-                          get_string_default
-                            "responseProtocolMode" "fixed" group
-                          = "model_auto"
+                          (not is_image_route)
+                          && not anthropic_to_chat
+                          && get_string_default
+                               "responseProtocolMode" "fixed" group
+                             = "model_auto"
                           && target_protocol <> inbound
                         then
                           reply 400
@@ -5567,11 +9018,42 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                              catalog_model provider upstream_model
                            with
                            | Some entry ->
-                               not
-                                 (List.mem inbound
-                                    (get_strings
-                                       "supported_endpoint_types"
-                                       entry))
+                               let supported =
+                                 get_strings
+                                   "supported_endpoint_types" entry
+                               in
+                               if is_image_route then
+                                 (* catalog image models list
+                                    openaiImages/openaiImageEdits
+                                    instead of a chat protocol *)
+                                 supported <> []
+                                 && not
+                                      (List.mem "openaiImages"
+                                         supported
+                                      || List.mem
+                                           "openaiImageEdits"
+                                           supported
+                                      || List.mem
+                                           "geminiChatCompletions"
+                                           supported
+                                      || List.mem
+                                           "geminiGenerateContent"
+                                           supported
+                                      || List.mem
+                                           "deepkeyAsyncVideos"
+                                           supported
+                                      || List.mem inbound supported)
+                               else if anthropic_to_chat then
+                                 (* translating: the catalog
+                                    must support the target
+                                    protocol, not the inbound
+                                    one (modelSupportsProtocol) *)
+                                 supported <> []
+                                 && not
+                                      (List.mem target_protocol
+                                         supported)
+                               else
+                                 not (List.mem inbound supported)
                            | None -> false)
                         then
                           reply 400
@@ -5579,13 +9061,25 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                (Printf.sprintf
                                   "cxu: model %s does not support \
                                    group protocol %s"
-                                  upstream_model inbound))
+                                  upstream_model
+                                  (if anthropic_to_chat then
+                                     target_protocol
+                                   else inbound)))
                         else begin
                           let body =
                             if
                               upstream_model <> model && model <> ""
                             then rewrite_model body upstream_model
                             else body
+                          in
+                          let body, tool_compatibility =
+                            if
+                              inbound = "openai-response"
+                              && not is_compact_route
+                            then normalize_responses_body body
+                            else
+                              ( body,
+                                empty_relay_tool_compatibility )
                           in
                           let base = group_base_url provider group in
                           let rest_path =
@@ -5617,6 +9111,75 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                              | _ -> base ^ rest_path)
                             ^ (if query = "" then ""
                                else "?" ^ query)
+                          in
+                          (* Image translation replaces
+                             url+body for /images/generations
+                             (never /images/edits, never with an
+                             explicit endpoint override); the
+                             response is buffered and normalized
+                             in try_keys below *)
+                          let image_translation =
+                            if
+                              is_image_route
+                              && Filename.check_suffix rest_path
+                                   "/images/generations"
+                              && (match
+                                    get_string
+                                      "endpointPathOverride" group
+                                  with
+                                  | Some override ->
+                                      override = ""
+                                  | None -> true)
+                            then
+                              image_translation provider
+                                upstream_model base body
+                            else None
+                          in
+                          let url, body =
+                            match image_translation with
+                            | Some (translated_url, translated_body, _)
+                              ->
+                                (translated_url, translated_body)
+                            | None -> (url, body)
+                          in
+                          (* Anthropic -> Chat translation
+                             replaces url+body the same way;
+                             the reply is translated back in
+                             try_keys below. An unparseable
+                             body forwards as-is to the chat
+                             endpoint. *)
+                          let a2c_translation =
+                            if anthropic_to_chat then
+                              a2c_translate_request body
+                                upstream_model
+                            else None
+                          in
+                          let a2c_stream_requested =
+                            match a2c_translation with
+                            | Some (_, _, stream) -> stream
+                            | None -> false
+                          in
+                          let a2c_tool_names =
+                            match a2c_translation with
+                            | Some (_, tool_names, _) ->
+                                tool_names
+                            | None -> []
+                          in
+                          let url, body =
+                            if anthropic_to_chat then
+                              ( base
+                                ^ (if
+                                     Filename.check_suffix base
+                                       "/v1"
+                                   then "/chat/completions"
+                                   else "/v1/chat/completions")
+                                ^ (if query = "" then ""
+                                   else "?" ^ query),
+                                match a2c_translation with
+                                | Some (translated_body, _, _) ->
+                                    translated_body
+                                | None -> body )
+                            else (url, body)
                           in
                           let pass_headers =
                             inbound_pass_headers headers
@@ -5723,6 +9286,37 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                     let auth, query_key =
                                       auth_headers provider group key
                                     in
+                                    (* translated image
+                                       calls always carry Bearer
+                                       (plus X-Goog-Api-Key for
+                                       generateContent), as in
+                                       the reference; authType=none
+                                       still sends nothing *)
+                                    let auth =
+                                      match image_translation with
+                                      | Some (_, _, protocol)
+                                        when key <> ""
+                                             && get_string_default
+                                                  "authType" "inherit"
+                                                  group
+                                                <> "none" ->
+                                          auth
+                                          @ [ ( "Authorization",
+                                                "Bearer " ^ key ) ]
+                                          @
+                                          if
+                                            protocol
+                                            = "geminiGenerateContent"
+                                          then
+                                            [ ("X-Goog-Api-Key", key) ]
+                                          else []
+                                      | _ -> auth
+                                    in
+                                    let upstream_headers =
+                                      dedup_headers
+                                        (pass_headers @ auth)
+                                    in
+                                    let submit_url = url in
                                     let url =
                                       match query_key with
                                       | Some query_key ->
@@ -5737,12 +9331,9 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                     match
                                       try
                                         Ok
-                                          (upstream_attempt ~meth
+                                          (upstream_attempt ~timeout:0 ~meth
                                              ~url
-                                             ~headers:
-                                               (dedup_headers
-                                                  (pass_headers
-                                                   @ auth))
+                                             ~headers:upstream_headers
                                              ~body)
                                       with
                                       | End_of_file ->
@@ -5897,7 +9488,266 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                             close_upstream up;
                                             log_status := Some status
                                           end
+                                          else if
+                                            image_translation <> None
+                                            && status >= 200
+                                            && status < 300
+                                          then begin
+                                            (* translated image
+                                               success: buffer and
+                                               normalize to the
+                                               OpenAI images shape
+                                               (async-video polls
+                                               the task first);
+                                               submit errors keep
+                                               streaming through
+                                               untouched so
+                                               rotation/fallback and
+                                               status mapping behave
+                                               as on every route *)
+                                            let raw =
+                                              buffer_upstream_body up
+                                            in
+                                            close_upstream up;
+                                            let out_status, out_body =
+                                              match image_translation with
+                                              | Some
+                                                  ( _,
+                                                    _,
+                                                    "deepkeyAsyncVideos"
+                                                  ) ->
+                                                  async_image_result
+                                                    ~submit_url
+                                                    ~headers:
+                                                      upstream_headers
+                                                    ~query_key
+                                                    ~submit_status:status
+                                                    raw
+                                              | _ ->
+                                                  ( mapped_status,
+                                                    Option.value
+                                                      (normalize_gemini_image_body
+                                                         raw)
+                                                      ~default:raw )
+                                            in
+                                            let out_headers =
+                                              List.filter
+                                                (fun (name, _) ->
+                                                  String.lowercase_ascii
+                                                    name
+                                                  <> "content-type")
+                                                out_headers
+                                            in
+                                            let header_text =
+                                              String.concat ""
+                                                (List.map
+                                                   (fun (name, value) ->
+                                                     name ^ ": " ^ value
+                                                     ^ "\r\n")
+                                                   out_headers)
+                                            in
+                                            send_all sock
+                                              (Printf.sprintf
+                                                 "HTTP/1.1 %d \
+                                                  Status\r\n%sContent-Type: \
+                                                  application/json\r\nContent-Length: \
+                                                  %d\r\nConnection: \
+                                                  close\r\n\r\n%s"
+                                                 out_status header_text
+                                                 (String.length
+                                                    out_body)
+                                                 out_body);
+                                            log_status :=
+                                              Some
+                                                (match
+                                                   image_translation
+                                                 with
+                                                 | Some
+                                                     ( _,
+                                                       _,
+                                                       "deepkeyAsyncVideos"
+                                                     ) ->
+                                                     out_status
+                                                 | _ -> status);
+                                            (match usage_of_body raw with
+                                             | Some usage ->
+                                                 log_usage :=
+                                                   Some usage;
+                                                 log_cost :=
+                                                   record_usage
+                                                     provider group
+                                                     upstream_model
+                                                     usage
+                                             | None -> ())
+                                          end
+                                          else if
+                                            anthropic_to_chat
+                                            && not a2c_stream_requested
+                                            && status >= 200
+                                            && status < 300
+                                          then begin
+                                            (* Anthropic -> Chat
+                                               non-stream success:
+                                               buffer and translate
+                                               the chat JSON back to
+                                               an Anthropic message;
+                                               error statuses keep
+                                               streaming through
+                                               untouched above, and
+                                               usage is read from
+                                               the raw chat body so
+                                               cache tokens are not
+                                               double-counted *)
+                                            let raw =
+                                              buffer_upstream_body up
+                                            in
+                                            close_upstream up;
+                                            let out_body =
+                                              Option.value
+                                                (a2c_translate_response
+                                                   raw
+                                                   upstream_model
+                                                   a2c_tool_names)
+                                                ~default:raw
+                                            in
+                                            let out_headers =
+                                              List.filter
+                                                (fun (name, _) ->
+                                                  String.lowercase_ascii
+                                                    name
+                                                  <> "content-type")
+                                                out_headers
+                                            in
+                                            let header_text =
+                                              String.concat ""
+                                                (List.map
+                                                   (fun (name, value) ->
+                                                     name ^ ": " ^ value
+                                                     ^ "\r\n")
+                                                   out_headers)
+                                            in
+                                            send_all sock
+                                              (Printf.sprintf
+                                                 "HTTP/1.1 %d \
+                                                  Status\r\n%sContent-Type: \
+                                                  application/json\r\nContent-Length: \
+                                                  %d\r\nConnection: \
+                                                  close\r\n\r\n%s"
+                                                 mapped_status
+                                                 header_text
+                                                 (String.length
+                                                    out_body)
+                                                 out_body);
+                                            log_status := Some status;
+                                            (match usage_of_body raw with
+                                             | Some usage ->
+                                                 log_usage :=
+                                                   Some usage;
+                                                 log_cost :=
+                                                   record_usage
+                                                     provider group
+                                                     upstream_model
+                                                     usage
+                                             | None -> ())
+                                          end
+                                          else if
+                                            inbound
+                                            = "openai-response"
+                                            && not is_compact_route
+                                            && status >= 200
+                                            && status < 300
+                                            && contains_sub
+                                                 (String.lowercase_ascii
+                                                    (Option.value
+                                                       (header_value
+                                                          up.headers
+                                                          "content-type")
+                                                       ~default:""))
+                                                 "application/json"
+                                          then begin
+                                            (* Responses JSON
+                                               success: buffer so
+                                               wrapped custom-tool
+                                               inputs can be
+                                               unwrapped and tool
+                                               namespaces restored
+                                               (normalizeRelayResponsePayload);
+                                               SSE successes take
+                                               the streaming branch
+                                               below with per-line
+                                               normalization, errors
+                                               stream through
+                                               untouched *)
+                                            let raw =
+                                              buffer_upstream_body up
+                                            in
+                                            close_upstream up;
+                                            let out_body =
+                                              normalize_custom_tool_body
+                                                tool_compatibility
+                                                raw
+                                            in
+                                            send_all sock
+                                              (Printf.sprintf
+                                                 "HTTP/1.1 %d \
+                                                  Status\r\n%sContent-Length: \
+                                                  %d\r\nConnection: \
+                                                  close\r\n\r\n%s"
+                                                 mapped_status
+                                                 header_text
+                                                 (String.length
+                                                    out_body)
+                                                 out_body);
+                                            log_status := Some status;
+                                            (match usage_of_body raw with
+                                             | Some usage ->
+                                                 log_usage :=
+                                                   Some usage;
+                                                 log_cost :=
+                                                   record_usage
+                                                     provider group
+                                                     upstream_model
+                                                     usage
+                                             | None -> ())
+                                          end
                                           else begin
+                                            (* Anthropic -> Chat
+                                               stream success: chat
+                                               SSE is translated to
+                                               Anthropic SSE below;
+                                               error statuses pass
+                                               through untouched *)
+                                            let a2c_stream_mode =
+                                              anthropic_to_chat
+                                              && a2c_stream_requested
+                                              && status >= 200
+                                              && status < 300
+                                            in
+                                            let header_text =
+                                              if a2c_stream_mode then
+                                                String.concat ""
+                                                  (List.map
+                                                     (fun (name, value) ->
+                                                       name ^ ": "
+                                                       ^ value ^ "\r\n")
+                                                     (List.filter
+                                                        (fun (name, _) ->
+                                                          let lower =
+                                                            String.lowercase_ascii
+                                                              name
+                                                          in
+                                                          lower
+                                                          <> "content-type"
+                                                          && lower
+                                                             <> "cache-control")
+                                                        out_headers))
+                                                ^ "Content-Type: \
+                                                   text/event-stream; \
+                                                   charset=utf-8\r\n\
+                                                   Cache-Control: \
+                                                   no-cache\r\n"
+                                              else header_text
+                                            in
                                             send_all sock
                                               (Printf.sprintf
                                                  "HTTP/1.1 %d \
@@ -5914,6 +9764,88 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                             let chunk =
                                               Bytes.create 16384
                                             in
+                                            (* Responses SSE
+                                               success: unwrap
+                                               custom-tool inputs
+                                               and restore tool
+                                               namespaces per
+                                               data: line, buffering
+                                               partial lines across
+                                               chunk boundaries;
+                                               every other stream
+                                               passes through
+                                               byte-exact *)
+                                            let sse_unwrap =
+                                              inbound
+                                              = "openai-response"
+                                              && not is_compact_route
+                                              && status >= 200
+                                              && status < 300
+                                              && contains_sub
+                                                   (String.lowercase_ascii
+                                                      (Option.value
+                                                         (header_value
+                                                            up.headers
+                                                            "content-type")
+                                                         ~default:""))
+                                                   "text/event-stream"
+                                            in
+                                            (* Any SSE success
+                                               stream is also
+                                               tracked for tool
+                                               arguments left
+                                               open at EOF
+                                               (incomplete
+                                               function-call
+                                               arguments); lines
+                                               still pass through
+                                               byte-exact outside
+                                               the Responses
+                                               normalization *)
+                                            let track_sse =
+                                              a2c_stream_mode
+                                              || ((not is_compact_route)
+                                                  && status >= 200
+                                                  && status < 300
+                                                  && contains_sub
+                                                       (String.lowercase_ascii
+                                                          (Option.value
+                                                             (header_value
+                                                                up.headers
+                                                                "content-type")
+                                                             ~default:""))
+                                                       "text/event-stream")
+                                            in
+                                            let a2c_state =
+                                              if a2c_stream_mode then
+                                                Some
+                                                  (a2c_stream_create
+                                                     upstream_model
+                                                     a2c_tool_names)
+                                              else None
+                                            in
+                                            let open_tool_items =
+                                              ref []
+                                            in
+                                            let stream_terminal =
+                                              ref false
+                                            in
+                                            let pending = ref "" in
+                                            let emit_text text =
+                                              if text <> "" then begin
+                                                send_all sock
+                                                  (Printf.sprintf
+                                                     "%x\r\n"
+                                                     (String.length
+                                                        text));
+                                                send_all sock text;
+                                                send_all sock "\r\n"
+                                              end
+                                            in
+                                            (match a2c_state with
+                                             | Some (_, start) ->
+                                                 emit_text start
+                                             | None -> ());
                                             (try
                                                while true do
                                                  let count =
@@ -5941,15 +9873,133 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                          - 524288)
                                                         524288)
                                                  end;
-                                                 send_all sock
-                                                   (Printf.sprintf
-                                                      "%x\r\n" count);
-                                                 ignore
-                                                   (Unix.write sock
-                                                      chunk 0 count);
-                                                 send_all sock "\r\n"
+                                                 if track_sse then begin
+                                                   pending :=
+                                                     !pending
+                                                     ^ Bytes.sub_string
+                                                         chunk 0 count;
+                                                   let rec drain () =
+                                                     match
+                                                       String.index_opt
+                                                         !pending '\n'
+                                                     with
+                                                     | None -> ()
+                                                     | Some index ->
+                                                         let line =
+                                                           String.sub
+                                                             !pending 0
+                                                             index
+                                                         in
+                                                         pending :=
+                                                           String.sub
+                                                             !pending
+                                                             (index + 1)
+                                                             (String.length
+                                                                !pending
+                                                              - index
+                                                              - 1);
+                                                         track_tool_stream_line
+                                                           open_tool_items
+                                                           stream_terminal
+                                                           line;
+                                                         (match
+                                                            a2c_state
+                                                          with
+                                                          | Some
+                                                              (state, _) ->
+                                                              emit_text
+                                                                (a2c_stream_feed_line
+                                                                   state
+                                                                   line)
+                                                          | None ->
+                                                              emit_text
+                                                                ((if
+                                                                    sse_unwrap
+                                                                  then
+                                                                    normalize_custom_tool_sse_line
+                                                                      tool_compatibility
+                                                                      line
+                                                                  else
+                                                                    line)
+                                                                ^ "\n"));
+                                                         drain ()
+                                                   in
+                                                   drain ()
+                                                 end
+                                                 else begin
+                                                   send_all sock
+                                                     (Printf.sprintf
+                                                        "%x\r\n" count);
+                                                   ignore
+                                                     (Unix.write sock
+                                                        chunk 0 count);
+                                                   send_all sock "\r\n"
+                                                 end
                                                done
                                              with End_of_file -> ());
+                                            if
+                                              track_sse
+                                              && !pending <> ""
+                                            then begin
+                                              track_tool_stream_line
+                                                open_tool_items
+                                                stream_terminal
+                                                !pending;
+                                              match a2c_state with
+                                              | Some (state, _) ->
+                                                  emit_text
+                                                    (a2c_stream_feed_line
+                                                       state !pending)
+                                              | None ->
+                                                  emit_text
+                                                    (if sse_unwrap then
+                                                       normalize_custom_tool_sse_line
+                                                         tool_compatibility
+                                                         !pending
+                                                     else !pending)
+                                            end;
+                                            (match a2c_state with
+                                             | Some (state, _) ->
+                                                 (* incomplete
+                                                    tool arguments:
+                                                    surface the
+                                                    error event
+                                                    instead of a
+                                                    clean translated
+                                                    close *)
+                                                 if
+                                                   !open_tool_items
+                                                   <> []
+                                                   && not
+                                                        !stream_terminal
+                                                 then begin
+                                                   emit_text
+                                                     (a2c_stream_flush_frame
+                                                        state);
+                                                   if
+                                                     not
+                                                       (a2c_stream_failed
+                                                          state)
+                                                   then
+                                                     emit_text
+                                                       (incomplete_tool_arguments_event
+                                                          inbound)
+                                                 end
+                                                 else
+                                                   emit_text
+                                                     (a2c_stream_finish
+                                                        state)
+                                             | None ->
+                                                 if
+                                                   track_sse
+                                                   && !open_tool_items
+                                                      <> []
+                                                   && not
+                                                        !stream_terminal
+                                                 then
+                                                   emit_text
+                                                     (incomplete_tool_arguments_event
+                                                        inbound));
                                             close_upstream up;
                                             send_all sock "0\r\n\r\n";
                                             log_status := Some status;
@@ -6381,30 +10431,20 @@ let test_group provider group model_opt =
                  ]),
             "Responses" )
     in
-<<<<<<< HEAD
-    let keys = group_keys provider group in
-    if
-      keys = []
-=======
-    let key =
-      match effective_keys provider group with
-      | first :: _ -> first
-      | [] -> ""
-    in
-    if key = "" && local_token_missing provider group <> None then
+    let keys = effective_keys provider group in
+    if keys = [] && local_token_missing provider group <> None
+    then
       Error
         (Option.value (local_token_missing provider group)
            ~default:"no local token")
     else if
-      key = ""
->>>>>>> cxu100-b
+      keys = []
       && get_string_default "authType" "inherit" group <> "none"
       && not (is_free_group provider group)
     then
       Error
         "Relay provider and group have no upstream credential"
     else
-<<<<<<< HEAD
       let attempts = if keys = [] then [ "" ] else keys in
       let rec try_keys = function
         | [] -> Error (label ^ " test failed: all keys failed")
@@ -6416,94 +10456,8 @@ let test_group provider group model_opt =
                   endpoint
                   ^ (if String.contains endpoint '?' then "&key="
                      else "?key=")
-                  ^ query_key
+                  ^ uri_encode_component query_key
               | None -> endpoint
-=======
-      let auth, query_key = auth_headers provider group key in
-      let endpoint =
-        match query_key with
-        | Some query_key ->
-            endpoint
-            ^ (if String.contains endpoint '?' then "&key="
-               else "?key=")
-            ^ uri_encode_component query_key
-        | None -> endpoint
-      in
-      let headers =
-        [
-          ("Accept", "application/json");
-          ("Content-Type", "application/json");
-          ("User-Agent", "claude-cli/1.0.0 (external, cli)");
-        ]
-        @ auth
-      in
-      match
-        try
-          Ok
-            (upstream_attempt ~meth:"POST" ~url:endpoint ~headers
-               ~body)
-        with
-        | End_of_file -> Error "upstream closed"
-        | Upstream_error message -> Error message
-        | Unix.Unix_error (error, _, _) ->
-            Error (Unix.error_message error)
-      with
-      | Error message ->
-          Error
-            (Printf.sprintf "%s test failed: %s" label message)
-      | Ok up ->
-          let status = up.status in
-          let text =
-            let buf = Buffer.create 4096 in
-            let chunk = Bytes.create 4096 in
-            (try
-               while true do
-                 let count = read_upstream up chunk 0 4096 in
-                 if count = 0 then raise End_of_file;
-                 Buffer.add_subbytes buf chunk 0 count
-               done
-             with End_of_file -> ());
-            close_upstream up;
-            Buffer.contents buf
-          in
-          let elapsed_ms =
-            int_of_float
-              ((Unix.gettimeofday () -. started) *. 1000.)
-          in
-          if status < 200 || status >= 300 then
-            Error
-              (Printf.sprintf "%s test failed: HTTP %d - %s"
-                 label status
-                 (String.sub text 0
-                    (min 240 (String.length text))))
-          else
-            (* assistant content present? text/output_text/
-               content parts across the four protocols *)
-            let content =
-              match Json.parse text with
-              | Ok json ->
-                  let rec find_text json =
-                    match json with
-                    | Json.Object fields ->
-                        List.find_map
-                          (fun (name, value) ->
-                            match (name, value) with
-                            | ("text" | "output_text" | "content"),
-                              Json.String value
-                              when String.trim value <> "" ->
-                                Some (String.trim value)
-                            | _, Json.Array items ->
-                                List.find_map find_text items
-                            | _, Json.Object _ -> find_text value
-                            | _ -> None)
-                          fields
-                    | Json.Array items ->
-                        List.find_map find_text items
-                    | _ -> None
-                  in
-                  find_text json
-              | Error _ -> None
->>>>>>> cxu100-b
             in
             let headers =
               [
@@ -6521,6 +10475,7 @@ let test_group provider group model_opt =
                         ~url:endpoint ~headers ~body)
                  with
                  | End_of_file -> Error "upstream closed"
+                 | Upstream_error message -> Error message
                  | Unix.Unix_error (error, _, _) ->
                      Error (Unix.error_message error))
               with
@@ -6528,15 +10483,21 @@ let test_group provider group model_opt =
                   Error
                     (Printf.sprintf "%s test failed: %s" label
                        message)
-              | Ok (status, _response_headers, ic) ->
+              | Ok up ->
+                  let status = up.status in
                   let text =
                     let buf = Buffer.create 4096 in
+                    let chunk = Bytes.create 4096 in
                     (try
                        while true do
-                         Buffer.add_channel buf ic 4096
+                         let count =
+                           read_upstream up chunk 0 4096
+                         in
+                         if count = 0 then raise End_of_file;
+                         Buffer.add_subbytes buf chunk 0 count
                        done
                      with End_of_file -> ());
-                    (try close_in ic with Sys_error _ -> ());
+                    close_upstream up;
                     Buffer.contents buf
                   in
                   let elapsed_ms =
@@ -6761,7 +10722,7 @@ let unique_provider_id store desired =
    nativeModels union; group name/id increment on collision.
    A same-name provider (active or trashed) merges instead
    of erroring; merging into trash restores it. *)
-let create_relay ?target_pid ~service_id ~service_name ~name
+let create_relay_unlocked ?target_pid ~service_id ~service_name ~name
     ~base_url ~api_key ~protocol ~group_name ~ratio ~priority
     ~weight ~model_mapping ~status_mapping ~remark ~models
     ~capabilities () =
@@ -6958,9 +10919,21 @@ let create_relay ?target_pid ~service_id ~service_name ~name
                       (List.length models)
                     :: warnings ))
 
+(* Panel quick-create is a store mutation: same lock as
+   CLI writes (see with_store_lock). *)
+let create_relay ?target_pid ~service_id ~service_name ~name
+    ~base_url ~api_key ~protocol ~group_name ~ratio ~priority
+    ~weight ~model_mapping ~status_mapping ~remark ~models
+    ~capabilities () =
+  with_store_lock (fun () ->
+      create_relay_unlocked ?target_pid ~service_id ~service_name
+        ~name ~base_url ~api_key ~protocol ~group_name ~ratio
+        ~priority ~weight ~model_mapping ~status_mapping ~remark
+        ~models ~capabilities ())
+
 (* fetched-models panel apply: toggle semantics + kind
    filter + capabilities merge, one save + sync *)
-let apply_fetched_models pid gid ~selected ~capabilities =
+let apply_fetched_models_unlocked pid gid ~selected ~capabilities =
   let store = load_store () in
   match require_provider store pid with
   | Error _ as error -> error
@@ -7019,7 +10992,11 @@ let apply_fetched_models pid gid ~selected ~capabilities =
 (* panel mapping save: write the JSON array directly, never
    round-trip rules through a comma/colon string (model names
    may contain both) *)
-let set_group_field_json pid gid field value =
+let apply_fetched_models pid gid ~selected ~capabilities =
+  with_store_lock (fun () ->
+      apply_fetched_models_unlocked pid gid ~selected ~capabilities)
+
+let set_group_field_json_unlocked pid gid field value =
   let store = load_store () in
   match require_provider store pid with
   | Error _ as error -> error
@@ -7040,7 +11017,11 @@ let set_group_field_json pid gid field value =
                     field
                  :: warnings)))
 
-let exec_args name args =
+let set_group_field_json pid gid field value =
+  with_store_lock (fun () ->
+      set_group_field_json_unlocked pid gid field value)
+
+let exec_args_unlocked name args =
   try
     let store = load_store () in
     match (name, args) with
@@ -8260,15 +12241,9 @@ let exec_args name args =
         let ic, oc, _ec =
           Unix.open_process_args_full "curl"
             [|
-<<<<<<< HEAD
-              "curl"; "-sS"; "-L"; "--max-filesize"; "2097152";
+              "curl"; "-s"; "-L"; "--max-filesize"; "2097152";
               "-m"; "15"; "-K"; "-"; "-w";
-              "
-CXU_HTTP_STATUS:%{http_code}";
-=======
-              "curl"; "-s"; "-m"; "15"; "-K"; "-"; "-w";
               "\nCXU_HTTP_STATUS:%{http_code}";
->>>>>>> cxu100-b
             |]
             (Unix.environment ())
         in
@@ -9143,27 +13118,92 @@ CXU_HTTP_STATUS:%{http_code}";
                  relay_provider_templates)
         | _ -> Error "usage: cxu-templates [json|<id>]")
     | "cxu-console", rest -> Cxu_console.exec rest
-    | "cxu-stats", rest ->
-        let limit =
-          match rest with
-          | [ count ] ->
-              Option.value (int_of_string_opt count) ~default:20
-          | _ -> 20
+    | "cxu-stats", rest -> (
+        (* [n] recent count, a RangeTabs key
+           (all|month|week|day rolling window), or
+           analytics --from/--to local dates; range key
+           and dates are separate reference views, not
+           combined. No filter keeps the whole log. *)
+        let rec parse limit range start_date end_date = function
+          | [] -> Ok (limit, range, start_date, end_date)
+          | "--from" :: date :: rest ->
+              parse limit range (Some date) end_date rest
+          | "--to" :: date :: rest ->
+              parse limit range start_date (Some date) rest
+          | token :: rest -> (
+              match stats_range_days token with
+              | Some _ -> parse limit (Some token) start_date end_date rest
+              | None -> (
+                  match int_of_string_opt token with
+                  | Some count ->
+                      parse count range start_date end_date rest
+                  | None ->
+                      Error
+                        "usage: cxu stats [n] \
+                         [all|month|week|day] [--from \
+                         YYYY-MM-DD] [--to YYYY-MM-DD]"))
+        in
+        match parse 20 None None None rest with
+        | Error _ as error -> error
+        | Ok (_, Some _, Some _, _)
+        | Ok (_, Some _, _, Some _) ->
+            Error
+              "usage: cxu stats range key and --from/--to \
+               cannot be combined"
+        | Ok (limit, range, start_date, end_date) ->
+        let bounds, range_label =
+          let now = float_of_int (now_ms ()) in
+          match (range, start_date, end_date) with
+          | Some key, _, _ ->
+              let days =
+                Option.value (stats_range_days key) ~default:365
+              in
+              ( Some
+                  (now -. (float_of_int days *. stats_day_ms),
+                   Float.infinity),
+                Printf.sprintf " (range %s, last %dd)" key days )
+          | None, None, None -> (None, "")
+          | None, _, _ ->
+              ( Some
+                  (stats_analytics_bounds ~now_ms:now ~start_date
+                     ~end_date),
+                Printf.sprintf " (%s..%s)"
+                  (Option.value start_date ~default:"")
+                  (Option.value end_date ~default:"") )
         in
         let path = stats_path () in
         if not (Sys.file_exists path) then
           Ok [ "cxu: no requests logged yet" ]
         else
-          let lines =
+          let all_lines =
             read_file path |> String.split_on_char '\n'
             |> List.filter (fun line -> String.trim line <> "")
           in
+          let lines, excluded =
+            match bounds with
+            | None -> (all_lines, 0)
+            | Some (start_ms, end_ms) ->
+                List.fold_right
+                  (fun line (kept, excluded) ->
+                    match Json.parse line with
+                    | Ok json
+                      when stats_entry_in_bounds ~start_ms ~end_ms
+                             json ->
+                        (line :: kept, excluded)
+                    | Ok json
+                      when get_float "at" json = None ->
+                        (kept, excluded + 1)
+                    | _ -> (kept, excluded))
+                  all_lines ([], 0)
+          in
           let total = List.length lines in
           let by_group = Hashtbl.create 16 in
+          let entries = ref [] in
           List.iter
             (fun line ->
               match Json.parse line with
               | Ok json ->
+                  entries := json :: !entries;
                   let key =
                     get_string_default "provider" "?" json
                     ^ "/"
@@ -9217,7 +13257,7 @@ CXU_HTTP_STATUS:%{http_code}";
                 Printf.sprintf
                   "%s: %d requests, %.1f%% success (2xx), %d \
                    client errors (4xx), %d server errors (5xx), \
-                   avg %dms, tokens %d in / %d out, cost $%.4f"
+                   avg %dms, tokens %s in / %s out, cost %s"
                   key count
                   (if count = 0 then 100.0
                    else
@@ -9226,7 +13266,9 @@ CXU_HTTP_STATUS:%{http_code}";
                      /. float_of_int count)
                   client_errors server_errors
                   (if count = 0 then 0 else ms / count)
-                  in_tok out_tok cost
+                  (stats_format_count (float_of_int in_tok))
+                  (stats_format_count (float_of_int out_tok))
+                  (stats_format_money cost)
                 :: acc)
               by_group []
             |> List.sort String.compare
@@ -9251,8 +13293,19 @@ CXU_HTTP_STATUS:%{http_code}";
                    | Error _ -> line)
           in
           Ok
-            ((Printf.sprintf "cxu requests: %d total" total)
-            :: summary @ ("recent:" :: recent))
+            ((Printf.sprintf "cxu requests: %d total%s" total
+                range_label)
+            :: (if excluded > 0 then
+                  [
+                    Printf.sprintf
+                      "(%d requests without timestamp excluded \
+                       by range)"
+                      excluded;
+                  ]
+                else [])
+            @ summary
+            @ stats_chart_lines (List.rev !entries)
+            @ ("recent:" :: recent)))
     | "cxu-stats-reset", _ ->
         let path = stats_path () in
         if Sys.file_exists path then Sys.remove path;
@@ -9334,6 +13387,32 @@ CXU_HTTP_STATUS:%{http_code}";
   with
   | Failure message -> Error message
   | Sys_error message -> Error message
+
+(* CLI/TUI store mutations run whole-command under the
+   store lock: handlers load the store once at entry and
+   save it back, so locking only the save would still lose
+   a gateway usage/auto-ban update that landed between the
+   load and the save. Pure reads and upstream probes
+   (test/keys-test/blacklist check) stay unlocked so a slow
+   relay cannot stall gateway accounting; add/fetch/catalog
+   fetch upstream while locked, which bounds the stall by
+   the fetch deadline and keeps their save atomic. *)
+let exec_args name args =
+  let read_only =
+    match (name, args) with
+    | ( ( "cxu-help" | "cxu-list" | "cxu-show" | "cxu-stats"
+        | "cxu-export" | "cxu-export-keys" | "cxu-export-backup"
+        | "cxu-templates" | "cxu-console" | "cxu-test" ),
+        _ ) ->
+        true
+    | "cxu-keys", [ _; _; ("list" | "test") ] -> true
+    | "cxu-blacklist", _ :: _ :: "check" :: _ -> true
+    | "cxu-blacklist", [ _; _; "rules" ] -> true
+    | "cxu-gateway", ([] | [ "status" ]) -> true
+    | _ -> false
+  in
+  if read_only then exec_args_unlocked name args
+  else with_store_lock (fun () -> exec_args_unlocked name args)
 
 let exec name input = exec_args name (split_args input)
 

@@ -656,18 +656,48 @@ let document theme =
    and with no HOME at all a cwd-relative .config/opencode
    instead of crashing on Sys.getenv. *)
 let config_dir () =
-  match Sys.getenv_opt "OPENCODE_CONFIG_DIR" with
-  | Some dir when dir <> "" -> dir
-  | _ -> (
-      match Sys.getenv_opt "XDG_CONFIG_HOME" with
-      | Some dir when dir <> "" -> Filename.concat dir "opencode"
-      | _ -> (
-          match Sys.getenv_opt "HOME" with
-          | Some home when home <> "" ->
-              Filename.concat
-                (Filename.concat home ".config")
-                "opencode"
-          | _ -> ".config/opencode"))
+  (* Unified host/plugin resolution (lib/platform.ml
+     Paths.config): OPENCODE_CONFIG_DIR, then
+     $XDG_CONFIG_HOME/opencode, then on Win32
+     %APPDATA%\opencode (roaming; USERPROFILE\AppData\Roaming
+     when APPDATA is unset), then $HOME/.config/opencode,
+     and with no home at all a cwd-relative
+     .config/opencode instead of crashing. *)
+  let env name =
+    match Sys.getenv_opt name with
+    | Some value when value <> "" -> Some value
+    | _ -> None
+  in
+  match env "OPENCODE_CONFIG_DIR" with
+  | Some dir -> dir
+  | None -> (
+      match env "XDG_CONFIG_HOME" with
+      | Some dir -> Filename.concat dir "opencode"
+      | None ->
+          if Sys.os_type = "Win32" then
+            match env "APPDATA" with
+            | Some dir -> Filename.concat dir "opencode"
+            | None -> (
+                match env "USERPROFILE" with
+                | Some home ->
+                    Filename.concat
+                      (Filename.concat
+                         (Filename.concat home "AppData")
+                         "Roaming")
+                      "opencode"
+                | None -> (
+                    match env "HOME" with
+                    | Some home ->
+                        Filename.concat
+                          (Filename.concat home ".config")
+                          "opencode"
+                    | None -> ".config/opencode"))
+          else
+            match env "HOME" with
+            | Some home ->
+                Filename.concat
+                  (Filename.concat home ".config") "opencode"
+            | None -> ".config/opencode")
 
 let store_path () =
   match Sys.getenv_opt "CXU_THEME_STORE" with
@@ -712,6 +742,31 @@ let write_file path text =
   output_string oc text;
   close_out oc;
   Unix.rename tmp path
+
+(* Hand-typed panel/CLI paths: ~ and ~/... expand against
+   HOME (USERPROFILE on Win32); ~user is left alone. *)
+let expand_home path =
+  let path = String.trim path in
+  let home =
+    match Sys.getenv_opt "HOME" with
+    | Some home when home <> "" -> Some home
+    | _ -> (
+        match Sys.getenv_opt "USERPROFILE" with
+        | Some home when home <> "" -> Some home
+        | _ -> None)
+  in
+  match home with
+  | None -> path
+  | Some home ->
+      if path = "~" then home
+      else if
+        String.length path > 2
+        && path.[0] = '~'
+        && (path.[1] = '/' || path.[1] = '\\')
+      then
+        Filename.concat home
+          (String.sub path 2 (String.length path - 2))
+      else path
 
 let fields_of = function Json.Object fields -> fields | _ -> []
 
@@ -830,6 +885,194 @@ let unsafe_asset_field json =
   | Some Json.Null | None -> None
   | Some _ -> Some "assets"
 
+
+(* isHexColor (visual-tuning.ts): #rgb or #rrggbb, trimmed.
+   A bare "FF00AA" without the # is NOT a hex colour. *)
+let is_hex_color value =
+  let text = String.trim value in
+  String.length text > 0 && text.[0] = '#' && parse_hex text <> None
+
+let asset_fields =
+  asset_image_fields @ [ "appBackgroundVideo" ]
+
+(* normalizeImportedThemePlugin assets: whitelist of the
+   eight ThemePlugin asset fields, trimmed, empties dropped;
+   unknown fields never reach the store. *)
+let normalize_assets json =
+  match List.assoc_opt "assets" (fields_of json) with
+  | Some (Json.Object fields) ->
+      let kept =
+        List.filter_map
+          (fun name ->
+            match List.assoc_opt name fields with
+            | Some (Json.String text) ->
+                let text = String.trim text in
+                if text = "" then None else Some (name, Json.String text)
+            | _ -> None)
+          asset_fields
+      in
+      if kept = [] then None else Some (Json.Object kept)
+  | _ -> None
+
+let json_number = function
+  | Json.Number text -> float_of_string_opt text
+  | Json.String text -> float_of_string_opt (String.trim text)
+  | _ -> None
+
+let clamp_number value fallback low high =
+  let value =
+    match value with
+    | Some number when Float.is_finite number -> number
+    | _ -> fallback
+  in
+  Float.min high (Float.max low value)
+
+let number_json value =
+  if value = Float.floor value && Float.abs value < 1e15 then
+    Json.Number (string_of_int (int_of_float value))
+  else Json.Number (Printf.sprintf "%g" value)
+
+(* normalizeThemeBackgroundScene: renderer/preset enums are
+   required, colours fall back to the preview pair, speed
+   clamps 0.1..3, density/opacity 0..1. *)
+let normalize_scene ~primary ~secondary value =
+  match value with
+  | Json.Object fields -> (
+      let get name = List.assoc_opt name fields in
+      let renderer =
+        match get "renderer" with
+        | Some (Json.String ("canvas" | "three" as value)) -> Some value
+        | _ -> None
+      in
+      let preset =
+        match get "preset" with
+        | Some (Json.String ("aurora" | "particles" | "orbit" as value)) ->
+            Some value
+        | _ -> None
+      in
+      match (renderer, preset) with
+      | Some renderer, Some preset ->
+          let color name fallback =
+            match get name with
+            | Some (Json.String text) when is_hex_color text ->
+                String.trim text
+            | _ -> fallback
+          in
+          Some
+            (Json.Object
+               [
+                 ("renderer", Json.String renderer);
+                 ("preset", Json.String preset);
+                 ("color", Json.String (color "color" primary));
+                 ( "secondaryColor",
+                   Json.String (color "secondaryColor" secondary) );
+                 ( "speed",
+                   number_json
+                     (clamp_number
+                        (Option.bind (get "speed") json_number)
+                        0.65 0.1 3.) );
+                 ( "density",
+                   number_json
+                     (clamp_number
+                        (Option.bind (get "density") json_number)
+                        0.55 0. 1.) );
+                 ( "opacity",
+                   number_json
+                     (clamp_number
+                        (Option.bind (get "opacity") json_number)
+                        0.54 0. 1.) );
+               ])
+      | _ -> None)
+  | _ -> None
+
+(* Layout whitelist/clamp (theme/types.ts + visual-tuning):
+   unknown fields dropped, decorationIntensity enum,
+   opacities 0..1, blur 0..40, toneColor #hex only.
+   [fill] (import) also writes the reference defaults for
+   absent fields, exactly normalizeImportedThemePlugin;
+   store read-back only sanitizes what is present. *)
+let normalize_layout ~primary ~secondary ~fill json =
+  let fields =
+    match List.assoc_opt "layout" (fields_of json) with
+    | Some (Json.Object fields) -> fields
+    | _ -> []
+  in
+  let get name = List.assoc_opt name fields in
+  let bool_field name =
+    match get name with
+    | Some (Json.Bool value) -> Some (name, Json.Bool value)
+    | _ -> if fill then Some (name, Json.Bool true) else None
+  in
+  let opacity name fallback =
+    match get name with
+    | Some value -> (
+        match json_number value with
+        | Some _ ->
+            Some
+              ( name,
+                number_json
+                  (clamp_number (json_number value) fallback 0. 1.) )
+        | None ->
+            if fill then Some (name, number_json fallback) else None)
+    | None -> if fill then Some (name, number_json fallback) else None
+  in
+  let decoration =
+    match get "decorationIntensity" with
+    | Some (Json.String ("none" | "subtle" | "rich" as value)) ->
+        Some ("decorationIntensity", Json.String value)
+    | _ ->
+        if fill then
+          Some ("decorationIntensity", Json.String "subtle")
+        else None
+  in
+  let blur =
+    match get "blurStrength" with
+    | Some value -> (
+        match json_number value with
+        | Some _ ->
+            Some
+              ( "blurStrength",
+                number_json
+                  (Float.round
+                     (clamp_number (json_number value) 22. 0. 40.)) )
+        | None -> if fill then Some ("blurStrength", number_json 22.) else None)
+    | None -> if fill then Some ("blurStrength", number_json 22.) else None
+  in
+  let tone =
+    match get "toneColor" with
+    | Some (Json.String text) when is_hex_color text ->
+        Some ("toneColor", Json.String (String.trim text))
+    | _ -> if fill then Some ("toneColor", Json.String primary) else None
+  in
+  let scene =
+    match get "backgroundScene" with
+    | Some value -> (
+        match normalize_scene ~primary ~secondary value with
+        | Some scene -> Some ("backgroundScene", scene)
+        | None -> None)
+    | None -> None
+  in
+  let kept =
+    List.filter_map
+      (fun field -> field)
+      [
+        bool_field "heroEnabled";
+        bool_field "petEnabled";
+        decoration;
+        opacity "backgroundLayerOpacity" 1.;
+        opacity "backgroundOverlayOpacity" 0.45;
+        opacity "effectsLayerOpacity" 0.;
+        opacity "workspaceSurfaceOpacity" 0.72;
+        opacity "heroOverlayOpacity" 0.64;
+        opacity "panelSurfaceOpacity" 0.82;
+        blur;
+        tone;
+        opacity "toneOpacity" 0.08;
+        scene;
+      ]
+  in
+  if kept = [] then None else Some (Json.Object kept)
+
 (* ThemePlugin JSON (theme/types.ts) -> theme, palette
    derived from preview, assets/layout kept verbatim.
    None when id/preview is invalid or an asset URL is
@@ -847,27 +1090,30 @@ let theme_of_plugin_json json =
       get_string "background" preview )
   with
   | Some id, Some primary, Some secondary, Some background
-    when id <> ""
-         && parse_hex primary <> None
-         && parse_hex secondary <> None
-         && parse_hex background <> None
+    when String.trim id <> ""
+         && is_hex_color primary
+         && is_hex_color secondary
+         && is_hex_color background
          && unsafe_asset_field json = None ->
+      let primary = String.trim primary in
+      let secondary = String.trim secondary in
+      let background = String.trim background in
       let dark =
         Option.value (get_bool "dark" json) ~default:false
       in
-      let object_field name =
-        match List.assoc_opt name (fields_of json) with
-        | Some (Json.Object _ as value) -> Some value
-        | _ -> None
-      in
       Some
         {
-          id;
+          id = String.trim id;
           name =
-            Option.value (get_string "name" json) ~default:id;
+            (match get_string "name" json with
+             | Some name when String.trim name <> "" ->
+                 String.trim name
+             | _ -> String.trim id);
           description =
-            Option.value (get_string "description" json)
-              ~default:"User-defined cxu theme.";
+            (match get_string "description" json with
+             | Some text when String.trim text <> "" ->
+                 String.trim text
+             | _ -> "Imported user theme plugin.");
           source =
             Option.value (get_string "source" json)
               ~default:"user-defined";
@@ -881,8 +1127,9 @@ let theme_of_plugin_json json =
           palette =
             palette_from_preview ~dark ~primary ~secondary
               ~background;
-          assets = object_field "assets";
-          layout = object_field "layout";
+          assets = normalize_assets json;
+          layout =
+            normalize_layout ~primary ~secondary ~fill:false json;
         }
   | _ -> None
 
@@ -1199,7 +1446,12 @@ let uninstall_theme theme =
    Terminal mode is left alone. *)
 let restore () =
   let store = load_store () in
-  let previous = Option.value store.previous ~default:"opencode" in
+  match store.previous with
+  | None ->
+      Error
+        "no previous theme recorded; nothing to restore \
+         (cli.json left unchanged)"
+  | Some previous ->
   let mode =
     match store.previous_mode with
     | Some mode -> mode
@@ -1225,9 +1477,8 @@ let restore () =
     | _ -> (None, None)
   in
   save_store { store with current; theme_mode };
-  [
-    Printf.sprintf "cxu theme: restored %s (%s)" previous mode;
-  ]
+  Ok
+    [ Printf.sprintf "cxu theme: restored %s (%s)" previous mode ]
 
 (* Terminal cli|web only: no theme switch either way. *)
 let set_terminal_mode mode =
@@ -1406,6 +1657,13 @@ let system_resolved input =
    resolved theme is applied now and re-resolved on the
    next system command / restart check. *)
 let apply_system input =
+  let input = String.trim input in
+  if input <> "" && normalize input <> "dark" && normalize input <> "light"
+  then
+    Error
+      (Printf.sprintf
+         "usage: /cxu-theme-system [dark|light] (got %S)" input)
+  else
   match system_resolved input with
   | Some theme ->
       Ok
@@ -1450,11 +1708,13 @@ let imported_theme json =
               (("id", Json.String "imported")
                :: List.remove_assoc "id" (fields_of json))
       in
+      match get_string "name" json with
+      | Some name when String.trim name <> "" -> (
       match theme_of_plugin_json json with
       | None ->
           Error
-            "invalid ThemePlugin entry (need name/id + \
-             preview.primary/secondary/background hex)"
+            "invalid ThemePlugin entry (need name + \
+             preview.primary/secondary/background #hex)"
       | Some theme ->
           let slug =
             (* slug: lowercase, [^a-z0-9]+ -> "-", trimmed *)
@@ -1496,9 +1756,31 @@ let imported_theme json =
               id = "user-" ^ slug ^ "-import";
               source = "user-defined";
               installed_by_default = false;
-            }))
+              layout =
+                normalize_layout
+                  ~primary:theme.preview_primary
+                  ~secondary:theme.preview_secondary ~fill:true json;
+            })
+      | _ ->
+          Error
+            "Theme plugin JSON requires a name (and preview \
+             #hex colors)"))
+
+let max_import_bytes = 16 * 1024 * 1024
 
 let read_import_file path =
+  let path = expand_home path in
+  let oversize =
+    try (Unix.stat path).Unix.st_size > max_import_bytes
+    with Unix.Unix_error _ -> false
+  in
+  if oversize then
+    Error
+      (Printf.sprintf
+         "%s is larger than 16 MiB; theme plugin JSON must be \
+          smaller than 16 MiB"
+         path)
+  else
   match read_file_opt path with
   | None -> Error ("cannot read " ^ path)
   | Some text -> (
@@ -1555,7 +1837,11 @@ let import_themes path =
                "imported user-defined theme %s (%s), installed %s"
                theme.name theme.id (theme_file theme))
            accepted
-        @ apply_theme last)
+        @ apply_theme last
+        @ [
+            "imported theme is now the current theme; use \
+             Restore previous theme to go back";
+          ])
 
 (* First word + the rest of the string verbatim, so paths
    containing spaces survive (import takes the whole
@@ -1584,8 +1870,28 @@ let exec name input =
       else import_themes input
   | "cxu-theme-export" -> (
       let id, path = split_first input in
+      let path, force =
+        let suffix = " --force" in
+        if
+          String.length path > String.length suffix
+          && String.sub path
+               (String.length path - String.length suffix)
+               (String.length suffix)
+             = suffix
+        then
+          ( String.trim
+              (String.sub path 0
+                 (String.length path - String.length suffix)),
+            true )
+        else (path, false)
+      in
+      let path = expand_home path in
       if id = "" || path = "" then
-        Error "usage: /cxu-theme-export <id|all> <path>"
+        Error "usage: /cxu-theme-export <id|all> <path> [--force]"
+      else if Sys.file_exists path && not force then
+        Error
+          (path
+           ^ " already exists; re-run with --force to overwrite")
       else if normalize id = "all" then begin
         let all = all_themes () in
         write_file path
@@ -1714,7 +2020,7 @@ let exec name input =
             Error
               (Printf.sprintf
                  "unknown cxu theme %S (see /cxu-theme)" input))
-  | "cxu-theme-restore" -> Ok (restore ())
+  | "cxu-theme-restore" -> restore ()
   | "cxu-theme-mode" -> (
       match normalize input with
       | "cli" -> Ok (set_terminal_mode "cli")
@@ -1773,6 +2079,38 @@ let theme_request name input =
       match find_theme input with
       | Some theme -> fallback_if_current theme
       | None -> None)
-  | "cxu-theme-restore" ->
-      Some (Json.Object [ ("restore", Json.Bool true) ])
+  | "cxu-theme-restore" -> (
+      (* carry the exact target: the host must paint the same
+         theme exec persists in cli.json, even when this
+         process never applied a plugin theme itself *)
+      match (load_store ()).previous with
+      | None -> None
+      | Some previous ->
+          let document_fields =
+            match find_theme previous with
+            | Some theme when host_name theme = previous ->
+                [ ("document", document theme) ]
+            | _ -> []
+          in
+          Some
+            (Json.Object
+               ([
+                  ("restore", Json.Bool true);
+                  ("name", Json.String previous);
+                ]
+               @ document_fields)))
+  | "cxu-theme-mode" -> (
+      match normalize input with
+      | ("cli" | "web") as mode ->
+          Some
+            (Json.Object [ ("terminalMode", Json.String mode) ])
+      | _ -> None)
   | _ -> None
+
+(* argv form: export's path keeps its spaces (id is argv[0],
+   the rest is the path, optional trailing --force). *)
+let exec_args name args =
+  match (name, args) with
+  | "cxu-theme-export", id :: rest ->
+      exec name (id ^ " " ^ String.concat " " rest)
+  | _ -> exec name (String.concat " " args)
