@@ -888,6 +888,27 @@
    cache).  No format change.  See docs/DUCK-DB.md
    phase 157.
 
+   Phase 158: the phase-43 whole-segment unchanged
+   sync fast path still serialized the candidates
+   into one segment-sized [Bytes] per segment to
+   memcmp against the verified segment payload, on
+   every unchanged full sync; a candidate row longer
+   than the stored row wrote past that buffer and
+   raised instead of falling through to the merge.
+   Candidates now compare in place against the
+   verified payload (header, per-row length prefix
+   at exact size and canonical varint width, and
+   the canonical compact cell encodings), so no
+   segment-sized allocation is made and any mismatch
+   falls through exactly as a memcmp mismatch did.
+   [sync_segment_inplace_compare_bytes] reports the
+   payload bytes of segments proven equal in place.
+   Honest bound: the verified payloads stay in the
+   phase-43 segment cache (the gate is unchanged)
+   and the candidate rows are retained by the
+   caller, as before.  No format change.  See
+   docs/DUCK-DB.md phase 158.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -1367,6 +1388,14 @@ type db = {
      (0 for a fresh db and for the MD5-trailer
      format's whole-frame read) *)
   mutable load_directory_streamed_bytes : int;
+  (* phase 158: packed segment payload bytes the
+     whole-segment unchanged sync fast path proved
+     equal by comparing candidates in place against
+     the verified payload, instead of serializing
+     them into a segment-sized buffer to memcmp
+     (0 before any such sync; a segment that
+     mismatches is not counted) *)
+  mutable sync_segment_inplace_compare_bytes : int;
   (* phase 47: per-table live-mutation counters, bumped
      in [journal] for every journaled op; a caller that
      captured [mutation_stamp] for the tables it read
@@ -1620,6 +1649,7 @@ let open_db () =
     last_append_streamed_bytes = 0;
     load_journal_streamed_bytes = 0;
     load_directory_streamed_bytes = 0;
+    sync_segment_inplace_compare_bytes = 0;
     table_mutations = Hashtbl.create 16;
     compact_max_frames = default_compact_max_frames;
     compact_max_bytes = default_compact_max_bytes;
@@ -18536,10 +18566,12 @@ let sync_rows_gen_classified db table key_column candidates ~full =
                        path: a full sync whose candidates are
                        strictly key-sorted, count-equal and
                        byte-identical to the table's packed
-                       segments (candidates serialized per
-                       segment and memcmped against the
-                       verified segment payloads) is unchanged
-                       without decoding a single index entry.
+                       segments is unchanged without decoding
+                       a single index entry.  Phase 158
+                       compares the candidates in place
+                       against the verified segment payloads
+                       instead of serializing them into a
+                       segment-sized buffer to memcmp.
                        Candidate keys strictly increasing also
                        proves existing keys unique (the rows
                        are the same).  Any mismatch falls
@@ -18547,9 +18579,8 @@ let sync_rows_gen_classified db table key_column candidates ~full =
                        the segment cache already warm.  Gated
                        to packed tables whose segments fit
                        the verified-segment cache: for large-
-                       row ('U') tables serializing the
-                       candidate stream costs more than the
-                       entry-checksum merge (measured). *)
+                       row ('U') tables the entry-checksum
+                       merge stays cheaper (measured). *)
                     let fast_unchanged =
                       if
                         full && !sorted && n_cand = t.row_count
@@ -18588,37 +18619,66 @@ let sync_rows_gen_classified db table key_column candidates ~full =
                                       verified_segment_payload db
                                         fd seg
                                     in
-                                    let buf =
-                                      Bytes.create seg.seg_len
+                                    (* phase 158: compare in
+                                       place; the row length
+                                       prefix must match the
+                                       candidate size at its
+                                       canonical varint width
+                                       and the cells their
+                                       canonical compact
+                                       encodings, which is
+                                       byte-identity with the
+                                       serialization this
+                                       replaced -- a malformed
+                                       prefix is a mismatch,
+                                       not an error, exactly
+                                       as a memcmp mismatch
+                                       fell through *)
+                                    let seg_ok =
+                                      seg.seg_len >= 5
+                                      && payload.[0] = 'S'
+                                      && u32_of_string payload 1
+                                         = seg.seg_rows
+                                      &&
+                                      try
+                                        let pos = ref 5 in
+                                        let good = ref true in
+                                        for _ = 1 to seg.seg_rows do
+                                          if !good then begin
+                                            let row_len, row_start =
+                                              uvarint_at payload
+                                                !pos seg.seg_len
+                                            in
+                                            let row_end =
+                                              row_start + row_len
+                                            in
+                                            if
+                                              row_len
+                                              <> cand_sizes.(!ci)
+                                              || row_start - !pos
+                                                 <> uvarint_len
+                                                      row_len
+                                              || row_end > seg.seg_len
+                                              || not
+                                                   (packed_cells_equal
+                                                      payload
+                                                      row_start
+                                                      row_end
+                                                      cand.(!ci))
+                                            then good := false
+                                            else pos := row_end
+                                          end;
+                                          incr ci
+                                        done;
+                                        !good
+                                        && !pos = seg.seg_len
+                                      with Corrupt _ -> false
                                     in
-                                    Bytes.set buf 0 'S';
-                                    Bytes.set_int32_be buf 1
-                                      (Int32.of_int seg.seg_rows);
-                                    let pos = ref 5 in
-                                    for _ = 1 to seg.seg_rows do
-                                      let row = cand.(!ci) in
-                                      let size =
-                                        cand_sizes.(!ci)
-                                      in
-                                      incr ci;
-                                      pos :=
-                                        write_uvarint_bytes buf
-                                          !pos size;
-                                      List.iter
-                                        (fun c ->
-                                          pos :=
-                                            write_cell_compact_bytes
-                                              buf !pos c)
-                                        row
-                                    done;
-                                    if
-                                      !pos <> seg.seg_len
-                                      || not
-                                           (String.equal
-                                              (Bytes.unsafe_to_string
-                                                 buf)
-                                              payload)
-                                    then ok := false
+                                    if seg_ok then
+                                      db.sync_segment_inplace_compare_bytes <-
+                                        db.sync_segment_inplace_compare_bytes
+                                        + seg.seg_len
+                                    else ok := false
                                   end)
                                 snap.st_segments;
                               if !ok then Some n_cand else None
@@ -21492,6 +21552,9 @@ let load_journal_streamed_bytes db =
 let load_directory_streamed_bytes db =
   db.load_directory_streamed_bytes
 
+let sync_segment_inplace_compare_bytes db =
+  db.sync_segment_inplace_compare_bytes
+
 let compaction_due db =
   let total_frames, total_bytes = journal_totals db in
   total_frames >= db.compact_max_frames
@@ -23807,6 +23870,10 @@ let load_journal_streamed_bytes db =
 
 let load_directory_streamed_bytes db =
   with_db_lock db (fun () -> load_directory_streamed_bytes db)
+
+let sync_segment_inplace_compare_bytes db =
+  with_db_lock db
+    (fun () -> sync_segment_inplace_compare_bytes db)
 
 let compaction_due db =
   with_db_lock db (fun () -> compaction_due db)
