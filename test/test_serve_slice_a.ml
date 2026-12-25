@@ -16584,4 +16584,276 @@ let () =
    check "D141 drain unknown session errors"
      (RM.drain runner141 ~session_id:"ses_missing141" ()
       = Error "Session not found: ses_missing141"));
+  let module UL = Usage_limits in
+  let make142 ~credential ~responses ~now =
+    let queue = ref responses in
+    let calls = ref [] in
+    let refreshes = ref [] in
+    let http : UL.http =
+      {
+        UL.get =
+          (fun ~url ~headers ->
+            calls := (url, headers) :: !calls;
+            match !queue with
+            | [] -> Error "no scripted response142"
+            | response :: rest ->
+                queue := rest;
+                response);
+      }
+    in
+    let service =
+      UL.make_service ~credential ~http
+        ~refresh:(fun name -> refreshes := name :: !refreshes)
+        ~now_ms:(fun () -> !now)
+    in
+    (service, calls, refreshes)
+  in
+  let key142 metadata =
+    Ok (Some (Credential.Key { key = "key142"; metadata }))
+  in
+  let meta142 =
+    Some
+      [
+        ("orgID", Json.String "ws142");
+        ("orgName", Json.String "Workspace 142");
+        ("server", Json.String "https://console.example.test/base");
+      ]
+  in
+  let budget142 =
+    {|[{"ruleID":"rule142","limitDollars":100,"spentDollars":40.25,|}
+    ^ {|"scope":"each","per":"model","coverage":"models",|}
+    ^ {|"models":[{"providerID":"prov142","modelID":"mod142",|}
+    ^ {|"name":"Model 142","spentDollars":3.5},|}
+    ^ {|{"providerID":"prov142","modelID":"mod143","name":"Model 143"}],|}
+    ^ {|"vendors":[{"name":"Vendor 142"}],|}
+    ^ {|"inputPriceAtLeast":1.5,"picked":true,"shared":false,|}
+    ^ {|"resetsAt":"2027-01-02T03:04:05Z"}]|}
+  in
+  let go142 =
+    {|{"usage":{"rolling":{"status":"ok","percent":12.5,|}
+    ^ {|"resetsAt":"2027-01-02T03:04:05Z"},|}
+    ^ {|"weekly":{"status":"rate-limited","percent":100,|}
+    ^ {|"resetsAt":"2027-01-02T03:04:05Z"},|}
+    ^ {|"monthly":{"status":"ok","percent":0,|}
+    ^ {|"resetsAt":"2027-01-02T03:04:05Z"}}}|}
+  in
+  check "D142 unavailable tag"
+    ((UL.unavailable "x142").UL.tag = "UsageLimits.UnavailableError"
+    && (UL.unavailable "x142").UL.message = "x142");
+  let now142 = ref 1_000_000 in
+  let service142, calls142, refreshes142 =
+    make142
+      ~credential:(fun () -> key142 meta142)
+      ~responses:
+        [
+          Ok (200, budget142); Ok (200, go142); Ok (200, budget142);
+          Ok (200, go142); Ok (200, budget142); Ok (200, go142);
+        ]
+      ~now:now142
+  in
+  let info142 =
+    match UL.get service142 with
+    | Ok (Some info) -> info
+    | _ -> failwith "test_serve_slice_a: D142 happy get"
+  in
+  check "D142 info identity and usage url"
+    (info142.UL.workspace_id = "ws142"
+    && info142.UL.workspace_name = Some "Workspace 142"
+    && info142.UL.usage_url
+       = "https://console.example.test/base/ws142/activity/overview");
+  check "D142 budget fields decoded"
+    (match info142.UL.budgets with
+    | [ budget ] ->
+        budget.UL.id = "rule142" && budget.UL.limit = 100.0
+        && budget.UL.spent = 40.25 && budget.UL.scope = "each"
+        && budget.UL.per = "model" && budget.UL.coverage = "models"
+        && budget.UL.vendors = [ "Vendor 142" ]
+        && budget.UL.input_price_at_least = Some 1.5 && budget.UL.picked
+        && not budget.UL.shared
+        && budget.UL.resets_at = 1798859045000
+        && (match budget.UL.models with
+           | [ first; second ] ->
+               first.UL.provider_id = "prov142"
+               && first.UL.model_id = "mod142"
+               && first.UL.name = "Model 142"
+               && first.UL.spent = Some 3.5
+               && second.UL.model_id = "mod143"
+               && second.UL.spent = None
+           | _ -> false)
+    | _ -> false);
+  check "D142 go meters decoded"
+    (match info142.UL.go with
+    | Some go ->
+        go.UL.rolling.UL.percent = 12.5
+        && not go.UL.rolling.UL.limited
+        && go.UL.rolling.UL.resets_at = 1798859045000
+        && go.UL.weekly.UL.percent = 100.0 && go.UL.weekly.UL.limited
+        && go.UL.monthly.UL.percent = 0.0
+        && not go.UL.monthly.UL.limited
+    | None -> false);
+  check "D142 request urls and headers"
+    (match List.rev !calls142 with
+    | [ (budget_url, budget_headers); (go_url, go_headers) ] ->
+        budget_url
+        = "https://console.example.test/base/api/policies/current-budgets"
+        && List.mem ("accept", "application/json") budget_headers
+        && List.mem ("authorization", "Bearer key142") budget_headers
+        && List.mem ("x-org-id", "ws142") budget_headers
+        && go_url = "https://console.example.test/zen/go/v1/usage"
+        && List.mem ("accept", "application/json") go_headers
+        && List.mem ("authorization", "Bearer key142") go_headers
+        && List.mem ("x-opencode-org-id", "ws142") go_headers
+    | _ -> false);
+  check "D142 first go read announces refresh once"
+    (!refreshes142 = [ "opencode" ]);
+  now142 := !now142 + 59_999;
+  ignore (UL.get service142);
+  check "D142 announce throttled inside a minute"
+    (!refreshes142 = [ "opencode" ]);
+  now142 := !now142 + 1;
+  ignore (UL.get service142);
+  check "D142 announce again at sixty seconds"
+    (!refreshes142 = [ "opencode"; "opencode" ]);
+  let gate142 credential =
+    let service, calls, _ =
+      make142 ~credential ~responses:[] ~now:(ref 0)
+    in
+    (UL.get service, !calls)
+  in
+  check "D142 credential error is unavailable"
+    (match gate142 (fun () -> Error "resolve142") with
+    | Error error, [] ->
+        error.UL.tag = "UsageLimits.UnavailableError"
+        && error.UL.message = "resolve142"
+    | _ -> false);
+  check "D142 no credential shows nothing"
+    (gate142 (fun () -> Ok None) = (Ok None, []));
+  check "D142 external credential shows nothing"
+    (gate142
+       (fun () ->
+         Ok
+           (Some
+              (Credential.External
+                 { method_id = "ext142"; metadata = meta142 })))
+    = (Ok None, []));
+  check "D142 missing or non-string org shows nothing"
+    (gate142 (fun () -> key142 None) = (Ok None, [])
+    && gate142
+         (fun () -> key142 (Some [ ("orgID", Json.Bool true) ]))
+       = (Ok None, []));
+  let halves142 responses =
+    let service, calls, refreshes =
+      make142
+        ~credential:(fun () -> key142 meta142)
+        ~responses ~now:(ref 0)
+    in
+    (UL.get service, List.rev !calls, !refreshes)
+  in
+  check "D142 both halves 403 show empty without announce"
+    (match halves142 [ Ok (403, "no"); Ok (403, "no") ] with
+    | Ok (Some info), [ _; _ ], [] ->
+        info.UL.budgets = [] && info.UL.go = None
+    | _ -> false);
+  check "D142 budgets 500 unavailable and go not read"
+    (match halves142 [ Ok (500, "no") ] with
+    | Error error, [ _ ], [] ->
+        error.UL.message
+        = "OpenCode Console budgets are unavailable: status 500"
+    | _ -> false);
+  check "D142 budgets transport error unavailable"
+    (match halves142 [ Error "boom142" ] with
+    | Error error, [ _ ], [] ->
+        error.UL.message
+        = "OpenCode Console budgets are unavailable: boom142"
+    | _ -> false);
+  check "D142 invalid budget literal rejected"
+    (match
+       halves142
+         [
+           Ok
+             ( 200,
+               {|[{"ruleID":"r","limitDollars":1,"spentDollars":0,|}
+               ^ {|"scope":"all","per":"set","coverage":"all",|}
+               ^ {|"models":[],"vendors":[],"picked":false,|}
+               ^ {|"shared":true,"resetsAt":"2027-01-02T03:04:05Z"}]|} );
+         ]
+     with
+    | Error error, [ _ ], [] ->
+        error.UL.message
+        = "OpenCode Console budgets are unavailable: invalid response"
+    | _ -> false);
+  check "D142 go transport error unavailable"
+    (match halves142 [ Ok (200, "[]"); Error "down142" ] with
+    | Error error, [ _; _ ], [] ->
+        error.UL.message = "OpenCode Go usage is unavailable: down142"
+    | _ -> false);
+  check "D142 invalid go meter status rejected"
+    (match
+       halves142
+         [
+           Ok (200, "[]");
+           Ok
+             ( 200,
+               {|{"usage":{"rolling":{"status":"limited","percent":1,|}
+               ^ {|"resetsAt":"2027-01-02T03:04:05Z"},|}
+               ^ {|"weekly":{"status":"ok","percent":1,|}
+               ^ {|"resetsAt":"2027-01-02T03:04:05Z"},|}
+               ^ {|"monthly":{"status":"ok","percent":1,|}
+               ^ {|"resetsAt":"2027-01-02T03:04:05Z"}}}|} );
+         ]
+     with
+    | Error error, [ _; _ ], [] ->
+        error.UL.message
+        = "OpenCode Go usage is unavailable: invalid response"
+    | _ -> false);
+  let oauth142 =
+    Credential.OAuth
+      {
+        method_id = "oauth142";
+        refresh = "refresh142";
+        access = "oauth-access142";
+        expires = 0;
+        metadata = Some [ ("orgID", Json.String "ws142") ];
+      }
+  in
+  let service142o, calls142o, _ =
+    make142
+      ~credential:(fun () -> Ok (Some oauth142))
+      ~responses:[ Ok (403, "no"); Ok (403, "no") ]
+      ~now:(ref 0)
+  in
+  check "D142 oauth access and default server urls"
+    (match (UL.get service142o, List.rev !calls142o) with
+    | Ok (Some info), [ (budget_url, budget_headers); (go_url, _) ] ->
+        info.UL.workspace_name = None
+        && info.UL.usage_url
+           = "https://opencode.ai/console/ws142/activity/overview"
+        && budget_url
+           = "https://opencode.ai/console/api/policies/current-budgets"
+        && List.mem ("authorization", "Bearer oauth-access142")
+             budget_headers
+        && go_url = "https://opencode.ai/zen/go/v1/usage"
+    | _ -> false);
+  let service142l, calls142l, _ =
+    make142
+      ~credential:
+        (fun () ->
+          key142
+            (Some
+               [
+                 ("orgID", Json.String "ws142");
+                 ("server", Json.String "https://console.opencode.ai/team");
+               ]))
+      ~responses:[ Ok (403, "no"); Ok (403, "no") ]
+      ~now:(ref 0)
+  in
+  check "D142 legacy console server mapped"
+    (match (UL.get service142l, List.rev !calls142l) with
+    | Ok (Some info), [ (budget_url, _); (go_url, _) ] ->
+        budget_url
+        = "https://opencode.ai/console/team/api/policies/current-budgets"
+        && go_url = "https://opencode.ai/zen/go/v1/usage"
+        && info.UL.usage_url
+           = "https://opencode.ai/console/team/ws142/activity/overview"
+    | _ -> false);
   print_endline "test_serve_slice_a ok"
