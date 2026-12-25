@@ -846,6 +846,28 @@
    (keys and entries) is retained whole, as before.
    No format change.  See docs/DUCK-DB.md phase 154.
 
+   Phase 155: incremental compaction, twentieth
+   substep.  Loading still read the snapshot
+   directory frame whole twice over -- the raw
+   frame string and the payload copy cut out of it
+   -- before parsing the table/segment/index
+   directory (dominated by the packed chunk
+   tables) out of that payload, on every cold
+   start.  A directory frame on a lane64 format is
+   now checksum-verified streamed through a bounded
+   16 KiB buffer first (a corrupt directory still
+   fails before any of it is used, with the same
+   message), then parsed straight from the file
+   through the same bounded buffer, checks and
+   messages mirroring the whole-payload parse.
+   [load_directory_streamed_bytes] reports the
+   directory payload bytes a load parsed streamed.
+   Honest bound: the chunk tables stay resident, as
+   before, verification and parsing are two passes
+   over the file (page cache), and the MD5-trailer
+   format keeps the whole-frame read.  No format
+   change.  See docs/DUCK-DB.md phase 155.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -1308,6 +1330,12 @@ type db = {
      frame whole (0 when the load replayed no batch
      frame; single-op frames are not counted) *)
   mutable load_journal_streamed_bytes : int;
+  (* phase 155: directory frame payload bytes this
+     db's load verified and parsed streamed instead
+     of materializing the directory frame whole
+     (0 for a fresh db and for the MD5-trailer
+     format's whole-frame read) *)
+  mutable load_directory_streamed_bytes : int;
   (* phase 47: per-table live-mutation counters, bumped
      in [journal] for every journaled op; a caller that
      captured [mutation_stamp] for the tables it read
@@ -1560,6 +1588,7 @@ let open_db () =
     journal_base_real_frames = 0;
     last_append_streamed_bytes = 0;
     load_journal_streamed_bytes = 0;
+    load_directory_streamed_bytes = 0;
     table_mutations = Hashtbl.create 16;
     compact_max_frames = default_compact_max_frames;
     compact_max_bytes = default_compact_max_bytes;
@@ -12218,39 +12247,14 @@ let replay_batch_frame_streamed db fd offset payload_len
     db.load_journal_streamed_bytes + payload_len;
   !applied
 
-(* Load a DUCKDB3/4 file lazily: header + directory +
-   journal tail only.  Segment and index payloads are
-   validated on first touch (see materialize_impl / index
-   cache build). *)
-let deserialize_v34 format fd path file_size =
+(* Phase 155: the whole-payload directory parse,
+   kept for the MD5-trailer format; the lane64
+   formats parse streamed below.  Sets [db.tables],
+   [db.packed_segments] and [db.indexes]; returns
+   the snapshot end. *)
+let parse_directory_whole db format path file_size directory
+    dir_end =
   let trailer = frame_trailer_len format in
-  let db = open_db () in
-  db.schema_version <- 0;
-  let read_frame_seq offset =
-    if offset + 4 > file_size then raise (Corrupt "truncated");
-    let len = u32_of_string (read_exact_at fd offset 4) 0 in
-    if len < 1 || len > max_record_bytes then
-      raise (Corrupt "log record length out of range");
-    if offset + 4 + len + trailer > file_size then
-      raise (Corrupt "truncated");
-    (read_frame_at format fd offset len, offset + 4 + len + trailer)
-  in
-  let header, pos = read_frame_seq (String.length magic_v3) in
-  if header = "" || header.[0] <> 'H' then
-    raise (Corrupt "missing header record");
-  let cur = { data = header; pos = 1 } in
-  let version = get_u32 cur in
-  if cur.pos <> String.length header then
-    raise (Corrupt "trailing bytes in header");
-  if version > current_schema_version then
-    raise
-      (Unsupported
-         ("duck schema version " ^ string_of_int version
-          ^ " is newer than this build supports (up to "
-          ^ string_of_int current_schema_version
-          ^ "); file left untouched"));
-  db.schema_version <- version;
-  let directory, dir_end = read_frame_seq pos in
   if directory = "" || directory.[0] <> 'G' then
     raise (Corrupt "missing directory record");
   let cur = { data = directory; pos = 1 } in
@@ -12357,6 +12361,242 @@ let deserialize_v34 format fd path file_size =
           ki_cache_streamed_bytes = 0 });
   if cur.pos <> String.length directory then
     raise (Corrupt "trailing bytes in directory");
+  snapshot_end
+
+(* Phase 155: parse the snapshot directory streamed
+   on a lane64 format.  The frame is checksum-
+   verified through a bounded 16 KiB buffer first (a
+   corrupt directory still fails before any of it
+   is used, with the same messages as the
+   whole-frame read), then parsed straight from the
+   file through the same bounded buffer: field
+   order, bounds and messages mirror
+   [parse_directory_whole] and the cursor decoders
+   it uses, so neither the raw frame string nor
+   the payload copy is allocated.  The chunk tables
+   themselves are read into the resident strings
+   the directory has always kept.  Sets [db.tables],
+   [db.packed_segments] and [db.indexes]; returns
+   the snapshot end. *)
+let parse_directory_streamed db format fd path file_size
+    dir_offset =
+  let trailer = frame_trailer_len format in
+  if dir_offset + 4 > file_size then raise (Corrupt "truncated");
+  let payload_len =
+    u32_of_string (read_exact_at fd dir_offset 4) 0
+  in
+  if payload_len < 1 || payload_len > max_record_bytes then
+    raise (Corrupt "log record length out of range");
+  let dir_end = dir_offset + 4 + payload_len + trailer in
+  if dir_end > file_size then raise (Corrupt "truncated");
+  let head = stream_verify_frame fd dir_offset payload_len in
+  if head = "" || head.[0] <> 'G' then
+    raise (Corrupt "missing directory record");
+  let payload_start = dir_offset + 4 in
+  let buf = Bytes.create dir_stream_chunk in
+  let buf_pos = ref 0 in
+  let buf_len = ref 0 in
+  let cur = ref 0 in
+  let need n =
+    if n < 0 || !cur + n > payload_len then
+      raise (Corrupt "truncated")
+  in
+  let refill () =
+    let remaining = payload_len - !cur in
+    if remaining <= 0 then raise (Corrupt "truncated");
+    let want = min dir_stream_chunk remaining in
+    ignore (Unix.lseek fd (payload_start + !cur) Unix.SEEK_SET);
+    let rec go got =
+      if got < want then begin
+        let n = Unix.read fd buf got (want - got) in
+        if n = 0 then raise (Corrupt "truncated");
+        go (got + n)
+      end
+    in
+    go 0;
+    buf_pos := 0;
+    buf_len := want
+  in
+  let byte () =
+    need 1;
+    if !buf_pos >= !buf_len then refill ();
+    let b = Bytes.get buf !buf_pos in
+    incr buf_pos;
+    incr cur;
+    b
+  in
+  let bytes_exact n =
+    need n;
+    let out = Bytes.create n in
+    let got = ref 0 in
+    while !got < n do
+      if !buf_pos >= !buf_len then refill ();
+      let take = min (!buf_len - !buf_pos) (n - !got) in
+      Bytes.blit buf !buf_pos out !got take;
+      buf_pos := !buf_pos + take;
+      cur := !cur + take;
+      got := !got + take
+    done;
+    Bytes.unsafe_to_string out
+  in
+  let get_u32 () =
+    need 4;
+    let v = ref 0 in
+    for _ = 1 to 4 do
+      v := (!v lsl 8) lor Char.code (byte ())
+    done;
+    if !v < 0 then raise (Corrupt "length overflow");
+    !v
+  in
+  let get_u64 () =
+    let hi = get_u32 () in
+    let lo = get_u32 () in
+    if hi > 0x1fffff then raise (Corrupt "offset overflow");
+    (hi lsl 32) lor lo
+  in
+  let get_str () =
+    let n = get_u32 () in
+    bytes_exact n
+  in
+  ignore (byte ());
+  let snapshot_end = get_u64 () in
+  if snapshot_end < dir_end || snapshot_end > file_size then
+    raise (Corrupt "snapshot end out of range");
+  let n_tables = get_u32 () in
+  if n_tables > max_tables then raise (Corrupt "too many tables");
+  let tables =
+    List.init n_tables (fun _ ->
+        let name = get_str () in
+        let n_cols = get_u32 () in
+        let columns = List.init n_cols (fun _ -> get_str ()) in
+        check_table_shape name columns;
+        let row_count = get_u32 () in
+        if row_count > max_rows then raise (Corrupt "too many rows");
+        let n_segs = get_u32 () in
+        let segments =
+          Array.init n_segs (fun _ ->
+              let seg_offset = get_u64 () in
+              let seg_len = get_u32 () in
+              let seg_rows = get_u32 () in
+              if
+                seg_offset < dir_end
+                || seg_len < 1 || seg_len > max_record_bytes
+                || seg_offset + 4 + seg_len + trailer > snapshot_end
+              then raise (Corrupt "segment out of range");
+              (* DUCKDB6/7 chunk checksum table (phase
+                 38; phase 39 sub-chunks on DUCKDB7) *)
+              let seg_chunk_bytes = chunk_bytes_of_format format in
+              let seg_chunks =
+                if format >= 6 then begin
+                  let count = get_u32 () in
+                  let expected =
+                    (seg_len + seg_chunk_bytes - 1)
+                    / seg_chunk_bytes
+                  in
+                  if count <> 0 && count <> expected then
+                    raise
+                      (Corrupt "segment chunk count mismatch");
+                  bytes_exact (count * 8)
+                end
+                else ""
+              in
+              { seg_offset; seg_len; seg_rows; seg_chunks;
+                seg_chunk_bytes })
+        in
+        let seg_total =
+          Array.fold_left (fun acc seg -> acc + seg.seg_rows) 0 segments
+        in
+        if seg_total <> row_count then
+          raise (Corrupt "directory row count mismatch");
+        make_table name columns [] row_count
+          (Some
+             { st_path = path; st_ino = stat_ino path;
+               st_format = format;
+               st_segments = segments;
+               st_cache = Array.make n_segs None }))
+  in
+  let names = List.map (fun t -> t.name) tables in
+  if List.length (List.sort_uniq String.compare names) <> List.length names
+  then raise (Corrupt "duplicate table");
+  db.tables <- tables;
+  db.packed_segments <-
+    Array.of_list
+      (List.sort
+         (fun a b -> compare a.seg_offset b.seg_offset)
+         (List.concat_map
+            (fun t ->
+              match t.snap with
+              | None -> []
+              | Some st ->
+                  Array.to_list st.st_segments
+                  |> List.filter (fun seg ->
+                         seg.seg_chunks <> ""))
+            tables));
+  let n_indexes = get_u32 () in
+  if n_indexes > max_tables * max_columns then
+    raise (Corrupt "too many indexes");
+  db.indexes <-
+    List.init n_indexes (fun _ ->
+        let ki_table = get_str () in
+        let ki_column = get_str () in
+        let offset = get_u64 () in
+        let len = get_u32 () in
+        if
+          offset < dir_end || len < 1 || len > max_record_bytes
+          || offset + 4 + len + trailer > snapshot_end
+        then raise (Corrupt "index segment out of range");
+        (match find_table db ki_table with
+         | Some t when column_index t.columns ki_column <> None -> ()
+         | _ -> raise (Corrupt "index on unknown table/column"));
+        { ki_table; ki_column; ki_snap = Some (offset, len);
+          ki_cache = None; ki_sorted = None;
+          ki_cache_streamed_bytes = 0 });
+  if !cur <> payload_len then
+    raise (Corrupt "trailing bytes in directory");
+  db.load_directory_streamed_bytes <- payload_len;
+  snapshot_end
+
+(* Load a DUCKDB3/4 file lazily: header + directory +
+   journal tail only.  Segment and index payloads are
+   validated on first touch (see materialize_impl / index
+   cache build). *)
+let deserialize_v34 format fd path file_size =
+  let trailer = frame_trailer_len format in
+  let db = open_db () in
+  db.schema_version <- 0;
+  let read_frame_seq offset =
+    if offset + 4 > file_size then raise (Corrupt "truncated");
+    let len = u32_of_string (read_exact_at fd offset 4) 0 in
+    if len < 1 || len > max_record_bytes then
+      raise (Corrupt "log record length out of range");
+    if offset + 4 + len + trailer > file_size then
+      raise (Corrupt "truncated");
+    (read_frame_at format fd offset len, offset + 4 + len + trailer)
+  in
+  let header, pos = read_frame_seq (String.length magic_v3) in
+  if header = "" || header.[0] <> 'H' then
+    raise (Corrupt "missing header record");
+  let cur = { data = header; pos = 1 } in
+  let version = get_u32 cur in
+  if cur.pos <> String.length header then
+    raise (Corrupt "trailing bytes in header");
+  if version > current_schema_version then
+    raise
+      (Unsupported
+         ("duck schema version " ^ string_of_int version
+          ^ " is newer than this build supports (up to "
+          ^ string_of_int current_schema_version
+          ^ "); file left untouched"));
+  db.schema_version <- version;
+  let snapshot_end =
+    if format >= 4 then
+      parse_directory_streamed db format fd path file_size pos
+    else begin
+      let directory, dir_end = read_frame_seq pos in
+      parse_directory_whole db format path file_size directory
+        dir_end
+    end
+  in
   (* set before journal replay: phase-27 keyed replay builds
      index caches from the persisted index segments *)
   db.base_path <- Some path;
@@ -20923,6 +21163,9 @@ let last_append_streamed_bytes db =
 let load_journal_streamed_bytes db =
   db.load_journal_streamed_bytes
 
+let load_directory_streamed_bytes db =
+  db.load_directory_streamed_bytes
+
 let compaction_due db =
   let total_frames, total_bytes = journal_totals db in
   total_frames >= db.compact_max_frames
@@ -23235,6 +23478,9 @@ let last_append_streamed_bytes db =
 
 let load_journal_streamed_bytes db =
   with_db_lock db (fun () -> load_journal_streamed_bytes db)
+
+let load_directory_streamed_bytes db =
+  with_db_lock db (fun () -> load_directory_streamed_bytes db)
 
 let compaction_due db =
   with_db_lock db (fun () -> compaction_due db)

@@ -15322,3 +15322,111 @@ payload 合计 3,263,912B、文件 3,268,348B。
   式），无格式变化。候选尾巴余：格式级段
   共享（双目录槽，DUCKDB8 级变更）、索引
   帧整帧重写、load 目录帧整串、合并门槛项。
+
+## 第一百五十五阶段（2026-12-25，增量压实第二十子步：load 目录帧流式）
+
+选题理由：phase154 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）、索引帧整帧重写（改放置写回旧索引
+槽做差分 patch 会动 dead/rebuilt 账目与快照
+布局，风险高）、load 目录帧整串、持久索引
+payload 整帧解析与合并门槛项（真实
+opencode.db 本机为空壳不可做、FTS 无真实语
+料、断电不可真断、全量 runtest 9 个上游错
+误归 main）。排位：load 目录帧是余下每冷启
+动必走的最大整串物化——packed 表（有索引且
+平均行 ≤1KiB，真实 OCOC 表的常态）的 chunk
+表使目录约占数据量 3%，load 先整帧读两份
+（raw 串加 payload 拷贝）再解析；持久索引
+payload 全解析在现调用图近乎死路径（clean
+快照走 probe、overlay 走 probe 合并，只有
+'X' 旧段与坏类型才落全解析），边际最低；
+journal 单 op 帧 payload 大部即驻留行本身、
+batch 帧 phase152 已流式。目录解析可无格式
+变更闭合——校验已是 phase147/151 的流式校
+验，字段解析本身顺序。本阶段无格式变更
+（DUCKDB7），只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture：big 12000 行×400B 带 id 索引（packed，
+chunk 表进目录），目录 payload 153,400B、文
+件 5,220,220B。冷 load 时目录帧先整帧读回
+（raw 串加 payload 拷贝两份）再解析，全程分
+配 468,152B。无 load 目录流式口径（恒 0
+桩）。新测试修前 4/10，红处全是未流式/分配
+超界，正确性不变量（lazy 与行完整、多表
+probe、损坏目录报错且文件不动）全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- parse_directory_streamed：lane64 目录帧先经
+  stream_verify_frame 以 16KiB 有界缓冲流式校
+  验（损坏目录仍一点不用、报同一 "frame
+  checksum mismatch"，帧长/截断检查与消息逐
+  字镜像 read_frame_seq），再经同尺寸缓冲逐
+  字段解析：表/列/段/chunk 表/索引的字段序、
+  界与消息逐字镜像整串解析及其 cursor 解码
+  器（u32/u64/str 溢出与 truncated 同序），
+  chunk 表读进原驻留字符串，最终状态逐字相
+  同，形状/消息/sqlite 路径不变。整串解析抽
+  为 parse_directory_whole 供 MD5 trailer 格式
+  （format 3）保留、不计数。新增
+  load_directory_streamed_bytes db（本次 load
+  流式解析的目录 payload 长；fresh db 与
+  format 3 为 0）。
+
+### 读数（合成 fixture）
+
+- big 冷 load streamed 153,400B（目录帧长度前
+  缀精确值），分配 468,152 → 196,248B，省
+  271,904B；表仍 lazy，12000 行完整。journal
+  尾追加后重载 streamed 同数、12001 行完整。
+- 三表（alpha/beta 带持久索引、empty）目录流
+  式精确，declared_indexes 与 probe 答案全
+  对、未物化；compact 后往返重载 streamed 与
+  新目录长同数、行完整。目录 payload 内改坏
+  一字节：load 以同一校验消息失败、文件大小
+  不变。empty 库目录 streamed 精确 >0，fresh
+  db 为 0。
+
+### 诚实界
+
+- 省的是目录帧整串物化两份拷贝，不是目录本
+  身：chunk 表与表/段/索引记录整份驻留（与
+  修前相同），校验与解析是两遍文件读（页缓
+  存），每遍各分配一份 16KiB 缓冲。无索引或
+  非 packed 表目录本就小（同 fixture 去索引
+  仅 287B），收益随 packed 数据量走。持久索
+  引 payload 与 journal 单 op 帧整帧读未动。
+  未在 bear 真实图验证；真实 opencode.db 未
+  碰，只合成数据；不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase155 10/10 ok（fresh 为
+  0、big 精确流式与分配有界、lazy 与行完整、
+  journal 尾重载、多表目录与 probe、往返重
+  载、损坏目录报错且文件不动、empty）。修前
+  同 fixture 4/10（见复现）。
+- phase19–154 基线 3554 逐个亲跑全过，含
+  phase155 合计 3564 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、format 3 旧文件真
+  load（整帧读路径未动）；不声称 lion 合并门
+  槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第二十子步（load 目录帧流式），无格
+  式变化。候选尾巴余：格式级段共享（双目录
+  槽，DUCKDB8 级变更）、索引帧整帧重写、持
+  久索引 payload 整帧解析、journal 单 op 帧
+  整帧读与合并门槛项。
