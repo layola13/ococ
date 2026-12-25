@@ -17896,3 +17896,76 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   重试等待；bear 真实图、断电耐久、真实 opencode.db
   本体差分、Windows 真机未验；不声称 lion 合并门槛
   满足。
+
+## 第一百九十阶段（2026-12-25，ococ daemon 默认化准备：OPENCODE_DUCK_DAEMON=auto 自动拉起）
+
+- 开关语义：未设/为空仍内嵌直调、行为不变（默认仍关，
+  为将来默认化做准备但本阶段不改默认）；显式 socket
+  路径保持 phase182–189 语义原样（不可达明确报错、
+  不拉起、不重试、不静默回退）；新增特殊值
+  OPENCODE_DUCK_DAEMON=auto 才自动拉起。env 逐调用
+  现读不变。
+- socket 路径约定：<duck 文件>.sock（默认布局即
+  <db>.duck.sock，OPENCODE_KV_DUCK_PATH 覆盖时随之），
+  派生路径超 100 字节（unix socket 上限）明确报错；
+  :memory: 无文件可 serve，auto 明确报错不回退。
+  附属文件：<socket>.spawn.lock（拉起锁）、
+  <duck 文件>.daemon.log（自动拉起 daemon 的
+  stdout/stderr 追加日志）。
+- 自动拉起机制（Duck_client.ensure_auto）：先 connect
+  + hello + identify 复用已活 daemon（错库 daemon
+  占据派生 socket 时拒绝、绝不在其上拉起或杀它）；
+  不可达则取 spawn 锁（有界等待：就绪超时 + 5s），
+  锁内复检（并发进程可能已拉起），仍无才拉起一个
+  ——默认用自身可执行文件 `ococ duck serve <duck
+  文件> <socket>`（OPENCODE_DUCK_DAEMON_EXE 可覆盖
+  可执行文件路径；子进程 env 中 OPENCODE_DUCK_DAEMON
+  清空防递归），测试可注入 spawn hook
+  （Duck_client.set_auto_spawn_hook）避免依赖安装
+  路径；拉起后在锁内轮询 connect/hello/identify
+  直至有界超时（OPENCODE_DUCK_DAEMON_AUTO_TIMEOUT_MS，
+  默认 5000ms），子进程提前退出快速失败并指
+  daemon.log，超时杀掉自拉起子进程不留半成品；
+  全程失败均为 classified 明确报错、保持内嵌形状、
+  绝不静默回退。并发多进程同时 auto 只拉起一个
+  （spawn 锁串行化 + 锁内复检，phase190 四进程实测
+  spawn 计数恰 1）。
+- 退出清理：本进程拉起的 daemon 登记在册，atexit
+  （Duck_client.stop_auto_daemons）SIGTERM 并有界
+  等待回收（2s 后 SIGKILL 升级）；复用的 daemon
+  永不杀。daemon 本体（CLI serve / 自动拉起）装
+  SIGTERM/SIGINT 处理器删 socket 文件，不留陈旧
+  socket（Duck_serve.serve 可选
+  install_signal_handlers，进程内测试 server 默认
+  不装、不劫持宿主信号）。诚实界：父进程被 kill -9
+  时 daemon 成孤儿继续 serve，下一个 auto 客户端
+  identify 核对后直接复用；信号清理是尽力而为。
+- 薄客户端全族端到端冒烟（经自动拉起 daemon）：
+  kv、credential（合成假值）、instruction blob、
+  project+session、space epoch/write_batch/data_rows
+  抽样全过，断开重连复用同一 daemon（spawn 计数
+  不增），停 daemon 后 auto 重拉读回落盘数据，
+  最终关 env 内嵌读回一致。真实二进制冒烟：隔离
+  HOME 下 OPENCODE_DUCK_DAEMON=auto 跑 session list
+  rc=0，spawn.lock/daemon.log 落盘、退出后 socket
+  已清理。
+- 新增 test_duck_phase190 21/21 ok（修前红：auto 被
+  当字面 socket 路径、首调用 unreachable 失败；
+  合成数据：默认内嵌、auto 拉起+全族冒烟、重连
+  复用、停后重拉、显式 socket 不可达不拉起不回退、
+  错库占据拒绝、四进程并发只拉起一个、spawn 失败
+  与启动超时有界且杀子进程、:memory: 明确报错、
+  内嵌读回）。
+- phase19–189 基线 4700 逐个亲跑全过计数不变，含
+  phase190 合计 4721/4721 ok/0 fail。lib+bin 构建
+  rc=0（4.14.1 -j2，含 pty_daemon）；相关既有测试
+  test_machine/test_permission/test_worktree rc=0。
+  TMPDIR 钉 .tmp-build190 并清理，_build-sq 未提交。
+- 未验证/诚实界：默认仍关（auto 为 opt-in，未做
+  默认化切换）；Windows socket/信号语义未验（unix
+  socket 路径约定与 SIGTERM 清理均为 POSIX 假设）；
+  daemon 孤儿复用依赖 identify 核对，派生 socket
+  被无关进程占用时只拒绝不处置；spawn 锁文件与
+  daemon.log 不自动清理；bear 真实图、断电耐久、
+  真实 opencode.db 本体差分未验；不声称 lion 合并
+  门槛满足。

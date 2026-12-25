@@ -1399,7 +1399,7 @@ let handle_client srv fd =
    thread and slot; it blocks neither accept nor
    other clients' ops. *)
 let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
-    ?(max_concurrent = 128) () =
+    ?(max_concurrent = 128) ?(install_signal_handlers = false) () =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   match acquire ~db_path ~busy_timeout_ms with
   | Error _ as e -> e
@@ -1427,6 +1427,23 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                 (fun () ->
                   Unix.bind listen_fd (Unix.ADDR_UNIX socket_path);
                   Unix.listen listen_fd 128;
+                  (* Phase 190: a daemon process (CLI serve /
+                     auto-spawned) unlinks its socket on
+                     SIGTERM/SIGINT instead of leaving a stale
+                     file the next client must race past.
+                     Off by default so in-process test servers
+                     never hijack the host process signals. *)
+                  if install_signal_handlers then begin
+                    let on_signal _ =
+                      (try Unix.unlink socket_path
+                       with Unix.Unix_error _ -> ());
+                      exit 0
+                    in
+                    Sys.set_signal Sys.sigterm
+                      (Sys.Signal_handle on_signal);
+                    Sys.set_signal Sys.sigint
+                      (Sys.Signal_handle on_signal)
+                  end;
                   let cap = max 1 max_concurrent in
                   let m = Mutex.create () in
                   let c = Condition.create () in

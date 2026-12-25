@@ -235,7 +235,7 @@ let serve db socket busy =
   match
     Duck_serve.serve ~db_path:db ~socket_path:socket
       ~busy_timeout_ms:busy ~max_clients:max_int
-      ~max_concurrent:128 ()
+      ~max_concurrent:128 ~install_signal_handlers:true ()
   with
   | Ok () -> 0
   | Error e -> classified_exit e

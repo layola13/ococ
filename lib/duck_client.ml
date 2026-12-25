@@ -10,7 +10,26 @@
    account_state + artifact/automation, phase 189
    space + permission + machine (+ kv invitations) +
    mcp prune / video finish direct kv touches +
-   transaction wrapper / open_store legacy import).
+   transaction wrapper / open_store legacy import,
+   phase 190 auto-start: the special env value [auto]
+   derives the socket [<duck file>.sock] beside the
+   duck file, reuses a live daemon there after the
+   identify check, and otherwise spawns one
+   ([<exe> duck serve <duck file> <socket>], or the
+   injected test hook) under a spawn lock file so
+   concurrent processes start exactly one, then polls
+   connect/hello/identify until a bounded deadline
+   (OPENCODE_DUCK_DAEMON_AUTO_TIMEOUT_MS, default
+   5000) instead of failing the first call on the
+   startup race.  A daemon this process spawned is
+   SIGTERMed at exit (best effort: kill -9 of the
+   parent leaves it serving, and the next auto client
+   simply reuses it after identify); a reused daemon
+   is never killed.  Explicit socket paths keep the
+   phase 182-189 semantics exactly: unreachable is an
+   explicit error, no spawn, no retry, no fallback.
+   Unset/empty still means embedded: auto is opt-in,
+   the default is unchanged).
 
    [OPENCODE_DUCK_DAEMON=<socket>] routes the wired
    families through the phase-178 frame protocol to a
@@ -75,26 +94,34 @@ let canon path =
   | real -> Filename.concat real base
   | exception Unix.Unix_error _ -> path
 
-let connect sock expected =
+(* [Wrong_db] is kept apart from a plain connect failure:
+   auto-start must refuse a live daemon serving another
+   file, never spawn over it or kill it. *)
+type connect_result =
+  | Connected of Duck_serve.client
+  | Wrong_db of Duck_db.classified_error
+  | Connect_failed of Duck_db.classified_error
+
+let connect_tagged sock expected =
   let io_error msg =
-    Error (Duck_db.classified Duck_db.Io_error msg)
+    Connect_failed (Duck_db.classified Duck_db.Io_error msg)
   in
   try
     let client = Duck_serve.connect sock in
     match Duck_serve.call client "hello" [ "1" ] with
-    | Error _ as e ->
+    | Error e ->
         (try Duck_serve.close_client client
          with Unix.Unix_error _ -> ());
-        e
+        Connect_failed e
     | Ok _ -> (
         match (expected, Duck_serve.call client "identify" []) with
-        | None, _ -> Ok client
+        | None, _ -> Connected client
         | Some want, Ok [ served ] ->
-            if canon served = canon want then Ok client
+            if canon served = canon want then Connected client
             else begin
               (try Duck_serve.close_client client
                with Unix.Unix_error _ -> ());
-              Error
+              Wrong_db
                 (Duck_db.classified Duck_db.Other_error
                    (Printf.sprintf
                       "daemon at %s serves %s, expected %s; \
@@ -107,10 +134,10 @@ let connect sock expected =
             io_error
               ("daemon at " ^ sock
              ^ " gave malformed identify reply")
-        | Some _, (Error _ as e) ->
+        | Some _, Error e ->
             (try Duck_serve.close_client client
              with Unix.Unix_error _ -> ());
-            e)
+            Connect_failed e)
   with
   | Unix.Unix_error (e, _, _) ->
       io_error
@@ -118,38 +145,337 @@ let connect sock expected =
            "daemon at %s unreachable: %s (no embedded fallback)"
            sock (Unix.error_message e))
 
-(* Caller holds [mutex]. *)
-let call_locked db_path sock op args =
-  let expected = Duck_backend.file_of db_path in
-  let client =
-    match !conn with
-    | Some (s, e, client) when s = sock && e = expected ->
-        Ok client
-    | _ ->
-        drop_locked ();
-        (match connect sock expected with
-         | Ok client ->
-             conn := Some (sock, expected, client);
-             Ok client
-         | Error _ as e -> e)
+let connect sock expected =
+  match connect_tagged sock expected with
+  | Connected client -> Ok client
+  | Wrong_db e | Connect_failed e -> Error e
+
+(* ---- phase 190: OPENCODE_DUCK_DAEMON=auto ---- *)
+
+let auto_value = "auto"
+
+let is_auto sock = sock = auto_value
+
+(* Socket convention: [<duck file>.sock] beside the duck
+   file itself (so [<db>.duck.sock] for the default
+   layout, and the OPENCODE_KV_DUCK_PATH override is
+   followed automatically).  A [:memory:] store has no
+   file to serve: explicit error, no embedded fallback,
+   matching the set-but-unreachable rule. *)
+let auto_socket db_path =
+  match Duck_backend.file_of db_path with
+  | None ->
+      Error
+        (Duck_db.classified Duck_db.Other_error
+           "OPENCODE_DUCK_DAEMON=auto needs a file-backed \
+            store (no embedded fallback)")
+  | Some file ->
+      let sock = file ^ ".sock" in
+      if String.length sock > 100 then
+        Error
+          (Duck_db.classified Duck_db.Other_error
+             (Printf.sprintf
+                "auto daemon socket path too long for a unix \
+                 socket: %s (no embedded fallback)"
+                sock))
+      else Ok (file, sock)
+
+(* Spawn hook for tests: given the duck file and socket,
+   start a daemon and return its pid when known.  The
+   default spawns this executable's [duck serve]. *)
+let auto_spawn_hook :
+    (string -> string -> (int option, string) result) option ref =
+  ref None
+
+let set_auto_spawn_hook hook = auto_spawn_hook := hook
+
+(* Daemons this process spawned: (socket, pid).  Reused
+   daemons are not recorded and never killed. *)
+let spawned : (string * int) list ref = ref []
+
+(* Bounded wait for a killed child, escalating to
+   SIGKILL: a zombie left behind would keep [kill pid 0]
+   succeeding and the socket file looking owned. *)
+let reap pid =
+  let deadline = Unix.gettimeofday () +. 2.0 in
+  let rec go escalated =
+    match Unix.waitpid [ Unix.WNOHANG ] pid with
+    | 0, _ ->
+        if Unix.gettimeofday () >= deadline then begin
+          if not escalated then begin
+            (try Unix.kill pid Sys.sigkill
+             with Unix.Unix_error _ -> ());
+            go true
+          end
+        end
+        else begin
+          Unix.sleepf 0.01;
+          go escalated
+        end
+    | _ -> ()
+    | exception Unix.Unix_error _ -> ()
   in
-  match client with
-  | Error _ as e -> e
-  | Ok client -> (
-      match
-        try Duck_serve.call client op args
-        with Unix.Unix_error (e, _, _) ->
+  go false
+
+let stop_auto_daemons () =
+  let pids = !spawned in
+  spawned := [];
+  List.iter
+    (fun (_sock, pid) ->
+      (try Unix.kill pid Sys.sigterm with Unix.Unix_error _ -> ());
+      reap pid)
+    pids
+
+let () = at_exit stop_auto_daemons
+
+let spawn_default duck_file sock =
+  let exe =
+    match Sys.getenv_opt "OPENCODE_DUCK_DAEMON_EXE" with
+    | Some path when path <> "" -> path
+    | _ -> Sys.executable_name
+  in
+  try
+    let devnull =
+      Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0
+    in
+    let log =
+      Unix.openfile (duck_file ^ ".daemon.log")
+        [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
+    in
+    let env =
+      Unix.environment ()
+      |> Array.to_list
+      |> List.filter (fun kv ->
+             not
+               (String.length kv >= 22
+               && String.sub kv 0 22 = "OPENCODE_DUCK_DAEMON="))
+      |> fun kept -> Array.of_list ("OPENCODE_DUCK_DAEMON=" :: kept)
+    in
+    let pid =
+      Unix.create_process_env exe
+        [| exe; "duck"; "serve"; duck_file; sock |]
+        env devnull log log
+    in
+    Unix.close devnull;
+    Unix.close log;
+    Ok (Some pid)
+  with Unix.Unix_error (e, _, _) ->
+    Error
+      (Printf.sprintf "cannot spawn daemon %s: %s" exe
+         (Unix.error_message e))
+
+let auto_timeout_ms () =
+  match Sys.getenv_opt "OPENCODE_DUCK_DAEMON_AUTO_TIMEOUT_MS" with
+  | Some raw -> (
+      match int_of_string_opt (String.trim raw) with
+      | Some n when n > 0 -> n
+      | _ -> 5000)
+  | None -> 5000
+
+let child_exited pid =
+  match Unix.waitpid [ Unix.WNOHANG ] pid with
+  | 0, _ -> false
+  | _ -> true
+  | exception Unix.Unix_error _ -> false
+
+(* Poll connect/hello/identify until [deadline]; a
+   wrong-db daemon appearing meanwhile (another racer
+   won with a different file) is refused, not waited
+   out.  A spawned child that exits early fails fast. *)
+let wait_ready sock expected pid_opt deadline =
+  let rec go () =
+    match connect_tagged sock expected with
+    | Connected client -> Ok client
+    | Wrong_db e -> Error e
+    | Connect_failed e ->
+        let exited =
+          match pid_opt with
+          | Some pid -> child_exited pid
+          | None -> false
+        in
+        if exited then
           Error
             (Duck_db.classified Duck_db.Io_error
                (Printf.sprintf
-                  "daemon at %s connection lost: %s (no \
-                   embedded fallback)"
-                  sock (Unix.error_message e)))
-      with
-      | Error e when e.Duck_db.kind = Duck_db.Io_error ->
-          drop_locked ();
-          Error e
-      | result -> result)
+                  "auto daemon for %s exited during startup \
+                   (see %s.daemon.log; no embedded fallback)"
+                  sock
+                  (match expected with
+                   | Some file -> file
+                   | None -> sock)))
+        else if Unix.gettimeofday () >= deadline then
+          Error
+            (Duck_db.classified Duck_db.Io_error
+               (Printf.sprintf
+                  "auto daemon at %s not ready within %d ms: \
+                   %s (no embedded fallback)"
+                  sock (auto_timeout_ms ()) e.Duck_db.message))
+        else begin
+          Unix.sleepf 0.01;
+          go ()
+        end
+  in
+  go ()
+
+(* Caller holds [mutex].  Reuse a live daemon; else take
+   the spawn lock ([<socket>.spawn.lock], bounded wait),
+   re-check under it (a concurrent process may have
+   spawned while we waited), spawn exactly one, and
+   wait for readiness still under the lock so no second
+   spawner can race the half-started daemon. *)
+let ensure_auto db_path =
+  match auto_socket db_path with
+  | Error _ as e -> e
+  | Ok (duck_file, sock) -> (
+      let expected = Some duck_file in
+      match connect_tagged sock expected with
+      | Connected client -> Ok (sock, client)
+      | Wrong_db e -> Error e
+      | Connect_failed _ -> (
+          let lock_path = sock ^ ".spawn.lock" in
+          let lock_fd =
+            try
+              Some
+                (Unix.openfile lock_path
+                   [ Unix.O_RDWR; Unix.O_CREAT ] 0o600)
+            with Unix.Unix_error _ -> None
+          in
+          match lock_fd with
+          | None ->
+              Error
+                (Duck_db.classified Duck_db.Io_error
+                   (Printf.sprintf
+                      "cannot open auto daemon spawn lock %s \
+                       (no embedded fallback)"
+                      lock_path))
+          | Some fd ->
+              Fun.protect
+                ~finally:(fun () ->
+                  (try Unix.lockf fd Unix.F_ULOCK 0
+                   with Unix.Unix_error _ -> ());
+                  Unix.close fd)
+                (fun () ->
+                  let deadline =
+                    Unix.gettimeofday ()
+                    +. (float_of_int (auto_timeout_ms ()) /. 1000.0)
+                    +. 5.0
+                  in
+                  let rec take_lock () =
+                    match Unix.lockf fd Unix.F_TLOCK 0 with
+                    | () -> true
+                    | exception Unix.Unix_error _ ->
+                        if Unix.gettimeofday () >= deadline then
+                          false
+                        else begin
+                          Unix.sleepf 0.01;
+                          take_lock ()
+                        end
+                  in
+                  if not (take_lock ()) then
+                    (* Lock wait timed out; the holder may
+                       still have brought the daemon up, so
+                       one last connect decides. *)
+                    match connect sock expected with
+                    | Ok client -> Ok (sock, client)
+                    | Error e -> Error e
+                  else
+                    match connect_tagged sock expected with
+                    | Connected client -> Ok (sock, client)
+                    | Wrong_db e -> Error e
+                    | Connect_failed _ -> (
+                        let spawn =
+                          match !auto_spawn_hook with
+                          | Some hook -> hook duck_file sock
+                          | None -> spawn_default duck_file sock
+                        in
+                        match spawn with
+                        | Error msg ->
+                            Error
+                              (Duck_db.classified
+                                 Duck_db.Io_error
+                                 (msg
+                                ^ " (no embedded fallback)"))
+                        | Ok pid_opt ->
+                            (match pid_opt with
+                             | Some pid ->
+                                 spawned := (sock, pid) :: !spawned
+                             | None -> ());
+                            let ready_deadline =
+                              Unix.gettimeofday ()
+                              +. (float_of_int (auto_timeout_ms ())
+                                  /. 1000.0)
+                            in
+                            (match
+                               wait_ready sock expected pid_opt
+                                 ready_deadline
+                             with
+                             | Ok client -> Ok (sock, client)
+                             | Error _ as e ->
+                                 (* Do not leave a half-started
+                                    daemon we spawned behind. *)
+                                 (match pid_opt with
+                                  | Some pid ->
+                                      spawned :=
+                                        List.filter
+                                          (fun (_, p) -> p <> pid)
+                                          !spawned;
+                                      (try
+                                         Unix.kill pid Sys.sigterm
+                                       with Unix.Unix_error _ -> ());
+                                      reap pid
+                                  | None -> ());
+                                 e)))))
+
+(* Caller holds [mutex]. *)
+let call_locked db_path raw_sock op args =
+  let expected = Duck_backend.file_of db_path in
+  let auto = is_auto raw_sock in
+  let resolved =
+    if auto then
+      match auto_socket db_path with
+      | Ok (_file, derived) -> Ok derived
+      | Error _ as e -> e
+    else Ok raw_sock
+  in
+  match resolved with
+  | Error _ as e -> e
+  | Ok sock ->
+      let client =
+        match !conn with
+        | Some (s, e, client) when s = sock && e = expected ->
+            Ok client
+        | _ ->
+            drop_locked ();
+            let fresh =
+              if auto then
+                match ensure_auto db_path with
+                | Ok (_sock, client) -> Ok client
+                | Error _ as e -> e
+              else connect sock expected
+            in
+            (match fresh with
+             | Ok client ->
+                 conn := Some (sock, expected, client);
+                 Ok client
+             | Error _ as e -> e)
+      in
+      (match client with
+       | Error _ as e -> e
+       | Ok client -> (
+           match
+             try Duck_serve.call client op args
+             with Unix.Unix_error (e, _, _) ->
+               Error
+                 (Duck_db.classified Duck_db.Io_error
+                    (Printf.sprintf
+                       "daemon at %s connection lost: %s (no \
+                        embedded fallback)"
+                       sock (Unix.error_message e)))
+           with
+           | Error e when e.Duck_db.kind = Duck_db.Io_error ->
+               drop_locked ();
+               Error e
+           | result -> result))
 
 type call =
   string -> string list -> (string list, Duck_db.classified_error) result
