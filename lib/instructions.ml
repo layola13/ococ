@@ -1098,6 +1098,40 @@ let yaml_normalize_tag tag =
             (String.length token - String.length prefix - 1))
   | other -> other
 
+(* The js-yaml !!binary type resolves only canonical base64:
+   groups of four alphabet characters, the last group optionally
+   two characters and "==" or three and "=", with line breaks
+   (only) removed first; an empty node resolves as an empty
+   Buffer. Anything else is the explicit-tag parse error of
+   par730, not a Buffer of whatever text was given (par731). *)
+let yaml_binary_resolves text =
+  let text =
+    String.concat ""
+      (String.split_on_char '\n' text
+      |> List.map (fun part ->
+             String.concat "" (String.split_on_char '\r' part)))
+  in
+  let length = String.length text in
+  let alphabet char =
+    (char >= 'A' && char <= 'Z')
+    || (char >= 'a' && char <= 'z')
+    || (char >= '0' && char <= '9')
+    || char = '+' || char = '/'
+  in
+  length mod 4 = 0
+  &&
+  let padding =
+    if length >= 2 && String.sub text (length - 2) 2 = "==" then 2
+    else if length >= 1 && text.[length - 1] = '=' then 1
+    else 0
+  in
+  let rec data index =
+    if index >= length - padding then true
+    else if alphabet text.[index] then data (index + 1)
+    else false
+  in
+  data 0
+
 let yaml_apply_tag tag value =
   let tag = yaml_normalize_tag tag in
   match (tag, value) with
@@ -1170,9 +1204,32 @@ let yaml_apply_tag tag value =
       if List.mem text [ ""; "~"; "null"; "Null"; "NULL" ] then YNull
       else YInvalid
   | Some "!!null", _ -> YInvalid
-  | Some "!!binary", _ ->
-      (* js-yaml returns a Buffer, never a string (par171). *)
+  | Some "!!binary", YString text ->
+      (* js-yaml returns a Buffer, never a string (par171), and
+         only for text the binary type resolves (par731): a
+         block scalar or an aliased/quoted string that is not
+         canonical base64 is a parse error. The plain/quoted
+         scalar paths check the raw text in yaml_scalar, since
+         the parsed value has already lost it (false, 0012, ~). *)
+      if yaml_binary_resolves text then YOther else YInvalid
+  | Some "!!binary", (YNull | YOther) ->
+      (* An empty node is an empty Buffer; YOther is the value
+         yaml_scalar already resolved, re-applied by parse_value. *)
       YOther
+  | Some "!!binary", YBool bool ->
+      (* An aliased bool reaches here already parsed:
+         true is four base64 characters, false is five. *)
+      if yaml_binary_resolves (string_of_bool bool) then YOther
+      else YInvalid
+  | Some "!!binary", YNumber number ->
+      if
+        yaml_binary_resolves
+          (if Float.is_integer number then
+             string_of_int (int_of_float number)
+           else Printf.sprintf "%g" number)
+      then YOther
+      else YInvalid
+  | Some "!!binary", _ -> YInvalid
   | Some "!!timestamp", YDate _ -> value
   | Some "!!timestamp", YString text -> (
       (* An explicit tag constructs the Date even from a quoted
@@ -2299,6 +2356,31 @@ let yaml_scalar raw =
            && String.contains token ':'
            && not (yaml_verbatim_known token) ->
         parsed
+    | Some token
+      when yaml_normalize_tag (Some token) = Some "!!binary"
+           && value <> ""
+           && (not (List.mem value.[0] [ '['; '{'; '*'; '#' ]))
+           && parsed <> YInvalid ->
+        (* !!binary resolves on the scalar text itself (par731),
+           which the parsed value no longer carries: !!binary ~
+           and !!binary false do not resolve, !!binary null and
+           !!binary 0012 do, and a quoted scalar resolves on its
+           unquoted text. A collection node falls through to
+           yaml_apply_tag, which rejects it (par729); an alias
+           resolves on the aliased value there. *)
+        let text =
+          match parsed with
+          | YString text when value.[0] = '"' || value.[0] = '\'' -> text
+          | _ ->
+              let rec find index =
+                if index + 1 >= String.length value then value
+                else if value.[index] = ' ' && value.[index + 1] = '#'
+                then trim (String.sub value 0 index)
+                else find (index + 1)
+              in
+              find 0
+        in
+        if yaml_binary_resolves text then YOther else YInvalid
     | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!")
       when value <> "" && value.[0] <> '"' && value.[0] <> '\''
            && parsed <> YInvalid
