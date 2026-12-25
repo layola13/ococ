@@ -862,6 +862,28 @@ let yaml_number raw =
         Some number
     | _ -> None
 
+(* The js-yaml !!float type resolves decimal float text only:
+   no 0x/0b prefix, and a leading zero is decimal, not octal, so
+   !!float 010 constructs 10 and !!float 0x10 / !!float 0b101 do
+   not resolve at all (par733). .nan resolves here too; the
+   remaining forms (.inf, sexagesimal, exponent) are the ones
+   yaml_number already constructs. *)
+let yaml_float_number raw =
+  let text = String.concat "" (String.split_on_char '_' raw) in
+  let body =
+    if String.length text > 1 && (text.[0] = '-' || text.[0] = '+') then
+      String.sub text 1 (String.length text - 1)
+    else text
+  in
+  if List.mem text [ ".nan"; ".NaN"; ".NAN" ] then Some nan
+  else if
+    String.length body > 2
+    && (String.sub body 0 2 = "0x" || String.sub body 0 2 = "0b")
+  then None
+  else if body <> "" && String.for_all yaml_is_digit body then
+    float_of_string_opt text
+  else yaml_number raw
+
 (* js-yaml 3.x type/timestamp (gray-matter's parser, config/
    markdown.ts): a bare YYYY-MM-DD (two-digit month/day) or
    YYYY-M-D[Tt or spaces]H:MM:SS[.fraction][spaces Z|+H[:MM]|-H[:MM]]
@@ -1170,7 +1192,12 @@ let yaml_apply_tag tag value =
      top-level line whose value contains a colon lives in
      parse_value. *)
   | Some ("!!int" | "!!float" as tag), YString text -> (
-      match yaml_number text with
+      (* !!float resolves on the float type's own text rules
+         (par733), not yaml_number's hex/binary/octal forms. *)
+      match
+        (if tag = "!!float" then yaml_float_number text
+         else yaml_number text)
+      with
       | Some number
         when tag = "!!float"
              || (Float.is_finite number && Float.is_integer number
@@ -1187,9 +1214,9 @@ let yaml_apply_tag tag value =
           YNumber number
       | _ -> YInvalid)
   (* Plain, quoted and block scalar text reaches the YString
-     branch above (par732 routes plain !!int text there); a
-     YNumber here is an aliased value or parse_value re-applying
-     the tag to the already-resolved scalar. *)
+     branch above (par732/par733 route plain !!int/!!float text
+     there); a YNumber here is an aliased value or parse_value
+     re-applying the tag to the already-resolved scalar. *)
   | Some ("!!int" | "!!float" as tag), YNumber number ->
       if
         tag = "!!float"
@@ -2059,17 +2086,19 @@ let parse_flow ?(js = false) text =
           incr pos
         done;
       let token = String.sub text start (!pos - start) in
-      (* !!int resolves on the plain scalar text itself (par732),
-         as in yaml_scalar: [!!int 1.0] is a parse error even
-         though the untagged scalar is integer-valued. Capture
-         the raw text (and an anchor after the tag) before the
-         untagged resolution loses it; quoted, aliased and
-         collection nodes keep the yaml_apply_tag path. *)
+      (* !!int and !!float resolve on the plain scalar text
+         itself (par732/par733), as in yaml_scalar: [!!int 1.0]
+         and [!!float 0x10] are parse errors even though the
+         untagged scalars are numbers. Capture the raw text (and
+         an anchor after the tag) before the untagged resolution
+         loses it; quoted, aliased and collection nodes keep the
+         yaml_apply_tag path. *)
       let flow_anchor = ref None in
       let plain_text =
         if
           (not js) && token.[0] = '!'
-          && yaml_normalize_tag (Some token) = Some "!!int"
+          && List.mem (yaml_normalize_tag (Some token))
+               [ Some "!!int"; Some "!!float" ]
         then begin
           skip_space ();
           if !pos < length && text.[!pos] = '&' then begin
@@ -2411,19 +2440,22 @@ let yaml_scalar raw =
         parsed
     | Some token
       when (yaml_normalize_tag (Some token) = Some "!!binary"
-           || yaml_normalize_tag (Some token) = Some "!!int")
+           || yaml_normalize_tag (Some token) = Some "!!int"
+           || yaml_normalize_tag (Some token) = Some "!!float")
            && value <> ""
            && (not (List.mem value.[0] [ '['; '{'; '*'; '#' ]))
            && parsed <> YInvalid ->
-        (* !!binary and !!int resolve on the scalar text itself
-           (par731/par732), which the parsed value no longer
-           carries: !!binary ~ and !!binary false do not resolve,
-           !!binary null and !!binary 0012 do, and !!int 1.0 /
-           !!int 1e3 do not resolve even though the untagged
-           plain scalar is integer-valued. A quoted scalar
-           resolves on its unquoted text. A collection node falls
-           through to yaml_apply_tag, which rejects it (par729);
-           an alias resolves on the aliased value there. *)
+        (* !!binary, !!int and !!float resolve on the scalar text
+           itself (par731/par732/par733), which the parsed value
+           no longer carries: !!binary ~ and !!binary false do
+           not resolve, !!binary null and !!binary 0012 do,
+           !!int 1.0 / !!int 1e3 do not resolve even though the
+           untagged plain scalar is integer-valued, and
+           !!float 0x10 does not resolve while !!float 010
+           constructs decimal 10. A quoted scalar resolves on
+           its unquoted text. A collection node falls through to
+           yaml_apply_tag, which rejects it (par729); an alias
+           resolves on the aliased value there. *)
         let text =
           match parsed with
           | YString text when value.[0] = '"' || value.[0] = '\'' -> text
