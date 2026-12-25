@@ -240,10 +240,40 @@ let with_write_locks abs_paths f =
 (* Reference expandSaVmActionInput: no-action write/edit/patch
    intents must not degrade to read_file; parallel may arrive
    as a JSON string. *)
+(* read-file / readFile / READ_FILE all mean read_file *)
+let normalize_action action =
+  let action = String.trim action in
+  let buf = Buffer.create (String.length action + 4) in
+  String.iteri
+    (fun i c ->
+      if c = '-' || c = ' ' then Buffer.add_char buf '_'
+      else if c >= 'A' && c <= 'Z' then begin
+        (* camelCase boundary, but READ_FILE stays read_file:
+           underscore only after lowercase/digit, or before
+           the last capital of an acronym (HTTPFetch) *)
+        let prev_lower_or_digit =
+          i > 0
+          && ((action.[i - 1] >= 'a' && action.[i - 1] <= 'z')
+              || (action.[i - 1] >= '0' && action.[i - 1] <= '9'))
+        in
+        let acronym_tail =
+          i > 0
+          && action.[i - 1] >= 'A' && action.[i - 1] <= 'Z'
+          && i + 1 < String.length action
+          && action.[i + 1] >= 'a' && action.[i + 1] <= 'z'
+        in
+        if prev_lower_or_digit || acronym_tail then
+          Buffer.add_char buf '_';
+        Buffer.add_char buf (Char.lowercase_ascii c)
+      end
+      else Buffer.add_char buf c)
+    action;
+  Buffer.contents buf
+
 let sniff_action input =
   match get_string "action" input with
   | Some action when String.trim action <> "" ->
-      String.lowercase_ascii (String.trim action)
+      normalize_action action
   | _ -> (
       let has key = get key input <> None in
       let has_string keys =
@@ -274,7 +304,11 @@ let first_string keys input =
 (* reference extractRawFilePath aliases + file:// decode *)
 let pick_path input =
   match
-    first_string
+    List.find_map
+      (fun key ->
+        match get_string key input with
+        | Some path when path <> "" -> Some path
+        | _ -> None)
       [
         "path";
         "file";
@@ -289,7 +323,6 @@ let pick_path input =
         "absolute_path";
         "uri";
       ]
-      input
   with
   | Some path when starts_with "file://" path ->
       Some (String.sub path 7 (String.length path - 7))
@@ -305,36 +338,132 @@ let get_int_any keys input =
   List.find_map (fun key -> get_int key input) keys
 
 (* SaVmRunResult-compatible envelope: ok/kind/exitCode/
-   stdout/stderr alongside action/output detail fields *)
+   stdout/stderr alongside action/output detail fields.
+   Detail fields must never duplicate envelope keys (JSON
+   parsers disagree on first-vs-last, e.g. file_info kind
+   vs envelope kind): stdout/stderr detail values replace
+   the envelope ones (run_host raw streams), other envelope
+   keys in detail fields are dropped. Every result carries
+   output + truncated so consumers see one shape. *)
+let envelope_keys =
+  [ "ok"; "kind"; "exitCode"; "action"; "stdout"; "stderr";
+    "saVmEvents"; "saVmViolation" ]
+
 let result_json ~action fields =
-  let output =
-    match List.assoc_opt "output" fields with
-    | Some (Json.String text) -> text
-    | _ -> ""
+  let detail_string key =
+    match List.assoc_opt key fields with
+    | Some (Json.String text) -> Some text
+    | _ -> None
   in
-  (* no duplicate keys: envelope identity fields win over
-     action fields; action stdout/stderr (run_host) win
-     over the envelope defaults *)
-  let protected =
-    [ "ok"; "kind"; "exitCode"; "action"; "saVmEvents"; "saVmViolation" ]
+  let output = Option.value (detail_string "output") ~default:"" in
+  let stdout = Option.value (detail_string "stdout") ~default:output in
+  let stderr = Option.value (detail_string "stderr") ~default:"" in
+  let fields =
+    List.filter (fun (key, _) -> not (List.mem key envelope_keys)) fields
   in
   let fields =
-    List.filter (fun (key, _) -> not (List.mem key protected)) fields
+    if List.mem_assoc "output" fields then fields
+    else fields @ [ ("output", Json.String output) ]
   in
-  let envelope =
+  let fields =
+    if List.mem_assoc "truncated" fields then fields
+    else fields @ [ ("truncated", Json.Bool false) ]
+  in
+
+  Json.Object
+    ([
+       ("ok", Json.Bool true);
+       ("kind", Json.String "success");
+       ("exitCode", Json.Number "0");
+       ("action", Json.String action);
+       ("stdout", Json.String stdout);
+       ("stderr", Json.String stderr);
+       ("saVmEvents", Json.Array []);
+       ("saVmViolation", Json.Null);
+     ]
+    @ fields)
+
+(* full error envelope, same shape as success plus error;
+   used for parallel/read_many inner failures. Top-level
+   failures must NOT carry "error" through the server part
+   unless they are real tool errors (server converts). *)
+let error_result_json ~action message =
+  Json.Object
     [
-      ("ok", Json.Bool true);
-      ("kind", Json.String "success");
-      ("exitCode", Json.Number "0");
+      ("ok", Json.Bool false);
+      ("kind", Json.String "sa_error");
+      ("exitCode", Json.Number "1");
       ("action", Json.String action);
-      ("stdout", Json.String output);
-      ("stderr", Json.String "");
+      ("stdout", Json.String "");
+      ("stderr", Json.String message);
       ("saVmEvents", Json.Array []);
       ("saVmViolation", Json.Null);
+      ("output", Json.String "");
+      ("truncated", Json.Bool false);
+      ("error", Json.String message);
     ]
-    |> List.filter (fun (key, _) -> not (List.mem_assoc key fields))
-  in
-  Json.Object (envelope @ fields)
+
+(* flip a result_json envelope to failure with a stderr
+   summary (parallel/read_many partial failure, run_host
+   crash/timeout, http >= 400): ok/kind/exitCode change,
+   stderr is set only when the result has none of its own *)
+let mark_failed ?stderr json kind exit_code =
+  match json with
+  | Json.Object fields ->
+      Json.Object
+        (List.map
+           (fun (key, value) ->
+             if key = "ok" then (key, Json.Bool false)
+             else if key = "kind" then (key, Json.String kind)
+             else if key = "exitCode" then
+               (key, Json.Number (string_of_int exit_code))
+             else if key = "stderr" then
+               match (value, stderr) with
+               | Json.String "", Some summary -> (key, Json.String summary)
+               | _ -> (key, value)
+             else (key, value))
+           fields)
+  | other -> other
+
+(* uniform truncation marker in model-visible output text *)
+let json_type_name = function
+  | Json.Null -> "null"
+  | Json.Bool _ -> "boolean"
+  | Json.Number _ -> "number"
+  | Json.String _ -> "string"
+  | Json.Array _ -> "array"
+  | Json.Object _ -> "object"
+
+let truncation_marker shown total =
+  Printf.sprintf "\n[... truncated: showing %d of %d ...]" shown total
+
+let with_marker output truncated shown total =
+  if truncated then output ^ truncation_marker shown total else output
+
+(* dir argument shared by search/AST actions: empty means
+   workspace root; a nonexistent dir is an explicit error,
+   never a silent empty result *)
+let pick_dir input =
+  match
+    List.find_map
+      (fun key ->
+        match get_string key input with
+        | Some dir when String.trim dir <> "" -> Some dir
+        | _ -> None)
+      [ "dir"; "path" ]
+  with
+  | Some dir -> dir
+  | None -> "."
+
+let check_dir_exists ~workspace dir =
+  let abs = absolutize ~workspace dir in
+  if
+    try
+      ignore (Unix.lstat abs);
+      true
+    with _ -> false
+  then Ok ()
+  else Error ("sa_vm_run: directory does not exist: " ^ dir)
 
 (* ---------- filesystem actions ---------- *)
 
@@ -460,6 +589,7 @@ let read_action cfg ~workspace input action =
       | Error e -> Error e
       | Ok () -> (
           let abs = absolutize ~workspace path in
+
           (* distinguish missing from permission-denied etc:
              Sys.file_exists would report both as missing *)
           match
@@ -682,9 +812,10 @@ let read_action cfg ~workspace input action =
               | Sys_error message -> Error ("sa_vm_run: " ^ message))))
 
 let list_dir_action cfg ~workspace input =
-  let dir =
-    Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-  in
+  let dir = pick_dir input in
+  match check_dir_exists ~workspace dir with
+  | Error e -> Error e
+  | Ok () -> (
   match check_read cfg ~workspace dir with
   | Error e -> Error e
   | Ok () -> (
@@ -730,22 +861,25 @@ let list_dir_action cfg ~workspace input =
                ("path", Json.String dir);
                ( "output",
                  Json.String
-                   (String.concat "\n"
-                      (List.map
-                         (fun name ->
-                           let full = Filename.concat abs name in
-                           if
-                             try (Unix.lstat full).Unix.st_kind = Unix.S_DIR
-                             with _ -> false
-                           then name ^ "/"
-                           else name)
-                         entries)) );
+                   (with_marker
+                      (String.concat "\n"
+                         (List.map
+                            (fun name ->
+                              let full = Filename.concat abs name in
+                              if
+                                try (Unix.lstat full).Unix.st_kind = Unix.S_DIR
+                                with _ -> false
+                              then name ^ "/"
+                              else name)
+                            entries))
+                      (List.length all_entries > List.length entries)
+                      (List.length entries) (List.length all_entries)) );
                ("entries", Json.Array described);
                ("count", Json.Number (string_of_int (List.length all_entries)));
                ( "truncated",
                  Json.Bool (List.length all_entries > List.length entries) );
              ])
-      with Sys_error message -> Error ("sa_vm_run: " ^ message))
+      with Sys_error message -> Error ("sa_vm_run: " ^ message)))
 
 (* recursive walk, skipping VCS/build noise like the
    reference find/grep defaults *)
@@ -764,6 +898,9 @@ let walk ?(max_files = 50000) ~workspace root =
       match Sys.readdir abs with
       | exception Sys_error _ -> ()
       | entries ->
+          (* deterministic order: readdir order is FS-defined,
+             search/AST results must not shuffle between runs *)
+          Array.sort String.compare entries;
           Array.iter
             (fun name ->
               let full = Filename.concat abs name in
@@ -798,13 +935,14 @@ let check_walk_root ~workspace dir =
         ^ Unix.error_message err)
 
 let find_files_action cfg ~workspace input =
-  let dir =
-    Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-  in
+  let dir = pick_dir input in
   let pattern =
     Option.value (first_string [ "pattern"; "query"; "glob" ] input)
       ~default:"*"
   in
+  match check_dir_exists ~workspace dir with
+  | Error e -> Error e
+  | Ok () -> (
   match check_read cfg ~workspace dir with
   | Error e -> Error e
   | Ok () -> (
@@ -835,27 +973,32 @@ let find_files_action cfg ~workspace input =
                    || contains (lower rel) (lower pattern)))
       in
       let shown = List.filteri (fun i _ -> i < limit) matches in
+      let truncated = List.length matches > List.length shown in
       Ok
         (result_json ~action:"find_files"
            [
              ("pattern", Json.String pattern);
              ( "output",
                Json.String
-                 (String.concat "\n" (List.map fst shown)) );
+                 (with_marker
+                    (String.concat "\n" (List.map fst shown))
+                    truncated (List.length shown)
+                    (List.length matches)) );
              ("count", Json.Number (string_of_int (List.length matches)));
-             ( "truncated",
-               Json.Bool (List.length matches > List.length shown) );
+
+             ("truncated", Json.Bool truncated);
            ]))
 
 let grep_action cfg ~workspace input =
-  let dir =
-    Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-  in
+  let dir = pick_dir input in
   match first_string [ "query"; "text" ] input with
   | None -> Error "sa_vm_run grep_search: missing query"
   | Some query when String.trim query = "" ->
       Error "sa_vm_run grep_search: query must not be empty"
   | Some query -> (
+      match check_dir_exists ~workspace dir with
+      | Error e -> Error e
+      | Ok () -> (
       match check_read cfg ~workspace dir with
       | Error e -> Error e
       | Ok () -> (
@@ -1009,14 +1152,18 @@ let grep_action cfg ~workspace input =
                     with Sys_error _ -> ()))
             (walk ~workspace dir);
           let hits = List.rev !hits in
+          let truncated = !total_hits > List.length hits in
           Ok
             (result_json ~action:"grep_search"
                [
                  ("query", Json.String query);
-                 ("output", Json.String (String.concat "\n" hits));
+                 ( "output",
+                   Json.String
+                     (with_marker (String.concat "\n" hits) truncated
+                        (List.length hits) !total_hits) );
                  ("count", Json.Number (string_of_int !total_hits));
-                 ( "truncated",
-                   Json.Bool (!total_hits > List.length hits) );
+
+                 ("truncated", Json.Bool truncated);
                ])))
 
 let file_info_action cfg ~workspace input =
@@ -1058,6 +1205,7 @@ let file_info_action cfg ~workspace input =
                    ([
                       ("path", Json.String path);
                       ("exists", Json.Bool true);
+
                       (* not "kind": that is the envelope field *)
                       ("file_kind", Json.String kind);
                       ( "size",
@@ -2657,20 +2805,6 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
           cleanup ();
           Error ("sa_vm_run: spawn failed: " ^ Printexc.to_string exn))
 
-let mark_failed json kind exit_code =
-  match json with
-  | Json.Object fields ->
-      Json.Object
-        (List.map
-           (fun (key, value) ->
-             if key = "ok" then (key, Json.Bool false)
-             else if key = "kind" then (key, Json.String kind)
-             else if key = "exitCode" then
-               (key, Json.Number (string_of_int exit_code))
-             else (key, value))
-           fields)
-  | other -> other
-
 let truncate_output input text =
   let max_bytes =
     clamp_limit (get_int_any [ "max_bytes"; "maxBytes" ] input)
@@ -2716,38 +2850,52 @@ let run_host_action cfg ~workspace input =
       "sa_vm_run run_host: yield/session mode is not implemented; \
        run synchronously with timeout_ms"
   else
+  let split_words text =
+    (* plain word split; quoted shell syntax needs argv
+       form (no shell is spawned) *)
+    String.split_on_char ' ' text
+    |> List.map String.trim
+    |> List.filter (fun word -> word <> "")
+  in
   let argv_of name =
     match get name input with
     | Some (Json.Array items) ->
-        List.map
-          (function
-            | Json.String value -> value
-            | Json.Number value -> value
-            | Json.Bool value -> string_of_bool value
-            | other -> Json.to_string other)
-          items
-    | _ -> []
+        let rec go acc = function
+          | [] -> Ok (List.rev acc)
+          | Json.String value :: rest -> go (value :: acc) rest
+          | Json.Number value :: rest -> go (value :: acc) rest
+          | Json.Bool value :: rest ->
+              go (string_of_bool value :: acc) rest
+          | other :: _ ->
+              Error
+                (Printf.sprintf
+                   "sa_vm_run run_host: '%s' items must be strings \
+                    (got %s)"
+                   name (json_type_name other))
+        in
+        go [] items
+    | Some (Json.String text) -> Ok (split_words text)
+    | _ -> Ok []
   in
-  let argv =
+  let argv_result =
     match get "argv" input with
-    | Some (Json.Array _) -> argv_of "argv"
+    | Some (Json.Array _) | Some (Json.String _) -> argv_of "argv"
     | _ -> (
         match get_string "exe" input with
-        | Some exe -> exe :: argv_of "args"
+        | Some exe -> (
+            match argv_of "args" with
+            | Ok args -> Ok (exe :: args)
+            | Error e -> Error e)
         | None -> (
             match get "command" input with
-            | Some (Json.Array _) -> argv_of "command"
-            | Some (Json.String command) ->
-                (* plain word split; quoted shell syntax needs
-                   argv form (no shell is spawned) *)
-                String.split_on_char ' ' command
-                |> List.map String.trim
-                |> List.filter (fun word -> word <> "")
-            | _ -> []))
+            | Some (Json.Array _) | Some (Json.String _) ->
+                argv_of "command"
+            | _ -> Ok []))
   in
-  if argv = [] then
-    Error "sa_vm_run run_host: missing exe/argv"
-  else
+  match argv_result with
+  | Error e -> Error e
+  | Ok [] -> Error "sa_vm_run run_host: missing exe/argv"
+  | Ok argv ->
     let cwd =
       match get_string "cwd" input with
       | Some dir -> absolutize ~workspace dir
@@ -2766,17 +2914,29 @@ let run_host_action cfg ~workspace input =
       in
       max 50 (min 3600000 raw)
     in
-    let env =
+    let env_result =
       match get "env" input with
       | Some (Json.Object fields) ->
-          Some
-            (List.filter_map
-               (fun (k, v) ->
-                 match v with Json.String value -> Some (k, value) | _ -> None)
-               fields)
-      | _ -> None
+          let rec go acc = function
+            | [] -> Ok (Some (List.rev acc))
+            | (k, Json.String value) :: rest -> go ((k, value) :: acc) rest
+            | (k, Json.Number value) :: rest -> go ((k, value) :: acc) rest
+            | (k, Json.Bool value) :: rest ->
+                go ((k, string_of_bool value) :: acc) rest
+            | (k, other) :: _ ->
+                Error
+                  (Printf.sprintf
+                     "sa_vm_run run_host: env '%s' must be a string \
+                      (got %s)"
+                     k (json_type_name other))
+          in
+          go [] fields
+      | _ -> Ok None
     in
     let stdin_text = first_string [ "stdin"; "input" ] input in
+    match env_result with
+    | Error e -> Error e
+    | Ok env -> (
     match run_argv ?env ?stdin_text ~cwd ~timeout_ms argv with
     | Error e -> Error e
     | Ok
@@ -2800,6 +2960,7 @@ let run_host_action cfg ~workspace input =
         in
         let result =
           result_json ~action:"run_host"
+
              ([
                 ("argv", strings_json argv);
                 ("exit_code", Json.Number (string_of_int exit_code));
@@ -2810,8 +2971,10 @@ let run_host_action cfg ~workspace input =
                 ( "output",
                   Json.String
                     (stdout
-                    ^ if stderr = "" then ""
-                      else "\n[stderr]\n" ^ stderr) );
+                    ^ (if stderr = "" then ""
+                       else "\n[stderr]\n" ^ stderr)
+                    ^ if truncated then "\n[... truncated ...]"
+                      else "") );
               ]
              @
              match signal with
@@ -2820,10 +2983,14 @@ let run_host_action cfg ~workspace input =
              | None -> [])
         in
         Ok
-          (if timed_out then mark_failed result "timeout" exit_code
+          (if timed_out then
+             mark_failed
+               ~stderr:
+                 (Printf.sprintf "timed out after %dms" timeout_ms)
+               result "timeout" exit_code
            else if exit_code <> 0 then
              mark_failed result "crashed" exit_code
-           else result)
+           else result))
 
 let http_fetch_action cfg ~workspace input =
   match first_string [ "url"; "path" ] input with
@@ -2945,12 +3112,24 @@ let http_fetch_action cfg ~workspace input =
              let truncated = truncated || stdout_capped in
              let result =
                result_json ~action:"http_fetch"
-                 [
-                   ("url", Json.String url);
-                   ("status", Json.Number (string_of_int status));
-                   ("truncated", Json.Bool truncated);
-                   ("output", Json.String body);
-                 ]
+                 ([
+                    ("url", Json.String url);
+                    ("status", Json.Number (string_of_int status));
+                    ("truncated", Json.Bool truncated);
+                    ( "output",
+                      Json.String
+                        (body
+                        ^ if truncated then "\n[... truncated ...]"
+                          else "") );
+                  ]
+                 @
+                 if status >= 400 then
+                   [
+                     ( "stderr",
+                       Json.String
+                         (Printf.sprintf "HTTP %d" status) );
+                   ]
+                 else [])
              in
              Ok
                (if status >= 400 then mark_failed result "sa_error" 1
@@ -3067,7 +3246,11 @@ let git_action cfg ~workspace input action =
              ([
                 ("exit_code", Json.Number (string_of_int exit_code));
                 ("truncated", Json.Bool truncated);
-                ("output", Json.String stdout);
+                ( "output",
+                  Json.String
+                    (stdout
+                    ^ if truncated then "\n[... truncated ...]"
+                      else "") );
               ]
              @ structured))
 
@@ -3567,6 +3750,15 @@ let outline_of_source path source =
       | None -> ("lexer-fallback", Some language, lexer_symbols source, None))
   | language -> ("lexer-fallback", language, lexer_symbols source, None)
 
+let pick_symbol input =
+  List.find_map
+    (fun key ->
+      match get_string key input with
+      | Some symbol when String.trim symbol <> "" ->
+          Some (String.trim symbol)
+      | _ -> None)
+    [ "symbol"; "name"; "query"; "target"; "old_name"; "content" ]
+
 let file_outline_action _cfg ~workspace input =
   match pick_path input with
   | None -> Error "sa_vm_run file_outline: missing path"
@@ -3593,7 +3785,15 @@ let file_outline_action _cfg ~workspace input =
               count root
         in
         let total = List.length (split_lines source) in
-        let output = format_outline_tree path total symbols in
+
+        let max_symbols =
+          clamp_limit
+            (get_int_any [ "max_symbols"; "max_results"; "limit" ] input)
+            ~default:500 ~max:100000
+        in
+        let shown = List.filteri (fun i _ -> i < max_symbols) symbols in
+        let truncated = List.length symbols > List.length shown in
+        let output = format_outline_tree path total shown in
         let output =
           if parse_errors > 0 then
             output
@@ -3613,10 +3813,16 @@ let file_outline_action _cfg ~workspace input =
                  | None -> Json.Null );
                ("engine", Json.String engine);
                ("totalLines", Json.Number (string_of_int total));
+
                ( "parseErrors",
                  Json.Number (string_of_int parse_errors) );
-               ("symbols", Json.Array (List.map symbol_json symbols));
-               ("output", Json.String output);
+               ("count", Json.Number (string_of_int (List.length symbols)));
+               ("truncated", Json.Bool truncated);
+               ("symbols", Json.Array (List.map symbol_json shown));
+               ( "output",
+                 Json.String
+                   (with_marker output truncated (List.length shown)
+                      (List.length symbols)) );
              ])
       with Sys_error message -> Error ("sa_vm_run: " ^ message))
 
@@ -3630,12 +3836,13 @@ let rec flatten_symbols symbols =
     symbols
 
 let find_definition_action _cfg ~workspace input =
-  match first_string [ "symbol"; "name"; "query"; "target"; "old_name"; "content" ] input with
+  match pick_symbol input with
   | None -> Error "sa_vm_run find_definition: missing symbol"
-  | Some symbol ->
-      let dir =
-        Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-      in
+  | Some symbol -> (
+      let dir = pick_dir input in
+      match check_dir_exists ~workspace dir with
+      | Error e -> Error e
+      | Ok () ->
       let limit =
         clamp_limit
           (get_int_any [ "max_results"; "limit" ] input)
@@ -3679,21 +3886,24 @@ let find_definition_action _cfg ~workspace input =
              ("truncated", Json.Bool (!total_hits > List.length hits));
              ( "output",
                Json.String
-                 (String.concat "\n"
-                    (List.map
-                       (fun hit ->
-                         Printf.sprintf "%s:%s %s %s"
-                           (Option.value (get_string "file" hit)
-                              ~default:"")
-                           (match get "line" hit with
-                            | Some (Json.Number n) -> n
-                            | _ -> "?")
-                           (Option.value (get_string "kind" hit)
-                              ~default:"")
-                           (Option.value (get_string "signature" hit)
-                              ~default:""))
-                       hits)) );
-           ])
+                 (with_marker
+                    (String.concat "\n"
+                       (List.map
+                          (fun hit ->
+                            Printf.sprintf "%s:%s %s %s"
+                              (Option.value (get_string "file" hit)
+                                 ~default:"")
+                              (match get "line" hit with
+                               | Some (Json.Number n) -> n
+                               | _ -> "?")
+                              (Option.value (get_string "kind" hit)
+                                 ~default:"")
+                              (Option.value (get_string "signature" hit)
+                                 ~default:""))
+                          hits))
+                    (!total_hits > List.length hits)
+                    (List.length hits) !total_hits) );
+           ]))
 
 let identifier_node_types =
   [
@@ -3719,15 +3929,20 @@ let identifier_node_types =
     "private_property_identifier";
     "shorthand_field_identifier";
     "bare_key";
+    (* OCaml let f dup = ... : the parameter node itself is
+       the binding leaf (other grammars' parameter text
+       carries types, so exact-symbol match stays safe) *)
+    "parameter";
   ]
 
 let find_references_action _cfg ~workspace input =
-  match first_string [ "symbol"; "name"; "query"; "target"; "old_name"; "content" ] input with
+  match pick_symbol input with
   | None -> Error "sa_vm_run find_references: missing symbol"
-  | Some symbol ->
-      let dir =
-        Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-      in
+  | Some symbol -> (
+      let dir = pick_dir input in
+      match check_dir_exists ~workspace dir with
+      | Error e -> Error e
+      | Ok () ->
       let limit =
         clamp_limit
           (get_int_any [ "max_results"; "limit" ] input)
@@ -3762,7 +3977,7 @@ let find_references_action _cfg ~workspace input =
               in
               (match ast with
                | Some root ->
-                   let rec visit (node : Savm_treesitter.node) =
+                   let rec visit parent_kind (node : Savm_treesitter.node) =
                      if true then begin
                        if
                          List.mem node.kind identifier_node_types
@@ -3776,6 +3991,20 @@ let find_references_action _cfg ~workspace input =
                                node.start_byte >= a && node.end_byte <= b
                                && a <> b)
                              def_ranges
+                           (* parameter bindings shadow outer
+                              definitions: they define the local *)
+                           || List.mem parent_kind
+                                [
+                                  "required_parameter";
+                                  "optional_parameter";
+                                  "parameters";
+                                  "parameter";
+                                  "formal_parameter";
+                                  "typed_parameter";
+                                  "default_parameter";
+                                  "value_pattern";
+                                ]
+                           || node.kind = "parameter"
                          in
                          hits :=
                            Json.Object
@@ -3809,10 +4038,10 @@ let find_references_action _cfg ~workspace input =
                            :: !hits
                          end
                        end;
-                       List.iter visit node.children
+                       List.iter (visit node.kind) node.children
                      end
                    in
-                   visit root
+                   visit "" root
                | None ->
                    (* lexer fallback: word-boundary text scan *)
                    List.iteri
@@ -3845,26 +4074,30 @@ let find_references_action _cfg ~workspace input =
              ("truncated", Json.Bool (!total_hits > List.length hits));
              ( "output",
                Json.String
-                 (String.concat "\n"
-                    (List.map
-                       (fun hit ->
-                         Printf.sprintf "%s:%s [%s] %s"
-                           (Option.value (get_string "file" hit)
-                              ~default:"")
-                           (match get "line" hit with
-                            | Some (Json.Number n) -> n
-                            | _ -> "?")
-                           (Option.value (get_string "kind" hit)
-                              ~default:"")
-                           (Option.value (get_string "preview" hit)
-                              ~default:""))
-                       hits)) );
-           ])
+                 (with_marker
+                    (String.concat "\n"
+                       (List.map
+                          (fun hit ->
+                            Printf.sprintf "%s:%s [%s] %s"
+                              (Option.value (get_string "file" hit)
+                                 ~default:"")
+                              (match get "line" hit with
+                               | Some (Json.Number n) -> n
+                               | _ -> "?")
+                              (Option.value (get_string "kind" hit)
+                                 ~default:"")
+                              (Option.value (get_string "preview" hit)
+                                 ~default:""))
+                          hits))
+                    (!total_hits > List.length hits)
+                    (List.length hits) !total_hits) );
+           ]))
 
 let workspace_outline_action ?(repo_map = false) _cfg ~workspace input =
-  let dir =
-    Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-  in
+  let dir = pick_dir input in
+  match check_dir_exists ~workspace dir with
+  | Error e -> Error e
+  | Ok () ->
   let max_files =
     clamp_limit
       (get_int_any [ "max_files"; "limit" ] input)
@@ -3909,34 +4142,38 @@ let workspace_outline_action ?(repo_map = false) _cfg ~workspace input =
            Json.Bool (List.length files > List.length shown) );
          ( "output",
            Json.String
-             (String.concat "\n"
-                (List.map
-                   (fun outline ->
-                     let path =
-                       Option.value (get_string "filePath" outline)
-                         ~default:""
-                     in
-                     let names =
-                       match get "symbols" outline with
-                       | Some (Json.Array syms) ->
-                           List.filter_map
-                             (fun sym -> get_string "name" sym)
-                             syms
-                       | _ -> []
-                     in
-                     path ^ ": " ^ String.concat ", " names)
-                   outlines)) );
+             (with_marker
+                (String.concat "\n"
+                   (List.map
+                      (fun outline ->
+                        let path =
+                          Option.value (get_string "filePath" outline)
+                            ~default:""
+                        in
+                        let names =
+                          match get "symbols" outline with
+                          | Some (Json.Array syms) ->
+                              List.filter_map
+                                (fun sym -> get_string "name" sym)
+                                syms
+                          | _ -> []
+                        in
+                        path ^ ": " ^ String.concat ", " names)
+                      outlines))
+                (List.length files > List.length shown)
+                (List.length shown) (List.length files)) );
        ])
 
 (* basic implementations: rust impl blocks, TS/JS class
    implements/extends, OCaml module type ascription targets *)
 let find_implementations_action _cfg ~workspace input =
-  match first_string [ "symbol"; "name"; "query"; "target"; "old_name"; "content" ] input with
+  match pick_symbol input with
   | None -> Error "sa_vm_run find_implementations: missing symbol"
-  | Some symbol ->
-      let dir =
-        Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-      in
+  | Some symbol -> (
+      let dir = pick_dir input in
+      match check_dir_exists ~workspace dir with
+      | Error e -> Error e
+      | Ok () ->
       let limit =
         clamp_limit
           (get_int_any [ "max_results"; "limit" ] input)
@@ -4024,24 +4261,27 @@ let find_implementations_action _cfg ~workspace input =
              ("truncated", Json.Bool (!total_hits > List.length hits));
              ( "output",
                Json.String
-                 (String.concat "\n"
-                    (List.map
-                       (fun hit ->
-                         Printf.sprintf "%s:%s %s"
-                           (Option.value (get_string "file" hit)
-                              ~default:"")
-                           (match get "line" hit with
-                            | Some (Json.Number n) -> n
-                            | _ -> "?")
-                           (Option.value (get_string "signature" hit)
-                              ~default:""))
-                       hits)) );
-           ])
+                 (with_marker
+                    (String.concat "\n"
+                       (List.map
+                          (fun hit ->
+                            Printf.sprintf "%s:%s %s"
+                              (Option.value (get_string "file" hit)
+                                 ~default:"")
+                              (match get "line" hit with
+                               | Some (Json.Number n) -> n
+                               | _ -> "?")
+                              (Option.value (get_string "signature" hit)
+                                 ~default:""))
+                          hits))
+                    (!total_hits > List.length hits)
+                    (List.length hits) !total_hits) );
+           ]))
 
 
 (* reference SaVmActionType aliases for implemented actions *)
 let canonical_action = function
-  | "read" | "vm-read" | "vm_read" -> "read_file"
+  | "read" | "vm_read" -> "read_file"
   | "tail" | "tail_file" -> "read_file_tail"
   | "read_files" -> "read_many"
   | "find" | "list_files" -> "find_files"
@@ -4061,18 +4301,139 @@ let canonical_action = function
   | "def" | "goto_definition" -> "find_definition"
   | "find_all_references" -> "find_references"
   | "find_impl" | "implementations" -> "find_implementations"
-  | "outline_many" | "project_outline" | "repo-map" ->
-      "workspace_outline"
-  | "git-status" -> "git_status"
-  | "git-diff" -> "git_diff"
-  | "git-log" -> "git_log"
+  | "outline_many" | "project_outline" -> "workspace_outline"
   | "exec_host" | "host" -> "run_host"
   | other -> other
 
+
+(* ---------- input type validation (round 18) ----------
+   Wrong-typed known fields must fail explicitly instead of
+   being silently ignored (pattern=42 used to fall back to
+   "*", start_line="2" used to read from line 1, action=123
+   used to sniff a read). Numeric strings and "true"/"false"
+   strings coerce via get_int/get_bool. Null means absent.
+   Unknown extra fields stay ignored (additionalProperties). *)
+let validate_input input =
+  match input with
+  | Json.Object _ -> (
+      let string_fields =
+        [
+          "action"; "path"; "file"; "target"; "filePath"; "file_path";
+          "targetFile"; "target_file"; "filename"; "fileName";
+          "AbsolutePath"; "absolute_path"; "uri"; "dir"; "query";
+          "text"; "pattern"; "glob"; "include"; "symbol"; "name";
+          "old_name"; "content"; "contents"; "body"; "data"; "patch";
+          "diff"; "old_text"; "oldText"; "old_string"; "oldString";
+          "old"; "new_text"; "newText"; "new_string"; "newString";
+          "new"; "from"; "source"; "to"; "dest"; "destination";
+          "exe"; "cwd"; "stdin"; "filter"; "url"; "method"; "repo";
+          "revision"; "range";
+        ]
+      in
+      let int_fields =
+        [
+          "start_line"; "startLine"; "end_line"; "endLine"; "offset";
+          "lines"; "tail_lines"; "head_lines"; "count"; "limit";
+          "max_lines"; "max_bytes"; "maxBytes"; "max_entries";
+          "maxEntries"; "max_results"; "max_matches"; "max_files";
+          "max_symbols"; "max_depth"; "max_count"; "maxCount";
+          "timeout_ms"; "timeout"; "diff_context"; "yield_time_ms";
+          "yield_ms"; "yieldTimeMs";
+        ]
+      in
+      let bool_fields =
+        [
+          "replace_all"; "replaceAll"; "staged"; "stat_only";
+          "force"; "check_references"; "is_regex"; "regex";
+          "case_sensitive";
+        ]
+      in
+      let array_or_string_fields =
+        [ "paths"; "files"; "filenames"; "file_list"; "fileList";
+          "argv"; "args"; "command" ]
+      in
+      let check fields ok expected =
+        List.find_map
+          (fun name ->
+            match get name input with
+            | None | Some Json.Null -> None
+            | Some value when ok value -> None
+            | Some value ->
+                Some
+                  (Printf.sprintf
+                     "sa_vm_run: field '%s' must be %s (got %s)" name
+                     expected (json_type_name value)))
+          fields
+      in
+      let is_number_or_numeric_string = function
+        | Json.Number _ -> true
+        | Json.String s ->
+            let s = String.trim s in
+            int_of_string_opt s <> None
+            || float_of_string_opt s <> None
+        | _ -> false
+      in
+      let is_bool_or_bool_string = function
+        | Json.Bool _ -> true
+        | Json.String s ->
+            List.mem
+              (String.lowercase_ascii (String.trim s))
+              [ "true"; "false" ]
+        | _ -> false
+      in
+      match
+        check string_fields
+          (function Json.String _ -> true | _ -> false)
+          "a string"
+      with
+      | Some e -> Error e
+      | None -> (
+          match
+            check int_fields is_number_or_numeric_string "an integer"
+          with
+          | Some e -> Error e
+          | None -> (
+              match
+                check bool_fields is_bool_or_bool_string "a boolean"
+              with
+              | Some e -> Error e
+              | None -> (
+                  match
+                    check array_or_string_fields
+                      (function
+                        | Json.Array _ | Json.String _ -> true
+                        | _ -> false)
+                      "an array or string"
+                  with
+                  | Some e -> Error e
+                  | None -> (
+                      match
+                        check [ "env" ]
+                          (function Json.Object _ -> true | _ -> false)
+                          "an object"
+                      with
+                      | Some e -> Error e
+                      | None -> (
+                          match
+                            check [ "headers" ]
+                              (function
+                                | Json.Object _ | Json.Array _ -> true
+                                | _ -> false)
+                              "an object or array"
+                          with
+                          | Some e -> Error e
+                          | None -> Ok ()))))))
+  | _ -> Error "sa_vm_run: input must be an object"
+
 let rec execute_at depth cfg ~workspace input =
-  (* parallel batch: array, or JSON string of an array *)
+  match validate_input input with
+  | Error e -> Error e
+  | Ok () -> (
+  (* parallel batch: array, or JSON string of an array;
+     null parallel means absent, like other null fields *)
   let parallel =
     match get "parallel" input with
+    | None | Some Json.Null -> None
     | Some (Json.Array items) -> Some (Ok items)
     | Some (Json.Object _ as item) -> Some (Ok [ item ])
     | Some (Json.String text) -> (
@@ -4085,12 +4446,23 @@ let rec execute_at depth cfg ~workspace input =
                  "sa_vm_run: parallel must be a JSON array of tasks"))
     | Some _ ->
         Some (Error "sa_vm_run: parallel must be an array of tasks")
-    | None -> None
   in
   match parallel with
   | Some (Error e) -> Error e
   | Some (Ok items) ->
-      if depth > 0 then
+      let named_action =
+        match get_string "action" input with
+        | Some action when String.trim action <> "" ->
+            normalize_action action
+        | _ -> ""
+      in
+      if named_action <> "" && named_action <> "parallel" then
+        Error
+          (Printf.sprintf
+             "sa_vm_run: both action '%s' and parallel given; \
+              send one or the other"
+             named_action)
+      else if depth > 0 then
         Error "sa_vm_run: nested parallel is not supported"
       else if items = [] then
         Error "sa_vm_run: parallel requires 1-32 tasks"
@@ -4100,15 +4472,18 @@ let rec execute_at depth cfg ~workspace input =
         let results =
           List.map
             (fun item ->
-              match execute_at (depth + 1) cfg ~workspace item with
-              | Ok json -> json
-              | Error message ->
-                  Json.Object
-                    [
-                      ("ok", Json.Bool false);
-                      ("action", Json.String (sniff_action item));
-                      ("error", Json.String message);
-                    ])
+              match item with
+              | Json.Object _ -> (
+                  match execute_at (depth + 1) cfg ~workspace item with
+                  | Ok json -> json
+                  | Error message ->
+                      error_result_json
+                        ~action:
+                          (canonical_action (sniff_action item))
+                        message)
+              | _ ->
+                  error_result_json ~action:""
+                    "sa_vm_run: parallel task must be an object")
             items
         in
         let failed =
@@ -4121,38 +4496,40 @@ let rec execute_at depth cfg ~workspace input =
           List.mapi
             (fun i json ->
               Printf.sprintf "[parallel:%d] %s" i
-                (match get_string "output" json with
-                 | Some output -> output
+                (match get_string "error" json with
+                 | Some message -> "ERROR: " ^ message
                  | None ->
-                     "ERROR: "
-                     ^ Option.value (get_string "error" json)
-                         ~default:"failed"))
+                     Option.value (get_string "output" json)
+                       ~default:""))
+            results
+        in
+        let any_truncated =
+          List.exists
+            (fun json -> get_bool "truncated" json = Some true)
             results
         in
         let base =
           result_json ~action:"parallel"
             [
               ("results", Json.Array results);
+              ("count", Json.Number (string_of_int (List.length items)));
               ("failed", Json.Number (string_of_int failed));
+              ("truncated", Json.Bool any_truncated);
               ("output", Json.String (String.concat "\n" segments));
             ]
         in
         Ok
           (if failed = 0 then base
            else
-             match base with
-             | Json.Object fields ->
-                 Json.Object
-                   (List.map
-                      (fun (key, value) ->
-                        if key = "ok" then (key, Json.Bool false)
-                        else if key = "kind" then
-                          (key, Json.String "sa_error")
-                        else if key = "exitCode" then
-                          (key, Json.Number "1")
-                        else (key, value))
-                      fields)
-             | other -> other)
+             let first_error =
+               List.find_map (fun json -> get_string "error" json) results
+               |> Option.value ~default:"failed"
+             in
+             mark_failed
+               ~stderr:
+                 (Printf.sprintf "%d of %d parallel tasks failed: %s"
+                    failed (List.length items) first_error)
+               base "sa_error" 1)
   | _ -> (
       let action = canonical_action (sniff_action input) in
       match action with
@@ -4165,37 +4542,49 @@ let rec execute_at depth cfg ~workspace input =
           read_action cfg ~workspace input action
       | "read_many" | "read_files" ->
           let parse_paths value =
+            let of_items items =
+              let rec go acc = function
+                | [] -> Ok (List.rev acc)
+                | Json.String path :: rest -> go (path :: acc) rest
+                | other :: _ ->
+                    Error
+                      (Printf.sprintf
+                         "sa_vm_run read_many: paths items must be \
+                          strings (got %s)"
+                         (json_type_name other))
+              in
+              go [] items
+            in
             match value with
-            | Some (Json.Array items) ->
-                List.filter_map
-                  (function Json.String path -> Some path | _ -> None)
-                  items
+            | Some (Json.Array items) -> of_items items
             | Some (Json.String text) -> (
                 let text = String.trim text in
                 match Json.parse text with
-                | Ok (Json.Array items) ->
-                    List.filter_map
-                      (function Json.String path -> Some path | _ -> None)
-                      items
+                | Ok (Json.Array items) -> of_items items
                 | _ ->
-                    String.split_on_char ',' text
-                    |> List.map String.trim
-                    |> List.filter (fun path -> path <> ""))
-            | _ -> []
+                    Ok
+                      (String.split_on_char ',' text
+                      |> List.map String.trim
+                      |> List.filter (fun path -> path <> "")))
+            | _ -> Ok []
           in
-          let paths =
-            List.find_map
-              (fun name ->
-                match parse_paths (get name input) with
-                | [] -> None
-                | paths -> Some paths)
-              [ "paths"; "files"; "filenames"; "file_list"; "fileList" ]
-            |> Option.value
-                 ~default:(Option.to_list (pick_path input))
+          let paths_result =
+            let rec go = function
+              | [] -> Ok (Option.to_list (pick_path input))
+              | name :: rest -> (
+                  match parse_paths (get name input) with
+                  | Error e -> Error e
+                  | Ok [] -> go rest
+                  | Ok paths -> Ok paths)
+            in
+            go [ "paths"; "files"; "filenames"; "file_list"; "fileList" ]
           in
-          let paths = List.filteri (fun i _ -> i < 10) paths in
-          if paths = [] then Error "sa_vm_run read_many: missing paths"
-          else
+          (match paths_result with
+           | Error e -> Error e
+           | Ok [] -> Error "sa_vm_run read_many: missing paths"
+           | Ok all_paths ->
+            let paths = List.filteri (fun i _ -> i < 10) all_paths in
+            let truncated = List.length all_paths > List.length paths in
             let results =
               List.map
                 (fun path ->
@@ -4206,13 +4595,14 @@ let rec execute_at depth cfg ~workspace input =
                   in
                   match read_action cfg ~workspace single "read_file" with
                   | Ok json -> json
-                  | Error message ->
-                      Json.Object
-                        [
-                          ("ok", Json.Bool false);
-                          ("path", Json.String path);
-                          ("error", Json.String message);
-                        ])
+                  | Error message -> (
+                      match
+                        error_result_json ~action:"read_file" message
+                      with
+                      | Json.Object fields ->
+                          Json.Object
+                            (fields @ [ ("path", Json.String path) ])
+                      | other -> other))
                 paths
             in
             let failed =
@@ -4221,31 +4611,54 @@ let rec execute_at depth cfg ~workspace input =
                    (fun json -> get_bool "ok" json = Some false)
                    results)
             in
+            let output =
+              String.concat "\n"
+                (List.map
+                   (fun json ->
+                     let path =
+                       Option.value (get_string "path" json)
+                         ~default:"?"
+                     in
+                     "=== " ^ path ^ " ===\n"
+                     ^
+                     match get_string "error" json with
+                     | Some message -> "ERROR: " ^ message
+                     | None ->
+                         Option.value (get_string "output" json)
+                           ~default:"")
+                   results)
+            in
+            let base =
+              result_json ~action:"read_many"
+                [
+                  ("results", Json.Array results);
+                  ("count", Json.Number (string_of_int (List.length all_paths)));
+                  ("failed", Json.Number (string_of_int failed));
+                  ("truncated", Json.Bool truncated);
+                  ( "output",
+                    Json.String
+                      (with_marker output truncated
+                         (List.length paths)
+                         (List.length all_paths)) );
+                ]
+            in
+            (* partial failure is failure, like parallel:
+               never report ok=true with failed>0 *)
             Ok
-              (result_json ~action:"read_many"
-                 [
-                   ("results", Json.Array results);
-                   ("failed", Json.Number (string_of_int failed));
-                   ( "output",
-                     Json.String
-                       (String.concat "\n"
-                          (List.map
-                             (fun json ->
-                               let path =
-                                 Option.value (get_string "path" json)
-                                   ~default:"?"
-                               in
-                               "=== " ^ path ^ " ===\n"
-                               ^
-                               match get_string "output" json with
-                               | Some output -> output
-                               | None ->
-                                   "ERROR: "
-                                   ^ Option.value
-                                       (get_string "error" json)
-                                       ~default:"failed")
-                             results)) );
-                 ])
+              (if failed = 0 then base
+               else
+                 let first_error =
+                   List.find_map
+                     (fun json -> get_string "error" json)
+                     results
+                   |> Option.value ~default:"failed"
+                 in
+                 mark_failed
+                   ~stderr:
+                     (Printf.sprintf
+                        "%d of %d read_many files failed: %s" failed
+                        (List.length paths) first_error)
+                   base "sa_error" 1))
       | "list_dir" -> list_dir_action cfg ~workspace input
       | "find_files" -> find_files_action cfg ~workspace input
       | "grep_search" -> grep_action cfg ~workspace input
@@ -4309,7 +4722,8 @@ let rec execute_at depth cfg ~workspace input =
                       Error ("sa_vm_run: " ^ message)
                   | Unix.Unix_error (err, _, _) ->
                       Error
-                        ("sa_vm_run: cannot read " ^ path ^ ": "
+
+                        ("sa_vm_run count_lines: " ^ path ^ ": "
                         ^ Unix.error_message err))))
       | "exists" -> (
           match pick_path input with
@@ -4372,7 +4786,7 @@ let rec execute_at depth cfg ~workspace input =
                 cxu-savmtool yet (implemented: %s). No fake \
                 success: use a native tool if its category is not \
                 replaced, or wait for a later batch."
-               other (String.concat ", " batch1_actions)))
+               other (String.concat ", " batch1_actions))))
 
 let execute cfg ~workspace input =
   try execute_at 0 cfg ~workspace input

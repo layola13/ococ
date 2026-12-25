@@ -5,9 +5,11 @@
    registered, no engine resident).
 
    Protocol: argv = [exec <workspace>]; stdin is one JSON
-   tool input; stdout is one JSON line: the result object,
-   or {"error": "..."} on failure. Also: status|on|off for
-   scripting. *)
+   tool input; stdout is one JSON line: the result object.
+   Failures use the same envelope as success (ok=false,
+   kind=sa_error, exitCode=1, action, stdout/stderr,
+   output, truncated) plus "error", which the server part
+   converts to a tool error. Also: status|on|off. *)
 let read_stdin () =
   let buf = Buffer.create 4096 in
   (try
@@ -24,21 +26,17 @@ let () =
       if not cfg.enabled then begin
         print_endline
           (Json.to_string
-             (Json.Object
-                [
-                  ( "error",
-                    Json.String
-                      "cxu-savmtool is off; enable with \
-                       /cxu-savmtool on (then reload the plugin)" );
-                ]));
+             (Savm_common.error_result_json ~action:""
+                "cxu-savmtool is off; enable with /cxu-savmtool on \
+                 (then reload the plugin)"));
         exit 0
       end;
       match Json.parse (read_stdin ()) with
       | Error _ ->
           print_endline
             (Json.to_string
-               (Json.Object
-                  [ ("error", Json.String "cxu-savm: bad JSON input") ]))
+               (Savm_common.error_result_json ~action:""
+                  "cxu-savm: bad JSON input"))
       | Ok input -> (
           match
             (try Savm_common.execute cfg ~workspace input
@@ -49,17 +47,11 @@ let () =
           | Error message ->
               print_endline
                 (Json.to_string
-                   (Json.Object
-                      [
-                        ("ok", Json.Bool false);
-                        ("kind", Json.String "sa_error");
-                        ("exitCode", Json.Number "1");
-                        ("stdout", Json.String "");
-                        ("stderr", Json.String message);
-                        ("saVmEvents", Json.Array []);
-                        ("saVmViolation", Json.Null);
-                        ("error", Json.String message);
-                      ]))))
+                   (Savm_common.error_result_json
+                      ~action:
+                        (Savm_common.canonical_action
+                           (Savm_common.sniff_action input))
+                      message))))
   | _ :: "status" :: _ ->
       List.iter print_endline
         (Savm_config.status_lines (Savm_config.load_config ()))

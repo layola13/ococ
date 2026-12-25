@@ -14,7 +14,16 @@ let get_string name json =
   match get name json with Some (Json.String s) -> Some s | _ -> None
 
 let get_bool name json =
-  match get name json with Some (Json.Bool b) -> Some b | _ -> None
+  match get name json with
+  | Some (Json.Bool b) -> Some b
+  | Some (Json.String s) -> (
+      (* models sometimes send "true"/"false" strings;
+         coerce instead of silently ignoring the flag *)
+      match String.lowercase_ascii (String.trim s) with
+      | "true" -> Some true
+      | "false" -> Some false
+      | _ -> None)
+  | _ -> None
 
 let get_int name json =
   match get name json with
@@ -24,6 +33,13 @@ let get_int name json =
       | None ->
           (* JSON numbers may arrive as 30000.0 / 3e4 *)
           Option.map int_of_float (float_of_string_opt n))
+  | Some (Json.String s) ->
+      (* numeric strings coerce; anything else is None and
+         rejected by input type validation in the engine *)
+      let s = String.trim s in
+      (match int_of_string_opt s with
+       | Some _ as value -> value
+       | None -> Option.map int_of_float (float_of_string_opt s))
   | _ -> None
 
 let get_strings name json =

@@ -85,6 +85,25 @@ languages without a grammar (or a build that could not
 fetch grammar sources) fall back to a declaration-line
 lexer labeled `engine: "lexer-fallback"` — never fake AST.
 
+Result envelope (every action, success or failure):
+`ok/kind/exitCode/action/stdout/stderr/saVmEvents/
+saVmViolation/output/truncated` plus action detail fields;
+failures add `error`. `file_info` detail kind is
+`file_kind` (envelope owns `kind`); `run_host` stdout/stderr
+are the raw streams while `output` combines them.
+`parallel`/`read_many` partial failure reports
+`ok=false, failed=N` with a stderr summary. Truncation
+always sets `truncated=true` and appends a
+`[... truncated ...]` marker to `output`
+(`file_outline` caps at 500 top-level symbols by default,
+`max_symbols` to raise). Input: action names normalize
+case/hyphen/camelCase (`READ_FILE`/`read-file`/`readFile`);
+wrong-typed known fields are explicit errors, numeric and
+`"true"/"false"` strings coerce, null means absent,
+unknown fields are ignored. Alias priority is fixed:
+`path`>`file`, `symbol`>`name`, `dir`>`path` (search/AST),
+`from`>`path`, `max_results`>`limit`.
+
 Grammar sources are fetched at build time by
 `fetch-treesitter.sh` (pinned versions + sha256 from
 github.com, cached under `~/workspace/.cache/cxu-treesitter`

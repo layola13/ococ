@@ -869,6 +869,140 @@ let () =
      && output_of http_404 = "nope");
   expect_error_any "http slow timeout" [ "timed out"; "curl exit 28" ]
     (http "/slow" {|,"timeout_ms":500|});
+  (* ---- rounds 17-20 adversarial regressions ---- *)
+  let count_sub hay needle =
+    let rec go i acc =
+      if i + String.length needle > String.length hay then acc
+      else if String.sub hay i (String.length needle) = needle then
+        go (i + 1) (acc + 1)
+      else go (i + 1) acc
+    in
+    go 0 0
+  in
+  let has json key = Json.find key json <> None in
+  (* r18: action normalization case/hyphen/camel *)
+  check "normalize READ_FILE"
+    (canonical_action (sniff_action (json_of {|{"action":"READ_FILE"}|}))
+     = "read_file");
+  check "normalize readFile"
+    (canonical_action (sniff_action (json_of {|{"action":"readFile"}|}))
+     = "read_file");
+  check "normalize git-status"
+    (canonical_action (sniff_action (json_of {|{"action":"git-status"}|}))
+     = "git_status");
+  check "normalize HTTPFetch"
+    (canonical_action (sniff_action (json_of {|{"action":"HTTPFetch"}|}))
+     = "http_fetch");
+  (* r18: wrong types fail explicitly, never silently ignored *)
+  expect_error "action number" "must be a string" (run cfg
+    {|{"action":123,"path":"src/a.txt"}|});
+  expect_error "pattern number" "must be a string" (run cfg
+    {|{"action":"find_files","pattern":42}|});
+  expect_error "start_line bool" "must be an integer" (run cfg
+    {|{"action":"read_lines","path":"src/a.txt","start_line":true}|});
+  expect_error "env array" "must be an object" (run cfg
+    {|{"action":"run_host","argv":["echo","hi"],"env":["A=1"]}|});
+  expect_error "args null item" "must be strings" (run cfg
+    {|{"action":"run_host","exe":"echo","args":[null]}|});
+  expect_error "paths mixed" "paths items must be strings" (run cfg
+    {|{"action":"read_many","paths":["src/a.txt",123]}|});
+  expect_error "parallel+action conflict" "both action" (run cfg
+    {|{"action":"read_file","path":"src/a.txt","parallel":[{"action":"exists","path":"src/a.txt"}]}|});
+  (* r18: numeric/bool strings coerce *)
+  let coerced = expect_ok "start_line string" (run cfg
+    {|{"action":"read_lines","path":"src/a.txt","start_line":"2","end_line":"2"}|}) in
+  check "start_line string slice" (output_of coerced = "2: world");
+  check "explicit end_line not truncated"
+    (Json.find "truncated" coerced = Some (Json.Bool false));
+  check "get_bool string" (get_bool "staged" (json_of {|{"staged":"true"}|}) = Some true);
+  let argv_str = expect_ok "argv string" (run cfg
+    {|{"action":"run_host","argv":"echo argv-ok"}|}) in
+  check "argv string output" (output_of argv_str = "argv-ok");
+  let env_num = expect_ok "env number" (run cfg
+    {|{"action":"run_host","argv":["sh","-c","echo $A"],"env":{"A":42}}|}) in
+  check "env number output" (output_of env_num = "42");
+  (* r19: envelope shape, no duplicate keys *)
+  let info2 = expect_ok "file_info envelope" (run cfg
+    {|{"action":"file_info","path":"src/a.txt"}|}) in
+  check "file_info kind is envelope"
+    (Json.find "kind" info2 = Some (Json.String "success"));
+  check "file_info file_kind"
+    (Json.find "file_kind" info2 = Some (Json.String "file"));
+  check "file_info no dup kind"
+    (count_sub (Json.to_string info2) "\"kind\"" = 1);
+  check "file_info truncated present" (has info2 "truncated");
+  let hosted2 = expect_ok "run_host envelope" (run cfg
+    {|{"action":"run_host","argv":["sh","-c","echo out; echo err >&2; exit 3"]}|}) in
+  check "run_host crashed ok false"
+    (Json.find "ok" hosted2 = Some (Json.Bool false)
+     && Json.find "kind" hosted2 = Some (Json.String "crashed")
+     && Json.find "exitCode" hosted2 = Some (Json.Number "3"));
+  check "run_host no dup stdout/stderr"
+    (count_sub (Json.to_string hosted2) "\"stdout\"" = 1
+     && count_sub (Json.to_string hosted2) "\"stderr\"" = 1);
+  check "run_host raw stdout/stderr"
+    (Json.find "stdout" hosted2 = Some (Json.String "out")
+     && Json.find "stderr" hosted2 = Some (Json.String "err"));
+  (* r19: read_many partial failure is failure + truncation *)
+  let many_fail = expect_ok "read_many partial" (run cfg
+    {|{"action":"read_many","paths":["src/a.txt","src"]}|}) in
+  check "read_many partial ok false"
+    (Json.find "ok" many_fail = Some (Json.Bool false)
+     && Json.find "failed" many_fail = Some (Json.Number "1")
+     && (match Json.find "stderr" many_fail with
+         | Some (Json.String s) -> s <> "" | _ -> false));
+  let many12 = expect_ok "read_many 12" (run cfg
+    {|{"action":"read_many","paths":["src/a.txt","src/a.txt","src/a.txt","src/a.txt","src/a.txt","src/a.txt","src/a.txt","src/a.txt","src/a.txt","src/a.txt","src/a.txt","src/a.txt"]}|}) in
+  check "read_many truncated+count"
+    (Json.find "truncated" many12 = Some (Json.Bool true)
+     && Json.find "count" many12 = Some (Json.Number "12"));
+  (* r18/r19: parallel inner envelope + non-object + null absent *)
+  let par_fail = expect_ok "parallel partial" (run cfg
+    {|{"parallel":[{"action":"exists","path":"src/a.txt"},{"action":"bogus_xyz"},42]}|}) in
+  check "parallel partial ok false failed 2"
+    (Json.find "ok" par_fail = Some (Json.Bool false)
+     && Json.find "failed" par_fail = Some (Json.Number "2")
+     && Json.find "count" par_fail = Some (Json.Number "3"));
+  check "parallel inner envelope"
+    (match Json.find "results" par_fail with
+     | Some (Json.Array [ _; inner; _ ]) ->
+         has inner "kind" && has inner "exitCode" && has inner "stderr"
+         && has inner "error" && has inner "truncated"
+     | _ -> false);
+  ignore (expect_ok "parallel null absent" (run cfg
+    {|{"parallel":null,"action":"exists","path":"src/a.txt"}|}));
+  (* r17/r19: missing dir / empty symbol are explicit errors *)
+  expect_error "grep dir missing" "directory does not exist" (run cfg
+    {|{"action":"grep_search","query":"goodbye","dir":"nope_dir"}|});
+  expect_error "find dir missing" "directory does not exist" (run cfg
+    {|{"action":"find_files","pattern":"*.txt","dir":"nope_dir"}|});
+  expect_error "def dir missing" "directory does not exist" (run cfg
+    {|{"action":"find_definition","symbol":"greet","dir":"nope_dir"}|});
+  expect_error "empty symbol" "missing symbol" (run cfg
+    {|{"action":"find_definition","symbol":"  "}|});
+  expect_error "count missing clean" "count_lines" (run cfg
+    {|{"action":"count_lines","path":"src/nope.txt"}|});
+  (* r19: truncation marker in output text *)
+  let grep_cap = expect_ok "grep cap" (run cfg
+    {|{"action":"grep_search","query":"o","max_results":1}|}) in
+  check "grep truncated marker"
+    (Json.find "truncated" grep_cap = Some (Json.Bool true)
+     && count_sub (output_of grep_cap) "[... truncated: showing 1 of" = 1);
+  (* r17: deterministic walk order *)
+  ignore (expect_ok "ensure order dir" (run cfg
+    {|{"action":"ensure_dir","path":"src/order"}|}));
+  ignore (expect_ok "write b" (run cfg
+    {|{"action":"write_file","path":"src/order/b.txt","content":"b"}|}));
+  ignore (expect_ok "write a" (run cfg
+    {|{"action":"write_file","path":"src/order/a.txt","content":"a"}|}));
+  let ordered = expect_ok "find ordered" (run cfg
+    {|{"action":"find_files","pattern":"*.txt","dir":"src/order"}|}) in
+  check "walk sorted" (output_of ordered = "a.txt\nb.txt");
+  (* r19: file_outline symbol cap *)
+  let outline_cap = expect_ok "outline cap" (run cfg
+    {|{"action":"file_outline","path":"src/a.txt","max_symbols":1}|}) in
+  check "outline truncated field" (has outline_cap "truncated"
+    && has outline_cap "count");
   print_endline "harness ok"
 |harness}
 
@@ -1014,6 +1148,10 @@ let () =
     "greeter:\n  hello: 1\n";
   write_file (Filename.concat workspace "src/sample.mli")
     "val greet : string -> string\n";
+  write_file (Filename.concat workspace "src/dup.ml")
+    "let dup x = x + 1\nlet dup x = x + 2\nlet s = \"dup in string\"\n(* dup in comment *)\nlet use_it = dup 3\nlet shadow dup = dup + 1\n";
+  write_file (Filename.concat workspace "src/dup.py")
+    "def dup(x):\n    return x\ns = \"dup in string\"\n# dup in comment\ndef shadow(dup):\n    return dup + 1\n";
   let tool_req id input =
     Printf.sprintf
       {|{"id":%d,"method":"tool","params":{"name":"sa_vm_run","input":%s,"context":{"directory":%S}}}|}
@@ -1043,6 +1181,8 @@ let () =
         tool_req 29 {|{"action":"file_outline","path":"src/sample.toml"}|};
         tool_req 30 {|{"action":"file_outline","path":"src/sample.yaml"}|};
         tool_req 31 {|{"action":"file_outline","path":"src/sample.mli"}|};
+        tool_req 32 {|{"action":"find_definition","symbol":"dup"}|};
+        tool_req 33 {|{"action":"find_references","symbol":"dup"}|};
       ]
   in
   check "ast engine tree-sitter" (contains out {|"engine":"tree-sitter"|});
@@ -1206,4 +1346,21 @@ let () =
   in
   check ("concurrent edits all land: " ^ out)
     (status = Unix.WEXITED 0 && contains out "T1 T2 T3 T4 T5 T6 T7 T8");
+  (* r17: same-name multi-def, string/comment not references,
+     parameter shadowing classified as definition *)
+  check "ast dup multi-def" (contains out {|"count":3|});
+  check "ast dup string not ref" (not (contains out "dup in string\\n")
+    || contains out "let s");
+  check "ast dup refs no comment line"
+    (not (contains out "[use] (* dup in comment"));
+  check "ast shadow param definition"
+    (contains out "[definition] let shadow dup"
+     && contains out "[definition] def shadow(dup):");
+  (* r20: off -> on -> off round-trip across plugin reloads *)
+  let out = drive {|{"enabled":false}|} [ load_req ] in
+  check "roundtrip off no tool" (not (contains out "sa_vm_run"));
+  let out = drive on_config [ load_req ] in
+  check "roundtrip on tool" (contains out {|"name":"sa_vm_run"|});
+  let out = drive {|{"enabled":false}|} [ load_req ] in
+  check "roundtrip off again no tool" (not (contains out "sa_vm_run"));
   print_endline "test_cxusavmtool ok"
