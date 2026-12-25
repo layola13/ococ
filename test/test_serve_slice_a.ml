@@ -23905,4 +23905,639 @@ let () =
          ()
        = parse162
            {|{"mode":"form","sessionId":"s162","message":"pick","requestedSchema":{"type":"object"}}|});
+  (* D163: Form_present boundary (presenter seam, view state,
+     validate/advance/commit, step_view keys, labels/display;
+     zero refs in this file before). *)
+  let module P = Form_present in
+  let fld163 ?(title = None) ?(required = false) ?(custom = false)
+      ?(default = None) ?(options = []) key type_ : P.field =
+    {
+      P.key;
+      title;
+      description = None;
+      type_;
+      required;
+      custom;
+      default;
+      options;
+    }
+  in
+  let opts163 = [ ("a", "A", Some "first"); ("b", "B", None) ] in
+  let view163 fields = P.create_view ~title:"T163" ~fields in
+  check "D163 presenter absent and forwarding"
+    (P.presenter := None;
+     P.present ~session_id:(Some "s163") ~title:"T" ~fields:[]
+       ~timeout_ms:(Some 5)
+     = None
+     &&
+     let seen = ref "" in
+     P.presenter :=
+       Some
+         (fun ~session_id ~title ~fields ~timeout_ms ->
+           seen :=
+             Printf.sprintf "%s|%s|%d|%s"
+               (Option.value session_id ~default:"-") title
+               (List.length fields)
+               (match timeout_ms with
+               | Some n -> string_of_int n
+               | None -> "-");
+           Some (P.Answered [ ("k", Json.String "v") ]));
+     let outcome =
+       P.present ~session_id:(Some "s163") ~title:"Pick"
+         ~fields:[ fld163 "k" "string" ] ~timeout_ms:None
+     in
+     P.presenter := None;
+     outcome = Some (P.Answered [ ("k", Json.String "v") ])
+     && !seen = "s163|Pick|1|-"
+     && P.present ~session_id:None ~title:"T" ~fields:[] ~timeout_ms:None
+        = None);
+  check "D163 textual matrix"
+    (P.textual (fld163 "a" "number")
+    && P.textual (fld163 "a" "integer")
+    && P.textual (fld163 "a" "string")
+    && not (P.textual (fld163 ~options:opts163 "a" "string"))
+    && not (P.textual (fld163 "a" "boolean"))
+    && not (P.textual (fld163 "a" "multiselect"))
+    && not (P.textual (fld163 "a" "unknown")));
+  check "D163 rows boolean options empty"
+    (P.rows (fld163 ~options:opts163 "a" "boolean")
+     = [ (Json.Bool true, "Yes", None); (Json.Bool false, "No", None) ]
+    && P.rows (fld163 ~options:opts163 "a" "string")
+       = [
+           (Json.String "a", "A", Some "first");
+           (Json.String "b", "B", None);
+         ]
+    && P.rows (fld163 "a" "string") = []);
+  check "D163 has_custom matrix"
+    (P.has_custom (fld163 ~custom:true ~options:opts163 "a" "multiselect")
+    && P.has_custom (fld163 ~custom:true ~options:opts163 "a" "string")
+    && not (P.has_custom (fld163 ~options:opts163 "a" "string"))
+    && not (P.has_custom (fld163 ~custom:true "a" "string"))
+    && not (P.has_custom (fld163 ~custom:true ~options:opts163 "a" "boolean"))
+    && not (P.has_custom (fld163 ~custom:true ~options:opts163 "a" "number")));
+  check "D163 single matrix"
+    (P.single (view163 [ fld163 "a" "boolean" ])
+    && P.single (view163 [ fld163 ~options:opts163 "a" "string" ])
+    && not (P.single (view163 [ fld163 "a" "string" ]))
+    && not (P.single (view163 [ fld163 ~options:opts163 "a" "multiselect" ]))
+    && not (P.single (view163 [ fld163 "a" "number" ]))
+    && not
+         (P.single
+            (view163 [ fld163 "a" "boolean"; fld163 "b" "boolean" ]))
+    && not (P.single (view163 [])));
+  check "D163 confirm current answer set"
+    (let v =
+       view163 [ fld163 "a" "string"; fld163 ~title:(Some "Bee") "b" "string" ]
+     in
+     (not (P.confirm v))
+     && (match P.current_field v with
+        | Some f -> f.P.key = "a"
+        | None -> false)
+     && P.confirm { v with P.tab = 2 }
+     && P.current_field { v with P.tab = 2 } = None
+     && P.current_field { v with P.tab = 9 } = None
+     && P.answer_of v "a" = None
+     &&
+     let v =
+       P.set_answer { v with P.error = "old" } "a" (Json.String "1")
+     in
+     v.P.error = "" && P.answer_of v "a" = Some (Json.String "1")
+     &&
+     let v = P.set_answer v "b" (Json.String "2") in
+     let v = P.set_answer v "a" (Json.String "3") in
+     v.P.answers = [ ("a", Json.String "3"); ("b", Json.String "2") ]
+     && P.field_label (fld163 "a" "string") = "a"
+     && P.field_label (fld163 ~title:(Some "Bee") "b" "string") = "Bee");
+  check "D163 selected_for match custom fallback"
+    (let f = fld163 ~custom:true ~options:opts163 "a" "string" in
+     let v = view163 [ f ] in
+     P.selected_for v f = 0
+     && P.selected_for
+          (P.set_answer v "a" (Json.String "b")) f
+        = 1
+     && P.selected_for
+          (P.set_answer v "a" (Json.String "mine")) f
+        = 2
+     &&
+     let plain = fld163 ~options:opts163 "a" "string" in
+     P.selected_for
+       (P.set_answer (view163 [ plain ]) "a" (Json.String "mine"))
+       plain
+     = 0
+     &&
+     let boolf = fld163 "a" "boolean" in
+     P.selected_for
+       (P.set_answer (view163 [ boolf ]) "a" (Json.Bool false))
+       boolf
+     = 1);
+  check "D163 text_for sources"
+    (let plain = fld163 ~default:(Some "dflt") "a" "string" in
+     P.text_for (view163 [ plain ]) plain = "dflt"
+     && P.text_for
+          (P.set_answer (view163 [ plain ]) "a" (Json.String "typed"))
+          plain
+        = "typed"
+     &&
+     let sel =
+       fld163 ~custom:true ~default:(Some "zzz") ~options:opts163 "a"
+         "string"
+     in
+     P.text_for
+       (P.set_answer (view163 [ sel ]) "a" (Json.String "mine"))
+       sel
+     = "mine"
+     && P.text_for
+          (P.set_answer (view163 [ sel ]) "a" (Json.String "a")) sel
+        = "zzz"
+     &&
+     let num = fld163 ~default:(Some "9") "a" "number" in
+     P.text_for
+       (P.set_answer (view163 [ num ]) "a" (Json.Number "42")) num
+     = "42"
+     && P.text_for
+          (P.set_answer (view163 [ num ]) "a" (Json.Bool true)) num
+        = "9"
+     && P.text_for (view163 [ fld163 "a" "string" ]) (fld163 "a" "string")
+        = "");
+  check "D163 focus_tab wrap and reset"
+    (let a = fld163 ~options:opts163 "a" "string" in
+     let b = fld163 ~default:(Some "hello") "b" "string" in
+     let v =
+       {
+         (P.set_answer (view163 [ a; b ]) "a" (Json.String "b")) with
+         P.editing = true;
+         error = "old";
+       }
+     in
+     let v0 = P.focus_tab v 0 in
+     v0.P.tab = 0 && (not v0.P.editing) && v0.P.error = ""
+     && v0.P.selected = 1
+     &&
+     let v1 = P.focus_tab v 1 in
+     v1.P.tab = 1 && v1.P.text = "hello"
+     &&
+     let v2 = P.focus_tab v 2 in
+     v2.P.tab = 2 && P.confirm v2
+     && (P.focus_tab v 3).P.tab = 0
+     && (P.focus_tab v (-1)).P.tab = 2
+     && (P.focus_tab v (-4)).P.tab = 2);
+  check "D163 create_view defaults"
+    (let v =
+       view163
+         [
+           fld163 ~default:(Some "true") "b1" "boolean";
+           fld163 ~default:(Some "yes") "b2" "boolean";
+           fld163 ~default:(Some "7") "n" "integer";
+           fld163 ~default:(Some "2.5") "f" "number";
+           fld163 ~default:(Some "hi") "s" "string";
+           fld163 ~default:(Some "a") ~options:opts163 "sel" "string";
+           fld163 ~default:(Some "a") ~options:opts163 "m" "multiselect";
+           fld163 "none" "string";
+         ]
+     in
+     v.P.view_title = "T163" && v.P.tab = 0 && v.P.selected = 0
+     && (not v.P.editing) && v.P.error = ""
+     && P.answer_of v "b1" = Some (Json.Bool true)
+     && P.answer_of v "b2" = Some (Json.Bool false)
+     && P.answer_of v "n" = Some (Json.Number "7")
+     && P.answer_of v "f" = Some (Json.Number "2.5")
+     && P.answer_of v "s" = Some (Json.String "hi")
+     && P.answer_of v "sel" = Some (Json.String "a")
+     && P.answer_of v "m" = Some (Json.String "a")
+     && P.answer_of v "none" = None
+     && P.answered_count v = 7);
+  check "D163 validate required shapes"
+    (let req = fld163 ~required:true "a" "string" in
+     P.validate (view163 [ req ]) = Some "Answer required"
+     && P.validate (view163 [ fld163 "a" "string" ]) = None
+     && P.validate
+          (P.set_answer (view163 [ req ]) "a" (Json.String ""))
+        = Some "Answer required"
+     && P.validate
+          (P.set_answer (view163 [ req ]) "a" (Json.String "x"))
+        = None
+     &&
+     let multi = fld163 ~required:true ~options:opts163 "m" "multiselect" in
+     P.validate (P.set_answer (view163 [ multi ]) "m" (Json.Array []))
+     = Some "Select at least one option"
+     && P.validate
+          (P.set_answer (view163 [ multi ]) "m"
+             (Json.Array [ Json.String "a" ]))
+        = None
+     && P.validate
+          (view163 [ req; multi ])
+        = Some "Answer required");
+  check "D163 advance single and multi"
+    (let single_req = view163 [ fld163 ~required:true "a" "boolean" ] in
+     (match P.advance single_req with
+     | v, None -> v.P.error = "Answer required"
+     | _ -> false)
+     &&
+     let answered =
+       P.set_answer single_req "a" (Json.Bool true)
+     in
+     (match P.advance answered with
+     | _, Some (P.Answered answers) ->
+         answers = [ ("a", Json.Bool true) ]
+     | _ -> false)
+     &&
+     let multi =
+       view163 [ fld163 ~required:true "a" "string"; fld163 "b" "string" ]
+     in
+     match P.advance multi with
+     | v, None -> v.P.tab = 1 && v.P.error = ""
+     | _ -> false);
+  check "D163 drop_last"
+    (P.drop_last "" = "" && P.drop_last "a" = ""
+    && P.drop_last "abc" = "ab"
+    && P.drop_last "caf\195\169" = "caf");
+  check "D163 toggle_multi add remove order"
+    (let f = fld163 ~options:opts163 "m" "multiselect" in
+     let v = view163 [ f ] in
+     let v = P.toggle_multi v f (Json.String "b") in
+     P.answer_of v "m" = Some (Json.Array [ Json.String "b" ])
+     &&
+     let v = P.toggle_multi v f (Json.String "a") in
+     P.answer_of v "m"
+     = Some (Json.Array [ Json.String "b"; Json.String "a" ])
+     &&
+     let v = P.toggle_multi v f (Json.String "b") in
+     P.answer_of v "m" = Some (Json.Array [ Json.String "a" ])
+     &&
+     let weird =
+       P.set_answer (view163 [ f ]) "m" (Json.String "junk")
+     in
+     P.answer_of (P.toggle_multi weird f (Json.String "a")) "m"
+     = Some (Json.Array [ Json.String "a" ]));
+  check "D163 commit_text textual and numeric"
+    (let s = fld163 "a" "string" in
+     let v = { (view163 [ s; fld163 "b" "string" ]) with P.text = " hi " } in
+     P.answer_of (P.commit_text v) "a" = Some (Json.String " hi ")
+     &&
+     let n = fld163 "a" "number" in
+     let v = { (view163 [ n ]) with P.text = " 2.50 " } in
+     P.answer_of (P.commit_text v) "a" = Some (Json.Number "2.5")
+     &&
+     let v = { (view163 [ n ]) with P.text = "3.0" } in
+     P.answer_of (P.commit_text v) "a" = Some (Json.Number "3")
+     &&
+     let v =
+       { (view163 [ n ]) with P.text = "abc"; error = "keep" }
+     in
+     let committed = P.commit_text v in
+     P.answer_of committed "a" = None && committed.P.error = "keep"
+     &&
+     let i = fld163 "a" "integer" in
+     let v = { (view163 [ i ]) with P.text = "1.5" } in
+     P.answer_of (P.commit_text v) "a" = None
+     &&
+     let v = { (view163 [ i ]) with P.text = "4.0" } in
+     P.answer_of (P.commit_text v) "a" = Some (Json.Number "4"));
+  check "D163 commit_text editing and noop"
+    (let multi =
+       fld163 ~custom:true ~options:opts163 "m" "multiselect"
+     in
+     let v =
+       {
+         (view163 [ multi ]) with
+         P.editing = true;
+         text = " extra ";
+       }
+     in
+     let committed = P.commit_text v in
+     (not committed.P.editing)
+     && P.answer_of committed "m"
+        = Some (Json.Array [ Json.String "extra" ])
+     &&
+     let v = { v with P.text = "   " } in
+     let committed = P.commit_text v in
+     (not committed.P.editing) && P.answer_of committed "m" = None
+     &&
+     let sel = fld163 ~custom:true ~options:opts163 "a" "string" in
+     let v =
+       { (view163 [ sel ]) with P.editing = true; text = " mine " }
+     in
+     let committed = P.commit_text v in
+     (not committed.P.editing)
+     && P.answer_of committed "a" = Some (Json.String " mine ")
+     &&
+     let v = { (view163 [ sel ]) with P.text = "ignored" } in
+     P.answer_of (P.commit_text v) "a" = None
+     &&
+     let review =
+       { (view163 [ sel ]) with P.tab = 1; text = "ignored" }
+     in
+     P.commit_text review = review);
+  check "D163 step escape editing and cancel"
+    (let v = view163 [ fld163 "a" "string" ] in
+     (match P.step_view v P.Escape_key with
+     | _, Some P.Cancelled -> true
+     | _ -> false)
+     &&
+     match P.step_view { v with P.editing = true } P.Escape_key with
+     | v, None -> not v.P.editing
+     | _ -> false);
+  check "D163 step tab commit wrap single noop"
+    (let fields = [ fld163 "a" "string"; fld163 "b" "string" ] in
+     let v = { (view163 fields) with P.text = " hi " } in
+     (match P.step_view v P.Tab_key with
+     | v, None ->
+         v.P.tab = 1
+         && P.answer_of v "a" = Some (Json.String " hi ")
+     | _ -> false)
+     &&
+     (match P.step_view v P.Shift_tab_key with
+     | v, None -> v.P.tab = 2 && P.confirm v
+     | _ -> false)
+     &&
+     let single = view163 [ fld163 "a" "boolean" ] in
+     (match P.step_view single P.Tab_key with
+     | v, None -> v.P.tab = 0
+     | _ -> false)
+     &&
+     match P.step_view single P.Shift_tab_key with
+     | v, None -> v.P.tab = 0
+     | _ -> false);
+  check "D163 step review enter and noop keys"
+    (let fields =
+       [ fld163 ~required:true "a" "string"; fld163 "b" "string" ]
+     in
+     let review = { (view163 fields) with P.tab = 2 } in
+     (match P.step_view review P.Enter_key with
+     | v, None -> v.P.error = "Answer required"
+     | _ -> false)
+     &&
+     let ready =
+       {
+         (P.set_answer (view163 fields) "a" (Json.String "x")) with
+         P.tab = 2;
+       }
+     in
+     (match P.step_view ready P.Enter_key with
+     | _, Some (P.Answered answers) ->
+         answers = [ ("a", Json.String "x") ]
+     | _ -> false)
+     &&
+     (match P.step_view ready P.Down_key with
+     | v, None -> v = ready
+     | _ -> false)
+     &&
+     match P.step_view ready (P.Char_key "x") with
+     | v, None -> v = ready
+     | _ -> false);
+  check "D163 step move wrap jk digit"
+    (let f = fld163 ~options:opts163 "a" "string" in
+     let v = view163 [ f; fld163 "b" "string" ] in
+     (match P.step_view v P.Down_key with
+     | v, None -> v.P.selected = 1
+     | _ -> false)
+     &&
+     (match P.step_view v P.Up_key with
+     | v, None -> v.P.selected = 1
+     | _ -> false)
+     &&
+     (match P.step_view { v with P.selected = 1 } P.Down_key with
+     | v, None -> v.P.selected = 0
+     | _ -> false)
+     &&
+     (match P.step_view v (P.Char_key "j") with
+     | v, None -> v.P.selected = 1
+     | _ -> false)
+     &&
+     (match P.step_view v (P.Char_key "k") with
+     | v, None -> v.P.selected = 1
+     | _ -> false)
+     &&
+     (match P.step_view v (P.Char_key "2") with
+     | v, None ->
+         v.P.tab = 1
+         && P.answer_of v "a" = Some (Json.String "b")
+     | _ -> false)
+     &&
+     (match P.step_view v (P.Char_key "9") with
+     | v, None -> v.P.tab = 0 && P.answer_of v "a" = None
+     | _ -> false)
+     &&
+     let empty = view163 [ fld163 ~options:[] "a" "multiselect" ] in
+     match P.step_view empty P.Down_key with
+     | v, None -> v.P.selected = 0
+     | _ -> false);
+  check "D163 step textual typing keys"
+    (let v = { (view163 [ fld163 "a" "string" ]) with P.text = "ab" } in
+     (match P.step_view v (P.Char_key "j") with
+     | v, None -> v.P.text = "abj"
+     | _ -> false)
+     &&
+     (match P.step_view v P.Space_key with
+     | v, None -> v.P.text = "ab "
+     | _ -> false)
+     &&
+     (match P.step_view v P.Backspace_key with
+     | v, None -> v.P.text = "a"
+     | _ -> false)
+     &&
+     (match P.step_view v P.Down_key with
+     | v, None -> v.P.text = "ab" && v.P.selected = 0
+     | _ -> false)
+     &&
+     let sel = fld163 ~custom:true ~options:opts163 "a" "string" in
+     let editing =
+       { (view163 [ sel ]) with P.editing = true; text = "x" }
+     in
+     (match P.step_view editing (P.Char_key "k") with
+     | v, None -> v.P.text = "xk"
+     | _ -> false)
+     &&
+     match P.step_view editing P.Backspace_key with
+     | v, None -> v.P.text = ""
+     | _ -> false);
+  check "D163 step space multiselect and select noop"
+    (let multi = fld163 ~custom:true ~options:opts163 "m" "multiselect" in
+     let v = view163 [ multi ] in
+     (match P.step_view v P.Space_key with
+     | v, None ->
+         P.answer_of v "m" = Some (Json.Array [ Json.String "a" ])
+     | _ -> false)
+     &&
+     (match P.step_view { v with P.selected = 2 } P.Space_key with
+     | v, None -> P.answer_of v "m" = None
+     | _ -> false)
+     &&
+     let sel = view163 [ fld163 ~options:opts163 "a" "string" ] in
+     match P.step_view sel P.Space_key with
+     | v, None -> P.answer_of v "a" = None && v.P.selected = 0
+     | _ -> false);
+  check "D163 step enter textual errors and success"
+    (let req = fld163 ~required:true "a" "string" in
+     let v = { (view163 [ req; fld163 "b" "string" ]) with P.text = "  " } in
+     (match P.step_view v P.Enter_key with
+     | v, None -> v.P.error = "Answer required" && v.P.tab = 0
+     | _ -> false)
+     &&
+     let num = fld163 "a" "number" in
+     let v =
+       { (view163 [ num; fld163 "b" "string" ]) with P.text = "abc" }
+     in
+     (match P.step_view v P.Enter_key with
+     | v, None -> v.P.error = "Expected a number"
+     | _ -> false)
+     &&
+     let intf = fld163 "a" "integer" in
+     let v =
+       { (view163 [ intf; fld163 "b" "string" ]) with P.text = "1.5" }
+     in
+     (match P.step_view v P.Enter_key with
+     | v, None -> v.P.error = "Expected an integer"
+     | _ -> false)
+     &&
+     let v =
+       { (view163 [ num; fld163 "b" "string" ]) with P.text = " 2.50 " }
+     in
+     (match P.step_view v P.Enter_key with
+     | v, None ->
+         v.P.tab = 1
+         && P.answer_of v "a" = Some (Json.Number "2.5")
+     | _ -> false)
+     &&
+     let plain = fld163 "a" "string" in
+     let v =
+       {
+         (view163 [ plain; fld163 "b" "string" ]) with
+         P.text = " hi ";
+       }
+     in
+     match P.step_view v P.Enter_key with
+     | v, None ->
+         v.P.tab = 1
+         && P.answer_of v "a" = Some (Json.String " hi ")
+     | _ -> false);
+  check "D163 step enter custom multiselect select boolean"
+    (let sel = fld163 ~custom:true ~options:opts163 "a" "string" in
+     let v =
+       {
+         (view163 [ sel; fld163 "b" "string" ]) with
+         P.selected = 2;
+       }
+     in
+     (match P.step_view v P.Enter_key with
+     | v, None -> v.P.editing && v.P.tab = 0
+     | _ -> false)
+     &&
+     let editing = { v with P.editing = true; text = " mine " } in
+     (match P.step_view editing P.Enter_key with
+     | v, None ->
+         (not v.P.editing) && v.P.tab = 1
+         && P.answer_of v "a" = Some (Json.String " mine ")
+     | _ -> false)
+     &&
+     let multi = fld163 ~custom:true ~options:opts163 "m" "multiselect" in
+     let editing =
+       {
+         (view163 [ multi; fld163 "b" "string" ]) with
+         P.selected = 2;
+         editing = true;
+         text = " extra ";
+       }
+     in
+     (match P.step_view editing P.Enter_key with
+     | v, None ->
+         (not v.P.editing) && v.P.tab = 0
+         && P.answer_of v "m"
+            = Some (Json.Array [ Json.String "extra" ])
+     | _ -> false)
+     &&
+     let blank = { editing with P.text = "  " } in
+     (match P.step_view blank P.Enter_key with
+     | v, None -> (not v.P.editing) && P.answer_of v "m" = None
+     | _ -> false)
+     &&
+     (match P.step_view (view163 [ multi ]) P.Enter_key with
+     | v, None ->
+         v.P.tab = 0
+         && P.answer_of v "m" = Some (Json.Array [ Json.String "a" ])
+     | _ -> false)
+     &&
+     let boolv =
+       { (view163 [ fld163 "a" "boolean" ]) with P.selected = 1 }
+     in
+     match P.step_view boolv P.Enter_key with
+     | _, Some (P.Answered answers) ->
+         answers = [ ("a", Json.Bool false) ]
+     | _ -> false);
+  check "D163 action_label matrix"
+    (let multi = fld163 ~custom:true ~options:opts163 "m" "multiselect" in
+     P.action_label (view163 [ multi ]) = "toggle"
+     && P.action_label
+          { (view163 [ multi ]) with P.selected = 2 }
+        = "edit"
+     && P.action_label
+          { (view163 [ multi ]) with P.selected = 2; text = "x" }
+        = "toggle"
+     && P.action_label
+          { (view163 [ multi ]) with P.editing = true }
+        = "done"
+     && P.action_label (view163 [ fld163 "a" "boolean" ]) = "submit"
+     && P.action_label
+          (view163
+             [ fld163 ~options:opts163 "a" "string"; fld163 "b" "string" ])
+        = "confirm"
+     && P.action_label
+          {
+            (view163 [ fld163 "a" "string"; fld163 "b" "string" ]) with
+            P.tab = 2;
+          }
+        = "submit");
+  check "D163 display_value shapes"
+    (let sel = fld163 ~options:opts163 "a" "string" in
+     P.display_value (view163 [ sel ]) sel = "(not answered)"
+     && P.display_value
+          (view163 [ fld163 ~required:true "a" "string" ])
+          (fld163 ~required:true "a" "string")
+        = "(required)"
+     && P.display_value
+          (P.set_answer (view163 [ sel ]) "a" (Json.String "b")) sel
+        = "B"
+     && P.display_value
+          (P.set_answer (view163 [ sel ]) "a" (Json.String "mine")) sel
+        = "mine"
+     && P.display_value
+          (P.set_answer (view163 [ sel ]) "a" (Json.Bool true)) sel
+        = "true"
+     && P.display_value
+          (P.set_answer (view163 [ sel ]) "a" (Json.Number "3")) sel
+        = "3"
+     && P.display_value
+          (P.set_answer (view163 [ sel ]) "a" Json.Null) sel
+        = ""
+     &&
+     let multi = fld163 ~options:opts163 "m" "multiselect" in
+     P.display_value
+       (P.set_answer (view163 [ multi ]) "m" (Json.Array [])) multi
+     = "(none)"
+     && P.display_value
+          (P.set_answer (view163 [ multi ]) "m"
+             (Json.Array
+                [
+                  Json.String "a";
+                  Json.String "mine";
+                  Json.Bool false;
+                  Json.Number "4";
+                  Json.Null;
+                ]))
+          multi
+        = "A, mine, false, 4, ");
+  check "D163 mouse select helpers"
+    (let fields =
+       [ fld163 ~options:opts163 "a" "string"; fld163 "b" "string" ]
+     in
+     let v = view163 fields in
+     (P.select_option v 1).P.selected = 1
+     && (P.select_tab v 1).P.tab = 1
+     && (P.select_tab v 5).P.tab = 2
+     &&
+     match P.confirm_option (P.select_option v 1) with
+     | v, None ->
+         v.P.tab = 1
+         && P.answer_of v "a" = Some (Json.String "b")
+     | _ -> false);
   print_endline "test_serve_slice_a ok"
