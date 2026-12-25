@@ -37495,6 +37495,470 @@ let () =
             with
             | Some r ->
                 r.workspace = None && r.reason = None && r.source = None
-            | None -> false)))
+            | None -> false)));
+    (* D199 Ai_freeform boundary (self-select, relay down):
+       format decode, freeform field pick, value rules/sample,
+       describe, line grammar, resolve gates, grammar/description,
+       pick/decode_line, to_raw replay, parse header, stream
+       fragments, settle metadata merge, close events, metadata/
+       keeps_item_id.
+       Residuals pinned as-is for muse ruling: format_of_json
+       ignores extra keys and a non-string field, empty grammar/
+       pattern pass; decode_line raises on a header shorter than
+       the prefix (reachable via to_raw saved header); parse does
+       not validate option values against the schema and drops
+       every entry naming the field; sample of a bare number
+       schema is 1. *)
+    (let module F = Ai_freeform in
+     let obj fields = Json.Object fields in
+     let str s = Json.String s in
+     let prop t = obj [ ("type", str t) ] in
+     let schema props req =
+       obj
+         [
+           ("type", str "object");
+           ("properties", obj props);
+           ("required", Json.Array (List.map str req));
+         ]
+     in
+     let tool ?(freeform = Some (F.Text None)) ?(native = false) input_schema =
+       {
+         F.name = "t";
+         description = "desc";
+         input_schema;
+         freeform;
+         native;
+       }
+     in
+     check "D199 format_of_json decode"
+       (F.format_of_json (obj [ ("type", str "text"); ("field", str "cmd") ])
+        = Some (F.Text (Some "cmd"))
+        && F.format_of_json
+             (obj [ ("type", str "lark"); ("grammar", str "start: x") ])
+           = Some (F.Lark { grammar = "start: x"; field = None })
+        && F.format_of_json
+             (obj
+                [
+                  ("type", str "regex");
+                  ("pattern", str "a/b");
+                  ("field", str "q");
+                  ("extra", Json.Bool true);
+                ])
+           = Some (F.Regex { pattern = "a/b"; field = Some "q" })
+        && F.format_of_json (obj [ ("type", str "lark") ]) = None
+        && F.format_of_json (obj [ ("type", str "regex") ]) = None
+        && F.format_of_json (obj [ ("type", str "yaml") ]) = None
+        && F.format_of_json (str "text") = None
+        && F.format_of_json
+             (obj [ ("type", str "text"); ("field", Json.Number "3") ])
+           = Some (F.Text None)
+        && F.format_of_json (obj [ ("type", str "lark"); ("grammar", str "") ])
+           = Some (F.Lark { grammar = ""; field = None })
+        && F.format_type (F.Text None) = "text"
+        && F.format_type (F.Lark { grammar = "g"; field = None }) = "lark"
+        && F.format_field (F.Regex { pattern = "p"; field = Some "f" })
+           = Some "f"
+        && F.prefix = "// @options:");
+     check "D199 properties required freeform_field"
+       (F.properties (schema [ ("a", prop "string") ] [ "a" ])
+        = [ ("a", prop "string") ]
+        && F.properties (obj []) = []
+        && F.required_names
+             (obj
+                [
+                  ( "required",
+                    Json.Array [ str "a"; Json.Number "1"; str "b" ] );
+                ])
+           = [ "a"; "b" ]
+        && F.required_names (obj []) = []
+        && F.freeform_field
+             (schema [ ("cmd", prop "string") ] [ "cmd" ])
+             (Some (F.Text None))
+           = Some "cmd"
+        && F.freeform_field
+             (schema
+                [ ("cmd", prop "string"); ("n", prop "number") ]
+                [ "cmd" ])
+             (Some (F.Text (Some "cmd")))
+           = Some "cmd"
+        && F.freeform_field
+             (schema
+                [ ("cmd", prop "string"); ("n", prop "number") ]
+                [ "cmd"; "n" ])
+             (Some (F.Text None))
+           = None
+        && F.freeform_field
+             (schema [ ("cmd", prop "string") ] [])
+             (Some (F.Text None))
+           = None
+        && F.freeform_field
+             (schema [ ("cmd", prop "number") ] [ "cmd" ])
+             (Some (F.Text None))
+           = None
+        && F.freeform_field
+             (schema [ ("cmd", prop "string") ] [ "cmd" ])
+             (Some (F.Text (Some "missing")))
+           = None
+        && F.freeform_field (schema [ ("cmd", prop "string") ] [ "cmd" ]) None
+           = Some "cmd");
+     check "D199 minimum value_rule sample"
+       (F.minimum (obj [ ("minimum", Json.Number "2") ]) = 2.
+        && F.minimum (obj [ ("exclusiveMinimum", Json.Number "0") ]) = 1.
+        && F.minimum (obj []) = neg_infinity
+        && F.value_rule
+             (obj [ ("enum", Json.Array [ str "a"; Json.Number "1" ]) ])
+           = Some "(\"\\\"a\\\"\" | \"1\")"
+        && F.value_rule (obj [ ("enum", Json.Array []) ]) = None
+        && F.value_rule (prop "boolean") = Some "(\"true\" | \"false\")"
+        && F.value_rule (prop "number") <> None
+        && F.value_rule (prop "string") <> None
+        && F.value_rule (prop "integer") = Some "/-?(?:0|[1-9][0-9]*)/"
+        && F.value_rule
+             (obj
+                [ ("type", str "integer"); ("minimum", Json.Number "0") ])
+           = Some "/0|[1-9][0-9]*/"
+        && F.value_rule
+             (obj
+                [
+                  ("type", str "integer");
+                  ("exclusiveMinimum", Json.Number "0");
+                ])
+           = Some "/[1-9][0-9]*/"
+        && F.value_rule (prop "object") = None
+        && F.sample (obj [ ("enum", Json.Array [ str "x"; str "y" ]) ])
+           = str "x"
+        && F.sample (prop "boolean") = Json.Bool true
+        && F.sample (prop "string") = str "..."
+        && F.sample (prop "number") = Json.Number "1"
+        && F.sample
+             (obj [ ("type", str "integer"); ("minimum", Json.Number "5") ])
+           = Json.Number "5");
+     check "D199 escape not_starting_with"
+       (F.escape_regex '.' = "\\."
+        && F.escape_regex 'a' = "a"
+        && F.escape_regex '/' = "\\/"
+        && F.escape_class '-' = "\\-"
+        && F.escape_class ']' = "\\]"
+        && F.escape_class 'a' = "a"
+        && contains (F.not_starting_with "//") "[^\\/]"
+        && contains (F.not_starting_with "//") "[\\s\\S]*");
+     let opt_field name schema required = { F.name; schema; required } in
+     check "D199 describe required optional"
+       (let req =
+          F.describe "cmd"
+            [ opt_field "timeout" (prop "number") true ]
+        in
+        contains req "Start with a `// @options:` line"
+        && contains req "- `timeout` (number, required)"
+        && contains req "// @options: {\"timeout\": 1}"
+        && contains req "<cmd>"
+        && (let opt =
+              F.describe "cmd"
+                [
+                  opt_field "verbose" (prop "boolean") false;
+                  opt_field "mode"
+                    (obj [ ("enum", Json.Array [ str "a"; str "b" ]) ])
+                    false;
+                ]
+            in
+            contains opt "Leave the line out to use the defaults."
+            && contains opt "- `verbose` (boolean)"
+            && contains opt "- `mode` (one of \"a\", \"b\")"
+            && contains opt "// @options: {\"verbose\": true}"));
+     check "D199 line_grammar text regex lark"
+       (let fields = [ opt_field "timeout" (prop "number") false ] in
+        let rules = [ "/[0-9]+/" ] in
+        let text_g = F.line_grammar fields rules (F.Text None) in
+        contains text_g "start: ff_line ff_body | ff_plain"
+        && contains text_g "ff_body: /[\\s\\S]+/"
+        && contains text_g "\\\"timeout\\\""
+        && (let req_g =
+              F.line_grammar
+                [ opt_field "timeout" (prop "number") true ]
+                rules (F.Text None)
+            in
+            contains req_g "start: ff_line ff_body\n")
+        && (let regex_g =
+              F.line_grammar fields rules
+                (F.Regex { pattern = "a/b\\/c"; field = None })
+            in
+            contains regex_g "start: ff_line fb_start | fb_start"
+            && contains regex_g "fb_start: /a\\/b\\/c/")
+        && (let lark_g =
+              F.line_grammar fields rules
+                (F.Lark
+                   {
+                     grammar = "  start: x\nstart: y";
+                     field = None;
+                   })
+            in
+            contains lark_g "  fb_start: x"
+            && contains lark_g "\nstart: y"));
+     check "D199 resolve gates"
+       (let single = schema [ ("cmd", prop "string") ] [ "cmd" ] in
+        F.resolve (tool ~freeform:None single) [ "text" ] = None
+        && F.resolve (tool ~native:true single) [ "text" ] = None
+        && F.resolve (tool single) [ "lark" ] = None
+        && F.resolve (tool single) [ "text" ]
+           = Some { F.field = "cmd"; format = F.Text None; options = None }
+        && (let with_opt =
+              schema
+                [ ("cmd", prop "string"); ("timeout", prop "number") ]
+                [ "cmd" ]
+            in
+            (match F.resolve (tool ~freeform:(Some (F.Text (Some "cmd"))) with_opt) [ "text" ] with
+            | Some { F.options = Some o; _ } ->
+                (o : F.options).grammar = None
+                && List.map (fun (f : F.option_field) -> f.name) (o : F.options).fields = [ "timeout" ]
+            | _ -> false)
+            && (match F.resolve (tool ~freeform:(Some (F.Text (Some "cmd"))) with_opt) [ "text"; "lark" ] with
+               | Some { F.options = Some o; _ } -> (o : F.options).grammar <> None
+               | _ -> false)
+            && F.resolve
+                 (tool
+                    ~freeform:
+                      (Some (F.Regex { pattern = "p"; field = Some "cmd" }))
+                    with_opt)
+                 [ "regex" ]
+               = None
+            && (match
+                  F.resolve
+                    (tool
+                       ~freeform:
+                         (Some (F.Regex { pattern = "p"; field = Some "cmd" }))
+                       with_opt)
+                    [ "regex"; "lark" ]
+                with
+               | Some { F.options = Some o; _ } -> (o : F.options).grammar <> None
+               | _ -> false))
+        && F.resolve
+             (tool
+                ~freeform:(Some (F.Text (Some "cmd")))
+                (schema
+                   [ ("cmd", prop "string"); ("cfg", prop "object") ]
+                   [ "cmd" ]))
+             [ "text"; "lark" ]
+           = None);
+     let custom_plain =
+       { F.field = "cmd"; format = F.Text None; options = None }
+     in
+     let custom_opts =
+       {
+         F.field = "cmd";
+         format = F.Text None;
+         options =
+           Some
+             {
+               F.fields = [ opt_field "timeout" (prop "number") false ];
+               description = "opts";
+               grammar = Some "start: x";
+             };
+       }
+     in
+     check "D199 grammar description"
+       (F.grammar custom_plain = None
+        && F.grammar
+             {
+               custom_plain with
+               format = F.Regex { pattern = "p"; field = Some "cmd" };
+             }
+           = Some ("regex", "p")
+        && F.grammar
+             {
+               custom_plain with
+               format = F.Lark { grammar = "g"; field = None };
+             }
+           = Some ("lark", "g")
+        && F.grammar custom_opts = Some ("lark", "start: x")
+        && F.grammar
+             {
+               custom_opts with
+               options =
+                 Some
+                   {
+                     F.fields = [];
+                     description = "d";
+                     grammar = None;
+                   };
+             }
+           = None
+        && F.description (tool (obj [])) custom_plain = "desc"
+        && F.description (tool (obj [])) custom_opts = "desc\n\nopts");
+     check "D199 pick decode_line"
+       (F.pick
+          [
+            opt_field "timeout" (prop "number") false;
+            opt_field "mode" (prop "string") false;
+          ]
+          (obj [ ("mode", str "a"); ("other", Json.Bool true) ])
+        = obj [ ("mode", str "a") ]
+        && F.decode_line "// @options: {\"timeout\": 5}"
+           = Some (obj [ ("timeout", Json.Number "5") ])
+        && F.decode_line "// @options: [1]" = None
+        && F.decode_line "// @options: junk" = None
+        && (try
+              ignore (F.decode_line "x");
+              false
+            with Invalid_argument _ -> true));
+     check "D199 to_raw replay"
+       (F.to_raw custom_plain
+          (obj [ ("cmd", str "ls"); ("timeout", Json.Number "5") ])
+          None
+        = "ls"
+        && F.to_raw custom_opts
+             (obj [ ("cmd", str "ls"); ("timeout", Json.Number "5") ])
+             None
+           = "// @options: {\"timeout\":5}\nls"
+        && F.to_raw custom_opts (obj [ ("cmd", str "ls") ]) None = "ls"
+        && F.to_raw custom_opts
+             (obj [ ("cmd", str "ls"); ("timeout", Json.Number "5") ])
+             (Some (str "// @options: { \"timeout\" : 5 }"))
+           = "// @options: { \"timeout\" : 5 }\nls"
+        && F.to_raw custom_opts
+             (obj [ ("cmd", str "ls"); ("timeout", Json.Number "5") ])
+             (Some (str "// @options: {\"timeout\":9}"))
+           = "// @options: {\"timeout\":5}\nls"
+        && F.to_raw custom_opts
+             (obj [ ("cmd", Json.Number "3") ])
+             None
+           = "{\"cmd\":3}"
+        && F.to_raw custom_opts Json.Null None = "{}"
+        && (try
+              ignore
+                (F.to_raw custom_opts
+                   (obj [ ("cmd", str "ls"); ("timeout", Json.Number "5") ])
+                   (Some (str "x")));
+              false
+            with Invalid_argument _ -> true));
+     check "D199 parse header"
+       (F.parse None "hello"
+        = { F.input = "{\"input\":\"hello\"}"; header = None }
+        && F.parse (Some custom_plain) "// @options: {}\nls"
+           = {
+               F.input = "{\"cmd\":\"// @options: {}\\nls\"}";
+               header = None;
+             }
+        && F.parse (Some custom_opts)
+             "// @options: {\"timeout\":5,\"cmd\":\"drop\"}\nls -l"
+           = {
+               F.input = "{\"timeout\":5,\"cmd\":\"ls -l\"}";
+               header = Some "// @options: {\"timeout\":5,\"cmd\":\"drop\"}";
+             }
+        && F.parse (Some custom_opts) "// @options: junk\nls"
+           = {
+               F.input = "// @options: junk\nls";
+               header = None;
+             }
+        && F.parse (Some custom_opts) "// @options: {\"timeout\":5}"
+           = {
+               F.input = "{\"cmd\":\"// @options: {\\\"timeout\\\":5}\"}";
+               header = None;
+             }
+        && F.parse (Some custom_opts) "plain\nbody"
+           = { F.input = "{\"cmd\":\"plain\\nbody\"}"; header = None });
+     check "D199 stream fragments"
+       (F.stream_delta "a\"b\nc" = "a\\\"b\\nc"
+        && F.stream_start (Some custom_plain) "ls"
+           = "{\"cmd\":\"ls"
+        && F.stream_start None "" = "{\"input\":\""
+        && F.stream_end = "\"}"
+        && F.stream_start (Some custom_plain) "x" ^ F.stream_end
+           = "{\"cmd\":\"x\"}");
+     check "D199 settle metadata merge"
+       (let pending =
+          { F.id = "1"; name = "t"; input = "raw"; native = None }
+        in
+        F.settle pending (Some custom_plain) "meta" "ls"
+        = { pending with input = "{\"cmd\":\"ls\"}" }
+        && (let settled =
+              F.settle
+                {
+                  pending with
+                  native =
+                    Some
+                      (obj
+                         [
+                           ( "meta",
+                             obj
+                               [
+                                 ("header", str "old");
+                                 ("keep", Json.Bool true);
+                               ] );
+                           ("other", Json.Number "1");
+                         ]);
+                }
+                (Some custom_opts) "meta"
+                "// @options: {\"timeout\":5}\nls"
+            in
+            settled.input = "{\"timeout\":5,\"cmd\":\"ls\"}"
+            && settled.native
+               = Some
+                   (obj
+                      [
+                        ("other", Json.Number "1");
+                        ( "meta",
+                          obj
+                            [
+                              ("keep", Json.Bool true);
+                              ( "header",
+                                str "// @options: {\"timeout\":5}" );
+                            ] );
+                      ])));
+     check "D199 close events"
+       (let pending =
+          {
+            F.id = "1";
+            name = "t";
+            input = "{\"cmd\":\"ls";
+            native = None;
+          }
+        in
+        let state, events =
+          F.close [ ("k", pending) ] [ "k"; "missing" ]
+            [ ("t", custom_plain) ] "meta" None
+        in
+        (match state with
+        | [ ("k", entry) ] -> entry.input = "{\"cmd\":\"ls\"}"
+        | _ -> false)
+        && (match events with
+           | [
+               Ai_tool_stream.Input_delta
+                 { id = "1"; name = "t"; text = "\"}"; _ };
+             ] ->
+               true
+           | _ -> false)
+        && (let state2, events2 =
+              F.close [ ("k", pending) ] [ "k" ]
+                [ ("t", custom_plain) ] "meta" (Some "pwd")
+            in
+            events2 = []
+            && match state2 with
+               | [ ("k", entry) ] -> entry.input = "{\"cmd\":\"pwd\"}"
+               | _ -> false)
+        && (let broken =
+              { pending with input = "not json" }
+            in
+            let state3, events3 =
+              F.close [ ("k", broken) ] [ "k" ]
+                [ ("t", custom_plain) ] "meta" None
+            in
+            List.length events3 = 1
+            && match state3 with
+               | [ ("k", entry) ] -> entry.input = "not json\"}"
+               | _ -> false));
+     check "D199 metadata keeps_item_id"
+       (F.metadata "i1" true
+        = obj [ ("itemId", str "i1"); ("custom", Json.Bool true) ]
+        && F.metadata "i1" false = obj [ ("itemId", str "i1") ]
+        && F.keeps_item_id
+             (Some (obj [ ("meta", obj [ ("custom", Json.Bool true) ]) ]))
+             "meta" true
+        && not
+             (F.keeps_item_id
+                (Some (obj [ ("meta", obj [ ("custom", Json.Bool true) ]) ]))
+                "meta" false)
+        && F.keeps_item_id None "meta" false
+        && not (F.keeps_item_id None "meta" true)
+        && F.keeps_item_id (Some (obj [])) "meta" false))
 ;
   print_endline "test_serve_slice_a ok"
