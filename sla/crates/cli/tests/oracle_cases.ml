@@ -1219,6 +1219,9 @@ let setups : (string * setup) list = [
 
   ("ab7-mcp-logout-envcfg-remote", { env = [("OPENCODE_CONFIG_CONTENT", "{\"mcp\":{\"servers\":{\"srv\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-logout-envcfg-local", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"mcp\":{\"servers\":{\"srv\":{\"type\":\"local\",\"command\":[\"ls\"]}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-mcp-auth-envcfg-remote", { env = [("OPENCODE_CONFIG_CONTENT", "{\"mcp\":{\"servers\":{\"srv\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-auth-envcfg-local", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"mcp\":{\"servers\":{\"srv\":{\"type\":\"local\",\"command\":[\"ls\"]}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5482,5 +5485,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mcp-logout-envcfg-local", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "srv"]))
+  );
+  ("ab7-mcp-auth-envcfg-remote", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "srv"]))
+  );
+  ("ab7-mcp-auth-envcfg-local", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "srv"]))
   );
 ]

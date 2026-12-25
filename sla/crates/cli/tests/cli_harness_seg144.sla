@@ -23351,6 +23351,46 @@ fn h_seg_228() {
     h_run_case(cl_s("ab7-mcp-logout-envcfg-local"), code, &st, &detail);
 }
 
+fn h_seg_229() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_env_set(&st, cl_s("OPENCODE_CONFIG_CONTENT"), cl_s("{\"mcp\":{\"servers\":{\"srv\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("mcp"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("srv"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-mcp-auth-envcfg-remote"), code, &st, &detail);
+}
+
+fn h_seg_230() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_env_set(&st, cl_s("OPENCODE_CONFIG_CONTENT"), cl_s("{\"theme\":\"dark\",\"mcp\":{\"servers\":{\"srv\":{\"type\":\"local\",\"command\":[\"ls\"]}}}}"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("mcp"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("srv"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-mcp-auth-envcfg-local"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_seg_1();
     h_seg_2();
@@ -23580,5 +23620,7 @@ fn main() -> i64 {
     h_seg_226();
     h_seg_227();
     h_seg_228();
+    h_seg_229();
+    h_seg_230();
     return 0;
 }
