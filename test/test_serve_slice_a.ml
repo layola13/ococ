@@ -58618,4 +58618,890 @@ let () =
    rm_rf249 root249;
    check "D249 cleanup temp tree" (not (Sys.file_exists root249))
   );
+  (* D250 Message_json exact-shape / precedence deep boundary
+     (self-select). Pricing: lib/message_json.ml (1164 lines) is
+     NOT zero-ref in this file -- D56 pinned sub-record codecs,
+     D57 tool_state/assistant_content roundtrips, D58 all-variant
+     roundtrips and validation errors, D59 JSON-text basics.
+     D250 pins the remainder those blocks never asserted: exact
+     encoded field order for every variant (incl. user/synthetic
+     type-last and compaction-failed tokens/cost/error order),
+     decode error precedence, duplicate-key first-wins, unknown
+     fields ignored, compaction-part non-string leniency, int64
+     time boundary (Int up to max_int, lossy Float beyond),
+     fold_right rightmost-error wins, and JSON text writer/parser
+     quirks (nan/inf spellings, lenient numbers, surrogate
+     CESU-8). Test-only pure functions, no IO, no state.
+     Native rerun deferred (memory), muse rerun queue. *)
+  (let module J = Message_json in
+   let base250 : Message.base =
+     { id = "msg_250";
+       metadata = Some [ ("k250", Message.Int 250) ];
+       time_created = 250001L }
+   in
+   let bare250 : Message.base =
+     { id = "msg_250"; metadata = None; time_created = 250001L }
+   in
+   let head250 =
+     [ ("id", Message.String "msg_250");
+       ("metadata", Message.Object [ ("k250", Message.Int 250) ]);
+       ("time", Message.Object [ ("created", Message.Int 250001) ]) ]
+   in
+   let bare_head250 =
+     [ ("id", Message.String "msg_250");
+       ("time", Message.Object [ ("created", Message.Int 250001) ]) ]
+   in
+   let model250 : Message.model_ref =
+     { id = "m250"; providerID = "p250"; variant = Some "v250" }
+   in
+   let model_json250 =
+     Message.Object
+       [ ("id", Message.String "m250");
+         ("providerID", Message.String "p250");
+         ("variant", Message.String "v250") ]
+   in
+   let err250 : Message.error =
+     { type_ = "x250"; message = "y250"; status = Some 503;
+       retryAfterMs = Some 250 }
+   in
+   let err_json250 =
+     Message.Object
+       [ ("type", Message.String "x250");
+         ("message", Message.String "y250");
+         ("status", Message.Int 503);
+         ("retryAfterMs", Message.Int 250) ]
+   in
+   let tokens250 : Message.tokens =
+     { input = 1.; output = 2.; reasoning = 3.; cache_read = 4.;
+       cache_write = 5. }
+   in
+   let tokens_json250 =
+     Message.Object
+       [ ("input", Message.Float 1.); ("output", Message.Float 2.);
+         ("reasoning", Message.Float 3.);
+         ( "cache",
+           Message.Object
+             [ ("read", Message.Float 4.); ("write", Message.Float 5.) ] )
+       ]
+   in
+   check "D250 user exact shape type last"
+     (J.to_json
+        (Message.User
+           { base = base250; text = "u250";
+             files = Some [ Message.String "f250" ];
+             agents = Some [ Message.String "a250" ];
+             skills = Some [ Message.String "s250" ] })
+      = Message.Object
+          (head250
+           @ [ ("text", Message.String "u250");
+               ("files", Message.Array [ Message.String "f250" ]);
+               ("agents", Message.Array [ Message.String "a250" ]);
+               ("skills", Message.Array [ Message.String "s250" ]);
+               ("type", Message.String "user") ]));
+   check "D250 user minimal omission empty arrays kept"
+     (J.to_json
+        (Message.User
+           { base = bare250; text = ""; files = None; agents = None;
+             skills = None })
+      = Message.Object
+          (bare_head250
+           @ [ ("text", Message.String "");
+               ("type", Message.String "user") ])
+      && J.to_json
+           (Message.User
+              { base = bare250; text = "u250"; files = Some [];
+                agents = Some []; skills = Some [] })
+         = Message.Object
+             (bare_head250
+              @ [ ("text", Message.String "u250");
+                  ("files", Message.Array []);
+                  ("agents", Message.Array []);
+                  ("skills", Message.Array []);
+                  ("type", Message.String "user") ]));
+   check "D250 assistant exact shape full optionals"
+     (J.to_json
+        (Message.Assistant
+           { base = base250; agent = "a250"; model = model250;
+             credentialID = Some "c250";
+             content =
+               [ Message.Text { text = "t250"; native = None } ];
+             snapshot =
+               Some
+                 { Message.start = Some "st250"; end_ = None;
+                   files = Some [ "f250" ] };
+             finish = Some "stop"; rawFinish = Some "end_turn";
+             native = Some [ ("n250", Message.Bool true) ];
+             cost = Some 1.25; tokens = Some tokens250;
+             error = Some err250;
+             retry =
+               Some { Message.attempt = 2; at = 250002L; error = err250 };
+             time_first_token = Some 250003L;
+             time_streamed = Some 250004L;
+             time_completed = Some 250005L })
+      = Message.Object
+          [ ("id", Message.String "msg_250");
+            ("metadata", Message.Object [ ("k250", Message.Int 250) ]);
+            ( "time",
+              Message.Object
+                [ ("created", Message.Int 250001);
+                  ("firstToken", Message.Int 250003);
+                  ("streamed", Message.Int 250004);
+                  ("completed", Message.Int 250005) ] );
+            ("type", Message.String "assistant");
+            ("agent", Message.String "a250");
+            ("model", model_json250);
+            ("credentialID", Message.String "c250");
+            ( "content",
+              Message.Array
+                [ Message.Object
+                    [ ("type", Message.String "text");
+                      ("text", Message.String "t250") ] ] );
+            ( "snapshot",
+              Message.Object
+                [ ("start", Message.String "st250");
+                  ("files", Message.Array [ Message.String "f250" ]) ] );
+            ("finish", Message.String "stop");
+            ("rawFinish", Message.String "end_turn");
+            ("native", Message.Object [ ("n250", Message.Bool true) ]);
+            ("cost", Message.Float 1.25);
+            ("tokens", tokens_json250);
+            ("error", err_json250);
+            ( "retry",
+              Message.Object
+                [ ("attempt", Message.Int 2);
+                  ("at", Message.Float 250002.);
+                  ("error", err_json250) ] ) ]);
+   check "D250 assistant minimal omission empty content"
+     (J.to_json
+        (Message.Assistant
+           { base = bare250; agent = ""; model = model250;
+             credentialID = None; content = []; snapshot = None;
+             finish = None; rawFinish = None; native = None;
+             cost = None; tokens = None; error = None; retry = None;
+             time_first_token = None; time_streamed = None;
+             time_completed = None })
+      = Message.Object
+          (bare_head250
+           @ [ ("type", Message.String "assistant");
+               ("agent", Message.String "");
+               ("model", model_json250);
+               ("content", Message.Array []) ]));
+   check "D250 system synthetic exact shapes"
+     (J.to_json
+        (Message.System
+           { base = base250; text = "s250";
+             description = Some "d250" })
+      = Message.Object
+          (head250
+           @ [ ("type", Message.String "system");
+               ("text", Message.String "s250");
+               ("description", Message.String "d250") ])
+      && J.to_json
+           (Message.Synthetic
+              { base = bare250; text = "y250"; description = None })
+         = Message.Object
+             (bare_head250
+              @ [ ("text", Message.String "y250");
+                  ("type", Message.String "synthetic") ])
+      && J.to_json
+           (Message.Synthetic
+              { base = bare250; text = "y250";
+                description = Some "d250" })
+         = Message.Object
+             (bare_head250
+              @ [ ("text", Message.String "y250");
+                  ("description", Message.String "d250");
+                  ("type", Message.String "synthetic") ]));
+   check "D250 agent model switched exact shapes"
+     (J.to_json
+        (Message.AgentSelected
+           { base = bare250; agent = "a250"; previous = Some "old250" })
+      = Message.Object
+          (bare_head250
+           @ [ ("type", Message.String "agent-switched");
+               ("agent", Message.String "a250");
+               ("previous", Message.String "old250") ])
+      && J.to_json
+           (Message.AgentSelected
+              { base = bare250; agent = "a250"; previous = None })
+         = Message.Object
+             (bare_head250
+              @ [ ("type", Message.String "agent-switched");
+                  ("agent", Message.String "a250") ])
+      && J.to_json
+           (Message.ModelSelected
+              { base = bare250; model = model250;
+                previous = Some { model250 with variant = None } })
+         = Message.Object
+             (bare_head250
+              @ [ ("type", Message.String "model-switched");
+                  ("model", model_json250);
+                  ( "previous",
+                    Message.Object
+                      [ ("id", Message.String "m250");
+                        ("providerID", Message.String "p250") ] ) ]));
+   check "D250 idle exact shapes error optional"
+     (J.to_json
+        (Message.Idle
+           { base = bare250; outcome = "interrupted";
+             error = Some err250 })
+      = Message.Object
+          (bare_head250
+           @ [ ("type", Message.String "idle");
+               ("outcome", Message.String "interrupted");
+               ("error", err_json250) ])
+      && J.to_json
+           (Message.Idle
+              { base = bare250; outcome = "succeeded"; error = None })
+         = Message.Object
+             (bare_head250
+              @ [ ("type", Message.String "idle");
+                  ("outcome", Message.String "succeeded") ]));
+   check "D250 compaction running completed exact order"
+     (J.to_json
+        (Message.Compaction
+           { base = bare250; reason = "auto";
+             status = Message.Compaction_running { summary = "sum250" } })
+      = Message.Object
+          (bare_head250
+           @ [ ("type", Message.String "compaction");
+               ("status", Message.String "running");
+               ("reason", Message.String "auto");
+               ("summary", Message.String "sum250") ])
+      && J.to_json
+           (Message.Compaction
+              { base = bare250; reason = "manual";
+                status =
+                  Message.Compaction_completed
+                    { model = Some model250;
+                      credentialID = Some "c250";
+                      native_messages = Some [ Message.String "nm250" ];
+                      native_extra = [ ("extra250", Message.Int 250) ];
+                      summary = "sum250"; cost = Some 2.5;
+                      tokens = Some tokens250 } })
+         = Message.Object
+             (bare_head250
+              @ [ ("type", Message.String "compaction");
+                  ("status", Message.String "completed");
+                  ("reason", Message.String "manual");
+                  ("model", model_json250);
+                  ("credentialID", Message.String "c250");
+                  ( "native",
+                    Message.Object
+                      [ ( "messages",
+                          Message.Array [ Message.String "nm250" ] );
+                        ("extra250", Message.Int 250) ] );
+                  ("summary", Message.String "sum250");
+                  ("cost", Message.Float 2.5);
+                  ("tokens", tokens_json250) ]));
+   check "D250 compaction failed tokens cost error order"
+     (J.to_json
+        (Message.Compaction
+           { base = bare250; reason = "auto";
+             status =
+               Message.Compaction_failed
+                 { error = err250; cost = Some 3.5;
+                   tokens = Some tokens250 } })
+      = Message.Object
+          (bare_head250
+           @ [ ("type", Message.String "compaction");
+               ("status", Message.String "failed");
+               ("reason", Message.String "auto");
+               ("tokens", tokens_json250);
+               ("cost", Message.Float 3.5);
+               ("error", err_json250) ])
+      && J.to_json
+           (Message.Compaction
+              { base = bare250; reason = "auto";
+                status =
+                  Message.Compaction_failed
+                    { error = err250; cost = None; tokens = None } })
+         = Message.Object
+             (bare_head250
+              @ [ ("type", Message.String "compaction");
+                  ("status", Message.String "failed");
+                  ("reason", Message.String "auto");
+                  ("error", err_json250) ]));
+   let completed250 native_messages native_extra =
+     Message.Compaction
+       { base = bare250; reason = "auto";
+         status =
+           Message.Compaction_completed
+             { model = None; credentialID = None; native_messages;
+               native_extra; summary = "sum250"; cost = None;
+               tokens = None } }
+   in
+   check "D250 compaction native omission variants"
+     (J.of_json (J.to_json (completed250 None []))
+      = Ok (completed250 None [])
+      && J.to_json (completed250 None [ ("x250", Message.Int 1) ])
+         = Message.Object
+             (bare_head250
+              @ [ ("type", Message.String "compaction");
+                  ("status", Message.String "completed");
+                  ("reason", Message.String "auto");
+                  ( "native",
+                    Message.Object [ ("x250", Message.Int 1) ] );
+                  ("summary", Message.String "sum250") ])
+      && J.of_json (J.to_json (completed250 (Some []) []))
+         = Ok (completed250 (Some []) []));
+   check "D250 location switched exact shapes"
+     (J.to_json
+        (Message.LocationSwitched
+           { base = bare250;
+             location =
+               { Message.directory = "/d250"; workspaceID = Some "w250" };
+             projectID = Some "pr250"; subpath = Some "sub250";
+             previous =
+               Some
+                 ( { Message.directory = "/old250";
+                     workspaceID = None },
+                   Some "opr250", None ) })
+      = Message.Object
+          (bare_head250
+           @ [ ("type", Message.String "location-switched");
+               ( "location",
+                 Message.Object
+                   [ ("directory", Message.String "/d250");
+                     ("workspaceID", Message.String "w250") ] );
+               ("projectID", Message.String "pr250");
+               ("subpath", Message.String "sub250");
+               ( "previous",
+                 Message.Object
+                   [ ( "location",
+                       Message.Object
+                         [ ("directory", Message.String "/old250") ] );
+                     ("projectID", Message.String "opr250") ] ) ])
+      && J.to_json
+           (Message.LocationSwitched
+              { base = bare250;
+                location =
+                  { Message.directory = "/d250"; workspaceID = None };
+                projectID = None; subpath = None; previous = None })
+         = Message.Object
+             (bare_head250
+              @ [ ("type", Message.String "location-switched");
+                  ( "location",
+                    Message.Object
+                      [ ("directory", Message.String "/d250") ] ) ]));
+   check "D250 skill shell exact shapes"
+     (J.to_json
+        (Message.Skill
+           { base = bare250; skill = "sk250"; name = "n250";
+             text = "t250" })
+      = Message.Object
+          (bare_head250
+           @ [ ("type", Message.String "skill");
+               ("skill", Message.String "sk250");
+               ("name", Message.String "n250");
+               ("text", Message.String "t250") ])
+      && J.to_json
+           (Message.Shell
+              { base = bare250; shellID = "sh250"; command = "ls250";
+                status = "timeout"; exit = Some 124.;
+                output =
+                  Some
+                    { Message.output = "o250"; cursor = 4; size = 250;
+                      truncated = false };
+                time_completed = Some 250006L })
+         = Message.Object
+             [ ("id", Message.String "msg_250");
+               ( "time",
+                 Message.Object
+                   [ ("created", Message.Int 250001);
+                     ("completed", Message.Int 250006) ] );
+               ("type", Message.String "shell");
+               ("shellID", Message.String "sh250");
+               ("command", Message.String "ls250");
+               ("status", Message.String "timeout");
+               ("exit", Message.Float 124.);
+               ( "output",
+                 Message.Object
+                   [ ("output", Message.String "o250");
+                     ("cursor", Message.Int 4);
+                     ("size", Message.Int 250);
+                     ("truncated", Message.Bool false) ] ) ]);
+   check "D250 shell minimal omission running"
+     (J.to_json
+        (Message.Shell
+           { base = bare250; shellID = "sh250"; command = "";
+             status = "running"; exit = None; output = None;
+             time_completed = None })
+      = Message.Object
+          (bare_head250
+           @ [ ("type", Message.String "shell");
+               ("shellID", Message.String "sh250");
+               ("command", Message.String "");
+               ("status", Message.String "running") ]));
+   check "D250 base metadata empty kept id prefix exact"
+     (J.to_json
+        (Message.System
+           { base =
+               { id = "msg_"; metadata = Some []; time_created = 0L };
+             text = "s250"; description = None })
+      = Message.Object
+          [ ("id", Message.String "msg_");
+            ("metadata", Message.Object []);
+            ("time", Message.Object [ ("created", Message.Int 0) ]);
+            ("type", Message.String "system");
+            ("text", Message.String "s250") ]
+      && (match
+            J.of_json
+              (Message.Object
+                 [ ("id", Message.String "msg_");
+                   ("type", Message.String "system");
+                   ("text", Message.String "s250");
+                   ( "time",
+                     Message.Object [ ("created", Message.Int 0) ] ) ])
+          with
+          | Ok msg -> Message.id msg = "msg_"
+          | Error _ -> false));
+   let bad250 fields = J.of_json (Message.Object fields) in
+   check "D250 base decode missing and type errors"
+     (bad250 [ ("type", Message.String "system") ]
+      = Error "missing field: id"
+      && bad250
+           [ ("id", Message.Int 250);
+             ("type", Message.String "system") ]
+         = Error "expected string"
+      && bad250
+           [ ("id", Message.String "msg_250");
+             ("type", Message.String "system");
+             ("text", Message.String "s250") ]
+         = Error "missing field: time"
+      && bad250
+           [ ("id", Message.String "msg_250");
+             ("type", Message.String "system");
+             ("text", Message.String "s250");
+             ("time", Message.Object []) ]
+         = Error "missing field: time.created"
+      && bad250
+           [ ("id", Message.String "msg_250");
+             ("type", Message.String "system");
+             ("text", Message.String "s250");
+             ("time", Message.String "now250") ]
+         = Error "expected object"
+      && bad250
+           [ ("id", Message.String "msg_250");
+             ("metadata", Message.String "m250");
+             ("type", Message.String "system");
+             ("text", Message.String "s250");
+             ( "time",
+               Message.Object [ ("created", Message.Int 250001) ] ) ]
+         = Error "expected object");
+   check "D250 base decode created float arms"
+     ((match
+         bad250
+           [ ("id", Message.String "msg_250");
+             ("type", Message.String "system");
+             ("text", Message.String "s250");
+             ( "time",
+               Message.Object [ ("created", Message.Float 250001.) ] ) ]
+       with
+       | Ok msg -> Message.time_created msg = 250001L
+       | Error _ -> false)
+      && bad250
+           [ ("id", Message.String "msg_250");
+             ("type", Message.String "system");
+             ("text", Message.String "s250");
+             ( "time",
+               Message.Object [ ("created", Message.Float 250001.5) ] ) ]
+         = Error "expected integer"
+      && bad250
+           [ ("id", Message.String "msg_250");
+             ("type", Message.String "system");
+             ("text", Message.String "s250");
+             ( "time",
+               Message.Object [ ("created", Message.String "250001") ] ) ]
+         = Error "expected integer");
+   check "D250 duplicate keys first wins unknown ignored"
+     ((match
+         bad250
+           [ ("id", Message.String "msg_first250");
+             ("id", Message.String "msg_second250");
+             ("type", Message.String "system");
+             ("type", Message.String "audio250");
+             ("text", Message.String "first250");
+             ("text", Message.String "second250");
+             ("extra250", Message.Object [ ("deep", Message.Bool true) ]);
+             ( "time",
+               Message.Object
+                 [ ("created", Message.Int 250001);
+                   ("created", Message.Int 999);
+                   ("zone250", Message.String "utc") ] ) ]
+       with
+       | Ok (Message.System m) ->
+           m.base.id = "msg_first250" && m.text = "first250"
+           && m.base.time_created = 250001L
+       | _ -> false)
+      && J.of_json (Message.String "not-object250")
+         = Error "expected object"
+      && J.of_json (Message.Array []) = Error "expected object");
+   check "D250 decode precedence type then base then variant"
+     (bad250 [ ("id", Message.String "bad250") ]
+      = Error "missing field: type"
+      && bad250
+           [ ("id", Message.String "bad250");
+             ("type", Message.Int 250) ]
+         = Error "expected string"
+      && bad250
+           [ ("id", Message.String "bad250");
+             ("type", Message.String "audio250") ]
+         = Error "invalid message id: bad250"
+      && bad250
+           (bare_head250 @ [ ("type", Message.String "user") ])
+         = Error "missing field: text"
+      && bad250
+           (bare_head250
+            @ [ ("type", Message.String "idle");
+                ("outcome", Message.String "paused250");
+                ("error", Message.String "not-error250") ])
+         = Error "invalid idle outcome: paused250");
+   check "D250 variant missing field errors"
+     (bad250
+        (bare_head250 @ [ ("type", Message.String "assistant") ])
+      = Error "missing field: agent"
+      && bad250
+           (bare_head250
+            @ [ ("type", Message.String "assistant");
+                ("agent", Message.String "a250") ])
+         = Error "missing field: model"
+      && bad250
+           (bare_head250
+            @ [ ("type", Message.String "assistant");
+                ("agent", Message.String "a250");
+                ("model", model_json250) ])
+         = Error "missing field: content"
+      && bad250
+           (bare_head250
+            @ [ ("type", Message.String "skill");
+                ("skill", Message.String "sk250") ])
+         = Error "missing field: name"
+      && bad250
+           (bare_head250
+            @ [ ("type", Message.String "location-switched") ])
+         = Error "missing field: location"
+      && bad250
+           (bare_head250
+            @ [ ("type", Message.String "compaction");
+                ("reason", Message.String "auto") ])
+         = Error "missing field: status");
+   let assistant250 extra =
+     bad250
+       (bare_head250
+        @ [ ("type", Message.String "assistant");
+            ("agent", Message.String "a250");
+            ("model", model_json250);
+            ("content", Message.Array []) ]
+        @ extra)
+   in
+   check "D250 assistant optional bad type errors"
+     (assistant250 [ ("credentialID", Message.Int 250) ]
+      = Error "expected string"
+      && assistant250 [ ("cost", Message.String "1.25") ]
+         = Error "expected number"
+      && assistant250 [ ("snapshot", Message.String "snap250") ]
+         = Error "expected object"
+      && assistant250 [ ("native", Message.Array []) ]
+         = Error "expected object"
+      && assistant250 [ ("tokens", Message.String "tok250") ]
+         = Error "expected object"
+      && assistant250 [ ("finish", Message.Bool true) ]
+         = Error "expected string"
+      && (match assistant250 [ ("cost", Message.Int 3) ] with
+          | Ok (Message.Assistant m) -> m.cost = Some 3.
+          | _ -> false));
+   check "D250 content reasoning tool exact shapes"
+     (J.assistant_content_to_json
+        (Message.Reasoning
+           { text = "r250"; native = None; time_created = None;
+             time_completed = Some 250007L })
+      = Message.Object
+          [ ("type", Message.String "reasoning");
+            ("text", Message.String "r250");
+            ( "time",
+              Message.Object [ ("completed", Message.Int 250007) ] ) ]
+      && J.assistant_content_to_json
+           (Message.Tool
+              { id = "call250"; name = "bash250";
+                executed = Some false; native = None;
+                state = Message.Streaming { input = "in250" };
+                time_created = 250008L; time_ran = None;
+                time_completed = None })
+         = Message.Object
+             [ ("type", Message.String "tool");
+               ("id", Message.String "call250");
+               ("name", Message.String "bash250");
+               ("executed", Message.Bool false);
+               ( "state",
+                 Message.Object
+                   [ ("status", Message.String "streaming");
+                     ("input", Message.String "in250") ] );
+               ( "time",
+                 Message.Object [ ("created", Message.Int 250008) ] ) ]);
+   check "D250 compaction part lenient non-string fields"
+     (J.assistant_content_of_json
+        (Message.Object
+           [ ("type", Message.String "compaction");
+             ("provider", Message.String "p250");
+             ("id", Message.Int 250);
+             ("encrypted", Message.Bool true);
+             ("text", Message.Null) ])
+      = Ok
+          (Message.Compaction_part
+             { provider = "p250"; id = None; encrypted = None;
+               text = None })
+      && J.assistant_content_of_json
+           (Message.Object
+              [ ("type", Message.String "compaction");
+                ("provider", Message.String "p250");
+                ("encrypted", Message.String "enc250");
+                ("text", Message.String "plain250") ])
+         = Ok
+             (Message.Compaction_part
+                { provider = "p250"; id = None;
+                  encrypted = Some "enc250"; text = Some "plain250" })
+      && J.assistant_content_of_json
+           (Message.Object [ ("type", Message.String "compaction") ])
+         = Error "missing field: provider");
+   check "D250 tool state data null metadata empty kept"
+     (J.tool_state_to_json
+        (Message.Running
+           { input = []; metadata = []; data = Some Message.Null })
+      = Message.Object
+          [ ("status", Message.String "running");
+            ("input", Message.Object []);
+            ("metadata", Message.Object []);
+            ("data", Message.Null) ]
+      && J.tool_state_of_json
+           (J.tool_state_to_json
+              (Message.Completed
+                 { input = []; content = []; metadata = Some [] }))
+         = Ok
+             (Message.Completed
+                { input = []; content = []; metadata = Some [] })
+      && J.tool_state_of_json
+           (J.tool_state_to_json
+              (Message.Error
+                 { input = []; error = err250; content = Some [];
+                   metadata = None }))
+         = Ok
+             (Message.Error
+                { input = []; error = err250; content = Some [];
+                  metadata = None }));
+   check "D250 tool state decode error arms"
+     (J.tool_state_of_json
+        (Message.Object
+           [ ("status", Message.String "streaming");
+             ("input", Message.Int 250) ])
+      = Error "expected string"
+      && J.tool_state_of_json
+           (Message.Object
+              [ ("status", Message.String "running");
+                ("input", Message.Object []) ])
+         = Error "missing field: metadata"
+      && J.tool_state_of_json
+           (Message.Object
+              [ ("status", Message.String "completed");
+                ("input", Message.Object []);
+                ("content", Message.String "c250") ])
+         = Error "expected array"
+      && J.tool_state_of_json
+           (Message.Object
+              [ ("status", Message.String "error");
+                ("input", Message.Object []) ])
+         = Error "missing field: error"
+      && J.tool_state_of_json
+           (Message.Object
+              [ ("status", Message.String "completed");
+                ("input", Message.Object []);
+                ("content", Message.Array []);
+                ("metadata", Message.String "m250") ])
+         = Error "expected object"
+      && J.tool_contents_of_json (Message.Object [])
+         = Error "expected array");
+   let timed250 t =
+     Message.System
+       { base = { id = "msg_250"; metadata = None; time_created = t };
+         text = "s250"; description = None }
+   in
+   check "D250 int64 time boundary int then lossy float"
+     (J.to_string (timed250 (Int64.of_int max_int))
+      = "{\"id\":\"msg_250\",\"time\":{\"created\":4611686018427387903},\"type\":\"system\",\"text\":\"s250\"}"
+      && J.to_string
+           (timed250 (Int64.add (Int64.of_int max_int) 1L))
+         = "{\"id\":\"msg_250\",\"time\":{\"created\":4.6116860184273879e+18},\"type\":\"system\",\"text\":\"s250\"}"
+      && J.to_string (timed250 (-5L))
+         = "{\"id\":\"msg_250\",\"time\":{\"created\":-5},\"type\":\"system\",\"text\":\"s250\"}"
+      && (match J.of_json (J.to_json (timed250 Int64.max_int)) with
+          | Ok msg -> Message.time_created msg = Int64.min_int
+          | Error _ -> false));
+   check "D250 retry at float encode int decode arms"
+     (J.retry_to_json
+        { Message.attempt = 1; at = 250009L; error = err250 }
+      = Message.Object
+          [ ("attempt", Message.Int 1);
+            ("at", Message.Float 250009.);
+            ("error", err_json250) ]
+      && J.retry_of_json
+           (Message.Object
+              [ ("attempt", Message.Float 2.);
+                ("at", Message.Int 250009);
+                ("error", err_json250) ])
+         = Ok { Message.attempt = 2; at = 250009L; error = err250 }
+      && J.retry_of_json
+           (Message.Object
+              [ ("attempt", Message.Int (-1));
+                ("at", Message.Int 250009);
+                ("error", err_json250) ])
+         = Error "expected positive retry.attempt"
+      && J.retry_of_json
+           (Message.Object
+              [ ("attempt", Message.Float 1.5);
+                ("at", Message.Int 250009);
+                ("error", err_json250) ])
+         = Error "expected integer");
+   check "D250 tokens nested errors int decode"
+     (J.tokens_of_json
+        (Message.Object
+           [ ("input", Message.Int 1); ("output", Message.Int 2);
+             ("reasoning", Message.Int 3);
+             ( "cache",
+               Message.Object
+                 [ ("read", Message.Int 4); ("write", Message.Int 5) ] )
+           ])
+      = Ok tokens250
+      && J.tokens_of_json
+           (Message.Object
+              [ ("input", Message.Int 1); ("output", Message.Int 2);
+                ("reasoning", Message.Int 3);
+                ("cache", Message.Object [ ("write", Message.Int 5) ]) ])
+         = Error "missing field: read"
+      && J.tokens_of_json
+           (Message.Object
+              [ ("input", Message.Int 1); ("output", Message.Int 2);
+                ("reasoning", Message.Int 3);
+                ("cache", Message.String "c250") ])
+         = Error "expected object"
+      && J.tokens_of_json
+           (Message.Object
+              [ ("input", Message.String "1"); ("output", Message.Int 2);
+                ("reasoning", Message.Int 3);
+                ( "cache",
+                  Message.Object
+                    [ ("read", Message.Int 4);
+                      ("write", Message.Int 5) ] ) ])
+         = Error "expected number");
+   check "D250 fold rightmost content error wins"
+     (bad250
+           (bare_head250
+            @ [ ("type", Message.String "assistant");
+                ("agent", Message.String "a250");
+                ("model", model_json250);
+                ( "content",
+                  Message.Array
+                    [ Message.Object
+                        [ ("type", Message.String "left250") ];
+                      Message.Object
+                        [ ("type", Message.String "right250") ] ] ) ])
+         = Error "unknown assistant content type: right250"
+      && J.tool_contents_of_json
+           (Message.Array
+              [ Message.Object [ ("type", Message.String "left250") ];
+                Message.Object [ ("type", Message.String "right250") ] ])
+         = Error "unknown tool content type: right250");
+   check "D250 json writer float spellings"
+     (J.json_to_string (Message.Float Float.nan) = "nan"
+      && J.json_to_string (Message.Float Float.infinity) = "inf"
+      && J.json_to_string (Message.Float Float.neg_infinity) = "-inf"
+      && J.json_to_string (Message.Float (-0.)) = "-0.0"
+      && J.json_to_string (Message.Float 1e16) = "10000000000000000"
+      && J.json_to_string (Message.Float 999999999999999.)
+         = "999999999999999.0"
+      && J.json_to_string (Message.Float 0.1) = "0.10000000000000001"
+      && J.json_to_string (Message.Float 1e-7)
+         = "9.9999999999999995e-08");
+   check "D250 json parser lenient numbers"
+     (J.json_of_string "+250" = Ok (Message.Int 250)
+      && J.json_of_string "0250" = Ok (Message.Int 250)
+      && J.json_of_string "250." = Ok (Message.Float 250.)
+      && J.json_of_string ".5" = Ok (Message.Float 0.5)
+      && J.json_of_string "-.5" = Ok (Message.Float (-0.5))
+      && J.json_of_string "-0" = Ok (Message.Int 0)
+      && J.json_of_string "1e+3" = Ok (Message.Float 1000.)
+      && J.json_of_string "1234567890123456789"
+         = Ok (Message.Int 1234567890123456789)
+      && J.json_of_string "9223372036854775807"
+         = Ok (Message.Float 9.2233720368547758e18)
+      && (match J.json_of_string "1e999" with
+          | Ok (Message.Float f) -> f = Float.infinity
+          | _ -> false));
+   check "D250 json parser surrogate cesu and nul"
+     (J.json_of_string "\"\\ud83d\\ude00\""
+      = Ok (Message.String "\237\160\189\237\184\128")
+      && J.json_of_string "\"\\ud800\""
+         = Ok (Message.String "\237\160\128")
+      && J.json_of_string "\"\\u0000x\""
+         = Ok (Message.String "\000x")
+      && J.json_to_string (Message.String "\127\195\169")
+         = "\"\127\195\169\"");
+   check "D250 json parser structure error positions"
+     (J.json_of_string "[1,]" = Error "bad number at 3"
+      && J.json_of_string "{\"a250\":1,}"
+         = Error "expected \" at 10"
+      && J.json_of_string "{a250:1}" = Error "expected \" at 1"
+      && J.json_of_string "'a250'" = Error "bad number at 0"
+      && J.json_of_string "truex250"
+         = Error "trailing characters after JSON value"
+      && J.json_of_string "0x250"
+         = Error "trailing characters after JSON value"
+      && J.json_of_string "1e" = Error "bad number at 2"
+      && J.json_of_string "--250" = Error "bad number at 5");
+   check "D250 text roundtrip exact assistant string"
+     (let msg =
+        Message.Assistant
+          { base = bare250; agent = "a250"; model = model250;
+            credentialID = None;
+            content =
+              [ Message.Text { text = "hi \"250\"\n"; native = None } ];
+            snapshot = None; finish = Some "stop"; rawFinish = None;
+            native = None; cost = Some 0.5; tokens = None;
+            error = None; retry = None; time_first_token = None;
+            time_streamed = None; time_completed = Some 250010L }
+      in
+      J.to_string msg
+      = "{\"id\":\"msg_250\",\"time\":{\"created\":250001,\"completed\":250010},\"type\":\"assistant\",\"agent\":\"a250\",\"model\":{\"id\":\"m250\",\"providerID\":\"p250\",\"variant\":\"v250\"},\"content\":[{\"type\":\"text\",\"text\":\"hi \\\"250\\\"\\n\"}],\"finish\":\"stop\",\"cost\":0.5}"
+      && J.of_string (J.to_string msg) = Ok msg
+      && (match
+            J.of_string
+              "{\"id\":\"msg_250\",\"type\":\"system\",\"text\":\"first250\",\"text\":\"second250\",\"time\":{\"created\":250001}}"
+          with
+          | Ok (Message.System m) -> m.text = "first250"
+          | _ -> false));
+   check "D250 shell exit int decode status precedence"
+     ((match
+         bad250
+           (bare_head250
+            @ [ ("type", Message.String "shell");
+                ("shellID", Message.String "sh250");
+                ("command", Message.String "ls250");
+                ("status", Message.String "exited");
+                ("exit", Message.Int 7) ])
+       with
+       | Ok (Message.Shell m) -> m.exit = Some 7.
+       | _ -> false)
+      && bad250
+           (bare_head250
+            @ [ ("type", Message.String "shell");
+                ("shellID", Message.String "sh250");
+                ("command", Message.String "ls250");
+                ("status", Message.String "paused250");
+                ("exit", Message.String "bad250") ])
+         = Error "invalid shell status: paused250"
+      && bad250
+           (bare_head250
+            @ [ ("type", Message.String "shell");
+                ("status", Message.String "paused250") ])
+         = Error "missing field: shellID")
+  );
   print_endline "test_serve_slice_a ok"
