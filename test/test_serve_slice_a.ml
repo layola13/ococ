@@ -43716,4 +43716,274 @@ let () =
         result));;
 
 
+
+    (* D223 Instructions deep boundary (self-select, relay down):
+       contains_directory root and prefix shapes, ancestors stop
+       handling, is_url scheme spellings, segment/path glob
+       literal brackets and star crossing, render/render_update
+       removed/added/changed/duplicate paths, canonical_json key
+       order and duplicates, mcp namespace and summary codemode
+       round-trip, summary/reference json duplicate and mistyped
+       fields, make_source/combine_sources/diff_sources source
+       algebra, guidance/mcp/reference empty renders and
+       list_update no-diff restatement, discover_up/scan_pattern
+       on a temp tree, read_file missing/directory shapes.
+       Residuals pinned as-is for muse ruling: contains_directory
+       "/" contains nothing but itself (the prefix test needs
+       "//"), so a root stop never contains a start; ancestors
+       with an unreachable stop walks to "/" instead of stopping;
+       is_url accepts "http://" and "http:/" with no host;
+       segment_match treats "[a]" literally (no character class)
+       while "*" and "?" match "/" inside a segment;
+       render_update resolves duplicate previous paths by the
+       first entry, hiding a later same-path change;
+       canonical_json keeps duplicate object keys verbatim;
+       mcp_summary codemode Some true is dropped on encode and
+       decodes back as None (only Some false survives);
+       summary_of_json duplicate fields take the first value and
+       a mistyped reference description silently becomes None;
+       list_update with no diff restates the full list under a
+       "have changed" heading; scan_pattern on a literal
+       directory returns [] rather than the directory. *)
+    (let module I = Instructions in
+     let f path content : I.file = { I.path; content } in
+     let contains hay needle =
+       let lh = String.length hay and ln = String.length needle in
+       let rec go i = i + ln <= lh && (String.sub hay i ln = needle || go (i + 1)) in
+       ln = 0 || go 0
+     in
+     check "D223 contains_directory shapes"
+       (I.contains_directory "/a" "/a"
+        && I.contains_directory "/a" "/a/b"
+        && I.contains_directory "/a/" "/a/b"
+        && I.contains_directory "/a/../a" "/a/b"
+        && not (I.contains_directory "/a" "/ab")
+        && not (I.contains_directory "/a/b" "/a")
+        && I.contains_directory "/" "/"
+        && not (I.contains_directory "/" "/a"));
+     check "D223 ancestors stop handling"
+       (I.ancestors ~start:"/a/b/c" ~stop:(Some "/a") = [ "/a/b/c"; "/a/b"; "/a" ]
+        && I.ancestors ~start:"/a/b" ~stop:(Some "/x") = [ "/a/b"; "/a"; "/" ]
+        && I.ancestors ~start:"/a" ~stop:None = [ "/a"; "/" ]
+        && I.ancestors ~start:"/" ~stop:(Some "/") = [ "/" ]);
+     check "D223 filenames and constants"
+       (I.filenames ~claude:true = [ "AGENTS.md"; "CLAUDE.md" ]
+        && I.filenames ~claude:false = [ "AGENTS.md" ]
+        && I.max_bytes = 524288
+        && I.removed_text = "Previously loaded instructions no longer apply."
+        && I.default_options = { I.project = true; global = true; claude = true });
+     check "D223 is_url spellings"
+       (I.is_url "http://x" && I.is_url "HTTP:x" && I.is_url " https://x "
+        && I.is_url "http://" && I.is_url "http:/" && I.is_url "\thttp://x\n"
+        && not (I.is_url "http:") && not (I.is_url "http: ")
+        && not (I.is_url ":x") && not (I.is_url "http//x")
+        && not (I.is_url "httpsx://y") && not (I.is_url "ahttp://x")
+        && not (I.is_url "") && not (I.is_url "ftp://x"));
+     check "D223 has_glob and split_path"
+       (I.has_glob "a*b" && I.has_glob "a?b" && I.has_glob "a[b"
+        && not (I.has_glob "a]b") && not (I.has_glob "")
+        && I.split_path "//a//b/" = [ "a"; "b" ]
+        && I.split_path "" = [] && I.split_path "/" = []);
+     check "D223 segment_match boundaries"
+       (I.segment_match "*" "" && I.segment_match "*" "a/b"
+        && I.segment_match "**" "a/b" && I.segment_match "a*c" "abbbc"
+        && I.segment_match "a*c" "ac" && I.segment_match "a?c" "a/c"
+        && I.segment_match "[a]" "[a]" && not (I.segment_match "[a]" "a")
+        && not (I.segment_match "?" "") && I.segment_match "" ""
+        && not (I.segment_match "" "a")
+        && not (I.segment_match "a*c" "ab"));
+     check "D223 path_match boundaries"
+       (I.path_match [ "**" ] [] && I.path_match [ "**"; "a" ] [ "x"; "a" ]
+        && I.path_match [ "a"; "**" ] [ "a" ]
+        && I.path_match [ "a"; "**" ] [ "a"; "b"; "c" ]
+        && I.path_match [ "**"; "**" ] [ "a" ]
+        && not (I.path_match [ "*" ] [ "a"; "b" ])
+        && not (I.path_match [] [ "a" ]) && I.path_match [] []
+        && not (I.path_match [ "a" ] [ "b" ]));
+     check "D223 render shapes"
+       (I.render [] = ""
+        && I.render [ f "p" "" ] = "Instructions from: p\n"
+        && I.render [ f "a" "1"; f "b" "2" ]
+           = "Instructions from: a\n1\n\nInstructions from: b\n2");
+     check "D223 render_update removed added none"
+       (I.render_update [ f "a" "1" ] [ f "a" "1" ] = None
+        && I.render_update [] [] = None
+        && I.render_update [ f "a" "1"; f "b" "2" ] [ f "b" "2"; f "c" "3" ]
+           = Some
+               "The instructions from a no longer apply.\n\n\
+                New instructions apply from:\nInstructions from: c\n3");
+     check "D223 render_update changed and duplicates"
+       ((match I.render_update [ f "a" "1" ] [ f "a" "2" ] with
+        | Some text -> contains text "changed" && contains text "a"
+        | None -> false)
+       && I.render_update [ f "a" "1"; f "a" "9" ] [ f "a" "1" ] = None);
+     check "D223 canonical_json order and duplicates"
+       (I.canonical_json
+          (Json.Object
+             [ ("b", Json.Number "1"); ("a", Json.Bool true); ("b", Json.Null) ])
+        = "{\"a\":true,\"b\":1,\"b\":null}"
+        && I.canonical_json (Json.Array [ Json.String "x\"y"; Json.Number "1.5" ])
+           = "[\"x\\\"y\",1.5]"
+        && I.canonical_json (Json.Object []) = "{}"
+        && I.canonical_json Json.Null = "null"
+        && I.instruction_hash (Json.String "x")
+           = I.instruction_hash (Json.String "x")
+        && I.instruction_hash (Json.String "x")
+           <> I.instruction_hash (Json.String "y"));
+     check "D223 mcp namespace and codemode round-trip"
+       (I.mcp_namespace "a b.c/d" = "a_b_c_d" && I.mcp_namespace "" = ""
+        && I.mcp_namespace "a-b_c9" = "a-b_c9"
+        && Json.to_string
+             (I.mcp_summary_to_json
+                { I.mcp_server = "s"; mcp_instructions = "i";
+                  mcp_codemode = Some true })
+           = "{\"server\":\"s\",\"instructions\":\"i\"}"
+        && Json.to_string
+             (I.mcp_summary_to_json
+                { I.mcp_server = "s"; mcp_instructions = "i";
+                  mcp_codemode = Some false })
+           = "{\"server\":\"s\",\"instructions\":\"i\",\"codemode\":false}"
+        && (match
+              I.mcp_summary_of_json
+                (Json.Object
+                   [ ("server", Json.String "s");
+                     ("instructions", Json.String "i");
+                     ("codemode", Json.Bool true) ])
+            with
+            | Some summary -> summary.I.mcp_codemode = None
+            | None -> false)
+        && I.mcp_summary_of_json (Json.Object [ ("server", Json.String "s") ])
+           = None);
+     check "D223 summary and reference json laxity"
+       ((match
+           I.summary_of_json
+             (Json.Object
+                [ ("id", Json.String "a"); ("id", Json.String "b");
+                  ("name", Json.String "n"); ("description", Json.String "d") ])
+         with
+         | Some summary -> summary.I.summary_id = "a"
+         | None -> false)
+        && I.summary_of_json
+             (Json.Object
+                [ ("id", Json.String "a"); ("name", Json.String "n") ])
+           = None
+        && (match
+              I.reference_summary_of_json
+                (Json.Object
+                   [ ("name", Json.String "n"); ("path", Json.String "p");
+                     ("description", Json.Number "3") ])
+            with
+            | Some summary -> summary.I.reference_description = None
+            | None -> false)
+        && Json.to_string
+             (I.reference_summary_to_json
+                { I.reference_name = "n"; reference_path = "p";
+                  reference_description = None })
+           = "{\"name\":\"n\",\"path\":\"p\"}");
+     check "D223 empty guidance renders"
+       (I.render_mcp_summaries [] = "<mcp_instructions>\n</mcp_instructions>"
+        && contains (I.render_guidance_summaries [])
+             "No skills are currently available."
+        && I.render_reference_summaries []
+           = "Project references provide additional directories that can be \
+              accessed when relevant.\n<available_references>\n\
+              </available_references>"
+        && I.join_rendered [ ("a", "x"); ("b", "") ] = "x\n\n"
+        && I.join_rendered [] = "");
+     check "D223 list_update no-diff restates"
+       (let summary =
+          { I.mcp_server = "s v"; mcp_instructions = "l1\n\nl3";
+            mcp_codemode = Some true }
+        in
+        contains (I.render_mcp_update [ summary ] [ summary ]) "have changed"
+        && contains (I.render_mcp_update [ summary ] [ summary ]) "s_v"
+        && contains (I.render_guidance_update [] []) "have changed"
+        && contains (I.render_mcp_update [ summary ] [])
+             "no longer available: s v.");
+     check "D223 make_source algebra"
+       (let src =
+          I.make_source ~key:"k" ~encode:(fun s -> Json.String s)
+            ~decode:(function Json.String s -> Some s | _ -> None)
+            ~read:(fun () -> I.Input_value "v")
+            ~initial:(fun s -> "init:" ^ s) ~changed:(fun _ _ -> None) ()
+        in
+        src.I.source_key = "k"
+        && src.I.read () = I.Observed_value (Json.String "v")
+        && src.I.initial (Json.String "v") = Some "init:v"
+        && src.I.initial (Json.Number "1") = None
+        && src.I.changed (Json.String "a") (Json.String "b") = None
+        && src.I.changed (Json.Number "1") (Json.String "b") = Some "init:b"
+        && src.I.removed (Json.String "a") = None);
+     check "D223 source exceptions"
+       (let src =
+          I.make_source ~key:"e" ~encode:(fun s -> Json.String s)
+            ~decode:(function Json.String s -> Some s | _ -> None)
+            ~read:(fun () -> I.Input_removed) ~initial:(fun _ -> "")
+            ~changed:(fun _ _ -> Some "") ()
+        in
+        (try
+           ignore (I.combine_sources [ [ src ]; [ src ] ]);
+           false
+         with I.Duplicate_instruction_key key -> key = "e")
+        && (try
+              ignore (src.I.initial (Json.String "v"));
+              false
+            with I.Empty_instruction_render (key, kind) ->
+              key = "e" && kind = "initial")
+        && (try
+              ignore
+                (I.diff_sources [ ("a", I.Observed_unavailable) ] None);
+              false
+            with I.Instruction_initialization_blocked keys -> keys = [ "a" ]));
+     check "D223 diff_sources and apply_hash_delta"
+       (let removed =
+          I.diff_sources
+            [ ("a", I.Observed_removed); ("b", I.Observed_unavailable) ]
+            (Some [ ("a", "h") ])
+        in
+        removed.I.delta = [ ("a", `Removed) ] && removed.I.blobs = []
+        && (let fresh =
+              I.diff_sources [ ("a", I.Observed_value (Json.String "x")) ] None
+            in
+            List.length fresh.I.delta = 1 && List.length fresh.I.blobs = 1)
+        && I.apply_hash_delta [ ("a", "1"); ("b", "2") ]
+             [ ("a", `Removed); ("c", `Hash "3"); ("b", `Hash "9") ]
+           = [ ("b", "9"); ("c", "3") ]);
+     check "D223 global_files and read_file shapes"
+       (I.global_files ~config_dir:"/cfg" ~home:"/home/u" ~claude:true
+        = [ "/cfg/AGENTS.md"; "/home/u/.claude/CLAUDE.md" ]
+        && I.global_files ~config_dir:"/cfg" ~home:"/home/u" ~claude:false
+           = [ "/cfg/AGENTS.md" ]
+        && I.read_file "/nonexistent-d223/x.md" = I.Missing
+        && I.read_file "/tmp" = I.Missing
+        && I.read_first [] = I.Missing);
+     check "D223 discover_up and scan_pattern temp tree"
+       (let base = Filename.temp_dir "d223" "" in
+        let sub = Filename.concat base "sub" in
+        Unix.mkdir sub 0o755;
+        let write path content =
+          let channel = open_out path in
+          output_string channel content;
+          close_out channel
+        in
+        write (Filename.concat base "AGENTS.md") "root";
+        write (Filename.concat base "CLAUDE.md") "claude-root";
+        write (Filename.concat sub "CLAUDE.md") "claude-sub";
+        let discovered =
+          I.discover_up ~start:sub ~stop:(Some base)
+            ~names:(I.filenames ~claude:true) ()
+        in
+        List.map (fun (file : I.file) -> file.I.content) discovered.I.files
+        = [ "claude-sub"; "root" ]
+        && not discovered.I.unavailable
+        && List.map
+             (fun (file : I.file) -> file.I.content)
+             (I.discover_up ~start:sub ~stop:(Some base)
+                ~names:(I.filenames ~claude:false) ()).I.files
+           = [ "root" ]
+        && List.length (I.scan_pattern base "**/*.md") = 3
+        && I.scan_pattern base "AGENTS.md"
+           = [ Filename.concat base "AGENTS.md" ]
+        && I.scan_pattern base "sub" = []));;
+
   print_endline "test_serve_slice_a ok"
