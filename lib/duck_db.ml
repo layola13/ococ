@@ -633,6 +633,30 @@
    copy-on-write dirtying of unchanged extents.  No
    format change.  See docs/DUCK-DB.md phase 145.
 
+   Phase 146: incremental compaction, eleventh
+   substep.  The directory payload itself -- the
+   packed chunk tables again -- was still built as
+   one whole string (a full-length [Buffer] plus the
+   [Buffer.contents] copy) and checksummed whole on
+   every snapshot rewrite.  It is now emitted as
+   pieces: small header fields from one small buffer,
+   each chunk table as the string the plan already
+   holds, the trailer an incremental lane64 over the
+   pieces.  A kernel-copied preserving rewrite diffs
+   the pieces against the verified old frame and
+   writes only the differing runs, exactly as phase
+   145; every other path writes the pieces
+   sequentially.  No directory-sized string is
+   materialized and the final file is byte-identical.
+   [last_compaction_stats] reports the streamed
+   payload bytes.  Honest bound: the old directory
+   frame is still read, verified and retained for
+   the diff, and the pieces are still checksummed
+   and compared byte by byte; what is saved is the
+   payload materialization (two directory-sized
+   allocations and the copy between them).  No
+   format change.  See docs/DUCK-DB.md phase 146.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -980,7 +1004,11 @@ type change = {
    stay inside [cs_rebuilt_bytes], not
    [cs_reused_bytes]; 0 on the frame-copy fallback,
    on full rewrites, and when the directory changed
-   too much to patch. *)
+   too much to patch.  Phase 146:
+   [cs_directory_streamed_bytes] is the directory
+   payload length emitted piecewise instead of
+   materialized as one string -- the whole payload
+   on every successful snapshot rewrite. *)
 type compaction_stats = {
   cs_reused_tables : int;
   cs_reused_bytes : int;
@@ -997,6 +1025,9 @@ type compaction_stats = {
   (* phase 145: directory frame bytes already in place
      from the kernel copy and not rewritten *)
   cs_directory_skipped_bytes : int;
+  (* phase 146: directory payload bytes emitted
+     piecewise instead of materialized as one string *)
+  cs_directory_streamed_bytes : int;
 }
 
 type db = {
@@ -8714,6 +8745,117 @@ let lane64_bytes s =
               (Int64.shift_right_logical v (56 - (8 * i)))
               0xffL)))
 
+(* Phase 146: incremental lane64 over pieces fed in
+   order, for payloads emitted piecewise instead of
+   materialized whole (the directory).  The total
+   length is known up front, which pins the lane
+   assignment exactly as [lane64_sub]: 8-byte words
+   inside the leading whole 32-byte blocks go to the
+   lane of their strided position, the remaining
+   tail words and bytes all go to lane 0.  Feeding
+   any split of the same bytes yields the same value
+   as [lane64_sub] over the whole string. *)
+type lane64_stream = {
+  ls_len : int;
+  mutable ls_pos : int;
+  mutable ls_h0 : int64;
+  mutable ls_h1 : int64;
+  mutable ls_h2 : int64;
+  mutable ls_h3 : int64;
+  ls_pending : Bytes.t;
+  mutable ls_pending_len : int;
+}
+
+let lane64_stream_create len =
+  { ls_len = len;
+    ls_pos = 0;
+    ls_h0 = 0xcbf29ce484222325L;
+    ls_h1 = 0x9e3779b97f4a7c15L;
+    ls_h2 = 0xc2b2ae3d27d4eb4fL;
+    ls_h3 = 0x165667b19e3779f9L;
+    ls_pending = Bytes.create 8;
+    ls_pending_len = 0 }
+
+(* The feed loop keeps the four lanes in local refs
+   and inlines the word step in the loop body,
+   mirroring [lane64_sub]: routing each word through
+   a closure or the record fields boxed every int64
+   intermediate and allocated more than the payload
+   materialization this phase removes (measured on
+   the phase-146 fixture: 1,003,000 bytes allocated
+   by a no-op compaction vs 509,672 before).  Lanes
+   are stored back once per feed. *)
+let lane64_stream_feed st s off len =
+  let prime = 0x100000001b3L in
+  let h0 = ref st.ls_h0 in
+  let h1 = ref st.ls_h1 in
+  let h2 = ref st.ls_h2 in
+  let h3 = ref st.ls_h3 in
+  let full_end = st.ls_len - (st.ls_len mod 32) in
+  let stop = off + len in
+  let i = ref off in
+  if st.ls_pending_len > 0 then begin
+    let take = min (8 - st.ls_pending_len) len in
+    Bytes.blit_string s off st.ls_pending st.ls_pending_len take;
+    st.ls_pending_len <- st.ls_pending_len + take;
+    st.ls_pos <- st.ls_pos + take;
+    i := off + take;
+    if st.ls_pending_len = 8 then begin
+      let word_start = st.ls_pos - 8 in
+      let w = Bytes.get_int64_le st.ls_pending 0 in
+      if word_start < full_end then
+        match (word_start / 8) mod 4 with
+        | 0 -> h0 := Int64.mul (Int64.logxor !h0 w) prime
+        | 1 -> h1 := Int64.mul (Int64.logxor !h1 w) prime
+        | 2 -> h2 := Int64.mul (Int64.logxor !h2 w) prime
+        | _ -> h3 := Int64.mul (Int64.logxor !h3 w) prime
+      else h0 := Int64.mul (Int64.logxor !h0 w) prime;
+      st.ls_pending_len <- 0
+    end
+  end;
+  while stop - !i >= 8 do
+    let w = String.get_int64_le s !i in
+    if st.ls_pos < full_end then
+      match (st.ls_pos / 8) mod 4 with
+      | 0 -> h0 := Int64.mul (Int64.logxor !h0 w) prime
+      | 1 -> h1 := Int64.mul (Int64.logxor !h1 w) prime
+      | 2 -> h2 := Int64.mul (Int64.logxor !h2 w) prime
+      | _ -> h3 := Int64.mul (Int64.logxor !h3 w) prime
+    else h0 := Int64.mul (Int64.logxor !h0 w) prime;
+    st.ls_pos <- st.ls_pos + 8;
+    i := !i + 8
+  done;
+  if !i < stop then begin
+    Bytes.blit_string s !i st.ls_pending 0 (stop - !i);
+    st.ls_pending_len <- stop - !i;
+    st.ls_pos <- st.ls_pos + (stop - !i)
+  end;
+  st.ls_h0 <- !h0;
+  st.ls_h1 <- !h1;
+  st.ls_h2 <- !h2;
+  st.ls_h3 <- !h3
+
+let lane64_stream_finish st =
+  assert (st.ls_pos = st.ls_len);
+  let prime = 0x100000001b3L in
+  for k = 0 to st.ls_pending_len - 1 do
+    st.ls_h0 <-
+      Int64.mul
+        (Int64.logxor st.ls_h0
+           (Int64.of_int (Char.code (Bytes.get st.ls_pending k))))
+        prime
+  done;
+  let h = Int64.mul (Int64.logxor st.ls_h0 st.ls_h1) prime in
+  let h = Int64.mul (Int64.logxor h st.ls_h2) prime in
+  let h = Int64.mul (Int64.logxor h st.ls_h3) prime in
+  let v = Int64.logxor h (Int64.of_int st.ls_len) in
+  String.init 8 (fun i ->
+      Char.chr
+        (Int64.to_int
+           (Int64.logand
+              (Int64.shift_right_logical v (56 - (8 * i)))
+              0xffL)))
+
 (* Phase 34: lane checksum over a [Bytes] subrange (segment
    building checksums rows in place) and the DUCKDB4 frame:
    u32be length + payload + 8-byte lane64(payload). *)
@@ -9746,8 +9888,24 @@ let build_segment_payload tp seg_idx =
   end;
   Bytes.unsafe_to_string buf
 
-let directory_payload plan snapshot_end index_offsets =
-  let buf = Buffer.create plan.pl_dir_len in
+(* Phase 146: emit the directory payload as pieces
+   instead of building it as one string: the small
+   header fields accumulate in one small buffer
+   (flushed before each chunk table and at the end)
+   and each chunk table -- the bulk of the directory,
+   8 bytes per 256 payload bytes -- is emitted as the
+   string the plan already holds, never copied.  The
+   pieces in order are byte-identical to the payload
+   the whole-string build produced; their total
+   length is [plan.pl_dir_len]. *)
+let emit_directory_pieces plan snapshot_end index_offsets emit =
+  let buf = Buffer.create 256 in
+  let flush () =
+    if Buffer.length buf > 0 then begin
+      emit (Buffer.contents buf) 0 (Buffer.length buf);
+      Buffer.clear buf
+    end
+  in
   Buffer.add_char buf 'G';
   put_u64 buf snapshot_end;
   put_u32 buf (List.length plan.pl_tables);
@@ -9766,7 +9924,9 @@ let directory_payload plan snapshot_end index_offsets =
           put_u32 buf seg_rows;
           let chunk_table = tp.tp_chunk_tables.(si) in
           put_u32 buf (String.length chunk_table / 8);
-          Buffer.add_string buf chunk_table)
+          flush ();
+          if chunk_table <> "" then
+            emit chunk_table 0 (String.length chunk_table))
         tp.tp_segments)
     plan.pl_tables;
   put_u32 buf (List.length plan.pl_indexes);
@@ -9777,9 +9937,7 @@ let directory_payload plan snapshot_end index_offsets =
       put_u64 buf offset;
       put_u32 buf len)
     plan.pl_indexes index_offsets;
-  let payload = Buffer.contents buf in
-  assert (String.length payload = plan.pl_dir_len);
-  payload
+  flush ()
 
 (* Build one covering sorted index payload: phase 38 'P'
    packed (small-row tables), else phase 37 'U' compact
@@ -18168,6 +18326,9 @@ let save_snapshot db path =
     (* phase 145: directory frame bytes the kernel copy
        already placed byte-identically, not rewritten *)
     let directory_skipped = ref 0 in
+    (* phase 146: directory payload bytes emitted
+       piecewise, never materialized as one string *)
+    let directory_streamed = ref 0 in
     let hole_punched = ref 0 in
     let index_segments = ref [] in
     Fun.protect
@@ -18193,48 +18354,88 @@ let save_snapshot db path =
           write_frame_at !pos payload;
           pos := !pos + 4 + String.length payload + 8
         in
-        (* phase 145: write the directory frame.  On a
+        (* phase 145/146: write the directory frame.
+           The payload is emitted as pieces
+           ([emit_directory_pieces]) and never
+           materialized as one string; the trailer is
+           an incremental lane64 over the pieces.  On a
            kernel-copied preserving rewrite the old
            directory frame -- read and verified by the
            reuse check -- is already in the temp file
-           at the same offset, so only the differing
-           runs of the new frame are written (identical
-           gaps of up to 64 bytes coalesced into the
-           run, a growth tail past the old frame
-           written as one run); the result is
+           at the same offset, so a first pass diffs
+           the pieces against it and only the differing
+           runs are then written from a second emission
+           (identical gaps of up to 64 bytes coalesced
+           into the run, a growth tail past the old
+           frame written as one run); the result is
            byte-identical to the whole-frame write.
            A directory that changed in more than half
            its bytes, the frame-copy fallback and full
-           rewrites write whole, exactly as before *)
-        let write_directory payload =
+           rewrites write every piece sequentially,
+           exactly the bytes the whole-frame write
+           wrote *)
+        let write_directory snapshot_end index_offsets =
+          let payload_len = plan.pl_dir_len in
+          directory_streamed := payload_len;
+          let prefix = Bytes.create 4 in
+          Bytes.set_int32_be prefix 0 (Int32.of_int payload_len);
+          let prefix = Bytes.unsafe_to_string prefix in
+          let write_sub s off len =
+            let written = ref 0 in
+            while !written < len do
+              let n =
+                Unix.write_substring fd s (off + !written)
+                  (len - !written)
+              in
+              if n = 0 then raise Short_write;
+              written := !written + n
+            done
+          in
+          let write_whole () =
+            ignore (Unix.lseek fd plan.pl_dir_offset Unix.SEEK_SET);
+            write_all fd prefix;
+            let lane = lane64_stream_create payload_len in
+            let emitted = ref 0 in
+            emit_directory_pieces plan snapshot_end index_offsets
+              (fun s off len ->
+                lane64_stream_feed lane s off len;
+                emitted := !emitted + len;
+                write_sub s off len);
+            assert (!emitted = payload_len);
+            write_all fd (lane64_stream_finish lane)
+          in
           match (!kernel_copied, reuse_ctx) with
           | true, Some (_, _, _, _, _, old_frame) ->
-              let payload_len = String.length payload in
               let new_len = 4 + payload_len + 8 in
               let old_len = String.length old_frame in
-              let prefix = Bytes.create 4 in
-              Bytes.set_int32_be prefix 0
-                (Int32.of_int payload_len);
-              let trailer = lane64_bytes payload in
-              let new_byte i =
-                if i < 4 then Bytes.get prefix i
-                else if i < 4 + payload_len then payload.[i - 4]
-                else trailer.[i - 4 - payload_len]
-              in
+              let lane = lane64_stream_create payload_len in
+              let frame_pos = ref 0 in
               let runs = ref [] in
               let run_start = ref (-1) in
               let last_diff = ref (-1) in
-              for i = 0 to new_len - 1 do
-                if i >= old_len || new_byte i <> old_frame.[i]
-                then begin
-                  if !run_start < 0 then run_start := i
-                  else if i - !last_diff > 65 then begin
-                    runs := (!run_start, !last_diff + 1) :: !runs;
-                    run_start := i
-                  end;
-                  last_diff := i
-                end
-              done;
+              let scan s off len =
+                for k = 0 to len - 1 do
+                  let i = !frame_pos + k in
+                  if i >= old_len || s.[off + k] <> old_frame.[i]
+                  then begin
+                    if !run_start < 0 then run_start := i
+                    else if i - !last_diff > 65 then begin
+                      runs := (!run_start, !last_diff + 1) :: !runs;
+                      run_start := i
+                    end;
+                    last_diff := i
+                  end
+                done;
+                frame_pos := !frame_pos + len
+              in
+              scan prefix 0 4;
+              emit_directory_pieces plan snapshot_end index_offsets
+                (fun s off len ->
+                  lane64_stream_feed lane s off len;
+                  scan s off len);
+              let trailer = lane64_stream_finish lane in
+              scan trailer 0 8;
+              assert (!frame_pos = new_len);
               if !run_start >= 0 then
                 runs := (!run_start, !last_diff + 1) :: !runs;
               let runs = List.rev !runs in
@@ -18243,35 +18444,45 @@ let save_snapshot db path =
                   (fun acc (start, stop) -> acc + (stop - start))
                   0 runs
               in
-              if written * 2 > new_len then
-                write_frame_at plan.pl_dir_offset payload
+              if written * 2 > new_len then write_whole ()
               else begin
                 directory_skipped := new_len - written;
-                List.iter
-                  (fun (start, stop) ->
-                    ignore
-                      (Unix.lseek fd
-                         (plan.pl_dir_offset + start) Unix.SEEK_SET);
-                    let pieces =
-                      [ (0, Bytes.unsafe_to_string prefix);
-                        (4, payload);
-                        (4 + payload_len, trailer) ]
-                    in
-                    List.iter
-                      (fun (piece_start, piece) ->
+                (* second emission: write only the run
+                   slices of each piece *)
+                let pending = ref runs in
+                let frame_pos = ref 0 in
+                let write_piece s off len =
+                  let piece_start = !frame_pos in
+                  let piece_stop = piece_start + len in
+                  let rec go () =
+                    match !pending with
+                    | (_start, stop) :: rest when stop <= piece_start ->
+                        pending := rest;
+                        go ()
+                    | (start, stop) :: _ when start < piece_stop ->
                         let lo = max start piece_start in
-                        let hi =
-                          min stop
-                            (piece_start + String.length piece)
-                        in
-                        if hi > lo then
-                          write_all fd
-                            (String.sub piece (lo - piece_start)
-                               (hi - lo)))
-                      pieces)
-                  runs
+                        let hi = min stop piece_stop in
+                        ignore
+                          (Unix.lseek fd
+                             (plan.pl_dir_offset + lo) Unix.SEEK_SET);
+                        write_sub s (off + (lo - piece_start))
+                          (hi - lo);
+                        if stop <= piece_stop then begin
+                          pending := List.tl !pending;
+                          go ()
+                        end
+                    | _ -> ()
+                  in
+                  go ();
+                  frame_pos := piece_stop
+                in
+                write_piece prefix 0 4;
+                emit_directory_pieces plan snapshot_end
+                  index_offsets write_piece;
+                write_piece trailer 0 8;
+                assert (!frame_pos = new_len)
               end
-          | _ -> write_frame_at plan.pl_dir_offset payload
+          | _ -> write_whole ()
         in
         (* phase 139: on the preserving layout, first
            kernel-copy the whole snapshot range into the
@@ -18663,8 +18874,7 @@ let save_snapshot db path =
             plan.pl_indexes
         in
         snapshot_end := !pos;
-        write_directory
-          (directory_payload plan !snapshot_end index_offsets);
+        write_directory !snapshot_end index_offsets;
         (* phase 139: the kernel copy carried exactly the
            snapshot range (never the journal tail), and
            appended frames extended the temp to the new
@@ -18856,7 +19066,8 @@ let save_snapshot db path =
                 then acc + 1
                 else acc)
               0 plan.pl_tables;
-          cs_directory_skipped_bytes = !directory_skipped
+          cs_directory_skipped_bytes = !directory_skipped;
+          cs_directory_streamed_bytes = !directory_streamed
         };
     (* phase 140: every frame in the new snapshot was
        freshly built, verified while reusing, or carried

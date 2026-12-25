@@ -14261,3 +14261,126 @@ mid 大 append 目录增长同病。stats 无目录
   量压实第十子步（目录帧差分 patch），无格式
   变化。候选尾巴余：格式级段共享（双目录槽，
   DUCKDB8 级变更）与合并门槛项。
+
+## 第一百四十六阶段（2026-12-25，增量压实第十一子步：目录 payload 流式发射）
+
+选题理由：phase145 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）、合并门槛项（真实 opencode.db 本机为
+空壳不可做、FTS 无真实语料、断电不可真断、
+全量 runtest 9 个上游错误归 main）与两处整帧
+重写。索引帧整帧重写改放置（写回旧索引槽做
+差分 patch）会动 dead/rebuilt 账目与快照布局，
+一阶段风险高；phase145 诚实界点名的目录
+payload 整串构建边际最高且可无格式变更闭合：
+目录由 packed chunk 表主导（8B/256B payload），
+每轮 snapshot 重写（全量、回退、preserving 皆然）
+都先把整个目录 payload 建成一串——满长
+Buffer 加 Buffer.contents 拷贝，两份目录大小的
+分配——再整串算 trailer 校验，phase145 省下
+的物理写之外这份内存峰值还在（本项目内存
+优先）。本阶段无格式变更（DUCKDB7），只合
+成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 同 phase145 形（big 8000 行、mid 3000、
+plain 2000 无索引、small 10，big/mid/small 带
+id 索引，snapshot 4,581,968B、目录 payload
+121,891B）。冷载只往 small append 1 行压实：
+directory_skipped 121,779B 已生效（phase145），
+但新目录 payload 仍整串构建；no-op 压实全程
+分配 509,672B，其中目录 Buffer 与 contents
+拷贝约 243,782B（两倍 payload）。stats 无目录
+流式口径（恒 0 桩）。新测试修前 3/12，红处全
+是目录未流式，正确性不变量（数据/lookup 完
+整、损坏目录回退全量、tiny/empty 目录重载）
+全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- 目录 payload 改分片发射（emit_directory_
+  pieces）：小头字段累积在一个小 Buffer 里
+  （每张 chunk 表前与结尾 flush），chunk 表
+  本体以计划已持有的字符串原样发射、零拷贝；
+  分片顺序与整串构建逐字相同，总长仍是计划
+  的 pl_dir_len。trailer 改增量 lane64
+  （lane64_stream）：总长预知钉死 lane 分配
+  （整 32B 块内按跨步位置分 lane、尾字/尾
+  字节全进 lane0，与 lane64_sub 逐字同值），
+  任意分片切分结果相同。
+- 内核拷贝成功的 preserving 压实：第一遍分片
+  与旧目录帧逐字节差分（相同间隙 ≤64B 并入
+  run、增长尾整段、差异超半帧整写，与
+  phase145 同口径），第二遍重新发射只写差异
+  run 切片；帧拷贝回退、全量重写与差异超半
+  帧：分片顺序写。最终文件与整串构建逐字相
+  同，形状/消息/sqlite 路径不变。stats 新增
+  cs_directory_streamed_bytes（分片发射的目录
+  payload 字节，每次成功 snapshot 重写等于
+  payload 全长；仍计 rebuilt、不计 reused）。
+- 增量 lane64 的 feed 须把四 lane 放局部 ref、
+  字步内联进循环体（镜像 lane64_sub）：逐字走
+  闭包或记录字段会让每个 int64 中间值装箱，
+  实测 no-op 压实分配涨到 1,003,000B、比修前
+  还高；内联后 274,168B。
+
+### 读数（合成 fixture）
+
+- 全量重写、small 触碰、no-op、mid append、
+  mid 大 append（目录 payload 122,003 →
+  134,931B 增长）、small 删+插、损坏目录回退
+  全量各轮 directory_streamed 均等于当轮
+  payload 全长（121,891–134,931B）；
+  directory_skipped 与 phase145 逐字同数
+  （small 触碰 121,779B、no-op 等于整帧长且
+  帧字节不变、mid append 121,675B、增长轮
+  121,764B、损坏回退 0）。
+- no-op 压实全程分配 509,672 → 274,168B，省
+  235,504B（约两倍目录 payload 减分片小头开
+  销）。tiny 目录表名长 1–40 扫 lane64 流尾
+  部对齐、empty 库最短目录：save/compact/
+  reload 每轮 trailer 校验全过、streamed 等于
+  payload 全长。重载后四表行数与 lookup 全对。
+
+### 诚实界
+
+- 省的是目录 payload 物化（两份目录大小分配
+  与其间拷贝），不是校验与比较：旧目录帧仍
+  整帧读回、校验并在压实期间保留一份（与目
+  录同量级），分片仍逐字节算 lane64、与旧帧
+  逐字节差分；preserving 路径分片发射两遍
+  （差分一遍、写 run 一遍，小头字段重建两
+  次，chunk 表零拷贝故开销小）。索引帧仍整帧
+  重写、段/index payload 仍整串构建。未在
+  bear 真实图验证；真实 opencode.db 未碰，只
+  合成数据；不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase146 12/12 ok（全量重写
+  流式、small 触碰流式+patch、no-op 流式+整
+  帧跳过且字节不变、mid append 与目录增长流
+  式、重载完整、small 非 append 变更流式、损
+  坏目录回退流式 skipped=0 与重载、tiny 表名
+  长 1–40 与 empty 目录流式校验）。修前同
+  fixture 3/12（见复现）。
+- phase19–145 基线 3425 逐个亲跑全过，含
+  phase146 合计 3437 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、无 reflink 文件系统
+  上的帧拷贝回退分支（本机内核拷贝成功）；
+  不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第十一子步（目录 payload 流式发射），
+  无格式变化。候选尾巴余：格式级段共享（双
+  目录槽，DUCKDB8 级变更）、索引帧整帧重写
+  与合并门槛项。
