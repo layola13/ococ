@@ -66310,4 +66310,603 @@ let () =
                  = Some (Message.String "/a/b.ml")
           | _ -> false)))
 ;
+  (* D267 Provider_zai_venice deep boundary (self-select): ZAI/Venice
+     dialect identity, tool-streaming model scope, native option
+     decoding/merging, chat/messages body lowering, Venice URL,
+     parameters, assistant replay lowering and body precedence, and
+     the Venice stream parser (encrypted marker, reasoning details,
+     signatures, usage/cache mapping, error shapes). Existing
+     test_provider_zai_venice/test_par32/test_providers2 assertions
+     are not repeated; this pins the deeper edges. Residuals pinned
+     for muse ruling: supports_tool_streaming decides on the first
+     glm- match only (glm-4.5/glm-9 is false, no rescan), accepts
+     leading zeros, and huge version numbers wrap yet stay true;
+     decode_* silently treats a non-object native value as empty,
+     unknown keys are ignored, duplicate keys keep the first, a
+     string/null thinking decodes to Some empty thinking, and a
+     string responseFormat is silently dropped while a bad nested
+     type errors as plain type; empty-string options are emitted
+     verbatim (reasoning_effort, response_format type, effort,
+     thinking type, user); venice_url does no query encoding and
+     keeps a double slash after a trailing-slash base; a Venice
+     assistant carrying only a message signature is dropped whole,
+     while reasoning_details null keeps it, and an empty encrypted
+     reasoning overrides plain reasoning; negative max/top_k, an
+     empty stop_token_ids, a null response_format and a NaN min_p
+     all pass through, and disable_parallel_tool_use false forces
+     parallel_tool_calls true even without tools; stream errors:
+     an object error falls through to the shared parser, malformed
+     issue paths render empty segments and a trailing colon-space;
+     reasoning_details alone synthesizes a reasoning delta, float
+     indexes truncate, and multiple details merge into one with the
+     last format/index; an incomplete encrypted-marker prefix is
+     flushed as a reasoning delta after the following text delta;
+     a trailing usage null overwrites the finish native venice
+     value while parsed usage is retained, a present null
+     cache_write_tokens blocks the cache-creation mapping, and a
+     string cache_creation_input_tokens maps to no cache-write
+     usage; an empty thought_signature is preserved and a
+     non-string one ignored; only the first choice is read and a
+     non-object delta yields a bare finish. *)
+  (let module Z267 = Provider_zai_venice in
+   let fld267 name267 json267 = Provider_openai.field name267 json267 in
+   let js267 = Provider_openai.json_to_string in
+   let obj267 fields267 = Message.Object fields267 in
+   let str267 s267 = Message.String s267 in
+   let req267 model267 =
+     Provider_openai.default_request ~provider:"zai" ~model:model267
+       [ Provider_openai.User "hi" ] in
+   let sse267 payloads267 =
+     String.concat ""
+       (List.map (fun p267 -> "data: " ^ p267 ^ "\n\n") payloads267)
+     ^ "data: [DONE]\n\n" in
+   let ok267 = function Ok v267 -> v267 | Error e267 -> failwith e267.Provider_openai.message in
+   let reasoning267 events267 =
+     List.filter_map
+       (function Turn.Reasoning_delta r267 -> Some r267.text | _ -> None)
+       events267
+     |> String.concat "" in
+   let venice_native267 pick267 events267 =
+     List.find_map
+       (fun ev267 ->
+         match pick267 ev267 with
+         | Some (Some fields267) -> List.assoc_opt "venice" fields267
+         | _ -> None)
+       events267 in
+   let re_native267 =
+     venice_native267 (function
+       | Turn.Reasoning_end r267 -> Some r267.native | _ -> None) in
+   let fin267 events267 =
+     List.find_map
+       (function
+         | Turn.Finish f267 -> Some (f267.native, f267.usage)
+         | _ -> None)
+       events267 in
+   check "D267 identity native keys headers"
+     (Z267.zai_adapter = "zai-chat"
+      && Z267.zai_messages_adapter = "zai-messages"
+      && Z267.zai_provider = "zai"
+      && Z267.zai_coding_provider = "zai-coding-plan"
+      && Z267.zai_env = "ZAI_API_KEY"
+      && Z267.zai_max_tokens_field = "max_tokens"
+      && Z267.zai_reasoning_field = "reasoning_content"
+      && Z267.venice_adapter = "venice-chat"
+      && Z267.venice_provider = "venice"
+      && Z267.venice_metadata_key = "venice"
+      && Z267.venice_env = "VENICE_API_KEY"
+      && Z267.venice_max_tokens_field = "max_completion_tokens"
+      && Z267.zai_native_keys
+         = [ "reasoningEffort"; "thinking"; "toolStream"; "doSample";
+             "responseFormat"; "requestID"; "userID" ]
+      && Z267.zai_messages_native_keys = [ "effort"; "thinking" ]
+      && List.length Z267.venice_native_keys = 17
+      && Z267.zai_messages_headers "k267"
+         = [ ("authorization", "Bearer k267");
+             ("anthropic-version", "2023-06-01") ]);
+   check "D267 supports_tool_streaming edges"
+     (Z267.supports_tool_streaming "glm-04.6"
+      && Z267.supports_tool_streaming "glm-4.06"
+      && not (Z267.supports_tool_streaming "glm-4.6.1")
+      && not (Z267.supports_tool_streaming "glm-4.")
+      && not (Z267.supports_tool_streaming "glm-4-")
+      && Z267.supports_tool_streaming "glm-4.6-"
+      && Z267.supports_tool_streaming "x/glm-4.6"
+      && not (Z267.supports_tool_streaming "xglm-4.6")
+      && not (Z267.supports_tool_streaming "glm-4.5/glm-9")
+      && not (Z267.supports_tool_streaming " glm-9")
+      && not (Z267.supports_tool_streaming "glm-9 ")
+      && Z267.supports_tool_streaming "glm-999999999999999999999"
+      && Z267.supports_tool_streaming "glm-4.999999999999999999999");
+   check "D267 decode non-object unknown dup null"
+     (let empty267 (o267 : Z267.zai_chat_options) =
+        o267.Z267.reasoning_effort = None && o267.thinking = None
+        && o267.tool_stream = None in
+      empty267 (ok267 (Z267.decode_zai_chat_options (Some (str267 "x"))))
+      && empty267
+           (ok267
+              (Z267.decode_zai_chat_options
+                 (Some (Message.Array [ str267 "x" ]))))
+      && (ok267
+            (Z267.decode_zai_chat_options
+               (Some
+                  (obj267
+                     [ ("bogus", Message.Int 1);
+                       ("reasoningEffort", str267 "first");
+                       ("reasoningEffort", str267 "second") ]))))
+           .reasoning_effort
+         = Some "first"
+      && (match
+            Z267.decode_zai_chat_options
+              (Some (obj267 [ ("toolStream", Message.Null) ]))
+          with
+          | Error e267 ->
+              e267.problem = "invalid-request"
+              && e267.message = "toolStream: expected boolean"
+          | Ok _ -> false));
+   check "D267 decode thinking responseFormat silent and error order"
+     (let think267 v267 =
+        (ok267
+           (Z267.decode_zai_chat_options
+              (Some (obj267 [ ("thinking", v267) ]))))
+          .thinking in
+      think267 (str267 "enabled")
+      = Some { Z267.type_ = None; clear_thinking = None }
+      && think267 Message.Null
+         = Some { Z267.type_ = None; clear_thinking = None }
+      && (ok267
+            (Z267.decode_zai_chat_options
+               (Some
+                  (obj267 [ ("responseFormat", str267 "json_object") ]))))
+           .response_format
+         = None
+      && (match
+            Z267.decode_zai_chat_options
+              (Some
+                 (obj267
+                    [ ("responseFormat",
+                       obj267 [ ("type", Message.Int 3) ]) ]))
+          with
+          | Error e267 -> e267.message = "type: expected string"
+          | Ok _ -> false)
+      && (match
+            Z267.decode_zai_chat_options
+              (Some
+                 (obj267
+                    [ ("userID", Message.Int 1);
+                      ("reasoningEffort", Message.Int 2) ]))
+          with
+          | Error e267 ->
+              e267.message = "reasoningEffort: expected string"
+          | Ok _ -> false));
+   check "D267 decode messages silent thinking"
+     (let (o267 : Z267.zai_messages_options) =
+        ok267
+          (Z267.decode_zai_messages_options
+             (Some
+                (obj267
+                   [ ("thinking", str267 "enabled");
+                     ("effort", str267 "low") ]))) in
+      o267.Z267.effort = Some "low" && o267.thinking_type = None
+      && (match
+            Z267.decode_zai_messages_options
+              (Some
+                 (obj267
+                    [ ("thinking",
+                       obj267 [ ("type", Message.Int 1) ]);
+                      ("effort", Message.Int 2) ]))
+          with
+          | Error e267 -> e267.message = "effort: expected string"
+          | Ok _ -> false));
+   check "D267 merge options edges"
+     (let base267 =
+        { Z267.empty_zai_chat_options with
+          reasoning_effort = Some "high" } in
+      let kept267 = Z267.merge_zai_chat_options base267 Z267.empty_zai_chat_options in
+      let over267 =
+        Z267.merge_zai_chat_options base267
+          { Z267.empty_zai_chat_options with
+            reasoning_effort = Some "";
+            thinking =
+              Some { Z267.type_ = Some "disabled";
+                     clear_thinking = None } } in
+      kept267.reasoning_effort = Some "high"
+      && over267.reasoning_effort = Some ""
+      && over267.thinking
+         = Some { Z267.type_ = Some "disabled"; clear_thinking = None });
+   check "D267 set remove field edges"
+     (Z267.set_field "a" (Message.Int 1) (str267 "x") = str267 "x"
+      && Z267.remove_field "a" (str267 "x") = str267 "x"
+      && js267
+           (Z267.remove_field "a"
+              (obj267
+                 [ ("a", Message.Int 1); ("b", Message.Int 2);
+                   ("a", Message.Int 3) ]))
+         = "{\"b\":2}"
+      && js267
+           (Z267.set_field "b" (Message.Int 9)
+              (obj267 [ ("a", Message.Int 1); ("b", Message.Int 2) ]))
+         = "{\"b\":9,\"a\":1}");
+   check "D267 lower zai file and thinking json"
+     (js267
+        (Z267.lower_zai_message
+           (Z267.Tool_file_result
+              { id = ""; name = ""; filename = ""; mime = "x";
+                uri = "" }))
+      = "{\"role\":\"user\",\"content\":[{\"type\":\"file\",\"file\":\
+         {\"filename\":\"\",\"file_data\":\"\"}}]}"
+      && js267
+           (Z267.thinking_json
+              { Z267.type_ = None; clear_thinking = None })
+         = "{}"
+      && js267
+           (Z267.thinking_json
+              { Z267.type_ = Some "enabled";
+                clear_thinking = Some true })
+         = "{\"type\":\"enabled\",\"clear_thinking\":true}");
+   check "D267 zai chat body empty options"
+     (let body267 =
+        Z267.zai_chat_body
+          ~options:
+            { Z267.empty_zai_chat_options with
+              reasoning_effort = Some ""; response_format = Some "" }
+          { (req267 "glm-9") with max_tokens = Some 0 }
+          [] in
+      fld267 "reasoning_effort" body267 = Some (str267 "")
+      && fld267 "messages" body267 = Some (Message.Array [])
+      && fld267 "max_tokens" body267 = Some (Message.Int 0)
+      && (match fld267 "response_format" body267 with
+          | Some rf267 ->
+              Provider_openai.string_field "type" rf267 = Some ""
+          | None -> false));
+   check "D267 zai messages body empty options"
+     (let body267 =
+        Z267.zai_messages_body
+          ~options:{ Z267.effort = Some ""; thinking_type = Some "" }
+          (Provider_anthropic.default_request ~model:"glm-9"
+             [ Provider_anthropic.User "hi" ]) in
+      (match fld267 "thinking" body267 with
+       | Some t267 ->
+           Provider_openai.string_field "type" t267 = Some ""
+           && fld267 "budget_tokens" t267 = None
+       | None -> false)
+      && (match fld267 "output_config" body267 with
+          | Some oc267 ->
+              Provider_openai.string_field "effort" oc267 = Some ""
+          | None -> false));
+   check "D267 venice url raw query"
+     (Z267.venice_url ~base_url:"https://h/v1/"
+        ~query:[ ("a b", "x&y=z"); ("", ""); ("k", "") ] ()
+      = "https://h/v1//chat/completions?a b=x&y=z&=&k=");
+   check "D267 venice parameters defaults and order"
+     (js267 (Z267.venice_parameters_json Z267.empty_venice_parameters)
+      = "{\"include_venice_system_prompt\":false}"
+      && js267
+           (Z267.venice_parameters_json
+              { Z267.empty_venice_parameters with
+                enable_web_search = Some "auto";
+                character_slug = Some "" })
+         = "{\"enable_web_search\":\"auto\",\
+            \"include_venice_system_prompt\":false,\
+            \"character_slug\":\"\"}");
+   let asst267 text267 reasoning267 enc267 details267 sig267 calls267
+       : Z267.venice_message =
+     Z267.Assistant
+       { text = text267; reasoning = reasoning267;
+         encrypted_reasoning = enc267; reasoning_details = details267;
+         message_signature = sig267; tool_calls = calls267 } in
+   check "D267 lower venice drop and keep edges"
+     (Z267.lower_venice_message
+        (asst267 "" None None None (Some "sig") [])
+      = None
+      && (match
+            Z267.lower_venice_message
+              (asst267 "" None None (Some Message.Null) None [])
+          with
+          | Some m267 ->
+              fld267 "content" m267 = Some (str267 "")
+              && fld267 "reasoning_details" m267 = Some Message.Null
+          | None -> false)
+      && (match
+            Z267.lower_venice_message
+              (asst267 "t" (Some "plain") (Some "") None None [])
+          with
+          | Some m267 ->
+              fld267 "reasoning_content" m267 = Some (str267 "")
+          | None -> false)
+      && (match
+            Z267.lower_venice_message
+              (asst267 "" (Some "r") None None None [])
+          with
+          | Some m267 ->
+              fld267 "content" m267 = Some (str267 "")
+              && fld267 "reasoning_content" m267 = Some (str267 "r")
+          | None -> false));
+   check "D267 lower venice tool call shape"
+     (let call267 : Provider_openai.tool_call =
+        { id = "c1"; name = "f";
+          input = obj267 [ ("x", Message.Float 1.5) ]; native = None } in
+      (match
+         Z267.lower_venice_message
+           (asst267 "" None None None None [ (call267, Some "ts") ])
+       with
+       | Some m267 ->
+           fld267 "content" m267 = Some Message.Null
+           && (match fld267 "tool_calls" m267 with
+               | Some (Message.Array [ c267 ]) ->
+                   Provider_openai.string_field "thought_signature"
+                     c267
+                   = Some "ts"
+                   && (match fld267 "function" c267 with
+                       | Some f267 ->
+                           Provider_openai.string_field "arguments"
+                             f267
+                           = Some "{\"x\":1.5}"
+                       | None -> false)
+               | _ -> false)
+       | None -> false)
+      && (match
+            Z267.lower_venice_message
+              (asst267 "txt" None None None None [ (call267, None) ])
+          with
+          | Some m267 -> fld267 "content" m267 = Some (str267 "txt")
+          | None -> false));
+   let vreq267 = { (req267 "m") with max_tokens = Some 7 } in
+   let vbody267 ?options267 ?top_k267 ?disable267 () =
+     Z267.venice_body ?options:options267 ?top_k:top_k267
+       ?disable_parallel_tool_use:disable267 vreq267
+       [ Z267.Chat_message (Provider_openai.User "hi") ] in
+   check "D267 venice body max and reasoning precedence"
+     (fld267 "max_completion_tokens"
+        (vbody267
+           ~options267:
+             { Z267.empty_venice_options with max_tokens = Some 5 }
+           ())
+      = Some (Message.Int 5)
+      && fld267 "max_completion_tokens"
+           (vbody267
+              ~options267:
+                { Z267.empty_venice_options with
+                  max_completion_tokens = Some (-1);
+                  max_tokens = Some 5 }
+              ())
+         = Some (Message.Int (-1))
+      && fld267 "reasoning"
+           (vbody267
+              ~options267:
+                { Z267.empty_venice_options with
+                  reasoning =
+                    Some
+                      { Z267.effort = None; enabled = None;
+                        summary = None } }
+              ())
+         = Some (obj267 [])
+      && (match
+            fld267 "reasoning"
+              (vbody267
+                 ~options267:
+                   { Z267.empty_venice_options with
+                     reasoning_effort = Some "";
+                     reasoning =
+                       Some
+                         { Z267.effort = Some "high";
+                           enabled = Some true; summary = None } }
+                 ())
+          with
+          | Some r267 ->
+              Provider_openai.string_field "effort" r267 = Some ""
+              && fld267 "enabled" r267 = Some (Message.Bool true)
+          | None -> false));
+   check "D267 venice body passthrough edges"
+     (fld267 "parallel_tool_calls" (vbody267 ~disable267:false ())
+      = Some (Message.Bool true)
+      && (let body267 =
+            vbody267 ~top_k267:(-2)
+              ~options267:
+                { Z267.empty_venice_options with
+                  stop_token_ids = Some [];
+                  response_format = Some Message.Null;
+                  user = Some ""; min_p = Some Float.nan }
+              () in
+          fld267 "stop_token_ids" body267 = Some (Message.Array [])
+          && fld267 "top_k" body267 = Some (Message.Int (-2))
+          && fld267 "response_format" body267 = Some Message.Null
+          && fld267 "user" body267 = Some (str267 "")
+          && (match fld267 "min_p" body267 with
+              | Some (Message.Float f267) -> Float.is_nan f267
+              | _ -> false)));
+   check "D267 venice parse error shapes"
+     ((match Z267.venice_parse_sse "" with
+       | Error e267 -> e267.problem = "incomplete-stream"
+       | Ok _ -> false)
+      && (match Z267.venice_parse_sse (sse267 [ "not json" ]) with
+          | Error e267 ->
+              e267.problem = "unknown"
+              && e267.message = "Invalid venice-chat stream event"
+          | Ok _ -> false)
+      && (match
+            Z267.venice_parse_sse
+              (sse267 [ {|{"error":{"message":"boom"}}|} ])
+          with
+          | Error e267 -> e267.message = "boom"
+          | Ok _ -> false)
+      && (match
+            Z267.venice_parse_sse
+              (sse267
+                 [ {|{"error":"bad","issues":[{"path":[true,null,"x",2]}]}|} ])
+          with
+          | Error e267 -> e267.message = "bad; ..x.2: "
+          | Ok _ -> false)
+      && (match
+            Z267.venice_parse_sse
+              (sse267 [ {|{"error":"bad","issues":"x"}|} ])
+          with
+          | Error e267 -> e267.message = "bad"
+          | Ok _ -> false));
+   check "D267 venice detail only synthesizes delta"
+     (let events267 =
+        ok267
+          (Z267.venice_parse_sse
+             (sse267
+                [ {|{"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"D","signature":"sg","index":1.9}]},"finish_reason":null}]}|};
+                  {|{"choices":[{"delta":{"content":"42"},"finish_reason":"stop"}]}|} ])) in
+      reasoning267 events267 = "D"
+      && (match re_native267 events267 with
+          | Some v267 -> (
+              match fld267 "reasoningDetails" v267 with
+              | Some (Message.Array [ d267 ]) ->
+                  Provider_openai.string_field "text" d267 = Some "D"
+                  && Provider_openai.string_field "signature" d267
+                     = Some "sg"
+                  && fld267 "index" d267 = Some (Message.Int 1)
+              | _ -> false)
+          | None -> false));
+   check "D267 venice details merge last wins"
+     (let events267 =
+        ok267
+          (Z267.venice_parse_sse
+             (sse267
+                [ {|{"choices":[{"delta":{"reasoning_content":"ab","reasoning_details":[{"type":"reasoning.text","text":"A","index":0},{"type":"reasoning.text","text":"B","index":5,"format":"f2"}]},"finish_reason":null}]}|};
+                  {|{"choices":[{"delta":{"content":"42"},"finish_reason":"stop"}]}|} ])) in
+      reasoning267 events267 = "AB"
+      && (match re_native267 events267 with
+          | Some v267 -> (
+              match fld267 "reasoningDetails" v267 with
+              | Some (Message.Array [ d267 ]) ->
+                  Provider_openai.string_field "text" d267 = Some "AB"
+                  && Provider_openai.string_field "format" d267
+                     = Some "f2"
+                  && fld267 "index" d267 = Some (Message.Int 5)
+              | _ -> false)
+          | None -> false));
+   check "D267 venice pending marker prefix flush order"
+     (let events267 =
+        ok267
+          (Z267.venice_parse_sse
+             (sse267
+                [ {|{"choices":[{"delta":{"reasoning_content":"think __ENCR"},"finish_reason":null}]}|};
+                  {|{"choices":[{"delta":{"content":"42"},"finish_reason":"stop"}]}|} ])) in
+      reasoning267 events267 = "think __ENCR"
+      && List.map
+           (function
+             | Turn.Reasoning_delta _ -> "RD"
+             | Turn.Text_delta _ -> "TD"
+             | Turn.Reasoning_end _ -> "RE"
+             | Turn.Text_end _ -> "TE"
+             | Turn.Finish _ -> "FIN"
+             | Turn.Reasoning_start _ -> "RS"
+             | Turn.Text_start _ -> "TS"
+             | _ -> "OTHER")
+           events267
+         = [ "RS"; "RD"; "TS"; "TD"; "RD"; "RE"; "TE"; "FIN" ]);
+   check "D267 venice encrypted then hidden reasoning"
+     (let events267 =
+        ok267
+          (Z267.venice_parse_sse
+             (sse267
+                [ {|{"choices":[{"delta":{"reasoning_content":"vis__ENCRYPTED_REASONING__opaque"},"finish_reason":null}]}|};
+                  {|{"choices":[{"delta":{"reasoning_content":"more-hidden","content":"42"},"finish_reason":"stop"}]}|} ])) in
+      reasoning267 events267 = "vis"
+      && (match re_native267 events267 with
+          | Some v267 ->
+              Provider_openai.string_field "encryptedReasoningContent"
+                v267
+              = Some "vis__ENCRYPTED_REASONING__opaquemore-hidden"
+          | None -> false));
+   check "D267 venice usage null and cache mapping blocks"
+     (let events267 =
+        ok267
+          (Z267.venice_parse_sse
+             (sse267
+                [ {|{"choices":[{"delta":{"content":"42"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3}}|};
+                  {|{"choices":[],"usage":null}|} ])) in
+      (match fin267 events267 with
+       | Some f267 ->
+           (match fst f267 with
+            | Some fields267 ->
+                List.assoc_opt "venice" fields267 = Some Message.Null
+            | None -> false)
+           && (match snd f267 with
+               | Some u267 -> u267.Turn.inputTokens = Some 3.
+               | None -> false)
+       | None -> false)
+      && (let events267 =
+            ok267
+              (Z267.venice_parse_sse
+                 (sse267
+                    [ {|{"choices":[{"delta":{"content":"42"},"finish_reason":"stop"}]}|};
+                      {|{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":1,"prompt_tokens_details":{"cached_tokens":2,"cache_write_tokens":null,"cache_creation_input_tokens":4}}}|} ])) in
+          match fin267 events267 with
+          | Some f267 -> (
+              match snd f267 with
+              | Some u267 -> u267.cacheWriteInputTokens = None
+              | None -> false)
+          | None -> false)
+      && (let events267 =
+            ok267
+              (Z267.venice_parse_sse
+                 (sse267
+                    [ {|{"choices":[{"delta":{"content":"42"},"finish_reason":"stop"}]}|};
+                      {|{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":1,"prompt_tokens_details":{"cache_creation_input_tokens":"4"}}}|} ])) in
+          match fin267 events267 with
+          | Some f267 -> (
+              match snd f267 with
+              | Some u267 -> u267.cacheWriteInputTokens = None
+              | None -> false)
+          | None -> false));
+   check "D267 venice signature empty preserved bad type ignored"
+     (let events267 =
+        ok267
+          (Z267.venice_parse_sse
+             (sse267
+                [ {|{"choices":[{"delta":{"thought_signature":"","reasoning_content":"r"},"finish_reason":null}]}|};
+                  {|{"choices":[{"delta":{"thought_signature":7,"content":"42"},"finish_reason":"stop"}]}|} ])) in
+      (match re_native267 events267 with
+       | Some v267 ->
+           Provider_openai.string_field "messageThoughtSignature" v267
+           = Some ""
+       | None -> false)
+      && (match
+            venice_native267
+              (function
+                | Turn.Text_end t267 -> Some t267.native | _ -> None)
+              events267
+          with
+          | Some v267 ->
+              Provider_openai.string_field "messageThoughtSignature"
+                v267
+              = Some ""
+          | None -> false));
+   check "D267 venice first choice delta non-object done edges"
+     (let text267 events267 =
+        List.filter_map
+          (function Turn.Text_delta t267 -> Some t267.text | _ -> None)
+          events267
+        |> String.concat "" in
+      text267
+        (ok267
+           (Z267.venice_parse_sse
+              (sse267
+                 [ {|{"choices":[{"delta":{"content":"one"},"finish_reason":null},{"delta":{"content":"two","reasoning_content":"hidden2"},"finish_reason":"stop"}]}|};
+                   {|{"choices":[{"delta":{},"finish_reason":"stop"}]}|} ])))
+      = "one"
+      && (let events267 =
+            ok267
+              (Z267.venice_parse_sse
+                 (sse267
+                    [ {|{"choices":[{"delta":"x","finish_reason":"stop"}]}|} ])) in
+          List.length events267 = 1
+          && (match events267 with
+              | [ Turn.Finish _ ] -> true | _ -> false))
+      && text267
+           (ok267
+              (Z267.venice_parse_sse
+                 "data: {\"choices\":[{\"delta\":{\"content\":\"42\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\ndata: [DONE]\n\n"))
+         = "42"
+      && text267
+           (ok267
+              (Z267.zai_chat_parse_sse
+                 (sse267
+                    [ {|{"choices":[{"delta":{"content":"42"},"finish_reason":"stop"}]}|} ])))
+         = "42"))
+;
   print_endline "test_serve_slice_a ok"
