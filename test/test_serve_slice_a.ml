@@ -33914,4 +33914,830 @@ let () =
         in
         remain = 1 && not (Sys.file_exists old)
         && Sys.file_exists fresh && Sys.file_exists other && missing = 0));
+    (* D192 Tool_hooks boundary (self-select, relay down):
+       Skill to_model_output/prepare_files/permission/execute,
+       Wait offered/elapsed/labels/interrupt/extract/cap/render/
+       execute, Cancel dedupe lines, Env_secret name/scope/
+       find_effective/settled/execute flows and the redactor
+       variants, Websearch providers/selection/date/cooldown/
+       failover/query/extract_result/mcp_call/exa parse.
+       Residuals pinned as-is for muse ruling: parse_date_ms
+       rolls month 13 and Feb 30 over instead of rejecting and
+       accepts a space separator; extract_background_body
+       accepts a prefix with no tag boundary; an unknown job
+       kind labels as video; a sub-6-char secret still activates
+       the redactor through its base64-with-newline variant
+       while the raw value itself is never redacted. *)
+    (let module H = Tool_hooks in
+     let contains haystack needle =
+       let rec go i =
+         i + String.length needle <= String.length haystack
+         && (String.sub haystack i (String.length needle) = needle
+            || go (i + 1))
+       in
+       go 0
+     in
+     check "D192 constants"
+       (H.Skill.name = "skill" && H.Skill.id = "opencode.tool.skill"
+        && not H.Skill.codemode && H.Wait.name = "wait"
+        && H.Wait.max_wait_ms = 270_000 && H.Wait.inline_max_chars = 8_000
+        && H.Wait.inline_max_lines = 150 && H.Cancel.name = "cancel"
+        && H.Env_secret.name = "request_secret"
+        && H.Env_secret.min_secret_length = 6
+        && H.Websearch.provider_key = "websearch:provider"
+        && H.Websearch.quota_cooldown_ms = 900_000
+        && H.Websearch.max_response_bytes = 256 * 1024
+        && H.Wait.inline_kinds = [ "codemode"; "shell"; "image"; "video" ]);
+     check "D192 skill to_model_output and unable"
+       (H.Skill.unable_to_load "x" = "Unable to load skill x"
+        && H.Skill.to_model_output ~name:"demo" ~content:"  body\n"
+             ~directory:"/skills/demo" [ "a.md"; "b.sh" ]
+           = "<skill_content name=\"demo\">\n# Skill: demo\n\nbody\n\nBase \
+              directory for this skill: /skills/demo\nRelative paths in \
+              this skill (e.g., scripts/, reference/) are relative to \
+              this base directory.\nNote: file list is sampled.\n\n\
+              <skill_files>\n<file>a.md</file>\n<file>b.sh</file>\n\
+              </skill_files>\n</skill_content>"
+        && contains
+             (H.Skill.to_model_output ~name:"n" ~content:"c" ~directory:"d"
+                [])
+             "<skill_files>\n</skill_files>");
+     check "D192 skill prepare virtual and files"
+       (let mk ?(path = "skill://demo/SKILL.md") ?(files = []) () :
+            Instructions.skill =
+          {
+            id = "demo";
+            name = "Demo";
+            description = None;
+            autoinvoke = None;
+            path;
+            content = "body";
+            files;
+            origin_server = None;
+          }
+        in
+        H.Skill.prepare_files
+          (mk
+             ~files:
+               [
+                 ("z.md", ""); ("SKILL.md", ""); ("a.md", "");
+                 ("m.md", "");
+               ]
+             ())
+        = [ "skill://demo/a.md"; "skill://demo/m.md"; "skill://demo/z.md" ]
+        && H.Skill.prepare_files
+             (mk ~path:"/skills/demo/SKILL.md"
+                ~files:[ ("b.md", ""); ("a.md", "") ]
+                ())
+           = [ "/skills/demo/a.md"; "/skills/demo/b.md" ]
+        && H.Skill.prepare_files (mk ~path:"/skills/demo/other.md" ()) = []
+        && List.length
+             (H.Skill.prepare_files
+                (mk
+                   ~files:
+                     (List.init 15 (fun i ->
+                          (Printf.sprintf "f%02d.md" i, "")))
+                   ()))
+           = 10);
+     check "D192 skill prepare on disk"
+       (let root = Filename.temp_file "d192-skill" "" in
+        Sys.remove root;
+        Unix.mkdir root 0o755;
+        Unix.mkdir (Filename.concat root "sub") 0o755;
+        Unix.mkdir (Filename.concat root "node_modules") 0o755;
+        let write path =
+          let oc = open_out path in
+          output_string oc "x";
+          close_out oc
+        in
+        write (Filename.concat root "SKILL.md");
+        write (Filename.concat root "keep.md");
+        write (Filename.concat (Filename.concat root "sub") "SKILL.md");
+        write (Filename.concat (Filename.concat root "sub") "deep.md");
+        write
+          (Filename.concat (Filename.concat root "node_modules") "junk.md");
+        let skill : Instructions.skill =
+          {
+            id = "demo";
+            name = "Demo";
+            description = None;
+            autoinvoke = None;
+            path = Filename.concat root "SKILL.md";
+            content = "body";
+            files = [];
+            origin_server = None;
+          }
+        in
+        H.Skill.prepare_files skill
+        = [
+            Filename.concat root "keep.md";
+            Filename.concat (Filename.concat root "sub") "deep.md";
+          ]);
+     check "D192 skill permission and execute"
+       (let skill : Instructions.skill =
+          {
+            id = "demo";
+            name = "Demo";
+            description = None;
+            autoinvoke = None;
+            path = "/skills/demo/SKILL.md";
+            content = "body";
+            files = [];
+            origin_server = None;
+          }
+        in
+        let plain = H.Skill.permission_request skill in
+        Instructions.register_origin_version "demo" "v3";
+        let versioned =
+          H.Skill.permission_request
+            { skill with origin_server = Some "mcp" }
+        in
+        let no_origin = H.Skill.permission_request skill in
+        plain.action = "skill" && plain.resources = [ "demo" ]
+        && plain.save = Some [ "demo" ]
+        && versioned.resources = [ "demo"; "demo@v3" ]
+        && versioned.save = Some [ "demo@v3" ]
+        && no_origin.resources = [ "demo" ]
+        && (match
+              H.Skill.execute_typed ~authorize:(fun _ -> true)
+                ~resolve:(fun _ -> Error "boom")
+                { H.Skill.id = "demo" }
+            with
+           | Error f ->
+               f.Tool_task.message = "Unable to load skill demo"
+               && f.Tool_task.type_ = "unknown"
+           | Ok _ -> false)
+        && (match
+              H.Skill.execute_typed ~authorize:(fun _ -> true)
+                ~resolve:(fun _ -> Ok None)
+                { H.Skill.id = "demo" }
+            with
+           | Error f -> f.Tool_task.type_ = "tool.execution"
+           | Ok _ -> false)
+        && (match
+              H.Skill.execute_typed ~authorize:(fun _ -> false)
+                ~resolve:(fun _ -> Ok (Some skill))
+                { H.Skill.id = "demo" }
+            with
+           | Error f -> f.Tool_task.type_ = "permission.rejected"
+           | Ok _ -> false)
+        && (match
+              H.Skill.execute ~authorize:(fun _ -> true)
+                ~resolve:(fun _ -> Ok (Some skill))
+                { H.Skill.id = "demo" }
+            with
+           | Ok r ->
+               r.H.Skill.output.directory = "/skills/demo"
+               && contains r.H.Skill.content "# Skill: Demo"
+               && r.H.Skill.metadata
+                  = Json.Object
+                      [
+                        ("name", Json.String "Demo");
+                        ("directory", Json.String "/skills/demo");
+                      ]
+           | Error _ -> false));
+     check "D192 wait offered and elapsed"
+       (H.Wait.offered ~full_codemode:true ~codemode_wait:true
+          ~subagent_join:false
+        && not
+             (H.Wait.offered ~full_codemode:true ~codemode_wait:true
+                ~subagent_join:true)
+        && not
+             (H.Wait.offered ~full_codemode:false ~codemode_wait:true
+                ~subagent_join:false)
+        && H.Wait.format_elapsed (-5000) = "0s"
+        && H.Wait.format_elapsed 499 = "0s"
+        && H.Wait.format_elapsed 500 = "1s"
+        && H.Wait.format_elapsed 1500 = "2s"
+        && H.Wait.format_elapsed 59500 = "1m"
+        && H.Wait.format_elapsed 61000 = "1m 1s"
+        && H.Wait.format_elapsed 119500 = "2m"
+        && H.Wait.format_elapsed 3600000 = "60m");
+     check "D192 wait labels"
+       (let job kind =
+          H.Wait.job ~id:"j" ~session_id:"s" ~kind ~status:"running"
+            ~started_ms:0 ~command:"  make \t\n test  " ~agent:"build"
+            ~description:"find  the   bug" ~path:"/tmp/x.png" ()
+        in
+        H.Wait.collapse_whitespace "  a \t\n b\r\n c  " = "a b c"
+        && H.Wait.slice60 (String.make 61 'x') = String.make 60 'x'
+        && H.Wait.job_label (job "codemode") = "Code Mode script"
+        && H.Wait.job_label (job "shell") = "shell: make test"
+        && H.Wait.job_label (job "subagent")
+           = "subagent (build): find the bug"
+        && H.Wait.job_label (job "image") = "image: /tmp/x.png"
+        && H.Wait.job_label (job "video") = "video: /tmp/x.png"
+        && H.Wait.job_label (job "weird") = "video: /tmp/x.png");
+     check "D192 wait interrupt and extract"
+       (let item kind delivery metadata : H.Wait.inbox_item =
+          { id = "i"; kind; delivery; text = ""; metadata }
+        in
+        H.Wait.interrupt [ item "user" "queue" [] ] = None
+        && H.Wait.interrupt [ item "user" "steer" [] ]
+           = Some H.Wait.User_message
+        && H.Wait.interrupt
+             [
+               item "synthetic" "steer"
+                 [ ("source", Json.String "automation") ];
+             ]
+           = Some H.Wait.Automation
+        && H.Wait.interrupt [ item "synthetic" "steer" [] ] = None
+        && H.Wait.extract_background_body
+             " <background-result id=\"x\">\nhello\n</background-result> "
+           = "hello"
+        && H.Wait.extract_background_body "<background-result>hi"
+           = "<background-result>hi"
+        && H.Wait.extract_background_body
+             "<background-resultx>hi</background-result>"
+           = "hi"
+        && H.Wait.extract_background_body " plain " = "plain");
+     check "D192 wait cap inline"
+       (let many =
+          String.concat "\n"
+            (List.init 200 (fun i -> "line" ^ string_of_int i))
+        in
+        H.Wait.cap_inline_output ~save:(fun _ -> Some "/tmp/x") "a\nb" None
+        = "a\nb"
+        && (let capped =
+              H.Wait.cap_inline_output ~save:(fun _ -> Some "/tmp/full")
+                many None
+            in
+            contains capped
+              "[output truncated to preview; full output saved to \
+               /tmp/full]"
+            && contains capped "line149"
+            && not (contains capped "line150"))
+        && (let capped =
+              H.Wait.cap_inline_output ~save:(fun _ -> Some "/tmp/other")
+                (many ^ "\n[full output saved to /tmp/already]")
+                None
+            in
+            contains capped "/tmp/already"
+            && not (contains capped "/tmp/other"))
+        && contains
+             (H.Wait.cap_inline_output ~save:(fun _ -> None) many None)
+             "[output truncated to preview]"
+        && (let body = String.make 9000 'y' in
+            let capped =
+              H.Wait.cap_inline_output ~save:(fun _ -> Some "/tmp/full")
+                body None
+            in
+            String.length capped < 9000 && contains capped "/tmp/full"));
+     check "D192 wait render"
+       (let save _ = Some "/tmp/full" in
+        let running =
+          [
+            H.Wait.job ~id:"j1" ~session_id:"s" ~kind:"shell"
+              ~status:"running" ~started_ms:0 ~command:"make" ();
+          ]
+        in
+        H.Wait.render ~save ~woke_by:H.Wait.Job_wake ~timeout_ms:1000
+          ~finished:[] ~unclaimed:[] ~running:[] ~now_ms:0
+        = "No background jobs are currently running."
+        && H.Wait.render ~save ~woke_by:(H.Wait.Steer H.Wait.User_message)
+             ~timeout_ms:1000 ~finished:[] ~unclaimed:[] ~running:[]
+             ~now_ms:0
+           = "Wait ended early because a user message arrived."
+        && H.Wait.render ~save ~woke_by:H.Wait.Timeout ~timeout_ms:61000
+             ~finished:[] ~unclaimed:[] ~running ~now_ms:61000
+           = "Wait timed out after 1m 1s with no jobs finished.\n\nStill \
+              running:\n- j1 (shell: make, running for 1m 1s)"
+        && H.Wait.render ~save ~woke_by:H.Wait.Job_wake ~timeout_ms:1000
+             ~finished:
+               [
+                 {
+                   H.Wait.id = "j2";
+                   status = "completed";
+                   duration_ms = Some 2500;
+                   body = Some "done";
+                   output_length = None;
+                 };
+                 {
+                   H.Wait.id = "j3";
+                   status = "error";
+                   duration_ms = None;
+                   body = Some "  ";
+                   output_length = None;
+                 };
+               ]
+             ~unclaimed:
+               [
+                 {
+                   H.Wait.id = "j4";
+                   status = "completed";
+                   duration_ms = None;
+                   body = None;
+                   output_length = None;
+                 };
+               ]
+             ~running:[] ~now_ms:0
+           = "Job j2 (completed, took 3s):\ndone\n\nJob j3 (error):\n(no \
+              output)\n\nJob j4 (completed): its result arrives as a \
+              <background-result> message.");
+     check "D192 wait execute steer and claim"
+       (let base ~inbox ~jobs =
+          H.Wait.execute ~session_id:"s" ~cap_ms:1000
+            ~now_ms:(fun () -> 5000) ~jobs ~inbox
+            ~cancel_inbox:(fun _ -> true)
+            ~collect:(fun _ _ _ _ -> (H.Wait.Timeout, []))
+            ~get:(fun _ -> None)
+            ~save:(fun _ -> Some "/tmp/full")
+        in
+        base
+          ~inbox:(fun () ->
+            [
+              {
+                H.Wait.id = "i1";
+                kind = "user";
+                delivery = "steer";
+                text = "hi";
+                metadata = [];
+              };
+            ])
+          ~jobs:(fun () -> [])
+        = "Wait ended early because a user message arrived."
+        && base
+             ~inbox:(fun () ->
+               [
+                 {
+                   H.Wait.id = "i2";
+                   kind = "synthetic";
+                   delivery = "queue";
+                   text =
+                     "<background-result>\nfinished body\n\
+                      </background-result>";
+                   metadata =
+                     [
+                       ("jobID", Json.String "j9");
+                       ("state", Json.String "error");
+                     ];
+                 };
+               ])
+             ~jobs:(fun () -> [])
+           = "Job j9 (error):\nfinished body"
+        && base ~inbox:(fun () -> []) ~jobs:(fun () -> [])
+           = "No background jobs are currently running.");
+     check "D192 wait execute collect"
+       (let running =
+          H.Wait.job ~id:"j1" ~session_id:"s" ~kind:"shell"
+            ~status:"running" ~started_ms:0 ~command:"make" ()
+        in
+        let sub =
+          H.Wait.job ~id:"j2" ~session_id:"s" ~kind:"subagent"
+            ~status:"running" ~started_ms:0 ~agent:"build"
+            ~description:"task" ()
+        in
+        let jobs = ref [ running; sub ] in
+        let result =
+          H.Wait.execute ~session_id:"s" ~cap_ms:1000
+            ~now_ms:(fun () -> 61000)
+            ~jobs:(fun () -> !jobs)
+            ~inbox:(fun () -> [])
+            ~cancel_inbox:(fun _ -> true)
+            ~collect:(fun claimable running_ids cap _wake ->
+              jobs := [ { sub with status = "completed" } ];
+              if claimable = [ "j1" ] && running_ids = [ "j1"; "j2" ]
+                 && cap = 1000
+              then
+                ( H.Wait.Job_wake,
+                  [
+                    {
+                      H.Wait.id = "j1";
+                      status = "completed";
+                      duration_ms = Some 61000;
+                      body = Some "built";
+                      output_length = None;
+                    };
+                  ] )
+              else (H.Wait.Timeout, []))
+            ~get:(fun id ->
+              if id = "j2" then
+                Some { sub with status = "completed"; completed_ms = Some 30000 }
+              else None)
+            ~save:(fun _ -> Some "/tmp/full")
+        in
+        result
+        = "Job j1 (completed, took 1m 1s):\nbuilt\n\nJob j2 (completed, \
+           took 30s): its result arrives as a <background-result> \
+           message.");
+     check "D192 cancel dedupe"
+       (H.Cancel.execute
+          ~outcome:(function
+            | "a" -> H.Cancel.Cancelled
+            | "b" -> H.Cancel.Finished
+            | _ -> H.Cancel.Missing)
+          [ "a"; "b"; "a"; "c"; "b" ]
+        = "Cancelled a.\nb had already finished.\nNo running background \
+           work with id c."
+        && H.Cancel.execute ~outcome:(fun _ -> H.Cancel.Cancelled) [] = "");
+     check "D192 env name scope reserved"
+       (H.Env_secret.valid_name "A"
+        && H.Env_secret.valid_name "_A1"
+        && H.Env_secret.valid_name (String.make 128 'A')
+        && not (H.Env_secret.valid_name "")
+        && not (H.Env_secret.valid_name (String.make 129 'A'))
+        && not (H.Env_secret.valid_name "1A")
+        && not (H.Env_secret.valid_name "aB")
+        && not (H.Env_secret.valid_name "A-B")
+        && List.mem "PATH" H.Env_secret.reserved_names
+        && List.mem "OPENCODE_PASSWORD" H.Env_secret.reserved_names
+        && H.Env_secret.scope_to_string H.Env_secret.Project = "project"
+        && H.Env_secret.scope_of_string "global" = Some H.Env_secret.Global
+        && H.Env_secret.scope_of_string "Global" = None
+        && (let req =
+              H.Env_secret.permission_request
+                {
+                  H.Env_secret.name = "MY_KEY";
+                  reason = None;
+                  scope = None;
+                }
+            in
+            req.action = "request_secret" && req.resources = [ "MY_KEY" ]
+            && req.save = Some [ "*" ]));
+     check "D192 env find effective settled fallback"
+       (let items : H.Env_secret.summary list =
+          [
+            { name = "K"; scope = H.Env_secret.Global };
+            { name = "K"; scope = H.Env_secret.Project };
+          ]
+        in
+        (match H.Env_secret.find_effective items "K" with
+         | Some s -> s.scope = H.Env_secret.Project
+         | None -> false)
+        && H.Env_secret.find_effective items "OTHER" = None
+        && (let settled =
+              H.Env_secret.settled
+                { H.Env_secret.name = "K"; scope = H.Env_secret.Global }
+                "already_set"
+            in
+            settled.H.Env_secret.content
+            = "K is already set (global scope) and available in shell \
+               commands."
+            && settled.H.Env_secret.output.status = "already_set")
+        && contains
+             (H.Env_secret.fallback_message "K" (Some "need it"))
+             "need it\n\nAdd K in OpenCode Secrets"
+        && contains (H.Env_secret.fallback_message "K" None) "/secret K");
+     check "D192 env execute flows"
+       (let store : H.Env_secret.summary list ref = ref [] in
+        let input scope : H.Env_secret.input =
+          { name = "MY_KEY"; reason = Some "why"; scope }
+        in
+        let run ?(authorize = fun _ -> true) ask =
+          H.Env_secret.execute_with_metadata ~authorize
+            ~list:(fun () -> !store) ~ask (input None)
+        in
+        (match
+           H.Env_secret.execute_with_metadata ~authorize:(fun _ -> true)
+             ~list:(fun () -> [])
+             ~ask:(fun _ -> H.Env_secret.Cancelled None)
+             { H.Env_secret.name = "bad-name"; reason = None; scope = None }
+         with
+         | Error (message, None) -> message = "Invalid secret name: bad-name"
+         | _ -> false)
+        && (match
+              run ~authorize:(fun _ -> false) (fun _ ->
+                  H.Env_secret.Cancelled None)
+            with
+           | Error (message, None) ->
+               message = "Permission denied: request_secret"
+           | _ -> false)
+        && (store := [ { name = "MY_KEY"; scope = H.Env_secret.Global } ];
+            match run (fun _ -> H.Env_secret.Cancelled None) with
+            | Ok r -> r.H.Env_secret.output.status = "already_set"
+            | Error _ -> false)
+        && (store := [];
+            match run (fun _ -> H.Env_secret.Cancelled None) with
+            | Error (message, Some metadata) ->
+                contains message "was cancelled"
+                && Json.find "cancelled" metadata = Some (Json.Bool true)
+                && !H.Env_secret.last_error_metadata = Some metadata
+            | _ -> false)
+        && (match
+              run (fun _ ->
+                  H.Env_secret.Answered
+                    { status = "skipped"; scope = None })
+            with
+           | Error (message, Some metadata) ->
+               contains message "chose not to provide"
+               && Json.find "skipped" metadata = Some (Json.Bool true)
+           | _ -> false)
+        && (match
+              run (fun _ ->
+                  H.Env_secret.Answered { status = "saved"; scope = None })
+            with
+           | Error (message, None) -> contains message "is still not set"
+           | _ -> false)
+        && (match
+              run (fun request ->
+                  store :=
+                    [
+                      {
+                        name = "MY_KEY";
+                        scope = request.H.Env_secret.default_scope;
+                      };
+                    ];
+                  H.Env_secret.Answered { status = "saved"; scope = None })
+            with
+           | Ok r ->
+               r.H.Env_secret.output.status = "set"
+               && r.H.Env_secret.output.scope = H.Env_secret.Project
+           | Error _ -> false));
+     check "D192 env base64 uri json variants"
+       (H.Env_secret.base64 "" = "" && H.Env_secret.base64 "f" = "Zg=="
+        && H.Env_secret.base64 "fo" = "Zm8="
+        && H.Env_secret.base64 "foo" = "Zm9v"
+        && H.Env_secret.base64 "\251\255" = "+/8="
+        && H.Env_secret.base64 ~url:true "\251\255" = "-_8"
+        && H.Env_secret.uri_encoded "a b+c/d?e~f!g'h(i)j*k"
+           = "a%20b%2Bc%2Fd%3Fe~f!g'h(i)j*k"
+        && H.Env_secret.json_escaped "a\"b\\c\nd" = "a\\\"b\\\\c\\nd"
+        && H.Env_secret.variants "secret-value"
+           = [
+               "secret-value";
+               "c2VjcmV0LXZhbHVl";
+               "c2VjcmV0LXZhbHVlCg==";
+             ]
+        && H.Env_secret.variants "abc" = [ "YWJjCg==" ]
+        && List.mem "abc def" (H.Env_secret.variants "  abc def  "));
+     check "D192 env redactor"
+       (let r = H.Env_secret.create_redactor [ ("K", "secret-value") ] [] in
+        let r0 = H.Env_secret.create_redactor [ ("K", "abc") ] [] in
+        let empty = H.Env_secret.create_redactor [] [] in
+        r.H.Env_secret.active && r.H.Env_secret.max_needle_length = 20
+        && r.H.Env_secret.text "x secret-value y c2VjcmV0LXZhbHVl z"
+           = "x [REDACTED:K] y [REDACTED:K] z"
+        && r.H.Env_secret.text "abc" = "abc"
+        && r.H.Env_secret.value
+             (Json.Object
+                [
+                  ("secret-value", Json.String "secret-value");
+                  ("n", Json.Number "1");
+                ])
+           = Json.Object
+               [
+                 ("[REDACTED:K]", Json.String "[REDACTED:K]");
+                 ("n", Json.Number "1");
+               ]
+        && r0.H.Env_secret.active && r0.H.Env_secret.max_needle_length = 8
+        && r0.H.Env_secret.text "abc abc" = "abc abc"
+        && r0.H.Env_secret.text "YWJjCg==" = "[REDACTED:K]"
+        && (not empty.H.Env_secret.active)
+        && empty.H.Env_secret.max_needle_length = 0
+        && empty.H.Env_secret.text "secret-value" = "secret-value");
+     check "D192 websearch providers selection codec"
+       (List.map (fun (p : H.Websearch.provider) -> p.id) H.Websearch.providers
+        = [ "exa"; "firecrawl"; "parallel"; "tavily"; "tinyfish" ]
+        && List.map
+             (fun (p : H.Websearch.provider) -> p.id)
+             H.Websearch.providers_sorted
+           = [ "exa"; "firecrawl"; "parallel"; "tavily"; "tinyfish" ]
+        && H.Websearch.hosted_provider.id = "opencode"
+        && H.Websearch.known "exa" && not (H.Websearch.known "opencode")
+        && H.Websearch.selection_to_json H.Websearch.Random
+           = Json.String "random"
+        && H.Websearch.selection_to_json H.Websearch.Disabled
+           = Json.Bool false
+        && H.Websearch.selection_of_json (Json.String "exa")
+           = Some (H.Websearch.Provider "exa")
+        && H.Websearch.selection_of_json (Json.Bool true) = None
+        && H.Websearch.selection_of_config (Json.Bool false)
+           = Some H.Websearch.Disabled
+        && H.Websearch.selection_of_config
+             (Json.Object [ ("provider", Json.String "tavily") ])
+           = Some (H.Websearch.Provider "tavily")
+        && H.Websearch.selection_of_config (Json.Object []) = None
+        && H.Websearch.selection_of_config (Json.String "exa") = None);
+     check "D192 websearch selection service"
+       (let kv = ref None in
+        let removed = ref 0 in
+        let mk configured =
+          H.Websearch.make_service ~configured
+            ~kv_get:(fun () -> !kv)
+            ~kv_set:(fun value -> kv := Some value)
+            ~kv_remove:(fun () ->
+              incr removed;
+              kv := None)
+            ~execute:(fun _ ~query:_ -> Ok [])
+            ()
+        in
+        H.Websearch.selection (mk (Some H.Websearch.Disabled))
+        = Some H.Websearch.Disabled
+        && not (H.Websearch.available (mk (Some H.Websearch.Disabled)))
+        && (kv := Some (Json.String "exa");
+            H.Websearch.selection
+              (mk (Some (H.Websearch.Provider "unknown")))
+            = Some (H.Websearch.Provider "exa"))
+        && (kv := Some (Json.Number "3");
+            H.Websearch.selection (mk None) = None && !removed = 1)
+        && (let service = mk None in
+            H.Websearch.select service (H.Websearch.Provider "tavily");
+            !kv = Some (Json.String "tavily"))
+        && (match H.Websearch.default_provider (mk (Some H.Websearch.Disabled)) with
+            | Error Tool_web.Websearch.Disabled -> true
+            | _ -> false)
+        && (kv := None;
+            match H.Websearch.default_provider (mk None) with
+            | Ok None -> true
+            | _ -> false));
+     check "D192 websearch date and cooldown"
+       (H.Websearch.parse_date_ms "1970-01-01" = Some 0.
+        && H.Websearch.parse_date_ms "1970-01-02" = Some 86400000.
+        && H.Websearch.parse_date_ms "2026-12-25T18:00:00.123456Z"
+           = Some 1798221600123.
+        && H.Websearch.parse_date_ms "2026-12-25T18:00+08:00"
+           = Some 1798192800000.
+        && H.Websearch.parse_date_ms "2026-12-25T18:00-0530"
+           = Some 1798241400000.
+        && H.Websearch.parse_date_ms "2026-13-01" = Some 1798761600000.
+        && H.Websearch.parse_date_ms "2026-02-30" = Some 1772409600000.
+        && H.Websearch.parse_date_ms "2026-12-25 18:00:00"
+           = Some 1798221600000.
+        && H.Websearch.parse_date_ms "garbage" = None
+        && H.Websearch.parse_date_ms "2026/12/25" = None
+        && H.Websearch.cooldown_millis None 1000000 = 60000
+        && H.Websearch.cooldown_millis (Some "2.5") 0 = 2500
+        && H.Websearch.cooldown_millis (Some "-1") 0 = 60000
+        && H.Websearch.cooldown_millis (Some "0") 0 = 0
+        && H.Websearch.cooldown_millis (Some "1970-01-01T00:20:00Z") 1000000
+           = 200000
+        && H.Websearch.cooldown_millis (Some "junk") 0 = 60000
+        && H.Websearch.failover_until
+             (H.Websearch.execute_error ~mcp_message:"x" "x") 100
+           = Some 900100
+        && H.Websearch.failover_until
+             (H.Websearch.execute_error ~status:429 ~retry_after:"2" "x") 100
+           = Some 2100
+        && H.Websearch.failover_until
+             (H.Websearch.execute_error ~status:402 "x") 100
+           = Some 900100
+        && H.Websearch.failover_until
+             (H.Websearch.execute_error ~status:500 "x") 100
+           = None);
+     check "D192 websearch query failover"
+       (let attempts = ref [] in
+        let service =
+          H.Websearch.make_service ~configured:(Some H.Websearch.Random)
+            ~kv_get:(fun () -> None)
+            ~kv_set:(fun _ -> ())
+            ~kv_remove:(fun () -> ())
+            ~execute:(fun provider ~query:_ ->
+              attempts := provider.H.Websearch.id :: !attempts;
+              if provider.H.Websearch.id = "exa" then
+                Error
+                  (H.Websearch.execute_error ~status:429 ~retry_after:"2"
+                     "limited")
+              else
+                Ok
+                  [
+                    H.Websearch.make_result ~url:"https://example.com"
+                      ~title:"hit" ();
+                  ])
+            ~now_ms:(fun () -> 1000000)
+            ~random:(fun () -> 0.)
+            ()
+        in
+        (match H.Websearch.query service ~query:"q" () with
+         | Ok response ->
+             response.Tool_web.Websearch.provider_id = "firecrawl"
+             && List.length response.Tool_web.Websearch.results = 1
+         | Error _ -> false)
+        && List.rev !attempts = [ "exa"; "firecrawl" ]
+        && (match
+              H.Websearch.query service ~provider_id:"nope" ~query:"q" ()
+            with
+           | Error (Tool_web.Websearch.Provider_not_found "nope") -> true
+           | _ -> false)
+        && (let bare =
+              H.Websearch.make_service ~configured:None
+                ~kv_get:(fun () -> None)
+                ~kv_set:(fun _ -> ())
+                ~kv_remove:(fun () -> ())
+                ~execute:(fun _ ~query:_ -> Ok [])
+                ()
+            in
+            match H.Websearch.query bare ~query:"q" () with
+            | Error Tool_web.Websearch.Provider_required -> true
+            | _ -> false));
+     check "D192 websearch extract and mcp call"
+       (H.Websearch.extract_result
+          "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"x\":1}}"
+        = Some (Ok (Json.Object [ ("x", Json.Number "1") ]))
+        && H.Websearch.extract_result
+             "{\"id\":1,\"method\":\"ping\",\"result\":{}}"
+           = None
+        && H.Websearch.extract_result "{\"result\":{}}" = None
+        && H.Websearch.extract_result
+             "{\"id\":1,\"error\":{\"message\":\"boom\"}}"
+           = Some (Error "boom")
+        && H.Websearch.extract_result "{\"id\":1,\"error\":{}}"
+           = Some (Error "MCP request failed")
+        && H.Websearch.extract_result
+             "event: message\ndata: {\"id\":2,\"result\":[1]}\n\ndata: \
+              [DONE]"
+           = Some (Ok (Json.Array [ Json.Number "1" ]))
+        && (let transport ~url:_ ~accept:_ ~headers:_ ~body:_ =
+              Ok (500, [ ("Retry-After", "3") ], "nope")
+            in
+            match
+              H.Websearch.mcp_call transport ~url:"https://x" ~tool:"search"
+                ~arguments:Json.Null ~headers:[]
+            with
+            | Error e ->
+                e.H.Websearch.status = Some 500
+                && e.H.Websearch.retry_after = Some "3"
+                && e.H.Websearch.message = "search request failed (HTTP 500)"
+            | Ok _ -> false)
+        && (let transport ~url:_ ~accept:_ ~headers:_ ~body:_ =
+              Ok
+                ( 200,
+                  [],
+                  "{\"id\":1,\"result\":{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"bad query\"}]}}" )
+            in
+            match
+              H.Websearch.mcp_call transport ~url:"https://x" ~tool:"search"
+                ~arguments:Json.Null ~headers:[]
+            with
+            | Error e -> e.H.Websearch.mcp_message = Some "bad query"
+            | Ok _ -> false)
+        && (let transport ~url:_ ~accept:_ ~headers:_ ~body:_ =
+              Ok (200, [], "not json")
+            in
+            H.Websearch.mcp_call transport ~url:"https://x" ~tool:"search"
+              ~arguments:Json.Null ~headers:[]
+            = Ok None));
+     check "D192 websearch exa parse and strict"
+       (let results =
+          H.Websearch.parse_exa_results
+            "Title: First\nURL: https://a.example\nPublished: \
+             2026-12-01\nHighlights: hello\nworld\n\n---\n\nTitle: \
+             N/A\nURL: https://b.example\nText: body b\n\n---\n\nTitle: \
+             No URL\nHighlights: x"
+        in
+        List.length results = 2
+        && (match results with
+           | [ first; second ] ->
+               first.Tool_web.Websearch.url = "https://a.example"
+               && first.Tool_web.Websearch.title = Some "First"
+               && first.Tool_web.Websearch.content = Some "hello\nworld"
+               && first.Tool_web.Websearch.published = Some 1796083200000.
+               && second.Tool_web.Websearch.title = None
+               && second.Tool_web.Websearch.content = Some "body b"
+           | _ -> false)
+        && H.Websearch.field_line "URL:  https://x \nTitle: t" "URL"
+           = Some "https://x"
+        && H.Websearch.strict_optional_string [] "title" = Some None
+        && H.Websearch.strict_optional_string [ ("title", Json.Null) ] "title"
+           = Some None
+        && H.Websearch.strict_optional_string
+             [ ("title", Json.Number "1") ]
+             "title"
+           = None
+        && H.Websearch.strict_text_content
+             (Json.Object
+                [
+                  ( "content",
+                    Json.Array
+                      [
+                        Json.Object
+                          [
+                            ("type", Json.String "text");
+                            ("text", Json.String "hi");
+                          ];
+                      ] );
+                ])
+           = Some (Some "hi")
+        && H.Websearch.strict_text_content
+             (Json.Object
+                [
+                  ( "content",
+                    Json.Array
+                      [
+                        Json.Object
+                          [
+                            ("type", Json.String "image");
+                            ("text", Json.String "hi");
+                          ];
+                      ] );
+                ])
+           = None);
+     check "D192 websearch hosted no credential"
+       (let transport ~url:_ ~accept:_ ~headers:_ ~body:_ =
+          Ok (200, [], "{}")
+        in
+        (match
+           H.Websearch.execute_hosted transport ~credential:None ~query:"q"
+         with
+         | Error e ->
+             e.H.Websearch.message = "OpenCode Console is not connected"
+         | Ok _ -> false)
+        && (match
+              H.Websearch.execute_provider transport ~user_agent:"ua"
+                ~credential:None
+                { H.Websearch.id = "nope"; name = "Nope"; env = "X" }
+                ~query:"q"
+            with
+           | Error e ->
+               e.H.Websearch.message = "Unknown web search provider: nope"
+           | Ok _ -> false)));
   print_endline "test_serve_slice_a ok"
