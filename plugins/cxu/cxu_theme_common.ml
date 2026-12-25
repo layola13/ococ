@@ -1326,6 +1326,22 @@ let find_theme query =
       in
       (match matches with [ theme ] -> Some theme | _ -> None)
 
+(* The host theme entry (cli.json theme.name) is the single
+   source of truth for which theme is active: /cxu-theme writes
+   cxu-<id> there, the host /theme picker writes its own pick
+   there, and startup renders whatever it says. The plugin
+   store's current only records the last cxu pick; when the
+   user later chooses a host theme, no cxu theme is current
+   (last selection wins, neither side locks the other out). *)
+let active_theme_id () =
+  match cli_theme_name () with
+  | Some name ->
+      List.find_map
+        (fun theme ->
+          if host_name theme = name then Some theme.id else None)
+        (all_themes ())
+  | None -> None
+
 (* theme-provider.tsx: system -> official-black (dark
    preferred) / official-light. *)
 let system_theme dark_preferred =
@@ -1413,10 +1429,7 @@ let uninstall_theme theme =
     if not (is_installed store theme) then
       Ok [ Printf.sprintf "cxu theme: %s is not installed" theme.id ]
     else begin
-      let was_current =
-        store.current = Some theme.id
-        || store.theme_mode = Some theme.id
-      in
+      let was_current = active_theme_id () = Some theme.id in
       save_store
         {
           store with
@@ -1491,21 +1504,24 @@ let set_terminal_mode mode =
 
 let list_lines () =
   let store = load_store () in
+  let active_id = active_theme_id () in
   ("Quick theme switcher"
-   :: (match store.theme_mode with
-       | Some "system" ->
+   :: (match active_id with
+       | None ->
+           "Theme mode: host theme "
+           ^ Option.value (cli_theme_name ()) ~default:"(unset)"
+           ^ " via /theme (cxu theme not active)"
+       | Some _ when store.theme_mode = Some "system" ->
            "Theme mode: system (resolved: "
-           ^ Option.value store.current ~default:"official-light"
+           ^ Option.value active_id ~default:"official-light"
            ^ ")"
-       | _ ->
-           "Theme mode: "
-           ^ Option.value store.current ~default:"(none)")
+       | Some id -> "Theme mode: " ^ id)
    :: Printf.sprintf "Terminal: %s"
         (if store.terminal_mode = "web" then "Follow WEB"
          else "CLI default")
    :: List.map
         (fun theme ->
-          let active = store.current = Some theme.id in
+          let active = active_id = Some theme.id in
           let marker =
             if active then "✓"
             else
@@ -1555,6 +1571,13 @@ let status_lines () =
   let store = load_store () in
   [
     Printf.sprintf "cxu theme current: %s"
+      (match active_theme_id () with
+       | Some id -> id
+       | None ->
+           "(none; host theme "
+           ^ Option.value (cli_theme_name ()) ~default:"(unset)"
+           ^ " via /theme)");
+    Printf.sprintf "last cxu pick: %s"
       (Option.value store.current ~default:"(none)");
     Printf.sprintf "theme mode: %s"
       (Option.value store.theme_mode ~default:"(none)");
@@ -1926,8 +1949,7 @@ let exec name input =
             ^ " (builtin themes cannot be deleted)")
        | Some theme ->
            let was_current =
-             store.current = Some theme.id
-             || store.theme_mode = Some theme.id
+             active_theme_id () = Some theme.id
            in
            save_store
              {
@@ -2046,11 +2068,7 @@ let theme_request name input =
          ])
   in
   let fallback_if_current theme =
-    let store = load_store () in
-    if
-      store.current = Some theme.id
-      || store.theme_mode = Some theme.id
-    then
+    if active_theme_id () = Some theme.id then
       match official_light () with
       | Some fallback -> apply fallback
       | None -> None
