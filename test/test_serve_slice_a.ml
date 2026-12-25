@@ -30795,4 +30795,311 @@ let () =
             = "Video request finished. Saved 2 videos: a.mp4, b.mp4."
          && TM.Video.finished_output []
             = "Video request finished. Saved 0 videos: ."););
+    (* D181 Tool_namespace boundary (self-select, relay down):
+       definitions/lookup, enabled gates matrix, trim NBSP and
+       ideographic space, rename_title refusals, session/worktree
+       content, worktree_remove_failure kinds, artifact_source xor,
+       artifact content/description, machine_of_path boundaries,
+       transfer/forward, clip UTF-16 units, trigger/action/
+       automation summaries, mcp visibility/errors. Residuals
+       pinned as-is for muse ruling: artifact_read file_count 1
+       renders "1 files"; strategy-unavailable without a strategy
+       renders a double space; automation_summary of an empty view
+       renders a leading-space stub; mcp_visible is case-sensitive
+       (UI:// counts visible); clip cuts at 79 units so an
+       80-unit string is kept whole but 81 drops to 79 + ellipsis. *)
+    (let module TN = Tool_namespace in
+     let obj181 fields = Message.Object fields in
+     let str181 s = Message.String s in
+     let find181 path =
+       match TN.find_path path with
+       | Some d -> d
+       | None -> failwith ("missing " ^ path)
+     in
+     let gates181 ?(machines = true) ?(automations = true) ?(artifacts = true)
+         ?(session_search = true) () : TN.gates =
+       { machines; automations; artifacts; session_search }
+     in
+     check "D181 definitions and lookup"
+       (List.length TN.definitions = 29
+       && (find181 "opencode.session.rename").TN.permission_action
+          = "opencode_session_rename"
+       && (find181 "opencode.worktree_remove").TN.permission_action = "edit"
+       && TN.effective_name (find181 "opencode.session.rename")
+          = "opencode_session_rename"
+       && TN.qualified_path (find181 "machine.copy") = "machine.copy"
+       && TN.find_path "opencode_session_rename" = None
+       && TN.find_effective "opencode.session.rename" = None
+       && TN.find_effective "machine_copy" = Some (find181 "machine.copy")
+       && TN.find_path "machine.nope" = None
+       && List.map fst TN.namespace_descriptions
+          = [ "opencode"; "machine"; "automation" ]);
+     check "D181 enabled gates matrix"
+       (TN.enabled (gates181 ~machines:false ()) (find181 "machine.copy") = false
+       && TN.enabled ~local:false (gates181 ()) (find181 "machine.copy")
+       && TN.enabled ~local_id:false (gates181 ()) (find181 "machine.copy")
+          = false
+       && TN.enabled (gates181 ~automations:false ())
+            (find181 "automation.create")
+          = false
+       && TN.enabled ~local_id:false (gates181 ()) (find181 "automation.list")
+          = false
+       && TN.enabled (gates181 ~artifacts:false ())
+            (find181 "opencode.artifact_create")
+          = false
+       && TN.enabled ~local:false (gates181 ())
+            (find181 "opencode.artifact_read")
+       && TN.enabled (gates181 ~session_search:false ())
+            (find181 "opencode.session.search")
+          = false
+       && TN.enabled (gates181 ~session_search:false ())
+            (find181 "opencode.session.read")
+          = false
+       && TN.enabled ~local:false (gates181 ()) (find181 "opencode.session.move")
+          = false
+       && TN.enabled ~local:false (gates181 ())
+            (find181 "opencode.session.create")
+          = false
+       && TN.enabled ~local:false (gates181 ())
+            (find181 "opencode.session.prompt")
+          = false
+       && TN.enabled ~local:false (gates181 ())
+            (find181 "opencode.worktree_list")
+          = false
+       && TN.enabled ~local:false ~local_id:false
+            (gates181 ~machines:false ~automations:false ~artifacts:false
+               ~session_search:false ())
+            (find181 "opencode.session.rename")
+       && TN.enabled ~local:false (gates181 ()) (find181 "opencode.models")
+       && TN.enabled ~local:false (gates181 ())
+            (find181 "opencode.list_mcp_resources")
+       && List.length (TN.enabled_definitions TN.all_gates) = 29
+       && List.length
+            (TN.enabled_definitions
+               (gates181 ~machines:false ~automations:false ~artifacts:false
+                  ~session_search:false ()))
+          = 29 - 5 - 6 - 4 - 2);
+     check "D181 trim and rename_title"
+       (TN.trim "  hi  " = "hi"
+       && TN.trim "\xc2\xa0hi\xc2\xa0" = "hi"
+       && TN.trim "\xe3\x80\x80hi\xe3\x80\x80" = "hi"
+       && TN.trim " \xc2\xa0\xe3\x80\x80 hi \xe3\x80\x80\xc2\xa0 " = "hi"
+       && TN.trim "a\xc2\xa0b" = "a\xc2\xa0b"
+       && TN.trim "\xc2\xa0\xe3\x80\x80" = ""
+       && TN.rename_title (obj181 [ ("title", str181 "  New  ") ])
+          = Ok "New"
+       && TN.rename_title (obj181 [ ("title", str181 "\xc2\xa0") ])
+          = Error "Session title must not be empty"
+       && TN.rename_title (obj181 []) = Error "Session title must not be empty"
+       && TN.rename_title (obj181 [ ("title", Message.Int 3) ])
+          = Error "Session title must not be empty"
+       && TN.rename_title (str181 "x")
+          = Error "Session title must not be empty");
+     check "D181 session and worktree content"
+       (TN.renamed_content "s1" "T" = "Renamed session s1 to T."
+       && TN.moved_content "s1" "/d" = "Moved session s1 to /d."
+       && TN.worktree_created_content "/d" = "Created worktree in /d."
+       && TN.worktree_removed_content "/d" = "Removed worktree /d."
+       && TN.session_created_content "s1" "/d" ~prompt:true
+          = "Created session s1 in /d. Initial prompt delivered."
+       && TN.session_created_content "s1" "/d" ~prompt:false
+          = "Created session s1 in /d."
+       && TN.prompt_delivered_content "s1" = "Prompt delivered to session s1."
+       && TN.directory_missing "/d" = "Directory does not exist: /d"
+       && TN.agent_cannot_run "build" = "Agent build can't run a session."
+       && contains (TN.depth_limit_reached 3) "depth limit reached (3)"
+       && TN.interrupted_content "s1" = "Interrupted session s1.");
+     check "D181 worktree remove failures"
+       (contains
+          (TN.worktree_remove_failure ~directory:"/d"
+             ~kind:`Directory_unavailable ())
+          "does not exist or is not a directory"
+       && contains
+            (TN.worktree_remove_failure ~directory:"/d"
+               ~kind:`Invalid_directory ())
+            "not a worktree of this project"
+       && TN.worktree_remove_failure ~directory:"/d"
+            ~kind:`Strategy_unavailable ~strategy:"git" ()
+          = "Unable to remove worktree /d: its worktree strategy git is not \
+             available."
+       && TN.worktree_remove_failure ~directory:"/d"
+            ~kind:`Strategy_unavailable ()
+          = "Unable to remove worktree /d: its worktree strategy  is not \
+             available."
+       && contains
+            (TN.worktree_remove_failure ~directory:"/d" ~kind:`Force_required ())
+            "modified or untracked files"
+       && TN.worktree_remove_failure ~directory:"/d" ~kind:`Other ()
+          = "Unable to remove worktree /d.");
+     check "D181 artifact source xor"
+       (TN.artifact_source
+          (obj181 [ ("files", obj181 [ ("a.txt", str181 "x") ]) ])
+        = Ok `Files
+       && TN.artifact_source (obj181 [ ("files", obj181 []) ]) = Ok `Files
+       && TN.artifact_source (obj181 [ ("directory", str181 "/d") ])
+          = Ok (`Directory "/d")
+       && TN.artifact_source
+            (obj181
+               [ ("files", obj181 []); ("directory", str181 "/d") ])
+          = Error "Pass either files or directory"
+       && TN.artifact_source (obj181 [])
+          = Error "Pass either files or directory"
+       && TN.artifact_source
+            (obj181 [ ("files", obj181 [ ("a", Message.Int 1) ]) ])
+          = Error "Expected files to be a record of strings"
+       && TN.artifact_source (obj181 [ ("files", str181 "a") ])
+          = Error "Expected files to be a record of strings"
+       && TN.artifact_source
+            (obj181 [ ("files", str181 "a"); ("directory", str181 "/d") ])
+          = Error "Expected files to be a record of strings"
+       && TN.artifact_source (obj181 [ ("directory", Message.Int 1) ])
+          = Error "Pass either files or directory");
+     check "D181 artifact content and description"
+       (TN.artifact_published_content ~title:"T" ~id:"a1" ~provider:"cf"
+          ~url:"https://x" = "Published T (a1 via cf): https://x"
+       && TN.artifact_updated_content ~title:"T" ~id:"a1" ~url:"https://x"
+          = "Updated T (a1): https://x"
+       && TN.artifact_deleted_content "a1" = "Deleted a1"
+       && TN.artifact_read_content ~title:"T" ~id:"a1" ~file_count:2
+            ~omitted:[]
+          = "T (a1 \xc2\xb7 2 files)"
+       && TN.artifact_read_content ~title:"T" ~id:"a1" ~file_count:1
+            ~omitted:[ ("big.bin", 10); ("x", 0) ]
+          = "T (a1 \xc2\xb7 1 files); omitted: big.bin (10 bytes), x (0 bytes)"
+       && contains
+            (TN.artifact_create_description
+               ~default_provider:(("cf", [ "static" ], [ "public" ]), "CF host")
+               ~others:[])
+            "Default provider (cf [static; public]): CF host"
+       && contains
+            (TN.artifact_create_description
+               ~default_provider:(("cf", [], []), "CF")
+               ~others:[ ("s3", [ "static"; "spa" ], [ "team" ]) ])
+            "Other active providers (pass provider to override): s3 [static, \
+             spa; team].");
+     check "D181 machine_of_path boundaries"
+       (TN.machine_of_path "gpu:~/x" = Some "gpu"
+       && TN.machine_of_path "gpu:/x" = Some "gpu"
+       && TN.machine_of_path "gpu-1:/x" = Some "gpu-1"
+       && TN.machine_of_path "gpu:C:\\x" = Some "gpu"
+       && TN.machine_of_path "gpu:C:/x" = Some "gpu"
+       && TN.machine_of_path "g:/x" = None
+       && TN.machine_of_path "gpu:x" = None
+       && TN.machine_of_path "gpu:" = None
+       && TN.machine_of_path "gpu://x" = None
+       && TN.machine_of_path "local:/x" = None
+       && TN.machine_of_path "GPU:/x" = None
+       && TN.machine_of_path "-gpu:/x" = None
+       && TN.machine_of_path "a_b:/x" = None
+       && TN.machine_of_path "/plain/path" = None
+       && TN.machine_of_path (String.make 63 'a' ^ ":/x")
+          = Some (String.make 63 'a')
+       && TN.machine_of_path (String.make 64 'a' ^ ":/x") = None);
+     check "D181 transfer and forward"
+       (TN.transfer_check ~from:"/a" ~to_:"/b"
+        = Error "At least one path must be on a machine, such as `gpu:~/file`."
+       && TN.transfer_check ~from:"local:/a" ~to_:"/b"
+          = Error
+              "At least one path must be on a machine, such as `gpu:~/file`."
+       && (match TN.transfer_check ~from:"gpu:/a" ~to_:"gpu:/b" with
+          | Error e -> contains e "different machines"
+          | Ok () -> false)
+       && TN.transfer_check ~from:"gpu:/a" ~to_:"/b" = Ok ()
+       && TN.transfer_check ~from:"/a" ~to_:"gpu:/b" = Ok ()
+       && TN.transfer_check ~from:"gpu:/a" ~to_:"cpu:/b" = Ok ()
+       && TN.transfer_content ~move:true ~from:"gpu:/a" ~to_:"/b"
+          = "Moved gpu:/a to /b."
+       && TN.transfer_content ~move:false ~from:"/a" ~to_:"gpu:/b"
+          = "Copied /a to gpu:/b."
+       && TN.forward_content ~from_machine:"gpu" ~from_port:8080
+            ~to_machine:"local" ~to_port:3000 ~id:"f1"
+          = "Forwarding gpu:8080 to local:3000 (f1).");
+     check "D181 clip utf16 units"
+       (TN.clip (String.make 80 'a') = String.make 80 'a'
+       && TN.clip (String.make 81 'a') = String.make 79 'a' ^ "\xe2\x80\xa6"
+       && TN.clip "" = ""
+       && TN.clip (String.concat "" (List.init 40 (fun _ -> "\xf0\x9f\x98\x80")))
+          = String.concat "" (List.init 40 (fun _ -> "\xf0\x9f\x98\x80"))
+       && TN.clip (String.concat "" (List.init 41 (fun _ -> "\xf0\x9f\x98\x80")))
+          = String.concat "" (List.init 39 (fun _ -> "\xf0\x9f\x98\x80"))
+            ^ "\xe2\x80\xa6"
+       && TN.clip (String.make 79 'a' ^ "\xf0\x9f\x98\x80")
+          = String.make 79 'a' ^ "\xe2\x80\xa6");
+     check "D181 trigger summaries"
+       (TN.trigger_summary (obj181 [ ("type", str181 "at"); ("at", str181 "9:00") ])
+        = "at 9:00"
+       && TN.trigger_summary (obj181 [ ("type", str181 "at") ]) = "at "
+       && TN.trigger_summary
+            (obj181 [ ("type", str181 "every"); ("every", str181 "5m") ])
+          = "every 5m"
+       && TN.trigger_summary
+            (obj181 [ ("type", str181 "cron"); ("cron", str181 "0 * * * *") ])
+          = "cron \"0 * * * *\""
+       && TN.trigger_summary
+            (obj181
+               [ ("type", str181 "event"); ("server", str181 "gh");
+                 ("event", str181 "push") ])
+          = "on gh push"
+       && TN.trigger_summary (obj181 [ ("type", str181 "nope") ]) = ""
+       && TN.trigger_summary (obj181 []) = "");
+     check "D181 action summaries"
+       (TN.action_summary
+          (obj181
+             [ ("type", str181 "prompt"); ("prompt", str181 "hi");
+               ("to", obj181 [ ("session", str181 "s1") ]) ])
+        = "prompt s1: \"hi\""
+       && TN.action_summary
+            (obj181
+               [ ("type", str181 "prompt"); ("prompt", str181 "hi");
+                 ("to", obj181 [ ("subagent", str181 "build") ]) ])
+          = "prompt subagent build: \"hi\""
+       && TN.action_summary
+            (obj181
+               [ ("type", str181 "prompt"); ("prompt", str181 "hi");
+                 ( "to",
+                   obj181
+                     [ ("subagent", str181 "build");
+                       ("model", str181 "p/m") ] ) ])
+          = "prompt subagent build on p/m: \"hi\""
+       && TN.action_summary
+            (obj181 [ ("type", str181 "prompt"); ("prompt", str181 "hi") ])
+          = "prompt : \"hi\""
+       && TN.action_summary
+            (obj181 [ ("type", str181 "shell"); ("command", str181 "ls -la") ])
+          = "shell: \"ls -la\""
+       && TN.action_summary
+            (obj181
+               [ ("type", str181 "code");
+                 ("code", str181 "\n  \n  doThing()  \nmore") ])
+          = "code: \"doThing()\""
+       && TN.action_summary (obj181 [ ("type", str181 "code"); ("code", str181 "  ") ])
+          = "code: \"\""
+       && TN.action_summary (obj181 [ ("type", str181 "nope") ]) = "");
+     check "D181 automation summary and list"
+       (TN.automation_summary
+          (obj181
+             [ ("id", str181 "a1"); ("name", str181 "Daily");
+               ("tz", str181 "UTC"); ("status", str181 "active");
+               ( "trigger",
+                 obj181 [ ("type", str181 "cron"); ("cron", str181 "0 9 * * *") ] );
+               ( "action",
+                 obj181 [ ("type", str181 "shell"); ("command", str181 "ls") ] );
+               ("nextDueAt", str181 "tomorrow"); ("lastOutput", str181 "done") ])
+        = "a1 \"Daily\": cron \"0 9 * * *\" (UTC), active, next tomorrow, \
+           shell: \"ls\", output: \"done\""
+       && TN.automation_summary (obj181 []) = " \"\":  ()"
+       && TN.automation_changed_content "Created" (obj181 [])
+          = "Created:  \"\":  ()"
+       && TN.automation_list_content ~now:"2026-12-25" []
+          = "Now: 2026-12-25\nNo automations."
+       && TN.automation_deleted_content "a1" = "Deleted automation a1.");
+     check "D181 mcp visibility and errors"
+       (TN.mcp_visible "ui://widget" = false
+       && TN.mcp_visible "file:///x" = true
+       && TN.mcp_visible "UI://widget" = true
+       && TN.mcp_visible "" = true
+       && TN.mcp_not_connected "gh"
+          = "MCP server \"gh\" is not connected or does not expose resources"
+       && TN.mcp_events_not_connected "gh"
+          = "MCP server \"gh\" is not connected or sends no events"));
   print_endline "test_serve_slice_a ok"
