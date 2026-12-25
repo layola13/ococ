@@ -1401,11 +1401,11 @@ let replay_group_menu provider group =
             (tr "settings.relay.models" "Models");
           opt
             ~description:
-              (Printf.sprintf "%d keys · mode %s · %s"
+              (Printf.sprintf "%d keys · mode %s%s"
                  (List.length keys)
                  (Cxu_common.get_string_default "keyMode" "polling"
                     group)
-                 key_note)
+                 (" · " ^ key_note))
             "Key rotation pool";
           opt (tr "settings.relay.fetchModels" "Fetch models");
           opt ~description:base_note "Edit group fields";
@@ -1720,7 +1720,7 @@ let replay_group_menu provider group =
         with
         | None -> loop ()
         | Some new_name ->
-            show_result_async "Group cloned"
+            show_result_async "Clone group"
               (fun () -> (Cxu_common.exec_args "cxu-group-clone"
                  [ pid; gid; new_name ]))
             |> ignore;
@@ -1731,7 +1731,7 @@ let replay_group_menu provider group =
             ~message:(Printf.sprintf "Remove %s / %s?" pid gid)
             ()
         then
-          show_result_async "Group removed"
+          show_result_async "Remove group"
             (fun () -> (Cxu_common.exec_args "cxu-group-remove" [ pid; gid ]))
         else loop ()
     | Some _ -> loop ()
@@ -1934,15 +1934,64 @@ let replay_provider_menu provider =
         let group_options =
           List.map
             (fun group ->
+              (* a group may override the provider base URL and
+                 may run on the provider key with an empty pool;
+                 the row must say so, otherwise two groups look
+                 identical while hitting different upstreams *)
+              let own_keys =
+                Cxu_common.get_strings "keys" group
+              in
+              let key_hint =
+                if own_keys <> [] then
+                  Printf.sprintf "%d keys" (List.length own_keys)
+                else if
+                  Cxu_common.get_string_default "apiKey" ""
+                    provider
+                  <> ""
+                then "provider key"
+                else "0 keys"
+              in
+              let url_hint =
+                match Cxu_common.get_string "baseUrl" group with
+                | Some url when String.trim url <> "" ->
+                    (* scheme dropped: the dialog row is narrow
+                       and the host/path is what distinguishes
+                       this group from its siblings *)
+                    let url = String.trim url in
+                    let url =
+                      match String.index_opt url ':' with
+                      | Some i
+                        when i + 2 < String.length url
+                             && String.sub url (i + 1) 2 = "//" ->
+                          String.sub url (i + 3)
+                            (String.length url - i - 3)
+                      | _ -> url
+                    in
+                    Some url
+                | _ -> None
+              in
               opt ~category:(tr "settings.relay.groups" "Relay Groups")
                 ~description:
-                  (Printf.sprintf "%s · %d models · %d keys"
-                     (Cxu_common.get_string_default
-                        "responseProtocol" "openai-response" group)
-                     (List.length
-                        (Cxu_common.get_strings "models" group))
-                     (List.length
-                        (Cxu_common.get_strings "keys" group)))
+                  ((* with an override the upstream host leads
+                      and protocol drops: the row is too narrow
+                      for both, and the host is what tells
+                      sibling groups apart *)
+                   match url_hint with
+                   | Some url ->
+                       Printf.sprintf "%s · %d models · %s" url
+                         (List.length
+                            (Cxu_common.get_strings "models"
+                               group))
+                         key_hint
+                   | None ->
+                       Printf.sprintf "%s · %d models · %s"
+                         (Cxu_common.get_string_default
+                            "responseProtocol"
+                            "openai-response" group)
+                         (List.length
+                            (Cxu_common.get_strings "models"
+                               group))
+                         key_hint)
                 (Cxu_common.group_id group))
             groups
         in
@@ -2200,7 +2249,7 @@ let replay_provider_menu provider =
                      ~message:("Remove relay " ^ pid ^ "?")
                      ()
                  then
-                   show_result_async "Provider removed"
+                   show_result_async "Remove provider"
                      (fun () -> (Cxu_common.exec_args "cxu-remove" [ pid ]))
                  else loop ()
              | _ -> Ok []))
