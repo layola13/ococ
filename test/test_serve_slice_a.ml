@@ -55311,4 +55311,634 @@ let () =
            (X.encode_bulk_write_outcome (Error Json.Null))
          = Some (Error Json.Null))
   );
+  (* D245 Machine_link Mux session proper deep boundary
+     (self-select, muse 94850 D245 continue). Pricing:
+     test_machine_mux.ml pins codec vectors + registry/fs/driver
+     e2e + idle snapshot nc/ps only; D244 pinned the pure codec
+     (1342-1776). Session proper (1777-2822: channel state,
+     writer/reader loops, handle_frame, open_session/
+     open_channel, budgets, snapshot/resume, go_away/close)
+     had no boundary pins. Test-only, in-memory carrier pair +
+     scripted single sessions, plaintext (keyless) ciphers.
+     Native rerun deferred (memory), muse rerun queue. *)
+  (let module M = Machine_link in
+   let module X = M.Mux in
+   let plain245 () =
+     M.make_ciphers
+       {
+         M.Noise.send_state = M.Noise.cipher_state None;
+         M.Noise.receive_state = M.Noise.cipher_state None;
+       }
+   in
+   let wait245 f =
+     let rec go n =
+       if f () then true
+       else if n = 0 then false
+       else begin
+         Thread.delay 0.005;
+         go (n - 1)
+       end
+     in
+     go 600
+   in
+   let chan_err245 f =
+     try
+       f ();
+       None
+     with X.Channel_error { code; message; fs_error } ->
+       Some (code, message, fs_error)
+   in
+   let refused245 f =
+     try
+       f ();
+       false
+     with M.Refused -> true
+   in
+   check "D245 channel class names quantum class_of_open"
+     (X.channel_class_name X.Pty = "pty"
+      && X.channel_class_name X.Mcp = "mcp"
+      && X.channel_class_name X.Forward = "forward"
+      && X.channel_class_name X.Bulk = "bulk"
+      && X.class_of_open
+           (X.Bulk_read { path = "/x"; range = None; initial_credit = 1 })
+         = X.Bulk
+      && X.class_of_open
+           (X.Bulk_write { path = "/x"; mode = "write"; initial_credit = 1 })
+         = X.Bulk
+      && X.quantum_of_class X.Mcp false = 32768
+      && X.quantum_of_class X.Mcp true = 32768
+      && X.quantum_of_class X.Bulk false = X.max_payload
+      && X.quantum_of_class X.Bulk true = X.relayed_bulk_payload
+      && X.quantum_of_class X.Pty false = 16384
+      && X.quantum_of_class X.Forward true = 16384);
+   (* paired sessions over an in-memory carrier *)
+   let queues245 = [| Queue.create (); Queue.create () |] in
+   let qmutex245 = Mutex.create () in
+   let qcond245 = Condition.create () in
+   let carrier245 mine theirs =
+     {
+       M.send =
+         (fun message ->
+           Mutex.lock qmutex245;
+           Queue.add message queues245.(theirs);
+           Condition.broadcast qcond245;
+           Mutex.unlock qmutex245);
+       M.receive =
+         (fun () ->
+           Mutex.lock qmutex245;
+           while Queue.is_empty queues245.(mine) do
+             Condition.wait qcond245 qmutex245
+           done;
+           let message = Queue.take queues245.(mine) in
+           Mutex.unlock qmutex245;
+           Some message);
+       M.describe = None;
+     }
+   in
+   let control_home245 = ref [] in
+   let control_worker245 = ref [] in
+   let incoming245 = ref None in
+   let worker_channel245 = ref None in
+   let mode245 = ref (`Accept (100000, None)) in
+   let close_home245 = ref 0 in
+   let close_worker245 = ref 0 in
+   let worker245 =
+     X.open_session (carrier245 1 0) (plain245 ()) ~role:X.Worker
+       ~on_control:(fun m -> control_worker245 := !control_worker245 @ [ m ])
+       ~on_open:(fun incoming ->
+         incoming245 := Some incoming;
+         match !mode245 with
+         | `Accept (credit, info) ->
+             worker_channel245 :=
+               incoming.X.accept ~initial_credit:credit ~info
+         | `Reject (code, message, fs_error) ->
+             incoming.X.reject ~code ~message ~fs_error
+         | `Hold -> ())
+       ~on_close:(fun () -> incr close_worker245)
+       ()
+   in
+   let home245 =
+     X.open_session (carrier245 0 1) (plain245 ()) ~role:X.Home
+       ~on_control:(fun m -> control_home245 := !control_home245 @ [ m ])
+       ~on_close:(fun () -> incr close_home245)
+       ()
+   in
+   let busy245 = ref [] in
+   let unsub245 =
+     X.on_channels_change home245 (fun n -> busy245 := !busy245 @ [ n ])
+   in
+   check "D245 paired settings snapshot and budgets"
+     (wait245 (fun () ->
+          X.snapshot home245
+          = Some
+              {
+                X.cs = 524288;
+                X.cr = 524288;
+                X.cc = 0;
+                X.cw = 524288;
+                X.nc = 3;
+                X.lr = 0;
+                X.mb = X.max_payload;
+                X.ps = true;
+              })
+      && wait245 (fun () ->
+             match X.snapshot worker245 with
+             | Some s -> s.X.nc = 2 && s.X.ps && s.X.cs = 524288
+             | None -> false)
+      && X.available_budget home245 X.Pty = 524288
+      && X.available_budget home245 X.Mcp = 2097152
+      && X.available_budget home245 X.Bulk = 4194304
+      && X.available_budget home245 X.Forward = 4194304
+      && X.bulk_budget home245 = 4194304
+      && X.open_channels home245 = 0 && X.open_channels worker245 = 0
+      && (not (X.is_closed home245)) && not (X.is_closed worker245));
+   X.send_control home245 "hello-245";
+   X.send_control worker245 "";
+   check "D245 control roundtrip empty and oversize refused"
+     (wait245 (fun () -> !control_worker245 = [ "hello-245" ])
+      && wait245 (fun () -> !control_home245 = [ "" ])
+      && refused245 (fun () ->
+             X.send_control home245
+               (String.make (X.max_control_message + 1) 'x'))
+      && wait245 (fun () ->
+             match X.snapshot worker245 with
+             | Some s -> s.X.cc = 9 && s.X.cr = 524288 - 9
+             | None -> false)
+      && wait245 (fun () ->
+             match X.snapshot home245 with
+             | Some s -> s.X.cc = 0 && s.X.cr = 524288
+             | None -> false));
+   mode245 := `Accept (100000, Some (Json.String "info-245"));
+   let ch245 =
+     X.open_channel home245
+       (X.Bulk_write
+          { path = "/tmp/x245"; mode = "write"; initial_credit = 999999 })
+   in
+   check "D245 open accept ids ack budgets incoming"
+     (ch245.X.channel_id = 3
+      && ch245.X.ack
+         = X.Ack_ok
+             { initial_credit = 100000; info = Some (Json.String "info-245") }
+      && X.channel_class ch245 = X.Bulk
+      && X.open_channels home245 = 1 && X.open_channels worker245 = 1
+      && X.available_budget home245 X.Bulk = 4194304 - 999999
+      && X.available_budget worker245 X.Bulk = 4194304 - 100000
+      && (match !incoming245 with
+          | Some incoming ->
+              incoming.X.incoming_id = 3
+              && incoming.X.incoming_open
+                 = X.Bulk_write
+                     {
+                       path = "/tmp/x245";
+                       mode = "write";
+                       initial_credit = 999999;
+                     }
+          | None -> false)
+      && wait245 (fun () -> List.mem 1 !busy245));
+   check "D245 incoming double settle is inert"
+     (match !incoming245 with
+      | Some incoming ->
+          incoming.X.accept ~initial_credit:1 ~info:None = None
+          && (incoming.X.reject ~code:5 ~message:"late" ~fs_error:None;
+              X.open_channels worker245 = 1)
+      | None -> false);
+   X.channel_send ch245 ~msg_end:true "abc";
+   let worker_ch245 = Option.get !worker_channel245 in
+   check "D245 channel data fin both ways budgets restored"
+     (X.channel_receive worker_ch245 = Some "abc"
+      && (X.channel_send ch245 "";
+          X.channel_finish ch245;
+          X.channel_receive worker_ch245 = None)
+      && (X.channel_finish worker_ch245;
+          X.channel_receive ch245 = None)
+      && wait245 (fun () ->
+             X.open_channels home245 = 0 && X.open_channels worker245 = 0)
+      && wait245 (fun () ->
+             X.available_budget home245 X.Bulk = 4194304
+             && X.available_budget worker245 X.Bulk = 4194304)
+      && wait245 (fun () ->
+             match List.rev !busy245 with 0 :: _ -> true | _ -> false)
+      && chan_err245 (fun () -> X.channel_send ch245 "late")
+         = Some (X.Reset_code.cancel, "Channel closed for writing", None)
+      && (X.channel_finish ch245;
+          true));
+   unsub245 ();
+   let busy_len245 = List.length !busy245 in
+   mode245 :=
+     `Reject (5, "denied-245", Some (Json.Object [ ("kind", Json.String "denied") ]));
+   check "D245 open reject error budget and id advance"
+     (chan_err245 (fun () ->
+          ignore
+            (X.open_channel home245
+               (X.Bulk_read
+                  { path = "/nope"; range = None; initial_credit = 65536 })))
+      = Some
+          ( 5,
+            "denied-245",
+            Some (Json.Object [ ("kind", Json.String "denied") ]) )
+      && X.open_channels home245 = 0
+      && X.available_budget home245 X.Bulk = 4194304
+      && (match !incoming245 with
+          | Some incoming -> incoming.X.incoming_id = 5
+          | None -> false)
+      && wait245 (fun () ->
+             match X.snapshot worker245 with
+             | Some s -> s.X.lr = 5
+             | None -> false)
+      && List.length !busy245 >= busy_len245);
+   mode245 := `Accept (10, None);
+   let ch245b =
+     X.open_channel home245
+       (X.Bulk_write { path = "/tmp/y245"; mode = "append"; initial_credit = 10 })
+   in
+   X.channel_send ch245b (String.make 25 'w');
+   check "D245 window updates carry beyond initial credit"
+     (ch245b.X.channel_id = 7
+      && X.channel_receive (Option.get !worker_channel245)
+         = Some (String.make 10 'w')
+      && X.channel_receive (Option.get !worker_channel245)
+         = Some (String.make 10 'w')
+      && (X.channel_finish ch245b;
+          X.channel_collect (Option.get !worker_channel245)
+          = String.make 5 'w')
+      && (X.channel_finish (Option.get !worker_channel245);
+          X.channel_receive ch245b = None)
+      && wait245 (fun () ->
+             X.open_channels home245 = 0
+             && X.available_budget home245 X.Bulk = 4194304
+             && X.available_budget worker245 X.Bulk = 4194304));
+   mode245 := `Accept (1000, None);
+   let ch245c =
+     X.open_channel home245
+       (X.Bulk_write { path = "/tmp/z245"; mode = "write"; initial_credit = 1000 })
+   in
+   X.channel_reset ch245c 4 (Some "boom-245");
+   check "D245 channel reset peer error and idempotent"
+     (chan_err245 (fun () ->
+          ignore (X.channel_receive (Option.get !worker_channel245)))
+      = Some (4, "boom-245", None)
+      && X.open_channels home245 = 0
+      && wait245 (fun () -> X.open_channels worker245 = 0)
+      && X.available_budget home245 X.Bulk = 4194304
+      && (X.channel_reset ch245c 4 (Some "again");
+          true)
+      && chan_err245 (fun () -> X.channel_send ch245c "late")
+         = Some (X.Reset_code.cancel, "Channel closed for writing", None));
+   X.go_away worker245 6 (Some "bye-245");
+   check "D245 peer go_away blocks open superseded"
+     (wait245 (fun () ->
+          chan_err245 (fun () ->
+              ignore
+                (X.open_channel home245
+                   (X.Bulk_read
+                      { path = "/x"; range = None; initial_credit = 1 })))
+          = Some (X.Reset_code.superseded, "Link superseded", None))
+      && X.snapshot home245 = None);
+   X.close_session home245;
+   check "D245 close once open refused control dropped peer open"
+     (X.is_closed home245 && !close_home245 = 1
+      && (X.close_session home245;
+          !close_home245 = 1)
+      && chan_err245 (fun () ->
+             ignore
+               (X.open_channel home245
+                  (X.Bulk_read
+                     { path = "/x"; range = None; initial_credit = 1 })))
+         = Some (X.Reset_code.cancel, "Link closed", None)
+      && (X.send_control home245 "dropped";
+          X.snapshot home245 = None)
+      && not (X.is_closed worker245));
+   X.close_session worker245;
+   (* scripted single sessions: captured sends, blocking receive *)
+   let scripted245 ?(role = X.Home) ?budgets ?relayed ?send_settings
+       ?initial_state ?on_open () =
+     let sent = ref [] in
+     let controls = ref [] in
+     let closes = ref 0 in
+     let session =
+       X.open_session
+         {
+           M.send = (fun m -> sent := !sent @ [ m ]);
+           M.receive =
+             (fun () ->
+               let mutex = Mutex.create () in
+               let condition = Condition.create () in
+               Mutex.lock mutex;
+               Condition.wait condition mutex;
+               None);
+           M.describe = None;
+         }
+         (plain245 ()) ~role ?budgets ?relayed ?send_settings ?initial_state
+         ~on_control:(fun m -> controls := !controls @ [ m ])
+         ?on_open
+         ~on_close:(fun () -> incr closes)
+         ()
+     in
+     (session, sent, controls, closes)
+   in
+   let frames245 sent =
+     List.map
+       (fun bytes ->
+         match X.decode_frame bytes with
+         | Ok frame -> frame
+         | Error _ -> failwith "D245 captured frame decode")
+       !sent
+   in
+   let s245, sent245, controls245, _closes245 =
+     scripted245
+       ~budgets:{ X.control = 1000; X.pty = 11; X.mcp = 22; X.bulk = 33 }
+       ~send_settings:false ()
+   in
+   check "D245 scripted defaults snapshot budgets no settings sent"
+     (X.snapshot s245
+      = Some
+          {
+            X.cs = X.initial_control_credit;
+            X.cr = 1000;
+            X.cc = 0;
+            X.cw = 1000;
+            X.nc = 3;
+            X.lr = 0;
+            X.mb = X.max_payload;
+            X.ps = false;
+          }
+      && !sent245 = []
+      && X.available_budget s245 X.Pty = 11
+      && X.available_budget s245 X.Mcp = 22
+      && X.available_budget s245 X.Forward = 33
+      && X.bulk_budget s245 = 33);
+   X.handle_frame s245
+     (X.Settings
+        { control_credit = 262244; max_bulk_payload = Some 12345; channels = [] });
+   X.handle_frame s245
+     (X.Settings
+        { control_credit = 999999; max_bulk_payload = None; channels = [] });
+   check "D245 settings delta once max bulk updates every time"
+     (match X.snapshot s245 with
+      | Some s -> s.X.cs = 262244 && s.X.mb = 12345 && s.X.ps
+      | None -> false)
+     ;
+   X.handle_frame s245
+     (X.Settings
+        { control_credit = 1; max_bulk_payload = Some 777; channels = [] });
+   X.handle_frame s245 (X.Window_update (X.control_channel, 10));
+   check "D245 control window update and overflow refused"
+     ((match X.snapshot s245 with
+       | Some s -> s.X.mb = 777 && s.X.cs = 262254
+       | None -> false)
+      && refused245 (fun () ->
+             X.handle_frame s245
+               (X.Window_update (X.control_channel, X.max_window)))
+      && (match X.snapshot s245 with
+          | Some s -> s.X.cs = 262254
+          | None -> false)
+      && refused245 (fun () -> X.handle_frame s245 (X.Window_update (99, 1)))
+      && refused245 (fun () -> X.handle_frame s245 (X.Window_update (0, 1))));
+   X.handle_frame s245
+     (X.Data { channel = 1; fin = false; msg_end = false; payload = "ab" });
+   check "D245 control data assembly credit and over-credit"
+     (!controls245 = []
+      && (X.handle_frame s245
+            (X.Data
+               { channel = 1; fin = true; msg_end = true; payload = "cd" });
+          !controls245 = [ "abcd" ])
+      && wait245 (fun () ->
+             match X.snapshot s245 with
+             | Some s -> s.X.cc = 0 && s.X.cr = 1002
+             | None -> false)
+      && wait245 (fun () ->
+             frames245 sent245
+             = [ X.Window_update (1, 2); X.Window_update (1, 4) ])
+      && refused245 (fun () ->
+             X.handle_frame s245
+               (X.Data
+                  {
+                    channel = 1;
+                    fin = false;
+                    msg_end = true;
+                    payload = String.make 1003 'x';
+                  }))
+      && !controls245 = [ "abcd" ]);
+   sent245 := [];
+   X.handle_frame s245
+     (X.Open
+        (2, X.Bulk_read { path = "/a"; range = None; initial_credit = 1 }));
+   check "D245 inbound open without handler unsupported parity replay"
+     (wait245 (fun () ->
+          frames245 sent245
+          = [
+              X.Open_ack
+                ( 2,
+                  X.Ack_error
+                    {
+                      code = X.Reset_code.unsupported;
+                      message = "Unsupported channel kind: bulk-read";
+                      fs_error = None;
+                    } );
+            ])
+      && refused245 (fun () ->
+             X.handle_frame s245
+               (X.Open
+                  ( 2,
+                    X.Bulk_read
+                      { path = "/a"; range = None; initial_credit = 1 } )))
+      && refused245 (fun () ->
+             X.handle_frame s245
+               (X.Open
+                  ( 3,
+                    X.Bulk_read
+                      { path = "/a"; range = None; initial_credit = 1 } )))
+      && (match X.snapshot s245 with
+          | Some s -> s.X.lr = 2
+          | None -> false));
+   check "D245 tombstone and unknown frame handling"
+     ((X.handle_frame s245 (X.Window_update (2, 1));
+       X.handle_frame s245
+         (X.Data { channel = 2; fin = true; msg_end = false; payload = "x" });
+       X.handle_frame s245 (X.Reset (2, 0, None));
+       X.handle_frame s245
+         (X.Open_ack (2, X.Ack_ok { initial_credit = 1; info = None }));
+       true)
+      && refused245 (fun () ->
+             X.handle_frame s245
+               (X.Data
+                  { channel = 3; fin = false; msg_end = false; payload = "x" }))
+      && refused245 (fun () -> X.handle_frame s245 (X.Reset (3, 0, None)))
+      && refused245 (fun () ->
+             X.handle_frame s245
+               (X.Open_ack (3, X.Ack_ok { initial_credit = 1; info = None })))
+      && refused245 (fun () ->
+             X.handle_frame s245
+               (X.Data
+                  { channel = 0; fin = false; msg_end = false; payload = "x" }))
+      && refused245 (fun () -> X.handle_frame s245 (X.Reset (0, 0, None)))
+      && refused245 (fun () ->
+             X.handle_frame s245
+               (X.Open_ack (0, X.Ack_ok { initial_credit = 1; info = None }))));
+   X.handle_frame s245 (X.Go_away (0, 6, Some "gone-245"));
+   check "D245 handle go_away blocks open snapshot none"
+     (X.snapshot s245 = None
+      && chan_err245 (fun () ->
+             ignore
+               (X.open_channel s245
+                  (X.Bulk_read
+                     { path = "/x"; range = None; initial_credit = 1 })))
+         = Some (X.Reset_code.superseded, "Link superseded", None));
+   let s245b, sent245b, _, _ = scripted245 ~send_settings:false () in
+   X.go_away s245b 6 None;
+   X.go_away s245b 6 (Some "drain-245");
+   X.handle_frame s245b
+     (X.Open
+        (2, X.Bulk_write { path = "/a"; mode = "write"; initial_credit = 1 }));
+   check "D245 local go_away frames repeat draining ack"
+     (wait245 (fun () ->
+          frames245 sent245b
+          = [
+              X.Go_away (0, 6, None);
+              X.Go_away (0, 6, Some "drain-245");
+              X.Open_ack
+                ( 2,
+                  X.Ack_error
+                    {
+                      code = X.Reset_code.superseded;
+                      message = "Link draining";
+                      fs_error = None;
+                    } );
+            ])
+      && chan_err245 (fun () ->
+             ignore
+               (X.open_channel s245b
+                  (X.Bulk_read
+                     { path = "/x"; range = None; initial_credit = 1 })))
+         = Some (X.Reset_code.superseded, "Link superseded", None));
+   let resumed245 =
+     {
+       X.cs = 111;
+       X.cr = 222;
+       X.cc = 33;
+       X.cw = 444;
+       X.nc = 101;
+       X.lr = 100;
+       X.mb = 555;
+       X.ps = true;
+     }
+   in
+   let s245c, sent245c, _, _ =
+     scripted245 ~send_settings:false ~relayed:true
+       ~initial_state:resumed245 ()
+   in
+   check "D245 initial state resume snapshot exact"
+     (X.snapshot s245c = Some resumed245 && !sent245c = []);
+   let s245d, _, _, _ =
+     scripted245 ~role:X.Worker ~send_settings:false ~relayed:true ()
+   in
+   check "D245 relayed worker defaults"
+     (match X.snapshot s245d with
+      | Some s -> s.X.mb = X.relayed_bulk_payload && s.X.nc = 2 && not s.X.ps
+      | None -> false);
+   let s245e, _, _, _ = scripted245 ~send_settings:false () in
+   check "D245 settings credit overflow refused ps latched"
+     (refused245 (fun () ->
+          X.handle_frame s245e
+            (X.Settings
+               {
+                 control_credit = X.max_window + 1;
+                 max_bulk_payload = Some 4242;
+                 channels = [];
+               }))
+      && (match X.snapshot s245e with
+          | Some s ->
+              s.X.ps && s.X.mb = 4242 && s.X.cs = X.initial_control_credit
+          | None -> false));
+   let held245 = ref None in
+   let held_mutex245 = Mutex.create () in
+   let held_cond245 = Condition.create () in
+   let held_release245 = ref false in
+   let s245f, sent245f, _, _ =
+     scripted245 ~send_settings:false
+       ~on_open:(fun incoming ->
+         held245 := Some incoming;
+         Mutex.lock held_mutex245;
+         while not !held_release245 do
+           Condition.wait held_cond245 held_mutex245
+         done;
+         Mutex.unlock held_mutex245)
+       ()
+   in
+   X.handle_frame s245f
+     (X.Open
+        (2, X.Bulk_read { path = "/held"; range = None; initial_credit = 1 }));
+   check "D245 pending incoming reset settles inert"
+     (wait245 (fun () -> !held245 <> None)
+      && (X.handle_frame s245f (X.Reset (2, 0, None));
+          Mutex.lock held_mutex245;
+          held_release245 := true;
+          Condition.broadcast held_cond245;
+          Mutex.unlock held_mutex245;
+          true)
+      && (match !held245 with
+          | Some incoming ->
+              incoming.X.accept ~initial_credit:1 ~info:None = None
+              && (incoming.X.reject ~code:5 ~message:"late" ~fs_error:None;
+                  !sent245f = [])
+          | None -> false)
+      && wait245 (fun () ->
+             match X.snapshot s245f with
+             | Some s -> s.X.lr = 2
+             | None -> false));
+   let s245g, _, _, _ =
+     scripted245 ~send_settings:false
+       ~initial_state:{ resumed245 with X.nc = X.max_window - 1 }
+       ()
+   in
+   check "D245 channel id space exhausted"
+     (chan_err245 (fun () ->
+          ignore
+            (X.open_channel s245g
+               (X.Bulk_read { path = "/x"; range = None; initial_credit = 1 })))
+      = Some (X.Reset_code.flow_control, "Channel ID space exhausted", None));
+   (* writer/reader failure closes the session *)
+   let failing245 ~send ~receive =
+     let closes = ref 0 in
+     let session =
+       X.open_session
+         { M.send; M.receive; M.describe = None }
+         (plain245 ()) ~role:X.Home ~on_control:(fun _ -> ())
+         ~on_close:(fun () -> incr closes)
+         ()
+     in
+     (session, closes)
+   in
+   let block245 () =
+     let mutex = Mutex.create () in
+     let condition = Condition.create () in
+     Mutex.lock mutex;
+     Condition.wait condition mutex;
+     None
+   in
+   let s245h, closes245h =
+     failing245 ~send:(fun _ -> failwith "carrier down") ~receive:block245
+   in
+   let s245i, closes245i =
+     failing245 ~send:(fun _ -> ()) ~receive:(fun () -> None)
+   in
+   let bad245 = ref true in
+   let s245j, closes245j =
+     failing245 ~send:(fun _ -> ())
+       ~receive:(fun () ->
+         if !bad245 then begin
+           bad245 := false;
+           Some "garbage-frame"
+         end
+         else block245 ())
+   in
+   let s245k, sent245k, _, closes245k = scripted245 ~send_settings:false () in
+   X.go_away s245k 99 None;
+   check "D245 writer reader failures close session once"
+     (wait245 (fun () -> X.is_closed s245h && !closes245h = 1)
+      && wait245 (fun () -> X.is_closed s245i && !closes245i = 1)
+      && wait245 (fun () -> X.is_closed s245j && !closes245j = 1)
+      && wait245 (fun () -> X.is_closed s245k && !closes245k = 1)
+      && !sent245k = [])
+  );
   print_endline "test_serve_slice_a ok"
