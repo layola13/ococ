@@ -1,0 +1,52 @@
+open Ocaml_opencode_lib
+
+let strip_ansi s =
+  let buf = Buffer.create (String.length s) in
+  let rec go i =
+    if i < String.length s then
+      if s.[i] = '\027' then begin
+        let rec skip j =
+          if j < String.length s && s.[j] <> 'm' then skip (j + 1) else j + 1
+        in
+        go (skip i)
+      end
+      else begin
+        Buffer.add_char buf s.[i];
+        go (i + 1)
+      end
+  in
+  go 0;
+  Buffer.contents buf
+
+let contains hay needle =
+  let n = String.length needle and h = String.length hay in
+  let rec go i = i + n <= h && (String.sub hay i n = needle || go (i + 1)) in
+  go 0
+
+let check name cond =
+  if not cond then failwith ("test_logo_fast: " ^ name)
+
+let () =
+  let state = Tui.create ~directory:"/tmp" (Session.create_new ()) in
+  (* wide: badge on first row, logo geometry unchanged *)
+  let wide = Tui.logo_block ~width:80 ~height:24 state in
+  check "wide rows" (List.length wide = 4);
+  check "wide badge" (contains (strip_ansi (List.nth wide 0)) "𝓯𝓪𝓼𝓽");
+  check "wide badge red italic"
+    (contains (List.nth wide 0) "38;2;225;6;0"
+    && contains (List.nth wide 0) "\027[1;3;");
+  check "wide width" (Tui.text_width (strip_ansi (List.nth wide 0)) = 80);
+  check "logo width unchanged" (Tui.logo_width ~width:80 ~height:24 = 39);
+  (* stacked narrow: badge still fits the 19-col form *)
+  let stacked = Tui.logo_block ~width:30 ~height:24 state in
+  check "stacked rows" (List.length stacked = 7);
+  check "stacked badge" (contains (strip_ansi (List.nth stacked 3)) "𝓯𝓪𝓼𝓽");
+  check "stacked width" (Tui.text_width (strip_ansi (List.nth stacked 3)) = 30);
+  (* go form: too narrow for a badge, layout untouched *)
+  let narrow = Tui.logo_block ~width:20 ~height:24 state in
+  check "go rows" (List.length narrow = 3);
+  check "go no badge"
+    (not (List.exists (fun l -> contains (strip_ansi l) "𝓯") narrow));
+  (* hidden under height 12, as before *)
+  check "hidden" (Tui.logo_block ~width:80 ~height:11 state = []);
+  print_endline "test_logo_fast ok"

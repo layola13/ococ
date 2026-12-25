@@ -459,6 +459,16 @@ let logo_right =
 
 let logo_lines = List.map2 (fun l r -> l ^ " " ^ r) logo_left logo_right
 
+(* opencode-fast badge (user 2026-12-25): small red script "fast"
+   mark at the logo's top-right, Porsche-badge style. Mathematical
+   bold script glyphs read as handwriting in terminal fonts and
+   occupy one cell each; they replace the trailing blanks of the
+   first logo row, so logo width/height and centering are
+   unchanged at every terminal width. *)
+let fast_badge = "𝓯𝓪𝓼𝓽"
+let fast_badge_red = Tui_theme.rgb 225 6 0
+let logo_right_badge_row = "             ▄ " ^ fast_badge
+
 (* util/presentation.ts epilogue: printed to stdout after the TUI
    closes when a session route was active and/or a local update
    installed. Fixed ANSI palette (dim 90, shadows 235/238), not
@@ -535,8 +545,16 @@ let logo_segment ?color state fg bold segment =
           let code = Char.code c in
           if code < 0x80 then 1 else if code < 0xE0 then 2 else if code < 0xF0 then 3 else 4
         in
-        Buffer.add_string buf
-          (styled ?color state ~fg ~bold (String.sub segment i step));
+        let glyph = String.sub segment i step in
+        (* fast badge glyphs: red italic script, not the logo fg *)
+        if
+          step = 4
+          && List.mem glyph [ "𝓯"; "𝓪"; "𝓼"; "𝓽" ]
+        then
+          Buffer.add_string buf
+            (styled ?color state ~fg:fast_badge_red ~bold:true
+               ~italic:true glyph)
+        else Buffer.add_string buf (styled ?color state ~fg ~bold glyph);
         go (i + step);
         raise Exit
       end;
@@ -547,7 +565,10 @@ let logo_segment ?color state fg bold segment =
   Buffer.contents buf
 
 let logo_line ?color ~width state index =
-  let left = List.nth logo_left index and right = List.nth logo_right index in
+  let left = List.nth logo_left index in
+  let right =
+    if index = 0 then logo_right_badge_row else List.nth logo_right index
+  in
   let visible = text_width left + 1 + text_width right in
   let left_pad = max 0 ((width - visible + 1) / 2) in
   let rendered =
@@ -601,8 +622,11 @@ let logo_block ?color ?terminal_width ?terminal_height ~width ~height state =
     List.map
       (fun segment -> stacked segment state.theme.text_muted false)
       (List.tl logo_left)
-    @ List.map
-        (fun segment -> stacked segment state.theme.text_base true)
+    @ List.mapi
+        (fun index segment ->
+          stacked
+            (if index = 0 then logo_right_badge_row else segment)
+            state.theme.text_base true)
         logo_right
   else
     List.mapi (fun index _ -> logo_line ?color ~width state index) logo_left
