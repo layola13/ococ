@@ -8965,3 +8965,30 @@ single process segfaults case ~1364 (arena
 offset crosses 2^31, 2100000000 same point),
 oracle 1-line discovery-probe clog ordering
 flake known; no default-basis PASS claim.
+
+AE12-S83 run --server generic-env residual 15
+deterministic subset (8 new cases,
+1702 total): XAUTHORITY=/run/user/1000/xauth,
+XDG_SEAT=seat0,
+XDG_VTNR=2,
+DRI_PRIME=1,
+MESA_LOADER_DRIVER_OVERRIDE=iris,
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json,
+QT_DEBUG_PLUGINS=1,
+MOZ_X11_EGL=1
+all code0, no observable effect.
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.

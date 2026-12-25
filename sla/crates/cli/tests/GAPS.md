@@ -1366,3 +1366,26 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S83 run --server generic-env residual 15
+deterministic subset (8 cases):
+XAUTHORITY=/run/user/1000/xauth,
+XDG_SEAT=seat0,
+XDG_VTNR=2,
+DRI_PRIME=1,
+MESA_LOADER_DRIVER_OVERRIDE=iris,
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json,
+QT_DEBUG_PLUGINS=1,
+MOZ_X11_EGL=1
+all code0, no observable effect. Blk special
+(mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock
+real read, worktree real git, local
+attachment success turn, signal, poll
+timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
