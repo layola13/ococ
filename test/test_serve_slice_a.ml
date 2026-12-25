@@ -57292,4 +57292,661 @@ let () =
    (try Unix.rmdir (Filename.concat dir247 "sub") with _ -> ());
    (try Unix.rmdir dir247 with _ -> ())
   );
+  (* D248 Http_server socket layer deep boundary (self-select).
+     Pricing: D220 pinned parse/query/chunked/js_number, D246 pinned
+     auth/cors/site/content-type/event/defect/render, D247 pinned
+     openapi/web_ui/handle_inner dispatch; the socket layer
+     (reason/http_date_now, leftover stash, read_request framing,
+     write_all, listen/port_of_socket, upgrade_hook, handle_client,
+     accept_one_async/serve_n) had zero refs in this file.
+     Test-only: Unix.socketpair ends and loopback listen on port 0,
+     every read select-bounded, every server thread poll-joined with
+     a deadline, upgrade_hook/defect_log saved and restored, all fds
+     closed. Native rerun deferred (memory), muse rerun queue. *)
+  (let module S = Http_server in
+   let contains248 haystack needle =
+     let rec go i =
+       i + String.length needle <= String.length haystack
+       && (String.sub haystack i (String.length needle) = needle
+           || go (i + 1))
+     in
+     go 0
+   in
+   let count248 haystack needle =
+     let rec go i acc =
+       if i + String.length needle > String.length haystack then acc
+       else if String.sub haystack i (String.length needle) = needle
+       then go (i + 1) (acc + 1)
+       else go (i + 1) acc
+     in
+     go 0 0
+   in
+   let close248 fd = try Unix.close fd with _ -> () in
+   let pair248 () = Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+   let send248 fd text = S.write_all fd text in
+   let recv_some248 fd timeout =
+     let readable, _, _ = Unix.select [ fd ] [] [] timeout in
+     if readable = [] then None
+     else
+       let chunk = Bytes.create 65536 in
+       let n = Unix.read fd chunk 0 (Bytes.length chunk) in
+       Some (Bytes.sub_string chunk 0 n)
+   in
+   let recv_until248 fd needle =
+     let buf = Buffer.create 1024 in
+     let deadline = Unix.gettimeofday () +. 5.0 in
+     let rec go () =
+       let text = Buffer.contents buf in
+       if contains248 text needle then text
+       else if Unix.gettimeofday () > deadline then text
+       else
+         match recv_some248 fd 0.5 with
+         | None -> go ()
+         | Some "" -> Buffer.contents buf
+         | Some part ->
+             Buffer.add_string buf part;
+             go ()
+     in
+     go ()
+   in
+   let recv_eof248 fd =
+     let buf = Buffer.create 1024 in
+     let deadline = Unix.gettimeofday () +. 5.0 in
+     let rec go () =
+       if Unix.gettimeofday () > deadline then (Buffer.contents buf, false)
+       else
+         match recv_some248 fd 0.5 with
+         | None -> go ()
+         | Some "" -> (Buffer.contents buf, true)
+         | Some part ->
+             Buffer.add_string buf part;
+             go ()
+     in
+     go ()
+   in
+   let spawn248 fn =
+     let done_ = ref false in
+     let result = ref None in
+     let thread =
+       Thread.create
+         (fun () ->
+           (try result := Some (Ok (fn ()))
+            with exn -> result := Some (Error exn));
+           done_ := true)
+         ()
+     in
+     (thread, done_, result)
+   in
+   let join248 (thread, done_, result) =
+     let deadline = Unix.gettimeofday () +. 5.0 in
+     while (not !done_) && Unix.gettimeofday () < deadline do
+       Thread.delay 0.01
+     done;
+     if !done_ then Thread.join thread;
+     !result
+   in
+   let saved_hook248 = !S.upgrade_hook in
+   let saved_log248 = !S.defect_log in
+   let log_lines248 = ref [] in
+   S.defect_log := (fun line -> log_lines248 := line :: !log_lines248);
+   check "D248 socket constants and reason table"
+     (S.max_header_bytes = 16 * 1024
+      && S.headers_timeout_seconds = 60.0
+      && S.request_timeout_seconds = 300.0
+      && S.reason 100 = "Continue" && S.reason 200 = "OK"
+      && S.reason 204 = "No Content" && S.reason 206 = "Partial Content"
+      && S.reason 301 = "Moved Permanently" && S.reason 304 = "Not Modified"
+      && S.reason 400 = "Bad Request" && S.reason 401 = "Unauthorized"
+      && S.reason 403 = "Forbidden" && S.reason 404 = "Not Found"
+      && S.reason 405 = "Method Not Allowed" && S.reason 409 = "Conflict"
+      && S.reason 413 = "Payload Too Large"
+      && S.reason 415 = "Unsupported Media Type"
+      && S.reason 416 = "Range Not Satisfiable"
+      && S.reason 422 = "Unprocessable Entity"
+      && S.reason 431 = "Request Header Fields Too Large"
+      && S.reason 500 = "Internal Server Error"
+      && S.reason 501 = "Not Implemented" && S.reason 502 = "Bad Gateway"
+      && S.reason 503 = "Service Unavailable"
+      && S.reason 418 = "Unknown" && S.reason 0 = "Unknown"
+      && S.reason 999 = "Unknown");
+   check "D248 http date now shape"
+     (let date = S.http_date_now () in
+      String.length date = 29
+      && String.sub date 25 4 = " GMT"
+      && date.[3] = ',' && date.[4] = ' '
+      && List.mem (String.sub date 0 3)
+           [ "Sun"; "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat" ]
+      && List.mem (String.sub date 8 3)
+           [
+             "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep";
+             "Oct"; "Nov"; "Dec";
+           ]);
+   check "D248 leftover stash take replace clear"
+     (let a, b = pair248 () in
+      S.stash_leftover a "first248";
+      let one = S.take_leftover a in
+      let two = S.take_leftover a in
+      S.stash_leftover a "old248";
+      S.stash_leftover a "new248";
+      let three = S.take_leftover a in
+      S.stash_leftover a "gone248";
+      S.stash_leftover a "";
+      let four = S.take_leftover a in
+      close248 a;
+      close248 b;
+      one = "first248" && two = "" && three = "new248" && four = "");
+   check "D248 read request simple and pipelined leftover"
+     (let server, client = pair248 () in
+      let first = "GET /api/agent HTTP/1.1\r\nhost: x\r\n\r\n" in
+      let second = "GET /api/agent/two HTTP/1.1\r\nhost: x\r\n\r\n" in
+      send248 client (first ^ second);
+      let raw1 = S.read_request server in
+      let raw2 = S.read_request server in
+      close248 server;
+      close248 client;
+      raw1 = first && raw2 = second);
+   check "D248 read request lf only terminator"
+     (let server, client = pair248 () in
+      let raw_text = "GET /api/agent HTTP/1.1\nhost: x\n\n" in
+      send248 client raw_text;
+      let raw = S.read_request server in
+      close248 server;
+      close248 client;
+      raw = raw_text);
+   check "D248 read request content length body pipelined"
+     (let server, client = pair248 () in
+      let head =
+        "POST /api/agent HTTP/1.1\r\nhost: x\r\ncontent-length: 5\r\n\r\n"
+      in
+      let next = "GET /api/agent HTTP/1.1\r\nhost: x\r\n\r\n" in
+      send248 client (head ^ "hello" ^ next);
+      let raw1 = S.read_request server in
+      let raw2 = S.read_request server in
+      close248 server;
+      close248 client;
+      raw1 = head ^ "hello" && raw2 = next);
+   check "D248 read request split writes"
+     (let server, client = pair248 () in
+      let spawned = spawn248 (fun () -> S.read_request server) in
+      send248 client "POST /api/agent HTTP/1.1\r\ncontent-len";
+      Thread.delay 0.05;
+      send248 client "gth: 4\r\n\r\nbo";
+      Thread.delay 0.05;
+      send248 client "dy";
+      let outcome = join248 spawned in
+      close248 server;
+      close248 client;
+      match outcome with
+      | Some (Ok raw) ->
+          raw
+          = "POST /api/agent HTTP/1.1\r\ncontent-length: 4\r\n\r\nbody"
+      | _ -> false);
+   check "D248 read request chunked trailers pipelined"
+     (let server, client = pair248 () in
+      let head =
+        "POST /api/agent HTTP/1.1\r\nhost: x\r\ntransfer-encoding: \
+         chunked\r\n\r\n"
+      in
+      let body =
+        "4\r\nWiki\r\n5;ext=1\r\npedia\r\n0\r\nx-trailer: t\r\n\r\n"
+      in
+      let next = "GET /api/agent HTTP/1.1\r\nhost: x\r\n\r\n" in
+      send248 client (head ^ body ^ next);
+      let raw1 = S.read_request server in
+      let raw2 = S.read_request server in
+      close248 server;
+      close248 client;
+      raw1 = head ^ body && raw2 = next);
+   check "D248 read request chunked spelling variants"
+     (let run248 encoding =
+        let server, client = pair248 () in
+        let head =
+          "POST /api/agent HTTP/1.1\r\ntransfer-encoding: " ^ encoding
+          ^ "\r\n\r\n"
+        in
+        send248 client (head ^ "3\r\nabc\r\n0\r\n\r\n");
+        let raw = S.read_request server in
+        let leftover = S.take_leftover server in
+        close248 server;
+        close248 client;
+        (raw, leftover)
+      in
+      let upper, upper_left = run248 "Chunked" in
+      let suffix, suffix_left = run248 "gzip, chunked" in
+      let tight, tight_left = run248 "gzip,chunked" in
+      let reversed, reversed_left = run248 "chunked, gzip" in
+      contains248 upper "abc" && upper_left = ""
+      && contains248 suffix "abc" && suffix_left = ""
+      && contains248 tight "abc" && tight_left = ""
+      && not (contains248 reversed "abc")
+      && reversed_left = "3\r\nabc\r\n0\r\n\r\n");
+   check "D248 read request malformed chunk hands head only"
+     (let server, client = pair248 () in
+      let head =
+        "POST /api/agent HTTP/1.1\r\ntransfer-encoding: chunked\r\n\r\n"
+      in
+      send248 client (head ^ "zz\r\nabc\r\n");
+      let raw = S.read_request server in
+      let leftover = S.take_leftover server in
+      close248 server;
+      close248 client;
+      raw = head && leftover = "zz\r\nabc\r\n");
+   check "D248 read request content length framing edges"
+     (let run248 fields body =
+        let server, client = pair248 () in
+        let head = "POST /api/agent HTTP/1.1\r\n" ^ fields ^ "\r\n" in
+        send248 client (head ^ body);
+        let raw = S.read_request server in
+        let leftover = S.take_leftover server in
+        close248 server;
+        close248 client;
+        (head, raw, leftover)
+      in
+      let _, invalid, invalid_left =
+        run248 "content-length: abc\r\n" "hello"
+      in
+      let dup_head, dup, dup_left =
+        run248 "content-length: 2\r\ncontent-length: 5\r\n" "hello"
+      in
+      let neg_head, neg, _neg_left =
+        run248 "content-length: -5\r\n" "hello"
+      in
+      let _, spaced, spaced_left =
+        run248 "Content-Length:   3  \r\n" "abcdef"
+      in
+      not (contains248 invalid "hello") && invalid_left = "hello"
+      && dup = dup_head ^ "he" && dup_left = "llo"
+      && String.length neg = String.length neg_head - 5
+      && contains248 spaced "abc" && spaced_left = "def");
+   check "D248 read request expect 100 continue interim"
+     (let server, client = pair248 () in
+      let spawned = spawn248 (fun () -> S.read_request server) in
+      send248 client
+        "POST /api/agent HTTP/1.1\r\nexpect: 100-Continue\r\n\
+         content-length: 4\r\n\r\n";
+      let interim = recv_until248 client "100 Continue" in
+      send248 client "body";
+      let outcome = join248 spawned in
+      close248 server;
+      close248 client;
+      interim = "HTTP/1.1 100 Continue\r\n\r\n"
+      &&
+      match outcome with
+      | Some (Ok raw) -> contains248 raw "body"
+      | _ -> false);
+   check "D248 read request expect other no interim"
+     (let server, client = pair248 () in
+      let spawned = spawn248 (fun () -> S.read_request server) in
+      send248 client
+        "POST /api/agent HTTP/1.1\r\nexpect: banana\r\ncontent-length: \
+         4\r\n\r\n";
+      let interim = recv_some248 client 0.3 in
+      send248 client "body";
+      let outcome = join248 spawned in
+      close248 server;
+      close248 client;
+      interim = None
+      &&
+      match outcome with
+      | Some (Ok raw) -> contains248 raw "body"
+      | _ -> false);
+   check "D248 read request eof empty partial truncated"
+     (let server1, client1 = pair248 () in
+      close248 client1;
+      let empty =
+        try
+          ignore (S.read_request server1);
+          false
+        with End_of_file -> true
+      in
+      close248 server1;
+      let server2, client2 = pair248 () in
+      send248 client2 "GET /api";
+      close248 client2;
+      let partial = S.read_request server2 in
+      close248 server2;
+      let server3, client3 = pair248 () in
+      let head = "POST /api/agent HTTP/1.1\r\ncontent-length: 10\r\n\r\n" in
+      send248 client3 (head ^ "abc");
+      close248 client3;
+      let truncated = S.read_request server3 in
+      close248 server3;
+      empty && partial = "GET /api" && truncated = head ^ "abc");
+   check "D248 read request header too large"
+     (let server1, client1 = pair248 () in
+      send248 client1 (String.make 17000 'a');
+      let no_term =
+        try
+          ignore (S.read_request server1);
+          false
+        with S.Header_too_large -> true
+      in
+      close248 server1;
+      close248 client1;
+      let server2, client2 = pair248 () in
+      send248 client2
+        ("GET / HTTP/1.1\r\nx-pad: " ^ String.make 16400 'a' ^ "\r\n\r\n");
+      let late_term =
+        try
+          ignore (S.read_request server2);
+          false
+        with S.Header_too_large -> true
+      in
+      close248 server2;
+      close248 client2;
+      no_term && late_term);
+   check "D248 read request header exactly at limit"
+     (let server, client = pair248 () in
+      let prefix = "GET /api/agent HTTP/1.1\r\nx-pad: " in
+      let suffix = "\r\n\r\n" in
+      let pad =
+        String.make
+          (S.max_header_bytes - String.length prefix - String.length suffix)
+          'a'
+      in
+      let raw_text = prefix ^ pad ^ suffix in
+      send248 client raw_text;
+      let raw = S.read_request server in
+      close248 server;
+      close248 client;
+      String.length raw_text = S.max_header_bytes && raw = raw_text);
+   check "D248 write all empty binary large"
+     (let server, client = pair248 () in
+      S.write_all server "";
+      S.write_all server "bin\000ary\255";
+      let big = String.make 60000 'x' in
+      let spawned = spawn248 (fun () -> S.write_all server big) in
+      let received = recv_until248 client (String.make 100 'x') in
+      let outcome = join248 spawned in
+      close248 server;
+      let rest, eof = recv_eof248 client in
+      close248 client;
+      contains248 received "bin\000ary\255"
+      && String.length received + String.length rest = 8 + 60000
+      && eof
+      &&
+      match outcome with Some (Ok ()) -> true | _ -> false);
+   check "D248 listen loopback port zero connect"
+     (let listener = S.listen ~port:0 () in
+      let port = S.port_of_socket listener in
+      let client = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+      Unix.connect client
+        (Unix.ADDR_INET (Unix.inet_addr_of_string "127.0.0.1", port));
+      let accepted, _addr = Unix.accept listener in
+      send248 client "ping248";
+      let got = recv_until248 accepted "ping248" in
+      close248 accepted;
+      close248 client;
+      close248 listener;
+      port > 0 && got = "ping248");
+   check "D248 listen bracket localhost bad host reuse"
+     (let bracket = S.listen ~host:"[127.0.0.1]" ~port:0 () in
+      let bracket_port = S.port_of_socket bracket in
+      let clash =
+        try
+          let second = S.listen ~port:bracket_port () in
+          close248 second;
+          false
+        with Unix.Unix_error _ -> true
+      in
+      close248 bracket;
+      let local = S.listen ~host:"localhost" ~port:0 () in
+      let local_port = S.port_of_socket local in
+      close248 local;
+      let bad =
+        try
+          let fd = S.listen ~host:"256.256.256.256" ~port:0 () in
+          close248 fd;
+          false
+        with _ -> true
+      in
+      bracket_port > 0 && clash && local_port > 0 && bad);
+   check "D248 port of socket unix pair zero"
+     (let a, b = pair248 () in
+      let port = S.port_of_socket a in
+      close248 a;
+      close248 b;
+      port = 0);
+   check "D248 handle client close response eof"
+     (let server, client = pair248 () in
+      let handler _request _route _params =
+        Some
+          {
+            S.status = 200;
+            headers = [ ("content-type", "text/plain") ];
+            body = "hi248";
+          }
+      in
+      let spawned =
+        spawn248 (fun () -> S.handle_client ~handler server)
+      in
+      send248 client
+        "GET /api/agent HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n";
+      let response, eof = recv_eof248 client in
+      let outcome = join248 spawned in
+      close248 client;
+      eof
+      && contains248 response "HTTP/1.1 200 OK\r\n"
+      && contains248 response "content-type: text/plain\r\n"
+      && contains248 response "content-length: 5\r\n"
+      && contains248 response "connection: close\r\n\r\n"
+      && contains248 response "hi248"
+      &&
+      match outcome with Some (Ok ()) -> true | _ -> false);
+   check "D248 handle client keep alive two pipelined"
+     (let server, client = pair248 () in
+      let calls = ref 0 in
+      let handler _request _route _params =
+        incr calls;
+        Some
+          {
+            S.status = 200;
+            headers = [];
+            body = "resp" ^ string_of_int !calls;
+          }
+      in
+      let spawned =
+        spawn248 (fun () -> S.handle_client ~handler server)
+      in
+      send248 client
+        ("GET /api/agent HTTP/1.1\r\nhost: x\r\n\r\n"
+        ^ "GET /api/agent HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n");
+      let response, eof = recv_eof248 client in
+      let outcome = join248 spawned in
+      close248 client;
+      eof && !calls = 2
+      && count248 response "HTTP/1.1 200 OK" = 2
+      && contains248 response "connection: keep-alive\r\n"
+      && contains248 response "resp1" && contains248 response "resp2"
+      &&
+      match outcome with Some (Ok ()) -> true | _ -> false);
+   check "D248 handle client http10 close default"
+     (let server, client = pair248 () in
+      let handler _request _route _params =
+        Some { S.status = 200; headers = []; body = "old248" }
+      in
+      let spawned =
+        spawn248 (fun () -> S.handle_client ~handler server)
+      in
+      send248 client "GET /api/agent HTTP/1.0\r\nhost: x\r\n\r\n";
+      let response, eof = recv_eof248 client in
+      let outcome = join248 spawned in
+      close248 client;
+      eof && contains248 response "old248"
+      && contains248 response "connection: close\r\n"
+      &&
+      match outcome with Some (Ok ()) -> true | _ -> false);
+   check "D248 handle client parse failure bare 400"
+     (let server, client = pair248 () in
+      let handler _request _route _params =
+        Some { S.status = 200; headers = []; body = "never248" }
+      in
+      let spawned =
+        spawn248 (fun () -> S.handle_client ~handler server)
+      in
+      send248 client "GARBAGE\r\n\r\n";
+      let response, eof = recv_eof248 client in
+      let outcome = join248 spawned in
+      close248 client;
+      eof
+      && contains248 response "HTTP/1.1 400 Bad Request\r\n"
+      && contains248 response "content-length: 0\r\n"
+      && not (contains248 response "never248")
+      &&
+      match outcome with Some (Ok ()) -> true | _ -> false);
+   check "D248 handle client oversized header bare 431"
+     (let server, client = pair248 () in
+      let handler _request _route _params =
+        Some { S.status = 200; headers = []; body = "never248" }
+      in
+      let spawned =
+        spawn248 (fun () -> S.handle_client ~handler server)
+      in
+      send248 client (String.make 17000 'a');
+      let response, eof = recv_eof248 client in
+      let outcome = join248 spawned in
+      close248 client;
+      eof
+      && contains248 response
+           "HTTP/1.1 431 Request Header Fields Too Large\r\n"
+      && not (contains248 response "never248")
+      &&
+      match outcome with Some (Ok ()) -> true | _ -> false);
+   check "D248 handle client password gate over socket"
+     (let run248 auth =
+        let server, client = pair248 () in
+        let handler _request _route _params =
+          Some { S.status = 200; headers = []; body = "secret248" }
+        in
+        let spawned =
+          spawn248 (fun () ->
+              S.handle_client ~password:"pw248" ~handler server)
+        in
+        send248 client
+          ("GET /api/agent HTTP/1.1\r\nhost: x\r\nconnection: close\r\n"
+          ^ auth ^ "\r\n");
+        let response, _eof = recv_eof248 client in
+        ignore (join248 spawned);
+        close248 client;
+        response
+      in
+      let denied = run248 "" in
+      let allowed =
+        run248 "authorization: Basic b3BlbmNvZGU6cHcyNDg=\r\n"
+      in
+      contains248 denied "HTTP/1.1 401 Unauthorized"
+      && not (contains248 denied "secret248")
+      && contains248 allowed "HTTP/1.1 200 OK"
+      && contains248 allowed "secret248");
+   check "D248 upgrade hook takes over owns fd"
+     (let server, client = pair248 () in
+      let seen = ref [] in
+      S.upgrade_hook :=
+        (fun request fd ->
+          seen := (request.S.method_, request.S.path) :: !seen;
+          S.write_all fd "upgraded248";
+          true);
+      let handler _request _route _params =
+        Some { S.status = 200; headers = []; body = "never248" }
+      in
+      let spawned =
+        spawn248 (fun () -> S.handle_client ~handler server)
+      in
+      send248 client "GET /api/agent HTTP/1.1\r\nhost: x\r\n\r\n";
+      let got = recv_until248 client "upgraded248" in
+      let outcome = join248 spawned in
+      S.upgrade_hook := saved_hook248;
+      let still_open =
+        try
+          S.write_all server "again248";
+          true
+        with _ -> false
+      in
+      let got2 = recv_until248 client "again248" in
+      close248 server;
+      close248 client;
+      got = "upgraded248" && !seen = [ ("GET", "/api/agent") ]
+      && still_open && contains248 got2 "again248"
+      &&
+      match outcome with Some (Ok ()) -> true | _ -> false);
+   check "D248 upgrade hook false falls through"
+     (let server, client = pair248 () in
+      S.upgrade_hook := (fun _request _fd -> false);
+      let handler _request _route _params =
+        Some { S.status = 200; headers = []; body = "plain248" }
+      in
+      let spawned =
+        spawn248 (fun () -> S.handle_client ~handler server)
+      in
+      send248 client
+        "GET /api/agent HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n";
+      let response, eof = recv_eof248 client in
+      let outcome = join248 spawned in
+      S.upgrade_hook := saved_hook248;
+      close248 client;
+      eof && contains248 response "plain248"
+      &&
+      match outcome with Some (Ok ()) -> true | _ -> false);
+   check "D248 upgrade hook raise defect 500"
+     (let server, client = pair248 () in
+      log_lines248 := [];
+      S.upgrade_hook :=
+        (fun _request _fd -> failwith "hook boom248");
+      let handler _request _route _params =
+        Some { S.status = 200; headers = []; body = "never248" }
+      in
+      let spawned =
+        spawn248 (fun () -> S.handle_client ~handler server)
+      in
+      send248 client "GET /api/agent HTTP/1.1\r\nhost: x\r\n\r\n";
+      let response, eof = recv_eof248 client in
+      let outcome = join248 spawned in
+      S.upgrade_hook := saved_hook248;
+      close248 client;
+      eof
+      && contains248 response "HTTP/1.1 500 Internal Server Error"
+      && contains248 response "UnknownError"
+      && not (contains248 response "never248")
+      && List.exists
+           (fun line -> contains248 line "hook boom248")
+           !log_lines248
+      &&
+      match outcome with Some (Ok ()) -> true | _ -> false);
+   check "D248 accept one async and serve n"
+     (let handler _request _route _params =
+        Some { S.status = 200; headers = []; body = "served248" }
+      in
+      let listener = S.listen ~port:0 () in
+      let port = S.port_of_socket listener in
+      let connect248 () =
+        let client = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+        Unix.connect client
+          (Unix.ADDR_INET (Unix.inet_addr_of_string "127.0.0.1", port));
+        send248 client
+          "GET /api/agent HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n";
+        client
+      in
+      let client1 = connect248 () in
+      let thread = S.accept_one_async ~handler listener in
+      let response1, eof1 = recv_eof248 client1 in
+      Thread.join thread;
+      close248 client1;
+      let spawned = spawn248 (fun () -> S.serve_n ~handler listener 2) in
+      let client2 = connect248 () in
+      let client3 = connect248 () in
+      let response2, eof2 = recv_eof248 client2 in
+      let response3, eof3 = recv_eof248 client3 in
+      let outcome = join248 spawned in
+      close248 client2;
+      close248 client3;
+      close248 listener;
+      eof1 && eof2 && eof3
+      && contains248 response1 "served248"
+      && contains248 response2 "served248"
+      && contains248 response3 "served248"
+      &&
+      match outcome with Some (Ok ()) -> true | _ -> false);
+   S.upgrade_hook := saved_hook248;
+   S.defect_log := saved_log248
+  );
   print_endline "test_serve_slice_a ok"
