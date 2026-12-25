@@ -50173,4 +50173,776 @@ let () =
       && S.uninstall_binary_removal_lines "/a'b/opencode"
          = [ "To finish removing the binary, run:"; "  rm '/a'\\''b/opencode'" ]));
 
+  (* D239 (self-select, relay down): Simulated_provider/Stream deep
+     boundary (neither had a D-face pin in this file; closure
+     json/message/project_id/websocket/drive_manifest/stream/
+     simulated_provider). Pins Stream.Json laxity (leading-zero
+     and trailing-dot numbers accepted, duplicate keys kept,
+     surrogate pair combined, lone surrogate U+FFFD, raw control
+     byte in string accepted, bad hex/trailing junk rejected),
+     terminal predicates (duplicate type first wins, nested or
+     quoted-in-string type ignored, google requires_continuation
+     only when status is exactly that string), SSE dispatch
+     (empty/null/keepalive dropped, one leading space stripped,
+     tab kept, field-only data/event, comment/retry/id ignored,
+     event name reset even on empty dispatch), DONE handling
+     ([DONE] is terminal even when retained, so later frames in
+     the same body drop), CR/LF/CRLF splitting with a trailing
+     CR held and the final CR-only event discarded at EOF, BOM
+     split across chunks and a partial BOM poisoning the first
+     field, chunk splits anywhere, finish discarding pending
+     data but not clearing stopped; simulated provider-safe
+     names (64 cap, exposed namespace name counted), execute
+     reserved only with codemode false and no namespace,
+     fingerprint key sorting with duplicate keys kept in
+     order, chunk_of defaults and unknown/raw passthrough,
+     finish_wire, endpoint parsing (negative port accepted,
+     alpha port raw int_of_string failure), header lookup first
+     wins, handshake role/version/capability failures, tool
+     update sequence rules (replay still re-fires progress),
+     settle idempotence by fingerprint, file-part data-uri
+     rewrite, cancel/fail, second-controller and reconnect
+     rules, llm stream/finish/disconnect, dispatch framing
+     (notification silent, parse error id null code -32000). *)
+  (let module S = Simulated_provider in
+   let module T = Stream in
+   let raises239 f =
+     try
+       ignore (f ());
+       None
+     with Failure message -> Some message
+   in
+   let reg239 name namespace =
+     Json.Object
+       (("name", Json.String name)
+       ::
+       (match namespace with
+        | None -> []
+        | Some ns ->
+            [ ("options", Json.Object [ ("namespace", Json.String ns) ]) ]))
+   in
+   check "D239 stream json numbers and laxity"
+     (T.Json.parse "42" = Message.Int 42
+      && T.Json.parse "01" = Message.Int 1
+      && T.Json.parse "4.0" = Message.Float 4.0
+      && T.Json.parse "1." = Message.Float 1.0
+      && T.Json.parse "1e3" = Message.Float 1000.0
+      && (match T.Json.parse_opt "99999999999999999999999" with
+          | Some (Message.Float _) -> true
+          | _ -> false)
+      && T.Json.parse_opt "+1" = None
+      && T.Json.parse_opt "1-2" = None
+      && T.Json.parse_opt "1 x" = None
+      && T.Json.parse_opt "truex" = None
+      && T.Json.parse_opt "{1:2}" = None
+      && T.Json.parse "{\"a\":1,\"a\":2}"
+         = Message.Object [ ("a", Message.Int 1); ("a", Message.Int 2) ]);
+   check "D239 stream json strings and surrogates"
+     (T.Json.parse "\"\\ud83d\\ude00\""
+      = Message.String "\240\159\152\128"
+      && T.Json.parse "\"\\ud83dx\""
+         = Message.String "\239\191\189x"
+      && T.Json.parse "\"\\udc00\""
+         = Message.String "\239\191\189"
+      && T.Json.parse "\"a\001b\"" = Message.String "a\001b"
+      && T.Json.parse "\"\\u0041\\n\\/\""
+         = Message.String "A\n/"
+      && T.Json.parse_opt "\"\\u00zz\"" = None
+      && T.Json.parse_opt "\"\\u041\"" = None
+      && T.Json.parse_opt "\"unterminated" = None
+      && T.Json.parse_opt "\"bad\\q\"" = None);
+   check "D239 terminal predicates"
+     (T.done_terminal "[DONE]"
+      && not (T.done_terminal " [DONE]")
+      && T.responses_terminal "{\"type\":\"response.completed\"}"
+      && T.responses_terminal "{\"type\":\"error\",\"type\":\"delta\"}"
+      && not (T.responses_terminal "{\"type\":\"delta\",\"type\":\"error\"}")
+      && not (T.responses_terminal "{\"x\":{\"type\":\"error\"}}")
+      && not
+           (T.responses_terminal
+              "{\"type\":\"delta\",\"text\":\"\\\"error\\\"\"}")
+      && T.cohere_terminal "{\"type\":\"message-end\"}"
+      && not (T.cohere_terminal "{\"type\":\"message_end\"}")
+      && T.google_interactions_terminal
+           "{\"event_type\":\"interaction.completed\"}"
+      && not
+           (T.google_interactions_terminal
+              "{\"event_type\":\"interaction.completed\",\"interaction\":{\"status\":\"requires_continuation\"}}")
+      && T.google_interactions_terminal
+           "{\"event_type\":\"interaction.completed\",\"interaction\":{\"status\":1}}"
+      && T.default_terminal "{\"type\":\"error\"}"
+      && T.default_terminal "[DONE]"
+      && not (T.never_terminal "[DONE]"));
+   check "D239 sse basic dispatch and drops"
+     (T.parse_all "data: a\n\ndata: b\n\n" = [ "a"; "b" ]
+      && T.parse_all "data: a\n" = []
+      && T.parse_all "data: a" = []
+      && T.parse_all "data: a\ndata: b\n\n" = [ "a\nb" ]
+      && T.parse_all "data:\ndata: x\n\n" = [ "\nx" ]
+      && T.parse_all "data:\n\n" = []
+      && T.parse_all "data\n\n" = []
+      && T.parse_all "data: null\n\ndata: y\n\n" = [ "y" ]
+      && T.parse_all "data: : keepalive\n\ndata: y\n\n" = [ "y" ]
+      && T.parse_all "" = []);
+   check "D239 sse field parsing"
+     (T.parse_all "data:  x\n\n" = [ " x" ]
+      && T.parse_all "data:x\n\n" = [ "x" ]
+      && T.parse_all "data:\tx\n\n" = [ "\tx" ]
+      && T.parse_all ": hi\nretry: 100\nid: 7\ndata: x\n\n" = [ "x" ]
+      && T.parse_all "foo: bar\ndata: x\n\n" = [ "x" ]
+      && T.parse_all "foo\n\ndata: x\n\n" = [ "x" ]
+      && T.parse_all "data : x\n\n" = []);
+   check "D239 sse done and event filter"
+     (T.parse_all "data: a\n\ndata: [DONE]\n\ndata: b\n\n"
+      = [ "a"; "b" ]
+      && T.parse_all ~include_done:true
+           "data: a\n\ndata: [DONE]\n\ndata: b\n\n"
+         = [ "a"; "[DONE]" ]
+      && T.parse_all ~events:[ "update" ]
+           "event: update\ndata: [DONE]\n\ndata: b\n\n"
+         = [ "[DONE]" ]
+      && T.parse_all ~events:[ "update" ]
+           "event: other\ndata: x\n\nevent: update\ndata: y\n\n"
+         = [ "y" ]
+      && T.parse_all ~events:[ "update" ] "event: update\n\ndata: x\n\n"
+         = []
+      && T.parse_all ~events:[ "" ] "event\ndata: x\n\n" = [ "x" ]);
+   check "D239 sse line endings"
+     (T.parse_all "data: a\r\n\r\ndata: b\r\n\r\n" = [ "a"; "b" ]
+      && T.parse_all "data: a\r\rdata: b\r\r" = [ "a" ]
+      && T.parse_all "data: a\r\ndata: b\n\r\n" = [ "a\nb" ]
+      && T.parse_all "data: a\n\r\ndata: b\n\n" = [ "a"; "b" ]);
+   check "D239 sse bom handling"
+     (T.parse_all "\239\187\191data: a\n\n" = [ "a" ]
+      && T.parse_all "\239\187\191" = []
+      && T.parse_all "\239data: a\n\n" = []
+      && (let p = T.create () in
+          T.feed p "\239" = []
+          && T.feed p "\187\191data: a\n\n" = [ "a" ]));
+   check "D239 sse chunk splits and held cr"
+     (let p = T.create () in
+      T.feed p "da" = []
+      && T.feed p "ta: a\n" = []
+      && T.feed p "\n" = [ "a" ]
+      && (let p2 = T.create () in
+          T.feed p2 "data: a\r" = []
+          && T.feed p2 "\n\r" = []
+          && T.feed p2 "\n" = [ "a" ]));
+   check "D239 sse terminal stop and finish"
+     (T.parse_all "data: {\"type\":\"error\"}\n\ndata: b\n\n"
+      = [ "{\"type\":\"error\"}" ]
+      && T.parse_all ~terminal:T.never_terminal
+           "data: {\"type\":\"error\"}\n\ndata: b\n\n"
+         = [ "{\"type\":\"error\"}"; "b" ]
+      && (let p = T.create () in
+          ignore (T.feed p "data: {\"type\":\"error\"}\n\n");
+          T.stopped p
+          && T.feed p "data: b\n\n" = []
+          && T.finish p = []
+          && T.stopped p
+          && T.feed p "data: b\n\n" = [])
+      && (let p = T.create () in
+          ignore (T.feed p "data: pending\n");
+          T.finish p = [] && T.feed p "data: b\n\n" = [ "b" ])
+      && T.max_line_bytes = 64 * 1024 * 1024
+      && T.parse_all_result "data: a\n\n" = Ok [ "a" ]);
+   check "D239 provider safe and exposed names"
+     (S.provider_safe "a"
+      && S.provider_safe "a-b_c9"
+      && S.provider_safe (String.make 64 'a')
+      && not (S.provider_safe "")
+      && not (S.provider_safe "1a")
+      && not (S.provider_safe "_a")
+      && not (S.provider_safe "a.b")
+      && not (S.provider_safe (String.make 65 'a'))
+      && S.exposed_tool_name (reg239 "read" None) = "read"
+      && S.exposed_tool_name (reg239 "read" (Some "a.b")) = "a_b_read"
+      && S.exposed_tool_name (Json.Object []) = ""
+      && S.exposed_tool_name
+           (Json.Object
+              [
+                ("name", Json.String "x");
+                ("options", Json.Object [ ("namespace", Json.Number "1") ]);
+              ])
+         = "x");
+   check "D239 validate tools"
+     (raises239 (fun () ->
+          S.validate_tools [ reg239 "a" None; reg239 "b" (Some "ns") ])
+      = None
+      && raises239 (fun () ->
+             S.validate_tools [ reg239 "a_b" None; reg239 "b" (Some "a") ])
+         = Some "simulated tool registrations must have unique exposed names"
+      && raises239 (fun () -> S.validate_tools [ reg239 "1a" None ])
+         = Some "simulated tool names must be provider-safe"
+      && raises239 (fun () ->
+             S.validate_tools [ reg239 "a" (Some "x..y") ])
+         = Some
+             "simulated tool namespaces must contain provider-safe segments"
+      && raises239 (fun () -> S.validate_tools [ reg239 "a" (Some "x.") ])
+         = Some
+             "simulated tool namespaces must contain provider-safe segments"
+      && raises239 (fun () ->
+             S.validate_tools
+               [ reg239 (String.make 60 'a') (Some "namespace") ])
+         = Some
+             "simulated tool names including namespaces must be \
+              provider-safe");
+   check "D239 execute reservation scope"
+     (let execute options =
+        Json.Object
+          (("name", Json.String "execute")
+          ::
+          (match options with
+           | None -> []
+           | Some fields -> [ ("options", Json.Object fields) ]))
+      in
+      raises239 (fun () ->
+          S.validate_tools
+            [ execute (Some [ ("codemode", Json.Bool false) ]) ])
+      = Some "direct simulated tool name \"execute\" is reserved"
+      && raises239 (fun () -> S.validate_tools [ execute None ]) = None
+      && raises239 (fun () ->
+             S.validate_tools
+               [ execute (Some [ ("codemode", Json.Bool true) ]) ])
+         = None
+      && raises239 (fun () ->
+             S.validate_tools
+               [
+                 execute
+                   (Some
+                      [
+                        ("namespace", Json.String "ns");
+                        ("codemode", Json.Bool false);
+                      ]);
+               ])
+         = None);
+   check "D239 fingerprint canonical"
+     (S.fingerprint
+        (Json.Object
+           [
+             ("b", Json.Number "1");
+             ( "a",
+               Json.Object [ ("y", Json.Null); ("x", Json.Bool true) ] );
+           ])
+      = "{\"a\":{\"x\":true,\"y\":null},\"b\":1}"
+      && S.fingerprint
+           (Json.Object [ ("a", Json.Number "2"); ("a", Json.Number "1") ])
+         = "{\"a\":2,\"a\":1}"
+      && S.fingerprint (Json.Array [ Json.Object [ ("b", Json.Null); ("a", Json.Null) ] ])
+         = "[{\"a\":null,\"b\":null}]");
+   check "D239 chunk of deltas"
+     (Json.to_string
+        (S.chunk_of
+           (Json.Object
+              [ ("type", Json.String "textDelta"); ("text", Json.String "hi") ]))
+      = "{\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}"
+      && Json.to_string
+           (S.chunk_of (Json.Object [ ("type", Json.String "textDelta") ]))
+         = "{\"choices\":[{\"delta\":{\"content\":\"\"}}]}"
+      && Json.to_string
+           (S.chunk_of
+              (Json.Object
+                 [
+                   ("type", Json.String "reasoningDelta");
+                   ("text", Json.String "r");
+                 ]))
+         = "{\"choices\":[{\"delta\":{\"reasoning_content\":\"r\"}}]}");
+   check "D239 chunk of tool items and passthrough"
+     (Json.to_string
+        (S.chunk_of
+           (Json.Object
+              [
+                ("type", Json.String "toolInputStart");
+                ("index", Json.Number "2");
+                ("id", Json.String "c1");
+                ("name", Json.String "read");
+              ]))
+      = "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"c1\",\"function\":{\"name\":\"read\",\"arguments\":\"\"}}]}}]}"
+      && Json.to_string
+           (S.chunk_of
+              (Json.Object
+                 [
+                   ("type", Json.String "toolInputDelta");
+                   ("text", Json.String "{");
+                 ]))
+         = "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\"}}]}}]}"
+      && Json.to_string
+           (S.chunk_of
+              (Json.Object
+                 [
+                   ("type", Json.String "toolCall");
+                   ("id", Json.String "c1");
+                   ("name", Json.String "read");
+                   ( "input",
+                     Json.Object [ ("path", Json.String "x") ] );
+                 ]))
+         = "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"x\\\"}\"}}]}}]}"
+      && Json.to_string
+           (S.chunk_of (Json.Object [ ("type", Json.String "toolCall") ]))
+         = "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"\",\"function\":{\"name\":\"\",\"arguments\":\"null\"}}]}}]}"
+      && Json.to_string
+           (S.chunk_of
+              (Json.Object
+                 [
+                   ("type", Json.String "raw");
+                   ("chunk", Json.Object [ ("z", Json.Number "1") ]);
+                 ]))
+         = "{\"z\":1}"
+      && Json.to_string
+           (S.chunk_of (Json.Object [ ("type", Json.String "raw") ]))
+         = "null"
+      && Json.to_string
+           (S.chunk_of
+              (Json.Object
+                 [ ("type", Json.String "wat"); ("a", Json.Number "1") ]))
+         = "{\"type\":\"wat\",\"a\":1}"
+      && Json.to_string (S.chunk_of (Json.String "x")) = "\"x\"");
+   check "D239 finish wire frame capabilities"
+     (List.map S.finish_wire
+        [ "stop"; "tool-calls"; "length"; "content-filter"; "error"; "" ]
+      = [ "stop"; "tool_calls"; "length"; "content_filter"; "error"; "" ]
+      && S.frame (Json.Object [ ("a", Json.Number "1") ])
+         = "data: {\"a\":1}\n\n"
+      && S.openai_url = "https://api.openai.com/v1/chat/completions"
+      && S.capabilities
+         = [
+             "llm.attach";
+             "llm.chunk";
+             "llm.finish";
+             "llm.disconnect";
+             "llm.pending";
+             "llm.request";
+             "llm.tool-input-delta";
+             "tool.attach";
+             "tool.update";
+             "tool.finish";
+             "tool.fail";
+             "tool.invocation";
+             "tool.cancel";
+           ]);
+   check "D239 endpoint and header parsing"
+     (S.parse_endpoint "ws://127.0.0.1:4321/path" = 4321
+      && S.parse_endpoint "ws://127.0.0.1:0" = 0
+      && S.parse_endpoint "ws://127.0.0.1:-1" = -1
+      && raises239 (fun () -> S.parse_endpoint "ws://localhost:1")
+         = Some "Invalid Drive backend endpoint: ws://localhost:1"
+      && raises239 (fun () -> S.parse_endpoint "ws://127.0.0.1:")
+         = Some "Invalid Drive backend endpoint: ws://127.0.0.1:"
+      && raises239 (fun () -> S.parse_endpoint "ws://127.0.0.1:abc")
+         = Some "int_of_string"
+      && S.header_value
+           [ "GET / HTTP/1.1"; "Sec-WebSocket-Key: abc "; "x: y" ]
+           "sec-websocket-key"
+         = Some "abc"
+      && S.header_value [ "x: 1"; "x: 2" ] "x" = Some "1"
+      && S.header_value [ "garbage" ] "x" = None
+      && S.header_value [ "x: a:b" ] "x" = Some "a:b"
+      && S.header_value [ " X :  spaced  " ] "x" = Some "spaced");
+   check "D239 handshake and handle errors"
+     (let t = S.start ~endpoint:"ws://127.0.0.1:0" ~version:"9.9" in
+      let fd = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0o644 in
+      let client : S.client =
+        { fd; send_mutex = Mutex.create (); closed = false }
+      in
+      let ok =
+        String.length (S.url t) > String.length "ws://127.0.0.1:"
+        && Json.to_string
+             (S.handle t client "simulation.handshake"
+                (Json.Object
+                   [
+                     ("expectedRole", Json.String "backend");
+                     ("offeredVersions", Json.Array [ Json.Number "1" ]);
+                     ( "requiredCapabilities",
+                       Json.Array [ Json.String "llm.chunk" ] );
+                   ]))
+           = "{\"protocolVersion\":1,\"role\":\"backend\",\"server\":{\"name\":\"opencode\",\"version\":\"9.9\"},\"capabilities\":[\"llm.attach\",\"llm.chunk\",\"llm.finish\",\"llm.disconnect\",\"llm.pending\",\"llm.request\",\"llm.tool-input-delta\",\"tool.attach\",\"tool.update\",\"tool.finish\",\"tool.fail\",\"tool.invocation\",\"tool.cancel\"]}"
+        && raises239 (fun () ->
+               S.handle t client "simulation.handshake"
+                 (Json.Object
+                    [
+                      ("expectedRole", Json.String "frontend");
+                      ("offeredVersions", Json.Array [ Json.Number "1" ]);
+                    ]))
+           = Some
+               "Expected simulation endpoint role frontend, received \
+                backend"
+        && raises239 (fun () ->
+               S.handle t client "simulation.handshake"
+                 (Json.Object
+                    [
+                      ("expectedRole", Json.String "backend");
+                      ("offeredVersions", Json.Array [ Json.String "1" ]);
+                    ]))
+           = Some "No mutually supported simulation protocol version"
+        && raises239 (fun () ->
+               S.handle t client "simulation.handshake"
+                 (Json.Object
+                    [
+                      ("expectedRole", Json.String "backend");
+                      ("offeredVersions", Json.Array [ Json.Number "1" ]);
+                      ( "requiredCapabilities",
+                        Json.Array
+                          [
+                            Json.String "nope";
+                            Json.Number "3";
+                            Json.String "also.no";
+                          ] );
+                    ]))
+           = Some
+               "Simulation endpoint is missing required capabilities: \
+                nope, also.no"
+        && Json.to_string (S.handle t client "llm.pending" (Json.Object []))
+           = "{\"invocations\":[]}"
+        && raises239 (fun () -> S.handle t client "wat" (Json.Object []))
+           = Some "Unknown simulation method: wat"
+        && raises239 (fun () ->
+               S.handle t client "llm.finish"
+                 (Json.Object
+                    [
+                      ("id", Json.String "inv_9");
+                      ("reason", Json.String "bogus");
+                    ]))
+           = Some "Invalid finish reason: bogus"
+        && S.registrations t = []
+        && fst (S.registrations_snapshot t) = 0
+      in
+      S.stop t;
+      S.stop t;
+      ok);
+   check "D239 tool invoke update settle"
+     (let t = S.start ~endpoint:"ws://127.0.0.1:0" ~version:"1" in
+      let fd = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0o644 in
+      let client : S.client =
+        { fd; send_mutex = Mutex.create (); closed = false }
+      in
+      ignore
+        (S.handle t client "tool.attach"
+           (Json.Object [ ("tools", Json.Array [ reg239 "read" None ]) ]));
+      let progress = ref [] in
+      let result = ref None in
+      let thread =
+        Thread.create
+          (fun () ->
+            result :=
+              Some
+                (S.invoke_tool t ~name:"read"
+                   ~input:(Json.Object [ ("path", Json.String "x") ])
+                   ~session_id:"ses1" ~agent:"build" ~message_id:"msg1"
+                   ~call_id:"call1"
+                   ~progress:(fun update ->
+                     progress := Json.to_string update :: !progress)
+                   ()))
+          ()
+      in
+      Thread.delay 0.2;
+      let update sequence value =
+        S.handle t client "tool.update"
+          (Json.Object
+             [
+               ("id", Json.String "tool_1");
+               ("sequence", Json.Number (string_of_int sequence));
+               ("update", value);
+             ])
+      in
+      let output =
+        Json.Object
+          [
+            ("structured", Json.Object [ ("ok", Json.Bool true) ]);
+            ( "content",
+              Json.Array
+                [
+                  Json.Object
+                    [
+                      ("type", Json.String "text");
+                      ("text", Json.String "hi");
+                    ];
+                  Json.Object
+                    [
+                      ("type", Json.String "file");
+                      ("mime", Json.String "image/png");
+                      ("data", Json.String "AA==");
+                      ("name", Json.String "a.png");
+                    ];
+                  Json.Object [ ("type", Json.String "file") ];
+                ] );
+          ]
+      in
+      let ok =
+        raises239 (fun () -> update 1 (Json.Object []))
+        = Some "Expected simulated tool update sequence 0, received 1"
+        && Json.to_string (update 0 (Json.Object [ ("n", Json.Number "0") ]))
+           = "{\"ok\":true}"
+        && Json.to_string (update 0 (Json.Object [ ("n", Json.Number "0") ]))
+           = "{\"ok\":true}"
+        && List.length !progress = 2
+        && raises239 (fun () ->
+               update 0 (Json.Object [ ("n", Json.Number "9") ]))
+           = Some
+               "Simulated tool update sequence 0 was reused with \
+                different progress"
+        && raises239 (fun () -> update 2 (Json.Object []))
+           = Some "Expected simulated tool update sequence 1, received 2"
+        && Json.to_string
+             (S.handle t client "tool.finish"
+                (Json.Object
+                   [ ("id", Json.String "tool_1"); ("output", output) ]))
+           = "{\"ok\":true}"
+      in
+      Thread.join thread;
+      let ok =
+        ok
+        && (match !result with
+            | Some (Ok (structured, content)) ->
+                Json.to_string structured = "{\"ok\":true}"
+                && Json.to_string (Json.Array content)
+                   = "[{\"type\":\"text\",\"text\":\"hi\"},{\"type\":\"file\",\"uri\":\"data:image/png;base64,AA==\",\"mime\":\"image/png\",\"name\":\"a.png\"},{\"type\":\"file\",\"uri\":\"data:;base64,\",\"mime\":\"\"}]"
+            | _ -> false)
+        && raises239 (fun () ->
+               S.handle t client "tool.finish"
+                 (Json.Object
+                    [ ("id", Json.String "tool_1"); ("output", output) ]))
+           = None
+        && raises239 (fun () ->
+               S.handle t client "tool.finish"
+                 (Json.Object
+                    [
+                      ("id", Json.String "tool_1");
+                      ("output", Json.Object []);
+                    ]))
+           = Some
+               "Simulated tool invocation not found or already finished: \
+                tool_1"
+        && raises239 (fun () ->
+               S.invoke_tool t ~name:"read" ~input:Json.Null
+                 ~session_id:"s" ~agent:"a" ~message_id:"m" ~call_id:"c"
+                 ~progress:(fun _ -> ()) ~generation:(Some 0) ())
+           = Some "Simulated tool registration is no longer active: read"
+      in
+      S.stop t;
+      ok);
+   check "D239 tool cancel fail reconnect"
+     (let t = S.start ~endpoint:"ws://127.0.0.1:0" ~version:"1" in
+      let mkclient () : S.client =
+        {
+          fd = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0o644;
+          send_mutex = Mutex.create ();
+          closed = false;
+        }
+      in
+      let client = mkclient () in
+      ignore
+        (S.handle t client "tool.attach"
+           (Json.Object [ ("tools", Json.Array [ reg239 "read" None ]) ]));
+      let result = ref None in
+      let thread =
+        Thread.create
+          (fun () ->
+            result :=
+              Some
+                (S.invoke_tool t ~name:"read" ~input:Json.Null
+                   ~session_id:"s" ~agent:"a" ~message_id:"m"
+                   ~call_id:"c" ~progress:(fun _ -> ()) ()))
+          ()
+      in
+      Thread.delay 0.2;
+      let other = mkclient () in
+      let ok =
+        raises239 (fun () ->
+            S.handle t other "tool.attach"
+              (Json.Object
+                 [ ("tools", Json.Array [ reg239 "read" None ]) ]))
+        = Some "Another Drive tool controller is already attached"
+      in
+      client.closed <- true;
+      let ok =
+        ok
+        && raises239 (fun () ->
+               S.handle t other "tool.attach"
+                 (Json.Object
+                    [ ("tools", Json.Array [ reg239 "write" None ]) ]))
+           = Some
+               "A reconnecting Drive tool controller must settle pending \
+                invocations before replacing tools"
+        && Json.to_string
+             (S.handle t other "tool.attach"
+                (Json.Object
+                   [ ("tools", Json.Array [ reg239 "read" None ]) ]))
+           = "{\"attached\":true}"
+        && Json.to_string
+             (S.handle t other "tool.fail"
+                (Json.Object [ ("id", Json.String "tool_1") ]))
+           = "{\"ok\":true}"
+      in
+      Thread.join thread;
+      let ok =
+        ok && !result = Some (Error "")
+        && raises239 (fun () -> S.cancel_tool t "tool_99") = None
+        && raises239 (fun () ->
+               S.handle t client "tool.update"
+                 (Json.Object
+                    [
+                      ("id", Json.String "tool_1");
+                      ("sequence", Json.Number "0");
+                      ("update", Json.Object []);
+                    ]))
+           = Some "Drive tool controller is not attached"
+      in
+      S.stop t;
+      ok);
+   check "D239 llm stream finish disconnect dispatch"
+     (let t = S.start ~endpoint:"ws://127.0.0.1:0" ~version:"1" in
+      let fd = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0o644 in
+      let client : S.client =
+        { fd; send_mutex = Mutex.create (); closed = false }
+      in
+      let chunks = ref [] in
+      let result = ref None in
+      let thread =
+        Thread.create
+          (fun () ->
+            result :=
+              Some
+                (S.stream t ~url:S.openai_url
+                   ~body:(Json.Object [ ("model", Json.String "sim") ])
+                   ~on_chunk:(fun chunk -> chunks := chunk :: !chunks)))
+          ()
+      in
+      let rec wait_pending attempts =
+        Json.to_string (S.handle t client "llm.pending" (Json.Object []))
+        <> "{\"invocations\":[]}"
+        || (attempts > 0
+            && (Thread.delay 0.01; wait_pending (attempts - 1)))
+      in
+      let ok = wait_pending 200 in
+      let ok =
+        ok
+        && Json.to_string (S.handle t client "llm.pending" (Json.Object []))
+           = "{\"invocations\":[{\"id\":\"inv_1\",\"url\":\"https://api.openai.com/v1/chat/completions\",\"body\":{\"model\":\"sim\"}}]}"
+      in
+      ignore
+        (S.handle t client "llm.chunk"
+           (Json.Object
+              [
+                ("id", Json.String "inv_1");
+                ( "items",
+                  Json.Array
+                    [
+                      Json.Object
+                        [
+                          ("type", Json.String "textDelta");
+                          ("text", Json.String "he");
+                        ];
+                      Json.Object
+                        [
+                          ("type", Json.String "textDelta");
+                          ("text", Json.String "llo");
+                        ];
+                    ] );
+              ]));
+      ignore
+        (S.handle t client "llm.finish"
+           (Json.Object
+              [
+                ("id", Json.String "inv_1");
+                ("reason", Json.String "tool-calls");
+              ]));
+      Thread.join thread;
+      let ok =
+        ok && !result = Some (Ok ())
+        && String.concat "" (List.rev !chunks)
+           = "data: {\"choices\":[{\"delta\":{\"content\":\"he\"}}]}\n\n\
+              data: {\"choices\":[{\"delta\":{\"content\":\"llo\"}}]}\n\n\
+              data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n\
+              data: [DONE]\n\n"
+        && Json.to_string (S.handle t client "llm.pending" (Json.Object []))
+           = "{\"invocations\":[]}"
+        && raises239 (fun () ->
+               S.handle t client "llm.chunk"
+                 (Json.Object
+                    [
+                      ("id", Json.String "inv_1");
+                      ("items", Json.Array []);
+                    ]))
+           = Some
+               "Simulated provider invocation not found or already \
+                finished: inv_1"
+        && S.stream_openai t ~url:"u" ~body_text:"{bad"
+             ~on_chunk:(fun _ -> ())
+           = Error "Simulation received an invalid OpenAI request body"
+      in
+      let result2 = ref None in
+      let thread2 =
+        Thread.create
+          (fun () ->
+            result2 :=
+              Some
+                (S.stream t ~url:"u" ~body:Json.Null
+                   ~on_chunk:(fun _ -> ())))
+          ()
+      in
+      let ok = ok && wait_pending 200 in
+      ignore
+        (S.handle t client "llm.disconnect"
+           (Json.Object [ ("id", Json.String "inv_2") ]));
+      Thread.join thread2;
+      let closed_client : S.client =
+        {
+          fd = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0o644;
+          send_mutex = Mutex.create ();
+          closed = true;
+        }
+      in
+      let ok =
+        ok
+        && !result2 = Some (Error "Simulated model provider disconnected")
+        && raises239 (fun () ->
+               S.handle t closed_client "llm.attach" (Json.Object []))
+           = Some "Drive controller disconnected before attachment"
+        && raises239 (fun () ->
+               S.handle t closed_client "tool.attach"
+                 (Json.Object [ ("tools", Json.Array []) ]))
+           = Some "Drive tool controller disconnected before attachment"
+      in
+      let pair_a, pair_b =
+        Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0
+      in
+      let dispatch_client : S.client =
+        { fd = pair_a; send_mutex = Mutex.create (); closed = false }
+      in
+      S.dispatch t dispatch_client
+        "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"llm.pending\",\"params\":{}}";
+      S.dispatch t dispatch_client "not json";
+      S.dispatch t dispatch_client
+        "{\"jsonrpc\":\"2.0\",\"method\":\"llm.pending\",\"params\":{}}";
+      S.dispatch t dispatch_client
+        "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"method\":\"wat\",\"params\":{}}";
+      Thread.delay 0.05;
+      Unix.set_nonblock pair_b;
+      let buffer = Bytes.create 8192 in
+      let count =
+        try Unix.read pair_b buffer 0 8192
+        with Unix.Unix_error (Unix.EAGAIN, _, _) -> 0
+      in
+      let raw = Bytes.sub_string buffer 0 count in
+      let contains239 needle =
+        let rec go index =
+          index + String.length needle <= String.length raw
+          && (String.sub raw index (String.length needle) = needle
+              || go (index + 1))
+        in
+        go 0
+      in
+      let ok =
+        ok
+        && contains239
+             "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"invocations\":[]}}"
+        && contains239
+             "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"Expected null\"}}"
+        && contains239
+             "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"error\":{\"code\":-32000,\"message\":\"Unknown simulation method: wat\"}}"
+        && S.current_opt () = None
+      in
+      S.stop t;
+      ok));
+
   print_endline "test_serve_slice_a ok"
