@@ -27428,4 +27428,796 @@ let () =
      && not (List.mem "image/png" Mime.audio_video)
      && not (List.mem "audio/webm" Mime.audio_video)
      && not (List.mem "video/x-matroska" Mime.audio_video));
+  let () =
+    (* D171: Goal_wire storage/replace/round-scan/judge/idle/
+       context/watchdog/touch/sweep/command/current-routing
+       boundary (self-select, relay down). Happy-path create/
+       describe/context/idle-done/pause/resume/watchdog/sweep
+       are covered by test_goal_wire; pinned here are the
+       branches around them. *)
+    let module H171 = struct
+      type env = {
+        t : Goal_wire.t;
+        store : (string, Json.t) Hashtbl.t;
+        emitted : (string * Goal.state option) list ref;
+        synthetics :
+          (string * string * string option * (string * Message.json) list
+           * Session_runner.delivery)
+          list
+          ref;
+        prompts :
+          (string * Goal_wire.prompt_input * string
+           * (string * Message.json) list)
+          list
+          ref;
+        titles : (string * string) list ref;
+        timers : (string, unit -> unit) Hashtbl.t;
+        armed : (string * int) list ref;
+        disarmed : string list ref;
+        replies : (string, string) result list ref;
+        gen_calls : int ref;
+        gen_prompts : string list ref;
+        gen_hook : (unit -> unit) ref;
+        history : Message.t list ref;
+        sessions : (string, Session.t) Hashtbl.t;
+        compacts : int ref;
+        warnings : string list ref;
+      }
+
+      let make ?(boot = "boot-1") () =
+        let store = Hashtbl.create 8 in
+        let emitted = ref [] in
+        let synthetics = ref [] in
+        let prompts = ref [] in
+        let titles = ref [] in
+        let timers = Hashtbl.create 4 in
+        let armed = ref [] in
+        let disarmed = ref [] in
+        let replies = ref [] in
+        let gen_calls = ref 0 in
+        let gen_prompts = ref [] in
+        let gen_hook = ref (fun () -> ()) in
+        let history = ref [] in
+        let sessions = Hashtbl.create 4 in
+        let compacts = ref 0 in
+        let warnings = ref [] in
+        let ids = ref 0 in
+        let ops : Goal_wire.ops =
+          {
+            storage =
+              {
+                get = (fun k -> Hashtbl.find_opt store k);
+                set = (fun k v -> Hashtbl.replace store k v);
+                remove = (fun k -> Hashtbl.remove store k);
+                scan =
+                  (fun prefix ->
+                    Hashtbl.fold
+                      (fun k v acc ->
+                        if
+                          String.length k >= String.length prefix
+                          && String.sub k 0 (String.length prefix) = prefix
+                        then (k, v) :: acc
+                        else acc)
+                      store []);
+              };
+            emit_changed =
+              (fun ~session_id goal ->
+                emitted := (session_id, goal) :: !emitted);
+            synthetic =
+              (fun ~session_id ~text ~description ~metadata ~delivery ->
+                synthetics :=
+                  (session_id, text, description, metadata, delivery)
+                  :: !synthetics);
+            prompt =
+              (fun ~session_id ~input ~text ~metadata ->
+                prompts := (session_id, input, text, metadata) :: !prompts);
+            generate =
+              (fun ~session_id:_ ~prompt ->
+                incr gen_calls;
+                gen_prompts := prompt :: !gen_prompts;
+                !gen_hook ();
+                match !replies with
+                | reply :: rest ->
+                    replies := rest;
+                    reply
+                | [] -> Ok {|{"verdict":"done","reason":"ok"}|});
+            compact = (fun ~session_id:_ -> incr compacts);
+            get_session = (fun id -> Hashtbl.find_opt sessions id);
+            update_title =
+              (fun ~session_id ~title ->
+                titles := (session_id, title) :: !titles);
+            history = (fun ~session_id:_ -> !history);
+            now_ms = (fun () -> 5000.);
+            new_id =
+              (fun () ->
+                incr ids;
+                "goal-" ^ string_of_int !ids);
+            boot;
+            arm_timer =
+              (fun ~session_id ~delay_ms fire ->
+                armed := (session_id, delay_ms) :: !armed;
+                Hashtbl.replace timers session_id fire);
+            disarm_timer =
+              (fun ~session_id ->
+                disarmed := session_id :: !disarmed;
+                Hashtbl.remove timers session_id);
+            has_timer = (fun ~session_id -> Hashtbl.mem timers session_id);
+            log_warning = (fun message -> warnings := message :: !warnings);
+          }
+        in
+        {
+          t = Goal_wire.create ops;
+          store;
+          emitted;
+          synthetics;
+          prompts;
+          titles;
+          timers;
+          armed;
+          disarmed;
+          replies;
+          gen_calls;
+          gen_prompts;
+          gen_hook;
+          history;
+          sessions;
+          compacts;
+          warnings;
+        }
+    end in
+    let goal171 ?(id = "g1") ?(objective = "Ship") ?(status = Goal.Active)
+        ?reason ?(rounds = 0) ?(max_rounds = 50) ?stalls ?(boot = "boot-1")
+        ?(updated_at = 1000.) () : Goal.state =
+      { id; objective; status; reason; rounds; max_rounds; stalls; boot;
+        updated_at }
+    in
+    let seed171 e sid goal =
+      Hashtbl.replace e.H171.store (Goal.storage_key sid)
+        (Goal.state_to_json goal)
+    in
+    let input171 ?(files = []) ?(agents = []) ?(skills = [])
+        ?(delivery = Session_runner.Steer) text : Goal_wire.prompt_input =
+      { text; files; agents; skills; delivery }
+    in
+    let contains171 haystack needle =
+      let rec go i =
+        i + String.length needle <= String.length haystack
+        && (String.sub haystack i (String.length needle) = needle
+            || go (i + 1))
+      in
+      go 0
+    in
+    let model171 : Message.model_ref =
+      { id = "m"; providerID = "p"; variant = None }
+    in
+    let asst171 content =
+      Message.assistant ~agent:"build" ~model:model171 content
+    in
+    let text171 text = asst171 [ Message.Text { text; native = None } ] in
+    let tool171 =
+      asst171
+        [
+          Message.Tool
+            {
+              id = "t1";
+              name = "bash";
+              executed = None;
+              native = None;
+              state = Message.Streaming { input = "" };
+              time_created = 0L;
+              time_ran = None;
+              time_completed = None;
+            };
+        ]
+    in
+    check "D171 metadata exact"
+      (Goal_wire.metadata "g9"
+       = [ ("source", Message.String "goal");
+           ("goalID", Message.String "g9") ]);
+    check "D171 command registration exact"
+      (Goal_wire.command_registration.Tui_slash.server_name = "goal"
+       && Goal_wire.command_registration.Tui_slash.server_description
+          = Some Goal.command_description);
+    let payload171 =
+      Goal_wire.prompt_input_of_payload ~text:"Obj"
+        (Json.Object
+           [
+             ("delivery", Json.String "queue");
+             ("files", Json.Array [ Json.String "f" ]);
+             ("agents", Json.String "not-array");
+           ])
+    in
+    check "D171 prompt_input_of_payload queue and array gate"
+      (payload171.text = "Obj"
+       && payload171.delivery = Session_runner.Queue
+       && payload171.files = [ Json.String "f" ]
+       && payload171.agents = [] && payload171.skills = []);
+    check "D171 prompt_input_of_payload defaults steer"
+      (let p =
+         Goal_wire.prompt_input_of_payload ~text:"x"
+           (Json.Object [ ("delivery", Json.String "Queue") ])
+       in
+       p.delivery = Session_runner.Steer
+       && (Goal_wire.prompt_input_of_payload ~text:"x" (Json.String "junk"))
+            .delivery
+          = Session_runner.Steer);
+    (* read/write/replace/pause_active *)
+    let e = H171.make () in
+    Hashtbl.replace e.H171.store "session:bad" (Json.String "junk");
+    Hashtbl.replace e.H171.store "session:partial"
+      (Json.Object [ ("id", Json.String "g1") ]);
+    check "D171 read missing malformed partial is None"
+      (Goal_wire.read e.H171.t "none" = None
+       && Goal_wire.read e.H171.t "bad" = None
+       && Goal_wire.rpc_get e.H171.t "partial" = None);
+    Goal_wire.write e.H171.t "ses_1" (Some (goal171 ()));
+    check "D171 write some stores and emits"
+      (Hashtbl.mem e.H171.store "session:ses_1"
+       && (match !(e.H171.emitted) with
+           | [ ("ses_1", Some goal) ] -> goal.id = "g1"
+           | _ -> false));
+    Goal_wire.write e.H171.t "ses_1" None;
+    Goal_wire.write e.H171.t "ses_1" None;
+    check "D171 write none removes and still emits"
+      (not (Hashtbl.mem e.H171.store "session:ses_1")
+       && List.length !(e.H171.emitted) = 3);
+    seed171 e "ses_1" (goal171 ());
+    check "D171 replace applies on id updated status only"
+      (Goal_wire.replace e.H171.t "ses_1"
+         (goal171 ~objective:"different" ())
+         (goal171 ~objective:"next" ~rounds:2 ())
+       && (Option.get (Goal_wire.read e.H171.t "ses_1")).objective
+          = "next");
+    let emitted_before = List.length !(e.H171.emitted) in
+    check "D171 replace stale expected rejected silently"
+      (not
+         (Goal_wire.replace e.H171.t "ses_1"
+            (goal171 ~updated_at:999. ()) (goal171 ~objective:"bad" ()))
+       && not
+            (Goal_wire.replace e.H171.t "ses_1"
+               (goal171 ~status:Goal.Paused ()) (goal171 ()))
+       && not
+            (Goal_wire.replace e.H171.t "missing" (goal171 ()) (goal171 ()))
+       && List.length !(e.H171.emitted) = emitted_before
+       && (Option.get (Goal_wire.read e.H171.t "ses_1")).objective
+          = "next");
+    Goal_wire.pause_active e.H171.t "ses_1" "why";
+    let paused171 = Option.get (Goal_wire.read e.H171.t "ses_1") in
+    Goal_wire.pause_active e.H171.t "ses_1" "again";
+    Goal_wire.pause_active e.H171.t "missing" "again";
+    seed171 e "done" (goal171 ~status:Goal.Complete ());
+    Goal_wire.pause_active e.H171.t "done" "again";
+    check "D171 pause_active only active"
+      (paused171.status = Goal.Paused && paused171.reason = Some "why"
+       && paused171.updated_at = 5000.
+       && (Option.get (Goal_wire.read e.H171.t "ses_1")).reason
+          = Some "why"
+       && (Option.get (Goal_wire.read e.H171.t "done")).status
+          = Goal.Complete);
+    (* round_message classification *)
+    let marker171 = Goal_wire.metadata "g1" in
+    check "D171 round_message marker ownership"
+      (Goal_wire.round_message ~goal_id:"g1"
+         (Message.synthetic ~metadata:marker171 "kick")
+       = Goal.Round_marker "g1"
+       && Goal_wire.round_message ~goal_id:"g1"
+            (Message.user ~metadata:marker171 "kick")
+          = Goal.Round_marker "g1"
+       && Goal_wire.round_message ~goal_id:"g1"
+            (Message.synthetic ~metadata:(Goal_wire.metadata "g2") "kick")
+          = Goal.Round_other
+       && Goal_wire.round_message ~goal_id:"g1"
+            (Message.user ~metadata:(Goal_wire.metadata "g2") "hello")
+          = Goal.Round_user "hello"
+       && Goal_wire.round_message ~goal_id:"g1"
+            (Message.user
+               ~metadata:[ ("goalID", Message.Int 3) ] "hello")
+          = Goal.Round_user "hello"
+       && Goal_wire.round_message ~goal_id:"g1" (Message.user "plain")
+          = Goal.Round_user "plain");
+    let compaction171 status =
+      Message.Compaction { base = Message.base (); reason = "auto"; status }
+    in
+    check "D171 round_message assistant compaction other"
+      (Goal_wire.round_message ~goal_id:"g1" tool171
+       = Goal.Round_assistant_tool
+       && Goal_wire.round_message ~goal_id:"g1" (text171 "hi")
+          = Goal.Round_assistant
+       && Goal_wire.round_message ~goal_id:"g1"
+            (compaction171
+               (Message.Compaction_completed
+                  {
+                    model = None;
+                    credentialID = None;
+                    native_messages = None;
+                    native_extra = [];
+                    summary = "s";
+                    cost = None;
+                    tokens = None;
+                  }))
+          = Goal.Round_compaction_completed
+       && Goal_wire.round_message ~goal_id:"g1"
+            (compaction171 (Message.Compaction_running { summary = "s" }))
+          = Goal.Round_other
+       && Goal_wire.round_message ~goal_id:"g1" (Message.system "sys")
+          = Goal.Round_other
+       && Goal_wire.round_message ~goal_id:"g1"
+            (Message.skill ~skill:"s" ~name:"n" "t")
+          = Goal.Round_other
+       && Goal_wire.round_message ~goal_id:"g1"
+            (Message.shell ~shellID:"sh" ~command:"ls" ~status:"exited" ())
+          = Goal.Round_other
+       && Goal_wire.round_message ~goal_id:"g1" (Message.idle "done")
+          = Goal.Round_other);
+    (* round paging *)
+    let e = H171.make () in
+    e.H171.history :=
+      [ Message.user "second"; Message.user " first ";
+        Message.synthetic ~metadata:marker171 "kick" ];
+    check "D171 round users newest first trimmed"
+      (Goal_wire.round e.H171.t "ses_1" "g1"
+       = (false, Some [ "second"; "first" ]));
+    e.H171.history :=
+      List.init 20 (fun _ -> text171 "filler")
+      @ [ Message.user " older "; tool171;
+          Message.synthetic ~metadata:marker171 "kick" ];
+    check "D171 round pages past twenty"
+      (Goal_wire.round e.H171.t "ses_1" "g1"
+       = (true, Some [ "older" ]));
+    e.H171.history :=
+      Message.user "hi" :: List.init 18 (fun _ -> text171 "filler")
+      @ [ Message.synthetic ~metadata:marker171 "kick" ];
+    check "D171 round marker at page edge"
+      (Goal_wire.round e.H171.t "ses_1" "g1" = (false, Some [ "hi" ]));
+    e.H171.history := List.init 20 (fun _ -> text171 "filler");
+    let exhausted171 = Goal_wire.round e.H171.t "ses_1" "g1" in
+    e.H171.history := [];
+    check "D171 round exhausted assumes progress"
+      (exhausted171 = (true, None)
+       && Goal_wire.round e.H171.t "ses_1" "g1" = (true, None));
+    (* judge retries *)
+    let e = H171.make () in
+    e.H171.replies :=
+      [ Ok "junk"; Ok {|{"verdict":"done","reason":"ok"}|} ];
+    check "D171 judge retries unusable once"
+      (match
+         Goal_wire.judge e.H171.t "ses_1" (goal171 ()) [] None
+       with
+       | `Verdict (Some verdict) ->
+           verdict.kind = Goal.V_done && !(e.H171.gen_calls) = 2
+       | _ -> false);
+    e.H171.replies := [ Ok "junk"; Ok "still junk" ];
+    check "D171 judge double unusable"
+      (Goal_wire.judge e.H171.t "ses_1" (goal171 ()) [] None
+       = `Verdict None
+       && !(e.H171.gen_calls) = 4);
+    e.H171.replies := [ Error "ContextOverflow" ];
+    check "D171 judge overflow no retry"
+      (Goal_wire.judge e.H171.t "ses_1" (goal171 ()) [] None = `Overflow
+       && !(e.H171.gen_calls) = 5);
+    e.H171.replies := [ Error "contextoverflow" ];
+    check "D171 judge other error raises"
+      (match Goal_wire.judge e.H171.t "ses_1" (goal171 ()) [] None with
+       | exception Failure message ->
+           message = "contextoverflow" && !(e.H171.gen_calls) = 6
+       | _ -> false);
+    e.H171.replies :=
+      [ Ok {|{"verdict":"paused","reason":"stop"}|};
+        Ok {|{"verdict":"done","reason":"ok"}|} ];
+    let paused_retry171 =
+      Goal_wire.judge e.H171.t "ses_1" (goal171 ()) [] None
+    in
+    e.H171.replies := [ Ok {|{"verdict":"paused","reason":"stop"}|} ];
+    let paused_usable171 =
+      Goal_wire.judge e.H171.t "ses_1" (goal171 ()) [] (Some [])
+    in
+    e.H171.replies :=
+      [ Ok {|{"verdict":"wait","reason":"shell"}|};
+        Ok {|{"verdict":"done","reason":"ok"}|} ];
+    let wait_retry171 =
+      Goal_wire.judge e.H171.t "ses_1" (goal171 ()) [] None
+    in
+    e.H171.replies := [ Ok {|{"verdict":"wait","reason":"shell"}|} ];
+    let wait_usable171 =
+      Goal_wire.judge e.H171.t "ses_1" (goal171 ()) [ "make" ] None
+    in
+    check "D171 judge paused wait usability gates"
+      ((match paused_retry171 with
+        | `Verdict (Some v) -> v.kind = Goal.V_done
+        | _ -> false)
+       && (match paused_usable171 with
+           | `Verdict (Some v) -> v.kind = Goal.V_paused
+           | _ -> false)
+       && (match wait_retry171 with
+           | `Verdict (Some v) -> v.kind = Goal.V_done
+           | _ -> false)
+       && (match wait_usable171 with
+           | `Verdict (Some v) -> v.kind = Goal.V_wait
+           | _ -> false)
+       && contains171 (List.hd !(e.H171.gen_prompts)) "- make");
+    (* idle gates *)
+    let e = H171.make () in
+    Goal_wire.idle e.H171.t ~session_id:"none" ~background:[];
+    seed171 e "paused" (goal171 ~status:Goal.Paused ());
+    Goal_wire.idle e.H171.t ~session_id:"paused" ~background:[];
+    seed171 e "stale" (goal171 ~boot:"boot-old" ());
+    Goal_wire.idle e.H171.t ~session_id:"stale" ~background:[];
+    seed171 e "capped" (goal171 ~rounds:3 ~max_rounds:3 ());
+    Goal_wire.idle e.H171.t ~session_id:"capped" ~background:[];
+    seed171 e "busy" (goal171 ());
+    Goal_wire.idle e.H171.t ~session_id:"busy"
+      ~background:
+        [ { Goal.kind = Goal.Subagent; session_id = "busy"; command = "" } ];
+    check "D171 idle gates settle or wait without judge"
+      (!(e.H171.gen_calls) = 0
+       && (Option.get (Goal_wire.read e.H171.t "stale")).status
+          = Goal.Paused
+       && (Option.get (Goal_wire.read e.H171.t "stale")).reason
+          = Some Goal.restart_pause_reason
+       && (Option.get (Goal_wire.read e.H171.t "capped")).reason
+          = Some "Reached the limit of 3 rounds"
+       && (Option.get (Goal_wire.read e.H171.t "busy")).status
+          = Goal.Active);
+    (* idle continue / stalls / wait / blocked *)
+    let e = H171.make () in
+    seed171 e "ses_1" (goal171 ~rounds:1 ());
+    e.H171.history :=
+      [ tool171; Message.synthetic ~metadata:marker171 "kick" ];
+    e.H171.replies :=
+      [ Ok
+          {|{"verdict":"continue","reason":"missing x","next_step":"do it"}|} ];
+    Goal_wire.idle e.H171.t ~session_id:"ses_1" ~background:[];
+    let continued171 = Option.get (Goal_wire.read e.H171.t "ses_1") in
+    check "D171 idle continue synthetic steer"
+      (continued171.rounds = 2 && continued171.stalls = Some 0
+       && continued171.reason = Some "missing x"
+       && (match !(e.H171.synthetics) with
+           | [ ("ses_1", text, None, metadata, Session_runner.Steer) ] ->
+               contains171 text "Next step: do it"
+               && List.assoc_opt "goalID" metadata
+                  = Some (Message.String "g1")
+           | _ -> false));
+    seed171 e "stall" (goal171 ~reason:"Missing  X" ~stalls:2 ());
+    e.H171.history :=
+      [ text171 "hi"; Message.synthetic ~metadata:marker171 "kick" ];
+    e.H171.replies :=
+      [ Ok {|{"verdict":"continue","reason":"missing x"}|} ];
+    Goal_wire.idle e.H171.t ~session_id:"stall" ~background:[];
+    check "D171 idle stalls cap settles paused"
+      (let goal = Option.get (Goal_wire.read e.H171.t "stall") in
+       goal.status = Goal.Paused
+       && goal.reason = Some "Not making progress: missing x");
+    seed171 e "waiter" (goal171 ());
+    e.H171.replies := [ Ok {|{"verdict":"wait","reason":"shell"}|} ];
+    let emitted_before = List.length !(e.H171.emitted) in
+    Goal_wire.idle e.H171.t ~session_id:"waiter"
+      ~background:
+        [ { Goal.kind = Goal.Shell; session_id = "waiter";
+            command = "make" } ];
+    check "D171 idle wait verdict writes nothing"
+      ((Option.get (Goal_wire.read e.H171.t "waiter")).status
+       = Goal.Active
+       && List.length !(e.H171.emitted) = emitted_before
+       && contains171 (List.hd !(e.H171.gen_prompts)) "- make");
+    seed171 e "blocked" (goal171 ());
+    e.H171.replies := [ Ok {|{"verdict":"blocked","reason":"need key"}|} ];
+    Goal_wire.idle e.H171.t ~session_id:"blocked" ~background:[];
+    seed171 e "mute" (goal171 ());
+    e.H171.replies := [ Ok "junk"; Ok "junk" ];
+    Goal_wire.idle e.H171.t ~session_id:"mute" ~background:[];
+    check "D171 idle blocked and mute settle paused"
+      ((Option.get (Goal_wire.read e.H171.t "blocked")).reason
+       = Some "need key"
+       && (Option.get (Goal_wire.read e.H171.t "mute")).reason
+          = Some "The goal reviewer gave no usable verdict");
+    (* idle overflow compaction *)
+    let e = H171.make () in
+    seed171 e "ses_1" (goal171 ());
+    e.H171.replies :=
+      [ Error "ContextOverflow";
+        Ok {|{"verdict":"done","reason":"ok"}|} ];
+    Goal_wire.idle e.H171.t ~session_id:"ses_1" ~background:[];
+    check "D171 idle overflow compacts then rejudges"
+      (!(e.H171.compacts) = 1 && !(e.H171.gen_calls) = 2
+       && (Option.get (Goal_wire.read e.H171.t "ses_1")).status
+          = Goal.Complete);
+    seed171 e "ses_2" (goal171 ~id:"g2" ());
+    e.H171.replies := [ Error "ContextOverflow"; Error "ContextOverflow" ];
+    Goal_wire.idle e.H171.t ~session_id:"ses_2" ~background:[];
+    check "D171 idle second overflow pauses"
+      (!(e.H171.compacts) = 2
+       && (Option.get (Goal_wire.read e.H171.t "ses_2")).reason
+          = Some "The goal reviewer's request is too large for the model");
+    (* idle error and races during judge *)
+    let e = H171.make () in
+    seed171 e "ses_1" (goal171 ());
+    e.H171.replies := [ Error "boom" ];
+    Goal_wire.idle e.H171.t ~session_id:"ses_1" ~background:[];
+    check "D171 idle generate error logs and pauses"
+      (!(e.H171.warnings) = [ "goal continuation failed: boom" ]
+       && (Option.get (Goal_wire.read e.H171.t "ses_1")).reason
+          = Some Goal.error_pause_reason);
+    seed171 e "cleared" (goal171 ());
+    e.H171.gen_hook :=
+      (fun () -> Hashtbl.remove e.H171.store "session:cleared");
+    e.H171.replies := [ Ok {|{"verdict":"done","reason":"ok"}|} ];
+    Goal_wire.idle e.H171.t ~session_id:"cleared" ~background:[];
+    e.H171.gen_hook := (fun () -> ());
+    check "D171 idle clear during judge wins"
+      (Goal_wire.read e.H171.t "cleared" = None);
+    seed171 e "swapped" (goal171 ());
+    e.H171.gen_hook := (fun () -> seed171 e "swapped" (goal171 ~id:"g2" ()));
+    e.H171.replies := [ Ok {|{"verdict":"done","reason":"ok"}|} ];
+    Goal_wire.idle e.H171.t ~session_id:"swapped" ~background:[];
+    e.H171.gen_hook := (fun () -> ());
+    check "D171 idle new goal during judge untouched"
+      (let goal = Option.get (Goal_wire.read e.H171.t "swapped") in
+       goal.id = "g2" && goal.status = Goal.Active);
+    seed171 e "errclear" (goal171 ());
+    e.H171.gen_hook :=
+      (fun () -> Hashtbl.remove e.H171.store "session:errclear");
+    e.H171.replies := [ Error "boom" ];
+    Goal_wire.idle e.H171.t ~session_id:"errclear" ~background:[];
+    e.H171.gen_hook := (fun () -> ());
+    check "D171 idle error after clear stays cleared"
+      (Goal_wire.read e.H171.t "errclear" = None
+       && List.length !(e.H171.warnings) = 2);
+    (* context reminder *)
+    let e = H171.make () in
+    let messages171 = [ Message.user "hi"; Message.user "there" ] in
+    check "D171 context no goal unchanged"
+      (Goal_wire.context e.H171.t ~session_id:"none" messages171
+       = messages171);
+    seed171 e "ses_1" (goal171 ~objective:"Ship <it>" ());
+    check "D171 context empty and single insertion"
+      (List.length (Goal_wire.context e.H171.t ~session_id:"ses_1" [])
+       = 1
+       && (match
+             Goal_wire.context e.H171.t ~session_id:"ses_1"
+               [ Message.user "hi" ]
+           with
+           | [ _; reminder ] ->
+               (match reminder with
+                | Message.User m -> contains171 m.text "Ship &lt;it&gt;"
+                | _ -> false)
+           | _ -> false));
+    let visible171 =
+      [ Message.synthetic
+          ("x\n<untrusted_objective>\nShip &lt;it&gt;\n\
+            </untrusted_objective>") ]
+    in
+    let raw171 =
+      [ Message.user
+          "<untrusted_objective>\nShip <it>\n</untrusted_objective>" ]
+    in
+    check "D171 context escaped block visibility"
+      (Goal_wire.context e.H171.t ~session_id:"ses_1" visible171
+       = visible171
+       && List.length (Goal_wire.context e.H171.t ~session_id:"ses_1" raw171)
+          = 2
+       && List.length
+            (Goal_wire.context e.H171.t ~session_id:"ses_1"
+               [ text171 "Ship &lt;it&gt;" ])
+          = 2);
+    seed171 e "paused" (goal171 ~status:Goal.Paused ());
+    check "D171 context paused unchanged"
+      (Goal_wire.context e.H171.t ~session_id:"paused" messages171
+       = messages171);
+    (* watchdog and touch *)
+    let e = H171.make () in
+    seed171 e "ses_1" (goal171 ());
+    Goal_wire.watch e.H171.t "ses_1";
+    seed171 e "paused" (goal171 ~status:Goal.Paused ());
+    Goal_wire.watch e.H171.t "paused";
+    Goal_wire.watch e.H171.t "missing";
+    check "D171 watch arms active only with wait limit"
+      (!(e.H171.armed) = [ ("ses_1", Goal.wait_limit_ms) ]);
+    (Hashtbl.find e.H171.timers "ses_1") ();
+    check "D171 watch fire pauses waiting goal"
+      ((Option.get (Goal_wire.read e.H171.t "ses_1")).reason
+       = Some Goal.wait_pause_reason);
+    seed171 e "ses_2" (goal171 ~id:"g2" ());
+    Goal_wire.watch e.H171.t "ses_2";
+    seed171 e "ses_2" (goal171 ~id:"g2" ~updated_at:2000. ());
+    (Hashtbl.find e.H171.timers "ses_2") ();
+    check "D171 watch fire stale goal no-op"
+      ((Option.get (Goal_wire.read e.H171.t "ses_2")).status
+       = Goal.Active);
+    let add_session171 id parent =
+      Hashtbl.replace e.H171.sessions id
+        (Session.create ?parentID:parent id)
+    in
+    add_session171 "child" (Some "mid");
+    add_session171 "mid" (Some "root");
+    add_session171 "root" None;
+    seed171 e "root" (goal171 ~id:"gr" ());
+    seed171 e "mid" (goal171 ~id:"gm" ());
+    Hashtbl.replace e.H171.timers "root" (fun () -> ());
+    e.H171.armed := [];
+    Goal_wire.on_event e.H171.t ~session_id:"child" `Step_started;
+    let touch_root171 = !(e.H171.armed) in
+    Hashtbl.replace e.H171.timers "mid" (fun () -> ());
+    e.H171.armed := [];
+    Goal_wire.on_event e.H171.t ~session_id:"child" `Step_ended;
+    check "D171 touch climbs to armed ancestor"
+      (touch_root171 = [ ("root", Goal.wait_limit_ms) ]
+       && !(e.H171.armed) = [ ("mid", Goal.wait_limit_ms) ]);
+    e.H171.armed := [];
+    Goal_wire.on_event e.H171.t ~session_id:"ghost" `Step_started;
+    Goal_wire.on_event e.H171.t ~session_id:"root" `Step_started;
+    check "D171 touch missing and root no-op" (!(e.H171.armed) = []);
+    seed171 e "ses_3" (goal171 ~id:"g3" ());
+    Goal_wire.on_event e.H171.t ~session_id:"ses_3"
+      (`Execution_failed "disk full");
+    seed171 e "ses_4" (goal171 ~id:"g4" ());
+    Goal_wire.on_event e.H171.t ~session_id:"ses_4"
+      (`Execution_interrupted "shutdown");
+    let shutdown171 = Option.get (Goal_wire.read e.H171.t "ses_4") in
+    Goal_wire.on_event e.H171.t ~session_id:"ses_4"
+      (`Execution_interrupted "user");
+    check "D171 event failed and interrupted reasons"
+      ((Option.get (Goal_wire.read e.H171.t "ses_3")).reason
+       = Some "The session failed: disk full"
+       && shutdown171.status = Goal.Active
+       && (Option.get (Goal_wire.read e.H171.t "ses_4")).reason
+          = Some "Stopped by the user");
+    seed171 e "ses_5" (goal171 ~id:"g5" ());
+    Hashtbl.replace e.H171.timers "ses_5" (fun () -> ());
+    let emitted_before = List.length !(e.H171.emitted) in
+    Goal_wire.on_event e.H171.t ~session_id:"ses_5" `Deleted;
+    check "D171 event deleted drops without emit"
+      (Goal_wire.read e.H171.t "ses_5" = None
+       && not (Hashtbl.mem e.H171.timers "ses_5")
+       && List.length !(e.H171.emitted) = emitted_before);
+    (* sweep *)
+    let e = H171.make () in
+    let add171 id = Hashtbl.replace e.H171.sessions id (Session.create id) in
+    add171 "keep";
+    add171 "paused";
+    add171 "junk";
+    add171 "a:b";
+    seed171 e "keep" (goal171 ());
+    seed171 e "paused" (goal171 ~status:Goal.Paused ~boot:"boot-old" ());
+    Hashtbl.replace e.H171.store "session:junk" (Json.String "junk");
+    Hashtbl.replace e.H171.store "session:orphan" (Json.String "junk");
+    seed171 e "a:b" (goal171 ~boot:"boot-old" ());
+    Goal_wire.sweep e.H171.t;
+    check "D171 sweep keep drop pause colon id"
+      ((Option.get (Goal_wire.read e.H171.t "keep")).status = Goal.Active
+       && (Option.get (Goal_wire.read e.H171.t "paused")).status
+          = Goal.Paused
+       && Hashtbl.mem e.H171.store "session:junk"
+       && not (Hashtbl.mem e.H171.store "session:orphan")
+       && (Option.get (Goal_wire.read e.H171.t "a:b")).status
+          = Goal.Paused
+       && List.exists (fun (sid, _) -> sid = "a:b") !(e.H171.emitted));
+    (* execute_outcome branches *)
+    let e = H171.make () in
+    Hashtbl.replace e.H171.sessions "ses_1" (Session.create "ses_1");
+    check "D171 execute create queue delivery and title"
+      (Goal_wire.execute_outcome e.H171.t ~session_id:"ses_1"
+         (input171 ~delivery:Session_runner.Queue "\"Ship it\"")
+       = Ok true
+       && (Option.get (Goal_wire.read e.H171.t "ses_1")).objective
+          = "Ship it"
+       && !(e.H171.titles) = [ ("ses_1", "Ship it") ]
+       && (match !(e.H171.synthetics) with
+           | [ (_, _, Some "Goal: Ship it", _, Session_runner.Queue) ] ->
+               true
+           | _ -> false));
+    let e = H171.make () in
+    Hashtbl.replace e.H171.sessions "ses_1"
+      (Session.create ~title:"Custom" "ses_1");
+    ignore
+      (Goal_wire.execute_outcome e.H171.t ~session_id:"ses_1"
+         (input171 ~files:[ Json.String "f" ] "Attached"));
+    ignore
+      (Goal_wire.execute_outcome e.H171.t ~session_id:"ses_2"
+         (input171 ~agents:[ Json.String "a" ] "Attached two"));
+    ignore
+      (Goal_wire.execute_outcome e.H171.t ~session_id:"ses_3"
+         (input171 ~skills:[ Json.String "s" ] "Attached three"));
+    check "D171 execute attached prompt no synthetic no title"
+      (List.length !(e.H171.prompts) = 3 && !(e.H171.synthetics) = []
+       && !(e.H171.titles) = []
+       && (match !(e.H171.prompts) with
+           | (_, input, text, metadata) :: _ ->
+               input.skills = [ Json.String "s" ]
+               && contains171 text "Attached three"
+               && List.assoc_opt "source" metadata
+                  = Some (Message.String "goal")
+           | [] -> false));
+    let e = H171.make () in
+    seed171 e "ses_1"
+      (goal171 ~status:Goal.Paused ~boot:"boot-old" ~rounds:7 ());
+    check "D171 execute resume steers and resets"
+      (Goal_wire.execute_outcome e.H171.t ~session_id:"ses_1"
+         (input171 ~delivery:Session_runner.Queue "resume")
+       = Ok true
+       && (let goal = Option.get (Goal_wire.read e.H171.t "ses_1") in
+           goal.status = Goal.Active && goal.rounds = 1
+           && goal.boot = "boot-1" && goal.reason = None)
+       && (match !(e.H171.synthetics) with
+           | [ (_, text, None, _, Session_runner.Steer) ] ->
+               contains171 text "The user resumed the goal."
+           | _ -> false));
+    check "D171 execute pause clear write only"
+      (Goal_wire.execute_outcome e.H171.t ~session_id:"ses_1"
+         (input171 "pause")
+       = Ok false
+       && Goal_wire.execute_outcome e.H171.t ~session_id:"ses_1"
+            (input171 "clear")
+          = Ok false
+       && Goal_wire.read e.H171.t "ses_1" = None
+       && List.length !(e.H171.synthetics) = 1);
+    let emitted_before = List.length !(e.H171.emitted) in
+    check "D171 execute errors write nothing"
+      (Goal_wire.execute_outcome e.H171.t ~session_id:"ses_1"
+         (input171 "pause")
+       = Error "No active goal to pause."
+       && Goal_wire.execute_outcome e.H171.t ~session_id:"ses_1"
+            (input171 "resume")
+          = Error "No paused goal to resume."
+       && Goal_wire.execute_outcome e.H171.t ~session_id:"ses_1"
+            (input171 "clear")
+          = Error "No goal is set."
+       && Goal_wire.execute_outcome e.H171.t ~session_id:"ses_1"
+            (input171 "")
+          = Error Goal.usage
+       && (match
+             Goal_wire.execute_outcome e.H171.t ~session_id:"ses_1"
+               (input171 (String.make 4001 'a'))
+           with
+           | Error message ->
+               contains171 message
+                 "limited to 4000 characters (got 4001)"
+           | Ok _ -> false)
+       && List.length !(e.H171.emitted) = emitted_before);
+    seed171 e "ses_1" (goal171 ~reason:"half" ());
+    check "D171 execute empty describes goal"
+      (Goal_wire.execute_outcome e.H171.t ~session_id:"ses_1" (input171 "")
+       = Error ("Goal active: Ship\nhalf\n" ^ Goal.usage)
+       && Goal_wire.execute e.H171.t ~session_id:"ses_1"
+            (input171 "pause")
+          = Ok ());
+    (* current-instance routing *)
+    let e1 = H171.make () in
+    let e2 = H171.make () in
+    check "D171 server command wrong name falls through"
+      (Goal_wire.execute_server_command ~session_id:"ses_1" ~name:"other"
+         ~text:"Obj" ~payload:(Json.Object [])
+       = None);
+    check "D171 server command routes to latest current"
+      (Goal_wire.execute_server_command ~session_id:"ses_1" ~name:"goal"
+         ~text:"Obj"
+         ~payload:
+           (Json.Object [ ("delivery", Json.String "queue") ])
+       = Some (Ok true)
+       && Goal_wire.read e2.H171.t "ses_1" <> None
+       && Goal_wire.read e1.H171.t "ses_1" = None
+       && (match !(e2.H171.synthetics) with
+           | [ (_, _, _, _, Session_runner.Queue) ] -> true
+           | _ -> false));
+    Goal_wire.clear_current e1.H171.t;
+    check "D171 clear_current stale instance no-op"
+      (Goal_wire.execute_server_command ~session_id:"ses_1" ~name:"goal"
+         ~text:"pause" ~payload:(Json.Object [])
+       = Some (Ok false));
+    Goal_wire.clear_current e2.H171.t;
+    Goal_wire.notify_deleted "ses_1";
+    check "D171 clear_current current unroutes"
+      (Goal_wire.execute_server_command ~session_id:"ses_1" ~name:"goal"
+         ~text:"pause" ~payload:(Json.Object [])
+       = None
+       && Goal_wire.read e2.H171.t "ses_1" <> None);
+    seed171 e1 "ses_9" (goal171 ());
+    Hashtbl.replace e1.H171.timers "ses_9" (fun () -> ());
+    Goal_wire.set_current e1.H171.t;
+    Goal_wire.notify_deleted "ses_9";
+    Goal_wire.clear_current e1.H171.t;
+    check "D171 notify_deleted drops goal and timer"
+      (Goal_wire.read e1.H171.t "ses_9" = None
+       && not (Hashtbl.mem e1.H171.timers "ses_9")
+       && !(e1.H171.disarmed) = [ "ses_9" ])
+  in
   print_endline "test_serve_slice_a ok"
