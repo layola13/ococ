@@ -10,6 +10,7 @@
    count_lines, exists, write_file, edit_file, apply_patch,
    add_import/insert_import,
    organize_imports/clean_unused_imports/sort_imports,
+   rename_symbol/symbol_rename,
    copy_file, move_file,
    delete_file/safe_delete, ensure_dir/mkdir, plus parallel
    batches and no-action alias sniffing. Every other
@@ -5668,7 +5669,7 @@ let pick_symbol input =
       | Some symbol when String.trim symbol <> "" ->
           Some (String.trim symbol)
       | _ -> None)
-    [ "symbol"; "name"; "query"; "target"; "old_name"; "content" ]
+    [ "symbol"; "name"; "query"; "target"; "old_name"; "new_name"; "content" ]
 
 let file_outline_action _cfg ~workspace input =
   match pick_path input with
@@ -6004,6 +6005,467 @@ let find_references_action _cfg ~workspace input =
                     (List.length hits) !total_hits) );
            ]))
 
+(* rename_symbol / symbol_rename (reference nativeRenameSymbol
+   + renameSymbolInContent): identifier-node exact rename
+   across files, strings/comments untouched. Policy gate
+   (tools.renameSymbol) is enforcement and deferred by user
+   order, like the other enhance switches. Added over the
+   reference: new_name must be a valid identifier and must
+   not already be defined in the target set (conflict), and
+   the lexer fallback skips strings/comments instead of the
+   reference bare word regex. *)
+type rename_edit = {
+  r_start : int;
+  r_end : int;
+  r_line : int;
+  r_preview : string;
+}
+
+let rename_edits_in_content rel source symbol =
+  let engine, _, symbols, ast = outline_of_source rel source in
+  let lines = split_lines source in
+  let preview line =
+    match List.nth_opt lines (line - 1) with
+    | Some text -> String.trim text
+    | None -> ""
+  in
+  let edits = ref [] in
+  (match ast with
+   | Some root ->
+       let seen = Hashtbl.create 64 in
+       let rec visit (node : Savm_treesitter.node) =
+         if
+           List.mem node.kind identifier_node_types
+           && Savm_treesitter.text_of source node = symbol
+           && not (Hashtbl.mem seen (node.start_byte, node.end_byte))
+         then begin
+           Hashtbl.add seen (node.start_byte, node.end_byte) ();
+           edits :=
+             {
+               r_start = node.start_byte;
+               r_end = node.end_byte;
+               r_line = node.start_line;
+               r_preview = preview node.start_line;
+             }
+             :: !edits
+         end;
+         List.iter visit node.children
+       in
+       visit root
+   | None ->
+       (* lexer fallback: word-boundary scan that skips line/
+          block comments and quoted strings (template literal
+          interpolations are skipped whole, conservatively) *)
+       let n = String.length source in
+       let m = String.length symbol in
+       let word_char c =
+         (c >= 'a' && c <= 'z')
+         || (c >= 'A' && c <= 'Z')
+         || (c >= '0' && c <= '9')
+         || c = '_' || c = '$' || Char.code c >= 128
+       in
+       let line_at pos =
+         let rec count i acc =
+           if i >= pos then acc
+           else count (i + 1) (if source.[i] = '\n' then acc + 1 else acc)
+         in
+         count 0 1
+       in
+       let rec scan i =
+         if i < n then
+           let c = source.[i] in
+           if c = '/' && i + 1 < n && source.[i + 1] = '/' then
+             scan (skip_to_eol (i + 2))
+           else if c = '/' && i + 1 < n && source.[i + 1] = '*' then
+             scan (skip_block (i + 2))
+           else if c = '#' && (i = 0 || source.[i - 1] = '\n') then
+             scan (skip_to_eol (i + 1))
+           else if c = '"' || c = '\'' || c = '`' then
+             scan (skip_string c (i + 1))
+           else begin
+             if
+               i + m <= n
+               && String.sub source i m = symbol
+               && (i = 0 || not (word_char source.[i - 1]))
+               && (i + m >= n || not (word_char source.[i + m]))
+             then begin
+               let line = line_at i in
+               edits :=
+                 {
+                   r_start = i;
+                   r_end = i + m;
+                   r_line = line;
+                   r_preview = preview line;
+                 }
+                 :: !edits;
+               scan (i + m)
+             end
+             else scan (i + 1)
+           end
+       and skip_to_eol i =
+         if i >= n || source.[i] = '\n' then i else skip_to_eol (i + 1)
+       and skip_block i =
+         if i + 1 >= n then n
+         else if source.[i] = '*' && source.[i + 1] = '/' then i + 2
+         else skip_block (i + 1)
+       and skip_string quote i =
+         if i >= n then n
+         else if source.[i] = '\\' then skip_string quote (i + 2)
+         else if source.[i] = quote then i + 1
+         else if source.[i] = '\n' && quote <> '`' then i
+         else skip_string quote (i + 1)
+       in
+       scan 0);
+  let edits =
+    List.sort (fun a b -> compare a.r_start b.r_start) !edits
+  in
+  (engine, symbols, edits)
+
+let apply_rename_edits source edits new_name =
+  let buf = Buffer.create (String.length source + 64) in
+  let pos = ref 0 in
+  List.iter
+    (fun edit ->
+      Buffer.add_substring buf source !pos (edit.r_start - !pos);
+      Buffer.add_string buf new_name;
+      pos := edit.r_end)
+    edits;
+  Buffer.add_substring buf source !pos (String.length source - !pos);
+  Buffer.contents buf
+
+let valid_identifier name =
+  let n = String.length name in
+  n > 0
+  &&
+  let first = name.[0] in
+  ((first >= 'a' && first <= 'z')
+   || (first >= 'A' && first <= 'Z')
+   || first = '_' || first = '$' || Char.code first >= 128)
+  &&
+  let rec go i =
+    i >= n
+    ||
+    let c = name.[i] in
+    ((c >= 'a' && c <= 'z')
+     || (c >= 'A' && c <= 'Z')
+     || (c >= '0' && c <= '9')
+     || c = '_' || c = '$' || Char.code c >= 128)
+    && go (i + 1)
+  in
+  go 1
+
+let rename_symbol_action _cfg ~workspace input =
+  let started = Unix.gettimeofday () in
+  let symbol =
+    Option.value
+      (first_string [ "symbol"; "old_name"; "old_text" ] input)
+      ~default:""
+    |> String.trim
+  in
+  let new_name =
+    Option.value
+      (first_string [ "new_name"; "new_text" ] input)
+      ~default:""
+    |> String.trim
+  in
+  if symbol = "" then
+    Error "symbol (or old_name) parameter is required for rename_symbol"
+  else if new_name = "" then
+    Error "new_name parameter is required for rename_symbol"
+  else if symbol = new_name then
+    Ok
+      (result_json ~action:"rename_symbol"
+         [
+           ("symbol", Json.String symbol);
+           ("new_name", Json.String new_name);
+           ("changed", Json.Bool false);
+           ( "output",
+             Json.String
+               (Printf.sprintf
+                  "[rename_symbol] old name '%s' and new name '%s' \
+                   are identical; no changes applied."
+                  symbol new_name) );
+         ])
+  else if not (valid_identifier new_name) then
+    Error
+      (Printf.sprintf
+         "sa_vm_run rename_symbol: new_name '%s' is not a valid \
+          identifier"
+         new_name)
+  else
+    let dry_run =
+      Option.value
+        (match get_bool "dry_run" input with
+         | Some b -> Some b
+         | None -> get_bool "dryRun" input)
+        ~default:false
+    in
+    let detail =
+      Option.value (get_bool "detail" input) ~default:true
+    in
+    let timeout_ms =
+      match get_int_any [ "timeout_ms"; "timeout" ] input with
+      | Some n when n > 0 -> n
+      | _ -> 15000
+    in
+    let string_list key =
+      match get key input with
+      | Some (Json.Array items) ->
+          List.filter_map
+            (function
+              | Json.String s when String.trim s <> "" ->
+                  Some (String.trim s)
+              | _ -> None)
+            items
+      | Some (Json.String s) when String.trim s <> "" ->
+          [ String.trim s ]
+      | _ -> []
+    in
+    let candidates =
+      match string_list "candidate_files" with
+      | [] -> string_list "files"
+      | list -> list
+    in
+    let rel_of abs =
+      let ws = normalize workspace in
+      let abs = normalize abs in
+      if starts_with (ws ^ "/") abs then
+        String.sub abs (String.length ws + 1)
+          (String.length abs - String.length ws - 1)
+      else abs
+    in
+    let targets_result =
+      if candidates <> [] then
+        (* reference: nonexistent candidates are skipped *)
+        Ok
+          (List.concat_map
+             (fun pat ->
+               let abs = absolutize ~workspace pat in
+               match try Some (Unix.stat abs) with _ -> None with
+               | Some stat when stat.Unix.st_kind = Unix.S_REG ->
+                   [ (rel_of abs, abs) ]
+               | Some stat when stat.Unix.st_kind = Unix.S_DIR ->
+                   ast_files ~workspace pat
+                   |> List.map (fun (rel, full) ->
+                          ( (if pat = "." then rel else pat ^ "/" ^ rel),
+                            full ))
+               | _ -> [])
+             candidates)
+      else
+        match pick_path input with
+        | Some path -> (
+            let abs = absolutize ~workspace path in
+            match try Some (Unix.stat abs) with _ -> None with
+            | Some stat when stat.Unix.st_kind = Unix.S_REG ->
+                Ok [ (rel_of abs, abs) ]
+            | Some stat when stat.Unix.st_kind = Unix.S_DIR ->
+                Ok
+                  (ast_files ~workspace path
+                  |> List.map (fun (rel, full) ->
+                         ( (if path = "." then rel
+                            else path ^ "/" ^ rel),
+                           full )))
+            | _ ->
+                Error
+                  ("sa_vm_run rename_symbol: path does not exist: "
+                  ^ path))
+        | None ->
+            let dir =
+              match get_string "dir" input with
+              | Some dir when String.trim dir <> "" -> String.trim dir
+              | _ -> "."
+            in
+            (match check_dir_exists ~workspace dir with
+             | Error e -> Error e
+             | Ok () ->
+                 Ok
+                   (ast_files ~workspace dir
+                   |> List.map (fun (rel, full) ->
+                          ( (if dir = "." then rel else dir ^ "/" ^ rel),
+                            full ))))
+    in
+    match targets_result with
+    | Error e -> Error e
+    | Ok targets ->
+        let targets =
+          List.filteri (fun i _ -> i < 2000) targets
+        in
+        (* plan: edits + conflict scan over the target set *)
+        let plans = ref [] in
+        let conflicts = ref [] in
+        List.iter
+          (fun (rel, abs) ->
+            if
+              (Unix.gettimeofday () -. started) *. 1000.
+              <= float_of_int timeout_ms
+            then
+              try
+                let source = read_whole abs in
+                if contains source symbol || contains source new_name
+                then begin
+                  let _engine, symbols, edits =
+                    rename_edits_in_content rel source symbol
+                  in
+                  List.iter
+                    (fun sym ->
+                      if sym.s_name = new_name then
+                        conflicts :=
+                          Printf.sprintf "%s:%d" rel sym.s_start
+                          :: !conflicts)
+                    (flatten_symbols symbols);
+                  if edits <> [] then
+                    plans := (rel, abs, edits) :: !plans
+                end
+              with Sys_error _ -> ())
+          targets;
+        let plans = List.rev !plans in
+        let conflicts = List.rev !conflicts in
+        if conflicts <> [] && plans <> [] then
+          Error
+            (Printf.sprintf
+               "sa_vm_run rename_symbol: conflict: '%s' is already \
+                defined at %s; no changes applied"
+               new_name (String.concat ", " conflicts))
+        else
+          let apply () =
+            if dry_run || plans = [] then Ok plans
+            else
+              try
+                Ok
+                  (with_write_locks
+                     (List.map (fun (_, abs, _) -> abs) plans)
+                     (fun fds ->
+                       List.filter_map
+                         (fun (rel, abs, _edits) ->
+                           let source =
+                             match List.assoc_opt abs fds with
+                             | Some fd -> read_all_fd fd
+                             | None -> read_whole abs
+                           in
+                           let _engine, _symbols, edits =
+                             rename_edits_in_content rel source symbol
+                           in
+                           if edits = [] then None
+                           else begin
+                             write_preserving_perm abs
+                               (apply_rename_edits source edits new_name);
+                             Some (rel, abs, edits)
+                           end)
+                         plans))
+              with
+              | Sys_error message -> Error ("sa_vm_run: " ^ message)
+              | Unix.Unix_error (err, _, _) ->
+                  Error
+                    ("sa_vm_run rename_symbol: "
+                    ^ Unix.error_message err)
+          in
+          (match apply () with
+           | Error e -> Error e
+           | Ok changed ->
+               let total_edits =
+                 List.fold_left
+                   (fun acc (_, _, edits) -> acc + List.length edits)
+                   0 changed
+               in
+               let mode =
+                 if dry_run then
+                   "DRY-RUN (preview only, no files modified)"
+                 else "APPLIED"
+               in
+               let lines =
+                 Printf.sprintf
+                   "[rename_symbol] %s: Renamed '%s' -> '%s' across \
+                    %d file(s) with %d edit(s) total."
+                   mode symbol new_name (List.length changed)
+                   total_edits
+                 :: List.concat_map
+                      (fun (rel, _abs, edits) ->
+                        Printf.sprintf "- %s: %d edit(s)" rel
+                          (List.length edits)
+                        ::
+                        if not detail then []
+                        else
+                          let shown =
+                            List.filteri (fun i _ -> i < 5) edits
+                          in
+                          List.map
+                            (fun edit ->
+                              Printf.sprintf "    L%d: %s" edit.r_line
+                                edit.r_preview)
+                            shown
+                          @
+                          if List.length edits > 5 then
+                            [
+                              Printf.sprintf
+                                "    ... (%d more edit(s))"
+                                (List.length edits - 5);
+                            ]
+                          else [])
+                      changed
+               in
+               Ok
+                 (result_json ~action:"rename_symbol"
+                    [
+                      ("symbol", Json.String symbol);
+                      ("new_name", Json.String new_name);
+                      ("dry_run", Json.Bool dry_run);
+                      ("changed", Json.Bool (changed <> []));
+                      ( "file_count",
+                        Json.Number
+                          (string_of_int (List.length changed)) );
+                      ( "total_edits",
+                        Json.Number (string_of_int total_edits) );
+                      ( "changed_files",
+                        Json.Array
+                          (List.map
+                             (fun (rel, _abs, edits) ->
+                               Json.Object
+                                 [
+                                   ("path", Json.String rel);
+                                   ( "edits",
+                                     Json.Number
+                                       (string_of_int
+                                          (List.length edits)) );
+                                   ( "preview",
+                                     Json.Array
+                                       (List.map
+                                          (fun edit ->
+                                            Json.String
+                                              (Printf.sprintf "L%d: %s"
+                                                 edit.r_line
+                                                 edit.r_preview))
+                                          (List.filteri
+                                             (fun i _ -> i < 5)
+                                             edits)) );
+                                 ])
+                             changed) );
+                      ("output", Json.String (String.concat "\n" lines));
+                      ( "saVmEvents",
+                        Json.Array
+                          [
+                            Json.Object
+                              [
+                                ( "timestamp",
+                                  Json.Number
+                                    (string_of_int
+                                       (int_of_float
+                                          (Unix.gettimeofday ()
+                                          *. 1000.))) );
+                                ("type", Json.String "symbol_renamed");
+                                ("symbol", Json.String symbol);
+                                ("newName", Json.String new_name);
+                                ( "files",
+                                  Json.Number
+                                    (string_of_int
+                                       (List.length changed)) );
+                                ( "edits",
+                                  Json.Number
+                                    (string_of_int total_edits) );
+                                ("dryRun", Json.Bool dry_run);
+                              ];
+                          ] );
+                    ]))
+
 let workspace_outline_action ?(repo_map = false) _cfg ~workspace input =
   let dir = pick_dir input in
   match check_dir_exists ~workspace dir with
@@ -6199,6 +6661,7 @@ let canonical_action = function
   | "write" -> "write_file"
   | "edit" -> "edit_file"
   | "insert_import" -> "add_import"
+  | "symbol_rename" -> "rename_symbol"
   | "clean_unused_imports" | "sort_imports" -> "organize_imports"
   | "patch" -> "apply_patch"
   | "delete" | "remove_file" -> "delete_file"
@@ -6235,7 +6698,7 @@ let validate_input input =
           "targetFile"; "target_file"; "filename"; "fileName";
           "AbsolutePath"; "absolute_path"; "uri"; "dir"; "query";
           "text"; "pattern"; "glob"; "include"; "symbol"; "name";
-          "old_name"; "content"; "contents"; "body"; "data"; "patch";
+          "old_name"; "new_name"; "content"; "contents"; "body"; "data"; "patch";
           "diff"; "old_text"; "oldText"; "old_string"; "oldString";
           "old"; "new_text"; "newText"; "new_string"; "newString";
           "new"; "from"; "source"; "to"; "dest"; "destination";
@@ -6261,11 +6724,12 @@ let validate_input input =
           "force"; "check_references"; "is_regex"; "regex";
           "case_sensitive"; "is_type"; "isType"; "dry_run"; "dryRun";
           "sort"; "remove_unused"; "removeUnused";
-          "merge_duplicates"; "mergeDuplicates";
+          "merge_duplicates"; "mergeDuplicates"; "detail";
         ]
       in
       let array_or_string_fields =
-        [ "paths"; "files"; "filenames"; "file_list"; "fileList";
+        [ "paths"; "files"; "candidate_files"; "filenames"; "file_list";
+          "fileList";
           "argv"; "args"; "command" ]
       in
       let check fields ok expected =
@@ -6666,6 +7130,7 @@ let rec execute_at depth cfg ~workspace input =
       | "add_import" -> add_import_action cfg ~workspace input
       | "organize_imports" ->
           organize_imports_action cfg ~workspace input
+      | "rename_symbol" -> rename_symbol_action cfg ~workspace input
       | "apply_patch" -> patch_action cfg ~workspace input
       | "copy_file" -> copy_move_action cfg ~workspace input "copy_file"
       | "move_file" -> copy_move_action cfg ~workspace input "move_file"

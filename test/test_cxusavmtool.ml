@@ -1564,6 +1564,86 @@ let () =
   check "oi readonly dry run"
     (Json.find "changed" oi18 = Some (Json.Bool true));
   Unix.chmod (Filename.concat workspace "src/ro.ts") 0o644;
+  (* rename_symbol / symbol_rename (reference nativeRenameSymbol
+     + renameSymbolInContent; policy gate deferred). Harness
+     links the no-grammar stub, so these exercise the lexer
+     fallback string/comment skipping; the built engine uses
+     tree-sitter identifier nodes for the same contract. *)
+  oi_put "src/ren/a.ts"
+    "export function fooBar(x: number) { return x + 1; }\n\
+     // fooBar in a comment stays\n\
+     export const label = \"fooBar in a string stays\";\n\
+     export const y = fooBar(2);\n";
+  oi_put "src/ren/b.ts"
+    "import { fooBar } from \"./a\";\n\
+     export const z = fooBar(3) + fooBar(4);\n\
+     const fooBarExtra = 1;\n";
+  (* dry_run previews across files, nothing lands *)
+  let rn1 = expect_ok "rn dry run" (run cfg
+    {|{"action":"rename_symbol","symbol":"fooBar","new_name":"bazQux","dir":"src/ren","dry_run":true}|}) in
+  check "rn dry run output"
+    (ai_contains (output_of rn1)
+       "[rename_symbol] DRY-RUN (preview only, no files modified): \
+        Renamed 'fooBar' -> 'bazQux' across 2 file(s) with 5 edit(s) \
+        total.");
+  check "rn dry run counts"
+    (Json.find "total_edits" rn1 = Some (Json.Number "5")
+     && Json.find "file_count" rn1 = Some (Json.Number "2"));
+  check "rn dry run no write"
+    (ai_contains (ai_read "src/ren/a.ts") "function fooBar");
+  (* applied: definition + uses rename, comment/string and
+     longer identifiers untouched *)
+  let rn2 = expect_ok "rn applied" (run cfg
+    {|{"action":"rename_symbol","old_name":"fooBar","new_name":"bazQux","dir":"src/ren"}|}) in
+  check "rn applied output"
+    (ai_contains (output_of rn2) "[rename_symbol] APPLIED:");
+  check "rn a renamed"
+    (ai_read "src/ren/a.ts"
+     = "export function bazQux(x: number) { return x + 1; }\n\
+        // fooBar in a comment stays\n\
+        export const label = \"fooBar in a string stays\";\n\
+        export const y = bazQux(2);\n");
+  check "rn b renamed"
+    (ai_read "src/ren/b.ts"
+     = "import { bazQux } from \"./a\";\n\
+        export const z = bazQux(3) + bazQux(4);\n\
+        const fooBarExtra = 1;\n");
+  check "rn event"
+    (Json.find "type" (oi_event rn2)
+     = Some (Json.String "symbol_renamed"));
+  (* conflict: new_name already defined in the target set *)
+  oi_put "src/ren/c.ts"
+    "export function takenName() { return 1; }\n\
+     export const w = bazQux(1);\n";
+  expect_error "rn conflict" "conflict: 'takenName' is already defined"
+    (run cfg
+       {|{"action":"rename_symbol","symbol":"bazQux","new_name":"takenName","dir":"src/ren"}|});
+  check "rn conflict no write"
+    (ai_contains (ai_read "src/ren/a.ts") "function bazQux");
+  (* candidate_files scope: only the listed file changes *)
+  let rn3 = expect_ok "rn candidates" (run cfg
+    {|{"action":"symbol_rename","symbol":"bazQux","new_name":"quuxFn","candidate_files":["src/ren/b.ts","src/ren/missing.ts"]}|}) in
+  check "rn candidates count"
+    (Json.find "file_count" rn3 = Some (Json.Number "1"));
+  check "rn candidate renamed"
+    (ai_contains (ai_read "src/ren/b.ts") "quuxFn(3)");
+  check "rn non-candidate untouched"
+    (ai_contains (ai_read "src/ren/a.ts") "function bazQux");
+  (* identical names are an ok no-op; missing/invalid params
+     are explicit errors *)
+  let rn4 = expect_ok "rn identical" (run cfg
+    {|{"action":"rename_symbol","symbol":"bazQux","new_name":"bazQux"}|}) in
+  check "rn identical output"
+    (ai_contains (output_of rn4) "are identical; no changes applied");
+  expect_error "rn missing symbol"
+    "symbol (or old_name) parameter is required"
+    (run cfg {|{"action":"rename_symbol","new_name":"x"}|});
+  expect_error "rn missing new_name"
+    "new_name parameter is required"
+    (run cfg {|{"action":"rename_symbol","symbol":"x"}|});
+  expect_error "rn invalid new_name" "not a valid identifier"
+    (run cfg
+       {|{"action":"rename_symbol","symbol":"bazQux","new_name":"9bad-name"}|});
   print_endline "harness ok"
 |harness}
 

@@ -903,6 +903,7 @@ let batch1_actions =
     "edit_file";
     "add_import";
     "organize_imports";
+    "rename_symbol";
     "apply_patch";
     "copy_file";
     "move_file";
@@ -937,6 +938,9 @@ let tool_description =
    organize_imports/clean_unused_imports/sort_imports \
    (sort/remove_unused/merge_duplicates default true; \
    dry_run previews; JS/TS files only), \
+   rename_symbol (symbol/old_name + new_name; path, dir or \
+   candidate_files/files scope; dry_run previews; conflict \
+   when new_name is already defined), \
    apply_patch (unified diff or *** \
    Begin Patch), copy_file/move_file (from/to), \
    delete_file, ensure_dir, run_host (exe+args or argv, \

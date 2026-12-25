@@ -117,6 +117,23 @@ malformed-file error recovery, type-literal property names
 in annotations, and exact ICU `localeCompare` tertiary
 ordering may differ in edge cases.
 
+`rename_symbol`/`symbol_rename` (reference
+`nativeRenameSymbol` + `renameSymbolInContent`):
+`symbol`/`old_name`/`old_text` + `new_name`/`new_text`,
+scoped by `candidate_files`/`files`, a single `path`
+file/dir, or `dir` (default workspace, source files only,
+2000-file cap, `timeout_ms` default 15000). Identifier
+nodes rename exactly (tree-sitter; lexer fallback skips
+strings/comments), `dry_run` previews with per-file
+`L<line>:` lines (`detail:false` suppresses), stdout is
+`[rename_symbol] APPLIED|DRY-RUN ...` with a
+`symbol_renamed` event. Identical names are an ok no-op.
+Added over the reference: `new_name` must be a valid
+identifier and must not already be defined in the target
+set (conflict error, nothing written); the reference
+`tools.renameSymbol` policy gate is enforcement and
+deferred like the other enhance switches.
+
 Process/http/git: `run_host` (argv spawn, timeout,
 head/tail/max_bytes truncation), `http_fetch` (curl argv,
 same transport as cxu fetch), `git_status`, `git_diff`
@@ -177,7 +194,7 @@ warns loudly.
   the `classify` tool. run_bun/run_js are not introduced
   (no Bun/TS/JS); they return an explicit error.
 - Remaining reference actions (~60): SLA `source`
-  execution, `run_py`, `clear_tool_history`, `rename_symbol`,
+  execution, `run_py`, `clear_tool_history`,
   `move_file_with_imports`, `extract_to_file`,
   `get_diagnostics`, `analyze_scope`,
   `code_graph`, connector_* actions. Unknown actions return
