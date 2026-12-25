@@ -38992,4 +38992,271 @@ let () =
           (Some (jobj202 [ ("supportsEffortUpdates", Json.Bool true) ]))
         = None
      && W.effort_override model None = None);
+  check "D203 location bind local dir persists"
+    (let seen = ref None in
+     let resolve directory ~persist ~local =
+       seen := Some (directory, persist, local);
+       { Location.project =
+           { Location.id = "p1"; directory; canonical = directory ^ "/canon" };
+         vcs = Some { Location.type_ = "git"; store = directory ^ "/.git" } }
+     in
+     let bound =
+       Location.bind ~host_available:true ~resolve
+         { Location.directory = "/tmp"; workspace_id = None }
+     in
+     !seen = Some ("/tmp", true, true)
+     && bound.Location.directory = "/tmp"
+     && bound.Location.workspace_id = None
+     && bound.Location.project.Location.id = "p1"
+     && bound.Location.project.Location.canonical = "/tmp/canon"
+     && bound.Location.vcs
+        = Some { Location.type_ = "git"; store = "/tmp/.git" });
+  check "D203 location bind local non-dir not persisted"
+    (let seen = ref None in
+     let resolve directory ~persist ~local =
+       seen := Some (persist, local);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let bound =
+       Location.bind ~host_available:true ~resolve
+         { Location.directory = "/nonexistent-xhj-d203"; workspace_id = None }
+     in
+     !seen = Some (false, true)
+     && bound.Location.project.Location.id = "global"
+     && bound.Location.vcs = None);
+  check "D203 location bind remote workspace persists not local"
+    (let seen = ref None in
+     let resolve directory ~persist ~local =
+       seen := Some (persist, local);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let bound =
+       Location.bind ~host_available:true ~resolve
+         { Location.directory = "/nonexistent-xhj-d203";
+           workspace_id = Some "ws1" }
+     in
+     !seen = Some (true, false)
+     && bound.Location.workspace_id = Some "ws1"
+     && bound.Location.project.Location.directory = "/nonexistent-xhj-d203");
+  check "D203 location bind host unavailable not local not persisted"
+    (let seen = ref None in
+     let resolve directory ~persist ~local =
+       seen := Some (persist, local);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let _bound =
+       Location.bind ~host_available:false ~resolve
+         { Location.directory = "/tmp"; workspace_id = None }
+     in
+     !seen = Some (false, false));
+  check "D203 location resolve_remote global no vcs ignores flags"
+    (let a = Location.resolve_remote "/srv/app" ~persist:true ~local:true in
+     let b = Location.resolve_remote "/srv/app" ~persist:false ~local:false in
+     a = b
+     && a.Location.project
+        = { Location.id = "global"; directory = "/srv/app";
+            canonical = "/srv/app" }
+     && a.Location.vcs = None
+     && Location.is_dir "/tmp"
+     && not (Location.is_dir "/nonexistent-xhj-d203")
+     && not (Location.is_dir "/etc/hostname"));
+  check "D203 handoff constants"
+    (Handoff_signal.ttl_ms = 120_000
+     && Handoff_signal.refused
+        = "The server is restarting, so this Code Mode script was not \
+           started. Run it again after the restart.");
+  check "D203 handoff begin active boundary clear"
+    (let clock = ref 1_000 in
+     let signal =
+       Handoff_signal.make ~ttl_ms:500 ~now:(fun () -> !clock) ()
+     in
+     (not (Handoff_signal.active signal))
+     && (Handoff_signal.begin_ signal;
+         clock := 1_499;
+         Handoff_signal.active signal)
+     && (clock := 1_500;
+         not (Handoff_signal.active signal))
+     && (clock := 1_200;
+         Handoff_signal.clear signal;
+         not (Handoff_signal.active signal))
+     && (Handoff_signal.begin_ signal;
+         clock := 1_699;
+         Handoff_signal.active signal));
+  check "D203 handoff default ttl"
+    (let clock = ref 0 in
+     let signal = Handoff_signal.make ~now:(fun () -> !clock) () in
+     Handoff_signal.begin_ signal;
+     clock := 119_999;
+     Handoff_signal.active signal
+     && (clock := 120_000;
+         not (Handoff_signal.active signal)));
+  check "D203 codemode inventory overrides object only"
+    (let reg codemode =
+       Codemode_inventory.registration ?codemode ~name:"t"
+         ~description:"d" ()
+     in
+     Codemode_inventory.codemode_overrides (reg None) = None
+     && Codemode_inventory.codemode_overrides (reg (Some (Json.Bool true)))
+        = None
+     && Codemode_inventory.codemode_overrides (reg (Some (Json.String "x")))
+        = None
+     && Codemode_inventory.codemode_overrides
+          (reg (Some (Json.Object [ ("idempotent", Json.Bool true) ])))
+        = Some (Json.Object [ ("idempotent", Json.Bool true) ]));
+  check "D203 codemode inventory idempotent marking"
+    (let reg ?codemode ?execute_idempotent () =
+       Codemode_inventory.registration ?codemode ?execute_idempotent
+         ~name:"t" ~description:"d" ()
+     in
+     let obj fields = Some (Json.Object fields) in
+     (not (Codemode_inventory.code_mode_idempotent (reg ())))
+     && not
+          (Codemode_inventory.code_mode_idempotent
+             (reg ~codemode:(Json.Bool true) ()))
+     && Codemode_inventory.code_mode_idempotent
+          (reg ~codemode:(Json.Object [ ("idempotent", Json.Bool true) ]) ())
+     && not
+          (Codemode_inventory.code_mode_idempotent
+             (reg ~codemode:(Json.Object [ ("idempotent", Json.Bool false) ])
+                ()))
+     && not
+          (Codemode_inventory.code_mode_idempotent
+             (reg ~codemode:(Json.Object [ ("idempotent", Json.String "true") ])
+                ()))
+     && not
+          (Codemode_inventory.code_mode_idempotent
+             (reg ~codemode:(Json.Object [ ("other", Json.Bool true) ]) ()))
+     && Codemode_inventory.code_mode_idempotent
+          (reg ~execute_idempotent:true ())
+     && obj [] = Some (Json.Object []));
+  check "D203 codemode inventory adapt durable wins and tag"
+    (let reg ?codemode ?execute_idempotent ?execute_durable () =
+       Codemode_inventory.registration ?codemode ?execute_idempotent
+         ?execute_durable ~name:"t" ~description:"d" ()
+     in
+     Codemode_inventory.adapt (reg ()) = Codemode_inventory.Plain
+     && Codemode_inventory.adapt (reg ~execute_idempotent:true ())
+        = Codemode_inventory.Idempotent
+     && Codemode_inventory.adapt
+          (reg ~execute_idempotent:true ~execute_durable:true ())
+        = Codemode_inventory.Durable
+     && Codemode_inventory.adapt
+          (reg
+             ~codemode:(Json.Object [ ("idempotent", Json.Bool true) ])
+             ~execute_durable:true ())
+        = Codemode_inventory.Durable
+     && Codemode_inventory.execute_tag Codemode_inventory.Idempotent
+        = Some "CodeModeIdempotent"
+     && Codemode_inventory.execute_tag Codemode_inventory.Plain = None
+     && Codemode_inventory.execute_tag Codemode_inventory.Durable = None);
+  check "D203 codemode inventory tools order and defaults"
+    (let a =
+       Codemode_inventory.registration ~name:"a" ~description:"da" ()
+     in
+     let b =
+       Codemode_inventory.registration
+         ~codemode:(Json.Object [ ("idempotent", Json.Bool true) ])
+         ~name:"b" ~description:"db" ()
+     in
+     let c =
+       Codemode_inventory.registration ~execute_durable:true ~name:"c"
+         ~description:"dc" ()
+     in
+     a.Codemode_inventory.codemode = None
+     && not a.Codemode_inventory.execute_idempotent
+     && not a.Codemode_inventory.execute_durable
+     && Codemode_inventory.inventory_tools [ a; b; c ]
+        = [ ("a", Codemode_inventory.Plain);
+            ("b", Codemode_inventory.Idempotent);
+            ("c", Codemode_inventory.Durable) ]
+     && Codemode_inventory.inventory_tools [] = []);
+  check "D203 completions shells and normalize aliases"
+    (Completions.shells
+     = [ "bash"; "zsh"; "fish"; "powershell"; "sh"; "pwsh" ]
+     && Completions.normalize "bash" = Some "bash"
+     && Completions.normalize "sh" = Some "bash"
+     && Completions.normalize "zsh" = Some "zsh"
+     && Completions.normalize "fish" = Some "fish"
+     && Completions.normalize "powershell" = Some "powershell"
+     && Completions.normalize "pwsh" = Some "powershell"
+     && Completions.normalize "Bash" = None
+     && Completions.normalize "" = None
+     && Completions.normalize "tcsh" = None);
+  check "D203 completions messages exact"
+    (Completions.invalid_message "tcsh"
+     = "Invalid value for flag --completions: \"tcsh\". Expected: \"bash\" | \
+        \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \"pwsh\""
+     && Completions.invalid_message "a\"b"
+        = "Invalid value for flag --completions: \"a\\\"b\". Expected: \
+           \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \"pwsh\""
+     && Completions.missing_message
+        = "Missing value for flag --completions. Expected: bash | zsh | \
+           fish | powershell | sh | pwsh");
+  check "D203 completions script aliases distinct nonempty"
+    (let script shell = Completions.script shell in
+     (match
+        ( script "bash", script "sh", script "zsh", script "fish",
+          script "powershell", script "pwsh" )
+      with
+      | Some bash, Some sh, Some zsh, Some fish, Some ps, Some pwsh ->
+          bash = sh && ps = pwsh && bash <> zsh && bash <> fish
+          && bash <> ps && zsh <> fish && zsh <> ps && fish <> ps
+          && String.length bash > 0 && String.length zsh > 0
+          && String.length fish > 0 && String.length ps > 0
+      | _ -> false)
+     && script "tcsh" = None
+     && script "" = None);
+  check "D203 provider env fields and known names"
+    (Provider_env.config_model_field = "model"
+     && Provider_env.config_providers_field = "providers"
+     && Provider_env.provider_env_field = "env"
+     && Provider_env.provider_settings_api_key_field = "settings.apiKey"
+     && Provider_env.known_env_names "anthropic"
+        = Some [ "ANTHROPIC_API_KEY" ]
+     && Provider_env.known_env_names "google"
+        = Some
+            [ "GOOGLE_API_KEY"; "GOOGLE_GENERATIVE_AI_API_KEY";
+              "GEMINI_API_KEY" ]
+     && Provider_env.known_env_names "cloudflare-workers-ai"
+        = Some
+            [ "CLOUDFLARE_API_KEY"; "CLOUDFLARE_WORKERS_AI_TOKEN";
+              "CLOUDFLARE_API_TOKEN" ]
+     && Provider_env.known_env_names "no-such-provider" = None
+     && Provider_env.known_env_names "" = None);
+  check "D203 provider env names configured replaces credential override"
+    (Provider_env.env_names "openai" = [ "OPENAI_API_KEY" ]
+     && Provider_env.env_names "no-such-provider" = []
+     && Provider_env.env_names ~configured:[ "CUSTOM_KEY" ] "openai"
+        = [ "CUSTOM_KEY" ]
+     && Provider_env.env_names ~configured:[] "openai" = []
+     && Provider_env.credential_env_names "azure"
+          [ "AZURE_RESOURCE_NAME"; "AZURE_API_KEY" ]
+        = [ "AZURE_API_KEY"; "AZURE_COGNITIVE_SERVICES_API_KEY";
+            "AZURE_OPENAI_API_KEY" ]
+     && Provider_env.credential_env_names "no-such-provider" [ "CAT_KEY" ]
+        = [ "CAT_KEY" ]);
+  check "D203 provider env lookup first truthy present order"
+    (let getenv = function
+       | "A" -> Some ""
+       | "B" -> None
+       | "C" -> Some "vc"
+       | "D" -> Some "vd"
+       | _ -> None
+     in
+     Provider_env.lookup ~getenv [ "A"; "B"; "C"; "D" ] = Some ("C", "vc")
+     && Provider_env.lookup ~getenv [ "A"; "B" ] = None
+     && Provider_env.lookup ~getenv [] = None
+     && Provider_env.present_names ~getenv [ "D"; "A"; "C"; "B" ]
+        = [ "D"; "C" ]
+     && Provider_env.present_names ~getenv [] = []);
+  check "D203 provider env configured model parse"
+    (Provider_env.configured_model None = Ok None
+     && (match Provider_env.configured_model (Some "openai/gpt-x#fast") with
+         | Ok (Some ref_) ->
+             ref_.Model_ref.provider_id = "openai"
+             && ref_.Model_ref.model_id = "gpt-x"
+             && ref_.Model_ref.variant = Some "fast"
+         | _ -> false)
+     && Provider_env.configured_model (Some "noslash")
+        = Error "Invalid model reference: noslash");
   print_endline "test_serve_slice_a ok"
