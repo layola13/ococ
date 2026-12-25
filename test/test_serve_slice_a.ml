@@ -10823,4 +10823,123 @@ let () =
    check "D106 reversed multi-path no deadlock" (!done1 && !done2));
 
 
+  (* D107 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D106 awaiting muse rerun): Drive_manifest boundary --
+     zero references in this slice before this. defaults are the
+     loopback 40900/40950 endpoints with no viewport/timeline;
+     valid_name is 1-64 chars, alnum first, then alnum/dot/underscore/
+     dash; valid_endpoint requires ws://127.0.0.1: with an explicit
+     canonical port (path suffix allowed, leading zero/plus/wss/
+     hostname/non-loopback rejected); decode requires both endpoints,
+     positive-integer viewport and absolute timeline when present;
+     resolve with injected getenv: unset/bad name is a config error,
+     "1" yields defaults, a missing registry file is not-found with
+     its path. Extracted probe verified locally against
+     lib/drive_manifest.ml + lib/json.ml (33 checks). *)
+  (let module D = Drive_manifest in
+   check "D107 defaults ui" (D.defaults.D.ui = "ws://127.0.0.1:40900");
+   check "D107 defaults backend"
+     (D.defaults.D.backend = "ws://127.0.0.1:40950");
+   check "D107 defaults viewport" (D.defaults.D.viewport = None);
+   check "D107 defaults timeline" (D.defaults.D.timeline = None);
+   check "D107 name ok" (D.valid_name "inst-1_a.b");
+   check "D107 name empty" (not (D.valid_name ""));
+   check "D107 name leading dot" (not (D.valid_name ".hidden"));
+   check "D107 name leading dash" (not (D.valid_name "-x"));
+   check "D107 name slash" (not (D.valid_name "a/b"));
+   check "D107 name space" (not (D.valid_name "a b"));
+   check "D107 name 64" (D.valid_name (String.make 64 'a'));
+   check "D107 name 65" (not (D.valid_name (String.make 65 'a')));
+   check "D107 endpoint ok" (D.valid_endpoint "ws://127.0.0.1:40900");
+   check "D107 endpoint path" (D.valid_endpoint "ws://127.0.0.1:40900/ui");
+   check "D107 endpoint zero port" (D.valid_endpoint "ws://127.0.0.1:0");
+   check "D107 endpoint no port" (not (D.valid_endpoint "ws://127.0.0.1:"));
+   check "D107 endpoint leading zero"
+     (not (D.valid_endpoint "ws://127.0.0.1:040900"));
+   check "D107 endpoint plus" (not (D.valid_endpoint "ws://127.0.0.1:+40900"));
+   check "D107 endpoint nonloopback"
+     (not (D.valid_endpoint "ws://127.0.0.2:40900"));
+   check "D107 endpoint wss" (not (D.valid_endpoint "wss://127.0.0.1:40900"));
+   check "D107 endpoint hostname"
+     (not (D.valid_endpoint "ws://localhost:40900"));
+   check "D107 decode good"
+     (match
+        D.decode
+          "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2/x\"},\"viewport\":{\"cols\":80,\"rows\":24},\"recording\":{\"timeline\":\"/tmp/t.json\"}}"
+      with
+      | Ok m ->
+          m.D.ui = "ws://127.0.0.1:1" && m.D.backend = "ws://127.0.0.1:2/x"
+          && m.D.viewport = Some (80, 24) && m.D.timeline = Some "/tmp/t.json"
+      | Error _ -> false);
+   check "D107 decode minimal"
+     (match
+        D.decode
+          "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"}}"
+      with
+      | Ok m -> m.D.viewport = None && m.D.timeline = None
+      | Error _ -> false);
+   check "D107 decode bad endpoint"
+     (match
+        D.decode
+          "{\"endpoints\":{\"ui\":\"ws://example.com:1\",\"backend\":\"ws://127.0.0.1:2\"}}"
+      with
+      | Error _ -> true
+      | Ok _ -> false);
+   check "D107 decode missing backend"
+     (match D.decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\"}}" with
+      | Error _ -> true
+      | Ok _ -> false);
+   check "D107 decode viewport zero"
+     (match
+        D.decode
+          "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{\"cols\":0,\"rows\":24}}"
+      with
+      | Error msg -> msg = "viewport cols/rows must be positive integers"
+      | Ok _ -> false);
+   check "D107 decode viewport float"
+     (match
+        D.decode
+          "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{\"cols\":80.5,\"rows\":24}}"
+      with
+      | Error _ -> true
+      | Ok _ -> false);
+   check "D107 decode timeline relative"
+     (match
+        D.decode
+          "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"recording\":{\"timeline\":\"rel/t.json\"}}"
+      with
+      | Error msg -> msg = "recording.timeline must be an absolute path"
+      | Ok _ -> false);
+   check "D107 decode garbage"
+     (match D.decode "not json" with Error _ -> true | Ok _ -> false);
+   let env pairs name = List.assoc_opt name pairs in
+   check "D107 resolve unset"
+     (match D.resolve ~getenv:(env []) () with
+      | Error e -> e.D.reason = "config" && e.D.path = None
+      | Ok _ -> false);
+   check "D107 resolve bad name"
+     (match D.resolve ~getenv:(env [ ("OPENCODE_DRIVE", "../x") ]) () with
+      | Error e -> e.D.reason = "config"
+      | Ok _ -> false);
+   check "D107 resolve default"
+     (match D.resolve ~getenv:(env [ ("OPENCODE_DRIVE", "1") ]) () with
+      | Ok m -> m = D.defaults
+      | Error _ -> false);
+   check "D107 resolve not found"
+     (match
+        D.resolve
+          ~getenv:
+            (env
+               [
+                 ("OPENCODE_DRIVE", "nope107");
+                 ("DRIVE_REGISTRY_DIR", "/tmp/d107-xhj1259/reg");
+               ])
+          ()
+      with
+      | Error e ->
+          e.D.reason = "not-found"
+          && e.D.path = Some "/tmp/d107-xhj1259/reg/nope107.json"
+      | Ok _ -> false));
+
+
   print_endline "test_serve_slice_a ok"
