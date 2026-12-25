@@ -1030,3 +1030,21 @@ unmodeled (POSTPARSE).
 Heap SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364 segfault
 disclosed, no default-basis PASS claim.
+
+AE12-S67 run --server env residual 5
+deterministic subset (8 cases):
+CLAUDE_PATH=/bin/true, DB=test.db,
+FFMPEG_PATH=/bin/true, LOW_MEM=1,
+PTY_BIN=/bin/true, RIPGREP_PATH=/bin/true,
+VERSION=0.0.0-test, WEB_DIR=/tmp/clifix/cwd
+all code0, no observable effect.
+Blk special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE).
+Heap SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364 segfault
+disclosed, no default-basis PASS claim.
