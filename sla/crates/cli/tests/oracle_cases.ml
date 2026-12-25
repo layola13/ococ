@@ -1177,6 +1177,9 @@ let setups : (string * setup) list = [
 
   ("ab7-mcp-add-jsonc-block-comment", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  /* servers */\n  \"mcp\": { \"old\": { \"type\": \"local\", \"command\": [\"ls\"] } }\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-add-jsonc-trailing-comma", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  \"theme\": \"dark\",\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-plugin-remove-jsonc-comment", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  // plugins\n  \"plugin\": [\"somepkg\", \"other\"]\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-remove-jsonc-trailing", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  \"plugin\": [\"somepkg\", \"other\"],\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5356,5 +5359,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mcp-add-jsonc-trailing-comma", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "web"; "--url"; "https://example.com/mcp"]))
+  );
+  ("ab7-plugin-remove-jsonc-comment", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "remove"; "somepkg"]))
+  );
+  ("ab7-plugin-remove-jsonc-trailing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "remove"; "other"]))
   );
 ]
