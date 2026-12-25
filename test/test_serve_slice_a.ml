@@ -27206,4 +27206,226 @@ let () =
          Pty_socket.close conn;
          Unix.close peer;
          ok);
+  (* D170: Mime container sniffer / extension / essence / base64
+     boundary (self-select, relay down). detect/detect_media happy
+     paths and the embedded-PDF search are covered by
+     test_ut_core13; here the directly unreferenced entry points
+     (detect_media_type, extension_media_type, file_media_type,
+     media_type_extension, valid_base64) and the boundary
+     divergences between the two sniffers are pinned. *)
+  let ftyp170 ?(box = 32) brand compatible =
+    let buf = Buffer.create 64 in
+    Buffer.add_char buf (Char.chr ((box lsr 24) land 0xff));
+    Buffer.add_char buf (Char.chr ((box lsr 16) land 0xff));
+    Buffer.add_char buf (Char.chr ((box lsr 8) land 0xff));
+    Buffer.add_char buf (Char.chr (box land 0xff));
+    Buffer.add_string buf "ftyp";
+    Buffer.add_string buf brand;
+    Buffer.add_string buf "\000\000\000\000";
+    List.iter (Buffer.add_string buf) compatible;
+    Buffer.contents buf
+  in
+  check "D170 detect_media_type image and pdf magics"
+    (Mime.detect_media_type "\137PNG\r\n\026\nrest" = Some "image/png"
+     && Mime.detect_media_type "\255\216\255\224" = Some "image/jpeg"
+     && Mime.detect_media_type "GIF89a" = Some "image/gif"
+     && Mime.detect_media_type "GIF7" = None
+     && Mime.detect_media_type "\137PNG\r\n\026" = None
+     && Mime.detect_media_type "%PDF" = Some "application/pdf"
+     && Mime.detect_media_type "%PDFx" = Some "application/pdf"
+     && Mime.detect_media_type "" = None
+     && Mime.detect_media_type "plain text" = None);
+  check "D170 detect_media_type riff and form containers"
+    (Mime.detect_media_type "RIFF\036\000\000\000WEBP" = Some "image/webp"
+     && Mime.detect_media_type "RIFF\036\000\000\000WAVE" = Some "audio/wav"
+     && Mime.detect_media_type "RIFF\036\000\000\000AVI "
+        = Some "video/x-msvideo"
+     && Mime.detect_media_type "RIFF\036\000\000\000XXXX" = None
+     && Mime.detect_media_type "RIFF\036\000\000" = None
+     && Mime.detect_media_type "FORM\000\000\000\000AIFF" = Some "audio/aiff"
+     && Mime.detect_media_type "FORM\000\000\000\000AIFC" = Some "audio/aiff"
+     && Mime.detect_media_type "FORM\000\000\000\000XXXX" = None);
+  check "D170 detect_media_type ftyp brands"
+    (Mime.detect_media_type (ftyp170 "avif" []) = Some "image/avif"
+     && Mime.detect_media_type (ftyp170 "avis" []) = Some "image/avif"
+     && Mime.detect_media_type (ftyp170 "heic" []) = Some "image/heic"
+     && Mime.detect_media_type (ftyp170 "heix" []) = Some "image/heic"
+     && Mime.detect_media_type (ftyp170 "hevc" []) = Some "image/heic"
+     && Mime.detect_media_type (ftyp170 "hevx" []) = Some "image/heic"
+     && Mime.detect_media_type (ftyp170 "qt  " []) = Some "video/quicktime"
+     && Mime.detect_media_type (ftyp170 "M4A " []) = Some "audio/mp4"
+     && Mime.detect_media_type (ftyp170 "isom" []) = Some "video/mp4"
+     && Mime.detect_media_type (ftyp170 "zzzz" []) = Some "video/mp4");
+  check "D170 detect_media_type generic heif compatible brands"
+    (Mime.detect_media_type (ftyp170 "mif1" [ "avif" ]) = Some "image/avif"
+     && Mime.detect_media_type (ftyp170 "msf1" [ "avis" ]) = Some "image/avif"
+     && Mime.detect_media_type (ftyp170 "mif1" [ "heic" ]) = Some "image/heic"
+     && Mime.detect_media_type (ftyp170 "mif1" []) = Some "image/heic"
+     && Mime.detect_media_type (ftyp170 ~box:16 "mif1" [ "avif" ])
+        = Some "image/heic"
+     && Mime.detect_media_type (ftyp170 ~box:1000000 "mif1" [ "avif" ])
+        = Some "image/avif");
+  check "D170 detect_media_type ebml doctype window"
+    (Mime.detect_media_type "\026\069\223\163\066\130\136matroska"
+     = Some "video/x-matroska"
+     && Mime.detect_media_type "\026\069\223\163\066\130\132webm"
+        = Some "video/webm"
+     && Mime.detect_media_type
+          ("\026\069\223\163" ^ String.make 60 '\000'
+         ^ "\066\130\136matroska")
+        = Some "video/webm");
+  check "D170 detect_media_type id3 version gate"
+    (Mime.detect_media_type "ID3\002\000\000" = Some "audio/mpeg"
+     && Mime.detect_media_type "ID3\003\000\000" = Some "audio/mpeg"
+     && Mime.detect_media_type "ID3\004\000\000" = Some "audio/mpeg"
+     && Mime.detect_media_type "ID3\001\000\000" = None
+     && Mime.detect_media_type "ID3\005\000\000" = None
+     && Mime.detect_media_type "ID3" = None);
+  check "D170 detect_media_type aac and mpeg frame sync"
+    (Mime.detect_media_type "\255\241\080\128" = Some "audio/aac"
+     && Mime.detect_media_type "\255\249\080\128" = Some "audio/aac"
+     && Mime.detect_media_type "\255\251\144\100" = Some "audio/mpeg"
+     && Mime.detect_media_type "\255\255\144\100" = None
+     && Mime.detect_media_type "\255\235\144\100" = None
+     && Mime.detect_media_type "\255\251\240\100" = None
+     && Mime.detect_media_type "\255\251\156\100" = None
+     && Mime.detect_media_type "\255\251" = None);
+  check "D170 detect_media_type ogg theora and flac"
+    (Mime.detect_media_type
+       ("OggS\000" ^ String.make 23 '\000' ^ "\128theora")
+     = Some "video/ogg"
+     && Mime.detect_media_type "OggS\000\002" = Some "audio/ogg"
+     && Mime.detect_media_type "OggS\001\002" = None
+     && Mime.detect_media_type "fLaC\000\000\000\034" = Some "audio/flac");
+  check "D170 detect_media diverges from container sniffer"
+    (Mime.detect_media "GIF88a" = None
+     && Mime.detect_media_type "GIF88a" = Some "image/gif"
+     && Mime.detect_media "%PDFx" = None
+     && Mime.detect "%PDFx" = "text/plain"
+     && Mime.detect_media (ftyp170 "avif" []) = Some "image/avif"
+     && Mime.detect_media (ftyp170 "mif1" []) = Some "image/heic"
+     && Mime.detect_media "RIFF\036\000\000\000WAVE" = Some "audio/wav");
+  check "D170 extension_media_type lookup and case"
+    (Mime.extension_media_type "a.PNG" = Some "image/png"
+     && Mime.extension_media_type "a.Md" = Some "text/markdown"
+     && Mime.extension_media_type ".csv" = Some "text/csv"
+     && Mime.extension_media_type "a.heif" = Some "image/heif"
+     && Mime.extension_media_type "a.jpeg" = Some "image/jpeg"
+     && Mime.extension_media_type "dir/a.txt" = Some "text/plain");
+  check "D170 extension_media_type misses and bare names"
+    (Mime.extension_media_type "a.tar.gz" = None
+     && Mime.extension_media_type "noext" = None
+     && Mime.extension_media_type "png" = Some "image/png"
+     && Mime.extension_media_type "a." = None
+     && Mime.extension_media_type "" = None
+     && Mime.extension_media_type "dir.with.dots/file" = None
+     && Mime.extension_media_type "a.txt?x=1" = None);
+  check "D170 file_media_type sniff wins then extension"
+    (Mime.file_media_type "\137PNG\r\n\026\n" "a.txt" = Some "image/png"
+     && Mime.file_media_type "unknown bytes" "a.mp3" = Some "audio/mpeg"
+     && Mime.file_media_type "RIFF\036\000\000\000XXXX" "a.webp"
+        = Some "image/webp"
+     && Mime.file_media_type "unknown" "a.zzz" = None);
+  check "D170 essence strips parameters and case"
+    (Mime.essence "Application/PDF; name=a.pdf" = "application/pdf"
+     && Mime.essence " text/html ; charset=utf-8" = "text/html"
+     && Mime.essence "\tTEXT/PLAIN\r\n" = "text/plain"
+     && Mime.essence "a/b;c;d" = "a/b"
+     && Mime.essence "" = ""
+     && Mime.essence ";" = ""
+     && Mime.essence "text / plain" = "text / plain");
+  check "D170 media_type_extension aliases"
+    (Mime.media_type_extension "audio/mp3" = Some "mp3"
+     && Mime.media_type_extension "audio/m4a" = Some "m4a"
+     && Mime.media_type_extension "audio/x-m4a" = Some "m4a"
+     && Mime.media_type_extension "audio/webm" = Some "webm"
+     && Mime.media_type_extension "audio/wave" = Some "wav"
+     && Mime.media_type_extension "audio/x-wav" = Some "wav"
+     && Mime.media_type_extension "audio/x-flac" = Some "flac"
+     && Mime.media_type_extension "Audio/X-WAV; x=1" = Some "wav");
+  check "D170 media_type_extension reverse lookup first match"
+    (Mime.media_type_extension "image/jpeg" = Some "jpg"
+     && Mime.media_type_extension "audio/aiff" = Some "aif"
+     && Mime.media_type_extension "text/plain" = Some "txt"
+     && Mime.media_type_extension "image/heif" = Some "heif"
+     && Mime.media_type_extension "video/x-matroska" = Some "mkv"
+     && Mime.media_type_extension "application/zip" = None
+     && Mime.media_type_extension "text/html" = None
+     && Mime.media_type_extension "" = None);
+  check "D170 is_text empty nul and control ratio"
+    (Mime.is_text ""
+     && Mime.is_text "hello\n\t\r"
+     && not (Mime.is_text "a\000b")
+     && Mime.is_text "\001\002\003abcdefg"
+     && not (Mime.is_text "\001\002\003\004abcdef")
+     && Mime.is_text "\011\012\127abc");
+  check "D170 is_text utf8 validity"
+    (Mime.is_text "caf\195\169"
+     && Mime.is_text "\226\130\172"
+     && Mime.is_text "\240\159\152\128"
+     && Mime.is_text "\240\159\152"
+     && not (Mime.is_text "\192\128")
+     && not (Mime.is_text "\237\160\128")
+     && not (Mime.is_text "\244\144\128\128")
+     && not (Mime.is_text "\128")
+     && not (Mime.is_text "\245\128\128\128")
+     && not (Mime.is_text "\226a"));
+  check "D170 valid_base64 strict form"
+    (Mime.valid_base64 "QQ=="
+     && Mime.valid_base64 "QQ"
+     && Mime.valid_base64 "QQQ"
+     && Mime.valid_base64 "abcd1234"
+     && not (Mime.valid_base64 "")
+     && not (Mime.valid_base64 "Q")
+     && not (Mime.valid_base64 "QQ== ")
+     && not (Mime.valid_base64 "Q===")
+     && not (Mime.valid_base64 "====")
+     && not (Mime.valid_base64 "QQ=Q")
+     && not (Mime.valid_base64 "AB=C")
+     && not (Mime.valid_base64 "ab-c")
+     && not (Mime.valid_base64 "ab_c"));
+  check "D170 is_valid_base64 ignores whitespace"
+    (Mime.is_valid_base64 " QQ==\n"
+     && Mime.is_valid_base64 "Q Q"
+     && not (Mime.is_valid_base64 "")
+     && not (Mime.is_valid_base64 " \t\n")
+     && not (Mime.is_valid_base64 "Q Q = = ="));
+  check "D170 base64_decode padding and partial groups"
+    (Mime.base64_decode "QQ==" = "A"
+     && Mime.base64_decode "QUI=" = "AB"
+     && Mime.base64_decode "QUJD" = "ABC"
+     && Mime.base64_decode "QQ" = ""
+     && Mime.base64_decode "" = ""
+     && Mime.base64_decode "!!!!" = "\000\000\000");
+  check "D170 detect_media_from_base64 sniff"
+    (Mime.detect_media_from_base64 "iVBORw0KGgo=" = Some "image/png"
+     && Mime.detect_media_from_base64 "/9j/4AAQ" = Some "image/jpeg"
+     && Mime.detect_media_from_base64 "iVBO Rw0K\nGgo=" = Some "image/png"
+     && Mime.detect_media_from_base64 "aGVsbG8=" = None
+     && Mime.detect_media_from_base64 "QQ==" = None
+     && Mime.detect_media_from_base64 "QQ" = None
+     && Mime.detect_media_from_base64 "" = None);
+  check "D170 is_textual suffix and case rules"
+    (Mime.is_textual ""
+     && Mime.is_textual "text/anything"
+     && Mime.is_textual "application/json"
+     && Mime.is_textual "application/vnd.x+json"
+     && Mime.is_textual "+json"
+     && Mime.is_textual "application/xml"
+     && Mime.is_textual "image/svg+xml"
+     && Mime.is_textual "application/javascript"
+     && Mime.is_textual "application/x-javascript"
+     && not (Mime.is_textual "text")
+     && not (Mime.is_textual "application/jsonx")
+     && not (Mime.is_textual "TEXT/PLAIN")
+     && not (Mime.is_textual "image/png"));
+  check "D170 audio_video membership"
+    (List.length Mime.audio_video = 15
+     && List.mem "video/mpeg" Mime.audio_video
+     && List.mem "video/x-flv" Mime.audio_video
+     && List.mem "video/3gpp" Mime.audio_video
+     && List.mem "video/x-ms-wmv" Mime.audio_video
+     && not (List.mem "image/png" Mime.audio_video)
+     && not (List.mem "audio/webm" Mime.audio_video)
+     && not (List.mem "video/x-matroska" Mime.audio_video));
   print_endline "test_serve_slice_a ok"
