@@ -13670,4 +13670,70 @@ let () =
    check "D126 usage nan ignored" (S.parse_usage_header (Some "nan") = None);
    check "D126 usage inf ignored" (S.parse_usage_header (Some "inf") = None);
    check "D126 usage exp" (S.parse_usage_header (Some "1e3") = Some 1000.));
+  (* D127 App make/useragent + Web_shell_snapshot metadata
+     boundary (self-select, relay down; both zero direct slice_a
+     refs): App defaults opencode/unknown/unknown, each field
+     overrides independently, empty strings are kept (no
+     fallback), useragent is fixed opencode/ prefix then
+     channel/version/name verbatim (slashes, percent, spaces
+     unescaped). Snapshot raw_length 10152, gzip base64 is
+     3448 chars (multiple of 4), H4sI gzip prefix, JwAA tail,
+     base64 charset only, no whitespace, no padding.
+     Exact values probed against lib/app.ml and
+     lib/web_shell_snapshot.ml verbatim; snapshot also
+     gunzipped externally to 10152 bytes, sha256 matching the
+     module comment. *)
+  (let module A = App in
+   let d = A.make () in
+   check "D127 app default name" (d.name = "opencode");
+   check "D127 app default version" (d.version = "unknown");
+   check "D127 app default channel" (d.channel = "unknown");
+   check "D127 app default ua"
+     (A.useragent d = "opencode/unknown/unknown/opencode");
+   let a = A.make ~name:"cat" ~version:"2.5.1" ~channel:"stable" () in
+   check "D127 app full name" (a.name = "cat");
+   check "D127 app ua order" (A.useragent a = "opencode/stable/2.5.1/cat");
+   let b = A.make ~version:"1.0" () in
+   check "D127 app only version"
+     (b.name = "opencode" && b.channel = "unknown"
+      && A.useragent b = "opencode/unknown/1.0/opencode");
+   let c = A.make ~channel:"beta" () in
+   check "D127 app only channel"
+     (A.useragent c = "opencode/beta/unknown/opencode");
+   let e = A.make ~name:"" ~version:"" ~channel:"" () in
+   check "D127 app empty kept" (e.name = "" && e.version = "" && e.channel = "");
+   check "D127 app empty ua" (A.useragent e = "opencode///");
+   let f = A.make ~name:"a/b%c d" ~version:"v% s" ~channel:"x/y" () in
+   check "D127 app verbatim ua" (A.useragent f = "opencode/x/y/v% s/a/b%c d");
+   check "D127 app utf8 name" ((A.make ~name:"\228\184\173" ()).name = "\228\184\173");
+   check "D127 app record direct"
+     (A.useragent { A.name = "n"; version = "v"; channel = "c" }
+      = "opencode/c/v/n");
+   check "D127 app prefix fixed"
+     (String.sub (A.useragent a) 0 9 = "opencode/"));
+  (let module W = Web_shell_snapshot in
+   check "D127 shell raw length" (W.raw_length = 10152);
+   check "D127 shell b64 length" (String.length W.gzip_base64 = 3448);
+   check "D127 shell b64 mod4" (String.length W.gzip_base64 mod 4 = 0);
+   check "D127 shell b64 prefix" (String.sub W.gzip_base64 0 4 = "H4sI");
+   check "D127 shell b64 suffix"
+     (String.sub W.gzip_base64 (String.length W.gzip_base64 - 4) 4 = "JwAA");
+   check "D127 shell b64 charset"
+     (let ok = ref true in
+      String.iter
+        (fun ch ->
+          let good =
+            (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')
+            || (ch >= '0' && ch <= '9') || ch = '+' || ch = '/' || ch = '='
+          in
+          if not good then ok := false)
+        W.gzip_base64;
+      !ok);
+   check "D127 shell b64 no whitespace"
+     (not
+        (String.contains W.gzip_base64 ' '
+         || String.contains W.gzip_base64 '\n'
+         || String.contains W.gzip_base64 '\t'));
+   check "D127 shell b64 no padding"
+     (not (String.contains W.gzip_base64 '=')));
   print_endline "test_serve_slice_a ok"
