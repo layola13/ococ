@@ -37,7 +37,7 @@ let chip ?name ?description ~uri ~label () : Tui_input.file_chip =
   }
 
 let entry text : Tui_input.history_entry =
-  { text; mode = Tui_input.Normal; pasted = []; mentions = []; files = [] }
+  { text; mode = Tui_input.Normal; pasted = []; mentions = []; files = []; raw = None }
 
 let mention kind name start : Tui_input.mention =
   {

@@ -2021,6 +2021,7 @@ let session_prompt ctx request params =
                           Message.id = message_id;
                           metadata;
                           time_created = Message.now_ms ();
+                          extra = [];
                         };
                       text;
                       files;

@@ -72,6 +72,7 @@ let () =
         pasted = [];
         mentions = [];
         files = [];
+        raw = None;
       };
     ]
   in

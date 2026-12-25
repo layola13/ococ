@@ -501,11 +501,31 @@ let promote_inbox_locked ?(reach = `Steer) state (session : Session.t) =
                         fields)
                | _ -> None
              in
+             let extra =
+               match item.payload with
+               | Json.Object fields ->
+                   fields
+                   |> List.filter (fun (name, _) ->
+                          not
+                            (List.mem name
+                               [
+                                 "text";
+                                 "metadata";
+                                 "description";
+                                 "files";
+                                 "agents";
+                                 "skills";
+                               ]))
+                   |> List.map (fun (name, value) ->
+                          (name, message_json_of_json value))
+               | _ -> []
+             in
              let base =
                {
                  Message.id = item.id;
                  metadata;
                  time_created = item.time_created;
+                 extra;
                }
              in
              let message =
@@ -694,8 +714,41 @@ let is_settled = function
   | Message.Assistant m -> m.time_completed <> None
   | _ -> true
 
-let copy_message new_id message =
-  let base (b : Message.base) = { b with Message.id = new_id } in
+(* projector.ts fork copy: row.data verbatim (unknown fields
+   included, via base.extra + the sqlite merge of the source
+   row), except a compaction's metadata loses subagents/
+   background (the fork owns neither) and its keepID remaps to
+   the copied message's new id. [id_map] maps copied source ids
+   to their fork ids. *)
+let copy_message ?(id_map = []) new_id message =
+  let base (b : Message.base) =
+    let b = { b with Message.id = new_id } in
+    match message with
+    | Message.Compaction _ -> (
+        match b.metadata with
+        | None -> b
+        | Some fields ->
+            let fields =
+              List.filter_map
+                (fun (name, value) ->
+                  if name = "subagents" || name = "background" then None
+                  else if name = "keepID" then
+                    match value with
+                    | Message.String keep_id -> (
+                        match List.assoc_opt keep_id id_map with
+                        | Some forked ->
+                            Some (name, Message.String forked)
+                        | None -> Some (name, value))
+                    | _ -> Some (name, value)
+                  else Some (name, value))
+                fields
+            in
+            {
+              b with
+              metadata = (if fields = [] then None else Some fields);
+            })
+    | _ -> b
+  in
   match message with
   | Message.User m -> Message.User { m with base = base m.base }
   | Message.Assistant m -> Message.Assistant { m with base = base m.base }
@@ -764,29 +817,39 @@ let fork state store ~session_id ~before ~default_location =
              parent message's durable seq, gaps included, not the
              copy index. Fall back to the index only when the
              parent row is not persisted (in-memory sessions). *)
-          List.iteri
-            (fun index message ->
-              (* Original seq is 1-based; our stored seq is
-                 0-based, so the forkedID suffix is seq+1
-                 (dual-serve v2.5.1, par136). *)
-              let seq =
-                (match !(state.db) with
-                 | Some db -> (
-                     match
-                       Sqlite_store.message_seq db session_id
-                         (Message.id message)
-                     with
-                     | Some seq -> seq
-                     | None -> index)
-                 | None -> index)
-                + 1
-              in
+          let forked_ids =
+            List.mapi
+              (fun index message ->
+                (* Original seq is 1-based; our stored seq is
+                   0-based, so the forkedID suffix is seq+1
+                   (dual-serve v2.5.1, par136). *)
+                let seq =
+                  (match !(state.db) with
+                   | Some db -> (
+                       match
+                         Sqlite_store.message_seq db session_id
+                           (Message.id message)
+                       with
+                       | Some seq -> seq
+                       | None -> index)
+                   | None -> index)
+                  + 1
+                in
+                (Message.id message, Printf.sprintf "%s_%d" event_id seq))
+              copied
+          in
+          List.iter2
+            (fun message (_, new_id) ->
+              (match !(state.db) with
+               | Some db ->
+                   Sqlite_store.note_fork_copy db ~new_id
+                     ~source_session_id:session_id
+                     ~source_message_id:(Message.id message)
+               | None -> ());
               ignore
                 (Session.add_message forked
-                   (copy_message
-                      (Printf.sprintf "%s_%d" event_id seq)
-                      message)))
-            copied;
+                   (copy_message ~id_map:forked_ids new_id message)))
+            copied forked_ids;
           (* Fork creation time is now, not the last copied
              message's touch. *)
           Session.touch forked;

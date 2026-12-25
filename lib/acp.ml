@@ -2789,14 +2789,26 @@ let fork_session server params =
             Session.history parent |> List.filter Session_deep.is_settled
           in
           let event_id = Message.create_id () in
-          List.iteri
-            (fun seq message ->
+          let forked_ids =
+            List.mapi
+              (fun seq message ->
+                ( Message.id message,
+                  Printf.sprintf "%s_%d" event_id (seq + 1) ))
+              history
+          in
+          List.iter2
+            (fun message (_, new_id) ->
+              (match server.db with
+               | Some db ->
+                   Sqlite_store.note_fork_copy db ~new_id
+                     ~source_session_id:parent.Session.id
+                     ~source_message_id:(Message.id message)
+               | None -> ());
               ignore
                 (Session.add_message forked
-                   (Session_deep.copy_message
-                      (Printf.sprintf "%s_%d" event_id (seq + 1))
+                   (Session_deep.copy_message ~id_map:forked_ids new_id
                       message)))
-            history;
+            history forked_ids;
           (match List.rev history with
            | last :: _ ->
                forked.Session.fork <-

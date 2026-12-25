@@ -44,7 +44,7 @@ let tokens : Message.tokens =
 let compaction ?(id = "comp656") status =
   Message.Compaction
     {
-      base = { Message.id; metadata = None; time_created = 1_000L };
+      base = { Message.id; metadata = None; time_created = 1_000L; extra = [] };
       reason = "auto";
       status;
     }

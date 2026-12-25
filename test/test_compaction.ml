@@ -22,6 +22,7 @@ let completed ?metadata ?native summary =
           Message.id = "msg_checkpoint";
           metadata;
           time_created = 1L;
+          extra = [];
         };
       reason = Auto;
       status =

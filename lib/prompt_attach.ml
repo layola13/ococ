@@ -2031,7 +2031,7 @@ let mention_uri (m : Tui_input.mention) =
          | Some end_line -> "&end=" ^ param end_line
          | None -> "")
 
-let entry_to_json (entry : Tui_input.history_entry) =
+let entry_to_json_known (entry : Tui_input.history_entry) =
   let pasted =
     Json.Array
       (List.map
@@ -2205,6 +2205,74 @@ let prompt_files_well_formed json =
           | _ -> false)
         items
   | Some _ -> false
+
+(* parsePromptInfo's output shape: {...prompt, files: mapped}.
+   A null files reads back undefined and is omitted on rewrite;
+   a server file gains server:"" when its origin was not
+   recorded (a recorded null also becomes ""). Every other
+   field, known or unknown, rides through untouched. *)
+let normalize_raw_prompt json =
+  match json with
+  | Json.Object fields ->
+      let fields =
+        match List.assoc_opt "files" fields with
+        | Some Json.Null ->
+            List.filter (fun (key, _) -> key <> "files") fields
+        | Some (Json.Array files) ->
+            let files =
+              List.map
+                (fun file ->
+                  let is_server_file =
+                    match Json.find "uri" file with
+                    | Some (Json.String uri) ->
+                        String.length uri >= 5
+                        && String.sub uri 0 5 = "file:"
+                        && (match Json.find "path" file with
+                           | None | Some Json.Null
+                           | Some (Json.String "")
+                           | Some (Json.Bool false) -> true
+                           | Some (Json.Number raw) ->
+                               float_of_string_opt raw = Some 0.
+                           | Some _ -> false)
+                        &&
+                        (match Json.find "mention" file with
+                         | Some mention -> (
+                             match Json.find "text" mention with
+                             | Some (Json.String text) ->
+                                 not
+                                   (String.length text > 0
+                                   && text.[0] = '@')
+                             | _ -> true)
+                         | None -> true)
+                    | _ -> false
+                  in
+                  match file with
+                  | Json.Object file_fields when is_server_file -> (
+                      match List.assoc_opt "server" file_fields with
+                      | None ->
+                          Json.Object
+                            (file_fields @ [ ("server", Json.String "") ])
+                      | Some Json.Null ->
+                          Json.Object
+                            (List.map
+                               (fun (key, value) ->
+                                 if key = "server" then
+                                   (key, Json.String "")
+                                 else (key, value))
+                               file_fields)
+                      | Some _ -> file)
+                  | _ -> file)
+                files
+            in
+            List.map
+              (fun (key, value) ->
+                if key = "files" then (key, Json.Array files)
+                else (key, value))
+              fields
+        | _ -> fields
+      in
+      Json.Object fields
+  | _ -> json
 
 let entry_of_json json =
   (* parsePromptInfo keeps whatever JSON numbers the file holds;
@@ -2436,8 +2504,124 @@ let entry_of_json json =
         | Some (Json.String "shell") -> Tui_input.Shell
         | _ -> Tui_input.Normal
       in
-      Some { Tui_input.text; mode; pasted; mentions; files }
+      Some
+        {
+          Tui_input.text;
+          mode;
+          pasted;
+          mentions;
+          files;
+          raw = Some (normalize_raw_prompt json);
+        }
   | _ -> None
+
+(* Writing an entry back: an unchanged entry read from disk
+   rewrites as parsePromptInfo left it, unknown fields and all
+   (the load self-heal and the trim rewrite in history.tsx).
+   An edited entry (persistablePrompt kept its media, offsets
+   converted) regenerates the known shape and merges the raw
+   unknown fields under it, top-level and nested by index. *)
+let entry_to_json (entry : Tui_input.history_entry) =
+  match entry.raw with
+  | None -> entry_to_json_known entry
+  | Some raw -> (
+      match entry_of_json raw with
+      | Some parsed
+        when parsed.text = entry.text && parsed.mode = entry.mode
+             && parsed.pasted = entry.pasted
+             && parsed.mentions = entry.mentions
+             && parsed.files = entry.files ->
+          raw
+      | _ ->
+          let known = entry_to_json_known entry in
+          let merge_object known_keys raw_json new_json =
+            match (raw_json, new_json) with
+            | Json.Object raw_fields, Json.Object new_fields ->
+                let merged =
+                  List.map
+                    (fun (name, value) ->
+                      match
+                        ( List.assoc_opt name raw_fields,
+                          name,
+                          value )
+                      with
+                      | Some (Json.Object _ as raw_nested),
+                        ("mention" | "source"),
+                        Json.Object _ ->
+                          ( name,
+                            let nested_known =
+                              [ "start"; "end"; "text" ]
+                            in
+                            match (raw_nested, value) with
+                            | Json.Object raw_nested, Json.Object fields
+                              ->
+                                Json.Object
+                                  (fields
+                                  @ List.filter
+                                      (fun (key, _) ->
+                                        (not
+                                           (List.mem_assoc key fields))
+                                        && not
+                                             (List.mem key nested_known))
+                                      raw_nested)
+                            | _ -> value )
+                      | _ -> (name, value))
+                    new_fields
+                in
+                Json.Object
+                  (merged
+                  @ List.filter
+                      (fun (name, _) ->
+                        (not (List.mem_assoc name new_fields))
+                        && not (List.mem name known_keys))
+                      raw_fields)
+            | _, new_json -> new_json
+          in
+          let merge_array known_keys raw_json new_json =
+            match (raw_json, new_json) with
+            | Json.Array raw_items, Json.Array new_items
+              when List.length raw_items = List.length new_items ->
+                Json.Array
+                  (List.map2
+                     (merge_object known_keys)
+                     raw_items new_items)
+            | _, new_json -> new_json
+          in
+          (match (raw, known) with
+           | Json.Object raw_fields, Json.Object new_fields ->
+               let new_fields =
+                 List.map
+                   (fun (name, value) ->
+                     let raw_value = List.assoc_opt name raw_fields in
+                     match (name, raw_value) with
+                     | "files", Some raw_files ->
+                         ( name,
+                           merge_array
+                             [
+                               "uri";
+                               "name";
+                               "description";
+                               "path";
+                               "mention";
+                               "server";
+                             ]
+                             raw_files value )
+                     | "agents", Some raw_agents ->
+                         (name, merge_array [ "name"; "mention" ] raw_agents value)
+                     | "skills", Some raw_skills ->
+                         (name, merge_array [ "id"; "mention" ] raw_skills value)
+                     | "pasted", Some raw_pasted ->
+                         (name, merge_array [ "text"; "source" ] raw_pasted value)
+                     | _ -> (name, value))
+                   new_fields
+               in
+               Json.Object
+                 (new_fields
+                 @ List.filter
+                     (fun (name, _) ->
+                       not (List.mem_assoc name new_fields))
+                     raw_fields)
+           | _ -> known))
 
 (* jsonl.rs parse_history: parse from the end, keeping at most
    MAX_HISTORY_ENTRIES (50) valid entries within MAX_HISTORY_BYTES
@@ -2476,10 +2660,13 @@ let parse_history text =
    name/description/mention ride along; agents/skills pass
    through as written. Restoring text alone dropped every
    attachment and mention chip, so resubmitting the restored
-   prompt silently lost them. A media:<hash> ref stays a ref
-   here (the original reads its bytes back and warns when the
-   blob is gone; this replica has no media-blob read on this
-   path yet).
+   prompt silently lost them. A media:<hash> ref (stored media,
+   experimental.media_blob) reads its bytes back into a data:
+   uri, so the draft owns them before the server releases the
+   blob on a committed revert/inbox cancel and resubmitting
+   does not fail as no-longer-stored; a blob that is gone
+   leaves its file out (restore.ts warns, and a fork rejects
+   instead -- see restored_media_missing).
 
    prompt/mention.ts promptMentionsToCells (restore.ts applies
    it): the web composer stores mention ranges as string
@@ -2550,7 +2737,91 @@ let mentions_to_byte_offsets (entry : Tui_input.history_entry) =
         entry.files;
   }
 
-let restored_prompt_entry (message : Message.t) =
+(* client mediaHashFromUri: media: + lowercase hex sha256 *)
+let media_hash_of_uri uri =
+  if
+    String.length uri = 70
+    && String.sub uri 0 6 = "media:"
+    && String.for_all
+         (fun c ->
+           (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+         (String.sub uri 6 64)
+  then Some (String.sub uri 6 64)
+  else None
+
+let default_blob_dir () =
+  Filename.concat (Platform.Paths.current ()).data "blobs"
+
+(* SessionBlob.read's file side: bytes under <data>/blobs/<hash>.
+   A legacy pre-blob-store row lives only in the sqlite blob
+   table and reads as missing here. *)
+let read_media_blob ?blob_dir hash =
+  let dir = Option.value blob_dir ~default:(default_blob_dir ()) in
+  let path = Filename.concat dir hash in
+  try
+    let st = Unix.stat path in
+    if st.Unix.st_kind <> Unix.S_REG then None
+    else
+      let ic = open_in_bin path in
+      let data = really_input_string ic st.Unix.st_size in
+      close_in ic;
+      Some data
+  with _ -> None
+
+let restored_file_uri fields =
+  let string_field key =
+    match List.assoc_opt key fields with
+    | Some (Message.String value) -> Some value
+    | _ -> None
+  in
+  match List.assoc_opt "source" fields with
+  | Some (Message.Object source)
+    when (match List.assoc_opt "type" source with
+          | Some (Message.String "uri") -> true
+          | _ -> false) -> (
+      match List.assoc_opt "uri" source with
+      | Some (Message.String uri) -> Some uri
+      | _ -> string_field "uri")
+  | _ -> string_field "uri"
+
+(* Hashes of media refs in a user message whose blob cannot be
+   read back, in file order. *)
+let restored_media_missing ?blob_dir ?read_media (message : Message.t) =
+  let read =
+    Option.value read_media ~default:(read_media_blob ?blob_dir)
+  in
+  match message with
+  | Message.User { files; _ } ->
+      Option.value files ~default:[]
+      |> List.filter_map (function
+           | Message.Object fields -> (
+               match restored_file_uri fields with
+               | Some uri -> (
+                   match media_hash_of_uri uri with
+                   | Some hash when read hash = None -> Some hash
+                   | _ -> None)
+               | None -> None)
+           | _ -> None)
+  | _ -> []
+
+(* restore.ts missing-media warning wording *)
+let missing_media_warning count =
+  if count <= 0 then None
+  else if count = 1 then
+    Some
+      "An image in this message is no longer stored, so it can't be \
+       restored"
+  else
+    Some
+      (Printf.sprintf
+         "%d images in this message are no longer stored, so they \
+          can't be restored"
+         count)
+
+let restored_prompt_entry ?blob_dir ?read_media (message : Message.t) =
+  let read_media =
+    Option.value read_media ~default:(read_media_blob ?blob_dir)
+  in
   let rec json_of_message = function
     | Message.Null -> Json.Null
     | Message.Bool value -> Json.Bool value
@@ -2585,6 +2856,26 @@ let restored_prompt_entry (message : Message.t) =
                   Option.map
                     (fun data -> "data:" ^ mime ^ ";base64," ^ data)
                     (string_field fields "data"))
+        in
+        (* codec.ts restoredPromptInput: a media:<hash> file
+           reads back into a data: uri under its recorded mime;
+           a missing blob leaves the file out *)
+        let uri =
+          match uri with
+          | Some uri -> (
+              match media_hash_of_uri uri with
+              | None -> Some uri
+              | Some hash -> (
+                  match read_media hash with
+                  | None -> None
+                  | Some bytes ->
+                      let mime =
+                        Option.value (string_field fields "mime")
+                          ~default:"application/octet-stream"
+                      in
+                      Some
+                        ("data:" ^ mime ^ ";base64," ^ base64 bytes)))
+          | None -> None
         in
         Option.map
           (fun uri ->

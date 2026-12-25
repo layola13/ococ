@@ -52,7 +52,7 @@ let notice ~id ?(state = "completed") ?(source = "subagent")
   Message.Synthetic
     {
       base =
-        { Message.id; metadata = Some metadata; time_created = 0L };
+        { Message.id; metadata = Some metadata; time_created = 0L; extra = [] };
       text = description;
       description = Some description;
     }

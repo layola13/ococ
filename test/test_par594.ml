@@ -35,7 +35,7 @@ let make_state () =
   (session, Tui_app.create ~width:120 ~height:36 tui)
 
 let entry text : Tui_input.history_entry =
-  { text; mode = Tui_input.Normal; pasted = []; mentions = []; files = [] }
+  { text; mode = Tui_input.Normal; pasted = []; mentions = []; files = []; raw = None }
 
 let chip : Tui_input.file_chip =
   {

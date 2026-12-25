@@ -66,6 +66,14 @@ type history_entry = {
   pasted : pasted list;
   mentions : mention list;
   files : file_chip list;
+  (* The prompt-history/stash JSON this entry was read from, when
+     it was. parsePromptInfo spreads the parsed object, so a
+     history rewrite (load self-heal, trim) writes unknown
+     top-level and nested fields back verbatim; the typed fields
+     above alone dropped them. Entry_to_json returns this
+     verbatim while the entry is unchanged and merges its
+     unknown fields under the regenerated shape once edited. *)
+  raw : Json.t option;
 }
 
 let max_history_entries = 50
@@ -661,6 +669,7 @@ let history_move state direction =
             pasted = state.pasted;
             mentions = state.mentions;
             files = state.files;
+            raw = None;
           }
       else state.draft
     in
@@ -2778,6 +2787,7 @@ let submit state =
           pasted = state.pasted;
           mentions = state.mentions;
           files = state.files;
+          raw = None;
         }
       in
       let text = expanded_text state in
@@ -2809,6 +2819,7 @@ let clear_prompt state =
           pasted = state.pasted;
           mentions = state.mentions;
           files = state.files;
+          raw = None;
         }
     else state
   in

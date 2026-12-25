@@ -601,6 +601,7 @@ let () =
         pasted = [];
         mentions = [];
         files = [];
+        raw = None;
       }
   in
   check "restore mode" (state.input.mode = Tui_input.Shell);

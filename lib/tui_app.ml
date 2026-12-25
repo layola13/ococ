@@ -8514,6 +8514,7 @@ let composer_history_entry state : Tui_input.history_entry =
     pasted = state.input.pasted;
     mentions = state.input.mentions;
     files = state.input.files;
+    raw = None;
   }
 
 (* prompt/index.tsx submitInner reads kept attachments back
@@ -10504,6 +10505,18 @@ let fork_failed state message =
     (Tui_screens.toast_make ~variant:Tui_screens.Toast_error
        ~duration_ms:5000 message)
 
+(* restore.ts: a restored prompt whose stored image is gone
+   leaves the file out and warns, so it cannot block the rewind *)
+let warn_missing_restored_media state message =
+  match
+    Prompt_attach.missing_media_warning
+      (List.length (Prompt_attach.restored_media_missing message))
+  with
+  | Some warning ->
+      show_toast state
+        (Tui_screens.toast_make ~variant:Tui_screens.Toast_warning warning)
+  | None -> state
+
 (* Revert settle (dialog-message.tsx): the restored prompt is
    appended to the composer only once the revert is staged. *)
 let revert_settled ?restored_entry ?(redoable = true) state ~restored_prompt =
@@ -11171,6 +11184,7 @@ let apply_interrupt_revert state session =
                Session.touch session;
                if commit then commit_staged_revert session;
                let entry = Prompt_attach.restored_prompt_entry message in
+               let state = warn_missing_restored_media state message in
                let text = Tui_feature.restored_prompt_text message in
                (* interrupt() appends the take-back with
                   redoable:false (its revert is committed, so a
@@ -12356,11 +12370,13 @@ and dispatch_command state command =
                         files = None;
                       };
                   Session.touch session;
-                  ( revert_settled state
-                      ?restored_entry:
-                        (Prompt_attach.restored_prompt_entry message)
-                      ~restored_prompt:
-                        (Tui_feature.restored_prompt_text message),
+                  ( warn_missing_restored_media
+                      (revert_settled state
+                         ?restored_entry:
+                           (Prompt_attach.restored_prompt_entry message)
+                         ~restored_prompt:
+                           (Tui_feature.restored_prompt_text message))
+                      message,
                     Continue )
                 end))
   | "session.redo" ->
@@ -17108,6 +17124,7 @@ and step_input_inner state key =
               pasted = [];
               mentions = submitted_mentions;
               files;
+              raw = None;
             }
       in
       let appended =

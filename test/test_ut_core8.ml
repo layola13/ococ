@@ -110,7 +110,7 @@ let () =
 let assistant id content =
   Message.Assistant
     {
-      base = { Message.id; metadata = None; time_created = 0L };
+      base = { Message.id; metadata = None; time_created = 0L; extra = [] };
       agent = "build";
       model = { Message.id = "model"; providerID = "provider"; variant = None };
       credentialID = None;

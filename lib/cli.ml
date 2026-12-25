@@ -23995,6 +23995,7 @@ let acp_command args =
                                         Message.id = Message.create_id ();
                                         metadata = None;
                                         time_created = Message.now_ms ();
+                                        extra = [];
                                       };
                                     skill = skill.id;
                                     name = skill.name;
@@ -26230,6 +26231,27 @@ let admit_command_prompt ctx ~session_id ~text ~payload =
                     ~default:(Message.create_id ());
                 metadata = None;
                 time_created = Message.now_ms ();
+                extra =
+                  (match payload with
+                   | Json.Object fields ->
+                       fields
+                       |> List.filter (fun (name, _) ->
+                              not
+                                (List.mem name
+                                   [
+                                     "id";
+                                     "text";
+                                     "files";
+                                     "agents";
+                                     "skills";
+                                     "delivery";
+                                     "tui_expand";
+                                     "metadata";
+                                   ]))
+                       |> List.map (fun (name, value) ->
+                              ( name,
+                                Session_cmd.message_json_of_json value ))
+                   | _ -> []);
               };
             text;
             files =

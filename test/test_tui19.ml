@@ -128,7 +128,7 @@ let () =
        (Message.User
           {
             base =
-              { id = "msg_u"; metadata = None; time_created = 1_000L };
+              { id = "msg_u"; metadata = None; time_created = 1_000L; extra = [] };
             text = "hi";
             files = None;
             agents = None;

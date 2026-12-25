@@ -96,6 +96,7 @@ let () =
         pasted = [];
         mentions = [];
         files = [ chip ~label:"[Image 1]" ~path:"" data_uri ];
+        raw = None;
       }
   in
   (match persisted.Tui_input.files with

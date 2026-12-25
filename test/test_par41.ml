@@ -179,6 +179,7 @@ let () =
       pasted = [];
       mentions = [];
       files = [];
+      raw = None;
     }
   in
   let s =
