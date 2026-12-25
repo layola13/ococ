@@ -28220,4 +28220,488 @@ let () =
        && not (Hashtbl.mem e1.H171.timers "ses_9")
        && !(e1.H171.disarmed) = [ "ses_9" ])
   in
+  let () =
+    (* D172: Tui_effects settings path/merge/load/save, MCP
+       toggle/settle/detail, clipboard routing, rename and usage
+       boundary (self-select, relay down). Happy-path save/load,
+       toggle, copy, rename and usage are covered by
+       test_tui_effects; pinned here are the branches around
+       them. *)
+    let module H172 = struct
+      let obj fields = Json.Object fields
+      let str value = Json.String value
+      let num value = Json.Number value
+
+      let temp_dir () =
+        let dir = Filename.temp_file "tui-effects-d172" "" in
+        Unix.unlink dir;
+        Unix.mkdir dir 0o755;
+        dir
+
+      let write path text =
+        let channel = open_out_bin path in
+        output_string channel text;
+        close_out channel
+
+      let read path =
+        let channel = open_in_bin path in
+        let text =
+          really_input_string channel (in_channel_length channel)
+        in
+        close_in channel;
+        text
+
+      let server name status integration_id error : Tui_dialogs.mcp_server =
+        { name; status; integration_id; error }
+
+      (* copy_to_clipboard with fully injected routes; returns
+         (result, emitted, run calls in order) *)
+      let copy ~env ~exists ~run text =
+        let emitted = ref [] in
+        let calls = ref [] in
+        let result =
+          Tui_effects.copy_to_clipboard
+            ~emit:(fun seq -> emitted := seq :: !emitted)
+            ~env:(fun key -> List.assoc_opt key env)
+            ~exists
+            ~run:(fun command payload ->
+              calls := (command, payload) :: !calls;
+              run command payload)
+            text
+        in
+        (result, List.rev !emitted, List.rev !calls)
+    end in
+    (* --- setting value <-> json --- *)
+    check "D172 json_of_setting_value scalars"
+      (Tui_effects.json_of_setting_value (Tui_dialogs.SBool true)
+       = Json.Bool true
+       && Tui_effects.json_of_setting_value (Tui_dialogs.SString "x")
+          = Json.String "x");
+    check "D172 json_of_setting_value integer floats bare"
+      (Tui_effects.json_of_setting_value (Tui_dialogs.SNumber 3.0)
+       = Json.Number "3"
+       && Tui_effects.json_of_setting_value (Tui_dialogs.SNumber (-2.0))
+          = Json.Number "-2"
+       && Tui_effects.json_of_setting_value (Tui_dialogs.SNumber 0.0)
+          = Json.Number "0");
+    check "D172 json_of_setting_value fractional percent-g"
+      (Tui_effects.json_of_setting_value (Tui_dialogs.SNumber 1.5)
+       = Json.Number "1.5"
+       && Tui_effects.json_of_setting_value (Tui_dialogs.SNumber 0.25)
+          = Json.Number "0.25");
+    check "D172 setting_value_of_json scalars"
+      (Tui_effects.setting_value_of_json (Json.Bool false)
+       = Some (Tui_dialogs.SBool false)
+       && Tui_effects.setting_value_of_json (Json.String "auto")
+          = Some (Tui_dialogs.SString "auto")
+       && Tui_effects.setting_value_of_json (Json.Number "1e3")
+          = Some (Tui_dialogs.SNumber 1000.0));
+    check "D172 setting_value_of_json rejects non-scalars and junk numbers"
+      (Tui_effects.setting_value_of_json Json.Null = None
+       && Tui_effects.setting_value_of_json (Json.Array []) = None
+       && Tui_effects.setting_value_of_json (H172.obj []) = None
+       && Tui_effects.setting_value_of_json (Json.Number "abc") = None
+       && Tui_effects.setting_value_of_json (Json.Number "") = None);
+    (* --- get_path / set_path --- *)
+    check "D172 get_path empty path is identity"
+      (Tui_effects.get_path (H172.str "root") [] = Some (H172.str "root"));
+    check "D172 get_path missing and through non-object"
+      (Tui_effects.get_path (H172.obj [ ("a", H172.num "1") ]) [ "b" ]
+       = None
+       && Tui_effects.get_path
+            (H172.obj [ ("a", H172.str "x") ])
+            [ "a"; "b" ]
+          = None
+       && Tui_effects.get_path (Json.Array [ H172.num "1" ]) [ "a" ]
+          = None);
+    check "D172 set_path empty path replaces root"
+      (Tui_effects.set_path (H172.obj [ ("a", H172.num "1") ]) []
+         (H172.str "new")
+       = H172.str "new");
+    check "D172 set_path replace keeps order, append goes last"
+      (Tui_effects.set_path
+         (H172.obj [ ("a", H172.num "1"); ("b", H172.num "2") ])
+         [ "a" ] (H172.num "9")
+       = H172.obj [ ("a", H172.num "9"); ("b", H172.num "2") ]
+       && Tui_effects.set_path (H172.obj [ ("a", H172.num "1") ]) [ "b" ]
+            (H172.num "2")
+          = H172.obj [ ("a", H172.num "1"); ("b", H172.num "2") ]);
+    check "D172 set_path non-object root becomes object"
+      (Tui_effects.set_path (H172.str "x") [ "a" ] (H172.num "1")
+       = H172.obj [ ("a", H172.num "1") ]
+       && Tui_effects.set_path Json.Null [ "a"; "b" ] (H172.num "1")
+          = H172.obj [ ("a", H172.obj [ ("b", H172.num "1") ]) ]);
+    check "D172 set_path deep append preserves siblings"
+      (Tui_effects.set_path
+         (H172.obj
+            [ ("a", H172.obj [ ("x", H172.num "1") ]); ("c", H172.num "3") ])
+         [ "a"; "b" ] (H172.num "2")
+       = H172.obj
+           [
+             ("a", H172.obj [ ("x", H172.num "1"); ("b", H172.num "2") ]);
+             ("c", H172.num "3");
+           ]);
+    check "D172 set_path array intermediate replaced with object"
+      (Tui_effects.set_path
+         (H172.obj [ ("a", Json.Array [ H172.num "1" ]) ])
+         [ "a"; "b" ] (H172.num "2")
+       = H172.obj [ ("a", H172.obj [ ("b", H172.num "2") ]) ]);
+    check "D172 set_path duplicate keys all replaced"
+      (Tui_effects.set_path
+         (H172.obj [ ("a", H172.num "1"); ("a", H172.num "2") ])
+         [ "a" ] (H172.num "9")
+       = H172.obj [ ("a", H172.num "9"); ("a", H172.num "9") ]);
+    (* --- merge_records --- *)
+    check "D172 merge_records overlay wins, deep objects merge"
+      (Tui_effects.merge_records
+         (H172.obj
+            [
+              ("a", H172.obj [ ("x", H172.num "1"); ("y", H172.num "2") ]);
+              ("b", H172.num "1");
+            ])
+         (H172.obj
+            [ ("a", H172.obj [ ("y", H172.num "9"); ("z", H172.num "3") ]) ])
+       = H172.obj
+           [
+             ( "a",
+               H172.obj
+                 [ ("x", H172.num "1"); ("y", H172.num "9"); ("z", H172.num "3") ]
+             );
+             ("b", H172.num "1");
+           ]);
+    check "D172 merge_records scalar/object collisions overlay wins"
+      (Tui_effects.merge_records
+         (H172.obj [ ("a", H172.obj [ ("x", H172.num "1") ]) ])
+         (H172.obj [ ("a", H172.str "flat") ])
+       = H172.obj [ ("a", H172.str "flat") ]
+       && Tui_effects.merge_records
+            (H172.obj [ ("a", H172.str "flat") ])
+            (H172.obj [ ("a", H172.obj [ ("x", H172.num "1") ]) ])
+          = H172.obj [ ("a", H172.obj [ ("x", H172.num "1") ]) ]);
+    check "D172 merge_records non-object side yields overlay"
+      (Tui_effects.merge_records (H172.str "base") (H172.obj [])
+       = H172.obj []
+       && Tui_effects.merge_records (H172.obj []) (H172.str "overlay")
+          = H172.str "overlay"
+       && Tui_effects.merge_records (H172.obj [ ("a", H172.num "1") ])
+            (H172.obj [ ("b", H172.num "2") ])
+          = H172.obj [ ("a", H172.num "1"); ("b", H172.num "2") ]);
+    (* --- load_config --- *)
+    Unix.putenv "OPENCODE_CLI_CONFIG_CONTENT" "";
+    let dir172 = H172.temp_dir () in
+    let cli172 = Filename.concat dir172 "cli.json" in
+    let tui172 = Filename.concat dir172 "tui.json" in
+    H172.write tui172 {|{"mouse":true,"legacy":1}|};
+    check "D172 load_config cli.json missing falls back to tui.json"
+      (Tui_effects.load_config cli172
+       = H172.obj [ ("mouse", Json.Bool true); ("legacy", H172.num "1") ]);
+    H172.write cli172 {|{"mouse":false}|};
+    check "D172 load_config cli.json present ignores tui.json"
+      (Tui_effects.load_config cli172
+       = H172.obj [ ("mouse", Json.Bool false) ]);
+    check "D172 load_config other basename has no fallback"
+      (Tui_effects.load_config (Filename.concat dir172 "other.json")
+       = H172.obj []);
+    H172.write cli172 "{not json";
+    check "D172 load_config malformed file loads empty object"
+      (Tui_effects.load_config cli172 = H172.obj []);
+    H172.write cli172 "[1,2]";
+    check "D172 load_config non-object file returned as-is"
+      (Tui_effects.load_config cli172
+       = Json.Array [ H172.num "1"; H172.num "2" ]);
+    H172.write cli172 {|{"mouse":false,"theme":{"name":"a","mode":"dark"}}|};
+    Unix.putenv "OPENCODE_CLI_CONFIG_CONTENT"
+      {|{"theme":{"name":"b"},"extra":true}|};
+    check "D172 load_config env content deep-merges over file"
+      (Tui_effects.load_config cli172
+       = H172.obj
+           [
+             ("mouse", Json.Bool false);
+             ( "theme",
+               H172.obj [ ("name", H172.str "b"); ("mode", H172.str "dark") ]
+             );
+             ("extra", Json.Bool true);
+           ]);
+    Unix.putenv "OPENCODE_CLI_CONFIG_CONTENT" "{broken";
+    check "D172 load_config invalid env content ignored"
+      (Tui_effects.get_path (Tui_effects.load_config cli172) [ "extra" ]
+       = None);
+    Unix.putenv "OPENCODE_CLI_CONFIG_CONTENT" "[1]";
+    check "D172 load_config non-object env content ignored"
+      (Tui_effects.get_path (Tui_effects.load_config cli172) [ "mouse" ]
+       = Some (Json.Bool false));
+    Unix.putenv "OPENCODE_CLI_CONFIG_CONTENT" "";
+    (* --- stored / find / save --- *)
+    let mouse172 = Option.get (Tui_effects.find_setting "mouse") in
+    check "D172 find_setting unknown, empty and case-sensitive"
+      (Tui_effects.find_setting "nope" = None
+       && Tui_effects.find_setting "" = None
+       && Tui_effects.find_setting "Mouse" = None
+       && Tui_effects.find_setting "theme.name" <> None);
+    check "D172 stored_of_config type mismatch returned as-is"
+      (Tui_effects.stored_of_config
+         (H172.obj [ ("mouse", H172.str "yes") ])
+         mouse172
+       = Some (Tui_dialogs.SString "yes")
+       && Tui_effects.stored_of_config
+            (H172.obj [ ("mouse", Json.Null) ])
+            mouse172
+          = None
+       && Tui_effects.stored_of_config (H172.obj []) mouse172 = None);
+    let save172 =
+      Filename.concat
+        (Filename.concat (Filename.concat dir172 "deep") "deeper")
+        "cli.json"
+    in
+    let saved172 =
+      Tui_effects.save_setting ~path:save172
+        (H172.obj [ ("keep", H172.num "1") ])
+        mouse172 (Tui_dialogs.SBool true)
+    in
+    check "D172 save_setting creates dirs, tmp renamed away"
+      (saved172
+       = H172.obj [ ("keep", H172.num "1"); ("mouse", Json.Bool true) ]
+       && Sys.file_exists save172
+       && not (Sys.file_exists (save172 ^ ".tmp")));
+    check "D172 save_setting file is pretty json plus newline"
+      (H172.read save172 = "{\n  \"keep\": 1,\n  \"mouse\": true\n}\n");
+    let theme172 = Option.get (Tui_effects.find_setting "theme.name") in
+    let saved172 =
+      Tui_effects.save_setting ~path:save172 saved172 theme172
+        (Tui_dialogs.SString "opencode")
+    in
+    check "D172 save_setting nested path round-trips through load"
+      (Tui_effects.stored_lookup (Tui_effects.load_config save172) theme172
+       = Some (Tui_dialogs.SString "opencode")
+       && Tui_effects.stored_lookup saved172 mouse172
+          = Some (Tui_dialogs.SBool true));
+    (* --- MCP toggle / settle / detail --- *)
+    let servers172 =
+      [
+        H172.server "auth-no-int" "needs_auth" None (Some "e1");
+        H172.server "conn-int" "connected" (Some "int-9") None;
+        H172.server "weird" "mystery" None None;
+        H172.server "dup" "connected" None None;
+        H172.server "dup" "disabled" None None;
+      ]
+    in
+    check "D172 mcp needs_auth without integration falls to connect"
+      (Tui_effects.mcp_toggle ~loading:[] servers172 "auth-no-int"
+       = Tui_effects.Mcp_connect "auth-no-int");
+    check "D172 mcp connected with integration disconnects"
+      (Tui_effects.mcp_toggle ~loading:[] servers172 "conn-int"
+       = Tui_effects.Mcp_disconnect "conn-int");
+    check "D172 mcp unknown status connects, first duplicate wins"
+      (Tui_effects.mcp_toggle ~loading:[] servers172 "weird"
+       = Tui_effects.Mcp_connect "weird"
+       && Tui_effects.mcp_toggle ~loading:[] servers172 "dup"
+          = Tui_effects.Mcp_disconnect "dup");
+    check "D172 mcp loading check precedes unknown server"
+      (Tui_effects.mcp_toggle ~loading:[ "ghost" ] servers172 "ghost"
+       = Tui_effects.Mcp_busy);
+    check "D172 mcp_settle removes every duplicate, absent is no-op"
+      (Tui_effects.mcp_settle [ "a"; "b"; "a" ] "a" = [ "b" ]
+       && Tui_effects.mcp_settle [ "a" ] "zz" = [ "a" ]
+       && Tui_effects.mcp_settle [] "a" = []);
+    check "D172 mcp_error_detail exact with integration"
+      (Tui_effects.mcp_error_detail
+         (H172.server "srv" "failed" (Some "int-1") (Some "boom"))
+       = ( "MCP server: srv",
+           "boom",
+           "Status: failed\nConfiguration: mcp.servers.srv\n\
+            Integration: int-1" ));
+    check "D172 mcp_error_detail defaults without error/integration"
+      (Tui_effects.mcp_error_detail
+         (H172.server "srv" "needs_auth" None None)
+       = ( "MCP server: srv",
+           "Unknown MCP connection error",
+           "Status: needs_auth\nConfiguration: mcp.servers.srv" ));
+    (* --- base64 / osc52 --- *)
+    check "D172 base64 padding edges and binary"
+      (Tui_effects.base64 "" = ""
+       && Tui_effects.base64 "f" = "Zg=="
+       && Tui_effects.base64 "fo" = "Zm8="
+       && Tui_effects.base64 "foo" = "Zm9v"
+       && Tui_effects.base64 "\255\254" = "//4=");
+    check "D172 osc52 empty payload"
+      (Tui_effects.osc52 "" = "\027]52;c;\007");
+    let env172 pairs key = List.assoc_opt key pairs in
+    check "D172 osc52_wrapped tmux, screen, tmux wins, bare"
+      (Tui_effects.osc52_wrapped ~env:(env172 [ ("TMUX", "/tmp/t,1,2") ]) "hi"
+       = "\027Ptmux;\027\027]52;c;aGk=\007\027\\"
+       && Tui_effects.osc52_wrapped ~env:(env172 [ ("STY", "123.pts") ]) "hi"
+          = "\027P\027]52;c;aGk=\007\027\\"
+       && Tui_effects.osc52_wrapped
+            ~env:(env172 [ ("TMUX", "x"); ("STY", "y") ])
+            "hi"
+          = "\027Ptmux;\027\027]52;c;aGk=\007\027\\"
+       && Tui_effects.osc52_wrapped ~env:(env172 []) "hi"
+          = "\027]52;c;aGk=\007");
+    check "D172 osc52_wrapped empty TMUX value still wraps"
+      (Tui_effects.osc52_wrapped ~env:(env172 [ ("TMUX", "") ]) "hi"
+       = "\027Ptmux;\027\027]52;c;aGk=\007\027\\");
+    check "D172 osc52_sequences raw plus wrapped in multiplexer"
+      (Tui_effects.osc52_sequences ~env:(env172 [ ("STY", "y") ]) "hi"
+       = "\027]52;c;aGk=\007\027P\027]52;c;aGk=\007\027\\"
+       && Tui_effects.osc52_sequences ~env:(env172 []) "hi"
+          = "\027]52;c;aGk=\007");
+    (* --- utf16le_bom --- *)
+    check "D172 utf16le_bom ascii and empty"
+      (Tui_effects.utf16le_bom "" = "\255\254"
+       && Tui_effects.utf16le_bom "Ab" = "\255\254A\000b\000");
+    check "D172 utf16le_bom three-byte and surrogate pair"
+      (Tui_effects.utf16le_bom "\228\184\173"
+       = "\255\254\045\078"
+       && Tui_effects.utf16le_bom "\240\159\152\128"
+          = "\255\254=\216\000\222");
+    check "D172 utf16le_bom truncated sequence becomes replacement"
+      (Tui_effects.utf16le_bom "\228\184" = "\255\254\253\255\253\255");
+    (* --- clipboard routing --- *)
+    check "D172 clipboard_commands exact order"
+      (Tui_effects.clipboard_commands
+       = [
+           "pbcopy";
+           "wl-copy";
+           "xclip -selection clipboard";
+           "xsel --clipboard --input";
+           "clip.exe";
+         ]);
+    let result172, emitted172, calls172 =
+      H172.copy ~env:[ ("SSH_TTY", "/dev/pts/0") ]
+        ~exists:(fun _ -> true)
+        ~run:(fun _ _ -> true)
+        "a\000b"
+    in
+    check "D172 copy remote emits osc52 of NUL-stripped, no host run"
+      (result172 && emitted172 = [ Tui_effects.osc52 "ab" ] && calls172 = []);
+    let result172, _, calls172 =
+      H172.copy
+        ~env:[ ("MOSH_CONNECTION", "1"); ("TMUX", "x") ]
+        ~exists:(fun command -> command = "tmux load-buffer -w -")
+        ~run:(fun _ _ -> false)
+        "hi"
+    in
+    check "D172 copy tmux route runs even remote, failure ignored"
+      (result172 && calls172 = [ ("tmux load-buffer -w -", "hi") ]);
+    let result172, _, calls172 =
+      H172.copy ~env:[ ("TMUX", "x") ] ~exists:(fun _ -> false)
+        ~run:(fun _ _ -> true) "hi"
+    in
+    check "D172 copy tmux route skipped when tmux absent"
+      (result172 && calls172 = []);
+    let result172, _, calls172 =
+      H172.copy ~env:[ ("WSL_DISTRO_NAME", "Ubuntu") ]
+        ~exists:(fun _ -> true)
+        ~run:(fun _ _ -> true)
+        "hi"
+    in
+    check "D172 copy WSL only clip.exe with utf16le payload"
+      (result172
+       && calls172 = [ ("clip.exe", Tui_effects.utf16le_bom "hi") ]);
+    let result172, _, calls172 =
+      H172.copy ~env:[ ("WSL_INTEROP", "/run/x") ]
+        ~exists:(fun _ -> false)
+        ~run:(fun _ _ -> true) "hi"
+    in
+    check "D172 copy WSL without clip.exe still succeeds via osc52"
+      (result172 && calls172 = []);
+    let _, _, calls172 =
+      H172.copy ~env:[] ~exists:(fun _ -> true)
+        ~run:(fun _ _ -> true) "hi"
+    in
+    check "D172 copy no display skips wl-copy/xclip/xsel, pbcopy first"
+      (calls172 = [ ("pbcopy", "hi") ]);
+    let _, _, calls172 =
+      H172.copy
+        ~env:[ ("WAYLAND_DISPLAY", "wayland-1"); ("DISPLAY", ":0") ]
+        ~exists:(fun command -> command <> "pbcopy")
+        ~run:(fun command _ -> command = "xclip -selection clipboard")
+        "hi"
+    in
+    check "D172 copy falls through failures until one accepts"
+      (calls172
+       = [ ("wl-copy", "hi"); ("xclip -selection clipboard", "hi") ]);
+    let result172, _, calls172 =
+      H172.copy ~env:[ ("DISPLAY", ":0") ] ~exists:(fun _ -> true)
+        ~run:(fun command _ ->
+          if command = "pbcopy" then failwith "boom" else true)
+        "hi"
+    in
+    check "D172 copy run exception falls to next candidate"
+      (result172
+       && calls172
+          = [ ("pbcopy", "hi"); ("xclip -selection clipboard", "hi") ]);
+    let result172, _, calls172 =
+      H172.copy ~env:[ ("DISPLAY", ":0"); ("WAYLAND_DISPLAY", "w") ]
+        ~exists:(fun _ -> true)
+        ~run:(fun _ _ -> false) "hi"
+    in
+    check "D172 copy all host routes fail still returns true"
+      (result172
+       && List.map fst calls172 = Tui_effects.clipboard_commands);
+    (* --- rename --- *)
+    check "D172 rename_submit trims all whitespace, keeps inner"
+      (Tui_effects.rename_submit "\t\n  a  b \r\n"
+       = Tui_effects.Rename_submit "a  b"
+       && Tui_effects.rename_submit "\t \n" = Tui_effects.Rename_noop
+       && Tui_effects.rename_submit "" = Tui_effects.Rename_noop);
+    (* --- usage lines --- *)
+    check "D172 usage signed-out and empty lines exact"
+      (Tui_effects.usage_lines Tui_effects.Usage_signed_out
+       = [
+           "Sign in to OpenCode Console with /connect to see your \
+            workspace's usage limits.";
+         ]
+       && Tui_effects.usage_empty_line
+          = "No limits apply to your models. Paid models stop only if \
+             the workspace runs out of credits.");
+    check "D172 usage limits header combinations"
+      (Tui_effects.usage_lines
+         (Tui_effects.Usage_limits
+            {
+              workspace = Some "acme";
+              resets = None;
+              go = [];
+              rows = [];
+            })
+       = [ "Workspace: acme"; Tui_effects.usage_empty_line ]
+       && Tui_effects.usage_lines
+            (Tui_effects.Usage_limits
+               {
+                 workspace = None;
+                 resets = Some "Resets Mon";
+                 go = [];
+                 rows = [ ("Model A", None) ];
+               })
+          = [ "Resets Mon"; "Model A" ]);
+    check "D172 usage go-only and rows-only have no console header"
+      (Tui_effects.usage_lines
+         (Tui_effects.Usage_limits
+            {
+              workspace = None;
+              resets = None;
+              go = [ ("5 hour", "resets soon", "42% used") ];
+              rows = [];
+            })
+       = [ "OpenCode Go"; "5 hour  resets soon  42% used" ]
+       && Tui_effects.usage_lines
+            (Tui_effects.Usage_limits
+               {
+                 workspace = None;
+                 resets = None;
+                 go = [];
+                 rows = [ ("Model A", Some "$3 left"); ("Model B", None) ];
+               })
+          = [ "Model A  $3 left"; "Model B" ]);
+    check "D172 usage session lines exact"
+      (Tui_effects.usage_lines_of_session ~tokens:None ~cost:0.0
+         ~model_name:None
+       = [ "Tokens: n/a"; "Cost: $0.00" ]
+       && Tui_effects.usage_lines_of_session ~tokens:(Some 42) ~cost:1.005
+            ~model_name:(Some "Model A")
+          = [ "Tokens: 42"; "Cost: $1.00"; "No limits apply to Model A." ]
+       && Tui_effects.usage_lines_of_session ~tokens:(Some 0) ~cost:(-0.5)
+            ~model_name:None
+          = [ "Tokens: 0"; "Cost: $-0.50" ])
+  in
   print_endline "test_serve_slice_a ok"
