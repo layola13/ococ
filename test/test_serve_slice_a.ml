@@ -29755,4 +29755,275 @@ let () =
         && SQ.find_in_dir root177 = Some cand177
         && SQ.find_nonexec_in_dir root177 = None
         && not (SQ.try_make_executable (Filename.concat root177 "nope"))));
+    (* D178: Tui_theme mode/hex/tint/stateful/hue/opencode
+       dark+light tokens/shift/ANSI style/oklch/terminal palette
+       boundary (self-select, relay down). Happy-path theme
+       selection is covered by test_tui_theme; pinned here are
+       the branches around it. Residuals pinned as-is for muse
+       ruling: of_hex "transparent" is exact-case and untrimmed,
+       a bad hex digit raises a fixed message while a bad length
+       echoes the input; to_hex of an out-of-range alpha takes
+       the 8-digit branch and clamps it to ff; tint always
+       returns opaque (alpha dropped) and NaN alpha means base;
+       fg/bg/style drop alpha except a=0 omits the color;
+       shift matches channels+alpha exactly and the first scale
+       containing a duplicated color wins; white oklch hue is a
+       floating residue near 90 at chroma ~0; the dark terminal
+       magenta slot resolves to blue400 (no scale 400 within
+       30 degrees of magenta), and bright warning is unchanged
+       because the warning color is not a hue-scale color. *)
+    (let module TT = Tui_theme in
+     let hex178 c = TT.to_hex c in
+     let raises_invalid178 f =
+       try
+         ignore (f ());
+         false
+       with Invalid_argument _ -> true
+     in
+     let raises_not_found178 f =
+       try
+         ignore (f ());
+         false
+       with Not_found -> true
+     in
+     check "D178 mode roundtrip and rejects"
+       (TT.mode_to_string TT.Light = "light"
+        && TT.mode_to_string TT.Dark = "dark"
+        && TT.mode_of_string "light" = Some TT.Light
+        && TT.mode_of_string "dark" = Some TT.Dark
+        && TT.mode_of_string "Light" = None
+        && TT.mode_of_string " dark" = None
+        && TT.mode_of_string "" = None);
+     check "D178 clamp and rgb opaque"
+       (TT.clamp_channel (-5) = 0 && TT.clamp_channel 256 = 255
+        && TT.clamp_channel 128 = 128
+        && TT.rgb (-5) 256 128 = { TT.r = 0; g = 255; b = 128; a = 255 }
+        && TT.is_transparent TT.transparent
+        && not (TT.is_transparent (TT.rgb 0 0 0)));
+     check "D178 of_hex short long alpha uppercase"
+       (hex178 (TT.of_hex "#abc") = "#aabbcc"
+        && TT.of_hex "#abcd" = { TT.r = 170; g = 187; b = 204; a = 221 }
+        && hex178 (TT.of_hex "#A1B2C3") = "#a1b2c3"
+        && TT.of_hex "#01020304" = { TT.r = 1; g = 2; b = 3; a = 4 }
+        && TT.of_hex "transparent" = TT.transparent
+        && hex178 (TT.of_hex "#00000000") = "#00000000");
+     check "D178 of_hex rejects malformed"
+       (raises_invalid178 (fun () -> TT.of_hex "")
+        && raises_invalid178 (fun () -> TT.of_hex "#")
+        && raises_invalid178 (fun () -> TT.of_hex "#ab")
+        && raises_invalid178 (fun () -> TT.of_hex "#abcde")
+        && raises_invalid178 (fun () -> TT.of_hex "abc")
+        && raises_invalid178 (fun () -> TT.of_hex "#ggg")
+        && raises_invalid178 (fun () -> TT.of_hex "Transparent")
+        && raises_invalid178 (fun () -> TT.of_hex " transparent"));
+     check "D178 to_hex alpha and out-of-range clamp"
+       (TT.to_hex { TT.r = 255; g = 0; b = 16; a = 255 } = "#ff0010"
+        && TT.to_hex { TT.r = 255; g = 0; b = 16; a = 128 } = "#ff001080"
+        && TT.to_hex TT.transparent = "#00000000"
+        && TT.to_hex { TT.r = 300; g = -1; b = 16; a = 999 } = "#ff0010ff");
+     check "D178 tint endpoints midpoint rounding"
+       (hex178 (TT.tint (TT.rgb 0 0 0) (TT.rgb 255 255 255) 0.) = "#000000"
+        && hex178 (TT.tint (TT.rgb 0 0 0) (TT.rgb 255 255 255) 1.)
+           = "#ffffff"
+        && hex178 (TT.tint (TT.rgb 0 0 0) (TT.rgb 255 255 255) 0.5)
+           = "#808080"
+        && hex178 (TT.tint (TT.rgb 10 20 30) (TT.rgb 20 20 20) 0.5)
+           = "#0f1419");
+     check "D178 tint alpha clamp nan inf opaque"
+       (hex178 (TT.tint (TT.rgb 0 0 0) (TT.rgb 255 255 255) (-1.))
+        = "#000000"
+        && hex178 (TT.tint (TT.rgb 0 0 0) (TT.rgb 255 255 255) 2.)
+           = "#ffffff"
+        && hex178 (TT.tint (TT.rgb 0 0 0) (TT.rgb 255 255 255) Float.nan)
+           = "#000000"
+        && hex178 (TT.tint (TT.rgb 0 0 0) (TT.rgb 255 255 255) Float.infinity)
+           = "#ffffff"
+        && (TT.tint TT.transparent (TT.rgb 255 0 0) 0.5).a = 255
+        && hex178 (TT.tint (TT.rgb 0 0 0) TT.transparent 0.5) = "#000000");
+     let base178 = TT.of_hex "#112233" in
+     let hover178 = TT.of_hex "#445566" in
+     check "D178 stateful fallback and get"
+       (let s = TT.stateful base178 in
+        List.for_all
+          (fun st -> TT.stateful_get s st = base178)
+          [ TT.Base; TT.Hovered; TT.Focused; TT.Pressed; TT.Selected;
+            TT.Disabled ]
+        && (let s = TT.stateful ~hovered:hover178 ~disabled:TT.transparent
+                  base178 in
+            TT.stateful_get s TT.Hovered = hover178
+            && TT.stateful_get s TT.Focused = base178
+            && TT.stateful_get s TT.Disabled = TT.transparent));
+     check "D178 hue_get scale steps and missing"
+       (hex178 (TT.hue_get TT.light_hue.gray 100) = "#101010"
+        && hex178 (TT.hue_get TT.light_hue.gray 900) = "#ffffff"
+        && hex178 (TT.hue_get TT.dark_hue.gray 100) = "#ffffff"
+        && hex178 (TT.hue_get TT.dark_hue.gray 900) = "#080808"
+        && raises_not_found178 (fun () -> TT.hue_get TT.dark_hue.gray 150)
+        && List.map fst
+             (TT.scale
+                [ "#000000"; "#111111"; "#222222"; "#333333"; "#444444";
+                  "#555555"; "#666666"; "#777777"; "#888888" ])
+           = [ 100; 200; 300; 400; 500; 600; 700; 800; 900 ]
+        && raises_invalid178 (fun () -> TT.scale [ "#000000" ]));
+     check "D178 hue aliases accent interactive neutral"
+       (TT.dark_hue.accent = TT.dark_hue.blue
+        && TT.dark_hue.interactive = TT.dark_hue.blue
+        && TT.dark_hue.neutral = TT.dark_hue.gray
+        && TT.light_hue.accent = TT.light_hue.blue
+        && TT.light_hue.neutral = TT.light_hue.gray);
+     let dark178 = TT.opencode_dark in
+     let light178 = TT.opencode_light in
+     check "D178 dark identity default categorical order"
+       (dark178.name = "opencode" && dark178.mode = TT.Dark
+        && TT.default = dark178
+        && List.length dark178.categorical = 5
+        && List.map (fun s -> hex178 (TT.hue_get s 400)) dark178.categorical
+           = [ "#7699fe"; "#a383e2"; "#9ee77a"; "#ecb081"; "#ef6c6c" ]);
+     check "D178 dark text background raised tokens"
+       (hex178 dark178.text_base = "#ffffff"
+        && hex178 dark178.text_muted = "#808080"
+        && dark178.text_faint = dark178.text_muted
+        && hex178 dark178.background_base = "#080808"
+        && hex178 dark178.background_raised_base = "#141414"
+        && hex178 dark178.background_raised_high = "#202020"
+        && hex178 dark178.background_raised_max = "#303030"
+        && hex178 dark178.border_base = "#484848"
+        && hex178 dark178.scrollbar_base = "#606060");
+     check "D178 dark action primary states"
+       (hex178 dark178.text_action_primary.base = "#ffffff"
+        && hex178 dark178.text_action_primary.focused = "#0a0a0a"
+        && hex178 dark178.text_action_primary.selected = "#fab283"
+        && hex178 dark178.text_action_primary.hovered = "#ffffff"
+        && hex178 dark178.text_action_primary.disabled = "#808080"
+        && dark178.text_selection = dark178.text_action_primary.focused
+        && TT.is_transparent dark178.background_action_primary.base
+        && hex178 dark178.background_action_primary.hovered = "#141414"
+        && hex178 dark178.background_action_primary.focused = "#fab283"
+        && TT.is_transparent dark178.background_action_primary.selected
+        && TT.is_transparent dark178.background_action_primary.pressed
+        && dark178.background_selection
+           = dark178.background_action_primary.focused);
+     check "D178 dark feedback muted equals base"
+       (hex178 dark178.text_feedback_error.base = "#ef6c6c"
+        && dark178.text_feedback_error.muted = dark178.text_feedback_error.base
+        && hex178 dark178.text_feedback_warning.base = "#f5a742"
+        && hex178 dark178.text_feedback_success.base = "#9ee77a"
+        && hex178 dark178.text_feedback_info.base = "#7699fe"
+        && dark178.background_feedback_error = dark178.background_base
+        && dark178.background_feedback_info = dark178.background_base);
+     check "D178 dark diff find syntax markdown dialog"
+       (hex178 dark178.diff.text_added = "#4fd6be"
+        && hex178 dark178.diff.text_removed = "#c53b53"
+        && dark178.diff.background_context
+           = dark178.background_raised_base
+        && dark178.find_text_current = dark178.text_action_primary.focused
+        && dark178.find_background_match = dark178.background_raised_max
+        && dark178.find_background_current
+           = dark178.background_action_primary.focused
+        && hex178 dark178.syntax.keyword = "#9d7cd8"
+        && hex178 dark178.markdown.heading = "#9d7cd8"
+        && dark178.dialog_background_base = dark178.background_raised_base
+        && dark178.dialog_background_raised_high
+           = dark178.background_raised_high
+        && dark178.dialog_action_hovered = dark178.background_raised_max
+        && hex178 dark178.dialog_footer_text_muted = "#b0b0b0");
+     check "D178 light tokens and dialog overrides"
+       (light178.mode = TT.Light
+        && hex178 light178.text_base = "#101010"
+        && hex178 light178.text_muted = "#808080"
+        && hex178 light178.background_base = "#ffffff"
+        && hex178 light178.background_raised_base = "#f2f2f2"
+        && hex178 light178.background_raised_high = "#eeeeee"
+        && hex178 light178.background_raised_max = "#e6e6e6"
+        && hex178 light178.text_action_primary.selected = "#3b7dd8"
+        && hex178 light178.text_action_primary.focused = "#ffffff"
+        && hex178 light178.border_base = "#b8b8b8"
+        && hex178 light178.scrollbar_base = "#a0a0a0"
+        && hex178 light178.dialog_background_base = "#fafafa"
+        && hex178 light178.dialog_background_raised_high = "#f2f2f2"
+        && hex178 light178.dialog_action_hovered = "#eeeeee"
+        && hex178 light178.dialog_footer_text_muted = "#505050"
+        && hex178 light178.syntax.keyword = "#d68c27"
+        && hex178 light178.diff.text_added = "#1e725c");
+     check "D178 shift increase decrease clamp passthrough"
+       (hex178 (TT.increase dark178 (TT.of_hex "#808080") 1) = "#444444"
+        && hex178 (TT.decrease dark178 (TT.of_hex "#808080") 1) = "#b0b0b0"
+        && hex178 (TT.increase dark178 (TT.of_hex "#808080") 100) = "#080808"
+        && hex178 (TT.decrease dark178 (TT.of_hex "#808080") 100) = "#ffffff"
+        && hex178 (TT.increase dark178 (TT.of_hex "#808080") 0) = "#808080"
+        && hex178 (TT.increase dark178 (TT.of_hex "#123456") 3) = "#123456"
+        && TT.increase dark178 { TT.r = 128; g = 128; b = 128; a = 128 } 1
+           = { TT.r = 128; g = 128; b = 128; a = 128 });
+     check "D178 shift first scale wins on duplicate"
+       (let dup178 = TT.of_hex "#112233" in
+        let gray178 =
+          [ (100, dup178); (200, TT.of_hex "#010101"); (300, TT.rgb 3 0 0);
+            (400, TT.rgb 4 0 0); (500, TT.rgb 5 0 0); (600, TT.rgb 6 0 0);
+            (700, TT.rgb 7 0 0); (800, TT.rgb 8 0 0); (900, TT.rgb 9 0 0) ]
+        in
+        let blue178 =
+          [ (100, TT.rgb 0 1 0); (200, TT.rgb 0 2 0); (300, TT.rgb 0 3 0);
+            (400, TT.rgb 0 4 0); (500, dup178); (600, TT.of_hex "#020202");
+            (700, TT.rgb 0 7 0); (800, TT.rgb 0 8 0); (900, TT.rgb 0 9 0) ]
+        in
+        let theme178 =
+          { dark178 with hue = { dark178.hue with gray = gray178; blue = blue178 } }
+        in
+        hex178 (TT.increase theme178 dup178 1) = "#010101");
+     check "D178 fg bg codes transparent alpha clamp"
+       (TT.reset = "\027[0m"
+        && TT.fg_code (TT.rgb 1 2 3) = "\027[38;2;1;2;3m"
+        && TT.bg_code (TT.rgb 1 2 3) = "\027[48;2;1;2;3m"
+        && TT.fg_code TT.transparent = ""
+        && TT.bg_code TT.transparent = ""
+        && TT.fg_code { TT.r = 300; g = -1; b = 3; a = 1 }
+           = "\027[38;2;255;0;3m");
+     check "D178 style combined params order"
+       (TT.style "x" = "x"
+        && TT.style ~bold:true ~fg:(TT.rgb 1 2 3) ~bg:(TT.rgb 4 5 6) "x"
+           = "\027[1;38;2;1;2;3;48;2;4;5;6mx\027[0m"
+        && TT.style ~dim:true ~italic:true ~underline:true "x"
+           = "\027[2;3;4mx\027[0m"
+        && TT.style ~fg:TT.transparent ~bg:TT.transparent "x" = "x"
+        && TT.style ~bold:true ~fg:TT.transparent "x"
+           = "\027[1mx\027[0m");
+     check "D178 style disabled and empty passthrough"
+       (TT.style ~enabled:false ~bold:true ~fg:(TT.rgb 1 2 3) "x" = "x"
+        && TT.style ~bold:true "" = "");
+     check "D178 oklch primaries and achromatic"
+       (let hue178 c = fst (TT.oklch_hue_chroma c) in
+        let chroma178 c = snd (TT.oklch_hue_chroma c) in
+        hue178 (TT.rgb 255 0 0) > 28. && hue178 (TT.rgb 255 0 0) < 31.
+        && hue178 (TT.rgb 0 0 255) > 262. && hue178 (TT.rgb 0 0 255) < 266.
+        && hue178 (TT.rgb 255 0 255) > 326. && hue178 (TT.rgb 255 0 255) < 330.
+        && chroma178 (TT.rgb 0 0 0) < 0.001
+        && chroma178 (TT.rgb 255 255 255) < 0.001
+        && hue178 (TT.rgb 255 255 255) > 80.
+        && hue178 (TT.rgb 255 255 255) < 100.);
+     let palette178, fg178, bg178 = TT.terminal_palette dark178 in
+     check "D178 terminal palette dark exact"
+       (List.map hex178 palette178
+        = [ "#101010"; "#ef6c6c"; "#9ee77a"; "#f5a742"; "#7699fe";
+            "#7699fe"; "#7699fe"; "#b0b0b0"; "#808080"; "#90706f";
+            "#8f9c8f"; "#f5a742"; "#6d7a8d"; "#6d7a8d"; "#6d7a8d";
+            "#ffffff" ]
+        && hex178 fg178 = "#ffffff" && hex178 bg178 = "#141414");
+     let palette_light178, fg_light178, bg_light178 =
+       TT.terminal_palette light178
+     in
+     check "D178 terminal palette light exact"
+       (List.map hex178 palette_light178
+        = [ "#505050"; "#ec6262"; "#62ec62"; "#d68c27"; "#6c8ffe";
+            "#9d78df"; "#6c8ffe"; "#fafafa"; "#808080"; "#b09999";
+            "#99b099"; "#d68c27"; "#9ba1b2"; "#a29dae"; "#9ba1b2";
+            "#ffffff" ]
+        && hex178 fg_light178 = "#101010"
+        && hex178 bg_light178 = "#f2f2f2");
+     check "D178 terminal palette osc framing"
+       (let osc178 = TT.terminal_palette_osc dark178 in
+        contains osc178 "\027]4;0;#101010\027\\"
+        && contains osc178 "\027]4;15;#ffffff\027\\"
+        && contains osc178 "\027]10;#ffffff\027\\"
+        && contains osc178 "\027]11;#141414\027\\"
+        && String.length osc178 > 16 * 12));
   print_endline "test_serve_slice_a ok"
