@@ -45714,4 +45714,721 @@ let () =
       && GE.git_executable "linux" (fun () -> failwith "consulted") = "git"
       && GE.git_executable "darwin" (fun () -> None) = "git"));
 
+
+  (* D230 (self-select, relay down): Machine/Managed_policy deep
+     boundary -- Machine had no slice-A pins at all and
+     Managed_policy only incidental mentions. Pins decode
+     defaults/case-sensitivity/duplicate-key first-wins, format
+     padding/rounding/plural/error-label precedence, hostname and
+     reach ordering/dedupe, percent-encoding, the scripted client
+     (status bands, body shapes, replace/mode fields), update and
+     reconnect state machines, split_response interim/proxy
+     skipping, and policy statement filtering/order reversal,
+     earliest-match decision, account extraction precedence and
+     plugin allow/deny wildcard scheme rules. *)
+  (let module M = Machine in
+   let module MP = Managed_policy in
+   let obj fields = Json.Object fields in
+   let str s = Json.String s in
+   let num s = Json.Number s in
+   check "D230 machine constants status types plain error"
+     (M.link_path = "/api/experimental/machine/link"
+      && M.status_type M.Unpaired = "unpaired"
+      && M.status_type M.Offline = "offline"
+      && M.status_type
+           (M.Online { os = ""; arch = ""; version = None; connection = None })
+         = "online"
+      && M.status_type (M.Incompatible M.Protocol_error) = "incompatible"
+      && M.plain_error "boom"
+         = { M.tag = ""; message = "boom"; kind = None; resource = None;
+             machine = None });
+   check "D230 decode refusal defaults case duplicate key"
+     (M.decode_refusal
+        (obj [ ("type", str "protocol-mismatch"); ("worker", num "2.0") ])
+      = Some (M.Protocol_mismatch { worker = 2; server = 0 })
+      && M.decode_refusal
+           (obj
+              [ ("type", str "protocol-mismatch"); ("worker", str "3");
+                ("server", num "1.5") ])
+         = Some (M.Protocol_mismatch { worker = 0; server = 0 })
+      && M.decode_refusal (obj [ ("type", str "protocol-error") ])
+         = Some M.Protocol_error
+      && M.decode_refusal (obj [ ("type", str "Protocol-Error") ]) = None
+      && M.decode_refusal (obj []) = None
+      && M.decode_refusal (Json.Array []) = None
+      && M.decode_refusal
+           (obj [ ("type", str "protocol-error"); ("type", str "x") ])
+         = Some M.Protocol_error);
+   check "D230 decode connection route rtt shapes"
+     (M.decode_connection
+        (obj
+           [ ("type", str "iroh");
+             ("route", obj [ ("path", str "/r"); ("rtt", num "12") ]) ])
+      = Some { M.kind = "iroh"; route_path = Some "/r"; rtt = Some 12.0 }
+      && M.decode_connection (obj [ ("type", str "") ])
+         = Some { M.kind = ""; route_path = None; rtt = None }
+      && M.decode_connection
+           (obj [ ("type", str "direct"); ("route", str "x") ])
+         = Some { M.kind = "direct"; route_path = None; rtt = None }
+      && M.decode_connection
+           (obj
+              [ ("type", str "iroh");
+                ("route", obj [ ("path", num "1"); ("rtt", str "9") ]) ])
+         = Some { M.kind = "iroh"; route_path = None; rtt = None }
+      && M.decode_connection (obj [ ("route", obj []) ]) = None);
+   check "D230 decode status online defaults incompatible"
+     (M.decode_status (obj [ ("type", str "online"); ("version", num "1") ])
+      = Some
+          (M.Online { os = ""; arch = ""; version = None; connection = None })
+      && M.decode_status
+           (obj
+              [ ("type", str "online"); ("os", str "linux");
+                ("arch", str "arm64"); ("version", str "");
+                ("connection", obj [ ("type", num "1") ]) ])
+         = Some
+             (M.Online
+                { os = "linux"; arch = "arm64"; version = Some "";
+                  connection = None })
+      && M.decode_status (obj [ ("type", str "incompatible") ]) = None
+      && M.decode_status
+           (obj
+              [ ("type", str "incompatible");
+                ("reason", obj [ ("type", str "nope") ]) ])
+         = None
+      && M.decode_status (obj [ ("type", str "Online") ]) = None
+      && M.decode_info
+           (obj [ ("id", str ""); ("status", obj [ ("type", str "offline") ]) ])
+         = Some { M.id = ""; status = M.Offline }
+      && M.decode_info (obj [ ("status", obj [ ("type", str "offline") ]) ])
+         = None
+      && M.decode_info
+           (obj [ ("id", str "a"); ("status", obj [ ("type", str "x") ]) ])
+         = None);
+   check "D230 decode invite reach expires shapes"
+     (M.decode_invite
+        (obj
+           [ ("name", str "n"); ("join", str "j"); ("expires", num "1000");
+             ( "reach",
+               Json.Array
+                 [ obj [ ("type", str "url"); ("url", str "ws://h") ];
+                   obj [ ("type", str "url") ];
+                   obj [ ("type", str "iroh") ];
+                   obj [ ("type", str "mesh") ] ] ) ])
+      = Some
+          { M.name = "n"; join = "j"; expires = 1000;
+            reach = Some [ M.Url "ws://h"; M.Iroh ] }
+      && (match
+            M.decode_invite
+              (obj
+                 [ ("name", str "n"); ("join", str "j");
+                   ("expires", num "1000"); ("reach", str "x") ])
+          with
+          | Some invite -> invite.M.reach = None
+          | None -> false)
+      && M.decode_invite
+           (obj
+              [ ("name", str "n"); ("join", str "j");
+                ("expires", num "1.5") ])
+         = None
+      && M.decode_invite
+           (obj [ ("name", str "n"); ("join", str "j"); ("expires", str "1") ])
+         = None
+      && M.decode_reach (obj [ ("type", str "URL"); ("url", str "u") ]) = None);
+   check "D230 decode update result optional ints"
+     (M.decode_update_result
+        (obj
+           [ ("machine", str "m"); ("version", str "1"); ("state", str "x");
+             ("runningProcesses", num "2"); ("activeForwards", str "3") ])
+      = Some
+          { M.machine = "m"; version = "1"; state = "x";
+            running_processes = Some 2; active_forwards = None }
+      && M.decode_update_result
+           (obj [ ("machine", str "m"); ("version", str "1") ])
+         = None);
+   check "D230 decode error tag message fallbacks"
+     (M.decode_error 403 "{\"_tag\":\"ForbiddenError\",\"kind\":\"k\"}"
+      = { M.tag = "ForbiddenError"; message = "HTTP 403"; kind = Some "k";
+          resource = None; machine = None }
+      && (M.decode_error 500 "{\"message\":\"oops\"}").M.message = "oops"
+      && (M.decode_error 500 "{}").M.message = "HTTP 500"
+      && (M.decode_error 502 "not json").M.message = "HTTP 502"
+      && (M.decode_error 502 "").M.tag = ""
+      && (M.decode_error 400
+            "{\"_tag\":\"T\",\"message\":5,\"machine\":\"m1\"}")
+           .M.machine
+         = Some "m1");
+   check "D230 format details online carrier rounding"
+     (M.format_details
+        (M.Online { os = ""; arch = ""; version = None; connection = None })
+      = Some "/"
+      && M.format_details
+           (M.Online
+              { os = "linux"; arch = "x64"; version = Some "";
+                connection =
+                  Some
+                    { M.kind = "direct"; route_path = Some "/r";
+                      rtt = Some 9.0 } })
+         = Some "linux/x64  v  direct"
+      && M.format_details
+           (M.Online
+              { os = "mac"; arch = "arm"; version = Some "2";
+                connection =
+                  Some
+                    { M.kind = "iroh"; route_path = Some "relay";
+                      rtt = Some 12.5 } })
+         = Some "mac/arm  v2  iroh relay 13ms"
+      && M.format_details
+           (M.Online
+              { os = "mac"; arch = "arm"; version = None;
+                connection =
+                  Some
+                    { M.kind = "iroh"; route_path = None; rtt = Some 12.4 } })
+         = Some "mac/arm  iroh 12ms"
+      && M.format_details M.Unpaired = None
+      && M.format_details M.Offline = None);
+   check "D230 format details incompatible direction"
+     (contains
+        (Option.value (M.format_details (M.Incompatible M.Protocol_error))
+           ~default:"")
+        "can't read"
+      && M.format_details
+           (M.Incompatible (M.Protocol_mismatch { worker = 1; server = 2 }))
+         = Some
+             "worker speaks protocol 1, this server needs 2; update \
+              opencode-worker on that machine"
+      && M.format_details
+           (M.Incompatible (M.Protocol_mismatch { worker = 2; server = 2 }))
+         = Some
+             "worker speaks protocol 2, this server needs 2; update \
+              OpenCode on this server"
+      && M.format_details
+           (M.Incompatible (M.Protocol_mismatch { worker = 3; server = 2 }))
+         = Some
+             "worker speaks protocol 3, this server needs 2; update \
+              OpenCode on this server");
+   check "D230 format list padding empty"
+     (M.format_list [] = "No machines added."
+      && M.format_list
+           [ { M.id = "a"; status = M.Offline };
+             { M.id = "longer";
+               status =
+                 M.Online
+                   { os = "linux"; arch = "x64"; version = None;
+                     connection = None } } ]
+         = "a       offline\nlonger  online   linux/x64"
+      && M.pad_end 3 "abcd" = "abcd" && M.pad_end 3 "a" = "a  "
+      && M.pad_end 0 "" = "");
+   check "D230 format expiry rounding past"
+     (let e remaining =
+        M.format_expiry ~expires:(1_700_000_000_000 + remaining)
+          ~now:1_700_000_000_000
+      in
+      contains (e 0) "Expires in less than a minute (at "
+      && contains (e (-60_000)) "less than a minute"
+      && contains (e 29_999) "less than a minute"
+      && contains (e 30_000) "Expires in 1 minute (at "
+      && contains (e 89_999) "Expires in 1 minute (at "
+      && contains (e 90_000) "Expires in 2 minutes (at ");
+   check "D230 url hostname userinfo ipv6 port"
+     (M.url_hostname "https://user:pw@example.com:8443/x" = "example.com"
+      && M.url_hostname "http://[::1]:4096/x" = "[::1]"
+      && M.url_hostname "http://[::1/x" = "[::1"
+      && M.url_hostname "http://localhost/x" = "localhost"
+      && M.url_hostname "example.com/x" = ""
+      && M.url_hostname "" = "");
+   check "D230 format add tty reach access"
+     (M.format_add ~name:"n" ~join:"JOIN" ~expires:0 ~reach:[] ~tty:false
+        ~now:0
+      = "JOIN\n"
+      && (let s =
+            M.format_add ~name:"n" ~join:"JOIN" ~expires:60_000 ~reach:[]
+              ~tty:true ~now:0
+          in
+          contains s "Machine: n\n" && contains s "\nJOIN\n"
+          && contains s "Only works on this computer."
+          && contains s "Addresses:\n  (none)\n")
+      && contains
+           (M.format_add ~name:"n" ~join:"J" ~expires:60_000
+              ~reach:[ M.Url "ws://127.0.0.1:1/x" ] ~tty:true ~now:0)
+           "Only works on this computer."
+      && contains
+           (M.format_add ~name:"n" ~join:"J" ~expires:60_000
+              ~reach:[ M.Url "ws://example.com/x" ] ~tty:true ~now:0)
+           "Works from computers that can reach"
+      && contains
+           (M.format_add ~name:"n" ~join:"J" ~expires:60_000
+              ~reach:[ M.Url "ws://example.com/x"; M.Iroh ] ~tty:true ~now:0)
+           "Works from any network.");
+   check "D230 format error label precedence"
+     (let err tag kind resource machine message : M.api_error =
+        { M.tag; message; kind; resource; machine }
+      in
+      contains
+        (M.format_error ~name:"x"
+           (err "ForbiddenError" None None None "raw"))
+        "OPENCODE_FLAGS=machines"
+      && contains
+           (M.format_error
+              (err "InvalidRequestError" (Some "invalid_name") None None "raw"))
+           "That name is not a valid machine name"
+      && contains
+           (M.format_error ~name:"Bad Name"
+              (err "InvalidRequestError" (Some "invalid_name") None None "raw"))
+           "\"Bad Name\" is not a valid machine name"
+      && M.format_error
+           (err "InvalidRequestError" (Some "other") None None "raw")
+         = "raw"
+      && M.format_error ~name:"given"
+           (err "MachineNotFoundError" None None (Some "stored") "raw")
+         = "No machine named \"given\"."
+      && M.format_error (err "MachineNotFoundError" None None None "raw")
+         = "No machine named \"\"."
+      && contains
+           (M.format_error (err "ConflictError" None (Some "res") None "raw"))
+           "Machine \"res\" is already paired"
+      && contains
+           (M.format_error (err "ConflictError" None None None "raw"))
+           "This machine is already paired"
+      && M.format_error (err "Whatever" None None None "raw") = "raw");
+   check "D230 format update states plural unknown"
+     (let r state running forwards : M.update_result =
+        { M.machine = "m"; version = "2"; state;
+          running_processes = running; active_forwards = forwards }
+      in
+      M.format_update (r "up-to-date" None None)
+      = "m already runs worker 2."
+      && M.format_update (r "downloading" None None)
+         = "m is downloading worker 2."
+      && M.format_update (r "draining" (Some 1) (Some 2))
+         = "m has worker 2 ready and restarts once 1 running command and 2 \
+            port forwards finish."
+      && M.format_update (r "draining" None None)
+         = "m has worker 2 ready and restarts once 0 running commands and 0 \
+            port forwards finish."
+      && M.format_update (r "restarting" None None)
+         = "m is restarting on worker 2."
+      && M.format_update (r "Draining" None None) = "m"
+      && M.plural 1 "x" = "1 x" && M.plural 0 "x" = "0 xs");
+   check "D230 format update error passthrough kinds"
+     (let err tag kind : M.api_error =
+        { M.tag; message = "raw"; kind; resource = None; machine = None }
+      in
+      M.format_update_error (err "ConflictError" None) = "raw"
+      && M.format_update_error (err "ServiceUnavailableError" None) = "raw"
+      && M.format_update_error
+           (err "InvalidRequestError" (Some "invalid_version"))
+         = "raw"
+      && contains
+           (M.format_update_error
+              (err "InvalidRequestError" (Some "invalid_name")))
+           "not a valid machine name");
+   check "D230 machine reach order dedupe schemes"
+     (M.machine_reach
+        [ "http://127.0.0.1:4096/x"; "https://example.com:8443/y?z=1";
+          "http://127.0.0.1:4096/other"; "ftp://host.example";
+          "not a url"; "http:///empty-authority";
+          "https://user@example.com:8443/" ]
+      = [ M.Url "wss://example.com:8443/api/experimental/machine/link";
+          M.Url "ws://host.example/api/experimental/machine/link";
+          M.Url "wss://user@example.com:8443/api/experimental/machine/link";
+          M.Url "ws://127.0.0.1:4096/api/experimental/machine/link" ]
+      && M.machine_reach [] = []);
+   check "D230 percent encode unreserved utf8"
+     (M.percent_encode "Az09-_.~" = "Az09-_.~"
+      && M.percent_encode "a b/c?d#e" = "a%20b%2Fc%3Fd%23e"
+      && M.percent_encode "\195\169" = "%C3%A9"
+      && M.percent_encode "" = "");
+   check "D230 split response interim proxy garbage"
+     (M.split_response "HTTP/1.1 200 OK\r\nContent-Type: x\r\n\r\nbody"
+      = Some (200, "body")
+      && M.split_response
+           "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 201 Created\n\nmade"
+         = Some (201, "made")
+      && M.split_response
+           "HTTP/1.1 200 Connection established\r\n\r\n\
+            HTTP/1.1 404 Nope\r\n\r\nmissing"
+         = Some (404, "missing")
+      && M.split_response "no headers at all" = None
+      && M.split_response "garbage\r\n\r\nbody" = None
+      && M.split_response "" = None);
+   check "D230 client list filter status bands"
+     (let seen = ref [] in
+      let client : M.client =
+        { M.request =
+            (fun ~method_name ~path ~body ->
+              seen := (method_name, path, body) :: !seen;
+              Ok
+                ( 299,
+                  "{\"data\":[{\"id\":\"a\",\"status\":{\"type\":\"offline\"}},\
+                   {\"id\":\"b\",\"status\":{\"type\":\"x\"}},5]}" )) }
+      in
+      M.list client = Ok [ { M.id = "a"; status = M.Offline } ]
+      && !seen = [ ("GET", "/api/experimental/machine", None) ]
+      && (let client : M.client =
+            { M.request = (fun ~method_name:_ ~path:_ ~body:_ -> Ok (300, "{}")) }
+          in
+          match M.list client with
+          | Error e -> e.M.message = "HTTP 300"
+          | Ok _ -> false)
+      && (let client : M.client =
+            { M.request =
+                (fun ~method_name:_ ~path:_ ~body:_ -> Ok (200, "{}")) }
+          in
+          match M.list client with
+          | Error e ->
+              e.M.message
+              = "Server returned an unexpected machine response (HTTP 200)"
+          | Ok _ -> false)
+      && (let client : M.client =
+            { M.request =
+                (fun ~method_name:_ ~path:_ ~body:_ ->
+                  Error (M.plain_error "down")) }
+          in
+          M.list client = Error (M.plain_error "down")));
+   check "D230 client info urls shapes"
+     (let mk body : M.client =
+        { M.request = (fun ~method_name:_ ~path:_ ~body:_ -> Ok (200, body)) }
+      in
+      M.info_urls (mk "{\"urls\":[\"a\",5,\"b\",null]}") = Ok [ "a"; "b" ]
+      && M.info_urls (mk "{\"urls\":\"x\"}") = Ok []
+      && M.info_urls (mk "{}") = Ok []
+      && (match M.info_urls (mk "nope") with
+          | Error _ -> true
+          | Ok _ -> false));
+   check "D230 client add remove update bodies"
+     (let seen = ref [] in
+      let client : M.client =
+        { M.request =
+            (fun ~method_name ~path ~body ->
+              seen := (method_name, path, body) :: !seen;
+              if method_name = "DELETE" then Ok (204, "")
+              else if contains path "/update" then
+                Ok
+                  ( 200,
+                    "{\"data\":{\"machine\":\"m\",\"version\":\"2\",\
+                     \"state\":\"draining\"}}" )
+              else
+                Ok
+                  ( 200,
+                    "{\"data\":{\"name\":\"n\",\"join\":\"j\",\
+                     \"expires\":1000}}" )) }
+      in
+      (match M.add client ~name:"n" ~reach:[ M.Iroh ] ~replace:false with
+       | Ok invite -> invite.M.name = "n" && invite.M.reach = None
+       | Error _ -> false)
+      && M.remove client ~name:"a b/c" = Ok ()
+      && (match M.update client ~name:"m" ~version:None ~force:true with
+          | Ok r -> r.M.state = "draining"
+          | Error _ -> false)
+      && List.rev !seen
+         = [ ( "POST", "/api/experimental/machine",
+               Some
+                 (obj
+                    [ ("name", str "n");
+                      ( "reach",
+                        Json.Array [ obj [ ("type", str "iroh") ] ] ) ]) );
+             ("DELETE", "/api/experimental/machine/a%20b%2Fc", None);
+             ( "POST", "/api/experimental/machine/m/update",
+               Some (obj [ ("mode", str "force") ]) ) ]
+      && (let seen2 = ref None in
+          let client : M.client =
+            { M.request =
+                (fun ~method_name:_ ~path:_ ~body ->
+                  seen2 := body;
+                  Ok
+                    ( 200,
+                      "{\"data\":{\"name\":\"n\",\"join\":\"j\",\
+                       \"expires\":1}}" )) }
+          in
+          ignore
+            (M.add client ~name:"n"
+               ~reach:[ M.Url "ws://h" ] ~replace:true);
+          !seen2
+          = Some
+              (obj
+                 [ ("name", str "n");
+                   ( "reach",
+                     Json.Array
+                       [ obj
+                           [ ("type", str "url"); ("url", str "ws://h") ] ] );
+                   ("replace", Json.Bool true) ])));
+   check "D230 run update argument errors no request"
+     (let calls = ref 0 in
+      let client : M.client =
+        { M.request =
+            (fun ~method_name:_ ~path:_ ~body:_ ->
+              incr calls;
+              Ok (200, "{}")) }
+      in
+      let output : M.output =
+        { M.stdout = (fun _ -> ()); stderr = (fun _ -> ()) }
+      in
+      (match
+         M.run_update client ~name:(Some "m") ~all:true ~version:None
+           ~force:false ~wait:false ~output ()
+       with
+       | Error e -> e.M.message = "Pass a machine name or --all, not both."
+       | Ok _ -> false)
+      && (match
+            M.run_update client ~name:None ~all:false ~version:None
+              ~force:false ~wait:false ~output ()
+          with
+          | Error e -> contains e.M.message "--all to update every online"
+          | Ok _ -> false)
+      && !calls = 0);
+   check "D230 run update all skip fail wait reconnect"
+     (let out = ref [] and err = ref [] in
+      let output : M.output =
+        { M.stdout = (fun s -> out := s :: !out);
+          stderr = (fun s -> err := s :: !err) }
+      in
+      let lists = ref 0 in
+      let client : M.client =
+        { M.request =
+            (fun ~method_name ~path ~body:_ ->
+              if method_name = "GET" then begin
+                incr lists;
+                if !lists = 1 then
+                  Ok
+                    ( 200,
+                      "{\"data\":[\
+                       {\"id\":\"off\",\"status\":{\"type\":\"offline\"}},\
+                       {\"id\":\"on\",\"status\":{\"type\":\"online\",\
+                       \"os\":\"l\",\"arch\":\"x\",\"version\":\"1\"}}]}" )
+                else
+                  Ok
+                    ( 200,
+                      "{\"data\":[{\"id\":\"on\",\"status\":\
+                       {\"type\":\"online\",\"os\":\"l\",\"arch\":\"x\",\
+                       \"version\":\"2\"}}]}" )
+              end
+              else if contains path "/on/update" then
+                Ok
+                  ( 200,
+                    "{\"data\":{\"machine\":\"on\",\"version\":\"2\",\
+                     \"state\":\"restarting\"}}" )
+              else Ok (500, "{\"message\":\"no\"}")) }
+      in
+      M.run_update client ~name:None ~all:true ~version:(Some "2")
+        ~force:false ~wait:true ~output ~interval_ms:0 ~attempts:3
+        ~sleep:(fun _ -> ()) ()
+      = Ok false
+      && List.rev !out
+         = [ "Skipping off: offline."; "on is restarting on worker 2.";
+             "on is online on worker 2." ]
+      && !err = []);
+   check "D230 reconnect timeout incompatible error sleep"
+     (let out = ref [] and err = ref [] and sleeps = ref [] in
+      let output : M.output =
+        { M.stdout = (fun s -> out := s :: !out);
+          stderr = (fun s -> err := s :: !err) }
+      in
+      let mk body : M.client =
+        { M.request = (fun ~method_name:_ ~path:_ ~body:_ -> Ok (200, body)) }
+      in
+      M.reconnect
+        (mk
+           "{\"data\":[{\"id\":\"m\",\"status\":{\"type\":\"online\",\
+            \"os\":\"l\",\"arch\":\"x\",\"version\":\"1\"}}]}")
+        ~pending:[ ("m", "2") ] ~output ~interval_ms:2000 ~attempts:2
+        ~sleep:(fun ms -> sleeps := ms :: !sleeps)
+      = Ok true
+      && !sleeps = [ 2000 ]
+      && List.rev !err
+         = [ "Timed out after 4s waiting for m to come back on worker 2; it \
+              runs 1." ]
+      && (err := [];
+          M.reconnect
+            (mk
+               "{\"data\":[{\"id\":\"m\",\"status\":\
+                {\"type\":\"incompatible\",\"reason\":\
+                {\"type\":\"protocol-error\"}}}]}")
+            ~pending:[ ("m", "2") ] ~output ~interval_ms:0 ~attempts:5
+            ~sleep:(fun _ -> ())
+          = Ok true
+          && contains (List.hd !err) "came back incompatible:")
+      && (let client : M.client =
+            { M.request =
+                (fun ~method_name:_ ~path:_ ~body:_ ->
+                  Error (M.plain_error "down")) }
+          in
+          M.reconnect client ~pending:[ ("m", "2") ] ~output ~interval_ms:0
+            ~attempts:1 ~sleep:(fun _ -> ())
+          = Error (M.plain_error "down"))
+      && M.describe_now None = ""
+      && M.describe_now
+           (Some
+              (M.Online
+                 { os = ""; arch = ""; version = None; connection = None }))
+         = "; it is online"
+      && M.skip_reason M.Offline = "offline"
+      && contains (M.skip_reason (M.Incompatible M.Protocol_error))
+           "incompatible, worker sent");
+   check "D230 policy statements filter message order"
+     (let pol action resource eff message =
+        obj
+          ([ ("action", str action); ("resource", str resource);
+             ("effect", str eff) ]
+           @ (match message with
+              | Some m -> [ ("message", m) ]
+              | None -> []))
+      in
+      let stmts =
+        MP.statements_of_json
+          [ pol "provider.use" "a" "deny" None;
+            pol "provider.use" "b" "Deny" None;
+            pol "provider.use" "c" "ask" None;
+            pol "" "" "allow" (Some (str "custom"));
+            pol "x" "y" "allow" (Some (num "5"));
+            obj [ ("action", str "x"); ("effect", str "deny") ];
+            Json.Array [] ]
+      in
+      List.map
+        (fun (s : Permission.managed_statement) ->
+          (s.m_action, s.m_resource, s.m_effect, s.m_message))
+        stmts
+      = [ ("provider.use", "a", "deny", "Blocked by configuration policy");
+          ("", "", "allow", "custom");
+          ("x", "y", "allow", "Blocked by configuration policy") ]
+      && (match
+            MP.statements_of_json ~message:"fallback"
+              [ pol "a" "r" "deny" None ]
+          with
+          | [ s ] -> s.Permission.m_message = "fallback"
+          | _ -> false));
+   check "D230 policy entries reversal org messages"
+     (let pol resource =
+        obj
+          [ ("action", str "provider.use"); ("resource", str resource);
+            ("effect", str "deny") ]
+      in
+      let info resources =
+        { Config.empty with
+          Config.policies = Some (List.map pol resources) }
+      in
+      let resources stmts =
+        List.map
+          (fun (s : Permission.managed_statement) -> s.m_resource)
+          stmts
+      in
+      resources
+        (MP.statements_of_entries
+           [ Config_load.Directory "/d";
+             Config_load.Document
+               { path = None; info = info [ "first"; "second" ] };
+             Config_load.Document
+               { path = None; info = info [ "later" ] } ])
+      = [ "second"; "first"; "later" ]
+      && (match
+            MP.statements_of_entries
+              [ Config_load.Integration
+                  { integration_id = "i"; organization = Some "Acme";
+                    info = info [ "r" ] } ]
+          with
+          | [ s ] -> s.Permission.m_message = "Blocked by Acme's policy"
+          | _ -> false)
+      && (match
+            MP.statements_of_entries
+              [ Config_load.Integration
+                  { integration_id = "i"; organization = None;
+                    info = info [ "r" ] } ]
+          with
+          | [ s ] ->
+              s.Permission.m_message
+              = "Blocked by your organization's policy"
+          | _ -> false)
+      && (match
+            MP.statements_of_entries
+              [ Config_load.Wellknown
+                  { integration_id = "i"; info = Config.empty } ]
+          with
+          | [] -> true
+          | _ -> false));
+   check "D230 policy decision earliest wildcard default"
+     (let stmt action resource eff : Permission.managed_statement =
+        { Permission.m_action = action; m_resource = resource;
+          m_effect = eff; m_message = "m" }
+      in
+      MP.decision [] "provider.use" "a" = "allow"
+      && MP.decision
+           [ stmt "provider.use" "*" "allow";
+             stmt "provider.use" "a" "deny" ]
+           "provider.use" "a"
+         = "allow"
+      && MP.denied
+           [ stmt "provider.use" "a*" "deny";
+             stmt "provider.use" "*" "allow" ]
+           "provider.use" "abc"
+      && not
+           (MP.denied [ stmt "other.use" "*" "deny" ] "provider.use" "abc")
+      && MP.integration_resource "svc" (Some "acct") = "svc#acct"
+      && MP.integration_resource "svc" (Some "") = "svc#"
+      && MP.integration_resource "svc" None = "svc");
+   check "D230 policy account extraction precedence"
+     (let key metadata =
+        Credential.Key { key = "k"; metadata }
+      in
+      MP.account_of_value
+        (key (Some [ ("accountID", str "acct"); ("orgID", str "org") ]))
+      = Some "org"
+      && MP.account_of_value
+           (key (Some [ ("orgID", str ""); ("accountID", str "acct") ]))
+         = Some "acct"
+      && MP.account_of_value (key (Some [ ("orgID", num "5") ])) = None
+      && MP.account_of_value (key None) = None
+      && MP.account_of_value
+           (Credential.OAuth
+              { method_id = "m"; refresh = "r"; access = "a"; expires = 0;
+                metadata = Some [ ("accountID", str "oa") ] })
+         = Some "oa"
+      && MP.account_of_value
+           (Credential.External
+              { method_id = "m";
+                metadata = Some [ ("orgID", str "ext") ] })
+         = Some "ext");
+   check "D230 policy integration denied active account"
+     (let store = Credential.create_store () in
+      ignore
+        (Credential.create store ~id:"c1" ~integration_id:"svc"
+           (Credential.Key
+              { key = "k"; metadata = Some [ ("orgID", str "org") ] }));
+      let stmt resource : Permission.managed_statement =
+        { Permission.m_action = "integration.use"; m_resource = resource;
+          m_effect = "deny"; m_message = "m" }
+      in
+      MP.integration_denied [ stmt "svc#org" ] store "svc"
+      && not (MP.integration_denied [ stmt "svc" ] store "svc")
+      && MP.integration_denied [ stmt "other" ] store "other"
+         = false
+      && MP.integration_denied [ stmt "ghost" ] store "ghost");
+   check "D230 policy plugin denied spec scheme allow"
+     (let stmt resource eff : Permission.managed_statement =
+        { Permission.m_action = "plugin.use"; m_resource = resource;
+          m_effect = eff; m_message = "m" }
+      in
+      MP.plugin_denied [ stmt "git+https://*" "deny" ]
+        ~target:"resolved" ~spec:"git+https://example.com/p"
+      && MP.plugin_denied [ stmt "plug*" "deny" ] ~target:"plugin-a"
+           ~spec:"other"
+      && not
+           (MP.plugin_denied [ stmt "plug*" "allow" ]
+              ~target:"https://example.com/plug" ~spec:"plug")
+      && MP.plugin_denied
+           [ stmt "plug*" "allow"; stmt "*" "deny" ]
+           ~target:"https://example.com/plug" ~spec:"plug"
+      && MP.plugin_denied
+           [ stmt "*" "allow"; stmt "*" "deny" ]
+           ~target:"https://example.com/plug" ~spec:"plug"
+         = false
+      && not
+           (MP.plugin_denied [ stmt "plug?" "allow" ]
+              ~target:"git:plug1" ~spec:"plug1")
+      && (let other : Permission.managed_statement =
+            { Permission.m_action = "provider.use"; m_resource = "*";
+              m_effect = "deny"; m_message = "m" }
+          in
+          not (MP.plugin_denied [ other ] ~target:"x" ~spec:"x"))
+      && not (MP.plugin_denied [] ~target:"x" ~spec:"x")));
+
+
   print_endline "test_serve_slice_a ok"
