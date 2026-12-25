@@ -78340,4 +78340,876 @@ None, None ));
              (Mini.create ~options:opts288 (Session.create "s288w"))
          in
          A288.pending_count s = 0 && s.frame = 0 && s.next_id = 1));
+  (* D289 Server_media deep boundary (self-select): generate /
+     voice / space media routes, space store revisions, cursors,
+     sync pages, subscribe catch-up and payload validation.
+     test_serve_slice_a had zero Server_media mentions; smallest
+     non-codemode unmentioned face (lib/server_media.ml, 1597
+     lines).
+     Residuals pinned for muse ruling: rewriting a key with the
+     same value still takes a new revision, while deleting a
+     missing or already-deleted key is a silent no-op; a write
+     batch head reports the last written revision for the space
+     (falling back to the current head when nothing wrote);
+     space_sync drops later spaces entirely once the 500-entry
+     budget is spent, returning fewer pages than requested; a
+     delta page with limit 0 returns next equal to the input
+     cursor (no progress), and a snapshot limit 0 returns
+     revision 0 with next epoch.0.head; cursors accept leading
+     zeros ("epoch.01"); space_reset keeps rows and heads but
+     rotates the epoch so old cursors fall back to snapshots;
+     subscribe with an unusable cursor sends one resync event
+     and covers revision 0, so later writes still deliver live;
+     generate_handler ignores a non-array "images" field (the
+     payload validator in handler dispatch is what rejects it);
+     video aspect validation disagrees between layers:
+     valid_aspect accepts "1.5:1", ".5:.5" and even "1..5:2",
+     but pv_validate only accepts digit ratios or "auto";
+     generate.speech / generate.transcription are implemented
+     in generate_handler yet handler dispatch answers 404
+     empty for both; generate.decisions payload validation
+     requires an "input" array the handler never reads;
+     generate.video.get ignores the body entirely and a
+     missing id param becomes ""; a voice transport type that
+     is a string but unsupported reports "only supports ...
+     transport", while a missing or non-string type reports
+     the transport.type field error; model_ref keeps the ref
+     when variant is a non-string, dropping variant to None;
+     error envelope field order depends on the tag class
+     (message first for InvalidRequest/Conflict/
+     ServiceUnavailable/Unknown, type then message for Rpc*,
+     message last otherwise, unknown tags default to 500);
+     parse_body treats an empty body as {} but pv_payload
+     rejects it as "Expected object". *)
+  let module A289 = Server_media in
+  let req289 body =
+    { Http_server.method_ = "POST"; path = "/x"; query = []; headers = [];
+      body }
+  in
+  let resp289 = function
+    | None -> (-1, "")
+    | Some (r : Http_server.response) -> (r.status, r.body)
+  in
+  let body289 label expected actual =
+    let status, body = resp289 actual in
+    if body <> expected then
+      failwith
+        (Printf.sprintf "D289 %s: status=%d body=%s" label status body);
+    status
+  in
+  let ch289 space key value = { A289.space; key; value } in
+  check "D289 envelopes error field order and parse_body"
+    (body289 "data" "{\"data\":{\"a\":1}}"
+       (Some (A289.data (Json.Object [ ("a", Json.Number "1") ])))
+     = 200
+     && A289.no_content.status = 204 && A289.no_content.body = ""
+     && A289.no_content.headers = []
+     && body289 "error-invalid"
+          "{\"_tag\":\"InvalidRequestError\",\"message\":\"msg\",\"field\":\"f\",\"kind\":\"K\"}"
+          (Some
+             (A289.error "InvalidRequestError"
+                [ ("field", Json.String "f"); ("kind", Json.String "K") ]
+                "msg"))
+        = 400
+     && body289 "error-conflict"
+          "{\"_tag\":\"ConflictError\",\"message\":\"c\"}"
+          (Some (A289.error "ConflictError" [] "c"))
+        = 409
+     && body289 "error-rpc"
+          "{\"_tag\":\"RpcError\",\"type\":\"T\",\"message\":\"m\",\"x\":1}"
+          (Some
+             (A289.error "RpcError"
+                [ ("x", Json.Number "1"); ("type", Json.String "T") ] "m"))
+        = 400
+     && body289 "error-rpcinternal"
+          "{\"_tag\":\"RpcInternalError\",\"message\":\"m\"}"
+          (Some (A289.error "RpcInternalError" [] "m"))
+        = 500
+     && body289 "error-unknown-tag"
+          "{\"_tag\":\"WhateverError\",\"a\":2,\"message\":\"m\"}"
+          (Some
+             (A289.error "WhateverError" [ ("a", Json.Number "2") ] "m"))
+        = 500
+     && body289 "invalid-kind-field"
+          "{\"_tag\":\"InvalidRequestError\",\"message\":\"gone\",\"kind\":\"stream_not_found\",\"field\":\"stream\"}"
+          (Some
+             (A289.invalid ~kind:"stream_not_found" ~field:"stream" "gone"))
+        = 400
+     && body289 "unavailable-svc"
+          "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"down\",\"service\":\"openai\"}"
+          (Some (A289.unavailable ~service:"openai" "down"))
+        = 503
+     && body289 "payload-error"
+          "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected object\",\"kind\":\"Payload\"}"
+          (Some (A289.payload_error "Expected object"))
+        = 400
+     && List.map
+          (fun body ->
+            match A289.parse_body (req289 body) with
+            | Ok value -> "Ok " ^ Json.to_string value
+            | Error r ->
+                Printf.sprintf "Error %d %s" r.Http_server.status r.body)
+          [ ""; "  \t "; "{}"; " {\"a\":1} "; "[1]"; "\"s\""; "42"; "null";
+            "{"; "{\"a\":}"; "\n{}\n" ]
+        = [ "Ok {}"; "Ok {}"; "Ok {}"; "Ok {\"a\":1}";
+            "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected object\",\"kind\":\"Payload\"}";
+            "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected object\",\"kind\":\"Payload\"}";
+            "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected object\",\"kind\":\"Payload\"}";
+            "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected object\",\"kind\":\"Payload\"}";
+            "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected a valid JSON body\",\"kind\":\"Payload\"}";
+            "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected a valid JSON body\",\"kind\":\"Payload\"}";
+            "Ok {}" ]
+     && A289.string_field
+          (Json.Object [ ("a", Json.String "v") ]) "a"
+        = Some "v"
+     && A289.string_field (Json.Object [ ("a", Json.Number "1") ]) "a"
+        = None
+     && A289.string_field (Json.Array []) "a" = None
+     && (let uuid = A289.random_uuid () in
+         String.length uuid = 36 && uuid.[8] = '-' && uuid.[13] = '-'
+         && uuid.[14] = '4' && uuid.[18] = '-' && uuid.[23] = '-'
+         && List.mem uuid.[19] [ '8'; '9'; 'a'; 'b' ])
+     && (let id = A289.create_event_id () in
+         String.length id = 30 && String.sub id 0 4 = "evt_")
+     && A289.space_batch_size = 500 && A289.space_max_changes = 1024
+     && A289.space_max_spaces = 100
+     && A289.space_max_value_bytes = 1024 * 1024
+     && A289.space_tombstone_limit = 10_000
+     && A289.space_purge_interval = 64);
+  check "D289 space write revisions listeners and rows"
+    (let st = A289.make_space_state () in
+     let events = ref [] in
+     st.A289.listeners <-
+       [ (fun event -> events := Json.to_string event :: !events) ];
+     String.length st.A289.epoch = 36
+     && A289.space_head st "s" = 0 && A289.space_floor st "s" = 0
+     && (let heads =
+           A289.space_write st
+             [ ch289 "s" "k1" (Some "v1"); ch289 "s" "k2" (Some "v2");
+               ch289 "t" "k1" (Some "w"); ch289 "s" "k1" (Some "v1b") ]
+         in
+         List.map (fun (space, revision, _) -> (space, revision)) heads
+         = [ ("s", 3); ("t", 1) ]
+         && List.for_all
+              (fun (_, revision, cursor) ->
+                cursor
+                = st.A289.epoch ^ "." ^ string_of_int revision)
+              heads)
+     && A289.space_head st "s" = 3 && A289.space_head st "t" = 1
+     && List.length !events = 4
+     && List.for_all2
+          (fun event needle -> contains event needle)
+          (List.rev !events)
+          [ "\"type\":\"experimental.space.updated\",\"data\":{\"space\":\"s\",\"key\":\"k1\",\"value\":\"v1\",\"revision\":1}";
+            "\"key\":\"k2\",\"value\":\"v2\",\"revision\":2";
+            "\"space\":\"t\",\"key\":\"k1\",\"value\":\"w\",\"revision\":1";
+            "\"key\":\"k1\",\"value\":\"v1b\",\"revision\":3" ]
+     && (let heads =
+           A289.space_write st
+             [ ch289 "s" "missing" None; ch289 "s" "k2" None;
+               ch289 "s" "k2" None; ch289 "s" "k1" (Some "v1b") ]
+         in
+         List.map (fun (space, revision, _) -> (space, revision)) heads
+         = [ ("s", 5) ])
+     && A289.space_head st "s" = 5 && List.length !events = 6
+     && contains (List.hd !events)
+          "\"type\":\"experimental.space.updated\",\"data\":{\"space\":\"s\",\"key\":\"k1\",\"value\":\"v1b\",\"revision\":5}"
+     && contains (List.nth !events 1)
+          "\"type\":\"experimental.space.deleted\",\"data\":{\"space\":\"s\",\"key\":\"k2\",\"revision\":4}"
+     && List.map
+          (fun (key, (row : A289.space_row)) ->
+            (key, row.stored, row.revision))
+          (A289.space_rows_of st "s")
+        = [ ("k2", None, 4); ("k1", Some "v1b", 5) ]
+     && A289.space_rows_of st "zzz" = []);
+  check "D289 space cursor parse page snapshot delta limits"
+    (let st = A289.make_space_state () in
+     ignore
+       (A289.space_write st
+          [ ch289 "s" "k1" (Some "v1"); ch289 "s" "k2" (Some "v2");
+            ch289 "s" "k1" (Some "v1b"); ch289 "s" "k2" None;
+            ch289 "s" "k1" (Some "v1b") ]);
+     let epoch = st.A289.epoch in
+     let page space cursor limit =
+       let json, used = A289.space_page st space cursor limit in
+       (used, Json.to_string json)
+     in
+     List.map (A289.space_parse_cursor st)
+       [ epoch ^ ".0"; epoch ^ ".3"; epoch ^ ".3.9"; epoch ^ ".01";
+         epoch ^ "."; epoch; epoch ^ ".a"; epoch ^ ".1.2.3";
+         epoch ^ ".-1"; "other.1"; epoch ^ ".1."; epoch ^ "..1"; "" ]
+     = [ Some (0, None); Some (3, None); Some (3, Some 9);
+         Some (1, None); None; None; None; None; None; None; None;
+         None; None ]
+     && page "s" None 500
+        = ( 1,
+            Printf.sprintf
+              "{\"type\":\"snapshot\",\"space\":\"s\",\"epoch\":\"%s\",\"revision\":5,\"entries\":[{\"key\":\"k1\",\"value\":\"v1b\"}],\"cursor\":\"%s.5\"}"
+              epoch epoch )
+     && page "zzz" None 500
+        = ( 0,
+            Printf.sprintf
+              "{\"type\":\"snapshot\",\"space\":\"zzz\",\"epoch\":\"%s\",\"revision\":0,\"entries\":[],\"cursor\":\"%s.0\"}"
+              epoch epoch )
+     && page "s" (Some (epoch ^ ".0")) 500
+        = ( 2,
+            Printf.sprintf
+              "{\"type\":\"delta\",\"space\":\"s\",\"epoch\":\"%s\",\"revision\":5,\"entries\":[{\"key\":\"k1\",\"value\":\"v1b\"}],\"deleted\":[\"k2\"],\"cursor\":\"%s.5\"}"
+              epoch epoch )
+     && page "s" (Some (epoch ^ ".5")) 500
+        = ( 0,
+            Printf.sprintf
+              "{\"type\":\"delta\",\"space\":\"s\",\"epoch\":\"%s\",\"revision\":5,\"entries\":[],\"deleted\":[],\"cursor\":\"%s.5\"}"
+              epoch epoch )
+     && page "s" (Some (epoch ^ ".99")) 500
+        = ( 1,
+            Printf.sprintf
+              "{\"type\":\"snapshot\",\"space\":\"s\",\"epoch\":\"%s\",\"revision\":5,\"entries\":[{\"key\":\"k1\",\"value\":\"v1b\"}],\"cursor\":\"%s.5\"}"
+              epoch epoch )
+     && page "s" (Some (epoch ^ ".0.3")) 500
+        = ( 0,
+            Printf.sprintf
+              "{\"type\":\"snapshot\",\"space\":\"s\",\"epoch\":\"%s\",\"revision\":3,\"entries\":[],\"cursor\":\"%s.3\",\"next\":\"%s.3\"}"
+              epoch epoch epoch )
+     && page "s" (Some (epoch ^ ".0")) 1
+        = ( 1,
+            Printf.sprintf
+              "{\"type\":\"delta\",\"space\":\"s\",\"epoch\":\"%s\",\"revision\":4,\"entries\":[],\"deleted\":[\"k2\"],\"cursor\":\"%s.4\",\"next\":\"%s.4\"}"
+              epoch epoch epoch )
+     && page "s" None 0
+        = ( 0,
+            Printf.sprintf
+              "{\"type\":\"snapshot\",\"space\":\"s\",\"epoch\":\"%s\",\"revision\":0,\"entries\":[],\"cursor\":\"%s.0\",\"next\":\"%s.0.5\"}"
+              epoch epoch epoch )
+     && page "s" (Some (epoch ^ ".0")) 0
+        = ( 0,
+            Printf.sprintf
+              "{\"type\":\"delta\",\"space\":\"s\",\"epoch\":\"%s\",\"revision\":0,\"entries\":[],\"deleted\":[],\"cursor\":\"%s.0\",\"next\":\"%s.0\"}"
+              epoch epoch epoch )
+     && page "s" (Some "junk") 500 = page "s" None 500);
+  check "D289 space sync budget subscribe resync reset"
+    (let big = A289.make_space_state () in
+     ignore
+       (A289.space_write big
+          (List.init 600 (fun i ->
+               ch289 "b" ("k" ^ string_of_int i) (Some "v"))));
+     let pages = A289.space_sync big [ ("b", None); ("b", None); ("c", None) ] in
+     List.length pages = 1
+     && contains (Json.to_string (List.hd pages)) "\"revision\":500"
+     && contains (Json.to_string (List.hd pages))
+          (Printf.sprintf "\"next\":\"%s.500.600\"" big.A289.epoch)
+     && (let st = A289.make_space_state () in
+         ignore
+           (A289.space_write st
+              [ ch289 "s" "a" (Some "1"); ch289 "s" "b" (Some "2") ]);
+         let sent = ref [] in
+         (not (A289.space_subscribe st "nope" [ ("s", st.A289.epoch ^ ".0") ]))
+         && (A289.space_attach st "stream1" (fun event ->
+                 sent := Json.to_string event :: !sent);
+             A289.space_subscribe st "stream1"
+               [ ("s", st.A289.epoch ^ ".1") ])
+         && List.length !sent = 1
+         && contains (List.hd !sent)
+              "\"type\":\"experimental.space.updated\",\"data\":{\"space\":\"s\",\"key\":\"b\",\"value\":\"2\",\"revision\":2}"
+         && (sent := [];
+             ignore
+               (A289.space_write st
+                  [ ch289 "s" "c" (Some "3");
+                    ch289 "other" "x" (Some "y") ]);
+             List.length !sent = 1
+             && contains (List.hd !sent) "\"key\":\"c\",\"value\":\"3\",\"revision\":3")
+         && (sent := [];
+             A289.space_subscribe st "stream1" [ ("s", "junk") ]
+             && List.length !sent = 1
+             && contains (List.hd !sent)
+                  "\"type\":\"experimental.space.resync\",\"data\":{\"space\":\"s\"}")
+         && (sent := [];
+             ignore (A289.space_write st [ ch289 "s" "d" (Some "4") ]);
+             List.length !sent = 1
+             && contains (List.hd !sent) "\"key\":\"d\",\"value\":\"4\",\"revision\":4")
+         && A289.space_unsubscribe st "stream1" [ "s" ]
+         && not (A289.space_unsubscribe st "ghost" [ "s" ])
+         && (sent := [];
+             ignore (A289.space_write st [ ch289 "s" "e" (Some "5") ]);
+             !sent = [])
+         && (A289.space_detach st "stream1";
+             not
+               (A289.space_subscribe st "stream1"
+                  [ ("s", st.A289.epoch ^ ".0") ]))
+         && (let old_epoch = st.A289.epoch in
+             A289.space_reset st;
+             st.A289.epoch <> old_epoch
+             && A289.space_head st "s" = 5
+             && A289.space_parse_cursor st (old_epoch ^ ".0") = None
+             && List.length (A289.space_rows_of st "s") = 5)));
+  check "D289 space validation and handler"
+    (List.map A289.valid_space_name
+       [ "a.B_c-9"; ""; String.make 128 'a'; String.make 129 'a'; "a/b";
+         "a b"; "caf\xc3\xa9" ]
+     = [ true; false; true; false; false; false; false ]
+     && List.map A289.valid_space_key
+          [ "k"; ""; String.make 1024 'k'; String.make 1025 'k' ]
+        = [ true; false; true; false ]
+     && A289.repeated [ "a"; "b"; "a" ] && not (A289.repeated [ "a"; "b" ])
+     && not (A289.repeated [])
+     && (let st = A289.make_space_state () in
+         let sh operation body =
+           resp289 (A289.space_handler st operation (req289 body))
+         in
+         let status, body =
+           sh "space.write"
+             "{\"changes\":[{\"space\":\"s\",\"key\":\"k\",\"value\":\"v\"},{\"space\":\"s\",\"key\":\"k2\",\"value\":null}]}"
+         in
+         status = 200
+         && body
+            = Printf.sprintf
+                "{\"spaces\":[{\"space\":\"s\",\"revision\":1,\"cursor\":\"%s.1\"}]}"
+                st.A289.epoch
+         && sh "space.write" "{\"changes\":[]}"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"changes must hold 1 to 1024 changes\",\"field\":\"changes\"}" )
+         && sh "space.write" "{}" = sh "space.write" "{\"changes\":[]}"
+         && sh "space.write"
+              "{\"changes\":[{\"space\":\"bad/name\",\"key\":\"k\",\"value\":\"v\"}]}"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"Invalid space change\",\"field\":\"changes\"}" )
+         && sh "space.write" "{\"changes\":[{\"space\":\"s\",\"key\":\"k\"}]}"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"Invalid space change\",\"field\":\"changes\"}" )
+         && sh "space.write"
+              "{\"changes\":[{\"space\":\"s\",\"key\":\"k\",\"value\":3}]}"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"Invalid space change\",\"field\":\"changes\"}" )
+         && sh "space.write" "not json"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected a valid JSON body\",\"kind\":\"Payload\"}" )
+         && (let status, body =
+               sh "space.sync" "{\"spaces\":[{\"space\":\"s\"}]}"
+             in
+             status = 200
+             && body
+                = Printf.sprintf
+                    "{\"pages\":[{\"type\":\"snapshot\",\"space\":\"s\",\"epoch\":\"%s\",\"revision\":1,\"entries\":[{\"key\":\"k\",\"value\":\"v\"}],\"cursor\":\"%s.1\"}]}"
+                    st.A289.epoch st.A289.epoch)
+         && sh "space.sync" "{\"spaces\":[{\"space\":\"s\"},{\"space\":\"s\"}]}"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"Each space may appear only once\",\"field\":\"spaces\"}" )
+         && sh "space.sync" "{\"spaces\":[]}"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"spaces must hold 1 to 100 spaces\",\"field\":\"spaces\"}" )
+         && sh "space.sync" "{\"spaces\":[{\"space\":\"bad name\"}]}"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"Invalid space\",\"field\":\"spaces\"}" )
+         && sh "space.subscribe"
+              "{\"stream\":\"x\",\"spaces\":[{\"space\":\"s\",\"cursor\":\"junk\"}]}"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"No open event stream has this ID\",\"kind\":\"stream_not_found\",\"field\":\"stream\"}" )
+         && sh "space.unsubscribe" "{\"stream\":\"x\",\"spaces\":[\"s\",\"s\"]}"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"Each space may appear only once\",\"field\":\"spaces\"}" )
+         && sh "space.unsubscribe" "{\"stream\":\"x\",\"spaces\":[\"s\"]}"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"No open event stream has this ID\",\"kind\":\"stream_not_found\",\"field\":\"stream\"}" )
+         && sh "space.reset" "" = (204, "")
+         && A289.space_handler st "space.bogus" (req289 "{}") = None));
+  check "D289 gen errors model ref unavailable ops aspect file"
+    (body289 "gen-model-not-found"
+       "{\"_tag\":\"ModelNotFoundError\",\"providerID\":\"p\",\"modelID\":\"m\",\"message\":\"no\"}"
+       (Some
+          (A289.gen_error_response
+             (A289.Model_not_found
+                { provider = "p"; model = "m"; message = "no" })))
+     = 404
+     && body289 "gen-unsupported"
+          "{\"_tag\":\"UnsupportedModelError\",\"providerID\":\"p\",\"modelID\":\"m\",\"capability\":\"image\",\"message\":\"no\"}"
+          (Some
+             (A289.gen_error_response
+                (A289.Unsupported_model
+                   { provider = "p"; model = "m"; capability = "image";
+                     message = "no" })))
+        = 422
+     && body289 "gen-invalid"
+          "{\"_tag\":\"InvalidRequestError\",\"message\":\"bad\",\"field\":\"f\"}"
+          (Some
+             (A289.gen_error_response
+                (A289.Invalid_request
+                   { message = "bad"; field = Some "f" })))
+        = 400
+     && body289 "gen-provider"
+          "{\"_tag\":\"ProviderRequestError\",\"providerID\":\"p\",\"reason\":\"rate\",\"status\":429,\"retryAfterMs\":1500,\"message\":\"slow\"}"
+          (Some
+             (A289.gen_error_response
+                (A289.Provider_request
+                   { provider = "p"; reason = "rate"; message = "slow";
+                     status = Some 429; retry_after_ms = Some 1500 })))
+        = 502
+     && body289 "gen-provider-bare"
+          "{\"_tag\":\"ProviderRequestError\",\"providerID\":\"p\",\"reason\":\"x\",\"message\":\"m\"}"
+          (Some
+             (A289.gen_error_response
+                (A289.Provider_request
+                   { provider = "p"; reason = "x"; message = "m";
+                     status = None; retry_after_ms = None })))
+        = 502
+     && body289 "gen-video"
+          "{\"_tag\":\"VideoNotFoundError\",\"videoID\":\"v1\",\"message\":\"gone\"}"
+          (Some
+             (A289.gen_error_response
+                (A289.Video_not_found { id = "v1"; message = "gone" })))
+        = 404
+     && List.map
+          (fun value ->
+            match A289.model_ref_of_json value with
+            | None -> "None"
+            | Some m ->
+                m.A289.provider ^ "/" ^ m.id ^ "/"
+                ^ Option.value m.variant ~default:"-")
+          [ Json.Object
+              [ ("providerID", Json.String "p"); ("id", Json.String "m");
+                ("variant", Json.String "fast") ];
+            Json.Object
+              [ ("providerID", Json.String "p"); ("id", Json.String "m") ];
+            Json.Object
+              [ ("providerID", Json.String ""); ("id", Json.String "m") ];
+            Json.Object
+              [ ("providerID", Json.String "p"); ("id", Json.String "") ];
+            Json.Object
+              [ ("providerID", Json.String "p"); ("id", Json.String "m");
+                ("variant", Json.Number "3") ];
+            Json.String "p/m" ]
+        = [ "p/m/fast"; "p/m/-"; "None"; "None"; "p/m/-"; "None" ]
+     && A289.model_ref (Json.Object []) = None
+     && (let ops = A289.unavailable_ops in
+         (match ops.A289.text ~prompt:"hi" ~model:None with
+          | Error e ->
+              resp289 (Some (A289.gen_error_response e))
+              = ( 503,
+                  "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"No model specified and no supported model is available\"}" )
+          | Ok _ -> false)
+         && (match
+               ops.A289.text ~prompt:"hi"
+                 ~model:
+                   (Some { A289.provider = "p"; id = "m"; variant = None })
+             with
+             | Error e ->
+                 resp289 (Some (A289.gen_error_response e))
+                 = ( 503,
+                     "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"Generation credentials are unavailable\"}" )
+             | Ok _ -> false)
+         && (match ops.A289.video_get "vid9" with
+             | Error e ->
+                 resp289 (Some (A289.gen_error_response e))
+                 = ( 404,
+                     "{\"_tag\":\"VideoNotFoundError\",\"videoID\":\"vid9\",\"message\":\"Video not found: vid9\"}" )
+             | Ok _ -> false))
+     && List.map A289.valid_aspect
+          [ "16:9"; "1.5:1"; ".5:.5"; "16"; "16:"; ":9"; "1:2:3"; "a:b";
+            "1..5:2" ]
+        = [ true; true; true; false; false; false; false; false; true ]
+     && A289.valid_file
+          (Json.Object
+             [ ("data", Json.String "x");
+               ("mime", Json.String "audio/wav") ])
+     && A289.valid_file ~image:true
+          (Json.Object
+             [ ("data", Json.String "x"); ("mime", Json.String "IMAGE/PNG") ])
+     && not
+          (A289.valid_file ~image:true
+             (Json.Object
+                [ ("data", Json.String "x");
+                  ("mime", Json.String "audio/wav") ]))
+     && not
+          (A289.valid_file ~image:true
+             (Json.Object
+                [ ("data", Json.String "x"); ("mime", Json.String "image") ]))
+     && not
+          (A289.valid_file
+             (Json.Object [ ("mime", Json.String "image/png") ]))
+     && not
+          (A289.valid_file
+             (Json.Object
+                [ ("data", Json.Number "1");
+                  ("mime", Json.String "image/png") ])));
+  check "D289 generate handler validation custom ops speech mime"
+    (let gh ops operation body params =
+       resp289 (A289.generate_handler ops operation (req289 body) params)
+     in
+     let ops = A289.unavailable_ops in
+     let model = "{\"providerID\":\"p\",\"id\":\"m\"}" in
+     gh ops "generate.text" "{\"prompt\":\"hi\"}" []
+     = ( 503,
+         "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"No model specified and no supported model is available\"}" )
+     && gh ops "generate.text" "{}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"prompt is required\",\"field\":\"prompt\"}" )
+     && gh ops "generate.textLegacy"
+          ("{\"prompt\":\"hi\",\"model\":" ^ model ^ "}") []
+        = ( 503,
+            "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"Generation credentials are unavailable\"}" )
+     && gh ops "generate.image" "{\"prompt\":\"x\"}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"model is required\",\"field\":\"model\"}" )
+     && gh ops "generate.image"
+          ("{\"model\":" ^ model
+           ^ ",\"prompt\":\"x\",\"aspect\":\"wide\"}")
+          []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Invalid aspect ratio\",\"field\":\"aspect\"}" )
+     && gh ops "generate.image"
+          ("{\"model\":" ^ model
+           ^ ",\"prompt\":\"x\",\"images\":[{\"data\":\"d\"}]}")
+          []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Invalid image file\",\"field\":\"images\"}" )
+     && gh ops "generate.image"
+          ("{\"model\":" ^ model
+           ^ ",\"prompt\":\"x\",\"images\":\"no\"}")
+          []
+        = ( 503,
+            "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"Generation credentials are unavailable\"}" )
+     && gh ops "generate.decisions"
+          ("{\"model\":" ^ model ^ ",\"questions\":[]}") []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"questions must hold at least 1 question\",\"field\":\"questions\"}" )
+     && gh ops "generate.decisions"
+          ("{\"model\":" ^ model
+           ^ ",\"questions\":[{\"name\":\"a\"},{}]}")
+          []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Decision questions require a name\",\"field\":\"questions\"}" )
+     && gh ops "generate.decisions"
+          ("{\"model\":" ^ model
+           ^ ",\"questions\":[{\"name\":\"a\"},{\"name\":\"a\"}]}")
+          []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Decision question names must be unique\",\"field\":\"questions\"}" )
+     && gh ops "generate.transcription" ("{\"model\":" ^ model ^ "}") []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"audio is required\",\"field\":\"audio\"}" )
+     && gh ops "generate.speech"
+          ("{\"model\":" ^ model ^ ",\"text\":\"\"}") []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"text must not be empty\",\"field\":\"text\"}" )
+     && gh ops "generate.video.create"
+          ("{\"model\":" ^ model
+           ^ ",\"prompt\":\"x\",\"aspect\":\"auto\"}")
+          []
+        = ( 503,
+            "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"Generation credentials are unavailable\"}" )
+     && gh ops "generate.video.get" "" [ ("id", "v7") ]
+        = ( 404,
+            "{\"_tag\":\"VideoNotFoundError\",\"videoID\":\"v7\",\"message\":\"Video not found: v7\"}" )
+     && gh ops "generate.video.get" "garbage" []
+        = ( 404,
+            "{\"_tag\":\"VideoNotFoundError\",\"videoID\":\"\",\"message\":\"Video not found: \"}" )
+     && A289.generate_handler ops "generate.bogus" (req289 "{}") [] = None
+     && (let custom =
+           { ops with
+             A289.text =
+               (fun ~prompt ~model ->
+                 Ok
+                   (prompt ^ "|"
+                    ^ (match model with
+                       | None -> "-"
+                       | Some m -> m.A289.provider ^ "/" ^ m.id)));
+             A289.speech = (fun _ -> Ok ("audio/wav", "RIFFbytes"));
+             A289.image =
+               (fun _ -> Ok (Json.Object [ ("url", Json.String "u") ])) }
+         in
+         gh custom "generate.text"
+           ("{\"prompt\":\"hi\",\"model\":" ^ model ^ "}") []
+         = (200, "{\"data\":{\"text\":\"hi|p/m\"}}")
+         && (match
+               A289.generate_handler custom "generate.speech"
+                 (req289
+                    ("{\"model\":" ^ model ^ ",\"text\":\"say\"}"))
+                 []
+             with
+             | Some r ->
+                 r.Http_server.status = 200 && r.body = "RIFFbytes"
+                 && r.headers
+                    = [ ("content-type", "audio/wav");
+                        ("cache-control", "no-store") ]
+             | None -> false)
+         && gh custom "generate.image"
+              ("{\"model\":" ^ model
+               ^ ",\"prompt\":\"x\",\"aspect\":\"16:9\",\"images\":[{\"data\":\"d\",\"mime\":\"image/png\"}]}")
+              []
+            = (200, "{\"data\":{\"url\":\"u\"}}"))
+     && List.map A289.speech_mime
+          [ Some "wav"; Some "pcm"; Some "opus"; Some "aac"; Some "flac";
+            Some "mp3"; None; Some "ogg"; Some "WAV"; Some "" ]
+        = [ "audio/wav"; "audio/pcm"; "audio/ogg"; "audio/aac";
+            "audio/flac"; "audio/mpeg"; "audio/mpeg";
+            "application/octet-stream"; "application/octet-stream";
+            "application/octet-stream" ]);
+  check "D289 voice engines models session unavailable wording"
+    (List.map
+       (fun (e : A289.voice_engine) ->
+         (e.engine_id, e.provider, e.api, e.transports))
+       A289.voice_engines
+     = [ ("openai-live", "openai", "live", [ "webrtc" ]);
+         ( "openai-realtime", "openai", "realtime",
+           [ "webrtc"; "websocket" ] );
+         ("xai-realtime", "xai", "realtime", [ "websocket" ]);
+         ("gemini-live", "google", "bidi-generate-content", [ "websocket" ]) ]
+     && A289.missing_key_message "openai"
+        = "Voice needs an OpenAI API key on the server (a stored key or OPENAI_API_KEY). ChatGPT sign-in can't start voice sessions."
+     && A289.missing_key_message "xai"
+        = "Voice needs an xAI API key on the server (a stored key or XAI_API_KEY)."
+     && A289.missing_key_message "google"
+        = "Voice needs a Google API key on the server (a stored key, GEMINI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, or GOOGLE_API_KEY)."
+     && A289.missing_key_message "acme"
+        = "Voice needs an API key on the server for provider acme."
+     && A289.missing_live_key_message
+        = "GPT-Live needs an OpenAI API key (a stored key or OPENAI_API_KEY) or an OpenCode Console connection on the server. ChatGPT sign-in can't start voice sessions."
+     && (let vh ops operation body =
+           resp289 (A289.voice_handler ops operation (req289 body))
+         in
+         vh A289.unavailable_voice_ops "voice.models" ""
+         = (200, "{\"data\":{\"models\":[]}}")
+         && vh A289.unavailable_voice_ops "voice.session"
+              "{\"model\":\"gpt\",\"transport\":{\"type\":\"websocket\"}}"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"Unsupported voice model: gpt. This server lists none.\"}" )
+         && vh A289.unavailable_voice_ops "voice.session" "{}"
+            = ( 400,
+                "{\"_tag\":\"InvalidRequestError\",\"message\":\"model and transport are required\",\"field\":\"model\"}" )
+         && A289.voice_handler A289.unavailable_voice_ops "voice.bogus"
+              (req289 "{}")
+            = None
+         && (let offer model engine transports available =
+               { A289.model; name = model ^ " name"; engine;
+                 provider = engine.A289.provider; transports; available }
+             in
+             let engines = A289.voice_engines in
+             let models =
+               [ offer "m-live" (List.nth engines 0) [ "webrtc" ] false;
+                 offer "m-rt" (List.nth engines 1)
+                   [ "webrtc"; "websocket" ] true;
+                 offer "m-x" (List.nth engines 2) [ "websocket" ] true ]
+             in
+             let vops =
+               { A289.models = (fun () -> models);
+                 A289.connect =
+                   (fun offer ~session ~transport ->
+                     Ok
+                       (Json.Object
+                          [ ("echo", transport);
+                            ("model", Json.String offer.A289.model);
+                            ( "session",
+                              Option.value session ~default:Json.Null ) ])) }
+             in
+             vh vops "voice.models" "ignored body"
+             = ( 200,
+                 "{\"data\":{\"models\":[{\"model\":\"m-live\",\"name\":\"m-live name\",\"engine\":\"openai-live\",\"provider\":\"openai\",\"transports\":[\"webrtc\"],\"available\":false},{\"model\":\"m-rt\",\"name\":\"m-rt name\",\"engine\":\"openai-realtime\",\"provider\":\"openai\",\"transports\":[\"webrtc\",\"websocket\"],\"available\":true},{\"model\":\"m-x\",\"name\":\"m-x name\",\"engine\":\"xai-realtime\",\"provider\":\"xai\",\"transports\":[\"websocket\"],\"available\":true}],\"default\":\"m-rt\"}}" )
+             && vh vops "voice.session"
+                  "{\"model\":\"nope\",\"transport\":{\"type\":\"websocket\"}}"
+                = ( 400,
+                    "{\"_tag\":\"InvalidRequestError\",\"message\":\"Unsupported voice model: nope. This server lists m-live, m-rt, m-x.\"}" )
+             && vh vops "voice.session"
+                  "{\"model\":\"m-x\",\"transport\":{\"type\":\"webrtc\",\"sdp\":\"s\"}}"
+                = ( 400,
+                    "{\"_tag\":\"InvalidRequestError\",\"message\":\"m-x only supports websocket transport\"}" )
+             && vh vops "voice.session"
+                  "{\"model\":\"m-rt\",\"transport\":{\"type\":\"webrtc\"}}"
+                = ( 400,
+                    "{\"_tag\":\"InvalidRequestError\",\"message\":\"sdp is required for webrtc transport\",\"field\":\"transport.sdp\"}" )
+             && vh vops "voice.session"
+                  "{\"model\":\"m-rt\",\"transport\":{\"type\":\"webrtc\",\"sdp\":\"offer\"},\"session\":{\"id\":\"s1\"}}"
+                = ( 200,
+                    "{\"data\":{\"transport\":{\"echo\":{\"type\":\"webrtc\",\"sdp\":\"offer\"},\"model\":\"m-rt\",\"session\":{\"id\":\"s1\"}}}}" )
+             && vh vops "voice.session"
+                  "{\"model\":\"m-x\",\"transport\":{\"type\":\"websocket\"}}"
+                = ( 200,
+                    "{\"data\":{\"transport\":{\"echo\":{\"type\":\"websocket\"},\"model\":\"m-x\",\"session\":null}}}" )
+             && vh vops "voice.session"
+                  "{\"model\":\"m-rt\",\"transport\":{\"type\":\"carrier-pigeon\"}}"
+                = ( 400,
+                    "{\"_tag\":\"InvalidRequestError\",\"message\":\"m-rt only supports webrtc, websocket transport\"}" )
+             && vh vops "voice.session"
+                  "{\"model\":\"m-rt\",\"transport\":{}}"
+                = ( 400,
+                    "{\"_tag\":\"InvalidRequestError\",\"message\":\"transport type must be webrtc or websocket\",\"field\":\"transport.type\"}" )
+             && vh vops "voice.session"
+                  "{\"model\":\"m-rt\",\"transport\":\"websocket\"}"
+                = ( 400,
+                    "{\"_tag\":\"InvalidRequestError\",\"message\":\"transport type must be webrtc or websocket\",\"field\":\"transport.type\"}" )
+             && List.map
+                  (fun engine ->
+                    let m = offer "mm" engine engine.A289.transports true in
+                    match
+                      A289.unavailable_voice_ops.A289.connect m
+                        ~session:None ~transport:(Json.Object [])
+                    with
+                    | Ok _ -> (-1, "")
+                    | Error e -> resp289 (Some (A289.gen_error_response e)))
+                  engines
+                = [ ( 503,
+                      "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"GPT-Live needs an OpenAI API key (a stored key or OPENAI_API_KEY) or an OpenCode Console connection on the server. ChatGPT sign-in can't start voice sessions.\",\"service\":\"openai\"}" );
+                    ( 503,
+                      "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"Voice needs an OpenAI API key on the server (a stored key or OPENAI_API_KEY). ChatGPT sign-in can't start voice sessions.\",\"service\":\"openai\"}" );
+                    ( 503,
+                      "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"Voice needs an xAI API key on the server (a stored key or XAI_API_KEY).\",\"service\":\"xai\"}" );
+                    ( 503,
+                      "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"Voice needs a Google API key on the server (a stored key, GEMINI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, or GOOGLE_API_KEY).\",\"service\":\"google\"}" ) ])));
+  check "D289 handler dispatch payload validation pv helpers"
+    (let route operation =
+       { Protocol.group = "g"; method_ = "POST"; operation; path = "/x";
+         experimental = false }
+     in
+     let state = A289.make_state () in
+     let hd operation body params =
+       resp289 (A289.handler state (req289 body) (route operation) params)
+     in
+     let model = "{\"providerID\":\"p\",\"id\":\"m\"}" in
+     hd "experimental.generate.speech"
+       ("{\"model\":" ^ model ^ ",\"text\":\"x\"}") []
+     = (404, "")
+     && hd "generate.transcription" "{}" [] = (404, "")
+     && hd "experimental.generate.text" "{}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at [\\\"prompt\\\"]\",\"kind\":\"Payload\"}" )
+     && hd "generate.text" "{\"prompt\":3}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string\\n  at [\\\"prompt\\\"]\",\"kind\":\"Payload\"}" )
+     && hd "generate.text" "{\"prompt\":\"hi\",\"model\":null}" []
+        = ( 503,
+            "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"No model specified and no supported model is available\"}" )
+     && hd "generate.text"
+          "{\"prompt\":\"hi\",\"model\":{\"id\":\"m\"}}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at [\\\"model\\\"][\\\"providerID\\\"]\",\"kind\":\"Payload\"}" )
+     && hd "generate.text" "{\"prompt\":\"hi\",\"model\":\"p/m\"}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected Model.Ref | null\\n  at [\\\"model\\\"]\",\"kind\":\"Payload\"}" )
+     && hd "generate.text" "" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected object\",\"kind\":\"Payload\"}" )
+     && hd "generate.image" "{\"prompt\":\"x\"}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at [\\\"model\\\"]\",\"kind\":\"Payload\"}" )
+     && hd "generate.image"
+          ("{\"model\":" ^ model ^ ",\"prompt\":\"x\",\"n\":\"2\"}") []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected number\\n  at [\\\"n\\\"]\",\"kind\":\"Payload\"}" )
+     && hd "generate.video.create"
+          ("{\"model\":" ^ model
+           ^ ",\"prompt\":\"x\",\"aspect\":\"1.5:1\"}")
+          []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected Generate.VideoAspect\\n  at [\\\"aspect\\\"]\",\"kind\":\"Payload\"}" )
+     && hd "generate.video.create"
+          ("{\"model\":" ^ model
+           ^ ",\"prompt\":\"x\",\"aspect\":\"16:9\"}")
+          []
+        = ( 503,
+            "{\"_tag\":\"ServiceUnavailableError\",\"message\":\"Generation credentials are unavailable\"}" )
+     && hd "generate.decisions"
+          ("{\"model\":" ^ model
+           ^ ",\"questions\":[{\"name\":\"a\"}]}")
+          []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at [\\\"input\\\"]\",\"kind\":\"Payload\"}" )
+     && hd "voice.session"
+          "{\"model\":\"m\",\"transport\":{\"type\":\"webrtc\"}}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected VoiceTransportInput\\n  at [\\\"transport\\\"]\",\"kind\":\"Payload\"}" )
+     && hd "voice.session"
+          "{\"model\":\"m\",\"transport\":{\"type\":\"websocket\"}}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Unsupported voice model: m. This server lists none.\"}" )
+     && hd "space.write" "{\"changes\":[3]}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected Space.Change\\n  at [\\\"changes\\\"][0]\",\"kind\":\"Payload\"}" )
+     && (let status, body =
+           hd "experimental.space.write"
+             "{\"changes\":[{\"space\":\"s\",\"key\":\"k\",\"value\":\"v\"}]}"
+             []
+         in
+         status = 200
+         && body
+            = Printf.sprintf
+                "{\"spaces\":[{\"space\":\"s\",\"revision\":1,\"cursor\":\"%s.1\"}]}"
+                state.A289.space.A289.epoch)
+     && hd "space.sync" "{\"spaces\":[\"s\"]}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected object\\n  at [\\\"spaces\\\"][0]\",\"kind\":\"Payload\"}" )
+     && hd "space.unsubscribe" "{\"stream\":\"x\",\"spaces\":[3]}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string\\n  at [\\\"spaces\\\"][0]\",\"kind\":\"Payload\"}" )
+     && hd "space.subscribe" "{\"spaces\":[]}" []
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at [\\\"stream\\\"]\",\"kind\":\"Payload\"}" )
+     && A289.handler state (req289 "{}") (route "experimental.bogus.op") []
+        = None
+     && A289.handler state (req289 "{}") (route "experimental.") [] = None
+     && A289.handler state (req289 "{}") (route "space.") [] = None
+     && A289.handler state (req289 "{}") (route "generate.") [] = None
+     && resp289 (A289.pv_req_string (Json.Object []) "prompt")
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at [\\\"prompt\\\"]\",\"kind\":\"Payload\"}" )
+     && resp289
+          (A289.pv_opt_string (Json.Object [ ("a", Json.Null) ]) "a")
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string\\n  at [\\\"a\\\"]\",\"kind\":\"Payload\"}" )
+     && A289.pv_opt_string ~null_ok:true
+          (Json.Object [ ("a", Json.Null) ]) "a"
+        = None
+     && resp289
+          (A289.pv_opt_string ~null_ok:true
+             (Json.Object [ ("a", Json.Number "1") ]) "a")
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string | null\\n  at [\\\"a\\\"]\",\"kind\":\"Payload\"}" )
+     && resp289
+          (A289.pv_opt_enum ~expected:"E" ~null_ok:true [ "a" ]
+             (Json.Object [ ("x", Json.String "b") ]) "x")
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected E\\n  at [\\\"x\\\"]\",\"kind\":\"Payload\"}" )
+     && resp289
+          (A289.pv_opt_enum ~expected:"E" ~null_ok:true [ "a" ]
+             (Json.Object [ ("x", Json.Number "1") ]) "x")
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected E | null\\n  at [\\\"x\\\"]\",\"kind\":\"Payload\"}" )
+     && resp289
+          (A289.pv_array ~elem_string:true
+             (Json.Object
+                [ ( "xs",
+                    Json.Array [ Json.String "a"; Json.Number "1" ] ) ])
+             "xs")
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string\\n  at [\\\"xs\\\"][1]\",\"kind\":\"Payload\"}" )
+     && resp289
+          (A289.pv_record
+             (Json.Object
+                [ ("env", Json.Object [ ("K", Json.Number "1") ]) ])
+             "env")
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string\\n  at [\\\"env\\\"][\\\"K\\\"]\",\"kind\":\"Payload\"}" )
+     && resp289
+          (A289.pv_model
+             (Json.Object
+                [ ( "model",
+                    Json.Object
+                      [ ("id", Json.String "m");
+                        ("providerID", Json.String "p");
+                        ("variant", Json.Number "1") ] ) ])
+             "model")
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string\\n  at [\\\"model\\\"][\\\"variant\\\"]\",\"kind\":\"Payload\"}" )
+     && resp289
+          (A289.pv_delivery
+             (Json.Object [ ("delivery", Json.String "later") ]))
+        = ( 400,
+            "{\"_tag\":\"InvalidRequestError\",\"message\":\"Expected Session.Inbox.Delivery\\n  at [\\\"delivery\\\"]\",\"kind\":\"Payload\"}" )
+     && A289.pv_delivery (Json.Object [ ("delivery", Json.Null) ]) = None
+     && (let fresh = A289.make_state () in
+         fresh.A289.generate_ops == A289.unavailable_ops
+         && fresh.A289.voice_ops == A289.unavailable_voice_ops
+         && (let sent = ref [] in
+             A289.extension_open fresh "ext1" (fun event ->
+                 sent := Json.to_string event :: !sent);
+             A289.space_subscribe fresh.A289.space "ext1"
+               [ ("s", fresh.A289.space.A289.epoch ^ ".0") ]
+             && !sent = [])));
   print_endline "test_serve_slice_a ok"
