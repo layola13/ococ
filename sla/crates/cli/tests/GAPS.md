@@ -348,3 +348,4 @@
   S221 mini bool tab-space-padded both-sides value dispatch segment coverage (zero production increment).
   S222 mini bool replay tab-space-padded both-sides value dispatch segment coverage (zero production increment).
   S223 mini bool double-space-padded both-sides value dispatch segment coverage (zero production increment).
+  S224 mini bool replay double-space-padded both-sides value dispatch segment coverage (zero production increment).
