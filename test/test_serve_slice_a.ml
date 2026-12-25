@@ -11781,4 +11781,221 @@ let () =
       && Json.equal (TS.partial_input {|{"a":1}|})
            (Json.parse_exn {|{"a":1}|})));
 
+  (let module W = Wellknown in
+   let parse = Json.parse_exn in
+   check "D115 keys"
+     (W.sources_key = "wellknown:sources"
+      && W.manifest_key "https://h" = "wellknown:manifest:https://h"
+      && W.config_key "https://h" = "wellknown:config:https://h"
+      && W.updated_event = "wellknown.updated");
+   check "D115 strip slashes"
+     (W.strip_trailing_slashes "https://h///" = "https://h"
+      && W.strip_trailing_slashes "///" = ""
+      && W.strip_trailing_slashes "" = ""
+      && W.strip_trailing_slashes "a/b" = "a/b");
+   check "D115 strings_of_json"
+     (W.strings_of_json (parse {|[]|}) = Some []
+      && W.strings_of_json (parse {|["a",""]|}) = Some [ "a"; "" ]
+      && W.strings_of_json (parse {|["a",1]|}) = None
+      && W.strings_of_json (parse {|"a"|}) = None
+      && W.strings_of_json Json.Null = None);
+   let manifest text = W.manifest_of_json (parse text) in
+   check "D115 manifest empty and extra fields"
+     (match manifest {|{"extra":1}|} with
+      | Some m -> m.auth = None && m.config = None && m.remote_config = None
+      | None -> false);
+   check "D115 manifest non-object" (manifest {|[]|} = None && manifest {|null|} = None);
+   check "D115 manifest config null vs non-object"
+     ((match manifest {|{"config":null}|} with
+       | Some m -> m.config = None
+       | None -> false)
+      && manifest {|{"config":[]}|} = None
+      && manifest {|{"config":"x"}|} = None);
+   check "D115 manifest auth edges"
+     ((match manifest {|{"auth":{"command":[],"env":""}}|} with
+       | Some m -> m.auth = Some { W.command = []; env = "" }
+       | None -> false)
+      && manifest {|{"auth":null}|} = None
+      && manifest {|{"auth":{"command":["a",1],"env":"E"}}|} = None
+      && manifest {|{"auth":{"command":["a"]}}|} = None
+      && manifest {|{"auth":{"env":"E"}}|} = None);
+   check "D115 manifest remote edges"
+     ((match manifest {|{"remote_config":{"url":"u","headers":{}}}|} with
+       | Some m ->
+           m.remote_config = Some { W.url = "u"; headers = Some [] }
+       | None -> false)
+      && manifest {|{"remote_config":null}|} = None
+      && manifest {|{"remote_config":{"headers":{}}}|} = None
+      && manifest {|{"remote_config":{"url":"u","headers":null}}|} = None
+      && manifest {|{"remote_config":{"url":"u","headers":{"a":1}}}|} = None
+      && manifest {|{"remote_config":{"url":1}}|} = None);
+   check "D115 manifest_to_json empty and headers distinction"
+     (Json.equal
+        (W.manifest_to_json
+           { W.auth = None; config = None; remote_config = None })
+        (parse {|{}|})
+      && Json.equal
+           (W.manifest_to_json
+              {
+                W.auth = None;
+                config = None;
+                remote_config = Some { W.url = "u"; headers = Some [] };
+              })
+           (parse {|{"remote_config":{"url":"u","headers":{}}}|})
+      && Json.equal
+           (W.manifest_to_json
+              {
+                W.auth = None;
+                config = None;
+                remote_config = Some { W.url = "u"; headers = None };
+              })
+           (parse {|{"remote_config":{"url":"u"}}|}));
+   check "D115 substitute"
+     (W.substitute [ ("A", "1"); ("B", "2") ] "{env:A}-{env:B}-{env:A}"
+      = "1-2-1"
+      && W.substitute [] "x{env:XHJ_D115_UNSET_9Z}y" = "xy"
+      && W.substitute [ ("A", "{env:B}"); ("B", "2") ] "{env:A}"
+         = "{env:B}"
+      && W.substitute [] "{env:}" = "{env:}"
+      && W.substitute [] "{env:ABC" = "{env:ABC"
+      && W.substitute [] "{env" = "{env"
+      && W.substitute [ ("A B", "sp") ] "{env:A B}" = "sp"
+      && W.substitute [] "plain" = "plain"
+      && W.substitute [] "" = "");
+   check "D115 hostname"
+     (W.hostname_of_origin "https://example.com:8080/path" = "example.com"
+      && W.hostname_of_origin "example.com/path" = "example.com"
+      && W.hostname_of_origin "localhost:3000" = "localhost"
+      && W.hostname_of_origin "https://example.com?q=1" = "example.com"
+      && W.hostname_of_origin "https://example.com#frag" = "example.com"
+      && W.hostname_of_origin "https:///path" = "https:///path"
+      && W.hostname_of_origin "" = "");
+   let http_of status body : W.http =
+     { W.get = (fun ~url:_ ~headers:_ -> Ok (status, body)) }
+   in
+   check "D115 inspect status boundaries"
+     ((match W.inspect (http_of 299 {|{}|}) "https://h///" with
+       | Ok _ -> true
+       | Error _ -> false)
+      && (match W.inspect (http_of 300 {|{}|}) "https://h" with
+          | Error message ->
+              message
+              = "Failed to load wellknown manifest from \
+                 https://h/.well-known/opencode: status 300"
+          | Ok _ -> false)
+      && (match W.inspect (http_of 199 {|{}|}) "https://h" with
+          | Error _ -> true
+          | Ok _ -> false));
+   let failing : W.http =
+     { W.get = (fun ~url:_ ~headers:_ -> Error "boom") }
+   in
+   check "D115 inspect transport and shape errors"
+     ((match W.inspect failing "https://h/" with
+       | Error message ->
+           message
+           = "Failed to load wellknown manifest from \
+              https://h/.well-known/opencode: boom"
+       | Ok _ -> false)
+      && (match W.inspect (http_of 200 {|[]|}) "https://h" with
+          | Error message ->
+              message
+              = "Failed to load wellknown manifest from \
+                 https://h/.well-known/opencode"
+          | Ok _ -> false)
+      && (match W.inspect (http_of 200 "not json") "https://h" with
+          | Error message ->
+              contains message
+                "Failed to load wellknown manifest from \
+                 https://h/.well-known/opencode: "
+          | Ok _ -> false));
+   let entry remote : W.entry =
+     {
+       W.origin = "https://h";
+       integration_id = "https://h";
+       manifest =
+         {
+           W.auth = None;
+           config = Some (parse {|{"embedded":1}|});
+           remote_config = remote;
+         };
+     }
+   in
+   check "D115 resolve_entry embedded only"
+     (match W.resolve_entry failing (entry None) [] with
+      | Ok [ config ] -> Json.equal config (parse {|{"embedded":1}|})
+      | _ -> false);
+   let remote_http body : W.http =
+     {
+       W.get =
+         (fun ~url ~headers ->
+           if
+             url = "https://h/cfg/secret"
+             && headers
+                = [
+                    ("accept", "application/json");
+                    ("authorization", "Bearer secret");
+                  ]
+           then Ok (200, body)
+           else Ok (404, "no"));
+     }
+   in
+   let remote =
+     Some
+       {
+         W.url = "https://h/cfg/{env:TOK}";
+         headers = Some [ ("authorization", "Bearer {env:TOK}") ];
+       }
+   in
+   check "D115 resolve_entry remote shapes"
+     ((match
+         W.resolve_entry (remote_http {|{"config":{"r":1}}|}) (entry remote)
+           [ ("TOK", "secret") ]
+       with
+       | Ok [ _; config ] -> Json.equal config (parse {|{"r":1}|})
+       | _ -> false)
+      && (match
+            W.resolve_entry (remote_http {|{"config":[1],"other":2}|})
+              (entry remote) [ ("TOK", "secret") ]
+          with
+          | Ok [ _; config ] ->
+              Json.equal config (parse {|{"config":[1],"other":2}|})
+          | _ -> false)
+      && (match
+            W.resolve_entry (remote_http {|{"other":2}|}) (entry remote)
+              [ ("TOK", "secret") ]
+          with
+          | Ok [ _; config ] -> Json.equal config (parse {|{"other":2}|})
+          | _ -> false)
+      && (match
+            W.resolve_entry (remote_http {|[1]|}) (entry remote)
+              [ ("TOK", "secret") ]
+          with
+          | Error message ->
+              message
+              = "Failed to load wellknown remote config from \
+                 https://h/cfg/secret"
+          | Ok _ -> false));
+   let store = Hashtbl.create 8 in
+   let kv : W.kv =
+     {
+       W.get = (fun key -> Hashtbl.find_opt store key);
+       set = (fun key value -> Hashtbl.replace store key value);
+       remove = (fun key -> Hashtbl.remove store key);
+     }
+   in
+   let service = W.make_service ~http:failing ~kv ~publish:(fun () -> ()) in
+   check "D115 cached shapes"
+     (W.cached service "https://h" = []
+      && (Hashtbl.replace store (W.config_key "https://h")
+            (parse {|[{"a":1},{}]|});
+          List.length (W.cached service "https://h") = 2)
+      && (Hashtbl.replace store (W.config_key "https://h")
+            (parse {|[{"a":1},2]|});
+          W.cached service "https://h" = [])
+      && (Hashtbl.replace store (W.config_key "https://h") (parse {|{}|});
+          W.cached service "https://h" = []));
+   W.clear_cached service "https://h";
+   check "D115 clear_cached"
+     (Hashtbl.find_opt store (W.config_key "https://h") = None));
+
   print_endline "test_serve_slice_a ok"
