@@ -1,4 +1,5 @@
-(* Phase 178: daemon serve wiring; phase 179:
+(* Phase 178: daemon serve wiring; phase 180: domain
+   ops (lease/claim/FTS, see apply_op); phase 179:
    multi-client concurrency (thread per connection,
    read/write lock over the shared db, simultaneous-
    connection cap with queueing -- see serve). -- [ococ duck serve
@@ -265,6 +266,288 @@ let write_op srv result =
       | Ok () -> Ok payload
       | Error _ as e -> e)
 
+
+(* ---- phase 180 domain ops: lease / claim / FTS ----
+   Atomic domain ops that cannot be decomposed into
+   row ops by the client (standalone PROTOCOL.md):
+   they run inside the server write lock as
+   read-modify-writes and save before ack, exactly
+   like the generic writes.  [dirty] is set only on
+   an actual write, so a refused lease/claim neither
+   saves nor poisons a batch. *)
+
+type lease_state = Lease_absent | Lease_invalid | Lease of string * int64
+
+let lease_state db key =
+  match D.kv_get_classified db key with
+  | Error _ as e -> e
+  | Ok None -> Ok Lease_absent
+  | Ok (Some raw) -> (
+      match Json.parse raw with
+      | Ok (Json.Object fields) -> (
+          match
+            ( List.assoc_opt "owner" fields,
+              List.assoc_opt "until" fields )
+          with
+          | Some (Json.String owner), Some (Json.Number until) -> (
+              match Int64.of_string_opt until with
+              | Some until -> Ok (Lease (owner, until))
+              | None -> Ok Lease_invalid)
+          | _ -> Ok Lease_invalid)
+      | _ -> Ok Lease_invalid)
+
+let lease_write srv key owner until =
+  let value =
+    Json.to_string
+      (Json.Object
+         [ ("owner", Json.String owner);
+           ("until", Json.Number (Int64.to_string until)) ])
+  in
+  srv.dirty <- true;
+  Result.map (fun () -> [ "1" ])
+    (D.kv_set_classified srv.db ~now_ms:(now_ms ()) key value)
+
+let lease_op srv renew key owner ttl now =
+  match lease_state srv.db key with
+  | Error _ as e -> e
+  | Ok state ->
+      let allowed =
+        match state with
+        | Lease_absent -> not renew
+        | Lease_invalid -> false
+        | Lease (current, until) ->
+            current = owner || ((not renew) && until <= now)
+      in
+      if allowed then lease_write srv key owner (Int64.add now ttl)
+      else Ok [ "0" ]
+
+let claim_init srv =
+  if D.table_columns srv.db "event_sequence" <> None then Ok ()
+  else
+    match D.event_sequence_init srv.db with
+    | Ok () ->
+        srv.dirty <- true;
+        Ok ()
+    | Error message -> other message
+
+let bool_field b = [ if b then "1" else "0" ]
+
+(* FTS: registry table [_duck_fts] (name, src_table,
+   src_column), FTS5-create analogue.  Search scans
+   the source table in the same read snapshot and
+   builds tokens on the fly: AND terms, [term*]
+   prefix, ["phrase"]; tf-idf shaped score, ties in
+   row order.  Honest bound (standalone protocol):
+   O(source table) per query, not bm25, ASCII folding
+   tokenization (bytes >= 128 stay in-token, so CJK
+   runs are one token), no stemming/diacritics.  A
+   persistent posting index is a later sub-step. *)
+let fts_registry = "_duck_fts"
+
+let fts_defs srv =
+  if D.table_columns srv.db fts_registry = None then Ok []
+  else
+    Result.map
+      (List.filter_map (function
+        | [ D.Text name; D.Text table; D.Text column ] ->
+            Some (name, table, column)
+        | _ -> None))
+      (D.select_all_classified srv.db fts_registry)
+
+let fts_tokenize text =
+  let tokens = ref [] in
+  let current = Buffer.create 16 in
+  let flush () =
+    if Buffer.length current > 0 then begin
+      tokens := Buffer.contents current :: !tokens;
+      Buffer.clear current
+    end
+  in
+  String.iter
+    (fun ch ->
+      let code = Char.code ch in
+      if code >= 128 then Buffer.add_char current ch
+      else if ch >= 'A' && ch <= 'Z' then
+        Buffer.add_char current (Char.chr (code + 32))
+      else if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
+      then Buffer.add_char current ch
+      else flush ())
+    text;
+  flush ();
+  List.rev !tokens
+
+type fts_term = Term of string | Prefix of string | Phrase of string list
+
+let fts_parse_query query =
+  let n = String.length query in
+  let rec go i acc =
+    if i >= n then Ok (List.rev acc)
+    else if query.[i] = ' ' || query.[i] = '\t' then go (i + 1) acc
+    else if query.[i] = '"' then
+      match String.index_from_opt query (i + 1) '"' with
+      | None -> other "unterminated fts phrase"
+      | Some j -> (
+          match
+            fts_tokenize (String.sub query (i + 1) (j - i - 1))
+          with
+          | [] -> other "empty fts phrase"
+          | tokens -> go (j + 1) (Phrase tokens :: acc))
+    else
+      let j =
+        let rec scan k =
+          if k < n && query.[k] <> ' ' && query.[k] <> '\t' then
+            scan (k + 1)
+          else k
+        in
+        scan i
+      in
+      let word = String.sub query i (j - i) in
+      let prefix =
+        String.length word > 1 && word.[String.length word - 1] = '*'
+      in
+      let word =
+        if prefix then String.sub word 0 (String.length word - 1)
+        else word
+      in
+      (match fts_tokenize word with
+       | [] -> go j acc
+       | tokens ->
+           let rec add acc = function
+             | [ last ] ->
+                 (if prefix then Prefix last else Term last) :: acc
+             | t :: rest -> add (Term t :: acc) rest
+             | [] -> acc
+           in
+           go j (add acc tokens))
+  in
+  match go 0 [] with
+  | Ok [] -> other "empty fts query"
+  | result -> result
+
+let fts_tf term tokens =
+  match term with
+  | Term t -> List.length (List.filter (fun x -> x = t) tokens)
+  | Prefix p ->
+      List.length
+        (List.filter
+           (fun x ->
+             String.length x >= String.length p
+             && String.sub x 0 (String.length p) = p)
+           tokens)
+  | Phrase phrase ->
+      let plen = List.length phrase in
+      let arr = Array.of_list tokens in
+      let count = ref 0 in
+      for i = 0 to Array.length arr - plen do
+        let rec matches k =
+          k = plen || (arr.(i + k) = List.nth phrase k && matches (k + 1))
+        in
+        if matches 0 then incr count
+      done;
+      !count
+
+let fts_search srv name query limit =
+  match fts_defs srv with
+  | Error _ as e -> e
+  | Ok defs -> (
+      match
+        List.find_opt (fun (n, _, _) -> n = name) defs
+      with
+      | None -> other ("unknown fts index: " ^ name)
+      | Some (_, table, column) -> (
+          match fts_parse_query query with
+          | Error _ as e -> e
+          | Ok terms -> (
+              match D.table_columns srv.db table with
+              | None -> other ("no such table: " ^ table)
+              | Some columns -> (
+                  match
+                    let rec find i = function
+                      | [] -> None
+                      | c :: _ when c = column -> Some i
+                      | _ :: rest -> find (i + 1) rest
+                    in
+                    find 0 columns
+                  with
+                  | None -> other ("no such column: " ^ column)
+                  | Some col_idx -> (
+                      match D.select_all_classified srv.db table with
+                      | Error _ as e -> e
+                      | Ok rows ->
+                          let docs =
+                            List.map
+                              (fun row ->
+                                let text =
+                                  match List.nth_opt row col_idx with
+                                  | Some (D.Text s) -> s
+                                  | Some (D.Int i) ->
+                                      Int64.to_string i
+                                  | _ -> ""
+                                in
+                                (row, fts_tokenize text))
+                              rows
+                          in
+                          let total = List.length docs in
+                          let dfs =
+                            List.map
+                              (fun term ->
+                                List.length
+                                  (List.filter
+                                     (fun (_, tokens) ->
+                                       fts_tf term tokens > 0)
+                                     docs))
+                              terms
+                          in
+                          let hits =
+                            List.filter_map
+                              (fun (row, tokens) ->
+                                let tfs =
+                                  List.map
+                                    (fun term -> fts_tf term tokens)
+                                    terms
+                                in
+                                if List.exists (fun tf -> tf = 0) tfs
+                                then None
+                                else
+                                  let score =
+                                    List.fold_left2
+                                      (fun acc tf df ->
+                                        acc
+                                        +. (1.0
+                                            +. log (float_of_int tf))
+                                           *. log
+                                                (1.0
+                                                 +. float_of_int total
+                                                    /. float_of_int
+                                                         (max 1 df)))
+                                      0.0 tfs dfs
+                                  in
+                                  Some (score, row))
+                              docs
+                          in
+                          let hits =
+                            List.stable_sort
+                              (fun (a, _) (b, _) -> compare b a)
+                              hits
+                          in
+                          let hits =
+                            let rec take n acc = function
+                              | [] -> List.rev acc
+                              | _ when n = 0 -> List.rev acc
+                              | x :: rest -> take (n - 1) (x :: acc) rest
+                            in
+                            take (max 0 limit) [] hits
+                          in
+                          let ncols = List.length columns in
+                          Ok
+                            (string_of_int (List.length hits)
+                             :: string_of_int ncols
+                             :: List.concat_map
+                                  (fun (score, row) ->
+                                    Printf.sprintf "%.6g" score
+                                    :: List.map cell_to_field row)
+                                  hits))))))
+
 (* One generic-layer op against the in-memory db.
    Returns payload fields; writes only mark [dirty] --
    the caller decides when to save (single op: now;
@@ -322,6 +605,126 @@ let apply_op srv op args =
           srv.dirty <- true;
           Result.map (fun n -> [ string_of_int n ])
             (D.delete_by_key_classified db table key_column key))
+  | ("lease_acquire" | "lease_renew"), [ key; owner; ttl; now ] -> (
+      match (Int64.of_string_opt ttl, Int64.of_string_opt now) with
+      | Some ttl, Some now ->
+          lease_op srv (op = "lease_renew") key owner ttl now
+      | _ -> other "bad lease ttl/now")
+  | ("lease_acquire" | "lease_renew"), [ key; owner; ttl ] -> (
+      match Int64.of_string_opt ttl with
+      | Some ttl -> lease_op srv (op = "lease_renew") key owner ttl (now_ms ())
+      | None -> other "bad lease ttl")
+  | "lease_release", [ key; owner ] -> (
+      match lease_state db key with
+      | Error _ as e -> e
+      | Ok (Lease (current, _)) when current = owner ->
+          srv.dirty <- true;
+          Result.map
+            (fun n -> bool_field (n > 0))
+            (D.kv_delete_classified db key)
+      | Ok _ -> Ok [ "0" ])
+  | "lease_get", [ key ] -> (
+      match lease_state db key with
+      | Error _ as e -> e
+      | Ok (Lease (owner, until)) ->
+          Ok [ "1"; owner; Int64.to_string until ]
+      | Ok _ -> Ok [ "0" ])
+  | "claim", [ aggregate; owner ] -> (
+      match claim_init srv with
+      | Error _ as e -> e
+      | Ok () ->
+          srv.dirty <- true;
+          Result.map bool_field
+            (D.event_sequence_claim_classified db aggregate owner))
+  | "claim_release", [ aggregate; owner ] ->
+      if D.table_columns db "event_sequence" = None then Ok [ "0" ]
+      else begin
+        srv.dirty <- true;
+        Result.map bool_field
+          (D.event_sequence_release_classified db aggregate owner)
+      end
+  | "claim_append", [ aggregate ] -> (
+      match claim_init srv with
+      | Error _ as e -> e
+      | Ok () ->
+          srv.dirty <- true;
+          Result.map
+            (fun seq -> [ string_of_int seq ])
+            (D.event_sequence_append_classified db aggregate None))
+  | "claim_append", [ aggregate; owner ] -> (
+      match claim_init srv with
+      | Error _ as e -> e
+      | Ok () ->
+          srv.dirty <- true;
+          Result.map
+            (fun seq -> [ string_of_int seq ])
+            (D.event_sequence_append_classified db aggregate (Some owner)))
+  | "claim_get", [ aggregate ] ->
+      if D.table_columns db "event_sequence" = None then Ok [ "0" ]
+      else
+        Result.map
+          (function
+            | None -> [ "0" ]
+            | Some (seq, owner) ->
+                [ "1"; string_of_int seq;
+                  cell_to_field
+                    (match owner with
+                     | Some o -> D.Text o
+                     | None -> D.Null) ])
+          (D.event_sequence_get_classified db aggregate)
+  | "fts_create", [ name; table; column ] -> (
+      match D.table_columns db table with
+      | None -> other ("no such table: " ^ table)
+      | Some columns when not (List.mem column columns) ->
+          other ("no such column: " ^ column)
+      | Some _ -> (
+          match fts_defs srv with
+          | Error _ as e -> e
+          | Ok defs -> (
+              match List.find_opt (fun (n, _, _) -> n = name) defs with
+              | Some (_, t, c) when t = table && c = column -> Ok []
+              | Some _ ->
+                  other
+                    ("fts index exists with different definition: "
+                     ^ name)
+              | None ->
+                  let ensure =
+                    if D.table_columns db fts_registry <> None then
+                      Ok ()
+                    else
+                      D.create_table_classified db fts_registry
+                        [ "name"; "src_table"; "src_column" ]
+                  in
+                  (match ensure with
+                   | Error _ as e -> e
+                   | Ok () ->
+                       srv.dirty <- true;
+                       Result.map
+                         (fun () -> [])
+                         (D.insert_classified db fts_registry
+                            [ D.Text name; D.Text table;
+                              D.Text column ])))))
+  | "fts_drop", [ name ] ->
+      if D.table_columns db fts_registry = None then Ok [ "0" ]
+      else begin
+        srv.dirty <- true;
+        Result.map
+          (fun n -> [ string_of_int n ])
+          (D.delete_where_classified db fts_registry (function
+             | D.Text n :: _ -> n = name
+             | _ -> false))
+      end
+  | "fts_list", [] ->
+      Result.map
+        (fun defs ->
+          string_of_int (List.length defs)
+          :: List.concat_map (fun (n, t, c) -> [ n; t; c ]) defs)
+        (fts_defs srv)
+  | "fts_search", [ name; query ] -> fts_search srv name query 1000
+  | "fts_search", [ name; query; limit ] -> (
+      match int_of_string_opt limit with
+      | Some limit -> fts_search srv name query limit
+      | None -> other ("bad fts limit: " ^ limit))
   | "stats", [] ->
       let tables = D.table_names db in
       Ok
@@ -335,7 +738,10 @@ let apply_op srv op args =
 
 let batchable = function
   | "kv_get" | "kv_set" | "kv_delete" | "create_table" | "row_put"
-  | "row_list" | "row_delete" | "stats" | "ping" ->
+  | "row_list" | "row_delete" | "stats" | "ping" | "lease_acquire"
+  | "lease_renew" | "lease_release" | "lease_get" | "claim"
+  | "claim_release" | "claim_append" | "claim_get" | "fts_create"
+  | "fts_drop" | "fts_list" | "fts_search" ->
       true
   | _ -> false
 
@@ -409,12 +815,16 @@ let apply_batch srv args =
 
 let is_write_op = function
   | "kv_set" | "kv_delete" | "create_table" | "row_put"
-  | "row_delete" ->
+  | "row_delete" | "lease_acquire" | "lease_renew" | "lease_release"
+  | "claim" | "claim_release" | "claim_append" | "fts_create"
+  | "fts_drop" ->
       true
   | _ -> false
 
 let is_read_op = function
-  | "kv_get" | "row_list" | "stats" -> true
+  | "kv_get" | "row_list" | "stats" | "lease_get" | "claim_get"
+  | "fts_list" | "fts_search" ->
+      true
   | _ -> false
 
 (* Run one frame's op under the lock discipline above

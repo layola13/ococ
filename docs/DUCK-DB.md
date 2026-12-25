@@ -17251,3 +17251,58 @@ phase178 的顺序 accept 循环改为每连接一线程，
   bear 真实图、断电耐久、真实 opencode.db
   本体差分、Windows 真机未验；不声称 lion
   合并门槛满足。
+
+## 第一百八十阶段（2026-12-25，daemon 域 op 入协议）
+
+lease/claim/FTS 原子域 op 入帧协议（独立原型
+PROTOCOL.md 的 op 名与规则），全 batchable，
+classified 错误原文透传；写 op 在服务端独占锁
+内 read-modify-write、save 后 ack，被拒的
+lease/claim 不标 dirty（不落盘、不毒化 batch）：
+
+- lease_acquire/lease_renew key owner ttl [now]、
+  lease_release key owner、lease_get key：kv 载体，
+  值形同 Leader_lease JSON
+  `{"owner":...,"until":<ms>}`，规则同 ococ
+  （新键/同主/过期可夺，坏值永不夺，renew 与
+  release 仅同主），回 [1|0]，lease_get 回
+  [0] 或 [1, owner, until]；ttl/now 均 ms，
+  now 可显式传作确定性测试，缺省服务端时钟。
+- claim/claim_release aggregate owner、
+  claim_append aggregate [owner]、claim_get
+  aggregate：event_sequence owner claim 原子 op
+  （classified 双子），表自动建；claim 回 [1|0]，
+  append 回新 seq（首个 0），外主 append 报
+  classified other 且 seq 不动；claim_get 回 [0]
+  或 [1, seq, owner 单元编码 N/T<owner>]。
+  并发 claim 写锁串行化，恰一胜者（已测 8 线程）。
+- fts_create name table column / fts_drop name /
+  fts_list / fts_search name query [limit]：
+  注册表 `_duck_fts`（name, src_table,
+  src_column）持久化，FTS5 建表类比；同名同定义
+  幂等、异定义拒绝，源表/列不存在拒绝。
+  fts_search 在同一读快照下扫描源表现建分词：
+  AND 词项、`term*` 前缀、`"短语"`，tf-idf 形
+  打分（(1+ln tf)·ln(1+N/df) 求和）、同分按行序，
+  回 [n, ncols, (score, 整行单元编码...)...]，
+  新行立即可见，batch 内 read-your-writes。
+  诚实界同独立原型：每次查询 O(源表)、非 bm25、
+  ASCII 折叠分词（≥128 字节留在词内、CJK 连写
+  为一词）、无去音符/词干；持久 posting 索引与
+  bm25 同序待后续子步。
+- 新增 test_duck_phase180 46/46 ok（修前红
+  5/46 unknown op；合成数据：lease 全规则与过期
+  夺锁、坏值不夺、claim 并发恰一胜者、FTS
+  AND/前缀/短语/排序/新行可见、batch 原子与
+  失败回滚 lease、盘面直读注册表与 lease 值）。
+- phase19–179 基线 4268 逐个亲跑全过、计数
+  不变，含 phase180 合计 4314/4314 ok/0 fail。
+  lib+bin 构建 rc=0（4.14.1 -j2，含
+  pty_daemon）。TMPDIR 钉 .tmp-build180 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：FTS 大表性能/bm25、事务
+  begin/commit 与幂等键崩溃重放仍未入 daemon；
+  ococ 主路径仍内嵌直调、未改走 daemon 薄
+  客户端；bear 真实图、断电耐久、真实
+  opencode.db 本体差分、Windows 真机未验；
+  不声称 lion 合并门槛满足。
