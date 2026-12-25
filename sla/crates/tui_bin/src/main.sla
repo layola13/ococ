@@ -1314,6 +1314,53 @@ fn main() -> i64 {
     // order, Agent/Sessions kinds,
     // paint and the other dialogs
     // stay unwired, disclosed.
+    // Dialogkindwire (TUI120):
+    // hw.dialogkind = 1 below --
+    // lib Agent/Sessions dialog
+    // kinds (tui_dialog.ml kind
+    // :14, visible_options
+    // :212-262): an empty filter
+    // is ordered(enabled) over
+    // the full table, no
+    // Suggested duplicates and no
+    // setting:/Session session:
+    // removal; a non-empty filter
+    // falls to visible_scored
+    // (:186-196) Fuzzy.go keys
+    // [title; category;
+    // search_text], scoreFn
+    // title*2+category+searchText,
+    // threshold = filter_
+    // threshold, heap order, no
+    // favorite priority. Script
+    // cmdkind|/reckind| lines
+    // extend to agent|sessions.
+    // Commands/model/modelfree
+    // kinds, skip/nofilter,
+    // closed routes keep prior
+    // routes. The bin cmds/
+    // recents tables stay empty
+    // until their faces wire and
+    // neither dialog opens:
+    // closed typing/backspace/
+    // ctrl+c keep prior routes,
+    // ctrl+p/ctrl+o stay the
+    // empty no-ops. Leader
+    // pending is leader-consume,
+    // paste bytes stay plain
+    // literal, line mode never
+    // paints. Real agents/
+    // sessions sources and kind
+    // fields/paint, agent.list/
+    // session.list opening keys
+    // and selected side effects,
+    // sessions footer scope/
+    // pin-unpin, model footer
+    // actions, Favorites/Recent
+    // construction, fold/scroll
+    // paint, plugins clamp and
+    // the other dialogs stay
+    // unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -1363,6 +1410,7 @@ fn main() -> i64 {
     hw.dialogorder = 1;
     hw.dialogthreshold = 1;
     hw.dialogmodel = 1;
+    hw.dialogkind = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
