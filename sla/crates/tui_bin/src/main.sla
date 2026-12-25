@@ -1426,6 +1426,43 @@ fn main() -> i64 {
     // clamp and the other
     // dialogs stay unwired,
     // disclosed.
+    // Dialogpalettewire
+    // (TUI123):
+    // hw.dialogpalette = 1
+    // below -- lib
+    // command_palette
+    // construction: exact
+    // session prepend, filtered
+    // commands (!nopalette,
+    // command.palette.show,
+    // variant.list, home
+    // session-only) with
+    // suggested overrides, then
+    // settings. Other kinds,
+    // skip/nofilter, the open
+    // menu and closed routes
+    // keep prior routes. The bin
+    // cmds/recents tables stay
+    // empty until their faces
+    // wire and neither dialog
+    // opens: closed typing/
+    // backspace/ctrl+c keep
+    // prior routes, ctrl+p/
+    // ctrl+o stay the empty
+    // no-ops. Leader pending is
+    // leader-consume, paste
+    // bytes stay plain literal,
+    // line mode never paints.
+    // Real cmds/settings/
+    // sessions sources and
+    // palette/home/connected/
+    // variants fields, remote
+    // lookup/searching view,
+    // setting selection side
+    // effects, fold/scroll
+    // paint, plugins clamp and
+    // the other dialogs stay
+    // unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -1478,6 +1515,7 @@ fn main() -> i64 {
     hw.dialogkind = 1;
     hw.dialogfooter = 1;
     hw.dialogmodelorder = 1;
+    hw.dialogpalette = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
