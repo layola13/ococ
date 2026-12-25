@@ -44223,4 +44223,410 @@ let () =
         && E.remove "{\"a\":1}" [] = None
         && E.remove "{bad}" [ "a" ] = None)) ;;
 
+    (* D225 Keyed_mutex/Kv deep boundary (self-select, relay
+       down): reentrant and nested same-key acquisition, release
+       ownership, double release, cancel keying, structural keys,
+       three-waiter FIFO and cross-key broadcast on the mutex;
+       on Kv, on_invalid fallback scope, Null/number/quote/empty
+       keys, overwrite timestamps, scan limit clamping (zero,
+       fractional, NaN, infinity, overflow, cap), after bounds,
+       scan_all pagination, max-codepoint prefix, invalid rows
+       consuming page slots, and Leader_lease expiry equality,
+       negative ttl, reclaim extension and malformed/scalar/
+       partial lease values. Residuals pinned as-is for muse
+       ruling: a reentrant acquire enqueues the holder itself,
+       so after both releases the stale self entry heads the
+       queue and waiters never enter until cancel_waiter removes
+       the holder id; release checks no ownership, any thread
+       drops the holder lock; scan limit infinity and 1e19 both
+       collapse to 1 via int_of_float overflow to 0, while NaN
+       defaults to 100; a prefix ending at U+10FFFF has no upper
+       bound, so scan also returns later keys such as a raw 0xFF
+       key; lease values that are scalar, empty, owner-only or
+       string-until block other claimants forever (NULL/text
+       comparison), and malformed JSON makes claim return false
+       and release a no-op leaving the row. *)
+    (let module KM = Keyed_mutex in
+     let km225 = KM.make () in
+     KM.acquire km225 "r225";
+     KM.acquire km225 "r225";
+     check "D225 reentrant acquire returns size one"
+       (KM.size km225 = 1);
+     let entered225 = ref false in
+     let waiter225 =
+       Thread.create
+         (fun () ->
+           KM.acquire km225 "r225";
+           entered225 := true;
+           KM.release km225 "r225")
+         ()
+     in
+     Thread.delay 0.2;
+     KM.release km225 "r225";
+     KM.release km225 "r225";
+     Thread.delay 0.2;
+     check "D225 stale self head blocks waiter after releases"
+       (not !entered225 && KM.size km225 = 1);
+     check "D225 cancel stale self head unblocks"
+       (KM.cancel_waiter km225 "r225" (Thread.id (Thread.self ())));
+     Thread.join waiter225;
+     check "D225 waiter enters after stale head cancel"
+       (!entered225 && KM.size km225 = 0);
+     KM.acquire km225 "n225";
+     let entered_n225 = ref false in
+     let waiter_n225 =
+       Thread.create
+         (fun () ->
+           KM.acquire km225 "n225";
+           entered_n225 := true;
+           KM.release km225 "n225")
+         ()
+     in
+     Thread.delay 0.15;
+     let releaser225 =
+       Thread.create (fun () -> KM.release km225 "n225") ()
+     in
+     Thread.join releaser225;
+     Thread.join waiter_n225;
+     check "D225 non-owner release drops holder lock"
+       (!entered_n225 && KM.size km225 = 0);
+     check "D225 nested with_lock same key completes"
+       (KM.with_lock km225 "w225" (fun () ->
+            KM.with_lock km225 "w225" (fun () -> 5))
+        = 5
+        && KM.size km225 = 0);
+     let during225 = ref false in
+     KM.with_lock km225 "w225" (fun () ->
+         KM.with_lock km225 "w225" (fun () -> ());
+         let waiter_w225 =
+           Thread.create
+             (fun () ->
+               KM.acquire km225 "w225";
+               during225 := true;
+               KM.release km225 "w225")
+             ()
+         in
+         Thread.delay 0.2;
+         check "D225 nested waiter blocked during outer"
+           (not !during225);
+         ignore
+           (KM.cancel_waiter km225 "w225"
+              (Thread.id (Thread.self ())));
+         Thread.join waiter_w225;
+         check "D225 nested waiter enters after head cancel"
+           !during225);
+     check "D225 nested cleanup size zero" (KM.size km225 = 0);
+     KM.acquire km225 "d225";
+     let entered_d225 = ref false in
+     let waiter_d225 =
+       Thread.create
+         (fun () ->
+           KM.acquire km225 "d225";
+           entered_d225 := true;
+           KM.release km225 "d225")
+         ()
+     in
+     Thread.delay 0.15;
+     KM.release km225 "d225";
+     KM.release km225 "d225";
+     Thread.join waiter_d225;
+     check "D225 double release waiter still enters"
+       (!entered_d225 && KM.size km225 = 0);
+     KM.acquire km225 "c225";
+     let wid225 = ref (-1) in
+     let outcome225 = ref "pending" in
+     let waiter_c225 =
+       Thread.create
+         (fun () ->
+           wid225 := Thread.id (Thread.self ());
+           try
+             KM.acquire km225 "c225";
+             outcome225 := "acquired";
+             KM.release km225 "c225"
+           with KM.Interrupted -> outcome225 := "interrupted")
+         ()
+     in
+     Thread.delay 0.15;
+     check "D225 cancel wrong key false"
+       (not (KM.cancel_waiter km225 "other225" !wid225));
+     check "D225 cancel right key true"
+       (KM.cancel_waiter km225 "c225" !wid225);
+     Thread.join waiter_c225;
+     check "D225 cancelled outcome interrupted holder remains"
+       (!outcome225 = "interrupted" && KM.size km225 = 1);
+     KM.release km225 "c225";
+     KM.acquire km225 "x225";
+     let ran225 = ref false in
+     let wid_x225 = ref (-1) in
+     let outcome_x225 = ref "pending" in
+     let waiter_x225 =
+       Thread.create
+         (fun () ->
+           wid_x225 := Thread.id (Thread.self ());
+           try
+             KM.with_lock km225 "x225" (fun () -> ran225 := true);
+             outcome_x225 := "ran"
+           with KM.Interrupted -> outcome_x225 := "interrupted")
+         ()
+     in
+     Thread.delay 0.15;
+     ignore (KM.cancel_waiter km225 "x225" !wid_x225);
+     Thread.join waiter_x225;
+     check "D225 cancelled with_lock body never runs"
+       (!outcome_x225 = "interrupted" && not !ran225
+       && KM.size km225 = 1);
+     KM.release km225 "x225";
+     let km225i = KM.make () in
+     KM.acquire km225i (1, "a225");
+     KM.acquire km225i (1, "b225");
+     check "D225 structural keys distinct size two"
+       (KM.size km225i = 2
+       && KM.with_lock km225i (2, "a225") (fun () -> 9) = 9
+       && KM.size km225i = 2);
+     KM.release km225i (1, "a225");
+     KM.release km225i (1, "b225");
+     check "D225 structural keys reclaimed" (KM.size km225i = 0);
+     KM.acquire km225 "f225";
+     let order225 = ref [] in
+     let mk225 tag =
+       let t =
+         Thread.create
+           (fun () ->
+             KM.acquire km225 "f225";
+             order225 := !order225 @ [ tag ];
+             KM.release km225 "f225")
+           ()
+       in
+       Thread.delay 0.12;
+       t
+     in
+     let fw225a = mk225 "w1" in
+     let fw225b = mk225 "w2" in
+     let fw225c = mk225 "w3" in
+     KM.release km225 "f225";
+     Thread.join fw225a;
+     Thread.join fw225b;
+     Thread.join fw225c;
+     check "D225 three waiters FIFO"
+       (!order225 = [ "w1"; "w2"; "w3" ] && KM.size km225 = 0);
+     KM.acquire km225 "g225";
+     let entered_g225 = ref false in
+     let waiter_g225 =
+       Thread.create
+         (fun () ->
+           KM.acquire km225 "g225";
+           entered_g225 := true;
+           KM.release km225 "g225")
+         ()
+     in
+     Thread.delay 0.15;
+     KM.with_lock km225 "h225" (fun () -> ());
+     Thread.delay 0.15;
+     check "D225 other key release does not admit waiter"
+       (not !entered_g225 && KM.size km225 = 1);
+     KM.release km225 "g225";
+     Thread.join waiter_g225;
+     check "D225 waiter admitted on own release"
+       (!entered_g225 && KM.size km225 = 0));
+    (let module K = Kv in
+     let dir225 =
+       Filename.concat (Filename.get_temp_dir_name ())
+         ("d225-kv-" ^ string_of_int (Unix.getpid ()))
+     in
+     (try Unix.mkdir dir225 0o755 with _ -> ());
+     let db225 =
+       match
+         Sqlite_store.open_store (Filename.concat dir225 "kv.db")
+       with
+       | Ok db -> db
+       | Error _ -> failwith "D225 kv open"
+     in
+     check "D225 get missing ignores on_invalid"
+       (K.get db225 ~on_invalid:(Json.String "fb225")
+          "missing225"
+        = None);
+     ignore
+       (Sqlite_store.exec db225
+          "INSERT INTO kv VALUES ('bad225', '{', 0, 0);");
+     check "D225 get invalid uses on_invalid"
+       (K.get db225 ~on_invalid:(Json.String "fb225")
+          "bad225"
+        = Some (Json.String "fb225")
+       && K.get db225 "bad225" = None);
+     K.set db225 "null225" Json.Null;
+     K.set db225 "num225" (Json.Number "1e999");
+     K.set db225 "a'b225" (Json.String "x\ny'225");
+     K.set db225 "" (Json.Bool true);
+     check "D225 null number quote empty roundtrip"
+       (K.get db225 "null225" = Some Json.Null
+       && K.get db225 "num225" = Some (Json.Number "1e999")
+       && K.get db225 "a'b225" = Some (Json.String "x\ny'225")
+       && K.get db225 "" = Some (Json.Bool true)
+       && K.get db225 ~on_invalid:Json.Null "null225"
+          = Some Json.Null);
+     K.set db225 "ts225" (Json.Number "1");
+     let created225 =
+       match
+         Sqlite_store.query_one db225 [ "time_created" ]
+           "FROM kv WHERE key = 'ts225'"
+       with
+       | Ok (Some [ Some raw ]) -> raw
+       | _ -> "?"
+     in
+     K.set db225 "ts225" (Json.Number "2");
+     check "D225 overwrite keeps time_created"
+       (created225 <> "?"
+       && (match
+             Sqlite_store.query_one db225 [ "time_created" ]
+               "FROM kv WHERE key = 'ts225'"
+           with
+           | Ok (Some [ Some raw ]) -> raw = created225
+           | _ -> false)
+       && K.get db225 "ts225" = Some (Json.Number "2"));
+     List.iter
+       (fun suffix ->
+         K.set db225 ("lim225:" ^ suffix) (Json.String suffix))
+       [ "a"; "b"; "c" ];
+     let scan_lim225 limit =
+       K.scan db225 ~prefix:"lim225:" ~limit ()
+     in
+     check "D225 scan limit zero fractional negative clamp one"
+       (List.length (scan_lim225 0.).entries = 1
+       && (scan_lim225 0.).next = Some "lim225:a"
+       && List.length (scan_lim225 0.9).entries = 1
+       && List.length (scan_lim225 1.9).entries = 1
+       && List.length (scan_lim225 (-5.)).entries = 1);
+     check "D225 scan limit nan defaults infinity overflow one"
+       (List.length (scan_lim225 Float.nan).entries = 3
+       && (scan_lim225 Float.nan).next = None
+       && List.length (scan_lim225 Float.infinity).entries = 1
+       && List.length (scan_lim225 1e19).entries = 1
+       && List.length (scan_lim225 2000.).entries = 3);
+     check "D225 scan after exclusive and bounds"
+       (List.map
+          (fun (e : K.entry) -> e.key)
+          (K.scan db225 ~prefix:"lim225:" ~after:"lim225:a" ())
+            .entries
+        = [ "lim225:b"; "lim225:c" ]
+       && (K.scan db225 ~prefix:"lim225:" ~after:"lim225:z" ())
+            .entries
+          = []
+       && List.length
+            (K.scan db225 ~prefix:"lim225:" ~after:"aaa225" ())
+              .entries
+          = 3);
+     List.iter
+       (fun suffix ->
+         K.set db225 ("all225:" ^ suffix) (Json.String suffix))
+       [ "e"; "c"; "a"; "d"; "b" ];
+     check "D225 scan_all paginates in key order"
+       (List.map
+          (fun (e : K.entry) -> e.key)
+          (K.scan_all db225 ~limit:2. "all225:")
+        = [
+            "all225:a";
+            "all225:b";
+            "all225:c";
+            "all225:d";
+            "all225:e";
+          ]);
+     ignore
+       (Sqlite_store.exec db225
+          "INSERT INTO kv VALUES ('pg225:a', '{', 0, 0);");
+     K.set db225 "pg225:b" (Json.Bool false);
+     let page225 = K.scan db225 ~prefix:"pg225:" ~limit:1. () in
+     check "D225 invalid row consumes page slot scan_all reaches"
+       (page225.entries = [] && page225.next = Some "pg225:a"
+       && List.map
+            (fun (e : K.entry) -> e.key)
+            (K.scan_all db225 ~limit:1. "pg225:")
+          = [ "pg225:b" ]);
+     let max225 = "\244\143\191\191" in
+     K.set db225 max225 (Json.Number "1");
+     K.set db225 (max225 ^ "a") (Json.Number "2");
+     K.set db225 "\255" (Json.Number "3");
+     check "D225 max prefix scan has no upper bound"
+       (List.map
+          (fun (e : K.entry) -> e.key)
+          (K.scan db225 ~prefix:max225 ()).entries
+        = [ max225; max225 ^ "a"; "\255" ]);
+     let lease225 key owner ttl =
+       K.Leader_lease.make db225 ~key ~owner ~ttl
+     in
+     let la225 = lease225 "lease225:eq" "a" 500 in
+     let lb225 = lease225 "lease225:eq" "b" 500 in
+     check "D225 lease expiry equality claimable"
+       (K.Leader_lease.claim la225 1000
+       && not (K.Leader_lease.claim lb225 1499)
+       && K.Leader_lease.claim lb225 1500);
+     let ln225 = lease225 "lease225:neg" "a" (-100) in
+     let lnb225 = lease225 "lease225:neg" "b" 500 in
+     check "D225 lease negative ttl immediately claimable"
+       (K.Leader_lease.claim ln225 1000
+       && K.Leader_lease.claim lnb225 1000);
+     let lr225 = lease225 "lease225:re" "a" 500 in
+     let lrb225 = lease225 "lease225:re" "b" 500 in
+     check "D225 lease reclaim extends expiry"
+       (K.Leader_lease.claim lr225 1000
+       && K.Leader_lease.claim lr225 1400
+       && not (K.Leader_lease.claim lrb225 1600)
+       && K.Leader_lease.claim lrb225 1900);
+     List.iter
+       (fun (key, raw) ->
+         ignore
+           (Sqlite_store.exec db225
+              ("INSERT INTO kv VALUES ('" ^ key ^ "', '" ^ raw
+             ^ "', 0, 0);")))
+       [
+         ("lease225:scalar", "5");
+         ("lease225:empty", "{}");
+         ("lease225:owneronly", "{\"owner\":\"x\"}");
+         ("lease225:struntil", "{\"owner\":\"x\",\"until\":\"9\"}");
+         ("lease225:pastuntil", "{\"until\":500}");
+       ];
+     check "D225 lease partial values block or yield"
+       (not
+          (K.Leader_lease.claim
+             (lease225 "lease225:scalar" "me" 500)
+             1000)
+       && not
+            (K.Leader_lease.claim
+               (lease225 "lease225:empty" "me" 500)
+               1000)
+       && not
+            (K.Leader_lease.claim
+               (lease225 "lease225:owneronly" "me" 500)
+               1000)
+       && K.Leader_lease.claim
+            (lease225 "lease225:owneronly" "x" 500)
+            1000
+       && not
+            (K.Leader_lease.claim
+               (lease225 "lease225:struntil" "me" 500)
+               999999)
+       && K.Leader_lease.claim
+            (lease225 "lease225:pastuntil" "me" 500)
+            1000);
+     ignore
+       (Sqlite_store.exec db225
+          "INSERT INTO kv VALUES ('lease225:bad', '{', 0, 0);");
+     let lbad225 = lease225 "lease225:bad" "me" 500 in
+     check "D225 lease malformed json claim false release noop"
+       (not (K.Leader_lease.claim lbad225 1000)
+       && (K.Leader_lease.release lbad225;
+           match
+             Sqlite_store.query_one db225 [ "value" ]
+               "FROM kv WHERE key = 'lease225:bad'"
+           with
+           | Ok (Some [ Some raw ]) -> raw = "{"
+           | _ -> false));
+     let lrel225 = lease225 "lease225:rel" "a" 500 in
+     let lrelb225 = lease225 "lease225:rel" "b" 500 in
+     check "D225 lease release owner only"
+       (K.Leader_lease.claim lrel225 1000
+       && (K.Leader_lease.release lrelb225;
+           not (K.Leader_lease.claim lrelb225 1100))
+       && (K.Leader_lease.release lrel225;
+           K.Leader_lease.claim lrelb225 1100))); ;;
+
   print_endline "test_serve_slice_a ok"
