@@ -205,4 +205,59 @@ let () =
           (G.read_status empty).entries));
   G.cwd_override := None;
   ignore (Sys.command (Printf.sprintf "rm -rf %s" (Filename.quote empty)));
+  (* journey D: stash pop stdout with tabs must split into
+     sanitized display lines, never one blob with \t/\n *)
+  let status =
+    {
+      G.is_repository = true;
+      repo_root = "/repo";
+      branch = "main";
+      upstream = "";
+      ahead = 0;
+      behind = 0;
+      entries = [];
+      error = None;
+    }
+  in
+  let lines =
+    G.status_result
+      ( {
+          G.stdout =
+            "On branch main\nChanges not staged for commit:\n\
+             \tmodified:   a.txt\n\
+             Dropped refs/stash@{0} (abc123)\n";
+          stderr = "";
+          code = 0;
+        },
+        status )
+  in
+  check "stash pop split into lines" (List.length lines >= 4);
+  check "stash pop tab expanded"
+    (List.exists
+       (fun line -> line = "        modified:   a.txt")
+       lines);
+  check "no tab or newline in result lines"
+    (List.for_all
+       (fun line ->
+         not (String.contains line '\t')
+         && not (String.contains line '\n'))
+       lines);
+  (* tab-indented diff (Go/Makefile) + C0 controls *)
+  let lines =
+    G.patch_lines
+      "diff --git a/Makefile b/Makefile\n+\trun:\n\
+       +\t\tgo test ./...\001\007\027[31mred\127\n"
+      "empty"
+  in
+  check "diff tab expanded"
+    (List.exists (fun line -> line = "+       run:") lines);
+  check "diff controls dropped"
+    (List.for_all
+       (fun line ->
+         not (String.contains line '\t')
+         && not (String.contains line '\001')
+         && not (String.contains line '\027'))
+       lines);
+  check "display_line c1 dropped"
+    (G.display_line "a\194\133b" = "ab");
   print_endline "test_cxu_gitplugin: ok"

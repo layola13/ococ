@@ -2,7 +2,12 @@
    after headers must not hang the gateway/client forever
    (idle bound), the gateway must keep serving afterwards, a
    wedged store lock must error instead of blocking forever,
-   and an oversized request head must be refused. Local
+   and an oversized request head must be refused. Also the
+   dead-gateway heal: server plugin load and /cxu-replay
+   panel open restart the gateway and re-sync (journey H:
+   corrupt store repaired + gateway killed while the host
+   kept running), with zero writes when the gateway is
+   alive, disabled, or there are no relays. Local
    127.0.0.1 mock only. Before the fix the stall request hangs
    until curl -m kills it and the lock CLI never returns. *)
 
@@ -247,35 +252,165 @@ http.server.ThreadingHTTPServer(('127.0.0.1',%d),H).serve_forever()
        && not (contains state_text "\"port\": 9"));
      (try Unix.kill server_pid Sys.sigkill with _ -> ());
      Unix.close stdin_write;
+     let parse_pid text =
+       let marker = "\"pid\": " in
+       let rec find i =
+         if
+           i + String.length marker <= String.length text
+           && String.sub text i (String.length marker) = marker
+         then i + String.length marker
+         else find (i + 1)
+       in
+       let start = find 0 in
+       let stop = ref start in
+       while
+         !stop < String.length text
+         && text.[!stop] >= '0'
+         && text.[!stop] <= '9'
+       do
+         incr stop
+       done;
+       int_of_string (String.sub text start (!stop - start))
+     in
      (* kill the restarted gateway by the pid in its state *)
-     (try
-        let marker = "\"pid\": " in
-        let start =
-          let rec find i =
-            if
-              i + String.length marker
-              <= String.length state_text
-              && String.sub state_text i
-                   (String.length marker)
-                 = marker
-            then i + String.length marker
-            else find (i + 1)
-          in
-          find 0
-        in
-        let stop = ref start in
-        while
-          !stop < String.length state_text
-          && state_text.[!stop] >= '0'
-          && state_text.[!stop] <= '9'
-        do
-          incr stop
-        done;
-        Unix.kill
-          (int_of_string
-             (String.sub state_text start (!stop - start)))
-          Sys.sigkill
+     (try Unix.kill (parse_pid state_text) Sys.sigkill
       with _ -> ());
+     Unix.sleepf 0.5;
+     (* Journey H: gateway killed while the host kept
+        running (and a corrupt store repaired in between):
+        opening /cxu-replay must restart the gateway and
+        re-sync, not just list relays over a dead port.
+        Drive the real tui plugin dialog protocol. *)
+     let panel_drive = Filename.concat home "panel_drive.py" in
+     write_file panel_drive
+       {|import json,select,subprocess,sys
+p=subprocess.Popen([sys.argv[1]],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+def send(o):
+    p.stdin.write(json.dumps(o)+"\n"); p.stdin.flush()
+def read():
+    r,_,_=select.select([p.stdout],[],[],20)
+    if not r: raise SystemExit("timeout reading tui plugin")
+    line=p.stdout.readline()
+    if not line: raise SystemExit("tui plugin closed stdout")
+    return json.loads(line)
+read()  # ready
+send({"type":"dispatch","id":"cxu-replay"})
+for _ in range(30):
+    o=read(); t=o.get("type")
+    if t=="dialog":
+        print("DIALOG",o.get("kind"),o.get("title"),o.get("message") or "",flush=True)
+        if "Esc to cancel" in (o.get("message") or ""):
+            continue  # loading: wait for dialog_clear
+        send({"type":"dialog_result","seq":o.get("seq"),"value":None})
+    elif t=="dialog_clear":
+        send({"type":"dialog_result","seq":o.get("seq"),"value":None})
+    elif t=="dispatch_result":
+        print("RESULT",o.get("error") or "ok",flush=True); break
+p.kill()
+|};
+     let open_panel () =
+       run_capture
+         ("env " ^ env ^ " python3 "
+          ^ Filename.quote panel_drive ^ " "
+          ^ Filename.quote (Filename.concat plugin "tui")
+          ^ " 2>&1")
+     in
+     let config_path =
+       Filename.concat config "opencode.json"
+     in
+     let state_path =
+       Filename.concat config "cxu-gateway.json"
+     in
+     let stale_config =
+       {|{"provider":{"cxu-stale":{"options":{"baseURL":"http://127.0.0.1:9/cxu/relay/good"}}}}|}
+     in
+     let good_store = read_file store_path in
+     (* corrupt store: panel alerts parse failure, no sync *)
+     write_file state_path {|{"pid":999999,"port":9,"startedAt":1}|};
+     write_file config_path stale_config;
+     write_file store_path "{corrupt!!";
+     let reply = open_panel () in
+     check "corrupt store panel alerts parse failed"
+       (contains reply "parse failed");
+     check "corrupt store panel does not sync"
+       (read_file config_path = stale_config);
+     (* repaired store + dead gateway: panel open heals *)
+     write_file store_path good_store;
+     let reply = open_panel () in
+     check "panel list opens after heal"
+       (contains reply "DIALOG select");
+     let config_text = read_file config_path in
+     check "panel open re-syncs to live gateway port"
+       (contains config_text "cxu-5-relay-good"
+        && contains config_text
+             ("127.0.0.1:" ^ string_of_int gateway_port ^ "/")
+        && not (contains config_text "127.0.0.1:9/"));
+     let healed_pid = parse_pid (read_file state_path) in
+     check
+       ("panel open restarted gateway process (pid "
+        ^ string_of_int healed_pid ^ ", state "
+        ^ read_file state_path ^ ")")
+       (healed_pid <> 999999
+        && (try
+              Unix.kill healed_pid 0;
+              true
+            with Unix.Unix_error _ -> false));
+     (* gateway alive: panel open is zero-write *)
+     let snapshot () =
+       List.map
+         (fun path ->
+           ( read_file path,
+             (Unix.stat path).Unix.st_mtime ))
+         [ config_path; store_path; state_path ]
+     in
+     Unix.sleepf 1.1;
+     let before = snapshot () in
+     let reply = open_panel () in
+     check "alive panel list opens"
+       (contains reply "DIALOG select");
+     check "alive panel zero writes" (snapshot () = before);
+     (* gateway disabled + dead: zero writes, no restart *)
+     (try Unix.kill healed_pid Sys.sigkill with _ -> ());
+     Unix.sleepf 0.5;
+     let replace_once text needle replacement =
+       let n = String.length needle in
+       let rec find i =
+         if i + n > String.length text then None
+         else if String.sub text i n = needle then Some i
+         else find (i + 1)
+       in
+       match find 0 with
+       | None -> text
+       | Some i ->
+           String.sub text 0 i ^ replacement
+           ^ String.sub text (i + n)
+               (String.length text - i - n)
+     in
+     let disabled_store =
+       replace_once (read_file store_path)
+         "\"enabled\": true" "\"enabled\": false"
+     in
+     check "store gateway toggle found"
+       (contains disabled_store "\"enabled\": false");
+     write_file store_path disabled_store;
+     write_file state_path {|{"pid":999999,"port":9,"startedAt":1}|};
+     write_file config_path stale_config;
+     Unix.sleepf 1.1;
+     let before = snapshot () in
+     let reply = open_panel () in
+     check "disabled panel list opens"
+       (contains reply "DIALOG select");
+     check "disabled panel zero writes, gateway stays down"
+       (snapshot () = before);
+     (* no relays: zero writes *)
+     write_file store_path {|{"providers":[]}|};
+     Unix.sleepf 1.1;
+     let before = snapshot () in
+     let reply = open_panel () in
+     check "no-relay panel list opens"
+       (contains reply "DIALOG select");
+     check "no-relay panel zero writes"
+       (snapshot () = before);
      cleanup ();
      print_endline "test_cxufreeze ok"
    with error ->

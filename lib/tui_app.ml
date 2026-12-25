@@ -4283,6 +4283,53 @@ let with_recent_model_identity state (provider_id, model_id) =
 let with_recent_model state value =
   with_recent_model_identity state (split_model_value value)
 
+(* Generic plugin model-switch request (dispatch_result
+   model): same selection semantics as the model dialog /
+   cycle paths -- variant through preferred() (reselect keeps
+   the current variant), labels from the catalog entry,
+   recent list updated. Unknown provider/model still switches
+   ids (labels fall back to the ids) so a just-synced provider
+   whose catalog entry has not landed yet is usable. *)
+let switch_model state ~provider ~model =
+  let entry =
+    List.find_opt
+      (fun (e : Tui_dialog.model_entry) ->
+        e.provider_id = provider && e.model_id = model)
+      state.models
+  in
+  let variants = model_variants_of state provider model in
+  let current = tui state in
+  let variant =
+    if current.Tui.provider = provider && current.Tui.model = model
+    then
+      match Model_preference.normalize_variant state.variant_current with
+      | Some v when List.mem v variants -> Some v
+      | _ -> None
+    else
+      preferred_variant state ~provider_id:provider ~model_id:model
+        ~variants
+  in
+  let app = state.live.app in
+  let tui =
+    {
+      app.tui with
+      Tui.provider;
+      model;
+      variant;
+      model_label = (match entry with Some e -> e.name | None -> model);
+      provider_label =
+        (match entry with Some e -> e.provider_name | None -> provider);
+    }
+  in
+  with_recent_model_identity
+    {
+      state with
+      variants;
+      variant_current = variant;
+      live = { state.live with app = { app with tui } };
+    }
+    (provider, model)
+
 (* dialog-model.tsx ctrl+f under new designs: the favorite marker
    and footer title update in place; favoriting does not reorder
    the list (sections/search priority are the favorites-at-open

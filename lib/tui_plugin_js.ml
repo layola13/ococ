@@ -146,6 +146,7 @@ type loaded = {
   mutable pending_layout : Json.t option;
   mutable pending_mode : string option;
   mutable pending_permission : string option;
+  mutable pending_model : string option;
   mutable toasts : toast list; (* setup toasts, drained once by the host *)
   mutable pending_toasts : toast list; (* mid-dispatch ui.toast *)
   slots : string list; (* "placement:path" claims *)
@@ -757,6 +758,7 @@ let load ?(version = "2.6.6") entry =
                        pending_layout = None;
                        pending_mode = None;
                        pending_permission = None;
+                       pending_model = None;
                        toasts =
                          toasts_of_json
                            (Option.value
@@ -1125,6 +1127,10 @@ let dispatch ?on_dialog ?on_toast loaded ~id ?input () =
       loaded.pending_permission <-
         (match List.assoc_opt "permission" fields with
          | Some (Json.String permission) -> Some permission
+         | _ -> None);
+      loaded.pending_model <-
+        (match List.assoc_opt "model" fields with
+         | Some (Json.String model) -> Some model
          | _ -> None);
       let collected = loaded.pending_toasts in
       loaded.pending_toasts <- [];

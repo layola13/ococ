@@ -2,7 +2,7 @@
    in-TUI panel flow. No per-action commands. *)
 open Plugin_sdk
 
-let command ~slash ~title ~description ?run_theme ?run_layout run =
+let command ~slash ~title ~description ?run_theme ?run_layout ?run_model run =
   {
     (default_tui_command ~key:slash) with
     id = Some slash;
@@ -23,6 +23,8 @@ let command ~slash ~title ~description ?run_theme ?run_layout run =
       Option.value run_theme ~default:(fun _ -> None);
     run_layout =
       Option.value run_layout ~default:(fun _ -> None);
+    run_model =
+      Option.value run_model ~default:(fun _ -> None);
   }
 
 let tr key fallback =
@@ -89,6 +91,10 @@ let panel_commands () =
       ~description:
         (tr "cxu.command.replay"
            "Relay panel: providers, groups, keys, models")
+      ~run_model:(fun _ ->
+        let request = !Cxu_panels.pending_model_request in
+        Cxu_panels.pending_model_request := None;
+        request)
       Cxu_panels.replay_panel;
     command ~slash:"cxu-git" ~title:"cxu git"
       ~description:

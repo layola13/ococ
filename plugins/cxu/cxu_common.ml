@@ -1959,6 +1959,19 @@ let descriptor_capabilities entry =
 let fetch_models_full provider group =
   let base = group_base_url provider group in
   if base = "" then Error "Base URL is required"
+  else if
+    effective_keys provider group = []
+    && get_string_default "authType" "inherit" group <> "none"
+    && not (is_free_group provider group)
+  then
+    (* web semantics: a group-mode group needs its own key;
+       only credentialMode=provider inherits the provider
+       key. Fetching keyless just surfaces a bare upstream
+       401, so name the missing step instead. *)
+    Error
+      "no API key for this group: add one first (Key \
+       rotation pool -> Add key), or set credentialMode=provider \
+       to inherit the provider key"
   else
     let protocol = group_protocol group in
     let url = prepare_models_endpoint protocol base in
@@ -3637,34 +3650,47 @@ let sync store =
           save_store !store;
           Ok (List.rev entry_ids, List.rev !warnings)
 
-(* Host restart leaves synced cxu-* entries pointing at a
-   dead gateway port (random per start): selecting a cxu
-   model then spun forever on connection-refused retries.
-   On plugin load, if relays exist and the gateway is down,
-   re-sync in the background: sync restarts the gateway and
-   rewrites baseURLs to the new port, and config hot-reload
-   picks it up in the same session. No relays / gateway
-   disabled / gateway already alive: zero writes. *)
-let ensure_gateway_on_startup () =
+(* Synced cxu-* entries point at a gateway port that is
+   random per start, so a dead gateway (host restart, the
+   gateway process killed while the host kept running, or
+   a corrupt store repaired after the gateway died) leaves
+   cxu models spinning on connection-refused retries.
+   Ensure-and-sync restarts the gateway and rewrites
+   baseURLs to the new port; config hot-reload picks it up
+   in the same session. No active relays / gateway
+   disabled / gateway already alive: zero writes (the
+   checks run before the store lock is taken, so not even
+   the lock file is touched). Returns the sync warnings,
+   or the failure, so a panel can surface it instead of
+   looking healthy over a dead port. *)
+let ensure_gateway_and_sync () =
+  let needed store =
+    active_providers store <> []
+    && gateway_enabled store
+    && gateway_alive () = None
+  in
   try
-    if Sys.file_exists (store_path ()) then begin
-      let store = load_store () in
-      if
-        providers_of store <> []
-        && gateway_enabled store
-        && gateway_alive () = None
-      then
-        with_store_lock (fun () ->
-            (* recheck under the lock: a panel sync may have
-               started the gateway while we waited *)
-            let store = load_store () in
-            if
-              providers_of store <> []
-              && gateway_enabled store
-              && gateway_alive () = None
-            then ignore (sync store))
-    end
-  with _ -> ()
+    if not (Sys.file_exists (store_path ())) then Ok []
+    else if not (needed (load_store ())) then Ok []
+    else
+      with_store_lock (fun () ->
+          (* recheck under the lock: a panel sync may have
+             started the gateway while we waited *)
+          let store = load_store () in
+          if not (needed store) then Ok []
+          else
+            match sync store with
+            | Ok (_entries, warnings) -> Ok warnings
+            | Error _ as error -> error)
+  with
+  | Failure message -> Error message
+  | exn -> Error (Printexc.to_string exn)
+
+(* Plugin load: heal a gateway that died with the previous
+   host, in the background (server.ml). Failures stay
+   silent here; opening /cxu-replay retries and reports. *)
+let ensure_gateway_on_startup () =
+  ignore (ensure_gateway_and_sync ())
 
 let unsync () =
   let path = opencode_config_path () in
@@ -11606,6 +11632,16 @@ let exec_args_unlocked name args =
         in
         let old_keys = get_strings "keys" group in
         let* group = assign_all assign_group group assignments in
+        (* re-enabling clears the auto-ban record: a stale
+           banReason would resurface as a fake ban the next
+           time the group is disabled by hand *)
+        let group =
+          if get_string_default "status" "enabled" group = "enabled"
+          then
+            group |> remove_field "banReason"
+            |> remove_field "bannedAt"
+          else group
+        in
         let provider = replace_group provider group in
         (* keep the quick-create mirror in step: a group pool
            that was exactly [provider.apiKey] and is edited to

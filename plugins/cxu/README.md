@@ -80,6 +80,19 @@ URL, API key, protocol and enabled status in one form
 models right away). Deeper fields stay under Edit provider
 fields / group → Edit group fields, models and the key
 rotation pool. Every edit saves and syncs immediately.
+
+Each group has its own independent settings that override
+the provider: **Add Group** asks for the group's API key
+(empty explicitly inherits the provider key,
+`credentialMode=provider`; a key entered is the group's
+own rotation pool) and an optional Base URL override
+(empty inherits the provider URL), then fetches models
+right away with the group's effective URL/key. Group →
+Edit group fields shows inherit/override state per field
+(baseUrl, keys, credentialMode, protocol); editing
+baseUrl/keys/credentialMode fetches models immediately to
+validate. Fetching a group with no key anywhere guides to
+Key rotation pool → Add key instead of failing upstream.
 Editing the provider API key propagates to groups whose
 pool is exactly the old mirrored single key (the quick
 create shape); multi-key pools are untouched.
@@ -100,7 +113,12 @@ toggles).
 
 By default sync points each entry at a loopback gateway
 run by this plugin (`cxu gateway-serve`, auto-started on
-sync, state in `~/.config/opencode/cxu-replay.json`), so
+sync, on plugin load, and when the `/cxu-replay` panel
+opens with the gateway down — so a gateway killed while
+opencode kept running, or a repaired corrupt store,
+heals on panel open instead of leaving models pointing
+at a dead port; gateway alive / no relays / disabled
+writes nothing), so
 the group details take effect **per request**:
 
 - **multi-key rotation**: `polling` advances the persisted

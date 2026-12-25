@@ -23,6 +23,55 @@ let () =
     Tui_notty.image_of_line "\027[38;2;255;0;0mred\ttext\027[0m plain"
   in
   ignore (Tui_notty.render_to_string ~width:40 ~height:1 img);
+  (* cxu git journey D: stash pop / diff text with tabs and C0
+     controls reaches the pixel dialog (alert) path, not the
+     ANSI line path above. Notty.I.string raises
+     "control char: U+09" on it and kills the TUI. *)
+  let theme = Tui_theme.default in
+  let img =
+    Tui_pixel.alert_image ~theme ~width:80 ~height:24
+      ~title:"Git"
+      ~message:
+        "On branch main\nChanges not staged for commit:\n\
+         \tmodified:   a.txt\n\
+         Dropped refs/stash@{0} (abc123)"
+      ()
+  in
+  let text = Tui_notty.render_to_string ~width:80 ~height:24 img in
+  assert_true "stash pop tab alert renders"
+    (String.length text > 0);
+  let img =
+    Tui_pixel.alert_image ~theme ~width:80 ~height:24
+      ~title:"Diff"
+      ~message:
+        "diff --git a/Makefile b/Makefile\n\
+         +\trun:\n\
+         +\t\tgo test ./...\001\007\027[31mred\127"
+      ()
+  in
+  ignore (Tui_notty.render_to_string ~width:80 ~height:24 img);
+  let img =
+    Tui_pixel.text ~width:40 "\tmodified: a.txt\001\031end"
+  in
+  let text = Tui_notty.render_to_string ~width:40 ~height:1 img in
+  assert_true "pixel text tab expanded, controls dropped"
+    (String.length text > 0
+    && not (String.contains text '\t')
+    && not (String.contains text '\001'));
+  let img =
+    Tui_pixel.paragraph ~width:40 "a\tb\nc\001d\194\133e"
+  in
+  ignore (Tui_notty.render_to_string ~width:40 ~height:4 img);
+  (* crash restart white screen: a fresh term must not inherit
+     a stale focus-out (draw would skip every frame) *)
+  Tui_notty.note_terminal_focus false;
+  assert_true "focus out noted"
+    (Tui_notty.terminal_focused_value () = Some false);
+  Tui_notty.reset_terminal_focus ();
+  assert_true "focus reset for fresh term"
+    (Tui_notty.terminal_focused_value () = None);
+  assert_true "focus repaint flagged"
+    (Tui_notty.take_focus_repaint ());
   (* spinner frames cycle, 80ms *)
   assert_true "interval" (Tui_message.spinner_interval_ms = 80);
   let frames =

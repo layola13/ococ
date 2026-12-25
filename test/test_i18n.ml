@@ -110,6 +110,32 @@ let () =
   ignore (I18n.set_locale "en");
   check "registry back to en"
     (sessions_description () = Some (Some "Switch session"));
+  (* composer placeholder examples re-translate on a live
+     switch: a module-level list froze the startup locale,
+     so zh -> en kept the Chinese example until restart *)
+  let placeholder_state =
+    Tui.create ~agent:"build" ~model:"gpt-5" ~provider:"OpenAI"
+      ~directory:"~/project" (Session.create "ses_i18n")
+  in
+  let contains haystack needle =
+    let h = String.length haystack and n = String.length needle in
+    let rec go i =
+      i + n <= h && (String.sub haystack i n = needle || go (i + 1))
+    in
+    go 0
+  in
+  ignore (I18n.set_locale "zh");
+  check "placeholder zh"
+    (contains (Tui.placeholder_text placeholder_state) "随便问");
+  ignore (I18n.set_locale "en");
+  check "placeholder back to en without restart"
+    (contains (Tui.placeholder_text placeholder_state) "Ask anything"
+    && not
+         (contains (Tui.placeholder_text placeholder_state) "随便问")
+    && not
+         (contains (Tui.placeholder_text placeholder_state) "修复")
+    && not
+         (contains (Tui.placeholder_text placeholder_state) "技术栈"));
   (* mini builtin descriptions follow locale too *)
   ignore (I18n.set_locale "zh");
   check "mini zh"
