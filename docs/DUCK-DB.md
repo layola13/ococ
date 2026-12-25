@@ -18333,3 +18333,93 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   真实 opencode.db 本体差分、FTS 真实语料
   同序、真断电、Windows 未验（同前段）；
   不声称 lion 合并门槛满足。
+
+## 第一百九十五阶段（2026-12-26，FTS 持久索引 + bm25 daemon op：sidecar 落盘、增量 diff 更新、fts_bm25/fts_stats、薄客户端与内嵌双路径）
+
+- 现状缺口（修前红 3/32）：phase180 daemon FTS
+  每查询 O(源表) 扫描、tf-idf 形评分、无持久
+  索引、无 bm25 op、无薄客户端封装。新模块
+  lib/duck_fts.ml 承接注册表 `_duck_fts`
+  （name/src_table/src_column）与全部 FTS 语义，
+  daemon 与内嵌共用同一实现。
+- 持久索引：每索引一份倒排 posting
+  （term -> doc -> token 位置）落 sidecar 文件
+  `<db>.ftsidx`（原子 tmp+rename+fsync 文件与
+  目录），内含源行指纹（表/列 + 有序行内容
+  digest）。首次使用仅当指纹与活源行逐字一致
+  才加载 sidecar；损坏/截断/过期/异源一律从
+  源表重建并回写，绝不静默错结果——sidecar
+  是缓存，源表是真相。格式为 magic+digest 头
+  + OCaml Marshal payload（256MiB 上限、digest
+  校验后才 unmarshal），是同二进制缓存格式、
+  非互换格式。落盘 best-effort：目录只读时
+  搜索仍以内存索引正确作答、下个进程重建，
+  fts_stats 的 persisted 位报告上次落盘是否
+  成功。
+- 增量更新：每次使用把活行与已索引 doc key
+  （行内容 digest + 重复出现序）做 diff，只对
+  新增/删除 doc 增删 posting（改一行 =
+  一删一增），随后回写 sidecar；重复行是
+  独立 doc、空 body doc 计入语料统计。事务
+  回滚、batch 未提交、db 与 sidecar 落盘之间
+  崩溃，都由下次使用的 diff/指纹检查自愈。
+  fts_create 立即建索引落盘，fts_drop 同步
+  移除 sidecar 条目。daemon 搜索走共享读锁、
+  manager mutex 串行化索引同步/落盘；内嵌
+  持有 Duck_fts.manager 同样增量，一次性
+  search_embedded 则走 sidecar 加载/重建。
+- bm25 op：新 `fts_bm25 name query [limit]`
+  回 sqlite 符号 bm25 分（负数、升序即
+  `ORDER BY bm25(ft)` 序）；`fts_search` 保
+  phase180 payload 形、改 bm25 序 + 正的
+  bm25 模长分；新 `fts_stats name` 回
+  `[docs; terms; last_added; last_removed;
+  source; persisted]`（source =
+  sidecar/build/sync/cache）。两 op 均读 op、
+  可进 batch（read-your-writes）。评分是单列
+  FTS5 bm25（权重 1.0）：逐叶 df/idf（下限
+  1e-6）、k1 1.2/b 0.75、tf 饱和内权重、
+  文档长 token 数、语料统计 over 全部源行；
+  查询形同 phase180（隐式 AND、`term*` 前缀
+  叶、`"phrase"` 短语叶，重复叶逐次计分），
+  同分按源行序。薄客户端 Duck_client.
+  fts_search/fts_bm25/fts_create/fts_drop/
+  fts_list/fts_stats 解析 payload，畸形回复
+  classified other。
+- bm25 同序差分：合成 12 文档语料、10 查询
+  （单 term/AND/前缀/短语/高 df 词 the 与
+  qui* 的 idf 下限形），期望序与分数由
+  python3 sqlite3 3.45.1 FTS5 `bm25(ft)` 在
+  测试侧生成并以 fixture 钉入
+  test_duck_phase195（产品代码不 spawn
+  sqlite3、不含 sqlite 依赖）；daemon
+  fts_bm25 序与分逐项对齐（容差 1e-6 相对），
+  内嵌路径同序同分。增量增/改/删后 fixture
+  序不变、stats last_added/last_removed 只
+  计变化 doc；损坏/截断/缺失/过期 sidecar
+  四形均重建且结果正确，heal 后 stats
+  source=sidecar。
+- 新增 test_duck_phase195 43/43 ok。
+  phase19–194 基线 4861 逐个亲跑计数不变
+  （首轮 phase77 计时形
+  `worst bulk save far below compaction cost`
+  在负载下抖动 1 红、单独重跑 18/18），含
+  phase195 合计 4904/4904 ok/0 fail。lib+bin
+  构建 rc=0（4.14.1 -j2，含 pty_daemon）。
+  TMPDIR 钉 .tmp-build195 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：分词仍 ASCII 折叠（>=128
+  字节在 token 内、CJK 连串一 token）、无
+  stemming/变音折叠，bm25 差分只钉 ASCII
+  语料（该面与 FTS5 unicode61 一致）；单列
+  索引、权重恒 1.0，无多列/列权重/boolean
+  OR/NOT/NEAR 语法（session_search 的内存
+  索引与 OPENCODE_DUCK_FTS=scan 逃生口本段
+  未动、未持久化）；每次使用仍读源表行做
+  diff（O(源表) 行读、posting 更新只碰变化
+  doc），无 change-feed 驱动的零读同步；
+  前缀叶遍历词表；sidecar Marshal 格式跨
+  OCaml 版本/二进制不保证（指纹/digest 不
+  合即重建）；真实 opencode.db 本体差分、
+  FTS 真实语料同序、真断电、Windows 未验
+  （同前段）；不声称 lion 合并门槛满足。

@@ -1,4 +1,6 @@
-(* Phase 194: keyed read ops row_get / row_get_many
+(* Phase 195: persistent FTS posting index + bm25
+   ops fts_bm25 / fts_stats (see Duck_fts).
+   Phase 194: keyed read ops row_get / row_get_many
    (see row_get_op) so single-row thin-client reads no
    longer ride whole-table row_list.  Phase 183:
    generic row_replace / row_delete_keys ops
@@ -242,6 +244,7 @@ type server = {
   allow_shutdown : bool;
   mutable db : D.db;
   mutable dirty : bool;
+  fts : Duck_fts.manager;
   rw : rwlock;
   mutable txn_counter : int;
 }
@@ -353,221 +356,51 @@ let claim_init srv =
 
 let bool_field b = [ if b then "1" else "0" ]
 
-(* FTS: registry table [_duck_fts] (name, src_table,
-   src_column), FTS5-create analogue.  Search scans
-   the source table in the same read snapshot and
-   builds tokens on the fly: AND terms, [term*]
-   prefix, ["phrase"]; tf-idf shaped score, ties in
-   row order.  Honest bound (standalone protocol):
-   O(source table) per query, not bm25, ASCII folding
-   tokenization (bytes >= 128 stay in-token, so CJK
-   runs are one token), no stemming/diacritics.  A
-   persistent posting index is a later sub-step. *)
-let fts_registry = "_duck_fts"
-
-let fts_defs srv =
-  if D.table_columns srv.db fts_registry = None then Ok []
-  else
-    Result.map
-      (List.filter_map (function
-        | [ D.Text name; D.Text table; D.Text column ] ->
-            Some (name, table, column)
-        | _ -> None))
-      (D.select_all_classified srv.db fts_registry)
-
-let fts_tokenize text =
-  let tokens = ref [] in
-  let current = Buffer.create 16 in
-  let flush () =
-    if Buffer.length current > 0 then begin
-      tokens := Buffer.contents current :: !tokens;
-      Buffer.clear current
-    end
-  in
-  String.iter
-    (fun ch ->
-      let code = Char.code ch in
-      if code >= 128 then Buffer.add_char current ch
-      else if ch >= 'A' && ch <= 'Z' then
-        Buffer.add_char current (Char.chr (code + 32))
-      else if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
-      then Buffer.add_char current ch
-      else flush ())
-    text;
-  flush ();
-  List.rev !tokens
-
-type fts_term = Term of string | Prefix of string | Phrase of string list
-
-let fts_parse_query query =
-  let n = String.length query in
-  let rec go i acc =
-    if i >= n then Ok (List.rev acc)
-    else if query.[i] = ' ' || query.[i] = '\t' then go (i + 1) acc
-    else if query.[i] = '"' then
-      match String.index_from_opt query (i + 1) '"' with
-      | None -> other "unterminated fts phrase"
-      | Some j -> (
-          match
-            fts_tokenize (String.sub query (i + 1) (j - i - 1))
-          with
-          | [] -> other "empty fts phrase"
-          | tokens -> go (j + 1) (Phrase tokens :: acc))
-    else
-      let j =
-        let rec scan k =
-          if k < n && query.[k] <> ' ' && query.[k] <> '\t' then
-            scan (k + 1)
-          else k
-        in
-        scan i
-      in
-      let word = String.sub query i (j - i) in
-      let prefix =
-        String.length word > 1 && word.[String.length word - 1] = '*'
-      in
-      let word =
-        if prefix then String.sub word 0 (String.length word - 1)
-        else word
-      in
-      (match fts_tokenize word with
-       | [] -> go j acc
-       | tokens ->
-           let rec add acc = function
-             | [ last ] ->
-                 (if prefix then Prefix last else Term last) :: acc
-             | t :: rest -> add (Term t :: acc) rest
-             | [] -> acc
-           in
-           go j (add acc tokens))
-  in
-  match go 0 [] with
-  | Ok [] -> other "empty fts query"
-  | result -> result
-
-let fts_tf term tokens =
-  match term with
-  | Term t -> List.length (List.filter (fun x -> x = t) tokens)
-  | Prefix p ->
-      List.length
-        (List.filter
-           (fun x ->
-             String.length x >= String.length p
-             && String.sub x 0 (String.length p) = p)
-           tokens)
-  | Phrase phrase ->
-      let plen = List.length phrase in
-      let arr = Array.of_list tokens in
-      let count = ref 0 in
-      for i = 0 to Array.length arr - plen do
-        let rec matches k =
-          k = plen || (arr.(i + k) = List.nth phrase k && matches (k + 1))
-        in
-        if matches 0 then incr count
-      done;
-      !count
-
-let fts_search srv name query limit =
-  match fts_defs srv with
+(* FTS (phase 195): registry table [_duck_fts]
+   (name, src_table, src_column), FTS5-create
+   analogue, backed by Duck_fts: a persistent
+   posting index in the [<db>.ftsidx] sidecar
+   (fingerprint-checked, rebuilt when corrupt or
+   stale), incrementally diffed against the live
+   source rows on every use, ranked with FTS5 bm25.
+   [fts_search] keeps the phase-180 payload shape
+   with positive bm25-magnitude scores in bm25
+   order; [fts_bm25] returns the sqlite-signed
+   bm25 score itself; [fts_stats] reports
+   [docs; terms; last_added; last_removed; source;
+   persisted] so clients can see incremental sync
+   vs sidecar load vs rebuild.  Search runs under
+   the shared read lock; the manager mutex
+   serializes index sync/persist between readers,
+   and the exclusive write lock keeps the source
+   snapshot stable.  Honest bounds in Duck_fts:
+   ASCII-folding tokenization, no stemming, sidecar
+   persist best-effort. *)
+let fts_payload srv name query limit signed =
+  match Duck_fts.search srv.fts srv.db name query limit with
   | Error _ as e -> e
-  | Ok defs -> (
-      match
-        List.find_opt (fun (n, _, _) -> n = name) defs
-      with
-      | None -> other ("unknown fts index: " ^ name)
-      | Some (_, table, column) -> (
-          match fts_parse_query query with
-          | Error _ as e -> e
-          | Ok terms -> (
-              match D.table_columns srv.db table with
-              | None -> other ("no such table: " ^ table)
-              | Some columns -> (
-                  match
-                    let rec find i = function
-                      | [] -> None
-                      | c :: _ when c = column -> Some i
-                      | _ :: rest -> find (i + 1) rest
-                    in
-                    find 0 columns
-                  with
-                  | None -> other ("no such column: " ^ column)
-                  | Some col_idx -> (
-                      match D.select_all_classified srv.db table with
-                      | Error _ as e -> e
-                      | Ok rows ->
-                          let docs =
-                            List.map
-                              (fun row ->
-                                let text =
-                                  match List.nth_opt row col_idx with
-                                  | Some (D.Text s) -> s
-                                  | Some (D.Int i) ->
-                                      Int64.to_string i
-                                  | _ -> ""
-                                in
-                                (row, fts_tokenize text))
-                              rows
-                          in
-                          let total = List.length docs in
-                          let dfs =
-                            List.map
-                              (fun term ->
-                                List.length
-                                  (List.filter
-                                     (fun (_, tokens) ->
-                                       fts_tf term tokens > 0)
-                                     docs))
-                              terms
-                          in
-                          let hits =
-                            List.filter_map
-                              (fun (row, tokens) ->
-                                let tfs =
-                                  List.map
-                                    (fun term -> fts_tf term tokens)
-                                    terms
-                                in
-                                if List.exists (fun tf -> tf = 0) tfs
-                                then None
-                                else
-                                  let score =
-                                    List.fold_left2
-                                      (fun acc tf df ->
-                                        acc
-                                        +. (1.0
-                                            +. log (float_of_int tf))
-                                           *. log
-                                                (1.0
-                                                 +. float_of_int total
-                                                    /. float_of_int
-                                                         (max 1 df)))
-                                      0.0 tfs dfs
-                                  in
-                                  Some (score, row))
-                              docs
-                          in
-                          let hits =
-                            List.stable_sort
-                              (fun (a, _) (b, _) -> compare b a)
-                              hits
-                          in
-                          let hits =
-                            let rec take n acc = function
-                              | [] -> List.rev acc
-                              | _ when n = 0 -> List.rev acc
-                              | x :: rest -> take (n - 1) (x :: acc) rest
-                            in
-                            take (max 0 limit) [] hits
-                          in
-                          let ncols = List.length columns in
-                          Ok
-                            (string_of_int (List.length hits)
-                             :: string_of_int ncols
-                             :: List.concat_map
-                                  (fun (score, row) ->
-                                    Printf.sprintf "%.6g" score
-                                    :: List.map cell_to_field row)
-                                  hits))))))
+  | Ok (ncols, hits) ->
+      Ok
+        (string_of_int (List.length hits)
+         :: string_of_int ncols
+         :: List.concat_map
+              (fun (score, row) ->
+                Printf.sprintf "%.10g"
+                  (if signed then score else -.score)
+                :: List.map cell_to_field row)
+              hits)
+
+let fts_stats_payload srv name =
+  match Duck_fts.stats srv.fts srv.db name with
+  | Error _ as e -> e
+  | Ok s ->
+      Ok
+        [ string_of_int s.Duck_fts.docs;
+          string_of_int s.Duck_fts.terms;
+          string_of_int s.Duck_fts.last_added;
+          string_of_int s.Duck_fts.last_removed;
+          s.Duck_fts.source;
+          if s.Duck_fts.persisted then "1" else "0" ]
 
 (* Phase 194 keyed reads.  [row_get table nkeys
    (col cell)...] answers ["0"] when no row matches
@@ -1034,58 +867,39 @@ let apply_op srv op args =
                      | None -> D.Null) ])
           (D.event_sequence_get_classified db aggregate)
   | "fts_create", [ name; table; column ] -> (
-      match D.table_columns db table with
-      | None -> other ("no such table: " ^ table)
-      | Some columns when not (List.mem column columns) ->
-          other ("no such column: " ^ column)
-      | Some _ -> (
-          match fts_defs srv with
-          | Error _ as e -> e
-          | Ok defs -> (
-              match List.find_opt (fun (n, _, _) -> n = name) defs with
-              | Some (_, t, c) when t = table && c = column -> Ok []
-              | Some _ ->
-                  other
-                    ("fts index exists with different definition: "
-                     ^ name)
-              | None ->
-                  let ensure =
-                    if D.table_columns db fts_registry <> None then
-                      Ok ()
-                    else
-                      D.create_table_classified db fts_registry
-                        [ "name"; "src_table"; "src_column" ]
-                  in
-                  (match ensure with
-                   | Error _ as e -> e
-                   | Ok () ->
-                       srv.dirty <- true;
-                       Result.map
-                         (fun () -> [])
-                         (D.insert_classified db fts_registry
-                            [ D.Text name; D.Text table;
-                              D.Text column ])))))
-  | "fts_drop", [ name ] ->
-      if D.table_columns db fts_registry = None then Ok [ "0" ]
-      else begin
-        srv.dirty <- true;
-        Result.map
-          (fun n -> [ string_of_int n ])
-          (D.delete_where_classified db fts_registry (function
-             | D.Text n :: _ -> n = name
-             | _ -> false))
-      end
+      match Duck_fts.create db name table column with
+      | Error _ as e -> e
+      | Ok changed ->
+          if changed then srv.dirty <- true;
+          Result.map
+            (fun () -> [])
+            (Duck_fts.refresh srv.fts db name))
+  | "fts_drop", [ name ] -> (
+      match Duck_fts.drop db name with
+      | Error _ as e -> e
+      | Ok n ->
+          if n > 0 then srv.dirty <- true;
+          Duck_fts.forget srv.fts name;
+          Ok [ string_of_int n ])
   | "fts_list", [] ->
       Result.map
         (fun defs ->
           string_of_int (List.length defs)
           :: List.concat_map (fun (n, t, c) -> [ n; t; c ]) defs)
-        (fts_defs srv)
-  | "fts_search", [ name; query ] -> fts_search srv name query 1000
+        (Duck_fts.defs db)
+  | "fts_search", [ name; query ] ->
+      fts_payload srv name query 1000 false
   | "fts_search", [ name; query; limit ] -> (
       match int_of_string_opt limit with
-      | Some limit -> fts_search srv name query limit
+      | Some limit -> fts_payload srv name query limit false
       | None -> other ("bad fts limit: " ^ limit))
+  | "fts_bm25", [ name; query ] ->
+      fts_payload srv name query 1000 true
+  | "fts_bm25", [ name; query; limit ] -> (
+      match int_of_string_opt limit with
+      | Some limit -> fts_payload srv name query limit true
+      | None -> other ("bad fts limit: " ^ limit))
+  | "fts_stats", [ name ] -> fts_stats_payload srv name
   | "stats", [] ->
       let tables = D.table_names db in
       Ok
@@ -1104,7 +918,8 @@ let batchable = function
   | "ping" | "lease_acquire"
   | "lease_renew" | "lease_release" | "lease_get" | "claim"
   | "claim_release" | "claim_append" | "claim_get" | "fts_create"
-  | "fts_drop" | "fts_list" | "fts_search" ->
+  | "fts_drop" | "fts_list" | "fts_search" | "fts_bm25"
+  | "fts_stats" ->
       true
   | _ -> false
 
@@ -1217,7 +1032,7 @@ let is_read_op = function
   | "kv_get" | "kv_scan" | "identify" | "row_list" | "row_get"
   | "row_get_many" | "stats"
   | "lease_get" | "claim_get"
-  | "fts_list" | "fts_search" ->
+  | "fts_list" | "fts_search" | "fts_bm25" | "fts_stats" ->
       true
   | _ -> false
 
@@ -1680,6 +1495,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
             { db_path; socket_path;
               allow_shutdown = install_signal_handlers;
               db = D.open_db (); dirty = false;
+              fts = Duck_fts.create_manager db_path;
               rw = rw_create (); txn_counter = 0 }
           in
           match reload srv with

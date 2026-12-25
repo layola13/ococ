@@ -929,3 +929,116 @@ let apply_count (call : call) ops =
       Error
         (Duck_db.classified Duck_db.Other_error
            "malformed delete reply")
+
+(* Phase 195: FTS thin-client helpers over the daemon
+   ops (Duck_fts is the embedded twin with identical
+   bm25 semantics).  [fts_search] scores are positive
+   bm25 magnitudes, [fts_bm25] sqlite-signed bm25;
+   both in bm25 order. *)
+let fts_hits_of_payload = function
+  | n :: ncols :: rest -> (
+      match (int_of_string_opt n, int_of_string_opt ncols) with
+      | Some n, Some ncols
+        when n >= 0 && ncols >= 0
+             && List.length rest = n * (ncols + 1) ->
+          let rec go acc = function
+            | [] -> Ok (List.rev acc)
+            | score :: fields -> (
+                let rec take k acc rest =
+                  if k = 0 then (List.rev acc, rest)
+                  else
+                    match rest with
+                    | [] -> (List.rev acc, [])
+                    | f :: fs -> take (k - 1) (f :: acc) fs
+                in
+                let row_fields, rest = take ncols [] fields in
+                match
+                  ( float_of_string_opt score,
+                    Duck_serve.cells_of_fields row_fields )
+                with
+                | Some score, Ok cells ->
+                    go ((score, cells) :: acc) rest
+                | _ ->
+                    Error
+                      (Duck_db.classified Duck_db.Other_error
+                         "malformed fts reply"))
+          in
+          go [] rest
+      | _ ->
+          Error
+            (Duck_db.classified Duck_db.Other_error
+               "malformed fts reply"))
+  | _ ->
+      Error
+        (Duck_db.classified Duck_db.Other_error
+           "malformed fts reply")
+
+let fts_search (call : call) name query limit =
+  match call "fts_search" [ name; query; string_of_int limit ] with
+  | Error _ as e -> e
+  | Ok payload -> fts_hits_of_payload payload
+
+let fts_bm25 (call : call) name query limit =
+  match call "fts_bm25" [ name; query; string_of_int limit ] with
+  | Error _ as e -> e
+  | Ok payload -> fts_hits_of_payload payload
+
+let fts_create (call : call) name table column =
+  Result.map (fun _ -> ()) (call "fts_create" [ name; table; column ])
+
+let fts_drop (call : call) name =
+  match call "fts_drop" [ name ] with
+  | Ok [ n ] -> (
+      match int_of_string_opt n with
+      | Some n -> Ok n
+      | None ->
+          Error
+            (Duck_db.classified Duck_db.Other_error
+               "malformed fts reply"))
+  | Ok _ ->
+      Error
+        (Duck_db.classified Duck_db.Other_error
+           "malformed fts reply")
+  | Error _ as e -> e
+
+let fts_list (call : call) =
+  match call "fts_list" [] with
+  | Error _ as e -> e
+  | Ok (n :: rest) -> (
+      match int_of_string_opt n with
+      | Some n when List.length rest = n * 3 ->
+          let rec go acc = function
+            | name :: table :: column :: rest ->
+                go ((name, table, column) :: acc) rest
+            | _ -> List.rev acc
+          in
+          Ok (go [] rest)
+      | _ ->
+          Error
+            (Duck_db.classified Duck_db.Other_error
+               "malformed fts reply"))
+  | Ok [] ->
+      Error
+        (Duck_db.classified Duck_db.Other_error
+           "malformed fts reply")
+
+let fts_stats (call : call) name =
+  match call "fts_stats" [ name ] with
+  | Error _ as e -> e
+  | Ok [ docs; terms; added; removed; source; persisted ] -> (
+      match
+        ( int_of_string_opt docs, int_of_string_opt terms,
+          int_of_string_opt added, int_of_string_opt removed )
+      with
+      | Some docs, Some terms, Some last_added, Some last_removed ->
+          Ok
+            { Duck_fts.docs; terms; last_added; last_removed;
+              source; persisted = persisted = "1" }
+      | _ ->
+          Error
+            (Duck_db.classified Duck_db.Other_error
+               "malformed fts reply"))
+  | Ok _ ->
+      Error
+        (Duck_db.classified Duck_db.Other_error
+           "malformed fts reply")
