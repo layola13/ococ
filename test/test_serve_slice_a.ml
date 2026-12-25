@@ -69829,4 +69829,964 @@ None, None ));
            (G270.parse_sse
               "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"a\"}]}}]}\n\ndata: {\"error\":{\"message\":\"boom\"}}\n\n")
          = {|Error problem=unknown message=boom status=- code=- body={"error":{"message":"boom"}} cause=-|}));
+  (* D271 Provider_mistral deep boundary (self-select): native keys and defaults, 9-char tool id
+     validity/hash projection/normalizer collisions, media lowering (audio/image/document, tool files,
+     canonical assets), user/assistant/tool-result lowering incl. native thinking replay shape,
+     system-update wrapping, message lowering (system forms, empty-assistant drop, trailing prefix),
+     tool/tool-choice lowering, body assembly field order and empty/scalar passthrough, cache-key and
+     parallel-tool precedence, finish/usage mapping, and the stream parser lifecycle incl. parse_sse.
+     Existing test_provider_mistral assertions are not repeated; this pins the deeper edges. Residuals
+     pinned for muse ruling: native_keys order is safePrompt/documentImageLimit/documentPageLimit/
+     parallelToolCalls/reasoningEffort/promptMode/promptCacheKey; valid_tool_id is exactly 9 ASCII
+     alphanumerics (underscore/dash/space/8/10 chars and multibyte all invalid, all-digit valid);
+     hash_tool_id is deterministic 9-char base36 (empty string hashes to fp115p7cn); the normalizer
+     reserves every valid history id before projecting, so an invalid id whose hash equals a later
+     valid id is rehashed with a :1 suffix, repeats are stable, distinct invalid ids stay distinct;
+     lower_media matches audio/image prefixes and application/pdf case-insensitively but the data URL
+     keeps the original media_type case (data:Image/PNG), image/ with empty subtype passes, bare
+     image/audio and empty/video types error invalid-request naming the type verbatim, audio URL
+     errors requiring inline, empty image URL passes; media_of_tool_file lets the declared mime win
+     over a data: prefix, a data: uri without comma becomes base64 of the whole uri, only lowercase
+     http:// and https:// are URLs (HTTP:// and ftp:// become base64 verbatim); media_of_asset maps
+     Ref to an empty URL and bytes/base64 to inline base64 with the asset media_type winning;
+     lower_user empty/two-empty-text collapse to empty string content, media-only stays an array;
+     is_thinking_content requires type exactly thinking plus a thinking array whose object units have
+     absent-or-string type/text (empty units and fieldless units pass, string thinking and Thinking
+     fail, extra fields pass); lower_assistant unstructured drops reasoning entirely and concatenates
+     text, structured (any valid native thinking) emits text/thinking parts in order and drops
+     non-native reasoning, assistant media errors even beside text, tool-call scalar/null inputs
+     stringify verbatim and empty tool name passes; lower_tool_results JSON string/null keep their
+     JSON spelling as content, empty content list is empty string, text+file is an array with the
+     file name dropped and the id normalized, unsupported file mime errors; wrap_system_update
+     escapes only & < > (quotes kept, a literal &amp; double-escapes, empty still wraps);
+     lower_messages: one system entry is a string (empty kept), many are text parts (empty kept),
+     a System update becomes a wrapped user message, whitespace-only/reasoning-only assistants are
+     dropped but native-thinking assistants are kept and gain trailing prefix, assistant media is
+     not dropped but errors, prefix applies only to a trailing assistant without tool_calls (not
+     before user/system-update/tool-results, not on system-only); lower_tool drops async/native and
+     forces strict false with empty name/description and null schema verbatim; body field order is
+     model/messages/tools/tool_choice/stream/max_tokens/random_seed/temperature/top_p/
+     frequency_penalty/presence_penalty/stop/prompt_cache_key/safe_prompt/document_image_limit/
+     document_page_limit/parallel_tool_calls/reasoning_effort/prompt_mode, tool_choice is emitted
+     even with no tools (Required is any, Function keeps an empty name), empty model/messages/stop
+     and negative/zero/NaN/inf scalars all pass through, safe_prompt false is emitted;
+     prompt_cache_key option wins over affinity including when empty, cache_none or
+     cache_affinity Some false suppress it, Some true keeps it; parallel_tool_calls option wins
+     over disable_parallel_tool_use, disable alone emits false; reasoning_effort plus prompt_mode
+     errors mutually-exclusive before message lowering errors; map_finish_reason is case-sensitive
+     (model_length is length, network_error is error, STOP/tool-calls/empty unknown);
+     map_usage: only None/Null are None, empty/non-object usage is an all-None record, cached
+     precedence num_cached_tokens then prompt_tokens_details then prompt_token_details (a
+     non-object details falls through), cached clamps into [0,input] (negative becomes 0, over
+     input becomes input, no input drops cached), explicit total 0 wins, missing total sums the
+     present sides, string counts are ignored, float counts keep fractions, negative input passes
+     with nonCached floored at 0; step: exact [DONE] is Ok empty but padded [DONE]/garbage/empty
+     error unknown Invalid mistral-chat stream event with no body, object errors classify by code
+     (429 rate-limit, float 500.9 truncates to status 500 internal with empty message, string code
+     surfaces as code with no status) with the whole payload as body, non-object errors
+     (string/number/bool/array) are invalid-output with payload body, error null proceeds;
+     missing/empty/non-array choices and missing/null delta and non-string/non-array content are
+     silent no-ops, only the first choice is read, an unknown content part closes the active text
+     block (next text gets a new id), text parts without text and non-object parts are ignored,
+     string thinking becomes one reasoning unit; text/thinking switches close the other block with
+     ids counting across kinds, thinking units with non-string type or non-object shape are
+     filtered, later thinking part fields overwrite earlier ones in the Reasoning_end native
+     (extra fields kept, type/thinking rebuilt last), empty thinking still starts/ends reasoning
+     with empty text; tool deltas trim id/name (padded valid id kept, id null-string and
+     whitespace name mean absent, pending input carries into the named delta), object arguments
+     stringify while array/number/null arguments contribute nothing, float index is accepted,
+     completed tools finish in index order regardless of arrival order, bad JSON arguments become
+     Tool_input_error with the raw text, whitespace arguments become an empty object; a pending
+     nameless tool errors invalid-output at stop but is silently dropped at length/content_filter;
+     finish error is problem unknown and network_error internal, unknown/empty finish_reason still
+     finishes with that raw, a numeric finish_reason does not finish; after finish, late text or
+     a tool call with present-but-empty arguments errors received-content-after-finish while empty
+     text and null arguments pass and a late usage frame still updates the Finish usage, usage
+     frames overwrite earlier usage and null usage keeps it; finish_events without finish is
+     incomplete-stream, a second finish_events re-emits only Finish, step after finish_events
+     still errors on late content; parse_sse empty/no-data/[DONE]-only bodies are
+     incomplete-stream errors, data: needs no space, CRLF is trimmed, garbage data errors unknown,
+     include_raw emits the parsed Raw frame first, and a mid-stream error frame errors the whole
+     parse discarding earlier events. *)
+  (let module M271 = Provider_mistral in
+   let js271 = Provider_openai.json_to_string in
+   let obj271 fields271 = Message.Object fields271 in
+   let str271 s271 = Message.String s271 in
+   let err271 (e271 : M271.error) =
+     Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s"
+       e271.problem e271.message
+       (match e271.status with None -> "-" | Some i271 -> string_of_int i271)
+       (Option.value e271.code ~default:"-")
+       (Option.value e271.body ~default:"-") in
+   let res271 = function
+     | Ok j271 -> "Ok " ^ js271 j271
+     | Error e271 -> "Error " ^ err271 e271 in
+   let msgs271 = function
+     | Ok ms271 -> "Ok [" ^ String.concat "; " (List.map js271 ms271) ^ "]"
+     | Error e271 -> "Error " ^ err271 e271 in
+   let fo271 = function None -> "-" | Some f271 -> string_of_float f271 in
+   let usage271 = function
+     | None -> "None"
+     | Some (u271 : Turn.usage) ->
+         Printf.sprintf
+           "in=%s out=%s nonCached=%s cacheRead=%s total=%s ctx=%s reason=%s cost=%s src=%s"
+           (fo271 u271.inputTokens) (fo271 u271.outputTokens)
+           (fo271 u271.nonCachedInputTokens) (fo271 u271.cacheReadInputTokens)
+           (fo271 u271.totalTokens) (fo271 u271.contextTokens)
+           (fo271 u271.reasoningTokens) (fo271 u271.cost_usd)
+           (Option.value u271.cost_source ~default:"-") in
+   let ev271 = function
+     | Turn.Text_start { id; _ } -> "Text_start " ^ id
+     | Turn.Text_delta { id; text; _ } -> "Text_delta " ^ id ^ " " ^ text
+     | Turn.Text_end { id; text; _ } ->
+         "Text_end " ^ id ^ " text=" ^ Option.value text ~default:"-"
+     | Turn.Reasoning_start { id; _ } -> "Reasoning_start " ^ id
+     | Turn.Reasoning_delta { id; text; _ } ->
+         "Reasoning_delta " ^ id ^ " " ^ text
+     | Turn.Reasoning_end { id; text; native } ->
+         "Reasoning_end " ^ id ^ " text=" ^ Option.value text ~default:"-"
+         ^ " native="
+         ^ (match native with
+            | None -> "-"
+            | Some fs271 ->
+                String.concat ","
+                  (List.map (fun (k271, v271) -> k271 ^ "=" ^ js271 v271) fs271))
+     | Turn.Tool_input_start { id; name; _ } ->
+         "Tool_input_start " ^ id ^ " " ^ name
+     | Turn.Tool_input_delta { id; name; text; _ } ->
+         "Tool_input_delta " ^ id ^ " " ^ name ^ " " ^ text
+     | Turn.Tool_input_end { id; name; _ } -> "Tool_input_end " ^ id ^ " " ^ name
+     | Turn.Tool_input_error { id; name; raw; _ } ->
+         "Tool_input_error " ^ id ^ " " ^ name ^ " raw=" ^ raw
+     | Turn.Tool_call { id; name; input; _ } ->
+         "Tool_call " ^ id ^ " " ^ name ^ " " ^ js271 input
+     | Turn.Finish { finish; usage; _ } ->
+         "Finish " ^ Turn.finish_reason_to_string finish.reason ^ " raw="
+         ^ Option.value finish.raw ~default:"-" ^ " usage=" ^ usage271 usage
+     | Turn.Raw raw271 -> "Raw " ^ js271 raw271
+     | _ -> "Other" in
+   let evs271 = function
+     | Ok es271 ->
+         "Ok[" ^ string_of_int (List.length es271) ^ "] "
+         ^ String.concat " | " (List.map ev271 es271)
+     | Error e271 -> "Error " ^ err271 e271 in
+   let req271 ?(model271 = "mistral-large-latest") msgs271 =
+     M271.default_request ~provider:"mistral" ~model:model271 msgs271 in
+   let call271 id271 name271 input271 : M271.tool_call =
+     { Provider_openai.id = id271; name = name271; input = input271;
+       native = None } in
+   let med271 mt271 source271 : M271.media =
+     { M271.media_type = mt271; source = source271 } in
+   let asset271 source271 media_type271 : Ai_core.Media.asset =
+     { source = source271; media_type = media_type271 } in
+   let med_s271 (m271 : M271.media) =
+     m271.media_type ^ " "
+     ^ (match m271.source with
+        | M271.Base64 d271 -> "B64:" ^ d271
+        | M271.Url u271 -> "Url:" ^ u271) in
+   let step271 payload271 = evs271 (M271.step (M271.create_parser ()) payload271) in
+   let flow271 payloads271 =
+     let parser271 = M271.create_parser () in
+     let rec go271 acc271 = function
+       | [] ->
+           (match M271.finish_events parser271 with
+            | Ok es271 ->
+                "Ok " ^ String.concat " | " (List.map ev271 (acc271 @ es271))
+            | Error e271 ->
+                "Error " ^ err271 e271 ^ " prior="
+                ^ String.concat " | " (List.map ev271 acc271))
+       | x271 :: rest271 ->
+           (match M271.step parser271 x271 with
+            | Ok es271 -> go271 (acc271 @ es271) rest271
+            | Error e271 ->
+                "Error " ^ err271 e271 ^ " prior="
+                ^ String.concat " | " (List.map ev271 acc271)) in
+     go271 [] payloads271 in
+   check "D271 native keys and defaults"
+     (M271.native_keys
+      = [ "safePrompt"; "documentImageLimit"; "documentPageLimit";
+          "parallelToolCalls"; "reasoningEffort"; "promptMode";
+          "promptCacheKey" ]
+      && (let d271 = req271 ~model271:"" [] in
+          d271.provider = "mistral" && d271.model = "" && d271.system = []
+          && d271.tools = [] && d271.tool_choice = None
+          && not d271.disable_parallel_tool_use && d271.affinity = None
+          && not d271.cache_none && d271.cache_affinity = None
+          && d271.max_tokens = None && d271.stop = None)
+      && M271.default_options.safe_prompt = None
+      && M271.default_options.document_image_limit = None
+      && M271.default_options.parallel_tool_calls = None
+      && M271.default_options.reasoning_effort = None
+      && not M271.default_options.prompt_mode_reasoning
+      && M271.default_options.prompt_cache_key = None);
+   check "D271 valid tool id"
+     (List.for_all
+        (fun (id271, want271) -> M271.valid_tool_id id271 = want271)
+        [ ("Ab12Cd34E", true); ("Ab12Cd34", false); ("Ab12Cd34EF", false);
+          ("Ab12Cd34_", false); ("Ab12Cd34-", false); ("Ab12Cd34 ", false);
+          ("", false); ("123456789", true); ("abcdefghi", true);
+          ("\xc3\xa91234567", false) ]);
+   check "D271 hash tool id"
+     (M271.hash_tool_id "" = "fp115p7cn"
+      && M271.hash_tool_id "a" = "7g1sf7zxe"
+      && M271.hash_tool_id "call_1" = "mx0ooqt4r"
+      && M271.hash_tool_id "tool-call-id-xyz" = "ai13baco4"
+      && M271.hash_tool_id "Ab12Cd34E" = "ic1qextoa"
+      && M271.hash_tool_id (String.make 100 'x') = "dh0xz4fnr"
+      && M271.hash_tool_id "\xc3\xa9\xc3\xa9" = "190me8g9j"
+      && M271.valid_tool_id (M271.hash_tool_id "whatever!!"));
+   check "D271 tool id normalizer collisions"
+     ((let n271 = M271.tool_id_normalizer [ M271.hash_tool_id "x" ] in
+      n271 "x" = "8i1d3crek" && n271 "x" = M271.hash_tool_id "x:1")
+     && (let n271 = M271.tool_id_normalizer [] in
+         n271 "bad-id" = "ea03cwa0w" && n271 "bad-id" = "ea03cwa0w"
+         && n271 "other-id" = "zp1iiyuxz" && n271 "Ab12Cd34E" = "Ab12Cd34E")
+     && res271
+          (M271.body
+             (req271
+                [ M271.Assistant
+                    [ M271.ATool_call (call271 "y" "f" Message.Null) ];
+                  M271.Tool_results
+                    [ { M271.id = M271.hash_tool_id "y"; name = "f";
+                        result = `Json Message.Null } ] ]))
+        = {|Ok {"model":"mistral-large-latest","messages":[{"role":"assistant","content":"","tool_calls":[{"id":"i91g8xldf","type":"function","function":{"name":"f","arguments":"null"}}]},{"role":"tool","tool_call_id":"us1q7b6dm","name":"f","content":"null"}],"stream":true}|});
+   check "D271 history ids and media routes"
+     (M271.history_tool_ids
+        [ M271.User [ M271.Text "t" ]; M271.System "s";
+          M271.Assistant
+            [ M271.AText "a"; M271.ATool_call (call271 "i1" "f" Message.Null) ];
+          M271.Tool_results
+            [ { M271.id = "i2"; name = "f"; result = `Json Message.Null } ];
+          M271.Assistant [ M271.ATool_call (call271 "i3" "g" Message.Null) ] ]
+      = [ "i1"; "i2"; "i3" ]
+      && res271 (M271.lower_media (med271 "AUDIO/WAV" (M271.Base64 "AA==")))
+         = {|Ok {"type":"input_audio","input_audio":"AA=="}|}
+      && res271 (M271.lower_media (med271 "Image/PNG" (M271.Base64 "AA==")))
+         = {|Ok {"type":"image_url","image_url":"data:Image/PNG;base64,AA=="}|}
+      && res271 (M271.lower_media (med271 "image/png" (M271.Url "")))
+         = {|Ok {"type":"image_url","image_url":""}|}
+      && res271
+           (M271.lower_media (med271 "APPLICATION/PDF" (M271.Base64 "AA==")))
+         = {|Ok {"type":"document_url","document_url":"data:APPLICATION/PDF;base64,AA=="}|}
+      && res271 (M271.lower_media (med271 "image/" (M271.Base64 "AA==")))
+         = {|Ok {"type":"image_url","image_url":"data:image/;base64,AA=="}|});
+   check "D271 media errors and tool files"
+     (res271 (M271.lower_media (med271 "audio/wav" (M271.Url "https://x/a.wav")))
+      = "Error problem=invalid-request message=Mistral Chat requires inline \
+         media (bytes or base64); url sources must be materialized first \
+         status=- code=- body=-"
+      && res271 (M271.lower_media (med271 "text/plain" (M271.Base64 "AA==")))
+         = "Error problem=invalid-request message=Mistral Chat does not \
+            support media type text/plain status=- code=- body=-"
+      && res271 (M271.lower_media (med271 "" (M271.Base64 "AA==")))
+         = "Error problem=invalid-request message=Mistral Chat does not \
+            support media type  status=- code=- body=-"
+      && res271 (M271.lower_media (med271 "image" (M271.Base64 "AA==")))
+         = "Error problem=invalid-request message=Mistral Chat does not \
+            support media type image status=- code=- body=-"
+      && res271 (M271.lower_media (med271 "video/mp4" (M271.Url "https://x/v.mp4")))
+         = "Error problem=invalid-request message=Mistral Chat does not \
+            support media type video/mp4 status=- code=- body=-"
+      && med_s271
+           (M271.media_of_tool_file ~mime:"image/png"
+              ~uri:"data:image/jpeg;base64,QUJD")
+         = "image/png B64:QUJD"
+      && med_s271
+           (M271.media_of_tool_file ~mime:"image/png"
+              ~uri:"data:image/png;base64")
+         = "image/png B64:data:image/png;base64"
+      && med_s271 (M271.media_of_tool_file ~mime:"image/png" ~uri:"data:,")
+         = "image/png B64:"
+      && med_s271
+           (M271.media_of_tool_file ~mime:"image/png" ~uri:"https://x/a.png")
+         = "image/png Url:https://x/a.png"
+      && med_s271
+           (M271.media_of_tool_file ~mime:"image/png" ~uri:"HTTP://x/a.png")
+         = "image/png B64:HTTP://x/a.png"
+      && med_s271 (M271.media_of_tool_file ~mime:"image/png" ~uri:"ftp://x/a.png")
+         = "image/png B64:ftp://x/a.png"
+      && med_s271 (M271.media_of_tool_file ~mime:"image/png" ~uri:"")
+         = "image/png B64:");
+   check "D271 canonical assets"
+     (med_s271
+        (M271.media_of_asset
+           (asset271
+              (Ai_core.Media.Url
+                 { url = "https://x/a.png"; media_type = Some "image/jpeg";
+                   expires_at = None })
+              "image/png"))
+      = "image/png Url:https://x/a.png"
+      && med_s271
+           (M271.media_of_asset
+              (asset271
+                 (Ai_core.Media.Ref
+                    { provider = "mistral"; id = "f1"; media_type = None })
+                 "image/png"))
+         = "image/png Url:"
+      && med_s271
+           (M271.media_of_asset
+              (asset271
+                 (Ai_core.Media.Base64
+                    { data = "QUJD"; media_type = "image/jpeg" })
+                 "image/png"))
+         = "image/png B64:QUJD"
+      && med_s271
+           (M271.media_of_asset
+              (asset271
+                 (Ai_core.Media.Bytes
+                    { data = "ABC"; media_type = "image/jpeg" })
+                 "image/png"))
+         = "image/png B64:QUJD"
+      && (match
+            M271.user_of_canonical
+              [ Ai_core.Content_part.Text "hi";
+                Ai_core.Content_part.Media
+                  { asset =
+                      asset271
+                        (Ai_core.Media.Ref
+                           { provider = "p"; id = "i"; media_type = None })
+                        "image/png";
+                    filename = Some "a.png"; native = None } ]
+          with
+          | M271.User parts271 -> List.length parts271 = 2
+          | _ -> false));
+   check "D271 lower user"
+     (res271 (M271.lower_user []) = {|Ok {"role":"user","content":""}|}
+      && res271 (M271.lower_user [ M271.Text ""; M271.Text "" ])
+         = {|Ok {"role":"user","content":""}|}
+      && res271
+           (M271.lower_user
+              [ M271.Media (med271 "image/png" (M271.Url "https://x/a.png")) ])
+         = {|Ok {"role":"user","content":[{"type":"image_url","image_url":"https://x/a.png"}]}|}
+      && res271
+           (M271.lower_user
+              [ M271.Text "a";
+                M271.Media (med271 "text/plain" (M271.Base64 "AA==")) ])
+         = "Error problem=invalid-request message=Mistral Chat does not \
+            support media type text/plain status=- code=- body=-");
+   check "D271 is thinking content"
+     (let think271 units271 =
+        obj271 [ ("type", str271 "thinking"); ("thinking", Message.Array units271) ] in
+      List.for_all
+        (fun (j271, want271) -> M271.is_thinking_content j271 = want271)
+        [ (None, false); (Some Message.Null, false);
+          (Some (think271 []), true);
+          (Some (think271 [ obj271 [] ]), true);
+          (Some (think271 [ obj271 [ ("type", Message.Int 1) ] ]), false);
+          (Some (think271 [ obj271 [ ("text", Message.Int 1) ] ]), false);
+          (Some (think271 [ str271 "x" ]), false);
+          (Some (obj271 [ ("type", str271 "thinking"); ("thinking", str271 "x") ]),
+           false);
+          (Some (obj271 [ ("type", str271 "Thinking");
+                          ("thinking", Message.Array []) ]),
+           false);
+          (Some (obj271 [ ("type", str271 "thinking");
+                          ("thinking", Message.Array []);
+                          ("sig", str271 "s") ]),
+           true) ]);
+   check "D271 lower assistant thinking"
+     (let norm271 = M271.tool_id_normalizer [] in
+      let think271 =
+        obj271
+          [ ("type", str271 "thinking");
+            ( "thinking",
+              Message.Array
+                [ obj271 [ ("type", str271 "text"); ("text", str271 "r") ] ] ) ] in
+      res271 (M271.lower_assistant norm271 [])
+      = {|Ok {"role":"assistant","content":""}|}
+      && res271
+           (M271.lower_assistant norm271
+              [ M271.AReasoning { text = "r"; native_thinking = None } ])
+         = {|Ok {"role":"assistant","content":""}|}
+      && res271
+           (M271.lower_assistant norm271
+              [ M271.AText "a";
+                M271.AReasoning { text = "r"; native_thinking = None };
+                M271.AText "b" ])
+         = {|Ok {"role":"assistant","content":"ab"}|}
+      && res271
+           (M271.lower_assistant norm271
+              [ M271.AText "a";
+                M271.AReasoning { text = "r"; native_thinking = Some think271 };
+                M271.AReasoning { text = "r2"; native_thinking = None };
+                M271.AText "b" ])
+         = {|Ok {"role":"assistant","content":[{"type":"text","text":"a"},{"type":"thinking","thinking":[{"type":"text","text":"r"}]},{"type":"text","text":"b"}]}|}
+      && res271
+           (M271.lower_assistant norm271
+              [ M271.AReasoning
+                  { text = "r";
+                    native_thinking =
+                      Some
+                        (obj271
+                           [ ("type", str271 "thinking");
+                             ("thinking", Message.Array []) ]) } ])
+         = {|Ok {"role":"assistant","content":[{"type":"thinking","thinking":[]}]}|});
+   check "D271 lower assistant media and tool inputs"
+     (let norm271 = M271.tool_id_normalizer [] in
+      res271
+        (M271.lower_assistant norm271
+           [ M271.AText "a";
+             M271.AMedia (med271 "image/png" (M271.Url "https://x/a.png")) ])
+      = "Error problem=invalid-request message=Mistral Chat assistant \
+         messages only support text, reasoning, and tool-call content for now \
+         status=- code=- body=-"
+      && res271
+           (M271.lower_assistant norm271
+              [ M271.ATool_call (call271 "Ab12Cd34E" "f" (Message.Int 3)) ])
+         = {|Ok {"role":"assistant","content":"","tool_calls":[{"id":"Ab12Cd34E","type":"function","function":{"name":"f","arguments":"3"}}]}|}
+      && res271
+           (M271.lower_assistant norm271
+              [ M271.ATool_call (call271 "Ab12Cd34E" "f" Message.Null) ])
+         = {|Ok {"role":"assistant","content":"","tool_calls":[{"id":"Ab12Cd34E","type":"function","function":{"name":"f","arguments":"null"}}]}|}
+      && res271
+           (M271.lower_assistant norm271
+              [ M271.ATool_call (call271 "Ab12Cd34E" "" (obj271 [])) ])
+         = {|Ok {"role":"assistant","content":"","tool_calls":[{"id":"Ab12Cd34E","type":"function","function":{"name":"","arguments":"{}"}}]}|});
+   check "D271 lower tool results"
+     (let norm271 = M271.tool_id_normalizer [] in
+      let tr271 rs271 =
+        match M271.lower_tool_results norm271 rs271 with
+        | Ok ms271 -> "Ok [" ^ String.concat "; " (List.map js271 ms271) ^ "]"
+        | Error e271 -> "Error " ^ err271 e271 in
+      tr271 [ { M271.id = "Ab12Cd34E"; name = "f"; result = `Json (str271 "hi") } ]
+      = {|Ok [{"role":"tool","tool_call_id":"Ab12Cd34E","name":"f","content":"\"hi\""}]|}
+      && tr271 [ { M271.id = "Ab12Cd34E"; name = "f"; result = `Json Message.Null } ]
+         = {|Ok [{"role":"tool","tool_call_id":"Ab12Cd34E","name":"f","content":"null"}]|}
+      && tr271 [ { M271.id = "Ab12Cd34E"; name = "f"; result = `Content [] } ]
+         = {|Ok [{"role":"tool","tool_call_id":"Ab12Cd34E","name":"f","content":""}]|}
+      && tr271
+           [ { M271.id = "bad id"; name = "";
+               result =
+                 `Content
+                   [ M271.CText "a";
+                     M271.CFile
+                       { mime = "image/png"; uri = "https://x/a.png";
+                         name = Some "a.png" } ] } ]
+         = {|Ok [{"role":"tool","tool_call_id":"7p0w782g3","name":"","content":[{"type":"text","text":"a"},{"type":"image_url","image_url":"https://x/a.png"}]}]|}
+      && tr271
+           [ { M271.id = "Ab12Cd34E"; name = "f";
+               result =
+                 `Content
+                   [ M271.CFile
+                       { mime = "text/plain"; uri = "QUJD"; name = None } ] } ]
+         = "Error problem=invalid-request message=Mistral Chat does not \
+            support media type text/plain status=- code=- body=-"
+      && tr271
+           [ { M271.id = "Ab12Cd34E"; name = "f";
+               result = `Json (Message.Int 1) };
+             { M271.id = "Cd34Ef56G"; name = "g";
+               result = `Json (Message.Int 2) } ]
+         = {|Ok [{"role":"tool","tool_call_id":"Ab12Cd34E","name":"f","content":"1"}; {"role":"tool","tool_call_id":"Cd34Ef56G","name":"g","content":"2"}]|});
+   check "D271 wrap and system lowering"
+     (M271.wrap_system_update "a & <b> \"q\" &amp; 'x'"
+      = "<system-update>\na &amp; &lt;b&gt; \"q\" &amp;amp; 'x'\n</system-update>"
+      && M271.wrap_system_update "" = "<system-update>\n\n</system-update>"
+      && msgs271 (M271.lower_messages (req271 [])) = "Ok []"
+      && msgs271 (M271.lower_messages { (req271 []) with system = [ "" ] })
+         = {|Ok [{"role":"system","content":""}]|}
+      && msgs271 (M271.lower_messages { (req271 []) with system = [ "a"; "" ] })
+         = {|Ok [{"role":"system","content":[{"type":"text","text":"a"},{"type":"text","text":""}]}]|}
+      && msgs271 (M271.lower_messages (req271 [ M271.System "a & <b>" ]))
+         = {|Ok [{"role":"user","content":"<system-update>\na &amp; &lt;b&gt;\n</system-update>"}]|}
+      && msgs271 (M271.lower_messages { (req271 []) with system = [ "sys" ] })
+         = {|Ok [{"role":"system","content":"sys"}]|});
+   check "D271 assistant drop and prefix"
+     (msgs271
+        (M271.lower_messages
+           (req271
+              [ M271.User [ M271.Text "hi" ];
+                M271.Assistant [ M271.AText "  \n " ];
+                M271.User [ M271.Text "yo" ] ]))
+      = {|Ok [{"role":"user","content":"hi"}; {"role":"user","content":"yo"}]|}
+      && msgs271
+           (M271.lower_messages (req271 [ M271.Assistant [ M271.AText " " ] ]))
+         = "Ok []"
+      && msgs271
+           (M271.lower_messages
+              (req271
+                 [ M271.Assistant
+                     [ M271.AReasoning { text = "r"; native_thinking = None } ] ]))
+         = "Ok []"
+      && msgs271
+           (M271.lower_messages
+              (req271
+                 [ M271.Assistant
+                     [ M271.AReasoning
+                         { text = "r";
+                           native_thinking =
+                             Some
+                               (obj271
+                                  [ ("type", str271 "thinking");
+                                    ("thinking", Message.Array []) ]) } ] ]))
+         = {|Ok [{"role":"assistant","content":[{"type":"thinking","thinking":[]}],"prefix":true}]|}
+      && msgs271
+           (M271.lower_messages
+              (req271
+                 [ M271.Assistant
+                     [ M271.AMedia
+                         (med271 "image/png" (M271.Url "https://x/a.png")) ] ]))
+         = "Error problem=invalid-request message=Mistral Chat assistant \
+            messages only support text, reasoning, and tool-call content for \
+            now status=- code=- body=-"
+      && msgs271
+           (M271.lower_messages
+              (req271
+                 [ M271.User [ M271.Text "hi" ];
+                   M271.Assistant [ M271.AText "part" ] ]))
+         = {|Ok [{"role":"user","content":"hi"}; {"role":"assistant","content":"part","prefix":true}]|}
+      && msgs271
+           (M271.lower_messages
+              (req271
+                 [ M271.Assistant
+                     [ M271.AText "part";
+                       M271.ATool_call (call271 "Ab12Cd34E" "f" (obj271 [])) ] ]))
+         = {|Ok [{"role":"assistant","content":"part","tool_calls":[{"id":"Ab12Cd34E","type":"function","function":{"name":"f","arguments":"{}"}}]}]|}
+      && msgs271
+           (M271.lower_messages
+              (req271
+                 [ M271.Assistant [ M271.AText "part" ]; M271.System "upd" ]))
+         = {|Ok [{"role":"assistant","content":"part"}; {"role":"user","content":"<system-update>\nupd\n</system-update>"}]|});
+   check "D271 lower tool and body choices"
+     (js271
+        (M271.lower_tool
+           { Provider_openai.name = ""; description = "";
+             input_schema = Message.Null; async_ = Some true;
+             native = Some (obj271 [ ("x", Message.Int 1) ]); freeform = None })
+      = {|{"type":"function","function":{"name":"","description":"","parameters":null,"strict":false}}|}
+      && res271 (M271.body (req271 ~model271:"" []))
+         = {|Ok {"model":"","messages":[],"stream":true}|}
+      && List.for_all
+           (fun (tc271, want271) ->
+             res271 (M271.body { (req271 []) with tool_choice = Some tc271 })
+             = want271)
+           [ ( Provider_openai.Auto,
+               {|Ok {"model":"mistral-large-latest","messages":[],"tool_choice":"auto","stream":true}|} );
+             ( Provider_openai.None_choice,
+               {|Ok {"model":"mistral-large-latest","messages":[],"tool_choice":"none","stream":true}|} );
+             ( Provider_openai.Required,
+               {|Ok {"model":"mistral-large-latest","messages":[],"tool_choice":"any","stream":true}|} );
+             ( Provider_openai.Function "",
+               {|Ok {"model":"mistral-large-latest","messages":[],"tool_choice":{"type":"function","function":{"name":""}},"stream":true}|} ) ]);
+   check "D271 body full order scalars"
+     (res271
+        (M271.body
+           { (req271 [ M271.User [ M271.Text "hi" ] ]) with
+             tools =
+               [ Provider_openai.make_tool ~name:"f" ~description:"d"
+                   ~input_schema:(obj271 []) () ];
+             tool_choice = Some Provider_openai.Required;
+             max_tokens = Some (-1); seed = Some 0; temperature = Some nan;
+             top_p = Some infinity; frequency_penalty = Some (-0.5);
+             presence_penalty = Some 0.; stop = Some [];
+             affinity = Some "aff";
+             options =
+               { M271.default_options with safe_prompt = Some false;
+                 document_image_limit = Some (-2.);
+                 document_page_limit = Some nan;
+                 parallel_tool_calls = Some true;
+                 reasoning_effort = Some "" } })
+      = {|Ok {"model":"mistral-large-latest","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f","description":"d","parameters":{},"strict":false}}],"tool_choice":"any","stream":true,"max_tokens":-1,"random_seed":0,"temperature":nan,"top_p":inf,"frequency_penalty":-0.5,"presence_penalty":0.0,"stop":[],"prompt_cache_key":"aff","safe_prompt":false,"document_image_limit":-2.0,"document_page_limit":nan,"parallel_tool_calls":true,"reasoning_effort":""}|}
+      && res271 (M271.body { (req271 []) with stop = Some [ ""; "x" ] })
+         = {|Ok {"model":"mistral-large-latest","messages":[],"stream":true,"stop":["","x"]}|});
+   check "D271 body cache parallel prompt mode"
+     (res271
+        (M271.body
+           { (req271 []) with affinity = Some "aff";
+             options =
+               { M271.default_options with prompt_cache_key = Some "pck" } })
+      = {|Ok {"model":"mistral-large-latest","messages":[],"stream":true,"prompt_cache_key":"pck"}|}
+      && res271
+           (M271.body
+              { (req271 []) with affinity = Some "aff";
+                options =
+                  { M271.default_options with prompt_cache_key = Some "" } })
+         = {|Ok {"model":"mistral-large-latest","messages":[],"stream":true,"prompt_cache_key":""}|}
+      && res271
+           (M271.body
+              { (req271 []) with affinity = Some "aff"; cache_none = true })
+         = {|Ok {"model":"mistral-large-latest","messages":[],"stream":true}|}
+      && res271
+           (M271.body
+              { (req271 []) with affinity = Some "aff";
+                cache_affinity = Some true })
+         = {|Ok {"model":"mistral-large-latest","messages":[],"stream":true,"prompt_cache_key":"aff"}|}
+      && res271
+           (M271.body
+              { (req271 []) with affinity = Some "aff";
+                cache_affinity = Some false })
+         = {|Ok {"model":"mistral-large-latest","messages":[],"stream":true}|}
+      && res271
+           (M271.body
+              { (req271 []) with disable_parallel_tool_use = true;
+                options =
+                  { M271.default_options with
+                    parallel_tool_calls = Some true } })
+         = {|Ok {"model":"mistral-large-latest","messages":[],"stream":true,"parallel_tool_calls":true}|}
+      && res271
+           (M271.body { (req271 []) with disable_parallel_tool_use = true })
+         = {|Ok {"model":"mistral-large-latest","messages":[],"stream":true,"parallel_tool_calls":false}|}
+      && res271
+           (M271.body
+              { (req271 []) with
+                options =
+                  { M271.default_options with prompt_mode_reasoning = true } })
+         = {|Ok {"model":"mistral-large-latest","messages":[],"stream":true,"prompt_mode":"reasoning"}|}
+      && res271
+           (M271.body
+              { (req271
+                   [ M271.User
+                       [ M271.Media (med271 "text/plain" (M271.Base64 "AA==")) ] ])
+                with
+                options =
+                  { M271.default_options with
+                    reasoning_effort = Some "high";
+                    prompt_mode_reasoning = true } })
+         = "Error problem=invalid-request message=Mistral Chat \
+            reasoningEffort and promptMode provider options are mutually \
+            exclusive status=- code=- body=-");
+   check "D271 map finish reason"
+     (List.for_all
+        (fun (s271, want271) ->
+          Turn.finish_reason_to_string (M271.map_finish_reason s271) = want271)
+        [ ("stop", "stop"); ("length", "length"); ("model_length", "length");
+          ("tool_calls", "tool-calls"); ("content_filter", "content-filter");
+          ("error", "error"); ("network_error", "error"); ("STOP", "unknown");
+          ("tool-calls", "unknown"); ("", "unknown"); ("end_turn", "unknown") ]);
+   check "D271 map usage basics"
+     (usage271 (M271.map_usage None) = "None"
+      && usage271 (M271.map_usage (Some Message.Null)) = "None"
+      && usage271 (M271.map_usage (Some (obj271 [])))
+         = "in=- out=- nonCached=- cacheRead=- total=- ctx=- reason=- cost=- src=-"
+      && usage271 (M271.map_usage (Some (str271 "x")))
+         = "in=- out=- nonCached=- cacheRead=- total=- ctx=- reason=- cost=- src=-"
+      && usage271 (M271.map_usage (Some (Message.Array [])))
+         = "in=- out=- nonCached=- cacheRead=- total=- ctx=- reason=- cost=- src=-"
+      && usage271
+           (M271.map_usage
+              (Some (obj271 [ ("prompt_tokens", Message.Int 10) ])))
+         = "in=10. out=- nonCached=10. cacheRead=- total=10. ctx=- reason=- cost=- src=-"
+      && usage271
+           (M271.map_usage
+              (Some (obj271 [ ("completion_tokens", Message.Int 4) ])))
+         = "in=- out=4. nonCached=- cacheRead=- total=4. ctx=- reason=- cost=- src=-"
+      && usage271
+           (M271.map_usage
+              (Some
+                 (obj271
+                    [ ("prompt_tokens", Message.Int 10);
+                      ("completion_tokens", Message.Int 4);
+                      ("total_tokens", Message.Int 0) ])))
+         = "in=10. out=4. nonCached=10. cacheRead=- total=0. ctx=- reason=- cost=- src=-"
+      && usage271
+           (M271.map_usage
+              (Some
+                 (obj271
+                    [ ("prompt_tokens", str271 "10");
+                      ("completion_tokens", str271 "4") ])))
+         = "in=- out=- nonCached=- cacheRead=- total=- ctx=- reason=- cost=- src=-"
+      && usage271
+           (M271.map_usage
+              (Some
+                 (obj271
+                    [ ("prompt_tokens", Message.Float 10.5);
+                      ("completion_tokens", Message.Float 4.25) ])))
+         = "in=10.5 out=4.25 nonCached=10.5 cacheRead=- total=14.75 ctx=- reason=- cost=- src=-");
+   check "D271 map usage cached"
+     (usage271
+        (M271.map_usage
+           (Some
+              (obj271
+                 [ ("prompt_tokens", Message.Int 10);
+                   ("num_cached_tokens", Message.Int 3);
+                   ( "prompt_tokens_details",
+                     obj271 [ ("cached_tokens", Message.Int 7) ] ) ])))
+      = "in=10. out=- nonCached=7. cacheRead=3. total=10. ctx=- reason=- cost=- src=-"
+      && usage271
+           (M271.map_usage
+              (Some
+                 (obj271
+                    [ ("prompt_tokens", Message.Int 10);
+                      ( "prompt_tokens_details",
+                        obj271 [ ("cached_tokens", Message.Int 7) ] );
+                      ( "prompt_token_details",
+                        obj271 [ ("cached_tokens", Message.Int 2) ] ) ])))
+         = "in=10. out=- nonCached=3. cacheRead=7. total=10. ctx=- reason=- cost=- src=-"
+      && usage271
+           (M271.map_usage
+              (Some
+                 (obj271
+                    [ ("prompt_tokens", Message.Int 10);
+                      ( "prompt_token_details",
+                        obj271 [ ("cached_tokens", Message.Int 2) ] ) ])))
+         = "in=10. out=- nonCached=8. cacheRead=2. total=10. ctx=- reason=- cost=- src=-"
+      && usage271
+           (M271.map_usage
+              (Some
+                 (obj271
+                    [ ("prompt_tokens", Message.Int 10);
+                      ("num_cached_tokens", Message.Int 99) ])))
+         = "in=10. out=- nonCached=0. cacheRead=10. total=10. ctx=- reason=- cost=- src=-"
+      && usage271
+           (M271.map_usage
+              (Some
+                 (obj271
+                    [ ("prompt_tokens", Message.Int 10);
+                      ("num_cached_tokens", Message.Int (-3)) ])))
+         = "in=10. out=- nonCached=10. cacheRead=0. total=10. ctx=- reason=- cost=- src=-"
+      && usage271
+           (M271.map_usage
+              (Some
+                 (obj271
+                    [ ("num_cached_tokens", Message.Int 3);
+                      ("completion_tokens", Message.Int 4) ])))
+         = "in=- out=4. nonCached=- cacheRead=- total=4. ctx=- reason=- cost=- src=-"
+      && usage271
+           (M271.map_usage
+              (Some
+                 (obj271
+                    [ ("prompt_tokens", Message.Int (-5));
+                      ("num_cached_tokens", Message.Int 3) ])))
+         = "in=-5. out=- nonCached=0. cacheRead=0. total=-5. ctx=- reason=- cost=- src=-"
+      && usage271
+           (M271.map_usage
+              (Some
+                 (obj271
+                    [ ("prompt_tokens", Message.Int 10);
+                      ("prompt_tokens_details", str271 "x");
+                      ( "prompt_token_details",
+                        obj271 [ ("cached_tokens", Message.Int 2) ] ) ])))
+         = "in=10. out=- nonCached=8. cacheRead=2. total=10. ctx=- reason=- cost=- src=-");
+   check "D271 step done garbage errors"
+     (step271 "[DONE]" = "Ok[0] "
+      && step271 " [DONE] "
+         = "Error problem=unknown message=Invalid mistral-chat stream event \
+            status=- code=- body=-"
+      && step271 "not json"
+         = "Error problem=unknown message=Invalid mistral-chat stream event \
+            status=- code=- body=-"
+      && step271 ""
+         = "Error problem=unknown message=Invalid mistral-chat stream event \
+            status=- code=- body=-"
+      && step271 {|{"error":{"message":"boom","code":429}}|}
+         = {|Error problem=rate-limit message=boom status=429 code=- body={"error":{"message":"boom","code":429}}|}
+      && step271 {|{"error":{"code":500.9}}|}
+         = {|Error problem=internal message= status=500 code=- body={"error":{"code":500.9}}|}
+      && step271 {|{"error":{"message":"boom","code":"rate"}}|}
+         = {|Error problem=unknown message=boom status=- code=rate body={"error":{"message":"boom","code":"rate"}}|}
+      && step271 {|{"error":"boom"}|}
+         = {|Error problem=invalid-output message=Invalid mistral-chat stream event status=- code=- body={"error":"boom"}|}
+      && step271 {|{"error":42}|}
+         = {|Error problem=invalid-output message=Invalid mistral-chat stream event status=- code=- body={"error":42}|}
+      && step271 {|{"error":[]}|}
+         = {|Error problem=invalid-output message=Invalid mistral-chat stream event status=- code=- body={"error":[]}|}
+      && step271
+           {|{"error":null,"choices":[{"delta":{"content":"hi"},"finish_reason":null}]}|}
+         = "Ok[2] Text_start text-0 | Text_delta text-0 hi");
+   check "D271 step choices and content parts"
+     (step271 {|{"id":"x"}|} = "Ok[0] "
+      && step271 {|{"choices":[]}|} = "Ok[0] "
+      && step271 {|{"choices":{}}|} = "Ok[0] "
+      && step271 {|{"choices":[{"finish_reason":"stop"}]}|} = "Ok[0] "
+      && step271 {|{"choices":[{"delta":null,"finish_reason":"stop"}]}|}
+         = "Ok[0] "
+      && step271
+           {|{"choices":[{"delta":{"content":42},"finish_reason":null}]}|}
+         = "Ok[0] "
+      && step271
+           {|{"choices":[{"delta":{"content":{"type":"text","text":"hi"}},"finish_reason":null}]}|}
+         = "Ok[0] "
+      && step271 {|{"choices":[{"delta":{"content":""},"finish_reason":null}]}|}
+         = "Ok[0] "
+      && step271
+           {|{"choices":[{"delta":{"content":[{"type":"text","text":"a"},{"type":"image_url","image_url":"u"},{"type":"text","text":"b"}]},"finish_reason":null}]}|}
+         = "Ok[5] Text_start text-0 | Text_delta text-0 a | Text_end text-0 \
+            text=- | Text_start text-1 | Text_delta text-1 b"
+      && step271
+           {|{"choices":[{"delta":{"content":[{"type":"text"}]},"finish_reason":null}]}|}
+         = "Ok[0] "
+      && step271
+           {|{"choices":[{"delta":{"content":["x",42]},"finish_reason":null}]}|}
+         = "Ok[0] "
+      && step271
+           {|{"choices":[{"delta":{"content":"a"},"finish_reason":null},{"delta":{"content":"b"},"finish_reason":"stop"}]}|}
+         = "Ok[2] Text_start text-0 | Text_delta text-0 a");
+   check "D271 stream thinking lifecycle"
+     (flow271
+        [ {|{"choices":[{"delta":{"content":"a"},"finish_reason":null}]}|};
+          {|{"choices":[{"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"t1"}]}]},"finish_reason":null}]}|};
+          {|{"choices":[{"delta":{"content":"b"},"finish_reason":"stop"}]}|} ]
+      = {|Ok Text_start text-0 | Text_delta text-0 a | Text_end text-0 text=- | Reasoning_start reasoning-1 | Reasoning_delta reasoning-1 t1 | Reasoning_end reasoning-1 text=t1 native=mistral={"thinking":{"type":"thinking","thinking":[{"type":"text","text":"t1"}]}} | Text_start text-2 | Text_delta text-2 b | Text_end text-2 text=- | Finish stop raw=stop usage=None|}
+      && flow271
+           [ {|{"choices":[{"delta":{"content":[{"type":"thinking","sig":"s1","thinking":[{"type":"text","text":"t1"},{"type":1,"text":"bad"},"str",{"text":"t2"}]}]},"finish_reason":null}]}|};
+             {|{"choices":[{"delta":{"content":[{"type":"thinking","sig":"s2","extra":1,"thinking":[{"type":"text","text":"t3"}]}]},"finish_reason":"stop"}]}|} ]
+         = {|Ok Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t1t2 | Reasoning_delta reasoning-0 t3 | Reasoning_end reasoning-0 text=t1t2t3 native=mistral={"thinking":{"extra":1,"sig":"s2","type":"thinking","thinking":[{"type":"text","text":"t1"},{"text":"t2"},{"type":"text","text":"t3"}]}} | Finish stop raw=stop usage=None|}
+      && flow271
+           [ {|{"choices":[{"delta":{"content":[{"type":"thinking","thinking":[]}]},"finish_reason":"stop"}]}|} ]
+         = {|Ok Reasoning_start reasoning-0 | Reasoning_end reasoning-0 text= native=mistral={"thinking":{"type":"thinking","thinking":[]}} | Finish stop raw=stop usage=None|}
+      && step271
+           {|{"choices":[{"delta":{"content":[{"type":"thinking","thinking":"deep"}]},"finish_reason":"stop"}]}|}
+         = "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 deep");
+   check "D271 stream tool deltas"
+     (flow271
+        [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"Ab12Cd34E","function":{"name":"f","arguments":{"a":1}}}]},"finish_reason":"tool_calls"}]}|} ]
+      = {|Ok Tool_input_start Ab12Cd34E f | Tool_input_delta Ab12Cd34E f {"a":1} | Tool_input_end Ab12Cd34E f | Tool_call Ab12Cd34E f {"a":1} | Finish tool-calls raw=tool_calls usage=None|}
+      && flow271
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"Ab12Cd34E","function":{"name":"f","arguments":[1]}}]},"finish_reason":null}]}|};
+             {|{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":42}}]},"finish_reason":null}]}|};
+             {|{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":null}}]},"finish_reason":"tool_calls"}]}|} ]
+         = "Ok Tool_input_start Ab12Cd34E f | Tool_input_end Ab12Cd34E f | \
+            Tool_call Ab12Cd34E f {} | Finish tool-calls raw=tool_calls \
+            usage=None"
+      && flow271
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":" null ","function":{"name":"f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}|} ]
+         = "Ok Tool_input_start ig0ge61dy f | Tool_input_delta ig0ge61dy f {} \
+            | Tool_input_end ig0ge61dy f | Tool_call ig0ge61dy f {} | \
+            Finish tool-calls raw=tool_calls usage=None"
+      && flow271
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":" Ab12Cd34E ","function":{"name":"f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}|} ]
+         = "Ok Tool_input_start Ab12Cd34E f | Tool_input_delta Ab12Cd34E f {} \
+            | Tool_input_end Ab12Cd34E f | Tool_call Ab12Cd34E f {} | Finish \
+            tool-calls raw=tool_calls usage=None"
+      && flow271
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"Ab12Cd34E","function":{"name":"  ","arguments":"{\"a\""}}]},"finish_reason":null}]}|};
+             {|{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":" f ","arguments":":1}"}}]},"finish_reason":"tool_calls"}]}|} ]
+         = {|Ok Tool_input_start Ab12Cd34E f | Tool_input_delta Ab12Cd34E f {"a":1} | Tool_input_end Ab12Cd34E f | Tool_call Ab12Cd34E f {"a":1} | Finish tool-calls raw=tool_calls usage=None|}
+      && flow271
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0.0,"id":"Ab12Cd34E","function":{"name":"f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}|} ]
+         = "Ok Tool_input_start Ab12Cd34E f | Tool_input_delta Ab12Cd34E f {} \
+            | Tool_input_end Ab12Cd34E f | Tool_call Ab12Cd34E f {} | Finish \
+            tool-calls raw=tool_calls usage=None");
+   check "D271 stream pending and completed tools"
+     (flow271
+        [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"Ab12Cd34E","function":{"arguments":"{}"}}]},"finish_reason":"stop"}]}|} ]
+      = "Error problem=invalid-output message=Mistral Chat tool call delta \
+         is missing a name status=- code=- body=- prior="
+      && flow271
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"Ab12Cd34E","function":{"arguments":"{}"}}]},"finish_reason":"length"}]}|} ]
+         = "Ok Finish length raw=length usage=None"
+      && flow271
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"Ab12Cd34E","function":{"arguments":"{}"}}]},"finish_reason":"content_filter"}]}|} ]
+         = "Ok Finish content-filter raw=content_filter usage=None"
+      && flow271
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"Ab12Cd34E","function":{"name":"f","arguments":"{bad"}}]},"finish_reason":"tool_calls"}]}|} ]
+         = "Ok Tool_input_start Ab12Cd34E f | Tool_input_delta Ab12Cd34E f \
+            {bad | Tool_input_end Ab12Cd34E f | Tool_input_error Ab12Cd34E f \
+            raw={bad | Finish tool-calls raw=tool_calls usage=None"
+      && flow271
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"Ab12Cd34E","function":{"name":"f","arguments":"  "}}]},"finish_reason":"tool_calls"}]}|} ]
+         = "Ok Tool_input_start Ab12Cd34E f | Tool_input_delta Ab12Cd34E f    \
+            | Tool_input_end Ab12Cd34E f | Tool_call Ab12Cd34E f {} | Finish \
+            tool-calls raw=tool_calls usage=None"
+      && flow271
+           [ {|{"choices":[{"delta":{"tool_calls":[{"index":1,"id":"Cd34Ef56G","function":{"name":"g","arguments":"{}"}},{"index":0,"id":"Ab12Cd34E","function":{"name":"f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}|} ]
+         = "Ok Tool_input_start Cd34Ef56G g | Tool_input_delta Cd34Ef56G g {} \
+            | Tool_input_start Ab12Cd34E f | Tool_input_delta Ab12Cd34E f {} \
+            | Tool_input_end Ab12Cd34E f | Tool_call Ab12Cd34E f {} | \
+            Tool_input_end Cd34Ef56G g | Tool_call Cd34Ef56G g {} | Finish \
+            tool-calls raw=tool_calls usage=None"
+      && step271 {|{"choices":[{"delta":{},"finish_reason":"error"}]}|}
+         = "Error problem=unknown message=Mistral Chat stopped with error \
+            status=- code=- body=-"
+      && step271 {|{"choices":[{"delta":{},"finish_reason":"network_error"}]}|}
+         = "Error problem=internal message=Mistral Chat stopped with \
+            network_error status=- code=- body=-"
+      && flow271
+           [ {|{"choices":[{"delta":{"content":"a"},"finish_reason":"weird"}]}|} ]
+         = "Ok Text_start text-0 | Text_delta text-0 a | Text_end text-0 \
+            text=- | Finish unknown raw=weird usage=None"
+      && flow271 [ {|{"choices":[{"delta":{},"finish_reason":""}]}|} ]
+         = "Ok Finish unknown raw= usage=None");
+   check "D271 late content usage finish lifecycle"
+     (flow271
+        [ {|{"choices":[{"delta":{"content":"a"},"finish_reason":"stop"}]}|};
+          {|{"choices":[{"delta":{"content":"b"},"finish_reason":null}]}|} ]
+      = "Error problem=invalid-output message=Mistral Chat received content \
+         after the finish reason status=- code=- body=- prior=Text_start \
+         text-0 | Text_delta text-0 a"
+      && flow271
+           [ {|{"choices":[{"delta":{"content":"a"},"finish_reason":"stop"}]}|};
+             {|{"choices":[{"delta":{"content":""},"finish_reason":null}],"usage":{"prompt_tokens":3,"completion_tokens":2}}|} ]
+         = "Ok Text_start text-0 | Text_delta text-0 a | Text_end text-0 \
+            text=- | Finish stop raw=stop usage=in=3. out=2. nonCached=3. \
+            cacheRead=- total=5. ctx=- reason=- cost=- src=-"
+      && flow271
+           [ {|{"choices":[{"delta":{},"finish_reason":"stop"}]}|};
+             {|{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":null}}]},"finish_reason":null}]}|} ]
+         = "Ok Finish stop raw=stop usage=None"
+      && flow271
+           [ {|{"choices":[{"delta":{},"finish_reason":"stop"}]}|};
+             {|{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":""}}]},"finish_reason":null}]}|} ]
+         = "Error problem=invalid-output message=Mistral Chat received \
+            content after the finish reason status=- code=- body=- prior="
+      && flow271
+           [ {|{"choices":[],"usage":{"prompt_tokens":3}}|};
+             {|{"choices":[{"delta":{},"finish_reason":"stop"}]}|} ]
+         = "Ok Finish stop raw=stop usage=in=3. out=- nonCached=3. \
+            cacheRead=- total=3. ctx=- reason=- cost=- src=-"
+      && flow271
+           [ {|{"choices":[{"delta":{"content":"a"},"finish_reason":null}],"usage":{"prompt_tokens":3}}|};
+             {|{"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":1}}|} ]
+         = "Ok Text_start text-0 | Text_delta text-0 a | Text_end text-0 \
+            text=- | Finish stop raw=stop usage=in=9. out=1. nonCached=9. \
+            cacheRead=- total=10. ctx=- reason=- cost=- src=-"
+      && flow271
+           [ {|{"choices":[{"delta":{"content":"a"},"finish_reason":null}],"usage":{"prompt_tokens":3}}|};
+             {|{"choices":[{"delta":{},"finish_reason":"stop"}],"usage":null}|} ]
+         = "Ok Text_start text-0 | Text_delta text-0 a | Text_end text-0 \
+            text=- | Finish stop raw=stop usage=in=3. out=- nonCached=3. \
+            cacheRead=- total=3. ctx=- reason=- cost=- src=-"
+      && (let parser271 = M271.create_parser () in
+          evs271 (M271.finish_events parser271)
+          = "Error problem=incomplete-stream message=Mistral Chat stream \
+             ended without finish_reason status=- code=- body=-"
+          && (ignore
+                (M271.step parser271
+                   {|{"choices":[{"delta":{"content":"a"},"finish_reason":"stop"}]}|});
+              evs271 (M271.finish_events parser271)
+              = "Ok[2] Text_end text-0 text=- | Finish stop raw=stop \
+                 usage=None"
+              && evs271 (M271.finish_events parser271)
+                 = "Ok[1] Finish stop raw=stop usage=None"
+              && evs271
+                   (M271.step parser271
+                      {|{"choices":[{"delta":{"content":"b"},"finish_reason":null}]}|})
+                 = "Error problem=invalid-output message=Mistral Chat \
+                    received content after the finish reason status=- code=- \
+                    body=-")));
+   check "D271 parse sse"
+     (evs271 (M271.parse_sse "")
+      = "Error problem=incomplete-stream message=Mistral Chat stream ended \
+         without finish_reason status=- code=- body=-"
+      && evs271 (M271.parse_sse "event: x\nid: 1\n")
+         = "Error problem=incomplete-stream message=Mistral Chat stream \
+            ended without finish_reason status=- code=- body=-"
+      && evs271 (M271.parse_sse "data: [DONE]\n")
+         = "Error problem=incomplete-stream message=Mistral Chat stream \
+            ended without finish_reason status=- code=- body=-"
+      && evs271
+           (M271.parse_sse
+              "data: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n")
+         = "Ok[4] Text_start text-0 | Text_delta text-0 a | Text_end text-0 \
+            text=- | Finish stop raw=stop usage=None"
+      && evs271
+           (M271.parse_sse
+              "data:{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"stop\"}]}\n")
+         = "Ok[4] Text_start text-0 | Text_delta text-0 a | Text_end text-0 \
+            text=- | Finish stop raw=stop usage=None"
+      && evs271
+           (M271.parse_sse
+              "data: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"stop\"}]}\r\n\r\n")
+         = "Ok[4] Text_start text-0 | Text_delta text-0 a | Text_end text-0 \
+            text=- | Finish stop raw=stop usage=None"
+      && evs271 (M271.parse_sse "data: garbage\n")
+         = "Error problem=unknown message=Invalid mistral-chat stream event \
+            status=- code=- body=-"
+      && evs271
+           (M271.parse_sse ~include_raw:true
+              "data: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"stop\"}]}\n")
+         = {|Ok[5] Raw {"choices":[{"delta":{"content":"a"},"finish_reason":"stop"}]} | Text_start text-0 | Text_delta text-0 a | Text_end text-0 text=- | Finish stop raw=stop usage=None|}
+      && evs271
+           (M271.parse_sse
+              "data: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":null}]}\n\ndata: {\"error\":{\"message\":\"boom\"}}\n")
+         = {|Error problem=unknown message=boom status=- code=- body={"error":{"message":"boom"}}|}));
   print_endline "test_serve_slice_a ok"
