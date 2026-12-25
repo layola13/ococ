@@ -12978,3 +12978,368 @@ not added to 25027; WIP not PASS
 cumulative 860 native pending
 bear serial rerun after TUI122,
 merge review via muse.
+
+Dialogpluginwire wiring landed
+(TUI124, parent 7c2f0c53facd
+TUI123 dialogpalettewire,
+cumulative 860, WIP not PASS,
+native serial rerun after TUI123,
+merge review via muse): segment
+dialogpluginwire, tui_bin +
+tui_host orchestration only, no
+lib module re-ported, no new
+extern, payload/root untouched.
+Delta: lib plugins_dialog
+(tui_app.ml:3572) kind=Commands,
+category TUI/Server, search_text=
+target; construction
+sort_plugin_entries (TUI by label
+asc @ Server by label asc,
+tui_feature.ml:679), internal
+rows hidden unless show_internal
+or status=failed (:685); return
+select_dialog Plugins_list
+(:5539): TUI+id row toggles
+disabled staying open, error row
+opens detail, other stays open;
+ctrl+a toggles show_internal,
+ctrl+r check, ctrl+u update
+(updatable only), space TUI error
+view. SLA palette/openmenu had no
+plugins kind/construction order/
+internal hiding/toggle semantics.
+ThHw gains a dialogplugin switch,
+default off so every prior entry
+stays frozen and prior oracle
+lines stay byte-identical; the
+bin entry and the
+dialogpluginwire script turn it
+on (dialogpalette/dialogmodelorder/
+dialogfooter/dialogkind/
+dialogmodel/dialogthreshold/
+dialogorder/dialogskip/
+dialogstate/dialogfield/
+dialoggroup/dialogaccent/
+dialogfuzzy/dialoggrapheme/
+dialogfilter/dialognav/pastewire/
+bg/openmenu/palette/homeend/
+scrollkey/modelcycle/variant/
+leader/tabhist/reopen/tabselect/
+unread/alttab/ctrltab/shiftab/
+wide/graphe/undo/edit/legacy/alt/
+fnkey/x10/urxvt/altctrl/keypad/
+visual/acmove/ctrlshift stay 1,
+trace appends dialogplugin one
+digit). cmdkind|/reckind| gain
+plugins (absent or any other
+value keeps prior kinds, palette/
+openmenu independently, persisting
+across open/close within a
+script); entries gain trailing
+!internal/!failed/!error/
+!updatable/!updating/!off markers
+combinable with the prior markers
+in any order (stripped with the
+other markers, old formats
+compatible; category @TUI/@Server,
+^SearchText reads as target).
+Dialogplugin on, the plugins kind
+in filter mode constructs the rows
+(TUI label asc @ Server label asc,
+stable ties, non-TUI category in
+the Server bucket, label = title
+else id; internal hidden unless
+show_internal or !failed) before
+the empty-filter ordered route
+(no Suggested duplicates, no
+setting:/session: removal,
+!suggested ignored as lib never
+sets it, !disabled keeps the
+TUI115 removal caliber) and the
+non-empty three-key scoring route
+(title/category/target, threshold
+along cmdthr/recthr). Return:
+TUI+id row flips !off (the toggle
+registry state, row stays; not
+!disabled, which would remove the
+row) staying open, label
+plugins-toggle:<id>:on|off (state
+after the flip); error row label
+plugin-detail:<id> staying open
+(TUI+id toggle takes precedence,
+as lib); other rows modal
+continue staying open; nomatch/
+empty labels prior. ctrl+a flips
+show_internal per dialog, label
+plugins-internal:show|hide;
+ctrl+r label plugins-check;
+ctrl+u only on an !updatable row
+without !updating, label
+plugins-update:<id>, else modal
+continue; space only on a TUI
+!error row, label
+plugin-detail:<id>, else space
+types into the filter; sel/filter
+kept, sel clamped to the visible
+length. Duplicate ids resolve to
+the first constructed row (lib
+keys tui:/server: not encoded).
+Commands/model/agent/sessions
+kinds, skip/nofilter
+ordered(enabled) and prior return,
+closed typing/backspace/ctrl+c,
+shift/ctrl/alt Char and modified
+backspace (modal continue),
+leader pending leader-consume,
+leader expiry fallthrough, paste
+literal never entering the filter
+and line mode never painting keep
+prior routes. The bin cmds/
+recents tables stay empty and
+kinds stay commands there, so
+neither dialog opens and plugins
+is unreachable in the bin:
+ctrl+p/ctrl+o stay the empty
+no-ops (no complete, no refresh,
+ac unchanged, no literal), closed
+typing/backspace/ctrl+c
+unchanged; plugins is script/
+oracle/native only. Deviations
+from lib, disclosed: lib kind is
+Commands (empty-filter Suggested/
+group_order caliber collapses to
+ordered here as no suggested rows
+are constructed); lib toggle
+dispatches Command
+plugins.toggle:<id> and update
+dialog.plugins.update:<package_
+target>, check is gated on a
+Server package row and not
+already checking, one key path
+resets sel on ctrl+a and lets
+space view any-runtime errors,
+current initial sel follows the
+TUI115 caliber; script labels and
+the proposal caliber above are
+used instead. Not wired,
+disclosed per item: plugins real
+source in bin (empty until
+plugins face; script encoding
+only, no real runtime/id/target/
+status/internal/version/outdated/
+updating/package/local fields,
+dedupe or cap) and plugins paint
+(title/category headers, footer
+status/version/update-available/
+updating, failed danger/gutter,
+filter input box, scroll_reveal/
+scroll_offset sync), detail
+dialog body and esc back to list,
+check/update real side effects
+and checking/updating state,
+toggle registry side effects and
+persistence, show_internal
+persistence, cmds real source in bin
+(empty until commands face;
+script encoding only, no real
+title/category/searchText/
+search_description/keybind/
+palette/suggested/disabled/
+current/favorite/kind/mode/flat/
+threshold fields, dedupe or cap)
+and cmds paint (title/category
+headers, Suggested section,
+current/favorite markers, filter
+input box show/hide,
+search_in_title, grouped flatten
+paint, scroll_reveal/scroll_offset
+sync), settings real source and
+setting_id/title/category/
+keywords fields and paint,
+sessions real source in bin and
+session entry id/title/directory/
+project/archived/footer fields
+and paint, palette/home/
+connected/variants real fields
+and sources (flags injected
+only), remote session lookup and
+searching no_match_view, setting
+selection side effects,
+shortcut/search_footer paint,
+models real source in bin,
+favorite/recent rank, free and
+provider real fields, persistence
+and sources, connected/
+integration/discovering real
+fields, detail_text/empty_view,
+provider.connect real opening and
+Model_selected side effects,
+session.list real opening key and
+Session_selected side effects,
+agents real source in bin and
+agent.list real opening key and
+Agent_selected side effects,
+favorite/pinned/scope persistence,
+session_all_projects real rebuild
+table source, tabs_enabled real
+field, fold table in full,
+fuzzysort accents table vs the
+TUI112 fold subset caliber in the
+integer path, JS whitespace in
+full, scroll_reveal/offset paint,
+other dialogs palette/order/
+footer/kind/mode/state/field/
+filter/threshold (theme/
+worktrees etc),
+project->worktrees second-level
+view and new-worktree dialog,
+recents real source in bin (empty
+until recents face; encoding
+only, no kind/title/directory/
+attention/archived/child/
+disabled/current/favorite/mode/
+flat/threshold/dedupe/recency/
+cap) and recents paint, flat/
+mode/threshold real fields and
+sources, hide_list/buttons/footer
+paint, suggested real command
+set, disabled/current real
+fields, current marker paint,
+Open_selected real switching side
+effects, command real dispatch
+side effects, clipboard real read
+spawn in bin, image clipboard
+file chip, resolve_pasted
+attachment/SVG/video, oversized
+paste toast, paste folding
+thresholds full, ac refresh after
+paste, terminal.suspend ctrl+z
+(suspend label only, no SIGTSTP),
+session.rename ctrl+r (no rename
+panel), session.child composer,
+app.clear, running/bgjobs real
+source in bin, background_all
+real side effects, synthetic
+queued message, footer/toast
+paint, diff.page.up ctrl+b,
+kphome/kpend, msgs real source
+in bin, messages_last_user real
+positioning, jump-to-message
+offsets, transcript real total/
+view/offset and paint sync in
+bin, diff home/end/first/last,
+which-key ctrl+alt+home/end/page,
+session.message.next/previous and
+user.next/previous (lib none),
+mouse wheel/scrollbar offset
+sync, recent_rank persistence,
+model.favorite, model.list
+dialog, provider switching side
+effects/Model_selected, dialog
+f2, model variants real source in
+bin, variant.list dialog, variant
+preference persistence,
+agent.cycle.reverse, ac reverse
+move, dialog shift-tab reverse
+step, agent color sync/paint
+agent name, dialog ctrl+t, 1005
+utf8 mouse, modifyOtherKeys, CSI
+E/non-1 first field, private-
+marker bodies, super+z/super+
+shift+z undo/redo and super+a
+Select_all (decoder folds super
+into meta), legacy 0x1f alone,
+alt split across reads, ESC+NUL
+plain, kitty meta+shift select,
+chip snapshot, drive-phase
+dialogpluginwire poll-consumed,
+full UAX29 beyond th_graphe_next
+subset, word grapheme,
+transcript stitch/clip, dialog/
+tab/scrollbar/transcript mouse
+targets, edge autoscroll,
+clipboard spawn OSC52 only,
+editor real-exec, system theme,
+save_setting, dialog-theme-list,
+theme toggle/ac, oklch full,
+script injections reply| raw
+decoder bytes + cmds|/recents|
+long state tables + cmdmode|/
+recmode| mode lines + cmdflat|/
+recflat| flat lines + cmdthr|/
+recthr| threshold lines +
+cmdkind|/reckind| kind lines +
+cmdhome|/cmdsess|/cmdconn|/
+cmdvar| palette construction
+flag lines + clip| + bgjobs| +
+msgs| + scroll| + models|/model|
++ variants|/variant| + now| +
+tabs|/tab|/unread|/closed|/
+hist|/histidx| + agents|/agent|
++ edit|/cursor|/resize| +
+tdirs|/tfile|/tclear/tdisc +
+cfg|/tui|/envc|/mux|/speed|/
+accel|/show|/dismiss/activate/
+tick + tp|; caps scheme recorded
+only, theme cli.json semantics,
+focus/resize invalidate, sync/
+truecolor disclosure, mouse
+status, enter 1003h+1015h,
+selwire OSC52, scroll/toast/
+manual/multiclick/themedisc/
+builtin/v2/wide/graphe/edit/undo/
+legacy/alt/ctrlshift/acmove/
+visual/fnkey/x10/urxvt/altctrl/
+keypad/shiftab/ctrltab/alttab/
+unread/tabselect/reopen/tabhist/
+leader/variant/modelcycle/
+scrollkey/homeend/palette/
+openmenu/bg/pastewire/
+dialognavwire/dialogfilterwire/
+dialoggrapheme/dialogfuzzywire/
+dialogaccentwire/dialoggroupwire/
+dialogfieldwire/dialogstatewire/
+dialogskipwire/dialogorderwire/
+dialogthresholdwire/
+dialogmodelwire/dialogkindwire/
+dialogfooterwire/
+dialogmodelorderwire/
+dialogpalettewire kept;
+validation native only run-file
+disabled, oracle 19150->19278
+(128 cases, prior 19150
+byte-identical cmp prefix, 19278
+lines) double-run identical sha
+a5fd96e6, dump-sa
+816091 fn peak 4742
+over5000 0, build-asm
+SA_NO_INLINE=1 as/ld segmented
+prior+dialogpluginwire..8
+(two 16-case + six a/b 8-case
+sub-segments)
+concatenated 0diff rc0,
+whole-harness heap arena 256MiB
+exhausts disclosed, build-asm legs
+parallel native/bin, seg3/seg4
+heap-exhaust split a/b 8+8
+(segs3-8 split, output
+unchanged), one native leg
+killed by runtime restart and
+rerun same params, bin main
+dump-sa 661313 peak 3976 smoke
+serve/daemon/root EOF/
+submit-EOF rc0,
+pty --script dialogpluginwire
+self-test and real-bin pty
+closed-state unchanged, gen.py
+idempotent double-run no extra
+diff; toolchain ocaml-sci-merge
+c2ad753 test_sla/main build-asm
+SA_STD_PATH sci_local;
+video_generation dirty kept out,
+oracle .cmo churn excluded, AJ2
+untouched, mini Kit untouched,
+not added to 25027; WIP not PASS
+cumulative 860 native pending
+bear serial rerun after TUI123,
+merge review via muse.
