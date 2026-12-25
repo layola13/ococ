@@ -390,3 +390,4 @@
   S263 plugin remove OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S264 models OPENCODE_CONFIG_CONTENT provider seeded segment coverage.
   S265 debug config OPENCODE_CONFIG_CONTENT seeded segment coverage.
+  S266 mcp add OPENCODE_CONFIG_CONTENT merge segment coverage.

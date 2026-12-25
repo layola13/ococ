@@ -1243,6 +1243,9 @@ let setups : (string * setup) list = [
 
   ("ab7-debug-config-envcfg-theme", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-config-envcfg-model", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-mcp-add-envcfg-theme", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-add-envcfg-old", { env = [("OPENCODE_CONFIG_CONTENT", "{\"mcp\":{\"servers\":{\"old\":{\"type\":\"local\",\"command\":[\"ls\"]}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5554,5 +5557,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-debug-config-envcfg-model", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
+  );
+  ("ab7-mcp-add-envcfg-theme", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "web"; "--url"; "https://example.com/mcp"]))
+  );
+  ("ab7-mcp-add-envcfg-old", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "newone"; "--"; "echo"; "hi"]))
   );
 ]
