@@ -36,7 +36,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.196)";
+      "  OpenCode command line interface (opencode-fast 0.1.197)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -5180,7 +5180,7 @@ let tui_plugin_dispatch_hook :
      string ->
      string option ->
      Lite_stub.Tui_plugin_js.toast list * Json.t option * Json.t option
-     * string option * string option)
+     * string option * string option * string option)
     option
     ref =
   ref None
@@ -14969,7 +14969,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                   match !tui_plugin_dispatch_hook with
                   | Some dispatch ->
                       dispatch on_dialog on_toast id input
-                  | None -> ([], None, None, None, None)));
+                  | None -> ([], None, None, None, None, None)));
           on_service_restart =
             (fun () ->
               Error (Lite_stub.unavailable "the background server"));

@@ -38,9 +38,32 @@ let fill ~width ~height bg =
 
 let blank ~width ~height = I.void (max 0 width) (max 0 height)
 
+(* Notty.I.string raises Invalid_argument on control
+   characters (tab included) and malformed UTF-8. Pixel
+   surfaces take arbitrary text -- plugin dialog messages
+   carrying git stdout ("\tmodified: a.txt" from stash pop,
+   tab-indented Go/Makefile diff lines), tool output, paths
+   -- so every string reaching I.string here is sanitized
+   first, the same rule the ANSI line path applies in
+   Tui_notty.image_of_line: tabs expand to the next
+   multiple-of-8 stop, other C0/C1 controls and DEL drop,
+   invalid bytes become U+FFFD. A newline in single-line
+   text becomes a space (paragraph keeps line breaks). *)
+let sanitize_line s =
+  let s =
+    String.map (fun c -> if c = '\n' || c = '\r' then ' ' else c) s
+  in
+  fst (Tui_notty.sanitize_segment ~col:0 s)
+
+let sanitize_text s =
+  String.concat "\n"
+    (List.map
+       (fun line -> fst (Tui_notty.sanitize_segment ~col:0 line))
+       (String.split_on_char '\n' s))
+
 (* Text truncated to [width] cells (no wrap), left-aligned. *)
 let text ?fg ?bg ?bold ~width s =
-  let shown = Tui.truncate (max 0 width) s in
+  let shown = Tui.truncate (max 0 width) (sanitize_line s) in
   if shown = "" then blank ~width:0 ~height:1
   else I.string (attr ?fg ?bg ?bold ()) shown
 
@@ -112,7 +135,9 @@ let scrollbar_image ~theme ~height ~total ~view ~offset =
 
 (* Word-wrapped paragraph (wrapMode="word"), each line exact width. *)
 let paragraph ?fg ?bg ?bold ~width s =
-  Tui_screens.wrap_words width s
+  (* sanitize before wrapping so expanded tabs count toward
+     the width instead of overflowing the row in [text] *)
+  Tui_screens.wrap_words width (sanitize_text s)
   |> List.map (fun line -> row ?bg ~width (text ?fg ?bg ?bold ~width line))
   |> I.vcat
 
@@ -2445,7 +2470,10 @@ let go_art_cell ~theme ~width ~height ~time ~logo_x ~logo_y x y =
       if lx < List.length glyphs then List.nth glyphs lx else " "
     else " "
   in
-  let cell fg bg text = I.string (attr ~fg ~bg ()) text in
+  let cell fg bg text =
+    let text = sanitize_line text in
+    I.string (attr ~fg ~bg ()) (if text = "" then " " else text)
+  in
   let shadow peak logo_base =
     go_mix
       (go_mix theme.Tui_theme.background_base logo_base 0.25)
@@ -2472,7 +2500,7 @@ let go_art_cell ~theme ~width ~height ~time ~logo_x ~logo_y x y =
       cell (go_mix top bottom 0.5) pulse other
 
 let go_art_row ~theme ~width ~height ~time ~logo_x ~logo_y ?text ?fg y =
-  let text = Option.value text ~default:"" in
+  let text = sanitize_line (Option.value text ~default:"") in
   let text_w = Tui.text_width text in
   let text_x = max 0 ((width - text_w) / 2) in
   let fg = Option.value fg ~default:theme.Tui_theme.text_base in

@@ -2197,9 +2197,10 @@ type hooks = {
     string ->
     string option ->
     Lite_stub.Tui_plugin_js.toast list * Json.t option * Json.t option
-    * string option * string option;
+    * string option * string option * string option;
   (* toasts, theme request, layout request, mode request,
-     permission-mode request ("prompt" | "autoaccept") *)
+     permission-mode request ("prompt" | "autoaccept"),
+     model-switch request ("providerID/modelID") *)
   on_permission_mode : string -> unit;
   (* generic plugin permission-mode request applied live *)
   on_plugin_panel_close : unit -> unit;
@@ -2323,7 +2324,7 @@ let default_hooks =
         | None -> false);
     on_plugin_action = (fun _ -> Ok None);
     on_plugin_command =
-      (fun _ _ _ _ -> ([], None, None, None, None));
+      (fun _ _ _ _ -> ([], None, None, None, None, None));
     on_permission_mode = (fun _ -> ());
     on_plugin_panel_close = (fun () -> ());
     on_plugin_slots = (fun _ -> ([], []));
@@ -3820,8 +3821,11 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             ~version ~selected:!selected ~copy_state:!copy_state
             ~scroll:!scroll
         in
+        (* a crash mid synchronized frame leaves ?2026h
+           pending and the terminal holds this paint too:
+           close sync output before painting raw *)
         Tui_notty.write_stdout
-          ("\027[2J\027[H" ^ String.concat "\r\n" lines)
+          ("\027[?2026l\027[2J\027[H" ^ String.concat "\r\n" lines)
       in
       let rec wait () =
         paint ();
@@ -5644,7 +5648,8 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                      theme_request,
                      layout_request,
                      mode_request,
-                     permission_request ) =
+                     permission_request,
+                     model_request ) =
                  hooks.on_plugin_command on_dialog
                    (fun toast ->
                      show_plugin_toast toast;
@@ -5775,6 +5780,23 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                         (permission = "autoaccept")
                 | _ -> ());
                refresh ();
+               (* Generic plugin model-switch request
+                  (dispatch_result model): applied after the
+                  refresh so a provider the plugin just synced
+                  into config is in the catalog the selection
+                  reads labels/variants from. *)
+               (match model_request with
+                | Some value -> (
+                    match String.index_opt value '/' with
+                    | Some i when i > 0 && i + 1 < String.length value ->
+                        state :=
+                          Tui_app.switch_model !state
+                            ~provider:(String.sub value 0 i)
+                            ~model:
+                              (String.sub value (i + 1)
+                                 (String.length value - i - 1))
+                    | _ -> ())
+                | None -> ());
                List.iter show_plugin_toast toasts;
                draw ~force:true ();
                (* Generic plugin frontend-mode request: exit the

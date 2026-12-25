@@ -215,6 +215,64 @@ let git_ok ~dir ?(allowed = [ 0 ]) args =
 
 let trim = String.trim
 
+(* Panel display lines: git stdout carries tabs ("\tmodified:
+   a.txt" from stash pop, tab-indented diff hunks) and can
+   carry other C0 controls / ANSI escapes from hooks or file
+   content. The host dialog renderer rejects control
+   characters, so result text is split into lines and each
+   line sanitized here too (defense in depth with the host):
+   tabs expand to the next multiple-of-8 stop, other C0/C1
+   controls and DEL drop. UTF-8 bytes pass through. *)
+let display_line line =
+  let buf = Buffer.create (String.length line + 8) in
+  let col = ref 0 in
+  let i = ref 0 in
+  let n = String.length line in
+  while !i < n do
+    let c = line.[!i] in
+    if c = '\t' then begin
+      let spaces = 8 - (!col mod 8) in
+      Buffer.add_string buf (String.make spaces ' ');
+      col := !col + spaces;
+      incr i
+    end
+    else if Char.code c < 0x20 || c = '\127' then incr i
+    else if
+      Char.code c >= 0xc2 && Char.code c < 0xe0 && !i + 1 < n
+      && Char.code line.[!i + 1] >= 0x80
+      && Char.code line.[!i + 1] < 0xa0
+    then i := !i + 2
+    else begin
+      let len =
+        if Char.code c < 0x80 then 1
+        else if Char.code c < 0xe0 then 2
+        else if Char.code c < 0xf0 then 3
+        else 4
+      in
+      let len = min len (n - !i) in
+      Buffer.add_substring buf line !i len;
+      incr col;
+      i := !i + len
+    end
+  done;
+  Buffer.contents buf
+
+let display_lines text =
+  let text = trim text in
+  if text = "" then []
+  else
+    String.split_on_char '\n' text
+    |> List.map (fun line ->
+           (* CRLF git output: drop the CR before sanitizing *)
+           let line =
+             if
+               String.length line > 0
+               && line.[String.length line - 1] = '\r'
+             then String.sub line 0 (String.length line - 1)
+             else line
+           in
+           display_line line)
+
 let split_on_string sep text =
   let sep_len = String.length sep in
   let rec go start acc =
@@ -505,7 +563,8 @@ let entry_line section entry =
     | Some old -> old ^ " -> " ^ entry.path
     | None -> entry.path
   in
-  Printf.sprintf "  %s  [%s]" path (status_label entry section)
+  display_line
+    (Printf.sprintf "  %s  [%s]" path (status_label entry section))
 
 let changes_lines status =
   match status.error with
@@ -683,6 +742,7 @@ let patch_lines patch empty_text =
     let shown =
       List.filteri (fun i _ -> i < patch_line_limit) lines
       |> List.map (fun line ->
+             let line = display_line line in
              if String.length line > patch_column_limit then
                String.sub line 0 patch_column_limit
                ^ Printf.sprintf " … [line truncated, %d chars]"
@@ -1190,13 +1250,15 @@ let delete_checked abs =
 
 let status_result (result, status) =
   match status.error with
-  | Some message -> [ "Error: " ^ message ]
+  | Some message -> [ "Error: " ^ display_line message ]
   | None ->
-  let message = trim result.stdout in
-  let message =
-    if message <> "" then message else trim result.stderr
+  (* split stdout/stderr into display lines: one blob element
+     with embedded newlines+tabs crashed the host dialog *)
+  let lines = display_lines result.stdout in
+  let lines =
+    if lines <> [] then lines else display_lines result.stderr
   in
-  (if message = "" then [] else [ message ]) @ changes_lines status
+  lines @ changes_lines status
 
 (* Discard one root-relative path (panel row or CLI arg after
    relativizing). Untracked paths are removed with the checked
