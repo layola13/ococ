@@ -28,7 +28,13 @@
    (insert-or-ignore session, delete+reinsert projected
    messages, insert-ignore API messages), so a crash mid-
    session reprocesses that session on the next run instead
-   of skipping it.  Explicit sqlite path is unchanged. *)
+   of skipping it.  Explicit sqlite path is unchanged.
+
+   Phase 173 (delete sqlite fallback, third cut): both
+   foreign sources -- the legacy v1 tables under duck and
+   opencode-next.db under either backend -- are read
+   through the native Sqlite_file reader into a rendered
+   snapshot, not through a spawned sqlite3 child. *)
 
 type source_message = {
   id : string;
@@ -1631,13 +1637,213 @@ let duck_message_insert_ignore db (row : Duck_db.session_message_row) =
           if existing <> None then Ok ()
           else Duck_db.session_message_insert_classified duck row))
 
-let table_exists db name =
-  let* row =
-    query_one db [ "name" ]
-      ("FROM sqlite_master WHERE type = 'table' AND name = "
-      ^ Sqlite_store.sql_text name)
+(* --- native foreign-source reader (phase 173) ---
+
+   Delete-sqlite-fallback third cut: the v1 legacy source
+   (under duck) and the opencode-next.db source used to be
+   read through a spawned sqlite3 child.  Both are foreign
+   read-only sources, so they now load through the native
+   [Sqlite_file] reader (WAL replay included) into a
+   rendered snapshot: schema (names/columns) for every
+   table, text rows only for the tables the migration
+   reads.  Values render as the old CAST(... AS TEXT)
+   projection did (NULL stays None).  Snapshots cache by
+   path + size/mtime of file and -wal; the source files
+   are not written by the migration, so a stamp hit is
+   the same source.  The explicit-sqlite main path keeps
+   its SQL reads (source and target are the same store
+   there); the next source is native under both backends. *)
+
+type source_snapshot = {
+  snap_tables : (string * string list) list;
+  snap_rows : (string, string option list list) Hashtbl.t;
+}
+
+let source_needed_main =
+  [ "project"; "session"; "message"; "part"; "migration_v1_api_message" ]
+
+let source_needed_next = [ "project"; "session"; "session_message" ]
+
+let render_source_value = function
+  | Sqlite_file.Null -> None
+  | Sqlite_file.Int n -> Some (Int64.to_string n)
+  | Sqlite_file.Text s | Sqlite_file.Blob s -> Some s
+  | Sqlite_file.Float f ->
+      let text = Printf.sprintf "%.15g" f in
+      Some
+        (if
+           String.contains text '.' || String.contains text 'e'
+           || String.contains text 'n'
+         then text
+         else text ^ ".0")
+
+let cannot_read_source path msg : ('a, Sqlite_store.error) result =
+  Error
+    (Sqlite_store.Sqlite_error
+       (Printf.sprintf "cannot read database: %s (%s)" path msg))
+
+let load_source_snapshot path needed :
+    (source_snapshot, Sqlite_store.error) result =
+  if
+    path = ":memory:" || path = "" || not (Sys.file_exists path)
+    || (Unix.stat path).Unix.st_size = 0
+  then Ok { snap_tables = []; snap_rows = Hashtbl.create 4 }
+  else
+    match
+      Sqlite_file.with_tables path (fun tables scan ->
+          let snap_tables =
+            List.map
+              (fun ti ->
+                (ti.Sqlite_file.ti_name, ti.Sqlite_file.ti_columns))
+              tables
+          in
+          let snap_rows = Hashtbl.create 8 in
+          let rec go = function
+            | [] -> Ok { snap_tables; snap_rows }
+            | name :: rest -> (
+                match
+                  List.find_opt
+                    (fun ti -> ti.Sqlite_file.ti_name = name)
+                    tables
+                with
+                | None -> go rest
+                | Some ti -> (
+                    match scan ti with
+                    | Error msg -> Error msg
+                    | Ok rows ->
+                        Hashtbl.replace snap_rows name
+                          (List.map
+                             (fun (_rowid, values) ->
+                               List.map render_source_value values)
+                             rows);
+                        go rest))
+          in
+          go needed)
+    with
+    | Ok (Ok snapshot) -> Ok snapshot
+    | Ok (Error msg) -> cannot_read_source path msg
+    | Error msg -> cannot_read_source path msg
+
+let source_cache :
+    (string, (int * float * int * float) * source_snapshot) Hashtbl.t =
+  Hashtbl.create 4
+
+let source_stamp path =
+  let stamp_of p =
+    if Sys.file_exists p then
+      let st = Unix.stat p in
+      (st.Unix.st_size, st.Unix.st_mtime)
+    else (0, 0.)
   in
-  Ok (Option.is_some row)
+  let size, mtime = stamp_of path in
+  let wal_size, wal_mtime = stamp_of (path ^ "-wal") in
+  (size, mtime, wal_size, wal_mtime)
+
+let cached_source_snapshot path needed =
+  let stamp = source_stamp path in
+  match Hashtbl.find_opt source_cache path with
+  | Some (cached_stamp, snapshot) when cached_stamp = stamp ->
+      (* a snapshot loaded for the other needed-set may lack
+         rows this caller reads; reload then *)
+      if
+        List.for_all
+          (fun name ->
+            (not (List.mem_assoc name snapshot.snap_tables))
+            || Hashtbl.mem snapshot.snap_rows name)
+          needed
+      then Ok snapshot
+      else
+        let* snapshot = load_source_snapshot path needed in
+        Hashtbl.replace source_cache path (stamp, snapshot);
+        Ok snapshot
+  | _ ->
+      let* snapshot = load_source_snapshot path needed in
+      Hashtbl.replace source_cache path (stamp, snapshot);
+      Ok snapshot
+
+let main_source_snapshot (db : Sqlite_store.t) =
+  cached_source_snapshot db.Sqlite_store.path source_needed_main
+
+let snap_table_exists snapshot name =
+  List.mem_assoc name snapshot.snap_tables
+
+let snap_columns snapshot table =
+  Option.value (List.assoc_opt table snapshot.snap_tables) ~default:[]
+
+let snap_rows snapshot table :
+    (string option list list, Sqlite_store.error) result =
+  if not (snap_table_exists snapshot table) then
+    Error (Sqlite_store.Sqlite_error ("no such table: " ^ table))
+  else
+    Ok
+      (Option.value (Hashtbl.find_opt snapshot.snap_rows table)
+         ~default:[])
+
+(* Project [columns] out of a snapshot table, in row order;
+   a missing column refuses like the old SQL did. *)
+let snap_select snapshot table columns :
+    (string option list list, Sqlite_store.error) result =
+  let available = snap_columns snapshot table in
+  match
+    List.find_opt (fun column -> not (List.mem column available)) columns
+  with
+  | Some column ->
+      Error (Sqlite_store.Sqlite_error ("no such column: " ^ column))
+  | None ->
+      let index_of column =
+        let rec go i = function
+          | [] -> 0
+          | c :: _ when c = column -> i
+          | _ :: rest -> go (i + 1) rest
+        in
+        go 0 available
+      in
+      let indexes = List.map index_of columns in
+      let* rows = snap_rows snapshot table in
+      Ok
+        (List.map
+           (fun row ->
+             List.map
+               (fun i -> Option.join (List.nth_opt row i))
+               indexes)
+           rows)
+
+let snap_select_where_eq snapshot table columns filter_column value =
+  let* rows = snap_select snapshot table (filter_column :: columns) in
+  Ok
+    (List.filter_map
+       (function
+         | Some key :: rest when key = value -> Some rest | _ -> None)
+       rows)
+
+(* Main-source select: native snapshot under duck, SQL
+   under explicit sqlite (same store). *)
+let source_select db table columns =
+  if duck_enabled () then
+    let* snapshot = main_source_snapshot db in
+    snap_select snapshot table columns
+  else query db columns ("FROM " ^ table)
+
+let source_select_where_eq db table columns filter_column value =
+  if duck_enabled () then
+    let* snapshot = main_source_snapshot db in
+    snap_select_where_eq snapshot table columns filter_column value
+  else
+    query db columns
+      ("FROM " ^ table ^ " WHERE " ^ filter_column ^ " = "
+      ^ Sqlite_store.sql_text value)
+
+let table_exists db name =
+  if duck_enabled () then
+    let* snapshot = main_source_snapshot db in
+    Ok (snap_table_exists snapshot name)
+  else
+    let* row =
+      query_one db [ "name" ]
+        ("FROM sqlite_master WHERE type = 'table' AND name = "
+        ^ Sqlite_store.sql_text name)
+    in
+    Ok (Option.is_some row)
 
 let has_legacy_sessions db = table_exists db "session"
 
@@ -1830,14 +2036,26 @@ let next_session_columns =
   ]
 
 let table_columns db table =
-  let* rows =
-    query db [ "name" ]
-      ("FROM pragma_table_info(" ^ Sqlite_store.sql_text table ^ ")")
-  in
-  Ok (List.filter_map (function [ Some name ] -> Some name | _ -> None) rows)
+  if duck_enabled () then
+    let* snapshot = main_source_snapshot db in
+    Ok (snap_columns snapshot table)
+  else
+    let* rows =
+      query db [ "name" ]
+        ("FROM pragma_table_info(" ^ Sqlite_store.sql_text table ^ ")")
+    in
+    Ok
+      (List.filter_map
+         (function [ Some name ] -> Some name | _ -> None)
+         rows)
 
-let select_next_rows db table definition =
-  let* columns = table_columns db table in
+(* Phase 173: next rows come from the native snapshot;
+   missing nullable columns project as NULL, a Fallback
+   column substitutes its fallback (older next schemas),
+   session rows order by id DESC as the SQL did. *)
+let select_next_rows snapshot table definition :
+    (string option list list, Sqlite_store.error) result =
+  let columns = snap_columns snapshot table in
   let missing =
     List.filter_map
       (fun (column, strategy) ->
@@ -1854,70 +2072,53 @@ let select_next_rows db table definition =
              columns: %s"
             table (String.concat ", " missing)))
   else
-    (* bare expressions, no AS alias: encoded_column wraps each
-       in CAST((...) AS TEXT), which an alias would break
-       (phase 20; older next schemas missing nullable columns
-       hit this) *)
-    let projection =
-      List.map
-        (fun (column, strategy) ->
-          if List.mem column columns then "\"" ^ column ^ "\""
-          else
-            match strategy with
-            | Fallback fallback when List.mem fallback columns ->
-                "\"" ^ fallback ^ "\""
-            | _ -> "NULL")
-        definition
-    in
-    query db
-      (List.map fst definition)
-      ("FROM \"" ^ table ^ "\""
-      ^ if table = "session" then " ORDER BY \"id\" DESC" else ""
-      (* projection is embedded via the column list below *))
-    |> fun result ->
-    (* The generic query helper selects the named columns; when the
-       source schema lacks some, select the projection instead. *)
-    if List.for_all (fun (column, _) -> List.mem column columns) definition
-    then result
-    else
-      let* lines =
-        Sqlite_store.exec db
-          ("SELECT "
-          ^ String.concat ", "
-              (List.map Sqlite_store.encoded_column projection)
-          ^ " FROM \"" ^ table ^ "\""
-          ^ (if table = "session" then " ORDER BY \"id\" DESC" else "")
-          ^ ";")
+    let* rows = snap_rows snapshot table in
+    let cell row column =
+      let rec go i = function
+        | [] -> None
+        | c :: _ when c = column -> Option.join (List.nth_opt row i)
+        | _ :: rest -> go (i + 1) rest
       in
-      Ok
-        (List.filter_map
-           (fun line ->
-             if Sqlite_store.is_encoded_row line then
-               Some (Sqlite_store.decode_row line)
-             else None)
-           lines)
+      go 0 columns
+    in
+    let projected =
+      List.map
+        (fun row ->
+          List.map
+            (fun (column, strategy) ->
+              if List.mem column columns then cell row column
+              else
+                match strategy with
+                | Fallback fallback when List.mem fallback columns ->
+                    cell row fallback
+                | _ -> None)
+            definition)
+        rows
+    in
+    Ok
+      (if table = "session" then
+         List.sort
+           (fun a b ->
+             compare
+               (Option.join (List.nth_opt b 0))
+               (Option.join (List.nth_opt a 0)))
+           projected
+       else projected)
 
-let is_next_database db =
-  let* project = table_exists db "project" in
-  let* session = table_exists db "session" in
-  let* message = table_exists db "session_message" in
-  Ok (project && session && message)
+let is_next_database snapshot =
+  snap_table_exists snapshot "project"
+  && snap_table_exists snapshot "session"
+  && snap_table_exists snapshot "session_message"
 
+(* Phase 173: opencode-next.db is a foreign source, not the
+   main store -- reading it natively triggers no stock
+   import, leaves no .duck file beside it, and spawns no
+   sqlite3 child under either backend. *)
 let open_next path =
   if not (Sys.file_exists path) then Ok None
   else
-    (* phase 20: opencode-next.db is a foreign source, not the
-       main store -- opening it must not trigger the phase 19
-       stock import or leave a .duck file beside it *)
-    let saved = Duck_backend.override () in
-    if duck_enabled () then
-      Duck_backend.set_backend (Some Duck_backend.Sqlite);
-    Fun.protect
-      ~finally:(fun () -> Duck_backend.set_backend saved)
-      (fun () ->
-        match Sqlite_store.open_store ~schema:false path with
-        | Ok db -> Ok (Some db)
-        | Error _ as error -> error)
+    let* snapshot = cached_source_snapshot path source_needed_next in
+    Ok (Some snapshot)
 
 let count_next_sessions options =
   match next_path options with
@@ -1927,11 +2128,10 @@ let count_next_sessions options =
       match opened with
       | None -> Ok 0
       | Some source ->
-          Fun.protect
-            ~finally:(fun () -> Sqlite_store.close source)
-            (fun () ->
-              let* compatible = is_next_database source in
-              if not compatible then Ok 0 else count source "FROM session"))
+          if not (is_next_database source) then Ok 0
+          else
+            let* rows = snap_rows source "session" in
+            Ok (List.length rows))
 
 let sql_opt = Sqlite_store.sql_text_opt
 
@@ -1946,11 +2146,7 @@ let import_next_database db options on_progress =
       match opened with
       | None -> Ok ()
       | Some source ->
-          Fun.protect
-            ~finally:(fun () -> Sqlite_store.close source)
-            (fun () ->
-              let* compatible = is_next_database source in
-              if not compatible then begin
+              if not (is_next_database source) then begin
                 options.on_warning
                   (Printf.sprintf "Skipped incompatible opencode-next.db: %s"
                      path);
@@ -1999,19 +2195,31 @@ let import_next_database db options on_progress =
                               project: %s %s"
                              session_id project_id);
                       let* messages =
-                        query source
-                          [
-                            "id";
-                            "session_id";
-                            "type";
-                            "seq";
-                            "time_created";
-                            "time_updated";
-                            "data";
-                          ]
-                          ("FROM session_message WHERE session_id = "
-                          ^ Sqlite_store.sql_text session_id
-                          ^ " ORDER BY seq")
+                        let* rows =
+                          snap_select_where_eq source "session_message"
+                            [
+                              "id";
+                              "session_id";
+                              "type";
+                              "seq";
+                              "time_created";
+                              "time_updated";
+                              "data";
+                            ]
+                            "session_id" session_id
+                        in
+                        Ok
+                          (List.sort
+                             (fun a b ->
+                               let seq row =
+                                 Option.value
+                                   (Option.bind
+                                      (Option.join (List.nth_opt row 3))
+                                      int_of_string_opt)
+                                   ~default:0
+                               in
+                               compare (seq a) (seq b))
+                             rows)
                       in
                       let* () =
                         if duck_enabled () then Ok () else exec db "BEGIN;"
@@ -2164,7 +2372,7 @@ let import_next_database db options on_progress =
                            upsert_event_sequence db session_id last_seq
                              ~only_raise:false)
                 in
-                loop 0 session_rows))
+                loop 0 session_rows)
 
 (* Duck path only: legacy project rows live in the sqlite
    source, not the duck file, so copy them over (insert-or-
@@ -2188,7 +2396,7 @@ let import_source_projects db =
     if not (List.mem "id" present && List.mem "worktree" present) then
       Ok ()
     else
-      let* rows = query db present "FROM project" in
+      let* rows = source_select db "project" present in
       List.fold_left
         (fun acc row ->
           let* () = acc in
@@ -2272,7 +2480,12 @@ let run db options =
       in
       let* api_messages = table_exists db "migration_v1_api_message" in
       let* source_total = count_next_sessions options in
-      let* legacy_total = count db "FROM session" in
+      let* legacy_total =
+        if duck_enabled () then
+          let* rows = source_select db "session" [ "id" ] in
+          Ok (List.length rows)
+        else count db "FROM session"
+      in
       let cursor =
         match state with Some (Sessions cursor) -> cursor | _ -> None
       in
@@ -2280,8 +2493,18 @@ let run db options =
         match cursor with
         | None -> Ok 0
         | Some cursor ->
-            count db
-              ("FROM session WHERE id >= " ^ Sqlite_store.sql_text cursor)
+            if duck_enabled () then
+              let* rows = source_select db "session" [ "id" ] in
+              Ok
+                (List.length
+                   (List.filter
+                      (function
+                        | [ Some id ] -> id >= cursor | _ -> false)
+                      rows))
+            else
+              count db
+                ("FROM session WHERE id >= "
+                ^ Sqlite_store.sql_text cursor)
       in
       let denominator = source_total + legacy_total in
       update_progress
@@ -2332,13 +2555,36 @@ let run db options =
               ]
           in
           let* row =
-            query_one db columns
-              ("FROM session"
-              ^ (match cursor with
-                 | None -> ""
-                 | Some cursor ->
-                     " WHERE id < " ^ Sqlite_store.sql_text cursor)
-              ^ " ORDER BY id DESC LIMIT 1")
+            if duck_enabled () then
+              let* rows = source_select db "session" columns in
+              let rows =
+                match cursor with
+                | None -> rows
+                | Some cursor ->
+                    List.filter
+                      (function
+                        | Some id :: _ -> id < cursor | _ -> false)
+                      rows
+              in
+              Ok
+                (match
+                   List.sort
+                     (fun a b ->
+                       compare
+                         (Option.join (List.nth_opt b 0))
+                         (Option.join (List.nth_opt a 0)))
+                     rows
+                 with
+                 | row :: _ -> Some row
+                 | [] -> None)
+            else
+              query_one db columns
+                ("FROM session"
+                ^ (match cursor with
+                   | None -> ""
+                   | Some cursor ->
+                       " WHERE id < " ^ Sqlite_store.sql_text cursor)
+                ^ " ORDER BY id DESC LIMIT 1")
           in
           match row with
           | Some ([ Some id; _; _; _; _; _ ] as fields)
@@ -2455,10 +2701,11 @@ let run db options =
                       "time_archived";
                     ]
                   in
-                  let* row =
-                    query_one db columns
-                      ("FROM session WHERE id = "
-                      ^ Sqlite_store.sql_text id)
+                  let* rows =
+                    source_select_where_eq db "session" columns "id" id
+                  in
+                  let row =
+                    match rows with row :: _ -> Some row | [] -> None
                   in
                   match row with
                   | None ->
@@ -2545,11 +2792,35 @@ let run db options =
                     if not api_messages then Ok false
                     else
                       let* last =
-                        query_one db [ "seq" ]
-                          ("FROM migration_v1_api_message WHERE \
-                            session_id = "
-                          ^ Sqlite_store.sql_text id
-                          ^ " ORDER BY seq DESC LIMIT 1")
+                        if duck_enabled () then
+                          let* rows =
+                            source_select_where_eq db
+                              "migration_v1_api_message" [ "seq" ]
+                              "session_id" id
+                          in
+                          Ok
+                            (match
+                               List.sort
+                                 (fun a b ->
+                                   let seq row =
+                                     Option.value
+                                       (Option.bind
+                                          (Option.join
+                                             (List.nth_opt row 0))
+                                          int_of_string_opt)
+                                       ~default:0
+                                   in
+                                   compare (seq b) (seq a))
+                                 rows
+                             with
+                             | row :: _ -> Some row
+                             | [] -> None)
+                        else
+                          query_one db [ "seq" ]
+                            ("FROM migration_v1_api_message WHERE \
+                              session_id = "
+                            ^ Sqlite_store.sql_text id
+                            ^ " ORDER BY seq DESC LIMIT 1")
                       in
                       match int_of_row last with
                       | None -> Ok false
@@ -2557,14 +2828,13 @@ let run db options =
                           let* () =
                             if duck_enabled () then
                               let* rows =
-                                query db
+                                source_select_where_eq db
+                                  "migration_v1_api_message"
                                   [
                                     "id"; "session_id"; "type"; "seq";
                                     "time_created"; "time_updated"; "data";
                                   ]
-                                  ("FROM migration_v1_api_message WHERE \
-                                    session_id = "
-                                  ^ Sqlite_store.sql_text id)
+                                  "session_id" id
                               in
                               List.fold_left
                                 (fun acc row ->
@@ -2622,7 +2892,7 @@ let run db options =
                   if restored then Ok ()
                   else
                     let* message_rows =
-                      query db
+                      source_select_where_eq db "message"
                         [
                           "id";
                           "session_id";
@@ -2630,11 +2900,10 @@ let run db options =
                           "time_updated";
                           "data";
                         ]
-                        ("FROM message WHERE session_id = "
-                        ^ Sqlite_store.sql_text id)
+                        "session_id" id
                     in
                     let* part_rows =
-                      query db
+                      source_select_where_eq db "part"
                         [
                           "id";
                           "message_id";
@@ -2643,8 +2912,7 @@ let run db options =
                           "time_updated";
                           "data";
                         ]
-                        ("FROM part WHERE session_id = "
-                        ^ Sqlite_store.sql_text id)
+                        "session_id" id
                     in
                     let source_messages =
                       List.filter_map

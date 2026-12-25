@@ -16887,3 +16887,46 @@ cannot execute、新路径达 Database_not_empty。
   进程与 v1/next 源 spawn、Windows/Android
   捆绑 sqlite3 仍在，待后续逐刀；不声称
   lion 合并门槛满足。
+
+## 第一百七十三阶段（2026-12-25，删 sqlite 回退第三刀：v1/next 外部源 spawn 点）
+
+v1 legacy 源（duck 下主文件 session/message/part/
+project/migration_v1_api_message）与 opencode-next.db
+源（project/session/session_message，此前强制 sqlite
+后端经 open_store spawn 子进程）改走原生只读读者
+Sqlite_file（WAL 重放）：源文件装载为渲染快照
+（全表 schema + 迁移所需表文本行，值渲染同旧
+CAST AS TEXT，NULL 保持 None），按 path+文件/-wal
+size/mtime 缓存；table_exists/table_columns/计数/
+游标/逐 session 读在 duck 下走快照，显式 sqlite
+主路径 SQL 不变，next 源两后端均原生。缺表/缺列
+报 no such table/column 同旧 SQL；损坏源统一
+cannot read database: <path> (<原因>)，不再有
+cannot execute；next 缺 nullable 列 NULL 投影、
+Fallback 列替代、session id DESC、session_message
+seq 序语义不变；不兼容 next 跳过警告不变，源
+文件不写、next 旁不落 .duck。修前复现：合成
+fixture（原生写者生成两源）+ bogus sqlite3 路径
+开主 store，status/run 报 cannot execute、14 红。
+- 新增 test_duck_phase173 17/17 ok（bogus sqlite3
+  下 status required→run completed→status
+  completed、两源 digest 不变、next 旁无 .duck、
+  ses_1/proj_1、ses_3 api 恢复、ses_next/
+  proj_next 导入、三处消息计数、重跑无重复、
+  损坏 next cannot-read 且无 cannot-execute、
+  不兼容 next 跳过警告且 legacy 完成）；全程
+  无 sqlite3 CLI。
+- phase19–172 基线 4090 逐个亲跑全过，含
+  phase173 合计 4107 ok/0 fail。显式 sqlite
+  子集 10/10。触及的 test_v1mig 按
+  OPENCODE_KV_BACKEND=sqlite 跑 rc=0。
+  lib+bin 构建 rc=0（4.14.1 -j2，含
+  pty_daemon）。TMPDIR 钉工作区并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、WAL 未 checkpoint 的
+  真实 v1/next 源（原生读者重放为既有面、本
+  阶段合成 fixture 未造 WAL）、大源快照内存
+  （所需表整表渲染驻留）；主后端子进程
+  （显式 --db sqlite）与 Windows/Android 捆绑
+  sqlite3 仍在，待后续逐刀；不声称 lion 合并
+  门槛满足。
