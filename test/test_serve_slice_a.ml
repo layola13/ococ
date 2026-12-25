@@ -35312,4 +35312,626 @@ let () =
         && F.choose_populate ~file:false ~pending:false ~cache:false
              ~bundled:false ~fetch_enabled:false
            = F.Empty));
+    (* D194 Ai_executor boundary (self-select, relay down):
+       cause chains, rate-limit diagnostics, retry-after and
+       status-message delegation, http_failure classification
+       context, transport/read errors, execute middleware order
+       and scoped re-entry, read_body, websocket frame/channel
+       handling, and the pool (reuse, rotation, fallback, idle
+       timeout, poison/close, checkpoint, serial order).
+       Residuals pinned as-is for muse ruling: http_failure
+       rate_limit is None (not []) when no rate-limit headers;
+       transport_error ignores its url (no http context);
+       network_read_error without a code drops the cause detail
+       from the message; execute treats 3xx as success and a
+       raising handler leaves current_tls set; send_frame
+       failure carries no delivery marker while not-open is
+       not-sent; pool rotation uses >= so an age exactly at the
+       limit rotates; idle timeout at exactly the limit fires. *)
+    (let module A = Ai_executor in
+     let module PE = Provider_error in
+     let req ?(method_ = "POST") ?(url = "https://api.example.com/v1/x")
+         ?(headers = []) ?tls () : A.request =
+       { method_; url; headers; tls }
+     in
+     let err_tag = function Ok _ -> "ok" | Error e -> e.A.reason.PE.tag in
+     check "D194 cause chain and make_error"
+       (let deep = A.cause ~code:"ECONNRESET" "reset by peer" in
+        let mid = A.cause ~inner:deep "socket" in
+        let outer = A.cause ~code:"OUTER" ~inner:mid "request" in
+        A.deepest_cause outer = deep
+        && A.deepest_cause deep = deep
+        && (A.cause "plain").code = None
+        && (A.cause "plain").inner = None
+        && (let e = A.make_error (PE.make_reason "Network" "down") in
+            e.cause = None && e.rate_limit = None && e.phase = None
+            && A.message_of_error e = "down" && A.is_retryable e)
+        && (let e =
+              A.make_error ~cause:outer ~rate_limit:[ ("limit", []) ]
+                ~phase:"send"
+                (PE.make_reason "ProviderConfiguration" "bad config")
+            in
+            e.cause = Some outer && e.phase = Some "send"
+            && e.rate_limit = Some [ ("limit", []) ]
+            && not (A.is_retryable e)));
+     check "D194 lower_headers and rate_limit_diagnostics"
+       (A.lower_headers [ ("X-A", "1"); ("b", "2") ]
+        = [ ("x-a", "1"); ("b", "2") ]
+        && A.rate_limit_diagnostics [] = None
+        && A.rate_limit_diagnostics [ ("content-type", "text/plain") ] = None
+        && A.rate_limit_diagnostics
+             [
+               ("X-RateLimit-Limit-Requests", "100");
+               ("x-ratelimit-remaining-requests", "42");
+               ("x-ratelimit-reset-requests", "1s");
+               ("anthropic-ratelimit-tokens-limit", "200");
+               ("anthropic-ratelimit-tokens-remaining", "7");
+               ("anthropic-ratelimit-tokens-reset", "2s");
+             ]
+           = Some
+               [
+                 ("limit", [ ("requests", "100"); ("tokens", "200") ]);
+                 ("remaining", [ ("requests", "42"); ("tokens", "7") ]);
+                 ("reset", [ ("requests", "1s"); ("tokens", "2s") ]);
+               ]
+        && A.rate_limit_diagnostics [ ("x-ratelimit-limit-", "100") ] = None
+        && A.rate_limit_diagnostics [ ("anthropic-ratelimit--limit", "1") ]
+           = None
+        && A.rate_limit_diagnostics
+             [ ("x-ratelimit-limit-a", "1"); ("x-ratelimit-limit-a", "2") ]
+           = Some
+               [
+                 ("limit", [ ("a", "1"); ("a", "2") ]);
+                 ("remaining", []);
+                 ("reset", []);
+               ]);
+     check "D194 parse_retry_after delegation"
+       (A.parse_retry_after [ ("retry-after-ms", "1500") ] = Some 1500
+        && A.parse_retry_after
+             [ ("retry-after-ms", "250"); ("retry-after", "9") ]
+           = Some 250
+        && A.parse_retry_after [ ("retry-after", "2") ] = Some 2000
+        && A.parse_retry_after [ ("retry-after-ms", "1.2") ] = Some 2
+        && A.parse_retry_after [ ("retry-after-ms", "-5") ] = Some 0
+        && A.parse_retry_after [ ("retry-after", "soon") ] = None
+        && A.parse_retry_after [] = None);
+     check "D194 status_error_message delegation"
+       (A.status_error_message ~method_:"POST" ~url:"" ~status:500 ~body:""
+        = "Provider request failed with HTTP 500"
+        && A.status_error_message ~method_:"POST"
+             ~url:"https://api.example.com/v1/x" ~status:502
+             ~body:"plain failure"
+           = "Provider request failed with HTTP 502: plain failure");
+     check "D194 http_failure context"
+       (let c = A.cause "captured" in
+        let e =
+          A.http_failure ~message:"slow down"
+            ~url:"https://api.example.com/v1/x" ~status:429
+            ~headers:
+              [
+                ("Retry-After-Ms", "3000");
+                ("X-RateLimit-Limit-Requests", "10");
+              ]
+            ~body:"rate limited" ~cause:c ()
+        in
+        e.reason.PE.tag = "RateLimit"
+        && e.reason.PE.body = Some "rate limited"
+        && e.reason.PE.retry_after_ms = Some 3000
+        && e.cause = Some c
+        && e.rate_limit
+           = Some
+               [
+                 ("limit", [ ("requests", "10") ]);
+                 ("remaining", []);
+                 ("reset", []);
+               ]
+        && (match e.reason.PE.http with
+            | Some h ->
+                h.PE.url = "https://api.example.com/v1/x" && h.PE.status = 429
+                && List.mem ("retry-after-ms", "3000") h.PE.headers
+            | None -> false)
+        && (let e =
+              A.http_failure ~message:"boom" ~status:500 ~body:"plain" ()
+            in
+            e.reason.PE.tag = "Provider" && e.reason.PE.http = None
+            && e.rate_limit = None && e.cause = None)
+        && (let e =
+              A.http_failure ~message:"boom"
+                ~url:"https://api.example.com" ()
+            in
+            e.reason.PE.http = None && e.reason.PE.body = None));
+     check "D194 transport_error"
+       (let deep = A.cause ~code:"ECONNRESET" "reset by peer" in
+        let outer = A.cause ~inner:deep "request failed" in
+        let e = A.transport_error ~url:"https://api.example.com" outer in
+        e.reason.PE.tag = "Network"
+        && e.reason.PE.message = "ECONNRESET: reset by peer"
+        && e.reason.PE.transport = Some "http"
+        && e.reason.PE.operation = Some "request"
+        && e.reason.PE.code = Some "ECONNRESET"
+        && e.reason.PE.http = None && e.cause = Some outer
+        && (let e =
+              A.transport_error ~url:"https://api.example.com"
+                (A.cause "dns failed")
+            in
+            e.reason.PE.message = "dns failed" && e.reason.PE.code = None));
+     check "D194 network_read_error"
+       (let deep = A.cause ~code:"EPIPE" "broken pipe" in
+        let e =
+          A.network_read_error ~url:"https://api.example.com" ~status:200
+            (Some (A.cause ~inner:deep "read"))
+        in
+        e.reason.PE.tag = "Network"
+        && e.reason.PE.message
+           = "Connection lost while reading the response: EPIPE: broken pipe"
+        && e.reason.PE.operation = Some "read"
+        && e.reason.PE.code = Some "EPIPE"
+        && (match e.reason.PE.http with
+            | Some h -> h.PE.status = 200 && h.PE.headers = []
+            | None -> false)
+        && A.is_retryable e
+        && (let e =
+              A.network_read_error ~url:"https://api.example.com" ~status:200
+                (Some (A.cause "detail dropped"))
+            in
+            e.reason.PE.message = "Connection lost while reading the response"
+            && e.reason.PE.code = None)
+        && (let e =
+              A.network_read_error ~url:"https://api.example.com" ~status:503
+                None
+            in
+            e.reason.PE.message = "Connection lost while reading the response"
+            && e.cause = None));
+     check "D194 execute success and status failure"
+       (let ex = A.make_executor (fun _ -> Ok (A.respond ~status:201 "made")) in
+        (match A.execute ex (req ()) with
+         | Ok r -> r.A.status = 201 && r.A.body = "made" && r.A.chunks = []
+         | Error _ -> false)
+        && (let ex =
+              A.make_executor (fun _ -> Ok (A.respond ~status:302 "elsewhere"))
+            in
+            match A.execute ex (req ()) with
+            | Ok r -> r.A.status = 302
+            | Error _ -> false)
+        && (let ex =
+              A.make_executor (fun _ ->
+                  Ok
+                    (A.respond ~status:429
+                       ~headers:[ ("retry-after-ms", "1000") ]
+                       "slow down"))
+            in
+            match A.execute ex (req ()) with
+            | Error e ->
+                e.reason.PE.tag = "RateLimit"
+                && e.reason.PE.body = Some "slow down"
+                && e.reason.PE.retry_after_ms = Some 1000
+            | Ok _ -> false)
+        && (let c = A.cause "mid-read" in
+            let ex =
+              A.make_executor (fun _ ->
+                  Ok
+                    (A.respond ~status:500 ~read_failure:c "partial body"))
+            in
+            match A.execute ex (req ()) with
+            | Error e -> e.reason.PE.body = None && e.cause = Some c
+            | Ok _ -> false)
+        && (let boom = A.middleware_error "nope" in
+            let ex = A.make_executor (fun _ -> Error boom) in
+            match A.execute ex (req ()) with
+            | Error e -> e = boom
+            | Ok _ -> false));
+     check "D194 execute middleware order and tls"
+       (let order = ref [] in
+        let layer name : A.middleware =
+         fun r next ->
+          order := !order @ [ name ];
+          next r
+        in
+        let seen_tls = ref None in
+        let ex =
+          A.make_executor ~shared:[ layer "shared1"; layer "shared2" ]
+            (fun _ ->
+              order := !order @ [ "handler" ];
+              seen_tls := !A.current_tls;
+              Ok (A.respond "ok"))
+        in
+        (match
+           A.execute ~scoped:[ layer "scoped" ] ~per_call:(layer "per-call")
+             ex
+             (req ~tls:("cert", "key") ())
+         with
+         | Ok _ -> true
+         | Error _ -> false)
+        && !order = [ "shared1"; "shared2"; "scoped"; "per-call"; "handler" ]
+        && !seen_tls = Some ("cert", "key")
+        && !A.current_tls = None && not !A.in_scoped);
+     check "D194 execute scoped re-entry and exception"
+       (let order = ref [] in
+        let inner_ex =
+          A.make_executor (fun _ ->
+              order := !order @ [ "inner-handler" ];
+              Ok (A.respond "inner"))
+        in
+        let scoped : A.middleware =
+         fun r next ->
+          order := !order @ [ "scoped" ];
+          ignore
+            (A.execute ~scoped:[ fun r2 n2 -> order := !order @ [ "scoped2" ]; n2 r2 ]
+               inner_ex r);
+          next r
+        in
+        let ex =
+          A.make_executor (fun _ ->
+              order := !order @ [ "handler" ];
+              Ok (A.respond "ok"))
+        in
+        (match A.execute ~scoped:[ scoped ] ex (req ()) with
+         | Ok _ -> true
+         | Error _ -> false)
+        && !order = [ "scoped"; "inner-handler"; "handler" ]
+        && not !A.in_scoped
+        && (let ex =
+              A.make_executor (fun _ -> failwith "handler exploded")
+            in
+            let r = A.execute ex (req ~tls:("cert", "key") ()) in
+            err_tag r = "Provider"
+            && (match r with
+                | Error e ->
+                    A.message_of_error e = "Failure(\"handler exploded\")"
+                | Ok _ -> false)
+            && !A.current_tls = Some ("cert", "key")
+            && (A.current_tls := None;
+                true)));
+     check "D194 read_body and middleware_error"
+       (let r = A.respond ~chunks:[ "a"; "b" ] "ab" in
+        A.read_body (req ()) r = Ok ([ "a"; "b" ], "ab")
+        && (let c = A.cause ~code:"ECONNRESET" "reset" in
+            match
+              A.read_body (req ()) (A.respond ~read_failure:c "partial")
+            with
+            | Error e ->
+                e.reason.PE.operation = Some "read" && A.is_retryable e
+            | Ok _ -> false)
+        && (let e = A.middleware_error "blocked" in
+            e.reason.PE.tag = "Provider"
+            && A.message_of_error e = "blocked"
+            && e.cause = Some (A.cause "blocked")));
+     check "D194 ws error constructors"
+       (let e =
+          A.ws_error ~message:"m" ~code:"c" ~phase:"send"
+            ~delivery:"not-sent" ~body:"b" ~cause:(A.cause "why") ()
+        in
+        e.reason.PE.tag = "Network"
+        && e.reason.PE.transport = Some "websocket"
+        && e.reason.PE.code = Some "c"
+        && e.reason.PE.delivery = Some "not-sent"
+        && e.reason.PE.body = Some "b" && e.phase = Some "send"
+        && (let e = A.close_event_error ~code:1006 ~reason:"abnormal" in
+            e.reason.PE.message = "WebSocket closed with code 1006"
+            && e.reason.PE.code = Some "1006" && e.phase = Some "close"
+            && e.reason.PE.body = Some "abnormal"
+            && e.cause = Some (A.cause "abnormal"))
+        && (let e =
+              A.opening_error ~message:"cannot connect"
+                ~cause:(A.cause "refused")
+            in
+            e.phase = Some "connect"
+            && e.reason.PE.delivery = Some "not-sent")
+        && (let e = A.connect_timeout_error () in
+            e.reason.PE.message = "WebSocket connect timeout"
+            && e.reason.PE.code = Some "connect-timeout"
+            && e.phase = Some "connect"
+            && e.reason.PE.delivery = Some "not-sent"));
+     check "D194 send_frame and receive_frame"
+       (let conn = A.make_connection () in
+        conn.A.state = A.Open && conn.A.closes = [] && !(conn.A.sent) = []
+        && A.send_frame conn "one" = Ok ()
+        && A.send_frame conn "two" = Ok ()
+        && !(conn.A.sent) = [ "one"; "two" ]
+        && A.receive_frame conn (A.Text "hello") = Ok "hello"
+        && (match A.receive_frame conn (A.Binary "\x00\x01") with
+            | Error e ->
+                e.reason.PE.code = Some "message" && e.phase = Some "receive"
+                && e.reason.PE.delivery = Some "accepted"
+            | Ok _ -> false)
+        && (let conn = A.make_connection ~state:A.Connecting () in
+            match A.send_frame conn "x" with
+            | Error e ->
+                e.reason.PE.message = "WebSocket is not open"
+                && e.phase = Some "send"
+                && e.reason.PE.delivery = Some "not-sent"
+                && !(conn.A.sent) = []
+            | Ok () -> false)
+        && (let conn =
+              A.make_connection ~send_failure:(A.cause "write failed") ()
+            in
+            match A.send_frame conn "x" with
+            | Error e ->
+                e.reason.PE.message = "write failed"
+                && e.reason.PE.delivery = None && !(conn.A.sent) = []
+            | Ok () -> false)
+        && A.max_frame_bytes = 16 * 1024 * 1024
+        && (let conn = A.make_connection () in
+            let big = String.make (A.max_frame_bytes + 1) 'x' in
+            match A.receive_frame conn (A.Text big) with
+            | Error e ->
+                e.reason.PE.code = Some "message-too-large"
+                && conn.A.closes = [ 1009 ]
+                && e.reason.PE.body = Some (String.make 2000 'x')
+            | Ok _ -> false));
+     check "D194 run_channel and commit_channel"
+       (let driver : A.driver =
+          {
+            create = (fun _ -> ("create", "full"));
+            observe =
+              (function
+               | "done" -> A.Completed ("final", Some (Json.String "cp"))
+               | "reject" ->
+                   A.Rejected ("full", A.ws_error ~message:"stale" ())
+               | "fail" ->
+                   A.Provider_failure (A.ws_error ~message:"provider" ())
+               | f -> A.Frame f);
+          }
+        in
+        A.run_channel ~driver ~frames:[] () = Ok ([], None)
+        && A.run_channel ~driver ~frames:[ "a"; "b" ] ()
+           = Ok ([ "a"; "b" ], None)
+        && A.run_channel ~driver ~frames:[ "a"; "done"; "never" ] ()
+           = Ok ([ "a"; "final" ], Some (Json.String "cp"))
+        && (match A.run_channel ~driver ~frames:[ "a"; "reject" ] () with
+            | Error e -> e.reason.PE.message = "stale"
+            | Ok _ -> false)
+        && (match
+              A.run_channel
+                ~http:
+                  {
+                    PE.url = "https://api.example.com";
+                    status = 500;
+                    headers = [];
+                  }
+                ~driver ~frames:[ "fail" ] ()
+            with
+            | Error e ->
+                e.reason.PE.body = Some "fail"
+                && (match e.reason.PE.http with
+                    | Some h -> h.PE.status = 500
+                    | None -> false)
+            | Ok _ -> false)
+        && (let commits = ref 0 in
+            A.commit_channel ~commits A.Complete;
+            A.commit_channel ~commits A.Failed;
+            A.commit_channel ~commits A.Partial;
+            A.commit_channel ~commits A.Interrupted;
+            !commits = 1)
+        && (let e = A.annotate_delivery "accepted" (A.ws_error ~message:"m" ~code:"c" ()) in
+            e.reason.PE.delivery = Some "accepted"
+            && e.reason.PE.code = Some "c"));
+     check "D194 exchange idle timeout precedence"
+       (let driver : A.driver =
+          {
+            create = (fun _ -> ("m", "full"));
+            observe = (fun f -> A.Frame f);
+          }
+        in
+        let ex = A.exchange ~id:"e1" ~driver ~frames:[] () in
+        ex.A.stall_ms = 0 && ex.A.rotate_after_ms = None
+        && A.idle_timeout_of ex = None
+        && A.idle_timeout_of
+             (A.exchange ~id:"e2" ~driver ~frames:[]
+                ~request_chunk_timeout_ms:500 ())
+           = Some 500
+        && A.idle_timeout_of
+             (A.exchange ~id:"e3" ~driver ~frames:[] ~idle_timeout_ms:(Some 100)
+                ~request_chunk_timeout_ms:500 ())
+           = Some 100
+        && A.idle_timeout_of
+             (A.exchange ~id:"e4" ~driver ~frames:[] ~idle_timeout_ms:None
+                ~request_chunk_timeout_ms:500 ())
+           = None);
+     check "D194 pool connect reuse checkpoint serial"
+       (let connects = ref 0 in
+        let created = ref [] in
+        let connect session =
+          incr connects;
+          Ok
+            ({
+               A.session;
+               sent = ref [];
+               closed = 0;
+               checkpoint = None;
+               opened_at = 0;
+               poisoned = false;
+             }
+              : A.pool_socket)
+        in
+        let pool = A.make_pool ~connect () in
+        let driver : A.driver =
+          {
+            create =
+              (fun cp ->
+                created := !created @ [ cp ];
+                ("create-frame", if cp = None then "full" else "cont"));
+            observe =
+              (function
+               | "done" -> A.Completed ("final", Some (Json.String "cp1"))
+               | f -> A.Frame f);
+          }
+        in
+        let ex1 = A.exchange ~id:"x1" ~driver ~frames:[ A.Text "a"; A.Text "done" ] () in
+        let ex2 = A.exchange ~id:"x2" ~driver ~frames:[ A.Text "b" ] () in
+        A.pool_run_serial pool ~session:"s1" [ ex1; ex2 ]
+        = [ Ok [ "a"; "final" ]; Ok [ "b" ] ]
+        && !connects = 1
+        && !created = [ None; Some (Json.String "cp1") ]
+        && !(pool.A.events)
+           = [ "s1:connect"; "s1:send"; "s1:terminal"; "s1:reuse"; "s1:send";
+               "s1:terminal" ]
+        && List.length pool.A.sockets = 1
+        && (match pool.A.sockets with
+            | [ s ] -> !(s.A.sent) = [ "create-frame"; "create-frame" ]
+            | _ -> false));
+     check "D194 pool fallback modes"
+       (let failing _ = Error (A.connect_timeout_error ()) in
+        let driver : A.driver =
+          {
+            create = (fun _ -> ("m", "full"));
+            observe = (fun f -> A.Frame f);
+          }
+        in
+        let ex = A.exchange ~id:"x1" ~driver ~frames:[ A.Text "a" ] () in
+        (let pool = A.make_pool ~connect:failing () in
+         A.pool_run pool ~session:"s" ex = Ok [ "fallback:x1" ]
+         && pool.A.sticky_http = [] && pool.A.sockets = [])
+        && (let pool = A.make_pool ~fallback:A.Never ~connect:failing () in
+            match A.pool_run pool ~session:"s" ex with
+            | Error e -> e.reason.PE.code = Some "connect-timeout"
+            | Ok _ -> false)
+        && (let connects = ref 0 in
+            let pool =
+              A.make_pool ~fallback:A.Sticky
+                ~connect:(fun _ ->
+                  incr connects;
+                  failing ())
+                ()
+            in
+            A.pool_run pool ~session:"s" ex = Ok [ "fallback:x1" ]
+            && pool.A.sticky_http = [ "s" ]
+            && A.pool_run pool ~session:"s" ex = Ok [ "fallback:x1" ]
+            && !connects = 1));
+     check "D194 pool rotation and idle timeout"
+       (let connects = ref 0 in
+        let connect session =
+          incr connects;
+          Ok
+            ({
+               A.session;
+               sent = ref [];
+               closed = 0;
+               checkpoint = None;
+               opened_at = 0;
+               poisoned = false;
+             }
+              : A.pool_socket)
+        in
+        let driver : A.driver =
+          {
+            create = (fun _ -> ("m", "full"));
+            observe = (fun f -> A.Frame f);
+          }
+        in
+        let pool = A.make_pool ~rotate_after_ms:1000 ~connect () in
+        let ex = A.exchange ~id:"x" ~driver ~frames:[ A.Text "a" ] () in
+        A.pool_run pool ~session:"s" ex = Ok [ "a" ]
+        && (A.advance_clock pool 999;
+            A.pool_run pool ~session:"s" ex = Ok [ "a" ] && !connects = 1)
+        && (A.advance_clock pool 1;
+            A.pool_run pool ~session:"s" ex = Ok [ "a" ] && !connects = 2
+            && List.mem "s:rotation" !(pool.A.events))
+        && (let pool = A.make_pool ~connect () in
+            let ex =
+              A.exchange ~id:"idle" ~driver ~frames:[] ~idle_timeout_ms:(Some 100)
+                ~stall_ms:100 ()
+            in
+            match A.pool_run pool ~session:"s" ex with
+            | Error e ->
+                e.reason.PE.code = Some "idle-timeout"
+                && e.reason.PE.delivery = Some "ambiguous"
+                && pool.A.sockets = []
+            | Ok _ -> false)
+        && (let pool = A.make_pool ~connect () in
+            let ex =
+              A.exchange ~id:"idle2" ~driver ~frames:[ A.Text "a" ]
+                ~idle_timeout_ms:(Some 100) ~stall_ms:150 ()
+            in
+            match A.pool_run pool ~session:"s" ex with
+            | Error e -> e.reason.PE.delivery = Some "accepted"
+            | Ok _ -> false));
+     check "D194 pool poison close server-close interrupt"
+       (let mk_socket session : A.pool_socket =
+          {
+            A.session;
+            sent = ref [];
+            closed = 0;
+            checkpoint = Some (Json.String "cp");
+            opened_at = 0;
+            poisoned = false;
+          }
+        in
+        let driver : A.driver =
+          {
+            create = (fun _ -> ("m", "full"));
+            observe =
+              (function
+               | "reject" ->
+                   A.Rejected ("full", A.ws_error ~message:"stale" ())
+               | f -> A.Frame f);
+          }
+        in
+        (let sock = mk_socket "s" in
+         let pool = A.make_pool ~connect:(fun _ -> Ok sock) () in
+         let ex =
+           A.exchange ~id:"x" ~driver ~frames:[ A.Text "reject" ] ()
+         in
+         (match A.pool_run pool ~session:"s" ex with
+          | Error e -> e.reason.PE.message = "stale"
+          | Ok _ -> false)
+         && sock.A.poisoned && sock.A.closed = 1
+         && sock.A.checkpoint = None && pool.A.sockets = [])
+        && (let sock = mk_socket "s" in
+            let pool = A.make_pool ~connect:(fun _ -> Ok sock) () in
+            let ex =
+              A.exchange ~id:"x" ~driver ~frames:[ A.Binary "\x00" ] ()
+            in
+            (match A.pool_run pool ~session:"s" ex with
+             | Error e -> e.reason.PE.code = Some "message"
+             | Ok _ -> false)
+            && sock.A.poisoned && pool.A.sockets = [])
+        && (let sock = mk_socket "s" in
+            let pool =
+              A.make_pool ~fallback:A.Sticky ~connect:(fun _ -> Ok sock) ()
+            in
+            pool.A.sockets <- [ sock ];
+            A.pool_server_close pool ~session:"s" ~code:1009;
+            pool.A.sockets = [] && pool.A.sticky_http = [ "s" ]
+            && sock.A.closed = 1)
+        && (let sock = mk_socket "s" in
+            let pool =
+              A.make_pool ~fallback:A.Sticky ~connect:(fun _ -> Ok sock) ()
+            in
+            pool.A.sockets <- [ sock ];
+            A.pool_server_close pool ~session:"s" ~code:1000;
+            pool.A.sockets = [] && pool.A.sticky_http = [])
+        && (let s1 = mk_socket "s1" in
+            let s2 = mk_socket "s2" in
+            let pool = A.make_pool ~connect:(fun _ -> Ok s1) () in
+            pool.A.sockets <- [ s1; s2 ];
+            A.pool_interrupt pool ~session:"s1";
+            let interrupted =
+              s1.A.poisoned && s1.A.closed = 1 && not s2.A.poisoned
+              && pool.A.sockets = [ s2 ]
+            in
+            A.pool_close_scope pool;
+            interrupted && pool.A.sockets = [] && s2.A.closed = 1
+            && pool.A.scope_closed)
+        && (let s1 = mk_socket "s" in
+            let pool = A.make_pool ~connect:(fun _ -> Ok s1) () in
+            pool.A.sockets <- [ s1 ];
+            A.pool_close pool "s";
+            A.pool_close pool "s";
+            s1.A.closed = 1 && pool.A.sockets = []));
+     check "D194 continuation and full frames"
+       (A.continuation_frame ~previous_response_id:"resp_1"
+          ~new_input:(Json.Array [ Json.String "hi" ])
+        = Json.Object
+            [
+              ("type", Json.String "response.create");
+              ("previous_response_id", Json.String "resp_1");
+              ("input", Json.Array [ Json.String "hi" ]);
+            ]
+        && A.full_frame ~input:(Json.String "hi")
+           = Json.Object
+               [
+                 ("type", Json.String "response.create");
+                 ("input", Json.String "hi");
+               ]));
   print_endline "test_serve_slice_a ok"
