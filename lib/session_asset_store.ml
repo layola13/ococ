@@ -180,6 +180,11 @@ let daemon_rows call =
   Duck_client.rows call "session_asset" columns
     Duck_db.session_asset_row_of_cells
 
+(* Phase 194: single-row reads ride row_get. *)
+let daemon_get call id =
+  Duck_client.get call "session_asset" columns
+    [ ("id", Duck_db.Text id) ] Duck_db.session_asset_row_of_cells
+
 let put db row =
   match Duck_client.socket () with
   | None -> put_embedded db row
@@ -199,7 +204,7 @@ let put db row =
                   ~column:"blob_id" ~parent:"blob_v2"
                   ~parent_columns:Duck_db.blob_v2_columns blob_id
           in
-          let* _ = daemon_rows call in
+          let* _ = daemon_get call row.Duck_db.sa_id in
           Duck_client.apply call
             [ Duck_client.replace_op "session_asset" [ "id" ]
                 (Duck_db.session_asset_cells row) ])
@@ -208,11 +213,7 @@ let get db id =
   match Duck_client.socket () with
   | None -> get_embedded db id
   | Some sock ->
-      daemon_read db sock "get"
-        (fun call ->
-          Result.map
-            (List.find_opt (fun r -> r.Duck_db.sa_id = id))
-            (daemon_rows call))
+      daemon_read db sock "get" (fun call -> daemon_get call id)
         None
 
 let list_by_session db session_id =
@@ -243,7 +244,7 @@ let list_by_session db session_id =
 
 let daemon_delete_count db sock pairs =
   daemon_write db sock (fun call ->
-      let* _ = daemon_rows call in
+      let* _ = Duck_client.get_row call "session_asset" columns pairs in
       Duck_client.apply_count call
         [ Duck_client.delete_keys_op "session_asset" pairs ])
 

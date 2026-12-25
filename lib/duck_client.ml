@@ -101,7 +101,14 @@
    Reads of a whole table ride [row_list]; a missing
    table is created with the family's known columns
    first (the embedded init_tables shape), a corrupt
-   one surfaces its classified error untouched. *)
+   one surfaces its classified error untouched.
+   Phase 194: single-row and few-key reads ride
+   [row_get] / [row_get_many] (see [get_row] /
+   [get_rows_many] / [get] / [get_many]) with the same
+   missing-table creation parity; a missing key is
+   absent, never a fabricated row.  Whole-table
+   [row_list] remains for genuine list/scan/cascade
+   semantics. *)
 
 let auto_value = "auto"
 
@@ -718,6 +725,100 @@ let list_rows (call : call) table columns =
       | Error _ as e -> e)
   | Error _ as e -> e
 
+(* Phase 194 keyed reads: one row / a few key tuples
+   instead of the whole table.  Same missing-table
+   creation parity as [list_rows]; a missing key is
+   [Ok None], never a fabricated row. *)
+let get_row (call : call) table columns pairs =
+  let args =
+    table :: string_of_int (List.length pairs)
+    :: List.concat_map
+         (fun (col, cell) ->
+           [ col; Duck_serve.cell_to_field cell ])
+         pairs
+  in
+  let decode = function
+    | [ "0" ] -> Ok None
+    | "1" :: ncols :: cells -> (
+        match int_of_string_opt ncols with
+        | Some ncols when ncols >= 0 && List.length cells = ncols ->
+            Result.map Option.some
+              (Duck_serve.cells_of_fields cells)
+        | _ ->
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 "malformed row_get reply"))
+    | _ ->
+        Error
+          (Duck_db.classified Duck_db.Other_error
+             "malformed row_get reply")
+  in
+  match call "row_get" args with
+  | Ok payload -> decode payload
+  | Error e when e.Duck_db.message = "no such table: " ^ table -> (
+      match call "create_table" (table :: columns) with
+      | Ok _ -> (
+          match call "row_get" args with
+          | Ok payload -> decode payload
+          | Error _ as e -> e)
+      | Error _ as e -> e)
+  | Error _ as e -> e
+
+let get_rows_many (call : call) table columns key_cols tuples =
+  let args =
+    table :: string_of_int (List.length key_cols)
+    :: key_cols
+    @ string_of_int (List.length tuples)
+      :: List.concat_map (List.map Duck_serve.cell_to_field) tuples
+  in
+  let malformed =
+    Error
+      (Duck_db.classified Duck_db.Other_error
+         "malformed row_get_many reply")
+  in
+  let decode = function
+    | n :: ncols :: rest -> (
+        match (int_of_string_opt n, int_of_string_opt ncols) with
+        | Some n, Some ncols
+          when n = List.length tuples && ncols >= 0 ->
+            let rec go acc fields k =
+              if k = 0 then
+                if fields = [] then Ok (List.rev acc)
+                else malformed
+              else
+                match fields with
+                | "0" :: fields -> go (None :: acc) fields (k - 1)
+                | "1" :: fields ->
+                    let rec take j acc = function
+                      | [] -> (List.rev acc, [])
+                      | x :: xs ->
+                          if j = 0 then (List.rev acc, x :: xs)
+                          else take (j - 1) (x :: acc) xs
+                    in
+                    let cells, fields = take ncols [] fields in
+                    if List.length cells <> ncols then malformed
+                    else
+                      (match Duck_serve.cells_of_fields cells with
+                       | Ok cells ->
+                           go (Some cells :: acc) fields (k - 1)
+                       | Error _ as e -> e)
+                | _ -> malformed
+            in
+            go [] rest n
+        | _ -> malformed)
+    | _ -> malformed
+  in
+  match call "row_get_many" args with
+  | Ok payload -> decode payload
+  | Error e when e.Duck_db.message = "no such table: " ^ table -> (
+      match call "create_table" (table :: columns) with
+      | Ok _ -> (
+          match call "row_get_many" args with
+          | Ok payload -> decode payload
+          | Error _ as e -> e)
+      | Error _ as e -> e)
+  | Error _ as e -> e
+
 let replace_op table key_cols cells =
   ( "row_replace",
     table :: string_of_int (List.length key_cols) :: key_cols
@@ -780,16 +881,36 @@ let count_of_payload = function
 let rows (call : call) table columns parse =
   Result.map (List.filter_map parse) (list_rows call table columns)
 
+(* Phase 194: parsed single-row / few-key reads.  A
+   present row that fails [parse] reads as absent,
+   matching the old rows+find_opt shape (filter_map
+   dropped it before the find). *)
+let get (call : call) table columns pairs parse =
+  Result.map
+    (function Some cells -> parse cells | None -> None)
+    (get_row call table columns pairs)
+
+let get_many (call : call) table columns key_cols tuples parse =
+  Result.map
+    (List.map (function Some cells -> parse cells | None -> None))
+    (get_rows_many call table columns key_cols tuples)
+
+(* Phase 194: the FK parent pre-check is a single-key
+   read on the parent's first column (the column the
+   old whole-table scan compared), so it rides
+   [row_get]; embedded message and corrupt-parent
+   classified passthrough unchanged. *)
 let fk (call : call) ~table ~column ~parent ~parent_columns id =
-  match list_rows call parent parent_columns with
-  | Error _ as e -> e
-  | Ok rows ->
-      if
-        List.exists
-          (function Duck_db.Text x :: _ -> x = id | _ -> false)
-          rows
-      then Ok ()
-      else Duck_db.fk_error_classified table column parent
+  match parent_columns with
+  | [] -> Duck_db.fk_error_classified table column parent
+  | key_col :: _ -> (
+      match
+        get_row call parent parent_columns
+          [ (key_col, Duck_db.Text id) ]
+      with
+      | Error _ as e -> e
+      | Ok (Some _) -> Ok ()
+      | Ok None -> Duck_db.fk_error_classified table column parent)
 
 let apply (call : call) ops =
   Result.map (fun _ -> ()) (apply_ops call ops)

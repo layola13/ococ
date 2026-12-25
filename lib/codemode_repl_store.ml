@@ -306,6 +306,26 @@ let daemon_ref_rows call =
     Duck_db.codemode_repl_blob_ref_columns
     Duck_db.codemode_repl_blob_ref_row_of_cells
 
+(* Phase 194: single-row reads ride row_get. *)
+let daemon_session_get call session_id =
+  Duck_client.get call "codemode_repl_session"
+    Duck_db.codemode_repl_session_columns
+    [ ("session_id", Duck_db.Text session_id) ]
+    Duck_db.codemode_repl_session_row_of_cells
+
+let daemon_blob_get call hash =
+  Duck_client.get call "codemode_repl_blob"
+    Duck_db.codemode_repl_blob_columns
+    [ ("hash", Duck_db.Text hash) ]
+    Duck_db.codemode_repl_blob_row_of_cells
+
+let daemon_ref_get call session_id hash =
+  Duck_client.get call "codemode_repl_blob_ref"
+    Duck_db.codemode_repl_blob_ref_columns
+    [ ("session_id", Duck_db.Text session_id);
+      ("hash", Duck_db.Text hash) ]
+    Duck_db.codemode_repl_blob_ref_row_of_cells
+
 let daemon_fk_session call table session_id =
   Duck_client.fk call ~table ~column:"session_id"
     ~parent:"session_v2" ~parent_columns:Duck_db.session_v2_columns
@@ -335,11 +355,7 @@ let session_get db session_id =
   | None -> session_get_embedded db session_id
   | Some sock ->
       daemon_read db sock "session_get"
-        (fun call ->
-          Result.map
-            (List.find_opt (fun r ->
-                 r.Duck_db.crs_session_id = session_id))
-            (daemon_session_rows call))
+        (fun call -> daemon_session_get call session_id)
         None
 
 let session_list db =
@@ -368,14 +384,11 @@ let session_commit db row =
             daemon_fk_session call "codemode_repl_session"
               row.Duck_db.crs_session_id
           in
-          let* rows = daemon_session_rows call in
+          let* old =
+            daemon_session_get call row.Duck_db.crs_session_id
+          in
           let row =
-            match
-              List.find_opt
-                (fun r ->
-                  r.Duck_db.crs_session_id = row.Duck_db.crs_session_id)
-                rows
-            with
+            match old with
             | Some old
               when old.Duck_db.crs_visible_seq > row.Duck_db.crs_visible_seq ->
                 { row with crs_visible_seq = old.Duck_db.crs_visible_seq }
@@ -399,7 +412,9 @@ let session_put db row =
             daemon_fk_session call "codemode_repl_session"
               row.Duck_db.crs_session_id
           in
-          let* _ = daemon_session_rows call in
+          let* _ =
+            daemon_session_get call row.Duck_db.crs_session_id
+          in
           Duck_client.apply call
             [ Duck_client.replace_op "codemode_repl_session"
                 [ "session_id" ]
@@ -410,7 +425,7 @@ let session_delete db session_id =
   | None -> session_delete_embedded db session_id
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* _ = daemon_session_rows call in
+          let* _ = daemon_session_get call session_id in
           Result.map (fun n -> n > 0)
             (Duck_client.apply_count call
                [ Duck_client.delete_keys_op "codemode_repl_session"
@@ -425,7 +440,7 @@ let blob_put db row =
             Duck_db.check_cells_classified
               (Duck_db.codemode_repl_blob_cells row)
           in
-          let* _ = daemon_blob_rows call in
+          let* _ = daemon_blob_get call row.Duck_db.crb_hash in
           Duck_client.apply call
             [ Duck_client.replace_op "codemode_repl_blob" [ "hash" ]
                 (Duck_db.codemode_repl_blob_cells row) ])
@@ -435,10 +450,7 @@ let blob_get db hash =
   | None -> blob_get_embedded db hash
   | Some sock ->
       daemon_read db sock "blob_get"
-        (fun call ->
-          Result.map
-            (List.find_opt (fun r -> r.Duck_db.crb_hash = hash))
-            (daemon_blob_rows call))
+        (fun call -> daemon_blob_get call hash)
         None
 
 let blob_list db =
@@ -458,7 +470,7 @@ let blob_delete db hash =
   | None -> blob_delete_embedded db hash
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* _ = daemon_blob_rows call in
+          let* _ = daemon_blob_get call hash in
           Result.map (fun n -> n > 0)
             (Duck_client.apply_count call
                [ Duck_client.delete_keys_op "codemode_repl_blob"
@@ -477,14 +489,11 @@ let blob_ref_put db row =
             daemon_fk_session call "codemode_repl_blob_ref"
               row.Duck_db.crr_session_id
           in
-          let* rows = daemon_ref_rows call in
-          if
-            List.exists
-              (fun r ->
-                r.Duck_db.crr_session_id = row.Duck_db.crr_session_id
-                && r.Duck_db.crr_hash = row.Duck_db.crr_hash)
-              rows
-          then Ok ()
+          let* existing =
+            daemon_ref_get call row.Duck_db.crr_session_id
+              row.Duck_db.crr_hash
+          in
+          if existing <> None then Ok ()
           else
             Duck_client.apply call
               [ Duck_client.put_op "codemode_repl_blob_ref"
@@ -511,7 +520,11 @@ let blob_ref_delete_session db session_id =
   | None -> blob_ref_delete_session_embedded db session_id
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* _ = daemon_ref_rows call in
+          let* _ =
+            Duck_client.get_row call "codemode_repl_blob_ref"
+              Duck_db.codemode_repl_blob_ref_columns
+              [ ("session_id", Duck_db.Text session_id) ]
+          in
           Duck_client.apply_count call
             [ Duck_client.delete_keys_op "codemode_repl_blob_ref"
                 [ ("session_id", Duck_db.Text session_id) ] ])

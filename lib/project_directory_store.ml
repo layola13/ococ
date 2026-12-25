@@ -162,6 +162,14 @@ let daemon_rows call =
     Duck_db.project_directory_columns
     Duck_db.project_directory_row_of_cells
 
+(* Phase 194: single-row reads ride row_get. *)
+let daemon_get call project_id directory =
+  Duck_client.get call "project_directory"
+    Duck_db.project_directory_columns
+    [ ("project_id", Duck_db.Text project_id);
+      ("directory", Duck_db.Text directory) ]
+    Duck_db.project_directory_row_of_cells
+
 let daemon_fk_project call project_id =
   Duck_client.fk call ~table:"project_directory"
     ~column:"project_id" ~parent:"project"
@@ -205,12 +213,7 @@ let get db project_id directory =
   | None -> get_embedded db project_id directory
   | Some sock ->
       daemon_read db sock "get"
-        (fun call ->
-          Result.map
-            (List.find_opt (fun r ->
-                 r.Duck_db.pd_project_id = project_id
-                 && r.Duck_db.pd_directory = directory))
-            (daemon_rows call))
+        (fun call -> daemon_get call project_id directory)
         None
 
 let daemon_write_unit (db : Sqlite_store.t) sock label f =
@@ -233,15 +236,12 @@ let upsert db row =
           let* () =
             daemon_fk_project call row.Duck_db.pd_project_id
           in
-          let* rows = daemon_rows call in
+          let* old =
+            daemon_get call row.Duck_db.pd_project_id
+              row.Duck_db.pd_directory
+          in
           let row =
-            match
-              List.find_opt
-                (fun r ->
-                  r.Duck_db.pd_project_id = row.Duck_db.pd_project_id
-                  && r.Duck_db.pd_directory = row.Duck_db.pd_directory)
-                rows
-            with
+            match old with
             | Some old -> { row with pd_created = old.Duck_db.pd_created }
             | None -> row
           in
@@ -262,14 +262,11 @@ let insert_ignore db row =
           let* () =
             daemon_fk_project call row.Duck_db.pd_project_id
           in
-          let* rows = daemon_rows call in
-          if
-            List.exists
-              (fun r ->
-                r.Duck_db.pd_project_id = row.Duck_db.pd_project_id
-                && r.Duck_db.pd_directory = row.Duck_db.pd_directory)
-              rows
-          then Ok ()
+          let* existing =
+            daemon_get call row.Duck_db.pd_project_id
+              row.Duck_db.pd_directory
+          in
+          if existing <> None then Ok ()
           else
             Duck_client.apply call
               [ Duck_client.put_op "project_directory"
@@ -281,7 +278,7 @@ let remove db project_id directory =
   | Some sock -> (
       match
         Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
-            let* _ = daemon_rows call in
+            let* _ = daemon_get call project_id directory in
             Result.map (fun n -> n > 0)
               (Duck_client.apply_count call
                  [ Duck_client.delete_keys_op "project_directory"

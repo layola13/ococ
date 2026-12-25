@@ -3038,12 +3038,11 @@ let persist_machine_row registry name =
           let* () =
             Duck_db.check_cells_classified [ Duck_db.Text name ]
           in
-          let* rows = daemon_machine_rows call in
-          if
-            List.exists
-              (function Duck_db.Text k :: _ -> k = name | _ -> false)
-              rows
-          then Ok ()
+          let* existing =
+            Duck_client.get_row call "machine"
+              Duck_db.machine_columns [ ("id", Duck_db.Text name) ]
+          in
+          if existing <> None then Ok ()
           else
             Duck_client.apply call
               [ Duck_client.put_op "machine"
@@ -3091,13 +3090,11 @@ let persist_key registry name key =
             Duck_db.check_cells_classified
               [ Duck_db.Text name; Text encoded ]
           in
-          let* rows = daemon_machine_rows call in
-          match
-            List.find_opt
-              (function
-                | Duck_db.Text k :: _ -> k = name | _ -> false)
-              rows
-          with
+          let* old =
+            Duck_client.get_row call "machine"
+              Duck_db.machine_columns [ ("id", Duck_db.Text name) ]
+          in
+          match old with
           | None -> Ok ()
           | Some [ Duck_db.Text k; _; created ] ->
               Duck_client.apply call
@@ -3110,7 +3107,10 @@ let persist_machine_delete registry name =
     (fun duck -> Duck_db.machine_delete_classified duck name)
     (fun db sock ->
       Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
-          let* _ = daemon_machine_rows call in
+          let* _ =
+            Duck_client.get_row call "machine"
+              Duck_db.machine_columns [ ("id", Duck_db.Text name) ]
+          in
           Duck_client.apply call
             [ Duck_client.delete_keys_op "machine"
                 [ ("id", Duck_db.Text name) ] ]))

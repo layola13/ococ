@@ -84,25 +84,26 @@ let daemon_state_rows call =
   Duck_client.list_rows call "account_state"
     Duck_db.account_state_columns
 
+(* Phase 194: the singleton row (id=1) rides row_get. *)
+let daemon_state_get call =
+  Duck_client.get_row call "account_state"
+    Duck_db.account_state_columns [ ("id", Duck_db.Int 1L) ]
+
 let get db =
   match Duck_client.socket () with
   | None -> get_embedded db
   | Some sock -> (
       let call = Duck_client.call db.Sqlite_store.path sock in
-      match daemon_state_rows call with
-      | Ok rows ->
-          List.find_map
-            (function
-              | [ Duck_db.Int 1L; account; org ] ->
-                  let text = function
-                    | Duck_db.Text s -> Some s
-                    | _ -> None
-                  in
-                  Some
-                    { active_account_id = text account;
-                      active_org_id = text org }
-              | _ -> None)
-            rows
+      match daemon_state_get call with
+      | Ok (Some [ Duck_db.Int 1L; account; org ]) ->
+          let text = function
+            | Duck_db.Text s -> Some s
+            | _ -> None
+          in
+          Some
+            { active_account_id = text account;
+              active_org_id = text org }
+      | Ok _ -> None
       | Error e ->
           Printf.eprintf
             "account_state duck daemon: get failed: %s\n%!"
@@ -135,7 +136,7 @@ let set db state_value =
                 [ cell state_value.active_account_id;
                   cell state_value.active_org_id ]
             in
-            let* _ = daemon_state_rows call in
+            let* _ = daemon_state_get call in
             Duck_client.apply call
               [ Duck_client.replace_op "account_state" [ "id" ]
                   [ Duck_db.Int 1L;

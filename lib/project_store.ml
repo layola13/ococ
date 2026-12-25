@@ -352,14 +352,18 @@ let daemon_rows call =
   Duck_client.rows call "project" Duck_db.project_columns
     Duck_db.project_row_of_cells
 
+(* Phase 194: single-row reads ride row_get. *)
+let daemon_get call id =
+  Duck_client.get call "project" Duck_db.project_columns
+    [ ("id", Duck_db.Text id) ] Duck_db.project_row_of_cells
+
 let daemon_insert_ignore (db : Sqlite_store.t) sock row =
   Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
       let* () =
         Duck_db.check_cells_classified (Duck_db.project_cells row)
       in
-      let* rows = daemon_rows call in
-      if List.exists (fun r -> r.Duck_db.pr_id = row.Duck_db.pr_id) rows
-      then Ok ()
+      let* existing = daemon_get call row.Duck_db.pr_id in
+      if existing <> None then Ok ()
       else
         Duck_client.apply call
           [ Duck_client.put_op "project"
@@ -485,11 +489,7 @@ let get db id =
   match Duck_client.socket () with
   | None -> get_embedded db id
   | Some sock ->
-      daemon_read db sock "get"
-        (fun call ->
-          Result.map
-            (List.find_opt (fun r -> r.Duck_db.pr_id = id))
-            (daemon_rows call))
+      daemon_read db sock "get" (fun call -> daemon_get call id)
         None
 
 let commands db id =

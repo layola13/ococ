@@ -85,6 +85,11 @@ let daemon_rows call =
   Duck_client.rows call "session_inbox" columns
     Duck_db.session_inbox_row_of_cells
 
+(* Phase 194: single-row reads ride row_get. *)
+let daemon_get call pairs =
+  Duck_client.get call "session_inbox" columns pairs
+    Duck_db.session_inbox_row_of_cells
+
 let daemon_unit (db : Sqlite_store.t) sock label f =
   match Duck_client.with_txn db.Sqlite_store.path sock f with
   | Ok () -> ()
@@ -126,15 +131,15 @@ let insert_ignore db row =
             Duck_db.check_cells_classified
               (Duck_db.session_inbox_cells row)
           in
-          let* rows = daemon_rows call in
-          if
-            List.exists
-              (fun r ->
-                r.Duck_db.si_id = row.si_id
-                || (r.si_session_id = row.si_session_id
-                   && r.si_enqueued_seq = row.si_enqueued_seq))
-              rows
-          then Ok ()
+          let* by_id =
+            daemon_get call [ ("id", Duck_db.Text row.si_id) ]
+          in
+          let* by_seq =
+            daemon_get call
+              [ ("session_id", Duck_db.Text row.si_session_id);
+                ("enqueued_seq", Duck_db.Int (Int64.of_int row.si_enqueued_seq)) ]
+          in
+          if by_id <> None || by_seq <> None then Ok ()
           else
             Duck_client.apply call
               [ Duck_client.put_op "session_inbox"
@@ -145,7 +150,7 @@ let delete db id =
   | None -> delete_embedded db id
   | Some sock ->
       daemon_unit db sock "delete" (fun call ->
-          let* _ = daemon_rows call in
+          let* _ = daemon_get call [ ("id", Duck_db.Text id) ] in
           Duck_client.apply call
             [ Duck_client.delete_keys_op "session_inbox"
                 [ ("id", Duck_db.Text id) ] ])
@@ -155,10 +160,8 @@ let set_delivery db id delivery =
   | None -> set_delivery_embedded db id delivery
   | Some sock ->
       daemon_unit db sock "delivery" (fun call ->
-          let* rows = daemon_rows call in
-          match
-            List.find_opt (fun r -> r.Duck_db.si_id = id) rows
-          with
+          let* old = daemon_get call [ ("id", Duck_db.Text id) ] in
+          match old with
           | None -> Ok ()
           | Some r ->
               Duck_client.apply call
@@ -171,15 +174,13 @@ let set_wake db ~session_id ~id =
   | None -> set_wake_embedded db ~session_id ~id
   | Some sock ->
       daemon_unit db sock "wake" (fun call ->
-          let* rows = daemon_rows call in
-          match
-            List.find_opt
-              (fun r ->
-                r.Duck_db.si_id = id
-                && r.si_session_id = session_id
-                && r.si_type = "synthetic")
-              rows
-          with
+          let* old =
+            daemon_get call
+              [ ("id", Duck_db.Text id);
+                ("session_id", Duck_db.Text session_id);
+                ("type", Duck_db.Text "synthetic") ]
+          in
+          match old with
           | None -> Ok ()
           | Some r ->
               Duck_client.apply call

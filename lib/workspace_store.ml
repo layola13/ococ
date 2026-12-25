@@ -112,6 +112,11 @@ let daemon_rows call =
   Duck_client.rows call "workspace" Duck_db.workspace_columns
     Duck_db.workspace_row_of_cells
 
+(* Phase 194: single-row reads ride row_get. *)
+let daemon_get call id =
+  Duck_client.get call "workspace" Duck_db.workspace_columns
+    [ ("id", Duck_db.Text id) ] Duck_db.workspace_row_of_cells
+
 let daemon_read (db : Sqlite_store.t) sock label f default =
   let call = Duck_client.call db.Sqlite_store.path sock in
   match f call with
@@ -132,11 +137,7 @@ let get db id =
   match Duck_client.socket () with
   | None -> get_embedded db id
   | Some sock ->
-      daemon_read db sock "get"
-        (fun call ->
-          Result.map
-            (List.find_opt (fun r -> r.Duck_db.ws_id = id))
-            (daemon_rows call))
+      daemon_read db sock "get" (fun call -> daemon_get call id)
         None
 
 let all db =
@@ -153,13 +154,9 @@ let upsert db row =
             Duck_db.check_cells_classified
               (Duck_db.workspace_cells row)
           in
-          let* rows = daemon_rows call in
+          let* old = daemon_get call row.ws_id in
           let row =
-            match
-              List.find_opt
-                (fun r -> r.Duck_db.ws_id = row.ws_id)
-                rows
-            with
+            match old with
             | Some old ->
                 { row with ws_created_at = old.ws_created_at }
             | None -> row
@@ -176,10 +173,8 @@ let touch db id =
         Int64.of_float (Unix.gettimeofday () *. 1000.)
       in
       daemon_drop db sock "touch" (fun call ->
-          let* rows = daemon_rows call in
-          match
-            List.find_opt (fun r -> r.Duck_db.ws_id = id) rows
-          with
+          let* old = daemon_get call id in
+          match old with
           | None -> Ok ()
           | Some row ->
               Duck_client.apply call
@@ -192,7 +187,7 @@ let remove db id =
   | None -> remove_embedded db id
   | Some sock ->
       daemon_drop db sock "delete" (fun call ->
-          let* _ = daemon_rows call in
+          let* _ = daemon_get call id in
           Duck_client.apply call
             [ Duck_client.delete_keys_op "workspace"
                 [ ("id", Duck_db.Text id) ] ])

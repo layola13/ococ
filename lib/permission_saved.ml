@@ -105,6 +105,11 @@ let daemon_rows call =
   Duck_client.rows call "permission" Duck_db.permission_columns
     row_of_cells
 
+(* Phase 194: single-row reads ride row_get. *)
+let daemon_get call id =
+  Duck_client.get call "permission" Duck_db.permission_columns
+    [ ("id", Duck_db.Text id) ] row_of_cells
+
 let daemon_drop (db : Sqlite_store.t) sock label f =
   match Duck_client.with_txn db.Sqlite_store.path sock f with
   | Ok () -> ()
@@ -147,12 +152,8 @@ let insert_ignore db row =
                 Text row.p_project_id; Text row.p_action;
                 Text row.p_resource ]
           in
-          let* rows = daemon_rows call in
-          if
-            List.exists
-              (fun r -> r.Duck_db.p_id = row.p_id)
-              rows
-          then Ok ()
+          let* existing = daemon_get call row.p_id in
+          if existing <> None then Ok ()
           else
             Duck_client.apply call
               [ Duck_client.put_op "permission" (cells row) ])
@@ -169,10 +170,8 @@ let update db ~id ~action ~resource =
             Duck_db.check_cells_classified
               [ Duck_db.Text action; Text resource ]
           in
-          let* rows = daemon_rows call in
-          match
-            List.find_opt (fun r -> r.Duck_db.p_id = id) rows
-          with
+          let* old = daemon_get call id in
+          match old with
           | None -> Ok ()
           | Some old ->
               Duck_client.apply call
@@ -187,7 +186,7 @@ let remove db id =
   | None -> remove_embedded db id
   | Some sock ->
       daemon_drop db sock "delete" (fun call ->
-          let* _ = daemon_rows call in
+          let* _ = daemon_get call id in
           Duck_client.apply call
             [ Duck_client.delete_keys_op "permission"
                 [ ("id", Duck_db.Text id) ] ])

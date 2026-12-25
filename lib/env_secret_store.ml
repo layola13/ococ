@@ -214,18 +214,24 @@ let daemon_fk_project call (r : row) =
   match r.es_project_id with
   | None -> Ok ()
   | Some project_id ->
-      let* rows =
-        Duck_client.list_rows call "project"
-          Duck_db.project_columns
-      in
-      if
-        List.exists
-          (function Duck_db.Text x :: _ -> x = project_id | _ -> false)
-          rows
-      then Ok ()
-      else
-        Duck_db.fk_error_classified "env_secret" "project_id"
-          "project"
+      Duck_client.fk call ~table:"env_secret"
+        ~column:"project_id" ~parent:"project"
+        ~parent_columns:Duck_db.project_columns project_id
+
+(* Phase 194: single-row reads ride row_get. *)
+let daemon_get call pairs =
+  Duck_client.get call "env_secret" columns pairs
+    Duck_db.env_secret_row_of_cells
+
+let daemon_pk_conflict call (row : row) =
+  Result.map
+    (function
+      | Some (o : row) ->
+          not
+            (o.es_scope_key = row.es_scope_key
+            && o.es_name = row.es_name)
+      | None -> false)
+    (daemon_get call [ ("id", Duck_db.Text row.es_id) ])
 
 let daemon_write (db : Sqlite_store.t) sock f =
   match Duck_client.with_txn db.Sqlite_store.path sock f with
@@ -267,13 +273,10 @@ let set_preserving db (r : row) =
   | None -> set_preserving_embedded db r
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* rows = daemon_rows call in
-          let old =
-            List.find_opt
-              (fun (o : row) ->
-                o.es_scope_key = r.es_scope_key
-                && o.es_name = r.es_name)
-              rows
+          let* old =
+            daemon_get call
+              [ ("scope_key", Duck_db.Text r.es_scope_key);
+                ("name", Duck_db.Text r.es_name) ]
           in
           let row =
             match old with
@@ -283,7 +286,8 @@ let set_preserving db (r : row) =
                   es_updated = r.es_updated }
             | None -> r
           in
-          if pk_conflict rows row then
+          let* conflict = daemon_pk_conflict call row in
+          if conflict then
             Error
               (Duck_db.classified Duck_db.Other_error
                  ("UNIQUE constraint failed: env_secret.id: "
@@ -297,8 +301,8 @@ let set_full db (r : row) =
   | None -> set_full_embedded db r
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* rows = daemon_rows call in
-          if pk_conflict rows r then
+          let* conflict = daemon_pk_conflict call r in
+          if conflict then
             Error
               (Duck_db.classified Duck_db.Other_error
                  ("UNIQUE constraint failed: env_secret.id: "
@@ -312,7 +316,11 @@ let remove db ~scope_key ~name =
   | None -> remove_embedded db ~scope_key ~name
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* _ = daemon_rows call in
+          let* _ =
+            daemon_get call
+              [ ("scope_key", Duck_db.Text scope_key);
+                ("name", Duck_db.Text name) ]
+          in
           let* payloads =
             Duck_client.apply_ops call
               [ Duck_client.delete_keys_op "env_secret"
@@ -337,7 +345,10 @@ let delete_project db project_id =
   | None -> delete_project_embedded db project_id
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* _ = daemon_rows call in
+          let* _ =
+            daemon_get call
+              [ ("project_id", Duck_db.Text project_id) ]
+          in
           let* payloads =
             Duck_client.apply_ops call
               [ Duck_client.delete_keys_op "env_secret"

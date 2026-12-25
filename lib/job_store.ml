@@ -141,6 +141,12 @@ let daemon_rows call =
   Duck_client.rows call "job" Duck_db.job_columns
     Duck_db.job_row_of_cells
 
+(* Phase 194: single-row reads ride row_get. *)
+let daemon_get call notification_id =
+  Duck_client.get call "job" Duck_db.job_columns
+    [ ("notification_id", Duck_db.Text notification_id) ]
+    Duck_db.job_row_of_cells
+
 let insert db row =
   match Duck_client.socket () with
   | None -> insert_embedded db row
@@ -149,14 +155,10 @@ let insert db row =
           let* () =
             Duck_db.check_cells_classified (Duck_db.job_cells row)
           in
-          let* rows = daemon_rows call in
-          if
-            List.exists
-              (fun r ->
-                r.Duck_db.jb_notification_id
-                = row.jb_notification_id)
-              rows
-          then
+          let* existing =
+            daemon_get call row.jb_notification_id
+          in
+          if existing <> None then
             Error
               (Duck_db.classified Duck_db.Other_error
                  ("UNIQUE constraint failed: \
@@ -174,15 +176,9 @@ let upsert db row =
           let* () =
             Duck_db.check_cells_classified (Duck_db.job_cells row)
           in
-          let* rows = daemon_rows call in
+          let* old = daemon_get call row.jb_notification_id in
           let row =
-            match
-              List.find_opt
-                (fun r ->
-                  r.Duck_db.jb_notification_id
-                  = row.jb_notification_id)
-                rows
-            with
+            match old with
             | Some old -> { row with jb_created = old.jb_created }
             | None -> row
           in
@@ -195,11 +191,7 @@ let get db notification_id =
   | None -> get_embedded db notification_id
   | Some sock ->
       daemon_read db sock "get"
-        (fun call ->
-          Result.map
-            (List.find_opt (fun r ->
-                 r.Duck_db.jb_notification_id = notification_id))
-            (daemon_rows call))
+        (fun call -> daemon_get call notification_id)
         None
 
 let list_by_session db session_id =
@@ -241,13 +233,8 @@ let update db notification_id ~status ~output ~error =
                | None -> Duck_db.Null) ]
           in
           let* () = Duck_db.check_cells_classified probe in
-          let* rows = daemon_rows call in
-          match
-            List.find_opt
-              (fun r ->
-                r.Duck_db.jb_notification_id = notification_id)
-              rows
-          with
+          let* old = daemon_get call notification_id in
+          match old with
           | None -> Ok false
           | Some r ->
               let* () =
@@ -266,7 +253,7 @@ let delete db notification_id =
   | None -> delete_embedded db notification_id
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* _ = daemon_rows call in
+          let* _ = daemon_get call notification_id in
           Result.map (fun n -> n > 0)
             (Duck_client.apply_count call
                [ Duck_client.delete_keys_op "job"

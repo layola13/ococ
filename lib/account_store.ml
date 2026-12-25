@@ -196,6 +196,17 @@ let daemon_account_rows call =
   Duck_client.rows call "account" Duck_db.account_columns
     Duck_db.account_row_of_cells
 
+(* Phase 194: single-row reads ride row_get. *)
+let daemon_account_get call id =
+  Duck_client.get call "account" Duck_db.account_columns
+    [ ("id", Duck_db.Text id) ] Duck_db.account_row_of_cells
+
+let daemon_control_get call email url =
+  Duck_client.get call "control_account"
+    Duck_db.control_account_columns
+    [ ("email", Duck_db.Text email); ("url", Duck_db.Text url) ]
+    Duck_db.control_account_row_of_cells
+
 let daemon_control_rows call =
   Duck_client.rows call "control_account"
     Duck_db.control_account_columns
@@ -224,12 +235,8 @@ let account_insert db row =
             Duck_db.check_cells_classified
               (Duck_db.account_cells row)
           in
-          let* rows = daemon_account_rows call in
-          if
-            List.exists
-              (fun r -> r.Duck_db.ac_id = row.ac_id)
-              rows
-          then
+          let* existing = daemon_account_get call row.ac_id in
+          if existing <> None then
             Error
               (Duck_db.classified Duck_db.Other_error
                  ("UNIQUE constraint failed: account.id: "
@@ -248,13 +255,9 @@ let account_upsert db row =
             Duck_db.check_cells_classified
               (Duck_db.account_cells row)
           in
-          let* rows = daemon_account_rows call in
+          let* old = daemon_account_get call row.ac_id in
           let row =
-            match
-              List.find_opt
-                (fun r -> r.Duck_db.ac_id = row.ac_id)
-                rows
-            with
+            match old with
             | Some old -> { row with ac_created = old.ac_created }
             | None -> row
           in
@@ -267,10 +270,7 @@ let account_get db id =
   | None -> account_get_embedded db id
   | Some sock ->
       daemon_read db sock "account" "get"
-        (fun call ->
-          Result.map
-            (List.find_opt (fun r -> r.Duck_db.ac_id = id))
-            (daemon_account_rows call))
+        (fun call -> daemon_account_get call id)
         None
 
 let account_list db =
@@ -300,7 +300,7 @@ let account_delete db id =
             Duck_client.list_rows call "account_state"
               Duck_db.account_state_columns
           in
-          let* _ = daemon_account_rows call in
+          let* _ = daemon_account_get call id in
           let* matched =
             Result.map (fun n -> n > 0)
               (Duck_client.apply_count call
@@ -339,14 +339,10 @@ let control_insert db row =
             Duck_db.check_cells_classified
               (Duck_db.control_account_cells row)
           in
-          let* rows = daemon_control_rows call in
-          if
-            List.exists
-              (fun r ->
-                r.Duck_db.ca_email = row.ca_email
-                && r.ca_url = row.ca_url)
-              rows
-          then
+          let* existing =
+            daemon_control_get call row.ca_email row.ca_url
+          in
+          if existing <> None then
             Error
               (Duck_db.classified Duck_db.Other_error
                  ("UNIQUE constraint failed: \
@@ -366,15 +362,11 @@ let control_upsert db row =
             Duck_db.check_cells_classified
               (Duck_db.control_account_cells row)
           in
-          let* rows = daemon_control_rows call in
+          let* old =
+            daemon_control_get call row.ca_email row.ca_url
+          in
           let row =
-            match
-              List.find_opt
-                (fun r ->
-                  r.Duck_db.ca_email = row.ca_email
-                  && r.ca_url = row.ca_url)
-                rows
-            with
+            match old with
             | Some old -> { row with ca_created = old.ca_created }
             | None -> row
           in
@@ -388,13 +380,7 @@ let control_get db email url =
   | None -> control_get_embedded db email url
   | Some sock ->
       daemon_read db sock "control_account" "get"
-        (fun call ->
-          Result.map
-            (List.find_opt
-               (fun r ->
-                 r.Duck_db.ca_email = email
-                 && r.ca_url = url))
-            (daemon_control_rows call))
+        (fun call -> daemon_control_get call email url)
         None
 
 let control_list db =
@@ -452,7 +438,7 @@ let control_delete db email url =
   | None -> control_delete_embedded db email url
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* _ = daemon_control_rows call in
+          let* _ = daemon_control_get call email url in
           Result.map (fun n -> n > 0)
             (Duck_client.apply_count call
                [ Duck_client.delete_keys_op "control_account"

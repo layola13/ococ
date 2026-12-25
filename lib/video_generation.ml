@@ -517,16 +517,11 @@ let finish service id (job : record) outcome now =
           | Ok _ ->
           Duck_client.with_txn service.db.Sqlite_store.path sock
             (fun call ->
-              let* rows =
-                Duck_client.list_rows call "kv" Duck_db.kv_columns
+              let* old =
+                Duck_client.get_row call "kv" Duck_db.kv_columns
+                  [ ("key", Duck_db.Text (prefix ^ id)) ]
               in
-              match
-                List.find_opt
-                  (function
-                    | Duck_db.Text k :: _ -> k = prefix ^ id
-                    | _ -> false)
-                  rows
-              with
+              match old with
               | Some
                   [ Duck_db.Text _; Text raw; Int created; _ ] -> (
                   match Json.parse raw with

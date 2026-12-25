@@ -117,6 +117,11 @@ let daemon_rows call =
   Duck_client.rows call "event" Duck_db.event_columns
     Duck_db.event_row_of_cells
 
+(* Phase 194: single-row reads ride row_get. *)
+let daemon_get call id =
+  Duck_client.get call "event" Duck_db.event_columns
+    [ ("id", Duck_db.Text id) ] Duck_db.event_row_of_cells
+
 let daemon_write (db : Sqlite_store.t) sock f =
   match Duck_client.with_txn db.Sqlite_store.path sock f with
   | Ok v -> Ok v
@@ -146,12 +151,8 @@ let insert db row =
             Duck_db.check_cells_classified
               (Duck_db.event_cells row)
           in
-          let* rows = daemon_rows call in
-          if
-            List.exists
-              (fun r -> r.Duck_db.ev_id = row.ev_id)
-              rows
-          then
+          let* existing = daemon_get call row.ev_id in
+          if existing <> None then
             Error
               (Duck_db.classified Duck_db.Other_error
                  ("UNIQUE constraint failed: event.id: "
@@ -165,11 +166,7 @@ let get db id =
   match Duck_client.socket () with
   | None -> get_embedded db id
   | Some sock ->
-      daemon_read db sock "get"
-        (fun call ->
-          Result.map
-            (List.find_opt (fun r -> r.Duck_db.ev_id = id))
-            (daemon_rows call))
+      daemon_read db sock "get" (fun call -> daemon_get call id)
         None
 
 let list_by_aggregate db aggregate_id =
@@ -198,7 +195,7 @@ let delete db id =
   | None -> delete_embedded db id
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* _ = daemon_rows call in
+          let* _ = daemon_get call id in
           Result.map (fun n -> n > 0)
             (Duck_client.apply_count call
                [ Duck_client.delete_keys_op "event"
@@ -209,7 +206,10 @@ let delete_aggregate db aggregate_id =
   | None -> delete_aggregate_embedded db aggregate_id
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* _ = daemon_rows call in
+          let* _ =
+            Duck_client.get_row call "event" Duck_db.event_columns
+              [ ("aggregate_id", Duck_db.Text aggregate_id) ]
+          in
           Duck_client.apply_count call
             [ Duck_client.delete_keys_op "event"
                 [ ("aggregate_id", Duck_db.Text aggregate_id) ] ])

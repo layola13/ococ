@@ -174,6 +174,12 @@ let find_row rows space key =
     (fun r -> r.Duck_db.sp_space = space && r.sp_key = key)
     rows
 
+(* Phase 194: single (space,key) reads ride row_get. *)
+let daemon_get call space key =
+  Duck_client.get call "space" Duck_db.space_columns
+    [ ("space", Duck_db.Text space); ("key", Duck_db.Text key) ]
+    Duck_db.space_row_of_cells
+
 let epoch_claim db epoch =
   match Duck_client.socket () with
   | None -> epoch_claim_embedded db epoch
@@ -184,8 +190,8 @@ let epoch_claim db epoch =
               Duck_db.check_cells_classified
                 (Duck_db.space_cells (epoch_row epoch))
             in
-            let* rows = daemon_rows call in
-            match find_row rows meta "epoch" with
+            let* old = daemon_get call meta "epoch" in
+            match old with
             | Some r -> Ok r.Duck_db.sp_value
             | None ->
                 let* () =
@@ -209,9 +215,9 @@ let persist_epoch db epoch =
             Duck_db.check_cells_classified
               (Duck_db.space_cells (epoch_row epoch))
           in
-          let* rows = daemon_rows call in
+          let* old = daemon_get call meta "epoch" in
           let row =
-            match find_row rows meta "epoch" with
+            match old with
             | Some old -> { old with sp_value = Some epoch }
             | None -> epoch_row epoch
           in

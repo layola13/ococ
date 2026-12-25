@@ -18230,3 +18230,106 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   opencode.db 本体差分、FTS 真实语料同序、
   bear 真实图未验；spawn 锁文件与 daemon.log
   不自动清理；不声称 lion 合并门槛满足。
+
+## 第一百九十四阶段（2026-12-26，keyed 读 op 替代全表 row_list：row_get / row_get_many、薄客户端单行读族改线、读放大实测）
+
+- daemon 协议新 op（修前红 12/31：row_get/
+  row_get_many 未知 op、单行读只能全表 row_list）：
+  `row_get table nkeys (col cell)...` 回 `["0"]`
+  缺席（不造行）或 `["1"; ncols; cells...]` 行序
+  首个全键匹配（旧 rows+find_opt 语义）；
+  `row_get_many table nkeys col... ntuples
+  (cell.../tuple)` 回 `[ntuples; ncols; 每 tuple
+  "0" | "1" cells...]`，请求序与重复保留。
+  未知表/列 classified other 且消息与既有 op
+  逐字一致（`no such table: X` / `no such
+  column: X`）；零键、坏 cell、截断帧 other 拒绝。
+  两 op 都是读 op（共享锁）且可进 batch、事务内
+  可用。服务端首键列走 lookup_by_classified
+  （文件里已声明索引时索引取行、否则扫描，但
+  只有匹配行过线）；row_get_many 无索引时单扫
+  建哈希（避免 tuples×rows），有索引时逐 tuple
+  探索引。
+- 薄客户端 helper：Duck_client.get_row /
+  get_rows_many（原始 cells）与 get / get_many
+  （解析行），缺表建表 parity 与 list_rows 一致
+  （只认精确 no-such-table 才建、corrupt/io 直通）；
+  Duck_client.fk 父表预检改 row_get（父表首列），
+  FK 消息与 corrupt 父表 classified 直通不变。
+- 单行/少量 key 读族改线（审计全部
+  Duck_client.rows/list_rows 调用点后）：workspace、
+  space epoch（复合键）、account/control、
+  account_state 单例、artifact/automation ensure、
+  event、job、session_asset、session_inbox
+  （含双键 insert-ignore 两次 row_get、wake 三键）、
+  codemode session/blob/ref、permission、
+  project_directory、session_part、project、
+  blob/blob_ref/blob_v2/blob_ref_v2（含
+  hash_exists、exists_blob、remove 的 refs 探针；
+  remove 的 still_used 首匹配为他行时 keyed 定案、
+  首匹配为本行时才回退全表查后续重复）、
+  env_secret（scope+name 与 id 冲突两次 keyed）、
+  machine、event_sequence、video kv finish，
+  以及 sqlite_store 内 exists 三探针、
+  daemon_session_exists、instruction entry/state/
+  blob 单行与 values_save 的 blob ensure
+  （row_get_many）、fork_seed 父/子 state
+  （row_get_many 两 tuple）、project upsert/get、
+  credential_get、worktree find/create/remove、
+  event_latest_seq、event_append 的 seq 行与
+  event id 存在探针、put_session 既有行、
+  session FK project、remove_session 的 blob
+  release 复查（row_get_many 按 hash）、
+  message_seq。daemon 与内嵌双路径语义一致由
+  既有 phase182–193 族测试 + 本段族差分覆盖
+  （workspace get/upsert 保 created、space epoch
+  存量胜、event_sequence owner、exists、FK 拒绝、
+  credential_get 缺席、get_project、内嵌复读）。
+- 保留 row_list 的全表扫描语义（审计后明记）：
+  各族 list/list_by_*、control_set_active 的
+  恰一 active 重写、credential create/activate/
+  update/active/list（integration 全行语义）、
+  codemode delete_persisted/fork 的 GC 预检、
+  space meta/data/purge/write_batch ensure、
+  session_part replace_message 的 max_rows 计数、
+  account_state clear 全删、account_delete 的
+  account_state 预检、project/session remove
+  级联、session save/search/stats/migration/
+  instruction notices、mcp kv prune、server_gap
+  扫描。blob_v2_remove still_used 的回退全表
+  见上。
+- 读放大实测（合成 big 表 10000 行、3 列、
+  payload 64B/行，daemon 本机 socket，帧字节为
+  响应帧全长、耗时为均值）：row_list 全表
+  908919 字节、约 13.1 ms/call（5 次均值）；
+  row_get 单行（末行 id-09999）116 字节
+  （约为全表的 1/7836）、约 0.63 ms/call
+  （50 次均值，约 21 倍快）；row_get_many
+  100 key 9615 字节（约为全表的 1/95）、
+  约 5.3 ms/call（20 次均值，约 2.5 倍快；
+  big 表无声明索引、服务端单扫建哈希，
+  有索引时逐 tuple 探索引、未在本 fixture
+  实测）。耗时随机器负载浮动，字节数确定；
+  测试只断言字节比（<1/100、many <1/10），
+  不断言耗时比。
+- 新增 test_duck_phase194 46/46 ok（协议
+  hit/缺席/复合/未知表列/畸形帧、batch、事务内、
+  万行读放大、客户端 helper、族差分）。
+  phase19–193 基线 4815 逐个亲跑全过计数不变，
+  含 phase194 合计 4861/4861 ok/0 fail。lib+bin
+  构建 rc=0（4.14.1 -j2，含 pty_daemon）；相关
+  既有测试 test_machine/test_permission/
+  test_worktree/test_blob2 rc=0。TMPDIR 钉
+  .tmp-build194 并清理，_build-sq 未提交。
+- 未验证/诚实界：服务端无声明索引时 row_get
+  仍是表扫描（只是不过线全表），daemon 不主动
+  声明 domain 索引（文件里已声明才走索引），
+  索引路径的读放大未在本段实测；重复键下
+  解析失败的首行读作缺席（旧 filter_map+find
+  会跳到后续重复行，PK 族无重复键、未构造
+  该形状验证）；fk 改按父表首列名 keyed，
+  父表列名漂移时报 no such column（旧全表扫
+  按首格比对不报），未构造漂移 fixture；
+  真实 opencode.db 本体差分、FTS 真实语料
+  同序、真断电、Windows 未验（同前段）；
+  不声称 lion 合并门槛满足。

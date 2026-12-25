@@ -216,6 +216,13 @@ let daemon_rows call =
   Duck_client.rows call "session_part" columns
     Duck_db.session_part_row_of_cells
 
+(* Phase 194: single-row reads ride row_get. *)
+let daemon_get call message_id ordinal =
+  Duck_client.get call "session_part" columns
+    [ ("message_id", Duck_db.Text message_id);
+      ("ordinal", Duck_db.Int (Int64.of_int ordinal)) ]
+    Duck_db.session_part_row_of_cells
+
 let daemon_fk_message call message_id =
   Duck_client.fk call ~table:"session_part" ~column:"message_id"
     ~parent:"session_message"
@@ -237,14 +244,10 @@ let insert db row =
             Duck_db.check_cells_classified
               (Duck_db.session_part_cells row)
           in
-          let* rows = daemon_rows call in
-          if
-            List.exists
-              (fun r ->
-                r.Duck_db.sp_message_id = row.sp_message_id
-                && r.sp_ordinal = row.sp_ordinal)
-              rows
-          then
+          let* existing =
+            daemon_get call row.sp_message_id row.sp_ordinal
+          in
+          if existing <> None then
             Error
               (Duck_db.classified Duck_db.Other_error
                  "UNIQUE constraint failed: \
@@ -261,7 +264,9 @@ let put db row =
       daemon_write db sock (fun call ->
           let* () = daemon_fk_message call row.Duck_db.sp_message_id in
           let* () = daemon_fk_session call row.sp_session_id in
-          let* _ = daemon_rows call in
+          let* _ =
+            daemon_get call row.sp_message_id row.sp_ordinal
+          in
           Duck_client.apply call
             [ Duck_client.replace_op "session_part"
                 [ "message_id"; "ordinal" ]
@@ -272,12 +277,7 @@ let get db message_id ordinal =
   | None -> get_embedded db message_id ordinal
   | Some sock ->
       daemon_read db sock "get"
-        (fun call ->
-          Result.map
-            (List.find_opt (fun r ->
-                 r.Duck_db.sp_message_id = message_id
-                 && r.sp_ordinal = ordinal))
-            (daemon_rows call))
+        (fun call -> daemon_get call message_id ordinal)
         None
 
 let list_message db message_id =
@@ -342,7 +342,7 @@ let list db =
 
 let daemon_delete_count db sock pairs =
   daemon_write db sock (fun call ->
-      let* _ = daemon_rows call in
+      let* _ = Duck_client.get_row call "session_part" columns pairs in
       Result.map (fun n -> n)
         (Duck_client.apply_count call
            [ Duck_client.delete_keys_op "session_part" pairs ]))

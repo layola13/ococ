@@ -1,4 +1,7 @@
-(* Phase 183: generic row_replace / row_delete_keys ops
+(* Phase 194: keyed read ops row_get / row_get_many
+   (see row_get_op) so single-row thin-client reads no
+   longer ride whole-table row_list.  Phase 183:
+   generic row_replace / row_delete_keys ops
    (see apply_op) for thin-client families whose put /
    composite-key delete cannot ride row_put + row_delete
    (a delete of a parent row cascades to children, so
@@ -162,7 +165,8 @@ let cells_of_fields fields =
    shared state and [reload] replaces the reference,
    [dirty] is shared: every op that touches the db
    runs under this read/write lock.  Read ops
-   (kv_get / row_list / stats) hold the shared lock
+   (kv_get / row_list / row_get / row_get_many / stats)
+   hold the shared lock
    and may enter concurrently; write ops and every
    [batch] frame (even a read-only one, so a batch
    reader never observes a torn pair) hold the
@@ -565,6 +569,220 @@ let fts_search srv name query limit =
                                     :: List.map cell_to_field row)
                                   hits))))))
 
+(* Phase 194 keyed reads.  [row_get table nkeys
+   (col cell)...] answers ["0"] when no row matches
+   every pair (absent, never a fabricated row) or
+   ["1"; ncols; cells...] for the first match in row
+   order -- the [List.find_opt] shape thin clients
+   used to compute over a whole-table [row_list].
+   [row_get_many table nkeys col... ntuples
+   (cell... per tuple)] answers [ntuples; ncols; per
+   tuple "0" | "1" cells...] in request order,
+   duplicates preserved.  The first key column rides
+   [lookup_by_classified] (declared-index fetch when
+   one exists, scan otherwise -- either way only the
+   matching row crosses the wire); remaining pairs
+   filter those candidates.  Unknown table/column
+   keep the existing [other] messages verbatim. *)
+let keyed_columns db table key_cols =
+  match D.table_columns db table with
+  | None -> other ("no such table: " ^ table)
+  | Some columns -> (
+      let index_of col =
+        let rec go i = function
+          | [] -> None
+          | c :: _ when c = col -> Some i
+          | _ :: cs -> go (i + 1) cs
+        in
+        go 0 columns
+      in
+      match List.find_opt (fun c -> index_of c = None) key_cols with
+      | Some col -> other ("no such column: " ^ col)
+      | None ->
+          Ok
+            ( List.length columns,
+              List.map (fun c -> Option.get (index_of c)) key_cols ))
+
+let keyed_first db table key_cols key_idx cells =
+  match (key_cols, cells) with
+  | first_col :: _, first_cell :: _ -> (
+      match D.lookup_by_classified db table first_col first_cell with
+      | Error _ as e -> e
+      | Ok rows ->
+          Ok
+            (List.find_opt
+               (fun row ->
+                 List.for_all2
+                   (fun i cell -> List.nth_opt row i = Some cell)
+                   key_idx cells)
+               rows))
+  | _ -> other "keyed read needs at least one key column"
+
+let row_get_op db table nkeys_s rest =
+  match int_of_string_opt nkeys_s with
+  | None -> other ("bad row_get nkeys: " ^ nkeys_s)
+  | Some nkeys ->
+      if nkeys < 1 || List.length rest <> 2 * nkeys then
+        other "row_get needs nkeys col/cell pairs"
+      else
+        let rec pairs acc = function
+          | [] -> Ok (List.rev acc)
+          | col :: cell :: tl -> (
+              match cell_of_field cell with
+              | Ok cell -> pairs ((col, cell) :: acc) tl
+              | Error _ as e -> e)
+          | _ -> other "row_get needs col/cell pairs"
+        in
+        (match pairs [] rest with
+         | Error _ as e -> e
+         | Ok pairs -> (
+             let key_cols = List.map fst pairs in
+             match keyed_columns db table key_cols with
+             | Error _ as e -> e
+             | Ok (ncols, key_idx) -> (
+                 match
+                   keyed_first db table key_cols key_idx
+                     (List.map snd pairs)
+                 with
+                 | Error _ as e -> e
+                 | Ok None -> Ok [ "0" ]
+                 | Ok (Some row) ->
+                     Ok
+                       ("1" :: string_of_int ncols
+                       :: List.map cell_to_field row))))
+
+let row_get_many_op db table nkeys_s rest =
+  match int_of_string_opt nkeys_s with
+  | None -> other ("bad row_get_many nkeys: " ^ nkeys_s)
+  | Some nkeys ->
+      if nkeys < 1 || List.length rest < nkeys + 1 then
+        other "row_get_many needs nkeys cols then ntuples"
+      else
+        let rec take n acc = function
+          | [] -> (List.rev acc, [])
+          | x :: xs ->
+              if n = 0 then (List.rev acc, x :: xs)
+              else take (n - 1) (x :: acc) xs
+        in
+        let key_cols, rest = take nkeys [] rest in
+        (match rest with
+         | [] -> other "row_get_many needs ntuples"
+         | ntuples_s :: cell_fields -> (
+             match int_of_string_opt ntuples_s with
+             | None ->
+                 other ("bad row_get_many ntuples: " ^ ntuples_s)
+             | Some ntuples ->
+                 if
+                   ntuples < 0
+                   || List.length cell_fields <> ntuples * nkeys
+                 then other "row_get_many tuple count mismatch"
+                 else
+                   match cells_of_fields cell_fields with
+                   | Error _ as e -> e
+                   | Ok cells -> (
+                       match keyed_columns db table key_cols with
+                       | Error _ as e -> e
+                       | Ok (ncols, key_idx) ->
+                           let rec tuples acc cells =
+                             if cells = [] then Ok (List.rev acc)
+                             else
+                               let tuple, rest =
+                                 take nkeys [] cells
+                               in
+                               tuples (tuple :: acc) rest
+                           in
+                           (match tuples [] cells with
+                            | Error _ as e -> e
+                            | Ok tuples ->
+                                (* With a declared index on the
+                                   first key column each tuple
+                                   probes it; without one a
+                                   per-tuple scan would be
+                                   O(tuples * rows), so scan
+                                   once and hash by the full
+                                   key tuple (first match
+                                   wins, as [keyed_first]). *)
+                                let found =
+                                  match key_cols with
+                                  | first_col :: _
+                                    when D.find_index db table
+                                           first_col
+                                         = None -> (
+                                      match
+                                        D.select_all_classified
+                                          db table
+                                      with
+                                      | Error _ as e -> e
+                                      | Ok rows ->
+                                          let tbl =
+                                            Hashtbl.create 256
+                                          in
+                                          List.iter
+                                            (fun row ->
+                                              let key =
+                                                encode_fields
+                                                  (List.map
+                                                     (fun i ->
+                                                       match
+                                                         List.nth_opt
+                                                           row i
+                                                       with
+                                                       | Some cell ->
+                                                           cell_to_field
+                                                             cell
+                                                       | None ->
+                                                           "\x00missing")
+                                                     key_idx)
+                                              in
+                                              if
+                                                not
+                                                  (Hashtbl.mem tbl
+                                                     key)
+                                              then
+                                                Hashtbl.add tbl key
+                                                  row)
+                                            rows;
+                                          Ok
+                                            (List.map
+                                               (fun tuple ->
+                                                 Hashtbl.find_opt
+                                                   tbl
+                                                   (encode_fields
+                                                      (List.map
+                                                         cell_to_field
+                                                         tuple)))
+                                               tuples))
+                                  | _ ->
+                                      let rec go acc = function
+                                        | [] -> Ok (List.rev acc)
+                                        | tuple :: tl -> (
+                                            match
+                                              keyed_first db table
+                                                key_cols key_idx
+                                                tuple
+                                            with
+                                            | Error _ as e -> e
+                                            | Ok row ->
+                                                go (row :: acc) tl)
+                                      in
+                                      go [] tuples
+                                in
+                                (match found with
+                                 | Error _ as e -> e
+                                 | Ok rows ->
+                                     Ok
+                                       (string_of_int ntuples
+                                        :: string_of_int ncols
+                                        :: List.concat_map
+                                             (function
+                                               | None -> [ "0" ]
+                                               | Some row ->
+                                                   "1"
+                                                   :: List.map
+                                                        cell_to_field
+                                                        row)
+                                             rows))))))
+
 (* One generic-layer op against the in-memory db.
    Returns payload fields; writes only mark [dirty] --
    the caller decides when to save (single op: now;
@@ -623,6 +841,10 @@ let apply_op srv op args =
             (string_of_int (List.length rows)
              :: string_of_int ncols
              :: List.concat_map (List.map cell_to_field) rows))
+  | "row_get", table :: nkeys_s :: rest ->
+      row_get_op db table nkeys_s rest
+  | "row_get_many", table :: nkeys_s :: rest ->
+      row_get_many_op db table nkeys_s rest
   | "row_delete", [ table; key_column; key ] -> (
       match cell_of_field key with
       | Error _ as e -> e
@@ -878,7 +1100,8 @@ let apply_op srv op args =
 let batchable = function
   | "kv_get" | "kv_set" | "kv_delete" | "kv_scan" | "identify"
   | "create_table" | "row_put" | "row_replace" | "row_delete_keys"
-  | "row_list" | "row_delete" | "stats" | "ping" | "lease_acquire"
+  | "row_list" | "row_get" | "row_get_many" | "row_delete" | "stats"
+  | "ping" | "lease_acquire"
   | "lease_renew" | "lease_release" | "lease_get" | "claim"
   | "claim_release" | "claim_append" | "claim_get" | "fts_create"
   | "fts_drop" | "fts_list" | "fts_search" ->
@@ -991,7 +1214,8 @@ let is_write_op = function
   | _ -> false
 
 let is_read_op = function
-  | "kv_get" | "kv_scan" | "identify" | "row_list" | "stats"
+  | "kv_get" | "kv_scan" | "identify" | "row_list" | "row_get"
+  | "row_get_many" | "stats"
   | "lease_get" | "claim_get"
   | "fts_list" | "fts_search" ->
       true

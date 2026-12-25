@@ -109,8 +109,20 @@ let daemon_rows call =
                    | _ -> None) } )
       | _ -> None)
 
+(* Phase 194: single aggregate row rides row_get. *)
 let daemon_find call aggregate_id =
-  Result.map (List.assoc_opt aggregate_id) (daemon_rows call)
+  Duck_client.get call "event_sequence"
+    Duck_db.event_sequence_columns
+    [ ("aggregate_id", Duck_db.Text aggregate_id) ]
+    (function
+      | [ Duck_db.Text _; Duck_db.Int seq; owner ] ->
+          Some
+            { seq = Int64.to_int seq;
+              owner =
+                (match owner with
+                 | Duck_db.Text s -> Some s
+                 | _ -> None) }
+      | _ -> None)
 
 let daemon_read (db : Sqlite_store.t) sock label f =
   let call = Duck_client.call db.Sqlite_store.path sock in
@@ -234,18 +246,10 @@ let upsert (db : Sqlite_store.t) aggregate_id seq ~only_raise =
   | Some sock -> (
       match
         Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
-            Result.bind
-              (Duck_client.list_rows call "event_sequence"
-                 Duck_db.event_sequence_columns)
-              (fun rows ->
+            Result.bind (daemon_find call aggregate_id)
+              (fun current_row ->
                 let current =
-                  List.find_map
-                    (function
-                      | [ Duck_db.Text k; Duck_db.Int cur; _ ]
-                        when k = aggregate_id ->
-                          Some (Int64.to_int cur)
-                      | _ -> None)
-                    rows
+                  Option.map (fun r -> r.seq) current_row
                 in
                 let seq' =
                   match current with

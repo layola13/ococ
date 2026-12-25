@@ -205,7 +205,11 @@ let artifact_put db row =
             Duck_db.check_cells_classified
               (Duck_db.artifact_cells row)
           in
-          let* _ = daemon_artifact_rows call in
+          let* _ =
+            Duck_client.get_row call "artifact"
+              Duck_db.artifact_columns
+              [ ("id", Duck_db.Text row.Duck_db.art_id) ]
+          in
           Duck_client.apply call
             [ Duck_client.replace_op "artifact" [ "id" ]
                 (Duck_db.artifact_cells row) ])
@@ -215,7 +219,10 @@ let artifact_delete db id =
   | None -> artifact_delete_embedded db id
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* _ = daemon_artifact_rows call in
+          let* _ =
+            Duck_client.get_row call "artifact"
+              Duck_db.artifact_columns [ ("id", Duck_db.Text id) ]
+          in
           Result.map (fun n -> n > 0)
             (Duck_client.apply_count call
                [ Duck_client.delete_keys_op "artifact"
@@ -245,7 +252,11 @@ let automation_put db row =
             Duck_db.check_cells_classified
               (Duck_db.automation_cells row)
           in
-          let* _ = daemon_automation_rows call in
+          let* _ =
+            Duck_client.get_row call "automation"
+              Duck_db.automation_columns
+              [ ("id", Duck_db.Text row.Duck_db.aut_id) ]
+          in
           Duck_client.apply call
             [ Duck_client.replace_op "automation" [ "id" ]
                 (Duck_db.automation_cells row) ])
@@ -255,7 +266,10 @@ let automation_delete db id =
   | None -> automation_delete_embedded db id
   | Some sock ->
       daemon_write db sock (fun call ->
-          let* _ = daemon_automation_rows call in
+          let* _ =
+            Duck_client.get_row call "automation"
+              Duck_db.automation_columns [ ("id", Duck_db.Text id) ]
+          in
           Result.map (fun n -> n > 0)
             (Duck_client.apply_count call
                [ Duck_client.delete_keys_op "automation"
