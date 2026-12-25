@@ -38438,4 +38438,558 @@ let () =
              entry (Json.String "/abs/wt"); entry (Json.String "~");
              entry (num201 1) ] };
      !seen = [ "/home/d201/wt"; "/proj/rel/wt"; "/abs/wt"; "/proj/~" ]);
+  (* D202: Provider3_wire direct boundary (self-select, relay
+     down). Json/message conversion quirks, name-only dedupe,
+     sanitizer precedence, hosted append/declarations/strip/of-tools,
+     effort markers/plan, responses-native, namespace projection,
+     every validate_hosted kind and effort_override precedence. *)
+  let module W = Provider3_wire in
+  let mobj202 fields = Message.Object fields in
+  let mstr202 s = Message.String s in
+  let jobj202 fields = Json.Object fields in
+  let jstr202 s = Json.String s in
+  let tool202 ?native name schema : Provider_openai.tool =
+    { name; description = name; input_schema = schema; async_ = None;
+      native; freeform = None }
+  in
+  let fails202 expected f =
+    try
+      ignore (f ());
+      false
+    with Failure msg -> msg = expected
+  in
+  check "D202 json message conversion quirks"
+    (W.json_of_message (Message.Int 3) = Json.Number "3"
+    && W.json_of_message (Message.Float 1.5) = Json.Number "1.5"
+    && W.json_of_message (Message.Float 2.) = Json.Number "2"
+    && W.message_of_json (Json.Number "2") = Message.Int 2
+    && W.message_of_json (Json.Number "007") = Message.Int 7
+    && W.message_of_json (Json.Number "1e3") = Message.Float 1000.
+    && W.message_of_json (Json.Number "abc") = Message.Float 0.
+    && W.message_of_json
+         (jobj202
+            [ ("a", Json.Array [ Json.Bool true; Json.Null ]);
+              ("b", jstr202 "x") ])
+       = mobj202
+           [ ("a", Message.Array [ Message.Bool true; Message.Null ]);
+             ("b", mstr202 "x") ]
+    && W.json_of_message (mobj202 [ ("n", Message.Float 0.25) ])
+       = jobj202 [ ("n", Json.Number "0.25") ]);
+  check "D202 dedupe name only last wins first position"
+    (let schema tag = mobj202 [ ("tag", mstr202 tag) ] in
+     let tools =
+       W.dedupe_tools
+         [ tool202 "a" (schema "a1"); tool202 "b" (schema "b1");
+           tool202 "A" (schema "cap"); tool202 "a" (schema "a2") ]
+     in
+     List.map (fun (t : Provider_openai.tool) -> t.name) tools
+     = [ "a"; "b"; "A" ]
+     && (List.hd tools).input_schema = schema "a2"
+     && W.dedupe_tools [] = []);
+  check "D202 sanitizer precedence and wrong types"
+    (let settings compat top =
+       Some
+         (jobj202
+            ([ ("compatibility", compat) ]
+            @ (match top with
+               | Some v -> [ ("sanitizer", v) ]
+               | None -> [])))
+     in
+     W.sanitizer_of_settings
+       (settings (jobj202 [ ("sanitizer", jstr202 "gemini") ])
+          (Some (jstr202 "moonshot")))
+     = Some "gemini"
+     && W.sanitizer_of_settings
+          (settings (jobj202 [ ("sanitizer", Json.Number "1") ])
+             (Some (jstr202 "moonshot")))
+        = Some "moonshot"
+     && W.sanitizer_of_settings (settings (jstr202 "x") None) = None
+     && W.sanitizer_of_settings (Some (jstr202 "x")) = None
+     && W.sanitizer_of_settings None = None);
+  check "D202 project tools sanitizer selection"
+    (let enum_tool =
+       tool202 "t"
+         (mobj202
+            [ ("type", mstr202 "object");
+              ( "properties",
+                mobj202
+                  [ ("e", mobj202 [ ("enum", Message.Array [ mstr202 "a" ]) ])
+                  ] ) ])
+     in
+     let enum_type tools =
+       match (List.hd tools).Provider_openai.input_schema with
+       | Message.Object fields -> (
+           match List.assoc_opt "properties" fields with
+           | Some (Message.Object props) -> (
+               match List.assoc_opt "e" props with
+               | Some (Message.Object e) -> List.assoc_opt "type" e
+               | _ -> None)
+           | _ -> None)
+       | _ -> None
+     in
+     enum_type
+       (W.project_tools ~protocol_sanitizer:"moonshot" ~model_id:"gpt-x"
+          [ enum_tool ])
+     = Some (mstr202 "string")
+     && enum_type
+          (W.project_tools ~sanitizer:"none"
+             ~protocol_sanitizer:"moonshot" ~model_id:"gpt-x" [ enum_tool ])
+        = None
+     && enum_type
+          (W.project_tools ~sanitizer:"bogus" ~model_id:"kimi-k2"
+             [ enum_tool ])
+        = None
+     && (let projected =
+           W.project_tools ~model_id:"gpt-x"
+             [ tool202 "dup" (mobj202 []); tool202 "dup" (mobj202 []) ]
+         in
+         List.length projected = 1
+         && (List.hd projected).input_schema
+            = mobj202 [ ("type", mstr202 "object") ]));
+  check "D202 append hosted tools and gemini routes"
+    (let hosted = [ mobj202 [ ("type", mstr202 "web_search") ] ] in
+     W.append_hosted W.Tools_array (mstr202 "body") [] = mstr202 "body"
+     && W.append_hosted W.Tools_array (mstr202 "body") hosted
+        = mstr202 "body"
+     && W.append_hosted W.Tools_array
+          (mobj202
+             [ ("tools", mstr202 "nope"); ("model", mstr202 "m");
+               ("tools", Message.Array [ mobj202 [ ("name", mstr202 "old") ] ]) ])
+          hosted
+        = mobj202
+            [ ("model", mstr202 "m");
+              (* duplicate tools keys: first (non-array) wins the
+                 assoc, the second array is discarded *)
+              ("tools", Message.Array hosted) ]
+     && W.append_hosted W.Gemini_tools
+          (mobj202 [ ("tools", Message.Array []) ])
+          hosted
+        = mobj202 [ ("tools", Message.Array hosted) ]
+     && W.append_hosted W.Gemini_tools (mobj202 []) hosted
+        = mobj202 [ ("tools", Message.Array hosted) ]);
+  check "D202 append hosted bedrock route"
+    (let hosted = [ mobj202 [ ("systemTool", mobj202 []) ] ] in
+     W.append_hosted W.Bedrock_tool_config
+       (mobj202
+          [ ("model", mstr202 "m");
+            ( "toolConfig",
+              mobj202
+                [ ("tools", mstr202 "nope"); ("toolChoice", mobj202 []) ] ) ])
+       hosted
+     = mobj202
+         [ ("model", mstr202 "m");
+           ( "toolConfig",
+             mobj202
+               [ ("toolChoice", mobj202 []);
+                 ("tools", Message.Array hosted) ] ) ]
+     && W.append_hosted W.Bedrock_tool_config
+          (mobj202 [ ("toolConfig", mstr202 "nope") ])
+          hosted
+        = mobj202
+            [ ( "toolConfig",
+                mobj202 [ ("tools", Message.Array hosted) ] ) ]
+     && W.append_hosted W.Bedrock_tool_config (Message.Int 1) hosted
+        = Message.Int 1);
+  check "D202 variant effort boundaries"
+    (W.variant_effort None "openai" = Some None
+    && W.variant_effort (Some "default") "openai" = Some None
+    && W.variant_effort (Some "persistent") "openai"
+       = Some (Some "disabled")
+    && W.variant_effort (Some "persistent") "anthropic" = None
+    && W.variant_effort (Some "xhigh") "anthropic" = Some (Some "xhigh")
+    && W.variant_effort (Some "disabled") "openai" = None
+    && W.variant_effort (Some "bogus") "openai" = None
+    && W.reasoning_efforts
+       = [ "none"; "minimal"; "low"; "medium"; "high"; "xhigh"; "max" ]);
+  let model202 ?variant () : Message.model_ref =
+    { id = "m1"; providerID = "openai"; variant }
+  in
+  let selected202 ?previous model : Message.t =
+    Message.ModelSelected { base = Message.base (); model; previous }
+  in
+  check "D202 effort marker matching rules"
+    (W.effort_marker
+       (selected202 ~previous:(model202 ~variant:"low" ())
+          (model202 ~variant:"high" ()))
+       (model202 ())
+     = Some (Some "high", Some "low")
+    && W.effort_marker (selected202 (model202 ~variant:"high" ()))
+         (model202 ())
+       = None
+    && W.effort_marker
+         (selected202 ~previous:(model202 ~variant:"low" ())
+            { (model202 ~variant:"high" ()) with id = "other" })
+         (model202 ())
+       = None
+    && W.effort_marker
+         (selected202
+            ~previous:
+              { (model202 ~variant:"low" ()) with providerID = "other" }
+            (model202 ~variant:"high" ()))
+         (model202 ())
+       = None
+    && W.effort_marker
+         (selected202 ~previous:(model202 ~variant:"low" ())
+            (model202 ~variant:"bogus" ()))
+         (model202 ())
+       = None
+    && W.effort_marker
+         (Message.Idle
+            { base = Message.base (); outcome = "done"; error = None })
+         (model202 ())
+       = None
+    && W.effort_markers
+         [ selected202 ~previous:(model202 ()) (model202 ~variant:"low" ());
+           Message.Idle
+             { base = Message.base (); outcome = "done"; error = None };
+           selected202 ~previous:(model202 ~variant:"low" ())
+             (model202 ~variant:"high" ()) ]
+         (model202 ())
+       = [ (Some "low", None); (Some "high", Some "low") ]);
+  check "D202 effort plan freeze strip unsupported"
+    (let history =
+       [ selected202 ~previous:(model202 ~variant:"low" ())
+           (model202 ~variant:"high" ());
+         selected202 ~previous:(model202 ~variant:"high" ())
+           (model202 ~variant:"max" ()) ]
+     in
+     W.effort_plan ~protocol:Effort_updates.Wrapped_messages
+       ~model_id:"m1" ~updates_override:true ~current:(Some "max") history
+       (model202 ())
+     = (true, Some "low")
+     && W.effort_plan ~protocol:Effort_updates.Wrapped_messages
+          ~model_id:"m1" ~updates_override:true ~current:(Some "high")
+          history (model202 ())
+        = (false, Some "high")
+     && W.effort_plan ~protocol:Effort_updates.Other ~model_id:"m1"
+          ~current:(Some "max") history (model202 ())
+        = (false, Some "max")
+     && W.effort_plan ~protocol:Effort_updates.Wrapped_messages
+          ~model_id:"m1" ~updates_override:true ~current:(Some "max") []
+          (model202 ())
+        = (false, Some "max")
+     && W.effort_plan ~protocol:Effort_updates.Openai_responses
+          ~model_id:"gpt-6" ~persistent_reasoning:true
+          ~current:(Some "max") history (model202 ())
+        = (false, Some "max")
+     && W.effort_plan ~protocol:Effort_updates.Openai_responses
+          ~model_id:"gpt-6" ~reasoning_mode:"pro" ~current:(Some "max")
+          history (model202 ())
+        = (false, Some "max"));
+  check "D202 responses native overlay and thresholds"
+    (let settings =
+       Some
+         (jobj202
+            [ ("reasoningMode", jstr202 "std");
+              ("reasoningContext", jstr202 "all");
+              ( "contextManagement",
+                Json.Array
+                  [ jobj202 [ ("compactThreshold", Json.Number "100") ];
+                    jobj202 [ ("compactThreshold", jstr202 "x") ];
+                    jobj202 [] ] ) ])
+     in
+     let native = W.responses_native settings None in
+     native.W.context_management = [ Some 100; None; None ]
+     && native.reasoning_mode = Some "std"
+     && native.reasoning_context = Some "all"
+     && not native.persistent_requested
+     && native.persistent_deadline = None
+     && (let overlay =
+           Some
+             (jobj202
+                [ ("reasoningMode", Json.Null);
+                  ( "experimental",
+                    jobj202
+                      [ ( "persistentReasoning",
+                          jobj202 [ ("deadline", jstr202 "2026-01-01") ] )
+                      ] ) ])
+         in
+         let native = W.responses_native settings overlay in
+         native.reasoning_mode = None
+         && native.reasoning_context = Some "all"
+         && native.persistent_requested
+         && native.persistent_deadline = Some "2026-01-01")
+     && (let native =
+           W.responses_native None
+             (Some
+                (jobj202
+                   [ ("contextManagement", jstr202 "nope");
+                     ( "experimental",
+                       jobj202 [ ("persistentReasoning", Json.Bool true) ] )
+                   ]))
+         in
+         native.context_management = [] && native.persistent_requested
+         && native.persistent_deadline = None)
+     && W.body_reasoning_mode
+          (Some (jobj202 [ ("reasoning", jobj202 [ ("mode", jstr202 "pro") ]) ]))
+        = Some "pro"
+     && W.body_reasoning_mode
+          (Some (jobj202 [ ("reasoning", jobj202 [ ("mode", Json.Number "1") ]) ]))
+        = None
+     && W.body_reasoning_mode None = None);
+  check "D202 hosted declarations overlay fallback"
+    (let hosted name =
+       jobj202 [ ("type", jstr202 "web_search"); ("name", jstr202 name) ]
+     in
+     let settings =
+       Some (jobj202 [ ("hostedTools", Json.Array [ hosted "from-settings" ]) ])
+     in
+     W.hosted_declarations settings
+       (Some (jobj202 [ ("hostedTools", Json.Array [ hosted "from-overlay" ]) ]))
+     = [ mobj202 [ ("type", mstr202 "web_search"); ("name", mstr202 "from-overlay") ] ]
+     && W.hosted_declarations settings
+          (Some (jobj202 [ ("hostedTools", Json.Array []) ]))
+        = [ mobj202
+              [ ("type", mstr202 "web_search");
+                ("name", mstr202 "from-settings") ] ]
+     && W.hosted_declarations settings
+          (Some
+             (jobj202
+                [ ( "tools",
+                    Json.Array
+                      [ jobj202 [ ("type", jstr202 "function") ] ] ) ]))
+        = [ mobj202
+              [ ("type", mstr202 "web_search");
+                ("name", mstr202 "from-settings") ] ]
+     && W.hosted_declarations
+          (Some
+             (jobj202
+                [ ("hostedTools", jstr202 "nope");
+                  ( "tools",
+                    Json.Array
+                      [ jobj202 [ ("type", jstr202 "function") ];
+                        jobj202 [ ("name", jstr202 "typeless") ];
+                        jobj202 [ ("type", Json.Number "1") ] ] ) ]))
+          None
+        = [ mobj202 [ ("name", mstr202 "typeless") ];
+            mobj202 [ ("type", Message.Int 1) ] ]
+     && W.hosted_declarations None None = []);
+  check "D202 strip hosted overlay"
+    (W.strip_hosted_overlay
+       (Some
+          (jobj202
+             [ ("hostedTools", Json.Array []);
+               ( "tools",
+                 Json.Array
+                   [ jobj202 [ ("type", jstr202 "function") ];
+                     jobj202 [ ("type", jstr202 "web_search") ];
+                     jobj202 [ ("name", jstr202 "typeless") ];
+                     jstr202 "junk" ] );
+               ("model", jstr202 "m") ]))
+     = Some
+         (jobj202
+            [ ( "tools",
+                Json.Array [ jobj202 [ ("type", jstr202 "function") ] ] );
+              ("model", jstr202 "m") ])
+    && W.strip_hosted_overlay
+         (Some (jobj202 [ ("tools", jstr202 "nope") ]))
+       = Some (jobj202 [ ("tools", jstr202 "nope") ])
+    && W.strip_hosted_overlay None = None
+    && W.strip_hosted_overlay (Some (jstr202 "x")) = Some (jstr202 "x"));
+  check "D202 hosted of tools native key rules"
+    (let native =
+       mobj202 [ ("openai", mobj202 [ ("type", mstr202 "web_search") ]) ]
+     in
+     W.hosted_of_tools ~key:"openai" ~protocol_name:"OpenAI Responses"
+       [ tool202 "plain" (mobj202 []); tool202 ~native "search" (mobj202 []) ]
+     = [ mobj202 [ ("type", mstr202 "web_search") ] ]
+     && fails202 "OpenAI Responses does not support provider-native tool x"
+          (fun () ->
+            W.hosted_of_tools ~key:"meta" ~protocol_name:"OpenAI Responses"
+              [ tool202 ~native "x" (mobj202 []) ])
+     && fails202 "P does not support provider-native tool x" (fun () ->
+          W.hosted_of_tools ~key:"openai" ~protocol_name:"P"
+            [ tool202
+                ~native:(mobj202 [ ("openai", mstr202 "nope") ])
+                "x" (mobj202 []) ])
+     && fails202 "P does not support provider-native tool x" (fun () ->
+          W.hosted_of_tools ~key:"openai" ~protocol_name:"P"
+            [ tool202 ~native:(mstr202 "nope") "x" (mobj202 []) ]));
+  check "D202 validate hosted reject kinds"
+    (let tool = mobj202 [ ("type", mstr202 "web_search"); ("name", mstr202 "ws") ] in
+     W.validate_hosted ~kind:W.Hosted_chat ~model_id:"m" [] = []
+     && fails202 "Cohere Chat does not support provider-defined tools"
+          (fun () ->
+            W.validate_hosted ~kind:W.Hosted_cohere ~model_id:"m" [ tool ])
+     && fails202 "OpenAI Chat does not support provider-native tool ws"
+          (fun () ->
+            W.validate_hosted ~kind:W.Hosted_chat ~model_id:"m" [ tool ])
+     && fails202
+          "Mistral Chat does not support provider-native tool web_search"
+          (fun () ->
+            W.validate_hosted ~kind:W.Hosted_mistral ~model_id:"m"
+              [ mobj202 [ ("type", mstr202 "web_search") ] ])
+     && fails202 "OpenAI Chat does not support provider-native tool "
+          (fun () ->
+            W.validate_hosted ~kind:W.Hosted_chat ~model_id:"m" [ mobj202 [] ]));
+  check "D202 validate hosted responses families"
+    (let typed t = mobj202 [ ("type", mstr202 t) ] in
+     W.validate_hosted ~kind:W.Hosted_responses ~model_id:"m"
+       [ typed "anything" ]
+     = [ typed "anything" ]
+     && W.validate_hosted ~kind:W.Hosted_open_responses ~model_id:"m"
+          [ typed "anything" ]
+        = [ typed "anything" ]
+     && fails202 "OpenAI Responses hosted tool requires a type" (fun () ->
+          W.validate_hosted ~kind:W.Hosted_responses ~model_id:"m"
+            [ mobj202 [] ])
+     && W.validate_hosted ~kind:W.Hosted_alibaba_responses ~model_id:"m"
+          [ typed "web_extractor"; typed "code_interpreter" ]
+        = [ typed "web_extractor"; typed "code_interpreter" ]
+     && fails202
+          "Alibaba Responses does not support provider-native tool image_generation"
+          (fun () ->
+            W.validate_hosted ~kind:W.Hosted_alibaba_responses ~model_id:"m"
+              [ typed "image_generation" ])
+     && fails202 "Alibaba Responses hosted tool requires a type" (fun () ->
+          W.validate_hosted ~kind:W.Hosted_alibaba_responses ~model_id:"m"
+            [ mobj202 [] ])
+     && W.validate_hosted ~kind:W.Hosted_meta_responses ~model_id:"m"
+          [ typed "image_generation" ]
+        = [ typed "image_generation" ]
+     && fails202
+          "Meta Responses does not support provider-native tool code_interpreter"
+          (fun () ->
+            W.validate_hosted ~kind:W.Hosted_meta_responses ~model_id:"m"
+              [ typed "code_interpreter" ])
+     && fails202 "Meta Responses hosted tool requires a type" (fun () ->
+          W.validate_hosted ~kind:W.Hosted_meta_responses ~model_id:"m"
+            [ mobj202 [] ])
+     && W.validate_hosted ~kind:W.Hosted_meta_messages ~model_id:"m"
+          [ typed "web_search" ]
+        = [ typed "web_search" ]
+     && fails202
+          "Meta Messages does not support provider-native tool image_generation"
+          (fun () ->
+            W.validate_hosted ~kind:W.Hosted_meta_messages ~model_id:"m"
+              [ typed "image_generation" ])
+     && fails202 "Meta Messages hosted tool requires a type" (fun () ->
+          W.validate_hosted ~kind:W.Hosted_meta_messages ~model_id:"m"
+            [ mobj202 [] ]));
+  check "D202 validate hosted anthropic gemini bedrock"
+    (let anthropic =
+       mobj202
+         [ ("type", mstr202 "web_search_20250305");
+           ("name", mstr202 "web_search") ]
+     in
+     W.anthropic_server_tool "web_search_20250305"
+     && not (W.anthropic_server_tool "_20250305")
+     && not (W.anthropic_server_tool "x_2025030")
+     && not (W.anthropic_server_tool "x_2025030a")
+     && not (W.anthropic_server_tool "x20250305")
+     && W.validate_hosted ~kind:W.Hosted_anthropic ~model_id:"m"
+          [ anthropic ]
+        = [ anthropic ]
+     && fails202
+          "Anthropic Messages does not support provider-native tool web_search_20250305"
+          (fun () ->
+            W.validate_hosted ~kind:W.Hosted_anthropic ~model_id:"m"
+              [ mobj202 [ ("type", mstr202 "web_search_20250305") ] ])
+     && fails202 "Anthropic Messages hosted tool requires a type" (fun () ->
+          W.validate_hosted ~kind:W.Hosted_anthropic ~model_id:"m"
+            [ mobj202 [ ("name", mstr202 "ws") ] ])
+     && W.validate_hosted ~kind:W.Hosted_gemini ~model_id:"m"
+          [ mobj202 [ ("googleSearch", mobj202 []) ];
+            mobj202 [ ("computerUse", mobj202 []) ] ]
+        = [ mobj202 [ ("googleSearch", mobj202 []) ];
+            mobj202 [ ("computerUse", mobj202 []) ] ]
+     && fails202
+          "Gemini does not support provider-native tool declarations without a hosted tool key"
+          (fun () ->
+            W.validate_hosted ~kind:W.Hosted_gemini ~model_id:"m"
+              [ mobj202 [ ("type", mstr202 "web_search") ] ])
+     && W.validate_hosted ~kind:W.Hosted_bedrock ~model_id:"m"
+          [ mobj202 [ ("toolSpec", mobj202 []) ];
+            mobj202 [ ("systemTool", mobj202 []) ] ]
+        = [ mobj202 [ ("toolSpec", mobj202 []) ];
+            mobj202 [ ("systemTool", mobj202 []) ] ]
+     && fails202
+          "Bedrock Converse hosted tools must be toolSpec or systemTool entries"
+          (fun () ->
+            W.validate_hosted ~kind:W.Hosted_bedrock ~model_id:"m"
+              [ mobj202 [ ("type", mstr202 "web_search") ] ]));
+  check "D202 project namespace flatten description schemas"
+    (let leaf name key schema =
+       mobj202 [ ("type", mstr202 "function"); ("name", mstr202 name); (key, schema) ]
+     in
+     let schema = mobj202 [ ("type", mstr202 "object") ] in
+     let projected =
+       W.project_namespace ~model_id:"gpt-x"
+         (mobj202
+            [ ("type", mstr202 "namespace"); ("name", mstr202 "ns");
+              ("description", mstr202 "");
+              ( "tools",
+                Message.Array
+                  [ leaf "a" "input_schema" schema;
+                    mobj202
+                      [ ("type", mstr202 "namespace");
+                        ("name", mstr202 "inner");
+                        ( "tools",
+                          Message.Array
+                            [ leaf "b" "inputSchema" schema;
+                              mobj202
+                                [ ("type", mstr202 "function");
+                                  ("name", mstr202 "c") ];
+                              mstr202 "junk" ] ) ];
+                    mobj202
+                      [ ("type", mstr202 "namespace");
+                        ("name", mstr202 "broken") ] ] ) ])
+     in
+     projected
+     = mobj202
+         [ ("type", mstr202 "namespace"); ("name", mstr202 "ns");
+           ("description", mstr202 "Tools in the ns namespace.");
+           ( "tools",
+             Message.Array
+               [ mobj202
+                   [ ("type", mstr202 "function"); ("name", mstr202 "a");
+                     ("parameters", schema) ];
+                 mobj202
+                   [ ("type", mstr202 "function"); ("name", mstr202 "b");
+                     ("parameters", schema) ];
+                 mobj202
+                   [ ("type", mstr202 "function"); ("name", mstr202 "c");
+                     ("parameters", schema) ];
+                 mstr202 "junk" ] ) ]
+     && (let kept =
+           W.project_namespace ~model_id:"gpt-x"
+             (mobj202
+                [ ("name", mstr202 "ns");
+                  ("description", mstr202 "Custom.");
+                  ("tools", Message.Array []) ])
+         in
+         match kept with
+         | Message.Object fields ->
+             List.assoc_opt "description" fields = Some (mstr202 "Custom.")
+         | _ -> false)
+     && fails202
+          "OpenAI Responses namespace tool ns requires a tools array"
+          (fun () ->
+            W.project_namespace ~model_id:"gpt-x"
+              (mobj202 [ ("name", mstr202 "ns") ]))
+     && W.project_namespace ~model_id:"gpt-x" (mstr202 "junk")
+        = mstr202 "junk"
+     && W.hosted_type (mobj202 [ ("type", Message.Int 1) ]) = None
+     && W.hosted_name (mstr202 "x") = None);
+  check "D202 effort override precedence"
+    (let model = Models_catalog.empty_model "openai" "m1" in
+     let with_updates value =
+       { model with
+         capabilities =
+           { model.capabilities with reasoning_updates = value } }
+     in
+     let settings value =
+       Some
+         (jobj202
+            [ ( "compatibility",
+                jobj202 [ ("supportsEffortUpdates", value) ] ) ])
+     in
+     W.effort_override (with_updates (Some false)) (settings (Json.Bool true))
+     = Some false
+     && W.effort_override model (settings (Json.Bool true)) = Some true
+     && W.effort_override model (settings (jstr202 "yes")) = None
+     && W.effort_override model
+          (Some (jobj202 [ ("supportsEffortUpdates", Json.Bool true) ]))
+        = None
+     && W.effort_override model None = None);
   print_endline "test_serve_slice_a ok"
