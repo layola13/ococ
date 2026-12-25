@@ -11643,4 +11643,142 @@ let () =
    check "D113 inputs empty sources"
      (not (W.inputs empty [] "/g/opencode.json")));
 
+  (* D114 (self-select, relay down): Ai_tool_stream boundary --
+     basics already in test_ut_ai15 (append/start/finish, partial,
+     provider malformed, parallel), zero slice_a refs. Pins the
+     remainder: start replace keeps position and overwrites
+     identity/text, missing-identity matrix, delta identity
+     ignored on existing key, append_existing cumulative input,
+     finish unknown key / removes only its key, final whitespace
+     and non-object inputs, error raw is the final override,
+     provider error message exact, finish_all empty and provider
+     error dropping valid parallel calls, partial_input edges. *)
+  (let module TS = Ai_tool_stream in
+   let ok = function
+     | Ok value -> value
+     | Error message -> failwith ("D114 unexpected Error " ^ message)
+   in
+   let st = TS.start TS.empty "0" ~id:"a" ~name:"first" ~input:"{}" () in
+   let st = TS.start st "1" ~id:"b" ~name:"second" ~input:"{}" () in
+   let st =
+     TS.start st "0" ~id:"a2" ~name:"first2" ~input:{|{"x":1}|} ()
+   in
+   check "D114 start replace single entry" (List.length st = 2);
+   let _, evs = ok (TS.finish_all ~adapter:"t" st) in
+   check "D114 replace order and identity"
+     (match evs with
+      | TS.Input_end { id = "a2"; name = "first2" }
+        :: TS.Call { id = "a2"; name = "first2"; input; _ }
+        :: TS.Input_end { id = "b"; _ }
+        :: [ TS.Call { id = "b"; _ } ] ->
+          Json.equal input (Json.parse_exn {|{"x":1}|})
+      | _ -> false);
+   List.iter
+     (fun (d_id, d_name) ->
+       check "D114 missing identity verbatim"
+         (match
+            TS.append_or_start ~adapter:"t" TS.empty "k"
+              { TS.d_id; d_name; d_text = "{}" } ~missing:"missing tool"
+          with
+          | Error message -> message = "missing tool"
+          | Ok _ -> false))
+     [
+       (None, None);
+       (Some "i", None);
+       (None, Some "n");
+       (Some "", Some "n");
+       (Some "i", Some "");
+     ];
+   let st =
+     TS.start TS.empty "0" ~id:"keep" ~name:"orig" ~input:{|{"a"|} ()
+   in
+   let st, evs =
+     ok
+       (TS.append_or_start ~adapter:"t" st "0"
+          {
+            TS.d_id = Some "other";
+            d_name = Some "changed";
+            d_text = ":1}";
+          }
+          ~missing:"m")
+   in
+   check "D114 delta identity ignored cumulative input"
+     (match evs with
+      | [ TS.Input_delta { id = "keep"; name = "orig"; text = ":1}"; input } ]
+        ->
+          Json.equal input (Json.parse_exn {|{"a":1}|})
+      | _ -> false);
+   let st2, evs =
+     ok (TS.append_existing ~adapter:"t" st "0" "" ~missing:"m")
+   in
+   check "D114 append_existing cumulative"
+     (List.length st2 = 1
+      &&
+      match evs with
+      | [ TS.Input_delta { id = "keep"; input; _ } ] ->
+          Json.equal input (Json.parse_exn {|{"a":1}|})
+      | _ -> false);
+   let st3, evs = ok (TS.finish ~adapter:"t" st "nope" ()) in
+   check "D114 finish unknown key" (st3 = st && evs = []);
+   let st = TS.start st "1" ~id:"b" ~name:"second" ~input:"{}" () in
+   let st4, _ = ok (TS.finish ~adapter:"t" st "0" ()) in
+   check "D114 finish removes only its key" (List.map fst st4 = [ "1" ]);
+   let one input = TS.start TS.empty "0" ~id:"i" ~name:"n" ~input () in
+   let call_input evs =
+     match evs with
+     | _ :: [ TS.Call { input; _ } ] -> Some input
+     | _ -> None
+   in
+   let _, evs =
+     ok (TS.finish ~adapter:"t" (one {|{"a":1}|}) "0" ~final:"  " ())
+   in
+   check "D114 final whitespace empty object"
+     (call_input evs = Some (Json.Object []));
+   List.iter
+     (fun raw ->
+       let _, evs =
+         ok (TS.finish ~adapter:"t" (one "{}") "0" ~final:raw ())
+       in
+       check ("D114 final non-object " ^ raw)
+         (match call_input evs with
+          | Some input -> Json.equal input (Json.parse_exn raw)
+          | None -> false))
+     [ "[1,2]"; "42"; {|"s"|}; "null"; "true" ];
+   let _, evs =
+     ok (TS.finish ~adapter:"t" (one {|{"a":1}|}) "0" ~final:"bad{" ())
+   in
+   check "D114 error raw is final override"
+     (match evs with
+      | _ :: [ TS.Input_error { raw = "bad{"; _ } ] -> true
+      | _ -> false);
+   let st =
+     TS.start TS.empty "0" ~id:"i" ~name:"web_search" ~input:"{}"
+       ~provider_executed:true ()
+   in
+   check "D114 provider error message exact"
+     (match TS.finish ~adapter:"t" st "0" ~final:"bad{" () with
+      | Error message ->
+          message = "Invalid tool input for web_search: bad{"
+      | Ok _ -> false);
+   let _, evs = ok (TS.finish ~adapter:"t" (one " \n ") "0" ()) in
+   check "D114 whitespace accumulated empty object"
+     (call_input evs = Some (Json.Object []));
+   let st5, evs = ok (TS.finish_all ~adapter:"t" TS.empty) in
+   check "D114 finish_all empty" (st5 = [] && evs = []);
+   let st = TS.start TS.empty "0" ~id:"v" ~name:"ok" ~input:"{}" () in
+   let st =
+     TS.start st "1" ~id:"p" ~name:"web_search" ~input:"bad{"
+       ~provider_executed:true ()
+   in
+   check "D114 finish_all provider error drops valid"
+     (match TS.finish_all ~adapter:"t" st with
+      | Error message ->
+          message = "Invalid tool input for web_search: bad{"
+      | Ok _ -> false);
+   check "D114 partial_input edges"
+     (TS.partial_input "  " = Json.Object []
+      && TS.partial_input "x" = Json.Object []
+      && Json.equal (TS.partial_input {|{"a":1}|})
+           (Json.parse_exn {|{"a":1}|})));
+
   print_endline "test_serve_slice_a ok"
