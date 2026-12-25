@@ -1205,3 +1205,26 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S76 run --server generic-env residual 8
+deterministic subset (8 cases):
+SSH_AUTH_SOCK=/tmp/ssh-agent.sock,
+DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus,
+SESSION_MANAGER=local/test:@/tmp/.ICE-unix/1234,
+GNOME_DESKTOP_SESSION_ID=test,
+KDE_FULL_SESSION=true,
+I3SOCK=/run/user/1000/i3/ipc-socket.1234,
+SWAYSOCK=/run/user/1000/sway-ipc.sock,
+TMUX_PANE=%0
+all code0, no observable effect. Blk special
+(mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock
+real read, worktree real git, local
+attachment success turn, signal, poll
+timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.

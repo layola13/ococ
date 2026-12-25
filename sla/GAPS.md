@@ -8776,3 +8776,30 @@ single process segfaults case ~1364 (arena
 offset crosses 2^31, 2100000000 same point),
 oracle 1-line discovery-probe clog ordering
 flake known; no default-basis PASS claim.
+
+AE12-S76 run --server generic-env residual 8
+deterministic subset (8 new cases,
+1646 total): SSH_AUTH_SOCK=/tmp/ssh-agent.sock,
+DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus,
+SESSION_MANAGER=local/test:@/tmp/.ICE-unix/1234,
+GNOME_DESKTOP_SESSION_ID=test,
+KDE_FULL_SESSION=true,
+I3SOCK=/run/user/1000/i3/ipc-socket.1234,
+SWAYSOCK=/run/user/1000/sway-ipc.sock,
+TMUX_PANE=%0
+all code0, no observable effect.
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.
