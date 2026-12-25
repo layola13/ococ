@@ -30461,4 +30461,338 @@ let () =
        in
        r.EU.provider = "p" && r.EU.api_name = "messages"
        && r.EU.persistent_reasoning && r.EU.cache_auto););
+    (* D180: Tool_media started hint/notice, setting_of_json,
+       parse_ref/ref_string/accepts_images, resolve explicit and
+       configured/session fallback with image fallback notes,
+       configured_duration, aspect validation, Image/Video
+       constants, started/finished wording, url_type scan
+       (self-select, relay down). Happy paths are covered by
+       test_codemode_wire; pinned here are the branches around
+       them. Residuals pinned as-is for muse ruling: aspect 0:0
+       and leading zeros are valid; accepts_images is a bare
+       "image" prefix (imageXYZ counts); parse_ref variant may
+       contain slashes; an invalid configured model drops the
+       duration too; finished_output with zero files renders the
+       plural empty list; url_type scans every dot, so x.mp4/y
+       and a.mp4.com/x miss while a.b.mov hits. *)
+    (let module TM = Tool_media in
+     let model180 provider_id id ?(variants = []) ?(input = [ "text" ]) () : TM.model =
+       { provider_id; id; variants; input } in
+
+     let img180 =
+       model180 "openai" "gpt-image-1" ~variants:[ "hd"; "fast" ]
+         ~input:[ "text"; "image" ] () in
+
+     let plain180 = model180 "fal" "flux" () in
+     let vid180 = model180 "runway" "gen4" ~variants:[ "turbo" ] () in
+
+     let resolve180 ?(kind = "image") ?(available = [ img180; plain180 ])
+         ?configured ?session_provider ?(images = false) input =
+       TM.resolve ~kind ~available ~configured ~session_provider ~images input in
+
+     let cfg180 provider_id model ?variant ?duration () : TM.configured =
+       { provider_id; model; variant; duration } in
+
+     check "D180 started_hint both"
+         (TM.started_hint true
+          = "Keep working on other tasks, or call `wait` when you have nothing \
+             else to do."
+         && TM.started_hint false
+            = "Work on other tasks, or briefly tell the user what you started \
+               and end your response.");
+     check "D180 background_notice exact and kinds"
+         (TM.background_notice ~kind:"image" ~id:"j1" ~state:"done" "body"
+          = "<background-result kind=\"image\" id=\"j1\" state=\"done\">\n\
+             body\n</background-result>"
+         && TM.Image.notice ~id:"a" ~state:"failed" ""
+            = "<background-result kind=\"image\" id=\"a\" state=\"failed\">\n\n\
+               </background-result>"
+         && contains (TM.Video.notice ~id:"b" ~state:"done" "x")
+              "kind=\"video\"");
+     check "D180 setting_of_json disabled and enabled-none shapes"
+         (TM.setting_of_json (Some (Json.Bool false)) = TM.Disabled
+         && TM.setting_of_json (Some (Json.Bool true)) = TM.Enabled None
+         && TM.setting_of_json None = TM.Enabled None
+         && TM.setting_of_json (Some (Json.String "x")) = TM.Enabled None
+         && TM.setting_of_json (Some (Json.Object [])) = TM.Enabled None
+         && TM.setting_of_json
+              (Some (Json.Object [ ("duration", Json.Number "5") ]))
+            = TM.Enabled None);
+     check "D180 setting_of_json configured short and explicit"
+         (TM.setting_of_json
+            (Some
+               (Json.Object
+                  [ ("model", Json.String "openai/gpt-image-1#hd");
+                    ("duration", Json.Number "8") ]))
+          = TM.Enabled
+              (Some
+                 { TM.provider_id = "openai"; model = "gpt-image-1";
+                   variant = Some "hd"; duration = Some 8 })
+         && TM.setting_of_json
+              (Some
+                 (Json.Object
+                    [ ( "model",
+                        Json.Object
+                          [ ("providerID", Json.String "fal");
+                            ("model", Json.String "flux/dev") ] ) ]))
+            = TM.Enabled
+                (Some
+                   { TM.provider_id = "fal"; model = "flux/dev"; variant = None;
+                     duration = None }));
+     check "D180 setting_of_json invalid model drops duration too"
+         (TM.setting_of_json
+            (Some
+               (Json.Object
+                  [ ("model", Json.String "noslash"); ("duration", Json.Number "8") ]))
+          = TM.Enabled None
+         && TM.setting_of_json
+              (Some
+                 (Json.Object
+                    [ ("model", Json.String "fal/flux");
+                      ("duration", Json.String "8") ]))
+            = TM.Enabled
+                (Some
+                   { TM.provider_id = "fal"; model = "flux"; variant = None;
+                     duration = None }));
+     check "D180 parse_ref shapes"
+         (TM.parse_ref "openai/gpt-image-1#hd"
+          = Some ("openai", "gpt-image-1", Some "hd")
+         && TM.parse_ref "fal/fal-ai/flux/dev"
+            = Some ("fal", "fal-ai/flux/dev", None)
+         && TM.parse_ref "fal/flux#v/x" = Some ("fal", "flux", Some "v/x")
+         && TM.parse_ref "noprovider" = None
+         && TM.parse_ref "/flux" = None
+         && TM.parse_ref "fal/" = None
+         && TM.parse_ref "fa#l/flux" = None
+         && TM.parse_ref "fal/#hd" = None
+         && TM.parse_ref "fal/flux#" = None
+         && TM.parse_ref "fal/flux#a#b" = None
+         && TM.parse_ref "" = None);
+     check "D180 ref_string and accepts_images prefix"
+         (TM.ref_string img180 (Some "hd") = "openai/gpt-image-1#hd"
+         && TM.ref_string img180 None = "openai/gpt-image-1"
+         && TM.accepts_images img180
+         && TM.accepts_images (model180 "p" "m" ~input:[ "imageXYZ" ] ())
+         && not (TM.accepts_images (model180 "p" "m" ~input:[ "imag" ] ()))
+         && not (TM.accepts_images (model180 "p" "m" ~input:[ "Image" ] ()))
+         && not (TM.accepts_images plain180)
+         && not (TM.accepts_images (model180 "p" "m" ~input:[] ())));
+     check "D180 resolve explicit ok and empty falls through"
+         ((match resolve180 (Some "openai/gpt-image-1#hd") with
+          | Ok r -> r.model = img180 && r.variant = Some "hd" && r.note = ""
+          | Error _ -> false)
+         && (match resolve180 (Some "") with
+             | Ok r -> r.model = img180 && r.variant = None
+             | Error _ -> false));
+     check "D180 resolve explicit errors exact"
+         (resolve180 (Some "noslash")
+          = Error
+              "Invalid model \"noslash\". Use \"providerID/modelID\" or \
+               \"providerID/modelID#variant\"."
+         && resolve180 (Some "openai/nope")
+            = Error
+                "Model \"openai/nope\" is not an available image model. Use the \
+                 models tool with type: \"image\" to see what is available."
+         && resolve180 ~kind:"video" ~available:[ vid180 ] (Some "runway/nope")
+            = Error
+                "Model \"runway/nope\" is not an available video model. Use the \
+                 models tool with type: \"video\" to see what is available.");
+     check "D180 resolve variant errors"
+         (resolve180 (Some "fal/flux#hd")
+          = Error "Model \"fal/flux\" has no variants. Omit the variant."
+         && resolve180 (Some "openai/gpt-image-1#slow")
+            = Error
+                "Variant \"slow\" is not available for \"openai/gpt-image-1\". \
+                 Available: hd, fast.");
+     check "D180 resolve image-input rejection lists capable capped"
+         (resolve180 ~images:true (Some "fal/flux")
+          = Error
+              "Model \"fal/flux\" does not accept input images. Image models \
+               that do: openai/gpt-image-1."
+         && resolve180 ~available:[ plain180 ] ~images:true (Some "fal/flux")
+            = Error
+                "Model \"fal/flux\" does not accept input images, and no \
+                 available image model does."
+         && (let many =
+               plain180
+               :: List.init 5 (fun i ->
+                      model180 "p" ("m" ^ string_of_int i) ~input:[ "image" ] ())
+             in
+             resolve180 ~available:many ~images:true (Some "fal/flux")
+             = Error
+                 "Model \"fal/flux\" does not accept input images. Image \
+                  models that do: p/m0, p/m1, p/m2.")
+         && (match
+               resolve180 ~kind:"video" ~available:[ vid180 ] ~images:true
+                 (Some "runway/gen4")
+             with
+             | Ok r -> r.model = vid180
+             | Error _ -> false));
+     check "D180 resolve configured preferred serves keeps variant"
+         (match
+            resolve180 ~configured:(cfg180 "openai" "gpt-image-1" ~variant:"fast" ())
+              None
+          with
+          | Ok r -> r.model = img180 && r.variant = Some "fast" && r.note = ""
+          | Error _ -> false);
+     check "D180 resolve configured fallback notes image only"
+         ((match resolve180 ~configured:(cfg180 "gone" "model" ()) None with
+           | Ok r ->
+               r.model = img180 && r.variant = None
+               && r.note = " gone/model isn't available; used openai/gpt-image-1."
+           | Error _ -> false)
+         && (match
+               resolve180
+                 ~configured:(cfg180 "openai" "gpt-image-1" ~variant:"slow" ()) None
+             with
+             | Ok r ->
+                 r.note
+                 = " openai/gpt-image-1#slow has no variant \"slow\"; used \
+                    openai/gpt-image-1."
+             | Error _ -> false)
+         && (match
+               resolve180 ~images:true ~configured:(cfg180 "fal" "flux" ()) None
+             with
+             | Ok r ->
+                 r.model = img180
+                 && r.note
+                    = " fal/flux doesn't accept input images; used \
+                       openai/gpt-image-1."
+             | Error _ -> false)
+         && (match
+               resolve180 ~kind:"video" ~available:[ vid180 ]
+                 ~configured:(cfg180 "gone" "model" ()) None
+             with
+             | Ok r -> r.model = vid180 && r.note = ""
+             | Error _ -> false));
+     check "D180 resolve session provider then first then errors"
+         ((match resolve180 ~session_provider:"fal" None with
+           | Ok r -> r.model = plain180
+           | Error _ -> false)
+         && (match resolve180 ~session_provider:"nobody" None with
+             | Ok r -> r.model = img180
+             | Error _ -> false)
+         && resolve180 ~available:[] None = Error "No image model is available."
+         && resolve180 ~kind:"video" ~available:[] None
+            = Error "No video model is available."
+         && resolve180 ~available:[ plain180 ] ~images:true None
+            = Error "None of the available image models accept input images."
+         && (match
+               resolve180 ~session_provider:"fal" ~images:true None
+             with
+             | Ok r -> r.model = img180
+             | Error _ -> false));
+     check "D180 configured_duration only with configured model"
+         (TM.configured_duration
+            (Some (cfg180 "runway" "gen4" ~duration:8 ())) vid180
+          = Some 8
+         && TM.configured_duration
+              (Some (cfg180 "runway" "other" ~duration:8 ())) vid180
+            = None
+         && TM.configured_duration (Some (cfg180 "runway" "gen4" ())) vid180
+            = None
+         && TM.configured_duration None vid180 = None);
+     check "D180 valid_aspect boundary"
+         (TM.valid_aspect "16:9" && TM.valid_aspect "1.5:1"
+         && TM.valid_aspect "0:0" && TM.valid_aspect "01:09"
+         && not (TM.valid_aspect "auto")
+         && not (TM.valid_aspect ".5:1")
+         && not (TM.valid_aspect "1.:1")
+         && not (TM.valid_aspect "1:2:3")
+         && not (TM.valid_aspect " 1:2")
+         && not (TM.valid_aspect "+1:2")
+         && not (TM.valid_aspect "1e2:3")
+         && not (TM.valid_aspect "")
+         && not (TM.valid_aspect "1:")
+         && TM.valid_video_aspect "auto"
+         && TM.valid_video_aspect "9:16"
+         && not (TM.valid_video_aspect "Auto"));
+     check "D180 image constants"
+         (TM.Image.name = "generate_image"
+         && TM.Image.id = "opencode.tool.image-generate"
+         && TM.Image.max_input_bytes = 20 * 1024 * 1024
+         && TM.Image.input_types
+            = [ "image/png"; "image/jpeg"; "image/webp"; "image/gif" ]
+         && TM.Image.format_list
+            = ".png, .jpg, .webp, .gif, .svg, .avif, .heic, .heif, .bmp or .tiff"
+         && List.map fst TM.Image.field_descriptions
+            = [ "prompt"; "images"; "aspect"; "resolution"; "model"; "path" ]
+         && contains TM.Image.description "Generates a new image"
+         && contains TM.Image.description "Never poll");
+     check "D180 image started_output"
+         (let out =
+            TM.Image.started_output ~id:"j9" ~ref:"openai/gpt-image-1#hd"
+              ~stem:"/tmp/cat" ~note:" gone/model isn't available; used x/y."
+              ~wait:true
+          in
+          contains out
+            "Image job j9 started in the background with openai/gpt-image-1#hd."
+          && contains out "saved as /tmp/cat with the extension"
+          && contains out "(.png, .jpg"
+          && contains out "notice gives the exact path. gone/model"
+          && contains out "call `wait`"
+          && contains
+               (TM.Image.started_output ~id:"j" ~ref:"r" ~stem:"s" ~note:""
+                  ~wait:false)
+               "briefly tell the user");
+     check "D180 image finished_output counts warnings failed"
+         (TM.Image.finished_output ~written:[ "a.png" ] ~total:1 ~ref:"p/m"
+            ~warnings:[] ~failed:None
+          = "Image request finished. Saved image: a.png (p/m).\nUse the read \
+             tool on this path to view the image."
+         && contains
+              (TM.Image.finished_output ~written:[ "a.png"; "b.png" ] ~total:2
+                 ~ref:"p/m" ~warnings:[ "resized" ] ~failed:None)
+              "Saved 2 images: a.png, b.png (p/m).\nNote: resized.\nUse the \
+               read tool on these paths"
+         && contains
+              (TM.Image.finished_output ~written:[] ~total:0 ~ref:"p/m"
+                 ~warnings:[] ~failed:None)
+              "Saved 0 images:  (p/m)."
+         && contains
+              (TM.Image.finished_output ~written:[ "a.png" ] ~total:3 ~ref:"p/m"
+                 ~warnings:[] ~failed:(Some ("b.png", "disk full")))
+              "Saved 1 of 3 images: a.png (p/m); stopped at b.png: disk full."
+         && contains
+              (TM.Image.finished_output ~written:[ "a.png"; "b.png" ] ~total:3
+                 ~ref:"p/m" ~warnings:[]
+                 ~failed:(Some ("c.png", "disk full")))
+              "Use the read tool on the saved paths");
+     check "D180 video url_type scan"
+         (TM.Video.url_type "https://x.test/clip.mp4" = Some "video/mp4"
+         && TM.Video.url_type "https://x.test/clip.MP4?dl=1" = Some "video/mp4"
+         && TM.Video.url_type "https://x.test/clip.webm#t=3" = Some "video/webm"
+         && TM.Video.url_type "https://x.test/a.b.mov" = Some "video/quicktime"
+         && TM.Video.url_type "song.mp3" = Some "audio/mpeg"
+         && TM.Video.url_type "voice.m4a" = Some "audio/mp4"
+         && TM.Video.url_type "clip.avi" = None
+         && TM.Video.url_type "clip" = None
+         && TM.Video.url_type "clip." = None
+         && TM.Video.url_type "x.mp4/y" = None
+         && TM.Video.url_type "a.mp4.com/x" = None
+         && TM.Video.url_type ".mp4" = Some "video/mp4"
+         && TM.Video.url_type "clip.mp4.bak" = None);
+     check "D180 video constants and fields"
+         (TM.Video.name = "generate_video"
+         && TM.Video.id = "opencode.tool.video-generate"
+         && TM.Video.max_input_bytes = 100 * 1024 * 1024
+         && List.map fst TM.Video.field_descriptions
+            = [ "prompt"; "start"; "end"; "references"; "duration"; "aspect";
+                "resolution"; "sound"; "model"; "path" ]
+         && contains TM.Video.description "Generates a video");
+     check "D180 video started and finished output"
+         (contains
+            (TM.Video.started_output ~id:"v1" ~ref:"runway/gen4"
+               ~model_given:false ~file:"/tmp/v.mp4" ~wait:true)
+            "Video job v1 started in the background with runway/gen4."
+         && contains
+              (TM.Video.started_output ~id:"v1" ~ref:"runway/gen4"
+                 ~model_given:true ~file:"/tmp/v.mp4" ~wait:false)
+              "started in the background. It will be saved to /tmp/v.mp4"
+         && TM.Video.finished_output [ "v.mp4" ]
+            = "Video request finished. Saved video: v.mp4."
+         && TM.Video.finished_output [ "a.mp4"; "b.mp4" ]
+            = "Video request finished. Saved 2 videos: a.mp4, b.mp4."
+         && TM.Video.finished_output []
+            = "Video request finished. Saved 0 videos: ."););
   print_endline "test_serve_slice_a ok"
