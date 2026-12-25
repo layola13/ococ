@@ -13466,4 +13466,60 @@ let () =
    check "D124 remove keeps comment"
      (E.remove "{\n  // keep\n  \"a\": 1,\n  \"b\": 2\n}\n" [ "a" ]
       = Some "{\n  // keep\n  \"b\": 2\n}\n"));
+  (* D125 Kv prefix_end boundary (self-select, relay down; Kv
+     get/set/scan/lease in test_ut_core16, test_mcp2,
+     test_server6, prefix_end itself zero direct refs): the scan
+     upper bound increments the last code point below U+10FFFF,
+     carrying left past trailing max code points, None when none
+     is incrementable. Width crossings re-encode (U+007F, U+07FF,
+     U+FFFF), the surrogate gap is not skipped, overlong and
+     bad-continuation bytes decode leniently, a truncated
+     sequence raises. Exact bytes probed against lib/kv.ml
+     prefix_end verbatim. *)
+  (let module K = Kv in
+   check "D125 empty none" (K.prefix_end "" = None);
+   check "D125 ascii" (K.prefix_end "a" = Some "b");
+   check "D125 ascii tail" (K.prefix_end "ab" = Some "ac");
+   check "D125 colon" (K.prefix_end "a:" = Some "a;");
+   check "D125 z brace" (K.prefix_end "z" = Some "{");
+   check "D125 del widens" (K.prefix_end "\127" = Some "\194\128");
+   check "D125 a del widens" (K.prefix_end "a\127" = Some "a\194\128");
+   check "D125 two byte" (K.prefix_end "\195\169" = Some "\195\170");
+   check "D125 07ff widens"
+     (K.prefix_end "\223\191" = Some "\224\160\128");
+   check "D125 three byte"
+     (K.prefix_end "\228\184\173" = Some "\228\184\174");
+   check "D125 ffff widens"
+     (K.prefix_end "\239\191\191" = Some "\240\144\128\128");
+   check "D125 max none" (K.prefix_end "\244\143\191\191" = None);
+   check "D125 carry past max"
+     (K.prefix_end "a\244\143\191\191" = Some "b");
+   check "D125 max max none"
+     (K.prefix_end "\244\143\191\191\244\143\191\191" = None);
+   check "D125 carry tail"
+     (K.prefix_end "ab\244\143\191\191" = Some "ac");
+   check "D125 surrogate not skipped"
+     (K.prefix_end "\237\159\191" = Some "\237\160\128");
+   check "D125 nul" (K.prefix_end "\000" = Some "\001");
+   check "D125 a nul" (K.prefix_end "a\000" = Some "a\001");
+   check "D125 overlong two" (K.prefix_end "\192\128" = Some "\001");
+   check "D125 overlong three"
+     (K.prefix_end "\224\128\128" = Some "\001");
+   check "D125 bad continuation lenient"
+     (K.prefix_end "\195(" = Some "\195\169");
+   check "D125 above max none"
+     (K.prefix_end "\244\144\128\128" = None);
+   check "D125 truncated raises"
+     (try
+        ignore (K.prefix_end "\195");
+        false
+      with Invalid_argument _ -> true);
+   check "D125 bound orders after prefix"
+     (match K.prefix_end "ab" with
+      | Some e -> "ab" < e && "ab\255\255" < e && e <= "ac"
+      | None -> false);
+   check "D125 bound orders after utf8 prefix"
+     (match K.prefix_end "\228\184\173" with
+      | Some e -> "\228\184\173x" < e
+      | None -> false));
   print_endline "test_serve_slice_a ok"
