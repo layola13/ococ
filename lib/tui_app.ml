@@ -148,6 +148,12 @@ type split_pane = {
      bounded (see [split_tail_line_cap]) so a long history
      never makes the pane a second full transcript *)
   other_lines : string list;
+  (* the other session object, kept so the pane renders
+     through the same session renderer as the live pane
+     (markdown/table/tool/composer/footer at pane width),
+     not as raw text lines; None until first refresh loads
+     it from the store *)
+  other_session : Session.t option;
   other_running : bool;
   (* "Working... 12s" / "Waiting for permission" / "Queued",
      rendered with a spinner glyph while [other_running] *)
@@ -3338,6 +3344,7 @@ let split_pane_of state ~split_dir ~session ~live ~now =
     other_title =
       Option.value session.title ~default:(I18n.tr "Untitled session");
     other_lines = split_lines_of ~session ~live ~queued_texts;
+    other_session = Some session;
     other_running = running;
     other_status =
       split_status state ~other_id ~live ~running
@@ -3444,6 +3451,11 @@ let split_refresh ?now ?(force = false) state =
           | Some session -> split_lines_of ~session ~live ~queued_texts
           | None -> pane.other_lines
         in
+        let other_session =
+          match session with
+          | Some _ as found -> found
+          | None -> pane.other_session
+        in
         {
           state with
           split =
@@ -3452,6 +3464,7 @@ let split_refresh ?now ?(force = false) state =
                 pane with
                 other_title;
                 other_lines;
+                other_session;
                 other_running = running;
                 other_status =
                   split_status state ~other_id ~live ~running
@@ -7064,6 +7077,7 @@ let activation_failed state target_id =
                 other_id = target_id;
                 other_title = "Untitled session";
                 other_lines = [];
+                other_session = None;
                 other_running = false;
                 other_status = None;
                 other_refreshed_at = 0.;
@@ -7130,6 +7144,7 @@ let split_pick_apply state chosen_id =
               other_id = base_id;
               other_title = title;
               other_lines = [];
+              other_session = None;
               other_running =
                 drive_running base_id
                 || split_foreign_running base_id;
@@ -7291,6 +7306,7 @@ let rec apply_layout_request_inner state (request : Json.t) =
                   other_id = entry.id;
                   other_title = entry.title;
                   other_lines = [];
+                  other_session = None;
                   other_running = running entry;
                   other_status = None;
                   other_frame = 0;
@@ -21020,6 +21036,15 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
         in
         [
           Tui.footer_line ?color ~memory:!memory_indicator_enabled
+            ~indicators:
+              (state.screens.plugin_slot_texts
+              |> List.filter_map (fun (placement, path, text) ->
+                     if
+                       path = "prompt.footer.indicator"
+                       && (placement = "append" || placement = "prepend")
+                       && String.trim text <> ""
+                     then Some text
+                     else None))
             ~prefix:footer_prefix
             ~live_width:footer_live_width
             ~hints:(setting_bool [ "prompt"; "hints" ] true)
@@ -22936,9 +22961,11 @@ let overlay_reply_menu ?color ~width ~height:_ state lines =
                           ' '))
 
 (* Split frame composition is the plugin layout renderer's:
-   send size/direction/ratio/scroll, the live pane's lines
-   rendered at the size the renderer requested, and the
-   other session's raw tail/title/status; paint the returned
+   send size/direction/ratio/scroll and BOTH panes' lines
+   rendered by the same session renderer at the size the
+   renderer requested (the other pane is a normal TUI view
+   of its session -- markdown/table/tool rows/composer/
+   footer at pane width -- not raw text); paint the returned
    full-frame lines. Without a renderer (old plugin package)
    the live pane renders full-screen. *)
 let render_split ?color ~width ~height state pane =
@@ -22954,7 +22981,7 @@ let render_split ?color ~width ~height state pane =
           let rgb (color : Tui_theme.color) =
             Printf.sprintf "%d;%d;%d" color.r color.g color.b
           in
-          let request main_lines =
+          let request main_lines other_lines other_rendered =
             Frontend_plugin.capability renderer "layout"
               [
                 ("width", Json.Number (string_of_int width));
@@ -22969,7 +22996,8 @@ let render_split ?color ~width ~height state pane =
                   Json.Array
                     (List.map
                        (fun line -> Json.String line)
-                       pane.other_lines) );
+                       other_lines) );
+                ("otherRendered", Json.Bool other_rendered);
                 ("otherTitle", Json.String pane.other_title);
                 ("on", Json.Bool true);
                 ("session", Json.String pane.other_id);
@@ -23026,7 +23054,7 @@ let render_split ?color ~width ~height state pane =
             | Some (cached_key, geometry) when cached_key = key ->
                 Some geometry
             | _ -> (
-                match request [] with
+                match request [] [] false with
                 | Some fields ->
                     let geometry = geometry_of fields in
                     layout_geometry_cache := Some (key, geometry);
@@ -23035,38 +23063,79 @@ let render_split ?color ~width ~height state pane =
           in
           match geometry with
           | None -> fallback ()
-          | Some (main_w, main_h, _) ->
-              let main_state =
+          | Some (main_w, main_h, (_, _, other_w, other_h)) ->
+              (* neither pane carries the sidebar, dialogs or
+                 the fps chip (render_lines overlays fps once
+                 on the full frame, so it cannot squeeze a
+                 pane's tab strip) *)
+              let pane_state base w h =
                 {
-                  state with
+                  base with
                   split = None;
-                  (* the split main pane never carries the
-                     sidebar: clear the explicit open and force
-                     hide for this render *)
+                  dialog = None;
+                  panel = None;
+                  connect_view = None;
                   sidebar =
                     {
-                      state.sidebar with
+                      base.sidebar with
                       visible = false;
                       open_ = false;
                     };
                   layout_sidebar = Some "hide";
                   live =
                     {
-                      state.live with
+                      base.live with
                       app =
-                        {
-                          state.live.app with
-                          width = main_w;
-                          height = main_h;
-                        };
+                        { base.live.app with width = w; height = h };
                     };
                 }
               in
+              let fps_was = !debug_fps_enabled in
+              debug_fps_enabled := false;
               let main_lines =
                 render_lines_base ?color ~width:main_w ~height:main_h
-                  main_state
+                  (pane_state state main_w main_h)
               in
-              (match request main_lines with
+              (* other pane: switch_session builds exactly the
+                 state the live pane would have on that session
+                 (agent/model/directory/draft/live fold), then
+                 render it at pane size minus the plugin header
+                 row. Scroll keys move its transcript like the
+                 live pane's, composer/footer stay put. *)
+              let other_lines, other_rendered =
+                match pane.other_session with
+                | Some session when other_w > 0 && other_h > 1 ->
+                    let other =
+                      pane_state (switch_session state session)
+                        other_w (other_h - 1)
+                    in
+                    let other =
+                      {
+                        other with
+                        toast = None;
+                        live =
+                          (if other.permission_owner
+                              = Some pane.other_id
+                           then other.live
+                           else
+                             {
+                               other.live with
+                               Tui_live.permission = None;
+                             });
+                      }
+                    in
+                    let other =
+                      if pane.scroll > 0 then
+                        move_transcript other (-pane.scroll)
+                      else other
+                    in
+                    ( render_lines_base ?color ~width:other_w
+                        ~height:(other_h - 1) other,
+                      true )
+                | _ -> (pane.other_lines, false)
+              in
+              debug_fps_enabled := fps_was;
+              (match request main_lines other_lines other_rendered with
                | Some fields ->
                    layout_geometry_cache :=
                      Some (key, geometry_of fields);
@@ -23236,6 +23305,29 @@ let render_lines ?color ~width ~height state =
   let lines = overlay_reply_menu ?color ~width ~height state lines in
   let lines = overlay_diff_menu ?color ~width ~height state lines in
   let lines = overlay_status_chips ?color ~width ~height state lines in
+  (* split: fps chip once on the full frame's top-right;
+     pane renders suppress it so it never squeezes a tab
+     strip (screenshot 2026-12-25) *)
+  let lines =
+    if state.split = None || not !debug_fps_enabled then lines
+    else
+      match lines with
+      | [] -> lines
+      | first :: rest ->
+          let fps, frame_ms = !debug_fps_stats in
+          let label =
+            Printf.sprintf " %.1f fps %.1fms " fps frame_ms
+          in
+          let label_w = Tui.text_width label in
+          if width <= label_w then lines
+          else
+            let theme = (tui state).Tui.theme in
+            (Tui.pad (width - label_w) first
+             ^ styled ?color state
+                 ~fg:theme.Tui_theme.text_feedback_warning.base
+                 ~bg:theme.Tui_theme.background_raised_base label)
+            :: rest
+  in
   if color = Some false then lines
   else
     let layout = layout_of ~width state in

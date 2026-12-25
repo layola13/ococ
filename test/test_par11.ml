@@ -28,7 +28,7 @@ let () =
   let stacked = Tui.logo_block ~color:false ~width:30 ~height:24 state in
   assert (List.length stacked = 7);
   assert (String.trim (strip_ansi (List.nth stacked 0)) = "█▀▀█ █▀▀█ █▀▀█ █▀▀▄");
-  assert (String.trim (strip_ansi (List.nth stacked 3)) = "▄");
+  assert (String.trim (strip_ansi (List.nth stacked 3)) = "▄ 𝓯𝓪𝓼𝓽");
   let wide = Tui.logo_block ~color:false ~width:80 ~height:24 state in
   assert (List.length wide = 4);
   (* Knight Rider hold fade: at hold end the trail has shifted out,

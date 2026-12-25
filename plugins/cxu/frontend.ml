@@ -254,7 +254,13 @@ let other_lines json ~width ~height =
        else "\u{25cb} ")
   in
   let suffix =
-    if fe_bool "otherRunning" json then "  " ^ spinner else ""
+    if fe_bool "otherRunning" json then
+      "  " ^ spinner
+      ^
+      (match Json.find "otherStatus" json with
+       | Some (Json.String status) -> " " ^ status
+       | _ -> "")
+    else ""
   in
   (* Title truncates with an ellipsis; the hint is kept
      while it fits, shortened next, dropped last. *)
@@ -284,7 +290,14 @@ let other_lines json ~width ~height =
       ~bg:(fe_string "raised" colors)
       (pad width header_text)
   in
+  (* host-rendered other pane (same session renderer as the
+     live pane): lines already carry markdown/table/tool/
+     composer/footer formatting at pane width -- compose
+     them verbatim under the header, never re-wrap *)
+  let rendered = fe_bool "otherRendered" json in
   let status_line =
+    if rendered then []
+    else
     match Json.find "otherStatus" json with
     | Some (Json.String status) when height >= 3 ->
         [
@@ -295,6 +308,11 @@ let other_lines json ~width ~height =
   in
   let body_height = max 0 (height - 1 - List.length status_line) in
   let body =
+    if rendered then
+      fe_strings "otherLines" json
+      |> List.filteri (fun i _ -> i < body_height)
+      |> List.map (pad width)
+    else
     let rec collect acc count = function
       | [] -> acc
       | line :: rest ->

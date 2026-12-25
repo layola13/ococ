@@ -1,0 +1,149 @@
+# swarm plugin (server segment)
+
+Independent plugin, design in `docs/SWARM-HOOKS.md`: one
+plugin, one slash `/swarm` (TUI panel, separate part), one
+direct tool `swarm` (`codemode=false`, normal whole-tool
+permission named `swarm`). This package segment is the
+server part: pool / board / schedule / quota / workflow
+state and real worker execution. No swarm semantics in
+core; with the plugin absent the tool surface and prompt
+shape are unchanged (free-model gateway safe). The plugin
+never rewrites the system prompt or tool descriptions.
+
+## Tool actions
+
+All through the single `swarm` tool, `action` field:
+
+- `pool.add {name?, prompt?, role?, model?, tier?, kind?,
+  repo?, worktree?, branch?, baseRef?, await?, spawn?}` —
+  create a pool member in a dedicated git worktree
+  (branch `swarm/<name>`, path `<repo>-swarm/<name>` by
+  default). With a prompt it starts running immediately
+  (background unless `await:true`); without, it lands
+  `idle`. `worktree:false` runs in the repo directory
+  directly; a worktree failure is an explicit error
+  carrying git's output and does not burn the name.
+- `pool.kill {name}` — SIGTERM the worker process group,
+  SIGKILL after a 2s grace; state `killed`.
+- `pool.retire {name, removeWorktree?}` — kill if running,
+  mark `retired`, free the pool slot. **Retired names are
+  never reusable** (stale board signals must not address a
+  new worker). Worktree is kept unless `removeWorktree`.
+- `pool.list` — workers (name/role/model/modelRule/state/
+  pid/worktree/branch/task/outputTail/exitCode/allocations),
+  retired names, config, allocation rules, state path.
+- `board.post {text, channel?, kind?, from?, to?, taskId?,
+  meta?}` — append to the board log, monotonic `seq`.
+  `workflow.log` is a post with `kind:"log"`.
+- `board.claim {taskId, from?, repo?}` — claim a task:
+  board record plus git ref `refs/claims/<taskId>` created
+  with an empty old-value, so git itself rejects a second
+  claim (two coordinators cannot double-claim). Without a
+  git repo the board check alone decides (`source:"board"`,
+  empty `claimRef`).
+- `board.review {taskId?, verdict, text, from?}` —
+  verdict `approve|reject|changes|comment`.
+- `board.list {channel?, limit?}` — board tail.
+- `schedule {id?, atEpochMs|delayMs, event, channel?}` —
+  wakeup timer; same id replaces. `schedule.list`,
+  `schedule.cancel {id}`. Due schedules fire a board
+  `wakeup` entry addressed to the coordinator (scheduler
+  thread + head of every tool call; no coordinator polling,
+  no token burn on idle). Worker terminal states likewise
+  post `worker-done` / `worker-error` board entries.
+- `quota {providerID?}` — asks the host via the generic
+  `quota.query` reverse RPC (cxu quotaUsd/usedQuotaUsd +
+  cxu-requests.jsonl + session usage aggregates). Unknown is explicit
+  (`source:"unknown"`, `hostError` says why), never invented
+  numbers. Result is recorded in state and feeds model
+  allocation. `OPENCODE_SWARM_QUOTA_HOST=0` skips the host
+  call (offline tests).
+- `workflow.agent {name?, prompt, role?, model?, tier?,
+  kind?, background?, timeoutMs?, killOnTimeout?}` — spawn
+  one worker (existing idle member or a new pool member),
+  await by default.
+- `workflow.parallel {tasks:[{name?,prompt,...}],
+  timeoutMs?, killOnTimeout?}` — wave: spawn every task
+  first, then join on terminal states; per-task spawn
+  failures are recorded, not fatal to the wave. Also
+  accepts `prompts:[...]` or `workers:[names]` + `prompt`.
+- `config` / `config.set {maxWorkers?, models:{coordinator,
+  worker,reviewer}, tiers:{cheap,standard,strong},
+  wakeupIntervalMs?}`.
+- `help` — action list + allocation rules.
+
+## Workers
+
+Real host child sessions via the generic `session.spawn`
+reverse RPC (parent = coordinator session, permission rules
++ prompt|autoaccept mode inherited, coordinator woken on
+settle via inbox notice + board `worker-done`); worker
+records carry `sessionID`, status/abort go through
+`session.status`/`session.abort`. Fallback, only when the
+host has no session handler (or
+`OPENCODE_SWARM_HOST_SESSION=0`): `opencode run [--model M]
+[--agent A] --title swarm-<name> <prompt>` subprocess in the
+worker's worktree (own process group via `setsid`).
+Binary: `OPENCODE_BIN` env, else `opencode` from PATH.
+pid, state (`creating|idle|running|done|error|killed|
+retired`), exit code and output tail (last 4KB of
+`swarm-logs/<name>.log`) are recorded in state. Workers
+get `OPENCODE_SWARM_WORKER` / `OPENCODE_SWARM_STATE` in
+their environment. Pool cap is configurable
+(`maxWorkers`, default 12, env
+`OPENCODE_SWARM_MAX_WORKERS` seeds a fresh state).
+
+## Model allocation (explicit rules, recorded per worker)
+
+Coordinator / worker / reviewer each have their own model
+setting; every pool member carries its own `model` field
+plus `modelRule`, `role`, `taskKind`, `tier` and an
+`allocations` history, all visible in `pool.list` and the
+panel. Rules, in order:
+
+1. Explicit per-worker/task `model` wins (`explicit`).
+   Explicit/tier pool assignments stick across later runs.
+2. Explicit cost `tier` (`cheap|standard|strong`) maps to
+   the configured tier model (`tier:<tier>`); an
+   unconfigured tier falls back to the role default and
+   the rule string says so.
+3. Automatic tier suggestion **only when quota is known
+   `ok`**: test/lint/format/rename/simple keywords → cheap,
+   complex/architecture/refactor/security → strong
+   (`auto-tier:<tier>`). Quota unknown or exhausted uses
+   the role default, never an auto-upgrade
+   (`quota-unknown:role-default:...`).
+4. Task kind → role model: plan→coordinator,
+   review→reviewer, code/test→worker
+   (`kind:<kind>->role:<role>`). Kind is explicit when
+   given, else keyword-inferred from the task text
+   (review > test > plan > code, English + Chinese
+   keywords), else derived from the role. An empty
+   configured model means the opencode default (no
+   `--model` flag passed).
+
+## State
+
+`~/.config/opencode/swarm.json` (`OPENCODE_CONFIG_DIR` /
+`XDG_CONFIG_HOME` respected; `OPENCODE_SWARM_STATE`, alias
+`SWARM_STATE`, overrides — used by tests). Worker logs in
+`swarm-logs/` beside it (`OPENCODE_SWARM_LOG_DIR`
+overrides). Writes are atomic (tmp + rename) under a
+mutex + `lockf`, so server and panel cannot lose each
+other's updates; unknown JSON fields round-trip; a corrupt
+state file is an explicit error, never overwritten.
+
+## Build / package / install
+
+```bash
+./build.sh            # server (json+plugin_sdk+swarm_common+server)
+./package.sh <version>  # swarm-plugin-<version>-linux-x64.tgz
+```
+
+Install: unpack into the opencode plugin directory like
+other cxu-family plugins; `server` is the executable.
+Disable via the `/plugins` toggle; uninstall by removing
+the plugin directory (state file can stay or be deleted).
+Lite builds have no plugin host and are unaffected. The
+bundled coordinator skill is at
+`skills/swarm-coordinator/SKILL.md`.

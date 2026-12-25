@@ -105,6 +105,54 @@ are dropped by the TUI, as in the original.
 Only tool `execute.before` hook errors reject the call;
 other hook failures are swallowed, as in the original.
 
+## Generic host hooks
+
+Server plugins may also call these reverse RPCs (SDK wrappers
+in parentheses; design in `docs/SWARM-HOOKS.md`). Invalid
+params and unknown methods are explicit errors.
+
+- `board.post {channel, kind, text, meta?}` → `{seq}`
+  (`board_post`): appends to the host's in-memory board log
+  for the channel; `seq` is monotonic per channel.
+- `board.subscribe {channel}` → `{}` (`board_subscribe`):
+  the calling plugin then receives each post on that channel
+  through `on_event` as `{type:"board.message", channel,
+  kind, text, seq, atEpochMs, meta?}`. Delivery is ordered
+  through a bounded queue (a hung subscriber drops oldest
+  under flood); dedupe by `seq` and treat gaps as a signal
+  to re-read state. Posting to a
+  channel you subscribe to is safe (delivery is queued, never
+  synchronous into the posting plugin).
+- `wakeup.schedule {id, atEpochMs, event}` → `{}`
+  (`wakeup_schedule`): host timer; at the time (past = as
+  soon as possible, at most 366 days ahead) the scheduling
+  plugin receives `{type:"wakeup", id, event, atEpochMs}`
+  through `on_event` and a `tui.toast.show` toast is
+  published (message from `event.message`/`event.text`, else
+  `Wakeup: <id>`). Scheduling an existing `id` replaces it;
+  `wakeup.cancel {id}` (`wakeup_cancel`) removes it
+  (idempotent). A wakeup is a hint to re-read state, not the
+  state itself.
+- `quota.query {providerID?}` → `[{providerID, used, limit,
+  resetsAt, source}]` (`quota_query`): best-effort aggregates
+  only, no keys. With no host data source registered the
+  answer is one entry with `source:"unknown"` and null
+  numbers — never invented usage.
+- `session.spawn {directory, prompt, agent?, model?, title?,
+  background?}` → `{sessionID}`, `session.status {sessionID}`
+  → `{state: running|idle|done|error, updated}`,
+  `session.abort {sessionID}` → `{}`, `session.list
+  {directory?}` → `[{sessionID, title, state}]`
+  (`session_spawn` / `session_status` / `session_abort` /
+  `session_list`): served by a session handler the cli layer
+  registers (`Plugin_wiring.set_session_handler`); until then
+  they error explicitly rather than fake success.
+  `directory` must be an absolute path; the handler enforces
+  workspace/worktree containment and that a spawned session
+  inherits (never exceeds) the caller's permission mode.
+  These hooks never rewrite the system prompt or tool
+  descriptions (the prompt-rewrite hook still errors).
+
 TUI: the plugin emits `{type:"ready", id, commands,
 bindings, modes, toasts, slots, slotTexts, pages}`, then
 answers `dispatch` / `slot_render` / `cleanup` lines
