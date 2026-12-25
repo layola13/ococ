@@ -283,6 +283,82 @@ let publish_tui_event ?directory ~type_ data =
   in
   call_host "event.publish" (Json.Object fields)
 
+(* Generic host hooks (docs/SWARM-HOOKS.md): thin wrappers over
+   the reverse RPCs the host wiring dispatches. Board/wakeup
+   events arrive through [on_event] as {type:"board.message",
+   channel, kind, text, seq, atEpochMs, meta?} and
+   {type:"wakeup", id, event, atEpochMs}; seq is monotonic per
+   channel; dedupe by seq and treat gaps as re-read hints.
+   [quota_query] without a host data source answers one
+   source:"unknown" entry with null numbers. [session_*]
+   errors explicitly until the host registers a session
+   handler; a spawn result carries {sessionID}. *)
+let board_post ~channel ~kind ~text ?meta () =
+  call_host "board.post"
+    (Json.Object
+       ([
+          ("channel", Json.String channel);
+          ("kind", Json.String kind);
+          ("text", Json.String text);
+        ]
+       @ match meta with Some meta -> [ ("meta", meta) ] | None -> []))
+
+let board_subscribe ~channel =
+  call_host "board.subscribe"
+    (Json.Object [ ("channel", Json.String channel) ])
+
+let wakeup_schedule ~id ~at_epoch_ms ~event =
+  call_host "wakeup.schedule"
+    (Json.Object
+       [
+         ("id", Json.String id);
+         ("atEpochMs", Json.Number (Printf.sprintf "%.0f" at_epoch_ms));
+         ("event", event);
+       ])
+
+let wakeup_cancel ~id =
+  call_host "wakeup.cancel" (Json.Object [ ("id", Json.String id) ])
+
+let quota_query ?provider_id () =
+  call_host "quota.query"
+    (Json.Object
+       (match provider_id with
+        | Some provider_id -> [ ("providerID", Json.String provider_id) ]
+        | None -> []))
+
+let session_spawn ~directory ~prompt ?agent ?model ?title ?background () =
+  let optional name = function
+    | Some value -> [ (name, Json.String value) ]
+    | None -> []
+  in
+  call_host "session.spawn"
+    (Json.Object
+       ([
+          ("directory", Json.String directory);
+          ("prompt", Json.String prompt);
+        ]
+       @ optional "agent" agent @ optional "model" model
+       @ optional "title" title
+       @
+       match background with
+       | Some background -> [ ("background", Json.Bool background) ]
+       | None -> []))
+
+let session_status ~session_id =
+  call_host "session.status"
+    (Json.Object [ ("sessionID", Json.String session_id) ])
+
+let session_abort ~session_id =
+  call_host "session.abort"
+    (Json.Object [ ("sessionID", Json.String session_id) ])
+
+let session_list ?directory () =
+  call_host "session.list"
+    (Json.Object
+       (match directory with
+        | Some directory -> [ ("directory", Json.String directory) ]
+        | None -> []))
+
 (* Canonical transform snapshot for a seeded registry state
    (the [state] load param): agent {agents:[...], default},
    command [{name, description}], provider [{provider,

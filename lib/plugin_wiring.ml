@@ -203,49 +203,678 @@ let tui_event_publisher : (Json.t -> unit) option ref = ref None
 let set_tui_event_publisher publisher =
   tui_event_publisher := Some publisher
 
-let on_reverse method_name params =
-    if method_name = "event.publish" then
-      match Tui_app.decode_tui_event params with
-      | Some (directory, event) ->
-          Tui_app.notify_tui_event ?directory event;
-          Option.iter (fun publish -> publish params)
-            !tui_event_publisher;
-          Ok Json.Null
-      | None ->
-          Error
-            "event.publish expects a tui.* event \
-             (tui.prompt.append, tui.command.execute, \
-             tui.toast.show, tui.session.select)"
-    else
-    if method_name = "vcs.reload" || method_name = "worktree.reload" then begin
-      let kind =
-        if method_name = "vcs.reload" then "vcs" else "worktree"
+let publish_tui_params params =
+  match Tui_app.decode_tui_event params with
+  | Some (directory, event) ->
+      Tui_app.notify_tui_event ?directory event;
+      Option.iter (fun publish -> publish params) !tui_event_publisher;
+      Ok Json.Null
+  | None ->
+      Error
+        "event.publish expects a tui.* event \
+         (tui.prompt.append, tui.command.execute, \
+         tui.toast.show, tui.session.select)"
+
+(* ---------- generic host hooks (docs/SWARM-HOOKS.md) ----------
+
+   Reverse-RPC surface any server plugin may call through
+   Plugin_sdk.call_host; nothing here is swarm-specific and an
+   absent plugin changes nothing (no tool/prompt surface).
+   Methods: board.post / board.subscribe, wakeup.schedule /
+   wakeup.cancel, quota.query, session.spawn / session.status /
+   session.abort / session.list. Unknown methods and invalid
+   params are explicit errors, never silent or fake success.
+
+   Delivery: board/wakeup events reach plugins through
+   Plugin_js.emit_event (their on_event). Delivery is queued
+   on one dispatcher thread, in enqueue order: a synchronous
+   emit back into the posting plugin would deadlock (it is
+   blocked awaiting this reverse reply; the SDK stashes the
+   emit_event request and serves it after), and per-event
+   threads could reorder a channel's monotonic seq. A hung
+   plugin delays the queue by at most the emit timeout.
+   Semantics are wakeup hints: seq is monotonic per
+   channel, subscribers dedupe by seq, and the board log /
+   plugin state remain the truth. *)
+
+let hooks_mutex = Mutex.create ()
+
+let with_hooks_lock run =
+  Mutex.lock hooks_mutex;
+  Fun.protect ~finally:(fun () -> Mutex.unlock hooks_mutex) run
+
+let now_epoch_ms () = Unix.gettimeofday () *. 1000.
+
+let epoch_ms_json ms = Json.Number (Printf.sprintf "%.0f" ms)
+
+(* Loaded plugin hosts, for board subscriptions and wakeup
+   delivery. Registered at spawn, removed at shutdown; closed
+   hosts are pruned lazily as a backstop. *)
+type host_entry = {
+  entry_host : Plugin_js.host;
+  mutable subscriptions : string list;
+}
+
+let host_registry : host_entry list ref = ref []
+
+(* Wakeups by id: (generation, owner pid). Scheduling an id
+   replaces it (generation bump retires the old timer thread);
+   cancelling removes it. Owner [None] (host-internal caller)
+   broadcasts to every registered host. *)
+let wakeups : (string, int * int option) Hashtbl.t = Hashtbl.create 8
+
+let wakeup_generation = ref 0
+
+let prune_closed_hosts_locked () =
+  host_registry :=
+    List.filter
+      (fun entry -> not entry.entry_host.Plugin_js.closed)
+      !host_registry
+
+let register_host (host : Plugin_js.host) =
+  with_hooks_lock (fun () ->
+      prune_closed_hosts_locked ();
+      if
+        not
+          (List.exists
+             (fun entry -> entry.entry_host.Plugin_js.pid = host.pid)
+             !host_registry)
+      then
+        host_registry :=
+          { entry_host = host; subscriptions = [] } :: !host_registry)
+
+let unregister_host (host : Plugin_js.host) =
+  with_hooks_lock (fun () ->
+      host_registry :=
+        List.filter
+          (fun entry -> entry.entry_host.Plugin_js.pid <> host.pid)
+          !host_registry;
+      (* A dead plugin's wakeups die with it. *)
+      let dead =
+        Hashtbl.fold
+          (fun id (_, owner) acc ->
+            if owner = Some host.pid then id :: acc else acc)
+          wakeups []
       in
-      (match Json.find "pluginID" params with
-       | Some (Json.String plugin_id) -> (
-           match Hashtbl.find_opt artifact_loaded_by_id plugin_id with
-           | Some loaded ->
-               Plugin_js.apply_callback_reload loaded kind params
-           | None -> Hashtbl.replace artifact_reload_pending plugin_id params)
-       | _ -> ());
-      Ok Json.Null
-    end
-    else if method_name = "artifact.reload" then begin
-      (match Json.find "pluginID" params with
-       | Some (Json.String plugin_id) -> (
-           match Hashtbl.find_opt artifact_loaded_by_id plugin_id with
-           | Some loaded ->
-               Plugin_js.apply_artifact_reload loaded params;
-               Option.iter (fun listener -> listener ())
-                 !artifact_reload_listener
-           | None -> Hashtbl.replace artifact_reload_pending plugin_id params)
-       | _ -> ());
-      Ok Json.Null
-    end
-    else Error ("Unknown reverse method: " ^ method_name)
+      List.iter (Hashtbl.remove wakeups) dead)
+
+let shutdown_host (host : Plugin_js.host) =
+  unregister_host host;
+  Plugin_js.shutdown host
+
+let entry_of_host_locked (host : Plugin_js.host) =
+  prune_closed_hosts_locked ();
+  match
+    List.find_opt
+      (fun entry -> entry.entry_host.Plugin_js.pid = host.pid)
+      !host_registry
+  with
+  | Some entry -> entry
+  | None ->
+      let entry = { entry_host = host; subscriptions = [] } in
+      host_registry := entry :: !host_registry;
+      entry
+
+(* Ordered async event delivery to plugin hosts. *)
+let delivery_queue : (Plugin_js.host * Json.t) Queue.t = Queue.create ()
+
+let delivery_mutex = Mutex.create ()
+
+let delivery_condition = Condition.create ()
+
+let delivery_started = ref false
+
+let delivery_loop () =
+  let rec loop () =
+    Mutex.lock delivery_mutex;
+    while Queue.is_empty delivery_queue do
+      Condition.wait delivery_condition delivery_mutex
+    done;
+    let host, event = Queue.pop delivery_queue in
+    Mutex.unlock delivery_mutex;
+    (try ignore (Plugin_js.emit_event ~timeout_ms:5_000 host event)
+     with _ -> ());
+    loop ()
+  in
+  loop ()
+
+let enqueue_event_delivery (host : Plugin_js.host) event =
+  if not host.closed then begin
+    Mutex.lock delivery_mutex;
+    if not !delivery_started then begin
+      delivery_started := true;
+      ignore (Thread.create delivery_loop ())
+    end;
+    (* Bounded: a hung subscriber must not grow RSS without
+       limit; oldest drops first and the seq gap is the
+       signal to re-read state. *)
+    if Queue.length delivery_queue >= 4096 then
+      ignore (Queue.pop delivery_queue);
+    Queue.push (host, event) delivery_queue;
+    Condition.signal delivery_condition;
+    Mutex.unlock delivery_mutex
+  end
+
+(* Board: in-memory append log per channel, seq monotonic
+   from 1 per channel. The log is capped (oldest dropped);
+   seq never resets while the process lives. *)
+type board_channel = { mutable seq : int; mutable log : Json.t list }
+
+let board_channels : (string, board_channel) Hashtbl.t =
+  Hashtbl.create 8
+
+let board_log_cap = 1000
+
+(* Entries for [channel], oldest first (host-internal read for
+   panels/tests; plugins receive board.message events). *)
+let board_log ~channel =
+  with_hooks_lock (fun () ->
+      match Hashtbl.find_opt board_channels channel with
+      | Some board -> List.rev board.log
+      | None -> [])
+
+(* Session hooks are supplied by the cli layer (it owns
+   sessions, worktrees and permission modes); the wiring only
+   validates params and dispatches. Until cli registers a
+   handler, session.* is an explicit error, never a fake
+   success. The handler must enforce that [directory] is
+   inside the workspace or a registered worktree root and
+   that a spawned session inherits (never exceeds) the
+   caller's permission mode (docs/SWARM-HOOKS.md). *)
+type session_handler = {
+  spawn : Json.t -> (Json.t, string) result;
+  status : Json.t -> (Json.t, string) result;
+  abort : Json.t -> (Json.t, string) result;
+  list : Json.t -> (Json.t, string) result;
+}
+
+let session_handler_slot : session_handler option ref = ref None
+
+let set_session_handler handler = session_handler_slot := Some handler
+
+let clear_session_handler () = session_handler_slot := None
+
+(* Quota likewise has no data source in the wiring: without a
+   registered handler the answer is one explicit
+   source:"unknown" entry with null numbers, never invented
+   usage. A handler returns the full result array. *)
+let quota_handler_slot :
+    (string option -> (Json.t, string) result) option ref =
+  ref None
+
+let set_quota_handler handler = quota_handler_slot := Some handler
+
+let clear_quota_handler () = quota_handler_slot := None
+
+(* ---- param validation ---- *)
+
+let params_object method_name params =
+  match params with
+  | Json.Object _ -> Ok params
+  | _ -> Error (method_name ^ " expects an object params")
+
+let required_string method_name params field ~max_length =
+  match Json.find field params with
+  | Some (Json.String value)
+    when String.trim value <> "" && String.length value <= max_length ->
+      Ok value
+  | Some (Json.String value) when String.length value > max_length ->
+      Error
+        (Printf.sprintf "%s params.%s exceeds %d characters" method_name
+           field max_length)
+  | _ ->
+      Error
+        (Printf.sprintf "%s requires a non-empty string params.%s"
+           method_name field)
+
+let optional_string method_name params field ~max_length =
+  match Json.find field params with
+  | None | Some Json.Null -> Ok None
+  | Some (Json.String value)
+    when String.trim value <> "" && String.length value <= max_length ->
+      Ok (Some value)
+  | _ ->
+      Error
+        (Printf.sprintf
+           "%s params.%s must be a non-empty string of at most %d \
+            characters when present"
+           method_name field max_length)
+
+let optional_bool method_name params field =
+  match Json.find field params with
+  | None | Some Json.Null -> Ok None
+  | Some (Json.Bool value) -> Ok (Some value)
+  | _ ->
+      Error
+        (Printf.sprintf "%s params.%s must be a boolean when present"
+           method_name field)
+
+let is_absolute_path path =
+  String.starts_with ~prefix:"/" path
+  || (String.length path >= 3
+      && path.[1] = ':'
+      && (path.[2] = '/' || path.[2] = '\\')
+      && ((path.[0] >= 'a' && path.[0] <= 'z')
+          || (path.[0] >= 'A' && path.[0] <= 'Z')))
+
+let ( let* ) = Result.bind
+
+(* ---- board ---- *)
+
+let board_post params =
+  let* params = params_object "board.post" params in
+  let* channel =
+    required_string "board.post" params "channel" ~max_length:256
+  in
+  let* kind = required_string "board.post" params "kind" ~max_length:256 in
+  let* text =
+    required_string "board.post" params "text" ~max_length:65_536
+  in
+  let meta = Json.find "meta" params in
+  let seq, event, subscribers =
+    with_hooks_lock (fun () ->
+        let board =
+          match Hashtbl.find_opt board_channels channel with
+          | Some board -> board
+          | None ->
+              let board = { seq = 0; log = [] } in
+              Hashtbl.replace board_channels channel board;
+              board
+        in
+        board.seq <- board.seq + 1;
+        let event =
+          Json.Object
+            ([
+               ("type", Json.String "board.message");
+               ("channel", Json.String channel);
+               ("kind", Json.String kind);
+               ("text", Json.String text);
+               ("seq", Json.Number (string_of_int board.seq));
+               ("atEpochMs", epoch_ms_json (now_epoch_ms ()));
+             ]
+            @
+            match meta with
+            | Some meta -> [ ("meta", meta) ]
+            | None -> [])
+        in
+        board.log <- event :: board.log;
+        if List.length board.log > board_log_cap then
+          board.log <-
+            List.filteri (fun index _ -> index < board_log_cap) board.log;
+        prune_closed_hosts_locked ();
+        let subscribers =
+          !host_registry
+          |> List.filter (fun entry ->
+                 List.mem channel entry.subscriptions)
+          |> List.map (fun entry -> entry.entry_host)
+        in
+        (board.seq, event, subscribers))
+  in
+  List.iter (fun host -> enqueue_event_delivery host event) subscribers;
+  Ok (Json.Object [ ("seq", Json.Number (string_of_int seq)) ])
+
+(* Host-side board post (cli layer signalling worker terminal
+   state to subscribed plugins); same log/delivery as the
+   plugin board.post reverse RPC. *)
+let host_board_post ~channel ~kind ~text ?meta () =
+  board_post
+    (Json.Object
+       ([
+          ("channel", Json.String channel);
+          ("kind", Json.String kind);
+          ("text", Json.String text);
+        ]
+       @ match meta with Some meta -> [ ("meta", meta) ] | None -> []))
+
+let board_subscribe caller params =
+  let* params = params_object "board.subscribe" params in
+  let* channel =
+    required_string "board.subscribe" params "channel" ~max_length:256
+  in
+  match caller with
+  | None ->
+      Error
+        "board.subscribe requires a plugin host caller; there is no \
+         host to deliver board.message events to"
+  | Some host ->
+      with_hooks_lock (fun () ->
+          let entry = entry_of_host_locked host in
+          if not (List.mem channel entry.subscriptions) then
+            entry.subscriptions <- channel :: entry.subscriptions);
+      Ok (Json.Object [])
+
+(* ---- wakeup ---- *)
+
+let wakeup_toast id event =
+  let message =
+    let from_event =
+      match event with
+      | Json.Object _ -> (
+          match Json.find "message" event with
+          | Some (Json.String text) when String.trim text <> "" ->
+              Some text
+          | _ -> (
+              match Json.find "text" event with
+              | Some (Json.String text) when String.trim text <> "" ->
+                  Some text
+              | _ -> None))
+      | Json.String text when String.trim text <> "" -> Some text
+      | _ -> None
+    in
+    match from_event with
+    | Some text ->
+        if String.length text > 500 then String.sub text 0 500 else text
+    | None -> "Wakeup: " ^ id
+  in
+  ignore
+    (publish_tui_params
+       (Json.Object
+          [
+            ("type", Json.String "tui.toast.show");
+            ( "data",
+              Json.Object
+                [
+                  ("message", Json.String message);
+                  ("variant", Json.String "info");
+                ] );
+          ]))
+
+let fire_wakeup id owner event at_epoch_ms =
+  let envelope =
+    Json.Object
+      [
+        ("type", Json.String "wakeup");
+        ("id", Json.String id);
+        ("event", event);
+        ("atEpochMs", epoch_ms_json at_epoch_ms);
+      ]
+  in
+  let targets =
+    with_hooks_lock (fun () ->
+        prune_closed_hosts_locked ();
+        match owner with
+        | Some pid ->
+            !host_registry
+            |> List.filter (fun entry ->
+                   entry.entry_host.Plugin_js.pid = pid)
+            |> List.map (fun entry -> entry.entry_host)
+        | None -> List.map (fun entry -> entry.entry_host) !host_registry)
+  in
+  List.iter (fun host -> enqueue_event_delivery host envelope) targets;
+  wakeup_toast id event
+
+let wakeup_schedule caller params =
+  let* params = params_object "wakeup.schedule" params in
+  let* id =
+    required_string "wakeup.schedule" params "id" ~max_length:256
+  in
+  let* at_epoch_ms =
+    match Json.find "atEpochMs" params with
+    | Some value -> (
+        match Json.as_float value with
+        | Some at
+          when Float.is_finite at && at > 0.
+               && at <= now_epoch_ms () +. (366. *. 24. *. 3600. *. 1000.) ->
+            Ok at
+        | _ ->
+            Error
+              "wakeup.schedule params.atEpochMs must be a finite epoch \
+               millisecond time at most 366 days ahead")
+    | None ->
+        Error "wakeup.schedule requires a numeric params.atEpochMs"
+  in
+  let* event =
+    match Json.find "event" params with
+    | Some (Json.Object _ as event) -> Ok event
+    | Some (Json.String text) when String.trim text <> "" ->
+        Ok (Json.String text)
+    | _ ->
+        Error
+          "wakeup.schedule requires params.event as an object or a \
+           non-empty string"
+  in
+  let owner =
+    Option.map (fun (host : Plugin_js.host) -> host.pid) caller
+  in
+  let generation =
+    with_hooks_lock (fun () ->
+        incr wakeup_generation;
+        Hashtbl.replace wakeups id (!wakeup_generation, owner);
+        !wakeup_generation)
+  in
+  let timer () =
+    let rec wait () =
+      let current =
+        with_hooks_lock (fun () ->
+            match Hashtbl.find_opt wakeups id with
+            | Some (current, _) when current = generation -> true
+            | _ -> false)
+      in
+      if current then begin
+        let remaining_ms = at_epoch_ms -. now_epoch_ms () in
+        if remaining_ms <= 0. then begin
+          let still_current =
+            with_hooks_lock (fun () ->
+                match Hashtbl.find_opt wakeups id with
+                | Some (current, _) when current = generation ->
+                    Hashtbl.remove wakeups id;
+                    true
+                | _ -> false)
+          in
+          if still_current then fire_wakeup id owner event at_epoch_ms
+        end
+        else begin
+          (* Slice the sleep so cancel/replace retire promptly
+             and long schedules survive clock adjustments. *)
+          Unix.sleepf (min 5. (remaining_ms /. 1000.));
+          wait ()
+        end
+      end
+    in
+    wait ()
+  in
+  ignore (Thread.create timer ());
+  Ok (Json.Object [])
+
+let wakeup_cancel params =
+  let* params = params_object "wakeup.cancel" params in
+  let* id = required_string "wakeup.cancel" params "id" ~max_length:256 in
+  with_hooks_lock (fun () -> Hashtbl.remove wakeups id);
+  Ok (Json.Object [])
+
+(* ---- quota ---- *)
+
+let quota_query params =
+  let* params = params_object "quota.query" params in
+  let* provider_id =
+    optional_string "quota.query" params "providerID" ~max_length:256
+  in
+  match !quota_handler_slot with
+  | Some handler -> (
+      match
+        (try handler provider_id
+         with exn -> Error (Printexc.to_string exn))
+      with
+      | Ok (Json.Array _ as result) -> Ok result
+      | Ok _ -> Error "quota.query handler returned a non-array result"
+      | Error message -> Error ("quota.query handler failed: " ^ message))
+  | None ->
+      Ok
+        (Json.Array
+           [
+             Json.Object
+               [
+                 ( "providerID",
+                   match provider_id with
+                   | Some provider_id -> Json.String provider_id
+                   | None -> Json.Null );
+                 ("used", Json.Null);
+                 ("limit", Json.Null);
+                 ("resetsAt", Json.Null);
+                 ("source", Json.String "unknown");
+               ];
+           ])
+
+(* ---- session ---- *)
+
+let session_dispatch method_name validate pick params =
+  let* params = params_object method_name params in
+  let* () = validate params in
+  match !session_handler_slot with
+  | None ->
+      Error
+        (method_name
+         ^ " is not available: no session handler registered by the \
+            host")
+  | Some handler -> (
+      match
+        (try pick handler params with exn -> Error (Printexc.to_string exn))
+      with
+      | Ok result -> Ok result
+      | Error message -> Error (method_name ^ " handler failed: " ^ message))
+
+let session_spawn params =
+  let validate params =
+    let* directory =
+      required_string "session.spawn" params "directory" ~max_length:4096
+    in
+    let* _prompt =
+      required_string "session.spawn" params "prompt" ~max_length:262_144
+    in
+    let* _agent =
+      optional_string "session.spawn" params "agent" ~max_length:256
+    in
+    let* _model =
+      optional_string "session.spawn" params "model" ~max_length:512
+    in
+    let* _title =
+      optional_string "session.spawn" params "title" ~max_length:512
+    in
+    let* _background = optional_bool "session.spawn" params "background" in
+    if is_absolute_path directory then Ok ()
+    else
+      Error "session.spawn params.directory must be an absolute path"
+  in
+  let* result =
+    session_dispatch "session.spawn" validate
+      (fun handler params -> handler.spawn params)
+      params
+  in
+  match Json.find "sessionID" result with
+  | Some (Json.String session_id) when String.trim session_id <> "" ->
+      Ok result
+  | _ ->
+      Error
+        "session.spawn handler returned no sessionID; refusing to \
+         report a spawn that cannot be addressed"
+
+let session_status params =
+  let validate params =
+    let* _session_id =
+      required_string "session.status" params "sessionID" ~max_length:256
+    in
+    Ok ()
+  in
+  let* result =
+    session_dispatch "session.status" validate
+      (fun handler params -> handler.status params)
+      params
+  in
+  match Json.find "state" result with
+  | Some (Json.String ("running" | "idle" | "done" | "error")) -> Ok result
+  | _ ->
+      Error
+        "session.status handler returned no valid state \
+         (running|idle|done|error)"
+
+let session_abort params =
+  let validate params =
+    let* _session_id =
+      required_string "session.abort" params "sessionID" ~max_length:256
+    in
+    Ok ()
+  in
+  session_dispatch "session.abort" validate
+    (fun handler params -> handler.abort params)
+    params
+
+let session_list params =
+  let validate params =
+    let* directory =
+      optional_string "session.list" params "directory" ~max_length:4096
+    in
+    match directory with
+    | Some directory when not (is_absolute_path directory) ->
+        Error "session.list params.directory must be an absolute path"
+    | _ -> Ok ()
+  in
+  let* result =
+    session_dispatch "session.list" validate
+      (fun handler params -> handler.list params)
+      params
+  in
+  match result with
+  | Json.Array _ -> Ok result
+  | _ -> Error "session.list handler returned a non-array result"
+
+let on_reverse_from (caller : Plugin_js.host option) method_name params =
+  if method_name = "event.publish" then publish_tui_params params
+  else if method_name = "board.post" then board_post params
+  else if method_name = "board.subscribe" then board_subscribe caller params
+  else if method_name = "wakeup.schedule" then
+    wakeup_schedule caller params
+  else if method_name = "wakeup.cancel" then wakeup_cancel params
+  else if method_name = "quota.query" then quota_query params
+  else if method_name = "session.spawn" then session_spawn params
+  else if method_name = "session.status" then session_status params
+  else if method_name = "session.abort" then session_abort params
+  else if method_name = "session.list" then session_list params
+  else if method_name = "vcs.reload" || method_name = "worktree.reload"
+  then begin
+    let kind = if method_name = "vcs.reload" then "vcs" else "worktree" in
+    (match Json.find "pluginID" params with
+     | Some (Json.String plugin_id) -> (
+         match Hashtbl.find_opt artifact_loaded_by_id plugin_id with
+         | Some loaded -> Plugin_js.apply_callback_reload loaded kind params
+         | None -> Hashtbl.replace artifact_reload_pending plugin_id params)
+     | _ -> ());
+    Ok Json.Null
+  end
+  else if method_name = "artifact.reload" then begin
+    (match Json.find "pluginID" params with
+     | Some (Json.String plugin_id) -> (
+         match Hashtbl.find_opt artifact_loaded_by_id plugin_id with
+         | Some loaded ->
+             Plugin_js.apply_artifact_reload loaded params;
+             Option.iter (fun listener -> listener ())
+               !artifact_reload_listener
+         | None -> Hashtbl.replace artifact_reload_pending plugin_id params)
+     | _ -> ());
+    Ok Json.Null
+  end
+  else Error ("Unknown reverse method: " ^ method_name)
+
+(* Caller-less dispatch (host-internal / tests): board.post,
+   wakeup (broadcast), quota and session work; board.subscribe
+   needs a host identity and errors explicitly. *)
+let on_reverse method_name params = on_reverse_from None method_name params
 
 let spawn_ocaml_host ~program () =
-  Plugin_js.spawn_ocaml ~on_reverse ~program ()
+  (* Per-host reverse closure: the caller identity is what
+     board.subscribe and wakeup ownership key on. The cell is
+     filled before load runs, so on_load may already subscribe. *)
+  let caller : Plugin_js.host option ref = ref None in
+  match
+    Plugin_js.spawn_ocaml
+      ~on_reverse:(fun method_name params ->
+        on_reverse_from !caller method_name params)
+      ~program ()
+  with
+  | Ok host ->
+      caller := Some host;
+      register_host host;
+      Ok host
+  | Error _ as error -> error
 
 let register_artifact_loaded (loaded : Plugin_js.loaded) =
   Hashtbl.replace artifact_loaded_by_id loaded.id loaded;
@@ -401,7 +1030,7 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
                     ~options:(Json.Object item.options) ~location host ~path
                 with
                 | Error message ->
-                    Plugin_js.shutdown host;
+                    shutdown_host host;
                     failed message
                 | Ok loaded ->
                     register_artifact_loaded loaded;
@@ -438,7 +1067,7 @@ let shutdown wiring =
     let stop = function
       | Some (host : Plugin_js.host) when not (Hashtbl.mem seen host.pid) ->
           Hashtbl.replace seen host.pid ();
-          Plugin_js.shutdown host
+          shutdown_host host
       | _ -> ()
     in
     List.iter (fun (plugin : loaded_plugin) -> stop (plugin : loaded_plugin).host) wiring.plugins
@@ -1550,7 +2179,7 @@ let reload ?timeout_ms ?(location = Json.Object []) (previous : t)
          | Some host, Some loaded ->
              ignore
                (Plugin_js.dispose ?timeout_ms host ~plugin_id:loaded.id);
-             Plugin_js.shutdown host
+             shutdown_host host
          | _ -> ());
   let plugins =
     List.map

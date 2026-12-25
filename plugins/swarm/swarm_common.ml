@@ -1,0 +1,2748 @@
+(* Swarm plugin server segment: pool / board / schedule /
+   quota / workflow state and worker execution.
+   Design: docs/SWARM-HOOKS.md. One plugin, one tool
+   [swarm] (registered by server.ml, codemode=false); the
+   /swarm TUI panel is a separate part reading the same
+   state file. No swarm semantics in core; this module
+   never touches the system prompt or tool descriptions
+   of the host session (free-model gateway safe).
+
+   State: ~/.config/opencode/swarm.json (config-dir rules
+   match the other cxu-family plugins), overridable with
+   OPENCODE_SWARM_STATE (alias SWARM_STATE) for tests.
+   Worker logs live beside the state file in swarm-logs/
+   (OPENCODE_SWARM_LOG_DIR overrides). State writes are
+   atomic (tmp + rename) under an in-process mutex plus a
+   cross-process lockf on swarm.json.lock, so the panel
+   and the server cannot lose each other's updates. A
+   corrupt state file is an explicit error, never silently
+   overwritten. Unknown JSON fields (top level, config,
+   worker, board, schedule) round-trip untouched so the
+   panel part can carry its own fields.
+
+   Workers are real child processes: [opencode run] in a
+   dedicated git worktree (isolation), spawned via
+   OPENCODE_BIN or PATH [opencode] (tests point
+   OPENCODE_BIN at a mock script). pid / state / exit code
+   / output tail are recorded in state; kill signals the
+   worker process group; parallel is a wave join over
+   terminal states. *)
+
+exception Swarm_error of string
+
+let fail fmt = Printf.ksprintf (fun msg -> raise (Swarm_error msg)) fmt
+
+(* ---------- small helpers ---------- *)
+
+let now_ms () = int_of_float (Unix.gettimeofday () *. 1000.0)
+
+let env name =
+  match Sys.getenv_opt name with
+  | Some value when value <> "" -> Some value
+  | _ -> None
+
+let config_dir () =
+  match env "OPENCODE_CONFIG_DIR" with
+  | Some dir -> dir
+  | None -> (
+      match env "XDG_CONFIG_HOME" with
+      | Some dir -> Filename.concat dir "opencode"
+      | None ->
+          if Sys.os_type = "Win32" then
+            match env "APPDATA" with
+            | Some dir -> Filename.concat dir "opencode"
+            | None -> (
+                match env "USERPROFILE" with
+                | Some home ->
+                    Filename.concat
+                      (Filename.concat
+                         (Filename.concat home "AppData")
+                         "Roaming")
+                      "opencode"
+                | None -> (
+                    match env "HOME" with
+                    | Some home ->
+                        Filename.concat
+                          (Filename.concat home ".config")
+                          "opencode"
+                    | None -> ".config/opencode"))
+          else
+            match env "HOME" with
+            | Some home ->
+                Filename.concat
+                  (Filename.concat home ".config")
+                  "opencode"
+            | None -> ".config/opencode")
+
+let state_path () =
+  match env "OPENCODE_SWARM_STATE" with
+  | Some path -> path
+  | None -> (
+      match env "SWARM_STATE" with
+      | Some path -> path
+      | None -> Filename.concat (config_dir ()) "swarm.json")
+
+let logs_dir () =
+  match env "OPENCODE_SWARM_LOG_DIR" with
+  | Some dir -> dir
+  | None -> Filename.concat (Filename.dirname (state_path ())) "swarm-logs"
+
+let rec mkdir_p dir =
+  if dir <> "" && dir <> "." && not (Sys.file_exists dir) then begin
+    mkdir_p (Filename.dirname dir);
+    try Unix.mkdir dir 0o755
+    with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+  end
+
+let read_file_opt path =
+  try
+    let ic = open_in_bin path in
+    let buf = Buffer.create 4096 in
+    let chunk = Bytes.create 8192 in
+    let rec go () =
+      match input ic chunk 0 8192 with
+      | 0 -> ()
+      | got ->
+          Buffer.add_subbytes buf chunk 0 got;
+          go ()
+    in
+    go ();
+    close_in ic;
+    Some (Buffer.contents buf)
+  with _ -> None
+
+let tail_of_file path max_bytes =
+  match read_file_opt path with
+  | None -> ""
+  | Some text ->
+      let len = String.length text in
+      if len <= max_bytes then text
+      else String.sub text (len - max_bytes) max_bytes
+
+(* ---------- JSON field access ---------- *)
+
+let jstr name json =
+  match Json.find name json with
+  | Some (Json.String value) when value <> "" -> Some value
+  | _ -> None
+
+let jstr_any names json =
+  List.find_map (fun name -> jstr name json) names
+
+let jint name json =
+  match Json.find name json with
+  | Some value -> Json.as_int value
+  | None -> None
+
+let jbool name json =
+  match Json.find name json with
+  | Some (Json.Bool value) -> Some value
+  | _ -> None
+
+let jobj name json =
+  match Json.find name json with
+  | Some (Json.Object _ as value) -> Some value
+  | _ -> None
+
+let jarr name json =
+  match Json.find name json with
+  | Some (Json.Array items) -> Some items
+  | _ -> None
+
+let num value = Json.Number (string_of_int value)
+let str value = Json.String value
+let opt_str = function Some value -> Json.String value | None -> Json.Null
+let opt_num = function Some value -> num value | None -> Json.Null
+
+let extras_of known = function
+  | Json.Object fields ->
+      List.filter (fun (key, _) -> not (List.mem key known)) fields
+  | _ -> []
+
+(* ---------- state types ---------- *)
+
+type config = {
+  mutable max_workers : int;
+  mutable coordinator_model : string;
+  mutable worker_model : string;
+  mutable reviewer_model : string;
+  mutable tier_cheap : string;
+  mutable tier_standard : string;
+  mutable tier_strong : string;
+  mutable wakeup_interval_ms : int;
+  config_extras : (string * Json.t) list;
+}
+
+type worker = {
+  name : string;
+  mutable role : string;
+  mutable model : string;
+  mutable model_rule : string;
+  mutable tier : string;
+  mutable task_kind : string;
+  mutable agent : string;
+  mutable state : string;
+    (* creating | idle | running | done | error | killed | retired *)
+  mutable pid : int option;
+  mutable session_id : string;
+  mutable worktree : string;
+  mutable branch : string;
+  mutable repo : string;
+  mutable task : string;
+  mutable output_tail : string;
+  mutable exit_code : int option;
+  mutable log_path : string;
+  created_at : int;
+  mutable updated_at : int;
+  mutable started_at : int option;
+  mutable finished_at : int option;
+  mutable kill_requested : bool;
+  mutable allocations : Json.t list;
+  worker_extras : (string * Json.t) list;
+}
+
+type board_entry = {
+  seq : int;
+  channel : string;
+  kind : string;
+  text : string;
+  from_ : string;
+  to_ : string;
+  task_id : string;
+  claim_ref : string;
+  meta : Json.t;
+  board_created_at : int;
+  board_extras : (string * Json.t) list;
+}
+
+type schedule = {
+  id : string;
+  mutable at_ms : int;
+  mutable event : string;
+  mutable channel : string;
+  mutable fired : bool;
+  schedule_created_at : int;
+  schedule_extras : (string * Json.t) list;
+}
+
+type state = {
+  config : config;
+  mutable workers : worker list;
+  mutable retired_names : string list;
+  mutable board : board_entry list;
+  mutable schedules : schedule list;
+  mutable next_seq : int;
+  mutable next_worker : int;
+  mutable next_schedule : int;
+  mutable last_quota : Json.t option;
+  mutable quota_checked_at : int option;
+  state_extras : (string * Json.t) list;
+}
+
+let default_config () =
+  {
+    max_workers =
+      (match env "OPENCODE_SWARM_MAX_WORKERS" with
+       | Some raw -> (
+           match int_of_string_opt raw with
+           | Some value when value > 0 -> value
+           | _ -> 12)
+       | None -> 12);
+    coordinator_model = "";
+    worker_model = "";
+    reviewer_model = "";
+    tier_cheap = "";
+    tier_standard = "";
+    tier_strong = "";
+    wakeup_interval_ms = 0;
+    config_extras = [];
+  }
+
+let empty_state () =
+  {
+    config = default_config ();
+    workers = [];
+    retired_names = [];
+    board = [];
+    schedules = [];
+    next_seq = 1;
+    next_worker = 1;
+    next_schedule = 1;
+    last_quota = None;
+    quota_checked_at = None;
+    state_extras = [];
+  }
+
+let config_known =
+  [
+    "maxWorkers";
+    "models";
+    "tiers";
+    "wakeupIntervalMs";
+    "coordinatorModel";
+    "workerModel";
+    "reviewerModel";
+  ]
+
+let config_of_json json =
+  let base = default_config () in
+  let models = Option.value (jobj "models" json) ~default:(Json.Object []) in
+  let tiers = Option.value (jobj "tiers" json) ~default:(Json.Object []) in
+  let pick names sources fallback =
+    match
+      List.find_map (fun source -> jstr_any names source) sources
+    with
+    | Some value -> value
+    | None -> fallback
+  in
+  {
+    max_workers =
+      (match jint "maxWorkers" json with
+       | Some value when value > 0 -> value
+       | _ -> base.max_workers);
+    coordinator_model =
+      pick [ "coordinator" ] [ models ] (pick [ "coordinatorModel" ] [ json ] "");
+    worker_model =
+      pick [ "worker" ] [ models ] (pick [ "workerModel" ] [ json ] "");
+    reviewer_model =
+      pick [ "reviewer" ] [ models ] (pick [ "reviewerModel" ] [ json ] "");
+    tier_cheap = pick [ "cheap" ] [ tiers ] "";
+    tier_standard = pick [ "standard" ] [ tiers ] "";
+    tier_strong = pick [ "strong" ] [ tiers ] "";
+    wakeup_interval_ms =
+      Option.value (jint "wakeupIntervalMs" json) ~default:0;
+    config_extras = extras_of config_known json;
+  }
+
+let config_to_json (cfg : config) =
+  Json.Object
+    ([
+       ("maxWorkers", num cfg.max_workers);
+       ( "models",
+         Json.Object
+           [
+             ("coordinator", str cfg.coordinator_model);
+             ("worker", str cfg.worker_model);
+             ("reviewer", str cfg.reviewer_model);
+           ] );
+       ( "tiers",
+         Json.Object
+           [
+             ("cheap", str cfg.tier_cheap);
+             ("standard", str cfg.tier_standard);
+             ("strong", str cfg.tier_strong);
+           ] );
+       ("wakeupIntervalMs", num cfg.wakeup_interval_ms);
+     ]
+    @ cfg.config_extras)
+
+let worker_known =
+  [
+    "name";
+    "role";
+    "model";
+    "modelRule";
+    "tier";
+    "taskKind";
+    "agent";
+    "state";
+    "pid";
+    "sessionID";
+    "worktree";
+    "branch";
+    "repo";
+    "task";
+    "outputTail";
+    "exitCode";
+    "logPath";
+    "createdAt";
+    "updatedAt";
+    "startedAt";
+    "finishedAt";
+    "allocations";
+    "killRequested";
+  ]
+
+let worker_of_json json =
+  match jstr "name" json with
+  | None -> None
+  | Some name ->
+      let text field =
+        Option.value (jstr field json) ~default:""
+      in
+      Some
+        {
+          name;
+          role = (match jstr "role" json with Some r -> r | None -> "worker");
+          model = text "model";
+          model_rule = text "modelRule";
+          tier = text "tier";
+          task_kind = text "taskKind";
+          agent = text "agent";
+          state =
+            (match jstr "state" json with Some s -> s | None -> "idle");
+          pid = jint "pid" json;
+          session_id = text "sessionID";
+          worktree = text "worktree";
+          branch = text "branch";
+          repo = text "repo";
+          task = text "task";
+          output_tail = text "outputTail";
+          exit_code = jint "exitCode" json;
+          log_path = text "logPath";
+          created_at = Option.value (jint "createdAt" json) ~default:0;
+          updated_at = Option.value (jint "updatedAt" json) ~default:0;
+          started_at = jint "startedAt" json;
+          finished_at = jint "finishedAt" json;
+          kill_requested =
+            Option.value (jbool "killRequested" json) ~default:false;
+          allocations = Option.value (jarr "allocations" json) ~default:[];
+          worker_extras = extras_of worker_known json;
+        }
+
+let worker_to_json (w : worker) =
+  Json.Object
+    ([
+       ("name", str w.name);
+       ("role", str w.role);
+       ("model", str w.model);
+       ("modelRule", str w.model_rule);
+       ("tier", str w.tier);
+       ("taskKind", str w.task_kind);
+       ("agent", str w.agent);
+       ("state", str w.state);
+       ("pid", opt_num w.pid);
+       ("sessionID", str w.session_id);
+       ("worktree", str w.worktree);
+       ("branch", str w.branch);
+       ("repo", str w.repo);
+       ("task", str w.task);
+       ("outputTail", str w.output_tail);
+       ("exitCode", opt_num w.exit_code);
+       ("logPath", str w.log_path);
+       ("createdAt", num w.created_at);
+       ("updatedAt", num w.updated_at);
+       ("startedAt", opt_num w.started_at);
+       ("finishedAt", opt_num w.finished_at);
+       ("killRequested", Json.Bool w.kill_requested);
+       ("allocations", Json.Array w.allocations);
+     ]
+    @ w.worker_extras)
+
+let board_known =
+  [
+    "seq";
+    "channel";
+    "kind";
+    "text";
+    "from";
+    "to";
+    "taskId";
+    "claimRef";
+    "meta";
+    "createdAt";
+  ]
+
+let board_of_json json =
+  match jint "seq" json with
+  | None -> None
+  | Some seq ->
+      let text field = Option.value (jstr field json) ~default:"" in
+      Some
+        {
+          seq;
+          channel =
+            (match jstr "channel" json with
+             | Some c -> c
+             | None -> "swarm");
+          kind = (match jstr "kind" json with Some k -> k | None -> "message");
+          text = text "text";
+          from_ = text "from";
+          to_ = text "to";
+          task_id = text "taskId";
+          claim_ref = text "claimRef";
+          meta =
+            (match Json.find "meta" json with
+             | Some value -> value
+             | None -> Json.Null);
+          board_created_at =
+            Option.value (jint "createdAt" json) ~default:0;
+          board_extras = extras_of board_known json;
+        }
+
+let board_to_json (entry : board_entry) =
+  Json.Object
+    ([
+       ("seq", num entry.seq);
+       ("channel", str entry.channel);
+       ("kind", str entry.kind);
+       ("text", str entry.text);
+       ("from", str entry.from_);
+       ("to", str entry.to_);
+       ("taskId", str entry.task_id);
+       ("claimRef", str entry.claim_ref);
+       ("meta", entry.meta);
+       ("createdAt", num entry.board_created_at);
+     ]
+    @ entry.board_extras)
+
+let schedule_known = [ "id"; "atEpochMs"; "event"; "channel"; "fired"; "createdAt" ]
+
+let schedule_of_json json =
+  match (jstr "id" json, jint "atEpochMs" json) with
+  | Some id, Some at_ms ->
+      Some
+        {
+          id;
+          at_ms;
+          event = Option.value (jstr "event" json) ~default:"";
+          channel =
+            (match jstr "channel" json with
+             | Some c -> c
+             | None -> "swarm");
+          fired = Option.value (jbool "fired" json) ~default:false;
+          schedule_created_at =
+            Option.value (jint "createdAt" json) ~default:0;
+          schedule_extras = extras_of schedule_known json;
+        }
+  | _ -> None
+
+let schedule_to_json (sched : schedule) =
+  Json.Object
+    ([
+       ("id", str sched.id);
+       ("atEpochMs", num sched.at_ms);
+       ("event", str sched.event);
+       ("channel", str sched.channel);
+       ("fired", Json.Bool sched.fired);
+       ("createdAt", num sched.schedule_created_at);
+     ]
+    @ sched.schedule_extras)
+
+let state_known =
+  [
+    "version";
+    "config";
+    "workers";
+    "retiredNames";
+    "board";
+    "schedules";
+    "nextSeq";
+    "nextWorker";
+    "nextSchedule";
+    "lastQuota";
+    "quotaCheckedAt";
+  ]
+
+let state_of_json json =
+  let workers =
+    Option.value (jarr "workers" json) ~default:[]
+    |> List.filter_map worker_of_json
+  in
+  let board =
+    Option.value (jarr "board" json) ~default:[]
+    |> List.filter_map board_of_json
+  in
+  let max_seq =
+    List.fold_left (fun acc entry -> max acc entry.seq) 0 board
+  in
+  {
+    config =
+      config_of_json
+        (Option.value (jobj "config" json) ~default:(Json.Object []));
+    workers;
+    retired_names =
+      (Option.value (jarr "retiredNames" json) ~default:[]
+      |> List.filter_map Json.as_string);
+    board;
+    schedules =
+      Option.value (jarr "schedules" json) ~default:[]
+      |> List.filter_map schedule_of_json;
+    next_seq =
+      max (max_seq + 1)
+        (Option.value (jint "nextSeq" json) ~default:1);
+    next_worker =
+      max 1 (Option.value (jint "nextWorker" json) ~default:1);
+    next_schedule =
+      max 1 (Option.value (jint "nextSchedule" json) ~default:1);
+    last_quota = Json.find "lastQuota" json;
+    quota_checked_at = jint "quotaCheckedAt" json;
+    state_extras = extras_of state_known json;
+  }
+
+let state_to_json (st : state) =
+  Json.Object
+    ([
+       ("version", num 1);
+       ("config", config_to_json st.config);
+       ("workers", Json.Array (List.map worker_to_json st.workers));
+       ( "retiredNames",
+         Json.Array (List.map (fun name -> Json.String name) st.retired_names)
+       );
+       ("board", Json.Array (List.map board_to_json st.board));
+       ("schedules", Json.Array (List.map schedule_to_json st.schedules));
+       ("nextSeq", num st.next_seq);
+       ("nextWorker", num st.next_worker);
+       ("nextSchedule", num st.next_schedule);
+       ( "lastQuota",
+         match st.last_quota with Some value -> value | None -> Json.Null );
+       ("quotaCheckedAt", opt_num st.quota_checked_at);
+     ]
+    @ st.state_extras)
+
+let load_state () =
+  let path = state_path () in
+  match read_file_opt path with
+  | None ->
+      if Sys.file_exists path then
+        fail "swarm: cannot read state file %s" path
+      else empty_state ()
+  | Some text -> (
+      if String.trim text = "" then empty_state ()
+      else
+        match Json.parse text with
+        | Ok (Json.Object _ as json) -> state_of_json json
+        | Ok _ ->
+            fail
+              "swarm: state file %s is not a JSON object; refusing to \
+               overwrite it"
+              path
+        | Error error ->
+            fail
+              "swarm: state file %s is corrupt (%s); refusing to \
+               overwrite it"
+              path (Json.error_to_string error))
+
+let save_state st =
+  let path = state_path () in
+  mkdir_p (Filename.dirname path);
+  let tmp =
+    Printf.sprintf "%s.tmp.%d" path (Unix.getpid ())
+  in
+  try
+    let oc = open_out_bin tmp in
+    output_string oc (Json.to_string_pretty (state_to_json st));
+    output_string oc "\n";
+    close_out oc;
+    Unix.rename tmp path
+  with exn ->
+    (try Sys.remove tmp with _ -> ());
+    fail "swarm: cannot save state %s: %s" path (Printexc.to_string exn)
+
+(* Short load-modify-save transaction. Long work (git,
+   spawn, waiting) happens outside; only state mutation
+   happens inside. [f] returns (result, dirty). *)
+let state_mutex = Mutex.create ()
+
+let with_state f =
+  Mutex.lock state_mutex;
+  let lock_fd =
+    try
+      mkdir_p (Filename.dirname (state_path ()));
+      let fd =
+        Unix.openfile (state_path () ^ ".lock")
+          [ Unix.O_CREAT; Unix.O_RDWR ]
+          0o644
+      in
+      Unix.lockf fd Unix.F_LOCK 0;
+      Some fd
+    with _ -> None
+  in
+  let release () =
+    (match lock_fd with
+     | Some fd -> (
+         try Unix.lockf fd Unix.F_ULOCK 0 with _ -> ();
+         try Unix.close fd with _ -> ())
+     | None -> ());
+    Mutex.unlock state_mutex
+  in
+  try
+    let st = load_state () in
+    let result, dirty = f st in
+    if dirty then save_state st;
+    release ();
+    Ok result
+  with
+  | Swarm_error message ->
+      release ();
+      Error message
+  | exn ->
+      release ();
+      Error ("swarm: " ^ Printexc.to_string exn)
+
+let transact f =
+  match with_state f with
+  | Ok result -> result
+  | Error message -> raise (Swarm_error message)
+
+let find_worker st name =
+  List.find_opt (fun (w : worker) -> w.name = name) st.workers
+
+let active_count st =
+  List.length
+    (List.filter (fun (w : worker) -> w.state <> "retired") st.workers)
+
+let touch (w : worker) = w.updated_at <- now_ms ()
+
+let append_board st ~channel ~kind ~text ~from_ ~to_ ~task_id ~claim_ref
+    ~meta =
+  let entry =
+    {
+      seq = st.next_seq;
+      channel;
+      kind;
+      text;
+      from_;
+      to_;
+      task_id;
+      claim_ref;
+      meta;
+      board_created_at = now_ms ();
+      board_extras = [];
+    }
+  in
+  st.next_seq <- st.next_seq + 1;
+  st.board <- st.board @ [ entry ];
+  entry
+
+(* ---------- model allocation (explicit rules, no black box) ---------- *)
+
+(* Rules, in order (also returned by config/status so the
+   panel can show exactly which rule fired):
+   1. explicit per-worker/task model        -> "explicit"
+   2. explicit cost tier with a configured
+      tier model                             -> "tier:<tier>"
+      (explicit tier unconfigured falls through
+       to the role default, rule says so)
+   3. automatic tier suggestion, ONLY when
+      quota is known "ok": test/lint/format/
+      rename/simple keywords -> cheap tier,
+      complex/architecture/refactor/security
+      keywords -> strong tier, when that tier
+      model is configured                    -> "auto-tier:<tier>"
+      Quota unknown/exhausted never auto-upgrades:
+      the role default is used.
+   4. task kind -> role model: plan ->
+      coordinator, review -> reviewer,
+      code/test -> worker. Kind is explicit
+      when given, else keyword-inferred from
+      the task text (review > test > plan >
+      code), else derived from the role.
+      Empty role model = opencode default
+      (no --model passed), rule says so. *)
+let allocation_rules =
+  [
+    "1. explicit per-worker/task model wins (rule: explicit)";
+    "2. explicit cost tier cheap/standard/strong maps to the configured \
+     tier model (rule: tier:<tier>); unconfigured tier falls back to \
+     the role default";
+    "3. automatic tier suggestion only when quota is known ok: \
+     test/lint/format/rename/simple -> cheap, \
+     complex/architecture/refactor/security -> strong (rule: \
+     auto-tier:<tier>); quota unknown or exhausted uses the role \
+     default, never an auto-upgrade";
+    "4. task kind maps to role model: plan->coordinator, \
+     review->reviewer, code/test->worker (rule: \
+     kind:<kind>->role:<role>); kind is explicit, else \
+     keyword-inferred (review > test > plan > code), else from role";
+    "empty configured model = opencode default (no --model flag)";
+  ]
+
+let allocation_rules_json =
+  Json.Array (List.map (fun rule -> Json.String rule) allocation_rules)
+
+let lowercase = String.lowercase_ascii
+
+let contains haystack needle =
+  let hay = lowercase haystack in
+  let needle = lowercase needle in
+  let hay_len = String.length hay in
+  let needle_len = String.length needle in
+  if needle_len = 0 then true
+  else if needle_len > hay_len then false
+  else
+    let rec go index =
+      if index + needle_len > hay_len then false
+      else if String.sub hay index needle_len = needle then true
+      else go (index + 1)
+    in
+    go 0
+
+let any_keyword text keywords =
+  List.exists (fun keyword -> contains text keyword) keywords
+
+let review_keywords =
+  [ "review"; "audit"; "审查"; "评审"; "复查"; "code review" ]
+
+let test_keywords =
+  [ "test"; "测试"; "lint"; "format"; "格式化"; "rename"; "重命名" ]
+
+let plan_keywords =
+  [
+    "plan";
+    "design";
+    "architect";
+    "规划";
+    "设计";
+    "方案";
+    "拆解";
+  ]
+
+let cheap_keywords =
+  [ "test"; "lint"; "format"; "rename"; "simple"; "测试"; "格式化"; "简单" ]
+
+let strong_keywords =
+  [
+    "complex";
+    "architecture";
+    "refactor";
+    "security";
+    "复杂";
+    "架构";
+    "重构";
+    "安全";
+  ]
+
+let normalize_role = function
+  | Some ("coordinator" | "worker" | "reviewer" as role) -> Some role
+  | Some other ->
+      fail
+        "swarm: unknown role %S (expected coordinator, worker or reviewer)"
+        other
+  | None -> None
+
+let normalize_kind = function
+  | Some ("plan" | "review" | "code" | "test" as kind) -> Some kind
+  | Some other ->
+      fail
+        "swarm: unknown task kind %S (expected plan, review, code or test)"
+        other
+  | None -> None
+
+let normalize_tier = function
+  | Some ("cheap" | "standard" | "strong" as tier) -> Some tier
+  | Some other ->
+      fail
+        "swarm: unknown cost tier %S (expected cheap, standard or strong)"
+        other
+  | None -> None
+
+let role_model (cfg : config) = function
+  | "coordinator" -> cfg.coordinator_model
+  | "reviewer" -> cfg.reviewer_model
+  | _ -> cfg.worker_model
+
+let tier_model (cfg : config) = function
+  | "cheap" -> cfg.tier_cheap
+  | "standard" -> cfg.tier_standard
+  | "strong" -> cfg.tier_strong
+  | _ -> ""
+
+type allocation = {
+  alloc_model : string;
+  alloc_rule : string;
+  alloc_role : string;
+  alloc_kind : string;
+  alloc_tier : string;
+  alloc_quota : string;
+}
+
+let allocate (cfg : config) ~explicit_model ~tier ~role ~kind ~task_text
+    ~quota =
+  let quota =
+    match quota with
+    | Some ("ok" | "unknown" | "exhausted" as value) -> value
+    | Some other ->
+        fail
+          "swarm: unknown quota state %S (expected ok, unknown or \
+           exhausted)"
+          other
+    | None -> "unknown"
+  in
+  let inferred_kind =
+    if any_keyword task_text review_keywords then Some "review"
+    else if any_keyword task_text test_keywords then Some "test"
+    else if any_keyword task_text plan_keywords then Some "plan"
+    else if String.trim task_text <> "" then Some "code"
+    else None
+  in
+  let kind =
+    match kind with
+    | Some kind -> kind
+    | None -> (
+        match inferred_kind with
+        | Some kind -> kind
+        | None -> (
+            match role with
+            | Some "coordinator" -> "plan"
+            | Some "reviewer" -> "review"
+            | _ -> "code"))
+  in
+  let role =
+    match role with
+    | Some role -> role
+    | None -> (
+        match kind with
+        | "plan" -> "coordinator"
+        | "review" -> "reviewer"
+        | _ -> "worker")
+  in
+  let role_default_rule prefix =
+    let base =
+      Printf.sprintf "%skind:%s->role:%s" prefix kind role
+    in
+    if role_model cfg role = "" then base ^ " (opencode default)"
+    else base
+  in
+  let model, rule, tier_used =
+    match explicit_model with
+    | Some model -> (model, "explicit", Option.value tier ~default:"")
+    | None -> (
+        match tier with
+        | Some tier when tier_model cfg tier <> "" ->
+            (tier_model cfg tier, "tier:" ^ tier, tier)
+        | Some tier ->
+            ( role_model cfg role,
+              role_default_rule
+                (Printf.sprintf "tier:%s-unconfigured:" tier),
+              tier )
+        | None ->
+            let auto_tier =
+              if quota <> "ok" then None
+              else if any_keyword task_text strong_keywords then
+                Some "strong"
+              else if any_keyword task_text cheap_keywords then
+                Some "cheap"
+              else None
+            in
+            match auto_tier with
+            | Some tier when tier_model cfg tier <> "" ->
+                (tier_model cfg tier, "auto-tier:" ^ tier, tier)
+            | _ ->
+                let prefix =
+                  if quota = "unknown" then "quota-unknown:role-default:"
+                  else if quota = "exhausted" then
+                    "quota-exhausted:role-default:"
+                  else ""
+                in
+                (role_model cfg role, role_default_rule prefix, ""))
+  in
+  {
+    alloc_model = model;
+    alloc_rule = rule;
+    alloc_role = role;
+    alloc_kind = kind;
+    alloc_tier = tier_used;
+    alloc_quota = quota;
+  }
+
+let allocation_json (alloc : allocation) =
+  Json.Object
+    [
+      ("model", str alloc.alloc_model);
+      ("modelRule", str alloc.alloc_rule);
+      ("role", str alloc.alloc_role);
+      ("taskKind", str alloc.alloc_kind);
+      ("tier", str alloc.alloc_tier);
+      ("quota", str alloc.alloc_quota);
+      ("at", num (now_ms ()));
+    ]
+
+let apply_allocation (w : worker) (alloc : allocation) =
+  w.role <- alloc.alloc_role;
+  w.model <- alloc.alloc_model;
+  w.model_rule <- alloc.alloc_rule;
+  w.tier <- alloc.alloc_tier;
+  w.task_kind <- alloc.alloc_kind;
+  w.allocations <- w.allocations @ [ allocation_json alloc ];
+  touch w
+
+(* ---------- subprocess / git ---------- *)
+
+(* Run to completion capturing combined output (tail-capped).
+   No shell: argv is exact. *)
+let run_capture prog args =
+  try
+    let read_fd, write_fd = Unix.pipe () in
+    Unix.set_close_on_exec read_fd;
+    let pid =
+      Unix.create_process prog (Array.of_list (prog :: args)) Unix.stdin
+        write_fd write_fd
+    in
+    Unix.close write_fd;
+    let buf = Buffer.create 4096 in
+    let chunk = Bytes.create 8192 in
+    let rec drain () =
+      match Unix.read read_fd chunk 0 8192 with
+      | 0 -> ()
+      | got ->
+          Buffer.add_subbytes buf chunk 0 got;
+          if Buffer.length buf > 262144 then begin
+            let text = Buffer.contents buf in
+            Buffer.clear buf;
+            Buffer.add_string buf
+              (String.sub text (String.length text - 65536) 65536)
+          end;
+          drain ()
+      | exception Unix.Unix_error (Unix.EINTR, _, _) -> drain ()
+    in
+    drain ();
+    Unix.close read_fd;
+    let _, status = Unix.waitpid [] pid in
+    let code =
+      match status with
+      | Unix.WEXITED code -> code
+      | Unix.WSIGNALED signal -> 128 + signal
+      | Unix.WSTOPPED signal -> 128 + signal
+    in
+    (code, String.trim (Buffer.contents buf))
+  with Unix.Unix_error (error, _, _) ->
+    (127, Printf.sprintf "%s: %s" prog (Unix.error_message error))
+
+let git_bin () = Option.value (env "GIT_BIN") ~default:"git"
+
+let git_toplevel dir =
+  let code, output =
+    run_capture (git_bin ()) [ "-C"; dir; "rev-parse"; "--show-toplevel" ]
+  in
+  if code = 0 && output <> "" then Ok output
+  else
+    Error
+      (Printf.sprintf
+         "swarm: %s is not inside a git repository (git rev-parse \
+          failed: %s); worktree isolation needs a git repo, or pass \
+          worktree:false to run in the directory directly"
+         dir
+         (if output = "" then "no output" else output))
+
+let validate_name name =
+  let valid_char c =
+    (c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || (c >= '0' && c <= '9')
+    || c = '-' || c = '_' || c = '.'
+  in
+  if
+    name = "" || name = "." || name = ".."
+    || not (String.for_all valid_char name)
+  then
+    fail
+      "swarm: invalid worker name %S (allowed: letters, digits, '-', \
+       '_', '.')"
+      name
+
+let resolve_dir input context =
+  match
+    jstr_any [ "repo"; "directory"; "workspace"; "cwd" ] input
+  with
+  | Some dir -> dir
+  | None -> (
+      match jstr "directory" context with
+      | Some dir -> dir
+      | None -> Sys.getcwd ())
+
+let opencode_bin () = Option.value (env "OPENCODE_BIN") ~default:"opencode"
+
+let find_in_path prog =
+  match env "PATH" with
+  | None -> None
+  | Some path ->
+      String.split_on_char ':' path
+      |> List.find_map (fun dir ->
+             let candidate = Filename.concat dir prog in
+             try
+               Unix.access candidate [ Unix.X_OK ];
+               Some candidate
+             with _ -> None)
+
+(* Spawn [opencode run] in the worker worktree. A tiny sh
+   wrapper does the chdir (create_process has no cwd) and
+   execs the real binary, so the recorded pid IS the
+   worker. setsid (when available) puts it in its own
+   process group so kill reaches its children too.
+   OPENCODE_BIN may be a mock script in tests; it receives
+   exactly the argv a real opencode would. *)
+let spawn_worker ~name ~worktree ~log_path ~model ~agent ~prompt =
+  mkdir_p (Filename.dirname log_path);
+  let bin = opencode_bin () in
+  let args =
+    [ "run" ]
+    @ (if model <> "" then [ "--model"; model ] else [])
+    @ (if agent <> "" then [ "--agent"; agent ] else [])
+    @ [ "--title"; "swarm-" ^ name; prompt ]
+  in
+  let environment =
+    Unix.environment ()
+    |> Array.to_list
+    |> List.filter (fun entry ->
+           not
+             (contains entry "OPENCODE_SWARM_WORKER="
+             && String.length entry >= 22
+             && String.sub entry 0 22 = "OPENCODE_SWARM_WORKER="))
+    |> fun entries ->
+    Array.of_list
+      (entries
+      @ [
+          "OPENCODE_SWARM_WORKER=" ^ name;
+          "OPENCODE_SWARM_STATE=" ^ state_path ();
+        ])
+  in
+  let log_fd =
+    Unix.openfile log_path
+      [ Unix.O_CREAT; Unix.O_WRONLY; Unix.O_APPEND ]
+      0o644
+  in
+  let null_fd = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
+  let script = "cd \"$1\" || exit 127; shift; exec \"$@\"" in
+  let prog, argv =
+    if Sys.file_exists "/bin/sh" then
+      match find_in_path "setsid" with
+      | Some setsid ->
+          ( setsid,
+            Array.of_list
+              ([ setsid; "/bin/sh"; "-c"; script; "swarm-worker"; worktree; bin ]
+              @ args) )
+      | None ->
+          ( "/bin/sh",
+            Array.of_list
+              ([ "/bin/sh"; "-c"; script; "swarm-worker"; worktree; bin ]
+              @ args) )
+    else (bin, Array.of_list (bin :: args))
+  in
+  let pid =
+    try
+      Unix.create_process_env prog argv environment null_fd log_fd log_fd
+    with exn ->
+      (try Unix.close log_fd with _ -> ());
+      (try Unix.close null_fd with _ -> ());
+      fail "swarm: cannot spawn worker %s (%s %s): %s" name bin
+        (String.concat " " args)
+        (Printexc.to_string exn)
+  in
+  Unix.close log_fd;
+  Unix.close null_fd;
+  pid
+
+(* Refresh one worker from its pid/log. Returns true when
+   state changed. Only the parent process can waitpid;
+   from any other process a finished-but-unreaped worker
+   still answers kill(pid,0) and reads as running until
+   the server reaps it (the server scheduler does). *)
+let host_session_enabled () =
+  env "OPENCODE_SWARM_HOST_SESSION" <> Some "0"
+
+(* call_host reads the plugin stdin: only the main loop (tool
+   call) may use it. The scheduler thread refreshes pid
+   workers only; host-session workers refresh on the next
+   tool call / panel read through handle. *)
+let host_calls_allowed = ref false
+
+let refresh_worker (w : worker) =
+  if w.state <> "running" then false
+  else if w.session_id <> "" && !host_calls_allowed then
+    (* Host child session: status via generic session.status
+       reverse RPC; output tail is the child's last assistant
+       text. A host error keeps the worker running (transient)
+       rather than inventing a terminal state. *)
+    match
+      (try
+         Plugin_sdk.call_host "session.status"
+           (Json.Object [ ("sessionID", str w.session_id) ])
+       with exn -> Error (Printexc.to_string exn))
+    with
+    | Error _ -> false
+    | Ok result -> (
+        let output = Option.value (jstr "output" result) ~default:"" in
+        match jstr "state" result with
+        | Some "done" ->
+            w.state <- "done";
+            w.exit_code <- Some 0;
+            w.finished_at <- Some (now_ms ());
+            w.output_tail <- output;
+            touch w;
+            true
+        | Some "error" ->
+            w.state <- (if w.kill_requested then "killed" else "error");
+            w.finished_at <- Some (now_ms ());
+            if output <> "" then w.output_tail <- output;
+            touch w;
+            true
+        | _ ->
+            if output <> "" && output <> w.output_tail then begin
+              w.output_tail <- output;
+              touch w;
+              true
+            end
+            else false)
+  else
+    match w.pid with
+    | None -> false
+    | Some pid ->
+        let finish state exit_code =
+          w.state <- state;
+          w.exit_code <- exit_code;
+          w.finished_at <- Some (now_ms ());
+          w.output_tail <- tail_of_file w.log_path 4000;
+          touch w;
+          true
+        in
+        let signal_code signal =
+          (* OCaml signal numbers are negative/portable *)
+          128
+          + (if signal = Sys.sigterm then 15
+             else if signal = Sys.sigkill then 9
+             else if signal = Sys.sigint then 2
+             else if signal = Sys.sigabrt then 6
+             else if signal = Sys.sigsegv then 11
+             else abs signal)
+        in
+        (match Unix.waitpid [ Unix.WNOHANG ] pid with
+         | 0, _ ->
+             let tail = tail_of_file w.log_path 4000 in
+             if tail <> w.output_tail then begin
+               w.output_tail <- tail;
+               touch w;
+               true
+             end
+             else false
+         | _, Unix.WEXITED 0 -> finish "done" (Some 0)
+         | _, Unix.WEXITED code ->
+             finish (if w.kill_requested then "killed" else "error")
+               (Some code)
+         | _, Unix.WSIGNALED signal ->
+             finish
+               (if w.kill_requested then "killed" else "error")
+               (Some (signal_code signal))
+         | _, Unix.WSTOPPED _ -> false
+         | exception Unix.Unix_error (Unix.ECHILD, _, _) -> (
+             (* not our child (server restarted): liveness only *)
+             match Unix.kill pid 0 with
+             | () -> false
+             | exception Unix.Unix_error (Unix.ESRCH, _, _) ->
+                 finish "done" None
+             | exception _ -> false)
+         | exception _ -> false)
+
+let refresh_all st =
+  List.fold_left
+    (fun dirty w -> refresh_worker w || dirty)
+    false st.workers
+
+let signal_worker pid signal =
+  try Unix.kill (-pid) signal
+  with _ -> ( try Unix.kill pid signal with _ -> ())
+
+let sleep_ms ms = Unix.sleepf (float_of_int ms /. 1000.0)
+
+(* ---------- pool create / run / kill ---------- *)
+
+let quota_status_of_state st =
+  match st.last_quota with
+  | Some json -> (
+      match jstr "quotaStatus" json with
+      | Some status -> status
+      | None -> "unknown")
+  | None -> "unknown"
+
+let allocation_of_input (cfg : config) st input ~task_text =
+  allocate cfg
+    ~explicit_model:(jstr "model" input)
+    ~tier:(normalize_tier (jstr "tier" input))
+    ~role:(normalize_role (jstr "role" input))
+    ~kind:
+      (normalize_kind (jstr_any [ "kind"; "taskKind" ] input))
+    ~task_text
+    ~quota:
+      (match jstr_any [ "quota"; "quotaState" ] input with
+       | Some value -> Some value
+       | None -> Some (quota_status_of_state st))
+
+(* Create a pool member: reserve the name, make the
+   worktree, land idle. A worktree failure removes the
+   reservation (name not burned) and is an explicit
+   error carrying git's output. Returns the worker name. *)
+let create_worker input context =
+  let task_text =
+    Option.value
+      (jstr_any [ "prompt"; "task"; "text" ] input)
+      ~default:""
+  in
+  let name, alloc, agent =
+    transact (fun st ->
+        let name =
+          match jstr "name" input with
+          | Some name -> name
+          | None ->
+              let rec fresh n =
+                let candidate = Printf.sprintf "worker-%d" n in
+                if
+                  find_worker st candidate = None
+                  && not (List.mem candidate st.retired_names)
+                then candidate
+                else fresh (n + 1)
+              in
+              let candidate = fresh st.next_worker in
+              st.next_worker <- st.next_worker + 1;
+              candidate
+        in
+        validate_name name;
+        if List.mem name st.retired_names then
+          fail
+            "swarm: worker name %S is retired and cannot be reused \
+             (retired names stay burned so stale board signals cannot \
+             address a new worker)"
+            name;
+        if find_worker st name <> None then
+          fail "swarm: worker %S already exists in the pool" name;
+        if active_count st >= st.config.max_workers then
+          fail
+            "swarm: pool is full (%d/%d workers); retire a worker or \
+             raise maxWorkers via config"
+            (active_count st) st.config.max_workers;
+        let alloc = allocation_of_input st.config st input ~task_text in
+        let agent = Option.value (jstr "agent" input) ~default:"" in
+        let worker =
+          {
+            name;
+            role = alloc.alloc_role;
+            model = alloc.alloc_model;
+            model_rule = alloc.alloc_rule;
+            tier = alloc.alloc_tier;
+            task_kind = alloc.alloc_kind;
+            agent;
+            state = "creating";
+            pid = None;
+            session_id = "";
+            worktree = "";
+            branch = "";
+            repo = "";
+            task = task_text;
+            output_tail = "";
+            exit_code = None;
+            log_path =
+              Filename.concat (logs_dir ()) (name ^ ".log");
+            created_at = now_ms ();
+            updated_at = now_ms ();
+            started_at = None;
+            finished_at = None;
+            kill_requested = false;
+            allocations = [ allocation_json alloc ];
+            worker_extras = [];
+          }
+        in
+        st.workers <- st.workers @ [ worker ];
+        ((name, alloc, agent), true))
+  in
+  ignore alloc;
+  ignore agent;
+  let remove_reservation () =
+    ignore
+      (with_state (fun st ->
+           st.workers <-
+             List.filter (fun (w : worker) -> w.name <> name) st.workers;
+           ((), true)))
+  in
+  let dir = resolve_dir input context in
+  let want_worktree =
+    match jbool "worktree" input with
+    | Some value -> value
+    | None -> (
+        match jstr "isolation" input with
+        | Some "none" -> false
+        | _ -> true)
+  in
+  try
+    let repo, worktree, branch =
+      if not want_worktree then (dir, dir, "")
+      else
+        let repo =
+          match git_toplevel dir with
+          | Ok repo -> repo
+          | Error message -> raise (Swarm_error message)
+        in
+        let worktree =
+          match jstr_any [ "worktreePath"; "worktreeDir" ] input with
+          | Some path -> path
+          | None -> (
+              match Json.find "worktree" input with
+              | Some (Json.String path) when path <> "" -> path
+              | _ ->
+                  Filename.concat
+                    (Filename.concat (Filename.dirname repo)
+                       (Filename.basename repo ^ "-swarm"))
+                    name)
+        in
+        let branch =
+          Option.value (jstr "branch" input) ~default:("swarm/" ^ name)
+        in
+        let base =
+          Option.value
+            (jstr_any [ "baseRef"; "base" ] input)
+            ~default:"HEAD"
+        in
+        mkdir_p (Filename.dirname worktree);
+        let code, output =
+          run_capture (git_bin ())
+            [
+              "-C";
+              repo;
+              "worktree";
+              "add";
+              "-b";
+              branch;
+              worktree;
+              base;
+            ]
+        in
+        if code <> 0 then
+          fail
+            "swarm: git worktree add failed for worker %S (branch %s, \
+             path %s): %s"
+            name branch worktree
+            (if output = "" then "git produced no output" else output);
+        (repo, worktree, branch)
+    in
+    transact (fun st ->
+        match find_worker st name with
+        | None -> fail "swarm: worker %S vanished during creation" name
+        | Some w ->
+            w.repo <- repo;
+            w.worktree <- worktree;
+            w.branch <- branch;
+            w.state <- "idle";
+            touch w;
+            ((), true));
+    name
+  with Swarm_error message ->
+    remove_reservation ();
+    raise (Swarm_error message)
+
+let worker_snapshot name =
+  transact (fun st ->
+      let dirty = refresh_all st in
+      match find_worker st name with
+      | None -> fail "swarm: no worker named %S" name
+      | Some w -> (worker_to_json w, dirty))
+
+(* Start a run on an existing pool member. Allocation
+   fields in the input (model/tier/role/kind/quota)
+   re-allocate and are recorded; without them the pool
+   assignment is kept as-is. *)
+let start_run ?parent_session_id name input prompt =
+  let worktree, log_path, model, agent =
+    transact (fun st ->
+        let _ = refresh_all st in
+        match find_worker st name with
+        | None -> fail "swarm: no worker named %S" name
+        | Some w ->
+            if w.state = "retired" then
+              fail "swarm: worker %S is retired and cannot run" name;
+            if w.state = "running" || w.state = "creating" then
+              fail "swarm: worker %S is already %s (pid %s)" name w.state
+                (match w.pid with
+                 | Some pid -> string_of_int pid
+                 | None -> "unknown");
+            (* explicit/tier pool assignments stick; otherwise
+               the run's task text re-infers kind/role so a
+               review task in a wave gets the reviewer model *)
+            let sticky =
+              w.model_rule = "explicit"
+              || (String.length w.model_rule > 5
+                  && String.sub w.model_rule 0 5 = "tier:")
+            in
+            let reallocates =
+              List.exists
+                (fun field -> Json.find field input <> None)
+                [ "model"; "tier"; "role"; "kind"; "taskKind"; "quota" ]
+              || not sticky
+            in
+            if reallocates then
+              apply_allocation w
+                (allocation_of_input st.config st input ~task_text:prompt);
+            (match jstr "agent" input with
+             | Some agent -> w.agent <- agent
+             | None -> ());
+            w.state <- "running";
+            w.pid <- None;
+            w.session_id <- "";
+            w.task <- prompt;
+            w.exit_code <- None;
+            w.kill_requested <- false;
+            w.started_at <- Some (now_ms ());
+            w.finished_at <- None;
+            touch w;
+            ((w.worktree, w.log_path, w.model, w.agent), true))
+  in
+  try
+    (* Prefer a real host child session (session.spawn reverse
+       RPC: permission inheritance, coordinator wakeup on
+       settle). Fall back to the opencode run subprocess only
+       when the host has no session handler registered (older
+       host / offline tests); any other host error is explicit,
+       never a silent downgrade. OPENCODE_SWARM_HOST_SESSION=0
+       forces the subprocess path. *)
+    let host_spawn () =
+      if not (host_session_enabled ()) then
+        Error "host session disabled by OPENCODE_SWARM_HOST_SESSION=0"
+      else
+        try
+          Plugin_sdk.call_host "session.spawn"
+            (Json.Object
+               ([
+                  ("directory", str worktree);
+                  ("prompt", str prompt);
+                  ("title", str ("swarm-" ^ name));
+                  ("background", Json.Bool true);
+                ]
+               @ (if model <> "" then [ ("model", str model) ] else [])
+               @ (if agent <> "" then [ ("agent", str agent) ] else [])
+               @
+               match parent_session_id with
+               | Some id when id <> "" -> [ ("parentSessionID", str id) ]
+               | _ -> []))
+        with exn -> Error (Printexc.to_string exn)
+    in
+    match host_spawn () with
+    | Ok result -> (
+        match jstr "sessionID" result with
+        | Some session_id ->
+            transact (fun st ->
+                match find_worker st name with
+                | Some w ->
+                    w.session_id <- session_id;
+                    touch w;
+                    ((), true)
+                | None -> ((), false));
+            0
+        | None ->
+            fail "swarm: host session.spawn returned no sessionID")
+    | Error message
+      when contains message "no session handler"
+           || contains message "OPENCODE_SWARM_HOST_SESSION=0" ->
+        let pid =
+          spawn_worker ~name ~worktree ~log_path ~model ~agent ~prompt
+        in
+        transact (fun st ->
+            match find_worker st name with
+            | Some w ->
+                w.pid <- Some pid;
+                touch w;
+                ((), true)
+            | None -> ((), false));
+        pid
+    | Error message ->
+        fail "swarm: host session.spawn failed for worker %S: %s" name
+          message
+  with Swarm_error message ->
+    ignore
+      (with_state (fun st ->
+           match find_worker st name with
+           | Some w ->
+               w.state <- "error";
+               w.output_tail <- message;
+               w.finished_at <- Some (now_ms ());
+               touch w;
+               ((), true)
+           | None -> ((), false)));
+    raise (Swarm_error message)
+
+let wait_worker name ~timeout_ms ~kill_on_timeout =
+  let deadline =
+    match timeout_ms with
+    | Some ms when ms > 0 ->
+        Some (Unix.gettimeofday () +. (float_of_int ms /. 1000.0))
+    | _ -> None
+  in
+  let rec loop () =
+    let snapshot, state =
+      transact (fun st ->
+          let dirty = refresh_all st in
+          match find_worker st name with
+          | None -> fail "swarm: no worker named %S" name
+          | Some w -> ((worker_to_json w, w.state), dirty))
+    in
+    if state <> "running" && state <> "creating" then (snapshot, false)
+    else
+      match deadline with
+      | Some limit when Unix.gettimeofday () >= limit ->
+          if kill_on_timeout then begin
+            let pid =
+              transact (fun st ->
+                  match find_worker st name with
+                  | Some w ->
+                      w.kill_requested <- true;
+                      (w.pid, true)
+                  | None -> (None, false))
+            in
+            (match pid with
+             | Some pid -> signal_worker pid Sys.sigkill
+             | None -> ());
+            sleep_ms 100;
+            let snapshot, _ =
+              transact (fun st ->
+                  let dirty = refresh_all st in
+                  match find_worker st name with
+                  | Some w ->
+                      if w.state = "running" then begin
+                        w.state <- "killed";
+                        w.finished_at <- Some (now_ms ());
+                        touch w
+                      end;
+                      ((worker_to_json w, w.state), true)
+                  | None -> fail "swarm: no worker named %S" name
+                  |> fun result -> (fst result, dirty || snd result))
+            in
+            (snapshot, true)
+          end
+          else (snapshot, true)
+      | _ ->
+          sleep_ms 50;
+          loop ()
+  in
+  loop ()
+
+let kill_or_retire name ~retire ~remove_worktree =
+  let pid, state, repo, worktree, session_id =
+    transact (fun st ->
+        let _dirty = refresh_all st in
+        match find_worker st name with
+        | None -> fail "swarm: no worker named %S" name
+        | Some w ->
+            if w.state = "running" then w.kill_requested <- true;
+            ((w.pid, w.state, w.repo, w.worktree, w.session_id), true))
+  in
+  if state = "running" && session_id <> "" then
+    ignore
+      (try
+         Plugin_sdk.call_host "session.abort"
+           (Json.Object [ ("sessionID", str session_id) ])
+       with exn -> Error (Printexc.to_string exn));
+  if state = "retired" && retire then
+    (* idempotent retire: name already burned *)
+    (worker_snapshot name, "")
+  else begin
+    (match (state, pid) with
+     | "running", Some pid ->
+         signal_worker pid Sys.sigterm;
+         let deadline = Unix.gettimeofday () +. 2.0 in
+         let rec wait_grace () =
+           let current =
+             transact (fun st ->
+                 let dirty = refresh_all st in
+                 match find_worker st name with
+                 | Some w -> (w.state, dirty)
+                 | None -> ("gone", dirty))
+           in
+           if current = "running" && Unix.gettimeofday () < deadline then
+             begin
+               sleep_ms 50;
+               wait_grace ()
+             end
+         in
+         wait_grace ();
+         let current =
+           transact (fun st ->
+               let dirty = refresh_all st in
+               match find_worker st name with
+               | Some w -> (w.state, dirty)
+               | None -> ("gone", dirty))
+         in
+         if current = "running" then begin
+           signal_worker pid Sys.sigkill;
+           sleep_ms 200
+         end
+     | _ -> ());
+    let snapshot =
+      transact (fun st ->
+          let _ = refresh_all st in
+          match find_worker st name with
+          | None -> fail "swarm: no worker named %S" name
+          | Some w ->
+              if w.state = "running" || not retire then begin
+                (* kill (or a kill that raced a natural exit
+                   keeps the natural terminal state) *)
+                if w.state = "running" then begin
+                  w.state <- "killed";
+                  w.finished_at <- Some (now_ms ());
+                  w.output_tail <- tail_of_file w.log_path 4000
+                end
+              end;
+              if retire then begin
+                w.state <- "retired";
+                if w.finished_at = None then
+                  w.finished_at <- Some (now_ms ());
+                if not (List.mem name st.retired_names) then
+                  st.retired_names <- st.retired_names @ [ name ]
+              end;
+              touch w;
+              (worker_to_json w, true))
+    in
+    let warning =
+      if retire && remove_worktree && worktree <> "" && worktree <> repo
+      then
+        let code, output =
+          run_capture (git_bin ())
+            [ "-C"; repo; "worktree"; "remove"; "--force"; worktree ]
+        in
+        if code = 0 then ""
+        else
+          Printf.sprintf
+            "worker retired but git worktree remove failed for %s: %s"
+            worktree output
+      else ""
+    in
+    (snapshot, warning)
+  end
+
+(* ---------- board / schedule ---------- *)
+
+let board_post input =
+  let text =
+    match jstr_any [ "text"; "message"; "prompt" ] input with
+    | Some text -> text
+    | None -> fail "swarm: board post needs text"
+  in
+  let entry =
+    transact (fun st ->
+        let entry =
+          append_board st
+            ~channel:
+              (Option.value (jstr "channel" input) ~default:"swarm")
+            ~kind:(Option.value (jstr "kind" input) ~default:"message")
+            ~text
+            ~from_:(Option.value (jstr_any [ "from"; "name" ] input) ~default:"")
+            ~to_:(Option.value (jstr "to" input) ~default:"")
+            ~task_id:
+              (Option.value
+                 (jstr_any [ "taskId"; "task_id" ] input)
+                 ~default:"")
+            ~claim_ref:""
+            ~meta:
+              (match Json.find "meta" input with
+               | Some value -> value
+               | None -> Json.Null)
+        in
+        (entry, true))
+  in
+  (* Mirror to the host board so subscribers (and the
+     coordinator wakeup surface) see it event-driven; the
+     local board log stays the plugin truth. Host absence is
+     explicit in the result, not silent. *)
+  let host =
+    if env "OPENCODE_SWARM_BOARD_HOST" = Some "0" then
+      Error "host board disabled by OPENCODE_SWARM_BOARD_HOST=0"
+    else
+      try
+        Plugin_sdk.call_host "board.post"
+          (Json.Object
+             [
+               ("channel", str entry.channel);
+               ("kind", str entry.kind);
+               ("text", str entry.text);
+               ( "meta",
+                 Json.Object
+                   [
+                     ("from", str entry.from_);
+                     ("to", str entry.to_);
+                     ("taskId", str entry.task_id);
+                     ("localSeq", num entry.seq);
+                   ] );
+             ])
+      with exn -> Error (Printexc.to_string exn)
+  in
+  Json.Object
+    [
+      ("ok", Json.Bool true);
+      ("entry", board_to_json entry);
+      ("seq", num entry.seq);
+      ( "hostBoard",
+        match host with
+        | Ok result -> result
+        | Error message ->
+            Json.Object [ ("error", str message) ] );
+    ]
+
+let sanitize_ref_component raw =
+  let mapped =
+    String.map
+      (fun c ->
+        if
+          (c >= 'a' && c <= 'z')
+          || (c >= 'A' && c <= 'Z')
+          || (c >= '0' && c <= '9')
+          || c = '-' || c = '_' || c = '.'
+        then c
+        else '-')
+      raw
+  in
+  if mapped = "" || mapped = "." || mapped = ".." then
+    fail "swarm: invalid task id %S for a claim ref" raw;
+  mapped
+
+(* Claim: board record + git claim ref refs/claims/<taskId>
+   created with an empty old-value, so git itself rejects
+   a second claim (two coordinators cannot double-claim).
+   Without a git repo the board check alone decides and
+   claimRef is empty, source says which. *)
+let board_claim input context =
+  let task_id =
+    match jstr_any [ "taskId"; "task_id"; "id" ] input with
+    | Some value -> value
+    | None -> fail "swarm: board claim needs taskId"
+  in
+  let claimant =
+    Option.value (jstr_any [ "from"; "name"; "worker" ] input) ~default:""
+  in
+  let existing =
+    transact (fun st ->
+        ( List.find_opt
+            (fun (entry : board_entry) ->
+              entry.kind = "claim" && entry.task_id = task_id)
+            st.board,
+          false ))
+  in
+  (match existing with
+   | Some entry ->
+       fail
+         "swarm: task %S is already claimed by %S (board seq %d%s)"
+         task_id entry.from_ entry.seq
+         (if entry.claim_ref <> "" then ", ref " ^ entry.claim_ref
+          else "")
+   | None -> ());
+  let dir = resolve_dir input context in
+  let explicit_repo =
+    jstr_any [ "repo"; "directory"; "workspace" ] input <> None
+  in
+  let claim_ref, source =
+    match git_toplevel dir with
+    | Error message ->
+        if explicit_repo then raise (Swarm_error message)
+        else ("", "board")
+    | Ok repo ->
+        let ref_name = "refs/claims/" ^ sanitize_ref_component task_id in
+        let code, head =
+          run_capture (git_bin ()) [ "-C"; repo; "rev-parse"; "HEAD" ]
+        in
+        if code <> 0 then
+          fail "swarm: cannot claim %S: git rev-parse HEAD failed: %s"
+            task_id head;
+        let code, output =
+          run_capture (git_bin ())
+            [ "-C"; repo; "update-ref"; ref_name; head; "" ]
+        in
+        if code <> 0 then
+          fail
+            "swarm: task %S is already claimed (git ref %s exists; \
+             update-ref said: %s)"
+            task_id ref_name output;
+        (ref_name, "git")
+  in
+  let entry =
+    transact (fun st ->
+        (* re-check under the lock: the git ref is the
+           cross-coordinator guard, this closes the
+           board-only race *)
+        (match
+           List.find_opt
+             (fun (entry : board_entry) ->
+               entry.kind = "claim" && entry.task_id = task_id)
+             st.board
+         with
+         | Some entry ->
+             fail "swarm: task %S is already claimed by %S (board seq %d)"
+               task_id entry.from_ entry.seq
+         | None -> ());
+        let entry =
+          append_board st
+            ~channel:
+              (Option.value (jstr "channel" input) ~default:"swarm")
+            ~kind:"claim"
+            ~text:
+              (Option.value (jstr_any [ "text"; "message" ] input)
+                 ~default:("claimed " ^ task_id))
+            ~from_:claimant ~to_:"" ~task_id ~claim_ref
+            ~meta:
+              (match Json.find "meta" input with
+               | Some value -> value
+               | None -> Json.Null)
+        in
+        (entry, true))
+  in
+  Json.Object
+    [
+      ("ok", Json.Bool true);
+      ("entry", board_to_json entry);
+      ("taskId", str task_id);
+      ("claimRef", str claim_ref);
+      ("source", str source);
+    ]
+
+let board_review input =
+  let task_id =
+    Option.value (jstr_any [ "taskId"; "task_id"; "id" ] input) ~default:""
+  in
+  let verdict =
+    match
+      Option.value (jstr "verdict" input) ~default:"comment"
+      |> lowercase
+    with
+    | "approve" | "approved" | "pass" -> "approve"
+    | "reject" | "rejected" | "fail" -> "reject"
+    | "changes" | "changes-requested" | "request-changes" -> "changes"
+    | "comment" -> "comment"
+    | other ->
+        fail
+          "swarm: unknown review verdict %S (expected approve, reject, \
+           changes or comment)"
+          other
+  in
+  let entry =
+    transact (fun st ->
+        let entry =
+          append_board st
+            ~channel:
+              (Option.value (jstr "channel" input) ~default:"swarm")
+            ~kind:"review"
+            ~text:
+              (Option.value (jstr_any [ "text"; "message" ] input)
+                 ~default:verdict)
+            ~from_:
+              (Option.value (jstr_any [ "from"; "name" ] input) ~default:"")
+            ~to_:(Option.value (jstr "to" input) ~default:"")
+            ~task_id ~claim_ref:""
+            ~meta:
+              (Json.Object
+                 [
+                   ("verdict", str verdict);
+                   ( "detail",
+                     match Json.find "meta" input with
+                     | Some value -> value
+                     | None -> Json.Null );
+                 ])
+        in
+        (entry, true))
+  in
+  Json.Object
+    [
+      ("ok", Json.Bool true);
+      ("entry", board_to_json entry);
+      ("verdict", str verdict);
+    ]
+
+let board_list input =
+  let limit = Option.value (jint "limit" input) ~default:50 in
+  let channel = jstr "channel" input in
+  let entries =
+    transact (fun st ->
+        let filtered =
+          List.filter
+            (fun (entry : board_entry) ->
+              match channel with
+              | Some channel -> entry.channel = channel
+              | None -> true)
+            st.board
+        in
+        let total = List.length filtered in
+        let tail =
+          if total <= limit then filtered
+          else
+            List.filteri (fun index _ -> index >= total - limit) filtered
+        in
+        ((tail, total), false))
+  in
+  Json.Object
+    [
+      ("ok", Json.Bool true);
+      ("entries", Json.Array (List.map board_to_json (fst entries)));
+      ("total", num (snd entries));
+    ]
+
+(* Fire due schedules into the board (kind "wakeup") and
+   reap finished workers, posting worker-done/error board
+   entries: the coordinator wakeup surface. Runs on the
+   scheduler thread and at the head of every tool call, so
+   wakeups land even without the thread. Never calls the
+   host (stdin belongs to the main loop). *)
+let tick () =
+  ignore
+    (with_state (fun st ->
+         let now = now_ms () in
+         let dirty = ref false in
+         List.iter
+           (fun (sched : schedule) ->
+             if (not sched.fired) && sched.at_ms <= now then begin
+               sched.fired <- true;
+               dirty := true;
+               ignore
+                 (append_board st ~channel:sched.channel ~kind:"wakeup"
+                    ~text:
+                      (if sched.event <> "" then sched.event
+                       else "scheduled wakeup " ^ sched.id)
+                    ~from_:"swarm" ~to_:"coordinator" ~task_id:""
+                    ~claim_ref:""
+                    ~meta:
+                      (Json.Object
+                         [
+                           ("scheduleId", str sched.id);
+                           ("atEpochMs", num sched.at_ms);
+                         ]))
+             end)
+           st.schedules;
+         List.iter
+           (fun (w : worker) ->
+             let before = w.state in
+             if refresh_worker w then begin
+               dirty := true;
+               if
+                 before = "running"
+                 && (w.state = "done" || w.state = "error")
+               then
+                 ignore
+                   (append_board st ~channel:"swarm"
+                      ~kind:
+                        (if w.state = "done" then "worker-done"
+                         else "worker-error")
+                      ~text:
+                        (Printf.sprintf "worker %s %s (exit %s)" w.name
+                           w.state
+                           (match w.exit_code with
+                            | Some code -> string_of_int code
+                            | None -> "unknown"))
+                      ~from_:w.name ~to_:"coordinator" ~task_id:""
+                      ~claim_ref:""
+                      ~meta:
+                        (Json.Object
+                           [
+                             ("worker", str w.name);
+                             ("state", str w.state);
+                             ("exitCode", opt_num w.exit_code);
+                           ]))
+             end)
+           st.workers;
+         ((), !dirty)))
+
+let scheduler_started = ref false
+
+let start_scheduler () =
+  if not !scheduler_started then begin
+    scheduler_started := true;
+    ignore
+      (Thread.create
+         (fun () ->
+           while true do
+             (try tick () with _ -> ());
+             Unix.sleepf 0.5
+           done)
+         ())
+  end
+
+let schedule_action input =
+  let at_ms =
+    match jint "atEpochMs" input with
+    | Some value -> Some value
+    | None -> (
+        match
+          jint "delayMs" input
+          |> Option.fold ~none:(jint "afterMs" input) ~some:(fun v -> Some v)
+        with
+        | Some delay -> Some (now_ms () + delay)
+        | None -> None)
+  in
+  match at_ms with
+  | None ->
+      (* bare schedule with no time = list *)
+      let schedules =
+        transact (fun st -> (List.map schedule_to_json st.schedules, false))
+      in
+      Json.Object
+        [ ("ok", Json.Bool true); ("schedules", Json.Array schedules) ]
+  | Some at_ms ->
+      let sched =
+        transact (fun st ->
+            let id =
+              match jstr "id" input with
+              | Some id -> id
+              | None ->
+                  let id = Printf.sprintf "sched-%d" st.next_schedule in
+                  st.next_schedule <- st.next_schedule + 1;
+                  id
+            in
+            (* same id replaces, per the wakeup hook design *)
+            st.schedules <-
+              List.filter (fun (s : schedule) -> s.id <> id) st.schedules;
+            let sched =
+              {
+                id;
+                at_ms;
+                event =
+                  Option.value
+                    (jstr_any [ "event"; "text"; "message" ] input)
+                    ~default:"";
+                channel =
+                  Option.value (jstr "channel" input) ~default:"swarm";
+                fired = false;
+                schedule_created_at = now_ms ();
+                schedule_extras = [];
+              }
+            in
+            st.schedules <- st.schedules @ [ sched ];
+            (sched, true))
+      in
+      Json.Object
+        [
+          ("ok", Json.Bool true);
+          ("schedule", schedule_to_json sched);
+        ]
+
+let schedule_cancel input =
+  let id =
+    match jstr "id" input with
+    | Some id -> id
+    | None -> fail "swarm: schedule cancel needs id"
+  in
+  let removed =
+    transact (fun st ->
+        let before = List.length st.schedules in
+        st.schedules <-
+          List.filter (fun (s : schedule) -> s.id <> id) st.schedules;
+        (List.length st.schedules < before, true))
+  in
+  Json.Object
+    [ ("ok", Json.Bool true); ("id", str id); ("removed", Json.Bool removed) ]
+
+(* ---------- config / quota ---------- *)
+
+let config_json st =
+  Json.Object
+    [
+      ("config", config_to_json st.config);
+      ("allocationRules", allocation_rules_json);
+      ("statePath", str (state_path ()));
+      ("activeWorkers", num (active_count st));
+      ("retiredNames", Json.Array (List.map str st.retired_names));
+    ]
+
+let config_get () =
+  transact (fun st -> (config_json st, false))
+  |> fun json ->
+  match json with
+  | Json.Object fields -> Json.Object (("ok", Json.Bool true) :: fields)
+  | other -> other
+
+let config_set input =
+  let result =
+    transact (fun st ->
+        let cfg = st.config in
+        let models =
+          Option.value (jobj "models" input) ~default:(Json.Object [])
+        in
+        let tiers =
+          Option.value (jobj "tiers" input) ~default:(Json.Object [])
+        in
+        let set_model field sources =
+          match List.find_map (fun source -> jstr field source) sources with
+          | Some value -> Some value
+          | None -> None
+        in
+        (match jint "maxWorkers" input with
+         | Some value ->
+             if value < 1 || value > 256 then
+               fail "swarm: maxWorkers must be between 1 and 256 (got %d)"
+                 value;
+             cfg.max_workers <- value
+         | None -> ());
+        (match
+           set_model "coordinator" [ models ]
+           |> Option.fold
+                ~none:(jstr "coordinatorModel" input)
+                ~some:(fun v -> Some v)
+         with
+         | Some value -> cfg.coordinator_model <- value
+         | None -> ());
+        (match
+           set_model "worker" [ models ]
+           |> Option.fold ~none:(jstr "workerModel" input) ~some:(fun v -> Some v)
+         with
+         | Some value -> cfg.worker_model <- value
+         | None -> ());
+        (match
+           set_model "reviewer" [ models ]
+           |> Option.fold
+                ~none:(jstr "reviewerModel" input)
+                ~some:(fun v -> Some v)
+         with
+         | Some value -> cfg.reviewer_model <- value
+         | None -> ());
+        (match set_model "cheap" [ tiers ] with
+         | Some value -> cfg.tier_cheap <- value
+         | None -> ());
+        (match set_model "standard" [ tiers ] with
+         | Some value -> cfg.tier_standard <- value
+         | None -> ());
+        (match set_model "strong" [ tiers ] with
+         | Some value -> cfg.tier_strong <- value
+         | None -> ());
+        (match jint "wakeupIntervalMs" input with
+         | Some value -> cfg.wakeup_interval_ms <- value
+         | None -> ());
+        (config_json st, true))
+  in
+  match result with
+  | Json.Object fields -> Json.Object (("ok", Json.Bool true) :: fields)
+  | other -> other
+
+(* Quota: ask the host (generic quota.query reverse RPC,
+   docs/SWARM-HOOKS.md). Unknown is explicit, never
+   invented numbers; allocation treats unknown/exhausted
+   as "use the role default". OPENCODE_SWARM_QUOTA_HOST=0
+   skips the host call (offline tests). *)
+let quota_action input =
+  let provider = jstr "providerID" input in
+  let host_result =
+    if env "OPENCODE_SWARM_QUOTA_HOST" = Some "0" then
+      Error "host quota query disabled by OPENCODE_SWARM_QUOTA_HOST=0"
+    else
+      try
+        Plugin_sdk.call_host "quota.query"
+          (Json.Object
+             (match provider with
+              | Some provider -> [ ("providerID", str provider) ]
+              | None -> []))
+      with exn -> Error (Printexc.to_string exn)
+  in
+  let providers, source, quota_status, host_error =
+    match host_result with
+    | Ok (Json.Array items) ->
+        let exhausted =
+          List.exists
+            (fun item ->
+              match (jint "used" item, jint "limit" item) with
+              | Some used, Some limit -> limit > 0 && used >= limit
+              | _ -> false)
+            items
+        in
+        ( items,
+          "host",
+          (if exhausted then "exhausted" else "ok"),
+          "" )
+    | Ok (Json.Object _ as json) -> (
+        match jarr "providers" json with
+        | Some items -> (items, "host", "ok", "")
+        | None -> ([], "unknown", "unknown", "host returned no providers"))
+    | Ok _ -> ([], "unknown", "unknown", "host returned unexpected shape")
+    | Error message -> ([], "unknown", "unknown", message)
+  in
+  let summary =
+    transact (fun st ->
+        let _ = refresh_all st in
+        let record =
+          Json.Object
+            [
+              ("source", str source);
+              ("quotaStatus", str quota_status);
+              ("providers", Json.Array providers);
+              ("hostError", str host_error);
+              ("checkedAt", num (now_ms ()));
+            ]
+        in
+        st.last_quota <- Some record;
+        st.quota_checked_at <- Some (now_ms ());
+        ( Json.Object
+            [
+              ("ok", Json.Bool true);
+              ("source", str source);
+              ("quotaStatus", str quota_status);
+              ("providers", Json.Array providers);
+              ("hostError", str host_error);
+              ( "pool",
+                Json.Object
+                  [
+                    ("activeWorkers", num (active_count st));
+                    ( "runningWorkers",
+                      num
+                        (List.length
+                           (List.filter
+                              (fun (w : worker) -> w.state = "running")
+                              st.workers)) );
+                    ("maxWorkers", num st.config.max_workers);
+                  ] );
+              ("models", config_to_json st.config);
+              ("allocationRules", allocation_rules_json);
+            ],
+          true ))
+  in
+  summary
+
+(* ---------- workflow ---------- *)
+
+let prompt_of input =
+  match jstr_any [ "prompt"; "task"; "text"; "message" ] input with
+  | Some prompt -> prompt
+  | None -> fail "swarm: this action needs a prompt/task"
+
+(* Ensure a worker for a workflow task: existing idle
+   member by name, else create (worktree + allocation). *)
+let ensure_worker input context =
+  match jstr "name" input with
+  | Some name ->
+      let exists =
+        transact (fun st ->
+            let dirty = refresh_all st in
+            (find_worker st name <> None, dirty))
+      in
+      if exists then name else create_worker input context
+  | None -> create_worker input context
+
+let agent_action input context =
+  let prompt = prompt_of input in
+  let name = ensure_worker input context in
+  let pid =
+    start_run ?parent_session_id:(jstr "sessionID" context) name input prompt
+  in
+  let background =
+    Option.value (jbool "background" input) ~default:false
+    || jbool "await" input = Some false
+  in
+  if background then
+    Json.Object
+      [
+        ("ok", Json.Bool true);
+        ("worker", worker_snapshot name);
+        ("pid", num pid);
+        ("background", Json.Bool true);
+      ]
+  else
+    let snapshot, timed_out =
+      wait_worker name
+        ~timeout_ms:(jint "timeoutMs" input)
+        ~kill_on_timeout:
+          (Option.value (jbool "killOnTimeout" input) ~default:false)
+    in
+    Json.Object
+      [
+        ("ok", Json.Bool true);
+        ("worker", snapshot);
+        ("pid", num pid);
+        ("timedOut", Json.Bool timed_out);
+      ]
+
+let merge_input defaults item =
+  match (defaults, item) with
+  | Json.Object default_fields, Json.Object item_fields ->
+      let item_keys = List.map fst item_fields in
+      Json.Object
+        (item_fields
+        @ List.filter
+            (fun (key, _) -> not (List.mem key item_keys))
+            default_fields)
+  | _, item -> item
+
+(* Wave: spawn every task first, then join on terminal
+   states. A spawn failure is recorded per task and does
+   not abort the wave. *)
+let parallel_action input context =
+  let tasks =
+    match jarr "tasks" input with
+    | Some tasks -> tasks
+    | None -> (
+        match jarr "prompts" input with
+        | Some prompts ->
+            List.map
+              (fun prompt ->
+                match prompt with
+                | Json.String text ->
+                    Json.Object [ ("prompt", Json.String text) ]
+                | other -> other)
+              prompts
+        | None -> (
+            match jarr "workers" input with
+            | Some names ->
+                let prompt = prompt_of input in
+                List.map
+                  (fun name ->
+                    Json.Object
+                      [ ("name", name); ("prompt", Json.String prompt) ])
+                  names
+            | None ->
+                fail
+                  "swarm: parallel needs tasks:[{name?,prompt,...}], \
+                   prompts:[...] or workers:[names] with a prompt"))
+  in
+  if tasks = [] then fail "swarm: parallel needs at least one task";
+  let defaults =
+    Json.Object
+      (List.filter
+         (fun (key, _) ->
+           List.mem key
+             [
+               "repo";
+               "directory";
+               "workspace";
+               "model";
+               "tier";
+               "role";
+               "kind";
+               "taskKind";
+               "quota";
+               "agent";
+               "worktree";
+               "baseRef";
+             ])
+         (match input with Json.Object fields -> fields | _ -> []))
+  in
+  let started =
+    List.map
+      (fun item ->
+        let item = merge_input defaults item in
+        try
+          let prompt = prompt_of item in
+          let name = ensure_worker item context in
+          let pid =
+            start_run ?parent_session_id:(jstr "sessionID" context) name item
+              prompt
+          in
+          (name, Ok pid)
+        with Swarm_error message ->
+          ( Option.value (jstr "name" item) ~default:"(unnamed)",
+            Error message ))
+      tasks
+  in
+  ignore
+    (with_state (fun st ->
+         ignore
+           (append_board st ~channel:"swarm" ~kind:"wave-start"
+              ~text:
+                (Printf.sprintf "parallel wave: %d task(s)"
+                   (List.length tasks))
+              ~from_:"coordinator" ~to_:"" ~task_id:"" ~claim_ref:""
+              ~meta:Json.Null);
+         ((), true)));
+  let timeout_ms = jint "timeoutMs" input in
+  let kill_on_timeout =
+    Option.value (jbool "killOnTimeout" input) ~default:false
+  in
+  let deadline =
+    match timeout_ms with
+    | Some ms when ms > 0 ->
+        Some (Unix.gettimeofday () +. (float_of_int ms /. 1000.0))
+    | _ -> None
+  in
+  let results =
+    List.map
+      (fun (name, outcome) ->
+        match outcome with
+        | Error message ->
+            Json.Object
+              [
+                ("name", str name);
+                ("state", str "error");
+                ("error", str message);
+              ]
+        | Ok pid ->
+            let remaining =
+              match deadline with
+              | Some limit ->
+                  Some
+                    (max 1
+                       (int_of_float ((limit -. Unix.gettimeofday ()) *. 1000.0)))
+              | None -> None
+            in
+            let snapshot, timed_out =
+              wait_worker name ~timeout_ms:remaining ~kill_on_timeout
+            in
+            (match snapshot with
+             | Json.Object fields ->
+                 Json.Object
+                   (fields
+                   @ [
+                       ("pid", num pid);
+                       ("timedOut", Json.Bool timed_out);
+                     ])
+             | other -> other))
+      started
+  in
+  let count_state state =
+    List.length
+      (List.filter
+         (fun result -> jstr "state" result = Some state)
+         results)
+  in
+  ignore
+    (with_state (fun st ->
+         ignore
+           (append_board st ~channel:"swarm" ~kind:"wave-done"
+              ~text:
+                (Printf.sprintf
+                   "parallel wave joined: %d done, %d error, %d killed, \
+                    %d running"
+                   (count_state "done") (count_state "error")
+                   (count_state "killed") (count_state "running"))
+              ~from_:"coordinator" ~to_:"" ~task_id:"" ~claim_ref:""
+              ~meta:Json.Null);
+         ((), true)));
+  Json.Object
+    [
+      ("ok", Json.Bool true);
+      ( "wave",
+        Json.Object
+          [
+            ("total", num (List.length results));
+            ("done", num (count_state "done"));
+            ("error", num (count_state "error"));
+            ("killed", num (count_state "killed"));
+            ("running", num (count_state "running"));
+          ] );
+      ("results", Json.Array results);
+    ]
+
+(* ---------- dispatch ---------- *)
+
+let pool_list () =
+  transact (fun st ->
+      let dirty = refresh_all st in
+      ( Json.Object
+          [
+            ("ok", Json.Bool true);
+            ("workers", Json.Array (List.map worker_to_json st.workers));
+            ( "retiredNames",
+              Json.Array (List.map str st.retired_names) );
+            ("config", config_to_json st.config);
+            ("allocationRules", allocation_rules_json);
+            ("statePath", str (state_path ()));
+          ],
+        dirty ))
+
+let pool_add input context =
+  let name = create_worker input context in
+  let prompt = jstr_any [ "prompt"; "task" ] input in
+  match prompt with
+  | Some prompt when jbool "spawn" input <> Some false ->
+      let pid =
+        start_run ?parent_session_id:(jstr "sessionID" context) name input
+          prompt
+      in
+      let await =
+        Option.value (jbool "await" input) ~default:false
+      in
+      if await then
+        let snapshot, timed_out =
+          wait_worker name ~timeout_ms:(jint "timeoutMs" input)
+            ~kill_on_timeout:
+              (Option.value (jbool "killOnTimeout" input) ~default:false)
+        in
+        Json.Object
+          [
+            ("ok", Json.Bool true);
+            ("worker", snapshot);
+            ("pid", num pid);
+            ("timedOut", Json.Bool timed_out);
+          ]
+      else
+        Json.Object
+          [
+            ("ok", Json.Bool true);
+            ("worker", worker_snapshot name);
+            ("pid", num pid);
+          ]
+  | _ ->
+      Json.Object
+        [ ("ok", Json.Bool true); ("worker", worker_snapshot name) ]
+
+let name_of input =
+  match jstr_any [ "name"; "worker" ] input with
+  | Some name -> name
+  | None -> fail "swarm: this action needs a worker name"
+
+let normalize_action input =
+  let raw =
+    match jstr "action" input with
+    | Some action -> action
+    | None -> fail "swarm: missing action (try action:\"help\")"
+  in
+  let action =
+    raw |> lowercase
+    |> String.map (fun c -> if c = ' ' || c = '_' || c = '-' then '.' else c)
+  in
+  let action =
+    match jstr_any [ "op"; "subaction" ] input with
+    | Some op when not (contains action ".") ->
+        action ^ "." ^ lowercase op
+    | _ -> action
+  in
+  match action with
+  | "add" -> "pool.add"
+  | "kill" -> "pool.kill"
+  | "retire" -> "pool.retire"
+  | "list" | "status" | "pool" | "pool.status" -> "pool.list"
+  | "post" -> "board.post"
+  | "claim" -> "board.claim"
+  | "review" -> "board.review"
+  | "log" | "workflow.log" -> "board.post"
+  | "agent" -> "workflow.agent"
+  | "parallel" -> "workflow.parallel"
+  | "settings" | "config.get" -> "config"
+  | other -> other
+
+let help_json =
+  Json.Object
+    [
+      ("ok", Json.Bool true);
+      ( "actions",
+        Json.Array
+          (List.map str
+             [
+               "pool.add {name?,prompt?,role?,model?,tier?,kind?,repo?,worktree?,branch?,baseRef?,await?,spawn?}";
+               "pool.kill {name}";
+               "pool.retire {name,removeWorktree?} (name burned, never reusable)";
+               "pool.list";
+               "board.post {text,channel?,kind?,from?,to?,taskId?,meta?} (workflow log = kind log)";
+               "board.claim {taskId,from?,repo?} (git refs/claims/<taskId>)";
+               "board.review {taskId?,verdict:approve|reject|changes|comment,text,from?}";
+               "board.list {channel?,limit?}";
+               "schedule {id?,atEpochMs|delayMs,event,channel?} / schedule.list / schedule.cancel {id}";
+               "quota {providerID?}";
+               "workflow.agent {name?,prompt,role?,model?,tier?,background?,timeoutMs?}";
+               "workflow.parallel {tasks:[{name?,prompt,...}],timeoutMs?} (wave join)";
+               "config / config.set {maxWorkers?,models:{coordinator,worker,reviewer},tiers:{cheap,standard,strong}}";
+             ]) );
+      ("allocationRules", allocation_rules_json);
+      ("statePath", str (state_path ()));
+    ]
+
+let board_subscribed = ref false
+
+let ensure_board_subscription () =
+  if not !board_subscribed then begin
+    board_subscribed := true;
+    ignore
+      (try
+         Plugin_sdk.call_host "board.subscribe"
+           (Json.Object [ ("channel", str "swarm") ])
+       with exn -> Error (Printexc.to_string exn))
+  end
+
+(* Host board/wakeup events: append to the local board (dedupe
+   worker-done by sessionID+state) so the panel and the next
+   coordinator tool call see the wakeup without polling. The
+   coordinator session itself is woken by the host notice. *)
+let on_host_event event =
+  try
+    match jstr "type" event with
+    | Some "board.message" ->
+        let kind = Option.value (jstr "kind" event) ~default:"message" in
+        let text = Option.value (jstr "text" event) ~default:"" in
+        let meta =
+          Option.value (Json.find "meta" event) ~default:Json.Null
+        in
+        ignore
+          (with_state (fun st ->
+               let duplicate =
+                 (* own mirrored post echoes back via subscription *)
+                 (match meta with
+                  | Json.Object fields -> List.mem_assoc "localSeq" fields
+                  | _ -> false)
+                 || kind = "worker-done"
+                 && List.exists
+                      (fun (entry : board_entry) ->
+                        entry.kind = "worker-done" && entry.text = text)
+                      st.board
+               in
+               if duplicate then ((), false)
+               else begin
+                 ignore
+                   (append_board st
+                      ~channel:
+                        (Option.value (jstr "channel" event)
+                           ~default:"swarm")
+                      ~kind ~text ~from_:"host" ~to_:"coordinator"
+                      ~task_id:"" ~claim_ref:"" ~meta);
+                 ((), true)
+               end))
+    | Some "wakeup" ->
+        ignore
+          (with_state (fun st ->
+               ignore
+                 (append_board st ~channel:"swarm" ~kind:"wakeup"
+                    ~text:
+                      (Option.value (jstr "event" event)
+                         ~default:"scheduled wakeup")
+                    ~from_:"host" ~to_:"coordinator" ~task_id:""
+                    ~claim_ref:"" ~meta:Json.Null);
+               ((), true)))
+    | _ -> ()
+  with _ -> ()
+
+let handle ~input ~context =
+  host_calls_allowed := true;
+  Fun.protect
+    ~finally:(fun () -> host_calls_allowed := false)
+    (fun () ->
+  try
+    ensure_board_subscription ();
+    tick ();
+    let action = normalize_action input in
+    let result =
+      match action with
+      | "help" -> help_json
+      | "pool.add" -> pool_add input context
+      | "pool.kill" ->
+          let snapshot, warning =
+            kill_or_retire (name_of input) ~retire:false
+              ~remove_worktree:false
+          in
+          Json.Object
+            [
+              ("ok", Json.Bool true);
+              ("worker", snapshot);
+              ("warning", str warning);
+            ]
+      | "pool.retire" ->
+          let snapshot, warning =
+            kill_or_retire (name_of input) ~retire:true
+              ~remove_worktree:
+                (Option.value (jbool "removeWorktree" input) ~default:false)
+          in
+          Json.Object
+            [
+              ("ok", Json.Bool true);
+              ("worker", snapshot);
+              ("warning", str warning);
+            ]
+      | "pool.list" -> pool_list ()
+      | "board.post" ->
+          (* workflow log is a board post with kind log *)
+          let input =
+            match jstr "action" input with
+            | Some raw
+              when contains (lowercase raw) "log"
+                   && jstr "kind" input = None -> (
+                match input with
+                | Json.Object fields ->
+                    Json.Object (("kind", str "log") :: fields)
+                | other -> other)
+            | _ -> input
+          in
+          board_post input
+      | "board.claim" -> board_claim input context
+      | "board.review" -> board_review input
+      | "board.list" -> board_list input
+      | "schedule" | "schedule.add" -> schedule_action input
+      | "schedule.list" ->
+          schedule_action (Json.Object [])
+      | "schedule.cancel" -> schedule_cancel input
+      | "quota" -> quota_action input
+      | "workflow.agent" -> agent_action input context
+      | "workflow.parallel" -> parallel_action input context
+      | "config" -> config_get ()
+      | "config.set" -> config_set input
+      | other ->
+          fail
+            "swarm: unknown action %S (try action:\"help\"; actions: \
+             pool.add/kill/retire/list, board.post/claim/review/list, \
+             schedule, quota, workflow.agent/parallel/log, config)"
+            other
+    in
+    Ok result
+  with
+  | Swarm_error message -> Error message
+  | exn -> Error ("swarm: " ^ Printexc.to_string exn))

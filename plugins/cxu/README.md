@@ -200,7 +200,7 @@ instead. From source: `cd plugins/cxu && ./build.sh`.
 
 ## Activate / use
 
-Restart opencode-fast. The plugin surface is six panel
+Restart opencode-fast. The plugin surface is seven panel
 slash commands, each opening a real in-TUI panel (select /
 prompt / confirm dialogs over the session; esc backs out).
 There are no per-action commands:
@@ -216,6 +216,12 @@ There are no per-action commands:
 /cxu-theme     Theme panel: pick/apply/restore themes
 /cxu-lang      UI language panel
 /cxu-splitview Split view panel (also tab right-click menu)
+/cxu-access    Permission preset panel: Read-only + ask /
+               Workspace write + ask (default) / Full access
+               + ask / Safe bypass (type BYPASS to confirm).
+               Maps onto opencode permission rules +
+               prompt/autoaccept mode; footer icon shows the
+               current preset (🔒/📁/🔓/⚠)
 ```
 
 Add-relay mirrors the web UI quick create: name -> base URL

@@ -1,0 +1,164 @@
+(* Swarm server part: registers the single direct tool
+   [swarm] (codemode=false, so it sits in the model tool
+   surface itself and passes the normal whole-tool
+   permission named "swarm"). All semantics live in
+   swarm_common.ml; the /swarm TUI panel is a separate
+   part sharing the state file. Nothing here rewrites the
+   system prompt or tool descriptions of the host session
+   (free-model gateway safe), and with the plugin absent
+   the tool surface is unchanged. *)
+open Plugin_sdk
+
+let string_prop description =
+  Json.Object
+    [ ("type", Json.String "string"); ("description", Json.String description) ]
+
+let swarm_tool =
+  {
+    name = "swarm";
+    description =
+      "Coordinate a pool of worker agents in isolated git worktrees. \
+       Actions: pool.add/kill/retire/list (retired names are never \
+       reusable), board.post/claim/review/list (claims use git \
+       refs/claims/<taskId>), schedule (wakeup timer), quota, \
+       workflow.agent (spawn one worker), workflow.parallel (wave: \
+       spawn N, join), workflow.log, config/config.set (maxWorkers, \
+       coordinator/worker/reviewer models, cheap/standard/strong \
+       tiers). Workers run as real host child sessions (session.spawn, permission inheritance, coordinator wakeup on settle; opencode run subprocess fallback only when the host has no session handler); model \
+       allocation rules are explicit and recorded per worker (see \
+       config). Use action \"help\" for the full action list.";
+    input =
+      Some
+        (Json.Object
+           [
+             ("type", Json.String "object");
+             ( "properties",
+               Json.Object
+                 [
+                   ( "action",
+                     string_prop
+                       "pool.add | pool.kill | pool.retire | pool.list \
+                        | board.post | board.claim | board.review | \
+                        board.list | schedule | schedule.list | \
+                        schedule.cancel | quota | workflow.agent | \
+                        workflow.parallel | workflow.log | config | \
+                        config.set | help" );
+                   ("name", string_prop "Worker name (pool/workflow)");
+                   ( "prompt",
+                     string_prop "Task prompt for the worker" );
+                   ("task", string_prop "Alias of prompt");
+                   ("text", string_prop "Board/schedule text");
+                   ( "role",
+                     string_prop "coordinator | worker | reviewer" );
+                   ( "model",
+                     string_prop
+                       "Explicit model provider/model for this worker \
+                        (wins over tier/role allocation)" );
+                   ( "tier",
+                     string_prop "Cost tier: cheap | standard | strong" );
+                   ( "kind",
+                     string_prop
+                       "Task kind plan|review|code|test for allocation; \
+                        board entry kind for board.post" );
+                   ( "quota",
+                     string_prop
+                       "Known quota state for allocation: ok | unknown \
+                        | exhausted (default: last quota query, else \
+                        unknown = role default)" );
+                   ("agent", string_prop "opencode agent for the worker");
+                   ( "repo",
+                     string_prop
+                       "Git repository for the worktree (default: \
+                        session directory)" );
+                   ("directory", string_prop "Alias of repo");
+                   ( "worktree",
+                     Json.Object
+                       [
+                         ( "description",
+                           Json.String
+                             "true (default): dedicated git worktree; \
+                              false: run in repo dir; string: worktree \
+                              path" );
+                       ] );
+                   ("branch", string_prop "Worktree branch (default swarm/<name>)");
+                   ("baseRef", string_prop "Worktree base ref (default HEAD)");
+                   ( "background",
+                     Json.Object [ ("type", Json.String "boolean") ] );
+                   ("await", Json.Object [ ("type", Json.String "boolean") ]);
+                   ( "timeoutMs",
+                     Json.Object [ ("type", Json.String "integer") ] );
+                   ( "killOnTimeout",
+                     Json.Object [ ("type", Json.String "boolean") ] );
+                   ( "removeWorktree",
+                     Json.Object [ ("type", Json.String "boolean") ] );
+                   ("channel", string_prop "Board channel (default swarm)");
+                   ("from", string_prop "Board author / claimant");
+                   ("to", string_prop "Board addressee");
+                   ("taskId", string_prop "Board claim/review task id");
+                   ( "verdict",
+                     string_prop "approve | reject | changes | comment" );
+                   ( "atEpochMs",
+                     Json.Object [ ("type", Json.String "integer") ] );
+                   ( "delayMs",
+                     Json.Object [ ("type", Json.String "integer") ] );
+                   ("id", string_prop "Schedule id (replaces same id)");
+                   ("event", string_prop "Schedule wakeup text");
+                   ( "tasks",
+                     Json.Object
+                       [
+                         ("type", Json.String "array");
+                         ( "description",
+                           Json.String
+                             "parallel wave: [{name?,prompt,role?,model?,\
+                              tier?,...}]" );
+                       ] );
+                   ( "prompts",
+                     Json.Object [ ("type", Json.String "array") ] );
+                   ( "workers",
+                     Json.Object [ ("type", Json.String "array") ] );
+                   ( "maxWorkers",
+                     Json.Object [ ("type", Json.String "integer") ] );
+                   ( "models",
+                     Json.Object
+                       [
+                         ("type", Json.String "object");
+                         ( "description",
+                           Json.String
+                             "{coordinator,worker,reviewer} model settings" );
+                       ] );
+                   ( "tiers",
+                     Json.Object
+                       [
+                         ("type", Json.String "object");
+                         ( "description",
+                           Json.String
+                             "{cheap,standard,strong} tier model mapping" );
+                       ] );
+                   ("providerID", string_prop "Quota provider filter");
+                   ( "limit",
+                     Json.Object [ ("type", Json.String "integer") ] );
+                   ("meta", Json.Object [ ("description", Json.String "Board metadata") ]);
+                 ] );
+             ("required", Json.Array [ Json.String "action" ]);
+             ("additionalProperties", Json.Bool true);
+           ]);
+    codemode = Some false;
+    permission = None;
+    run =
+      (fun ~input ~context -> Swarm_common.handle ~input ~context);
+  }
+
+let () =
+  serve_server
+    {
+      (default_server ~id:"swarm") with
+      tools = [ swarm_tool ];
+      on_event = Swarm_common.on_host_event;
+      on_load =
+        (fun _ ->
+          (* wakeup scheduler + worker reaper: fires due
+             schedules and worker-done/error board entries
+             without polling from the coordinator *)
+          Swarm_common.start_scheduler ();
+          Ok ());
+    }
