@@ -13595,3 +13595,236 @@ not added to 25027; WIP not PASS
 cumulative 860 native pending
 bear serial rerun after TUI124,
 merge review via muse.
+
+Dialogvariantwire wiring landed
+(TUI126, parent e230607d1f6a
+TUI125 dialogthemewire,
+cumulative 860, WIP not PASS,
+native serial rerun after TUI125,
+merge review via muse): segment
+dialogvariantwire, tui_bin +
+tui_host orchestration only, no
+lib module re-ported, no new
+extern, payload/root untouched.
+Delta: lib variant_dialog
+(tui_dialogs.ml:105) Default
+(value=default) prepended,
+variant rows named default
+filtered out, current defaults
+to default, kind=Commands,
+flat=true, render_filter=false
+(typing/backspace gated,
+tui_dialog.ml:1144/1169); select
+Variants (tui_app.ml:5784)
+default -> None, other -> Some.
+SLA palette/openmenu had no
+variants kind/Default
+construction/render_filter
+gating. ThHw gains a
+dialogvariant switch, default
+off so every prior entry stays
+frozen and prior oracle lines
+stay byte-identical; the bin
+entry and the dialogvariantwire
+script turn it on (trace appends
+dialogvariant one digit).
+cmdkind|/reckind| gain variants
+(absent or any other value keeps
+prior kinds, palette/openmenu
+independently, persisting across
+open/close within a script); the
+entry name is the variant name,
+!current marks current (absent:
+Default row; a disabled
+!current falls back the same
+way), old entry formats
+compatible. Dialogvariant on,
+the variants kind in filter mode
+constructs Default prepend +
+default-row filter before the
+flat ordered(enabled) full-table
+route (filter ignored, no
+Suggested duplicates, no
+setting:/session: removal,
+!disabled keeps the TUI115
+removal caliber); open captures
+current and selects its row.
+Typing/backspace/space are
+no-ops (filter and sel
+unchanged, render_filter=false);
+ctrl+c closes direct (carried
+filter included); esc closes
+without restore; return label
+variant-selected:none|<name>
+closing, and the selected name
+becomes current for reopen
+(script caliber; lib persists
+the variant preference). Footer
+ctrl+f/ctrl+a/ctrl+r/ctrl+u keep
+the modal continue. Commands/
+model/agent/sessions/plugins/
+themes kinds, skip/nofilter
+ordered(enabled) and prior
+return/close, closed typing/
+backspace/ctrl+c, shift/ctrl/alt
+Char and modified backspace
+(modal continue), leader pending
+leader-consume, leader expiry
+fallthrough, paste literal never
+entering the filter and line mode
+never painting keep prior routes.
+The bin cmds/recents tables stay
+empty and kinds stay commands
+there, so neither dialog opens
+and variants is unreachable in
+the bin: ctrl+p/ctrl+o stay the
+empty no-ops, closed typing/
+backspace/ctrl+c unchanged;
+variants is script/oracle/native
+only. Deviations from lib,
+disclosed: a filter carried in
+by a script kind switch stays
+visible in labels and ctrl+c
+closes direct instead of
+clearing it first (lib filter is
+always empty here); category/
+field entry encodings keep the
+script group_order caliber on an
+empty filter. Not wired,
+disclosed per item: variants real
+source in bin (model variants,
+variant.list real opening key,
+model selection auto-open),
+Variant_selected persistence and
+side effects, variant preference
+persistence, variants paint
+(title/current marker/scroll_
+reveal/scroll_offset sync), fold
+table in full, scroll paint,
+other dialogs palette/order/
+footer/kind/mode/state/field/
+filter/threshold (worktrees
+etc), themes real source/
+resolve/apply paint,
+Theme_selected persistence,
+settings return, mode toggle,
+plugins real source/fields/
+persistence/paint, detail dialog
+body and esc back to list,
+check/update/toggle real side
+effects, cmds/settings/sessions/
+models/agents/recents real
+sources and fields and paint,
+palette/home/connected/variants
+real fields, remote session
+lookup and searching
+no_match_view, setting selection
+side effects, shortcut/
+search_footer paint, favorite/
+recent rank, free and provider
+real fields, connected/
+integration/discovering real
+fields, detail_text/empty_view,
+provider.connect and model.list
+real opening, Model_selected/
+Session_selected/Agent_selected
+side effects, favorite/pinned/
+scope persistence,
+session_all_projects real
+rebuild table source,
+tabs_enabled real field,
+fuzzysort accents table vs the
+TUI112 fold subset caliber, JS
+whitespace in full, hide_list/
+buttons/footer paint, suggested
+real command set, disabled/
+current real fields, current
+marker paint, Open_selected real
+switching side effects, command
+real dispatch side effects,
+clipboard real read spawn in
+bin, image clipboard file chip,
+resolve_pasted attachment/SVG/
+video, oversized paste toast,
+paste folding thresholds full,
+ac refresh after paste,
+terminal.suspend ctrl+z (suspend
+label only, no SIGTSTP),
+session.rename ctrl+r (no rename
+panel), session.child composer,
+app.clear, running/bgjobs real
+source in bin, background_all
+real side effects, synthetic
+queued message, footer/toast
+paint, msgs real source in bin,
+transcript real total/view/
+offset and paint sync in bin,
+mouse wheel/scrollbar offset
+sync, model variants real source
+in bin, agent.cycle.reverse, ac
+reverse move, dialog shift-tab
+reverse step, 1005 utf8 mouse,
+modifyOtherKeys, CSI E/non-1
+first field, private-marker
+bodies, super+z/super+shift+z
+undo/redo and super+a
+Select_all, legacy 0x1f alone,
+alt split across reads, ESC+NUL
+plain, kitty meta+shift select,
+chip snapshot, drive-phase
+poll-consumed, full UAX29 beyond
+th_graphe_next subset, word
+grapheme, transcript stitch/clip,
+dialog/tab/scrollbar/transcript
+mouse targets, edge autoscroll,
+clipboard spawn OSC52 only,
+editor real-exec, script
+injections reply| raw decoder
+bytes + cmds|/recents| long
+state tables + cmdmode|/
+recmode| + cmdflat|/recflat| +
+cmdthr|/recthr| + cmdkind|/
+reckind| + cmdhome|/cmdsess|/
+cmdconn|/cmdvar| + clip| +
+bgjobs| + msgs| + scroll| +
+models|/model| + variants|/
+variant| + now| + tabs|/tab|/
+unread|/closed|/hist|/histidx| +
+agents|/agent| + edit|/cursor|/
+resize| + tdirs|/tfile|/tclear/
+tdisc + cfg|/tui|/envc|/mux|/
+speed|/accel|/show|/dismiss/
+activate/tick + tp|; caps scheme
+recorded only, theme cli.json
+semantics, focus/resize
+invalidate, sync/truecolor
+disclosure, mouse status, enter
+1003h+1015h, selwire OSC52 and
+all prior wires kept; validation
+native only run-file disabled,
+oracle 19406->19534 (128 cases,
+prior 19406 byte-identical cmp
+prefix) double-run identical sha
+351162e5, dump-sa 830495 fn
+peak 4741 over5000 0,
+segmented native concatenated
+0diff rc0, whole-harness heap
+arena 256MiB exhausts disclosed,
+bin main dump-sa 673371 peak
+4025 smoke serve/daemon/root
+EOF/submit-EOF rc0,
+pty --script dialogvariantwire
+self-test and real-bin pty
+57/57 closed-state unchanged,
+gen.py idempotent double-run no
+extra diff; toolchain
+ocaml-sci-merge c2ad753
+test_sla/main build-asm
+SA_STD_PATH sci_local;
+video_generation dirty kept out,
+oracle .cmo churn excluded, AJ2
+untouched, mini Kit untouched,
+not added to 25027; WIP not PASS
+cumulative 860 native pending
+bear serial rerun after TUI125,
+merge review via muse.

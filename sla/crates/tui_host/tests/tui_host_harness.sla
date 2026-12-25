@@ -2434,6 +2434,14 @@ fn h_visual_screens() {
             h_dialogthemewire6();
             h_dialogthemewire7();
             h_dialogthemewire8();
+            h_dialogvariantwire();
+            h_dialogvariantwire2();
+            h_dialogvariantwire3();
+            h_dialogvariantwire4();
+            h_dialogvariantwire5();
+            h_dialogvariantwire6();
+            h_dialogvariantwire7();
+            h_dialogvariantwire8();
         },
     }
 }
@@ -15197,6 +15205,86 @@ fn h_segment(seg: Str) -> bool {
                 h_dialogthemewire8();
                 return true;
             };
+            if th_eq(seg, th_s("dialogvariantwire")) {
+                h_dialogvariantwire();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire2")) {
+                h_dialogvariantwire2();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire3")) {
+                h_dialogvariantwire3();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire3a")) {
+                h_dialogvariantwire_2a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire3b")) {
+                h_dialogvariantwire_2b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire4")) {
+                h_dialogvariantwire4();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire4a")) {
+                h_dialogvariantwire_3a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire4b")) {
+                h_dialogvariantwire_3b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire5")) {
+                h_dialogvariantwire5();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire5a")) {
+                h_dialogvariantwire_4a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire5b")) {
+                h_dialogvariantwire_4b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire6")) {
+                h_dialogvariantwire6();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire6a")) {
+                h_dialogvariantwire_5a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire6b")) {
+                h_dialogvariantwire_5b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire7")) {
+                h_dialogvariantwire7();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire7a")) {
+                h_dialogvariantwire_6a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire7b")) {
+                h_dialogvariantwire_6b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire8")) {
+                h_dialogvariantwire8();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire8a")) {
+                h_dialogvariantwire_7a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogvariantwire8b")) {
+                h_dialogvariantwire_7b();
+                return true;
+            };
             if th_eq(seg, th_s("dialogthemewire8a")) {
                 h_dialogthemewire_7a();
                 return true;
@@ -23846,4 +23934,190 @@ fn h_dialogthemewire_7b() {
     h_line("dialogthemewire.theme_final_nomatch_mixed", th_dialogtheme_script(th_s("cmds|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;cmdkind|themes;reply|\\x10;type|zzzz;reply|\\x0e;reply|\\x03;reply|\\x1b[F;reply|\\x0d;reply|\\x10")));
     h_line("dialogthemewire.theme_final_locale_mixed", th_dialogtheme_script(th_s("cmds|Éclair,eclair,Apple,apple2,Ära,ara,Zoo;cmdkind|themes;reply|\\x10;reply|\\x1b[F;reply|\\x1b[A;reply|\\x1b[H;type|ara;reply|\\x0e;reply|\\x0d;reply|\\x10")));
     h_line("dialogthemewire.theme_final_om_mixed", th_dialogtheme_script(th_s("recents|tokyo-night,Catppuccin!current,ayu,gruvbox,OneDark,rose-pine,system,opencode;reckind|themes;reply|\\x0f;reply|\\x1b[6~;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b;reply|\\x0f;reply|\\x0d;reply|\\x0f")));
+}
+fn h_dialogvariantwire() {
+    h_dialogvariantwire_0();
+}
+fn h_dialogvariantwire2() {
+    h_dialogvariantwire_1();
+}
+fn h_dialogvariantwire3() {
+    h_dialogvariantwire_2a();
+    h_dialogvariantwire_2b();
+}
+fn h_dialogvariantwire4() {
+    h_dialogvariantwire_3a();
+    h_dialogvariantwire_3b();
+}
+fn h_dialogvariantwire5() {
+    h_dialogvariantwire_4a();
+    h_dialogvariantwire_4b();
+}
+fn h_dialogvariantwire6() {
+    h_dialogvariantwire_5a();
+    h_dialogvariantwire_5b();
+}
+fn h_dialogvariantwire7() {
+    h_dialogvariantwire_6a();
+    h_dialogvariantwire_6b();
+}
+fn h_dialogvariantwire8() {
+    h_dialogvariantwire_7a();
+    h_dialogvariantwire_7b();
+}
+fn h_dialogvariantwire_0() {
+    h_line("dialogvariantwire.variant_construct_nav0", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogvariantwire.variant_construct_nav1", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F")));
+    h_line("dialogvariantwire.variant_construct_nav2", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e")));
+    h_line("dialogvariantwire.variant_construct_nav3", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogvariantwire.variant_construct_nav4", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[A")));
+    h_line("dialogvariantwire.variant_construct_nav5", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[6~")));
+    h_line("dialogvariantwire.variant_construct_nav6", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[5~")));
+    h_line("dialogvariantwire.variant_construct_nav7", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogvariantwire.variant_construct_nav8", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x1b[A;reply|\\x1b[A")));
+    h_line("dialogvariantwire.variant_construct_nav9", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogvariantwire.variant_construct_nav10", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogvariantwire.variant_construct_nav11", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x0e")));
+    h_line("dialogvariantwire.variant_construct_nav12", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x1b[A")));
+    h_line("dialogvariantwire.variant_construct_nav13", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogvariantwire.variant_construct_nav14", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x1b;reply|\\x10;reply|\\x1b[F")));
+    h_line("dialogvariantwire.variant_construct_nav15", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[H;reply|\\x1b[F")));
+}
+fn h_dialogvariantwire_1() {
+    h_line("dialogvariantwire.variant_current_open", th_dialogvariant_script(th_s("cmds|default,low,high!current,medium;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x1b[A")));
+    h_line("dialogvariantwire.variant_current_first", th_dialogvariant_script(th_s("cmds|low!current,medium,high;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_current_default_row", th_dialogvariant_script(th_s("cmds|low,default!current,high;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_default_rows_dropped", th_dialogvariant_script(th_s("cmds|default,low,default,high,default;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_recents_current", th_dialogvariant_script(th_s("recents|default,low,high!current,medium;reckind|variants;reply|\\x0f;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_no_current", th_dialogvariant_script(th_s("cmds|zeta,alpha,beta;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_current_disabled", th_dialogvariant_script(th_s("cmds|low!current!disabled,high;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_disabled_row", th_dialogvariant_script(th_s("cmds|low,medium!disabled,high;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_all_disabled", th_dialogvariant_script(th_s("cmds|a!disabled,b!disabled;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_empty_table", th_dialogvariant_script(th_s("cmds|;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_only_default", th_dialogvariant_script(th_s("cmds|default;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_dup_names", th_dialogvariant_script(th_s("cmds|low,low,high!current;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_category_rows", th_dialogvariant_script(th_s("cmds|low@B,high@A,medium@B;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_field_rows", th_dialogvariant_script(th_s("cmds|low@Cat^Low^fast,high@Cat^High^slow;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_suggested_row", th_dialogvariant_script(th_s("cmds|low!suggested,high;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_both_dialogs", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;recents|default,low,high!current,medium;cmdkind|variants;reckind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x0d;reply|\\x1b;reply|\\x0f;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogvariantwire_2a() {
+    h_line("dialogvariantwire.variant_render_filter0", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;type|l")));
+    h_line("dialogvariantwire.variant_render_filter1", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;type|low")));
+    h_line("dialogvariantwire.variant_render_filter2", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;type|x;reply|\\x7f")));
+    h_line("dialogvariantwire.variant_render_filter3", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x7f")));
+    h_line("dialogvariantwire.variant_render_filter4", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x08")));
+    h_line("dialogvariantwire.variant_render_filter5", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x20")));
+    h_line("dialogvariantwire.variant_render_filter6", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x20;reply|\\x20;reply|\\x7f")));
+    h_line("dialogvariantwire.variant_render_filter7", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;type|h;reply|\\x0e")));
+}
+fn h_dialogvariantwire_2b() {
+    h_line("dialogvariantwire.variant_render_filter8", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;type|max;reply|\\x1b[H")));
+    h_line("dialogvariantwire.variant_render_filter9", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;type|default;reply|\\x1b[F")));
+    h_line("dialogvariantwire.variant_render_filter10", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x7f;reply|\\x7f;reply|\\x0e")));
+    h_line("dialogvariantwire.variant_render_filter11", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;type|é;reply|\\x0e")));
+    h_line("dialogvariantwire.variant_render_filter12", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[H;type|z;reply|\\x1b[F")));
+    h_line("dialogvariantwire.variant_render_filter13", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[6~;type|a;reply|\\x1b[5~")));
+    h_line("dialogvariantwire.variant_render_filter14", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;type|low;reply|\\x1b;reply|\\x10;reply|\\x0e")));
+    h_line("dialogvariantwire.variant_render_filter15", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0e;type|high;reply|\\x1b[A")));
+}
+fn h_dialogvariantwire_3a() {
+    h_line("dialogvariantwire.variant_return_default", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_return_named", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_return_end", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x0d;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_return_current", th_dialogvariant_script(th_s("cmds|default,low,high!current,medium;cmdkind|variants;reply|\\x10;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_esc_no_restore", th_dialogvariant_script(th_s("cmds|default,low,high!current,medium;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x1b;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_ctrlc_close", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x03;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_ctrlc_after_type", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;type|low;reply|\\x03;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_recents_return", th_dialogvariant_script(th_s("recents|low,medium,high,xhigh,max;reckind|variants;reply|\\x0f;reply|\\x0e;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+}
+fn h_dialogvariantwire_3b() {
+    h_line("dialogvariantwire.variant_return_replace", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x0d;cmds|only;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_return_twice", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_ctrlc_recents", th_dialogvariant_script(th_s("recents|default,low,high!current,medium;reckind|variants;reply|\\x0f;reply|\\x1b[H;reply|\\x03;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_esc_recents", th_dialogvariant_script(th_s("recents|default,low,high!current,medium;reckind|variants;reply|\\x0f;reply|\\x1b[F;reply|\\x1b;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_return_disabled_skip", th_dialogvariant_script(th_s("cmds|low!disabled,high;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_return_category", th_dialogvariant_script(th_s("cmds|low@B,high@A;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_open_close_open", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_return_then_type", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0d;type|x;reply|\\x7f;reply|\\x10;reply|\\x1b")));
+}
+fn h_dialogvariantwire_4a() {
+    h_line("dialogvariantwire.variant_footer_keys", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x06;reply|\\x0e;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_footer_recents", th_dialogvariant_script(th_s("recents|low,medium,high,xhigh,max;reckind|variants;reply|\\x0f;reply|\\x06;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_space_named", th_dialogvariant_script(th_s("cmds|my variant,other!current;cmdkind|variants;reply|\\x10;reply|\\x20;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_thr_zero", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;cmdthr|0;reply|\\x10;type|low;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_thr_high", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;cmdthr|4;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_flat_on", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;cmdflat|on;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_home_flag", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;cmdhome|on;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_var_flag", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;cmdvar|on;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogvariantwire_4b() {
+    h_line("dialogvariantwire.variant_nopalette_row", th_dialogvariant_script(th_s("cmds|low!nopalette,high;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_favorite_row", th_dialogvariant_script(th_s("cmds|low!favorite,high!current;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_pinned_row", th_dialogvariant_script(th_s("cmds|low!pinned,high;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_internal_row", th_dialogvariant_script(th_s("cmds|low!internal,high;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_free_row", th_dialogvariant_script(th_s("cmds|low!free,high;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_rank_rows", th_dialogvariant_script(th_s("cmds|low!frank2,high!frank1;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_closed_footer", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x06;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_page_wrap", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[6~;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[5~;reply|\\x1b")));
+}
+fn h_dialogvariantwire_5a() {
+    h_line("dialogvariantwire.variant_skip_mode", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;cmdmode|skip;reply|\\x10;type|low;reply|\\x7f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_nofilter_mode", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;cmdmode|nofilter;reply|\\x10;type|low;reply|\\x7f;reply|\\x0e;reply|\\x03")));
+    h_line("dialogvariantwire.variant_recents_skip", th_dialogvariant_script(th_s("recents|low,medium,high,xhigh,max;reckind|variants;recmode|skip;reply|\\x0f;type|low;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_recents_nofilter", th_dialogvariant_script(th_s("recents|low,medium,high,xhigh,max;reckind|variants;recmode|nofilter;reply|\\x0f;type|low;reply|\\x0e;reply|\\x03")));
+    h_line("dialogvariantwire.variant_then_commands", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|commands;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_then_themes", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_then_plugins", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|plugins;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_then_model", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|model;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+}
+fn h_dialogvariantwire_5b() {
+    h_line("dialogvariantwire.variant_then_agent", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|agent;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_then_sessions", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|sessions;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_kind_bogus", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|bogus;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_commands_filter", th_dialogvariant_script(th_s("cmds|alpha,beta;cmdkind|commands;reply|\\x10;type|alp;reply|\\x7f;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_themes_filter", th_dialogvariant_script(th_s("cmds|ayu,gruvbox;cmdkind|themes;reply|\\x10;type|ayu;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_mode_switch_open", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;cmdmode|skip;type|low;cmdmode|filter;type|x;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_kind_switch_open", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;cmdkind|commands;reply|\\x0e;cmdkind|variants;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_recents_kind_switch", th_dialogvariant_script(th_s("recents|low,medium,high,xhigh,max;reckind|variants;reply|\\x0f;reply|\\x0e;reckind|commands;reply|\\x0e;reckind|variants;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogvariantwire_6a() {
+    h_line("dialogvariantwire.variant_replace_table_open", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[H;cmds|solo,duo;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_replace_empty", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[H;cmds|;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_replace_current_gone", th_dialogvariant_script(th_s("cmds|default,low,high!current,medium;cmdkind|variants;reply|\\x10;reply|\\x0d;cmds|alpha,beta;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_replace_current_kept", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0d;cmds|low,other;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_carried_filter", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|commands;reply|\\x10;type|low;cmdkind|variants;reply|\\x0e;type|x;reply|\\x7f;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_carried_filter_ctrlc", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|commands;reply|\\x10;type|low;cmdkind|variants;reply|\\x0e;reply|\\x03;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_carried_filter_return", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|commands;reply|\\x10;type|low;cmdkind|variants;reply|\\x1b[F;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_persist_recents", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;recents|low,medium,high,xhigh,max;cmdkind|variants;reckind|variants;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x0f;reply|\\x1b[H;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+}
+fn h_dialogvariantwire_6b() {
+    h_line("dialogvariantwire.variant_independent_current", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;recents|default,low,high!current,medium;cmdkind|variants;reckind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x0d;reply|\\x0f;reply|\\x1b;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_reopen_after_esc", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x1b;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_reopen_after_ctrlc", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x03;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_table_grows", th_dialogvariant_script(th_s("cmds|low;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0d;cmds|low,medium,high,xhigh,max;reply|\\x10;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_table_shrinks", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x0d;cmds|low;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_current_marker_later", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b;cmds|low,high!current;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_stored_beats_marker", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x0d;cmds|low,high!current;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_recents_replace", th_dialogvariant_script(th_s("recents|low,medium,high,xhigh,max;reckind|variants;reply|\\x0f;reply|\\x1b[F;reply|\\x0d;recents|solo;reply|\\x0f;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogvariantwire_7a() {
+    h_line("dialogvariantwire.variant_leader_before_open", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x18;reply|\\x10;reply|\\x1b[H;reply|\\x0e")));
+    h_line("dialogvariantwire.variant_leader_open", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x18;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_paste_open", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[200~;type|low;reply|\\x1b[201~;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_closed_keys", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;type|hi;reply|\\x7f;reply|\\x03;type|X;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_closed_ctrlp_empty", th_dialogvariant_script(th_s("cmds|;cmdkind|commands;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_closed_ctrlo_empty", th_dialogvariant_script(th_s("recents|;reckind|commands;reply|\\x0f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_final_mixed", th_dialogvariant_script(th_s("cmds|default,low,high!current,medium;recents|low,medium,high,xhigh,max;cmdkind|variants;reckind|variants;reply|\\x10;type|x;reply|\\x0e;reply|\\x0d;reply|\\x0f;reply|\\x1b[F;reply|\\x1b;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_final_default", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[F;reply|\\x1b[A;reply|\\x1b[A;reply|\\x1b[A;reply|\\x1b[A;reply|\\x1b[A;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+}
+fn h_dialogvariantwire_7b() {
+    h_line("dialogvariantwire.variant_final_wrap", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x1b[A;reply|\\x0e;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_final_type_bs", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;type|medium;reply|\\x7f;reply|\\x7f;reply|\\x20;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_final_recents", th_dialogvariant_script(th_s("recents|default,low,high!current,medium;reckind|variants;reply|\\x0f;type|high;reply|\\x1b[H;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_final_both_return", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;recents|low,medium,high,xhigh,max;cmdkind|variants;reckind|variants;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x0f;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_final_category", th_dialogvariant_script(th_s("cmds|low@B,default,high@A!current;cmdkind|variants;reply|\\x10;type|x;reply|\\x1b[H;reply|\\x1b[F;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_final_disabled", th_dialogvariant_script(th_s("cmds|low!disabled,high!current;cmdkind|variants;reply|\\x10;reply|\\x7f;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_final_leader_paste", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x18;reply|\\x10;reply|\\x1b[200~;type|hi;reply|\\x1b[201~;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogvariantwire.variant_final_closed", th_dialogvariant_script(th_s("cmds|low,medium,high,xhigh,max;cmdkind|variants;reply|\\x10;reply|\\x0e;reply|\\x1b;type|hi;reply|\\x7f;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
 }
