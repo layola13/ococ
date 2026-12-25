@@ -1348,6 +1348,44 @@ type compaction_stats = {
   cs_index_merge_old_streamed_bytes : int;
 }
 
+(* Phase 166: one savepoint's snapshot of the main db's
+   mutable state (see the savepoint section near the end
+   of the file for the semantics).  Table and index
+   records are copied (their row lists / cells are
+   immutable and shared; the in-place-mutated overlay
+   and index-cache hashtbls are copied), so writes after
+   the savepoint cannot reach into the snapshot, and
+   restoring installs fresh copies again so the same
+   savepoint can be rolled back to repeatedly.  The
+   pending journal is part of the snapshot: a rollback
+   truncates it, so a later [save] never replays
+   rolled-back writes.  Connection state (fk switch,
+   busy_timeout, compaction thresholds), the base-file
+   binding and its read caches, diagnostics counters
+   and attached schemas are deliberately not in the
+   snapshot -- the file writers refuse to run while a
+   savepoint is active, so the base file cannot move
+   under a snapshot, and attachments are out of scope
+   (main-db only, documented at the API).  The change
+   feed is not copied either: [sp_change_seq] only
+   records where the feed stood, and a rollback that
+   undoes feed-visible writes invalidates the feed
+   (monotonic seq bump + dropped watermark) so
+   consumers rebuild instead of applying a feed that
+   describes rolled-back rows. *)
+type savepoint_state = {
+  sp_tables : table list;
+  sp_indexes : key_index list;
+  sp_schema_version : int;
+  sp_user_version : int;
+  sp_user_version_dirty : bool;
+  sp_journal : journal_op list;
+  sp_journal_bytes : int;
+  sp_journal_overflow : bool;
+  sp_table_mutations : (string, int) Hashtbl.t;
+  mutable sp_change_seq : int;
+}
+
 type db = {
   mutable tables : table list;
   mutable schema_version : int;
@@ -1559,6 +1597,11 @@ type db = {
      main [save] never writes attached files --
      [detach_db] / [save_schema] flush them. *)
   mutable attachments : (string * string * bool * db) list;
+  (* phase 166: savepoint stack, newest first; non-empty
+     means a transaction is open (the outermost savepoint
+     opened it).  Connection state only, never persisted,
+     exactly as sqlite. *)
+  mutable savepoints : (string * savepoint_state) list;
 }
 
 type error = string
@@ -1700,7 +1743,7 @@ let open_db () =
     lock_mutex = Mutex.create (); lock_owner = None;
     lock_depth = 0; lock_pid = Unix.getpid ();
     last_compaction = None; verified_base = None;
-    attachments = [] }
+    attachments = []; savepoints = [] }
 
 (* Phase 84: run [f] under [db]'s recursive lock.  One db
    value may be shared by threads of one process: every
@@ -1793,6 +1836,20 @@ let with_db_lock db f =
    before the db lock, and the reverse order here can
    deadlock against a thread inside the backend. *)
 let with_lock db f = with_db_lock db f
+
+(* Phase 166: while a savepoint transaction is open the
+   main file writers refuse (see the savepoint section):
+   nothing reaches disk until the outermost savepoint is
+   released and the caller saves explicitly, so a
+   rollback never has to un-write the file and snapshot
+   offsets into the base file stay valid. *)
+let savepoint_active db = db.savepoints <> []
+
+let persist_refused verb =
+  Error
+    (classified Other_error
+       (verb
+       ^ ": cannot persist while a savepoint transaction           is active (release the outermost savepoint           first)"))
 
 let stat_ino path =
   match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
@@ -20364,6 +20421,8 @@ let reuse_candidates db path =
           None)
 
 let save_snapshot db path =
+  if savepoint_active db then persist_refused "save"
+  else
   let tmp = ref None in
   let unlink_tmp () =
     match !tmp with
@@ -21589,6 +21648,8 @@ let save_append_inner db path =
    already handle save [Error]s, and in-memory rows over
    bound are not file corruption. *)
 let save_append db path =
+  if savepoint_active db then persist_refused "save"
+  else
   try save_append_inner db path
   with Corrupt msg ->
     Error (classified Other_error ("save: " ^ msg))
@@ -24195,6 +24256,8 @@ let backup_same_file a b =
   with Unix.Unix_error _ -> a = b
 
 let backup_db db dst =
+  if savepoint_active db then persist_refused "backup"
+  else
   match db.base_path with
   | Some base when backup_same_file base dst ->
       Error
@@ -25375,6 +25438,190 @@ let select_all_qualified_classified db qualified =
 let select_all_qualified db qualified =
   Result.map_error classified_error_to_string
     (select_all_qualified_classified db qualified)
+
+(* ---- Phase 166: SAVEPOINT / RELEASE / ROLLBACK TO ----
+
+   [savepoint db name] pushes a named snapshot of the
+   main db; the outermost savepoint opens the
+   transaction ([in_transaction]).  [rollback_to db
+   name] restores the main db to the nearest savepoint
+   of that name, keeping that savepoint and everything
+   outside it (so it can be rolled back to again) and
+   discarding inner savepoints.  [release db name]
+   drops the nearest savepoint of that name and every
+   inner one, merging their work into the outer scope;
+   releasing the outermost ends the transaction.
+   Names are case-insensitive and a same-named inner
+   savepoint shadows the outer one until it is released
+   or rolled past, exactly as sqlite.  An unknown name
+   refuses with sqlite's "no such savepoint: <name>";
+   an empty name refuses (sqlite has no empty
+   identifier to spell it with).
+
+   The snapshot covers all mutable main-db state: table
+   records (rows, lazy snapshot + overlay, columns),
+   declared indexes and their caches, schema/user
+   version, the pending journal (ops, byte accounting,
+   overflow flag) and the per-table mutation counters.
+   kv and the FTS shadow tables are ordinary tables and
+   ride along; the session_message index cache is
+   dropped on rollback and rebuilt lazily.  The change
+   feed is invalidated rather than rewound when a
+   rollback undoes feed-visible writes (see
+   [savepoint_state]), so an FTS consumer rebuilds
+   instead of keeping rolled-back rows.
+
+   Persist interaction -- this library's save is
+   explicit, sqlite's is not, so the honest mapping is:
+   while any savepoint is active, the main file writers
+   ([save] / [compact] / [vacuum_db] / [checkpoint_db] /
+   [backup_db], and [save_schema] for main) refuse with
+   an [Other_error] naming the savepoint transaction.
+   Nothing reaches disk mid-transaction, a rollback
+   never has to un-write the file, and the pending
+   journal a later save appends contains exactly the
+   writes that survived.  Releasing the outermost
+   savepoint ends the transaction in memory and does
+   NOT persist (unlike sqlite RELEASE, which commits):
+   durability stays the explicit [save] it always was,
+   now legal again.  A crash mid-transaction therefore
+   loses the transaction, as in sqlite; a crash after
+   release but before [save] loses it too, as with any
+   unsaved write in this library.
+
+   Scope is the main db only.  Attached schemas
+   (phase 165) are not snapshotted: qualified writes
+   during a main savepoint are not rolled back, and
+   [save_schema] / [detach_db] still flush attached
+   files mid-transaction.  (sqlite rolls an ATTACH made
+   inside a transaction back with it; here attach and
+   detach are connection operations outside the
+   savepoint scope, like the fk / busy_timeout
+   connection state, which is likewise not rolled
+   back.) *)
+
+let copy_table_for_savepoint t =
+  { t with
+    ov_replaced = Hashtbl.copy t.ov_replaced;
+    snap =
+      (match t.snap with
+       | None -> None
+       | Some st ->
+           Some { st with st_cache = Array.copy st.st_cache })
+  }
+
+let copy_index_for_savepoint ki =
+  { ki with ki_cache = Option.map Hashtbl.copy ki.ki_cache }
+
+let capture_savepoint db =
+  { sp_tables = List.map copy_table_for_savepoint db.tables;
+    sp_indexes = List.map copy_index_for_savepoint db.indexes;
+    sp_schema_version = db.schema_version;
+    sp_user_version = db.user_version;
+    sp_user_version_dirty = db.user_version_dirty;
+    sp_journal = db.journal;
+    sp_journal_bytes = db.journal_bytes;
+    sp_journal_overflow = db.journal_overflow;
+    sp_table_mutations = Hashtbl.copy db.table_mutations;
+    sp_change_seq = db.change_seq }
+
+let restore_savepoint db sp =
+  db.tables <- List.map copy_table_for_savepoint sp.sp_tables;
+  db.indexes <- List.map copy_index_for_savepoint sp.sp_indexes;
+  db.schema_version <- sp.sp_schema_version;
+  db.user_version <- sp.sp_user_version;
+  db.user_version_dirty <- sp.sp_user_version_dirty;
+  db.journal <- sp.sp_journal;
+  db.journal_bytes <- sp.sp_journal_bytes;
+  db.journal_overflow <- sp.sp_journal_overflow;
+  Hashtbl.clear db.table_mutations;
+  Hashtbl.iter
+    (Hashtbl.replace db.table_mutations)
+    sp.sp_table_mutations;
+  db.sm_index <- None;
+  if db.change_seq > sp.sp_change_seq then begin
+    (* feed-visible writes are being undone: invalidate
+       the feed (monotonic seq, everything dropped) so
+       consumers rebuild rather than trust a feed that
+       describes rolled-back rows *)
+    db.change_seq <- db.change_seq + 1;
+    db.changes <- [];
+    db.change_count <- 0;
+    db.changes_bytes <- 0;
+    db.changes_dropped_up_to <- db.change_seq;
+    sp.sp_change_seq <- db.change_seq
+  end
+
+let in_transaction db = db.savepoints <> []
+
+let savepoint_names db =
+  List.rev_map fst db.savepoints
+
+let savepoint_name_error name =
+  if name = "" then
+    Some
+      (classified Other_error "savepoint name must not be empty")
+  else None
+
+(* nearest savepoint of [name] (case-insensitive, sqlite):
+   its stack entry and the entries below it *)
+let find_savepoint db name =
+  let wanted = String.lowercase_ascii name in
+  let rec go = function
+    | [] -> None
+    | ((n, _) as entry) :: rest ->
+        if String.lowercase_ascii n = wanted then
+          Some (entry, rest)
+        else go rest
+  in
+  go db.savepoints
+
+let savepoint_classified db name =
+  match savepoint_name_error name with
+  | Some e -> Error e
+  | None ->
+      db.savepoints <-
+        (name, capture_savepoint db) :: db.savepoints;
+      Ok ()
+
+let savepoint db name =
+  Result.map_error classified_error_to_string
+    (savepoint_classified db name)
+
+let rollback_to_classified db name =
+  match savepoint_name_error name with
+  | Some e -> Error e
+  | None -> (
+      match find_savepoint db name with
+      | None ->
+          Error
+            (classified Other_error
+               ("no such savepoint: " ^ name))
+      | Some ((_, sp) as entry, rest) ->
+          restore_savepoint db sp;
+          db.savepoints <- entry :: rest;
+          Ok ())
+
+let rollback_to db name =
+  Result.map_error classified_error_to_string
+    (rollback_to_classified db name)
+
+let release_classified db name =
+  match savepoint_name_error name with
+  | Some e -> Error e
+  | None -> (
+      match find_savepoint db name with
+      | None ->
+          Error
+            (classified Other_error
+               ("no such savepoint: " ^ name))
+      | Some (_, rest) ->
+          db.savepoints <- rest;
+          Ok ())
+
+let release db name =
+  Result.map_error classified_error_to_string
+    (release_classified db name)
 
 (* ---- Phase 84: thread serialization of entry points ----
 
@@ -27392,6 +27639,31 @@ let select_all_qualified_classified db a1 =
 
 let select_all_qualified db a1 =
   with_db_lock db (fun () -> select_all_qualified db a1)
+
+(* Phase 166: savepoint trio and its observers *)
+let in_transaction db =
+  with_db_lock db (fun () -> in_transaction db)
+
+let savepoint_names db =
+  with_db_lock db (fun () -> savepoint_names db)
+
+let savepoint_classified db a1 =
+  with_db_lock db (fun () -> savepoint_classified db a1)
+
+let savepoint db a1 =
+  with_db_lock db (fun () -> savepoint db a1)
+
+let rollback_to_classified db a1 =
+  with_db_lock db (fun () -> rollback_to_classified db a1)
+
+let rollback_to db a1 =
+  with_db_lock db (fun () -> rollback_to db a1)
+
+let release_classified db a1 =
+  with_db_lock db (fun () -> release_classified db a1)
+
+let release db a1 =
+  with_db_lock db (fun () -> release db a1)
 
 let reconcile_schema db =
   with_db_lock db (fun () -> reconcile_schema db)

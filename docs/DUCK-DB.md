@@ -16491,3 +16491,91 @@ user_version 非零时 header 帧多一个可选 u32，未设过
   接线；候选尾巴余格式级段共享（DUCKDB8 级）、
   索引帧整帧重写、持久索引 payload 整帧解析
   与合并门槛项。
+
+## 第一百六十六阶段（2026-12-25，SAVEPOINT/RELEASE/ROLLBACK TO API：嵌套保存点与事务）
+
+### 缺口（盘点结论）
+
+- 此前无显式 transaction/savepoint API：grep
+  begin/commit/rollback/savepoint 无入口，写操作
+  内存态 + pending journal，save/persist 显式落盘。
+  新测试修前编译红（Unbound value
+  D.in_transaction）。
+
+### 机制（sqlite 语义对齐，口径写明）
+
+- savepoint/rollback_to/release（classified +
+  字符串包装双子）+ in_transaction/savepoint_names
+  观察口。savepoint 嵌套压栈、最外层开启事务；
+  rollback_to 回滚到最近同名保存点并保留其本身
+  与外层（可重复回滚）、其后内层作废；release
+  释放最近同名者及其后内层、释放最外层结束
+  事务。同名遮蔽与大小写不敏感同 sqlite（本机
+  sqlite3 实测 Foo/foo 同名、rollback FOO 命中
+  内层）；未知名字报 sqlite 形 "no such
+  savepoint: <name>"（Other_error），空名拒绝。
+- 快照覆盖全部可变主库状态：表记录（行、懒加载
+  snap+overlay、列）、声明索引及缓存、schema/
+  user_version、pending journal（ops/字节/overflow
+  标志）、per-table mutation 计数；kv 与 FTS 影子
+  表是普通表随快照，session_message 索引缓存回滚
+  时丢弃重建。change feed 不回绕：回滚撤销
+  feed 可见写时 seq 单调递增并作废保留窗，
+  changes_since 旧水位报 Error 令 FTS 消费者
+  重建，不留已回滚行。表/索引记录复制、行表
+  共享不可变结构、overlay 与索引缓存 hashtbl
+  复制隔离；恢复再复制一份，故同一保存点可
+  反复回滚。journal 随快照截断，后续 save 的
+  append 不重放已回滚写（测试钉死落盘结果）。
+- persist 交互口径（本库 save 显式、与 sqlite
+  不同，明记）：保存点活跃期间主库文件写者
+  save/compact/vacuum/checkpoint/backup（及
+  save_schema 的 main 形）一律 Other_error 拒绝，
+  事务中途不落盘、回滚不需反写文件、基文件
+  偏移不移动；release 最外层只结束内存事务、
+  不落盘（sqlite RELEASE 即 commit，此处偏离），
+  耐久仍靠显式 save，释放后 save 恢复合法。
+  事务中崩溃丢事务同 sqlite；release 后 save 前
+  崩溃同一切未 save 写。
+- attach 作用域主库 only：挂载库不快照、限定写
+  不回滚，save_schema/detach 在主保存点期间仍
+  flush 挂载文件（sqlite 把事务内 ATTACH 随
+  回滚撤销，此处 attach/detach 属连接态不入
+  保存点作用域，同 fk/busy_timeout 连接态不
+  回滚），测试钉死。db-first 入口全入 per-db
+  锁包装，with_lock 内重入可用。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase166 59/59 ok（未知/空名
+  拒绝与 sqlite 形错误、基本回滚可重复、嵌套/
+  内层 release 合并/外层回滚、release 外层连带
+  内层、rollback 丢弃内层、同名遮蔽恢复、大小写
+  不敏感、建表/删行/kv/建索引/user_version
+  回滚、索引查找与懒表 overlay 删除回滚、保存点
+  期间五写者拒绝且文件不动、内层 release 后仍
+  拒绝、最外层 release 不落盘而显式 save 落盘、
+  pending journal 精确恢复、change feed 作废
+  重建与无变化水位有效、attach 主库 only 与
+  save_schema 中途 flush、with_lock 重入）。
+- phase19–165 基线 3890 逐个亲跑全过，含
+  phase166 合计 3949 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、journal overflow
+  （16MiB）态回滚（代码恢复标志、无合成触发）、
+  BEGIN/COMMIT/ROLLBACK 全事务入口（最外层
+  savepoint 等价、未另设）、legacy v1/v2 真文件
+  savepoint（无真 fixture）；不声称 lion 合并
+  门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；恢复族六入口、
+  pragma 面、ATTACH/DETACH 与 SAVEPOINT 事务
+  已齐，余独立 CLI 接线；候选尾巴余格式级段
+  共享（DUCKDB8 级）、索引帧整帧重写、持久索引
+  payload 整帧解析与合并门槛项。
