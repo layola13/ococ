@@ -39259,4 +39259,221 @@ let () =
          | _ -> false)
      && Provider_env.configured_model (Some "noslash")
         = Error "Invalid model reference: noslash");
+  (* D204: Config_wire subscriber/refresh and set-only editor
+     remainder. The built-in observer refresh only re-reads the
+     current entries into loaded (observe reload is a no-op here),
+     so mutating current externally does not reapply domains until
+     Config_wire.reload; reload notifies subscribers head-first.
+     Watcher/worktree/image/compaction editors are set-only:
+     malformed or absent values keep the previous setting, an
+     empty watcher array clears, and only "~/" expands home. *)
+  let module CW = Config_wire in
+  let paths204 : Global_paths.t =
+    { home = "/home/d204"; data = "/nonexistent-d204/data";
+      cache = "/nonexistent-d204/cache";
+      config = "/nonexistent-d204/config";
+      state = "/nonexistent-d204/state"; tmp = "/nonexistent-d204/tmp";
+      bin = "/nonexistent-d204/bin"; log = "/nonexistent-d204/log";
+      repos = "/nonexistent-d204/repos";
+      db = "/nonexistent-d204/opencode.db" }
+  in
+  let cfg204 ?shell ?snapshots ?extra () : Config.t =
+    { Config.empty with shell; snapshots;
+      extra = Option.value extra ~default:[] }
+  in
+  let doc204 info = Config_load.Document { path = None; info } in
+  let dir_only204 =
+    CW.create ~paths:paths204 ~directory:"/nonexistent-d204/proj"
+      ~project_id:"p204" ~entries:[ Config_load.Directory "/cfg204" ]
+  in
+  check "D204 directory-only create defaults"
+    (dir_only204.CW.shell.Shell_select.shell = None
+    && dir_only204.snapshot.Snapshot.enabled = true
+    && dir_only204.snapshot.directory = "/nonexistent-d204/proj"
+    && dir_only204.snapshot.project_directory = "/nonexistent-d204/proj"
+    && dir_only204.snapshot.data = "/nonexistent-d204/data"
+    && dir_only204.snapshot.project_id = "p204"
+    && dir_only204.websearch.Config_observers.selection = None
+    && dir_only204.tool_output.Tool_output.limits.Tool_output.max_lines
+       = Tool_output.max_lines
+    && !(dir_only204.watcher_ignore) = []
+    && !(dir_only204.worktree_directory) = None
+    && dir_only204.loaded.Config_observers.entries
+       = [ Config_observers.Directory "/cfg204" ]
+    && List.length !(dir_only204.subscribers) = 1);
+  let wk204 =
+    CW.create ~paths:paths204 ~directory:"/nonexistent-d204/proj"
+      ~project_id:"p204"
+      ~entries:
+        [ Config_load.Wellknown
+            { integration_id = "https://wk204.example"; info =
+                cfg204 ~shell:"/bin/wk204" ~snapshots:false
+                  ~extra:
+                    [ ( "watcher",
+                        Json.Object
+                          [ ( "ignore",
+                              Json.Array [ Json.String "wk" ] ) ] ) ]
+                  () } ]
+  in
+  check "D204 wellknown-only create applies domains"
+    (wk204.CW.shell.Shell_select.shell = Some "/bin/wk204"
+    && wk204.snapshot.Snapshot.enabled = false
+    && !(wk204.watcher_ignore) = [ "wk" ]);
+  (* External current mutation + built-in refresh: loaded syncs,
+     domains do not reapply (observe reload is unit). *)
+  wk204.CW.current := [ doc204 (cfg204 ~shell:"/bin/changed" ()) ];
+  List.iter (fun refresh -> refresh ()) !(wk204.subscribers);
+  check "D204 builtin refresh syncs loaded without reapply"
+    (wk204.CW.loaded.Config_observers.entries
+     = [ Config_observers.Document (cfg204 ~shell:"/bin/changed" ()) ]
+    && wk204.shell.Shell_select.shell = Some "/bin/wk204"
+    && wk204.snapshot.Snapshot.enabled = false
+    && List.length wk204.entries = 1);
+  CW.reload wk204 !(wk204.current);
+  check "D204 reload after external mutation reapplies"
+    (wk204.CW.shell.Shell_select.shell = Some "/bin/changed"
+    && wk204.snapshot.Snapshot.enabled = true
+    && !(wk204.watcher_ignore) = [ "wk" ]);
+  (* Subscriber notification order is list order: newest consed
+     subscriber runs first, built-in refresh last. *)
+  let order204 = ref [] in
+  wk204.CW.subscribers :=
+    (fun () -> order204 := "b" :: !order204)
+    :: (fun () -> order204 := "a" :: !order204)
+    :: !(wk204.subscribers);
+  CW.reload wk204 [ doc204 (cfg204 ~shell:"/bin/ordered" ()) ];
+  check "D204 reload notifies subscribers head-first"
+    (!order204 = [ "a"; "b" ]
+    && wk204.CW.shell.Shell_select.shell = Some "/bin/ordered"
+    && List.length !(wk204.subscribers) = 3);
+  CW.reload wk204 [ doc204 (cfg204 ~shell:"/bin/ordered" ()) ];
+  check "D204 reload same entries idempotent renotifies"
+    (!order204 = [ "a"; "b"; "a"; "b" ]
+    && wk204.CW.shell.Shell_select.shell = Some "/bin/ordered");
+  let set204 =
+    CW.create ~paths:paths204 ~directory:"/nonexistent-d204/proj"
+      ~project_id:"p204"
+      ~entries:
+        [ doc204
+            (cfg204
+               ~extra:
+                 [ ( "watcher",
+                     Json.Object
+                       [ ( "ignore",
+                           Json.Array
+                             [ Json.String "x"; Json.String "y" ] ) ] );
+                   ( "worktree",
+                     Json.Object [ ("directory", Json.String "~/wt") ] );
+                   ( "media",
+                     Json.Object
+                       [ ( "image",
+                           Json.Object
+                             [ ("auto_resize", Json.Bool true);
+                               ("max_width", Json.Number "640") ] ) ] );
+                   ( "compaction",
+                     Json.Object
+                       [ ("auto", Json.Bool true);
+                         ( "keep",
+                           Json.Object
+                             [ ("tokens", Json.Number "9") ] ) ] ) ]
+               ()) ]
+  in
+  CW.reload set204
+    [ doc204
+        (cfg204
+           ~extra:
+             [ ("watcher", Json.Object [ ("ignore", Json.String "no") ]);
+               ( "worktree",
+                 Json.Object [ ("directory", Json.Number "3") ] );
+               ( "media",
+                 Json.Object
+                   [ ( "image",
+                       Json.Object
+                         [ ("auto_resize", Json.String "yes");
+                           ("max_width", Json.Number "12.5");
+                           ("max_height", Json.Number "480.0") ] ) ] );
+               ( "compaction",
+                 Json.Object
+                   [ ("auto", Json.String "yes");
+                     ("buffer", Json.Number "2.5");
+                     ("keep", Json.Number "4") ] ) ]
+           ()) ];
+  check "D204 malformed set-only values clear or keep per editor"
+    (!(set204.CW.watcher_ignore) = [ "x"; "y" ]
+    && !(set204.worktree_directory) = Some "/home/d204/wt"
+    && set204.image_limits.Config_observers.auto_resize = None
+    && set204.image_limits.max_width = None
+    && set204.image_limits.max_height = Some 480
+    && set204.compaction.Config_observers.auto = None
+    && set204.compaction.buffer = None
+    && set204.compaction.keep = Some 9);
+  CW.reload set204
+    [ doc204
+        (cfg204
+           ~extra:
+             [ ( "watcher",
+                 Json.Object [ ("ignore", Json.Array []) ] );
+               ( "worktree",
+                 Json.Object [ ("directory", Json.String "~") ] ) ]
+           ()) ];
+  check "D204 empty watcher clears bare tilde is relative"
+    (!(set204.CW.watcher_ignore) = []
+    && !(set204.worktree_directory)
+       = Some "/nonexistent-d204/proj/~");
+  CW.reload set204
+    [ doc204
+        (cfg204
+           ~extra:
+             [ ( "worktree",
+                 Json.Object [ ("directory", Json.String "~/") ] ) ]
+           ()) ];
+  check "D204 tilde slash expands to home"
+    (!(set204.CW.worktree_directory) = Some "/home/d204/");
+  CW.reload set204
+    [ doc204
+        (cfg204
+           ~extra:
+             [ ( "watcher",
+                 Json.Object
+                   [ ( "ignore",
+                       Json.Array [ Json.String "first" ] ) ] );
+               ( "worktree",
+                 Json.Object
+                   [ ("directory", Json.String "/first") ] ) ]
+           ());
+      Config_load.Directory "/between204";
+      doc204
+        (cfg204
+           ~extra:
+             [ ( "watcher",
+                 Json.Object
+                   [ ( "ignore",
+                       Json.Array [ Json.String "last" ] ) ] );
+               ( "worktree",
+                 Json.Object
+                   [ ("directory", Json.String "/last") ] ) ]
+           ()) ];
+  check "D204 watcher worktree last document wins directory skipped"
+    (!(set204.CW.watcher_ignore) = [ "last" ]
+    && !(set204.worktree_directory) = Some "/last"
+    && List.length set204.entries = 3
+    && List.length !(set204.current) = 3
+    && List.length set204.loaded.Config_observers.entries = 3);
+  CW.reload set204
+    [ Config_load.Integration
+        { integration_id = "org204"; organization = Some "Acme";
+          info = cfg204 ~shell:"/bin/int204" () };
+      Config_load.Directory "/only204" ];
+  check "D204 reload integration plus directory syncs slices"
+    (set204.CW.shell.Shell_select.shell = Some "/bin/int204"
+    && set204.loaded.Config_observers.entries
+       = [ Config_observers.Document (cfg204 ~shell:"/bin/int204" ());
+           Config_observers.Directory "/only204" ]
+    && !(set204.watcher_ignore) = [ "last" ]
+    && !(set204.worktree_directory) = Some "/last");
+  check "D204 observer entries preserves duplicates"
+    (CW.observer_entries
+       [ Config_load.Directory "/dup"; Config_load.Directory "/dup" ]
+     = [ Config_observers.Directory "/dup";
+         Config_observers.Directory "/dup" ]);
   print_endline "test_serve_slice_a ok"
