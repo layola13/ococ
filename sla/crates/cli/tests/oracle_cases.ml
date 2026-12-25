@@ -1174,6 +1174,9 @@ let setups : (string * setup) list = [
 
   ("ab7-mini-replay-true-4space", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-no-replay-false-4space", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-mcp-add-jsonc-block-comment", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  /* servers */\n  \"mcp\": { \"old\": { \"type\": \"local\", \"command\": [\"ls\"] } }\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-add-jsonc-trailing-comma", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  \"theme\": \"dark\",\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5347,5 +5350,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mini-no-replay-false-4space", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mini"; "--no-replay=false    "]))
+  );
+  ("ab7-mcp-add-jsonc-block-comment", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "newone"; "--"; "echo"; "hi"]))
+  );
+  ("ab7-mcp-add-jsonc-trailing-comma", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "web"; "--url"; "https://example.com/mcp"]))
   );
 ]

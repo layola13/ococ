@@ -367,3 +367,4 @@
   S240 mini bool replay quadruple-space padded value dispatch segment coverage (zero production increment).
   S241 mini bool quadruple trailing-space value dispatch segment coverage (zero production increment).
   S242 mini bool replay quadruple trailing-space value dispatch segment coverage (zero production increment).
+  S243 mcp add jsonc block-comment/trailing-comma merge segment coverage.

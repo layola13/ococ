@@ -5796,10 +5796,21 @@ fn cl_mcp_add_run(st: &ClState, parsed: &ClParsed) -> ClFlow {
                                 cl_cat(cl_sub(body, inner_end + 1, cl_len(body) - inner_end - 1), cl_s("}\n")), cl_s(""));
                         };
                     } else {
-                        text = cl_cat4(body,
-                            cl_cat4(cl_s(",\n  \"mcp\": {\n    \"servers\": {\n      \""), cl_json_escape(name),
-                                cl_cat3(cl_s("\": {\n"), server, cl_s("\n      }\n    }\n  }\n")), cl_s("")),
-                            cl_s("}\n"), cl_s(""));
+                        let tail: i64 = cl_len(body);
+                        while tail > 0 && (cl_byte(body, tail - 1) == 10 || cl_byte(body, tail - 1) == 32 || cl_byte(body, tail - 1) == 9) {
+                            tail = tail - 1;
+                        }
+                        if tail > 0 && cl_byte(body, tail - 1) == 44 {
+                            text = cl_cat4(body,
+                                cl_cat4(cl_s("\n  \"mcp\": {\n    \"servers\": {\n      \""), cl_json_escape(name),
+                                    cl_cat3(cl_s("\": {\n"), server, cl_s("\n      }\n    }\n  },\n")), cl_s("")),
+                                cl_s("}\n"), cl_s(""));
+                        } else {
+                            text = cl_cat4(body,
+                                cl_cat4(cl_s(",\n  \"mcp\": {\n    \"servers\": {\n      \""), cl_json_escape(name),
+                                    cl_cat3(cl_s("\": {\n"), server, cl_s("\n      }\n    }\n  }\n")), cl_s("")),
+                                cl_s("}\n"), cl_s(""));
+                        };
                     };
                 };
             };
