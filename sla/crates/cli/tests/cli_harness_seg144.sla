@@ -21710,6 +21710,42 @@ fn h_seg_140() {
     h_run_case(cl_s("ab7-mini-continue-false-tabspace"), code, &st, &detail);
 }
 
+fn h_seg_141() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("mini"));
+    argv.push(cl_s("--replay=true\t "));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-mini-replay-true-tabspace"), code, &st, &detail);
+}
+
+fn h_seg_142() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("mini"));
+    argv.push(cl_s("--no-replay=false\t "));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-mini-no-replay-false-tabspace"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_seg_1();
     h_seg_2();
@@ -21851,5 +21887,7 @@ fn main() -> i64 {
     h_seg_138();
     h_seg_139();
     h_seg_140();
+    h_seg_141();
+    h_seg_142();
     return 0;
 }
