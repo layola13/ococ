@@ -8857,3 +8857,30 @@ single process segfaults case ~1364 (arena
 offset crosses 2^31, 2100000000 same point),
 oracle 1-line discovery-probe clog ordering
 flake known; no default-basis PASS claim.
+
+AE12-S79 run --server generic-env residual 11
+deterministic subset (8 new cases,
+1670 total): QT_STYLE_OVERRIDE=kvantum,
+QT_AUTO_SCREEN_SCALE_FACTOR=1,
+QT_SCALE_FACTOR=1.5,
+GDK_SCALE=2,
+GTK_OVERLAY_SCROLLING=1,
+LIBGL_ALWAYS_SOFTWARE=1,
+MESA_GL_VERSION_OVERRIDE=4.5,
+ELECTRON_OZONE_PLATFORM_HINT=auto
+all code0, no observable effect.
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.
