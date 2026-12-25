@@ -17463,4 +17463,147 @@ let () =
      && DU.header_value headers "missing" = None
      && DU.header_value [] "x" = None);
   DU.stop ui144;
+  (* D145: Fs_search trim/directories/score/find boundary
+     (zero refs in slice_a before this face; cli10/cli11 pin
+     gitignore + loose ordering, this pins the rest). *)
+  let module FS = Fs_search in
+  check "D145 trim spaces tabs only"
+    (FS.trim " \t main \t " = "main"
+    && FS.trim "\nmain\n" = "\nmain\n"
+    && FS.trim "   " = "" && FS.trim "" = "" && FS.trim "a b" = "a b");
+  check "D145 directories_of prefixes dedup order"
+    (FS.directories_of
+       [ "a/b/c.txt"; "a/d.txt"; "e.txt"; "a/b/f.txt"; "x/y/z/w.txt" ]
+     = [ "a/"; "a/b/"; "x/"; "x/y/"; "x/y/z/" ]
+    && FS.directories_of [] = []
+    && FS.directories_of [ "only.txt" ] = []);
+  check "D145 fff_score exact values"
+    (FS.fff_score "" "ab" = Some 90
+    && FS.fff_score "main" "src/main.ml" = Some 494
+    && FS.fff_score "main" "main.ml" = Some 503
+    && FS.fff_score "Main" "main.ml" = Some 501
+    && FS.fff_score "guide" "docs/guide.md" = Some 519
+    && FS.fff_score "txt" "a.txt" = Some 165
+    && FS.fff_score "txt" "ab.txt" = Some 164);
+  check "D145 fff_score loose typo tolerance floor"
+    (FS.fff_score "main" ".gitignore" = Some (-46)
+    && FS.fff_score "zzzz" "src/main.ml" = None
+    && FS.fff_score "xyzq" "xabc" = None
+    && FS.fff_score "main" "a.txt" = None);
+  check "D145 fff_score boundary camel depth ordering"
+    (match
+       ( FS.fff_score "b" "a/b",
+         FS.fff_score "b" "ab",
+         FS.fff_score "fb" "fooBar",
+         FS.fff_score "fb" "fooxbar",
+         FS.fff_score "main" "deep/er/main.ml" )
+     with
+    | Some bound, Some plain, Some camel, Some flat, Some deep ->
+        bound > plain && camel > flat && deep = 486 && deep < 503
+    | _ -> false);
+  let dir145 = Filename.temp_file "d145-fff" "" in
+  Sys.remove dir145;
+  Unix.mkdir dir145 0o755;
+  Unix.mkdir (Filename.concat dir145 ".git") 0o755;
+  Unix.mkdir (Filename.concat dir145 "src") 0o755;
+  Unix.mkdir (Filename.concat dir145 "docs") 0o755;
+  let write145 path =
+    let oc = open_out (Filename.concat dir145 path) in
+    output_string oc "x";
+    close_out oc
+  in
+  List.iter write145
+    [ "a.txt"; "ab.txt"; "src/main.ml"; "src/util.ml"; "docs/guide.md" ];
+  let paths145 entries =
+    List.map (fun (entry : FS.entry) -> entry.path) entries
+  in
+  let kinds145 entries =
+    List.map (fun (entry : FS.entry) -> entry.kind) entries
+  in
+  let home145 = Sys.getenv_opt "HOME" in
+  Unix.putenv "OPENCODE_DISABLE_FFF" "0";
+  check "D145 fff_enabled git gate"
+    (FS.fff_enabled ~directory:dir145
+    && not (FS.fff_enabled ~directory:(Filename.concat dir145 "src")));
+  check "D145 truthy_env forms"
+    (List.for_all
+       (fun (value, expected) ->
+         Unix.putenv "X145_FLAG" value;
+         FS.truthy_env "X145_FLAG" = expected)
+       [
+         ("1", true);
+         ("true", true);
+         ("TRUE", true);
+         ("0", false);
+         ("false", false);
+         ("", false);
+         ("yes", false);
+       ]
+    && not (FS.truthy_env "X145_FLAG_ABSENT_145"));
+  check "D145 fff_enabled disable env forms"
+    (List.for_all
+       (fun (value, expected) ->
+         Unix.putenv "OPENCODE_DISABLE_FFF" value;
+         FS.fff_enabled ~directory:dir145 = expected)
+       [
+         ("1", false);
+         ("true", false);
+         ("0", true);
+         ("false", true);
+         ("", true);
+       ]);
+  Unix.putenv "OPENCODE_DISABLE_FFF" "0";
+  Unix.putenv "HOME" dir145;
+  check "D145 fff_enabled home excluded"
+    (not (FS.fff_enabled ~directory:dir145));
+  Unix.putenv "HOME" (Option.value home145 ~default:"");
+  check "D145 find empty query root depth sort"
+    (paths145 (FS.find ~directory:dir145 ~query:"" ~kind:None ~limit:50)
+     = [
+         "/";
+         "a.txt";
+         "ab.txt";
+         "src/";
+         "docs/";
+         "src/main.ml";
+         "src/util.ml";
+         "docs/guide.md";
+       ]);
+  check "D145 find empty query kinds"
+    (kinds145 (FS.find ~directory:dir145 ~query:"" ~kind:None ~limit:50)
+     = [
+         "directory";
+         "file";
+         "file";
+         "directory";
+         "directory";
+         "file";
+         "file";
+         "file";
+       ]
+    && paths145
+         (FS.find ~directory:dir145 ~query:"" ~kind:(Some "file") ~limit:50)
+       = [ "a.txt"; "ab.txt"; "src/main.ml"; "src/util.ml"; "docs/guide.md" ]
+    && paths145
+         (FS.find ~directory:dir145 ~query:"" ~kind:(Some "directory")
+            ~limit:50)
+       = [ "/"; "src/"; "docs/" ]);
+  check "D145 find limit truncates"
+    (paths145 (FS.find ~directory:dir145 ~query:"" ~kind:None ~limit:2)
+     = [ "/"; "a.txt" ]
+    && FS.find ~directory:dir145 ~query:"" ~kind:None ~limit:0 = []
+    && FS.find ~directory:dir145 ~query:"" ~kind:None ~limit:(-1) = []);
+  check "D145 find query trimmed exact only"
+    (paths145
+       (FS.find ~directory:dir145 ~query:" main " ~kind:None ~limit:50)
+     = [ "src/main.ml" ]);
+  check "D145 find query score order"
+    (paths145 (FS.find ~directory:dir145 ~query:"txt" ~kind:None ~limit:50)
+     = [ "a.txt"; "ab.txt" ]);
+  Unix.putenv "OPENCODE_DISABLE_FFF" "1";
+  check "D145 find ripgrep layer empty query"
+    (FS.find ~directory:dir145 ~query:"" ~kind:None ~limit:50 = []
+    && FS.find ~directory:dir145 ~query:"" ~kind:(Some "file") ~limit:50
+       = []);
+  Unix.putenv "OPENCODE_DISABLE_FFF" "0";
   print_endline "test_serve_slice_a ok"
