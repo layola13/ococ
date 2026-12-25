@@ -12091,4 +12091,196 @@ let () =
       && message (fun () -> X.derive_public_key (String.make 33 'a'))
          = "private key must be 32 bytes"));
 
+  (let module T = Tui_slot in
+   let claim placement path text = { T.placement; path; text } in
+   let texts claims = List.map (fun (c : T.claim) -> c.text) claims in
+   let sup (s : T.suppressed) =
+     ( s.claim.text,
+       Option.map (fun (c : T.claim) -> c.text) s.by )
+   in
+   (* sidebar only mounts off-home; home swaps session paths out *)
+   check "D117 mounted_paths matrix"
+     (T.mounted_paths ~home:true ~sidebar:true
+      = [
+          "app";
+          "prompt.footer";
+          "prompt.footer.status";
+          "prompt.footer.file";
+          "home.footer";
+          "home.footer.status";
+        ]
+      && T.mounted_paths ~home:true ~sidebar:false
+         = T.mounted_paths ~home:true ~sidebar:true
+      && T.mounted_paths ~home:false ~sidebar:true
+         = [
+             "app";
+             "prompt.footer";
+             "prompt.footer.status";
+             "prompt.footer.file";
+             "session.composer.top";
+             "session.panel";
+             "sidebar.content";
+             "sidebar.footer";
+           ]
+      && T.mounted_paths ~home:false ~sidebar:false
+         = [
+             "app";
+             "prompt.footer";
+             "prompt.footer.status";
+             "prompt.footer.file";
+             "session.composer.top";
+             "session.panel";
+           ]);
+   (* contains is strict dotted descent, not string prefix *)
+   check "D117 contains"
+     (not (T.contains "app" "app")
+      && T.contains "app" "app.x"
+      && T.contains "app" "app.x.y"
+      && not (T.contains "app" "apple")
+      && not (T.contains "app.x" "app")
+      && T.contains "" ".x"
+      && not (T.contains "app" ""));
+   check "D117 valid_path and depth"
+     (List.map T.valid_path
+        [ ""; "."; "a."; ".a"; "a..b"; "a"; "a.b"; "a...b"; " "; "a b.c" ]
+      = [ false; false; false; false; false; true; true; false; true; true ]
+      && List.map T.depth [ ""; "a"; "a.b"; "a.b.c"; ".a" ]
+         = [ 1; 1; 2; 3; 2 ]);
+   (* ancestor search never returns the path itself *)
+   check "D117 surviving_ancestor"
+     (T.surviving_ancestor "a.b.c.d" [ "a"; "a.b" ] = Some "a.b"
+      && T.surviving_ancestor "a.b" [ "a.b" ] = None
+      && T.surviving_ancestor "a" [ "a" ] = None
+      && T.surviving_ancestor "a.b" [ "x"; "a.c" ] = None
+      && T.surviving_ancestor "a.b.c" [ "a" ] = Some "a");
+   let paths = [ "app"; "app.panel"; "app.panel.inner"; "side" ] in
+   (* unknown or miscased placements are additive appends *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "bogus" "app" "BOGUS";
+         claim "Replace" "app" "CASED";
+         claim "BEFORE" "app" "UPPER";
+         claim "append" "app" "APP";
+       ]
+   in
+   check "D117 unknown placement appends"
+     (texts (T.slotted_for r "app").append
+      = [ "BOGUS"; "CASED"; "UPPER"; "APP" ]
+      && (T.slotted_for r "app").before = []
+      && r.suppressed = [] && r.degraded = []);
+   (* every additive kind degrades into the ancestor append bucket *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "before" "app.missing" "DB";
+         claim "prepend" "app.missing" "DP";
+         claim "after" "app.panel.missing.deep" "DA";
+         claim "append" "nowhere.at.all" "ORPHAN";
+       ]
+   in
+   check "D117 degraded kinds and order"
+     (texts (T.slotted_for r "app").append = [ "DB"; "DP" ]
+      && texts (T.slotted_for r "app.panel").append = [ "DA" ]
+      && List.map (fun (d : T.degraded) -> (d.claim.text, d.to_path)) r.degraded
+         = [ ("DB", "app"); ("DP", "app"); ("DA", "app.panel") ]
+      && List.map sup r.suppressed = [ ("ORPHAN", None) ]);
+   (* boundary: prepend/append on it and anything under it are
+      suppressed by the winner, before/after on it survive *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "replace" "app.panel" "WIN";
+         claim "prepend" "app.panel" "PRE-IN";
+         claim "append" "app.panel" "APP-IN";
+         claim "before" "app.panel" "BEFORE-OUT";
+         claim "after" "app.panel" "AFTER-OUT";
+         claim "append" "app.panel.inner" "INNER";
+         claim "before" "app.panel.missing" "MISS-UNDER";
+         claim "append" "side" "SIDE";
+       ]
+   in
+   check "D117 boundary suppression attribution"
+     (T.compose_lines r "app.panel" [ "HOST" ]
+      = [ "BEFORE-OUT"; "WIN"; "AFTER-OUT" ]
+      && List.map sup r.suppressed
+         = [
+             ("PRE-IN", Some "WIN");
+             ("APP-IN", Some "WIN");
+             ("INNER", Some "WIN");
+             ("MISS-UNDER", Some "WIN");
+           ]
+      && List.map fst r.slotted = [ "app.panel"; "side" ]);
+   (* triple replace: each loser is attributed to its successor;
+      unmounted/invalid replace suppresses with no winner and
+      never degrades; inner winner falls to the outer boundary
+      last, after the pass-1 claim-order suppressions *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "replace" "app" "R1";
+         claim "replace" "app" "R2";
+         claim "replace" "app" "R3";
+         claim "replace" "app.panel" "INNER-R";
+         claim "replace" "side" "SIDE-R";
+         claim "replace" "app.missing" "UNMOUNTED";
+         claim "replace" "bad..path" "INVALID";
+       ]
+   in
+   check "D117 replace chain attribution"
+     (List.map sup r.suppressed
+      = [
+          ("R1", Some "R2");
+          ("R2", Some "R3");
+          ("UNMOUNTED", None);
+          ("INVALID", None);
+          ("INNER-R", Some "R3");
+        ]
+      && List.map fst r.slotted = [ "app"; "side" ]
+      && Option.map (fun (c : T.claim) -> c.text)
+           (T.slotted_for r "app").replace
+         = Some "R3"
+      && Option.map (fun (c : T.claim) -> c.text)
+           (T.slotted_for r "side").replace
+         = Some "SIDE-R"
+      && r.degraded = []);
+   (* empty resolution and compose line splitting *)
+   let r = T.resolve ~paths [] in
+   check "D117 empty resolve"
+     (r.slotted = [] && r.suppressed = [] && r.degraded = []
+      && T.slotted_for r "nope" = T.empty_slotted
+      && T.lines_of_claims [] = []);
+   let r =
+     T.resolve ~paths
+       [
+         claim "before" "app" "l1\nl2";
+         claim "prepend" "app" "";
+         claim "append" "app" "tail\n";
+         claim "after" "app" "\n";
+       ]
+   in
+   check "D117 compose multiline and inline"
+     (T.compose_lines r "app" [ "HOST"; "" ]
+      = [ "l1"; "l2"; ""; "HOST"; ""; "tail"; ""; ""; "" ]
+      && T.compose_inline r "app" [ "HOST"; "" ] = "l1  l2  HOST  tail"
+      && T.lines_of_claims
+           [ claim "append" "app" "a\nb"; claim "append" "app" "" ]
+         = [ "a"; "b"; "" ]);
+   (* buckets keep enable order per kind; slotted lists bucket
+      creation order when no boundary rewrites it *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "append" "app" "A1";
+         claim "before" "app" "B1";
+         claim "append" "side" "S1";
+         claim "append" "app" "A2";
+         claim "before" "app" "B2";
+       ]
+   in
+   check "D117 enable order"
+     (texts (T.slotted_for r "app").append = [ "A1"; "A2" ]
+      && texts (T.slotted_for r "app").before = [ "B1"; "B2" ]
+      && List.map fst r.slotted = [ "app"; "side" ]));
+
   print_endline "test_serve_slice_a ok"
