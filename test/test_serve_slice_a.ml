@@ -86064,4 +86064,1100 @@ None, None ));
          && capture_ok && capture_empty_ok && capture_modern_ok && c401
          && c404 && c404_again && c404_mnf && c400 && c404_nosession
          && c500 && c403 && disabled_ok));
+  (* D298 Oauth_exec deep boundary (self-select): non-console
+     OAuth method executors and command methods -- URL/form/
+     query codecs, base64/JWT helpers, pasted-redirect and
+     callback error rules, DPoP DER/PEM/proof and RS256 verify
+     guards, loopback listener, supported/authorize dispatch,
+     copilot/xai/openai-headless/gitlab/poe/snowflake/chatgpt/
+     console/litellm/google authorize flows over an injected
+     mock transport/clock/storage (paste-submit for loopback
+     code flows), attempt executor lifecycle, command methods
+     over a real local sh printf, refresh/revoke dispatch and
+     resolve/remove credential. test_serve_slice_a had zero
+     Oauth_exec mentions; smaller unmentioned faces are the
+     codemode pair (skipped per muse) and tui_wiring/tui_pixel
+     (external Notty absent from the 5.3.0 switch; tui_wiring
+     also pulls codemode_exec), larger generate_ops and
+     runner_provider pull far bigger closures (runner also
+     codemode), so Oauth_exec (lib/oauth_exec.ml, 4740 lines,
+     direct deps Auth_login, Connect, Credential, Http_engine,
+     Json, Mcp_remote, Message, Oauth_page, Oauth_refresh,
+     Provider_plugins; 55-module verbatim closure) is the
+     smallest independently probeable face. Residuals pinned
+     for muse ruling: url_decode leaves invalid/truncated
+     percent escapes literal; query_params reads fragment
+     params when no query and bare flags yield empty values;
+     origin_of is scheme case-sensitive, rejects empty
+     authority, host_of keeps the port; base64url_decode skips
+     invalid chars/padding; jwt_claims does not verify the
+     signature; oauth_error_fields falls back description ->
+     error -> detail with empty description absent; pasted
+     ignores fragment params and empty error pairs do not
+     block a code; default_callback_error reports raw
+     access_denied without a description; snowflake account
+     normalization keeps case; gitlab_describe_client
+     truncates ids to 12 chars with unconditional ellipsis;
+     listen_loopback raises Failure inet_addr_of_string for a
+     malformed host instead of Error; copilot sleeps only
+     after the first poll; xai_credential drops a present-but-
+     empty refresh_token rather than falling back, expires_in
+     <= 0 falls back to 3600s; openai_credential collapses
+     missing/empty tokens to Request failed; poe exchange
+     redacts details containing code/verifier; snowflake
+     issuer keeps account case, roles with spaces are role-
+     encoded; chatgpt paste error settles raw; console
+     verification url double-slashes a path-relative uri and
+     first poll waits one interval; litellm_post with neither
+     json nor form is Error empty; executor expiry reports
+     Expired then Failed Authorization expired; command
+     stdout trims into the key, stderr is the failure;
+     gitlab refresh caches successes 60s; chatgpt
+     invalid_grant records the expired client; litellm_sign
+     requires all five metadata fields; poe refresh is
+     identity until expiry then hard error; resolve updates
+     the store, remove revokes best-effort before deleting. *)
+  let module A298 = Oauth_exec in let module M298 = struct
+    type mock = {
+      queue : (A298.http_response, string) result list ref;
+      reqs : A298.http_request list ref;
+      now : int ref;
+      sleeps : int list ref;
+      storage : (string, Json.t) Hashtbl.t;
+      envvars : (string * string) list ref;
+      saved : (string * string option * Credential.value) list ref;
+      command : string list option ref;
+    }
+
+    let resp ?(headers = []) status body : A298.http_response =
+      { status; headers; body }
+
+    let mk responses =
+      let m =
+        { queue = ref responses; reqs = ref []; now = ref 1700000000000;
+          sleeps = ref []; storage = Hashtbl.create 8; envvars = ref [];
+          saved = ref []; command = ref None }
+      in
+      let env : A298.env =
+        { transport =
+            (fun req ->
+              m.reqs := !(m.reqs) @ [ req ];
+              match !(m.queue) with
+              | r :: rest -> m.queue := rest; r
+              | [] -> Error "mock queue empty");
+          user_agent = "ua-test"; now_ms = (fun () -> !(m.now));
+          sleep_ms = (fun n -> m.sleeps := !(m.sleeps) @ [ n ]);
+          getenv = (fun k -> List.assoc_opt k !(m.envvars));
+          save =
+            (fun ~integration_id ~label v ->
+              m.saved := !(m.saved) @ [ (integration_id, label, v) ];
+              Ok ());
+          storage_get = (fun k -> Hashtbl.find_opt m.storage k);
+          storage_set = (fun k v -> Hashtbl.replace m.storage k v);
+          active_credential = (fun _ -> None);
+          command_of = (fun ~integration_id:_ ~method_id:_ -> !(m.command));
+          litellm_base_url = None }
+      in
+      (m, env)
+
+    let with_litellm env url = { env with A298.litellm_base_url = url }
+    let reqs_str m =
+      String.concat " | "
+        (List.map
+           (fun (r : A298.http_request) -> r.meth ^ " " ^ r.url ^ " body=" ^ r.body)
+           !(m.reqs))
+  end in
+  let parse298 s =
+    match Json.parse s with
+    | Ok v -> v
+    | Error e -> failwith (Json.error_to_string e)
+  in
+  let cred298 = function
+    | Credential.OAuth { method_id; refresh; access; expires; metadata } ->
+        Printf.sprintf "OAuth m=%s r=%s a=%s exp=%d meta=%s" method_id refresh
+          access expires
+          (match metadata with
+           | None -> "None"
+           | Some f -> Json.to_string (Json.Object f))
+    | Credential.Key { key; _ } -> "Key " ^ key
+    | Credential.External { method_id; _ } -> "External " ^ method_id
+  in
+  let outcome298 = function
+    | None -> "None"
+    | Some (A298.Settled (label, v)) ->
+        "Settled label="
+        ^ (match label with None -> "None" | Some s -> "Some(" ^ s ^ ")")
+        ^ " " ^ cred298 v
+    | Some (A298.Failed msg) -> "Failed(" ^ msg ^ ")"
+  in
+  let auth298 = function
+    | Error e -> "Error(" ^ e ^ ")"
+    | Ok (a : A298.authorization) ->
+        Printf.sprintf
+          "Ok url=%s instr=%s paste=%b notice=%s expires=%s submit=%b" a.url
+          a.instructions a.paste
+          (match a.notice with None -> "None" | Some s -> "Some(" ^ s ^ ")")
+          (match a.expires_at with
+           | Some n -> string_of_int n
+           | None -> "None")
+          (a.submit <> None)
+  in
+  let state298 url =
+    Option.value (A298.param (A298.query_params url) "state") ~default:""
+  in
+  let jwt298 payload =
+    Mcp_remote.base64url "{\"alg\":\"none\"}" ^ "."
+    ^ Mcp_remote.base64url payload ^ ".sig"
+  in
+  let oauth298 m r a exp meta =
+    A298.oauth_credential ~method_id:m ~refresh:r ~access:a ~expires:exp
+      ~metadata:meta
+  in
+  check "D298 constants helpers codecs"
+    (A298.attempt_lifetime_ms = 600000
+     && A298.polling_safety_margin_ms = 3000
+     && A298.url_encode "a b+c/d~e*f-g.h_i!@#" = "a+b%2Bc%2Fd%7Ee*f-g.h_i%21%40%23"
+     && A298.url_decode "a+b%20c%2fd" = "a b c/d"
+     && A298.url_decode "%zz%2" = "%zz%2"
+     && A298.url_decode "%" = "%"
+     && A298.url_decode "100%25" = "100%"
+     && A298.form_encode [ ("a b", "x&y"); ("k", "") ] = "a+b=x%26y&k="
+     && A298.query_params "https://x/cb?code=abc&state=s%20t&flag"
+        = [ ("code", "abc"); ("state", "s t"); ("flag", "") ]
+     && A298.query_params "https://x/cb#access_token=tok&state=st"
+        = [ ("access_token", "tok"); ("state", "st") ]
+     && A298.query_params "https://x/cb?code=a#frag=1" = [ ("code", "a") ]
+     && A298.query_params "https://x/cb" = []
+     && A298.query_params "?a=1&a=2" = [ ("a", "1"); ("a", "2") ]
+     && A298.param [ ("a", "1"); ("a", "2") ] "a" = Some "1"
+     && A298.origin_of "https://h:8443/p?q" = Some "https://h:8443"
+     && A298.origin_of "http://h" = Some "http://h"
+     && A298.origin_of "ftp://h/p" = None
+     && A298.origin_of "https:///p" = None
+     && A298.origin_of "HTTPS://h/p" = None
+     && A298.host_of "https://h:8443/p" = Some "h:8443"
+     && A298.host_of "h/p" = None
+     && A298.strip_trailing_slashes "https://h///" = "https://h"
+     && A298.contains ~needle:"" "abc"
+     && not (A298.contains ~needle:"z" "abc")
+     && A298.starts_with ~prefix:"ab" "abc"
+     && A298.ends_with ~suffix:"bc" "abc"
+     && A298.base64_encode "" = ""
+     && A298.base64_encode "f" = "Zg=="
+     && A298.base64_encode "fo" = "Zm8="
+     && A298.base64_encode "foo" = "Zm9v"
+     && A298.base64url_decode "Zm9v" = "foo"
+     && A298.base64url_decode "Zm9vYg" = "foob"
+     && A298.base64url_decode "Zm9vYg==" = "foob"
+     && A298.base64url_decode "Zm9v!Yg" = "foob"
+     && (match A298.jwt_claims (jwt298 "{\"sub\":\"u1\",\"exp\":123}") with
+         | Some j -> Json.to_string j = "{\"sub\":\"u1\",\"exp\":123}"
+         | None -> false)
+     && A298.jwt_claims "onlyone" = None
+     && A298.jwt_claims (jwt298 "notjson") = None
+     && A298.jstring (parse298 "{\"s\":\"v\"}") "s" = Some "v"
+     && A298.jint (parse298 "{\"i\":42}") "i" = Some 42
+     && A298.jfloat (parse298 "{\"f\":1.5}") "f" = Some 1.5
+     && A298.jfloat (parse298 "{\"i\":42}") "i" = Some 42.
+     && A298.json_of_body "{}" <> None
+     && A298.json_of_body "{" = None
+     && A298.header
+          (M298.resp ~headers:[ ("DPoP-Nonce", "n1"); ("x", "y") ] 200 "")
+          "dpop-nonce"
+        = Some "n1"
+     && A298.header (M298.resp 200 "") "date" = None
+     && A298.oauth_error_fields
+          "{\"error\":\"invalid_grant\",\"error_description\":\"bad code\"}"
+        = (Some "invalid_grant", Some "bad code")
+     && A298.oauth_error_fields
+          "{\"error\":\"invalid_grant\",\"error_description\":\"\"}"
+        = (Some "invalid_grant", Some "invalid_grant")
+     && A298.oauth_error_fields "{\"detail\":\"only detail\"}"
+        = (None, Some "only detail")
+     && A298.oauth_error_fields "not json" = (None, None)
+     && A298.oauth_error_fields "{}" = (None, None)
+     && A298.contains ~needle:"Poe" (A298.page_success (Some "Poe"))
+     && A298.contains ~needle:"oops" (A298.page_error (Some "Poe") "oops")
+     && A298.contains ~needle:"cancel"
+          (String.lowercase_ascii (A298.page_cancelled (Some "Poe")))
+     && A298.contains ~needle:"/auth/token"
+          (A298.page_bootstrap ~token_path:"/auth/token" ~provider:"DO"));
+  let pasted298 r =
+    match r with
+    | Ok (`Code (_, c)) -> "Code " ^ c
+    | Ok (`Provider_error (_, e)) -> "Provider_error " ^ e
+    | Error e -> "Error " ^ e
+  in
+  check "D298 pasted callback normalize describe"
+    (pasted298 (A298.pasted ~state:"st" "https://x/cb?code=abc&state=st")
+     = "Code abc"
+     && pasted298 (A298.pasted ~state:"st" "code=abc&state=st")
+        = "Error Paste the full URL from the browser's address bar"
+     && pasted298 (A298.pasted ~state:"st" "https://x/cb?code=abc&state=zz")
+        = "Error This URL belongs to a different sign-in"
+     && pasted298
+          (A298.pasted ~state:"st"
+             "https://x/cb?error=access_denied&error_description=Nope&state=st")
+        = "Provider_error Nope"
+     && pasted298 (A298.pasted ~state:"st" "https://x/cb?state=st")
+        = "Error The URL does not contain an authorization code"
+     && pasted298 (A298.pasted ~state:"st" "https://x/cb#code=abc&state=st")
+        = "Error This URL belongs to a different sign-in"
+     && pasted298
+          (A298.pasted ~state:"st" "https://x/cb?state=st#code=abc")
+        = "Error The URL does not contain an authorization code"
+     && pasted298 (A298.pasted ~state:"st" "https://x/cb?code=&state=st")
+        = "Error The URL does not contain an authorization code"
+     && pasted298
+          (A298.pasted ~state:"st"
+             "https://x/cb?error=&error_description=&code=abc&state=st")
+        = "Code abc"
+     && A298.answer_string (Some [ ("k", Json.String "v") ]) "k" = Some "v"
+     && A298.answer_string (Some [ ("k", Json.Number "1") ]) "k" = None
+     && A298.answer_string None "k" = None
+     && A298.metadata_of [] = None
+     && (match A298.metadata_of [ ("a", Json.String "b") ] with
+         | Some f -> Json.to_string (Json.Object f) = "{\"a\":\"b\"}"
+         | None -> false)
+     && cred298
+          (A298.oauth_credential ~method_id:"device" ~refresh:"r" ~access:"a"
+             ~expires:123 ~metadata:None)
+        = "OAuth m=device r=r a=a exp=123 meta=None"
+     && A298.default_callback_error [ ("state", "zz"); ("code", "c") ] "st"
+        = Some "Invalid OAuth state"
+     && A298.default_callback_error
+          [ ("state", "st"); ("error", "access_denied");
+            ("error_description", "Denied!") ]
+          "st"
+        = Some "Denied!"
+     && A298.default_callback_error
+          [ ("state", "st"); ("error", "access_denied") ] "st"
+        = Some "access_denied"
+     && A298.default_callback_error [ ("state", "st"); ("error", "") ] "st"
+        = Some "Authorization denied"
+     && A298.default_callback_error [ ("state", "st") ] "st"
+        = Some "Missing authorization code"
+     && A298.default_callback_error [ ("state", "st"); ("code", "c") ] "st"
+        = None
+     && A298.default_callback_error [ ("state", "st"); ("code", "  ") ] "st"
+        = Some "Missing authorization code"
+     && A298.default_cancelled
+          [ ("state", "st"); ("error", "access_denied") ] "st"
+     && not
+          (A298.default_cancelled
+             [ ("state", "zz"); ("error", "access_denied") ] "st")
+     && A298.google_callback_error [ ("error", "access_denied") ] "st"
+        = Some "Google sign-in was cancelled."
+     && A298.google_callback_error [ ("error", "other") ] "st"
+        = Some "Google sign-in didn't finish. Try again."
+     && A298.google_callback_error [ ("code", "c") ] "st" = None
+     && A298.google_callback_error [] "st"
+        = Some "Missing authorization code"
+     && A298.poe_callback_error [ ("state", "st"); ("code", "c") ] "st" = None
+     && A298.poe_callback_error [ ("state", "zz"); ("code", "c") ] "st"
+        = Some "Invalid OAuth state"
+     && A298.poe_callback_error
+          [ ("state", "st"); ("error", "access_denied") ] "st"
+        = Some "access_denied"
+     && A298.snowflake_normalize_account "acct" = "acct"
+     && A298.snowflake_normalize_account
+          " https://ACCT.snowflakecomputing.com/ "
+        = "ACCT"
+     && A298.snowflake_normalize_account
+          "http://acct.snowflakecomputing.com"
+        = "acct"
+     && A298.snowflake_normalize_account
+          "acct.snowflakecomputing.com.evil.com"
+        = "acct.snowflakecomputing.com.evil.com"
+     && A298.snowflake_normalize_account ".snowflakecomputing.com"
+        = ".snowflakecomputing.com"
+     && A298.snowflake_normalize_account "" = ""
+     && A298.gitlab_describe_client "abcdefghijklmnop"
+        = "client_id used: abcdefghijkl... (from GITLAB_OAUTH_CLIENT_ID)"
+     && A298.contains ~needle:"Likely causes:"
+          (A298.gitlab_grant_failure "bad" "abcdefghijklmnop")
+     && not
+          (A298.contains ~needle:"Unset GITLAB"
+             (A298.gitlab_grant_failure "bad"
+                Provider_plugins.Gitlab.bundled_client_id))
+     && A298.contains ~needle:"Unset GITLAB"
+          (A298.gitlab_grant_failure "bad" "customid123456")
+     && A298.chatgpt_metadata
+          (Some
+             (oauth298 "chatgpt-token-sharing" "r" "a" 0
+                (Some
+                   [ ("clientID", Json.String "cid");
+                     ("email", Json.String "e@x") ])))
+        = Some ("cid", Some "e@x")
+     && A298.chatgpt_metadata
+          (Some (Credential.Key { key = "k"; metadata = None }))
+        = None
+     && A298.chatgpt_metadata None = None);
+  let key298 : A298.dpop_key =
+    { x = Mcp_remote.base64url (String.make 32 '\x01');
+      y = Mcp_remote.base64url (String.make 32 '\x02');
+      d = Mcp_remote.base64url (String.make 32 '\x03') }
+  in
+  let gen298 = A298.dpop_generate () in let proof298 =
+    match gen298 with
+    | Ok gkey ->
+        A298.dpop_proof ~key:gkey
+          ~url:"https://oauth2.googleapis.com/token?x=1" ~jti:"jti1"
+          ~iat:1700000000 ~nonce:(Some "nn")
+    | Error e -> Error e
+  in
+  let loop298 = A298.listen_loopback ~host:"127.0.0.1" ~port:0 ~in_use:None in
+  let loop_poll298 =
+    match loop298 with
+    | Ok server -> A298.poll_loopback server = None
+    | Error _ -> false
+  in
+  let loop_closed298 =
+    match loop298 with
+    | Ok server ->
+        A298.close_loopback server;
+        A298.close_loopback server;
+        server.A298.closed && server.A298.port > 0
+    | Error _ -> false
+  in
+  let bad_host298 =
+    try
+      match
+        A298.listen_loopback ~host:"999.999.999.999" ~port:0 ~in_use:None
+      with
+      | Ok server -> A298.close_loopback server; "Ok"
+      | Error e -> "Error " ^ e
+    with Failure msg -> "raised:" ^ msg
+  in
+  check "D298 dpop der pem verify loopback"
+    (Mcp_remote.base64url (A298.der_length 5) = "BQ"
+     && Mcp_remote.base64url (A298.der_length 200) = "gcg"
+     && Mcp_remote.base64url (A298.der_length 300) = "ggEs"
+     && String.length (A298.pad32 "") = 32
+     && String.length (A298.pad32 "abc") = 32
+     && String.length (A298.pad32 (String.make 40 'x')) = 32
+     && String.length (A298.ec_private_der key298) = 121
+     && A298.pem_of_der "EC PRIVATE KEY" (A298.ec_private_der key298)
+        = "-----BEGIN EC PRIVATE KEY-----\n\
+           MHcCAQEEIAMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDoAoGCCqGSM49\n\
+           AwEHoUQDQgAEAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQECAgICAgIC\n\
+           AgICAgICAgICAgICAgICAgICAgICAgICAg==\n\
+           -----END EC PRIVATE KEY-----\n"
+     && Json.to_string (A298.dpop_key_to_json key298)
+        = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\",\"y\":\"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI\",\"d\":\"AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM\"}"
+     && A298.dpop_key_of_json (A298.dpop_key_to_json key298) = Some key298
+     && A298.dpop_key_of_json (parse298 "{\"x\":\"1\"}") = None
+     && (match A298.der_to_raw_signature "\x30\x06\x02\x01\x05\x02\x01\x07" with
+         | Some raw ->
+             String.length raw = 64
+             && Mcp_remote.base64url raw
+                = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABw"
+         | None -> false)
+     && A298.der_to_raw_signature "junk" = None
+     && A298.der_to_raw_signature "\x30\x03\x02\x05\x01" = None
+     && A298.rsa_public_pem ~n:"\x00\x80\x01" ~e:"\x01\x00\x01"
+        = "-----BEGIN PUBLIC KEY-----\n\
+           MB4wDQYJKoZIhvcNAQEBBQADDQAwCgIDAIABAgMBAAE=\n\
+           -----END PUBLIC KEY-----\n"
+     && A298.verify_rs256 ~jwks:(parse298 "{}") ~token:"a.b" = Error "token"
+     && A298.verify_rs256 ~jwks:(parse298 "{}")
+          ~token:(jwt298 "{\"sub\":\"u\"}")
+        = Error "alg"
+     && A298.verify_rs256 ~jwks:(parse298 "{\"keys\":[]}")
+          ~token:
+            (Mcp_remote.base64url "{\"alg\":\"RS256\",\"kid\":\"k1\"}" ^ "."
+            ^ Mcp_remote.base64url "{}" ^ ".c2ln")
+        = Error "key"
+     && A298.verify_rs256
+          ~jwks:
+            (parse298
+               "{\"keys\":[{\"kty\":\"EC\",\"kid\":\"k1\",\"n\":\"AQ\",\"e\":\"AQ\"}]}")
+          ~token:
+            (Mcp_remote.base64url "{\"alg\":\"RS256\",\"kid\":\"k1\"}" ^ "."
+            ^ Mcp_remote.base64url "{}" ^ ".c2ln")
+        = Error "key"
+     && (match gen298 with
+         | Ok gkey ->
+             String.length gkey.A298.x = 43
+             && String.length gkey.A298.y = 43
+             && String.length gkey.A298.d = 43
+         | Error _ -> false)
+     && (match proof298 with
+         | Ok proof -> (
+             match String.split_on_char '.' proof with
+             | [ h; c; s ] ->
+                 A298.contains ~needle:"\"typ\":\"dpop+jwt\""
+                   (A298.base64url_decode h)
+                 && A298.base64url_decode c
+                    = "{\"jti\":\"jti1\",\"htm\":\"POST\",\"htu\":\"https://oauth2.googleapis.com/token\",\"iat\":1700000000,\"nonce\":\"nn\"}"
+                 && String.length (A298.base64url_decode s) = 64
+             | _ -> false)
+         | Error _ -> false)
+     && loop_poll298 && loop_closed298
+     && bad_host298 = "raised:inet_addr_of_string");
+  let supported298 =
+    List.map
+      (fun (i, m) -> A298.supported ~integration_id:i ~method_id:m)
+      [ ("github-copilot", "device"); ("xai", "browser"); ("xai", "device");
+        ("gitlab", "pkce"); ("openai", "chatgpt-token-sharing");
+        ("openai", "chatgpt-browser"); ("openai", "chatgpt-headless");
+        ("google-ai-plan", "google"); ("poe", "browser");
+        ("snowflake-cortex", "browser"); ("litellm", "browser");
+        ("digitalocean", "browser"); ("opencode", "device");
+        ("xai", "pkce"); ("unknown", "device"); ("openai", "device") ]
+  in
+  let _, env298a = M298.mk [] in let cop_guard298 =
+    auth298
+      (A298.copilot_authorize env298a
+         (Some [ ("deploymentType", Json.String "enterprise") ]))
+  in
+  let m298b, env298b =
+    M298.mk
+      [ Ok
+          (M298.resp 200
+             "{\"verification_uri\":\"https://github.com/login/device\",\"user_code\":\"ABCD-1234\",\"device_code\":\"dc1\",\"interval\":5}");
+        Ok (M298.resp 200 "{\"error\":\"authorization_pending\"}");
+        Ok (M298.resp 200 "{\"error\":\"slow_down\",\"interval\":10}");
+        Ok (M298.resp 200 "{\"access_token\":\"gho_tok\"}");
+        Ok
+          (M298.resp 200
+             "{\"chat_enabled\":true,\"endpoints\":{\"api\":\"https://api.githubcopilot.com/\"}}") ]
+  in
+  let cop298 = A298.copilot_authorize env298b None in let cop_polls298 =
+    match cop298 with
+    | Ok a ->
+        let p1 = outcome298 (a.A298.poll ()) in
+        let s1 = !(m298b.M298.sleeps) in
+        let p2 = outcome298 (a.A298.poll ()) in
+        let s2 = !(m298b.M298.sleeps) in
+        let p3 = outcome298 (a.A298.poll ()) in
+        (p1, s1, p2, s2, p3, !(m298b.M298.sleeps))
+    | Error e -> (e, [], "", [], "", [])
+  in
+  let _, env298c =
+    M298.mk
+      [ Ok
+          (M298.resp 200
+             "{\"verification_uri\":\"u\",\"user_code\":\"c\",\"device_code\":\"d\"}");
+        Ok (M298.resp 200 "{\"access_token\":\"tok\"}");
+        Ok
+          (M298.resp 200
+             "{\"chat_enabled\":false,\"can_signup_for_limited\":false}") ]
+  in
+  let cop_denied298 =
+    match A298.copilot_authorize env298c None with
+    | Ok a -> outcome298 (a.A298.poll ())
+    | Error e -> "Error " ^ e
+  in
+  let _, env298d = M298.mk [ Ok (M298.resp 500 "boom") ] in let cop_500298 = auth298 (A298.copilot_authorize env298d None) in
+  let _, env298e =
+    M298.mk [ Ok (M298.resp 200 "{\"verification_uri\":\"u\"}") ]
+  in
+  let cop_missing298 = auth298 (A298.copilot_authorize env298e None) in
+  let _, env298f = M298.mk [ Error "net down" ] in let cop_net298 = auth298 (A298.copilot_authorize env298f None) in
+  check "D298 supported dispatch copilot"
+    (supported298
+     = [ true; true; true; true; true; true; true; true; true; true; true;
+         true; true; false; false; false ]
+     && auth298
+          (A298.authorize env298a ~integration_id:"nope" ~method_id:"device"
+             ~answer:None)
+        = "Error(OAuth method not found: nope/device)"
+     && A298.openai_client_id = "app_EMoamEEZ73f0CkXaXp7hrann"
+     && A298.openai_issuer = "https://auth.openai.com"
+     && A298.google_name = "Google AI Ultra plan"
+     && A298.google_token_url = "https://oauth2.googleapis.com/token"
+     && A298.contains ~needle:"LiteLLM v1.99.0" A298.litellm_too_old
+     && cop_guard298 = "Error(Enterprise URL is required)"
+     && auth298 cop298
+        = "Ok url=https://github.com/login/device instr=Enter code: ABCD-1234 paste=false notice=None expires=None submit=false"
+     && cop_polls298
+        = ( "None", [], "None", [ 8000 ],
+            "Settled label=None OAuth m=device r=gho_tok a=gho_tok exp=0 meta={\"apiEndpoint\":\"https://api.githubcopilot.com\"}",
+            [ 8000; 13000 ] )
+     && A298.contains ~needle:"POST https://github.com/login/device/code"
+          (M298.reqs_str m298b)
+     && A298.contains
+          ~needle:"GET https://api.github.com/copilot_internal/user"
+          (M298.reqs_str m298b)
+     && cop_denied298
+        = "Failed(This GitHub account does not have GitHub Copilot access. It needs an active Copilot subscription or a seat assigned by an organization.)"
+     && cop_500298 = "Error(Request failed: 500)"
+     && cop_missing298 = "Error(Device authorization failed)"
+     && cop_net298 = "Error(net down)");
+  let _, env298g = M298.mk [] in let xai_cred298 json cur =
+    match
+      A298.xai_credential env298g ~method_id:"device" (parse298 json)
+        ~current_refresh:cur ~metadata:None
+    with
+    | Ok v -> cred298 v
+    | Error e -> "Error " ^ e
+  in
+  let m298h, env298h =
+    M298.mk
+      [ Ok
+          (M298.resp 200
+             "{\"device_code\":\"dc\",\"user_code\":\"UC\",\"verification_uri\":\"https://auth.x.ai/device\",\"verification_uri_complete\":\"https://auth.x.ai/device?code=UC\",\"interval\":5,\"expires_in\":600}");
+        Ok (M298.resp 400 "{\"error\":\"authorization_pending\"}");
+        Ok (M298.resp 400 "{\"error\":\"slow_down\"}");
+        Ok
+          (M298.resp 200
+             "{\"access_token\":\"xa\",\"refresh_token\":\"xr\",\"expires_in\":3600}") ]
+  in
+  let xai298 = A298.xai_authorize env298h in let xai_polls298 =
+    match xai298 with
+    | Ok a ->
+        let p1 = outcome298 (a.A298.poll ()) in
+        let s1 = !(m298h.M298.sleeps) in
+        let p2 = outcome298 (a.A298.poll ()) in
+        let s2 = !(m298h.M298.sleeps) in
+        let p3 = outcome298 (a.A298.poll ()) in
+        (p1, s1, p2, s2, p3)
+    | Error e -> (e, [], "", [], "")
+  in
+  let _, env298i =
+    M298.mk
+      [ Ok
+          (M298.resp 200
+             "{\"device_code\":\"dc\",\"user_code\":\"UC\",\"verification_uri\":\"u\"}");
+        Ok (M298.resp 400 "{\"error\":\"access_denied\"}") ]
+  in
+  let xai_denied298 =
+    match A298.xai_authorize env298i with
+    | Ok a -> (outcome298 (a.A298.poll ()), a.A298.expires_at)
+    | Error e -> ("Error " ^ e, None)
+  in
+  let _, env298j = M298.mk [ Ok (M298.resp 503 "down") ] in let xai_503298 = auth298 (A298.xai_authorize env298j) in
+  let m298k, env298k =
+    M298.mk
+      [ Ok
+          (M298.resp 200
+             "{\"device_code\":\"dc\",\"user_code\":\"UC\",\"verification_uri\":\"u\",\"expires_in\":1}") ]
+  in
+  let xai_timeout298 =
+    match A298.xai_authorize env298k with
+    | Ok a ->
+        m298k.M298.now := !(m298k.M298.now) + 2000;
+        outcome298 (a.A298.poll ())
+    | Error e -> "Error " ^ e
+  in
+  check "D298 xai credential authorize"
+    (xai_cred298
+       "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":3600}"
+       None
+     = "OAuth m=device r=r a=a exp=1700003600000 meta=None"
+     && xai_cred298 "{\"access_token\":\"a\"}" (Some "cur")
+        = "OAuth m=device r=cur a=a exp=1700003600000 meta=None"
+     && xai_cred298 "{\"access_token\":\"a\",\"refresh_token\":\"\"}"
+          (Some "cur")
+        = "Error xAI token response is missing refresh_token"
+     && xai_cred298 "{\"refresh_token\":\"r\"}" None
+        = "Error xAI token response is missing access_token"
+     && xai_cred298
+          "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":0}"
+          None
+        = "OAuth m=device r=r a=a exp=1700003600000 meta=None"
+     && xai_cred298
+          "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":1.5}"
+          None
+        = "OAuth m=device r=r a=a exp=1700000001500 meta=None"
+     && auth298 xai298
+        = "Ok url=https://auth.x.ai/device?code=UC instr=Open https://auth.x.ai/device on any device and enter code: UC paste=false notice=None expires=1700000600000 submit=false"
+     && xai_polls298
+        = ( "None", [ 8000 ], "None", [ 8000; 13000 ],
+            "Settled label=None OAuth m=device r=xr a=xa exp=1700003600000 meta=None" )
+     && A298.contains ~needle:"POST https://auth.x.ai/oauth2/device/code"
+          (M298.reqs_str m298h)
+     && A298.contains ~needle:"referrer=opencode" (M298.reqs_str m298h)
+     && xai_denied298
+        = ("Failed(xAI device authorization was denied)", None)
+     && xai_503298 = "Error(xAI request failed (503): down)"
+     && xai_timeout298 = "Failed(xAI device authorization timed out)");
+  let _, env298l = M298.mk [] in let openai_cred298 json =
+    match
+      A298.openai_credential env298l ~method_id:"chatgpt-headless"
+        (parse298 json)
+    with
+    | Ok v -> cred298 v
+    | Error e -> "Error " ^ e
+  in
+  let m298m, env298m =
+    M298.mk
+      [ Ok
+          (M298.resp 200
+             "{\"device_auth_id\":\"da1\",\"user_code\":\"UC9\",\"interval\":\"2\"}");
+        Ok (M298.resp 403 "{}");
+        Ok
+          (M298.resp 200
+             "{\"authorization_code\":\"code1\",\"code_verifier\":\"ver1\"}");
+        Ok
+          (M298.resp 200
+             "{\"access_token\":\"oa\",\"refresh_token\":\"or\",\"expires_in\":3600}") ]
+  in
+  let headless298 = A298.openai_headless_authorize env298m in let headless_polls298 =
+    match headless298 with
+    | Ok a ->
+        let p1 = outcome298 (a.A298.poll ()) in
+        let s1 = !(m298m.M298.sleeps) in
+        let p2 = outcome298 (a.A298.poll ()) in
+        (p1, s1, p2)
+    | Error e -> (e, [], "")
+  in
+  let _, env298n = M298.mk [ Ok (M298.resp 500 "") ] in let headless_500298 = auth298 (A298.openai_headless_authorize env298n) in
+  check "D298 openai account credential headless"
+    (A298.openai_account_id
+       (parse298
+          (Printf.sprintf "{\"id_token\":\"%s\"}"
+             (jwt298 "{\"chatgpt_account_id\":\"acct1\"}")))
+     = Some "acct1"
+     && A298.openai_account_id
+          (parse298
+             (Printf.sprintf "{\"id_token\":\"%s\"}"
+                (jwt298
+                   "{\"https://api.openai.com/auth\":{\"chatgpt_account_id\":\"acct2\"}}")))
+        = Some "acct2"
+     && A298.openai_account_id
+          (parse298
+             (Printf.sprintf "{\"access_token\":\"%s\"}"
+                (jwt298 "{\"organizations\":[{\"id\":\"org1\"}]}")))
+        = Some "org1"
+     && A298.openai_account_id (parse298 "{}") = None
+     && openai_cred298
+          "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":7200}"
+        = "OAuth m=chatgpt-headless r=r a=a exp=1700007200000 meta=None"
+     && openai_cred298 "{\"access_token\":\"\",\"refresh_token\":\"r\"}"
+        = "Error Request failed"
+     && openai_cred298 "{\"access_token\":\"a\"}" = "Error Request failed"
+     && auth298 headless298
+        = "Ok url=https://auth.openai.com/codex/device instr=Enter code: UC9 paste=false notice=None expires=None submit=false"
+     && headless_polls298
+        = ( "None", [ 5000 ],
+            "Settled label=None OAuth m=chatgpt-headless r=or a=oa exp=1700003600000 meta=None" )
+     && A298.contains
+          ~needle:"POST https://auth.openai.com/api/accounts/deviceauth/usercode"
+          (M298.reqs_str m298m)
+     && A298.contains ~needle:"code_verifier=ver1" (M298.reqs_str m298m)
+     && headless_500298 = "Error(Request failed: 500)");
+  let m298o, env298o =
+    M298.mk
+      [ Ok
+          (M298.resp 200
+             "{\"access_token\":\"ga\",\"refresh_token\":\"gr\",\"expires_in\":7200}") ]
+  in
+  let gitlab_ex298 =
+    match
+      A298.gitlab_exchange env298o
+        ~instance_url:"https://gitlab.example.com" ~client_id:"cid123"
+        ~describe:A298.gitlab_grant_failure
+        [ ("grant_type", "authorization_code"); ("code", "c1") ]
+    with
+    | Ok (label, v) ->
+        (match label with None -> "None" | Some s -> "Some(" ^ s ^ ")")
+        ^ " " ^ cred298 v
+    | Error e -> "Error " ^ e
+  in
+  let _, env298p =
+    M298.mk
+      [ Ok
+          (M298.resp 400
+             "{\"error\":\"invalid_grant\",\"error_description\":\"bad code\"}") ]
+  in
+  let gitlab_ig298 =
+    match
+      A298.gitlab_exchange env298p ~instance_url:"https://gitlab.com"
+        ~client_id:"cid123456789012" ~describe:A298.gitlab_grant_failure []
+    with
+    | Ok _ -> "Ok"
+    | Error e -> e
+  in
+  let _, env298q =
+    M298.mk [ Ok (M298.resp 200 "{\"access_token\":\"ga\"}") ]
+  in
+  let gitlab_missing298 =
+    match
+      A298.gitlab_exchange env298q ~instance_url:"https://gitlab.com"
+        ~client_id:"cid" ~describe:A298.gitlab_grant_failure []
+    with
+    | Ok _ -> "Ok"
+    | Error e -> e
+  in
+  let _, env298r = M298.mk [ Error "net" ] in let gitlab_net298 =
+    match
+      A298.gitlab_exchange env298r ~instance_url:"https://gitlab.com"
+        ~client_id:"cid" ~describe:A298.gitlab_grant_failure []
+    with
+    | Ok _ -> "Ok"
+    | Error e -> e
+  in
+  let _, env298s = M298.mk [] in let gitlab_invalid298 =
+    auth298
+      (A298.gitlab_authorize env298s
+         (Some [ ("instanceUrl", Json.String "not a url") ]))
+  in
+  let gitlab_guard298 =
+    match
+      A298.gitlab_authorize env298s
+        (Some [ ("instanceUrl", Json.String "https://gitlab.example.com") ])
+    with
+    | Ok a -> a.A298.cancel (); "Ok"
+    | Error e -> e
+  in
+  let m298t, env298t =
+    M298.mk
+      [ Ok
+          (M298.resp 200
+             "{\"api_key\":\"poe-key-1\",\"api_key_expires_in\":3600}") ]
+  in
+  let poe298 = A298.poe_authorize env298t in let poe_flow298 =
+    match poe298 with
+    | Ok a ->
+        let st = state298 a.A298.url in
+        let bad =
+          match a.A298.submit with
+          | Some s -> (
+              match s "https://x/cb?code=c&state=zz" with
+              | Ok () -> "Ok"
+              | Error e -> e)
+          | None -> "no submit"
+        in
+        let sub =
+          match a.A298.submit with
+          | Some s -> (
+              match s ("https://x/cb?code=poecode&state=" ^ st) with
+              | Ok () -> "Ok"
+              | Error e -> e)
+          | None -> "no submit"
+        in
+        let pol = outcome298 (a.A298.poll ()) in
+        (bad, sub, pol)
+    | Error e -> (e, "", "")
+  in
+  let _, env298u =
+    M298.mk
+      [ Ok
+          (M298.resp 400
+             "{\"error\":\"invalid_grant\",\"error_description\":\"leaked poecode here\"}") ]
+  in
+  let poe_redacted298 =
+    match A298.poe_authorize env298u with
+    | Ok a ->
+        let st = state298 a.A298.url in
+        (match a.A298.submit with
+         | Some s -> ignore (s ("https://x/cb?code=poecode&state=" ^ st))
+         | None -> ());
+        outcome298 (a.A298.poll ())
+    | Error e -> "Error " ^ e
+  in
+  let m298v, env298v =
+    M298.mk
+      [ Ok
+          (M298.resp 200
+             "{\"access_token\":\"sa\",\"refresh_token\":\"sr\",\"expires_in\":600}") ]
+  in
+  let sf_token298 =
+    match
+      A298.snowflake_token env298v ~account:"acct"
+        [ ("grant_type", "authorization_code") ]
+    with
+    | Ok (label, v) ->
+        (match label with None -> "None" | Some s -> "Some(" ^ s ^ ")")
+        ^ " " ^ cred298 v
+    | Error e -> "Error " ^ e
+  in
+  let _, env298w = M298.mk [] in let sf_noacct298 =
+    match A298.snowflake_token env298w ~account:"" [] with
+    | Ok _ -> "Ok"
+    | Error e -> e
+  in
+  let sf_auth_noacct298 = auth298 (A298.snowflake_authorize env298w None) in
+  let m298x, env298x =
+    M298.mk
+      [ Ok
+          (M298.resp 200
+             "{\"access_token\":\"sa2\",\"refresh_token\":\"sr2\",\"expires_in\":600}") ]
+  in
+  let sf298 =
+    A298.snowflake_authorize env298x
+      (Some
+         [ ("account", Json.String "https://ACCT.snowflakecomputing.com/");
+           ("role", Json.String "my role!") ])
+  in
+  let sf_flow298 =
+    match sf298 with
+    | Ok a ->
+        let st = state298 a.A298.url in
+        (match a.A298.submit with
+         | Some s -> ignore (s ("https://x/cb?code=sfcode&state=" ^ st))
+         | None -> ());
+        outcome298 (a.A298.poll ())
+    | Error e -> "Error " ^ e
+  in
+  check "D298 gitlab poe snowflake"
+    (gitlab_ex298
+     = "Some(gitlab.example.com) OAuth m=pkce r=gr a=ga exp=1700007200000 meta={\"instanceUrl\":\"https://gitlab.example.com\",\"clientID\":\"cid123\"}"
+     && M298.reqs_str m298o
+        = "POST https://gitlab.example.com/oauth/token body=grant_type=authorization_code&code=c1&client_id=cid123"
+     && A298.contains ~needle:"bad code" gitlab_ig298
+     && A298.contains ~needle:"Likely causes:" gitlab_ig298
+     && gitlab_missing298 = "Invalid GitLab token response"
+     && gitlab_net298 = "GitLab token exchange request failed"
+     && gitlab_invalid298 = "Error(Invalid URL: not a url)"
+     && A298.contains
+          ~needle:"bundled GitLab OAuth application only exists on gitlab.com"
+          gitlab_guard298
+     && (match poe298 with
+         | Ok a ->
+             A298.starts_with ~prefix:"https://poe.com/oauth/authoriz" a.A298.url
+             && a.A298.instructions
+                = "Complete authorization in your browser. This window will close automatically."
+             && a.A298.paste
+         | Error _ -> false)
+     && poe_flow298
+        = ( "This URL belongs to a different sign-in", "Ok",
+            "Settled label=None OAuth m=browser r= a=poe-key-1 exp=1700003600000 meta=None" )
+     && A298.contains ~needle:"POST https://api.poe.com/token"
+          (M298.reqs_str m298t)
+     && poe_redacted298 = "Failed(Poe token exchange failed (400))"
+     && sf_token298
+        = "Some(acct) OAuth m=browser r=sr a=sa exp=1700000600000 meta={\"account\":\"acct\"}"
+     && A298.contains
+          ~needle:"POST https://acct.snowflakecomputing.com/oauth/token-request"
+          (M298.reqs_str m298v)
+     && sf_noacct298 = "Snowflake account is required"
+     && sf_auth_noacct298 = "Error(Snowflake account is required)"
+     && (match sf298 with
+         | Ok a ->
+             A298.starts_with
+               ~prefix:"https://ACCT.snowflakecomputing.com/oauth/authorize?"
+               a.A298.url
+             && A298.contains ~needle:"session%3Arole-encoded%3Amy%2Brole%2521"
+                  a.A298.url
+             && a.A298.instructions
+                = "Complete Snowflake sign-in in your browser."
+         | Error _ -> false)
+     && sf_flow298
+        = "Settled label=Some(ACCT) OAuth m=browser r=sr2 a=sa2 exp=1700000600000 meta={\"account\":\"ACCT\"}"
+     && A298.contains ~needle:"code=sfcode" (M298.reqs_str m298x));
+  let m298y, env298y = M298.mk [] in let chat298 = A298.chatgpt_authorize env298y in
+  let chat_flow298 = match chat298 with
+    | Ok a -> let st = state298 a.A298.url in
+        (match a.A298.submit with
+         | Some s -> ignore (s ("https://x/cb?error=access_denied&state=" ^ st))
+         | None -> ());
+        outcome298 (a.A298.poll ())
+    | Error e -> "Error " ^ e in
+  let m298z, env298z = M298.mk
+      [ Ok (M298.resp 200 "{\"device_code\":\"dc\",\"user_code\":\"UC\",\"verification_uri_complete\":\"/auth/device?code=UC\",\"interval\":1,\"expires_in\":600}");
+        Ok (M298.resp 200 "{\"error\":\"authorization_pending\"}");
+        Ok (M298.resp 200 "{\"error\":\"slow_down\"}");
+        Ok (M298.resp 200 "{\"access_token\":\"ca\",\"refresh_token\":\"cr\",\"expires_in\":3600,\"org_id\":\"org1\"}");
+        Ok (M298.resp 200 "{\"id\":\"u1\",\"email\":\"e@x.com\"}");
+        Ok (M298.resp 200 "[{\"id\":\"org1\",\"name\":\"Org One\"},{\"id\":\"org2\",\"name\":\"Org Two\"}]") ] in
+  let console298 = A298.console_authorize env298z None in let console_polls298 = match console298 with
+    | Ok a -> let p0 = outcome298 (a.A298.poll ()) in
+        m298z.M298.now := !(m298z.M298.now) + 2000;
+        let p1 = outcome298 (a.A298.poll ()) in
+        m298z.M298.now := !(m298z.M298.now) + 2000;
+        let p2 = outcome298 (a.A298.poll ()) in
+        m298z.M298.now := !(m298z.M298.now) + 10000;
+        (p0, p1, p2, outcome298 (a.A298.poll ()))
+    | Error e -> (e, "", "", "") in
+  let _, env298aa = M298.mk [] in let console_bad298 = auth298 (A298.console_authorize env298aa
+      (Some [ ("server", Json.String "not a url") ])) in
+  let litellm298 responses =
+    let _, env = M298.mk responses in
+    auth298 (A298.litellm_authorize
+               (M298.with_litellm env (Some "https://ll.example.com")) None) in
+  let _, env298ab = M298.mk [] in let google298 = A298.google_authorize env298ab in
+  let google_flow298 = match google298 with
+    | Ok a -> let st = state298 a.A298.url in
+        (match a.A298.submit with
+         | Some s -> ignore (s ("https://x/cb?error=access_denied&state=" ^ st))
+         | None -> ());
+        outcome298 (a.A298.poll ())
+    | Error e -> "Error " ^ e in
+  check "D298 chatgpt console litellm google"
+    ((match chat298 with Ok a ->
+        A298.starts_with ~prefix:"https://auth.openai.com/api/accounts/authorize?client_id="
+          a.A298.url && a.A298.paste | Error _ -> false)
+     && Hashtbl.mem m298y.M298.storage Provider_plugins.Chatgpt.host_id_storage_key
+     && chat_flow298 = "Failed(access_denied)"
+     && auth298 console298
+        = "Ok url=https://opencode.ai/console//auth/device?code=UC instr=Enter code: UC paste=false notice=None expires=None submit=false"
+     && console_polls298 = ("None", "None", "None",
+          "Settled label=Some(Org One) OAuth m=device r=cr a=ca exp=1700003614000 meta={\"server\":\"https://opencode.ai/console\",\"accountID\":\"u1\",\"email\":\"e@x.com\",\"orgID\":\"org1\",\"orgName\":\"Org One\"}")
+     && A298.contains ~needle:"GET https://opencode.ai/console/api/orgs" (M298.reqs_str m298z)
+     && console_bad298 = "Error(Invalid OpenCode server URL: Invalid URL)"
+     && auth298 (A298.litellm_authorize env298aa None)
+        = "Error(Enter your LiteLLM proxy URL)"
+     && litellm298 [ Ok (M298.resp 404 "no") ]
+        = "Error(This LiteLLM proxy doesn't offer browser sign-in, which needs LiteLLM v1.99.0 or later. Connect with a LiteLLM API key instead.)"
+     && litellm298 [ Error "refused" ]
+        = "Error(Couldn't reach the LiteLLM proxy at https://ll.example.com. Check its URL and try again.)"
+     && litellm298 [ Ok (M298.resp 200 "{\"contract_version\":1,\"issuer\":\"https://ll.example.com\",\"code_challenge_methods_supported\":[\"plain\"]}") ]
+        = "Error(This LiteLLM proxy doesn't support PKCE S256 sign-in)"
+     && litellm298 [ Ok (M298.resp 200 "{\"contract_version\":1,\"issuer\":\"https://other.example.com\",\"code_challenge_methods_supported\":[\"S256\"]}") ]
+        = "Error(This LiteLLM proxy signs in at https://other.example.com. Set that as its URL, then sign in again.)"
+     && (match A298.litellm_post env298aa ~url:"https://x" ~json:None ~form:None with
+         | Ok _ -> false | Error e -> e = "empty")
+     && (match google298 with Ok a ->
+           A298.starts_with ~prefix:"https://accounts.google.com/o/oauth2/v2/auth?" a.A298.url
+           && a.A298.instructions = "Complete Google sign-in in your browser."
+           && a.A298.notice <> None && a.A298.paste
+           && not (A298.contains ~needle:"prompt=consent" a.A298.url)
+         | Error _ -> false)
+     && google_flow298 = "Failed(Google sign-in was cancelled.)");
+  let status298 = function
+    | Ok Auth_login.Pending -> "Pending" | Ok Auth_login.Complete -> "Complete"
+    | Ok (Auth_login.Failed m) -> "Failed " ^ m | Ok Auth_login.Expired -> "Expired"
+    | Error e -> "Error " ^ e in
+  let m298ac, env298ac = M298.mk
+      [ Ok (M298.resp 200 "{\"device_code\":\"dc\",\"user_code\":\"UC\",\"verification_uri\":\"https://auth.x.ai/device\",\"interval\":5,\"expires_in\":600}");
+        Ok (M298.resp 400 "{\"error\":\"authorization_pending\"}");
+        Ok (M298.resp 200 "{\"access_token\":\"xa\",\"refresh_token\":\"xr\",\"expires_in\":3600}") ] in
+  let ex298 = A298.create env298ac in
+  let exec298 = match ex298.A298.oauth_connect ~integration_id:"xai" ~method_id:"device" ~answer:None ~label:(Some "work") with
+    | Error e -> (e, "", "", "", "", 0)
+    | Ok att ->
+        let head = Printf.sprintf "%s|%s|%s|%b|%d|%d|%s" att.Auth_login.url
+            att.Auth_login.instructions att.Auth_login.mode att.Auth_login.paste
+            att.Auth_login.created_ms att.Auth_login.expires_ms
+            (String.sub att.Auth_login.attempt_id 0 4) in
+        let s1 = status298 (ex298.A298.oauth_status ~integration_id:"xai" ~attempt_id:att.Auth_login.attempt_id) in
+        let comp = match ex298.A298.oauth_complete ~integration_id:"xai" ~attempt_id:att.Auth_login.attempt_id ~code:"x" with
+          | Ok () -> "Ok" | Error e -> if A298.starts_with ~prefix:"OAuth attempt does not accept a pasted redirect: con_" e then "no-paste" else e in
+        let s2 = status298 (ex298.A298.oauth_status ~integration_id:"xai" ~attempt_id:att.Auth_login.attempt_id) in
+        let s3 = status298 (ex298.A298.oauth_status ~integration_id:"xai" ~attempt_id:att.Auth_login.attempt_id) in
+        (head, s1, comp, s2, s3, List.length !(m298ac.M298.saved)) in
+  let saved298 = List.map (fun (i, l, v) -> i ^ "/" ^ (match l with Some s -> s | None -> "None") ^ "/" ^ cred298 v) !(m298ac.M298.saved) in
+  let m298ad, env298ad = M298.mk
+      [ Ok (M298.resp 200 "{\"device_code\":\"dc\",\"user_code\":\"UC\",\"verification_uri\":\"u\",\"expires_in\":600}") ] in
+  let ex298b = A298.create env298ad in
+  let expiry298 = match ex298b.A298.oauth_connect ~integration_id:"xai" ~method_id:"device" ~answer:None ~label:None with
+    | Ok att -> m298ad.M298.now := att.Auth_login.expires_ms;
+        let s1 = status298 (ex298b.A298.oauth_status ~integration_id:"xai" ~attempt_id:att.Auth_login.attempt_id) in
+        (s1, status298 (ex298b.A298.oauth_status ~integration_id:"xai" ~attempt_id:att.Auth_login.attempt_id))
+    | Error e -> (e, "") in
+  check "D298 executor oauth lifecycle"
+    (exec298 = ("https://auth.x.ai/device|Open https://auth.x.ai/device on any device and enter code: UC|auto|false|1700000000000|1700000600000|con_",
+                "Pending", "no-paste", "Complete", "Complete", 1)
+     && saved298 = [ "xai/work/OAuth m=device r=xr a=xa exp=1700003600000 meta=None" ]
+     && status298 (ex298.A298.oauth_status ~integration_id:"xai" ~attempt_id:"con_nope")
+        = "Error OAuth attempt not found: con_nope"
+     && (match ex298.A298.oauth_complete ~integration_id:"xai" ~attempt_id:"con_nope" ~code:"x" with
+         | Ok () -> false | Error e -> e = "OAuth attempt not found: con_nope")
+     && (match ex298.A298.oauth_connect ~integration_id:"nope" ~method_id:"device" ~answer:None ~label:None with
+         | Ok _ -> false | Error e -> e = "OAuth method not found: nope/device")
+     && expiry298 = ("Expired", "Failed Authorization expired"));
+  let cmd_wait298 ex id =
+    let rec wait n = match ex.A298.command_status ~integration_id:"custom" ~attempt_id:id with
+      | Ok Auth_login.Command_complete -> "complete"
+      | Ok (Auth_login.Command_failed m) -> "failed " ^ m
+      | Ok (Auth_login.Command_pending _) -> if n <= 0 then "pending" else (Unix.sleepf 0.02; wait (n - 1))
+      | Ok Auth_login.Command_expired -> "expired" | Error e -> "error " ^ e in
+    wait 100 in
+  let m298ae, env298ae = M298.mk [] in
+  m298ae.M298.command := Some [ "/bin/sh"; "-c"; "printf 'cmd-key-123\\n'" ];
+  let ex298c = A298.create env298ae in
+  let cmd298 = match ex298c.A298.command_connect ~integration_id:"custom" ~method_id:"command" with
+    | Ok att -> (att.Auth_login.command_created_ms, att.Auth_login.command_expires_ms,
+                 cmd_wait298 ex298c att.Auth_login.command_attempt_id)
+    | Error e -> (0, 0, e) in
+  let cmd_saved298 = List.map (fun (i, _, v) -> i ^ "/" ^ cred298 v) !(m298ae.M298.saved) in
+  let m298af, env298af = M298.mk [] in
+  m298af.M298.command := Some [ "/bin/sh"; "-c"; "printf 'nope\\n' >&2; exit 3" ];
+  let ex298d = A298.create env298af in
+  let cmd_fail298 = match ex298d.A298.command_connect ~integration_id:"custom" ~method_id:"command" with
+    | Ok att -> cmd_wait298 ex298d att.Auth_login.command_attempt_id | Error e -> e in
+  let _, env298ag = M298.mk [] in
+  let ex298e = A298.create env298ag in
+  check "D298 command methods"
+    (cmd298 = (1700000000000, 1700000600000, "complete")
+     && cmd_saved298 = [ "custom/Key cmd-key-123" ]
+     && cmd_fail298 = "failed nope"
+     && (match ex298e.A298.command_connect ~integration_id:"custom" ~method_id:"command" with
+         | Ok _ -> false | Error e -> e = "Command method not found: custom/command")
+     && (match A298.spawn_command [] with Ok _ -> false | Error e -> e = "empty command")
+     && (match ex298e.A298.command_status ~integration_id:"custom" ~attempt_id:"con_nope" with
+         | Ok _ -> false | Error e -> e = "Command attempt not found: con_nope"));
+  let res298 = function Ok v -> cred298 v | Error e -> "Error " ^ e in
+  let unit298 = function Ok () -> "Ok" | Error e -> e in
+  let _, env298ah = M298.mk [] in
+  let m298ai, env298ai = M298.mk [ Ok (M298.resp 200 "{\"access_token\":\"xa2\",\"expires_in\":3600}"); Ok (M298.resp 200 "{}") ] in
+  let xai_ref298 = res298 (A298.xai_refresh env298ai (oauth298 "device" "xr" "xa" 1 None)) in
+  let xai_rev298 = unit298 (A298.xai_revoke env298ai (oauth298 "device" "xr" "xa" 1 None)) in
+  let m298aj, env298aj = M298.mk [ Ok (M298.resp 200 "{\"access_token\":\"ga2\",\"refresh_token\":\"gr2\",\"expires_in\":7200}") ] in
+  let gv298 = oauth298 "pkce" "gr-cache-298" "ga" 1 (Some [ ("instanceUrl", Json.String "https://gitlab.example.com"); ("clientID", Json.String "cid") ]) in
+  let gl_ref1 = res298 (A298.gitlab_refresh env298aj gv298) in
+  let gl_ref2 = res298 (A298.gitlab_refresh env298aj gv298) in
+  let m298ak, env298ak = M298.mk [ Ok (M298.resp 400 "{\"error\":\"invalid_grant\"}") ] in
+  let cv298 = oauth298 "chatgpt-token-sharing" "cr" "ca" 1 (Some [ ("clientID", Json.String "cid9"); ("email", Json.String "e@x") ]) in
+  let cg_bad298 = res298 (A298.chatgpt_refresh env298ak cv298) in
+  let cg_expired298 = match Hashtbl.find_opt m298ak.M298.storage Provider_plugins.Chatgpt.expired_storage_key with Some j -> Json.to_string j | None -> "None" in
+  let _, env298al = M298.mk [ Ok (M298.resp 200 "{\"access_token\":\"ca2\",\"refresh_token\":\"cr2\",\"expires_in\":3600,\"scope\":\"openid profile\"}") ] in
+  let llmeta298 = Some [ ("clientID", Json.String "lc"); ("tokenEndpoint", Json.String "https://ll.example.com/token"); ("revocationEndpoint", Json.String "https://ll.example.com/revoke"); ("resource", Json.String "https://ll.example.com"); ("baseURL", Json.String "https://ll.example.com") ] in
+  let _, env298am = M298.mk [ Ok (M298.resp 200 "{\"access_token\":\"la2\",\"refresh_token\":\"lr2\",\"expires_in\":3600,\"user_id\":\"u9\"}") ] in
+  let _, env298an = M298.mk [ Ok (M298.resp 200 ""); Ok (M298.resp 400 "") ] in
+  let g_rev1 = unit298 (A298.google_revoke env298an (oauth298 "google" "gr" "ga" 1 None)) in
+  let g_rev2 = unit298 (A298.google_revoke env298an (oauth298 "google" "gr" "ga" 1 None)) in
+  let _, env298ao = M298.mk [ Ok (M298.resp 400 "{\"error\":\"invalid_grant\"}"); Ok (M298.resp 200 "{\"access_token\":\"ca2\",\"refresh_token\":\"cr2\",\"expires_in\":3600}") ] in
+  let con_bad298 = res298 (A298.console_refresh env298ao (oauth298 "device" "cr" "ca" 1 None)) in
+  let con_ok298 = res298 (A298.console_refresh env298ao (oauth298 "device" "cr" "ca" 1 None)) in
+  let m298ap, env298ap = M298.mk [] in
+  m298ap.M298.envvars := [ ("SNOWFLAKE_CORTEX_TOKEN", "envtok") ];
+  let _, env298aq = M298.mk [ Ok (M298.resp 200 ""); Ok (M298.resp 500 "") ] in
+  let do_rev1 = unit298 (A298.digitalocean_revoke env298aq (oauth298 "browser" "" "da" 1 None)) in
+  let do_rev2 = unit298 (A298.digitalocean_revoke env298aq (oauth298 "browser" "" "da" 1 None)) in
+  let _, env298ar = M298.mk [ Ok (M298.resp 200 "{\"access_token\":\"oa2\",\"refresh_token\":\"or2\",\"expires_in\":3600}") ] in
+  check "D298 refresh revoke dispatch"
+    (A298.refresh_impl env298ah ~integration_id:"github-copilot" (oauth298 "device" "r" "a" 0 None) = None
+     && A298.refresh_impl env298ah ~integration_id:"xai" (Credential.Key { key = "k"; metadata = None }) = None
+     && A298.revoke_impl env298ah ~integration_id:"poe" (oauth298 "browser" "r" "a" 0 None) = None
+     && A298.revoke_impl env298ah ~integration_id:"snowflake-cortex" (oauth298 "browser" "r" "a" 0 None) = None
+     && xai_ref298 = "OAuth m=device r=xr a=xa2 exp=1700003600000 meta=None" && xai_rev298 = "Ok"
+     && A298.contains ~needle:"POST https://auth.x.ai/oauth2/revoke" (M298.reqs_str m298ai)
+     && res298 (A298.xai_refresh env298ah (Credential.Key { key = "k"; metadata = None })) = "Error credential is not an OAuth credential"
+     && unit298 (A298.xai_revoke env298ah (Credential.Key { key = "k"; metadata = None })) = "Ok"
+     && gl_ref1 = "OAuth m=pkce r=gr2 a=ga2 exp=1700007200000 meta={\"instanceUrl\":\"https://gitlab.example.com\",\"clientID\":\"cid\"}"
+     && gl_ref2 = gl_ref1 && List.length !(m298aj.M298.reqs) = 1
+     && cg_bad298 = "Error This ChatGPT sign-in has expired or was revoked. Connect again." && cg_expired298 = "[\"cid9\"]"
+     && res298 (A298.chatgpt_refresh env298al cv298) = "OAuth m=chatgpt-token-sharing r=cr2 a=ca2 exp=1700003600000 meta={\"clientID\":\"cid9\",\"scopes\":[\"openid\",\"profile\"],\"email\":\"e@x\"}"
+     && res298 (A298.chatgpt_refresh env298ah (oauth298 "chatgpt-token-sharing" "r" "a" 1 None)) = "Error This ChatGPT connection has no registered client ID. Connect again."
+     && unit298 (A298.chatgpt_revoke env298ah (oauth298 "chatgpt-token-sharing" "r" "a" 1 None)) = "This ChatGPT connection has no registered client ID."
+     && A298.litellm_sign llmeta298 <> None && A298.litellm_sign (Some [ ("clientID", Json.String "lc") ]) = None
+     && res298 (A298.litellm_refresh env298am (oauth298 "browser" "lr" "la" 1 llmeta298)) = "OAuth m=browser r=lr2 a=la2 exp=1700003600000 meta={\"clientID\":\"lc\",\"tokenEndpoint\":\"https://ll.example.com/token\",\"revocationEndpoint\":\"https://ll.example.com/revoke\",\"resource\":\"https://ll.example.com\",\"baseURL\":\"https://ll.example.com\",\"userID\":\"u9\"}"
+     && A298.contains ~needle:"missing its LiteLLM details" (res298 (A298.litellm_refresh env298ah (oauth298 "browser" "lr" "la" 1 None)))
+     && unit298 (A298.litellm_revoke env298ah (oauth298 "browser" "lr" "la" 1 None)) = "Ok"
+     && res298 (A298.google_refresh env298ah (oauth298 "google" "gr" "ga" 1 None)) = "Error Sign in again to keep using your Google AI Ultra plan."
+     && g_rev1 = "Ok" && g_rev2 = "Google revoke failed: HTTP 400"
+     && con_bad298 = "Error Reconnect OpenCode Console to continue."
+     && con_ok298 = "OAuth m=device r=cr2 a=ca2 exp=1700003600000 meta=None"
+     && res298 (A298.snowflake_refresh env298ap (oauth298 "browser" "sr" "sa" 1 (Some [ ("account", Json.String "acct") ]))) = "OAuth m=browser r=sr a=sa exp=1 meta={\"account\":\"acct\"}"
+     && res298 (A298.poe_refresh env298ah (oauth298 "browser" "" "pa" 1700000100000 None)) = "OAuth m=browser r= a=pa exp=1700000100000 meta=None"
+     && res298 (A298.poe_refresh env298ah (oauth298 "browser" "" "pa" 1699999999999 None)) = "Error Poe API key expired. Log in with Poe again."
+     && do_rev1 = "Ok" && do_rev2 = "DigitalOcean revocation failed"
+     && res298 (A298.openai_legacy_refresh env298ar (oauth298 "chatgpt-browser" "or" "oa" 1 (Some [ ("accountID", Json.String "acct-old") ]))) = "OAuth m=chatgpt-browser r=or2 a=oa2 exp=1700003600000 meta={\"accountID\":\"acct-old\"}"
+     && A298.metadata_string llmeta298 "clientID" = Some "lc" && A298.metadata_string llmeta298 "nope" = None && A298.metadata_string None "clientID" = None);
+  let store298 = Credential.create_store () in
+  let _, env298as = M298.mk [] in
+  let e298a = Credential.create store298 ~id:"cred298a" ~integration_id:"xai" (oauth298 "device" "xr" "xa" 1700003600000 None) in
+  let resolve298 = function Ok (Some v) -> cred298 v | Ok None -> "None" | Error e -> "Error " ^ Oauth_refresh.error_message e in
+  let fresh298 = resolve298 (A298.resolve_credential env298as store298 ~id:e298a.Credential.id ()) in
+  let missing298 = resolve298 (A298.resolve_credential env298as store298 ~id:"nope" ()) in
+  let store298b = Credential.create_store () in
+  let _, env298at = M298.mk [ Ok (M298.resp 200 "{\"access_token\":\"xa9\",\"refresh_token\":\"xr9\",\"expires_in\":3600}") ] in
+  let e298b = Credential.create store298b ~id:"cred298b" ~integration_id:"xai" (oauth298 "device" "xr" "xa" 1700000001000 None) in
+  let expiring298 = resolve298 (A298.resolve_credential env298at store298b ~id:e298b.Credential.id ()) in
+  let stored298 = match Credential.get store298b "cred298b" with Some e -> cred298 e.Credential.value | None -> "gone" in
+  let store298c = Credential.create_store () in
+  let m298au, env298au = M298.mk [ Ok (M298.resp 200 "{}") ] in
+  let _e298c = Credential.create store298c ~id:"cred298c" ~integration_id:"xai" (oauth298 "device" "xr" "xa" 0 None) in
+  let rm298a = A298.remove_credential env298au store298c ~id:"cred298c" in
+  let gone298 = Credential.get store298c "cred298c" = None in
+  let rm298b = A298.remove_credential env298au store298c ~id:"cred298c" in
+  check "D298 resolve remove credential"
+    (fresh298 = "OAuth m=device r=xr a=xa exp=1700003600000 meta=None" && missing298 = "None"
+     && expiring298 = "OAuth m=device r=xr9 a=xa9 exp=1700003600000 meta=None" && stored298 = expiring298
+     && rm298a && gone298 && not rm298b
+     && A298.contains ~needle:"POST https://auth.x.ai/oauth2/revoke" (M298.reqs_str m298au));
   print_endline "test_serve_slice_a ok"
