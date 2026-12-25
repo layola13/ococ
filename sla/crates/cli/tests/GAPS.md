@@ -372,3 +372,4 @@
   S245 mcp list jsonc comment/trailing-comma seeded segment coverage.
   S246 mcp logout jsonc comment/trailing-comma seeded segment coverage.
   S247 mcp auth jsonc comment/trailing-comma seeded segment coverage.
+  S248 plugin list jsonc comment/trailing-comma seeded segment coverage.

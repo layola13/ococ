@@ -5508,7 +5508,8 @@ fn cl_plugin_list_run(st: &ClState) -> ClFlow {
     cl_session_ctx(st);
     let paths: GlobalPaths = cl_global_paths(st);
     let cfg: Option<Str> = cl_fs_read(st, cl_cat(paths.config, cl_s("/opencode.json")));
-    match cfg {
+    let cfg2: Option<Str> = match cfg { Some(t) => { Some(t) }, None => { cl_fs_read(st, cl_cat(paths.config, cl_s("/opencode.jsonc"))) } };
+    match cfg2 {
         Some(text) => {
             if cl_contains_str(text, cl_s("\"plugin\"")) {
                 let names: Vec<Str> = Vec::new();
