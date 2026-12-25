@@ -1,4 +1,9 @@
-(* Phase 181: transactions + idempotency keys (see
+(* Phase 183: generic row_replace / row_delete_keys ops
+   (see apply_op) for thin-client families whose put /
+   composite-key delete cannot ride row_put + row_delete
+   (a delete of a parent row cascades to children, so
+   delete-then-reinsert is not a replace).  Phase 181:
+   transactions + idempotency keys (see
    dispatch); phase 178: daemon serve wiring; phase 180: domain
    ops (lease/claim/FTS, see apply_op); phase 179:
    multi-client concurrency (thread per connection,
@@ -619,6 +624,120 @@ let apply_op srv op args =
           srv.dirty <- true;
           Result.map (fun n -> [ string_of_int n ])
             (D.delete_by_key_classified db table key_column key))
+  (* Phase 183 generic ops.  [row_replace table nkeys
+     col... cells...]: replace every row matching the
+     key columns' values in [cells] (the embedded
+     p15_put shape: FK checks on insert and on changed
+     FK cells, parent key unchanged so no cascade), or
+     insert when none matches.  [row_delete_keys table
+     nkeys (col cell)...]: delete rows matching all
+     pairs (composite keys), FK cascade as row_delete.
+     Both validate table/columns/cell count up front so
+     a malformed frame writes nothing. *)
+  | "row_replace", table :: nkeys_s :: rest -> (
+      match (D.table_columns db table, int_of_string_opt nkeys_s) with
+      | None, _ -> other ("no such table: " ^ table)
+      | Some _, None -> other ("bad row_replace nkeys: " ^ nkeys_s)
+      | Some columns, Some nkeys ->
+          if nkeys < 1 || List.length rest < nkeys then
+            other "row_replace needs at least one key column"
+          else
+            let key_cols, cell_fields =
+              let rec take n acc = function
+                | [] -> (List.rev acc, [])
+                | x :: xs ->
+                    if n = 0 then (List.rev acc, x :: xs)
+                    else take (n - 1) (x :: acc) xs
+              in
+              take nkeys [] rest
+            in
+            let index_of col =
+              let rec go i = function
+                | [] -> None
+                | c :: _ when c = col -> Some i
+                | _ :: cs -> go (i + 1) cs
+              in
+              go 0 columns
+            in
+            let key_idx = List.map index_of key_cols in
+            if List.exists Option.is_none key_idx then
+              other
+                ("no such column: "
+                ^ List.find
+                    (fun c -> index_of c = None)
+                    key_cols)
+            else if List.length cell_fields <> List.length columns
+            then other "column count mismatch"
+            else
+              match cells_of_fields cell_fields with
+              | Error _ as e -> e
+              | Ok cells ->
+                  let key_idx = List.map Option.get key_idx in
+                  srv.dirty <- true;
+                  Result.map
+                    (fun () -> [])
+                    (D.p15_put_classified db table cells
+                       (fun row ->
+                         List.for_all
+                           (fun i ->
+                             List.nth_opt row i
+                             = List.nth_opt cells i)
+                           key_idx)))
+  | "row_delete_keys", table :: nkeys_s :: rest -> (
+      match (D.table_columns db table, int_of_string_opt nkeys_s) with
+      | None, _ -> other ("no such table: " ^ table)
+      | Some _, None ->
+          other ("bad row_delete_keys nkeys: " ^ nkeys_s)
+      | Some columns, Some nkeys ->
+          if nkeys < 1 || List.length rest <> 2 * nkeys then
+            other "row_delete_keys needs nkeys col/cell pairs"
+          else
+            let rec pairs acc = function
+              | [] -> Ok (List.rev acc)
+              | col :: cell :: tl -> (
+                  match cell_of_field cell with
+                  | Ok cell -> pairs ((col, cell) :: acc) tl
+                  | Error _ as e -> e)
+              | _ -> other "row_delete_keys needs col/cell pairs"
+            in
+            (match pairs [] rest with
+             | Error _ as e -> e
+             | Ok pairs ->
+                 let index_of col =
+                   let rec go i = function
+                     | [] -> None
+                     | c :: _ when c = col -> Some i
+                     | _ :: cs -> go (i + 1) cs
+                   in
+                   go 0 columns
+                 in
+                 if
+                   List.exists
+                     (fun (col, _) -> index_of col = None)
+                     pairs
+                 then
+                   other
+                     ("no such column: "
+                     ^ fst
+                         (List.find
+                            (fun (col, _) -> index_of col = None)
+                            pairs))
+                 else
+                   let pairs =
+                     List.map
+                       (fun (col, cell) ->
+                         (Option.get (index_of col), cell))
+                       pairs
+                   in
+                   srv.dirty <- true;
+                   Result.map
+                     (fun n -> [ string_of_int n ])
+                     (D.delete_where_classified db table
+                        (fun row ->
+                          List.for_all
+                            (fun (i, cell) ->
+                              List.nth_opt row i = Some cell)
+                            pairs))))
   | ("lease_acquire" | "lease_renew"), [ key; owner; ttl; now ] -> (
       match (Int64.of_string_opt ttl, Int64.of_string_opt now) with
       | Some ttl, Some now ->
@@ -752,7 +871,7 @@ let apply_op srv op args =
 
 let batchable = function
   | "kv_get" | "kv_set" | "kv_delete" | "kv_scan" | "identify"
-  | "create_table" | "row_put"
+  | "create_table" | "row_put" | "row_replace" | "row_delete_keys"
   | "row_list" | "row_delete" | "stats" | "ping" | "lease_acquire"
   | "lease_renew" | "lease_release" | "lease_get" | "claim"
   | "claim_release" | "claim_append" | "claim_get" | "fts_create"
@@ -858,6 +977,7 @@ let apply_batch srv ~in_txn ~save args =
 
 let is_write_op = function
   | "kv_set" | "kv_delete" | "create_table" | "row_put"
+  | "row_replace" | "row_delete_keys"
   | "row_delete" | "lease_acquire" | "lease_renew" | "lease_release"
   | "claim" | "claim_release" | "claim_append" | "fts_create"
   | "fts_drop" ->

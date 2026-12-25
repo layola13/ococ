@@ -107,21 +107,21 @@ let blob_of_cells = function
           blo_created = num created }
   | _ -> None
 
-let blob_put (db : Sqlite_store.t) row =
+let blob_put_embedded (db : Sqlite_store.t) row =
   duck_write_classified db "blob" (fun duck ->
       Duck_db.blob_put_classified duck row)
 
-let blob_get (db : Sqlite_store.t) hash =
+let blob_get_embedded (db : Sqlite_store.t) hash =
   duck_read_classified db "blob_get"
     (fun duck -> Duck_db.blob_get_classified duck hash)
     None
 
-let blob_list (db : Sqlite_store.t) =
+let blob_list_embedded (db : Sqlite_store.t) =
   duck_read_classified db "blob_list"
     (fun duck -> Duck_db.blob_list_classified duck)
     []
 
-let blob_delete (db : Sqlite_store.t) hash =
+let blob_delete_embedded (db : Sqlite_store.t) hash =
   duck_write_classified db "blob" (fun duck ->
       (* FK ON DELETE CASCADE compensation (phase 20):
          blob_ref rows naming this hash go with it.
@@ -150,7 +150,7 @@ let blob_ref_of_cells = function
           bref_seq = num seq }
   | _ -> None
 
-let blob_ref_put (db : Sqlite_store.t) row =
+let blob_ref_put_embedded (db : Sqlite_store.t) row =
   duck_write_classified db "blob_ref" (fun duck ->
       Result.bind
         (fk_session_classified duck "blob_ref"
@@ -159,22 +159,22 @@ let blob_ref_put (db : Sqlite_store.t) row =
           Result.bind (fk_blob_classified duck "blob_ref" row.bref_hash)
             (fun () -> Duck_db.blob_ref_put_classified duck row)))
 
-let blob_ref_list_session (db : Sqlite_store.t) session_id =
+let blob_ref_list_session_embedded (db : Sqlite_store.t) session_id =
   duck_read_classified db "blob_ref_list_session"
     (fun duck ->
       Duck_db.blob_ref_list_session_classified duck session_id)
     []
 
-let blob_ref_delete (db : Sqlite_store.t) session_id message_id hash =
+let blob_ref_delete_embedded (db : Sqlite_store.t) session_id message_id hash =
   duck_write_classified db "blob_ref" (fun duck ->
       Duck_db.blob_ref_delete_classified duck session_id message_id
         hash)
 
-let blob_ref_delete_session (db : Sqlite_store.t) session_id =
+let blob_ref_delete_session_embedded (db : Sqlite_store.t) session_id =
   duck_write_classified db "blob_ref" (fun duck ->
       Duck_db.blob_ref_delete_session_classified duck session_id)
 
-let blob_ref_delete_hash (db : Sqlite_store.t) hash =
+let blob_ref_delete_hash_embedded (db : Sqlite_store.t) hash =
   duck_write_classified db "blob_ref" (fun duck ->
       Duck_db.blob_ref_delete_hash_classified duck hash)
 
@@ -203,30 +203,30 @@ let blob_v2_of_cells = function
           bv2_updated = num updated }
   | _ -> None
 
-let blob_v2_insert (db : Sqlite_store.t) row =
+let blob_v2_insert_embedded (db : Sqlite_store.t) row =
   duck_write_classified db "blob_v2" (fun duck ->
       Duck_db.blob_v2_insert_classified duck row)
 
-let blob_v2_put (db : Sqlite_store.t) row =
+let blob_v2_put_embedded (db : Sqlite_store.t) row =
   duck_write_classified db "blob_v2" (fun duck ->
       Duck_db.blob_v2_put_classified duck row)
 
-let blob_v2_get (db : Sqlite_store.t) id =
+let blob_v2_get_embedded (db : Sqlite_store.t) id =
   duck_read_classified db "blob_v2_get"
     (fun duck -> Duck_db.blob_v2_get_classified duck id)
     None
 
-let blob_v2_list (db : Sqlite_store.t) =
+let blob_v2_list_embedded (db : Sqlite_store.t) =
   duck_read_classified db "blob_v2_list"
     (fun duck -> Duck_db.blob_v2_list_classified duck)
     []
 
-let blob_v2_update (db : Sqlite_store.t) id ~name ~metadata ~updated =
+let blob_v2_update_embedded (db : Sqlite_store.t) id ~name ~metadata ~updated =
   duck_write_classified db "blob_v2" (fun duck ->
       Duck_db.blob_v2_update_classified duck id ~name ~metadata
         ~updated)
 
-let blob_v2_delete (db : Sqlite_store.t) id =
+let blob_v2_delete_embedded (db : Sqlite_store.t) id =
   duck_write_classified db "blob_v2" (fun duck ->
       (* FK compensation (phase 20): blob_ref_v2 CASCADE,
          session_asset.blob_id SET NULL.  Preflight both
@@ -248,7 +248,7 @@ let blob_v2_delete (db : Sqlite_store.t) id =
 
 (* Error stays visible so reclaim can retry instead of
    unlinking a file whose row may still exist. *)
-let blob_v2_hash_exists_result (db : Sqlite_store.t) hash =
+let blob_v2_hash_exists_result_embedded (db : Sqlite_store.t) hash =
   with_duck db (fun state ->
       if state.broken <> None then
         Error (Sqlite_store.Invalid "duck backend broken")
@@ -257,8 +257,8 @@ let blob_v2_hash_exists_result (db : Sqlite_store.t) hash =
         | Ok exists -> Ok exists
         | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
 
-let blob_v2_hash_exists (db : Sqlite_store.t) hash =
-  match blob_v2_hash_exists_result db hash with
+let blob_v2_hash_exists_embedded (db : Sqlite_store.t) hash =
+  match blob_v2_hash_exists_result_embedded db hash with
   | Ok exists -> exists
   | Error e ->
       Printf.eprintf
@@ -280,7 +280,7 @@ let blob_ref_v2_of_cells = function
           br2_seq = num seq }
   | _ -> None
 
-let blob_ref_v2_put (db : Sqlite_store.t) row =
+let blob_ref_v2_put_embedded (db : Sqlite_store.t) row =
   duck_write_classified db "blob_ref_v2" (fun duck ->
       Result.bind
         (fk_session_classified duck "blob_ref_v2"
@@ -290,28 +290,28 @@ let blob_ref_v2_put (db : Sqlite_store.t) row =
             (fk_blob_v2_classified duck "blob_ref_v2" row.br2_blob_id)
             (fun () -> Duck_db.blob_ref_v2_put_classified duck row)))
 
-let blob_ref_v2_list_session (db : Sqlite_store.t) session_id =
+let blob_ref_v2_list_session_embedded (db : Sqlite_store.t) session_id =
   duck_read_classified db "blob_ref_v2_list_session"
     (fun duck ->
       Duck_db.blob_ref_v2_list_session_classified duck session_id)
     []
 
-let blob_ref_v2_exists_blob (db : Sqlite_store.t) blob_id =
+let blob_ref_v2_exists_blob_embedded (db : Sqlite_store.t) blob_id =
   duck_read_classified db "blob_ref_v2_exists_blob"
     (fun duck ->
       Duck_db.blob_ref_v2_exists_blob_classified duck blob_id)
     false
 
-let blob_ref_v2_delete (db : Sqlite_store.t) session_id message_id blob_id =
+let blob_ref_v2_delete_embedded (db : Sqlite_store.t) session_id message_id blob_id =
   duck_write_classified db "blob_ref_v2" (fun duck ->
       Duck_db.blob_ref_v2_delete_classified duck session_id message_id
         blob_id)
 
-let blob_ref_v2_delete_session (db : Sqlite_store.t) session_id =
+let blob_ref_v2_delete_session_embedded (db : Sqlite_store.t) session_id =
   duck_write_classified db "blob_ref_v2" (fun duck ->
       Duck_db.blob_ref_v2_delete_session_classified duck session_id)
 
-let blob_ref_v2_delete_blob (db : Sqlite_store.t) blob_id =
+let blob_ref_v2_delete_blob_embedded (db : Sqlite_store.t) blob_id =
   duck_write_classified db "blob_ref_v2" (fun duck ->
       Duck_db.blob_ref_v2_delete_blob_classified duck blob_id)
 
@@ -325,7 +325,7 @@ type remove_outcome =
   | Remove_not_found
   | Remove_in_use
 
-let blob_v2_remove (db : Sqlite_store.t) id =
+let blob_v2_remove_embedded (db : Sqlite_store.t) id =
   duck_write_classified db "blob_v2" (fun duck ->
       (* unreadable is not "unreferenced": a classified
          failure at any step refuses with zero writes, so
@@ -357,3 +357,469 @@ let blob_v2_remove (db : Sqlite_store.t) id =
                 row.Duck_db.bv2_hash
             in
             Ok (Removed (row, still_used)))
+
+(* ---- Phase 183: thin-client dispatch ---- *)
+
+let ( let* ) = Result.bind
+
+(* Writes: one daemon transaction; classified errors keep
+   the embedded write shape (Invalid, message verbatim). *)
+let daemon_write (db : Sqlite_store.t) sock f =
+  match Duck_client.with_txn db.Sqlite_store.path sock f with
+  | Ok v -> Ok v
+  | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message)
+
+(* Reads: embedded read shapes kept, failure logs. *)
+let daemon_read (db : Sqlite_store.t) sock label f default =
+  let call = Duck_client.call db.Sqlite_store.path sock in
+  match f call with
+  | Ok v -> v
+  | Error e ->
+      Printf.eprintf "blob_family duck daemon: %s failed: %s\n%!"
+        label e.Duck_db.message;
+      default
+
+let daemon_rows call table columns parse =
+  Result.map (List.filter_map parse)
+    (Duck_client.list_rows call table columns)
+
+(* FK parent pre-check, same message as the embedded
+   dispatch checks; a corrupt parent table surfaces its
+   classified error from the list. *)
+let daemon_fk call ~table ~column ~parent ~parent_columns id =
+  let* rows = Duck_client.list_rows call parent parent_columns in
+  if
+    List.exists
+      (function Duck_db.Text x :: _ -> x = id | _ -> false)
+      rows
+  then Ok ()
+  else Duck_db.fk_error_classified table column parent
+
+let daemon_fk_session call table id =
+  daemon_fk call ~table ~column:"session_id" ~parent:"session_v2"
+    ~parent_columns:Duck_db.session_v2_columns id
+
+let daemon_apply call ops =
+  Result.map (fun _ -> ()) (Duck_client.apply_ops call ops)
+
+let daemon_apply_count call ops =
+  let* payloads = Duck_client.apply_ops call ops in
+  match payloads with
+  | [ payload ] -> (
+      match Duck_client.count_of_payload payload with
+      | Some n -> Ok n
+      | None ->
+          Error
+            (Duck_db.classified Duck_db.Other_error
+               "malformed delete reply"))
+  | _ ->
+      Error
+        (Duck_db.classified Duck_db.Other_error
+           "malformed delete reply")
+
+let text cell = Duck_db.Text cell
+
+let blob_put db row =
+  match Duck_client.socket () with
+  | None -> blob_put_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ =
+            Duck_client.list_rows call "blob" blob_columns
+          in
+          daemon_apply call
+            [ Duck_client.replace_op "blob" [ "hash" ]
+                (Duck_db.blob_cells row) ])
+
+let blob_get db hash =
+  match Duck_client.socket () with
+  | None -> blob_get_embedded db hash
+  | Some sock ->
+      daemon_read db sock "blob_get"
+        (fun call ->
+          Result.map
+            (List.find_opt (fun r -> r.Duck_db.blo_hash = hash))
+            (daemon_rows call "blob" blob_columns
+               Duck_db.blob_row_of_cells))
+        None
+
+let blob_list db =
+  match Duck_client.socket () with
+  | None -> blob_list_embedded db
+  | Some sock ->
+      daemon_read db sock "blob_list"
+        (fun call ->
+          daemon_rows call "blob" blob_columns
+            Duck_db.blob_row_of_cells)
+        []
+
+let blob_delete db hash =
+  match Duck_client.socket () with
+  | None -> blob_delete_embedded db hash
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* rows =
+            daemon_rows call "blob" blob_columns
+              Duck_db.blob_row_of_cells
+          in
+          let* _ =
+            Duck_client.list_rows call "blob_ref" blob_ref_columns
+          in
+          let matched =
+            List.exists (fun r -> r.Duck_db.blo_hash = hash) rows
+          in
+          (* the blob delete cascades blob_ref rows; the
+             explicit ref delete mirrors the embedded
+             compensation for orphan refs *)
+          let* () =
+            daemon_apply call
+              [ Duck_client.delete_keys_op "blob"
+                  [ ("hash", text hash) ];
+                Duck_client.delete_keys_op "blob_ref"
+                  [ ("hash", text hash) ] ]
+          in
+          Ok matched)
+
+let blob_ref_put db row =
+  match Duck_client.socket () with
+  | None -> blob_ref_put_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* () =
+            daemon_fk_session call "blob_ref"
+              row.Duck_db.bref_session_id
+          in
+          let* () =
+            daemon_fk call ~table:"blob_ref" ~column:"hash"
+              ~parent:"blob" ~parent_columns:blob_columns
+              row.bref_hash
+          in
+          let* _ =
+            Duck_client.list_rows call "blob_ref" blob_ref_columns
+          in
+          daemon_apply call
+            [ Duck_client.replace_op "blob_ref"
+                [ "session_id"; "message_id"; "hash" ]
+                (Duck_db.blob_ref_cells row) ])
+
+let blob_ref_list_session db session_id =
+  match Duck_client.socket () with
+  | None -> blob_ref_list_session_embedded db session_id
+  | Some sock ->
+      daemon_read db sock "blob_ref_list_session"
+        (fun call ->
+          Result.map
+            (List.filter
+               (fun r -> r.Duck_db.bref_session_id = session_id))
+            (daemon_rows call "blob_ref" blob_ref_columns
+               Duck_db.blob_ref_row_of_cells))
+        []
+
+let blob_ref_delete db session_id message_id hash =
+  match Duck_client.socket () with
+  | None -> blob_ref_delete_embedded db session_id message_id hash
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ =
+            Duck_client.list_rows call "blob_ref" blob_ref_columns
+          in
+          Result.map (fun n -> n > 0)
+            (daemon_apply_count call
+               [ Duck_client.delete_keys_op "blob_ref"
+                   [ ("session_id", text session_id);
+                     ("message_id", text message_id);
+                     ("hash", text hash) ] ]))
+
+let blob_ref_delete_session db session_id =
+  match Duck_client.socket () with
+  | None -> blob_ref_delete_session_embedded db session_id
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ =
+            Duck_client.list_rows call "blob_ref" blob_ref_columns
+          in
+          daemon_apply_count call
+               [ Duck_client.delete_keys_op "blob_ref"
+                   [ ("session_id", text session_id) ] ])
+
+let blob_ref_delete_hash db hash =
+  match Duck_client.socket () with
+  | None -> blob_ref_delete_hash_embedded db hash
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ =
+            Duck_client.list_rows call "blob_ref" blob_ref_columns
+          in
+          daemon_apply_count call
+               [ Duck_client.delete_keys_op "blob_ref"
+                   [ ("hash", text hash) ] ])
+
+let blob_v2_insert db row =
+  match Duck_client.socket () with
+  | None -> blob_v2_insert_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* rows =
+            daemon_rows call "blob_v2" blob_v2_columns
+              Duck_db.blob_v2_row_of_cells
+          in
+          if
+            List.exists
+              (fun r -> r.Duck_db.bv2_id = row.Duck_db.bv2_id)
+              rows
+          then
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 ("UNIQUE constraint failed: blob_v2.id: "
+                 ^ row.bv2_id))
+          else
+            daemon_apply call
+              [ Duck_client.put_op "blob_v2"
+                  (Duck_db.blob_v2_cells row) ])
+
+let blob_v2_put db row =
+  match Duck_client.socket () with
+  | None -> blob_v2_put_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ =
+            Duck_client.list_rows call "blob_v2" blob_v2_columns
+          in
+          daemon_apply call
+            [ Duck_client.replace_op "blob_v2" [ "id" ]
+                (Duck_db.blob_v2_cells row) ])
+
+let blob_v2_get db id =
+  match Duck_client.socket () with
+  | None -> blob_v2_get_embedded db id
+  | Some sock ->
+      daemon_read db sock "blob_v2_get"
+        (fun call ->
+          Result.map
+            (List.find_opt (fun r -> r.Duck_db.bv2_id = id))
+            (daemon_rows call "blob_v2" blob_v2_columns
+               Duck_db.blob_v2_row_of_cells))
+        None
+
+let blob_v2_list db =
+  match Duck_client.socket () with
+  | None -> blob_v2_list_embedded db
+  | Some sock ->
+      daemon_read db sock "blob_v2_list"
+        (fun call ->
+          daemon_rows call "blob_v2" blob_v2_columns
+            Duck_db.blob_v2_row_of_cells)
+        []
+
+let blob_v2_update db id ~name ~metadata ~updated =
+  match Duck_client.socket () with
+  | None -> blob_v2_update_embedded db id ~name ~metadata ~updated
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* rows =
+            daemon_rows call "blob_v2" blob_v2_columns
+              Duck_db.blob_v2_row_of_cells
+          in
+          match
+            List.find_opt (fun r -> r.Duck_db.bv2_id = id) rows
+          with
+          | None -> Ok false
+          | Some old ->
+              let row =
+                { old with
+                  Duck_db.bv2_name =
+                    (match name with
+                     | Some _ -> name
+                     | None -> old.bv2_name);
+                  bv2_metadata =
+                    (match metadata with
+                     | Some _ -> metadata
+                     | None -> old.bv2_metadata);
+                  bv2_updated = updated }
+              in
+              Result.map (fun () -> true)
+                (daemon_apply call
+                   [ Duck_client.replace_op "blob_v2" [ "id" ]
+                       (Duck_db.blob_v2_cells row) ]))
+
+let blob_v2_delete db id =
+  match Duck_client.socket () with
+  | None -> blob_v2_delete_embedded db id
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          (* preflight every table the cascade touches, as
+             embedded: a corrupt segment refuses first *)
+          let* _ =
+            Duck_client.list_rows call "blob_ref_v2"
+              blob_ref_v2_columns
+          in
+          let* _ =
+            Duck_client.list_rows call "session_asset"
+              Duck_db.session_asset_columns
+          in
+          let* _ =
+            Duck_client.list_rows call "blob_v2" blob_v2_columns
+          in
+          Result.map (fun n -> n > 0)
+            (daemon_apply_count call
+               [ Duck_client.delete_keys_op "blob_v2"
+                   [ ("id", text id) ] ]))
+
+let blob_v2_hash_exists_result (db : Sqlite_store.t) hash =
+  match Duck_client.socket () with
+  | None -> blob_v2_hash_exists_result_embedded db hash
+  | Some sock ->
+      (* Error stays visible so reclaim retries instead of
+         unlinking on a guess (unreachable included) *)
+      let call = Duck_client.call db.Sqlite_store.path sock in
+      (match
+         daemon_rows call "blob_v2" blob_v2_columns
+           Duck_db.blob_v2_row_of_cells
+       with
+       | Ok rows ->
+           Ok (List.exists (fun r -> r.Duck_db.bv2_hash = hash) rows)
+       | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
+
+let blob_v2_hash_exists db hash =
+  match blob_v2_hash_exists_result db hash with
+  | Ok exists -> exists
+  | Error e ->
+      Printf.eprintf
+        "blob_family duck backend: blob_v2_hash_exists failed: %s\n%!"
+        (Sqlite_store.error_to_string e);
+      false
+
+let blob_ref_v2_put db row =
+  match Duck_client.socket () with
+  | None -> blob_ref_v2_put_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* () =
+            daemon_fk_session call "blob_ref_v2"
+              row.Duck_db.br2_session_id
+          in
+          let* () =
+            daemon_fk call ~table:"blob_ref_v2" ~column:"blob_id"
+              ~parent:"blob_v2" ~parent_columns:blob_v2_columns
+              row.br2_blob_id
+          in
+          let* _ =
+            Duck_client.list_rows call "blob_ref_v2"
+              blob_ref_v2_columns
+          in
+          daemon_apply call
+            [ Duck_client.replace_op "blob_ref_v2"
+                [ "session_id"; "message_id"; "blob_id" ]
+                (Duck_db.blob_ref_v2_cells row) ])
+
+let blob_ref_v2_list_session db session_id =
+  match Duck_client.socket () with
+  | None -> blob_ref_v2_list_session_embedded db session_id
+  | Some sock ->
+      daemon_read db sock "blob_ref_v2_list_session"
+        (fun call ->
+          Result.map
+            (List.filter
+               (fun r -> r.Duck_db.br2_session_id = session_id))
+            (daemon_rows call "blob_ref_v2" blob_ref_v2_columns
+               Duck_db.blob_ref_v2_row_of_cells))
+        []
+
+let blob_ref_v2_exists_blob db blob_id =
+  match Duck_client.socket () with
+  | None -> blob_ref_v2_exists_blob_embedded db blob_id
+  | Some sock ->
+      daemon_read db sock "blob_ref_v2_exists_blob"
+        (fun call ->
+          Result.map
+            (List.exists
+               (fun r -> r.Duck_db.br2_blob_id = blob_id))
+            (daemon_rows call "blob_ref_v2" blob_ref_v2_columns
+               Duck_db.blob_ref_v2_row_of_cells))
+        false
+
+let blob_ref_v2_delete db session_id message_id blob_id =
+  match Duck_client.socket () with
+  | None ->
+      blob_ref_v2_delete_embedded db session_id message_id blob_id
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ =
+            Duck_client.list_rows call "blob_ref_v2"
+              blob_ref_v2_columns
+          in
+          Result.map (fun n -> n > 0)
+            (daemon_apply_count call
+               [ Duck_client.delete_keys_op "blob_ref_v2"
+                   [ ("session_id", text session_id);
+                     ("message_id", text message_id);
+                     ("blob_id", text blob_id) ] ]))
+
+let blob_ref_v2_delete_session db session_id =
+  match Duck_client.socket () with
+  | None -> blob_ref_v2_delete_session_embedded db session_id
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ =
+            Duck_client.list_rows call "blob_ref_v2"
+              blob_ref_v2_columns
+          in
+          daemon_apply_count call
+               [ Duck_client.delete_keys_op "blob_ref_v2"
+                   [ ("session_id", text session_id) ] ])
+
+let blob_ref_v2_delete_blob db blob_id =
+  match Duck_client.socket () with
+  | None -> blob_ref_v2_delete_blob_embedded db blob_id
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ =
+            Duck_client.list_rows call "blob_ref_v2"
+              blob_ref_v2_columns
+          in
+          daemon_apply_count call
+               [ Duck_client.delete_keys_op "blob_ref_v2"
+                   [ ("blob_id", text blob_id) ] ])
+
+let blob_v2_remove db id =
+  match Duck_client.socket () with
+  | None -> blob_v2_remove_embedded db id
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          (* unreadable is not "unreferenced": every table
+             the decision touches is read inside the
+             transaction before any write, so Blob_store
+             never unlinks on a guess *)
+          let* refs =
+            daemon_rows call "blob_ref_v2" blob_ref_v2_columns
+              Duck_db.blob_ref_v2_row_of_cells
+          in
+          if List.exists (fun r -> r.Duck_db.br2_blob_id = id) refs
+          then Ok Remove_in_use
+          else
+            let* rows =
+              daemon_rows call "blob_v2" blob_v2_columns
+                Duck_db.blob_v2_row_of_cells
+            in
+            match
+              List.find_opt (fun r -> r.Duck_db.bv2_id = id) rows
+            with
+            | None -> Ok Remove_not_found
+            | Some row ->
+                let* _ =
+                  Duck_client.list_rows call "session_asset"
+                    Duck_db.session_asset_columns
+                in
+                let still_used =
+                  List.exists
+                    (fun r ->
+                      r.Duck_db.bv2_id <> id
+                      && r.bv2_hash = row.bv2_hash)
+                    rows
+                in
+                let* () =
+                  daemon_apply call
+                    [ Duck_client.delete_keys_op "blob_v2"
+                        [ ("id", text id) ] ]
+                in
+                Ok (Removed (row, still_used)))

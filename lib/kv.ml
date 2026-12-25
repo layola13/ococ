@@ -108,130 +108,21 @@ let duck_persist state = Duck_backend.persist "kv" state
    split kv across two writers while the daemon holds
    its in-memory state.  Classified errors from the
    daemon pass through with kind and message intact.
-   Other families (session, credential, ...) still call
-   Duck_db embedded in this phase; do not run them
-   against the same file while a daemon serves it. *)
+   Phase 183 moved the connection cache into
+   Duck_client, shared with the blob and
+   credential/env_secret families; other families
+   (session, ...) still call Duck_db embedded -- do
+   not run them against the same file while a daemon
+   serves it. *)
 
-let daemon_socket () =
-  match Sys.getenv_opt "OPENCODE_DUCK_DAEMON" with
-  | Some sock when sock <> "" -> Some sock
-  | _ -> None
-
-let daemon_mutex = Mutex.create ()
-
-let daemon_conn :
-    (string * string option * Duck_serve.client) option ref =
-  ref None
-
-let daemon_drop_locked () =
-  match !daemon_conn with
-  | None -> ()
-  | Some (_, _, client) ->
-      daemon_conn := None;
-      (try Duck_serve.close_client client
-       with Unix.Unix_error _ -> ())
-
-let daemon_disconnect () =
-  Mutex.lock daemon_mutex;
-  daemon_drop_locked ();
-  Mutex.unlock daemon_mutex
-
-let daemon_canon path =
-  let dir = Filename.dirname path in
-  let base = Filename.basename path in
-  match Unix.realpath dir with
-  | real -> Filename.concat real base
-  | exception Unix.Unix_error _ -> path
-
-let daemon_connect sock expected =
-  let io_error msg =
-    Error (Duck_db.classified Duck_db.Io_error msg)
-  in
-  try
-    let client = Duck_serve.connect sock in
-    match Duck_serve.call client "hello" [ "1" ] with
-    | Error _ as e ->
-        (try Duck_serve.close_client client
-         with Unix.Unix_error _ -> ());
-        e
-    | Ok _ -> (
-        match (expected, Duck_serve.call client "identify" []) with
-        | None, _ -> Ok client
-        | Some want, Ok [ served ] ->
-            if daemon_canon served = daemon_canon want then
-              Ok client
-            else begin
-              (try Duck_serve.close_client client
-               with Unix.Unix_error _ -> ());
-              Error
-                (Duck_db.classified Duck_db.Other_error
-                   (Printf.sprintf
-                      "daemon at %s serves %s, expected %s; \
-                       refusing (no embedded fallback)"
-                      sock served want))
-            end
-        | Some _, Ok _ ->
-            (try Duck_serve.close_client client
-             with Unix.Unix_error _ -> ());
-            io_error
-              ("daemon at " ^ sock
-             ^ " gave malformed identify reply")
-        | Some _, (Error _ as e) ->
-            (try Duck_serve.close_client client
-             with Unix.Unix_error _ -> ());
-            e)
-  with
-  | Unix.Unix_error (e, _, _) ->
-      io_error
-        (Printf.sprintf
-           "daemon at %s unreachable: %s (no embedded fallback)"
-           sock (Unix.error_message e))
+let daemon_socket = Duck_client.socket
+let daemon_disconnect = Duck_client.disconnect
 
 let daemon_call (db : Sqlite_store.t) sock op args =
-  let expected = Duck_backend.file_of db.Sqlite_store.path in
-  Mutex.lock daemon_mutex;
-  Fun.protect
-    ~finally:(fun () -> Mutex.unlock daemon_mutex)
-    (fun () ->
-      let client =
-        match !daemon_conn with
-        | Some (s, e, client) when s = sock && e = expected ->
-            Ok client
-        | _ ->
-            daemon_drop_locked ();
-            (match daemon_connect sock expected with
-             | Ok client ->
-                 daemon_conn := Some (sock, expected, client);
-                 Ok client
-             | Error _ as e -> e)
-      in
-      match client with
-      | Error _ as e -> e
-      | Ok client -> (
-          match
-            try Duck_serve.call client op args
-            with Unix.Unix_error (e, _, _) ->
-              Error
-                (Duck_db.classified Duck_db.Io_error
-                   (Printf.sprintf
-                      "daemon at %s connection lost: %s (no \
-                       embedded fallback)"
-                      sock (Unix.error_message e)))
-          with
-          | Error e when e.Duck_db.kind = Duck_db.Io_error ->
-              daemon_drop_locked ();
-              Error e
-          | result -> result))
+  Duck_client.call db.Sqlite_store.path sock op args
 
-let daemon_batch db sock ops =
-  let fields =
-    string_of_int (List.length ops)
-    :: List.concat_map
-         (fun (op, args) ->
-           op :: string_of_int (List.length args) :: args)
-         ops
-  in
-  daemon_call db sock "batch" fields
+let daemon_batch (db : Sqlite_store.t) sock ops =
+  Duck_client.batch db.Sqlite_store.path sock ops
 
 let get (db : Sqlite_store.t) ?on_invalid key =
   match daemon_socket () with

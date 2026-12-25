@@ -6907,24 +6907,24 @@ let credential_put_duck duck row =
   | Ok () -> Ok ()
   | Error e -> credential_write_error "put" e
 
-let credential_all store =
+let credential_all_embedded store =
   credential_duck_read store credential_rows_duck
 
-let credential_list store integration_id =
+let credential_list_embedded store integration_id =
   credential_duck_read_rows store "list"
     (fun duck ->
       Duck_db.credential_list_integration_classified duck
         integration_id)
     credential_rows_duck
 
-let credential_get store id =
+let credential_get_embedded store id =
   credential_duck_read_rows store "get"
     (fun duck -> Duck_db.credential_get_classified duck id)
     (function
       | None -> Ok None
       | Some row -> credential_entry_of_duck row)
 
-let credential_active store integration_id =
+let credential_active_embedded store integration_id =
   credential_duck_read_rows store "active"
     (fun duck ->
       Duck_db.credential_list_integration_classified duck
@@ -6934,7 +6934,7 @@ let credential_active store integration_id =
       | None -> Ok None
       | Some row -> credential_entry_of_duck row)
 
-let credential_create store ?id ?label ?activate ~integration_id value =
+let credential_create_embedded store ?id ?label ?activate ~integration_id value =
   let id = Option.value id ~default:(Credential.create_id ()) in
   let now = now_ms () in
   credential_duck_write store (fun duck ->
@@ -6990,7 +6990,7 @@ let credential_create store ?id ?label ?activate ~integration_id value =
         Result.map (fun () -> entry)
           (credential_put_duck duck row))
 
-let credential_activate store id =
+let credential_activate_embedded store id =
   credential_duck_write store (fun duck ->
       let* rows = credential_all_duck duck in
       match
@@ -7027,7 +7027,7 @@ let credential_activate store id =
                              credential_put_duck duck r))
                        (Ok ()) updates))))
 
-let credential_update store id ?label ?value () =
+let credential_update_embedded store id ?label ?value () =
   credential_duck_write store (fun duck ->
       match Duck_db.credential_get_classified duck id with
       | Error e -> credential_write_error "get" e
@@ -7052,7 +7052,7 @@ let credential_update store id ?label ?value () =
             Result.map (fun () -> true)
               (credential_put_duck duck row'))
 
-let credential_remove store id =
+let credential_remove_embedded store id =
   credential_duck_write store (fun duck ->
       let* rows = credential_all_duck duck in
       match
@@ -7120,6 +7120,321 @@ let credential_remove store id =
                            Result.bind acc (fun () ->
                                credential_put_duck duck r))
                          (Ok ()) updates)))
+
+
+(* credential thin-client dispatch (phase 183): with
+   OPENCODE_DUCK_DAEMON=<socket> the family above routes
+   through the daemon (Duck_client; whole-table row_list
+   reads, composite writes computed inside a daemon
+   transaction from the listed rows and applied as one
+   batch of row_replace/row_delete_keys, classified
+   errors passed through, no embedded fallback).
+   Unset/empty keeps the embedded bodies byte for byte. *)
+
+let credential_daemon_rows call =
+  Result.map
+    (List.filter_map Duck_db.credential_row_of_cells)
+    (Duck_client.list_rows call "credential"
+       Duck_db.credential_columns)
+
+let credential_daemon_read (store : t) sock label f =
+  let call = Duck_client.call store.path sock in
+  match credential_daemon_rows call with
+  | Ok rows -> f rows
+  | Error e ->
+      Printf.eprintf "credential duck daemon: %s failed: %s\n%!"
+        label e.Duck_db.message;
+      Error (Sqlite_error e.Duck_db.message)
+
+let credential_daemon_write (store : t) sock f =
+  match Duck_client.with_txn store.path sock f with
+  | Ok v -> Ok v
+  | Error e ->
+      Printf.eprintf "credential duck daemon: write failed: %s\n%!"
+        e.Duck_db.message;
+      Error (Invalid e.Duck_db.message)
+
+let credential_daemon_apply call ops =
+  Result.map (fun _ -> ()) (Duck_client.apply_ops call ops)
+
+let credential_daemon_replace_ops rows =
+  List.map
+    (fun row ->
+      Duck_client.replace_op "credential" [ "id" ]
+        (Duck_db.credential_cells row))
+    rows
+
+let credential_daemon_check row =
+  match credential_check_row row with
+  | Ok () -> Ok ()
+  | Error (Invalid msg) ->
+      Error (Duck_db.classified Duck_db.Other_error msg)
+  | Error e ->
+      Error
+        (Duck_db.classified Duck_db.Other_error
+           (error_to_string e))
+
+let credential_all store =
+  match Duck_client.socket () with
+  | None -> credential_all_embedded store
+  | Some sock ->
+      credential_daemon_read store sock "list"
+        credential_rows_duck
+
+let credential_list store integration_id =
+  match Duck_client.socket () with
+  | None -> credential_list_embedded store integration_id
+  | Some sock ->
+      credential_daemon_read store sock "list" (fun rows ->
+          credential_rows_duck
+            (List.filter
+               (fun (r : Duck_db.credential_row) ->
+                 r.cr_integration_id = Some integration_id)
+               rows))
+
+let credential_get store id =
+  match Duck_client.socket () with
+  | None -> credential_get_embedded store id
+  | Some sock ->
+      credential_daemon_read store sock "get" (fun rows ->
+          match
+            List.find_opt
+              (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+              rows
+          with
+          | None -> Ok None
+          | Some row -> credential_entry_of_duck row)
+
+let credential_active store integration_id =
+  match Duck_client.socket () with
+  | None -> credential_active_embedded store integration_id
+  | Some sock ->
+      credential_daemon_read store sock "active" (fun rows ->
+          match credential_active_duck_row rows integration_id with
+          | None -> Ok None
+          | Some row -> credential_entry_of_duck row)
+
+let credential_create store ?id ?label ?activate ~integration_id
+    value =
+  match Duck_client.socket () with
+  | None ->
+      credential_create_embedded store ?id ?label ?activate
+        ~integration_id value
+  | Some sock ->
+      let id = Option.value id ~default:(Credential.create_id ()) in
+      let now = now_ms () in
+      credential_daemon_write store sock (fun call ->
+          let* rows = credential_daemon_rows call in
+          if
+            List.exists
+              (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+              rows
+          then
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 ("credential already exists: " ^ id))
+          else
+            let current =
+              credential_active_duck_row rows integration_id
+            in
+            let activate =
+              match activate with
+              | Some false -> Option.is_none current
+              | _ -> true
+            in
+            let entry =
+              { Credential.id; integration_id;
+                label = Option.value label ~default:"default";
+                active = activate; value }
+            in
+            let row =
+              { Duck_db.cr_id = id;
+                cr_integration_id = Some integration_id;
+                cr_label = entry.Credential.label;
+                cr_value = Credential.value_to_string value;
+                cr_connector_id = None; cr_method_id = None;
+                cr_active = Some (if activate then 1L else 0L);
+                cr_created = now; cr_updated = now }
+            in
+            let* () = credential_daemon_check row in
+            let updates =
+              if activate then
+                List.filter_map
+                  (fun (r : Duck_db.credential_row) ->
+                    if r.cr_integration_id = Some integration_id
+                    then Some { r with Duck_db.cr_active = Some 0L }
+                    else None)
+                  rows
+              else
+                match current with
+                | Some cur when cur.cr_active <> Some 1L ->
+                    [ { cur with Duck_db.cr_active = Some 1L } ]
+                | _ -> []
+            in
+            let* () =
+              credential_daemon_apply call
+                (credential_daemon_replace_ops (updates @ [ row ]))
+            in
+            Ok entry)
+
+let credential_activate store id =
+  match Duck_client.socket () with
+  | None -> credential_activate_embedded store id
+  | Some sock ->
+      credential_daemon_write store sock (fun call ->
+          let* rows = credential_daemon_rows call in
+          match
+            List.find_opt
+              (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+              rows
+          with
+          | None -> Ok false
+          | Some row -> (
+              match row.cr_integration_id with
+              | None -> Ok false
+              | Some integration_id -> (
+                  match
+                    credential_active_duck_row rows integration_id
+                  with
+                  | Some cur when cur.cr_id = id -> Ok true
+                  | _ ->
+                      let updates =
+                        List.filter_map
+                          (fun (r : Duck_db.credential_row) ->
+                            if
+                              r.cr_integration_id
+                              = Some integration_id
+                            then
+                              Some
+                                { r with
+                                  Duck_db.cr_active =
+                                    Some
+                                      (if r.cr_id = id then 1L
+                                       else 0L) }
+                            else None)
+                          rows
+                      in
+                      Result.map (fun () -> true)
+                        (credential_daemon_apply call
+                           (credential_daemon_replace_ops
+                              updates)))))
+
+let credential_update store id ?label ?value () =
+  match Duck_client.socket () with
+  | None -> credential_update_embedded store id ?label ?value ()
+  | Some sock ->
+      credential_daemon_write store sock (fun call ->
+          let* rows = credential_daemon_rows call in
+          match
+            List.find_opt
+              (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+              rows
+          with
+          | None -> Ok false
+          | Some row ->
+              if row.cr_integration_id = None then Ok false
+              else if label = None && value = None then Ok true
+              else if label = Some row.cr_label && value = None
+              then Ok true
+              else
+                let row' =
+                  { row with
+                    Duck_db.cr_label =
+                      Option.value label ~default:row.cr_label;
+                    cr_value =
+                      (match value with
+                       | Some v -> Credential.value_to_string v
+                       | None -> row.cr_value);
+                    cr_updated = now_ms () }
+                in
+                let* () = credential_daemon_check row' in
+                Result.map (fun () -> true)
+                  (credential_daemon_apply call
+                     (credential_daemon_replace_ops [ row' ])))
+
+let credential_remove store id =
+  match Duck_client.socket () with
+  | None -> credential_remove_embedded store id
+  | Some sock ->
+      credential_daemon_write store sock (fun call ->
+          let* rows = credential_daemon_rows call in
+          match
+            List.find_opt
+              (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+              rows
+          with
+          | None -> Ok false
+          | Some row ->
+              let was_active =
+                match row.cr_integration_id with
+                | None -> false
+                | Some integration_id -> (
+                    match
+                      credential_active_duck_row rows integration_id
+                    with
+                    | Some cur -> cur.cr_id = id
+                    | None -> false)
+              in
+              let delete_op =
+                Duck_client.delete_keys_op "credential"
+                  [ ("id", Duck_db.Text id) ]
+              in
+              if not was_active then
+                Result.map (fun () -> true)
+                  (credential_daemon_apply call [ delete_op ])
+              else
+                let integration_id =
+                  Option.get row.cr_integration_id
+                in
+                let after =
+                  List.filter
+                    (fun (r : Duck_db.credential_row) ->
+                      r.cr_id <> id)
+                    rows
+                in
+                let replacement =
+                  after
+                  |> List.filter
+                       (fun (r : Duck_db.credential_row) ->
+                         r.cr_integration_id = Some integration_id)
+                  |> List.sort
+                       (fun (a : Duck_db.credential_row) b ->
+                         match
+                           Int64.compare b.cr_created a.cr_created
+                         with
+                         | 0 -> String.compare b.cr_id a.cr_id
+                         | n -> n)
+                  |> function
+                  | r :: _ -> Some r
+                  | [] -> None
+                in
+                (match replacement with
+                 | None ->
+                     Result.map (fun () -> true)
+                       (credential_daemon_apply call [ delete_op ])
+                 | Some repl ->
+                     let updates =
+                       List.filter_map
+                         (fun (r : Duck_db.credential_row) ->
+                           if
+                             r.cr_integration_id
+                             = Some integration_id
+                           then
+                             Some
+                               { r with
+                                 Duck_db.cr_active =
+                                   Some
+                                     (if r.cr_id = repl.cr_id
+                                      then 1L
+                                      else 0L) }
+                           else None)
+                         after
+                     in
+                     Result.map (fun () -> true)
+                       (credential_daemon_apply call
+                          (delete_op
+                           :: credential_daemon_replace_ops
+                                updates))))
 
 (* --- transaction ---------------------------------------------------------- *)
 

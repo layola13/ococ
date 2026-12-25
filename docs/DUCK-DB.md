@@ -17394,3 +17394,61 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   竞态（socket 未就绪）只报错不重试等待；bear
   真实图、断电耐久、真实 opencode.db 本体差分、
   Windows 真机未验；不声称 lion 合并门槛满足。
+
+## 第一百八十三阶段（2026-12-25，ococ 薄客户端 blob 与 credential/env_secret 族改线）
+
+- 环境开关 OPENCODE_DUCK_DAEMON=<socket> 扩至三族：
+  Blob_family_store 全族（blob/blob_ref/blob_v2/
+  blob_ref_v2 的 put/get/list/insert/update/delete/
+  hash_exists/remove，Blob_store 目录行随之）、
+  Env_secret_store（list_all/list_for_project/
+  set_preserving/set_full/remove/delete_project）与
+  Sqlite_store credential 族（all/list/get/active/
+  create/activate/update/remove）。未设或为空仍内嵌
+  直调、行为不变；env 逐调用现读。
+- 连接缓存从 kv 抽到共享 Duck_client（按 (socket,
+  期望 duck 文件) 缓存一条连接、互斥串行化、hello
+  后 identify 核对错库拒绝、IO 失败丢缓存重连），
+  kv 与三族共用同一连接。daemon 不可达/错库：明确
+  stderr 报错、保持内嵌形状（credential 读 Error、
+  env_secret 读 Ok []、blob 读 miss、写一律拒绝、
+  hash_exists_result Error 供 reclaim 重试），绝不
+  静默回退内嵌文件（已测文件字节不变）；daemon 的
+  classified 错误 kind/message 透传（env_secret 超
+  16MiB 格拒绝且旧行保留已测）。
+- 通用行 op 不够用、新增两个通用 op：row_replace
+  （按 key 列集替换或插入，内嵌 p15_put 形状——
+  row_delete+row_put 冒充替换会触发父行 FK 级联删
+  子行）、row_delete_keys（复合 key 列集删除）；
+  均 batchable/write op，表/列/格数先校验、畸形帧
+  零写。复合语义（credential create/activate/
+  remove 的多行 active 切换、env_secret preserving/
+  pk 冲突、blob_v2_remove 的引用判定等）在 daemon
+  事务（phase181 begin immediate）内读全表、客户端
+  计算、单 batch 帧应用，原子性与内嵌锁内一致；
+  FK 父行预检（session_v2/blob/blob_v2/project）
+  沿用内嵌消息。缺表时按族已知列 create_table
+  （内嵌 init_tables 对齐），损坏段 classified 原样
+  透传、不触发建表。
+- 新增 test_duck_phase183 52/52 ok（修前红 32/51；
+  合成数据、credential/env_secret 全假值：默认内嵌、
+  daemon 三族读写/复合语义/FK/pk/级联/Blob_store
+  端到端、8 线程并发、不可达不回退且内嵌文件未
+  触碰、错库拒绝、重启重连、通用 op 直测）。
+- phase19–182 基线 4391 逐个亲跑全过计数不变，
+  含 phase183 合计 4443/4443 ok/0 fail。lib+bin
+  构建 rc=0（4.14.1 -j2，含 pty_daemon）。
+  TMPDIR 钉 .tmp-build183 并清理，_build-sq
+  未提交。
+- 未验证/诚实界：仅 kv+blob+credential/env_secret
+  四族改线，其余族（session/project 等，含
+  project_store/session_asset_store 对 blob/env 表的
+  内嵌直触）仍内嵌直调，daemon 服务同一文件时勿
+  与内嵌写者混跑；读为全表 row_list 传输（无 keyed
+  读 op，credential_get 等不再走 keyed 探针，损坏
+  可见性按全表口径），复合写事务持 daemon 写锁
+  期间阻塞其他客户端；blob 字节仍是本地文件、
+  只有目录行走 daemon（同机 unix socket 前提）；
+  daemon 启动竞态只报错不重试等待；bear 真实图、
+  断电耐久、真实 opencode.db 本体差分、Windows
+  真机未验；不声称 lion 合并门槛满足。

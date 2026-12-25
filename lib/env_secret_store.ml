@@ -34,7 +34,17 @@
    reports its corruption instead of a plain FK failure.
    Shapes kept (Ok [] / result with verbatim message),
    failures log to stderr, a classified refusal persists
-   nothing. *)
+   nothing.
+
+   Phase 183: with OPENCODE_DUCK_DAEMON=<socket> every
+   entry point routes through the daemon instead
+   (Duck_client; preserving/full set computed inside a
+   daemon transaction from the listed rows, FK project
+   pre-check with the same message, classified errors
+   passed through, no embedded fallback -- an
+   unreachable daemon keeps the Ok [] read shape with a
+   stderr line and refuses writes).  Unset/empty keeps
+   the embedded bodies byte for byte. *)
 
 type row = Duck_db.env_secret_row
 
@@ -107,7 +117,7 @@ let sort_rows rows =
     rows
 
 (* All rows, ORDER BY name ASC, scope ASC (server_gap load). *)
-let list_all (db : Sqlite_store.t) =
+let list_all_embedded (db : Sqlite_store.t) =
   Ok
     (with_duck db (fun state ->
          if state.broken <> None then []
@@ -121,8 +131,8 @@ let list_all (db : Sqlite_store.t) =
                []))
 
 (* cli read: scope = 'global' OR project_id = ?, same order. *)
-let list_for_project (db : Sqlite_store.t) project_id =
-  match list_all db with
+let list_for_project_embedded (db : Sqlite_store.t) project_id =
+  match list_all_embedded db with
   | Ok rows ->
       Ok
         (List.filter
@@ -144,7 +154,7 @@ let values_sql (r : row) =
 (* cli set: ON CONFLICT(scope_key, name) DO UPDATE SET value,
    time_updated -- id/time_created/scope/project_id of the
    existing row are kept. *)
-let set_preserving (db : Sqlite_store.t) (r : row) =
+let set_preserving_embedded (db : Sqlite_store.t) (r : row) =
   duck_write db (fun duck ->
       Result.bind
         (Duck_db.env_secret_get_key_classified duck r.es_scope_key
@@ -170,7 +180,7 @@ let set_preserving (db : Sqlite_store.t) (r : row) =
 (* server_gap persist: ON CONFLICT(scope_key, name) DO UPDATE
    SET id, scope, project_id, value, time_created,
    time_updated (name/scope_key are the conflict key). *)
-let set_full (db : Sqlite_store.t) (r : row) =
+let set_full_embedded (db : Sqlite_store.t) (r : row) =
   duck_write db (fun duck ->
       Result.bind (Duck_db.env_secret_all_classified duck)
         (fun rows ->
@@ -182,11 +192,166 @@ let set_full (db : Sqlite_store.t) (r : row) =
           else put_with_fk duck r))
 
 (* Returns whether a row was deleted. *)
-let remove (db : Sqlite_store.t) ~scope_key ~name =
+let remove_embedded (db : Sqlite_store.t) ~scope_key ~name =
   duck_write db (fun duck ->
       Duck_db.env_secret_delete_classified duck scope_key name)
 
 (* FK CASCADE compensation (duck) / plain delete (sqlite). *)
-let delete_project (db : Sqlite_store.t) project_id =
+let delete_project_embedded (db : Sqlite_store.t) project_id =
   duck_write db (fun duck ->
       Duck_db.env_secret_delete_project_classified duck project_id)
+
+(* ---- Phase 183: thin-client dispatch ---- *)
+
+let ( let* ) = Result.bind
+
+let daemon_rows call =
+  Result.map
+    (List.filter_map Duck_db.env_secret_row_of_cells)
+    (Duck_client.list_rows call "env_secret" columns)
+
+let daemon_fk_project call (r : row) =
+  match r.es_project_id with
+  | None -> Ok ()
+  | Some project_id ->
+      let* rows =
+        Duck_client.list_rows call "project"
+          Duck_db.project_columns
+      in
+      if
+        List.exists
+          (function Duck_db.Text x :: _ -> x = project_id | _ -> false)
+          rows
+      then Ok ()
+      else
+        Duck_db.fk_error_classified "env_secret" "project_id"
+          "project"
+
+let daemon_write (db : Sqlite_store.t) sock f =
+  match Duck_client.with_txn db.Sqlite_store.path sock f with
+  | Ok v -> Ok v
+  | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message)
+
+let daemon_put call row =
+  Duck_client.apply_ops call
+    [ Duck_client.replace_op "env_secret" [ "scope_key"; "name" ]
+        (Duck_db.env_secret_cells row) ]
+  |> Result.map (fun _ -> ())
+
+let list_all (db : Sqlite_store.t) =
+  match Duck_client.socket () with
+  | None -> list_all_embedded db
+  | Some sock ->
+      let call = Duck_client.call db.Sqlite_store.path sock in
+      (match daemon_rows call with
+       | Ok rows -> Ok (sort_rows rows)
+       | Error e ->
+           Printf.eprintf
+             "env_secret duck daemon: list_all failed: %s\n%!"
+             e.Duck_db.message;
+           Ok [])
+
+let list_for_project db project_id =
+  match list_all db with
+  | Ok rows ->
+      Ok
+        (List.filter
+           (fun (r : row) ->
+             r.es_scope = "global"
+             || r.es_project_id = Some project_id)
+           rows)
+  | Error _ as e -> e
+
+let set_preserving db (r : row) =
+  match Duck_client.socket () with
+  | None -> set_preserving_embedded db r
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* rows = daemon_rows call in
+          let old =
+            List.find_opt
+              (fun (o : row) ->
+                o.es_scope_key = r.es_scope_key
+                && o.es_name = r.es_name)
+              rows
+          in
+          let row =
+            match old with
+            | Some old ->
+                { old with
+                  Duck_db.es_value = r.es_value;
+                  es_updated = r.es_updated }
+            | None -> r
+          in
+          if pk_conflict rows row then
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 ("UNIQUE constraint failed: env_secret.id: "
+                 ^ row.es_id))
+          else
+            let* () = daemon_fk_project call row in
+            daemon_put call row)
+
+let set_full db (r : row) =
+  match Duck_client.socket () with
+  | None -> set_full_embedded db r
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* rows = daemon_rows call in
+          if pk_conflict rows r then
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 ("UNIQUE constraint failed: env_secret.id: "
+                 ^ r.es_id))
+          else
+            let* () = daemon_fk_project call r in
+            daemon_put call r)
+
+let remove db ~scope_key ~name =
+  match Duck_client.socket () with
+  | None -> remove_embedded db ~scope_key ~name
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ = daemon_rows call in
+          let* payloads =
+            Duck_client.apply_ops call
+              [ Duck_client.delete_keys_op "env_secret"
+                  [ ("scope_key", Duck_db.Text scope_key);
+                    ("name", Duck_db.Text name) ] ]
+          in
+          match payloads with
+          | [ payload ] -> (
+              match Duck_client.count_of_payload payload with
+              | Some n -> Ok (n > 0)
+              | None ->
+                  Error
+                    (Duck_db.classified Duck_db.Other_error
+                       "malformed delete reply"))
+          | _ ->
+              Error
+                (Duck_db.classified Duck_db.Other_error
+                   "malformed delete reply"))
+
+let delete_project db project_id =
+  match Duck_client.socket () with
+  | None -> delete_project_embedded db project_id
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ = daemon_rows call in
+          let* payloads =
+            Duck_client.apply_ops call
+              [ Duck_client.delete_keys_op "env_secret"
+                  [ ("project_id", Duck_db.Text project_id) ] ]
+          in
+          match payloads with
+          | [ payload ] -> (
+              match Duck_client.count_of_payload payload with
+              | Some n -> Ok (n > 0)
+              | None ->
+                  Error
+                    (Duck_db.classified Duck_db.Other_error
+                       "malformed delete reply"))
+          | _ ->
+              Error
+                (Duck_db.classified Duck_db.Other_error
+                   "malformed delete reply"))
