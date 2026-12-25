@@ -164,6 +164,15 @@ type state = {
   mutable broken_classified : Duck_db.classified_error option;
   mutable last_classified_error : Duck_db.classified_error option;
   mutable known_stat : (int * int * float) option;
+  (* phase 171: [with_duck] is recursive for the owning
+     thread, so a transaction can hold the state (and the
+     file lock) across nested backend operations instead
+     of deadlocking on its own mutex; [txn_depth] > 0
+     defers [persist] to the transaction commit *)
+  mutable lock_owner : int option;
+  mutable lock_depth : int;
+  mutable txn_depth : int;
+  mutable txn_dirty : bool;
 }
 
 let broken_error state = state.broken_classified
@@ -355,6 +364,10 @@ let make_state label file =
         broken_classified = None;
         last_classified_error = lock_error;
         known_stat;
+        lock_owner = None;
+        lock_depth = 0;
+        txn_depth = 0;
+        txn_dirty = false;
       }
   | Error e ->
       Printf.eprintf
@@ -370,6 +383,10 @@ let make_state label file =
         broken_classified = Some e;
         last_classified_error = Some e;
         known_stat = None;
+        lock_owner = None;
+        lock_depth = 0;
+        txn_depth = 0;
+        txn_dirty = false;
       }
 
 (* One state per duck file (shared by every store and table on
@@ -403,6 +420,13 @@ let state_of label db_path token =
               state))
 
 let persist label state =
+  if state.txn_depth > 0 then
+    (* phase 171: inside a transaction nothing reaches
+       disk until commit (the phase-166 savepoint would
+       refuse the save anyway); remember a write landed
+       so commit persists exactly once *)
+    state.txn_dirty <- true
+  else
   match (state.file, state.broken) with
   | Some path, None -> (
       match Duck_db.save_classified state.duck path with
@@ -441,9 +465,26 @@ let reload label state =
    whole-file save. *)
 let with_duck label db_path token f =
   let state = state_of label db_path token in
+  let me = Thread.id (Thread.self ()) in
+  if state.lock_owner = Some me then begin
+    (* phase 171 re-entry: the outer call already holds
+       the state mutex and, file-backed, the advisory
+       lock with a fresh reload; re-taking either would
+       deadlock (mutex) or block on our own lockf *)
+    state.lock_depth <- state.lock_depth + 1;
+    Fun.protect
+      ~finally:(fun () -> state.lock_depth <- state.lock_depth - 1)
+      (fun () -> f state)
+  end
+  else begin
   Mutex.lock state.mutex;
+  state.lock_owner <- Some me;
+  state.lock_depth <- 1;
   Fun.protect
-    ~finally:(fun () -> Mutex.unlock state.mutex)
+    ~finally:(fun () ->
+      state.lock_owner <- None;
+      state.lock_depth <- 0;
+      Mutex.unlock state.mutex)
     (fun () ->
       match state.file with
       | None -> f state
@@ -478,3 +519,63 @@ let with_duck label db_path token f =
                   state.broken <- saved_broken;
                   state.broken_classified <- saved_classified)
                 (fun () -> f state)))
+  end
+
+(* Phase 171: db.transaction on the duck backend.
+   The whole callback runs inside one [with_duck], so
+   the state mutex and the advisory file lock are held
+   across it and nested backend operations re-enter
+   (above) instead of reloading or re-locking: no other
+   thread or duck process interleaves, exactly the
+   isolation BEGIN IMMEDIATE gave the sqlite path.
+   Atomicity is the phase-166 savepoint: writes inside
+   [f] persist deferred ([persist] only marks dirty),
+   commit releases the savepoint and persists once,
+   an exception rolls back to the savepoint and
+   re-raises with nothing written to disk.  A nested
+   transaction joins the open one, mirroring
+   Sqlite_store.transaction: an inner exception caught
+   by the outer callback does not roll the inner
+   writes back, an uncaught one rolls everything back.
+   Callback contract: backend operations on this same
+   duck file only; a callback that blocks waiting for
+   another thread or process needing this file
+   deadlocks, as with any lock held across a callback. *)
+let transaction_savepoint = "__duck_backend_transaction__"
+
+let transaction label db_path token f =
+  with_duck label db_path token (fun state ->
+      if state.txn_depth > 0 then Ok (f ())
+      else
+        match
+          Duck_db.savepoint_classified state.duck
+            transaction_savepoint
+        with
+        | Error _ as e -> e
+        | Ok () -> (
+            state.txn_depth <- 1;
+            state.txn_dirty <- false;
+            match f () with
+            | result ->
+                let released =
+                  Duck_db.release_classified state.duck
+                    transaction_savepoint
+                in
+                let dirty = state.txn_dirty in
+                state.txn_depth <- 0;
+                state.txn_dirty <- false;
+                (match released with
+                 | Ok () ->
+                     if dirty then persist label state;
+                     Ok result
+                 | Error _ as e -> e)
+            | exception exn ->
+                ignore
+                  (Duck_db.rollback_to_classified state.duck
+                     transaction_savepoint);
+                ignore
+                  (Duck_db.release_classified state.duck
+                     transaction_savepoint);
+                state.txn_depth <- 0;
+                state.txn_dirty <- false;
+                raise exn))

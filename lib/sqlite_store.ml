@@ -7784,9 +7784,25 @@ let credential_remove store id =
    reject); scripts that embed their own BEGIN/COMMIT (append_message
    and friends) must not run inside [f]. A SQL error under [.bail on]
    kills the connection, which rolls the transaction back by itself;
-   the ROLLBACK attempt then simply fails and is ignored. *)
-let transaction store f =
-  if store.in_transaction then Ok (f ())
+   the ROLLBACK attempt then simply fails and is ignored.
+   Phase 171: under the duck backend the transaction itself
+   dispatches -- Duck_backend.transaction holds the duck state
+   and file lock across [f] under a phase-166 savepoint,
+   persist deferred to one save on commit, rollback on
+   exception.  Before this, worktree refresh (the caller that
+   wraps duck row writes in db.transaction) exec'd BEGIN
+   IMMEDIATE on the sqlite child while every duck write
+   persisted on its own, so a mid-refresh exception left the
+   earlier writes landed.  Explicit sqlite unchanged. *)
+let transaction (store : t) f =
+  if Duck_backend.enabled () then
+    match
+      Duck_backend.transaction "transaction" store.path
+        store.duck_token f
+    with
+    | Ok result -> Ok result
+    | Error e -> Error (Sqlite_error e.Duck_db.message)
+  else if store.in_transaction then Ok (f ())
   else
     let* _ = exec store "BEGIN IMMEDIATE;" in
     store.in_transaction <- true;

@@ -410,11 +410,23 @@ let store_remove_row store ~project_id ~directory =
           memory.rows;
       List.length memory.rows <> before
 
-(* refresh wraps its discovered/removed writes in db.transaction;
-   the memory backend has nothing to roll back. *)
+(* refresh wraps its discovered/removed writes in db.transaction.
+   Phase 171: the transaction dispatches with the rows --
+   duck runs it under a savepoint with deferred persist
+   (Sqlite_store.transaction), explicit sqlite keeps
+   BEGIN IMMEDIATE, and the memory backend snapshots its
+   rows/clock so an exception rolls back there too instead
+   of leaving a half-applied refresh. *)
 let store_transaction store f =
   match store.backend with
-  | Memory _ -> f ()
+  | Memory memory ->
+      let rows = memory.rows and clock = memory.clock in
+      (match f () with
+       | result -> result
+       | exception exn ->
+           memory.rows <- rows;
+           memory.clock <- clock;
+           raise exn)
   | Sqlite db -> or_die (Sqlite_store.transaction db f)
 
 (* ---------- strategies (worktree/strategies.ts) ---------- *)

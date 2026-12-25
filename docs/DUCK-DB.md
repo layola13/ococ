@@ -1162,6 +1162,50 @@ sqlite。本阶段删两处已分发绕过点的 sqlite else
   轮询）、Windows/Android 捆绑 sqlite3 仍在，
   后续阶段逐刀删；不声称 lion 合并门槛满足。
 
+## 第一百七十一阶段（2026-12-25，worktree transaction 分发收口）
+
+盘点：worktree 行操作早已分发 duck（phase11/115），
+但 Worktree.store_transaction 无条件调
+Sqlite_store.transaction，duck 后端下仍对 sqlite
+子进程 exec BEGIN IMMEDIATE/COMMIT/ROLLBACK：
+refresh 的 discovered/removed 写各自 persist，
+中途异常已落的行不回滚，事务是假的。本阶段
+事务本身分发，与 phase166 savepoint 语义对齐：
+- Sqlite_store.transaction 按后端分发：duck 走
+  Duck_backend.transaction，显式 sqlite 原样
+  BEGIN IMMEDIATE。通用 duck 写（kv 等）同事务
+  加入，不只 worktree 行。
+- Duck_backend.transaction 全程持 state mutex +
+  advisory 文件锁，with_duck 同线程可重入（嵌套
+  后端操作不重载不重锁），跨线程/跨进程不交错，
+  同 BEGIN IMMEDIATE 隔离；原子性靠 phase166
+  savepoint：事务内 persist 只标 dirty 不落盘，
+  commit release 后单次 persist，异常
+  rollback_to + release 后原样抛出、文件不动；
+  只读事务不改文件。嵌套事务 join 外层同
+  sqlite：内层异常被外层捕获则内层写随外层
+  提交，未捕获全回滚。
+- Worktree 内存后端 store_transaction 快照
+  rows/clock，异常回滚，不再半应用 refresh。
+- 新增 test_duck_phase171 19/19 ok（duck 提交
+  可见+落盘、persist 延迟至 commit、不碰
+  sqlite 文件、异常回滚 store 与文件、嵌套
+  join 两形、kv 同事务延迟/回滚、并发 reader
+  事务中阻塞事务后见提交行、只读事务文件
+  不变、内存回滚、显式 sqlite 提交/回滚不变）；
+  修前 6 红复现（persist 不延迟、duck/内存
+  回滚不成立、嵌套语义错）。
+- phase19–170 基线 4061 逐个亲跑全过，含
+  phase171 合计 4080 ok/0 fail。显式 sqlite
+  子集 10/10。lib+bin 构建 rc=0（4.14.1 -j2，
+  含 pty_daemon）。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、跨进程事务中途
+  kill -9（文件锁随进程释放、savepoint 未
+  落盘，预期同 sqlite 回滚，未实测）；回调
+  阻塞等同文件其他线程/进程会死锁，同持锁
+  回调通例；不声称 lion 合并门槛满足。
+
 ## 第二十阶段（2026-12-23，删 sqlite 尾巴：v1/FK/FTS）
 
 三件按价值序全部落地。默认 sqlite 路径行为不变（原 SQL
