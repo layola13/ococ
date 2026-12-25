@@ -102,3 +102,16 @@ Bundled coordinator skill (SKILL.md): plan → wave →
 claim → review → land loop, briefs for worker/reviewer,
 external-state rules (issues/board/claims), from the agy
 playbook methodology adapted to these hooks.
+
+## Model allocation (user 2026-12-25)
+
+Coordinator / worker / reviewer each have their own model
+setting; every pool member carries its own model field
+(independent per worker). Manual: panel picks per role or
+per worker, persisted, visible, editable. Automatic:
+explicit rules, no black box — task kind (plan/review/code/
+test) maps to role model, cost tier (cheap/standard/strong)
+maps to configured models, quota unknown or exhausted falls
+back to the role default and the panel shows which rule
+fired for each assignment. Allocation result is shown in
+the panel before spawn and recorded in pool state.
