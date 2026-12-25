@@ -875,3 +875,17 @@ unscripted real network, service spawn unmodeled
 (POSTPARSE). Heap SA_HEAP_BYTES=2000000000 split
 two processes; single-process ~case1364 segfault
 disclosed, no default-basis PASS claim.
+
+AE12-S57 run --server option-value residual
+deterministic subset (8 cases): format-invalid/
+format-empty/model-noslash/server-empty/
+server-noscheme/session-empty code1,
+model-empty/thinking code0. Blk special (mknod
+EPERM), exact-boundary 10485760 success, non-root
+unreadable, fifo/sock real read, worktree real
+git, local attachment success turn, signal, poll
+timing, http real-socket/auth headers, unscripted
+real network, service spawn unmodeled (POSTPARSE).
+Heap SA_HEAP_BYTES=2000000000 split two processes;
+single-process ~case1364 segfault disclosed, no
+default-basis PASS claim.
