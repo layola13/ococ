@@ -30026,4 +30026,439 @@ let () =
         && contains osc178 "\027]10;#ffffff\027\\"
         && contains osc178 "\027]11;#141414\027\\"
         && String.length osc178 > 16 * 12));
+    (* D179: Effort_updates claude/gpt version parse, supports
+       matrix per protocol, strip/resolve/normalize, anthropic and
+       responses lowering boundary (self-select, relay down).
+       Happy-path lowering is covered by test_ut_ai10; pinned here
+       are the branches around it. Residuals pinned as-is for muse
+       ruling: a snapshot date backtracks to minor 0 while a dotted
+       3-digit minor rejects the id; thinking-off beats an explicit
+       override, but a Mantle override also waives the 5.1 floor;
+       gpt-60 counts as major 60; openai blockers beat override;
+       duplicate pending tool ids are all released by one result;
+       json floats render %g; a drifted last marker strips every
+       marker; wrapped_protocol maps any non-messages api name to
+       Open_responses. *)
+    (let module EU = Effort_updates in
+     let req179 ?thinking ?updates_override ?native_effort ?format
+         ?context_management ?reasoning_mode ?body_reasoning_mode
+         ?persistent_reasoning ?cache_auto ~model_id ~protocol messages =
+       EU.make_request ?thinking ?updates_override ?native_effort ?format
+         ?context_management ?reasoning_mode ?body_reasoning_mode
+         ?persistent_reasoning ?cache_auto ~model_id ~protocol messages
+     in
+     let sup179 protocol model_id =
+       EU.supports (req179 ~model_id ~protocol [])
+     in
+     let eff179 e p = EU.Effort { effort = e; previous = p } in
+     let js179 = EU.json_to_string in
+    check "D179 claude_version basic namespace case suffix"
+      (EU.claude_version "claude-opus-5" = Some ("opus", 5, 0)
+      && EU.claude_version "anthropic/claude-sonnet-5-1" = Some ("sonnet", 5, 1)
+      && EU.claude_version "us.anthropic.claude-haiku-6" = Some ("haiku", 6, 0)
+      && EU.claude_version "CLAUDE-OPUS-5-1" = Some ("opus", 5, 1)
+      && EU.claude_version "claude-opus-5@20260101" = Some ("opus", 5, 0)
+      && EU.claude_version "claude-opus-5:beta" = Some ("opus", 5, 0)
+      && EU.claude_version "claude-opus-5-1-20260101" = Some ("opus", 5, 1));
+    check "D179 claude_version minor and snapshot backtrack"
+      (EU.claude_version "claude-opus-4-20250101" = Some ("opus", 4, 0)
+      && EU.claude_version "claude-sonnet-4-5-20250929" = Some ("sonnet", 4, 5)
+      && EU.claude_version "claude-opus-5-123" = Some ("opus", 5, 0)
+      && EU.claude_version "claude-opus-5.12" = Some ("opus", 5, 12)
+      && EU.claude_version "claude-opus-5.123" = None
+      && EU.claude_version "claude-opus-5." = None);
+    check "D179 claude_version rejects"
+      (EU.claude_version "xclaude-opus-5" = None
+      && EU.claude_version "claude-opus5" = None
+      && EU.claude_version "claude--5" = None
+      && EU.claude_version "claude-opus-" = None
+      && EU.claude_version "claude-opus-5x" = None
+      && EU.claude_version "claude-5" = None
+      && EU.claude_version "" = None
+      && EU.claude_version "gpt-6" = None);
+    check "D179 supports anthropic matrix"
+      (sup179 EU.Anthropic_messages "claude-opus-5"
+      && sup179 EU.Anthropic_messages "claude-opus-4-8" = false
+      && sup179 EU.Anthropic_messages "claude-sonnet-5" = false
+      && sup179 EU.Anthropic_messages "claude-sonnet-5-1"
+      && sup179 EU.Anthropic_messages "claude-haiku-6"
+      && sup179 EU.Anthropic_messages "claude-sonnet-4-5" = false
+      && sup179 EU.Anthropic_messages "unknown" = false);
+    check "D179 thinking off beats override"
+      (EU.supports
+         (req179179 ~thinking:"disabled" ~updates_override:true
+            ~model_id:"claude-opus-5" ~protocol:EU.Anthropic_messages [])
+       = false
+      && EU.supports
+           (req179179 ~thinking:"between_tools" ~updates_override:true
+              ~model_id:"claude-opus-5" ~protocol:EU.Mantle_messages [])
+         = false
+      && EU.supports
+           (req179179 ~thinking:"adaptive" ~updates_override:true ~model_id:"unknown"
+              ~protocol:EU.Anthropic_messages [])
+      && EU.is_thinking_off (Some "disabled")
+      && EU.is_thinking_off (Some "between_tools")
+      && EU.is_thinking_off (Some "Disabled") = false
+      && EU.is_thinking_off None = false);
+    check "D179 override anthropic"
+      (EU.supports
+         (req179179 ~updates_override:true ~model_id:"unknown"
+            ~protocol:EU.Anthropic_messages [])
+      && EU.supports
+           (req179179 ~updates_override:false ~model_id:"claude-opus-5"
+              ~protocol:EU.Anthropic_messages [])
+         = false);
+    check "D179 supports mantle matrix and override residual"
+      (sup179 EU.Mantle_messages "claude-opus-5" = false
+      && sup179 EU.Mantle_messages "claude-opus-5-1"
+      && sup179 EU.Mantle_messages "claude-sonnet-5-1"
+      && EU.supports
+           (req179179 ~updates_override:true ~model_id:"claude-opus-5"
+              ~protocol:EU.Mantle_messages [])
+      && EU.supports
+           (req179179 ~updates_override:true ~model_id:"unknown"
+              ~protocol:EU.Mantle_messages [])
+      && EU.supports
+           (req179179 ~updates_override:false ~model_id:"claude-opus-5-1"
+              ~protocol:EU.Mantle_messages [])
+         = false);
+    check "D179 wrapped open other opt-in only"
+      (EU.supports
+         (req179179 ~updates_override:true ~model_id:"claude-opus-5"
+            ~protocol:EU.Wrapped_messages [])
+      && sup179 EU.Wrapped_messages "claude-opus-5" = false
+      && EU.supports
+           (req179179 ~updates_override:true ~model_id:"gpt-6"
+              ~protocol:EU.Open_responses [])
+      && sup179 EU.Open_responses "gpt-6" = false
+      && EU.supports
+           (req179179 ~updates_override:true ~model_id:"claude-opus-5"
+              ~protocol:EU.Other [])
+         = false);
+    check "D179 supports openai gpt matrix"
+      (sup179 EU.Openai_responses "gpt-6"
+      && sup179 EU.Openai_responses "gpt-6.1"
+      && sup179 EU.Openai_responses "gpt-7-mini"
+      && sup179 EU.Openai_responses "openai/gpt-6"
+      && sup179 EU.Openai_responses "GPT-6"
+      && sup179 EU.Openai_responses "gpt-60"
+      && sup179 EU.Openai_responses "gpt-5" = false
+      && sup179 EU.Openai_responses "gpt-5.9" = false
+      && sup179 EU.Openai_responses "gpt-6x" = false
+      && sup179 EU.Openai_responses "xgpt-6" = false
+      && sup179 EU.Openai_responses "gpt-" = false
+      && sup179 EU.Openai_responses "gpt-6." = false);
+    check "D179 openai blockers beat override"
+      (let blocked r = EU.supports r = false in
+       blocked
+         (req179179 ~updates_override:true
+            ~context_management:(Message.Object [])
+            ~model_id:"gpt-6" ~protocol:EU.Openai_responses [])
+       && blocked
+            (req179179 ~updates_override:true ~persistent_reasoning:true
+               ~model_id:"gpt-6" ~protocol:EU.Openai_responses [])
+       && blocked
+            (req179179 ~updates_override:true ~reasoning_mode:"pro" ~model_id:"gpt-6"
+               ~protocol:EU.Openai_responses [])
+       && blocked
+            (req179179 ~updates_override:true ~body_reasoning_mode:"pro"
+               ~model_id:"gpt-6" ~protocol:EU.Openai_responses [])
+       && EU.supports
+            (req179179 ~native_effort:"low" ~reasoning_mode:"standard" ~model_id:"gpt-6"
+               ~protocol:EU.Openai_responses []));
+    check "D179 strip and apply identity"
+      (let plain =
+         req179 ~model_id:"claude-opus-5" ~protocol:EU.Anthropic_messages
+           [ EU.User "hi" ]
+       in
+       let marked =
+         req179 ~model_id:"gemini" ~protocol:EU.Other
+           [ EU.User "hi"; eff179 (Some "low") None; EU.Assistant "yo" ]
+       in
+       EU.strip_effort_updates plain == plain
+       && EU.apply_effort_updates plain == plain
+       && (EU.strip_effort_updates marked).EU.messages
+          = [ EU.User "hi"; EU.Assistant "yo" ]
+       && (EU.apply_effort_updates marked).EU.messages
+          = [ EU.User "hi"; EU.Assistant "yo" ]
+       && EU.effort_update (eff179179 (Some "low") (Some "high"))
+          = Some (Some "low", Some "high")
+       && EU.effort_update (EU.User "hi") = None);
+    check "D179 resolve effort updates"
+      (let base msgs =
+         req179 ~model_id:"claude-opus-5" ~protocol:EU.Anthropic_messages msgs
+       in
+       let r, frozen = EU.resolve_effort_updates (base [ EU.User "hi" ]) (Some "low") in
+       r.EU.messages = [ EU.User "hi" ] && frozen = Some "low"
+       &&
+       let msgs =
+         [ eff179179 (Some "medium") (Some "high"); EU.User "hi";
+           eff179 (Some "low") (Some "medium") ]
+       in
+       let r, frozen = EU.resolve_effort_updates (base msgs) (Some "low") in
+       r.EU.messages = msgs && frozen = Some "high"
+       &&
+       let r, frozen = EU.resolve_effort_updates (base msgs) (Some "xhigh") in
+       r.EU.messages = [ EU.User "hi" ] && frozen = Some "xhigh"
+       &&
+       let r, frozen =
+         EU.resolve_effort_updates (base [ eff179179 None (Some "high") ]) None
+       in
+       List.length r.EU.messages = 1 && frozen = Some "high");
+    check "D179 normalize held order"
+      (EU.normalize_tool_history
+         [ EU.Assistant_tool_call { id = "a"; name = "t" }; EU.System "s";
+           eff179 (Some "low") None;
+           EU.Tool_result { id = "a"; name = "t"; result = Message.String "r" };
+           EU.User "hi" ]
+       = [ EU.Assistant_tool_call { id = "a"; name = "t" };
+           EU.Tool_result { id = "a"; name = "t"; result = Message.String "r" };
+           EU.System "s"; eff179 (Some "low") None; EU.User "hi" ]);
+    check "D179 normalize duplicate id releases both"
+      (EU.normalize_tool_history
+         [ EU.Assistant_tool_call { id = "a"; name = "t" };
+           EU.Assistant_tool_call { id = "a"; name = "t" }; EU.System "s";
+           EU.Tool_result { id = "a"; name = "t"; result = Message.String "r" } ]
+       = [ EU.Assistant_tool_call { id = "a"; name = "t" };
+           EU.Assistant_tool_call { id = "a"; name = "t" };
+           EU.Tool_result { id = "a"; name = "t"; result = Message.String "r" };
+           EU.System "s" ]);
+    check "D179 normalize unknown result and end flush"
+      (EU.normalize_tool_history
+         [ EU.System "first";
+           EU.Assistant_tool_call { id = "a"; name = "t" };
+           EU.Tool_result { id = "b"; name = "t"; result = Message.String "r" };
+           EU.System "held" ]
+       = [ EU.System "first";
+           EU.Assistant_tool_call { id = "a"; name = "t" };
+           EU.Tool_result { id = "b"; name = "t"; result = Message.String "r" };
+           EU.System "held" ]);
+    check "D179 json_to_string shapes"
+      (js179 Message.Null = "null"
+      && js179 (Message.Bool true) = "true"
+      && js179 (Message.Bool false) = "false"
+      && js179 (Message.Int (-3)) = "-3"
+      && js179 (Message.Float 1.5) = "1.5"
+      && js179 (Message.Float 1000000.) = "1e+06"
+      && js179 (Message.String "a\"b\nc") = "\"a\\\"b\\nc\""
+      && js179 (Message.Array []) = "[]"
+      && js179 (Message.Object []) = "{}"
+      && js179
+           (Message.Object
+              [ ("a", Message.Array [ Message.Int 1; Message.Null ]) ])
+         = "{\"a\":[1,null]}");
+    check "D179 anthropic output_config format and frozen order"
+      (let fmt = Message.Object [ ("type", Message.String "json_schema") ] in
+       let _, oc =
+         EU.compile_anthropic
+           (req179179 ~format:fmt ~model_id:"claude-opus-5"
+              ~protocol:EU.Anthropic_messages [ EU.User "hi" ])
+       in
+       oc = Some (Message.Object [ ("format", fmt) ])
+       &&
+       let msgs, oc =
+         EU.compile_anthropic
+           (req179179 ~native_effort:"low" ~format:fmt ~model_id:"claude-opus-5"
+              ~protocol:EU.Anthropic_messages
+              [ EU.User "hi"; eff179 (Some "low") (Some "high") ])
+       in
+       oc
+       = Some
+           (Message.Object
+              [ ("effort", Message.String "high"); ("format", fmt) ])
+       && js179 msgs
+          = "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},{\"role\":\"system\",\"content\":[],\"output_config\":{\"effort\":\"low\"}}]"
+       &&
+       let msgs, oc =
+         EU.compile_anthropic
+           (req179179 ~model_id:"claude-opus-5" ~protocol:EU.Anthropic_messages
+              [ EU.User "hi"; eff179 None None ])
+       in
+       oc = None
+       && js179 msgs
+          = "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},{\"role\":\"system\",\"content\":[],\"output_config\":{\"effort\":\"high\"}}]");
+    check "D179 anthropic cache tail walks markers"
+      (let msgs, _ =
+         EU.compile_anthropic
+           (req179179 ~cache_auto:true ~native_effort:"low" ~model_id:"claude-opus-5"
+              ~protocol:EU.Anthropic_messages
+              [ EU.User "hi"; eff179 (Some "low") (Some "high") ])
+       in
+       js179 msgs
+       = "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"system\",\"content\":[],\"output_config\":{\"effort\":\"low\"}}]"
+       &&
+       let msgs, _ =
+         EU.compile_anthropic
+           (req179179 ~cache_auto:true ~model_id:"claude-opus-5"
+              ~protocol:EU.Anthropic_messages
+              [ EU.User "hi"; EU.Assistant "yo" ])
+       in
+       js179 msgs
+       = "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"yo\"}]}]"
+       &&
+       let msgs, _ =
+         EU.compile_anthropic
+           (req179179 ~cache_auto:true ~model_id:"claude-opus-5"
+              ~protocol:EU.Anthropic_messages [ eff179179 None None ])
+       in
+       js179 msgs
+       = "[{\"role\":\"system\",\"content\":[],\"output_config\":{\"effort\":\"high\"}}]");
+    check "D179 anthropic tool result merge and json content"
+      (let msgs, _ =
+         EU.compile_anthropic
+           (req179179 ~model_id:"claude-opus-5" ~protocol:EU.Anthropic_messages
+              [ EU.Tool_result
+                  { id = "a"; name = "t"; result = Message.String "r1" };
+                EU.Tool_result
+                  { id = "b"; name = "t";
+                    result = Message.Object [ ("x", Message.Int 1) ] } ])
+       in
+       js179 msgs
+       = "[{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"a\",\"content\":\"r1\"},{\"type\":\"tool_result\",\"tool_use_id\":\"b\",\"content\":\"{\\\"x\\\":1}\"}]}]"
+       &&
+       let msgs, _ =
+         EU.compile_anthropic
+           (req179179 ~model_id:"claude-opus-5" ~protocol:EU.Anthropic_messages
+              [ EU.User "hi";
+                EU.Tool_result
+                  { id = "a"; name = "t"; result = Message.String "r" } ])
+       in
+       js179 msgs
+       = "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"a\",\"content\":\"r\"}]}]");
+    check "D179 native system updates matrix"
+      (EU.supports_native_system_updates
+         (req179179 ~model_id:"claude-opus-4-8" ~protocol:EU.Anthropic_messages [])
+      && EU.supports_native_system_updates
+           (req179179 ~model_id:"claude-opus-4-7" ~protocol:EU.Anthropic_messages [])
+         = false
+      && EU.supports_native_system_updates
+           (req179179 ~model_id:"claude-sonnet-5" ~protocol:EU.Anthropic_messages [])
+      && EU.supports_native_system_updates
+           (req179179 ~model_id:"claude-sonnet-4-5" ~protocol:EU.Anthropic_messages [])
+         = false
+      && EU.supports_native_system_updates
+           (req179179 ~model_id:"unknown" ~protocol:EU.Anthropic_messages [])
+         = false);
+    check "D179 anthropic system hold defers past user"
+      (let msgs, _ =
+         EU.compile_anthropic
+           (req179179 ~model_id:"claude-opus-4-8" ~protocol:EU.Anthropic_messages
+              [ EU.User "one"; EU.System "note"; EU.User "two";
+                EU.Assistant "yo" ])
+       in
+       js179 msgs
+       = "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"one\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"two\"}]},{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"note\",\"cache_control\":null}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"yo\"}]}]"
+       &&
+       let msgs, _ =
+         EU.compile_anthropic
+           (req179179 ~model_id:"claude-sonnet-4-5" ~protocol:EU.Anthropic_messages
+              [ EU.User "one"; EU.System "note"; EU.User "two";
+                EU.Assistant "yo" ])
+       in
+       js179 msgs
+       = "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"one\"}]},{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"note\",\"cache_control\":null}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"two\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"yo\"}]}]"
+       &&
+       let msgs, _ =
+         EU.compile_anthropic
+           (req179179 ~model_id:"claude-opus-4-8" ~protocol:EU.Anthropic_messages
+              [ EU.System "note" ])
+       in
+       js179 msgs
+       = "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"note\"}]}]");
+    check "D179 anthropic betas dedup and marker gate"
+      (EU.anthropic_betas (Message.Array []) None
+       = [ "interleaved-thinking-2025-05-14" ]
+      && EU.anthropic_betas
+           (Message.Array
+              [ Message.Object
+                  [ ("role", Message.String "system");
+                    ("output_config", Message.Object []) ] ])
+           (Some " a, b ,a ")
+         = [ "a"; "b"; "interleaved-thinking-2025-05-14";
+             "mid-conversation-output-config-2026-07-01" ]
+      && EU.anthropic_betas
+           (Message.Array
+              [ Message.Object [ ("role", Message.String "system") ] ])
+           (Some "interleaved-thinking-2025-05-14,")
+         = [ "interleaved-thinking-2025-05-14" ]
+      && EU.anthropic_betas Message.Null None
+         = [ "interleaved-thinking-2025-05-14" ]);
+    check "D179 responses coalesce default reasoning"
+      (let input, reasoning =
+         EU.compile_responses
+           (req179179 ~native_effort:"low" ~model_id:"gpt-6"
+              ~protocol:EU.Openai_responses
+              [ EU.User "hi"; eff179 (Some "medium") (Some "high");
+                eff179 (Some "low") (Some "medium") ])
+       in
+       reasoning = Some (Message.Object [ ("effort", Message.String "high") ])
+       && js179 input
+          = "[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hi\"}]},{\"type\":\"configuration_update\",\"reasoning\":{\"effort\":\"low\"}}]"
+       &&
+       let input, reasoning =
+         EU.compile_responses
+           (req179179 ~native_effort:"low" ~reasoning_mode:"standard" ~model_id:"gpt-6"
+              ~protocol:EU.Openai_responses
+              [ eff179179 None None; EU.User "hi"; eff179 (Some "low") None ])
+       in
+       reasoning
+       = Some (Message.Object [ ("mode", Message.String "standard") ])
+       && js179 input
+          = "[{\"type\":\"configuration_update\",\"reasoning\":{\"effort\":\"medium\"}},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hi\"}]},{\"type\":\"configuration_update\",\"reasoning\":{\"effort\":\"low\"}}]");
+    check "D179 responses shapes"
+      (let input, reasoning =
+         EU.compile_responses
+           (req179179 ~model_id:"gpt-6" ~protocol:EU.Openai_responses
+              [ EU.System "note"; EU.Assistant "yo";
+                EU.Assistant_tool_call { id = "a"; name = "t" };
+                EU.Tool_result
+                  { id = "a"; name = "t";
+                    result = Message.Array [ Message.Int 1 ] } ])
+       in
+       reasoning = None
+       && js179 input
+          = "[{\"type\":\"message\",\"role\":\"developer\",\"content\":\"note\"},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"yo\"}]},{\"type\":\"function_call\",\"call_id\":\"a\",\"name\":\"t\",\"arguments\":\"{}\"},{\"type\":\"function_call_output\",\"call_id\":\"a\",\"output\":\"[1]\"}]");
+    check "D179 compact trigger and endpoint"
+      (let r =
+         req179 ~native_effort:"low" ~model_id:"gpt-6"
+           ~protocol:EU.Openai_responses
+           [ EU.User "hi"; eff179 (Some "low") (Some "high") ]
+       in
+       let input, reasoning = EU.compact_trigger_input r in
+       reasoning = Some (Message.Object [ ("effort", Message.String "high") ])
+       && js179 input
+          = "[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hi\"}]},{\"type\":\"configuration_update\",\"reasoning\":{\"effort\":\"low\"}},{\"type\":\"compaction_trigger\"}]"
+       &&
+       let input, reasoning = EU.compact_endpoint_input r in
+       reasoning = Some (Message.Object [ ("effort", Message.String "low") ])
+       && js179 input
+          = "[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hi\"}]}]");
+    check "D179 wrapped apis and protocol fallback"
+      (EU.wrapped_apis
+       = [ ("alibaba", "messages"); ("alibaba", "responses");
+           ("meta", "messages"); ("meta", "responses");
+           ("openrouter", "responses"); ("xai", "responses");
+           ("zai-coding-plan", "messages"); ("zai-coding-plan", "responses") ]
+      && EU.wrapped_protocol "messages" = EU.Wrapped_messages
+      && EU.wrapped_protocol "responses" = EU.Open_responses
+      && EU.wrapped_protocol "Messages" = EU.Open_responses
+      && EU.wrapped_protocol "" = EU.Open_responses);
+    check "D179 make_request defaults and explicit"
+      (let r =
+         EU.make_request ~model_id:"m" ~protocol:EU.Other [ EU.User "hi" ]
+       in
+       r.EU.provider = "" && r.EU.api_name = ""
+       && r.EU.updates_override = None && r.EU.thinking = None
+       && r.EU.native_effort = None && r.EU.format = None
+       && r.EU.context_management = None && r.EU.reasoning_mode = None
+       && r.EU.body_reasoning_mode = None
+       && r.EU.persistent_reasoning = false && r.EU.cache_auto = false
+       &&
+       let r =
+         EU.make_request ~provider:"p" ~api_name:"messages"
+           ~persistent_reasoning:true ~cache_auto:true ~model_id:"m"
+           ~protocol:EU.Other []
+       in
+       r.EU.provider = "p" && r.EU.api_name = "messages"
+       && r.EU.persistent_reasoning && r.EU.cache_auto););
   print_endline "test_serve_slice_a ok"
