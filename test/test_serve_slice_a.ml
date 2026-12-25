@@ -73397,4 +73397,246 @@ None, None ));
           (A276.promise_text_input ~built_request:false ~has_tools:false
              ~has_tool_choice:false)
         = "Ok");
+  (* D277 Session_search deep boundary (self-select): layout and
+     fold/replace helpers, FTS/document/trigger SQL shapes, build
+     state JSON, chunk budget, directory/LIKE conditions, session
+     summary rows, snippet term normalization/stemming and indexed
+     text extraction. test_serve_slice_a had zero Session_search
+     mentions; the ensure/build/search integration checks in
+     test_tools2 are not repeated.
+     Residuals pinned for muse ruling: layout_of_name is
+     case-sensitive; fold_text only folds the special letters, so
+     accented letters like o-acute and z-acute survive it (and
+     normalize_text keeps some, e.g. O-horn and z-acute, while
+     stripping Latin-1 accents and ASCII caret/backtick);
+     state_of_json accepts negative counters and extra fields but
+     rejects a string version or unknown status; current rejects a
+     newer-version state; the first budget row always fits even
+     past the chunk cap, and a negative size does not reopen room;
+     clamp with inverted bounds returns the high bound;
+     normalize_dir maps empty/blank to "/" and keeps "." and ".."
+     segments; summary rows with unparseable times fall back to
+     the epoch; snippet terms drop and/or/not only lowercase
+     (after normalization) and dedupe case-insensitively; stem
+     leaves "nation" whole (tion remainder too short) but cuts
+     "class" to "clas" and "ponies" to "pon"; has_fts_syntax
+     needs uppercase AND/OR/NOT as whole words; plain_or_query
+     drops quote-only and punctuation-only terms; assistant
+     indexed text keeps surrounding spaces of kept parts. *)
+  let module A277 = Session_search in
+  check "D277 layout fold replace"
+    (A277.version = 1 && A277.max_text = 65536
+     && A277.max_chunk_bytes = 1048576 && A277.chunk_limit = 50
+     && A277.snippet_context = 120 && A277.max_matches_per_session = 3
+     && A277.state_key = "session.search"
+     && A277.layout_name A277.Compact = "compact"
+     && A277.layout_name A277.Text = "text"
+     && A277.layout_of_name "compact" = Some A277.Compact
+     && A277.layout_of_name "COMPACT" = None
+     && A277.layout_of_name "" = None
+     && A277.fold_text "æther ß Łódź Đakovo þing"
+        = "aether ss Lódź Dakovo thing"
+     && A277.fold_text "" = ""
+     && A277.replace_all "abc" "" "x" = "abc"
+     && A277.replace_all "aaaa" "aa" "b" = "bb"
+     && A277.replace_all "a" "a" "aa" = "aa"
+     && String.length (A277.fold_column "title") = 421);
+  check "D277 sql shapes"
+    (A277.finished "NEW"
+     = "(NEW.type <> 'assistant' OR NOT json_valid(NEW.data) OR \
+        json_extract(NEW.data, '$.time.completed') IS NOT NULL)"
+     && A277.remove_sql A277.Text "NEW.id"
+        = "DELETE FROM session_search_document WHERE source_id = NEW.id;"
+     && A277.fts_sql "session_search" A277.Compact
+        = "CREATE VIRTUAL TABLE session_search USING fts5(title, \
+           summary, user_text, assistant_text, content='', \
+           contentless_delete=1, tokenize='porter unicode61 \
+           remove_diacritics 2')"
+     && A277.fts_sql "session_search" A277.Text
+        = "CREATE VIRTUAL TABLE session_search USING fts5(title, \
+           summary, user_text, assistant_text, \
+           content='session_search_document', content_rowid='id', \
+           tokenize='porter unicode61 remove_diacritics 2')"
+     && A277.document_sql A277.Compact
+        = "CREATE TABLE session_search_document (id INTEGER PRIMARY \
+           KEY, source_id TEXT NOT NULL UNIQUE, session_id TEXT NOT \
+           NULL)"
+     && A277.layout_triggers A277.Compact = []
+     && List.length (A277.layout_triggers A277.Text) = 2
+     && List.length (A277.source_triggers A277.Text) = 9
+     && List.length (A277.expected_objects A277.Compact) = 12
+     && List.length (A277.expected_objects A277.Text) = 14
+     && List.hd (A277.expected_objects A277.Text) = "session_search");
+  check "D277 state json"
+    (let st277 =
+       { A277.version = 1; layout = A277.Text; status = `Failed;
+         phase = `Messages; after = Some "m9"; processed = 3;
+         total = 10; skipped = 1; error = Some "boom" }
+     in
+     Json.to_string (A277.state_to_json st277)
+     = "{\"version\":1,\"layout\":\"text\",\"status\":\"failed\",\
+        \"phase\":\"messages\",\"after\":\"m9\",\"processed\":3,\
+        \"total\":10,\"skipped\":1,\"error\":\"boom\"}"
+     && (match A277.state_of_json (A277.state_to_json st277) with
+         | Some s -> s.A277.after = Some "m9" && s.A277.status = `Failed
+         | None -> false)
+     && (match
+           A277.state_of_json
+             (Result.get_ok
+                (Json.parse
+                   "{\"version\":1,\"layout\":\"compact\",\"status\":\
+                    \"done\",\"phase\":\"titles\",\"processed\":-1,\
+                    \"total\":0,\"skipped\":0,\"extra\":true}"))
+         with
+         | Some s -> s.A277.processed = -1 && s.A277.error = None
+         | None -> false)
+     && A277.state_of_json
+          (Result.get_ok
+             (Json.parse
+                "{\"version\":1,\"layout\":\"text\",\"status\":\"weird\",\
+                 \"phase\":\"titles\",\"processed\":0,\"total\":0,\
+                 \"skipped\":0}"))
+        = None
+     && A277.state_of_json
+          (Result.get_ok
+             (Json.parse
+                "{\"version\":\"1\",\"layout\":\"text\",\"status\":\
+                 \"done\",\"phase\":\"titles\",\"processed\":0,\
+                 \"total\":0,\"skipped\":0}"))
+        = None
+     && A277.state_of_json (Json.Array []) = None
+     && A277.current (`State (Some { st277 with A277.version = 2 }))
+        = None
+     && A277.current (`State None) = None
+     && A277.current (`State (Some st277)) = Some st277);
+  check "D277 budget clamp time"
+    (A277.budget [] = []
+     && List.length (A277.budget [ ("a", "s", true, 2000000);
+                                    ("b", "s", true, 1) ]) = 1
+     && List.length (A277.budget [ ("a", "s", true, 1048576);
+                                    ("b", "s", true, 1) ]) = 1
+     && List.length (A277.budget [ ("a", "s", true, 10);
+                                    ("b", "s", true, 10) ]) = 2
+     && List.length (A277.budget [ ("a", "s", true, -5);
+                                    ("b", "s", true, 2000000);
+                                    ("c", "s", true, 1) ]) = 1
+     && A277.clamp 0 1 100 = 1 && A277.clamp 200 1 100 = 100
+     && A277.clamp 50 100 1 = 1
+     && A277.format_time 0L = "1970-01-01 00:00"
+     && A277.format_time (-86400000L) = "1969-12-31 00:00");
+  check "D277 directory conditions"
+    (A277.normalize_dir "/" = "/" && A277.normalize_dir "" = "/"
+     && A277.normalize_dir "   " = "/"
+     && A277.normalize_dir "  C:\\foo\\bar\\\\  " = "C:/foo/bar"
+     && A277.normalize_dir "/a/./b/../" = "/a/./b/.."
+     && A277.escape_like "a%b_c\\d" = "a\\%b\\_c\\\\d"
+     && A277.session_conditions ~prefix:"" ~subagents:true () = []
+     && A277.session_conditions ~prefix:"session_v2."
+          ~session_id:"s'1" ~project_id:"p1" ~directory:"/a%b/"
+          ~subagents:false ()
+        = [ "session_v2.id = CAST(x'732731' AS TEXT)";
+            "session_v2.project_id = CAST(x'7031' AS TEXT)";
+            "(session_v2.directory = CAST(x'2f612562' AS TEXT) OR \
+             session_v2.directory LIKE CAST(x'2f615c25622f25' AS \
+             TEXT) ESCAPE '\\')";
+            "session_v2.parent_id IS NULL" ]
+     && A277.session_conditions ~prefix:"" ~directory:"/"
+          ~subagents:true ()
+        = [ "(directory = CAST(x'2f' AS TEXT) OR directory LIKE \
+             CAST(x'2f25' AS TEXT) ESCAPE '\\')" ]);
+  check "D277 summary rows"
+    ((match
+        A277.summary_of_row
+          [ Some "s1"; Some ""; Some "/d"; Some "0"; Some "86400000";
+            None ]
+      with
+      | Some j ->
+          Json.to_string j
+          = "{\"sessionID\":\"s1\",\"title\":\"(untitled)\",\
+             \"directory\":\"/d\",\"created\":\"1970-01-01 00:00\",\
+             \"updated\":\"1970-01-02 00:00\"}"
+      | None -> false)
+     && (match
+           A277.summary_of_row
+             [ Some "s1"; None; Some "/d"; Some "xx"; Some "yy";
+               Some "par" ]
+         with
+         | Some j ->
+             Json.to_string j
+             = "{\"sessionID\":\"s1\",\"title\":\"(untitled)\",\
+                \"directory\":\"/d\",\"created\":\"1970-01-01 \
+                00:00\",\"updated\":\"1970-01-01 00:00\",\
+                \"parentID\":\"par\"}"
+         | None -> false)
+     && A277.summary_of_row [ Some "s1" ] = None
+     && A277.summary_of_row
+          [ None; None; Some "/d"; Some "0"; Some "0"; None ]
+        = None
+     && A277.summary_columns "x."
+        = [ "x.id"; "x.title"; "x.directory"; "x.time_created";
+            "x.time_updated"; "x.parent_id" ]);
+  check "D277 normalize terms stem"
+    (A277.normalize_text "Hóa ĐƠN Łódź" = "hoa dƠn lodź"
+     && A277.normalize_text "a^b`c" = "abc"
+     && A277.normalize_text "straße Æsop" = "strasse aesop"
+     && A277.parse_snippet_terms "the running dogs AND cats or not \
+                                  running"
+        = [ "running"; "cats"; "dogs"; "the" ]
+     && A277.parse_snippet_terms "foo-bar_baz 42 foo"
+        = [ "baz"; "bar"; "foo"; "42" ]
+     && A277.parse_snippet_terms "Cats cats CATS" = [ "cats" ]
+     && A277.parse_snippet_terms "  --  " = []
+     && A277.stem_prefix "running" = "run"
+     && A277.stem_prefix "ponies" = "pon"
+     && A277.stem_prefix "cats" = "cat"
+     && A277.stem_prefix "ab" = "ab"
+     && A277.stem_prefix "quickly" = "quick"
+     && A277.stem_prefix "nation" = "nation"
+     && A277.stem_prefix "stopped" = "stop"
+     && A277.stem_prefix "class" = "clas"
+     && A277.is_letter_or_number 0xc0
+     && not (A277.is_letter_or_number 0x5f)
+     && List.length (A277.codepoints "\xff\xfe a") = 1);
+  check "D277 snippet fts extract"
+    (A277.make_snippet "hello   brave\n new world" [ "brave" ]
+     = "hello brave new world"
+     && A277.make_snippet "he runs fast today" [ "running" ]
+        = "he runs fast today"
+     && A277.make_snippet "alpha beta gamma" [ "zzz" ]
+        = "alpha beta gamma"
+     && A277.make_snippet "un café fermé" [ "cafe" ] = "un café fermé"
+     && String.length
+          (A277.make_snippet
+             (String.make 200 'a' ^ " needle " ^ String.make 200 'b')
+             [ "needle" ])
+        = 246
+     && A277.has_fts_syntax "say \"hi\"" && A277.has_fts_syntax "run*"
+     && A277.has_fts_syntax "cats AND dogs"
+     && not (A277.has_fts_syntax "cats and dogs")
+     && not (A277.has_fts_syntax "ANDROID phones")
+     && A277.has_fts_syntax "cats\tOR\tdogs"
+     && A277.plain_or_query "cats \"dogs\" -- 42"
+        = Some "\"cats\" OR \"dogs\" OR \"42\""
+     && A277.plain_or_query "  -- !! " = None
+     && A277.plain_or_query "\"\" x" = Some "\"x\""
+     && A277.trim_query " \t hi there \n" = "hi there"
+     && A277.extract_indexed_text "user" "{\"text\":\"hi\"}" = "hi"
+     && A277.extract_indexed_text "user" "{\"text\":42}" = ""
+     && A277.extract_indexed_text "compaction"
+          "{\"status\":\"completed\",\"summary\":\"sum\"}"
+        = "sum"
+     && A277.extract_indexed_text "compaction"
+          "{\"status\":\"pending\",\"summary\":\"sum\"}"
+        = ""
+     && A277.extract_indexed_text "assistant"
+          "{\"content\":[{\"type\":\"text\",\"text\":\" one \"},\
+           {\"type\":\"tool\",\"text\":\"x\"},{\"type\":\"text\",\
+           \"text\":\"  \"},{\"type\":\"text\",\"text\":\"two\"}]}"
+        = " one \n\ntwo"
+     && A277.extract_indexed_text "user" "{nope" = ""
+     && A277.extract_indexed_text "system" "{\"text\":\"hi\"}" = ""
+     && String.length
+          (A277.extract_indexed_text "user"
+             ("{\"text\":\"" ^ String.make 70000 'x' ^ "\"}"))
+        = 65536);
   print_endline "test_serve_slice_a ok"
