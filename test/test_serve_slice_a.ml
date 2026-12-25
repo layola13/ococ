@@ -75758,4 +75758,530 @@ None, None ));
              u.text = "hi"
              && (match u.files with Some fs -> List.length fs = 1 | None -> false)
          | _ -> false));
+  (* D285 Tui_feature deep boundary (self-select): dialog-message
+     copy / prompt restore, diff parse + file tree + body state +
+     help + body lines + hunk jump + split view, plugin entries,
+     stats number/poster/sessions, update notification, VT
+     terminal screen (feed/SGR/OSC palette/title/pending), SGR
+     palette recolor, key encoding, TUI plugin lifecycle.
+     test_serve_slice_a had zero Tui_feature mentions.
+     Residuals pinned for muse ruling: copy text of Idle/Shell
+     messages is empty even though Shell carries a command, and
+     assistant copy joins only Text parts (Reasoning dropped);
+     parse_patch silently drops junk with no +++ header, keeps a
+     bare +++ path verbatim without b/ prefix, and +++notheader
+     body lines count as neither addition nor header; hunk_starts
+     accepts "@@-" but not "@@x"; flatten collapses a single-child
+     directory chain into one a/b/c row whose expansion is keyed
+     by the chain head id only; move_patch_file_index with an
+     unknown current jumps to the first index whatever the
+     offset; diff_body_state wording for "Base or diff
+     unavailable" in working mode is the reopen text, and
+     "Base not reported" outside committed mode falls through to
+     empty/files; jump_hunk with no selection and offset 2 takes
+     the previous-hunk branch; split view at width 5 truncates
+     each column to one cell; plugin_is_local_target rejects
+     "..x" and ".x"; display_version shortens only 40/64-char
+     all-hex versions; a failed plugin with no features still
+     gets a server row, an sdk plugin with neither feature gets
+     none, and the TUI row of a package drops version/outdated/
+     package_target; stats_number rounds 999.5 to "1000" and
+     999950 to "1000K" (no promotion to 1M), 1.25M to "1.2M",
+     -0.5 to "0"; stats_of_sessions counts child-session tokens
+     and activity while sessions counts roots only; remote
+     installed update is hidden and remote available ignores the
+     version; VT wrap at the last cell scrolls immediately, a
+     bare newline keeps the column (staircase), CSI 2J clears
+     but does not home the cursor, an empty OSC title does not
+     clear the old title, OSC 4 index 99 is silently ignored,
+     vt_parse_color scales rgb:1ff to 31 (no clamp), SGR palette
+     recolor turns junk params into 0; ctrl+meta ASCII sends the
+     ctrl code (meta dropped), ctrl+arrow sends the plain arrow,
+     F13/F0 send nothing; deactivating with a failing cleanup
+     still reports success. *)
+  let module A285 = Tui_feature in
+  let base285 : Message.base =
+    { id = "m1"; metadata = None; time_created = 0L }
+  in
+  let user285 text =
+    Message.User
+      { base = base285; text; files = None; agents = None; skills = None }
+  in
+  check "D285 copy restore append"
+    (A285.message_copy_text (user285 "hi") = "hi"
+     && A285.message_copy_text
+          (Message.Assistant
+             { base = base285; agent = "a";
+               model = { Message.id = "m"; providerID = "p"; variant = None };
+               credentialID = None;
+               content =
+                 [ Message.Text { text = "one"; native = None };
+                   Message.Reasoning
+                     { text = "think"; native = None; time_created = None;
+                       time_completed = None };
+                   Message.Text { text = "two"; native = None } ];
+               snapshot = None; finish = None; rawFinish = None;
+               native = None; cost = None; tokens = None; error = None;
+               retry = None; time_first_token = None; time_streamed = None;
+               time_completed = None })
+        = "one\ntwo"
+     && A285.message_copy_text
+          (Message.System { base = base285; text = "sys"; description = None })
+        = "sys"
+     && A285.message_copy_text
+          (Message.Skill
+             { base = base285; skill = "s"; name = "n"; text = "sk" })
+        = "sk"
+     && A285.message_copy_text
+          (Message.Idle { base = base285; outcome = "done"; error = None })
+        = ""
+     && A285.message_copy_text
+          (Message.Shell
+             { base = base285; shellID = "s"; command = "ls";
+               status = "exited"; exit = Some 0.; output = None;
+               time_completed = None })
+        = ""
+     && A285.restored_prompt_text (user285 "prompt") = Some "prompt"
+     && A285.restored_prompt_text
+          (Message.System { base = base285; text = "x"; description = None })
+        = None
+     && A285.append_prompt "draft" "rest" = "draft\n\nrest"
+     && A285.append_prompt "" "rest" = "rest"
+     && A285.append_prompt "draft" "" = "draft"
+     && A285.append_prompt "" "" = "");
+  check "D285 diff parse"
+    (A285.diff_source_label "branch" = "All"
+     && A285.diff_source_label "weird" = "weird"
+     && A285.diff_source_label "" = ""
+     && (match
+           A285.parse_patch
+             "diff --git a/x.ml b/x.ml\n--- a/x.ml\n+++ b/x.ml\n\
+              @@ -1,2 +1,2 @@\n-old\n+new\n ctx\n\
+              diff --git a/y.ml b/y.ml\nnew file mode 100644\n\
+              --- /dev/null\n+++ b/y.ml\n@@ -0,0 +1 @@\n+added\n"
+         with
+         | [ x; y ] ->
+             x.file = "x.ml" && x.additions = 1 && x.deletions = 1
+             && x.status = "modified" && y.file = "y.ml"
+             && y.additions = 1 && y.deletions = 0 && y.status = "added"
+         | _ -> false)
+     && (match
+           A285.parse_patch
+             "diff --git a/z.ml b/z.ml\ndeleted file mode 100644\n\
+              --- a/z.ml\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n"
+         with
+         | [ z ] -> z.file = "z.ml" && z.deletions = 1 && z.status = "deleted"
+         | _ -> false)
+     && (match A285.parse_patch "--- a/bare.ml\n+++ b/bare.ml\n@@ -1 +1 @@\n-a\n+b\n" with
+         | [ b ] -> b.file = "bare.ml" && b.additions = 1 && b.deletions = 1
+         | _ -> false)
+     && A285.parse_patch "" = []
+     && A285.parse_patch "hello\nworld\n" = []
+     && (match
+           A285.parse_patch
+             "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n\
+              +++notheader\n---notheader\n+real\n-realdel\n"
+         with
+         | [ f ] -> f.additions = 1 && f.deletions = 1
+         | _ -> false)
+     && (match A285.parse_patch "+++ plain.txt\n@@ -1 +1 @@\n+x\n" with
+         | [ f ] -> f.file = "plain.txt" && f.status = "modified"
+         | _ -> false)
+     && A285.hunk_starts "a\n@@ -1 +1 @@\nb\n@@-2 +2\n@@x\n @@@\n" = [ 1; 3 ]);
+  check "D285 file tree"
+    (let df file : A285.diff_file =
+       { file; patch = "p"; additions = 1; deletions = 0; status = "modified" }
+     in
+     let tree =
+       A285.build_file_tree
+         [ df "src/lib/a.ml"; df "src/lib/b.ml"; df "src/main.ml";
+           df "README.md"; df "src/lib/deep/c.ml" ]
+     in
+     let rows rs =
+       List.map
+         (fun (r : A285.tree_row) ->
+           ( r.row_depth,
+             (match r.row_kind with `Directory -> "D" | `File -> "F"),
+             r.row_name, r.row_file_index ))
+         rs
+     in
+     rows (A285.flatten_file_tree tree)
+     = [ (0, "D", "src", None); (1, "D", "lib", None);
+         (2, "D", "deep", None); (3, "F", "c.ml", Some 4);
+         (2, "F", "a.ml", Some 0); (2, "F", "b.ml", Some 1);
+         (1, "F", "main.ml", Some 2); (0, "F", "README.md", Some 3) ]
+     && rows (A285.flatten_file_tree ~expanded:[] tree)
+        = [ (0, "D", "src", None); (0, "F", "README.md", Some 3) ]
+     && A285.all_expanded_directories tree = [ 0; 1; 6 ]
+     && rows
+          (A285.flatten_file_tree
+             (A285.build_file_tree [ df "a/b/c/d.ml" ]))
+        = [ (0, "D", "a/b/c", None); (1, "F", "d.ml", Some 0) ]
+     && rows
+          (A285.flatten_file_tree ~expanded:[]
+             (A285.build_file_tree [ df "a/b/c/d.ml" ]))
+        = [ (0, "D", "a/b/c", None) ]
+     && rows
+          (A285.flatten_file_tree
+             (A285.build_file_tree [ df "/x//y.ml"; df "" ]))
+        = [ (0, "D", "x", None); (1, "F", "y.ml", Some 0) ]
+     && A285.toggle_directory tree [] (Some 3) = []
+     && A285.toggle_directory tree [ 1 ] (Some 99) = [ 1 ]
+     && A285.toggle_directory tree [ 1 ] (Some (-1)) = [ 1 ]
+     && A285.toggle_directory tree [] (Some 0) = [ 0 ]
+     && A285.file_parent_directories tree 0 = [ 0; 1 ]
+     && A285.file_parent_directories tree 99 = []
+     && A285.move_patch_file_index [ 2; 5; 9 ] None 1 = Some 2
+     && A285.move_patch_file_index [ 2; 5; 9 ] (Some 9) 5 = Some 9
+     && A285.move_patch_file_index [ 2; 5; 9 ] (Some 2) (-3) = Some 2
+     && A285.move_patch_file_index [ 2; 5; 9 ] (Some 7) (-1) = Some 2
+     && A285.move_patch_file_index [] None 1 = None
+     && A285.diff_full_layout_min_width = 88
+     && A285.diff_compact 87 && not (A285.diff_compact 88)
+     && A285.show_file_tree true 1 && not (A285.show_file_tree true 0));
+  check "D285 diff state help body jump split"
+    (let bs ~loading ~mode ~detail ~file_count =
+       match A285.diff_body_state ~loading ~mode ~detail ~file_count with
+       | A285.Diff_loading -> "loading"
+       | A285.Diff_error t -> "error:" ^ t
+       | A285.Diff_unavailable -> "unavail"
+       | A285.Diff_empty -> "empty"
+       | A285.Diff_files -> "files"
+     in
+     bs ~loading:true ~mode:"branch"
+       ~detail:(Some "Base or diff unavailable") ~file_count:0
+     = "loading"
+     && bs ~loading:false ~mode:"branch"
+          ~detail:(Some "Base or diff unavailable") ~file_count:3
+        = "error:Could not load diff. Choose a base branch from Diff \
+           source, or select Uncommitted."
+     && bs ~loading:false ~mode:"working"
+          ~detail:(Some "Base or diff unavailable") ~file_count:3
+        = "error:Could not load diff. Reopen the diff viewer to try again."
+     && bs ~loading:false ~mode:"branch" ~detail:(Some "Diff unavailable")
+          ~file_count:3
+        = "error:Could not load diff. Reopen the diff viewer to try again."
+     && bs ~loading:false ~mode:"committed"
+          ~detail:(Some "Base not reported") ~file_count:0
+        = "unavail"
+     && bs ~loading:false ~mode:"working"
+          ~detail:(Some "Base not reported") ~file_count:0
+        = "empty"
+     && bs ~loading:false ~mode:"working" ~detail:(Some "something")
+          ~file_count:2
+        = "files"
+     && A285.diff_source_detail ~loading:false ~mode:"turn"
+          ~detail:(Some "Diff unavailable")
+        = Some "Diff unavailable"
+     && A285.diff_source_detail ~loading:true ~mode:"turn"
+          ~detail:(Some "x")
+        = None
+     && A285.diff_source_detail ~loading:true ~mode:"working" ~detail:None
+        = Some "vs HEAD"
+     && A285.diff_source_detail ~loading:true ~mode:"branch"
+          ~detail:(Some "vs main")
+        = Some "Resolving diff…"
+     && (let groups =
+           A285.diff_help_groups ~single:true ~tree:false ~fullscreen:false
+         in
+         List.map (fun (g, rows) -> (g, List.length rows)) groups
+         = [ ("Review", 5); ("Scroll", 4); ("View", 4) ]
+         && A285.diff_help_height ~terminal_height:100 groups = 18
+         && A285.diff_help_height ~terminal_height:10 groups = 4
+         && A285.diff_help_height ~terminal_height:3 groups = 1)
+     && (let files : A285.diff_file list =
+           [ { file = "a.ml"; patch = "@@ -1 +1 @@\n-x\n+y"; additions = 1;
+               deletions = 1; status = "modified" };
+             { file = "b.ml"; patch = "@@ -1 +1 @@\n+z\n@@ -5 +5 @@\n+w";
+               additions = 2; deletions = 0; status = "added" } ]
+         in
+         let lines, fa, ha =
+           A285.diff_body_lines ~files ~visible:[ 1; 0; 99 ]
+             ~reviewed:[ "b.ml" ]
+         in
+         List.hd lines = "✓ b.ml  +2 -0"
+         && fa = [ (1, 0); (0, 6) ]
+         && ha = [ (1, 0, 1); (1, 1, 3); (0, 0, 7) ])
+     && (let anchors = [ (0, 0, 1); (0, 1, 10); (1, 0, 20) ] in
+         A285.jump_hunk ~anchors ~selected:(Some (0, 0, 5)) ~scroll_top:5 1
+         = Some (0, 1, 10)
+         && A285.jump_hunk ~anchors ~selected:(Some (0, 0, 5)) ~scroll_top:0 1
+            = Some (0, 1, 10)
+         && A285.jump_hunk ~anchors ~selected:(Some (0, 0, 5)) ~scroll_top:5
+              (-1)
+            = Some (0, 0, 1)
+         && A285.jump_hunk ~anchors ~selected:None ~scroll_top:0 1
+            = Some (0, 1, 10)
+         && A285.jump_hunk ~anchors ~selected:None ~scroll_top:100 (-1)
+            = Some (1, 0, 20)
+         && A285.jump_hunk ~anchors ~selected:None ~scroll_top:0 2
+            = Some (0, 0, 1))
+     && A285.split_diff_lines ~width:5 [ "-abcdef"; "+xy" ]
+        = [ "- │ +" ]);
+  check "D285 plugin entries"
+    (List.map A285.plugin_is_local_target
+       [ "file:///x"; "./x"; "../x"; "/x"; "pkg@1"; ""; "..x"; ".x" ]
+     = [ true; true; true; true; false; false; false; false ]
+     && A285.display_version "0123456789abcdef0123456789abcdef01234567"
+        = "0123456"
+     && A285.display_version (String.make 64 'a') = "aaaaaaa"
+     && A285.display_version (String.make 39 'a') = String.make 39 'a'
+     && A285.display_version (String.make 40 'g') = String.make 40 'g'
+     && (let entry ?(runtime = `Server) ?(internal = false) ?id
+             ?(status = "active") ?version ?(outdated = false)
+             ?(updating = false) ?(local = false) ?package_target target :
+             A285.plugin_entry =
+           { key = "k"; runtime; internal; id; target; status; error = None;
+             error_ref = None; version; outdated; updating; local;
+             package_target }
+         in
+         A285.plugin_footer (entry "x") = None
+         && A285.plugin_footer
+              (entry ~status:"failed" ~local:true ~version:"1.0"
+                 ~outdated:true "x")
+            = Some "failed, local, 1.0, update available"
+         && not
+              (A285.plugin_updatable
+                 (entry ~runtime:`Tui ~outdated:true ~package_target:"p" "x"))
+         && not
+              (A285.plugin_updatable
+                 (entry ~outdated:true ~updating:true ~package_target:"p" "x"))
+         && A285.plugin_updatable
+              (entry ~outdated:true ~package_target:"p" "x")
+         && List.map A285.plugin_label
+              (A285.sort_plugin_entries
+                 [ entry "zeta"; entry ~runtime:`Tui "beta"; entry "alpha";
+                   entry ~runtime:`Tui "aardvark" ])
+            = [ "aardvark"; "beta"; "alpha"; "zeta" ]
+         && List.map A285.plugin_label
+              (A285.visible_plugin_entries ~show_internal:false
+                 [ entry ~internal:true "hid";
+                   entry ~internal:true ~status:"failed" "shown-failed";
+                   entry "pub" ])
+            = [ "shown-failed"; "pub" ])
+     && (let info id source features state : Plugin.info =
+           { id; source; features; state }
+         in
+         let feat server tui : Plugin.features =
+           { server; tui; rpc = false; gui = false }
+         in
+         (match
+            A285.plugin_entries_of_infos
+              [ info (Some "plug")
+                  (Plugin.Package
+                     { target = "plug@1"; version = Some "1"; outdated = true;
+                       updating = false })
+                  (feat true true) Plugin.Active ]
+          with
+          | [ tui; server ] ->
+              tui.key = "tui:plug" && tui.version = None
+              && not tui.outdated && tui.package_target = None
+              && server.key = "server:plug" && server.version = Some "1"
+              && server.package_target = Some "plug@1"
+          | _ -> false)
+         && (match
+               A285.plugin_entries_of_infos
+                 [ info None (Plugin.Local "./loc") (feat false false)
+                     (Plugin.Failed { error = "boom"; ref_ = Some "r1" }) ]
+             with
+             | [ e ] ->
+                 e.key = "server:./loc" && e.local && e.status = "failed"
+                 && e.error = Some "boom" && e.error_ref = Some "r1"
+             | _ -> false)
+         && (match
+               A285.plugin_entries_of_infos
+                 [ info (Some "opencode.diff") Plugin.Builtin (feat false true)
+                     Plugin.Active ]
+             with
+             | [ e ] ->
+                 e.key = "tui:opencode.diff" && e.target = "builtin"
+                 && e.internal
+             | _ -> false)
+         && A285.plugin_entries_of_infos
+              [ info None Plugin.Sdk (feat false false) Plugin.Active ]
+            = []
+         && List.map
+              (fun (e : A285.plugin_entry) -> (e.id, e.status))
+              (A285.builtin_plugin_entries ~active:[ "opencode.diff" ])
+            = [ (Some "opencode.diff", "active");
+                (Some "opencode.stats", "inactive");
+                (Some "opencode.home", "inactive");
+                (Some "opencode.session", "inactive");
+                (Some "opencode.system", "inactive") ]));
+  check "D285 stats update"
+    (List.map A285.stats_number
+       [ 0.; 0.4; 0.5; 999.; 999.5; 1000.; 1234.; 999949.; 999950.; 1e6;
+         1.25e6; 3.44e9; 7.85e12; -1500.; -0.5 ]
+     = [ "0"; "0"; "1"; "999"; "1000"; "1K"; "1.2K"; "999.9K"; "1000K";
+         "1M"; "1.2M"; "3.4B"; "7.8T"; "-1.5K"; "0" ]
+     && A285.big_number_lines "1x" = None
+     && (match A285.big_number_lines "" with
+         | Some [ ""; ""; ""; ""; "" ] -> true
+         | _ -> false)
+     && (match A285.big_number_lines "1" with
+         | Some lines -> List.length lines = 5
+         | None -> false)
+     && A285.pad_right "ab" 5 = "ab   "
+     && A285.pad_right "abcdef" 3 = "abcdef"
+     && A285.center_line 7 "ab" = "  ab   "
+     && A285.center_line 8 "ab" = "   ab   "
+     && (let day = 86400000L in
+         let t0 = Int64.mul 20000L day in
+         let asst t inp out =
+           Message.Assistant
+             { base = { base285 with time_created = t }; agent = "a";
+               model = { Message.id = "m"; providerID = "p"; variant = None };
+               credentialID = None; content = []; snapshot = None;
+               finish = None; rawFinish = None; native = None; cost = None;
+               tokens =
+                 Some
+                   { Message.input = inp; output = out; reasoning = 1.;
+                     cache_read = 2.; cache_write = 3. };
+               error = None; retry = None; time_first_token = None;
+               time_streamed = None; time_completed = None }
+         in
+         let s1 = Session.create ~time_created:t0 "s285a" in
+         s1.messages_rev <-
+           [ asst (Int64.add t0 (Int64.mul 2L day)) 10. 20.; asst t0 100. 0. ];
+         let s2 = Session.create ~parentID:"s285a" ~time_created:t0 "s285b" in
+         s2.messages_rev <- [ asst (Int64.add t0 day) 1. 1. ];
+         let s3 =
+           Session.create ~time_created:(Int64.sub t0 day) "s285c"
+         in
+         s3.messages_rev <- [ asst (Int64.add t0 (Int64.mul 10L day)) 5. 5. ];
+         let st =
+           A285.stats_of_sessions ~from_ms:(Int64.to_float t0)
+             ~to_ms:(Int64.to_float (Int64.add t0 (Int64.mul 5L day)))
+             [ s1; s2; s3 ]
+         in
+         st.tokens = 150. && st.streak = 3 && st.active_days = 3
+         && st.sessions = 1
+         && List.map (fun (a : Stats_debug.activity) -> a.steps) st.activity
+            = [ 1; 1; 1 ]
+         && (let poster =
+               A285.stats_poster_lines ~terminal_width:80
+                 ~terminal_height:20 ~logo_lines:[ "LOGO" ] st
+             in
+             List.exists (fun l -> String.trim l = "TOKENS") poster
+             && List.exists
+                  (fun l ->
+                    let t = String.trim l in
+                    t = "opencode.ai")
+                  poster))
+     && A285.update_notification_text
+          { A285.kind = `Available; version = "2.0"; remote = false }
+        = Some "/update to install v2.0"
+     && A285.update_notification_text
+          { A285.kind = `Installed; version = "2.0"; remote = false }
+        = Some "/exit restart to use v2.0"
+     && A285.update_notification_text
+          { A285.kind = `Installed; version = "2.0"; remote = true }
+        = None
+     && A285.update_notification_text
+          { A285.kind = `Available; version = "9.9"; remote = true }
+        = Some "remote server update available");
+  check "D285 vt osc sgr"
+    (let vt = A285.vt_create ~cols:10 ~rows:3 in
+     A285.vt_feed vt "hello\r\nworld";
+     A285.vt_lines vt = [ "hello"; "world"; "" ]
+     && A285.vt_cursor vt = (5, 1)
+     && (let vt2 = A285.vt_create ~cols:5 ~rows:2 in
+         A285.vt_feed vt2 "abcdefghij";
+         A285.vt_lines vt2 = [ "fghij"; "" ] && A285.vt_cursor vt2 = (0, 1))
+     && (let vt3 = A285.vt_create ~cols:10 ~rows:3 in
+         A285.vt_feed vt3 "ab\027[31mRED\027[0m plain";
+         A285.vt_styled_lines vt3
+         = [ "ab\027[0;31mRED\027[0m plai"; "n         "; "" ])
+     && (let vt4 = A285.vt_create ~cols:10 ~rows:3 in
+         A285.vt_feed vt4 "line1\nline2\nline3\nline4";
+         A285.vt_lines vt4 = [ "line3"; "     line4"; "" ]
+         && vt4.scrollback = [ "line1     "; "     line2"; "          " ])
+     && (let vt5 = A285.vt_create ~cols:10 ~rows:2 in
+         A285.vt_feed vt5 "\027]0;My Title\007hi";
+         A285.vt_title vt5 = Some "My Title"
+         && (A285.vt_feed vt5 "\027]2;\007";
+             A285.vt_title vt5 = Some "My Title"))
+     && (let vt6 = A285.vt_create ~cols:10 ~rows:2 in
+         A285.vt_feed vt6 "abc\027[";
+         vt6.pending = "\027["
+         && (A285.vt_feed vt6 "2DXY";
+             A285.vt_lines vt6 = [ "aXY"; "" ]))
+     && (let vt7 = A285.vt_create ~cols:10 ~rows:2 in
+         A285.vt_feed vt7 "a\tb\008c";
+         A285.vt_lines vt7 = [ "a       c"; "" ])
+     && (let vt8 = A285.vt_create ~cols:4 ~rows:2 in
+         A285.vt_feed vt8 "ab\027[2Jcd";
+         A285.vt_lines vt8 = [ "  cd"; "" ] && A285.vt_cursor vt8 = (0, 1))
+     && (let vt9 = A285.vt_create ~cols:10 ~rows:2 in
+         A285.vt_feed vt9 "\027]11;?\007";
+         A285.vt_drain_responses vt9 = ""
+         && (A285.vt_feed vt9 "\027]11;#ff8000\007\027]11;?\007";
+             A285.vt_drain_responses vt9
+             = "\027]11;rgb:ffff/8080/0000\027\\")
+         && (A285.vt_feed vt9 "\027]4;1;rgb:f/0/0\007\027]4;1;?\007";
+             A285.vt_drain_responses vt9
+             = "\027]4;1;rgb:ffff/0000/0000\027\\")
+         && (A285.vt_feed vt9 "\027]4;99;#ffffff\007\027]4;99;?\007";
+             A285.vt_drain_responses vt9 = ""))
+     && (let pc s =
+           match A285.vt_parse_color s with
+           | Some c -> Some (c.r, c.g, c.b)
+           | None -> None
+         in
+         pc "#f80" = Some (255, 136, 0)
+         && pc "#ff80" = None
+         && pc "rgb:ffff/8080/0000" = Some (255, 128, 0)
+         && pc "rgb:1ff/0/0" = Some (31, 0, 0)
+         && pc "red" = None)
+     && (let palette = List.init 16 (fun i -> Tui_theme.rgb (i * 16) 0 0) in
+         A285.sgr_through_palette palette (Tui_theme.rgb 1 2 3)
+           (Tui_theme.rgb 4 5 6)
+           "1;31;42;91;103;38;5;9;48;5;200;39;49;38;2;300;0;0"
+         = "1;38;2;16;0;0;48;2;32;0;0;38;2;144;0;0;48;2;176;0;0;\
+            38;2;144;0;0;48;5;200;38;2;1;2;3;48;2;4;5;6;38;2;255;0;0"
+         && A285.sgr_through_palette palette (Tui_theme.rgb 1 2 3)
+              (Tui_theme.rgb 4 5 6) ""
+            = ""
+         && A285.sgr_through_palette palette (Tui_theme.rgb 1 2 3)
+              (Tui_theme.rgb 4 5 6) "x;;31"
+            = "0;0;38;2;16;0;0"));
+  check "D285 keys lifecycle"
+    (A285.key_to_bytes (`Key (`ASCII 'a', [])) = "a"
+     && A285.key_to_bytes (`Key (`ASCII 'a', [ `Ctrl ])) = "\001"
+     && A285.key_to_bytes (`Key (`ASCII '[', [ `Ctrl ])) = "\027"
+     && A285.key_to_bytes (`Key (`ASCII '1', [ `Ctrl ])) = ""
+     && A285.key_to_bytes (`Key (`ASCII 'a', [ `Meta ])) = "\027a"
+     && A285.key_to_bytes (`Key (`ASCII 'a', [ `Ctrl; `Meta ])) = "\001"
+     && A285.key_to_bytes (`Key (`Tab, [ `Shift ])) = "\027[Z"
+     && A285.key_to_bytes (`Key (`Tab, [])) = "\t"
+     && A285.key_to_bytes (`Key (`Arrow `Up, [ `Meta ])) = "\027[1;3A"
+     && A285.key_to_bytes (`Key (`Arrow `Up, [ `Ctrl ])) = "\027[A"
+     && A285.key_to_bytes (`Key (`Function 1, [])) = "\027OP"
+     && A285.key_to_bytes (`Key (`Function 5, [])) = "\027[15~"
+     && A285.key_to_bytes (`Key (`Function 13, [])) = ""
+     && A285.key_to_bytes (`Key (`Function 0, [])) = ""
+     && A285.key_to_bytes (`Key (`Enter, [])) = "\r"
+     && (let reg = A285.tui_plugin_register "p1" in
+         let reg2, ok =
+           A285.tui_plugin_activate reg
+             ~setup:(fun () -> Ok ([ "r" ], [ "s" ], 2))
+         in
+         ok && reg2.plugin_active && reg2.plugin_routes = [ "r" ]
+         && reg2.plugin_cleanups = 2
+         && (let reg3, ok3 =
+               A285.tui_plugin_activate reg2
+                 ~setup:(fun () -> Error "nope")
+             in
+             (not ok3) && not reg3.plugin_active && reg3.plugin_routes = []
+             && reg3.plugin_setup_error = Some "nope"
+             && (let reg4, ok4 =
+                   A285.tui_plugin_deactivate reg3 ~cleanup:(fun () -> Ok ())
+                 in
+                 (not ok4) && not reg4.plugin_active))
+         && (let reg5, ok5 =
+               A285.tui_plugin_deactivate reg2
+                 ~cleanup:(fun () -> Error "x")
+             in
+             ok5 && not reg5.plugin_active && reg5.plugin_routes = []
+             && reg5.plugin_cleanups = 0)));
   print_endline "test_serve_slice_a ok"
