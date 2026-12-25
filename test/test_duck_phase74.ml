@@ -107,8 +107,8 @@ let check_seeded label db child_id parent_entries parent_epoch =
   check (label ^ ": instruction epoch preserved")
     (Sqlite_store.instruction_epoch_start db child_id = parent_epoch)
 
-let exercise_run label backend =
-  Duck_backend.set_backend (Some backend);
+let exercise_run label explicit =
+  Duck_backend.note_explicit_duck explicit;
   let dir = temp_dir ("duck74_run_" ^ label) in
   let db = open_db dir in
   let cache, parent, parent_entries, parent_epoch =
@@ -153,8 +153,8 @@ let exercise_run label backend =
    | Error _ -> check (label ^ " run resolve_target fork") false);
   Sqlite_store.close db
 
-let exercise_acp label backend =
-  Duck_backend.set_backend (Some backend);
+let exercise_acp label explicit =
+  Duck_backend.note_explicit_duck explicit;
   let dir = temp_dir ("duck74_acp_" ^ label) in
   let db = open_db dir in
   let cache, _parent, parent_entries, parent_epoch =
@@ -188,9 +188,9 @@ let exercise_acp label backend =
   Sqlite_store.close db
 
 let () =
-  exercise_run "duck" Duck_backend.Duck;
-  exercise_run "duck-again" Duck_backend.Duck;
-  exercise_acp "duck" Duck_backend.Duck;
-  exercise_acp "duck-again" Duck_backend.Duck;
+  exercise_run "duck" true;
+  exercise_run "duck-again" true;
+  exercise_acp "duck" true;
+  exercise_acp "duck-again" true;
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

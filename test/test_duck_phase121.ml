@@ -117,7 +117,7 @@ let capture_stderr dir f =
 
 (* legacy v1 sqlite source: one project/session/message/part *)
 let seed_legacy db_path =
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let seed = open_store ~schema:false db_path in
   exec_ok seed
     {|
@@ -191,7 +191,7 @@ let () =
   Unix.mkdir clean_dir 0o700;
   let clean_path = Filename.concat clean_dir "opencode.db" in
   seed_legacy clean_path;
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   check "clean duck status required before run"
     (let store = open_store ~schema:false clean_path in
      let s = V1_migration.status store in
@@ -230,7 +230,7 @@ let () =
    done;
    die (Duck_db.save db kv_duck));
   corrupt_marker kv_duck "kvval00042";
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let before = read_file kv_duck in
   let got, err =
     capture_stderr dir (fun () ->
@@ -273,7 +273,7 @@ let () =
    done;
    die (Duck_db.save db ses_duck));
   corrupt_marker ses_duck "sestitle00042";
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let before = read_file ses_duck in
   let store = open_store ses_path in
   let got, err =
@@ -322,7 +322,7 @@ let () =
    done;
    die (Duck_db.save db msg_duck));
   corrupt_marker msg_duck "msgval00042";
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let before = read_file msg_duck in
   let store = open_store msg_path in
   let got, err =
@@ -357,11 +357,11 @@ let () =
   seed_legacy sql_path;
   (* the sqlite path expects the full app schema beside the
      legacy tables, as in a real database file *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   Sqlite_store.close (open_store sql_path);
   (* run_layer left the module runtime state at Error *)
   V1_migration.runtime_state := `Idle;
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let run_result =
     Cli_wire.run_v1_migration ~db_path:sql_path ~data_dir:sql_dir
   in

@@ -131,13 +131,13 @@ let () =
   let foreign = Filename.concat dir "foreign.db" in
   write_sqlite foreign (fun db ->
       die (Duck_db.create_table db "someone_elses" [ "x" ]));
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let opened =
     Store_wiring.open_store
       ~sqlite3:"/nonexistent/sqlite3-phase172" ~data_dir:dir
       foreign
   in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   (* phase 175: no explicit-sqlite open remains; the
      foreign file is a legacy source only -- its foreign
      table imports nothing and the duck store opens *)

@@ -89,7 +89,7 @@ let () =
     (not (contains (Deps.install_hint ~path:(Some dir) missing_names) "sqlite"));
 
   (* ---- prune under explicit sqlite backend: duck only ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let path = at "prune.db" in
   let duck_path = path ^ ".duck" in
   let seed = Duck_db.open_db () in
@@ -164,7 +164,7 @@ let () =
   Sqlite_store.close store;
 
   (* ---- duck default still works for both ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store (at "duck.db") in
   Kv.set store "mcp/tools/expired"
     (Json.Object [ ("updated", Json.Number "1") ]);

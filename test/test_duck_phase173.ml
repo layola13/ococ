@@ -212,7 +212,7 @@ let () =
         ]);
   let before = digest db_path in
   let before_next = digest next_path in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   (* bogus sqlite3: any spawn fails cannot-execute *)
   let db =
     match

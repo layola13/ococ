@@ -532,7 +532,7 @@ let virt_hex =
 
 let () =
   Unix.putenv "OPENCODE_KV_DUCK_PATH" "";
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   (* ---- declared types (ti_column_types) ---- *)
   let dir0 = temp_dir "duck_phase53_types" in
   let legacy0 = Filename.concat dir0 "legacy.db" in

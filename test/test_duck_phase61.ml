@@ -250,7 +250,7 @@ let contains haystack needle =
 let () =
   (* sqlite side *)
   let dir_sql = temp_dir "duck61_fts_sql" in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let db_sql = open_ok (Filename.concat dir_sql "opencode.db") in
   exec_ok db_sql Sqlite_store.schema_sql;
   exec_ok db_sql
@@ -290,7 +290,7 @@ let () =
    | Error message -> failwith message);
   (* duck side, same rows *)
   let dir_duck = temp_dir "duck61_fts_duck" in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let db_duck = open_ok (Filename.concat dir_duck "opencode.db") in
   Duck_backend.with_duck "test61" db_duck.Sqlite_store.path
     db_duck.Sqlite_store.duck_token (fun state ->
@@ -373,9 +373,9 @@ let () =
   in
   List.iter
     (fun query ->
-      Duck_backend.set_backend (Some Duck_backend.Duck);
+      Duck_backend.note_explicit_duck true;
       let sql = search_result db_sql query in
-      Duck_backend.set_backend (Some Duck_backend.Duck);
+      Duck_backend.note_explicit_duck true;
       Unix.putenv "OPENCODE_DUCK_FTS" "";
       let duck = search_result db_duck query in
       Unix.putenv "OPENCODE_DUCK_FTS" "scan";
@@ -407,7 +407,7 @@ let () =
     differential;
   (* duck-only shapes the sqlite dispatch treats as plain
      text (noted deviation): no AND/OR/quote/star marker *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let duck_only =
     [
       ("NEAR(alpha beta, 1)", [ "ses_06"; "ses_07" ]);

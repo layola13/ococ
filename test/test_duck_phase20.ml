@@ -62,7 +62,7 @@ let test_v1_duck () =
   let dir = temp_dir "duck20_v1" in
   let db_path = Filename.concat dir "opencode.db" in
   (* seed a legacy v1 sqlite file (sqlite backend) *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let seed =
     match Sqlite_store.open_store ~schema:false db_path with
     | Ok db -> db
@@ -158,7 +158,7 @@ INSERT INTO session_message VALUES
 |};
   Sqlite_store.close next;
   let before = digest db_path in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   check "v1 duck status required before run"
     (Cli_wire.v1_status_json ~db_path
      = Json.Object [ ("status", Json.String "required") ]);
@@ -240,7 +240,7 @@ INSERT INTO session_message VALUES
 
 let test_fk_duck () =
   let dir = temp_dir "duck20_fk" in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let db = open_ok (Filename.concat dir "opencode.db") in
   let location =
     {
@@ -627,7 +627,7 @@ let search_ids db ?directory ?limit query =
 let test_fts_differential () =
   (* sqlite side *)
   let dir_sql = temp_dir "duck20_fts_sql" in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let db_sql = open_ok (Filename.concat dir_sql "opencode.db") in
   exec_ok db_sql Sqlite_store.schema_sql;
   exec_ok db_sql
@@ -668,7 +668,7 @@ let test_fts_differential () =
    | Error message -> failwith message);
   (* duck side, same rows *)
   let dir_duck = temp_dir "duck20_fts_duck" in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let db_duck = open_ok (Filename.concat dir_duck "opencode.db") in
   Duck_backend.with_duck "test20" db_duck.Sqlite_store.path
     db_duck.Sqlite_store.duck_token (fun state ->
@@ -724,9 +724,9 @@ let test_fts_differential () =
   in
   List.iter
     (fun (query, directory, limit) ->
-      Duck_backend.set_backend (Some Duck_backend.Duck);
+      Duck_backend.note_explicit_duck true;
       let sql_ids = search_ids db_sql ?directory ?limit query in
-      Duck_backend.set_backend (Some Duck_backend.Duck);
+      Duck_backend.note_explicit_duck true;
       let duck_ids = search_ids db_duck ?directory ?limit query in
       if sql_ids <> duck_ids then
         Printf.printf "fts order diff %S: sqlite [%s] duck [%s]\n" query

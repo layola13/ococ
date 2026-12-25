@@ -101,17 +101,21 @@
    journal retained instead of writing into a replaced
    snapshot or interleaving frames. *)
 
-type backend = Duck
+(* Phase 199: the backend-selection mechanism is gone
+   (no backend type, no set_backend/override).  Its one
+   live semantic -- an explicit [--db duck] beats
+   OPENCODE_KV_BACKEND=sqlite in [env_error] -- is this
+   narrow flag: [extract_db_arg] reports it, Cli records
+   it via [note_explicit_duck], [env_error] reads it.
+   Duck is not selectable; it is the only backend. *)
+let explicit_duck = ref false
 
-let backend_override : backend option ref = ref None
-
-let set_backend backend = backend_override := backend
-
-let override () = !backend_override
+let note_explicit_duck explicit = explicit_duck := explicit
 
 (* Extract the global startup parameter [--db duck|sqlite] (also
    [--db=duck]) from [args], stopping at [--].  Returns the
-   remaining args and the requested backend, if any; the last
+   remaining args and whether [--db duck] was given explicitly
+   (phase 199: a bool, not a backend value); the last
    occurrence wins.  Cli.run applies this before dispatch, so
    [--db duck serve] and [serve --db duck] both work. *)
 let removed_sqlite_guidance =
@@ -120,12 +124,12 @@ let removed_sqlite_guidance =
    on first duck start"
 
 let extract_db_arg args =
-  let rec loop acc backend = function
-    | [] -> Ok (List.rev acc, backend)
-    | "--" :: rest -> Ok (List.rev acc @ ("--" :: rest), backend)
+  let rec loop acc explicit = function
+    | [] -> Ok (List.rev acc, explicit)
+    | "--" :: rest -> Ok (List.rev acc @ ("--" :: rest), explicit)
     | "--db" :: value :: rest -> (
         match value with
-        | "duck" -> loop acc (Some Duck) rest
+        | "duck" -> loop acc true rest
         | "sqlite" ->
             Error
               ("Invalid value for flag --db: \"sqlite\": "
@@ -139,7 +143,7 @@ let extract_db_arg args =
     | arg :: rest
       when String.length arg > 5 && String.sub arg 0 5 = "--db=" -> (
         match String.sub arg 5 (String.length arg - 5) with
-        | "duck" -> loop acc (Some Duck) rest
+        | "duck" -> loop acc true rest
         | "sqlite" ->
             Error
               ("Invalid value for flag --db: \"sqlite\": "
@@ -149,9 +153,9 @@ let extract_db_arg args =
               (Printf.sprintf
                  "Invalid value for flag --db: %S. Expected: duck"
                  value))
-    | arg :: rest -> loop (arg :: acc) backend rest
+    | arg :: rest -> loop (arg :: acc) explicit rest
   in
-  loop [] None args
+  loop [] false args
 
 (* Phase 175/176: duck is the only backend.
    OPENCODE_KV_BACKEND=sqlite selects no sqlite path; it
@@ -159,9 +163,8 @@ let extract_db_arg args =
    [--db duck] override wins over the environment, as
    before). *)
 let env_error () =
-  match !backend_override with
-  | Some Duck -> None
-  | _ -> (
+  if !explicit_duck then None
+  else (
       match Sys.getenv_opt "OPENCODE_KV_BACKEND" with
       | Some "sqlite" ->
           Some

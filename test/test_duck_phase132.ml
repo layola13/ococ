@@ -140,7 +140,7 @@ let seed_duck store_path =
 let () =
   let dir = temp_dir "duck_phase132" in
   let at name = Filename.concat dir name in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
 
   (* ---- clean duck: prune predicate unchanged ---- *)
   let path = at "clean.db" in
@@ -194,7 +194,7 @@ let () =
 
   (* ---- explicit sqlite backend: phase 170 prune is
      duck-only, sqlite kv untouched ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let path = at "sqlite.db" in
   ignore (seed_duck path);
   let store = open_store path in

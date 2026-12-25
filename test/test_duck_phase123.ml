@@ -237,7 +237,7 @@ let () =
         ~updated:1700000200000L;
       add_message db ~id:"msg_b1" ~session_id:"ses_b" ~type_:"user"
         ~data:(user_data "recipes and running trails"));
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store clean_path in
   check "clean duck list newest first" (list_ids store = [ "ses_b"; "ses_a" ]);
   check "clean duck index search hits"
@@ -260,7 +260,7 @@ let () =
           ~updated:(Int64.add 1700000000000L (Int64.of_int i))
       done);
   corrupt_marker v2_duck "sestitle00042";
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store v2_path in
   let result, err =
     capture_stderr dir (fun () -> Session_search.search store (input ()))
@@ -306,7 +306,7 @@ let () =
             (user_data (Printf.sprintf "msgval%05d database" i))
       done);
   corrupt_marker msg_duck "msgval00042";
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store msg_path in
   check "corrupt message: list still answers" (list_ids store = [ "ses_a" ]);
   let result, err =
@@ -350,7 +350,7 @@ let () =
              })
       done);
   corrupt_marker part_duck "partval00042";
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store part_path in
   let result, err =
     capture_stderr dir (fun () ->
@@ -370,7 +370,7 @@ let () =
   Sqlite_store.close store;
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let sql_path = at "sqlite.db" in
   let store = open_store sql_path in
   (* phase 175: seed a legacy sqlite file with the

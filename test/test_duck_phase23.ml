@@ -302,7 +302,7 @@ let seed_small db =
 let () =
   Unix.putenv "OPENCODE_DUCK_FTS" "";
   let dir = temp_dir "duck23_small" in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let db = open_ok (Filename.concat dir "opencode.db") in
   seed_small db;
   (* differential battery, first query builds the index *)

@@ -60,7 +60,7 @@ let file_stat path =
   (st.Unix.st_ino, st.Unix.st_size)
 
 let () =
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let dir = temp_dir "duck_phase44" in
   let db_path = Filename.concat dir "opencode.db" in
   let duck_path = db_path ^ ".duck" in

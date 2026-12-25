@@ -99,7 +99,7 @@ let seed_duck store_path =
 let () =
   let dir = temp_dir "duck_phase107" in
   let at name = Filename.concat dir name in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
 
   (* ---- clean duck: service + lease semantics unchanged ---- *)
   let clean_path = at "clean.db" in
@@ -203,7 +203,7 @@ let () =
      | Error _ -> false);
 
   (* ---- explicit sqlite: lease semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let sqlite_store = open_store (at "sqlite.db") in
   let lease_a =
     Kv.Leader_lease.make sqlite_store ~key:"lease:leader"

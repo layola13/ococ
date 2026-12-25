@@ -166,7 +166,7 @@ let is_error = function Error _ -> true | Ok _ -> false
 let () =
   let dir = temp_dir "duck_phase117" in
   let at name = Filename.concat dir name in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
 
   (* ---- clean duck: shapes and semantics ---- *)
   let path = at "clean.db" in
@@ -353,7 +353,7 @@ let () =
      && read_file duck_path = before);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store (at "sqlite.db") in
   check "sqlite artifact put/list/delete unchanged"
     (Artifact_automation_store.artifact_put store (artifact_row 117)

@@ -195,7 +195,7 @@ let bv2_present store =
 let () =
   let dir = temp_dir "duck_phase109" in
   let at name = Filename.concat dir name in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
 
   (* ---- clean duck, sole reference: row + file released ---- *)
   let path = at "clean_sole.db" in
@@ -268,7 +268,7 @@ let () =
     (bv2_present store && Sys.file_exists blob_file);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store (at "sqlite.db") in
   let location =
     { Sqlite_store.project_id = "prj109"; directory = dir;

@@ -84,7 +84,7 @@ let () =
   let at name = Filename.concat dir name in
 
   (* ---- duck backend: commit defers persist, no sqlite ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let path = at "duck.db" in
   let duck_path = seed_duck path in
   let store = open_store path in
@@ -257,7 +257,7 @@ let () =
     (raised && store_dirs mem = [ "/wt-mem" ]);
 
   (* ---- explicit sqlite backend: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let path = at "sqlite.db" in
   let store = open_store path in
   ignore

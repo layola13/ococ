@@ -26926,12 +26926,12 @@ let rec run argv =
          [--]; absent means the default duck backend (phase 26).
          Phase 175: --db sqlite and OPENCODE_KV_BACKEND=sqlite
          are refused with guidance to duck. *)
-      match Kv.extract_db_arg args with
+      match Duck_backend.extract_db_arg args with
       | Error message ->
           prerr_endline ("Error: " ^ message);
           1
-      | Ok (args, backend) -> (
-          Kv.set_backend backend;
+      | Ok (args, explicit_duck) -> (
+          Duck_backend.note_explicit_duck explicit_duck;
           match Duck_backend.env_error () with
           | Some message ->
               prerr_endline ("Error: " ^ message);

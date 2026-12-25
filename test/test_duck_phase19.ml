@@ -42,7 +42,7 @@ let location dir =
 
 let () =
   (* ---------- credential + env_secret, duck ---------- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let dir = temp_dir "duck19_cred" in
   let db = open_ok (Filename.concat dir "opencode.db") in
   check "duck fresh: sqlite file not created"
@@ -173,7 +173,7 @@ let () =
   Sqlite_store.close db;
 
   (* ---------- credential + env_secret, default sqlite ---------- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let dir = temp_dir "duck19_sqlite" in
   let db = open_ok (Filename.concat dir "opencode.db") in
   check "credential sqlite create/active"
@@ -199,7 +199,7 @@ let () =
   Sqlite_store.close db;
 
   (* ---------- stats + blob refs + rewake, duck ---------- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let dir = temp_dir "duck19_stats" in
   let db = open_ok (Filename.concat dir "opencode.db") in
   ignore
@@ -352,7 +352,7 @@ let () =
   Sqlite_store.close db;
 
   (* ---------- legacy stock import ---------- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let dir = temp_dir "duck19_import" in
   let db_path = Filename.concat dir "opencode.db" in
   let db = open_ok db_path in
@@ -381,7 +381,7 @@ let () =
        (Printf.sprintf "sqlite3 %s 'PRAGMA wal_checkpoint(TRUNCATE);'"
           (Filename.quote db_path)));
   let digest_before = Digest.to_hex (Digest.file db_path) in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let db = open_ok db_path in
   check "import created duck file"
     (Sys.file_exists (db_path ^ ".duck"));

@@ -28,7 +28,7 @@ let temp_dir label =
   dir
 
 let () =
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let dir = temp_dir "duck_phase45" in
   let db_path = Filename.concat dir "opencode.db" in
   let location =

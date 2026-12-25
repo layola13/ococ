@@ -90,10 +90,10 @@ let () =
        (Duck_backend.extract_db_arg [ "session"; "--db=sqlite" ]));
   check "extract --db duck still accepted"
     (Duck_backend.extract_db_arg [ "--db"; "duck"; "session" ]
-     = Ok ([ "session" ], Some Duck_backend.Duck));
-  check "extract absent flag is None (duck default)"
+     = Ok ([ "session" ], true));
+  check "extract absent flag is not explicit (duck default)"
     (Duck_backend.extract_db_arg [ "session"; "list" ]
-     = Ok ([ "session"; "list" ], None));
+     = Ok ([ "session"; "list" ], false));
   check "extract bogus value refused"
     (match Duck_backend.extract_db_arg [ "--db"; "bogus" ] with
      | Error _ -> true
@@ -101,21 +101,21 @@ let () =
 
   (* ---- enabled is always duck now ---- *)
   Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
-  Duck_backend.set_backend None;
+  Duck_backend.note_explicit_duck false;
   check "env sqlite refused at startup"
     (Duck_backend.env_error () <> None);
   Unix.putenv "OPENCODE_KV_BACKEND" "";
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   check "explicit duck override accepted (phase 176: no Sqlite switch)"
     (Duck_backend.env_error () = None);
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   check "explicit duck accepted" (Duck_backend.env_error () = None);
 
   (* ---- no subprocess: bogus sqlite3 path is irrelevant,
      raw SQL reports the removed backend ---- *)
   let dir = temp_dir "duck175" in
   let path = Filename.concat dir "opencode.db" in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store =
     Sqlite_store.open_store ~sqlite3:"/nonexistent/sqlite3-xyz" path
   in
@@ -143,7 +143,7 @@ let () =
        Kv.set db "phase175:key" (Json.String "duck-row");
        check "kv roundtrip on duck"
          (Kv.get db "phase175:key" = Some (Json.String "duck-row"));
-       Duck_backend.set_backend (Some Duck_backend.Duck);
+       Duck_backend.note_explicit_duck true;
        check "duck row visible after switch back"
          (Kv.get db "phase175:key" = Some (Json.String "duck-row"));
        Sqlite_store.close db);
@@ -164,7 +164,7 @@ let () =
      | Ok _ -> Sys.file_exists stock
      | Error _ -> false);
   let digest_before = Digest.to_hex (Digest.file stock) in
-  Duck_backend.set_backend None;
+  Duck_backend.note_explicit_duck false;
   Unix.putenv "OPENCODE_KV_BACKEND" "";
   (match Sqlite_store.open_store stock with
    | Ok db ->

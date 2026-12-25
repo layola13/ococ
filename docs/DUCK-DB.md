@@ -18730,3 +18730,47 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   为可选搬运；真实 opencode.db 本体差分、FTS
   真实语料同序、真断电、bear 真实图未验；不
   声称 lion 合并门槛满足。
+
+## 第一百九十九阶段（2026-12-26，exec/query 桩与 set_backend 残留清理审计）
+
+phase170–177 删 sqlite 回退后残留全仓审计（lib/bin/
+test 定义与调用方逐个清点），结论分三类。删死机制：
+Sqlite_store.ensure_open 与 Duck_backend.override 全仓
+零调用方，删除；backend 选择机制（Duck_backend 的
+backend 类型/backend_override/set_backend 与 Kv 的
+backend/set_backend/extract_db_arg 别名）唯一活语义是
+显式 --db duck 胜 OPENCODE_KV_BACKEND=sqlite，改线为
+窄标记 note_explicit_duck（extract_db_arg 返回 bool、
+cli 记录、env_error 读取），不再有可选 backend 值；
+64 个 phase 测试 154 处 set_backend 调用机械改
+note_explicit_duck true/false，phase26/175 的 extract
+期望改 bool、phase72–74 的 exercise 参数改 explicit，
+计数不变。明记保留：Sqlite_store.exec/query/query_one
+removed 桩 lib/bin 调用方为零，但 phase27/132/170/
+175/177 守卫与主测试集 28 文件断言 removed-backend
+错误语义，删桩是改可观测 API 而非删死代码（phase177
+评估复核仍成立），保留并由 phase199 守卫钉住 lib
+域文件零调用；Session_store.set_backend 是
+Store_wiring 装懒 session 后端的活代码、非残留，
+保留。--db sqlite 与 env sqlite 明确报错指引 duck、
+显式 --db duck 胜 env，行为不变；不恢复 sqlite 回退。
+修前复现：新守卫对旧代码 24/35（待删机制 11 红），
+改后 35/35。
+- 新增 test_duck_phase199 35/35 ok（死机制删除源码
+  守卫、exec/query/query_one 保留与域文件零调用、
+  Session_store.set_backend 活代码守卫、extract
+  sqlite/=sqlite 拒/duck/缺省/bogus、env sqlite 拒、
+  合成 kv duck 往返、无 sqlite 文件）。
+- phase19–198 基线 5038 逐个亲跑全过、计数不变
+  （phase77 首跑 18/18），含 phase199 合计 5073 ok。
+  lib+bin 构建 rc=0（4.14.1 -j2，含 pty_daemon 与
+  duck_main）；显式 sqlite 子集 10/10 rc=0；CLI 烟测
+  --db sqlite rc=1、env sqlite rc=1、env sqlite +
+  --db duck rc=0、--db duck --help rc=0。TMPDIR 钉
+  .tmp-build199 并清理，_build-sq 未提交。
+- 未验证/诚实界：exec/query/query_one 桩按上记保留
+  理由未删（主测试集全量未跑，只跑子集 10 个与
+  phase19–199）；未入 dune 的孤儿 test_duck_*.ml 仍
+  提 Kv.Sqlite/set_backend（不构建，未改）；真实
+  opencode.db 本体差分、FTS 真实语料同序、真断电、
+  bear 真实图未验；不声称 lion 合并门槛满足。

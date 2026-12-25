@@ -152,7 +152,7 @@ let () =
 
   (* ---- clean duck: store/load, finish completed,
      repeat finish cleanup, cancel ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store (at "clean.db") in
   let service = VG.make_service ~db:store ~blob_dir in
   VG.store service "job1" (running ());
@@ -214,7 +214,7 @@ let () =
        (Json.to_string (VG.encode (running ()))));
   die (Duck_db.save seed duck_path);
   corrupt_marker duck_path "kvval00042";
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store corrupt_path in
   let service = VG.make_service ~db:store ~blob_dir in
   let blob3 =
@@ -251,7 +251,7 @@ let () =
   (* ---- caller-shape refusal: oversize record keeps the
      historical write-dropped wording and blob cleanup,
      record stays running ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store (at "shape.db") in
   let service = VG.make_service ~db:store ~blob_dir in
   VG.store service "jobbig" (running ());
@@ -285,7 +285,7 @@ let () =
 
   (* ---- explicit sqlite backend: phase 170 finish is
      duck-only, sqlite kv untouched ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let path = at "sqlite.db" in
   let seed = Duck_db.open_db () in
   die (Duck_db.kv_init seed);

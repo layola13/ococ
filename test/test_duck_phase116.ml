@@ -174,7 +174,7 @@ let secret_row id name scope scope_key project value created updated =
 let () =
   let dir = temp_dir "duck_phase116" in
   let at name = Filename.concat dir name in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
 
   (* ---- clean duck: shapes and semantics ---- *)
   let path = at "clean.db" in
@@ -394,7 +394,7 @@ let () =
      && read_file duck_path = before);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store (at "sqlite.db") in
   ignore
     (Sqlite_store.upsert_project store ~id:"prj116" ~worktree:dir ());

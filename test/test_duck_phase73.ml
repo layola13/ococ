@@ -58,8 +58,8 @@ let open_db dir =
 
 (* ---- fork seed ---- *)
 
-let exercise_fork label backend =
-  Duck_backend.set_backend (Some backend);
+let exercise_fork label explicit =
+  Duck_backend.note_explicit_duck explicit;
   let dir = temp_dir ("duck73_fork_" ^ label) in
   let db = open_db dir in
   ignore (Sqlite_store.upsert_project db ~id:"prj73" ~worktree:dir ());
@@ -180,8 +180,8 @@ let dump_all _backend _db db_path =
         duck_dump db_path table cols ))
     identity_tables
 
-let exercise_identity label backend =
-  Duck_backend.set_backend (Some backend);
+let exercise_identity label explicit =
+  Duck_backend.note_explicit_duck explicit;
   let dir = temp_dir ("duck73_id_" ^ label) in
   let db_path = Filename.concat dir "opencode.db" in
   let db = open_db dir in
@@ -192,7 +192,7 @@ let exercise_identity label backend =
     (Account_state.get db = None);
   check (label ^ " identity empty: credential_all empty")
     (Sqlite_store.credential_all db = Ok []);
-  let empty_dump = dump_all backend db db_path in
+  let empty_dump = dump_all explicit db db_path in
   (* populated shape: same synthetic rows on both backends *)
   Kv.set db "identity73.name" (Json.String "synthetic");
   Kv.set db "identity73.count" (Json.Number "42");
@@ -217,10 +217,7 @@ let exercise_identity label backend =
       active_org_id = Some "org73" };
   (* machine: mirror Machine_link persist dispatch *)
   let machine_write () =
-    (* phase 175: sqlite switch writes duck too *)
-    match Duck_backend.Duck with
-    | Duck_backend.Duck ->
-        Duck_backend.with_duck "machine" db_path db.Sqlite_store.duck_token
+    Duck_backend.with_duck "machine" db_path db.Sqlite_store.duck_token
           (fun state ->
             if state.broken = None then
               match
@@ -284,13 +281,13 @@ let exercise_identity label backend =
                 e.id = "cred73b" && e.label = "second-v2" && not e.active)
               entries
      | _ -> false);
-  let full_dump = dump_all backend db db_path in
+  let full_dump = dump_all explicit db db_path in
   Sqlite_store.close db;
   (empty_dump, full_dump)
 
 let () =
-  exercise_fork "duck" Duck_backend.Duck;
-  exercise_fork "duck-again" Duck_backend.Duck;
+  exercise_fork "duck" true;
+  exercise_fork "duck-again" true;
 
   (* kv update preserves time_created (sqlite ON CONFLICT
      semantics); duck unit with explicit clocks *)
@@ -316,9 +313,9 @@ let () =
   check "kv duck: set_many update preserves time_created"
     (Duck_db.kv_rows duck = [ ("k73", "\"v3\"", 1000L, 3000L) ]);
 
-  let duck_empty, duck_full = exercise_identity "duck" Duck_backend.Duck in
+  let duck_empty, duck_full = exercise_identity "duck" true in
   let sqlite_empty, sqlite_full =
-    exercise_identity "duck-again" Duck_backend.Duck
+    exercise_identity "duck-again" true
   in
   List.iter2
     (fun (table, duck_rows) (_, sqlite_rows) ->

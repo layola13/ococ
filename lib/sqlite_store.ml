@@ -831,8 +831,6 @@ let open_default ?sqlite3 () =
 
 let close _store = ()
 
-let ensure_open _store = Error backend_removed_error
-
 (* Low-level escape hatch, phase 175: raw SQL has no engine
    left to run on; callers get an explicit removed-backend
    error instead of a spawned sqlite3.  Phase 177 deleted

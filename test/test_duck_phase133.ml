@@ -278,7 +278,7 @@ let seed_duck store_path =
 let () =
   let dir = temp_dir "duck_phase133" in
   let at name = Filename.concat dir name in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
 
   (* ---- clean duck: every store reads/writes as before ---- *)
   let path = at "clean.db" in
@@ -561,7 +561,7 @@ let () =
   Sqlite_store.close store;
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store (at "sqlite.db") in
   let sqlite_ok =
     Account_store.account_insert store

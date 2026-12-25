@@ -137,7 +137,7 @@ let () =
 
   (* ---- clean duck: invite persists, reload honours the
      invitation, join pairs, remove forgets ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let clean_path = at "clean.db" in
   let store = open_store clean_path in
   let registry = fresh_registry () in
@@ -190,7 +190,7 @@ let () =
    done;
    die (Duck_db.save db mach_duck));
   corrupt_marker mach_duck "mach00042";
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store mach_path in
   let registry = fresh_registry () in
   let (), err =
@@ -254,7 +254,7 @@ let () =
    done;
    die (Duck_db.save db kv_duck));
   corrupt_marker kv_duck "kvval00042";
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store kv_path in
   let registry = fresh_registry () in
   let (), err =
@@ -289,7 +289,7 @@ let () =
 
   (* ---- caller-shape refusal keeps the historical dropped
      wording (oversize name, clean duck) ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let shape_path = at "shape.db" in
   let store = open_store shape_path in
   let registry = fresh_registry () in
@@ -305,7 +305,7 @@ let () =
   Sqlite_store.close store;
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let sql_path = at "sqlite.db" in
   let store = open_store sql_path in
   let registry = fresh_registry () in

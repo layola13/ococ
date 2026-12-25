@@ -138,7 +138,7 @@ let is_error = function Error _ -> true | Ok _ -> false
 let () =
   let dir = temp_dir "duck_phase115" in
   let at name = Filename.concat dir name in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
 
   (* ---- clean duck: shapes and ownership semantics ---- *)
   let path = at "clean.db" in
@@ -261,7 +261,7 @@ let () =
      | _ -> false);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store (at "sqlite.db") in
   ignore
     (Sqlite_store.upsert_project store ~id:"prj115" ~worktree:dir ());

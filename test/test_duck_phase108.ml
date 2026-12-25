@@ -176,7 +176,7 @@ let error_message = function
 let () =
   let dir = temp_dir "duck_phase108" in
   let at name = Filename.concat dir name in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
 
   (* ---- clean duck: family semantics unchanged ---- *)
   let clean_path = at "clean.db" in
@@ -391,7 +391,7 @@ let () =
      && read_file duck_path = corrupt);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store (at "sqlite.db") in
   check "sqlite blob put/get"
     (Blob_family_store.blob_put store (blob_row 1) = Ok ()

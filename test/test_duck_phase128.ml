@@ -234,7 +234,7 @@ let corrupt_with store_path marker =
 let () =
   let dir = temp_dir "duck_phase128" in
   let at name = Filename.concat dir name in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
 
   (* ---- clean duck: catch_up semantics ---- *)
   let path = at "clean.db" in
@@ -322,7 +322,7 @@ let () =
   Sqlite_store.close store;
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store = open_store dir (at "sqlite.db") in
   ignore
     (Sqlite_store.upsert_project store ~id:"proj1"

@@ -367,7 +367,7 @@ let () =
              (fun (d : Deps.dep) -> d.name = "sqlite3")
              Deps.optional_deps)
      && fst (Deps.check ~path:(Some "/nonexistent") ()) = None);
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let lpath = Filename.concat dir "lazy-spawn.db" in
   (match
      Sqlite_store.open_store ~sqlite3:"/nonexistent/sqlite3-xyz" lpath
@@ -387,7 +387,7 @@ let () =
               String.length msg > 0
           | Ok _ -> false);
        Sqlite_store.close store);
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   (* phase 175: the Sqlite switch no longer selects a
      sqlite path, so this open is a duck open and needs
      no sqlite3 binary either *)
@@ -400,6 +400,6 @@ let () =
      | Ok store ->
          Sqlite_store.close store;
          true);
-  Duck_backend.set_backend None;
+  Duck_backend.note_explicit_duck false;
   Printf.printf "%d/%d ok\n" (!total - !failures) !total;
   if !failures > 0 then exit 1

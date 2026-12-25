@@ -47,7 +47,7 @@ let texts store session_id =
   |> List.map Message.text_of
 
 let () =
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let dir = temp_dir "duck_phase47" in
   let db_path = Filename.concat dir "opencode.db" in
   let duck_path = db_path ^ ".duck" in

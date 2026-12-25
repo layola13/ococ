@@ -95,7 +95,7 @@ let () =
      && Duck_db.kv_get bat "c" = None
      && die (Duck_db.kv_delete_many bat [ "c" ]) = 0);
   (* Kv.remove_many end to end, duck backend *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store =
     match
       Sqlite_store.open_store (Filename.concat dir "opencode.db")
@@ -115,7 +115,7 @@ let () =
      && Kv.get store "p50:40" = Some (Json.String "v40")
      && Kv.get store "p50:49" = Some (Json.String "v49"));
   (* Kv.remove_many end to end, explicit sqlite backend *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let store2 =
     match
       Sqlite_store.open_store (Filename.concat dir "sqlite.db")

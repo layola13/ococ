@@ -522,7 +522,7 @@ let duck_counts (db : Sqlite_store.t) =
 
 let test_dispatch () =
   let dir = temp_dir "duck24_dispatch" in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let db = open_ok (Filename.concat dir "opencode.db") in
   ignore (Sqlite_store.upsert_project db ~id:"p1" ~worktree:dir ());
   let location =
@@ -602,7 +602,7 @@ let test_dispatch () =
 let test_stock_import () =
   let dir = temp_dir "duck24_import" in
   let db_path = Filename.concat dir "opencode.db" in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let db = open_ok db_path in
   ignore (Sqlite_store.upsert_project db ~id:"p1" ~worktree:dir ());
   let location =
@@ -624,7 +624,7 @@ let test_stock_import () =
        (Printf.sprintf "sqlite3 %s 'PRAGMA wal_checkpoint(TRUNCATE);'"
           (Filename.quote db_path)));
   let digest_before = Digest.to_hex (Digest.file db_path) in
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let db = open_ok db_path in
   check "stock import created duck file"
     (Sys.file_exists (db_path ^ ".duck"));

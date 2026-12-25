@@ -112,7 +112,7 @@ let rowids_eq duck src spec query expected =
   | Error _ -> false
 
 let open_sqlite path =
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   match Sqlite_store.open_store ~schema:false path with
   | Ok db -> db
   | Error e -> failwith (Sqlite_store.error_to_string e)

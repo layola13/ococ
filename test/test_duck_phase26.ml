@@ -63,7 +63,7 @@ let digest path = Digest.to_hex (Digest.file path)
 let () =
   (* ---------- backend selection matrix ---------- *)
   Unix.putenv "OPENCODE_KV_BACKEND" "";
-  Duck_backend.set_backend None;
+  Duck_backend.note_explicit_duck false;
   check "default (no flag, no env) is duck"
     (Duck_backend.env_error () = None);
   Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
@@ -71,27 +71,27 @@ check "env sqlite refused (phase 175)"
     (Duck_backend.env_error () <> None);
   Unix.putenv "OPENCODE_KV_BACKEND" "duck";
   check "env duck is duck" (Duck_backend.env_error () = None);
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   check "explicit duck override accepted (phase 176: no Sqlite switch)"
     (Duck_backend.env_error () = None);
   Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   check "explicit duck beats env sqlite"
     (Duck_backend.env_error () = None);
-  check "extract absent flag is None"
+  check "extract absent flag is not explicit (phase 199)"
     (Duck_backend.extract_db_arg [ "session"; "list" ]
-     = Ok ([ "session"; "list" ], None));
+     = Ok ([ "session"; "list" ], false));
   check "extract --db sqlite refused (phase 175)"
     (match
        Duck_backend.extract_db_arg [ "--db"; "sqlite"; "session" ]
      with
      | Error _ -> true
      | Ok _ -> false);
-  (* Cli.run applies the extracted value verbatim; absent means
-     set_backend None, which must now resolve to duck. *)
+  (* Cli.run records the extracted flag verbatim; absent means
+     note_explicit_duck false, which must resolve to duck. *)
   Unix.putenv "OPENCODE_KV_BACKEND" "";
   (match Duck_backend.extract_db_arg [ "session"; "list" ] with
-   | Ok (_, backend) -> Duck_backend.set_backend backend
+   | Ok (_, explicit) -> Duck_backend.note_explicit_duck explicit
    | Error _ -> ());
   check "absent flag applied as Cli.run does is duck"
     (Duck_backend.env_error () = None);
@@ -116,7 +116,7 @@ check "env sqlite refused (phase 175)"
   Sqlite_store.close db;
 
   (* ---------- sqlite switch is duck now (phase 175) ---------- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let dir = temp_dir "duck26_sqlite" in
   let db_path = Filename.concat dir "opencode.db" in
   let db = open_ok db_path in
@@ -134,7 +134,7 @@ check "env sqlite refused (phase 175)"
   Sqlite_store.close db;
   (* env form is refused at open *)
   Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
-  Duck_backend.set_backend None;
+  Duck_backend.note_explicit_duck false;
   let dir = temp_dir "duck26_envsqlite" in
   let db_path = Filename.concat dir "opencode.db" in
   check "env sqlite: open refused with removed guidance"
@@ -149,7 +149,7 @@ check "env sqlite refused (phase 175)"
   Unix.putenv "OPENCODE_KV_BACKEND" "";
 
   (* ---------- stock import on first default open ---------- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let dir = temp_dir "duck26_import" in
   let db_path = Filename.concat dir "opencode.db" in
   (* phase 175: seed the stock file with the fixture CLI
@@ -171,7 +171,7 @@ check "env sqlite refused (phase 175)"
          '{\"time\":{\"created\":1},\"text\":\"stock hello\"}');"
        (Sqlite_store.sql_text dir) (Sqlite_store.sql_text dir));
   let before = digest db_path in
-  Duck_backend.set_backend None;
+  Duck_backend.note_explicit_duck false;
   let db = open_ok db_path in
   check "default first open: duck file created by import"
     (Sys.file_exists (db_path ^ ".duck"));
@@ -199,7 +199,7 @@ check "env sqlite refused (phase 175)"
   check "sqlite digest unchanged after restart" (digest db_path = before);
 
   (* ---------- v1 / next legacy sources under default ---------- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let dir = temp_dir "duck26_v1" in
   let db_path = Filename.concat dir "opencode.db" in
   let seed =
@@ -289,7 +289,7 @@ INSERT INTO session_message VALUES
           (Filename.quote db_path) (Filename.quote next_path)));
   let before = digest db_path in
   let next_before = digest next_path in
-  Duck_backend.set_backend None;
+  Duck_backend.note_explicit_duck false;
   check "v1 under default completes"
     (Cli_wire.run_v1_migration ~db_path ~data_dir:dir
      = Ok V1_migration.Completed);

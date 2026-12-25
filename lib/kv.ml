@@ -75,11 +75,6 @@ let prefix_end prefix =
    write shapes (dropped + stderr note, verbatim
    message) are kept. *)
 
-type backend = Duck_backend.backend = Duck
-
-let set_backend = Duck_backend.set_backend
-let extract_db_arg = Duck_backend.extract_db_arg
-
 let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "kv" db.Sqlite_store.path
     db.Sqlite_store.duck_token f

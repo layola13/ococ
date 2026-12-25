@@ -92,7 +92,7 @@ let () =
     (Duck_db.fk_session db2 "instruction_state" "ses72" = Ok ());
 
   (* ---- (a) ordering, duck: in-memory-only session ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let dir = temp_dir "duck72_duck" in
   let db =
     match Sqlite_store.open_store (Filename.concat dir "opencode.db") with
@@ -124,7 +124,7 @@ let () =
   Sqlite_store.close db;
 
   (* ---- (a) ordering, sqlite: same drop, silently ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Duck);
+  Duck_backend.note_explicit_duck true;
   let dir = temp_dir "duck72_sqlite" in
   let db =
     match Sqlite_store.open_store (Filename.concat dir "opencode.db") with
@@ -154,8 +154,8 @@ let () =
   Sqlite_store.close db;
 
   (* ---- fix: Store_wiring ensures the parent row first ---- *)
-  let exercise_wired label backend =
-    Duck_backend.set_backend (Some backend);
+  let exercise_wired label explicit =
+    Duck_backend.note_explicit_duck explicit;
     let dir = temp_dir ("duck72_wired_" ^ label) in
     let wired =
       match
@@ -207,8 +207,8 @@ let () =
       (Store_wiring.instruction_values_load wired "ses72ghost" = []);
     Store_wiring.close wired
   in
-  exercise_wired "duck" Duck_backend.Duck;
-  exercise_wired "duck-again" Duck_backend.Duck;
+  exercise_wired "duck" true;
+  exercise_wired "duck-again" true;
 
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1
