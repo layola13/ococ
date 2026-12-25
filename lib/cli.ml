@@ -11373,6 +11373,14 @@ let resolve_copilot_auto ctx ~session (model : Message.model_ref) =
                     variant = None;
                   })
 
+(* Plugin-registered tools for this context's model surface
+   (tool.ts transform): empty when no plugin registers tools, so
+   the surface and prompt shape stay plugin-free identical. *)
+let plugin_surface_tools ctx =
+  match ctx.plugin_wiring with
+  | Some wiring -> Plugin_wiring.surface_tools wiring
+  | None -> []
+
 let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
     ~agent_id ~model ~emit =
   (* One drain per session: a concurrent turn for the same
@@ -11822,6 +11830,43 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
   let codemode_entries () =
     let policy = policy_of (agent_info ctx agent_id) session in
     let gates = namespace_gates ~session_id:session.Session.id ctx in
+    let plugin_tools = plugin_surface_tools ctx in
+    let plugin_claimed =
+      List.map
+        (fun ((d : Tool_loop.definition), _) -> d.name)
+        plugin_tools
+    in
+    let denied_actions =
+      List.filter
+        (Permission.is_action_denied policy)
+        (List.map
+           (fun (d : Tool_loop.definition) -> d.permission_action)
+           (Tool_loop.registry
+           @ List.map fst plugin_tools))
+    in
+    let plugin_entries =
+      Codemode_exec.entries_of_schemas
+        (List.filter_map
+           (fun ((d : Tool_loop.definition), input_schema) ->
+             if
+               d.codemode = Tool_loop.Direct
+               || List.mem d.permission_action denied_actions
+             then None
+             else
+               Some
+                 ( d.name,
+                   d.description,
+                   Option.value input_schema
+                     ~default:
+                       (Message.Object
+                          [
+                            ("type", Message.String "object");
+                            ("properties", Message.Object []);
+                          ]),
+                   None,
+                   d.freeform <> None ))
+           plugin_tools)
+    in
     Codemode_exec.registry_entries ~mode
       ~input_schemas:Runner_provider.tool_schemas
       ~output_schemas:Runner_provider.tool_output_schemas
@@ -11852,14 +11897,9 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
                 | Some info -> Some (info.id, info.model_id)
                 | None -> Some (model.id, model.id))
            ~websearch:(websearch_available ctx)
-           ~full_codemode:mode.full ())
-      ~denied_actions:
-        (List.filter
-           (Permission.is_action_denied policy)
-           (List.map
-              (fun (d : Tool_loop.definition) -> d.permission_action)
-              Tool_loop.registry))
-      ()
+           ~full_codemode:mode.full ()
+        @ plugin_claimed)
+      ~denied_actions ~extra_entries:plugin_entries ()
   in
   (match Hashtbl.find_opt codemode_hosts session.id with
   | Some host -> Codemode_exec.set_entries host (codemode_entries ())
@@ -12037,6 +12077,13 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
         ?agents:
           (if mode.agents then Some (Codemode_agents_wire.handler env)
            else None)
+        ~plugin_execute:(fun context call ->
+          (* dynamic: a plugin reload swaps ctx.plugin_wiring
+             under the cached codemode host *)
+          match ctx.plugin_wiring with
+          | Some wiring ->
+              Plugin_wiring.execute_plugin_tool wiring context call
+          | None -> None)
         context
     in
     (* fetch.ts fetchOpencode: the in-process API, gated by the
@@ -12395,7 +12442,9 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
            (Permission.is_action_denied policy)
            (List.map
               (fun (d : Tool_loop.definition) -> d.permission_action)
-              Tool_loop.registry))
+              (Tool_loop.registry
+              @ List.map fst (plugin_surface_tools ctx))))
+      ~plugin_tools:(plugin_surface_tools ctx)
       ?structured_schema:
         (if mode.agents then
            Option.map
@@ -13011,7 +13060,17 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
             let result =
               Fun.protect
                 ~finally:(fun () -> active_tool_message_id := None)
-                (fun () -> Tool_loop.settle_turn context turn)
+                (fun () ->
+                  (* tool.ts snapshot.execute: plugin tools and
+                     execute.before/after hooks wrap every direct
+                     call in main and subagent turns alike; with
+                     no plugin tool surface the plain path keeps
+                     settlement byte-identical. *)
+                  match ctx.plugin_wiring with
+                  | Some wiring
+                    when Plugin_wiring.has_tool_surface wiring ->
+                      Plugin_wiring.settle_turn wiring context turn
+                  | _ -> Tool_loop.settle_turn context turn)
             in
             List.iter
               (fun (settled : Tool_loop.settled) ->

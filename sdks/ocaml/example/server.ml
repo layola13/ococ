@@ -26,6 +26,7 @@ let () =
             name = "echo";
             description = "Echo input";
             input = Some (Json.Object [ ("type", Json.String "object") ]);
+            codemode = None; permission = None;
             run =
               (fun ~input ~context:_ ->
                 Ok

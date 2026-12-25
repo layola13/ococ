@@ -42,6 +42,8 @@ let () =
             description =
               "Report muse mode status: single global conversation and MEMORY/USER load state.";
             input = schema [] [];
+            codemode = None;
+            permission = None;
             run = (fun ~input:_ ~context:_ -> tool_result (Muse_common.status_text ()));
           };
           {
@@ -49,6 +51,8 @@ let () =
             description =
               "Re-read MEMORY.md / USER.md summaries and paths. Call before answering about the user or past decisions.";
             input = schema [] [];
+            codemode = None;
+            permission = None;
             run =
               (fun ~input:_ ~context:_ ->
                 tool_result
@@ -69,6 +73,8 @@ let () =
                       ] );
                 ]
                 [ "text" ];
+            codemode = None;
+            permission = None;
             run =
               (fun ~input ~context:_ ->
                 match Json.find "text" input with
