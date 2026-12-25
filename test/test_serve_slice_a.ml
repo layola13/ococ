@@ -13876,4 +13876,73 @@ let () =
         "#180@\x1b\\");
    check "D128 gfx sixel two bands"
      (ends (G.sixel_encode ~width:1 ~height:7 (reds 7)) "#180~-#180@\x1b\\"));
+  (* D129 Logging boundary (self-select, relay down; zero direct
+     slice_a refs): level names, capacity 200, file basename
+     (non-local always opencode.log, local channel sanitized
+     char-by-char to '-' keeping [A-Za-z0-9._-], empty channel
+     and dots verbatim), log split on newline with empty lines
+     dropped and level prefix per line, sink receives exactly
+     the stored lines, empty/blank message feeds nothing,
+     debug/info/warn/error prefixes, ring keeps last 200
+     (205 fresh lines push head to line 6), trim constants
+     50MB/25MB/3600s and trim_due boundary at exactly one
+     interval. Exact values probed against lib/logging.ml
+     verbatim. *)
+  (let module L = Logging in
+   check "D129 log level names"
+     (L.level_name L.Debug = "DEBUG" && L.level_name L.Info = "INFO"
+      && L.level_name L.Warn = "WARN" && L.level_name L.Error = "ERROR");
+   check "D129 log capacity" (L.capacity = 200);
+   check "D129 log file default"
+     (Filename.basename (L.file ()) = "opencode-local.log");
+   check "D129 log file non-local"
+     (Filename.basename (L.file ~local:false ~channel:"next" ())
+      = "opencode.log");
+   check "D129 log file channel"
+     (Filename.basename (L.file ~channel:"beta-1.2_x" ())
+      = "opencode-beta-1.2_x.log");
+   check "D129 log file sanitize"
+     (Filename.basename (L.file ~channel:"a/b c:d" ())
+      = "opencode-a-b-c-d.log");
+   check "D129 log file empty channel"
+     (Filename.basename (L.file ~channel:"" ()) = "opencode-.log");
+   check "D129 log file dots kept"
+     (Filename.basename (L.file ~channel:".." ()) = "opencode-...log");
+   let fed = ref [] in
+   L.set_sink (Some (fun line -> fed := line :: !fed));
+   L.log L.Warn "d129-one\n\nd129-two\n";
+   check "D129 log split filter prefix"
+     (List.rev !fed = [ "WARN d129-one"; "WARN d129-two" ]);
+   fed := [];
+   L.log L.Info "";
+   L.log L.Info "\n\n";
+   check "D129 log blank feeds nothing" (!fed = []);
+   L.debug "d129-d";
+   L.info "d129-i";
+   L.warn "d129-w";
+   L.error "d129-e";
+   check "D129 log level helpers"
+     (List.rev !fed
+      = [ "DEBUG d129-d"; "INFO d129-i"; "WARN d129-w"; "ERROR d129-e" ]);
+   check "D129 log recent tail"
+     (let r = L.recent () in
+      List.nth r (List.length r - 1) = "ERROR d129-e");
+   fed := [];
+   L.log L.Info
+     (String.concat "\n"
+        (List.init 205 (fun i -> Printf.sprintf "d129-ring-%d" (i + 1))));
+   let r = L.recent () in
+   check "D129 log ring cap"
+     (List.length r = 200 && List.length !fed = 205);
+   check "D129 log ring head tail"
+     (List.hd r = "INFO d129-ring-6"
+      && List.nth r 199 = "INFO d129-ring-205");
+   L.set_sink None;
+   check "D129 log trim constants"
+     (L.log_max_bytes = 52428800 && L.log_keep_bytes = 26214400
+      && L.log_trim_interval_seconds = 3600.);
+   check "D129 log trim due boundary"
+     (L.trim_due ~last:100. ~now:3700.
+      && not (L.trim_due ~last:100. ~now:3699.999)
+      && not (L.trim_due ~last:100. ~now:50.)));
   print_endline "test_serve_slice_a ok"
