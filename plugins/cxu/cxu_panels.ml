@@ -259,7 +259,8 @@ let field_label_text = function
   | other -> other
 
 let edit_fields_panel ~title ~fields ~bools ~provider
-    ~readonly ~get_json ~apply =
+    ~readonly ~get_json ~apply ?(describe = fun _ _ -> None)
+    ?(on_applied = fun _ -> ()) () =
   let rec loop () =
     let json = get_json () in
     match json with
@@ -268,7 +269,14 @@ let edit_fields_panel ~title ~fields ~bools ~provider
         let options =
           List.map
             (fun field ->
-              opt ~description:(field_value_text json field) field)
+              opt
+                ~description:
+                  (field_value_text json field
+                  ^
+                  match describe json field with
+                  | Some note -> " · " ^ note
+                  | None -> "")
+                field)
             fields
           @ List.map
               (fun field ->
@@ -364,7 +372,7 @@ let edit_fields_panel ~title ~fields ~bools ~provider
                 loop ()
             | Some value ->
                 (match apply field value with
-                 | Ok _ -> ()
+                 | Ok _ -> on_applied field
                  | Error message ->
                      dialog_alert ~title:"Edit failed"
                        ~message ());
@@ -1200,13 +1208,48 @@ let replay_add () =
    models start unselected; applying removes selected∩existing,
    adds selected−existing, keeps unselected. Empty group starts
    all-selected. Kind-filtered; Select all = filtered set. *)
-let fetch_models_panel pid gid =
+let rec fetch_models_panel pid gid =
   let store = Cxu_common.load_store () in
   match Cxu_common.find_provider store pid with
   | None -> show_result "Fetch models" (Error "no provider")
   | Some provider -> (
       match Cxu_common.find_group provider gid with
       | None -> show_result "Fetch models" (Error "no group")
+      | Some group
+        when Cxu_common.effective_keys provider group = []
+             && Cxu_common.get_string_default "authType"
+                  "inherit" group
+                <> "none"
+             && not (Cxu_common.is_free_group provider group) -> (
+          (* no key anywhere: fetching would only surface a
+             bare upstream 401. Guide to Add key first. *)
+          match
+            dialog_select ~title:"Fetch models · no API key"
+              [
+                opt
+                  ~description:
+                    "this group has no key and the provider \
+                     has none to inherit"
+                  "＋ Add key…";
+                opt (back_label ());
+              ]
+          with
+          | Some 0 -> (
+              match
+                prompt_required ~secret:true
+                  ~title:"Add key to rotation pool"
+                  ~placeholder:"sk-..." ()
+              with
+              | None -> Ok []
+              | Some key -> (
+                  match
+                    show_result_async "Keys" (fun () ->
+                        Cxu_common.exec_args "cxu-keys"
+                          [ pid; gid; "add"; key ])
+                  with
+                  | Ok _ -> fetch_models_panel pid gid
+                  | Error _ as error -> error))
+          | _ -> Ok [])
       | Some group -> (
           match
             dialog_loading ~title:"Fetch models"
@@ -1323,15 +1366,30 @@ let replay_group_menu provider group =
   let rec loop () =
     (* refresh each round: edits must show without re-entering *)
     let store = Cxu_common.load_store () in
-    let group =
+    let provider, group =
       match Cxu_common.find_provider store pid with
       | Some provider ->
-          Option.value (Cxu_common.find_group provider gid)
-            ~default:group
-      | None -> group
+          ( provider,
+            Option.value (Cxu_common.find_group provider gid)
+              ~default:group )
+      | None -> (provider, group)
     in
     let models = Cxu_common.get_strings "models" group in
     let keys = Cxu_common.get_strings "keys" group in
+    let key_note =
+      if keys <> [] then
+        String.concat ", " (List.map Cxu_common.mask_key keys)
+      else if Cxu_common.effective_keys provider group <> []
+      then "inherits provider key · Add key for its own"
+      else "no key · Add key first"
+    in
+    let base_note =
+      match Cxu_common.get_string "baseUrl" group with
+      | Some url when url <> "" -> "baseUrl override: " ^ url
+      | _ ->
+          "baseUrl inherits provider: "
+          ^ Cxu_common.get_string_default "baseUrl" "" provider
+    in
     match
       dialog_select
         ~title:(Printf.sprintf "Group %s / %s" pid gid)
@@ -1347,11 +1405,10 @@ let replay_group_menu provider group =
                  (List.length keys)
                  (Cxu_common.get_string_default "keyMode" "polling"
                     group)
-                 (String.concat ", "
-                    (List.map Cxu_common.mask_key keys)))
+                 key_note)
             "Key rotation pool";
           opt (tr "settings.relay.fetchModels" "Fetch models");
-          opt "Edit group fields";
+          opt ~description:base_note "Edit group fields";
           opt (tr "settings.relay.groupModelMapping" "Model mapping");
           opt (tr "settings.relay.commandBlacklist" "Dangerous command blacklist");
           opt "Test channel";
@@ -1530,7 +1587,45 @@ let replay_group_menu provider group =
                    Cxu_common.find_group provider gid)
              ~apply:(fun field value ->
                Cxu_common.exec_args "cxu-group-set"
-                 [ pid; gid; field ^ "=" ^ value ]));
+                 [ pid; gid; field ^ "=" ^ value ])
+             ~describe:(fun group field ->
+               (* per-group independent settings: unset
+                  inherits the provider, set overrides it *)
+               match field with
+               | "baseUrl" -> (
+                   match Cxu_common.get_string "baseUrl" group with
+                   | Some url when url <> "" ->
+                       Some "override (group)"
+                   | _ ->
+                       Some
+                         ("inherits provider: "
+                         ^ Cxu_common.get_string_default
+                             "baseUrl" "" provider))
+               | "keys" ->
+                   if Cxu_common.get_strings "keys" group <> []
+                   then Some "own key pool (group)"
+                   else if
+                     Cxu_common.effective_keys provider group
+                     <> []
+                   then Some "inherits provider key"
+                   else Some "no key · add one"
+               | "credentialMode" ->
+                   Some
+                     (if
+                        Cxu_common.get_string_default
+                          "credentialMode" "group" group
+                        = "provider"
+                      then "uses provider key"
+                      else "uses group key pool")
+               | "responseProtocol" -> Some "group protocol"
+               | _ -> None)
+             ~on_applied:(fun field ->
+               (* baseUrl/key edits validate right away *)
+               if
+                 List.mem field
+                   [ "baseUrl"; "keys"; "credentialMode" ]
+               then ignore (fetch_models_panel pid gid))
+             ());
         loop ()
     | Some 4 -> (
         (* model mapping: from -> to rules, panel list/add/remove *)
@@ -1904,26 +1999,85 @@ let replay_provider_menu provider =
                        Cxu_common.get_string_default "apiKey" ""
                          provider
                      in
+                     (* Every group has its own settings
+                        (web credentialMode semantics): always
+                        ask for the group's key. Entering one
+                        makes an own key pool; empty explicitly
+                        inherits the provider key
+                        (credentialMode=provider) instead of
+                        silently creating a 0-key group. *)
                      match
                        if provider_key <> "" then
-                         Some ""
+                         dialog_prompt ~secret:true
+                           ~title:"Add group · API key"
+                           ~description:
+                             "Group's own key (masked). Empty = \
+                              inherit the provider key."
+                           ~placeholder:"sk-..." ()
+                         |> Option.map String.trim
                        else
                          prompt_required ~secret:true
                            ~title:"Add group · API key"
                            ~description:
-                             "Required before the group is saved"
+                             "Required: the provider has no key \
+                              to inherit"
                            ~placeholder:"sk-..." ()
                      with
                      | None -> loop ()
-                     | Some key ->
-                         show_result_async "Group added"
-                           (fun () -> (Cxu_common.exec_args "cxu-group-add"
-                              ([ pid; group_name ]
-                              @
-                              if key = "" then []
-                              else [ "keys=" ^ key ])))
-                         |> ignore;
-                         loop ()))
+                     | Some key -> (
+                         match
+                           dialog_prompt
+                             ~title:"Add group · Base URL override"
+                             ~description:
+                               ("Empty = inherit provider: "
+                               ^ Cxu_common.get_string_default
+                                   "baseUrl" "" provider)
+                             ~placeholder:
+                               "https://relay.example/v1" ()
+                           |> Option.map String.trim
+                         with
+                         | None -> loop ()
+                         | Some base_override -> (
+                             let assignments =
+                               (if key = "" then
+                                  [ "credentialMode=provider" ]
+                                else
+                                  [
+                                    "keys=" ^ key;
+                                    "credentialMode=group";
+                                  ])
+                               @
+                               if base_override = "" then []
+                               else [ "baseUrl=" ^ base_override ]
+                             in
+                             match
+                               dialog_loading ~title:"Add group"
+                                 (fun () ->
+                                   Cxu_common.exec_args
+                                     "cxu-group-add"
+                                     ([ pid; group_name ]
+                                     @ assignments))
+                             with
+                             | Some (Ok lines) ->
+                                 ignore
+                                   (show_result "Group added"
+                                      (Ok lines));
+                                 (* fetch models right away
+                                    with the group's effective
+                                    baseUrl/key *)
+                                 ignore
+                                   (fetch_models_panel pid
+                                      group_name);
+                                 loop ()
+                             | Some (Error _ as error) ->
+                                 ignore
+                                   (show_result "Group added"
+                                      error);
+                                 loop ()
+                             | None ->
+                                 dialog_toast ~title:"Add group"
+                                   "Cancelled";
+                                 loop ()))))
              | 2 ->
                  ignore
                    (edit_fields_panel ~provider:true
@@ -1936,7 +2090,8 @@ let replay_provider_menu provider =
                         Cxu_common.find_provider store pid)
                       ~apply:(fun field value ->
                         Cxu_common.exec_args "cxu-set"
-                          [ pid; field ^ "=" ^ value ]));
+                          [ pid; field ^ "=" ^ value ])
+                      ());
                  loop ()
              | 3 ->
                  show_result_async "Sync"

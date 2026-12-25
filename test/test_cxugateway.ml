@@ -1521,4 +1521,38 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
     (contains set_reply "exit:0"
     && contains (read_file store_path)
          "\"apiKey\": \"sk-group777\"");
+  (* per-group independent settings: own key pool + baseUrl
+     override on group-add, explicit provider inheritance,
+     and fetch with no key anywhere names the missing step
+     instead of surfacing a bare upstream 401 *)
+  let add_reply =
+    run_slow
+      (Printf.sprintf
+         "group-add relay ownkey keys=sk-ownkey1 \
+          credentialMode=group \
+          baseUrl=http://127.0.0.1:%d/good"
+         upstream_port)
+  in
+  check
+    ("group-add own key + baseUrl override: " ^ add_reply)
+    (contains add_reply "exit:0"
+    && contains (read_file store_path) "\"sk-ownkey1\"");
+  let add_reply =
+    run_slow "group-add relay inheritgrp credentialMode=provider"
+  in
+  check
+    ("group-add explicit inherit: " ^ add_reply)
+    (contains add_reply "exit:0"
+    && contains (read_file store_path) "\"inheritgrp\"");
+  ignore
+    (run_capture
+       (Printf.sprintf
+          "python3 -c %s %s %d"
+          (Filename.quote
+             "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['providers'].append({'id':'nokeyprov','name':'nokeyprov','baseUrl':'http://127.0.0.1:'+sys.argv[2]+'/good','apiKey':'','groups':[{'id':'default','name':'default','kind':'text','status':'enabled','models':[],'responseProtocol':'openai','authType':'inherit','credentialMode':'group','keys':[]}]}); json.dump(d,open(p,'w'))")
+          (Filename.quote store_path) upstream_port));
+  let fetch_reply = run_slow "fetch nokeyprov default 2>&1" in
+  check
+    ("fetch no key guides to add key: " ^ fetch_reply)
+    (contains fetch_reply "no API key for this group");
   print_endline "test_cxugateway ok"
