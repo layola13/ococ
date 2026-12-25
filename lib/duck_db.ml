@@ -24194,6 +24194,37 @@ let backup_rotate src dir keep_n =
             tm.Unix.tm_mday tm.Unix.tm_hour tm.Unix.tm_min
             tm.Unix.tm_sec
         in
+        (* phase 163 fix: never reuse a sequence number
+           freed by rotation within the same second --
+           the reused name sorts oldest and the retention
+           pass would delete the snapshot just created.
+           Start past the highest existing sequence for
+           this stamp. *)
+        let seq_prefix = stem ^ "-" ^ stamp ^ "-" in
+        let start_seq =
+          match
+            (try Ok (Sys.readdir dir)
+             with Sys_error _ -> Error ())
+          with
+          | Error () -> 0
+          | Ok entries ->
+              Array.fold_left
+                (fun acc name ->
+                  let plen = String.length seq_prefix in
+                  if
+                    String.length name = plen + 3 + 5
+                    && String.sub name 0 plen = seq_prefix
+                    && Filename.check_suffix name ".duck"
+                  then
+                    match
+                      int_of_string_opt
+                        (String.sub name plen 3)
+                    with
+                    | Some n -> max acc (n + 1)
+                    | None -> acc
+                  else acc)
+                0 entries
+        in
         let rec pick n =
           let path =
             Filename.concat dir
@@ -24201,7 +24232,7 @@ let backup_rotate src dir keep_n =
           in
           if Sys.file_exists path then pick (n + 1) else path
         in
-        let dst = pick 0 in
+        let dst = pick start_seq in
         Result.bind (backup_file src dst) (fun report ->
             (* only this API's own snapshot names count:
                <stem>-<8 digits>-<6 digits>-<3 digits>.duck *)
@@ -24268,6 +24299,185 @@ let backup_rotate src dir keep_n =
                       br_tables = report.bk_tables;
                       br_rows = report.bk_rows;
                       br_deleted = List.rev !deleted }))
+
+(* ---- Phase 163: vacuum / checkpoint ----
+
+   The sqlite VACUUM and PRAGMA wal_checkpoint analogues,
+   completing the recovery-family surface (integrity
+   159, recover 160, dump 161, backup 162) for the
+   independent CLI/daemon.  The append journal is duck's
+   WAL: frames past the snapshot in the same file.
+
+   [vacuum_db db path] forces the snapshot rewrite now
+   -- journal folded (unsaved in-memory ops included,
+   the backup rule), dead snapshot space reclaimed --
+   and reports before/after bytes and the journal it
+   folded.  It is [compact_classified] plus the report:
+   an appendable base rewrites in place by the usual
+   unique-temp + rename, an older-format base keeps its
+   .bak-fmt rollback copy, and a failed vacuum leaves
+   the original file untouched.  Logical data is
+   unchanged (dump-identical); integrity is ok after.
+   [vacuum_file path] is the same on a file's state,
+   loaded without migrating (the dump_file rule); a
+   torn journal tail vacuums away with the clean prefix
+   kept (phase 42), a corrupt / future-format file is
+   refused classified and byte-identical afterwards.
+
+   [checkpoint_db db path mode] maps sqlite's four
+   wal_checkpoint modes onto the journal:
+   - [Passive]: fold only when compaction is already
+     due (soft thresholds crossed, phase 77) or a torn
+     tail is owed a rewrite; otherwise a no-op that
+     leaves the file byte-identical -- never blocks,
+     never forces work (sqlite PASSIVE).
+   - [Full]: fold any pending journal (on-disk frames,
+     unsaved ops, torn tail) into the snapshot; a clean
+     file is a no-op (sqlite FULL).
+   - [Restart]: always rewrite the snapshot, resetting
+     the journal to zero even when clean (sqlite
+     RESTART resets the WAL write position; here the
+     journal restarts empty in a fresh file).
+   - [Truncate]: [Restart], and the file ends exactly
+     at the snapshot size -- the rename rewrite already
+     truncates the journal away, so after <= before
+     whenever a journal was folded (sqlite TRUNCATE).
+   The report carries sqlite's (busy, log, checkpointed)
+   shape via [checkpoint_report_to_row]: busy is always
+   0 (single-writer lock, no reader blocks the fold),
+   log is journal frames before, checkpointed is frames
+   folded.  [checkpoint_file] is the file-state form.
+   [checkpoint_mode_of_string] parses the CLI names
+   case-insensitively; "" and "wal" mean [Passive], the
+   PRAGMA wal_checkpoint default.  Errors are the
+   phase-71 classified kinds; no bare exceptions.
+   Concurrent writers are the caller's bound, as with
+   backup / dump / integrity / recover. *)
+
+type checkpoint_mode = Passive | Full | Restart | Truncate
+
+type vacuum_report = {
+  vc_bytes_before : int;
+  vc_bytes_after : int;
+  vc_reclaimed_bytes : int; (* before - after, may be < 0
+                               on a growing first write *)
+  vc_journal_frames_before : int;
+  vc_journal_bytes_before : int;
+  vc_tables : int;
+  vc_rows : int;
+  vc_indexes : int;
+}
+
+type checkpoint_report = {
+  cp_mode : checkpoint_mode;
+  cp_busy : int; (* sqlite busy column; always 0 *)
+  cp_bytes_before : int;
+  cp_bytes_after : int;
+  cp_journal_frames_before : int;
+  cp_journal_bytes_before : int;
+  cp_journal_frames_after : int;
+  cp_checkpointed_frames : int;
+}
+
+let checkpoint_mode_to_string = function
+  | Passive -> "passive"
+  | Full -> "full"
+  | Restart -> "restart"
+  | Truncate -> "truncate"
+
+let checkpoint_mode_of_string s =
+  match String.lowercase_ascii (String.trim s) with
+  | "" | "wal" | "passive" -> Ok Passive
+  | "full" -> Ok Full
+  | "restart" -> Ok Restart
+  | "truncate" -> Ok Truncate
+  | other ->
+      Error
+        (classified Other_error
+           ("checkpoint: unknown mode " ^ other
+          ^ " (passive/full/restart/truncate)"))
+
+(* sqlite PRAGMA wal_checkpoint result row *)
+let checkpoint_report_to_row report =
+  ( report.cp_busy, report.cp_journal_frames_before,
+    report.cp_checkpointed_frames )
+
+let vacuum_file_size path =
+  try (Unix.stat path).Unix.st_size
+  with Unix.Unix_error _ -> 0
+
+let vacuum_reverb verb (e : classified_error) =
+  let message =
+    if
+      String.length e.message >= 6
+      && String.sub e.message 0 6 = "save: "
+    then
+      verb ^ ": "
+      ^ String.sub e.message 6 (String.length e.message - 6)
+    else e.message
+  in
+  { e with message }
+
+let vacuum_db db path =
+  let bytes_before = vacuum_file_size path in
+  let frames_before, journal_bytes_before = journal_totals db in
+  match compact_classified db path with
+  | Error e -> Error (vacuum_reverb "vacuum" e)
+  | Ok () ->
+      let bytes_after = vacuum_file_size path in
+      Ok
+        { vc_bytes_before = bytes_before;
+          vc_bytes_after = bytes_after;
+          vc_reclaimed_bytes = bytes_before - bytes_after;
+          vc_journal_frames_before = frames_before;
+          vc_journal_bytes_before = journal_bytes_before;
+          vc_tables = List.length db.tables;
+          vc_rows =
+            List.fold_left
+              (fun acc t -> acc + t.row_count) 0 db.tables;
+          vc_indexes = List.length db.indexes }
+
+let vacuum_file path =
+  Result.bind (load_no_migrate path) (fun db ->
+      vacuum_db db path)
+
+let checkpoint_db db path mode =
+  let bytes_before = vacuum_file_size path in
+  let frames_before, journal_bytes_before = journal_totals db in
+  let fold_owed =
+    frames_before > 0 || db.journal <> [] || db.base_torn
+  in
+  let do_fold =
+    match mode with
+    | Passive -> compaction_due db || db.base_torn
+    | Full -> fold_owed
+    | Restart | Truncate -> true
+  in
+  if not do_fold then
+    Ok
+      { cp_mode = mode; cp_busy = 0;
+        cp_bytes_before = bytes_before;
+        cp_bytes_after = bytes_before;
+        cp_journal_frames_before = frames_before;
+        cp_journal_bytes_before = journal_bytes_before;
+        cp_journal_frames_after = frames_before;
+        cp_checkpointed_frames = 0 }
+  else
+    match compact_classified db path with
+    | Error e -> Error (vacuum_reverb "checkpoint" e)
+    | Ok () ->
+        Ok
+          { cp_mode = mode; cp_busy = 0;
+            cp_bytes_before = bytes_before;
+            cp_bytes_after = vacuum_file_size path;
+            cp_journal_frames_before = frames_before;
+            cp_journal_bytes_before = journal_bytes_before;
+            cp_journal_frames_after = 0;
+            cp_checkpointed_frames = frames_before }
+
+let checkpoint_file path mode =
+  Result.bind (load_no_migrate path) (fun db ->
+      checkpoint_db db path mode)
 
 (* ---- Phase 84: thread serialization of entry points ----
 
@@ -26215,6 +26425,15 @@ let dump_db db =
    paths, not a shared db value. *)
 let backup_db db a1 =
   with_db_lock db (fun () -> backup_db db a1)
+
+(* Phase 163: vacuum_db / checkpoint_db are db-first and
+   take the same per-db lock; vacuum_file /
+   checkpoint_file work on paths, not a shared db. *)
+let vacuum_db db a1 =
+  with_db_lock db (fun () -> vacuum_db db a1)
+
+let checkpoint_db db a1 a2 =
+  with_db_lock db (fun () -> checkpoint_db db a1 a2)
 
 let reconcile_schema db =
   with_db_lock db (fun () -> reconcile_schema db)

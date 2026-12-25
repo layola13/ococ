@@ -16253,3 +16253,76 @@ Unbound value D.backup_db——backup 入口在 ococ
   候选尾巴余格式级段共享（DUCKDB8 级）、
   索引帧整帧重写、持久索引 payload 整帧解析
   与合并门槛项。
+
+## 第一百六十三阶段（2026-12-25，vacuum/checkpoint API）
+
+恢复族收官件：vacuum/checkpoint API，对齐 sqlite
+VACUUM 与 PRAGMA wal_checkpoint，供独立 CLI/daemon
+用。append journal 即 duck 的 WAL（同文件快照后
+帧）。无格式变化（DUCKDB7），旧形状/消息/sqlite
+路径逐字不变。
+
+### 复现（修前）
+
+- 无 vacuum/checkpoint 入口：journal 只能靠
+  save/compact 副作用折叠，无回收空间读数，
+  无 checkpoint 模式语义。新测试修前编译红
+  （Unbound value vacuum_db）。
+- 顺带暴露 phase162 backup-rotate 同秒 bug：
+  轮转删掉 -000 后同秒新快照复用 -000 名，
+  名字序最旧、保留 pass 把刚建的快照删掉
+  （phase162 测试本轮亲跑复现 FAIL）。修法：
+  序号从本 stamp 已有最大序号 +1 起，不复用。
+
+### 机制
+
+- vacuum_db/vacuum_file：强制快照重写（journal
+  折叠、未 save 行包含同 backup 口径、死空间
+  回收），报告 before/after 字节、回收字节、
+  折叠 journal 帧/字节、表/行/索引计数。旧格式
+  基保留 .bak-fmt 回滚副本，失败原文件不动；
+  torn tail 折叠时丢弃、干净前缀保留（phase42）；
+  损坏/未来格式分类拒绝且文件逐字不动。
+- checkpoint_db/checkpoint_file 四模式映射：
+  Passive 仅 compaction 已到期（软界）或 torn
+  tail 待重写时折叠，否则 no-op 文件逐字不动；
+  Full 折叠一切待折 journal（盘上帧/未 save/
+  torn），干净文件 no-op；Restart 干净也强制
+  新快照、journal 归零；Truncate 同 Restart 且
+  文件恰止于快照大小。报告含 sqlite
+  (busy, log, checkpointed) 形
+  （checkpoint_report_to_row，busy 恒 0 单写者）。
+- checkpoint_mode_of_string 解析 CLI 名（大小写
+  不敏感，空串/wal = Passive 即 PRAGMA 默认），
+  未知模式 Other_error。vacuum_db/checkpoint_db
+  db-first 入 per-db 锁包装。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase163 28/28 ok（vacuum
+  报告/回收/无 journal/integrity ok/dump 逐字
+  不变、二次 vacuum 近零回收、未 save 行、
+  vacuum_file、四模式语义与 no-op 逐字不动、
+  restart/truncate 强制重写 inode 变、模式名
+  往返与未知拒绝、torn tail、缺失/损坏/未来
+  分类不动、空库）。phase162 rotate 连跑 3 次
+  29/29（同秒 bug 修后）。
+- phase19–162 基线 3742 逐个亲跑全过，含
+  phase163 合计 3770 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、legacy v1/v2 真文件
+  vacuum（无真 fixture）；不声称 lion 合并
+  门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；恢复族六入口
+  （integrity/recover/dump/import/backup/
+  vacuum+checkpoint）已齐，余独立 CLI 接线；
+  候选尾巴余格式级段共享（DUCKDB8 级）、
+  索引帧整帧重写、持久索引 payload 整帧解析
+  与合并门槛项。
