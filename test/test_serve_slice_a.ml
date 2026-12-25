@@ -76932,4 +76932,638 @@ None, None ));
                    (Codemode_exec.Success_result Message.Null);
                  true
              | None -> false)));;
+  (* D287 Tui_data deep boundary (self-select): DialogOpen
+     project naming/session listing/matched-id, DialogPair load,
+     server urls, DialogUpdate check, experiments flags,
+     leader timeout, DialogStash parse/file ops, shell-output
+     polling, DialogUsage state/view/lines, stats number
+     formatting, turn files, git diff/branch surfaces and the
+     git scan cache. test_serve_slice_a had zero Tui_data
+     mentions.
+     Residuals pinned for muse ruling: project_name_of maps an
+     empty stored name to the canonical basename and a "/"
+     canonical to the directory basename, and a "/" directory
+     names itself "/"; open_projects_of dedupes directories in
+     first-seen order and still names an empty-name project
+     from its canonical; pair_load_of accepts only status 200
+     with a numeric expires_in (201 or a string expires_in
+     fails as unavailable), truncates a float expires_in, and
+     rounds minutes half up (89s -> 1, 90s -> 2); server_urls
+     for hostname "::" yields the malformed
+     http://[::1]:::4096; update_state_of_check reports any
+     non-version body as Invalid update response; a flag named
+     nowhere in OPENCODE_FLAGS falls through to config/channel
+     even when OPENCODE_FLAGS is set, while "-flag" beats both
+     config and "all"; leader_timeout_of_config accepts only
+     positive integer text (0, float, string and negative fall
+     back, nested leader.timeout wins over leader_timeout);
+     parse_stash drops invalid lines and non-numeric
+     timestamps, keeps the raw timestamp text in the id, and
+     caps at the last 50; shell_poll_step tail-caps joined
+     output at 64KiB and reports more only when the cursor
+     advanced and is still behind page_size; usage_state_of_json
+     keeps Go windows in JSON object order including unknown
+     windows, while usage_view_of_json emits only
+     fiveHour/weekly/monthly in fixed order; stats_number
+     renders 999.6 as "1000" with no suffix; turn_files keeps
+     absolute paths outside the session directory verbatim and
+     ignores streaming tool input; a single-branch repo whose
+     only branch is current has no diff base, so committed and
+     branch modes report "Base not reported". *)
+  let module A287 = Tui_data in
+  Unix.putenv "OPENCODE_DISABLE_AUTOUPDATE" "";
+  let root287 =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "d287-%d" (Unix.getpid ()))
+  in
+  (try Unix.mkdir root287 0o755 with _ -> ());
+  let mkdir287 d = try Unix.mkdir d 0o755 with _ -> () in
+  let write287 path content =
+    let oc = open_out_bin path in
+    output_string oc content;
+    close_out oc
+  in
+  check "D287 project naming and open projects"
+    (let pn ?info dir =
+       A287.project_name_of ?project_info:info ~project_id:"p1"
+         ~directory:dir ()
+     in
+     pn "/a/b/c" = (Some "c", Some "/a/b/c")
+     && pn ~info:(fun _ -> Some (Some "Name", "/x/y")) "/a/b"
+        = (Some "Name", Some "/x/y")
+     && pn ~info:(fun _ -> Some (Some "", "/x/y")) "/a/b"
+        = (Some "y", Some "/x/y")
+     && pn ~info:(fun _ -> Some (None, "/x/y")) "/a/b"
+        = (Some "y", Some "/x/y")
+     && pn ~info:(fun _ -> Some (None, "/")) "/a/b"
+        = (Some "b", Some "/")
+     && pn "/" = (Some "/", Some "/")
+     && pn "/a/b/" = (Some "b", Some "/a/b/")
+     && (let dir_a = Filename.concat root287 "alpha" in
+         let dir_b = Filename.concat root287 "beta" in
+         mkdir287 dir_a;
+         mkdir287 dir_b;
+         mkdir287 (Filename.concat dir_a ".git");
+         let sess dir : Tui_screens.open_session =
+           { session_id = "s"; title = "t"; directory = dir;
+             project_name = None; project_canonical = None;
+             updated_ms = 0.; attention = false; running = false;
+             in_tab = false; parent_id = None; archived = false }
+         in
+         match
+           A287.open_projects_of ~directory:dir_a
+             [ sess dir_b; sess dir_a; sess dir_b ]
+         with
+         | [ pa; pb ] ->
+             pa.project_id = Some (Project_id.resolve dir_a)
+             && pa.canonical = dir_a && pa.name = Some "alpha"
+             && pa.vcs_git
+             && pb.project_id = Some (Project_id.resolve dir_b)
+             && pb.canonical = dir_b && pb.name = Some "beta"
+             && not pb.vcs_git
+         | _ -> false)
+     && (match
+           A287.open_projects_of
+             ~project_info:(fun _ -> Some (Some "", "/canon/root"))
+             ~directory:root287 []
+         with
+         | [ pr ] ->
+             pr.canonical = "/canon/root" && pr.name = Some "root"
+             && not pr.vcs_git
+         | _ -> false));
+  check "D287 open sessions and matched id"
+    (let store = Session_store.create_store () in
+     let mk ?parentID ?title ~id ~directory () =
+       match
+         Session_store.create store ~id ?parentID ?title
+           ~location:{ Session.directory; workspaceID = None } ()
+       with
+       | Ok session -> session
+       | Error _ -> failwith "D287 session create"
+     in
+     let root_s = mk ~id:"ses_d287root" ~directory:"" () in
+     root_s.Session.time_updated <- 5000L;
+     let _child =
+       mk ~id:"ses_d287child" ~parentID:"ses_d287root" ~title:"Kid"
+         ~directory:"/x/y" ()
+     in
+     (match
+        A287.open_sessions_of_store ~directory:"/fallback287"
+          ~current_id:"ses_d287root" ~tabs:[ "ses_d287child" ]
+          ~attention:[ "ses_d287child" ] store
+      with
+      | [ s ] ->
+          s.session_id = "ses_d287root"
+          && s.title = "Untitled session"
+          && s.directory = "/fallback287"
+          && s.project_name = Some "fallback287"
+          && s.project_canonical = Some "/fallback287"
+          && s.updated_ms = 5000. && not s.attention && s.running
+          && not s.in_tab && s.parent_id = None && not s.archived
+      | _ -> false)
+     && A287.open_matched_id_of_filter store " ses_d287child "
+        = Some "ses_d287child"
+     && A287.open_matched_id_of_filter store "ses_" = None
+     && A287.open_matched_id_of_filter store "ses_nope" = None
+     && A287.open_matched_id_of_filter store "d287root" = None
+     && A287.stats_lines_of (Session_store.create_store ()) = []);
+  check "D287 pair load and server urls"
+    (let resp status body : Http_server.response =
+       { status; headers = []; body }
+     in
+     let pair status body =
+       A287.pair_load_of
+         ~urls:[ "http://127.0.0.1:4096"; "http://192.168.1.5:4096/" ]
+         ~issue:(fun () -> resp status body) ()
+     in
+     (match pair 200 {|{"code":"abc","expires_in":600}|} with
+      | Tui_screens.Pair_loaded info ->
+          info.links
+          = [ "http://127.0.0.1:4096/auth/connect/abc";
+              "http://192.168.1.5:4096/auth/connect/abc" ]
+          && info.localhost
+             = Some "http://localhost:4096/auth/connect/abc"
+          && info.minutes = 10 && info.loopback
+      | _ -> false)
+     && (match pair 200 {|{"code":"abc","expires_in":89}|} with
+         | Tui_screens.Pair_loaded info -> info.minutes = 1
+         | _ -> false)
+     && (match pair 200 {|{"code":"abc","expires_in":90}|} with
+         | Tui_screens.Pair_loaded info -> info.minutes = 2
+         | _ -> false)
+     && (match pair 200 {|{"code":"abc","expires_in":600.9}|} with
+         | Tui_screens.Pair_loaded info -> info.minutes = 10
+         | _ -> false)
+     && pair 200 {|{"code":"abc","expires_in":"600"}|}
+        = Tui_screens.Pair_failed "Pairing is unavailable"
+     && pair 500 {|{"message":"boom"}|}
+        = Tui_screens.Pair_failed "boom"
+     && pair 500 {|{"error":{"message":"nested"}}|}
+        = Tui_screens.Pair_failed "nested"
+     && pair 500 {|{"message":"top","error":{"message":"nested"}}|}
+        = Tui_screens.Pair_failed "top"
+     && pair 500 "not json"
+        = Tui_screens.Pair_failed "Pairing is unavailable"
+     && pair 201 {|{"code":"abc","expires_in":600}|}
+        = Tui_screens.Pair_failed "Pairing is unavailable"
+     && A287.server_urls ~port:4096 () = [ "http://127.0.0.1:4096" ]
+     && A287.server_urls ~hostname:"example.com" ~port:80 ()
+        = [ "http://example.com:80" ]
+     && A287.server_urls ~hostname:"0.0.0.0" ~port:4096 ()
+        = [ "http://127.0.0.1:4096" ]
+     && A287.server_urls ~hostname:"::" ~port:4096 ()
+        = [ "http://[::1]:::4096" ]);
+  check "D287 update check"
+    (let seen = ref "" in
+     let fetch body url =
+       seen := url;
+       Ok body
+     in
+     let upd current fetch =
+       A287.update_state_of_check
+         { A287.fetch; current; channel = "beta" }
+     in
+     upd "1.2.3" (fetch {|{"version":"2.0.0"}|})
+     = Tui_screens.Update_available_version "2.0.0"
+     && !seen
+        = "https://opencode.ai/update/api/beta/cli/npm?current=1.2.3"
+     && upd "1.0.0" (fetch {|{"version":"1.0.0"}|})
+        = Tui_screens.Update_current
+     && upd "1.0.0" (fun _ -> Error "net down")
+        = Tui_screens.Update_check_failed "net down"
+     && upd "1.0.0" (fetch "junk")
+        = Tui_screens.Update_check_failed "Invalid update response"
+     && upd "1.0.0" (fetch {|{"package":"x"}|})
+        = Tui_screens.Update_check_failed "Invalid update response"
+     && upd "1.0.0" (fetch {|{"version":2}|})
+        = Tui_screens.Update_check_failed "Invalid update response"
+     && (let chk : A287.update_check =
+           { fetch = (fun _ -> Ok {|{"version":"9.9.9"}|});
+             current = "1.0.0"; channel = "d287-async" }
+         in
+         A287.update_state_async chk = Tui_screens.Update_current
+         && (Unix.sleepf 0.5;
+             A287.update_state_async chk
+             = Tui_screens.Update_available_version "9.9.9"
+             && not (A287.update_pending ()))));
+  check "D287 experiments flags and leader timeout"
+    (let cfg =
+       Json.Object
+         [ ( "experimental",
+             Json.Object
+               [ ("a", Json.Bool true); ("b", Json.Bool false);
+                 ("c", Json.String "x") ] ) ]
+     in
+     A287.experiments_config_of cfg = [ ("a", true); ("b", false) ]
+     && A287.experiments_config_of
+          (Json.Object [ ("experimental", Json.Bool true) ])
+        = []
+     && A287.experiments_config_of (Json.Object []) = []
+     && (let genv v name =
+           if name = "OPENCODE_FLAGS" then v else None
+         in
+         let flag ?env ~channel f =
+           A287.flag_enabled_of ?getenv:(Option.map genv env)
+             ~config:cfg ~channel f
+         in
+         flag ~channel:"stable" "a"
+         && not (flag ~channel:"local" "b")
+         && flag ~channel:"local" "zzz"
+         && flag ~channel:"dev" "zzz"
+         && not (flag ~channel:"stable" "zzz")
+         && flag ~env:(Some "zzz") ~channel:"stable" "zzz"
+         && not (flag ~env:(Some "-a") ~channel:"stable" "a")
+         && flag ~env:(Some "all") ~channel:"stable" "zzz"
+         && not (flag ~env:(Some "all,-zzz") ~channel:"stable" "zzz")
+         && flag ~env:(Some " zzz , -a ") ~channel:"stable" "zzz"
+         && flag ~env:(Some "other") ~channel:"local" "zzz"
+         && not (A287.flag_source_env ~getenv:(genv None) "a")
+         && A287.flag_source_env ~getenv:(genv (Some "all")) "a")
+     && (let cfg_path =
+           Filename.concat root287 "cfg287/cli.json"
+         in
+         let cfg1 =
+           A287.save_experiment ~path:cfg_path
+             (Json.Object
+                [ ( "experimental",
+                    Json.Object [ ("a", Json.Bool true) ] );
+                  ("mouse", Json.Bool false) ])
+             "b" true
+         in
+         Json.to_string cfg1
+         = {|{"experimental":{"a":true,"b":true},"mouse":false}|}
+         && Tui_effects.read_file cfg_path
+            = Some
+                ({|{"experimental":{"a":true,"b":true},"mouse":false}|}
+                 ^ "\n")
+         && Json.to_string
+              (A287.save_experiment ~path:cfg_path cfg1 "a" false)
+            = {|{"experimental":{"a":false,"b":true},"mouse":false}|}
+         && Json.to_string
+              (A287.save_experiment ~path:cfg_path
+                 (Json.String "junk") "x" true)
+            = {|{"experimental":{"x":true}}|})
+     && A287.leader_timeout_of_config (Json.Object []) = 2000
+     && A287.leader_timeout_of_config
+          (Json.Object
+             [ ( "leader",
+                 Json.Object [ ("timeout", Json.Number "500") ] ) ])
+        = 500
+     && A287.leader_timeout_of_config
+          (Json.Object [ ("leader_timeout", Json.Number "700") ])
+        = 700
+     && A287.leader_timeout_of_config
+          (Json.Object
+             [ ( "leader",
+                 Json.Object [ ("timeout", Json.Number "500") ] );
+               ("leader_timeout", Json.Number "700") ])
+        = 500
+     && A287.leader_timeout_of_config
+          (Json.Object
+             [ ( "leader",
+                 Json.Object [ ("timeout", Json.Number "0") ] );
+               ("leader_timeout", Json.Number "700") ])
+        = 700
+     && A287.leader_timeout_of_config
+          (Json.Object [ ("leader_timeout", Json.Number "1.5") ])
+        = 2000
+     && A287.leader_timeout_of_config
+          (Json.Object [ ("leader_timeout", Json.String "700") ])
+        = 2000
+     && A287.leader_timeout_of_config
+          (Json.Object [ ("leader_timeout", Json.Number "-5") ])
+        = 2000);
+  check "D287 stash parse and file ops"
+    (A287.max_stash_entries = 50
+     && (match
+           A287.parse_stash
+             "{\"prompt\":{\"text\":\"hi\"},\"timestamp\":1000}\n\
+              not json\n\
+              {\"prompt\":{\"text\":\"yo\"},\"timestamp\":\"2000\"}\n\
+              {\"prompt\":{},\"timestamp\":3000}\n\n\
+              {\"prompt\":{\"text\":\"last\"},\"timestamp\":4000.5}\n"
+         with
+         | [ e1; e2 ] ->
+             e1.text = "hi" && e1.timestamp_ms = 1000.
+             && String.starts_with ~prefix:"stash-1000-" e1.stash_id
+             && e2.text = "last" && e2.timestamp_ms = 4000.5
+             && String.starts_with ~prefix:"stash-4000.5-" e2.stash_id
+         | _ -> false)
+     && (let many =
+           String.concat "\n"
+             (List.init 55 (fun i ->
+                  Printf.sprintf
+                    "{\"prompt\":{\"text\":\"t%d\"},\"timestamp\":%d}"
+                    i (1000 + i)))
+         in
+         match A287.parse_stash many with
+         | first :: _ as capped ->
+             List.length capped = 50 && first.text = "t5"
+             && (List.nth capped 49).text = "t54"
+         | [] -> false)
+     && (let stash =
+           Filename.concat root287 "sub287/prompt-stash.jsonl"
+         in
+         A287.load_stash ~path:stash = []
+         && (let _ = A287.stash_push ~path:stash ~now_ms:1000. "first" in
+             let entries =
+               A287.stash_push ~path:stash ~now_ms:2000. "second"
+             in
+             List.map
+               (fun (e : Tui_screens.stash_entry) -> e.text)
+               entries
+             = [ "first"; "second" ]
+             && (let first_id = (List.hd entries).stash_id in
+                 List.map
+                   (fun (e : Tui_screens.stash_entry) -> e.text)
+                   (A287.stash_remove ~path:stash first_id)
+                 = [ "second" ]
+                 && Tui_effects.read_file stash
+                    = Some
+                        "{\"prompt\":{\"text\":\"second\"},\
+                         \"timestamp\":2000}\n"
+                 && List.length
+                      (A287.stash_remove ~path:stash
+                         "stash-nonexistent")
+                    = 1))
+         && (let entries =
+               List.init 55 (fun i ->
+                   { Tui_screens.stash_id = "id" ^ string_of_int i;
+                     text = "t" ^ string_of_int i;
+                     timestamp_ms = 1000. +. float_of_int i })
+             in
+             let kept = A287.write_stash ~path:stash entries in
+             List.length kept = 50 && (List.hd kept).text = "t5"
+             && (match A287.load_stash ~path:stash with
+                 | first :: _ as reloaded ->
+                     List.length reloaded = 50 && first.text = "t5"
+                     && first.timestamp_ms = 1005.
+                 | [] -> false))));
+  check "D287 shell polling"
+    (A287.shell_page_bytes = 65536
+     && A287.shell_poll_interval_ms = 1000
+     && (let page o c s : A287.shell_page =
+           { page_output = o; page_cursor = c; page_size = s }
+         in
+         let st, more =
+           A287.shell_poll_step A287.shell_poll_init ~head_size:100
+             (page "hello" 100 100)
+         in
+         st.cursor = Some 100 && st.output = "hello"
+         && not st.omitted && not st.missing && st.error = None
+         && not more
+         && (let big = String.make 70000 'x' in
+             let st2, more2 =
+               A287.shell_poll_step A287.shell_poll_init
+                 ~head_size:70000 (page big 70000 70000)
+             in
+             String.length st2.output = 65536 && st2.omitted
+             && not more2)
+         && (let st3, more3 =
+               A287.shell_poll_step st ~head_size:100
+                 (page " world" 106 200)
+             in
+             st3.output = "hello world" && more3 && not st3.omitted)
+         && (let st4, more4 =
+               A287.shell_poll_step st ~head_size:100 (page "" 100 100)
+             in
+             st4.output = "hello" && not more4)
+         && (let err = A287.shell_poll_error st ~not_found:true in
+             err.missing
+             && err.error
+                = Some "Shell output is no longer available."
+             && err.output = "hello")
+         && (let err = A287.shell_poll_error st ~not_found:false in
+             not err.missing
+             && err.error
+                = Some "Unable to read shell output. Retrying…")
+         && (let view =
+               A287.shell_view_of ~command:"ls"
+                 ~status:Tui_screens.Shell_running A287.shell_poll_init
+             in
+             view.shell_command = "ls" && view.shell_output = None
+             && not view.shell_omitted && view.shell_error = None)
+         && (let view =
+               A287.shell_view_of ~command:"ls"
+                 ~status:Tui_screens.Shell_timeout st
+             in
+             view.shell_output = Some "hello")));
+  check "D287 usage state view and lines"
+    (let usage_json =
+       match
+         Json.parse
+           {|{"workspace":{"name":"WS"},"go":{"weekly":{"percent":40,"resetsAt":123},"fiveHour":{"percent":12.5,"limited":true},"custom":{"percent":1}},"limits":[{"name":"zeta","left":1.5,"level":"out"},{"name":"alpha","left":2},{"name":"mid"}]}|}
+       with
+       | Ok json -> json
+       | Error _ -> Json.Null
+     in
+     (match A287.usage_state_of_json usage_json with
+      | Tui_effects.Usage_limits { workspace; resets; go; rows } ->
+          workspace = Some "WS" && resets = None
+          && go
+             = [ ("Weekly limit", "resets 123", "40% used");
+                 ("5-hour limit", "", "13% used");
+                 ("custom", "", "1% used") ]
+          && rows
+             = [ ("alpha", Some "$2.00 left"); ("mid", None);
+                 ("zeta", Some "$1.50 left") ]
+      | _ -> false)
+     && (match A287.usage_view_of_json usage_json with
+         | Tui_dialogs.Usage_limits_view { description; rows } ->
+             description = "Workspace: WS"
+             && List.map
+                  (fun (r : Tui_dialogs.usage_row) ->
+                    ( r.usage_value, r.usage_title, r.usage_category,
+                      r.usage_description, r.usage_footer,
+                      r.usage_footer_danger,
+                      r.usage_footer_selected_only ))
+                  rows
+                = [ ( "go:fiveHour", "5-hour", Some "OpenCode Go",
+                      None, Some "13% used", true, false );
+                    ( "go:weekly", "Weekly", Some "OpenCode Go",
+                      Some "resets 123", Some "40% used", false,
+                      false );
+                    ( "alpha", "alpha", Some "Console limits", None,
+                      Some "$2.00 left", false, true );
+                    ( "mid", "mid", Some "Console limits", None, None,
+                      false, true );
+                    ( "zeta", "zeta", Some "Console limits", None,
+                      Some "$1.50 left", true, true ) ]
+         | _ -> false)
+     && A287.usage_state_of_json Json.Null
+        = Tui_effects.Usage_signed_out
+     && A287.usage_state_of_json (Json.String "x")
+        = Tui_effects.Usage_loading
+     && A287.usage_view_of_json Json.Null
+        = Tui_dialogs.Usage_signed_out_view
+     && A287.usage_view_of_json (Json.String "x")
+        = Tui_dialogs.Usage_loading_view
+     && A287.usage_lines_of ~signed_in:true
+          ~fetch_limits:(fun () -> Some (Json.Object []))
+          ~tokens:(Some 5) ~cost:1.0 ~model_name:(Some "m")
+        = [ "No limits apply to your models. Paid models stop only \
+             if the workspace runs out of credits." ]
+     && A287.usage_lines_of ~signed_in:false
+          ~fetch_limits:(fun () -> None) ~tokens:None ~cost:0.
+          ~model_name:None
+        = [ "Sign in to OpenCode Console with /connect to see your \
+             workspace's usage limits." ]
+     && A287.usage_lines_of ~signed_in:true
+          ~fetch_limits:(fun () -> None) ~tokens:(Some 42) ~cost:1.5
+          ~model_name:(Some "gpt")
+        = [ "Tokens: 42"; "Cost: $1.50";
+            "No limits apply to gpt." ]
+     && A287.usage_lines_of ~signed_in:true
+          ~fetch_limits:(fun () -> None) ~tokens:None ~cost:0.
+          ~model_name:None
+        = [ "Tokens: n/a"; "Cost: $0.00" ]
+     && A287.usage_view_of ~signed_in:false
+          ~fetch_limits:(fun () -> None) ~tokens:None ~cost:0.
+          ~model_name:None
+        = Tui_dialogs.Usage_signed_out_view
+     && A287.usage_view_of ~signed_in:true
+          ~fetch_limits:(fun () -> None) ~tokens:(Some 42) ~cost:1.5
+          ~model_name:(Some "gpt")
+        = Tui_dialogs.Usage_lines_view
+            [ "Tokens: 42"; "Cost: $1.50";
+              "No limits apply to gpt." ]);
+  check "D287 stats turn files paths cache and git surfaces"
+    (List.map A287.stats_number
+       [ 0.; 999.; 999.6; 1000.; 1500.; 1234567.; 1e9; 1e12;
+         5.6e12; -5. ]
+     = [ "0"; "999"; "1000"; "1K"; "1.5K"; "1.2M"; "1B"; "1T";
+         "5.6T"; "-5" ]
+     && (let base id = Message.base ~id ~time_created:0L () in
+         let tool name input : Message.assistant_content =
+           Message.Tool
+             { id = "c"; name; executed = None; native = None;
+               state =
+                 Message.Completed
+                   { input; content = []; metadata = None };
+               time_created = 0L; time_ran = None;
+               time_completed = None }
+         in
+         let assistant content : Message.t =
+           Message.Assistant
+             { base = base "m"; agent = "build";
+               model =
+                 { Message.id = "m1"; providerID = "p";
+                   variant = None };
+               credentialID = None; content; snapshot = None;
+               finish = None; rawFinish = None; native = None;
+               cost = None; tokens = None; error = None;
+               retry = None; time_first_token = None;
+               time_streamed = None; time_completed = None }
+         in
+         let user : Message.t =
+           Message.User
+             { base = base "u"; text = "hi"; files = None;
+               agents = None; skills = None }
+         in
+         A287.turn_files_of_messages ~directory:"/work"
+           [ assistant
+               [ tool "edit"
+                   [ ("filePath", Message.String "/work/old.ml") ] ];
+             user;
+             assistant
+               [ tool "edit"
+                   [ ("filePath", Message.String "/work/src/a.ml") ];
+                 tool "write" [ ("path", Message.String "rel/b.ml") ];
+                 tool "bash"
+                   [ ("filePath", Message.String "/work/no.ml") ];
+                 tool "patch"
+                   [ ("file", Message.String "/elsewhere/c.ml") ];
+                 tool "apply_patch"
+                   [ ("filePath", Message.String "/work/src/a.ml") ];
+                 Message.Text { text = "done"; native = None } ];
+             Message.System
+               { base = base "s"; text = "sys"; description = None } ]
+         = [ "/elsewhere/c.ml"; "rel/b.ml"; "src/a.ml" ]
+         && A287.turn_files_of_messages ~directory:"/work"
+              [ assistant
+                  [ tool "edit"
+                      [ ("filePath", Message.String "/work/x.ml") ] ] ]
+            = [ "x.ml" ]
+         && A287.turn_files_of_messages ~directory:"/work" [] = []
+         && A287.turn_files_of_messages ~directory:"/work"
+              [ user;
+                assistant
+                  [ Message.Tool
+                      { id = "c"; name = "edit"; executed = None;
+                        native = None;
+                        state = Message.Streaming { input = "partial" };
+                        time_created = 0L; time_ran = None;
+                        time_completed = None } ] ]
+            = [])
+     && (let paths : Global_paths.t =
+           { home = "/h"; data = "/h/data"; cache = "/h/cache";
+             config = "/h/cfg"; state = "/h/state"; tmp = "/h/tmp";
+             bin = "/h/bin"; log = "/h/log"; repos = "/h/repos";
+             db = "/h/db" }
+         in
+         A287.tui_config_path paths = "/h/cfg/cli.json"
+         && A287.stash_path paths = "/h/state/prompt-stash.jsonl")
+     && (let calls = ref 0 in
+         let f () =
+           incr calls;
+           !calls
+         in
+         A287.git_cached "d287-block-key" f = 1
+         && A287.git_cached "d287-block-key" f = 1 && !calls = 1)
+     && (let plain = Filename.concat root287 "plain287" in
+         mkdir287 plain;
+         A287.diff_lines_of ~directory:plain = []
+         && A287.diff_branches_of plain = []
+         && (match
+               A287.diff_branches_search_result plain ~search:""
+                 ~limit:10
+             with
+             | Error message -> message <> ""
+             | Ok _ -> false)
+         && A287.diff_files_of_source ~directory:plain ~mode:"branch"
+              ()
+            = ([], Some "Base or diff unavailable")
+         && A287.diff_files_of_source ~directory:plain ~mode:"turn" ()
+            = ([], Some "Diff unavailable")
+         && A287.diff_base_of plain = None)
+     && (let repo = Filename.concat root287 "repo287" in
+         mkdir287 repo;
+         let run cmd = ignore (Sys.command cmd) in
+         run
+           (Printf.sprintf "git -C %s init -q -b main"
+              (Filename.quote repo));
+         run
+           (Printf.sprintf "git -C %s config user.email t@t"
+              (Filename.quote repo));
+         run
+           (Printf.sprintf "git -C %s config user.name t"
+              (Filename.quote repo));
+         write287 (Filename.concat repo "a.txt") "one\n";
+         run
+           (Printf.sprintf "git -C %s add . && git -C %s commit -qm init"
+              (Filename.quote repo) (Filename.quote repo));
+         write287 (Filename.concat repo "a.txt") "one\ntwo\n";
+         write287 (Filename.concat repo "new.txt") "new\n";
+         A287.diff_lines_of ~directory:repo
+         = [ "M a.txt +1 -0"; "A new.txt +0 -0" ]
+         && A287.diff_branches_of repo = [ "main" ]
+         && A287.diff_branches_search repo ~search:" AI " ~limit:10
+            = [ "main" ]
+         && A287.diff_branches_search repo ~search:"" ~limit:0 = []
+         && A287.diff_base_of repo = None
+         && (let files, detail =
+               A287.diff_files_of_source ~directory:repo
+                 ~mode:"committed" ()
+             in
+             files = [] && detail = Some "Base not reported")
+         && (let _files, detail =
+               A287.diff_files_of_source ~directory:repo ~mode:"branch"
+                 ()
+             in
+             detail = Some "Base not reported")
+         && (let _files, detail =
+               A287.diff_files_of_source ~directory:repo
+                 ~mode:"working" ()
+             in
+             detail = Some "vs HEAD")));
   print_endline "test_serve_slice_a ok"
