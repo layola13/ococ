@@ -732,7 +732,7 @@ let http_get ~timeout_ms url headers path =
     | Error _ -> None
     | Ok collected -> (
         match Http_engine.split_head collected.raw with
-        | Some (status, _headers, body) -> Some (status, body)
+        | Some (status, headers, body) -> Some (status, headers, body)
         | None -> None)
   else
   match parse_http_url url with
@@ -805,23 +805,42 @@ let http_get ~timeout_ms url headers path =
             | _version :: code :: _ -> (
                 match int_of_string_opt code with
                 | Some status ->
-                    let body =
-                      match
-                        let rec find i =
-                          if
-                            i + 4 <= String.length raw
-                            && String.sub raw i 4 = "\r\n\r\n"
-                          then Some (i + 4)
-                          else if i < String.length raw then find (i + 1)
-                          else None
-                        in
-                        find 0
-                      with
-                      | Some start ->
-                          String.sub raw start (String.length raw - start)
-                      | None -> ""
+                    let head_end, body =
+                      let rec find i =
+                        if
+                          i + 4 <= String.length raw
+                          && String.sub raw i 4 = "\r\n\r\n"
+                        then Some (i, i + 4)
+                        else if
+                          i + 2 <= String.length raw
+                          && String.sub raw i 2 = "\n\n"
+                        then Some (i, i + 2)
+                        else if i < String.length raw then find (i + 1)
+                        else None
+                      in
+                      match find 0 with
+                      | Some (head_end, start) ->
+                          ( head_end,
+                            String.sub raw start (String.length raw - start)
+                          )
+                      | None -> (String.length raw, "")
                     in
-                    Some (status, body)
+                    let headers =
+                      String.sub raw 0 head_end
+                      |> String.split_on_char '\n'
+                      |> List.tl
+                      |> List.filter_map (fun line ->
+                             match String.index_opt line ':' with
+                             | Some i ->
+                                 Some
+                                   ( String.lowercase_ascii
+                                       (trim (String.sub line 0 i)),
+                                     trim
+                                       (String.sub line (i + 1)
+                                          (String.length line - i - 1)) )
+                             | None -> None)
+                    in
+                    Some (status, headers, body)
                 | None -> None)
             | _ -> None)
       with _ -> None)
@@ -831,7 +850,7 @@ let probe ?(timeout_ms = 2_000) (info : info) =
   let endpoint = endpoint_of_info info in
   match http_get ~timeout_ms info.url (auth_headers endpoint) "/api/info" with
   | None -> None
-  | Some (404, _) ->
+  | Some (404, _, _) ->
       Some
         {
           info;
@@ -840,7 +859,7 @@ let probe ?(timeout_ms = 2_000) (info : info) =
           state = Ready;
           compatible = false;
         }
-  | Some (status, body) -> (
+  | Some (status, _headers, body) -> (
       match Json.parse body with
       | Error _ -> None
       | Ok json -> (
@@ -2204,43 +2223,116 @@ let resolve_connection ?(env = Sys.getenv_opt) ?server ?(standalone = false)
         match
           http_get ~timeout_ms:5_000 url (auth_headers endpoint) "/api/info"
         with
-        | Some (status, body) when status >= 200 && status < 300 -> (
-            match Json.parse body with
-            | Ok json -> (
-                match Json.find "version" json with
-                | Some (Json.String _) -> Ok (Explicit endpoint)
-                | _ ->
-                    Error
-                      (Printf.sprintf
-                         "Server at %s did not provide a compatible V2 \
-                          health response"
-                         url))
-            | Error _ ->
-                Error
-                  (Printf.sprintf
-                     "Server at %s did not provide a compatible V2 health \
-                      response"
-                     url))
-        | Some (status, body) ->
-            (* server-connection connectError: a 401
-               UnauthorizedError ({_tag, message}) is not a health
-               protocol failure -- it names the password problem:
-               no password sent vs password rejected. Cause encoded
-               after \x00 for the CLI Cause.pretty shape. Non-JSON
-               bodies are UnsupportedContentType; other statuses
-               are UnexpectedStatus. *)
+        | Some (status, headers, body) ->
+            (* server-connection.ts resolve + the generated promise
+               client (client.ts request/responseError/json,
+               server.info successStatus 200, declaredStatuses
+               [400, 401]): only 200 is success; success and
+               declared-error bodies go through json(), which
+               rejects a non-JSON content-type as
+               UnsupportedContentType (detail = the header value)
+               and an empty/unparseable body as MalformedResponse;
+               other statuses are UnexpectedStatus. connectError
+               wraps ClientErrors in the compatible-V2 headline,
+               except a declared UnauthorizedError, which names the
+               password problem. Cause encoded after \x00 for the
+               CLI Cause.pretty shape. *)
             let headline reason =
               Printf.sprintf
                 "Server at %s did not provide a compatible V2 health \
                  response: %s"
                 url reason
             in
-            if status = 401 then
-              match Json.parse body with
+            let json_body () =
+              let content_type = List.assoc_opt "content-type" headers in
+              let is_json =
+                match content_type with
+                | None -> false
+                | Some value ->
+                    let essence =
+                      match String.index_opt value ';' with
+                      | Some i -> String.sub value 0 i
+                      | None -> value
+                    in
+                    String.lowercase_ascii (trim essence)
+                    = "application/json"
+                    ||
+                    let needle = "+json" in
+                    let rec contains i =
+                      i + String.length needle <= String.length value
+                      && (String.sub value i (String.length needle)
+                          = needle
+                          || contains (i + 1))
+                    in
+                    contains 0
+              in
+              if not is_json then
+                Error
+                  (match content_type with
+                  | Some detail ->
+                      headline ("UnsupportedContentType: " ^ detail)
+                      ^ "\x00ClientError: UnsupportedContentType: "
+                      ^ detail
+                  | None ->
+                      headline "UnsupportedContentType"
+                      ^ "\x00ClientError: UnsupportedContentType")
+              else if body = "" then
+                Error
+                  (headline "MalformedResponse"
+                  ^ "\x00ClientError: MalformedResponse")
+              else
+                match Json.parse body with
+                | Ok json -> Ok json
+                | Error _ ->
+                    Error
+                      (headline "MalformedResponse"
+                      ^ "\x00ClientError: MalformedResponse")
+            in
+            if status = 200 then
+              match json_body () with
+              | Error _ as error -> error
+              | Ok json ->
+                  (* health.version !== OPENCODE_VERSION warns on
+                     stderr and continues; the generated client
+                     does not validate the shape, so a missing or
+                     non-string version renders like JS template
+                     interpolation (undefined, 123, null, ...). *)
+                  let rec js_render = function
+                    | Json.String version -> version
+                    | Json.Number number -> number
+                    | Json.Bool bool -> string_of_bool bool
+                    | Json.Null -> "null"
+                    | Json.Array items ->
+                        String.concat ","
+                          (List.map
+                             (function
+                               | Json.Null -> ""
+                               | item -> js_render item)
+                             items)
+                    | Json.Object _ -> "[object Object]"
+                  in
+                  let server_version =
+                    match Json.find "version" json with
+                    | Some value -> js_render value
+                    | None -> "undefined"
+                  in
+                  let client_version =
+                    Option.value version ~default:"2.6.6"
+                  in
+                  if server_version <> client_version then
+                    prerr_string
+                      (Printf.sprintf
+                         "Warning: Server at %s has version %s; this \
+                          client is %s. Continuing anyway.\n"
+                         url server_version client_version);
+                  flush stderr;
+                  Ok (Explicit endpoint)
+            else if status = 400 || status = 401 then
+              match json_body () with
+              | Error _ as error -> error
               | Ok json -> (
                   match
-                    ( Json.find "_tag" json,
-                      Json.find "message" json )
+                    (Json.find "_tag" json, Json.find "message" json)
                   with
                   | Some (Json.String "UnauthorizedError"), message ->
                       let message =
@@ -2258,6 +2350,8 @@ let resolve_connection ?(env = Sys.getenv_opt) ?server ?(standalone = false)
                             Printf.sprintf
                               "Server at %s rejected the password" url)
                         ^ "\x00UnauthorizedError: " ^ message)
+                  | Some (Json.String tag), Some (Json.String message) ->
+                      Error (headline message ^ "\x00" ^ tag ^ ": " ^ message)
                   | _ -> (
                       match
                         ( Json.find "name" json,
@@ -2270,18 +2364,32 @@ let resolve_connection ?(env = Sys.getenv_opt) ?server ?(standalone = false)
                             (headline message ^ "\x00" ^ name ^ ": "
                            ^ message)
                       | _ ->
+                          (* declared(): Error(body.message ??
+                             body.data?.message), name from _tag;
+                             a shapeless body gives an empty
+                             message. *)
+                          let message =
+                            match Json.find "message" json with
+                            | Some (Json.String message) -> message
+                            | _ -> (
+                                match
+                                  Option.bind (Json.find "data" json)
+                                    (Json.find "message")
+                                with
+                                | Some (Json.String message) -> message
+                                | _ -> "")
+                          in
+                          let name =
+                            match Json.find "_tag" json with
+                            | Some (Json.String tag) -> tag
+                            | _ -> "Error"
+                          in
                           Error
-                            (headline "UnexpectedStatus: 401"
-                            ^ "\x00ClientError: UnexpectedStatus: 401\x01401"
-                            )))
-              | Error _ ->
-                  Error
-                    (headline "UnsupportedContentType"
-                    ^ "\x00ClientError: UnsupportedContentType")
+                            (headline message ^ "\x00" ^ name ^ ": "
+                           ^ message)))
             else
               Error
-                (headline
-                   (Printf.sprintf "UnexpectedStatus: %d" status)
+                (headline (Printf.sprintf "UnexpectedStatus: %d" status)
                 ^ Printf.sprintf
                     "\x00ClientError: UnexpectedStatus: %d\x01%d" status
                     status)
