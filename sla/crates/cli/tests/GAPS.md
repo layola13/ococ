@@ -1165,3 +1165,22 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S74 run --server generic-env residual 6
+deterministic subset (8 cases):
+TMUX=/tmp/tmux-1000/default,123,0,
+STY=123.pts-0.host, SSH_TTY=/dev/pts/0,
+CI=true, LC_CTYPE=C.UTF-8, LESS=-R,
+BROWSER=echo, WT_SESSION=test-session
+all code0, no observable effect. Blk special
+(mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock
+real read, worktree real git, local
+attachment success turn, signal, poll
+timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
