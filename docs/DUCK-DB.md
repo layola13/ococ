@@ -18774,3 +18774,86 @@ Store_wiring 装懒 session 后端的活代码、非残留，
   提 Kv.Sqlite/set_backend（不构建，未改）；真实
   opencode.db 本体差分、FTS 真实语料同序、真断电、
   bear 真实图未验；不声称 lion 合并门槛满足。
+
+## 第二百阶段（2026-12-26，孤儿 test_duck_*.ml 审计收尾）
+
+phase199 未验证项收尾：test/ 下 196 个 test_duck_*.ml
+中 181 个（phase19–199）在 dune，15 个 phase3–17 的
+standalone 孤儿从未入 dune、仍提已删的
+set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
+逐个处置如下（复现：新守卫对旧盘面 3/15，12 红）。
+
+- 入 dune 复活 1 个：test_duck_db（Duck_db 有界引擎
+  + kv + 持久化，phase2 起）。它不提任何已删旧名，
+  只加 `open Ocaml_opencode_lib` 与 dune 条目；
+  一处语义漂移更新：压实节原断言「log 超过
+  snapshot 即重写」，该触发 phase47 已退役，改按
+  现行规则设 set_journal_compaction 小阈值后 idle
+  save 触发压实，界不变。亲跑 67/67 ok，计数单列、
+  不并入 phase19–199 基线。
+- 删除 14 个双后端孤儿：它们全部是 explicit
+  sqlite 与 duck 双路径对照（经
+  test/sqlite_store_stub.ml 把 Sqlite_store 打桩
+  standalone 编译），且断言 --db sqlite 强制走
+  sqlite；sqlite 回退 phase170–177 已删、
+  set_backend 机制 phase199 已删、--db sqlite 现
+  明确报错，复活须整份改写为 duck-only 且与后续
+  phase 覆盖重复，故删除。逐个覆盖映射：
+  test_duck_kv（phase3，kv 域 phase107/124/132/
+  170–176/182–199 与 test_duck_db 引擎层）；
+  test_duck_tables（phase4 machine/account_state，
+  phase73/122/133/188/189）；
+  test_duck_perm_event（phase5 permission/
+  event_sequence，phase116/117/130/187–189）；
+  test_duck_session_message（phase6，
+  phase104/109/114/121/123–128）；
+  test_duck_session_v2（phase8，phase20–24/42/46/
+  53/61/64/70/72–74/88–99/102–133 等）；
+  test_duck_search（phase9 降级搜索，FTS 同序
+  phase61/70、搜索域 phase123/177/187）；
+  test_duck_project_workspace（phase10，
+  project phase113/114/186、workspace
+  phase133/187/188）；
+  test_duck_pd_worktree_space（phase11，
+  project_directory phase133/186、worktree
+  phase115/171、space phase120/189/190）；
+  test_duck_instruction_inbox（phase12，
+  instruction phase111/184/190、inbox
+  phase112/185/187）；
+  test_duck_blob_job（phase13 instruction_blob/job，
+  blob 族 phase108/109/183、job phase133/185）；
+  test_duck_account_event_asset（phase14，
+  account/event phase133/188、asset
+  phase133/185）；
+  test_duck_artifact_blob（phase15，
+  artifact phase117/187/188、blob 族
+  phase108/109/183）；
+  test_duck_codemode_repl（phase16，
+  phase110/186）；
+  test_duck_session_part（phase17，
+  phase133/185/186）。
+  --db sqlite 拒绝语义由 phase26/175/199 守卫。
+- 连带删除 test/sqlite_store_stub.ml（2187 行）：
+  唯一使用者就是上述 14 个孤儿，删后全仓零引用。
+- 新增 test_duck_phase200 计数守卫 15/15 ok：
+  test_duck_*.ml 全部入 dune 或在白名单明记
+  （白名单现为空、条目须在本文档有记录）、孤儿数
+  为零、dune 无幻影 duck 名、文件数 = dune duck
+  数 + 白名单数、旧名（set_backend (Some、
+  set_backend None、Kv.Sqlite、Duck_backend.Sqlite、
+  Kv.Duck、Duck_backend.Duck、sqlite_store_stub）
+  在全部 test_duck_*.ml 零残留、stub 文件已删。
+- phase19–199 基线 5073 逐个亲跑全过、计数不变
+  （首轮批量 phase77 计时抖动 1 红、整轮重跑全过），含 phase200 新增 15
+  与复活 test_duck_db 67，duck 测试合计 5155 ok。
+  lib+bin 构建 rc=0（4.14.1 -j2，含 pty_daemon
+  与 duck_main）。TMPDIR 钉 .tmp-build200 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：删除的 14 个孤儿其 duck 半边
+  断言未逐条与后续 phase 做行级对账，覆盖映射
+  按域文件引用核实（上表），个别早期边界断言
+  可能只在孤儿里有、随删除一并退役；主测试集
+  全量未跑（只跑 phase19–200 与 test_duck_db）；
+  真实 opencode.db 本体差分、FTS 真实语料同序、
+  真断电、bear 真实图未验；不声称 lion 合并
+  门槛满足。

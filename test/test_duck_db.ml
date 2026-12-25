@@ -1,5 +1,9 @@
-(* Standalone test for Duck_db bounded engine + kv + persistence.
-   Build: ocamlopt -I lib -I +unix unix.cmxa lib/duck_db.ml test/test_duck_db.ml -o test_duck_db *)
+(* Duck_db bounded engine + kv + persistence.
+   Phase 200: formerly a standalone orphan (never in
+   dune); it mentions no removed backend names, so it
+   joins dune as-is apart from the library open. *)
+
+open Ocaml_opencode_lib
 
 let failures = ref 0
 let total = ref 0
@@ -259,10 +263,16 @@ let () =
   write_file corrupt_path (good3 ^ "\255\255\255\255garbage-tail!!");
   check "absurd length tail rejected"
     (is_error (Duck_db.load corrupt_path));
-  (* compaction: log outgrows snapshot -> snapshot rewrite *)
+  (* compaction: phase 47 retired the log-outgrows-
+     snapshot trigger; crossing a configured threshold
+     compacts at the next idle save (phase 200 revival
+     updated this section to the current rule) *)
   let path5 = Filename.concat dir "compact.duckdb" in
   let db5 = Duck_db.open_db () in
   ignore (Duck_db.kv_init db5);
+  ignore
+    (Duck_db.set_journal_compaction db5 ~max_frames:4
+       ~max_bytes:65536);
   ignore (Duck_db.kv_set db5 ~now_ms:1L "hot" (String.make 10000 'a'));
   ignore (Duck_db.save db5 path5);
   for i = 1 to 12 do
@@ -271,6 +281,7 @@ let () =
          (String.make 10000 (Char.chr (Char.code 'a' + i))));
     ignore (Duck_db.save db5 path5)
   done;
+  ignore (Duck_db.save db5 path5);
   check "compaction keeps file bounded"
     ((Unix.stat path5).Unix.st_size < 60000);
   (match Duck_db.load path5 with
