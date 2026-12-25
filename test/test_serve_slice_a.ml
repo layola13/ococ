@@ -32364,4 +32364,209 @@ let () =
                 [ ( "todos",
                     Json.Array [ obj185 [ ("content", str185 "a") ] ] ) ])
            = Error [ ("todos[0].status", "Missing key") ]));
+    (* D186 Tool_edit pure-helper boundary (self-select, relay
+       down): Edit/Write/Patch meta, status/string helpers,
+       trim_end/utf8/codepoints, BOM, diff_lines/diff_ops,
+       slice/structured_patch/whole_diff/file_diff, occurrence
+       tiers (exact/unicode/trailing-line), normalize_for_match,
+       line-ending alignment, match_view offset mapping and
+       miss_hint. Execute/commit/fs paths stay with their tool
+       tests. Residuals pinned as-is for muse ruling: replace
+       and count are non-overlapping (aaa/aa counts once);
+       trim is ASCII-only while trim_end also strips NBSP,
+       U+3000 and FEFF; split_bom strips repeated BOMs and
+       join_bom re-adds exactly one; invalid UTF-8 bytes decode
+       as their own byte value in codepoints; a no-change
+       structured_patch is header-only with 0/0 counts. *)
+    (let module E = Tool_edit in
+     check "D186 meta and permission requests"
+       (E.Edit.name = "edit" && E.Edit.id = "opencode.tool.edit"
+        && E.Edit.permission_action = "edit" && not E.Edit.codemode
+        && E.Write.name = "write" && E.Write.id = "opencode.tool.write"
+        && E.Write.permission_action = "edit" && not E.Write.codemode
+        && E.Patch.name = "patch" && E.Patch.id = "opencode.tool.patch"
+        && E.Patch.permission_action = "edit" && not E.Patch.codemode
+        && String.length E.Edit.description > 0
+        && String.length E.Edit.codemode_description > 0
+        && String.length E.Write.description > 0
+        && String.length E.Patch.codemode_description > 0
+        && E.hint_lines = 12 && E.hint_line_length = 200
+        && E.diff_product_threshold = 16_000_000
+        && (let target : E.target =
+              { absolute = "/tmp/x.txt"; resource = "x.txt";
+                external_ = false; external_directory = None }
+            in
+            E.external_request target = None
+            && E.edit_request target None
+               = { E.action = "edit"; resources = [ "x.txt" ];
+                   save = [ "*" ]; files = None; metadata = None }
+            && E.denied (E.edit_request target None)
+               = Error "Permission denied: edit"));
+     check "D186 status and string helpers"
+       (E.status_to_string E.Added = "added"
+        && E.status_to_string E.Deleted = "deleted"
+        && E.status_to_string E.Modified = "modified"
+        && E.starts_with "abc" "ab" && E.starts_with "abc" ""
+        && not (E.starts_with "ab" "abc")
+        && E.replace_all "aaa" ~from:"aa" ~to_:"b" = "ba"
+        && E.replace_all "abc" ~from:"" ~to_:"x" = "abc"
+        && E.replace_all "a.b.c" ~from:"." ~to_:"-" = "a-b-c"
+        && E.count_occurrences "aaa" "aa" = 1
+        && E.count_occurrences "abc" "" = 0
+        && E.count_occurrences "a.b.c" "." = 2);
+     check "D186 trim_end and trim"
+       (E.trim_end "a \t\r\n" = "a" && E.trim_end "  a" = "  a"
+        && E.trim_end "a\xc2\xa0" = "a"
+        && E.trim_end "a\xe3\x80\x80" = "a"
+        && E.trim_end "a\xef\xbb\xbf" = "a"
+        && E.trim_end "" = "" && E.trim "  a \n" = "a"
+        && E.trim "\xc2\xa0a\xc2\xa0" = "\xc2\xa0a\xc2\xa0");
+     check "D186 is_valid_utf8"
+       (E.is_valid_utf8 "" && E.is_valid_utf8 "plain ascii"
+        && E.is_valid_utf8 "\xc3\xa9" && E.is_valid_utf8 "\xe2\x82\xac"
+        && E.is_valid_utf8 "\xf4\x8f\xbf\xbf"
+        && not (E.is_valid_utf8 "\xc0\x80")
+        && not (E.is_valid_utf8 "\xed\xa0\x80")
+        && not (E.is_valid_utf8 "\xf4\x90\x80\x80")
+        && not (E.is_valid_utf8 "\xe2\x82")
+        && not (E.is_valid_utf8 "\x80")
+        && not (E.is_valid_utf8 "a\xffb"));
+     check "D186 codepoints offsets"
+       (E.codepoints "" = []
+        && E.codepoints "a\xc3\xa9\xe2\x82\xac"
+           = [ (97, 0, 1); (0xE9, 1, 2); (0x20AC, 3, 3) ]
+        && E.codepoints "\xff" = [ (255, 0, 1) ]
+        && E.codepoints "\xc3" = [ (0xC3, 0, 1) ]);
+     check "D186 bom split and join"
+       (E.bom_bytes = "\xEF\xBB\xBF"
+        && E.split_bom "abc" = (false, "abc")
+        && E.split_bom "\xEF\xBB\xBFabc" = (true, "abc")
+        && E.split_bom "\xEF\xBB\xBF\xEF\xBB\xBFabc" = (true, "abc")
+        && E.join_bom "abc" true = "\xEF\xBB\xBFabc"
+        && E.join_bom "\xEF\xBB\xBF\xEF\xBB\xBFabc" true
+           = "\xEF\xBB\xBFabc"
+        && E.join_bom "\xEF\xBB\xBFabc" false = "abc");
+     check "D186 diff_lines and diff_ops"
+       (E.diff_lines "" = [] && E.diff_lines "a\nb\n" = [ "a\n"; "b\n" ]
+        && E.diff_lines "a\nb" = [ "a\n"; "b" ]
+        && E.diff_lines "\n" = [ "\n" ]
+        && E.diff_ops [ "a\n"; "b\n" ] [ "a\n"; "c\n" ]
+           = [ E.Keep "a\n"; E.Remove "b\n"; E.Add "c\n" ]
+        && E.diff_ops [] [ "x\n" ] = [ E.Add "x\n" ]
+        && E.diff_ops [ "x\n" ] [] = [ E.Remove "x\n" ]
+        && E.diff_ops [ "x\n" ] [ "x\n" ] = [ E.Keep "x\n" ]);
+     check "D186 slice_lines and range_text"
+       (let slices = E.slice_lines "ab\nc" in
+        Array.length slices = 2
+        && slices.(0).E.off = 0 && slices.(0).E.len = 3
+        && slices.(1).E.off = 3 && slices.(1).E.len = 1
+        && E.slice_equal "ab\nc" "ab\nz" slices.(0)
+             (E.slice_lines "ab\nz").(0)
+        && not
+             (E.slice_equal "ab\nc" "ab\nz" slices.(1)
+                (E.slice_lines "ab\nz").(1))
+        && E.range_text 3 1 = "3" && E.range_text 3 0 = "3,0"
+        && E.range_text 3 5 = "3,5"
+        && E.patch_header "f.txt"
+           = "Index: f.txt\n" ^ String.make 67 '='
+             ^ "\n--- f.txt\n+++ f.txt\n");
+     check "D186 structured_patch and file_diff modified"
+       (let patch, additions, deletions =
+          E.structured_patch "f.txt" "a\nb\nc\n" "a\nx\nc\n"
+        in
+        additions = 1 && deletions = 1
+        && E.count_occurrences patch "@@ -1,3 +1,3 @@" = 1
+        && E.count_occurrences patch "-b\n" = 1
+        && E.count_occurrences patch "+x\n" = 1
+        && E.structured_patch "f.txt" "a\n" "a\n"
+           = (E.patch_header "f.txt", 0, 0)
+        && (let d = E.file_diff "f.txt" "a" "b" in
+            d.E.additions = 1 && d.E.deletions = 1
+            && d.E.status = E.Modified && d.E.file = "f.txt"
+            && E.count_occurrences d.E.patch
+                 "\\ No newline at end of file"
+               = 2));
+     check "D186 whole_diff added deleted empty"
+       (let added = E.file_diff ~status:E.Added "f.txt" "" "a\nb" in
+        added.E.additions = 2 && added.E.deletions = 0
+        && added.E.status = E.Added
+        && E.count_occurrences added.E.patch "@@ -0,0 +1,2 @@" = 1
+        && E.count_occurrences added.E.patch
+             "\\ No newline at end of file"
+           = 1
+        && (let deleted =
+              E.file_diff ~status:E.Deleted "f.txt" "a\nb\n" ""
+            in
+            deleted.E.additions = 0 && deleted.E.deletions = 2
+            && deleted.E.status = E.Deleted
+            && E.count_occurrences deleted.E.patch "@@ -1,2 +0,0 @@" = 1)
+        && (let empty = E.file_diff "f.txt" "" "" in
+            empty.E.additions = 0 && empty.E.deletions = 0
+            && empty.E.patch = E.patch_header "f.txt"));
+     check "D186 find_occurrences and normalize"
+       (E.find_occurrences "aaa" "aa"
+        = [ { E.start = 0; end_ = 2 } ]
+        && E.find_occurrences "abc" "" = []
+        && E.find_occurrences "abcabc" "bc"
+           = [ { E.start = 1; end_ = 3 }; { E.start = 4; end_ = 6 } ]
+        && E.normalize_codepoint 0x2019 = Some '\''
+        && E.normalize_codepoint 0x201C = Some '"'
+        && E.normalize_codepoint 0x2014 = Some '-'
+        && E.normalize_codepoint 0x00A0 = Some ' '
+        && E.normalize_codepoint 0x61 = None
+        && E.normalize_for_match "\xe2\x80\x9cx\xe2\x80\x9d"
+           = "\"x\"");
+     check "D186 find_unicode_occurrences"
+       (E.find_unicode_occurrences "a\xe2\x80\x99b" "'"
+        = [ { E.start = 1; end_ = 4 } ]
+        && E.find_unicode_occurrences "abc" "" = []
+        && E.find_unicode_occurrences "a-b" "\xe2\x80\x94"
+           = [ { E.start = 1; end_ = 2 } ]
+        && E.find_unicode_occurrences "abc" "z" = []);
+     check "D186 find_line_occurrences"
+       (E.find_line_occurrences "a  \nb\n" "a\nb\n"
+        = [ { E.start = 0; end_ = 6 } ]
+        && E.find_line_occurrences "a  \nb\n" "a\nb"
+           = [ { E.start = 0; end_ = 5 } ]
+        && E.find_line_occurrences "a\r\nb\r\n" "a\nb"
+           = [ { E.start = 0; end_ = 4 } ]
+        && E.find_line_occurrences "a\nb" "a\nb\n" = []
+        && E.find_line_occurrences "a\nb\n" "z\n" = []);
+     check "D186 line endings"
+       (E.has_bare_lf "a\nb" && not (E.has_bare_lf "a\r\nb")
+        && E.has_bare_lf "\nb" && not (E.has_bare_lf "ab")
+        && E.line_ending "a\nb\n" "\r\n" = "\n"
+        && E.line_ending "a\r\nb\r\n" "\n" = "\r\n"
+        && E.line_ending "a\r\nb\n" "\r\n" = "\r\n"
+        && E.line_ending "a\r\nb\n" "\n" = "\n"
+        && E.line_ending "ab" "\r\n" = "\r\n"
+        && E.with_region_endings "a\r\nb\r\n" "c\nd\n" "\n"
+           = "c\r\nd\r\n"
+        && E.with_region_endings "ab" "cd" "\r\n" = "cd"
+        && E.with_region_endings "ab" "c\nd" "\r\n" = "c\r\nd");
+     check "D186 match_view tiers and crlf mapping"
+       (let matches, replace = E.match_view "a b a" "a" "x" in
+        matches
+        = [ { E.start = 0; end_ = 1 }; { E.start = 4; end_ = 5 } ]
+        && replace (List.hd matches) = "x"
+        && (let matches, _ =
+              E.match_view "a\xe2\x80\x99b" "'" "x"
+            in
+            matches = [ { E.start = 1; end_ = 4 } ])
+        && (let matches, replace =
+              E.match_view "a\r\nb\r\n" "b" "c\nd"
+            in
+            matches = [ { E.start = 3; end_ = 4 } ]
+            && replace (List.hd matches) = "c\r\nd")
+        && (let matches, _ = E.match_view "abc" "z" "x" in
+            matches = []));
+     check "D186 miss_hint"
+       (E.miss_hint "0123456789abcdefghij rest\n" "zzz"
+          "0123456789abcdefghij"
+        = Some
+            "newString is already in the file, so this edit may \
+             already be applied."
+        && E.miss_hint "alpha beta\ngamma delta\n" "alpha  beta" "x"
+           = Some "The closest lines in the file:\n1: alpha beta"
+        && E.miss_hint "alpha beta\n" "omega theta" "x" = None));
   print_endline "test_serve_slice_a ok"
