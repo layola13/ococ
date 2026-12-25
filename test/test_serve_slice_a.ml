@@ -56505,4 +56505,791 @@ let () =
          = Some "http://localhost:1"
       && not !called)
   );
+  (* D247 Http_server openapi/web_ui/handle_inner dispatch deep
+     boundary (self-select). Pricing: D220 pinned parse/query/
+     chunked/js_number, D246 pinned auth/cors/site/content-type/
+     event/defect/render; openapi_response/generated, web_pathname,
+     web assets/disk roots/web_ui_response and the handle_inner
+     dispatch ladder (pairing connect, location directory gate,
+     handler defect/event fallback, method-not-allowed split) plus
+     handle HEAD/vary/cors-overwrite had zero refs in this file.
+     Test-only, in-process requests; web assets/brotli/disk root/
+     OPENCODE_WEB_DIR/defect_log/cors origins saved and restored,
+     disk fixtures in a pid temp dir removed after. Sibling web/
+     default roots are environment state: no-bundle and favicon
+     checks branch on what the disk actually offers, both sides
+     pinned. Native rerun deferred (memory), muse rerun queue. *)
+  (let module S = Http_server in
+   let contains247 haystack needle =
+     let rec go i =
+       i + String.length needle <= String.length haystack
+       && (String.sub haystack i (String.length needle) = needle
+           || go (i + 1))
+     in
+     go 0
+   in
+   let count247 haystack needle =
+     let rec go i acc =
+       if i + String.length needle > String.length haystack then acc
+       else if String.sub haystack i (String.length needle) = needle
+       then go (i + 1) (acc + 1)
+       else go (i + 1) acc
+     in
+     go 0 0
+   in
+   let req247 ?(method_ = "GET") ?(path = "/api/agent") ?(query = [])
+       ?(headers = []) ?(body = "") () : S.request =
+     { S.method_; path; query; headers; body }
+   in
+   let saved_assets247 = !S.web_assets in
+   let saved_brotli247 = !S.web_brotli_assets in
+   let saved_root247 = !S.web_disk_root in
+   let saved_env247 = Sys.getenv_opt "OPENCODE_WEB_DIR" in
+   let saved_log247 = !S.defect_log in
+   let saved_cors247 = !S.cors_origins in
+   Unix.putenv "OPENCODE_WEB_DIR" "";
+   S.register_web_disk_root "";
+   S.set_cors_origins [];
+   let dir247 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       ("xhj247-" ^ string_of_int (Unix.getpid ()))
+   in
+   (try Unix.mkdir dir247 0o755 with Unix.Unix_error _ -> ());
+   (try Unix.mkdir (Filename.concat dir247 "sub") 0o755
+    with Unix.Unix_error _ -> ());
+   let write247 name body =
+     let channel = open_out_bin (Filename.concat dir247 name) in
+     output_string channel body;
+     close_out channel
+   in
+   write247 "index.html" "DISK247";
+   write247 "app.js" "DISKJS247";
+   write247 "x.br" "BRDISK247";
+   write247 "x.map" "MAP247";
+   write247 "sub/secret.txt" "SECRET247";
+   let basic247 = [ ("authorization", "Basic b3BlbmNvZGU6cHcyNDc=") ] in
+   check "D247 web pathname dot resolution"
+     (S.web_pathname "/a/b/../c" = "/a/c"
+      && S.web_pathname "/a/./b" = "/a/b"
+      && S.web_pathname "/a/b/.." = "/a/"
+      && S.web_pathname "/a/b/." = "/a/b/"
+      && S.web_pathname "/.." = "/"
+      && S.web_pathname "/." = "/"
+      && S.web_pathname "" = "/"
+      && S.web_pathname "abc" = "/abc"
+      && S.web_pathname "/a//b" = "/a//b"
+      && S.web_pathname "/a/b/" = "/a/b/"
+      && S.web_pathname "/" = "/");
+   check "D247 web pathname percent dot spellings"
+     (S.web_pathname "/%2e%2e/api" = "/api"
+      && S.web_pathname "/a/%2E/b" = "/a/b"
+      && S.web_pathname "/a/.%2e/b" = "/b"
+      && S.web_pathname "/a/%2e./b" = "/b"
+      && S.web_pathname "/%2e" = "/"
+      && S.web_pathname "/a/%2e%2e%2e/b" = "/a/%2e%2e%2e/b");
+   check "D247 web pathname authority and backslash"
+     (S.web_pathname "/\\evil247.example/api" = "/api"
+      && S.web_pathname "\\\\evil247.example\\x" = "/x"
+      && S.web_pathname "http://host247/api/x" = "/api/x"
+      && S.web_pathname "HTTPS://HOST247" = "/"
+      && S.web_pathname "http://host247" = "/"
+      && S.web_pathname "//api/x" = "//api/x"
+      && S.web_pathname "/a\\b" = "/a/b"
+      && S.web_pathname "http:/one-slash" = "/http:/one-slash");
+   check "D247 web pathname percent encode set"
+     (S.web_pathname "/a b" = "/a%20b"
+      && S.web_pathname "/a\"b" = "/a%22b"
+      && S.web_pathname "/a?b" = "/a%3Fb"
+      && S.web_pathname "/a#b" = "/a%23b"
+      && S.web_pathname "/{x}" = "/%7Bx%7D"
+      && S.web_pathname "/a\tb" = "/a%09b"
+      && S.web_pathname "/a%20b" = "/a%20b"
+      && S.web_pathname "/a+b:c@d" = "/a+b:c@d"
+      && S.web_pathname "/caf\xc3\xa9" = "/caf%C3%A9");
+   S.register_web_assets
+     ~files:
+       [
+         ("index.html", "SHELL247");
+         ("app.js", "JS247");
+         ("themes.json", "{}");
+         ("a.css", "CSS247");
+         ("d.HTML", "UPPER247");
+       ]
+     ~brotli:[];
+   check "D247 web ui api exclusion"
+     (S.web_ui_response (req247 ~path:"/api" ()) = None
+      && S.web_ui_response (req247 ~path:"/api/x" ()) = None
+      && S.web_ui_response (req247 ~path:"/auth/x" ()) = None
+      && S.web_ui_response (req247 ~path:"/openapi.json" ()) = None
+      && S.web_ui_response (req247 ~path:"//api/x" ()) = None
+      && S.web_ui_response
+           (req247 ~path:"/foo"
+              ~headers:[ ("x-raw-path", "/api/x") ] ())
+         = None
+      && S.web_ui_response
+           (req247 ~path:"/api/x"
+              ~headers:[ ("x-raw-path", "/foo247") ] ())
+         <> None
+      && S.web_ui_response (req247 ~path:"/auth" ()) <> None
+      && S.web_ui_response (req247 ~path:"/apiary" ()) <> None
+      && S.web_ui_response (req247 ~path:"/openapi.json/" ()) <> None);
+   check "D247 web ui shell fallback and methods"
+     (let root = S.web_ui_response (req247 ~path:"/" ()) in
+      let spa = S.web_ui_response (req247 ~path:"/some/spa/route" ()) in
+      let head =
+        S.web_ui_response (req247 ~method_:"HEAD" ~path:"/" ())
+      in
+      let post =
+        S.web_ui_response (req247 ~method_:"POST" ~path:"/" ())
+      in
+      let post_asset =
+        S.web_ui_response (req247 ~method_:"POST" ~path:"/app.js" ())
+      in
+      match (root, spa, head, post, post_asset) with
+      | Some root, Some spa, Some head, Some post, Some post_asset ->
+          root.S.status = 200 && root.S.body = "SHELL247"
+          && spa.S.status = 200 && spa.S.body = "SHELL247"
+          && List.assoc_opt "content-type" root.S.headers
+             = Some "text/html"
+          && List.assoc_opt "cache-control" root.S.headers
+             = Some "no-cache"
+          && List.assoc_opt "x-content-type-options" root.S.headers
+             = Some "nosniff"
+          && (match List.assoc_opt "etag" root.S.headers with
+              | Some etag ->
+                  String.length etag = 18 && etag.[0] = '"'
+                  && etag.[17] = '"'
+              | None -> false)
+          && (match
+                List.assoc_opt "content-security-policy" root.S.headers
+              with
+              | Some csp ->
+                  contains247 csp "default-src 'self'"
+                  && contains247 csp
+                       "script-src 'self' 'wasm-unsafe-eval';"
+              | None -> false)
+          && head.S.status = 200 && head.S.body = ""
+          && post.S.status = 405 && post.S.body = ""
+          && post.S.headers = []
+          && post_asset.S.status = 405
+      | _ -> false);
+   check "D247 web ui static asset serve and missing"
+     (let js = S.web_ui_response (req247 ~path:"/app.js" ()) in
+      let css = S.web_ui_response (req247 ~path:"/a.css" ()) in
+      let upper = S.web_ui_response (req247 ~path:"/d.HTML" ()) in
+      let case_miss = S.web_ui_response (req247 ~path:"/APP.JS" ()) in
+      let missing =
+        S.web_ui_response (req247 ~path:"/_assets/missing247.js" ())
+      in
+      let missing_post =
+        S.web_ui_response
+          (req247 ~method_:"POST" ~path:"/_assets/missing247.js" ())
+      in
+      match (js, css, upper, case_miss, missing, missing_post) with
+      | Some js, Some css, Some upper, Some case_miss, Some missing,
+        Some missing_post ->
+          js.S.status = 200 && js.S.body = "JS247"
+          && List.assoc_opt "content-type" js.S.headers
+             = Some "text/javascript"
+          && css.S.body = "CSS247"
+          && List.assoc_opt "content-type" css.S.headers
+             = Some "text/css"
+          && upper.S.body = "UPPER247"
+          && List.assoc_opt "content-type" upper.S.headers
+             = Some "text/html"
+          && case_miss.S.status = 200
+          && case_miss.S.body = "SHELL247"
+          && missing.S.status = 404 && missing.S.body = ""
+          && missing.S.headers = [ ("cache-control", "no-store") ]
+          && missing_post.S.status = 404
+      | _ -> false);
+   check "D247 web ui etag if none match"
+     (match S.web_ui_response (req247 ~path:"/app.js" ()) with
+      | None -> false
+      | Some first -> (
+          match List.assoc_opt "etag" first.S.headers with
+          | None -> false
+          | Some etag ->
+              let again value =
+                S.web_ui_response
+                  (req247 ~path:"/app.js"
+                     ~headers:[ ("if-none-match", value) ] ())
+              in
+              let status_of = function
+                | Some resp -> resp.S.status
+                | None -> -1
+              in
+              status_of (again etag) = 304
+              && status_of (again ("W/" ^ etag)) = 304
+              && status_of (again "*") = 304
+              && status_of (again ("\"nope247\", " ^ etag)) = 304
+              && status_of
+                   (again
+                      (String.sub etag 1 (String.length etag - 2)))
+                 = 200
+              && status_of (again "\"other247\"") = 200
+              && (match again etag with
+                  | Some resp ->
+                      resp.S.body = ""
+                      && List.assoc_opt "etag" resp.S.headers
+                         = Some etag
+                  | None -> false)));
+   S.register_web_assets
+     ~files:[ ("index.html", "SHELL247"); ("app.js", "JS247") ]
+     ~brotli:[ ("app.js", "BR247"); ("index.html", "BRIDX247") ];
+   check "D247 web ui brotli variant selection"
+     (let get ?(path = "/app.js") encoding =
+        S.web_ui_response
+          (req247 ~path
+             ~headers:[ ("accept-encoding", encoding) ] ())
+      in
+      match
+        ( get "br", get "gzip, br;q=0", get "br;q=0.000", get "BR",
+          get ~path:"/" "br", get "brx" )
+      with
+      | Some br, Some refused, Some refused2, Some upper, Some index,
+        Some brx ->
+          br.S.body = "BR247"
+          && List.assoc_opt "content-encoding" br.S.headers
+             = Some "br"
+          && List.assoc_opt "vary" br.S.headers
+             = Some "accept-encoding"
+          && (match List.assoc_opt "etag" br.S.headers with
+              | Some etag -> contains247 etag "-br\""
+              | None -> false)
+          && refused.S.body = "JS247"
+          && List.assoc_opt "content-encoding" refused.S.headers
+             = None
+          && List.assoc_opt "vary" refused.S.headers
+             = Some "accept-encoding"
+          && refused2.S.body = "JS247"
+          && upper.S.body = "BR247"
+          && index.S.body = "SHELL247"
+          && List.assoc_opt "content-encoding" index.S.headers = None
+          && brx.S.body = "JS247"
+      | _ -> false);
+   check "D247 favicon synthesized and bundled"
+     (let synth = S.web_ui_response (req247 ~path:"/favicon.ico" ()) in
+      let head =
+        S.web_ui_response
+          (req247 ~method_:"HEAD" ~path:"/favicon.ico" ())
+      in
+      let post =
+        S.web_ui_response
+          (req247 ~method_:"POST" ~path:"/favicon.ico" ())
+      in
+      String.length S.favicon_ico = 4286
+      && S.favicon_ico.[0] = '\x00' && S.favicon_ico.[2] = '\x01'
+      && S.favicon_ico.[6] = '\x20'
+      &&
+      match (synth, head, post) with
+      | Some synth, Some head, Some post ->
+          synth.S.status = 200
+          && List.assoc_opt "content-type" synth.S.headers
+             = Some "image/vnd.microsoft.icon"
+          && (if S.web_disk_asset "favicon.ico" = None then
+                synth.S.body = S.favicon_ico
+                && List.assoc_opt "cache-control" synth.S.headers
+                   = Some "public, max-age=31536000, immutable"
+                && List.assoc_opt "vary" synth.S.headers
+                   = Some "accept-encoding, Origin"
+              else
+                List.assoc_opt "cache-control" synth.S.headers
+                = Some "no-cache")
+          && head.S.status = 200 && head.S.body = ""
+          && post.S.status = 405
+      | _ -> false);
+   S.register_web_assets
+     ~files:
+       [
+         ( "index.html",
+           "<script id=\"oc-theme-preload-script\">CODE247</script>" );
+       ]
+     ~brotli:[];
+   check "D247 web ui theme preload csp hash"
+     (let hashed = S.web_ui_response (req247 ~path:"/" ()) in
+      S.register_web_assets
+        ~files:
+          [
+            ( "index.html",
+              "<script src=\"x.js\" \
+               id=\"oc-theme-preload-script\">CODE247</script>" );
+          ]
+        ~brotli:[];
+      let sourced = S.web_ui_response (req247 ~path:"/" ()) in
+      match (hashed, sourced) with
+      | Some hashed, Some sourced -> (
+          match
+            ( List.assoc_opt "content-security-policy" hashed.S.headers,
+              List.assoc_opt "content-security-policy" sourced.S.headers
+            )
+          with
+          | Some hashed_csp, Some sourced_csp ->
+              contains247 hashed_csp "'wasm-unsafe-eval' 'sha256-"
+              && contains247 sourced_csp
+                   "'wasm-unsafe-eval'; style-src"
+          | _ -> false)
+      | _ -> false);
+   S.register_web_assets ~files:[] ~brotli:[];
+   check "D247 web ui no bundle ladder"
+     (S.web_bundle_available ()
+      = (S.web_disk_asset "index.html" <> None)
+      &&
+      if S.web_bundle_available () then true
+      else
+        let root = S.web_ui_response (req247 ~path:"/" ()) in
+        let head =
+          S.web_ui_response (req247 ~method_:"HEAD" ~path:"/" ())
+        in
+        let post =
+          S.web_ui_response (req247 ~method_:"POST" ~path:"/" ())
+        in
+        let asset = S.web_ui_response (req247 ~path:"/app.js" ()) in
+        let favicon =
+          S.web_ui_response (req247 ~path:"/favicon.ico" ())
+        in
+        match (root, head, post, asset, favicon) with
+        | Some root, Some head, Some post, Some asset, Some favicon ->
+            root.S.status = 404
+            && contains247 root.S.body
+                 "The web UI assets are not included in this build"
+            && List.assoc_opt "content-type" root.S.headers
+               = Some "text/html"
+            && List.assoc_opt "cache-control" root.S.headers
+               = Some "no-store"
+            && head.S.status = 404 && head.S.body = ""
+            && post.S.status = 405
+            && asset.S.status = 404 && asset.S.body = ""
+            && asset.S.headers = [ ("cache-control", "no-store") ]
+            && favicon.S.status = 404
+            && contains247 favicon.S.body "OpenCode server"
+        | _ -> false);
+   check "D247 web disk asset in lexical guard"
+     (S.web_disk_asset_in dir247 "app.js" = Some "DISKJS247"
+      && S.web_disk_asset_in dir247 "./app.js" = Some "DISKJS247"
+      && S.web_disk_asset_in dir247 "sub/../app.js"
+         = Some "DISKJS247"
+      && S.web_disk_asset_in dir247 "//app.js" = Some "DISKJS247"
+      && S.web_disk_asset_in dir247 "sub/secret.txt"
+         = Some "SECRET247"
+      && S.web_disk_asset_in dir247 "../secret.txt" = None
+      && S.web_disk_asset_in dir247 "sub/../../etc/passwd" = None
+      && S.web_disk_asset_in dir247 "/etc/passwd" = None
+      && S.web_disk_asset_in dir247 "x.br" = None
+      && S.web_disk_asset_in dir247 "x.map" = None
+      && S.web_disk_asset_in dir247 "" = None
+      && S.web_disk_asset_in dir247 "." = None
+      && S.web_disk_asset_in dir247 "sub" = None
+      && S.web_disk_asset_in dir247 "missing247.js" = None);
+   S.register_web_assets
+     ~files:
+       [
+         ("index.html", "EMB247");
+         ("app.js", "EMBJS247");
+         ("_assets/emb247.js", "EMBSTATIC247");
+       ]
+     ~brotli:[];
+   S.register_web_disk_root ("  " ^ dir247 ^ "  ");
+   check "D247 explicit disk bundle wins whole"
+     (S.web_explicit_roots () = [ dir247 ]
+      && S.web_bundle_available ()
+      &&
+      let root = S.web_ui_response (req247 ~path:"/" ()) in
+      let js = S.web_ui_response (req247 ~path:"/app.js" ()) in
+      let static_miss =
+        S.web_ui_response (req247 ~path:"/_assets/emb247.js" ())
+      in
+      let spa = S.web_ui_response (req247 ~path:"/spa247" ()) in
+      match (root, js, static_miss, spa) with
+      | Some root, Some js, Some static_miss, Some spa ->
+          root.S.body = "DISK247" && js.S.body = "DISKJS247"
+          && static_miss.S.status = 404
+          && spa.S.status = 200 && spa.S.body = "DISK247"
+      | _ -> false);
+   check "D247 disk root env load and clear"
+     (S.register_web_disk_root "   ";
+      let cleared = S.web_explicit_roots () = [] in
+      Unix.putenv "OPENCODE_WEB_DIR" dir247;
+      let from_env = S.web_explicit_roots () = [ dir247 ] in
+      S.load_web_bundle_from_env ();
+      let loaded = !S.web_disk_root = Some dir247 in
+      Unix.putenv "OPENCODE_WEB_DIR" "";
+      S.load_web_bundle_from_env ();
+      let unloaded = !S.web_disk_root = None in
+      cleared && from_env && loaded && unloaded
+      && List.for_all
+           (fun root ->
+             Filename.basename root = "web"
+             || contains247 root "share/opencode/web")
+           (S.web_default_roots ()));
+   S.register_web_assets
+     ~files:[ ("index.html", "SHELL247"); ("app.js", "JS247") ]
+     ~brotli:[];
+   check "D247 openapi generated document shape"
+     (let doc = S.openapi_generated_response () in
+      doc.S.status = 200
+      && doc.S.headers = [ ("content-type", "application/json") ]
+      && contains247 doc.S.body "\"openapi\":\"3.1.0\""
+      && contains247 doc.S.body "\"title\":\"opencode HttpApi\""
+      && contains247 doc.S.body "\"version\":\"0.0.1\""
+      && contains247 doc.S.body
+           "\"/api/agent\":{\"get\":{\"tags\":[\"server.agent\"],\
+            \"operationId\":\"agent.list\",\"parameters\":[]}"
+      && contains247 doc.S.body "\"/api/agent/{agentID}\""
+      && not (contains247 doc.S.body ":agentID")
+      && count247 doc.S.body "\"operationId\":"
+         = List.length Protocol.routes
+      && count247 doc.S.body "\"/api/experimental/artifacts\":" = 1
+      && contains247 doc.S.body "\"/auth/connect/{code}\"");
+   check "D247 openapi response snapshot or generated"
+     (let doc = S.openapi_response () in
+      doc.S.status = 200
+      && List.assoc_opt "content-type" doc.S.headers
+         = Some "application/json"
+      && contains247 doc.S.body "\"openapi\""
+      &&
+      match Openapi.document_text () with
+      | Some text -> doc.S.body = text
+      | None -> doc.S.body = (S.openapi_generated_response ()).S.body);
+   check "D247 handle inner pairing connect ladder"
+     (let calls = ref [] in
+      let handler _request route params =
+        calls := (route.Protocol.operation, params) :: !calls;
+        Some { S.status = 209; headers = []; body = "paired247" }
+      in
+      let ok =
+        S.handle_inner ~password:"pw247" ~handler
+          (req247 ~path:"/auth/connect/abc123" ())
+      in
+      let post =
+        S.handle_inner ~password:"pw247" ~handler
+          (req247 ~method_:"POST" ~path:"/auth/connect/abc123" ())
+      in
+      let nested_auth =
+        S.handle_inner ~password:"pw247" ~handler
+          (req247 ~path:"/auth/connect/a/b" ~headers:basic247 ())
+      in
+      let nested_noauth =
+        S.handle_inner ~password:"pw247" ~handler
+          (req247 ~path:"/auth/connect/a/b" ())
+      in
+      let empty_code =
+        S.handle_inner ~password:"pw247" ~handler
+          (req247 ~path:"/auth/connect/" ())
+      in
+      ok.S.status = 209 && ok.S.body = "paired247"
+      && !calls = [ ("server.connect", [ ("code", "abc123") ]) ]
+      && post.S.status = 404 && post.S.body = ""
+      && nested_auth.S.status = 404
+      && nested_noauth.S.status = 401
+      && empty_code.S.status = 401
+      && List.length !calls = 1);
+   check "D247 handle inner auth handler passthrough params"
+     (let calls = ref [] in
+      let handler request route params =
+        calls :=
+          (request.S.method_, route.Protocol.operation, params)
+          :: !calls;
+        Some { S.status = 210; headers = []; body = "handled247" }
+      in
+      let denied =
+        S.handle_inner ~password:"pw247" ~handler (req247 ())
+      in
+      let allowed =
+        S.handle_inner ~password:"pw247" ~handler
+          (req247 ~headers:basic247 ())
+      in
+      let param =
+        S.handle_inner ~handler
+          (req247 ~path:"/api/agent/a%20b%2Fc" ())
+      in
+      denied.S.status = 401
+      && allowed.S.status = 210 && allowed.S.body = "handled247"
+      && param.S.status = 210
+      && !calls
+         = [
+             ("GET", "agent.get", [ ("agentID", "a b/c") ]);
+             ("GET", "agent.list", []);
+           ]);
+   check "D247 handle inner handler none and raise defect"
+     (let logs = ref [] in
+      S.defect_log := (fun line -> logs := line :: !logs);
+      let none_resp =
+        S.handle_inner ~handler:(fun _ _ _ -> None) (req247 ())
+      in
+      let raise_resp =
+        S.handle_inner
+          ~handler:(fun _ _ _ -> failwith "boom247")
+          (req247 ())
+      in
+      S.defect_log := saved_log247;
+      none_resp.S.status = 500 && raise_resp.S.status = 500
+      && contains247 none_resp.S.body "\"_tag\":\"UnknownError\""
+      && List.length !logs = 2
+      && contains247 (List.nth !logs 1) "No handler for agent.list"
+      && contains247 (List.nth !logs 0) "boom247");
+   check "D247 handle inner event subscribe fallback"
+     (let resp =
+        S.handle_inner ~handler:(fun _ _ _ -> None)
+          (req247 ~path:"/api/event" ())
+      in
+      resp.S.status = 200
+      && List.assoc_opt "content-type" resp.S.headers
+         = Some "text/event-stream"
+      && contains247 resp.S.body "\"type\":\"server.connected\""
+      && contains247 resp.S.body "\"stream\":\"stream_");
+   check "D247 handle inner method not allowed split"
+     (let handler _ _ _ =
+        Some { S.status = 211; headers = []; body = "never247" }
+      in
+      let api_post =
+        S.handle_inner ~handler
+          (req247 ~method_:"POST" ~path:"/api/agent" ())
+      in
+      let api_delete =
+        S.handle_inner ~handler
+          (req247 ~method_:"DELETE" ~path:"/api/agent/x" ())
+      in
+      let dispatch_post =
+        S.handle_inner_dispatch ~handler
+          (req247 ~method_:"POST" ~path:"/auth/connect/abc123" ())
+      in
+      api_post.S.status = 404 && api_post.S.body = ""
+      && api_delete.S.status = 404 && api_delete.S.body = ""
+      && dispatch_post.S.status = 405
+      && List.assoc_opt "allow" dispatch_post.S.headers = Some "GET"
+      && contains247 dispatch_post.S.body
+           "\"_tag\":\"UnknownError\""
+      && contains247 dispatch_post.S.body "Method Not Allowed");
+   check "D247 handle inner double slash and openapi route"
+     (let calls = ref 0 in
+      let handler _ _ _ =
+        incr calls;
+        Some { S.status = 212; headers = []; body = "never247" }
+      in
+      let double =
+        S.handle_inner ~handler (req247 ~path:"//api/agent" ())
+      in
+      let double_pw =
+        S.handle_inner ~password:"pw247" ~handler
+          (req247 ~path:"//api/agent" ())
+      in
+      let raw_double =
+        S.handle_inner ~handler
+          (req247 ~headers:[ ("x-raw-path", "//api/agent") ] ())
+      in
+      let doc =
+        S.handle_inner ~handler (req247 ~path:"/openapi.json" ())
+      in
+      let doc_pw =
+        S.handle_inner ~password:"pw247" ~handler
+          (req247 ~path:"/openapi.json" ())
+      in
+      let doc_post =
+        S.handle_inner ~handler
+          (req247 ~method_:"POST" ~path:"/openapi.json" ())
+      in
+      double.S.status = 404 && double.S.body = ""
+      && double_pw.S.status = 401
+      && raw_double.S.status = 404
+      && doc.S.status = 200
+      && contains247 doc.S.body "\"openapi\""
+      && doc_pw.S.status = 401
+      && doc_post.S.status = 404
+      && !calls = 0);
+   check "D247 handle inner location directory gate"
+     (let calls = ref 0 in
+      let handler _ _ _ =
+        incr calls;
+        Some { S.status = 213; headers = []; body = "located247" }
+      in
+      let missing =
+        S.handle_inner ~handler
+          (req247
+             ~query:
+               [ ("location[directory]", "/nonexistent247-dir") ]
+             ())
+      in
+      let present =
+        S.handle_inner ~handler
+          (req247
+             ~query:
+               [
+                 ( "location[directory]",
+                   Filename.get_temp_dir_name () );
+               ]
+             ())
+      in
+      let header_missing =
+        S.handle_inner ~handler
+          (req247
+             ~headers:
+               [ ("x-opencode-directory", "/nonexistent%20247") ]
+             ())
+      in
+      let query_wins =
+        S.handle_inner ~handler
+          (req247
+             ~query:
+               [
+                 ( "location[directory]",
+                   Filename.get_temp_dir_name () );
+               ]
+             ~headers:
+               [ ("x-opencode-directory", "/nonexistent247") ]
+             ())
+      in
+      let empty_query =
+        S.handle_inner ~handler
+          (req247
+             ~query:[ ("location[directory]", "") ]
+             ~headers:
+               [ ("x-opencode-directory", "/nonexistent247") ]
+             ())
+      in
+      let file_not_dir =
+        S.handle_inner ~handler
+          (req247
+             ~query:
+               [ ("location[directory]", Sys.executable_name) ]
+             ())
+      in
+      let other_group =
+        S.handle_inner ~handler
+          (req247 ~path:"/api/experimental/artifacts"
+             ~query:
+               [ ("location[directory]", "/nonexistent247-dir") ]
+             ())
+      in
+      missing.S.status = 404
+      && contains247 missing.S.body
+           "\"_tag\":\"LocationNotFoundError\""
+      && contains247 missing.S.body
+           "\"directory\":\"/nonexistent247-dir\""
+      && contains247 missing.S.body
+           "Location not found: /nonexistent247-dir"
+      && present.S.status = 213
+      && header_missing.S.status = 404
+      && contains247 header_missing.S.body
+           "\"directory\":\"/nonexistent 247\""
+      && query_wins.S.status = 213
+      && empty_query.S.status = 404
+      && file_not_dir.S.status = 404
+      && other_group.S.status = 213
+      && !calls = 3);
+   check "D247 handle inner content type after auth"
+     (let calls = ref 0 in
+      let handler _ _ _ =
+        incr calls;
+        Some { S.status = 214; headers = []; body = "created247" }
+      in
+      let plain =
+        req247 ~method_:"POST" ~path:"/api/session" ~body:"{}"
+          ~headers:[ ("content-type", "text/plain") ] ()
+      in
+      let denied =
+        S.handle_inner ~password:"pw247" ~handler plain
+      in
+      let unsupported = S.handle_inner ~handler plain in
+      let json =
+        S.handle_inner ~handler
+          (req247 ~method_:"POST" ~path:"/api/session" ~body:"{}"
+             ~headers:[ ("content-type", "application/json") ] ())
+      in
+      denied.S.status = 401
+      && unsupported.S.status = 415
+      && unsupported.S.body = "Unsupported content-type: text/plain"
+      && json.S.status = 214
+      && !calls = 1);
+   check "D247 handle head api and shell"
+     (let seen = ref [] in
+      let handler request _ _ =
+        seen :=
+          (request.S.method_, S.header request "x-original-method")
+          :: !seen;
+        Some
+          {
+            S.status = 200;
+            headers = [ ("content-type", "application/json") ];
+            body = "hello247";
+          }
+      in
+      let api_head =
+        S.handle ~handler
+          (req247 ~method_:"HEAD" ~path:"/api/agent" ())
+      in
+      let shell_head =
+        S.handle ~handler (req247 ~method_:"HEAD" ~path:"/" ())
+      in
+      let unknown_head =
+        S.handle ~handler
+          (req247 ~method_:"HEAD" ~path:"/api/unknown247" ())
+      in
+      api_head.S.status = 200 && api_head.S.body = ""
+      && List.assoc_opt "content-length" api_head.S.headers
+         = Some "8"
+      && !seen = [ ("GET", Some "HEAD") ]
+      && shell_head.S.status = 200 && shell_head.S.body = ""
+      && List.assoc_opt "content-length" shell_head.S.headers = None
+      && unknown_head.S.status = 404 && unknown_head.S.body = ""
+      && List.assoc_opt "vary" unknown_head.S.headers
+         = Some "Origin");
+   check "D247 handle vary and cors overwrite"
+     (let handler _ _ _ =
+        Some
+          {
+            S.status = 200;
+            headers =
+              [
+                ("vary", "X-Custom247");
+                ("access-control-allow-origin", "https://evil247");
+              ];
+            body = "vary247";
+          }
+      in
+      let resp =
+        S.handle ~handler
+          (req247
+             ~headers:[ ("origin", "http://localhost:247") ] ())
+      in
+      let missing =
+        S.handle ~handler
+          (req247 ~path:"/_assets/missing247.js" ())
+      in
+      let unknown =
+        S.handle ~handler (req247 ~path:"/api/unknown247" ())
+      in
+      count247
+        (String.concat "\n"
+           (List.map (fun (name, value) -> name ^ ": " ^ value)
+              resp.S.headers))
+        "vary: "
+      = 1
+      && List.assoc_opt "vary" resp.S.headers = Some "X-Custom247"
+      && List.assoc_opt "access-control-allow-origin" resp.S.headers
+         = Some "http://localhost:247"
+      && count247
+           (String.concat "\n"
+              (List.map (fun (name, _) -> name) resp.S.headers))
+           "access-control-allow-origin"
+         = 1
+      && missing.S.status = 404
+      && List.assoc_opt "vary" missing.S.headers = Some "Origin"
+      && unknown.S.status = 404
+      && List.assoc_opt "vary" unknown.S.headers = Some "Origin");
+   S.register_web_assets ~files:saved_assets247
+     ~brotli:saved_brotli247;
+   S.web_disk_root := saved_root247;
+   (match saved_env247 with
+    | Some value -> Unix.putenv "OPENCODE_WEB_DIR" value
+    | None -> Unix.putenv "OPENCODE_WEB_DIR" "");
+   S.defect_log := saved_log247;
+   S.set_cors_origins saved_cors247;
+   List.iter
+     (fun name ->
+       try Sys.remove (Filename.concat dir247 name) with _ -> ())
+     [ "index.html"; "app.js"; "x.br"; "x.map"; "sub/secret.txt" ];
+   (try Unix.rmdir (Filename.concat dir247 "sub") with _ -> ());
+   (try Unix.rmdir dir247 with _ -> ())
+  );
   print_endline "test_serve_slice_a ok"
