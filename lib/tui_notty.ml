@@ -697,6 +697,17 @@ let note_terminal_focus focused = terminal_focused := Some focused
 let program_status_reported = ref false
 let color_scheme_reported : int option ref = ref None
 
+(* context/theme.tsx handleMode / renderer.themeMode: the
+   terminal's color scheme (DEC private mode 2031 notifications,
+   CSI ?997;1n dark / ?997;2n light). [None] until the terminal
+   reports; theme.mode=system (or absent) follows this, a
+   dark/light config lock ignores it. *)
+let color_scheme_mode () : [ `Dark | `Light ] option =
+  match !color_scheme_reported with
+  | Some 1 -> Some `Dark
+  | Some 2 -> Some `Light
+  | _ -> None
+
 let note_caps_mode mode ps =
   let supported = ps <> 0 in
   Hashtbl.replace caps_modes mode supported;
@@ -779,6 +790,11 @@ let caps_query =
   ^ "\027[>q"
   ^ "\027[?u"
   ^ "\027_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\027\\"
+  (* DEC 2031 color-scheme notifications + DSR ?997 query: the
+     original renderer's themeMode source (waitForThemeMode at
+     startup, THEME_MODE events after). Terminals without it
+     ignore both and theme.mode=system keeps the dark fallback. *)
+  ^ "\027[?2031h\027[?997n"
   ^ "\027[c"
 
 let synchronized_output () =
@@ -1265,7 +1281,7 @@ let restore_sequence =
   "\027[<u"
   ^ "\027[?1003l\027[?1002l\027[?1000l\027[?1005l\027[?1015l\
      \027[?1006l"
-  ^ "\027[?2004l\027[?1004l\027[?2026l\027[?1049l"
+  ^ "\027[?2004l\027[?1004l\027[?2031l\027[?2026l\027[?1049l"
   ^ "\027[0 q\027[?25h\027[0m"
 
 external term_restore_install : string -> unit
@@ -1327,7 +1343,7 @@ let reassert_terminal_modes () =
         ((if !term_mouse_enabled then
             "\027[?1000;1002;1003;1005;1015;1006h"
           else "")
-         ^ "\027[?2004h\027[?1004h")
+         ^ "\027[?2004h\027[?1004h\027[?2031h")
     end
   end
 
@@ -1343,7 +1359,8 @@ let create_term ?(mouse = true) () =
      focus report and the focus repaint/re-assert could not
      fire. *)
   write_stdout_early
-    ((if mouse then "\027[?1003h" else "") ^ "\027[?1004h");
+    ((if mouse then "\027[?1003h" else "")
+     ^ "\027[?1004h\027[?2031h");
   term_active := true;
   (try term_restore_set_active true with _ -> ());
   term
@@ -1366,7 +1383,7 @@ let resume_term term =
   Notty_unix.Term.refresh term;
   write_stdout_early
     ((if !term_mouse_enabled then "\027[?1003h" else "")
-     ^ "\027[?1004h");
+     ^ "\027[?1004h\027[?2031h\027[?997n");
   term_active := true;
   try term_restore_set_active true with _ -> ()
 
@@ -1483,6 +1500,9 @@ type term_event =
   [ Notty.Unescape.event
   | `Resize of (int * int)
   | `End
+  | `ColorScheme of [ `Dark | `Light ]
+    (* DEC 2031 color-scheme report (CSI ?997;1/2 n): the
+       terminal switched dark/light; theme.mode=system follows. *)
   | `Hover of (int * int)
     (* SGR button-35 motion: no button held. Distinct from
        notty Drag (button held) so hover can never start a
@@ -1516,6 +1536,7 @@ let step_app app (event : term_event) =
   | `End -> (app, Exit)
   | `Mouse (_, pos, _) -> ({ app with mouse = Some pos }, Continue)
   | `Hover pos -> ({ app with mouse = Some pos }, Continue)
+  | `ColorScheme _ -> (app, Continue)
   | `Paste `Start -> ({ app with pasting = true }, Continue)
   | `Paste `End -> ({ app with pasting = false }, Continue)
   | `Key _ as event ->
@@ -2006,8 +2027,12 @@ let decoder_feed decoder bytes =
                  String.split_on_char ';'
                    (String.sub body 1 (blen - 1))
                with
-              | [ "997"; ps ] ->
-                  color_scheme_reported := int_of_string_opt ps
+              | [ "997"; ps ] -> (
+                  color_scheme_reported := int_of_string_opt ps;
+                  match color_scheme_mode () with
+                  | Some mode ->
+                      decoder_enqueue decoder (`ColorScheme mode)
+                  | None -> ())
               | _ -> ());
               true
             end

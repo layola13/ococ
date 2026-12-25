@@ -12102,6 +12102,31 @@ let stored_setting state path =
   | Some setting -> state.settings_stored setting
   | None -> None
 
+(* context/theme.tsx handleMode: a terminal color-scheme report
+   applies only while theme.mode is not locked to dark/light
+   (system or absent follows the terminal). *)
+let apply_terminal_color_scheme state (mode : [ `Dark | `Light ]) =
+  match stored_setting state [ "theme"; "mode" ] with
+  | Some (Tui_dialogs.SString ("dark" | "light")) -> state
+  | _ ->
+      fst
+        (set_theme_mode state
+           (match mode with
+            | `Dark -> Tui_theme.Dark
+            | `Light -> Tui_theme.Light))
+
+(* context/theme.tsx free(): returning to system applies the
+   terminal's current scheme when known, else keeps the mode. *)
+let apply_system_theme_mode state =
+  match Tui_notty.color_scheme_mode () with
+  | Some mode ->
+      fst
+        (set_theme_mode state
+           (match mode with
+            | `Dark -> Tui_theme.Dark
+            | `Light -> Tui_theme.Light))
+  | None -> state
+
 let toggle_setting state id next =
   let previous = state.settings_stored in
   let settings_stored candidate =
@@ -12997,6 +13022,10 @@ and dispatch_command state command =
           | Tui_theme.Dark -> "dark"
           | Tui_theme.Light -> "light"
       in
+      (* unlock = free(): apply the terminal scheme now *)
+      let state =
+        if locked then apply_system_theme_mode state else state
+      in
       toggle_setting state "theme.mode"
         (Tui_dialogs.SString next)
   | "app.toggle.animations" ->
@@ -13421,6 +13450,8 @@ let change_setting state dialog direction =
                        fst (set_theme_mode state Tui_theme.Dark)
                    | "theme.mode", Tui_dialogs.SString "light" ->
                        fst (set_theme_mode state Tui_theme.Light)
+                   | "theme.mode", Tui_dialogs.SString "system" ->
+                       apply_system_theme_mode state
                    | "animations", Tui_dialogs.SBool value ->
                        apply_animations state value
                    | "session.tps", Tui_dialogs.SBool value ->
@@ -24345,6 +24376,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
       apply_layout_request state
         (Json.Object [ ("split", Json.String "scroll-down") ])
   | `End -> (state, Exit)
+  | `ColorScheme mode -> (apply_terminal_color_scheme state mode, Continue)
   | `Hover (x, y) ->
       (* No-button motion (1003 any-event). It must never act
          like a held-button Drag: clear any stale drag state

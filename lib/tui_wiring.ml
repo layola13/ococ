@@ -1351,9 +1351,18 @@ let data_of ?commands ?(plugin_commands = []) ?(server_commands = [])
     match theme_mode with
     | Some mode -> mode
     | None -> (
+        (* context/theme.tsx init: lock ?? renderer.themeMode ??
+           props.mode; props.mode is waitForThemeMode(1000) ??
+           "dark" (app.tsx). The ?997 reply usually lands after
+           data_of, so system/absent starts from the last report
+           or dark and the live ColorScheme event corrects it. *)
         match setting_string [ "theme"; "mode" ] with
         | Some "light" -> Tui_theme.Light
-        | _ -> Tui_theme.Dark)
+        | Some "dark" -> Tui_theme.Dark
+        | _ -> (
+            match Tui_notty.color_scheme_mode () with
+            | Some `Light -> Tui_theme.Light
+            | Some `Dark | None -> Tui_theme.Dark))
   in
   let t_models = Unix.gettimeofday () in
   let models = models_of_catalog ?workspace_name catalog in
@@ -4932,6 +4941,10 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             | Some event -> (
         match event with
         | `End -> Json.Null
+        | `ColorScheme _ as event ->
+            let next, _ = Tui_app.step_term_event !state event in
+            state := Tui_app.open_plugin_dialog next dialog;
+            wait dialog
         | `Paste `Start ->
             pasting := true;
             paste_buffer := "";
@@ -5270,6 +5283,10 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
           | None -> wait ()
           | Some `End -> finish Form_present.Cancelled
           | Some (`Resize _ as event) ->
+              let next, _ = Tui_app.step_term_event !state event in
+              state := next;
+              wait ()
+          | Some (`ColorScheme _ as event) ->
               let next, _ = Tui_app.step_term_event !state event in
               state := next;
               wait ()
