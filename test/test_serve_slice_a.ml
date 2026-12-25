@@ -40129,4 +40129,328 @@ let () =
        = Ok (Filename.concat noop208 "opencode.json")
     && read208 (Filename.concat noop208 "opencode.json")
        = "{\"keep\":1}\n");
+  (* D209: Config_wire deep boundary beyond D204. Create applies
+     every domain at once; reload to no entries replays the
+     transform domains (shell/snapshot/tool-output/websearch)
+     back to defaults while the set-only editors (image,
+     compaction, watcher, worktree) keep their last values.
+     Websearch/tool-output read only the latest defining
+     document whole, image/compaction merge field by field,
+     duplicate extra keys resolve first-wins, and a raising
+     subscriber aborts notification after domains applied. *)
+  let module CW209 = Config_wire in
+  let paths209 : Global_paths.t =
+    { home = "/home/d209"; data = "/nonexistent-d209/data";
+      cache = "/nonexistent-d209/cache";
+      config = "/nonexistent-d209/config";
+      state = "/nonexistent-d209/state"; tmp = "/nonexistent-d209/tmp";
+      bin = "/nonexistent-d209/bin"; log = "/nonexistent-d209/log";
+      repos = "/nonexistent-d209/repos";
+      db = "/nonexistent-d209/opencode.db" }
+  in
+  let cfg209 ?shell ?snapshots ?extra () : Config.t =
+    { Config.empty with shell; snapshots;
+      extra = Option.value extra ~default:[] }
+  in
+  let doc209 info = Config_load.Document { path = None; info } in
+  let obj209 fields = Json.Object fields in
+  let full209 =
+    CW209.create ~paths:paths209 ~directory:"/nonexistent-d209/proj"
+      ~project_id:"p209"
+      ~entries:
+        [ doc209
+            (cfg209 ~shell:"/bin/full209" ~snapshots:false
+               ~extra:
+                 [ ( "websearch",
+                     obj209 [ ("provider", Json.String "exa209") ] );
+                   ( "tool_output",
+                     obj209
+                       [ ("max_lines", Json.Number "10");
+                         ("max_bytes", Json.Number "20") ] );
+                   ( "media",
+                     obj209
+                       [ ( "image",
+                           obj209
+                             [ ("auto_resize", Json.Bool false);
+                               ("max_width", Json.Number "100");
+                               ("max_height", Json.Number "200");
+                               ("max_base64_bytes", Json.Number "300") ]
+                           ) ] );
+                   ( "compaction",
+                     obj209
+                       [ ("auto", Json.Bool false);
+                         ("background", Json.Bool true);
+                         ("buffer", Json.Number "7");
+                         ( "keep",
+                           obj209 [ ("tokens", Json.Number "11") ] ) ] );
+                   ( "watcher",
+                     obj209
+                       [ ( "ignore",
+                           Json.Array
+                             [ Json.String "a"; Json.Number "1"; Json.Null;
+                               Json.String "b";
+                               Json.Array [ Json.String "c" ] ] ) ] );
+                   ( "worktree",
+                     obj209 [ ("directory", Json.String "rel/wt") ] ) ]
+               ()) ]
+  in
+  check "D209 create applies every domain at once"
+    (full209.CW209.shell.Shell_select.shell = Some "/bin/full209"
+    && full209.snapshot.Snapshot.enabled = false
+    && full209.websearch.Config_observers.selection
+       = Some (Config_observers.Provider "exa209")
+    && full209.tool_output.Tool_output.limits.max_lines = 10
+    && full209.tool_output.limits.max_bytes = 20
+    && full209.tool_output.directory = "/nonexistent-d209/data/tool-output"
+    && full209.image_limits.Config_observers.auto_resize = Some false
+    && full209.image_limits.max_width = Some 100
+    && full209.image_limits.max_height = Some 200
+    && full209.image_limits.max_base64_bytes = Some 300
+    && full209.compaction.Config_observers.auto = Some false
+    && full209.compaction.background = Some true
+    && full209.compaction.buffer = Some 7
+    && full209.compaction.keep = Some 11
+    && !(full209.watcher_ignore) = [ "a"; "b" ]
+    && !(full209.worktree_directory)
+       = Some "/nonexistent-d209/proj/rel/wt"
+    && full209.home = "/home/d209"
+    && full209.directory = "/nonexistent-d209/proj");
+  CW209.reload full209 [];
+  check "D209 reload empty replays transform domains keeps set-only"
+    (full209.CW209.shell.Shell_select.shell = None
+    && full209.snapshot.Snapshot.enabled = true
+    && full209.websearch.Config_observers.selection = None
+    && full209.tool_output.Tool_output.limits.max_lines
+       = Tool_output.max_lines
+    && full209.tool_output.limits.max_bytes = Tool_output.max_bytes
+    && full209.image_limits.max_width = Some 100
+    && full209.compaction.keep = Some 11
+    && !(full209.watcher_ignore) = [ "a"; "b" ]
+    && !(full209.worktree_directory)
+       = Some "/nonexistent-d209/proj/rel/wt"
+    && full209.entries = [] && !(full209.current) = []
+    && full209.loaded.Config_observers.entries = []);
+  let ws209 value =
+    CW209.reload full209
+      [ doc209 (cfg209 ~extra:[ ("websearch", value) ] ()) ];
+    full209.websearch.Config_observers.selection
+  in
+  check "D209 websearch false random empty provider"
+    (ws209 (Json.Bool false) = Some Config_observers.Disabled
+    && ws209 (obj209 [ ("provider", Json.String "random") ])
+       = Some Config_observers.Random
+    && ws209 (obj209 [ ("provider", Json.String "") ])
+       = Some (Config_observers.Provider ""));
+  check "D209 websearch malformed shapes select nothing"
+    (ws209 (Json.Bool true) = None
+    && ws209 (Json.String "exa209") = None
+    && ws209 (obj209 [ ("provider", Json.Number "3") ]) = None
+    && ws209 (obj209 [ ("other", Json.String "exa209") ]) = None
+    && ws209 Json.Null = None);
+  CW209.reload full209
+    [ doc209
+        (cfg209
+           ~extra:
+             [ ("websearch", Json.Bool false);
+               ( "websearch",
+                 obj209 [ ("provider", Json.String "second209") ] ) ]
+           ()) ];
+  check "D209 duplicate extra key first wins"
+    (full209.CW209.websearch.Config_observers.selection
+     = Some Config_observers.Disabled);
+  let tool209 docs =
+    CW209.reload full209 docs;
+    ( full209.tool_output.Tool_output.limits.max_lines,
+      full209.tool_output.limits.max_bytes )
+  in
+  check "D209 tool output latest document whole not merged"
+    (tool209
+       [ doc209
+           (cfg209
+              ~extra:
+                [ ( "tool_output",
+                    obj209
+                      [ ("max_lines", Json.Number "10");
+                        ("max_bytes", Json.Number "20") ] ) ]
+              ());
+         doc209
+           (cfg209
+              ~extra:
+                [ ( "tool_output",
+                    obj209 [ ("max_bytes", Json.Number "99") ] ) ]
+              ()) ]
+     = (Tool_output.max_lines, 99));
+  check "D209 tool output zero negative float nonobject"
+    (tool209
+       [ doc209
+           (cfg209
+              ~extra:
+                [ ( "tool_output",
+                    obj209
+                      [ ("max_lines", Json.Number "0");
+                        ("max_bytes", Json.Number "-5") ] ) ]
+              ()) ]
+     = (0, -5)
+    && tool209
+         [ doc209
+             (cfg209
+                ~extra:
+                  [ ( "tool_output",
+                      obj209
+                        [ ("max_lines", Json.Number "1.5");
+                          ("max_bytes", Json.Number "42") ] ) ]
+                ()) ]
+       = (Tool_output.max_lines, 42)
+    && tool209
+         [ doc209
+             (cfg209 ~extra:[ ("tool_output", Json.String "x") ] ()) ]
+       = (Tool_output.max_lines, Tool_output.max_bytes));
+  CW209.reload full209
+    [ doc209
+        (cfg209
+           ~extra:
+             [ ( "media",
+                 obj209
+                   [ ( "image",
+                       obj209 [ ("max_width", Json.Number "111") ] ) ] );
+               ( "compaction",
+                 obj209 [ ("buffer", Json.Number "3") ] ) ]
+           ());
+      doc209
+        (cfg209
+           ~extra:
+             [ ( "media",
+                 obj209
+                   [ ( "image",
+                       obj209 [ ("max_height", Json.Number "222") ] ) ] );
+               ( "compaction",
+                 obj209
+                   [ ( "keep",
+                       obj209 [ ("tokens", Json.Number "2.5") ] ) ] ) ]
+           ()) ];
+  check "D209 image compaction merge fields malformed keep clears"
+    (full209.CW209.image_limits.Config_observers.max_width = Some 111
+    && full209.image_limits.max_height = Some 222
+    && full209.image_limits.max_base64_bytes = Some 300
+    && full209.compaction.Config_observers.buffer = Some 3
+    && full209.compaction.keep = None);
+  CW209.reload full209
+    [ doc209
+        (cfg209
+           ~extra:
+             [ ("media", Json.String "x");
+               ("compaction", Json.Array []);
+               ("watcher", Json.String "x");
+               ( "worktree",
+                 obj209 [ ("directory", Json.String "") ] ) ]
+           ()) ];
+  check "D209 nonobject set-only ignored empty worktree joins project"
+    (full209.CW209.image_limits.Config_observers.max_width = Some 111
+    && full209.compaction.Config_observers.buffer = Some 3
+    && !(full209.watcher_ignore) = [ "a"; "b" ]
+    && !(full209.worktree_directory) = Some "/nonexistent-d209/proj/");
+  let wt209 directory =
+    CW209.reload full209
+      [ doc209
+          (cfg209
+             ~extra:
+               [ ( "worktree",
+                   obj209 [ ("directory", Json.String directory) ] ) ]
+             ()) ];
+    !(full209.worktree_directory)
+  in
+  check "D209 worktree tilde-user dotdot double-slash verbatim"
+    (wt209 "~user209/x" = Some "/nonexistent-d209/proj/~user209/x"
+    && wt209 "~/../x209" = Some "/home/d209/../x209"
+    && wt209 "//srv209/x" = Some "//srv209/x");
+  CW209.reload full209
+    [ doc209 (cfg209 ~shell:"" ~snapshots:false ());
+      doc209 (cfg209 ()) ];
+  check "D209 empty shell kept absent later doc does not clear"
+    (full209.CW209.shell.Shell_select.shell = Some ""
+    && full209.snapshot.Snapshot.enabled = false);
+  check "D209 observer entries all variants in order"
+    (CW209.observer_entries
+       [ doc209 (cfg209 ~shell:"/bin/a209" ());
+         Config_load.Integration
+           { integration_id = "org209"; organization = Some "Acme209";
+             info = cfg209 ~shell:"/bin/b209" () };
+         Config_load.Wellknown
+           { integration_id = "https://wk209.example";
+             info = cfg209 ~shell:"/bin/c209" () };
+         Config_load.Directory "/dir209" ]
+     = [ Config_observers.Document (cfg209 ~shell:"/bin/a209" ());
+         Config_observers.Document (cfg209 ~shell:"/bin/b209" ());
+         Config_observers.Document (cfg209 ~shell:"/bin/c209" ());
+         Config_observers.Directory "/dir209" ]);
+  (* Integration entries reach the wire as plain documents, so
+     the observers' integration layer filter never drops them:
+     an integration media field merges with a later document. *)
+  CW209.reload full209
+    [ Config_load.Integration
+        { integration_id = "org209"; organization = None;
+          info =
+            cfg209
+              ~extra:
+                [ ( "media",
+                    obj209
+                      [ ( "image",
+                          obj209 [ ("max_width", Json.Number "555") ] ) ]
+                      ) ]
+              () };
+      doc209
+        (cfg209
+           ~extra:
+             [ ( "media",
+                 obj209
+                   [ ( "image",
+                       obj209 [ ("max_height", Json.Number "666") ] ) ] )
+             ]
+           ()) ];
+  check "D209 integration media merges as plain document"
+    (full209.CW209.image_limits.Config_observers.max_width = Some 555
+    && full209.image_limits.max_height = Some 666);
+  let seen209 = ref [] in
+  full209.CW209.subscribers :=
+    [ (fun () -> seen209 := "first" :: !seen209);
+      (fun () -> failwith "d209 subscriber");
+      (fun () -> seen209 := "last" :: !seen209) ];
+  check "D209 raising subscriber aborts after domains applied"
+    ((try
+        CW209.reload full209
+          [ doc209 (cfg209 ~shell:"/bin/raised209" ()) ];
+        false
+      with Failure _ -> true)
+    && !seen209 = [ "first" ]
+    && full209.shell.Shell_select.shell = Some "/bin/raised209"
+    && List.length full209.entries = 1
+    && List.length !(full209.current) = 1);
+  let added209 = ref [] in
+  full209.CW209.subscribers :=
+    [ (fun () ->
+        full209.subscribers :=
+          (fun () -> added209 := "added" :: !added209)
+          :: !(full209.subscribers)) ];
+  CW209.reload full209 [ doc209 (cfg209 ~shell:"/bin/add209" ()) ];
+  let after_first209 = !added209 in
+  CW209.reload full209 [ doc209 (cfg209 ~shell:"/bin/add209" ()) ];
+  check "D209 subscriber added mid-notify runs next reload"
+    (after_first209 = [] && !added209 = [ "added" ]);
+  let empty209 =
+    CW209.create ~paths:paths209 ~directory:"/nonexistent-d209/proj"
+      ~project_id:"p209" ~entries:[]
+  in
+  check "D209 create empty defaults one subscriber"
+    (empty209.CW209.shell.Shell_select.shell = None
+    && empty209.snapshot.Snapshot.enabled = true
+    && empty209.snapshot.vcs_git = false
+    && empty209.websearch.Config_observers.selection = None
+    && List.length !(empty209.subscribers) = 1
+    && empty209.entries = [] && !(empty209.current) = []);
+  full209.CW209.current := [ Config_load.Directory "/mut209" ];
+  check "D209 external current mutation leaves entries slice"
+    (List.length full209.CW209.entries = 1
+    && !(full209.current) = [ Config_load.Directory "/mut209" ]
+    && full209.home = "/home/d209"
+    && full209.directory = "/nonexistent-d209/proj");
   print_endline "test_serve_slice_a ok"
