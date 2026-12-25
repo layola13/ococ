@@ -1611,3 +1611,24 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S94 run --server generic-env residual 26
+deterministic subset (8 new cases,
+1790 total): MESA_DISK_CACHE_SINGLE_FILE=1,
+__GL_SHADER_DISK_CACHE_PATH=/tmp/shadercache,
+MESA_GALLIUM_HUD=simple, __GL_SORT_FBCONFIGS=1,
+__GL_STEREO_MODE=1, MESA_NO_3DNOW=1,
+__GL_CHECK_FBO_COMPLETENESS=1,
+MESA_GLTHREAD=true
+all code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
