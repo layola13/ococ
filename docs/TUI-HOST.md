@@ -11498,3 +11498,280 @@ added to 25027; WIP not PASS
 cumulative 860 native pending bear
 serial rerun after TUI117, merge
 review via muse.
+
+Dialogmodelwire wiring landed
+(TUI119, parent 38bb0dac04b0 TUI118
+dialogthresholdwire, cumulative
+860, WIP not PASS, native serial
+rerun after TUI118, merge review
+via muse): segment
+dialogmodelwire, tui_bin +
+tui_host orchestration only, no
+lib module re-ported, no new
+extern, payload/root untouched.
+Delta: lib tui_dialog.ml
+visible_options (:244-262):
+kind=Model with a non-empty
+filter is Fuzzy.go over keys
+[title; search_description]
+(title only when the dialog title
+is "Free models"), scoreFn = sum
+of the normalized key scores,
+threshold=filter_threshold, heap
+order then a stable sort putting
+favorites (footer="*") first; an
+empty filter for Model/Agent/
+Sessions is ordered(enabled) over
+the full table (no Suggested
+duplicates, no setting:/Session
+session: removal). SLA palette/
+openmenu were always the Commands
+caliber (TUI113-118) with no
+kind/favorite fields. ThHw gains
+a dialogmodel switch, default off
+so every prior entry stays frozen
+and prior oracle lines stay
+byte-identical; the bin entry and
+the dialogmodelwire script turn it
+on (dialogthreshold/dialogorder/
+dialogskip/dialogstate/
+dialogfield/dialoggroup/
+dialogaccent/dialogfuzzy/
+dialoggrapheme/dialogfilter/
+dialognav/pastewire/bg/openmenu/
+palette/homeend/scrollkey/
+modelcycle/variant/leader/
+tabhist/reopen/tabselect/unread/
+alttab/ctrltab/shiftab/wide/
+graphe/undo/edit/legacy/alt/
+fnkey/x10/urxvt/altctrl/keypad/
+visual/acmove/ctrlshift stay 1).
+Script gains cmdkind|/reckind|
+lines commands|model|modelfree
+(absent or any other value =
+commands, old scripts compatible,
+acting on palette/openmenu
+independently and persisting
+across open/close within a
+script) and entries gain a
+trailing !favorite marker
+(combinable with !suggested/
+!disabled/!current in any order,
+stripped with the other markers;
+the ^SearchText segment reads as
+search_description for model
+kinds). Dialogmodel on, a model
+kind with an empty filter is
+ordered(enabled) via TUI117
+(group_order, flat along TUI117,
+disabled/current along TUI115,
+setting:/session: rows reachable,
+no suggested: rows); a non-empty
+filter is th_fz_go(lowercase_ascii
+filter, title/search_description
+keys (title only modelfree),
+threshold along cmdthr/recthr,
+kind 9 = sum) heap order with
+favorites stable-first, disabled
+removed first, sel reset 0 on
+filter edits, nav/page/home/end/
+return act on the visible subset,
+nomatch/empty labels prior,
+return stays the bare id.
+Commands kind, skip/nofilter
+ordered(enabled), closed typing/
+backspace/ctrl+c, shift/ctrl/alt
+Char and modified backspace
+(modal continue), leader pending
+leader-consume, leader expiry
+fallthrough, paste literal never
+entering the filter and line mode
+never painting keep prior routes.
+The bin cmds/recents tables stay
+empty and kinds stay commands
+there, so neither dialog opens
+and kind/favorite are unreachable
+in the bin: ctrl+p/ctrl+o stay
+the empty no-ops (no complete, no
+refresh, ac unchanged, no
+literal), closed typing/
+backspace/ctrl+c unchanged; kind
+is script/oracle/native only. Not
+wired, disclosed per item: cmds
+real source in bin (empty until
+commands face; script encoding
+only, no real title/category/
+searchText/search_description/
+keybind/suggested/disabled/
+current/favorite/kind/mode/flat/
+threshold fields, dedupe or cap)
+and cmds paint (title/category
+headers, Suggested section,
+current/favorite markers, filter
+input box show/hide,
+search_in_title, grouped flatten
+paint, scroll_reveal/
+scroll_offset sync), recents real
+source in bin (empty until
+recents face; encoding only, no
+kind/title/directory/attention/
+archived/child/disabled/current/
+favorite/mode/flat/threshold/
+dedupe/recency/cap) and recents
+paint, models real source in bin,
+kind/favorite/search_description
+real fields and sources (flags
+injected only), model.list real
+opening key and Model_selected
+side effects, ctrl+f favorite
+toggle / ctrl+a connect footer
+actions, Favorites/Recent
+grouping construction order
+(favorite_rank/recent_rank/
+preferred free), Agent/Sessions
+kinds, flat/mode/threshold real
+fields and sources, search_in_
+title paint, hide_list/buttons/
+footer, suggested real command
+set, disabled/current real
+fields, current marker paint,
+fuzzysort accents table vs the
+TUI112 fold subset caliber in
+the integer path, fold table in
+full, JS whitespace in full,
+scroll_reveal/offset paint,
+plugins dialog clamp, other
+dialogs kind/order/mode/state/
+field/filter/threshold (agents/
+theme/sessions/worktrees etc),
+project->worktrees second-level
+view and new-worktree dialog,
+Open_selected real switching
+side effects, command real
+dispatch side effects, clipboard
+real read spawn in bin, image
+clipboard file chip,
+resolve_pasted attachment/SVG/
+video, oversized paste toast,
+paste folding thresholds full,
+ac refresh after paste,
+terminal.suspend ctrl+z (suspend
+label only, no SIGTSTP),
+session.rename ctrl+r (no rename
+panel), session.child composer,
+app.clear, running/bgjobs real
+source in bin, background_all
+real side effects, synthetic
+queued message, footer/toast
+paint, diff.page.up ctrl+b,
+kphome/kpend, msgs real source
+in bin, messages_last_user real
+positioning, jump-to-message
+offsets, transcript real total/
+view/offset and paint sync in
+bin, diff home/end/first/last,
+which-key ctrl+alt+home/end/
+page, session.message.next/
+previous and user.next/previous
+(lib none), mouse wheel/
+scrollbar offset sync,
+recent_rank persistence,
+model.favorite, model.list
+dialog, provider switching side
+effects/Model_selected, dialog
+f2, model variants real source
+in bin, variant.list dialog,
+variant preference persistence,
+agent.cycle.reverse, ac reverse
+move, dialog shift-tab reverse
+step, agent color sync/paint
+agent name, agents real source
+in bin, dialog ctrl+t, 1005
+utf8 mouse, modifyOtherKeys, CSI
+E/non-1 first field, private-
+marker bodies, super+z/super+
+shift+z undo/redo and super+a
+Select_all (decoder folds super
+into meta), legacy 0x1f alone,
+alt split across reads, ESC+NUL
+plain, kitty meta+shift select,
+chip snapshot, drive-phase
+dialogmodelwire poll-consumed,
+full UAX29 beyond th_graphe_next
+subset, word grapheme,
+transcript stitch/clip, dialog/
+tab/scrollbar/transcript mouse
+targets, edge autoscroll,
+clipboard spawn OSC52 only,
+editor real-exec, system theme,
+save_setting, dialog-theme-list,
+theme toggle/ac, oklch full,
+script injections reply| raw
+decoder bytes + cmds|/recents|
+long state tables + cmdmode|/
+recmode| mode lines + cmdflat|/
+recflat| flat lines + cmdthr|/
+recthr| threshold lines +
+cmdkind|/reckind| kind lines +
+clip| + bgjobs| + msgs| +
+scroll| + models|/model| +
+variants|/variant| + now| +
+tabs|/tab|/unread|/closed|/
+hist|/histidx| + agents|/agent|
++ edit|/cursor|/resize| +
+tdirs|/tfile|/tclear/tdisc +
+cfg|/tui|/envc|/mux|/speed|/
+accel|/show|/dismiss/activate/
+tick + tp|; caps scheme recorded
+only, theme cli.json semantics,
+focus/resize invalidate, sync/
+truecolor disclosure, mouse
+status, enter 1003h+1015h,
+selwire OSC52, scroll/toast/
+manual/multiclick/themedisc/
+builtin/v2/wide/graphe/edit/
+undo/legacy/alt/ctrlshift/
+acmove/visual/fnkey/x10/urxvt/
+altctrl/keypad/shiftab/ctrltab/
+alttab/unread/tabselect/reopen/
+tabhist/leader/variant/
+modelcycle/scrollkey/homeend/
+palette/openmenu/bg/pastewire/
+dialognavwire/dialogfilterwire/
+dialoggrapheme/dialogfuzzywire/
+dialogaccentwire/dialoggroupwire/
+dialogfieldwire/dialogstatewire/
+dialogskipwire/dialogorderwire/
+dialogthresholdwire kept;
+validation native only run-file
+disabled, oracle prior
+byte-identical cmp prefix,
+double-run identical, dump-sa fn
+peak <=5000 over5000 0,
+build-asm SA_NO_INLINE=1 as/ld
+segmented prior+dialogmodelwire
+..8 (eight 16-case sub-segments,
+TUI118 heap-segfault precedent)
+concatenated 0diff rc0, whole-
+harness heap arena 256MiB
+exhausts disclosed, local VM
+build-asm exceeds runner 600s
+timeout so native leg rerun
+manually same params longer
+timeout disclosed, pty --script
+dialogmodelwire self-test rc0,
+real-bin pty closed routes
+unchanged (kind script/oracle/
+native only, bin empty
+disclosed), gen.py idempotent
+double-run no extra diff;
+toolchain ocaml-sci-merge
+c2ad753 test_sla/main build-asm
+SA_STD_PATH sci_local;
+video_generation dirty kept out,
+oracle .cmo churn excluded, AJ2
+untouched, mini Kit untouched,
+not added to 25027; WIP not PASS
+cumulative 860 native pending
+bear serial rerun after TUI118,
+merge review via muse.

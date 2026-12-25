@@ -1272,6 +1272,48 @@ fn main() -> i64 {
     // buttons/footer, Model dialog
     // kind and the other dialogs
     // stay unwired, disclosed.
+    // Dialogmodelwire (TUI119):
+    // hw.dialogmodel = 1 below --
+    // lib Model dialog kind
+    // (tui_dialog.ml visible_options
+    // :244-262): a non-empty filter
+    // is Fuzzy.go over [title;
+    // search_description] (title
+    // only for "Free models"),
+    // scoreFn = sum, threshold =
+    // filter_threshold, heap order
+    // then favorites (footer="*")
+    // stable-first; an empty filter
+    // is ordered(enabled) over the
+    // full table, no Suggested
+    // duplicates and no setting:/
+    // Session session: removal.
+    // Script cmdkind|/reckind|
+    // lines take commands|model|
+    // modelfree, entries gain a
+    // trailing !favorite marker.
+    // Commands kind, skip/nofilter,
+    // closed routes keep prior
+    // routes. The bin cmds/recents
+    // tables stay empty until their
+    // faces wire and neither dialog
+    // opens: closed typing/
+    // backspace/ctrl+c keep prior
+    // routes, ctrl+p/ctrl+o stay
+    // the empty no-ops. Leader
+    // pending is leader-consume,
+    // paste bytes stay plain
+    // literal, line mode never
+    // paints. Real models/kind/
+    // favorite/search_description
+    // fields and sources, model.
+    // list opening key,
+    // Model_selected side effects,
+    // ctrl+f/ctrl+a footer actions,
+    // Favorites/Recent construction
+    // order, Agent/Sessions kinds,
+    // paint and the other dialogs
+    // stay unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -1320,6 +1362,7 @@ fn main() -> i64 {
     hw.dialogskip = 1;
     hw.dialogorder = 1;
     hw.dialogthreshold = 1;
+    hw.dialogmodel = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
