@@ -14800,4 +14800,195 @@ let () =
            = Auth_login.OAuth_method
                { id = "mcp_3048b7cc208cca61"; label = "plain"; form = None }
     | None -> false);
+  (* D135: Config_wire observer_entries/create/reload boundary.
+     Integration/Wellknown entries map to plain observer Document
+     (not Integration_document), so layers() never drops them;
+     shell/websearch/tool-output/snapshot replay over initial
+     state on reload, while image/compaction/watcher/worktree
+     editors only ever set and keep stale values when the key
+     disappears. *)
+  let module CW = Config_wire in
+  let paths135 : Global_paths.t =
+    { home = "/home/d135"; data = "/nonexistent-d135/data";
+      cache = "/nonexistent-d135/cache";
+      config = "/nonexistent-d135/config";
+      state = "/nonexistent-d135/state"; tmp = "/nonexistent-d135/tmp";
+      bin = "/nonexistent-d135/bin"; log = "/nonexistent-d135/log";
+      repos = "/nonexistent-d135/repos";
+      db = "/nonexistent-d135/opencode.db" }
+  in
+  let cfg135 ?shell ?snapshots ?extra () : Config.t =
+    { Config.empty with shell; snapshots;
+      extra = Option.value extra ~default:[] }
+  in
+  let doc135 info = Config_load.Document { path = None; info } in
+  let full135 =
+    cfg135 ~shell:"/bin/fish" ~snapshots:false
+      ~extra:
+        [ ( "tool_output",
+            Json.Object
+              [ ("max_lines", Json.Number "10");
+                ("max_bytes", Json.Number "20") ] );
+          ("websearch", Json.Object [ ("provider", Json.String "random") ]);
+          ( "media",
+            Json.Object
+              [ ( "image",
+                  Json.Object
+                    [ ("auto_resize", Json.Bool true);
+                      ("max_width", Json.Number "800") ] ) ] );
+          ( "compaction",
+            Json.Object
+              [ ("auto", Json.Bool true); ("buffer", Json.Number "5");
+                ( "keep",
+                  Json.Object [ ("tokens", Json.Number "7") ] ) ] );
+          ( "watcher",
+            Json.Object
+              [ ( "ignore",
+                  Json.Array
+                    [ Json.String "a"; Json.Number "1"; Json.String "b" ]
+                ) ] );
+          ( "worktree",
+            Json.Object [ ("directory", Json.String "~/wt") ] ) ]
+      ()
+  in
+  check "D135 observer entries map kinds order empty"
+    (CW.observer_entries [] = []
+    && CW.observer_entries
+         [ doc135 full135;
+           Config_load.Integration
+             { integration_id = "org"; organization = Some "Acme";
+               info = cfg135 ~shell:"/bin/int" () };
+           Config_load.Wellknown
+             { integration_id = "https://wk.example";
+               info = cfg135 ~shell:"/bin/wk" () };
+           Config_load.Directory "/cfgdir" ]
+       = [ Config_observers.Document full135;
+           Config_observers.Document (cfg135 ~shell:"/bin/int" ());
+           Config_observers.Document (cfg135 ~shell:"/bin/wk" ());
+           Config_observers.Directory "/cfgdir" ]);
+  let wire135 =
+    CW.create ~paths:paths135 ~directory:"/nonexistent-d135/proj"
+      ~project_id:"p135"
+      ~entries:
+        [ doc135 full135; Config_load.Directory "/cfgdir";
+          doc135 (cfg135 ~shell:"/bin/zsh" ~snapshots:true ()) ]
+  in
+  check "D135 create applies latest shell snapshot websearch tool-output"
+    (wire135.CW.shell.Shell_select.shell = Some "/bin/zsh"
+    && wire135.snapshot.Snapshot.enabled = true
+    && wire135.websearch.Config_observers.selection
+       = Some Config_observers.Random
+    && wire135.tool_output.Tool_output.limits.Tool_output.max_lines = 10
+    && wire135.tool_output.limits.max_bytes = 20
+    && wire135.tool_output.directory
+       = "/nonexistent-d135/data/tool-output");
+  check "D135 create applies image compaction watcher worktree"
+    (wire135.CW.image_limits.Config_observers.auto_resize = Some true
+    && wire135.image_limits.max_width = Some 800
+    && wire135.image_limits.max_height = None
+    && wire135.image_limits.max_base64_bytes = None
+    && wire135.compaction.Config_observers.auto = Some true
+    && wire135.compaction.background = None
+    && wire135.compaction.buffer = Some 5
+    && wire135.compaction.keep = Some 7
+    && !(wire135.watcher_ignore) = [ "a"; "b" ]
+    && !(wire135.worktree_directory) = Some "/home/d135/wt");
+  check "D135 create records home directory entries subscriber"
+    (wire135.CW.home = "/home/d135"
+    && wire135.directory = "/nonexistent-d135/proj"
+    && List.length wire135.entries = 3
+    && List.length !(wire135.current) = 3
+    && List.length wire135.loaded.Config_observers.entries = 3
+    && List.length !(wire135.subscribers) = 1);
+  let integ135 =
+    CW.create ~paths:paths135 ~directory:"/nonexistent-d135/proj"
+      ~project_id:"p135"
+      ~entries:
+        [ Config_load.Integration
+            { integration_id = "org"; organization = None;
+              info =
+                cfg135
+                  ~extra:
+                    [ ( "media",
+                        Json.Object
+                          [ ( "image",
+                              Json.Object
+                                [ ("max_width", Json.Number "111");
+                                  ("max_height", Json.Number "222") ] )
+                          ] ) ]
+                  () };
+          doc135
+            (cfg135
+               ~extra:
+                 [ ( "media",
+                     Json.Object
+                       [ ( "image",
+                           Json.Object
+                             [ ("max_width", Json.Number "333") ] ) ] )
+                 ]
+               ()) ]
+  in
+  check "D135 integration document not layer-dropped"
+    (integ135.CW.image_limits.Config_observers.max_width = Some 333
+    && integ135.image_limits.max_height = Some 222);
+  CW.reload wire135 [];
+  check "D135 reload empty resets replayed domains"
+    (wire135.CW.shell.Shell_select.shell = None
+    && wire135.websearch.Config_observers.selection = None
+    && wire135.tool_output.Tool_output.limits.Tool_output.max_lines
+       = Tool_output.max_lines
+    && wire135.tool_output.limits.max_bytes = Tool_output.max_bytes
+    && wire135.snapshot.Snapshot.enabled = true
+    && wire135.entries = [] && !(wire135.current) = []
+    && wire135.loaded.Config_observers.entries = []);
+  check "D135 reload empty keeps set-only domains stale"
+    (wire135.CW.image_limits.Config_observers.max_width = Some 800
+    && wire135.compaction.Config_observers.keep = Some 7
+    && !(wire135.watcher_ignore) = [ "a"; "b" ]
+    && !(wire135.worktree_directory) = Some "/home/d135/wt");
+  CW.reload wire135
+    [ doc135
+        (cfg135 ~shell:"/bin/sh" ~snapshots:false
+           ~extra:
+             [ ("websearch", Json.Bool false);
+               ( "tool_output",
+                 Json.Object [ ("max_lines", Json.Number "3") ] );
+               ( "media",
+                 Json.Object
+                   [ ( "image",
+                       Json.Object
+                         [ ("max_height", Json.Number "600") ] ) ] );
+               ( "watcher",
+                 Json.Object
+                   [ ("ignore", Json.Array [ Json.String "c" ]) ] );
+               ( "worktree",
+                 Json.Object [ ("directory", Json.String "rel/wt") ] ) ]
+           ()) ];
+  check "D135 reload reapplies new entries partial tool-output"
+    (wire135.CW.shell.Shell_select.shell = Some "/bin/sh"
+    && wire135.snapshot.Snapshot.enabled = false
+    && wire135.websearch.Config_observers.selection
+       = Some Config_observers.Disabled
+    && wire135.tool_output.Tool_output.limits.Tool_output.max_lines = 3
+    && wire135.tool_output.limits.max_bytes = Tool_output.max_bytes
+    && wire135.image_limits.Config_observers.max_height = Some 600
+    && wire135.image_limits.max_width = Some 800
+    && !(wire135.watcher_ignore) = [ "c" ]
+    && !(wire135.worktree_directory)
+       = Some "/nonexistent-d135/proj/rel/wt"
+    && List.length wire135.entries = 1);
+  CW.reload wire135
+    [ doc135
+        (cfg135
+           ~extra:
+             [ ("websearch", Json.Object [ ("provider", Json.String "acme") ]);
+               ( "worktree",
+                 Json.Object [ ("directory", Json.String "/abs/wt") ] ) ]
+           ()) ];
+  check "D135 reload websearch provider absolute worktree shell cleared"
+    (wire135.CW.websearch.Config_observers.selection
+     = Some (Config_observers.Provider "acme")
+    && !(wire135.worktree_directory) = Some "/abs/wt"
+    && wire135.shell.Shell_select.shell = None
+    && wire135.snapshot.Snapshot.enabled = true);
   print_endline "test_serve_slice_a ok"
