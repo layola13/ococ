@@ -16762,6 +16762,131 @@ let mini_live_terminal ?(plugin_frontend = false) ?layout ?renderer ctx
                   in
                   execute ctx ~directory ~mcp_registry:registry
                     ~session_id:session.Session.id ~name ~args);
+          (* Subagent inspector tabs (stream-v2.subagent.ts): the
+             current session's child family (BFS over parentID,
+             capped at the tracker's 100) with the in-process
+             subagent jobs supplying agent/description/status for
+             children this process started; a child with no job
+             reads running only while its drain is active, else
+             completed, as the tracker's hydration reconcile
+             does. Detail entries are the child's replayed
+             transcript (80-message cap). The snapshot is cached
+             for a second: the footer refreshes on tick/key and
+             must not walk the store on every frame. *)
+          let subagent_cache = ref (0., "", []) in
+          Mini_live.set_subagent_hooks
+            ~tabs:(fun parent_id ->
+              let now = Unix.gettimeofday () in
+              let cached_at, cached_parent, cached = !subagent_cache in
+              if cached_parent = parent_id && now -. cached_at < 1. then
+                cached
+              else begin
+                let jobs =
+                  with_subagent_jobs (fun () ->
+                      Hashtbl.fold
+                        (fun child_id job acc ->
+                          (child_id, job) :: acc)
+                        subagent_jobs [])
+                in
+                let job_of child_id = List.assoc_opt child_id jobs in
+                let titlecase agent =
+                  if agent = "" then "Subagent"
+                  else
+                    String.make 1 (Char.uppercase_ascii agent.[0])
+                    ^ String.sub agent 1 (String.length agent - 1)
+                in
+                let tab_of (child : Session.t) =
+                  let job = job_of child.id in
+                  let agent =
+                    match job with
+                    | Some job -> job.agent
+                    | None -> Option.value child.agent ~default:""
+                  in
+                  let status =
+                    match job with
+                    | Some job ->
+                        Mini_service.subagent_status_of_string job.status
+                    | None ->
+                        if Session_execution.is_active child.id then
+                          Mini_service.Subagent_running
+                        else Mini_service.Subagent_completed
+                  in
+                  ( {
+                      Mini_service.tab_session_id = child.id;
+                      tab_label = titlecase agent;
+                      tab_description =
+                        (match job with
+                         | Some job -> job.description
+                         | None -> "");
+                      tab_status = status;
+                      tab_title = child.title;
+                    },
+                    Mini.replay_entries
+                      {
+                        options with
+                        Mini.replay = true;
+                        replay_limit = Some 80;
+                      }
+                      child )
+                in
+                let rec family queue seen acc =
+                  match queue with
+                  | [] -> List.rev acc
+                  | owner :: rest ->
+                      if List.length acc >= 100 then List.rev acc
+                      else
+                        let children =
+                          Session_store.list ctx.store
+                            ~parent:(Session_store.Parent owner)
+                            ~limit:(100 - List.length acc) ()
+                          |> List.filter (fun (child : Session.t) ->
+                                 not (List.mem child.id seen))
+                        in
+                        family
+                          (rest
+                          @ List.map
+                              (fun (child : Session.t) -> child.id)
+                              children)
+                          (seen
+                          @ List.map
+                              (fun (child : Session.t) -> child.id)
+                              children)
+                          (List.fold_left
+                             (fun acc child -> tab_of child :: acc)
+                             acc children)
+                in
+                (* jobs whose child session is not in the store
+                   yet still get a tab, as the tracker admits a
+                   child from the tool metadata before hydration *)
+                let stored = family [ parent_id ] [ parent_id ] [] in
+                let stored_ids =
+                  List.map
+                    (fun (tab, _) -> tab.Mini_service.tab_session_id)
+                    stored
+                in
+                let extra =
+                  jobs
+                  |> List.filter (fun (child_id, job) ->
+                         job.parent_id = parent_id
+                         && not (List.mem child_id stored_ids))
+                  |> List.map (fun (child_id, job) ->
+                         ( {
+                             Mini_service.tab_session_id = child_id;
+                             tab_label = titlecase job.agent;
+                             tab_description = job.description;
+                             tab_status =
+                               Mini_service.subagent_status_of_string
+                                 job.status;
+                             tab_title = None;
+                           },
+                           [] ))
+                in
+                let tabs = stored @ extra in
+                subagent_cache := (now, parent_id, tabs);
+                tabs
+              end)
+            ~interrupt:(fun child_id ->
+              ignore (Session_execution.interrupt child_id));
           let engine =
             Mini_live.create_engine ~on_frame:paint_state ~shell
               ~on_settle:(persist_session ctx) transport
