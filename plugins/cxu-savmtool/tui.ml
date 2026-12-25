@@ -1,0 +1,166 @@
+(* cxu-savmtool tui part: independent plugin (split from
+   cxu by user decision 2026-12-25; cxu itself keeps its
+   six commands untouched). Two commands:
+   /cxu-savmtool on|off|status and /cxu-savmtool-config. *)
+open Plugin_sdk
+
+let opt ?description ?category ?(disabled = false) title =
+  dialog_option ?description ?category ~disabled title
+
+(* ---------- /cxu-savmtool + /cxu-savmtool-config ----------
+   SA-VM tool replacement (vm.tools.* semantics): switches
+   default off, native tools stay open; enabling a category
+   replaces it with sa_vm_run sandbox actions. The server
+   part registers sa_vm_run only when enabled at plugin
+   load, so turning ON applies after plugin reload/restart
+   (prompt shape unchanged while off); turning OFF applies
+   immediately via the execute.before hook config check. *)
+
+let savmtool_reload_note =
+  "sa_vm_run registers on plugin reload: toggle cxu in \
+   /plugins or restart opencode for ON to take effect. \
+   OFF applies immediately."
+
+let savmtool_command args =
+  let cfg = Savm_config.load_config () in
+  match String.trim (String.lowercase_ascii args) with
+  | "" | "status" -> Ok (Savm_config.status_lines cfg)
+  | "on" ->
+      Savm_config.save_config { cfg with enabled = true };
+      Ok
+        [
+          "cxu-savmtool: on (saved to "
+          ^ Savm_config.config_path () ^ ")";
+          savmtool_reload_note;
+        ]
+  | "off" ->
+      Savm_config.save_config { cfg with enabled = false };
+      Ok [ "cxu-savmtool: off (native tools open, applies immediately)" ]
+  | other ->
+      Error
+        ("usage: /cxu-savmtool on|off|status (got '" ^ other ^ "')")
+
+let savmtool_config_panel () =
+  (* functional switches only; security/policy fields keep
+     their config shape but are not edited/enforced yet *)
+  let rec loop () =
+    let cfg = Savm_config.load_config () in
+    let on_off b = if b then "on" else "off" in
+    let rows =
+      [
+        ( "Master enabled: " ^ on_off cfg.enabled,
+          "All switches off by default (native tools stay open)" );
+        ( "Replace read tools: " ^ on_off cfg.replace_read,
+          "Force SA-VM reads (vm-read)" );
+        ( "Replace write tools: " ^ on_off cfg.replace_write,
+          "Force SA-VM writes (vm-write)" );
+        ( "Replace apply_patch: " ^ on_off cfg.replace_apply_patch,
+          "Force SA-VM diff patch engine" );
+        ( "Replace exec/shell: " ^ on_off cfg.replace_exec,
+          "Block host shell; computation via sa_vm_run" );
+        ( "timeoutMs: " ^ string_of_int cfg.timeout_ms,
+          "run_host/http/git timeout budget" );
+        ("Status", Savm_config.config_path ());
+        ("Back", "");
+      ]
+    in
+    match
+      dialog_select
+        ~title:("cxu SA-VM tool config")
+        (List.map (fun (title, desc) -> opt ~description:desc title) rows)
+    with
+    | None -> Ok []
+    | Some index -> (
+        let save cfg =
+          Savm_config.save_config cfg;
+          loop ()
+        in
+        match index with
+        | 0 ->
+            let cfg = { cfg with enabled = not cfg.enabled } in
+            Savm_config.save_config cfg;
+            dialog_toast
+              (if cfg.enabled then
+                 "cxu-savmtool on. " ^ savmtool_reload_note
+               else "cxu-savmtool off (applies immediately)");
+            loop ()
+        | 1 -> save { cfg with replace_read = not cfg.replace_read }
+        | 2 -> save { cfg with replace_write = not cfg.replace_write }
+        | 3 ->
+            save
+              { cfg with replace_apply_patch = not cfg.replace_apply_patch }
+        | 4 -> save { cfg with replace_exec = not cfg.replace_exec }
+        | 5 -> (
+            match
+              dialog_prompt ~title:"timeoutMs"
+                ~value:(string_of_int cfg.timeout_ms) ()
+            with
+            | None -> loop ()
+            | Some text -> (
+                match int_of_string_opt (String.trim text) with
+                | Some ms when ms > 0 -> save { cfg with timeout_ms = ms }
+                | _ ->
+                    dialog_alert ~title:"cxu-savmtool-config"
+                      ~message:"timeoutMs must be a positive integer" ();
+                    loop ()))
+        | 6 ->
+            dialog_alert ~title:"cxu-savmtool status"
+              ~message:
+                (String.concat "\n" (Savm_config.status_lines cfg))
+              ();
+            loop ()
+        | _ -> Ok [])
+  in
+  loop ()
+
+
+let command_args ~slash ~title ~description run =
+  {
+    (default_tui_command ~key:slash) with
+    id = Some slash;
+    title = Some title;
+    description = Some description;
+    slash_name = Some slash;
+    slash_arguments = true;
+    run =
+      (fun input ->
+        try run (Option.value input ~default:"")
+        with exn -> Error (Printexc.to_string exn));
+  }
+
+let command_panel ~slash ~title ~description run =
+  {
+    (default_tui_command ~key:slash) with
+    id = Some slash;
+    title = Some title;
+    description = Some description;
+    slash_name = Some slash;
+    slash_arguments = false;
+    run =
+      (fun _ ->
+        try run ()
+        with exn ->
+          dialog_alert ~title:(title ^ " failed")
+            ~message:(Printexc.to_string exn) ();
+          Ok []);
+  }
+
+let () =
+  serve_tui
+    {
+      id = "cxu-savmtool";
+      commands =
+        [
+          command_args ~slash:"cxu-savmtool" ~title:"cxu savmtool"
+            ~description:"SA-VM tool replacement: on|off|status"
+            savmtool_command;
+          command_panel ~slash:"cxu-savmtool-config"
+            ~title:"cxu savmtool config"
+            ~description:"SA-VM tool config panel"
+            savmtool_config_panel;
+        ];
+      toasts = [];
+      slots = [];
+      slot_texts = [];
+      on_cleanup = (fun () -> ());
+    }

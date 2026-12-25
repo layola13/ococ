@@ -1,0 +1,5 @@
+server
+tui
+cxu-savm
+*.tgz
+.treesitter-cache/
