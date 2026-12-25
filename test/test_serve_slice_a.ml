@@ -29179,4 +29179,210 @@ let () =
                   (String.length suffix)
                 = suffix))
   in
+    (* D174: State_group domain/group/batch boundary. Residuals
+       pinned as-is for muse ruling: reload ?group ignores its
+       group argument (failure raises, no disable); batch pending
+       notifies are not deduplicated and survive a batch exception
+       to flush on the next batch exit. *)
+    let dom174 name log =
+      State_group.create_domain ~name ~initial:(fun () -> ref [])
+        ~notify:(fun () -> log := name :: !log)
+    in
+    let log174 = ref [] in
+    let d174 = dom174 "a" log174 in
+    check "D174 initial empty" (!(State_group.get d174) = []);
+    let r174a =
+      State_group.transform_plain d174 (fun v -> v := !v @ [ 1 ])
+    in
+    check "D174 plain applies and notifies"
+      (!(State_group.get d174) = [ 1 ] && !log174 = [ "a" ]);
+    let r174b =
+      State_group.transform_plain d174 (fun v -> v := !v @ [ 2 ])
+    in
+    check "D174 transform order preserved"
+      (!(State_group.get d174) = [ 1; 2 ]);
+    r174a.dispose ();
+    check "D174 dispose rebuilds without"
+      (!(State_group.get d174) = [ 2 ]);
+    r174a.dispose ();
+    check "D174 double dispose idempotent"
+      (!(State_group.get d174) = [ 2 ]);
+    r174b.dispose ();
+    check "D174 all disposed empty" (!(State_group.get d174) = []);
+    let d174b = dom174 "b" log174 in
+    check "D174 plain failure raises"
+      (try
+         ignore
+           (State_group.transform_plain d174b (fun _ -> failwith "boom"));
+         false
+       with Failure _ -> true);
+    check "D174 failed plain stays registered, reload raises"
+      (try
+         State_group.reload d174b;
+         false
+       with Failure _ -> true);
+    let log174c = ref [] in
+    let da174 = dom174 "da" log174c and db174 = dom174 "db" log174c in
+    let failures174 = ref [] in
+    let g174 =
+      State_group.group (fun f refresh ->
+          failures174 := (f, refresh) :: !failures174)
+    in
+    let _ =
+      State_group.transform_grouped g174 da174 (fun v -> v := !v @ [ "x" ])
+    in
+    let _ =
+      State_group.transform_grouped g174 da174 (fun v -> v := !v @ [ "y" ])
+    in
+    let _ =
+      State_group.transform_grouped g174 db174 (fun v -> v := !v @ [ "z" ])
+    in
+    check "D174 grouped applies across domains"
+      (!(State_group.get da174) = [ "x"; "y" ]
+       && !(State_group.get db174) = [ "z" ] && !failures174 = []);
+    let _ =
+      State_group.transform_grouped g174 db174 (fun _ -> failwith "kaboom")
+    in
+    check "D174 grouped failure reported once, detaches all"
+      (List.length !failures174 = 1
+       && !(State_group.get da174) = []
+       && !(State_group.get db174) = []);
+    let f174, refresh174 = List.hd !failures174 in
+    check "D174 failure carries domain and message"
+      (f174.state = "db" && f174.message = "Failure(\"kaboom\")");
+    let r174late =
+      State_group.transform_grouped g174 da174 (fun v -> v := !v @ [ "late" ])
+    in
+    r174late.dispose ();
+    check "D174 disabled group ignores later registrations"
+      (!(State_group.get da174) = []);
+    log174c := [];
+    refresh174 ();
+    check "D174 refresh notifies each domain once"
+      (List.sort compare !log174c = [ "da"; "db" ]);
+    refresh174 ();
+    check "D174 refresh repeatable" (List.length !log174c = 4);
+    let dc174 = dom174 "dc" log174c in
+    let _ =
+      try State_group.transform_plain dc174 (fun _ -> failwith "again")
+      with Failure _ -> { State_group.dispose = (fun () -> ()) }
+    in
+    State_group.reload_grouped g174 dc174;
+    check "D174 disable reported once only"
+      (List.length !failures174 = 1);
+    let failures174b = ref [] in
+    let g174b =
+      State_group.group (fun f _ -> failures174b := f :: !failures174b)
+    in
+    let dd174 = dom174 "dd" log174c in
+    let _ =
+      State_group.transform_grouped g174b dd174 (fun v -> v := !v @ [ 1 ])
+    in
+    let armed174 = ref false in
+    let _ =
+      State_group.transform_grouped g174b dd174 (fun _ ->
+          if !armed174 then failwith "reloadfail")
+    in
+    armed174 := true;
+    State_group.reload_grouped g174b dd174;
+    check "D174 reload_grouped disables and reports"
+      (List.length !failures174b = 1
+       && (List.hd !failures174b).state = "dd"
+       && !(State_group.get dd174) = []);
+    let failures174c = ref [] in
+    let g174c =
+      State_group.group (fun f _ -> failures174c := f :: !failures174c)
+    in
+    let de174 = dom174 "de" log174c in
+    let armed174c = ref false in
+    let _ =
+      State_group.transform_grouped g174c de174 (fun _ ->
+          if !armed174c then failwith "x3")
+    in
+    armed174c := true;
+    check "D174 reload group argument ignored, raises, no report"
+      ((try
+          State_group.reload ~group:g174c de174;
+          false
+        with Failure _ -> true)
+       && !failures174c = []);
+    let _ =
+      State_group.transform_grouped g174c de174 (fun v -> v := !v @ [ 9 ])
+    in
+    check "D174 next grouped rebuild hits armed transform, disables"
+      (List.length !failures174c = 1 && !(State_group.get de174) = []);
+    let bad174 =
+      State_group.create_domain ~name:"bn" ~initial:(fun () -> ref [])
+        ~notify:(fun () -> failwith "notifyfail")
+    in
+    let failures174d = ref [] in
+    let g174d =
+      State_group.group (fun f _ -> failures174d := f :: !failures174d)
+    in
+    check "D174 notify failure propagates without disabling"
+      ((try
+          ignore
+            (State_group.transform_grouped g174d bad174 (fun v ->
+                 v := [ 1 ]));
+          false
+        with Failure _ -> true)
+       && !failures174d = [] && !(State_group.get bad174) = [ 1 ]);
+    let log174e = ref [] in
+    let d174e = dom174 "d5" log174e in
+    let out174 =
+      State_group.batch (fun () ->
+          State_group.notify_batched d174e;
+          State_group.notify_batched d174e;
+          check "D174 inside batch no notify yet" (!log174e = []);
+          42)
+    in
+    check "D174 batch result and flush without dedup"
+      (out174 = 42 && !log174e = [ "d5"; "d5" ]);
+    log174e := [];
+    State_group.batch (fun () ->
+        State_group.batch (fun () -> State_group.notify_batched d174e);
+        check "D174 nested inner exit no flush" (!log174e = []));
+    check "D174 outer batch exit flushes" (!log174e = [ "d5" ]);
+    log174e := [];
+    check "D174 batch exception propagates, pending held"
+      ((try
+          State_group.batch (fun () ->
+              State_group.notify_batched d174e;
+              failwith "bfail");
+          false
+        with Failure _ -> true)
+       && !log174e = []);
+    State_group.notify_batched d174e;
+    check "D174 after batch exception depth restored"
+      (!log174e = [ "d5" ]);
+    State_group.batch (fun () -> ());
+    check "D174 stale pending flushes on next batch exit"
+      (!log174e = [ "d5"; "d5" ]);
+    log174e := [];
+    State_group.notify_batched d174e;
+    check "D174 unbatched notify immediate" (!log174e = [ "d5" ]);
+    let log174f = ref [] in
+    let d174f = dom174 "d6" log174f in
+    let failures174f = ref [] in
+    let g174f =
+      State_group.group (fun f _ -> failures174f := f :: !failures174f)
+    in
+    let r174f =
+      State_group.transform_grouped g174f d174f (fun v -> v := [ 1 ])
+    in
+    r174f.dispose ();
+    check "D174 grouped dispose rebuilds, no failure"
+      (!(State_group.get d174f) = [] && !failures174f = []);
+    let calls174 = ref 0 in
+    let d174g =
+      State_group.create_domain ~name:"d7"
+        ~initial:(fun () ->
+          incr calls174;
+          ref [])
+        ~notify:(fun () -> ())
+    in
+    let _ = State_group.transform_plain d174g (fun v -> v := [ 1 ]) in
+    State_group.reload d174g;
+    check "D174 initial fresh per rebuild"
+      (!calls174 >= 3 && !(State_group.get d174g) = [ 1 ]);
   print_endline "test_serve_slice_a ok"
