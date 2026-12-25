@@ -37961,4 +37961,174 @@ let () =
         && not (F.keeps_item_id None "meta" true)
         && F.keeps_item_id (Some (obj [])) "meta" false))
 ;
+    (* D200 Shell_select boundary (self-select, relay down):
+       windows naming, name/meta table, compatible/login/ps, args,
+       rooted, full/gitbash off-Windows, executable/find, win and
+       unix_shells lists, fallback/select/environment, resolve
+       priority/cache, info/list, service transform/reload.
+       Residuals pinned as-is for muse ruling: an unknown shell is
+       compatible with login/ps false; a bare ".exe" keeps its name
+       (strip needs length > 4); "C:bash" is not windows-named and
+       not rooted; args still gives fish/nu a plain -c despite the
+       deny flag; win () lists COMSPEC/cmd.exe even off-Windows;
+       a service transform can never clear the shell back to None
+       (editor only writes Some), and resolve caches by bin only,
+       so a changed SHELL is invisible until resolve_reset. *)
+    (let module S = Shell_select in
+     let base p = Filename.basename p in
+     let fallback_name p = List.mem (base p) [ "bash"; "sh"; "zsh" ] in
+     check "D200 windows_path is_windows_named"
+       (S.windows_path "C:\\Tools\\bash.exe" = "C:/Tools/bash.exe"
+        && S.windows_path "/bin/bash" = "/bin/bash"
+        && S.is_windows_named "a\\b"
+        && S.is_windows_named "BASH.EXE"
+        && S.is_windows_named "c:/bash"
+        && S.is_windows_named "D:\\pwsh.exe"
+        && (S.platform = S.Win32 || not (S.is_windows_named "/bin/bash"))
+        && (S.platform = S.Win32 || not (S.is_windows_named "bash"))
+        && (S.platform = S.Win32 || not (S.is_windows_named "C:bash")));
+     check "D200 name normalization"
+       (S.name "/usr/bin/BASH" = "bash"
+        && S.name "C:\\Tools\\PwSh.EXE" = "pwsh"
+        && S.name "/bin/fish" = "fish"
+        && S.name "nu" = "nu"
+        && S.name ".exe" = ".exe"
+        && S.name "cmd.exe" = "cmd"
+        && S.name "/opt/My Shell/Zsh" = "zsh");
+     check "D200 meta table"
+       (S.meta "/bin/bash"
+        = Some { S.deny = false; login = true; ps = false }
+        && S.meta "fish" = Some { S.deny = true; login = true; ps = false }
+        && S.meta "nu" = Some { S.deny = true; login = false; ps = false }
+        && S.meta "pwsh.exe"
+           = Some { S.deny = false; login = false; ps = true }
+        && S.meta "powershell"
+           = Some { S.deny = false; login = false; ps = true }
+        && S.meta "dash" = Some { S.deny = false; login = true; ps = false }
+        && S.meta "ksh" = Some { S.deny = false; login = true; ps = false }
+        && S.meta "sh" = Some { S.deny = false; login = true; ps = false }
+        && S.meta "zsh" = Some { S.deny = false; login = true; ps = false }
+        && S.meta "tcsh" = None
+        && S.meta "cmd" = None);
+     check "D200 compatible login ps"
+       (S.compatible "/bin/bash"
+        && not (S.compatible "/usr/bin/fish")
+        && not (S.compatible "nu")
+        && S.compatible "tcsh"
+        && S.compatible "cmd.exe"
+        && S.login "bash" && S.login "fish" && S.login "zsh"
+        && not (S.login "nu")
+        && not (S.login "pwsh")
+        && not (S.login "tcsh")
+        && S.ps "pwsh" && S.ps "powershell.exe"
+        && not (S.ps "bash")
+        && not (S.ps "tcsh"));
+     check "D200 args per shell"
+       (S.args "cmd.exe" "dir" = [ "/c"; "dir" ]
+        && S.args "/bin/cmd" "dir" = [ "/c"; "dir" ]
+        && S.args "pwsh" "ls"
+           = [ "-NoLogo"; "-NoProfile"; "-NonInteractive"; "-Command"; "ls" ]
+        && S.args "powershell.exe" "ls"
+           = [ "-NoLogo"; "-NoProfile"; "-NonInteractive"; "-Command"; "ls" ]
+        && S.args "/bin/zsh" "ls" = [ "+o"; "nomatch"; "-c"; "ls" ]
+        && S.args "/bin/bash" "ls" = [ "-c"; "ls" ]
+        && S.args "/bin/fish" "ls" = [ "-c"; "ls" ]
+        && S.args "nu" "ls" = [ "-c"; "ls" ]
+        && S.args "tcsh" "" = [ "-c"; "" ]);
+     check "D200 rooted"
+       (S.rooted "/bin/sh"
+        && S.rooted "C:/Tools/bash.exe"
+        && S.rooted "C:\\Tools\\bash.exe"
+        && not (S.rooted "bin/sh")
+        && not (S.rooted "sh")
+        && not (S.rooted "C:bash")
+        && not (S.rooted ""));
+     check "D200 full gitbash off-windows"
+       (S.platform = S.Win32
+        || (S.full "/bin/bash" = "/bin/bash"
+            && S.full "bash" = "bash"
+            && S.full "C:\\Tools\\bash.exe" = "C:\\Tools\\bash.exe"
+            && S.gitbash () = None
+            && S.gitbash ~options_gitbash:"C:\\Git\\bin\\bash.exe" () = None));
+     check "D200 executable find_executable"
+       ((match S.executable "/bin/sh" with
+         | Some p -> List.mem (base p) [ "sh"; "dash"; "bash" ]
+         | None -> false)
+        && S.executable "/nonexistent-dir-xyz/sh" = None
+        && (match S.find_executable ~bin:"/bin" "sh" with
+            | Some p -> base p = "sh"
+            | None -> false)
+        && S.find_executable ~bin:"/nonexistent-dir-xyz"
+             "no-such-shell-xyz-200"
+           = None
+        && (match S.executable ~bin:"/bin" "sh" with
+            | Some p -> base p = "sh"
+            | None -> false));
+     check "D200 win unix_shells lists"
+       (let win = S.win () in
+        win <> []
+        && List.length win
+           = List.length (List.sort_uniq String.compare win)
+        && (let shells = S.unix_shells () in
+            shells <> []
+            && List.for_all
+                 (fun line ->
+                   String.trim line <> ""
+                   && not (String.length line > 0 && line.[0] = '#'))
+                 shells
+            && List.length shells
+               = List.length (List.sort_uniq String.compare shells)));
+     check "D200 fallback select"
+       (fallback_name (S.fallback ())
+        && fallback_name (S.select None)
+        && (match S.select (Some "/bin/sh") with
+            | p -> List.mem (base p) [ "sh"; "dash"; "bash" ])
+        && fallback_name (S.select (Some "/nonexistent-dir-xyz/sh"))
+        && fallback_name
+             (S.select ~compatible_only:true (Some "/usr/bin/fish"))
+        && fallback_name (S.select ~compatible_only:true (Some "nu"))
+        && S.environment () <> "");
+     check "D200 resolve priority cache"
+       (S.resolve_reset ();
+        let a = S.resolve S.Config None in
+        let b = S.resolve S.Config None in
+        a = b && a <> ""
+        && (match S.resolve S.Config (Some "/bin/sh") with
+            | p -> List.mem (base p) [ "sh"; "dash"; "bash" ])
+        && fallback_name (S.resolve S.Compat (Some "/usr/bin/fish"))
+        && fallback_name (S.resolve S.Compat (Some "nu"))
+        && (let c = S.resolve S.Compat None in
+            c <> "" && S.resolve S.Compat None = c)
+        && (S.resolve_reset ();
+            S.resolve S.Config None <> ""));
+     check "D200 info list"
+       (let item = S.info ~bin:"/bin" "/bin/sh" in
+        item.S.path = "/bin/sh" && item.name = "sh" && item.acceptable
+        && (let fish = S.info "/usr/bin/fish" in
+            fish.path = "/usr/bin/fish" && not fish.acceptable)
+        && (let items = S.list () in
+            List.for_all
+              (fun (item : S.item) -> item.path <> "" && item.name <> "")
+              items
+            && List.length items
+               = List.length
+                   (List.sort_uniq String.compare
+                      (List.map (fun (item : S.item) -> item.path) items))));
+     check "D200 service transform reload"
+       (let updates = ref 0 in
+        let svc =
+          S.create ~bin:"/bin" ~on_updated:(fun () -> incr updates) ()
+        in
+        S.transform svc (fun set -> set "/bin/sh");
+        !updates = 1
+        && (match S.resolve_service svc S.Config with
+            | p -> List.mem (base p) [ "sh"; "dash"; "bash" ])
+        && (S.transform svc (fun set -> set "/bin/sh");
+            !updates = 1)
+        && (S.reload svc;
+            !updates = 1)
+        && (S.transform svc (fun set -> set "/usr/bin/fish");
+            !updates = 2
+            && fallback_name (S.resolve_service svc S.Compat))
+        && S.list_service svc = S.list ~bin:"/bin" ()));
   print_endline "test_serve_slice_a ok"
