@@ -19334,4 +19334,351 @@ let () =
        ()
      = Ok (Some future)
      && !calls = 0);
+  (* D154: Skill_discovery origin/encode/decode/fetch-retry/pull
+     cache-fill/version-swap boundary (zero refs in slice_a before
+     this face; codemode faces skipped per muse 89656). Scripted
+     fetch, fresh temp cache per case, XDG_DATA_HOME redirected so
+     log_error stays in temp. *)
+  let module SD = Skill_discovery in
+  let tmp154 () = Filename.temp_dir "d154" "" in
+  Unix.putenv "XDG_DATA_HOME" (tmp154 ());
+  let write154 path text =
+    Global_paths.mkdir_p (Filename.dirname path);
+    let channel = open_out_bin path in
+    output_string channel text;
+    close_out channel
+  in
+  let read154 path =
+    try
+      let channel = open_in_bin path in
+      let text = really_input_string channel (in_channel_length channel) in
+      close_in channel;
+      Some text
+    with Sys_error _ | End_of_file -> None
+  in
+  (* Scripted fetch: per-url response queues, missing url = transport
+     failure; records (url, headers) in call order. *)
+  let fetch154 table =
+    let calls = ref [] in
+    let queues = ref table in
+    let fetch ~url ~headers =
+      calls := (url, headers) :: !calls;
+      match List.assoc_opt url !queues with
+      | Some (response :: rest) ->
+          queues := (url, rest) :: List.remove_assoc url !queues;
+          response
+      | _ -> None
+    in
+    (fetch, calls)
+  in
+  let urls154 calls = List.rev_map fst !calls in
+  let ok154 body = Some (200, body) in
+  let root154 cache base name =
+    cache ^ "/skills/" ^ SD.sha1_hex base ^ "/" ^ name
+  in
+  check "origin matrix"
+    (SD.origin "https://Example.COM:8443/path?q=1" = Some "https://example.com:8443"
+     && SD.origin "HTTPS://user:pass@Host.Example/x" = Some "https://host.example"
+     && SD.origin "http://host" = Some "http://host"
+     && SD.origin "http://host?x" = Some "http://host"
+     && SD.origin "http://host#x" = Some "http://host"
+     && SD.origin "notaurl" = None
+     && SD.origin "http:host" = None
+     && SD.origin "http:///path" = None
+     && SD.origin "file:///tmp/x" = None
+     && SD.origin "" = None);
+  check "encode uri component matrix"
+    (SD.encode_uri_component "Az09-_.~!*'()" = "Az09-_.~!*'()"
+     && SD.encode_uri_component "a b/c+d" = "a%20b%2Fc%2Bd"
+     && SD.encode_uri_component "" = ""
+     && SD.encode_uri_component "\195\169" = "%C3%A9");
+  (* Quirk pinned as-is: sha1_hex is Digest.string, i.e. MD5 hex
+     (32 chars), not SHA-1. *)
+  check "sha1 hex is md5 quirk"
+    (SD.sha1_hex "" = "d41d8cd98f00b204e9800998ecf8427e"
+     && SD.sha1_hex "abc" = "900150983cd24fb0d6963f7d28e17f72");
+  check "decode index ok variants"
+    (match
+       SD.decode_index
+         "{\"skills\":[{\"name\":\"a\",\"version\":\"v1\",\"files\":[\"SKILL.md\"],\"extra\":1},{\"name\":\"b\",\"files\":[]}]}"
+     with
+     | Some [ first; second ] ->
+         first.SD.name = "a" && first.SD.version = Some "v1"
+         && first.SD.files = [ "SKILL.md" ] && second.SD.name = "b"
+         && second.SD.version = None && second.SD.files = []
+     | _ -> false);
+  check "decode index empty skills"
+    (SD.decode_index "{\"skills\":[]}" = Some []);
+  check "decode index failures fail whole"
+    (SD.decode_index "not json" = None
+     && SD.decode_index "{}" = None
+     && SD.decode_index "{\"skills\":{}}" = None
+     && SD.decode_index "{\"skills\":[{\"name\":7,\"files\":[]}]}" = None
+     && SD.decode_index
+          "{\"skills\":[{\"name\":\"a\",\"version\":null,\"files\":[]}]}"
+        = None
+     && SD.decode_index "{\"skills\":[{\"name\":\"a\",\"files\":[7]}]}" = None
+     && SD.decode_index "{\"skills\":[{\"name\":\"a\"}]}" = None
+     && SD.decode_index
+          "{\"skills\":[{\"name\":\"a\",\"files\":[]},{\"name\":7,\"files\":[]}]}"
+        = None);
+  check "fetch ok status window and retry then ok"
+    (let fetch, calls =
+       fetch154
+         [ ("u1", [ Some (299, "hi") ]);
+           ("u2", [ Some (300, "no"); ok154 "yes" ]);
+           ("u3", [ None; Some (201, "made") ]) ]
+     in
+     SD.fetch_ok fetch ~url:"u1" ~headers:[] = Some "hi"
+     && SD.fetch_ok fetch ~url:"u2" ~headers:[] = Some "yes"
+     && SD.fetch_ok fetch ~url:"u3" ~headers:[] = Some "made"
+     && urls154 calls = [ "u1"; "u2"; "u2"; "u3"; "u3" ]);
+  check "fetch ok exhausted after three attempts"
+    (let fetch, calls =
+       fetch154 [ ("u", [ Some (404, "no"); Some (500, "no"); None ]) ]
+     in
+     SD.fetch_ok fetch ~url:"u" ~headers:[] = None
+     && urls154 calls = [ "u"; "u"; "u" ]);
+  check "pull invalid origin no fetch"
+    (let fetch, calls = fetch154 [] in
+     SD.pull ~fetch ~cache:(tmp154 ()) "notaurl" = [] && !calls = []);
+  check "pull index failure ignores cache"
+    (let cache = tmp154 () in
+     let base = "https://skills.example/root/" in
+     write154 (root154 cache base "cached" ^ "/SKILL.md") "old";
+     let fetch, calls =
+       fetch154 [ (base ^ "index.json", [ Some (404, "no") ]) ]
+     in
+     SD.pull ~fetch ~cache base = []
+     && urls154 calls
+        = [ base ^ "index.json"; base ^ "index.json"; base ^ "index.json" ]);
+  check "pull index parse failure"
+    (let fetch, _ =
+       fetch154
+         [ ("https://h.example/index.json", [ ok154 "{\"skills\":{}}" ]) ]
+     in
+     SD.pull ~fetch ~cache:(tmp154 ()) "https://h.example" = []);
+  check "pull happy no version nested and headers"
+    (let cache = tmp154 () in
+     let base = "https://skills.example/root/" in
+     let fetch, calls =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"alpha\",\"files\":[\"SKILL.md\",\"sub/notes.txt\"]}]}"
+             ] );
+           (base ^ "alpha/SKILL.md", [ ok154 "# Alpha" ]);
+           (base ^ "alpha/sub/notes.txt", [ ok154 "notes" ]) ]
+     in
+     let roots = SD.pull ~fetch ~cache "https://skills.example/root" in
+     let root = root154 cache base "alpha" in
+     roots = [ root ]
+     && read154 (root ^ "/SKILL.md") = Some "# Alpha"
+     && read154 (root ^ "/sub/notes.txt") = Some "notes"
+     && List.rev !calls
+        = [ (base ^ "index.json", [ ("Accept", "application/json") ]);
+            (base ^ "alpha/SKILL.md", []);
+            (base ^ "alpha/sub/notes.txt", []) ]);
+  check "pull name manifest variant and name encoding"
+    (let cache = tmp154 () in
+     let base = "https://h.example/" in
+     let fetch, calls =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"my skill\",\"files\":[\"my skill.md\"]}]}"
+             ] );
+           (base ^ "my%20skill/my skill.md", [ ok154 "body" ]) ]
+     in
+     let roots = SD.pull ~fetch ~cache base in
+     roots = [ root154 cache base "my skill" ]
+     && read154 (root154 cache base "my skill" ^ "/my skill.md") = Some "body"
+     && urls154 calls = [ base ^ "index.json"; base ^ "my%20skill/my skill.md" ]);
+  check "pull unsafe name and missing manifest skipped whole"
+    (let base = "https://h.example/" in
+     let fetch, calls =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"../evil\",\"files\":[\"SKILL.md\"]},{\"name\":\"a/b\",\"files\":[\"SKILL.md\"]},{\"name\":\"plain\",\"files\":[\"readme.txt\"]}]}"
+             ] ) ]
+     in
+     SD.pull ~fetch ~cache:(tmp154 ()) base = []
+     && urls154 calls = [ base ^ "index.json" ]);
+  check "pull unsafe file skipped whole no requests"
+    (let base = "https://h.example/" in
+     let fetch, calls =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"a\",\"files\":[\"SKILL.md\",\"../escape.txt\"]},{\"name\":\"b\",\"files\":[\"SKILL.md\",\"/abs.txt\"]},{\"name\":\"c\",\"files\":[\"SKILL.md\",\"x?y\"]},{\"name\":\"d\",\"files\":[\"SKILL.md\",\"%2e%2e/x\"]}]}"
+             ] ) ]
+     in
+     SD.pull ~fetch ~cache:(tmp154 ()) base = []
+     && urls154 calls = [ base ^ "index.json" ]);
+  check "pull no version fills missing only stale stays"
+    (let cache = tmp154 () in
+     let base = "https://h.example/" in
+     let root = root154 cache base "alpha" in
+     write154 (root ^ "/SKILL.md") "stale";
+     write154 (root ^ "/leftover.txt") "keep";
+     let fetch, calls =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"alpha\",\"files\":[\"SKILL.md\",\"extra.txt\"]}]}"
+             ] );
+           (base ^ "alpha/extra.txt", [ ok154 "extra" ]) ]
+     in
+     SD.pull ~fetch ~cache base = [ root ]
+     && read154 (root ^ "/SKILL.md") = Some "stale"
+     && read154 (root ^ "/extra.txt") = Some "extra"
+     && read154 (root ^ "/leftover.txt") = Some "keep"
+     && urls154 calls = [ base ^ "index.json"; base ^ "alpha/extra.txt" ]);
+  check "pull no version non-manifest failure tolerated"
+    (let cache = tmp154 () in
+     let base = "https://h.example/" in
+     let fetch, _ =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"alpha\",\"files\":[\"SKILL.md\",\"extra.txt\"]}]}"
+             ] );
+           (base ^ "alpha/SKILL.md", [ ok154 "manifest" ]);
+           (base ^ "alpha/extra.txt", [ Some (500, "no") ]) ]
+     in
+     let root = root154 cache base "alpha" in
+     SD.pull ~fetch ~cache base = [ root ]
+     && read154 (root ^ "/SKILL.md") = Some "manifest"
+     && read154 (root ^ "/extra.txt") = None);
+  check "pull no version manifest failure no root"
+    (let cache = tmp154 () in
+     let base = "https://h.example/" in
+     let fetch, _ =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"alpha\",\"files\":[\"SKILL.md\",\"extra.txt\"]}]}"
+             ] );
+           (base ^ "alpha/SKILL.md", [ Some (404, "no") ]);
+           (base ^ "alpha/extra.txt", [ ok154 "extra" ]) ]
+     in
+     let root = root154 cache base "alpha" in
+     SD.pull ~fetch ~cache base = []
+     && read154 (root ^ "/extra.txt") = Some "extra");
+  check "pull version match fills missing only"
+    (let cache = tmp154 () in
+     let base = "https://h.example/" in
+     let root = root154 cache base "alpha" in
+     write154 (root ^ "/SKILL.md") "stale";
+     write154 (root ^ "/.opencode-version") "v1";
+     let fetch, calls =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"alpha\",\"version\":\"v1\",\"files\":[\"SKILL.md\",\"extra.txt\"]}]}"
+             ] );
+           (base ^ "alpha/extra.txt", [ ok154 "extra" ]) ]
+     in
+     SD.pull ~fetch ~cache base = [ root ]
+     && read154 (root ^ "/SKILL.md") = Some "stale"
+     && read154 (root ^ "/.opencode-version") = Some "v1"
+     && urls154 calls = [ base ^ "index.json"; base ^ "alpha/extra.txt" ]);
+  check "pull version first install writes version"
+    (let cache = tmp154 () in
+     let base = "https://h.example/" in
+     let fetch, _ =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"alpha\",\"version\":\"v9\",\"files\":[\"SKILL.md\"]}]}"
+             ] );
+           (base ^ "alpha/SKILL.md", [ ok154 "fresh" ]) ]
+     in
+     let root = root154 cache base "alpha" in
+     SD.pull ~fetch ~cache base = [ root ]
+     && read154 (root ^ "/SKILL.md") = Some "fresh"
+     && read154 (root ^ "/.opencode-version") = Some "v9");
+  check "pull version change swaps whole tree"
+    (let cache = tmp154 () in
+     let base = "https://h.example/" in
+     let root = root154 cache base "alpha" in
+     write154 (root ^ "/SKILL.md") "old";
+     write154 (root ^ "/stale.txt") "gone";
+     write154 (root ^ "/.opencode-version") "v1";
+     let fetch, _ =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"alpha\",\"version\":\"v2\",\"files\":[\"SKILL.md\",\"extra.txt\"]}]}"
+             ] );
+           (base ^ "alpha/SKILL.md", [ ok154 "new" ]);
+           (base ^ "alpha/extra.txt", [ ok154 "extra" ]) ]
+     in
+     let parent = Filename.dirname root in
+     SD.pull ~fetch ~cache base = [ root ]
+     && read154 (root ^ "/SKILL.md") = Some "new"
+     && read154 (root ^ "/extra.txt") = Some "extra"
+     && read154 (root ^ "/stale.txt") = None
+     && read154 (root ^ "/.opencode-version") = Some "v2"
+     && Sys.readdir parent = [| "alpha" |]);
+  check "pull version change failure keeps old tree"
+    (let cache = tmp154 () in
+     let base = "https://h.example/" in
+     let root = root154 cache base "alpha" in
+     write154 (root ^ "/SKILL.md") "old";
+     write154 (root ^ "/stale.txt") "keep";
+     write154 (root ^ "/.opencode-version") "v1";
+     let fetch, _ =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"alpha\",\"version\":\"v2\",\"files\":[\"SKILL.md\",\"extra.txt\"]}]}"
+             ] );
+           (base ^ "alpha/SKILL.md", [ ok154 "new" ]);
+           (base ^ "alpha/extra.txt", [ Some (500, "no") ]) ]
+     in
+     let parent = Filename.dirname root in
+     SD.pull ~fetch ~cache base = [ root ]
+     && read154 (root ^ "/SKILL.md") = Some "old"
+     && read154 (root ^ "/stale.txt") = Some "keep"
+     && read154 (root ^ "/.opencode-version") = Some "v1"
+     && Sys.readdir parent = [| "alpha" |]);
+  check "pull two skills order preserved"
+    (let cache = tmp154 () in
+     let base = "https://h.example/" in
+     let fetch, _ =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"one\",\"files\":[\"SKILL.md\"]},{\"name\":\"two\",\"files\":[\"two.md\"]}]}"
+             ] );
+           (base ^ "one/SKILL.md", [ ok154 "1" ]);
+           (base ^ "two/two.md", [ ok154 "2" ]) ]
+     in
+     SD.pull ~fetch ~cache base
+     = [ root154 cache base "one"; root154 cache base "two" ]);
+  check "pull empty index no roots"
+    (let base = "https://h.example/" in
+     let fetch, calls =
+       fetch154 [ (base ^ "index.json", [ ok154 "{\"skills\":[]}" ]) ]
+     in
+     SD.pull ~fetch ~cache:(tmp154 ()) base = []
+     && urls154 calls = [ base ^ "index.json" ]);
+  check "pull cache path is file download fails"
+    (let dir = tmp154 () in
+     let cache = dir ^ "/cachefile" in
+     write154 cache "not a dir";
+     let base = "https://h.example/" in
+     let fetch, _ =
+       fetch154
+         [ ( base ^ "index.json",
+             [ ok154
+                 "{\"skills\":[{\"name\":\"alpha\",\"files\":[\"SKILL.md\"]}]}"
+             ] );
+           (base ^ "alpha/SKILL.md", [ ok154 "body" ]) ]
+     in
+     SD.pull ~fetch ~cache base = []);
+  check "pull memoized invalid url empty twice"
+    (SD.pull_memoized "notaurl154" = [] && SD.pull_memoized "notaurl154" = []);
   print_endline "test_serve_slice_a ok"
