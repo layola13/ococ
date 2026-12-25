@@ -49523,4 +49523,654 @@ let () =
       && (S.rpc_error ~data:Json.Null "t" "m").S.data = Some Json.Null))
 ;
 
+  (* D238 (self-select, relay down): Tui_util/Stats_debug deep
+     boundary (neither had a D-face pin or any test reference;
+     closure json/fuzzy_accents/tui_util/fuzzy/global_paths).
+     Pins utf8 sanitize degenerates (overlong/surrogate/above-max
+     one U+FFFD per byte, truncated tail dropped whole, lone
+     continuation replaced), grapheme/width clusters (ZWJ and
+     regional pair width 2, tab zero-width, VS16 on plain text
+     adds nothing, U+29C9 wide), ansi strip unterminated CSI/OSC
+     swallowing the tail, locale_number (negative never compacts,
+     infinity renders infM), truncation (wide grapheme dropped
+     whole at the edge, ansi cut appends reset, basename ext
+     longer than budget keeps ext tail, path compaction shapes),
+     wrap rows/cursor boundaries, format_path (parent is
+     absolute not ../, windows base stays absolute, home
+     abbreviation is segment-aware), filetype (js/tsx collapse
+     to typescript, capital Makefile and upper-case ext miss),
+     marquee offset modulo cycle and negative offset as zero,
+     model parse/switch labels, session_family (root excluded,
+     orphan family empty, missing id empty), owned_jobs cycle
+     guard and subagent without child never owned, split patch
+     count/non-plus rejection and marker only on last chunk,
+     permission presentation degenerates, collapse zero lines,
+     file line range reversed end opening, slash head CR only
+     with any_whitespace; stats validation order and empty
+     project normalization, tool mode precedence, civil date
+     roundtrip, activity calendar duplicate-date level skew and
+     negative steps yielding level 6, palette garbage/nan
+     fallback, format_number/percent/duration edges, stats
+     of_json laxity (float sessions truncated, nameless tool and
+     dateless activity and providerless model dropped, numeric
+     variant dropped), render empty/cost shapes, secret name
+     and url redaction (tokenCount not secret, numeric authToken
+     kept, headers values all redacted), debug agents junk
+     sorting first, release version strictness, update_action
+     prompting on downgrade, removal/upgrade command shapes,
+     concise detail, plan_upgrade skip/run/error, uninstall
+     shell-config cleaning and candidate dedupe. *)
+  (let module U = Tui_util in
+   let module S = Stats_debug in
+   check "D238 clamp take replace basics"
+     (U.clamp_terminal_size 0 0 = (1, 1)
+      && U.clamp_terminal_size 5000 5000 = (2000, 1000)
+      && U.take_tail (-1) [ "a"; "b" ] = []
+      && U.take_tail 9 [ "a"; "b" ] = [ "a"; "b" ]
+      && U.contains_sub "abc" "" && not (U.contains_sub "" "a")
+      && U.replace_all ~pattern:"" ~with_:"x" "abc" = "abc"
+      && U.replace_all ~pattern:"aa" ~with_:"b" "aaaaa" = "bba"
+      && U.replace_all ~pattern:"a" ~with_:"aa" "aaa" = "aaaaaa");
+   check "D238 utf8 sanitize degenerates"
+     (U.utf8_sanitize "\192\175x" = "\239\191\189\239\191\189x"
+      && U.utf8_sanitize "\237\160\128x"
+         = "\239\191\189\239\191\189\239\191\189x"
+      && U.utf8_sanitize "ab\228\184" = "ab"
+      && U.utf8_sanitize "ab\228x" = "ab\239\191\189x"
+      && U.utf8_sanitize "\128\128" = "\239\191\189\239\191\189"
+      && U.utf8_sanitize "\244\144\128\128"
+         = "\239\191\189\239\191\189\239\191\189\239\191\189"
+      && U.utf8_prefix "abc" (-2) = ""
+      && U.utf8_prefix "\255ab" 2 = "\239\191\189a"
+      && U.utf8_length "\255\254a" = 3
+      && U.utf8_byte_prefix "a\228\184\173b" 3 = "a"
+      && U.utf8_byte_prefix "a\228\184\173b" 4 = "a\228\184\173"
+      && U.utf8_byte_prefix "\255a" 1 = "\239\191\189");
+   check "D238 grapheme and width clusters"
+     (U.graphemes "e\204\129x" = [ "e\204\129"; "x" ]
+      && U.graphemes "\240\159\145\168\226\128\141\240\159\145\169y"
+         = [ "\240\159\145\168\226\128\141\240\159\145\169"; "y" ]
+      && List.length
+           (U.graphemes "\240\159\135\166\240\159\135\167\240\159\135\168")
+         = 2
+      && U.graphemes "a\r\nb" = [ "a"; "\r\n"; "b" ]
+      && U.string_width "\228\184\173\230\150\135" = 4
+      && U.string_width "e\204\129" = 1
+      && U.string_width "\240\159\145\168\226\128\141\240\159\145\169" = 2
+      && U.string_width "\240\159\135\166\240\159\135\167" = 2
+      && U.string_width "a\tb" = 2
+      && U.string_width "\027[31mred\027[0m" = 3
+      && U.string_width "\027]8;;http://x\007link\027]8;;\007" = 4
+      && U.string_width "a\239\184\143" = 1
+      && U.string_width "\226\167\137" = 2);
+   check "D238 ansi strip and locale"
+     (U.strip_ansi "ab\027[31" = "ab"
+      && U.strip_ansi "ab\027]title" = "ab"
+      && U.strip_ansi "a\027b" = "a\027b"
+      && U.titlecase "hello-world foo_bar 2fast McDONALD"
+         = "Hello-World Foo_bar 2fast McDONALD"
+      && U.locale_number (-1500.) = "-1500"
+      && U.locale_number 999949. = "999.9K"
+      && U.locale_number 999950. = "1.0M"
+      && U.locale_number 1.5 = "1.5"
+      && U.locale_number nan = "nan"
+      && U.locale_number infinity = "infM");
+   check "D238 truncation edges"
+     (U.take_width "a\228\184\173b" 2 = "a"
+      && U.take_width "\027[31mabcdef" 3 = "\027[31mabc\027[0m"
+      && U.take_end_width "a\228\184\173b" 2 = "b"
+      && U.truncate_basename "verylongname.tar.gz" 10 = "verylo….gz"
+      && U.truncate_basename ".hiddenlongname" 6 = ".hidd…"
+      && U.truncate_basename "a.verylongext" 5 = "…gext"
+      && U.truncate_basename "abcdef" 1 = "…"
+      && U.truncate_file_path "/home/user/projects/app/src/main.ml" 20
+         = "/…/app/src/main.ml"
+      && U.truncate_file_path "C:\\Users\\name\\projects\\app\\main.ml" 20
+         = "C:\\…\\pr…\\app\\main.ml"
+      && U.truncate_file_path "//host/share/dir/sub/file.txt" 18
+         = "//host/share/…/…xt"
+      && U.truncate_file_path "/verylongfilename.ml" 8 = "/ver….ml"
+      && U.truncate_file_path "/a/b/c" 2 = "/…"
+      && U.truncate_width "abcdef" 1 = "…"
+      && U.truncate_middle "abcdefgh" 5 = "ab…gh"
+      && U.truncate_middle "abcdef" 2 = "a…"
+      && U.truncate_middle "abcdef" 1 = "…");
+   check "D238 wrap rows and cursor"
+     (U.wrap_rows 5 "hello world foo"
+      = [ (0, 5); (5, 6); (6, 11); (11, 15) ]
+      && U.wrap_rows 4 "abcdefghij" = [ (0, 4); (4, 8); (8, 10) ]
+      && U.wrap_rows 10 "ab\n\ncd\n" = [ (0, 2); (3, 3); (4, 6); (7, 7) ]
+      && U.wrap_rows 5 "" = [ (0, 0) ]
+      && U.wrap_rows 3 "\228\184\173\230\150\135a" = [ (0, 3); (3, 7) ]
+      && U.wrap_cursor 5 "hello world" 6 = (2, 0)
+      && U.wrap_cursor 5 "hello" 5 = (0, 5)
+      && U.wrap_cursor 5 "hello" 99 = (0, 5));
+   check "D238 format path shapes"
+     (U.windows_path "\\\\host\\share" && not (U.windows_path "C:foo")
+      && U.format_path ~base:"/a/b" (Some "/a/b") = "."
+      && U.format_path ~base:"/a/b" (Some "/a/b/c/d") = "c/d"
+      && U.format_path ~base:"/a/b" (Some "/a") = "/a"
+      && U.format_path ~home:"/home/u" ~base:"/a/b" (Some "/home/u/x")
+         = "~/x"
+      && U.format_path ~home:"/home/u" ~base:"/a/b" (Some "/home/u") = "~"
+      && U.format_path ~base:"/a/b" (Some "../c") = "/a/c"
+      && U.format_path ~base:"/a" (Some "../../etc") = "/etc"
+      && U.format_path ~base:"/a" (Some "C:\\x\\y") = "C:\\x\\y"
+      && U.format_path ~forward_slashes:true ~base:"/a" (Some "C:\\x\\y")
+         = "C:/x/y"
+      && U.format_path ~base:"C:\\a\\b" (Some "C:\\a\\c") = "C:\\a\\c"
+      && U.format_path ~base:"/a" None = ""
+      && U.abbreviate_home ~home:"/home/u" "/home/user2/x" = "/home/user2/x");
+   check "D238 filetype marquee connected"
+     (U.filetype (Some "a/b.tsx") = Some "typescript"
+      && U.filetype (Some "x.js") = Some "typescript"
+      && U.filetype (Some "Makefile") = None
+      && U.filetype (Some ".gitignore") = None
+      && U.filetype (Some "X.ML") = None
+      && U.filetype None = Some "none"
+      && U.filetype (Some "x.html.erb") = Some "erb"
+      && U.marquee_cycle_width "abc" = 6
+      && U.marquee_text "abcdefgh" 4 0 = "abcd"
+      && U.marquee_text "abcdefgh" 4 2 = "cdef"
+      && U.marquee_text "abcdefgh" 4 11 = "abcd"
+      && U.marquee_text "abcdefgh" 4 (-3) = "abcd"
+      && not
+           (U.has_connected_provider ~integration_connection_counts:[ 0 ]
+              ~provider_ids:[ "opencode" ] ~models:[ ("opencode", None) ])
+      && not
+           (U.has_connected_provider ~integration_connection_counts:[]
+              ~provider_ids:[ "p" ] ~models:[ ("p", Some "deprecated") ])
+      && U.has_connected_provider ~integration_connection_counts:[ 0; 2 ]
+           ~provider_ids:[] ~models:[]);
+   check "D238 model parse and switch"
+     (let m = U.parse_model "prov/model/with/slashes" in
+      m.provider_id = "prov" && m.model_id = "model/with/slashes"
+      && (let m = U.parse_model "" in
+          m.provider_id = "" && m.model_id = "")
+      && U.format_model_ref
+           { U.provider_id = "p"; model_id = "m"; variant = Some "high" }
+         = "p/m/high"
+      && U.switch_label
+           ~previous:
+             { U.provider_id = "p"; model_id = "m"; variant = Some "low" }
+           { U.provider_id = "p"; model_id = "m"; variant = Some "high" }
+         = "Switched variant to high"
+      && U.switch_label ~models:[ ("p", "m", "Model M") ]
+           { U.provider_id = "p"; model_id = "m"; variant = Some "default" }
+         = "Switched model to Model M"
+      && U.switch_label
+           { U.provider_id = "p"; model_id = "m"; variant = Some "v" }
+         = "Switched model to p/m/v");
+   check "D238 session family and owned jobs"
+     (let sessions =
+        [
+          { U.id = "root"; parent_id = None };
+          { U.id = "a"; parent_id = Some "root" };
+          { U.id = "b"; parent_id = Some "root" };
+          { U.id = "a1"; parent_id = Some "a" };
+          { U.id = "orphan"; parent_id = Some "ghost" };
+        ]
+      in
+      List.map (fun (s, pre) -> pre ^ s.U.id) (U.session_family sessions "a")
+      = [ "a"; "└─ a1"; "b" ]
+      && U.session_family sessions "zz" = []
+      && U.session_family sessions "orphan" = []
+      && (let parent_of = function
+            | "child" -> Some "mid"
+            | "mid" -> Some "root"
+            | "loop1" -> Some "loop2"
+            | "loop2" -> Some "loop1"
+            | _ -> None
+          in
+          let jobs =
+            [
+              { U.kind = "subagent"; job_id = "j1"; session_id = "root";
+                child_session_id = Some "child"; title = None };
+              { U.kind = "shell"; job_id = "j2"; session_id = "mid";
+                child_session_id = None; title = None };
+              { U.kind = "subagent"; job_id = "j3";
+                session_id = "elsewhere"; child_session_id = Some "loop1";
+                title = None };
+              { U.kind = "subagent"; job_id = "j4"; session_id = "root";
+                child_session_id = None; title = None };
+            ]
+          in
+          List.map (fun j -> j.U.job_id) (U.owned_jobs jobs "root" parent_of)
+          = [ "j1"; "j2" ]
+          && U.script_label [ "first"; "\n  second cmd \nmore" ]
+               (List.nth jobs 0)
+             = "second cmd")
+      && U.format_context_usage 1500 (Some 42) = "1.5K (42%)"
+      && U.format_context_usage 999 None = "999");
+   check "D238 split added patch"
+     ((match
+         U.split_added_patch "--- a\n+++ b\n@@ -0,0 +1,3 @@\n+one\n+two\n+three\n" 2
+       with
+       | Some chunks ->
+           List.map (fun c -> (c.U.rows, c.U.patch)) chunks
+           = [
+               (2, "--- a\n+++ b\n@@ -0,0 +1,2 @@\n+one\n+two");
+               (1, "--- a\n+++ b\n@@ -0,0 +3,1 @@\n+three");
+             ]
+       | None -> false)
+      && U.split_added_patch "@@ -0,0 +1,5 @@\n+one\n" 2 = None
+      && U.split_added_patch "@@ -0,0 +1,2 @@\n+one\n-two\n" 2 = None
+      && (match
+            U.split_added_patch
+              "@@ -0,0 +1,2 @@\n+one\n+two\n\\ No newline at end of file" 1
+          with
+          | Some chunks ->
+              List.map (fun c -> c.U.patch) chunks
+              = [
+                  "@@ -0,0 +1,1 @@\n+one";
+                  "@@ -0,0 +2,1 @@\n+two\n\\ No newline at end of file";
+                ]
+          | None -> false));
+   check "D238 permission collapse parse"
+     (U.wildcard_directory "/*" = "/"
+      && U.wildcard_directory "C:\\*" = "C:\\"
+      && U.wildcard_directory "/a/b/*" = "/a/b"
+      && U.wildcard_directory "/a/*/c" = "/a"
+      && (let pres =
+            U.permission_presentation ~action:"external_directory"
+              ~resources:[ "/x/*" ] ~metadata:[]
+          in
+          pres.title = "Access external directory /x"
+          && pres.lines = [ "- /x/*" ])
+      && (let pres =
+            U.permission_presentation ~action:"webfetch" ~resources:[]
+              ~metadata:[ ("url", "") ]
+          in
+          pres.title = "WebFetch " && pres.lines = [])
+      && U.permission_always_lines ~action:"shell" ~save:[]
+         = [ "This will always allow the following patterns for this project." ]
+      && U.permission_option_label "whatever" = "Cancel"
+      && U.permission_semantic_label "shell" (Some "")
+         = "Permission required: shell"
+      && U.epilogue_rows () = None
+      && U.epilogue_rows ~updated_version:"v2" ()
+         = Some [ "  Run opencode to use v2" ]
+      && U.collapse_tool_output "a\nb\nc\nd" 2 100 = ("a\nb…", true)
+      && U.collapse_tool_output "abcdefghij" 5 4 = ("abc…", true)
+      && U.collapse_tool_output "a\nb" 0 100 = ("", true)
+      && (let r = U.parse_file_line_range "src/main.ml#20-10" in
+          r.base = "src/main.ml" && r.line_range = Some (20, None))
+      && (let r = U.parse_file_line_range "#10" in
+          r.base = "#10" && r.line_range = None)
+      && (U.parse_file_line_range "a#b#5").base = "a#b"
+      && U.parse_slash_head "/cmd arg1 arg2" = Some ("cmd", "arg1 arg2", 4)
+      && U.parse_slash_head "/" = Some ("", "", 1)
+      && U.parse_slash_head "/cmd\rarg" = Some ("cmd\rarg", "", 8)
+      && U.parse_slash_head ~any_whitespace:true "/cmd\rarg"
+         = Some ("cmd", "arg", 4)
+      && U.prompt_traits ~mode:"shell" ~autocomplete_visible:true
+         = (None, Some "SHELL"));
+   check "D238 stats validate and modes"
+     (S.trim_end "hi \n" = "hi \n"
+      && S.utf8_len "\255\254a" = 1
+      && S.utf8_slice "\255ab" 1 = "\255ab"
+      && S.pad_end "\228\184\173" 3 = "\228\184\173  "
+      && (match
+            S.validate_stats_options
+              { S.default_stats_options with days = Some (-1) }
+          with
+          | Error e ->
+              e
+              = "Invalid value for flag --days: \"-1\". Expected: Schema \
+                 validation failed: Expected a value greater than or equal \
+                 to 0"
+          | Ok _ -> false)
+      && (match
+            S.validate_stats_options
+              { S.default_stats_options with days = Some 1; all = true }
+          with
+          | Error e -> e = "--days, --year, and --all cannot be combined"
+          | Ok _ -> false)
+      && (match
+            S.validate_stats_options
+              { S.default_stats_options with project = Some "" }
+          with
+          | Ok o -> o.S.project = None
+          | Error _ -> false)
+      && S.requested_tool_mode { S.default_stats_options with json = true }
+         = S.Mode_detail
+      && S.requested_tool_mode { S.default_stats_options with models = true }
+         = S.Mode_none
+      && S.requested_tool_mode S.default_stats_options = S.Mode_summary
+      && S.stats_scope (Some ".") = "current project"
+      && S.days_from_civil 1970 1 1 = 0
+      && S.civil_from_days (S.days_from_civil 2024 2 29) = (2024, 2, 29)
+      && S.civil_from_days (-1) = (1969, 12, 31));
+   check "D238 stats range labels and calendar"
+     (let now = 1767225600000. in
+      (S.stats_range ~now_ms:now { S.default_stats_options with all = true })
+        .label
+      = "all time"
+      && (S.stats_range ~now_ms:now
+            { S.default_stats_options with days = Some 0 })
+           .label
+         = "today"
+      && (S.stats_range ~now_ms:now
+            { S.default_stats_options with days = Some 7 })
+           .label
+         = "last 7 days"
+      && (S.stats_range ~now_ms:now
+            { S.default_stats_options with year = Some 2020 })
+           .label
+         = "2020"
+      && (let day_ms d = float_of_int d *. 86400000. +. 43200000. in
+          let from = S.days_from_civil 2026 1 5 in
+          let cal =
+            S.activity_calendar
+              ~activity:
+                [
+                  { S.date = "2026-01-05"; steps = 10 };
+                  { S.date = "2026-01-06"; steps = 20 };
+                  { S.date = "2026-01-06"; steps = 99 };
+                  { S.date = "2026-01-07"; steps = -5 };
+                ]
+              ~from_ms:(day_ms from)
+              ~to_ms:(day_ms (from + 6) +. 43200000.) ~max_weeks:10
+          in
+          cal.weeks = [ [ 2; 3; 6; 0; 0; 0; 0 ]; [ 0; -1; -1; -1; -1; -1; -1 ] ]
+          && cal.months = [ ("Jan", 2) ] && not cal.clipped)
+      && (let day_ms d = float_of_int d *. 86400000. +. 43200000. in
+          let from = S.days_from_civil 2026 1 5 in
+          let cal =
+            S.activity_calendar ~activity:[] ~from_ms:(day_ms from)
+              ~to_ms:(day_ms from) ~max_weeks:0
+          in
+          cal.weeks = [] && not cal.clipped));
+   check "D238 palette and format edges"
+     ((S.terminal_palette None).primary = "36"
+      && (S.terminal_palette (Some "15;0")).primary = "38;2;250;178;131"
+      && (S.terminal_palette (Some "0;15")).primary = "38;2;59;125;216"
+      && (S.terminal_palette (Some "x;y")).primary = "36"
+      && (S.terminal_palette (Some "nan")).primary = "36"
+      && S.format_number (-1234.) = "-1,234"
+      && S.format_number 999.4 = "999"
+      && S.format_number 1000. = "1k"
+      && S.format_number 1500000. = "1.5m"
+      && S.format_number 0.5 = "1"
+      && S.format_percent 0.123 = "0.12%"
+      && S.format_percent 99.95 = "100.0%"
+      && S.format_duration 999.6 = "1000ms"
+      && S.format_duration 1500. = "1.5s"
+      && S.truncate "abcdef" 4 = "abc…"
+      && S.truncate "abcdef" 0 = "abcdef…");
+   check "D238 stats of_json laxity"
+     (let st =
+        S.stats_of_json
+          (Json.Object
+             [
+               ("sessions", Json.Number "3.9");
+               ("cost", Json.Number "1.50");
+               ( "tools",
+                 Json.Object
+                   [
+                     ("mode", Json.String "detail");
+                     ( "usage",
+                       Json.Array
+                         [
+                           Json.Object [ ("name", Json.String "bash") ];
+                           Json.Object [ ("calls", Json.Number "2") ];
+                           Json.String "junk";
+                         ] );
+                   ] );
+               ( "activity",
+                 Json.Array
+                   [
+                     Json.Object
+                       [
+                         ("date", Json.String "2026-01-01");
+                         ("steps", Json.Number "2.7");
+                       ];
+                     Json.Object [ ("steps", Json.Number "5") ];
+                   ] );
+               ( "models",
+                 Json.Array
+                   [
+                     Json.Object
+                       [
+                         ( "model",
+                           Json.Object
+                             [
+                               ("id", Json.String "m");
+                               ("providerID", Json.String "p");
+                               ("variant", Json.Number "3");
+                             ] );
+                       ];
+                     Json.Object
+                       [ ("model", Json.Object [ ("id", Json.String "x") ]) ];
+                   ] );
+             ])
+      in
+      st.sessions = 3 && st.cost = 1.5
+      && (match st.tools with
+          | S.Tools_detail (_, usage) -> List.length usage = 1
+          | _ -> false)
+      && List.length st.activity = 1
+      && (match st.activity with
+          | [ a ] -> a.S.steps = 2
+          | _ -> false)
+      && (match st.models with
+          | [ m ] -> m.S.variant = None
+          | _ -> false)
+      && (let junk = S.stats_of_json (Json.String "junk") in
+          junk.sessions = 0 && junk.tools = S.Tools_none
+          && Json.to_string (S.stats_json junk)
+             = "{\"range\":{\"from\":0,\"to\":0},\"sessions\":0,\
+                \"subagents\":0,\"prompts\":0,\"steps\":0,\"tokens\":\
+                {\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":\
+                {\"read\":0,\"write\":0}},\"cost\":0,\"tools\":{\"mode\":\
+                \"none\"},\"activeDays\":0,\"streak\":0,\"activity\":[],\
+                \"models\":[]}"));
+   check "D238 render empty and cost"
+     (let junk = S.stats_of_json (Json.String "junk") in
+      let opts =
+        {
+          S.label = "today";
+          scope = "all projects";
+          show_models = false;
+          show_tools = false;
+          show_cost = false;
+          limit = 5;
+          color = false;
+          width = 80;
+          colorfgbg = None;
+        }
+      in
+      S.render_stats junk opts
+      = "opencode stats · today · all projects\n\nno activity in this \
+         range\n\nopencode.ai"
+      && S.render_stats junk { opts with show_cost = true }
+         = "today · all projects\n\nCOST & TOKENS\n  cost                \
+            $0.00\n  input               0\n  output              0\n  \
+            reasoning           0\n  cache read          0\n  cache \
+            write         0\n  cached input        0.00%");
+   check "D238 secret and redact"
+     (S.secret_name "myApiKey" && S.secret_name "api_key"
+      && S.secret_name "apiXkey" && S.secret_name "authToken"
+      && not (S.secret_name "tokenCount")
+      && S.secret_name "set-cookie"
+      && S.url_has_secret "https://x.test/?api_key=abc" = Some true
+      && S.url_has_secret "https://user:pass@x.test/" = Some true
+      && S.url_has_secret "ftp://x.test/?token=1" = None
+      && S.url_has_secret "https://x.test/a b" = Some true
+      && Json.to_string
+           (S.redact_config
+              (Json.Object
+                 [
+                   ("apiKey", Json.String "abc");
+                   ("count", Json.Number "3");
+                   ("nested", Json.Object [ ("password", Json.String "pw") ]);
+                   ("headers", Json.Object [ ("x-custom", Json.String "v") ]);
+                   ("url", Json.String "https://x.test/?token=1");
+                   ("plain", Json.String "https://x.test/ok");
+                   ("tokenCount", Json.Number "5");
+                   ("authToken", Json.Number "5");
+                 ]))
+         = "{\"apiKey\":\"***\",\"count\":3,\"nested\":{\"password\":\
+            \"***\"},\"headers\":{\"x-custom\":\"***\"},\"url\":\"***\",\
+            \"plain\":\"https://x.test/ok\",\"tokenCount\":5,\
+            \"authToken\":5}"
+      && S.debug_agents_output
+           [
+             Json.Object [ ("id", Json.String "b") ];
+             Json.Object [ ("id", Json.String "a") ];
+             Json.String "junk";
+           ]
+         = "[\n  \"junk\",\n  {\n    \"id\": \"a\"\n  },\n  {\n    \"id\": \
+            \"b\"\n  }\n]"
+      && S.heap_dump_directory ~cwd:"/work" (Some "snap") = Some "/work/snap"
+      && S.heap_dump_directory_ignored ~directory:(Some "/a")
+           ~snapshot_path:"/b/snap.heapsnapshot"
+      && not
+           (S.heap_dump_directory_ignored ~directory:(Some "/a/")
+              ~snapshot_path:"/a/snap.heapsnapshot"));
+   check "D238 release version and update"
+     (S.method_of_string "NPM" = None
+      && (match S.parse_release_version " v1.2.3 " with
+          | Some r -> r.S.core = "1.2.3" && r.prerelease = []
+          | None -> false)
+      && (match S.parse_release_version "1.2.3-beta.1+build.5" with
+          | Some r -> r.prerelease = [ "beta"; "1" ]
+          | None -> false)
+      && S.parse_release_version "01.2.3" = None
+      && S.parse_release_version "1.2.3-01" = None
+      && S.parse_release_version "1.2" = None
+      && S.parse_release_version "9007199254740992.0.0" = None
+      && S.parse_release_version "1.2.3-" = None
+      && S.update_action ~current:"1.2.3" ~latest:"v1.2.3" S.Policy_auto
+         = S.Action_none
+      && S.update_action ~current:"2.0.0" ~latest:"1.0.0" S.Policy_notify
+         = S.Action_notify
+      && S.update_action ~current:"x" ~latest:"1.0.0" S.Policy_auto
+         = S.Action_none
+      && S.release_url ~channel:"latest" ~artifact:"cli"
+           ~method_:(Some S.Brew) ~current:"1.0.0" ~brew_core:true
+         = "https://formulae.brew.sh/api/formula/opencode.json"
+      && S.release_url ~channel:"beta" ~artifact:"cli" ~method_:None
+           ~current:"1.0.0" ~brew_core:false
+         = "https://opencode.ai/update/api/beta/cli/npm?current=1.0.0");
+   check "D238 removal upgrade commands"
+     (S.removal_command ~npm:"npm" ~npm_prefix_args:[]
+        ~package:(Some "pkg") S.Curl
+      = None
+      && S.removal_command ~npm:"npm"
+           ~npm_prefix_args:[ "--prefix"; "/x" ] ~package:None S.Npm
+         = None
+      && S.removal_command ~npm:"npm"
+           ~npm_prefix_args:[ "--prefix"; "/x" ] ~package:(Some "pkg") S.Npm
+         = Some [ "npm"; "uninstall"; "--global"; "--prefix"; "/x"; "pkg" ]
+      && (let cmds =
+            S.upgrade_commands ~method_:S.Npm ~version:"2.0.0"
+              ~package:"opencode" ~installed_package:(Some "other")
+              ~artifact:"cli" ~npm:"npm" ~npm_prefix_args:[] ~bash:"bash"
+              ~installer:"/tmp/i" ~cache_dir:"/tmp/c"
+          in
+          (List.hd cmds).S.command
+          = [
+              "npm"; "install"; "--global"; "--allow-scripts=opencode";
+              "--force"; "opencode@2.0.0";
+            ])
+      && (let cmds =
+            S.upgrade_commands ~method_:S.Vp ~version:"2.0.0"
+              ~package:"opencode" ~installed_package:(Some "opencode")
+              ~artifact:"cli" ~npm:"npm" ~npm_prefix_args:[] ~bash:"bash"
+              ~installer:"/tmp/i" ~cache_dir:"/tmp/c"
+          in
+          (List.hd cmds).S.command = [ "vp"; "update"; "-g"; "opencode@2.0.0" ])
+      && S.concise_detail "  \n \n" = None
+      && S.concise_detail "\027[31merror\027[0m\r\nsecond"
+         = Some "error\nsecond"
+      && S.result_detail ~code:3 ~stdout:"" ~stderr:""
+         = "The command exited with code 3 without any error output."
+      && S.result_detail ~code:1 ~stdout:"out" ~stderr:"err" = "err"
+      && S.wrap_text "abcdefghij kl" 4 = [ "abcdefghij"; "kl" ]
+      && S.format_upgrade_error ~width:40
+           {
+             S.title = "Failed  badly";
+             detail = "some detail here ok";
+             command = Some "run this";
+             retry = "try again";
+           }
+         = "Failed badly\n\nsome detail here ok\n\nCommand  run this\n\
+            Retry    try again");
+   check "D238 plan upgrade and uninstall"
+     ((match
+         S.plan_upgrade ~current:"1.0.0" ~requested_method:None
+           ~detected_method:None ~managed:None ~target:None ~latest:"2.0.0"
+       with
+       | S.Upgrade_error e ->
+           e
+           = "Could not detect the installation method. Pass --method to \
+              choose how to upgrade OpenCode."
+       | _ -> false)
+      && (match
+            S.plan_upgrade ~current:"1.0.0" ~requested_method:(Some S.Npm)
+              ~detected_method:None ~managed:None ~target:(Some "v1.0.0")
+              ~latest:"2.0.0"
+          with
+          | S.Upgrade_skipped lines ->
+              lines
+              = [
+                  "Upgrade";
+                  "Using method: npm";
+                  "OpenCode upgrade skipped: 1.0.0 is already installed";
+                  "Done";
+                ]
+          | _ -> false)
+      && (match
+            S.plan_upgrade ~current:"1.0.0" ~requested_method:(Some S.Npm)
+              ~detected_method:None ~managed:None ~target:None
+              ~latest:"2.0.0"
+          with
+          | S.Upgrade_run r ->
+              r.lines
+              = [
+                  "Upgrade";
+                  "Using method: npm";
+                  "From 1.0.0 → 2.0.0";
+                  "Upgrading...";
+                ]
+          | _ -> false)
+      && S.is_service_registration "service-abc.json"
+      && S.is_service_registration "service.json"
+      && not (S.is_service_registration "serviceabc.json")
+      && S.clean_shell_config
+           "# opencode\nexport PATH=\"$HOME/.opencode/bin:$PATH\"\nexport \
+            EDITOR=vim\n# opencode\necho hi"
+         = "export EDITOR=vim\n# opencode\necho hi"
+      && S.shell_config_candidates ~home:"/h" ~xdg_config:"/h/.config"
+           ~zdotdir:"/h" ~shell:"fish"
+         = [ "/h/.config/fish/config.fish" ]
+      && S.shell_config_candidates ~home:"/h" ~xdg_config:"/x"
+           ~zdotdir:"/z" ~shell:"tcsh"
+         = [
+             "/h/.bashrc"; "/h/.bash_profile"; "/h/.profile";
+             "/x/bash/.bashrc"; "/x/bash/.bash_profile";
+           ]
+      && S.uninstall_plan_lines
+           {
+             S.method_ = None;
+             cache = "/c";
+             cache_exists = false;
+             state = "/s";
+             services = [];
+             shell_files = [];
+             removal = None;
+             exec_path = "/bin/opencode";
+           }
+         = [
+             "Uninstall OpenCode";
+             "Installation method: unknown";
+             "The following global files will be removed (shared by \
+              OpenCode versions and channels):";
+             "Could not detect the installation method. Remove the \
+              installation manually after cleanup.";
+           ]
+      && S.uninstall_binary_removal_lines "/a'b/opencode"
+         = [ "To finish removing the binary, run:"; "  rm '/a'\\''b/opencode'" ]));
+
   print_endline "test_serve_slice_a ok"
