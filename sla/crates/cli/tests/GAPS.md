@@ -370,3 +370,4 @@
   S243 mcp add jsonc block-comment/trailing-comma merge segment coverage.
   S244 plugin remove jsonc comment/trailing-comma seeded segment coverage.
   S245 mcp list jsonc comment/trailing-comma seeded segment coverage.
+  S246 mcp logout jsonc comment/trailing-comma seeded segment coverage.

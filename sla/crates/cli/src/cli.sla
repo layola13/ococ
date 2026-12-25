@@ -5558,7 +5558,8 @@ fn cl_plugin_list_run(st: &ClState) -> ClFlow {
 fn cl_mcp_logout_run(st: &ClState, name: Str) -> ClFlow {
     cl_session_ctx(st);
     let cfg: Option<Str> = cl_fs_read(st, cl_cat(st.cwd, cl_s("/opencode.json")));
-    match cfg {
+    let cfg2: Option<Str> = match cfg { Some(t) => { Some(t) }, None => { cl_fs_read(st, cl_cat(st.cwd, cl_s("/opencode.jsonc"))) } };
+    match cfg2 {
         Some(text) => {
             if cl_contains_str(text, cl_cat3(cl_s("\""), name, cl_s("\""))) {
                 cl_print(st, cl_cat3(cl_s("No stored credentials for "), name, cl_s("\n")));
