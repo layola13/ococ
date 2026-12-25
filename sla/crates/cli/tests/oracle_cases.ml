@@ -1135,6 +1135,9 @@ let setups : (string * setup) list = [
 
   ("ab7-mini-fork-true-3space", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-continue-false-3space", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-mini-replay-true-3space", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-no-replay-false-3space", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5230,5 +5233,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mini-continue-false-3space", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mini"; "--continue=false   "]))
+  );
+  ("ab7-mini-replay-true-3space", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--replay=true   "]))
+  );
+  ("ab7-mini-no-replay-false-3space", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--no-replay=false   "]))
   );
 ]
