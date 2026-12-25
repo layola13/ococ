@@ -1163,6 +1163,44 @@ fn main() -> i64 {
     // scroll_reveal, plugins clamp
     // and the other dialogs stay
     // unwired, disclosed.
+    // Dialogskipwire (TUI116):
+    // hw.dialogskip = 1 below --
+    // dialog skip/nofilter modes
+    // (lib tui_dialog.ml create
+    // :127-133 skip_filter /
+    // render_filter, visible_options
+    // :208 ordered(enabled) ignoring
+    // the filter). Script cmdmode|/
+    // recmode| lines take skip|
+    // nofilter|filter (absent/other
+    // = filter), palette/openmenu
+    // independently. Skip typing/
+    // backspace edit the filter but
+    // visible stays the empty-filter
+    // Suggested/group order, ctrl+c
+    // clears then closes; nofilter
+    // typing/backspace are no-ops
+    // (sel/current preserved), ctrl+c
+    // closes directly; nav/page/
+    // home/end/return/esc act on the
+    // full table, nomatch
+    // unreachable. The bin cmds/
+    // recents tables stay empty
+    // until their faces wire, modes
+    // stay filter there and neither
+    // dialog opens: closed typing/
+    // backspace/ctrl+c keep prior
+    // routes, ctrl+p/ctrl+o stay the
+    // empty no-ops. Leader pending
+    // is leader-consume, paste bytes
+    // stay plain literal, line mode
+    // never paints. Real mode
+    // fields/sources, filter-box
+    // paint, flat order, hide_list/
+    // buttons/footer, fuzzysort
+    // float/threshold, scroll_reveal,
+    // plugins clamp and the other
+    // dialogs stay unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -1208,6 +1246,7 @@ fn main() -> i64 {
     hw.dialoggroup = 1;
     hw.dialogfield = 1;
     hw.dialogstate = 1;
+    hw.dialogskip = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
