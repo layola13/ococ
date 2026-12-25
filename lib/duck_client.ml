@@ -1100,6 +1100,20 @@ let fts_create (call : call) name table column =
 let fts_create_columns (call : call) name table columns =
   fts_create call name table (String.concat "," columns)
 
+(* Phase 206: tokenizer-selecting registration over
+   the [fts_create] fourth argument ([porter] /
+   [unicode61] specs; the tokenizer-less helpers
+   keep an existing index's tokenizer). *)
+let fts_create_tokenizer (call : call) name table column tokenizer =
+  Result.map
+    (fun _ -> ())
+    (call "fts_create" [ name; table; column; tokenizer ])
+
+let fts_create_columns_tokenizer (call : call) name table columns
+    tokenizer =
+  fts_create_tokenizer call name table
+    (String.concat "," columns) tokenizer
+
 let fts_weights_arg weights =
   String.concat "," (List.map (Printf.sprintf "%.17g") weights)
 
@@ -1228,15 +1242,31 @@ let fts_list (call : call) =
 let fts_stats (call : call) name =
   match call "fts_stats" [ name ] with
   | Error _ as e -> e
-  | Ok [ docs; terms; added; removed; source; persisted ] -> (
+  | Ok
+      (docs :: terms :: added :: removed :: source :: persisted
+       :: rest) -> (
+      (* phase 206 appends the tokenizer; the old
+         six-field payload reads as unicode61 *)
+      let tokenizer =
+        match rest with
+        | [] -> Ok Duck_fts.Unicode61
+        | [ spec ] -> Duck_fts.tokenizer_of_string spec
+        | _ ->
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 "malformed fts reply")
+      in
       match
         ( int_of_string_opt docs, int_of_string_opt terms,
-          int_of_string_opt added, int_of_string_opt removed )
+          int_of_string_opt added, int_of_string_opt removed,
+          tokenizer )
       with
-      | Some docs, Some terms, Some last_added, Some last_removed ->
+      | ( Some docs, Some terms, Some last_added,
+          Some last_removed, Ok tokenizer ) ->
           Ok
-            { Duck_fts.docs; terms; last_added; last_removed;
-              source; persisted = persisted = "1" }
+            { Duck_fts.tokenizer; docs; terms; last_added;
+              last_removed; source;
+              persisted = persisted = "1" }
       | _ ->
           Error
             (Duck_db.classified Duck_db.Other_error

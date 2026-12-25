@@ -19336,3 +19336,103 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   枚举；无 stemming；真实 opencode.db
   本体差分、FTS 真实语料同序未验；
   不声称 lion 合并门槛满足。
+
+## 第二百零六阶段（2026-12-26，FTS porter stemming 可选分词器）
+
+- 现状缺口（修前红亲证）：通用 duck FTS
+  （phase195/202/203/204/205）无 stemming，
+  running 查不到 run、connection 查不到
+  connect，与 sqlite FTS5
+  tokenize='porter unicode61
+  remove_diacritics 2' 不一致。新增
+  test_duck_phase206 修前编译红
+  （Duck_fts.porter_stem 未绑定，rc=1）。
+  本段给注册加可选分词器，daemon
+  fts_create 第四参数与内嵌双子共用同一
+  实现，薄客户端
+  Duck_client.fts_create_tokenizer /
+  fts_create_columns_tokenizer 接线；
+  session_search 内存索引与 sqlite_file 的
+  MATCH/导出未动（其 porter 本已存在）。
+- 机制：Duck_fts.create_with_tokenizer 注册
+  时指定分词器，接受 unicode61 / unicode61
+  remove_diacritics 2 / porter / porter
+  unicode61 / porter unicode61
+  remove_diacritics 2（大小写不敏感），
+  默认仍 phase202 unicode61 rd2 + CJK
+  bigram 不变；未知分词器报 no such
+  tokenizer（同 FTS5），ascii/trigram 报
+  unsupported（通用 FTS 无此二者），rd 非
+  2 报 error in tokenizer constructor。
+  stemming 为经典 Porter 算法按 sqlite
+  porter 分词器口径（logi/bli 规则、
+  sses/ies 须非空词干、裸 eed→e、长 ≤2
+  不变），复用 Sqlite_file.fts_porter_stem
+  （phase66 已对 sqlite 3.45.1 差分
+  1.14M 生成词精确），对折叠后 token
+  逐字节施加；索引与查询同 stemming，
+  前缀叶亦然（sqlite 同：running* 词干为
+  前缀 run 命中 runner，runn* 保持 runn
+  只命中 runner，connecti* 无命中）。
+  组合语义：unicode61 rd2 折叠先行
+  （cafés 折叠后 stemming 为 cafe），
+  porter 只作用非 CJK 词项，CJK
+  unigram/bigram 原样通过，混合文档拉丁
+  词 stemming、CJK 子串/短语行为不变。
+- 注册与 sidecar：分词器选择存侧注册表
+  _duck_fts_tok（无行 = unicode61，旧库
+  照读，_duck_fts 三元组与 fts_list 载荷
+  形状不变）；同定义同分词器重注册幂等，
+  异分词器报 different definition（换
+  分词器须 drop 重建），无分词器参数的
+  旧 create 保留既有索引分词器，drop 连
+  分词器行一并删。sidecar magic 升
+  DUCKFTS4，每份 saved index 带分词器
+  标识且指纹含分词器，异分词器 sidecar
+  与旧 magic DUCKFTS3 sidecar 均忽略重建，
+  不静默错结果。fts_stats 尾加分词器
+  字段，薄客户端兼容旧六字段载荷。
+- sqlite 差分（测试侧 python3 sqlite3
+  3.45.1 FTS5 tokenize='porter unicode61
+  remove_diacritics 2' 生成、fixture 钉入
+  test_duck_phase206，产品代码不 spawn
+  sqlite3）：title/body/extra 三索引列 +
+  id/note 未索引列 12 文档，85 查询×权重
+  形（词缀族 -ing/-ed/-es/-ational/
+  -iveness/-fulness/-ation/-ator/-aliti/
+  -iviti/-biliti 形、查询/文档双向
+  stemming、前缀 stemming、短语/NEAR/列
+  过滤/列集/^ 首 token/OR/NOT/隐式
+  AND、变音折叠后 stemming、bm25 列
+  权重 [10,1,1]/[1,10,1]/[1,1,10]）命中
+  集、序、bm25 分数逐项对齐（容差 1e-6
+  相对，同分序随 bm25 序）；snippet 6
+  形与 highlight 5 形文本逐字对齐；
+  经典 Porter 词干对 91 形钉死。CJK
+  子串/短语/混合隐式 AND/highlight 为
+  duck 期望（bigram 分词无 sqlite 对应，
+  不造假对齐）。
+- 新增 test_duck_phase206 223/223 ok。
+  phase19–205 与 test_duck_db 基线 5535
+  逐个亲跑计数不变（OPENCODE_DUCK_DAEMON=off
+  基线环境，含既有 FTS phase70/74/180/
+  195/202/203/204/205 不回归；phase77
+  计时抖动一形单独重跑 18/18 全过；
+  phase202–205 的 sidecar magic 断言随
+  DUCKFTS4 更新），含
+  phase206 合计 5758 ok 全过。lib+bin
+  构建 rc=0（4.14.1 -j2，含
+  pty_daemon_main 与 duck_main）。
+  TMPDIR 钉 .tmp-build206 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：仅 porter + unicode61
+  rd2 一形，ascii/trigram 通用分词器与
+  rd 0/1、categories/tokenchars 选项未做
+  并明确拒绝；无空格 CJK+拉丁连写串
+  sqlite unicode61 作一 token 并 stemming
+  其尾，duck 切分 CJK 段与词段，属
+  phase202 CJK 层既有分歧、非 stemmer
+  分歧；换分词器须 drop 重建、无原地
+  迁移；真实 opencode.db 本体差分、FTS
+  真实语料同序未验；不声称 lion 合并
+  门槛满足。

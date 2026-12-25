@@ -250,9 +250,9 @@ let () =
   let ic = open_in_bin sidecar in
   let content = really_input_string ic (in_channel_length ic) in
   close_in ic;
-  check "sidecar magic DUCKFTS3"
+  check "sidecar magic DUCKFTS4 (phase206)"
     (String.length content >= 9
-     && String.sub content 0 9 = "DUCKFTS3\n");
+     && String.sub content 0 9 = "DUCKFTS4\n");
   (* ---- single-column index: filtering on a
      non-indexed table column matches nothing,
      filtering on the indexed column works ---- *)

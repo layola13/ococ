@@ -443,8 +443,12 @@ let bool_field b = [ if b then "1" else "0" ]
    optional fifth weights argument (comma-separated
    per-column bm25 weights); the query grammar is
    the FTS5 shape (AND/OR/NOT/NEAR/parentheses).
-   Honest bounds in Duck_fts: no stemming, sidecar
-   persist best-effort. *)
+   Phase 206: [fts_create] takes an optional
+   fourth tokenizer argument ([porter] /
+   [unicode61] specs, default unchanged) and
+   [fts_stats] appends the tokenizer as a
+   trailing field.  Honest bounds in Duck_fts:
+   sidecar persist best-effort. *)
 let fts_weights_of_string spec =
   if spec = "" then Ok []
   else
@@ -504,7 +508,8 @@ let fts_stats_payload srv name =
           string_of_int s.Duck_fts.last_added;
           string_of_int s.Duck_fts.last_removed;
           s.Duck_fts.source;
-          if s.Duck_fts.persisted then "1" else "0" ]
+          (if s.Duck_fts.persisted then "1" else "0");
+          Duck_fts.string_of_tokenizer s.Duck_fts.tokenizer ]
 
 (* Phase 194 keyed reads.  [row_get table nkeys
    (col cell)...] answers ["0"] when no row matches
@@ -1096,6 +1101,17 @@ let apply_op srv op args =
           (D.event_sequence_get_classified db aggregate)
   | "fts_create", [ name; table; column ] -> (
       match Duck_fts.create db name table column with
+      | Error _ as e -> e
+      | Ok changed ->
+          if changed then srv.dirty <- true;
+          Result.map
+            (fun () -> [])
+            (Duck_fts.refresh srv.fts db name))
+  | "fts_create", [ name; table; column; tokenizer ] -> (
+      match
+        Duck_fts.create_with_tokenizer db name table column
+          tokenizer
+      with
       | Error _ as e -> e
       | Ok changed ->
           if changed then srv.dirty <- true;

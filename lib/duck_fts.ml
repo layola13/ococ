@@ -126,6 +126,40 @@
    column indexes (the bm25 weight order).  The
    sidecar format is unchanged.
 
+   Phase 206 adds an optional porter stemming
+   tokenizer, selectable at registration
+   ([create_with_tokenizer], daemon [fts_create]
+   fourth argument); the default stays the
+   phase-202 unicode61 rd2 + CJK tokenizer.
+   Accepted specs are [unicode61] / [unicode61
+   remove_diacritics 2] / [porter] / [porter
+   unicode61] / [porter unicode61
+   remove_diacritics 2], the FTS5
+   [tokenize='porter unicode61
+   remove_diacritics 2'] shape; other tokenizers
+   and rd values are refused.  Stemming is the
+   classic Porter algorithm as sqlite's porter
+   tokenizer applies it ([Sqlite_file.fts_porter_stem],
+   differentially exact against sqlite 3.45.1
+   since phase 66), byte-wise on the folded
+   token, identically on index and query sides,
+   prefix leaves included (sqlite stems the
+   prefix token too).  Folding runs first; porter
+   applies only to non-CJK word tokens, CJK
+   unigram/bigram tokens pass through unchanged.
+   The choice lives in a side registry table
+   [_duck_fts_tok] (absent row = unicode61, so
+   older databases and the [fts_list] triple keep
+   their shape); re-registering with a different
+   tokenizer is a different-definition error, the
+   tokenizer-less [create] keeps an existing
+   index's tokenizer, and [drop] removes the
+   tokenizer row.  Sidecar magic DUCKFTS4, each
+   saved index carries its tokenizer and the
+   fingerprint includes it, so a sidecar built
+   under another tokenizer (or an old-magic
+   sidecar) is rebuilt, never trusted.
+
    Sidecar persistence is best-effort: if the
    sidecar cannot be written (read-only directory)
    search still answers correctly from memory and
@@ -139,16 +173,56 @@
 module D = Duck_db
 
 let registry = "_duck_fts"
+let tok_registry = "_duck_fts_tok"
 let sidecar_suffix = ".ftsidx"
 (* Phase 202: bumped from DUCKFTS1 with the
    tokenizer widening.  Phase 203: DUCKFTS3 for
-   per-column postings.  An old-magic sidecar is
-   ignored and rebuilt. *)
-let sidecar_magic = "DUCKFTS3\n"
+   per-column postings.  Phase 206: DUCKFTS4,
+   saved indexes carry their tokenizer.  An
+   old-magic sidecar is ignored and rebuilt. *)
+let sidecar_magic = "DUCKFTS4\n"
 let tokenizer_version = "tok2-unicode61rd2-cjkbigram"
 let max_sidecar_bytes = 256 * 1024 * 1024
 
 let other message = Error (D.classified D.Other_error message)
+
+(* Phase 206: selectable tokenizer.  [Unicode61]
+   is the phase-202 default (unicode61
+   remove_diacritics 2 folding + CJK bigrams);
+   [Porter] stems non-CJK word tokens with the
+   classic Porter algorithm after folding. *)
+type tokenizer =
+  | Unicode61
+  | Porter
+
+let string_of_tokenizer = function
+  | Unicode61 -> "unicode61"
+  | Porter -> "porter"
+
+let tokenizer_of_string spec =
+  let words =
+    String.split_on_char ' ' (String.lowercase_ascii spec)
+    |> List.filter (fun word -> word <> "")
+  in
+  match words with
+  | [ "unicode61" ]
+  | [ "unicode61"; "remove_diacritics"; "2" ] ->
+      Ok Unicode61
+  | [ "porter" ]
+  | [ "porter"; "unicode61" ]
+  | [ "porter"; "unicode61"; "remove_diacritics"; "2" ] ->
+      Ok Porter
+  | ("ascii" | "trigram") :: _ ->
+      other
+        ("unsupported fts tokenizer: " ^ List.hd words)
+  | ("unicode61" | "porter") :: _ ->
+      other "error in tokenizer constructor"
+  | word :: _ -> other ("no such tokenizer: " ^ word)
+  | [] -> other "error in tokenizer constructor"
+
+(* Classic Porter stemmer as sqlite's FTS5 porter
+   tokenizer applies it (see Sqlite_file). *)
+let porter_stem = Sqlite_file.fts_porter_stem
 
 let defs db =
   if D.table_columns db registry = None then Ok []
@@ -159,6 +233,40 @@ let defs db =
             Some (name, table, column)
         | _ -> None))
       (D.select_all_classified db registry)
+
+(* Tokenizer registered for [name]; an absent side
+   registry (or row) is the unicode61 default, so
+   pre-phase-206 databases read unchanged. *)
+let tokenizer_of db name =
+  if D.table_columns db tok_registry = None then Ok Unicode61
+  else
+    match D.select_all_classified db tok_registry with
+    | Error _ as e -> e
+    | Ok rows -> (
+        match
+          List.find_map
+            (function
+              | [ D.Text n; D.Text spec ] when n = name ->
+                  Some spec
+              | _ -> None)
+            rows
+        with
+        | None -> Ok Unicode61
+        | Some spec -> tokenizer_of_string spec)
+
+let defs_with_tokenizer db =
+  match defs db with
+  | Error _ as e -> e
+  | Ok all ->
+      let rec go acc = function
+        | [] -> Ok (List.rev acc)
+        | (name, table, column) :: rest -> (
+            match tokenizer_of db name with
+            | Error _ as e -> e
+            | Ok tokenizer ->
+                go ((name, table, column, tokenizer) :: acc) rest)
+      in
+      go [] all
 
 (* Phase 202 tokenizer: unicode61 remove_diacritics
    2 (classification [Sqlite_file.fts_is_token_cp],
@@ -281,6 +389,31 @@ let tokenize_spans text =
 let tokenize text =
   List.map (fun (token, _, _) -> token) (tokenize_spans text)
 
+(* Phase 206: porter stems non-CJK word tokens
+   only; CJK unigram/bigram tokens (all-CJK by
+   construction in [tokenize_spans]) pass through
+   unchanged. *)
+let stem_token tokenizer token =
+  match tokenizer with
+  | Unicode61 -> token
+  | Porter ->
+      let n = String.length token in
+      let rec has_cjk i =
+        if i >= n then false
+        else
+          let cp, len = Sqlite_file.fts_utf8_decode token i in
+          (cp >= 0 && is_cjk cp) || has_cjk (i + len)
+      in
+      if has_cjk 0 then token else porter_stem token
+
+let tokenize_with tokenizer text =
+  List.map (stem_token tokenizer) (tokenize text)
+
+let tokenize_spans_with tokenizer text =
+  List.map
+    (fun (token, lo, hi) -> (stem_token tokenizer token, lo, hi))
+    (tokenize_spans text)
+
 (* Phase 203 query grammar (FTS5 shape).  A [leaf]
    is a term, a prefix, or a phrase (optionally a
    prefix phrase: the last token matches by
@@ -306,7 +439,7 @@ let syntax_error message = other ("fts syntax error: " ^ message)
    between the tokens, trailing [*] makes the last
    token a prefix (the phase-180 shape; a CJK word
    expands to its unigram/bigram leaves). *)
-let leaves_of_word word =
+let leaves_of_word tokenizer word =
   let prefix =
     String.length word > 1 && word.[String.length word - 1] = '*'
   in
@@ -314,7 +447,7 @@ let leaves_of_word word =
     if prefix then String.sub word 0 (String.length word - 1)
     else word
   in
-  match tokenize word with
+  match tokenize_with tokenizer word with
   | [] -> []
   | tokens ->
       let rec go = function
@@ -339,7 +472,7 @@ let is_space c = c = ' ' || c = '\t' || c = '\n' || c = '\r'
    before [(] opens a NEAR group, lexed by the
    sub-scanner below; a bare [NEAR] is an ordinary
    term, as in FTS5. *)
-let lex query =
+let lex tokenizer query =
   let n = String.length query in
   let skip_ws i =
     let rec go i =
@@ -356,7 +489,7 @@ let lex query =
     | None -> Error "unterminated fts phrase"
     | Some j -> (
         let inner = String.sub query (i + 1) (j - i - 1) in
-        match tokenize inner with
+        match tokenize_with tokenizer inner with
         | [] -> Error "empty fts phrase"
         | tokens ->
             if j + 1 < n && query.[j + 1] = '*' then
@@ -398,7 +531,8 @@ let lex query =
              || word = "NEAR"
           then Error ("operator in NEAR group: " ^ word)
           else
-            leaves j (List.rev_append (leaves_of_word word) acc)
+            leaves j
+              (List.rev_append (leaves_of_word tokenizer word) acc)
     and distance i acc =
       let i = skip_ws i in
       let j =
@@ -539,7 +673,7 @@ let lex query =
               String.sub word 0 (String.length word - 1)
             else word
           in
-          match tokenize bare with
+          match tokenize_with tokenizer bare with
           | [] -> Error "empty ^term"
           | [ token ] ->
               go false k
@@ -600,9 +734,13 @@ let lex query =
               match lex_near (k + 1) with
               | Error _ as e -> e
               | Ok (near, j) -> go false j (TPrimary near :: acc)
-            else go false j (TPrimary (Leaf (Term "near", false)) :: acc)
+            else
+              go false j
+                (TPrimary
+                   (Leaf (Term (stem_token tokenizer "near"), false))
+                 :: acc)
         | _ -> (
-            match leaves_of_word word with
+            match leaves_of_word tokenizer word with
             | [] -> go false j acc
             | [ leaf ] -> go false j (TPrimary (Leaf (leaf, false)) :: acc)
             | leaves ->
@@ -618,8 +756,8 @@ let lex query =
    only between phrase-ish primaries (a
    parenthesized group must join via an explicit
    operator, as in FTS5). *)
-let parse_query query =
-  match lex query with
+let parse_query tokenizer query =
+  match lex tokenizer query with
   | Error message -> syntax_error message
   | Ok [] -> other "empty fts query"
   | Ok tokens -> (
@@ -755,6 +893,7 @@ type index = {
   name : string;
   table : string;
   columns : string list;
+  tokenizer : tokenizer;
   docs : (string, doc) Hashtbl.t;
   (* token -> (doc key, (column index, positions) list)
      list; only columns where the token occurs *)
@@ -770,6 +909,7 @@ type index = {
 type saved_index = {
   s_table : string;
   s_columns : string list;
+  s_tokenizer : string;
   s_fingerprint : string;
   s_docs : (string * int) list;
   s_postings :
@@ -857,12 +997,14 @@ let keyed_rows rows =
       (base ^ "#" ^ string_of_int occ, ord, row))
     rows
 
-let fingerprint_of table columns keyed =
+let fingerprint_of table columns tokenizer keyed =
   let buf = Buffer.create 256 in
   (* tokenizer version in the fingerprint: a sidecar
      built by another tokenizer never matches, even
      if its magic were current *)
   Buffer.add_string buf tokenizer_version;
+  Buffer.add_char buf '\x00';
+  Buffer.add_string buf (string_of_tokenizer tokenizer);
   Buffer.add_char buf '\x00';
   Buffer.add_string buf table;
   List.iter
@@ -889,7 +1031,9 @@ let add_doc idx key ord row col_idxs =
   let total = ref 0 in
   List.iteri
     (fun col_pos col_idx ->
-      let tokens = tokenize (cell_text row col_idx) in
+      let tokens =
+        tokenize_with idx.tokenizer (cell_text row col_idx)
+      in
       total := !total + List.length tokens;
       List.iteri
         (fun pos token ->
@@ -979,17 +1123,19 @@ let sync_index idx rows col_idxs =
     idx.last_added <- !added;
     idx.last_removed <- List.length removed
   end;
-  idx.fingerprint <- fingerprint_of idx.table idx.columns keyed;
+  idx.fingerprint <-
+    fingerprint_of idx.table idx.columns idx.tokenizer keyed;
   !added > 0 || removed <> []
 
-let empty_index name table columns =
-  { name; table; columns; docs = Hashtbl.create 64;
+let empty_index name table columns tokenizer =
+  { name; table; columns; tokenizer; docs = Hashtbl.create 64;
     postings = Hashtbl.create 64; total_len = 0;
     fingerprint = ""; last_added = 0; last_removed = 0;
     source = "build" }
 
 let saved_of_index idx =
   { s_table = idx.table; s_columns = idx.columns;
+    s_tokenizer = string_of_tokenizer idx.tokenizer;
     s_fingerprint = idx.fingerprint;
     s_docs =
       Hashtbl.fold
@@ -1001,7 +1147,14 @@ let saved_of_index idx =
         idx.postings [] }
 
 let index_of_saved name saved =
-  let idx = empty_index name saved.s_table saved.s_columns in
+  let tokenizer =
+    match tokenizer_of_string saved.s_tokenizer with
+    | Ok tokenizer -> tokenizer
+    | Error _ -> Unicode61
+  in
+  let idx =
+    empty_index name saved.s_table saved.s_columns tokenizer
+  in
   let terms_of = Hashtbl.create 64 in
   List.iter
     (fun (token, entries) ->
@@ -1136,6 +1289,9 @@ let ensure_index mgr db name =
       match List.find_opt (fun (n, _, _) -> n = name) all with
       | None -> other ("unknown fts index: " ^ name)
       | Some (_, table, column_spec) -> (
+          match tokenizer_of db name with
+          | Error _ as e -> e
+          | Ok tokenizer -> (
           match columns_of_string column_spec with
           | Error _ as e -> e
           | Ok columns -> (
@@ -1163,7 +1319,8 @@ let ensure_index mgr db name =
                         (match Hashtbl.find_opt mgr.indexes name with
                          | Some idx
                            when idx.table = table
-                                && idx.columns = columns ->
+                                && idx.columns = columns
+                                && idx.tokenizer = tokenizer ->
                              if sync_index idx rows col_idxs then begin
                                idx.source <- "sync";
                                persist mgr
@@ -1175,7 +1332,8 @@ let ensure_index mgr db name =
                              load_sidecar mgr;
                              let keyed = keyed_rows rows in
                              let fp =
-                               fingerprint_of table columns keyed
+                               fingerprint_of table columns
+                                 tokenizer keyed
                              in
                              let idx =
                                match
@@ -1184,6 +1342,9 @@ let ensure_index mgr db name =
                                | Some saved
                                  when saved.s_table = table
                                       && saved.s_columns = columns
+                                      && saved.s_tokenizer
+                                         = string_of_tokenizer
+                                             tokenizer
                                       && saved.s_fingerprint = fp ->
                                    let idx =
                                      index_of_saved name saved
@@ -1196,6 +1357,7 @@ let ensure_index mgr db name =
                                | _ ->
                                    let idx =
                                      empty_index name table columns
+                                       tokenizer
                                    in
                                    ignore
                                      (sync_index idx rows col_idxs);
@@ -1205,7 +1367,7 @@ let ensure_index mgr db name =
                              if idx.source = "build" then
                                persist mgr
                              else mgr.persisted <- true;
-                             Ok (idx, table_columns))))))
+                             Ok (idx, table_columns)))))))
 
 (* ---- leaf evaluation ---- *)
 
@@ -1487,7 +1649,7 @@ let evaluate_index idx table_columns query limit weights =
       weights
   then other "bad fts weight: not finite"
   else
-    match parse_query query with
+    match parse_query idx.tokenizer query with
     | Error _ as e -> e
     | Ok parsed -> (
         (* column filter names: case-insensitive; a
@@ -1811,8 +1973,11 @@ let marks_in_column marks col =
       if c = col then Some (id, pos, len) else None)
     marks
 
-let highlight_column text marks col open_mark close_mark =
-  let spans = Array.of_list (tokenize_spans text) in
+let highlight_column tokenizer text marks col open_mark
+    close_mark =
+  let spans =
+    Array.of_list (tokenize_spans_with tokenizer text)
+  in
   let intervals =
     merge_intervals
       (List.map
@@ -1874,9 +2039,11 @@ let snippet_window ntok marks col tokens =
       else best)
     (score 0) candidates
 
-let snippet_column text marks col open_mark close_mark ellipsis
-    tokens =
-  let spans = Array.of_list (tokenize_spans text) in
+let snippet_column tokenizer text marks col open_mark close_mark
+    ellipsis tokens =
+  let spans =
+    Array.of_list (tokenize_spans_with tokenizer text)
+  in
   let ntok = Array.length spans in
   if ntok = 0 then text
   else begin
@@ -1936,7 +2103,7 @@ let snippet mgr db name query limit col open_mark close_mark
                       in
                       let text =
                         if col >= 0 then
-                          snippet_column
+                          snippet_column idx.tokenizer
                             (List.nth texts col)
                             marks col open_mark close_mark
                             ellipsis tokens
@@ -1951,7 +2118,8 @@ let snippet mgr db name query limit col open_mark close_mark
                               (fun best c ->
                                 let ntok =
                                   List.length
-                                    (tokenize_spans
+                                    (tokenize_spans_with
+                                       idx.tokenizer
                                        (List.nth texts c))
                                 in
                                 let distinct, bonus, _ =
@@ -1978,7 +2146,8 @@ let snippet mgr db name query limit col open_mark close_mark
                           match best with
                           | None -> ""
                           | Some (_, _, _, c) ->
-                              snippet_column (List.nth texts c)
+                              snippet_column idx.tokenizer
+                                (List.nth texts c)
                                 marks c open_mark close_mark
                                 ellipsis tokens
                         end
@@ -2001,7 +2170,7 @@ let highlight mgr db name query limit col open_mark close_mark =
                     let text =
                       if col < 0 || col >= ncols then ""
                       else
-                        highlight_column
+                        highlight_column idx.tokenizer
                           (List.nth
                              (column_texts idx table_columns row)
                              col)
@@ -2012,6 +2181,7 @@ let highlight mgr db name query limit col open_mark close_mark =
             (evaluate_index idx table_columns query limit []))
 
 type stats = {
+  tokenizer : tokenizer;
   docs : int;
   terms : int;
   last_added : int;
@@ -2026,7 +2196,8 @@ let stats mgr db name =
       | Error _ as e -> e
       | Ok (idx, _) ->
           Ok
-            { docs = Hashtbl.length idx.docs;
+            { tokenizer = idx.tokenizer;
+              docs = Hashtbl.length idx.docs;
               terms = Hashtbl.length idx.postings;
               last_added = idx.last_added;
               last_removed = idx.last_removed;
@@ -2047,8 +2218,14 @@ let forget mgr name =
 (* ---- registry create/drop (shared daemon/embedded) ---- *)
 
 (* Returns [Ok changed]: false when the same
-   definition already exists (idempotent). *)
-let create db name table column =
+   definition already exists (idempotent).  A
+   [None] tokenizer is unspecified: a new index
+   gets the unicode61 default and an existing
+   index keeps its tokenizer; an explicit
+   tokenizer differing from an existing index's
+   is a different-definition error (drop and
+   recreate to change tokenizer). *)
+let create_gen db name table column tokenizer_opt =
   match columns_of_string column with
   | Error _ as e -> e
   | Ok columns -> (
@@ -2069,33 +2246,87 @@ let create db name table column =
           | Error _ as e -> e
           | Ok all -> (
               match List.find_opt (fun (n, _, _) -> n = name) all with
-              | Some (_, t, c) when t = table && c = spec -> Ok false
+              | Some (_, t, c) when t = table && c = spec -> (
+                  match tokenizer_opt with
+                  | None -> Ok false
+                  | Some tokenizer -> (
+                      match tokenizer_of db name with
+                      | Error _ as e -> e
+                      | Ok existing when existing = tokenizer ->
+                          Ok false
+                      | Ok _ ->
+                          other
+                            ("fts index exists with different \
+                              definition: " ^ name)))
               | Some _ ->
                   other
                     ("fts index exists with different definition: "
                      ^ name)
               | None ->
-                  let ensure =
-                    if D.table_columns db registry <> None then Ok ()
+                  let ensure table_name columns =
+                    if D.table_columns db table_name <> None then
+                      Ok ()
                     else
-                      D.create_table_classified db registry
-                        [ "name"; "src_table"; "src_column" ]
+                      D.create_table_classified db table_name columns
                   in
-                  (match ensure with
+                  (match
+                     ensure registry
+                       [ "name"; "src_table"; "src_column" ]
+                   with
                    | Error _ as e -> e
-                   | Ok () ->
-                       Result.map
-                         (fun () -> true)
-                         (D.insert_classified db registry
-                            [ D.Text name; D.Text table;
-                              D.Text spec ])))))
+                   | Ok () -> (
+                       match
+                         D.insert_classified db registry
+                           [ D.Text name; D.Text table;
+                             D.Text spec ]
+                       with
+                       | Error _ as e -> e
+                       | Ok () -> (
+                           match tokenizer_opt with
+                           | Some Porter -> (
+                               match
+                                 ensure tok_registry
+                                   [ "name"; "tokenizer" ]
+                               with
+                               | Error _ as e -> e
+                               | Ok () ->
+                                   Result.map
+                                     (fun () -> true)
+                                     (D.insert_classified db
+                                        tok_registry
+                                        [ D.Text name;
+                                          D.Text
+                                            (string_of_tokenizer
+                                               Porter) ]))
+                           | Some Unicode61 | None -> Ok true))))))
+
+let create db name table column =
+  create_gen db name table column None
+
+let create_with_tokenizer db name table column spec =
+  match tokenizer_of_string spec with
+  | Error _ as e -> e
+  | Ok tokenizer ->
+      create_gen db name table column (Some tokenizer)
 
 let drop db name =
-  if D.table_columns db registry = None then Ok 0
+  let drop_tok () =
+    if D.table_columns db tok_registry = None then Ok 0
+    else
+      D.delete_where_classified db tok_registry (function
+        | D.Text n :: _ -> n = name
+        | _ -> false)
+  in
+  if D.table_columns db registry = None then
+    Result.map (fun _ -> 0) (drop_tok ())
   else
-    D.delete_where_classified db registry (function
-      | D.Text n :: _ -> n = name
-      | _ -> false)
+    match
+      D.delete_where_classified db registry (function
+        | D.Text n :: _ -> n = name
+        | _ -> false)
+    with
+    | Error _ as e -> e
+    | Ok n -> Result.map (fun _ -> n) (drop_tok ())
 
 (* ---- embedded convenience (fresh manager: sidecar
    load or rebuild; hold a manager for incremental
