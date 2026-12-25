@@ -9529,3 +9529,29 @@ single process segfaults case ~1364 (arena
 offset crosses 2^31, 2100000000 same point),
 oracle 1-line discovery-probe clog ordering
 flake known; no default-basis PASS claim.
+
+AE12-S105 run --server generic-env residual 37
+deterministic subset (8 new cases,
+1878 total): CUDA_LAUNCH_BLOCKING=1,
+CUDA_FORCE_PTX_JIT=1,
+NVIDIA_REQUIRE_CUDA=1,
+NVIDIA_DISABLE_REQUIRE=1,
+HSA_ENABLE_SDMA=1,
+ZE_ENABLE_PCI_ID_DEVICE_ORDER=1,
+CUDA_CACHE_DISABLE=1, CUDA_PATH=1
+all code0, no observable effect.
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.
