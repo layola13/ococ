@@ -7101,6 +7101,1435 @@ let async_image_result ~submit_url ~headers ~query_key ~submit_status
       in
       poll ()
 
+(* ---- canonical cross-protocol translation slice:
+   Anthropic Messages inbound -> OpenAI Chat upstream
+   (reference relayProtocolGateway.ts
+   anthropicRequestToCanonical + canonicalToChat +
+   chatResponseToCanonical + canonicalResultToAnthropic +
+   translateCanonicalEventsToAnthropic /
+   chatChunkToCanonicalEvents, with repairCanonicalToolPairs,
+   anthropicBudgetToEffort, sanitizeResponsesEffort,
+   chatToolChoice, parseContent / contentText /
+   contentValueToText / normalizedFunctionArguments /
+   parseArguments). Other canonical pairs (Responses / Chat /
+   Anthropic / Gemini remaining directions) are not
+   translated yet and keep the existing refusals /
+   passthrough. ---- *)
+
+type a2c_part =
+  | A2c_text of string * Json.t option
+  | A2c_image of string * Json.t option
+
+type a2c_tool_call = {
+  a2c_id : string;
+  a2c_name : string;
+  a2c_arguments : string;
+}
+
+type a2c_message = {
+  a2c_role : string;
+  a2c_parts : a2c_part list;
+  a2c_tool_call_id : string option;
+  a2c_tool_calls : a2c_tool_call list;
+}
+
+let a2c_uuid () =
+  let hex = secure_random_hex 16 in
+  Printf.sprintf "%s-%s-%s-%s-%s" (String.sub hex 0 8)
+    (String.sub hex 8 4) (String.sub hex 12 4)
+    (String.sub hex 16 4) (String.sub hex 20 12)
+
+(* finiteNumber: only real JSON numbers *)
+let a2c_number json =
+  match json with
+  | Some (Json.Number text) -> (
+      match float_of_string_opt text with
+      | Some value
+        when classify_float value <> FP_nan
+             && classify_float value <> FP_infinite ->
+          Some value
+      | _ -> None)
+  | _ -> None
+
+let a2c_field_number name json = a2c_number (get name json)
+
+(* JS truthiness for a parsed JSON value (jsonValue result) *)
+let a2c_truthy = function
+  | None | Some Json.Null | Some (Json.Bool false) -> false
+  | Some (Json.String "") -> false
+  | Some (Json.Number text) ->
+      (match float_of_string_opt text with
+       | Some value -> value <> 0.0
+       | None -> false)
+  | Some _ -> true
+
+(* String(value) for the scalar shapes a message content can
+   carry; objects stringify as in JS *)
+let rec a2c_js_string = function
+  | Json.String text -> text
+  | Json.Number text -> text
+  | Json.Bool value -> if value then "true" else "false"
+  | Json.Null -> "null"
+  | Json.Object _ -> "[object Object]"
+  | Json.Array items ->
+      String.concat ","
+        (List.map
+           (function Json.Null -> "" | item -> a2c_js_string item)
+           items)
+
+let a2c_normalized_arguments value =
+  let trimmed = String.trim value in
+  if trimmed = "" then "{}" else trimmed
+
+(* parseArguments: object result, {input: raw} on parse
+   failure, {} for a parsed non-object *)
+let a2c_parse_arguments value =
+  match Json.parse value with
+  | Ok (Json.Object _ as json) -> json
+  | Ok _ -> Json.Object []
+  | Error _ -> Json.Object [ ("input", Json.String value) ]
+
+let a2c_content_text parts =
+  String.concat "\n"
+    (List.map
+       (function
+         | A2c_text (text, _) -> text
+         | A2c_image _ -> "[Image attached]")
+       parts)
+
+let a2c_content_value_text = function
+  | Some (Json.String text) -> text
+  | Some (Json.Array items) ->
+      String.concat ""
+        (List.map
+           (fun item ->
+             Option.value (get_string "text" item) ~default:"")
+           items)
+  | _ -> ""
+
+(* parseContent (tool_result content). Anthropic image blocks
+   ({type:image, source:{...}}) are also carried so
+   canonicalToChat can repost them as a follow-up user
+   image_url message; the reference parseContent drops that
+   shape, which would lose tool-result images here. *)
+let a2c_parse_content value =
+  match value with
+  | None | Some Json.Null -> []
+  | Some (Json.String text) -> [ A2c_text (text, None) ]
+  | Some (Json.Array items) ->
+      List.filter_map
+        (fun item ->
+          match item with
+          | Json.String text -> Some (A2c_text (text, None))
+          | Json.Object _ ->
+              let cache =
+                match get "cache_control" item with
+                | Some _ as control when a2c_truthy control ->
+                    control
+                | _ -> None
+              in
+              let text =
+                match get_string "text" item with
+                | Some _ as value -> value
+                | None -> (
+                    match get_string "output_text" item with
+                    | Some _ as value -> value
+                    | None -> get_string "input_text" item)
+              in
+              let kind = get_string "type" item in
+              if
+                text <> None
+                || List.mem kind
+                     [ Some "text"; Some "input_text";
+                       Some "output_text" ]
+              then
+                Some
+                  (A2c_text
+                     (Option.value text ~default:"", cache))
+              else
+                let url =
+                  match get_string "image_url" item with
+                  | Some _ as value -> value
+                  | None -> (
+                      match get "image_url" item with
+                      | Some nested -> (
+                          match get_string "url" nested with
+                          | Some _ as value -> value
+                          | None -> get_string "url" item)
+                      | None -> get_string "url" item)
+                in
+                let url =
+                  match url with
+                  | Some _ as value -> value
+                  | None -> (
+                      (* Anthropic image source *)
+                      match get "source" item with
+                      | Some source -> (
+                          match get_string "url" source with
+                          | Some _ as value -> value
+                          | None -> (
+                              match get_string "data" source with
+                              | Some data ->
+                                  let media =
+                                    match
+                                      get_string "media_type"
+                                        source
+                                    with
+                                    | Some _ as value -> value
+                                    | None ->
+                                        get_string "mime_type"
+                                          source
+                                  in
+                                  Some
+                                    ("data:"
+                                    ^ Option.value media
+                                        ~default:"image/*"
+                                    ^ ";base64," ^ data)
+                              | None -> None))
+                      | None -> None)
+                in
+                (match url with
+                 | Some url when url <> "" ->
+                     Some (A2c_image (url, cache))
+                 | _ -> None)
+          | _ -> None)
+        items
+  | Some other -> [ A2c_text (a2c_js_string other, None) ]
+
+(* repairCanonicalToolPairs: a tool result with no pending
+   call becomes a user message; calls left unanswered when
+   the next non-tool message arrives (or at the end) get a
+   synthetic tool result *)
+let a2c_repair_tool_pairs messages =
+  let out = ref [] in
+  let pending = ref [] in
+  let flush () =
+    List.iter
+      (fun id ->
+        out :=
+          {
+            a2c_role = "tool";
+            a2c_parts = [ A2c_text (synthetic_tool_result, None) ];
+            a2c_tool_call_id = Some id;
+            a2c_tool_calls = [];
+          }
+          :: !out)
+      !pending;
+    pending := []
+  in
+  List.iter
+    (fun message ->
+      if message.a2c_role = "tool" then begin
+        let id =
+          Option.value message.a2c_tool_call_id ~default:""
+        in
+        if id <> "" && List.mem id !pending then begin
+          (* remove only the first matching pending call *)
+          let rec remove_first = function
+            | [] -> []
+            | item :: rest ->
+                if item = id then rest
+                else item :: remove_first rest
+          in
+          pending := remove_first !pending;
+          out := message :: !out
+        end
+        else
+          out :=
+            { message with
+              a2c_role = "user";
+              a2c_tool_call_id = None;
+            }
+            :: !out
+      end
+      else begin
+        flush ();
+        out := message :: !out;
+        List.iter
+          (fun call -> pending := !pending @ [ call.a2c_id ])
+          message.a2c_tool_calls
+      end)
+    messages;
+  flush ();
+  List.rev !out
+
+(* anthropicBudgetToEffort *)
+let a2c_budget_effort thinking =
+  if get_string "type" thinking <> Some "enabled" then None
+  else
+    let budget =
+      match a2c_field_number "budget_tokens" thinking with
+      | Some _ as value -> value
+      | None -> (
+          match get_string "budget_tokens" thinking with
+          | Some text ->
+              float_of_string_opt (String.trim text)
+          | None -> None)
+    in
+    match budget with
+    | Some budget when budget > 0.0 ->
+        if budget <= 1024.0 then Some "low"
+        else if budget <= 2048.0 then Some "medium"
+        else if budget <= 4096.0 then Some "high"
+        else Some "xhigh"
+    | _ -> None
+
+(* sanitizeResponsesEffort (incl. the SubQ Savant levels from
+   modelCapabilities.ts): max/ultra map to xhigh, unknown
+   levels are dropped instead of forwarded *)
+let a2c_sanitize_effort model value =
+  match value with
+  | None -> None
+  | Some value -> (
+      let normalized =
+        String.lowercase_ascii (String.trim value)
+      in
+      if normalized = "" then None
+      else
+        let base, _ = split_context_variant model in
+        let lower = String.lowercase_ascii base in
+        let subq =
+          List.exists
+            (fun suffix ->
+              lower = suffix
+              || Filename.check_suffix lower ("/" ^ suffix))
+            [ "subq-savant-1.4"; "subq-savant-1-4";
+              "subq-savant-latest" ]
+        in
+        if subq then
+          if List.mem normalized [ "low"; "high"; "max" ] then
+            Some normalized
+          else None
+        else if normalized = "max" || normalized = "ultra" then
+          Some "xhigh"
+        else if
+          List.mem normalized
+            [ "minimal"; "low"; "medium"; "high"; "xhigh" ]
+        then Some normalized
+        else None)
+
+(* chatToolChoice: a string passes through, a named choice
+   becomes a function choice, anything else (Anthropic
+   {type:auto|any|none}) is dropped *)
+let a2c_chat_tool_choice = function
+  | Some (Json.String _ as value) -> Some value
+  | Some json -> (
+      match get_string "name" json with
+      | Some name ->
+          Some
+            (Json.Object
+               [ ("type", Json.String "function");
+                 ( "function",
+                   Json.Object
+                     [ ("name", Json.String name) ] ) ])
+      | None -> None)
+  | None -> None
+
+(* resolveCanonicalToolName against the request tool names *)
+let a2c_resolve_tool_name tool_names raw =
+  match raw with
+  | None -> (
+      match tool_names with [ only ] -> Some only | _ -> None)
+  | Some raw ->
+      if raw = "sa_vm_run" then
+        match
+          List.find_opt
+            (fun name ->
+              name = "mcp__sa_vm__sa_vm_run"
+              || name = "mcp__sa-vm__sa_vm_run")
+            tool_names
+        with
+        | Some _ as found -> found
+        | None -> Some raw
+      else if List.mem raw tool_names then Some raw
+      else
+        match
+          List.find_opt
+            (fun name ->
+              name = "mcp__sa_vm__" ^ raw
+              || name = "mcp__sa-vm__" ^ raw
+              || Filename.check_suffix name ("__" ^ raw))
+            tool_names
+        with
+        | Some _ as found -> found
+        | None -> Some raw
+
+(* anthropicRequestToCanonical + canonicalToChat.
+   Returns (chat body, request tool names, stream flag), or
+   None when the inbound body is not a JSON object. *)
+let a2c_translate_request body model =
+  match Json.parse body with
+  | Ok (Json.Object _ as record) ->
+      let instructions, system_cache =
+        match get "system" record with
+        | Some (Json.String text) -> (Some text, None)
+        | Some (Json.Array blocks) ->
+            let text =
+              blocks
+              |> List.filter_map (fun block ->
+                     match get_string "text" block with
+                     | Some text when text <> "" -> Some text
+                     | _ -> None)
+              |> String.concat "\n\n"
+            in
+            (* trailing system block cache_control *)
+            let cache =
+              List.fold_left
+                (fun acc block ->
+                  match get "cache_control" block with
+                  | Some _ as control
+                    when a2c_truthy control ->
+                      control
+                  | _ -> acc)
+                None blocks
+            in
+            ((if text = "" then None else Some text), cache)
+        | _ -> (None, None)
+      in
+      let messages = ref [] in
+      let raw_messages =
+        match get "messages" record with
+        | Some (Json.Array items) -> items
+        | _ -> []
+      in
+      List.iter
+        (fun message ->
+          let role =
+            match get_string "role" message with
+            | Some ("system" | "developer") -> "system"
+            | Some "assistant" -> "assistant"
+            | Some "tool" -> "tool"
+            | _ -> "user"
+          in
+          let content =
+            match get "content" message with
+            | Some (Json.Array items) -> items
+            | Some Json.Null | None ->
+                [ Json.Object
+                    [ ("type", Json.String "text");
+                      ("text", Json.String "") ] ]
+            | Some other ->
+                [ Json.Object
+                    [ ("type", Json.String "text");
+                      ("text", Json.String (a2c_js_string other))
+                    ] ]
+          in
+          let parts = ref [] in
+          let tool_calls = ref [] in
+          List.iter
+            (fun part ->
+              let cache =
+                match get "cache_control" part with
+                | Some _ as control when a2c_truthy control ->
+                    control
+                | _ -> None
+              in
+              match get_string "type" part with
+              | Some ("text" | "thinking") ->
+                  let text =
+                    match get_string "text" part with
+                    | Some _ as value -> value
+                    | None -> get_string "thinking" part
+                  in
+                  let text = Option.value text ~default:"" in
+                  if text <> "" then
+                    parts := A2c_text (text, cache) :: !parts
+              | Some ("image" | "image_url") ->
+                  let source =
+                    match get "source" part with
+                    | Some Json.Null | None ->
+                        Option.value (get "image_url" part)
+                          ~default:Json.Null
+                    | Some source -> source
+                  in
+                  let media =
+                    match get_string "media_type" source with
+                    | Some _ as value -> value
+                    | None -> get_string "mime_type" source
+                  in
+                  let url =
+                    match get_string "url" source with
+                    | Some _ as value -> value
+                    | None -> (
+                        match get_string "url" part with
+                        | Some _ as value -> value
+                        | None -> (
+                            match get_string "data" source with
+                            | Some data ->
+                                Some
+                                  ("data:"
+                                  ^ Option.value media
+                                      ~default:"image/*"
+                                  ^ ";base64," ^ data)
+                            | None -> None))
+                  in
+                  (match url with
+                   | Some url when url <> "" ->
+                       parts := A2c_image (url, cache) :: !parts
+                   | _ -> ())
+              | Some "tool_use" ->
+                  let input =
+                    match get "input" part with
+                    | Some Json.Null | None -> Json.Object []
+                    | Some input -> input
+                  in
+                  tool_calls :=
+                    {
+                      a2c_id =
+                        Option.value (get_string "id" part)
+                          ~default:(a2c_uuid ());
+                      a2c_name =
+                        Option.value (get_string "name" part)
+                          ~default:"tool";
+                      a2c_arguments = Json.to_string input;
+                    }
+                    :: !tool_calls
+              | Some "tool_result" ->
+                  let content =
+                    match get "content" part with
+                    | Some Json.Null | None ->
+                        Some (Json.String "")
+                    | some -> some
+                  in
+                  messages :=
+                    {
+                      a2c_role = "tool";
+                      a2c_parts = a2c_parse_content content;
+                      a2c_tool_call_id =
+                        Some
+                          (Option.value
+                             (get_string "tool_use_id" part)
+                             ~default:"");
+                      a2c_tool_calls = [];
+                    }
+                    :: !messages
+              | _ -> ())
+            content;
+          let parts = List.rev !parts in
+          let tool_calls = List.rev !tool_calls in
+          if
+            role <> "tool"
+            && (parts <> [] || tool_calls <> [])
+          then
+            messages :=
+              {
+                a2c_role = role;
+                a2c_parts = parts;
+                a2c_tool_call_id = None;
+                a2c_tool_calls = tool_calls;
+              }
+              :: !messages)
+        raw_messages;
+      let messages = List.rev !messages in
+      let messages =
+        if messages = [] then
+          [ {
+              a2c_role = "user";
+              a2c_parts = [ A2c_text ("(empty request)", None) ];
+              a2c_tool_call_id = None;
+              a2c_tool_calls = [];
+            } ]
+        else messages
+      in
+      let messages = a2c_repair_tool_pairs messages in
+      let tools =
+        match get "tools" record with
+        | Some (Json.Array items) ->
+            List.filter_map
+              (fun tool ->
+                match get_string "name" tool with
+                | Some name when name <> "" ->
+                    let schema =
+                      match get "input_schema" tool with
+                      | Some (Json.Object _ as schema) -> schema
+                      | _ -> Json.Object []
+                    in
+                    Some
+                      ( name,
+                        Option.value
+                          (get_string "description" tool)
+                          ~default:"",
+                        schema )
+                | _ -> None)
+              items
+        | _ -> []
+      in
+      let thinking =
+        Option.value (get "thinking" record)
+          ~default:Json.Null
+      in
+      let output_config =
+        Option.value (get "output_config" record)
+          ~default:Json.Null
+      in
+      let effort =
+        match get_string "effort" output_config with
+        | Some _ as value -> value
+        | None ->
+            if get_string "type" thinking = Some "adaptive"
+            then Some "medium"
+            else a2c_budget_effort thinking
+      in
+      (* canonicalToChat *)
+      let chat_messages = ref [] in
+      (match instructions with
+       | Some text when text <> "" ->
+           let content =
+             match system_cache with
+             | Some cache ->
+                 Json.Array
+                   [ Json.Object
+                       [ ("type", Json.String "text");
+                         ("text", Json.String text);
+                         ("cache_control", cache) ] ]
+             | None -> Json.String text
+           in
+           chat_messages :=
+             Json.Object
+               [ ("role", Json.String "system");
+                 ("content", content) ]
+             :: !chat_messages
+       | _ -> ());
+      List.iter
+        (fun message ->
+          if message.a2c_role = "tool" then begin
+            chat_messages :=
+              Json.Object
+                [ ("role", Json.String "tool");
+                  ( "tool_call_id",
+                    Json.String
+                      (Option.value message.a2c_tool_call_id
+                         ~default:"") );
+                  ( "content",
+                    Json.String
+                      (a2c_content_text message.a2c_parts) ) ]
+              :: !chat_messages;
+            let images =
+              List.filter_map
+                (function
+                  | A2c_image (url, _) -> Some url | _ -> None)
+                message.a2c_parts
+            in
+            if images <> [] then
+              chat_messages :=
+                Json.Object
+                  [ ("role", Json.String "user");
+                    ( "content",
+                      Json.Array
+                        (List.map
+                           (fun url ->
+                             Json.Object
+                               [ ("type", Json.String "image_url");
+                                 ( "image_url",
+                                   Json.Object
+                                     [ ("url", Json.String url) ]
+                                 ) ])
+                           images) ) ]
+                :: !chat_messages
+          end
+          else begin
+            let has_image =
+              List.exists
+                (function A2c_image _ -> true | _ -> false)
+                message.a2c_parts
+            in
+            let content =
+              if has_image then
+                Json.Array
+                  (List.map
+                     (function
+                       | A2c_text (text, cache) ->
+                           Json.Object
+                             ([ ("type", Json.String "text");
+                                ("text", Json.String text) ]
+                             @
+                             match cache with
+                             | Some cache ->
+                                 [ ("cache_control", cache) ]
+                             | None -> [])
+                       | A2c_image (url, _) ->
+                           Json.Object
+                             [ ("type", Json.String "image_url");
+                               ( "image_url",
+                                 Json.Object
+                                   [ ("url", Json.String url) ] )
+                             ])
+                     message.a2c_parts)
+              else
+                match message.a2c_parts with
+                | A2c_text (_, Some cache) :: _ ->
+                    Json.Array
+                      [ Json.Object
+                          [ ("type", Json.String "text");
+                            ( "text",
+                              Json.String
+                                (a2c_content_text
+                                   message.a2c_parts) );
+                            ("cache_control", cache) ] ]
+                | _ ->
+                    Json.String
+                      (a2c_content_text message.a2c_parts)
+            in
+            let content =
+              if message.a2c_role = "user" then
+                match content with
+                | Json.String text
+                  when String.trim text = "" ->
+                    Json.String "(empty)"
+                | Json.Array [] -> Json.String "(empty)"
+                | content -> content
+              else content
+            in
+            let entry =
+              [ ("role", Json.String message.a2c_role);
+                ("content", content) ]
+              @
+              if message.a2c_tool_calls = [] then []
+              else
+                [ ( "tool_calls",
+                    Json.Array
+                      (List.map
+                         (fun call ->
+                           Json.Object
+                             [ ("id", Json.String call.a2c_id);
+                               ("type", Json.String "function");
+                               ( "function",
+                                 Json.Object
+                                   [ ( "name",
+                                       Json.String call.a2c_name
+                                     );
+                                     ( "arguments",
+                                       Json.String
+                                         (a2c_normalized_arguments
+                                            call.a2c_arguments)
+                                     ) ] ) ])
+                         message.a2c_tool_calls) ) ]
+            in
+            chat_messages := Json.Object entry :: !chat_messages
+          end)
+        messages;
+      let stream = get_bool "stream" record = Some true in
+      let fields =
+        [ ("model", Json.String model);
+          ("messages", Json.Array (List.rev !chat_messages));
+          ("stream", Json.Bool stream) ]
+      in
+      let fields =
+        if stream then
+          fields
+          @ [ ( "stream_options",
+                Json.Object
+                  [ ("include_usage", Json.Bool true) ] ) ]
+        else fields
+      in
+      let fields =
+        match a2c_sanitize_effort model effort with
+        | Some effort ->
+            fields
+            @ [ ("reasoning_effort", Json.String effort) ]
+        | None -> fields
+      in
+      let fields =
+        match get "max_tokens" record with
+        | Some _ as value when a2c_number value <> None ->
+            let value = Option.get value in
+            (* muse-spark floor in canonicalToChat *)
+            let value =
+              if
+                String.length model >= 10
+                && String.sub model 0 10 = "muse-spark"
+              then
+                match a2c_number (Some value) with
+                | Some tokens when tokens < 512.0 ->
+                    num_int 512
+                | _ -> value
+              else value
+            in
+            fields @ [ ("max_tokens", value) ]
+        | _ -> fields
+      in
+      let fields =
+        match get "temperature" record with
+        | Some _ as value when a2c_number value <> None ->
+            fields @ [ ("temperature", Option.get value) ]
+        | _ -> fields
+      in
+      let fields =
+        match get "top_p" record with
+        | Some _ as value when a2c_number value <> None ->
+            fields @ [ ("top_p", Option.get value) ]
+        | _ -> fields
+      in
+      let fields =
+        if tools = [] then fields
+        else begin
+          let seen = ref [] in
+          let unique =
+            List.filter
+              (fun (name, _, _) ->
+                if List.mem name !seen then false
+                else begin
+                  seen := name :: !seen;
+                  true
+                end)
+              tools
+          in
+          let fields =
+            fields
+            @ [ ( "tools",
+                  Json.Array
+                    (List.map
+                       (fun (name, description, schema) ->
+                         Json.Object
+                           [ ("type", Json.String "function");
+                             ( "function",
+                               Json.Object
+                                 [ ("name", Json.String name);
+                                   ( "description",
+                                     Json.String description );
+                                   ("parameters", schema) ] ) ])
+                       unique) ) ]
+          in
+          match a2c_chat_tool_choice (get "tool_choice" record)
+          with
+          | Some choice -> fields @ [ ("tool_choice", choice) ]
+          | None -> fields
+        end
+      in
+      Some
+        ( Json.to_string (Json.Object fields),
+          List.map (fun (name, _, _) -> name) tools,
+          stream )
+  | _ -> None
+
+(* chatResponseToCanonical + canonicalResultToAnthropic.
+   None when the upstream body is not a JSON object (the
+   caller then passes it through unchanged). *)
+let a2c_translate_response raw fallback_model tool_names =
+  match Json.parse raw with
+  | Ok (Json.Object _ as parsed) ->
+      let record =
+        if
+          get_bool "success" parsed = Some true
+          &&
+          match get "data" parsed with
+          | Some (Json.Object _) -> true
+          | _ -> false
+        then Option.get (get "data" parsed)
+        else parsed
+      in
+      let choice =
+        match get "choices" record with
+        | Some (Json.Array (first :: _)) -> first
+        | _ -> Json.Null
+      in
+      let message =
+        Option.value (get "message" choice) ~default:Json.Null
+      in
+      let tool_calls =
+        match get "tool_calls" message with
+        | Some (Json.Array items) ->
+            List.map
+              (fun call ->
+                let fn =
+                  Option.value (get "function" call)
+                    ~default:Json.Null
+                in
+                let raw_name =
+                  match get_string "name" fn with
+                  | Some name when String.trim name <> "" ->
+                      Some (String.trim name)
+                  | _ -> (
+                      match tool_names with
+                      | [ only ] -> Some only
+                      | _ -> Some "tool")
+                in
+                let name =
+                  Option.value
+                    (a2c_resolve_tool_name tool_names raw_name)
+                    ~default:(Option.value raw_name ~default:"tool")
+                in
+                let id =
+                  match get_string "id" call with
+                  | Some id when String.trim id <> "" ->
+                      String.trim id
+                  | _ -> a2c_uuid ()
+                in
+                {
+                  a2c_id = id;
+                  a2c_name = name;
+                  a2c_arguments =
+                    a2c_normalized_arguments
+                      (Option.value
+                         (get_string "arguments" fn)
+                         ~default:"");
+                })
+              items
+        | _ -> []
+      in
+      let usage =
+        Option.value (get "usage" record) ~default:Json.Null
+      in
+      let details =
+        Option.value (get "prompt_tokens_details" usage)
+          ~default:Json.Null
+      in
+      (* usage numbers keep their upstream token, as the
+         reference re-emits the parsed number *)
+      let number_field names json =
+        List.find_map
+          (fun name ->
+            match get name json with
+            | Some (Json.Number _ as value)
+              when a2c_number (Some value) <> None ->
+                Some value
+            | _ -> None)
+          names
+      in
+      let input_tokens =
+        Option.value
+          (number_field [ "prompt_tokens"; "input_tokens" ]
+             usage)
+          ~default:(num_int 0)
+      in
+      let output_tokens =
+        Option.value
+          (number_field
+             [ "completion_tokens"; "output_tokens" ] usage)
+          ~default:(num_int 0)
+      in
+      let cached = number_field [ "cached_tokens" ] details in
+      let cache_write =
+        number_field [ "cache_write_tokens" ] details
+      in
+      let reasoning =
+        match get_string "reasoning_content" message with
+        | Some _ as value -> value
+        | None -> get_string "reasoning" message
+      in
+      let text = a2c_content_value_text (get "content" message) in
+      let content =
+        (match reasoning with
+         | Some reasoning when reasoning <> "" ->
+             [ Json.Object
+                 [ ("type", Json.String "thinking");
+                   ("thinking", Json.String reasoning);
+                   ("signature", Json.String "relay") ] ]
+         | _ -> [])
+        @ (if text <> "" then
+             [ Json.Object
+                 [ ("type", Json.String "text");
+                   ("text", Json.String text) ] ]
+           else [])
+        @ List.map
+            (fun call ->
+              Json.Object
+                [ ("type", Json.String "tool_use");
+                  ("id", Json.String call.a2c_id);
+                  ( "name",
+                    Json.String
+                      (if String.trim call.a2c_name = "" then
+                         "tool"
+                       else String.trim call.a2c_name) );
+                  ( "input",
+                    a2c_parse_arguments call.a2c_arguments ) ])
+            tool_calls
+      in
+      let finish_reason = get_string "finish_reason" choice in
+      let stop_reason =
+        if tool_calls <> [] then "tool_use"
+        else if
+          finish_reason = Some "length"
+          || finish_reason = Some "max_output_tokens"
+        then "max_tokens"
+        else "end_turn"
+      in
+      let usage_fields =
+        [ ("input_tokens", input_tokens);
+          ("output_tokens", output_tokens) ]
+        @ (match cached with
+           | Some value ->
+               [ ("cache_read_input_tokens", value) ]
+           | None -> [])
+        @
+        match cache_write with
+        | Some value ->
+            [ ("cache_creation_input_tokens", value) ]
+        | None -> []
+      in
+      Some
+        (Json.to_string
+           (Json.Object
+              [ ( "id",
+                  Json.String
+                    ("msg_" ^ secure_random_hex 16) );
+                ("type", Json.String "message");
+                ("role", Json.String "assistant");
+                ( "model",
+                  Json.String
+                    (Option.value (get_string "model" record)
+                       ~default:fallback_model) );
+                ("content", Json.Array content);
+                ("stop_reason", Json.String stop_reason);
+                ("stop_sequence", Json.Null);
+                ("usage", Json.Object usage_fields) ]))
+  | _ -> None
+
+(* upstreamErrorMessage for a chat error chunk *)
+let a2c_upstream_error_message record =
+  let from_error =
+    match get "error" record with
+    | Some error -> (
+        match get_string "message" error with
+        | Some _ as value -> value
+        | None -> (
+            match error with
+            | Json.String text -> Some text
+            | _ -> None))
+    | None -> None
+  in
+  match from_error with
+  | Some message -> message
+  | None -> (
+      match get_string "message" record with
+      | Some message -> message
+      | None -> "openai upstream request failed")
+
+(* translateCanonicalEventsToAnthropic over chat chunks
+   (chatChunkToCanonicalEvents): feed raw SSE lines, get
+   Anthropic SSE text back. Tool blocks are accumulated and
+   emitted at the end with one input_json_delta, as in the
+   reference. *)
+type a2c_stream = {
+  a2c_model : string;
+  a2c_tool_names : string list;
+  mutable a2c_next_block : int;
+  mutable a2c_active_block : int option;
+  mutable a2c_closed_blocks : int list;
+  mutable a2c_text_block : int option;
+  mutable a2c_thinking_block : int option;
+  (* (index, id option, name option, arguments) in first-seen
+     order *)
+  mutable a2c_tool_blocks :
+    (int * string option * string option * string) list;
+  mutable a2c_input_tokens : float;
+  mutable a2c_output_tokens : float;
+  mutable a2c_cached_tokens : float;
+  mutable a2c_cache_write_tokens : float;
+  mutable a2c_finish_reason : string option;
+  mutable a2c_failed : bool;
+  mutable a2c_done : bool;
+  mutable a2c_frame_data : string list;
+}
+
+let a2c_sse_event kind fields =
+  "event: " ^ kind ^ "\ndata: "
+  ^ Json.to_string
+      (Json.Object (("type", Json.String kind) :: fields))
+  ^ "\n\n"
+
+let a2c_stream_create model tool_names =
+  let state =
+    {
+      a2c_model = model;
+      a2c_tool_names = tool_names;
+      a2c_next_block = 0;
+      a2c_active_block = None;
+      a2c_closed_blocks = [];
+      a2c_text_block = None;
+      a2c_thinking_block = None;
+      a2c_tool_blocks = [];
+      a2c_input_tokens = 0.0;
+      a2c_output_tokens = 0.0;
+      a2c_cached_tokens = 0.0;
+      a2c_cache_write_tokens = 0.0;
+      a2c_finish_reason = None;
+      a2c_failed = false;
+      a2c_done = false;
+      a2c_frame_data = [];
+    }
+  in
+  let start =
+    a2c_sse_event "message_start"
+      [ ( "message",
+          Json.Object
+            [ ("id", Json.String ("msg_" ^ secure_random_hex 16));
+              ("type", Json.String "message");
+              ("role", Json.String "assistant");
+              ("model", Json.String model);
+              ("content", Json.Array []);
+              ("stop_reason", Json.Null);
+              ("stop_sequence", Json.Null);
+              ( "usage",
+                Json.Object
+                  [ ("input_tokens", num_int 0);
+                    ("output_tokens", num_int 0);
+                    ("cache_read_input_tokens", num_int 0);
+                    ("cache_creation_input_tokens", num_int 0) ]
+              ) ] ) ]
+  in
+  (state, start)
+
+let a2c_stream_dispatch state data =
+  if state.a2c_failed || state.a2c_done then ""
+  else if data = "[DONE]" then begin
+    state.a2c_done <- true;
+    ""
+  end
+  else
+    let record =
+      match Json.parse data with
+      | Ok (Json.Object _ as json) -> json
+      | _ -> Json.Object []
+    in
+    let record =
+      if
+        get_bool "success" record = Some true
+        &&
+        match get "data" record with
+        | Some (Json.Object _) -> true
+        | _ -> false
+      then Option.get (get "data" record)
+      else record
+    in
+    if a2c_truthy (get "error" record) then begin
+      state.a2c_failed <- true;
+      a2c_sse_event "error"
+        [ ( "error",
+            Json.Object
+              [ ("type", Json.String "api_error");
+                ( "message",
+                  Json.String
+                    (a2c_upstream_error_message record) ) ] ) ]
+    end
+    else begin
+      let out = Buffer.create 1024 in
+      let close_block index =
+        match index with
+        | Some index
+          when not (List.mem index state.a2c_closed_blocks) ->
+            Buffer.add_string out
+              (a2c_sse_event "content_block_stop"
+                 [ ("index", num_int index) ]);
+            state.a2c_closed_blocks <-
+              index :: state.a2c_closed_blocks;
+            if state.a2c_active_block = Some index then
+              state.a2c_active_block <- None
+        | _ -> ()
+      in
+      let start_block kind fields =
+        close_block state.a2c_active_block;
+        let index = state.a2c_next_block in
+        state.a2c_next_block <- index + 1;
+        Buffer.add_string out
+          (a2c_sse_event "content_block_start"
+             [ ("index", num_int index);
+               ( "content_block",
+                 Json.Object
+                   (("type", Json.String kind) :: fields) ) ]);
+        state.a2c_active_block <- Some index;
+        index
+      in
+      let choice =
+        match get "choices" record with
+        | Some (Json.Array (first :: _)) -> first
+        | _ -> Json.Null
+      in
+      let delta =
+        Option.value (get "delta" choice) ~default:Json.Null
+      in
+      (* metadata *)
+      let usage =
+        Option.value (get "usage" record) ~default:Json.Null
+      in
+      let finish_reason = get_string "finish_reason" choice in
+      if
+        get_string "model" record <> None
+        || fields_of usage <> []
+        || (match finish_reason with
+            | Some reason -> reason <> ""
+            | None -> false)
+      then begin
+        (match a2c_field_number "prompt_tokens" usage with
+         | Some value -> state.a2c_input_tokens <- value
+         | None -> ());
+        (match a2c_field_number "completion_tokens" usage with
+         | Some value -> state.a2c_output_tokens <- value
+         | None -> ());
+        let details =
+          Option.value (get "prompt_tokens_details" usage)
+            ~default:Json.Null
+        in
+        (match a2c_field_number "cached_tokens" details with
+         | Some value -> state.a2c_cached_tokens <- value
+         | None -> ());
+        (match
+           a2c_field_number "cache_write_tokens" details
+         with
+         | Some value -> state.a2c_cache_write_tokens <- value
+         | None -> ());
+        match finish_reason with
+        | Some _ as reason -> state.a2c_finish_reason <- reason
+        | None -> ()
+      end;
+      let text = a2c_content_value_text (get "content" delta) in
+      if text <> "" then begin
+        let index =
+          match state.a2c_text_block with
+          | Some index
+            when not
+                   (List.mem index state.a2c_closed_blocks) ->
+              index
+          | _ ->
+              let index =
+                start_block "text" [ ("text", Json.String "") ]
+              in
+              state.a2c_text_block <- Some index;
+              index
+        in
+        Buffer.add_string out
+          (a2c_sse_event "content_block_delta"
+             [ ("index", num_int index);
+               ( "delta",
+                 Json.Object
+                   [ ("type", Json.String "text_delta");
+                     ("text", Json.String text) ] ) ])
+      end;
+      let reasoning =
+        match get_string "reasoning_content" delta with
+        | Some _ as value -> value
+        | None -> get_string "reasoning" delta
+      in
+      (match reasoning with
+       | Some reasoning when reasoning <> "" ->
+           let index =
+             match state.a2c_thinking_block with
+             | Some index
+               when not
+                      (List.mem index
+                         state.a2c_closed_blocks) ->
+                 index
+             | _ ->
+                 let index =
+                   start_block "thinking"
+                     [ ("thinking", Json.String "");
+                       ("signature", Json.String "") ]
+                 in
+                 state.a2c_thinking_block <- Some index;
+                 index
+           in
+           Buffer.add_string out
+             (a2c_sse_event "content_block_delta"
+                [ ("index", num_int index);
+                  ( "delta",
+                    Json.Object
+                      [ ("type", Json.String "thinking_delta");
+                        ("thinking", Json.String reasoning) ] ) ])
+       | _ -> ());
+      (match get "tool_calls" delta with
+       | Some (Json.Array calls) ->
+           List.iter
+             (fun call ->
+               let fn =
+                 Option.value (get "function" call)
+                   ~default:Json.Null
+               in
+               let index =
+                 int_of_float
+                   (Option.value
+                      (a2c_field_number "index" call)
+                      ~default:0.0)
+               in
+               let id = get_string "id" call in
+               let raw_name =
+                 match get_string "name" fn with
+                 | Some name when String.trim name <> "" ->
+                     Some (String.trim name)
+                 | _ -> (
+                     match state.a2c_tool_names with
+                     | [ only ] -> Some only
+                     | _ -> None)
+               in
+               let name =
+                 a2c_resolve_tool_name state.a2c_tool_names
+                   raw_name
+               in
+               let arguments = get_string "arguments" fn in
+               let has_start =
+                 (match id with
+                  | Some id -> id <> ""
+                  | None -> false)
+                 || name <> None
+               in
+               let has_delta =
+                 match arguments with
+                 | Some arguments -> arguments <> ""
+                 | None -> false
+               in
+               if has_start || has_delta then begin
+                 let existing =
+                   List.find_opt
+                     (fun (tool_index, _, _, _) ->
+                       tool_index = index)
+                     state.a2c_tool_blocks
+                 in
+                 let _, old_id, old_name, old_arguments =
+                   Option.value existing
+                     ~default:(index, None, None, "")
+                 in
+                 let entry =
+                   ( index,
+                     (match id with
+                      | Some _ as value -> value
+                      | None -> old_id),
+                     (match name with
+                      | Some _ as value -> value
+                      | None -> old_name),
+                     old_arguments
+                     ^ Option.value arguments ~default:"" )
+                 in
+                 state.a2c_tool_blocks <-
+                   (match existing with
+                    | Some _ ->
+                        List.map
+                          (fun ((tool_index, _, _, _) as item) ->
+                            if tool_index = index then entry
+                            else item)
+                          state.a2c_tool_blocks
+                    | None -> state.a2c_tool_blocks @ [ entry ])
+               end)
+             calls
+       | _ -> ());
+      Buffer.contents out
+    end
+
+(* Feed one raw SSE line (without the newline); frames are
+   dispatched on the blank line, data lines joined, as in
+   the reference consumeSse / dispatchSseFrame. *)
+let a2c_stream_feed_line state line =
+  let line =
+    let len = String.length line in
+    if len > 0 && line.[len - 1] = '\r' then
+      String.sub line 0 (len - 1)
+    else line
+  in
+  if line = "" then begin
+    match state.a2c_frame_data with
+    | [] -> ""
+    | data ->
+        state.a2c_frame_data <- [];
+        a2c_stream_dispatch state
+          (String.concat "\n" (List.rev data))
+  end
+  else if
+    String.length line >= 5 && String.sub line 0 5 = "data:"
+  then begin
+    let payload =
+      String.trim (String.sub line 5 (String.length line - 5))
+    in
+    state.a2c_frame_data <- payload :: state.a2c_frame_data;
+    ""
+  end
+  else ""
+
+let a2c_stream_flush_frame state =
+  match state.a2c_frame_data with
+  | [] -> ""
+  | data ->
+      state.a2c_frame_data <- [];
+      a2c_stream_dispatch state
+        (String.concat "\n" (List.rev data))
+
+let a2c_stream_failed state = state.a2c_failed
+
+(* End of upstream stream: flush a pending frame, then tool
+   blocks, message_delta and message_stop (nothing after an
+   upstream error event). *)
+let a2c_stream_finish state =
+  let flushed = a2c_stream_flush_frame state in
+  if state.a2c_failed then flushed
+  else begin
+    let out = Buffer.create 1024 in
+    Buffer.add_string out flushed;
+    let close_block index =
+      match index with
+      | Some index
+        when not (List.mem index state.a2c_closed_blocks) ->
+          Buffer.add_string out
+            (a2c_sse_event "content_block_stop"
+               [ ("index", num_int index) ]);
+          state.a2c_closed_blocks <-
+            index :: state.a2c_closed_blocks;
+          if state.a2c_active_block = Some index then
+            state.a2c_active_block <- None
+      | _ -> ()
+    in
+    close_block state.a2c_active_block;
+    List.iter
+      (fun (_, id, name, arguments) ->
+        let index = state.a2c_next_block in
+        state.a2c_next_block <- index + 1;
+        Buffer.add_string out
+          (a2c_sse_event "content_block_start"
+             [ ("index", num_int index);
+               ( "content_block",
+                 Json.Object
+                   [ ("type", Json.String "tool_use");
+                     ( "id",
+                       Json.String
+                         (Option.value id
+                            ~default:
+                              ("toolu_"
+                              ^ secure_random_hex 16)) );
+                     ( "name",
+                       Json.String
+                         (Option.value name ~default:"tool") );
+                     ("input", Json.Object []) ] ) ]);
+        state.a2c_active_block <- Some index;
+        if arguments <> "" then
+          Buffer.add_string out
+            (a2c_sse_event "content_block_delta"
+               [ ("index", num_int index);
+                 ( "delta",
+                   Json.Object
+                     [ ("type", Json.String "input_json_delta");
+                       ("partial_json", Json.String arguments) ]
+                 ) ]);
+        close_block (Some index))
+      state.a2c_tool_blocks;
+    let stop_reason =
+      if state.a2c_tool_blocks <> [] then "tool_use"
+      else if
+        List.mem state.a2c_finish_reason
+          [ Some "length"; Some "max_tokens";
+            Some "incomplete" ]
+      then "max_tokens"
+      else "end_turn"
+    in
+    Buffer.add_string out
+      (a2c_sse_event "message_delta"
+         [ ( "delta",
+             Json.Object
+               [ ("stop_reason", Json.String stop_reason);
+                 ("stop_sequence", Json.Null) ] );
+           ( "usage",
+             Json.Object
+               [ ( "input_tokens",
+                   num_float
+                     state.a2c_input_tokens );
+                 ( "output_tokens",
+                   num_float
+                     state.a2c_output_tokens );
+                 ( "cache_read_input_tokens",
+                   num_float
+                     state.a2c_cached_tokens );
+                 ( "cache_creation_input_tokens",
+                   num_float state.a2c_cache_write_tokens ) ]
+             ) ]);
+    Buffer.add_string out (a2c_sse_event "message_stop" []);
+    Buffer.contents out
+  end
+
 let forward_request sock ~meth ~path ~query ~headers ~body =
   let started = Unix.gettimeofday () in
   let model = body_model body in
@@ -7456,6 +8885,27 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           effective_protocol provider group
                             upstream_model
                         in
+                        (* canonical slice trigger: Anthropic
+                           Messages inbound (never
+                           count_tokens, which is not a
+                           gateway route) to an OpenAI Chat
+                           target, no image route, no
+                           endpoint override *)
+                        let anthropic_to_chat =
+                          inbound = "anthropic"
+                          && target_protocol = "openai"
+                          && not is_image_route
+                          && Filename.check_suffix
+                               ("/" ^ String.concat "/" rest)
+                               "/messages"
+                          &&
+                          match
+                            get_string "endpointPathOverride"
+                              group
+                          with
+                          | Some override -> override = ""
+                          | None -> true
+                        in
                         (* advanced mapping target re-checked
                            against every gate the source passed *)
                         let target_gate =
@@ -7503,6 +8953,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                         | None ->
                         if
                           advanced_used && not is_image_route
+                          && not anthropic_to_chat
                           && target_protocol <> inbound
                         then
                           reply 400
@@ -7518,6 +8969,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                   (group_id group)))
                         else if
                           (not is_image_route)
+                          && not anthropic_to_chat
                           && get_string_default
                                "responseProtocolMode" "fixed" group
                              = "model_auto"
@@ -7561,6 +9013,15 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                            "deepkeyAsyncVideos"
                                            supported
                                       || List.mem inbound supported)
+                               else if anthropic_to_chat then
+                                 (* translating: the catalog
+                                    must support the target
+                                    protocol, not the inbound
+                                    one (modelSupportsProtocol) *)
+                                 supported <> []
+                                 && not
+                                      (List.mem target_protocol
+                                         supported)
                                else
                                  not (List.mem inbound supported)
                            | None -> false)
@@ -7570,7 +9031,10 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                (Printf.sprintf
                                   "cxu: model %s does not support \
                                    group protocol %s"
-                                  upstream_model inbound))
+                                  upstream_model
+                                  (if anthropic_to_chat then
+                                     target_protocol
+                                   else inbound)))
                         else begin
                           let body =
                             if
@@ -7647,6 +9111,45 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                               ->
                                 (translated_url, translated_body)
                             | None -> (url, body)
+                          in
+                          (* Anthropic -> Chat translation
+                             replaces url+body the same way;
+                             the reply is translated back in
+                             try_keys below. An unparseable
+                             body forwards as-is to the chat
+                             endpoint. *)
+                          let a2c_translation =
+                            if anthropic_to_chat then
+                              a2c_translate_request body
+                                upstream_model
+                            else None
+                          in
+                          let a2c_stream_requested =
+                            match a2c_translation with
+                            | Some (_, _, stream) -> stream
+                            | None -> false
+                          in
+                          let a2c_tool_names =
+                            match a2c_translation with
+                            | Some (_, tool_names, _) ->
+                                tool_names
+                            | None -> []
+                          in
+                          let url, body =
+                            if anthropic_to_chat then
+                              ( base
+                                ^ (if
+                                     Filename.check_suffix base
+                                       "/v1"
+                                   then "/chat/completions"
+                                   else "/v1/chat/completions")
+                                ^ (if query = "" then ""
+                                   else "?" ^ query),
+                                match a2c_translation with
+                                | Some (translated_body, _, _) ->
+                                    translated_body
+                                | None -> body )
+                            else (url, body)
                           in
                           let pass_headers =
                             inbound_pass_headers headers
@@ -8048,6 +9551,76 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                              | None -> ())
                                           end
                                           else if
+                                            anthropic_to_chat
+                                            && not a2c_stream_requested
+                                            && status >= 200
+                                            && status < 300
+                                          then begin
+                                            (* Anthropic -> Chat
+                                               non-stream success:
+                                               buffer and translate
+                                               the chat JSON back to
+                                               an Anthropic message;
+                                               error statuses keep
+                                               streaming through
+                                               untouched above, and
+                                               usage is read from
+                                               the raw chat body so
+                                               cache tokens are not
+                                               double-counted *)
+                                            let raw =
+                                              buffer_upstream_body up
+                                            in
+                                            close_upstream up;
+                                            let out_body =
+                                              Option.value
+                                                (a2c_translate_response
+                                                   raw
+                                                   upstream_model
+                                                   a2c_tool_names)
+                                                ~default:raw
+                                            in
+                                            let out_headers =
+                                              List.filter
+                                                (fun (name, _) ->
+                                                  String.lowercase_ascii
+                                                    name
+                                                  <> "content-type")
+                                                out_headers
+                                            in
+                                            let header_text =
+                                              String.concat ""
+                                                (List.map
+                                                   (fun (name, value) ->
+                                                     name ^ ": " ^ value
+                                                     ^ "\r\n")
+                                                   out_headers)
+                                            in
+                                            send_all sock
+                                              (Printf.sprintf
+                                                 "HTTP/1.1 %d \
+                                                  Status\r\n%sContent-Type: \
+                                                  application/json\r\nContent-Length: \
+                                                  %d\r\nConnection: \
+                                                  close\r\n\r\n%s"
+                                                 mapped_status
+                                                 header_text
+                                                 (String.length
+                                                    out_body)
+                                                 out_body);
+                                            log_status := Some status;
+                                            (match usage_of_body raw with
+                                             | Some usage ->
+                                                 log_usage :=
+                                                   Some usage;
+                                                 log_cost :=
+                                                   record_usage
+                                                     provider group
+                                                     upstream_model
+                                                     usage
+                                             | None -> ())
+                                          end
+                                          else if
                                             inbound
                                             = "openai-response"
                                             && not is_compact_route
@@ -8108,6 +9681,43 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                              | None -> ())
                                           end
                                           else begin
+                                            (* Anthropic -> Chat
+                                               stream success: chat
+                                               SSE is translated to
+                                               Anthropic SSE below;
+                                               error statuses pass
+                                               through untouched *)
+                                            let a2c_stream_mode =
+                                              anthropic_to_chat
+                                              && a2c_stream_requested
+                                              && status >= 200
+                                              && status < 300
+                                            in
+                                            let header_text =
+                                              if a2c_stream_mode then
+                                                String.concat ""
+                                                  (List.map
+                                                     (fun (name, value) ->
+                                                       name ^ ": "
+                                                       ^ value ^ "\r\n")
+                                                     (List.filter
+                                                        (fun (name, _) ->
+                                                          let lower =
+                                                            String.lowercase_ascii
+                                                              name
+                                                          in
+                                                          lower
+                                                          <> "content-type"
+                                                          && lower
+                                                             <> "cache-control")
+                                                        out_headers))
+                                                ^ "Content-Type: \
+                                                   text/event-stream; \
+                                                   charset=utf-8\r\n\
+                                                   Cache-Control: \
+                                                   no-cache\r\n"
+                                              else header_text
+                                            in
                                             send_all sock
                                               (Printf.sprintf
                                                  "HTTP/1.1 %d \
@@ -8163,17 +9773,26 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                the Responses
                                                normalization *)
                                             let track_sse =
-                                              (not is_compact_route)
-                                              && status >= 200
-                                              && status < 300
-                                              && contains_sub
-                                                   (String.lowercase_ascii
-                                                      (Option.value
-                                                         (header_value
-                                                            up.headers
-                                                            "content-type")
-                                                         ~default:""))
-                                                   "text/event-stream"
+                                              a2c_stream_mode
+                                              || ((not is_compact_route)
+                                                  && status >= 200
+                                                  && status < 300
+                                                  && contains_sub
+                                                       (String.lowercase_ascii
+                                                          (Option.value
+                                                             (header_value
+                                                                up.headers
+                                                                "content-type")
+                                                             ~default:""))
+                                                       "text/event-stream")
+                                            in
+                                            let a2c_state =
+                                              if a2c_stream_mode then
+                                                Some
+                                                  (a2c_stream_create
+                                                     upstream_model
+                                                     a2c_tool_names)
+                                              else None
                                             in
                                             let open_tool_items =
                                               ref []
@@ -8193,6 +9812,10 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                 send_all sock "\r\n"
                                               end
                                             in
+                                            (match a2c_state with
+                                             | Some (_, start) ->
+                                                 emit_text start
+                                             | None -> ());
                                             (try
                                                while true do
                                                  let count =
@@ -8249,15 +9872,26 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                            open_tool_items
                                                            stream_terminal
                                                            line;
-                                                         emit_text
-                                                           ((if
-                                                               sse_unwrap
-                                                             then
-                                                               normalize_custom_tool_sse_line
-                                                                 tool_compatibility
-                                                                 line
-                                                             else line)
-                                                           ^ "\n");
+                                                         (match
+                                                            a2c_state
+                                                          with
+                                                          | Some
+                                                              (state, _) ->
+                                                              emit_text
+                                                                (a2c_stream_feed_line
+                                                                   state
+                                                                   line)
+                                                          | None ->
+                                                              emit_text
+                                                                ((if
+                                                                    sse_unwrap
+                                                                  then
+                                                                    normalize_custom_tool_sse_line
+                                                                      tool_compatibility
+                                                                      line
+                                                                  else
+                                                                    line)
+                                                                ^ "\n"));
                                                          drain ()
                                                    in
                                                    drain ()
@@ -8281,23 +9915,61 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                 open_tool_items
                                                 stream_terminal
                                                 !pending;
-                                              emit_text
-                                                (if sse_unwrap then
-                                                   normalize_custom_tool_sse_line
-                                                     tool_compatibility
-                                                     !pending
-                                                 else !pending)
+                                              match a2c_state with
+                                              | Some (state, _) ->
+                                                  emit_text
+                                                    (a2c_stream_feed_line
+                                                       state !pending)
+                                              | None ->
+                                                  emit_text
+                                                    (if sse_unwrap then
+                                                       normalize_custom_tool_sse_line
+                                                         tool_compatibility
+                                                         !pending
+                                                     else !pending)
                                             end;
-                                            if
-                                              track_sse
-                                              && !open_tool_items
-                                                 <> []
-                                              && not
-                                                   !stream_terminal
-                                            then
-                                              emit_text
-                                                (incomplete_tool_arguments_event
-                                                   inbound);
+                                            (match a2c_state with
+                                             | Some (state, _) ->
+                                                 (* incomplete
+                                                    tool arguments:
+                                                    surface the
+                                                    error event
+                                                    instead of a
+                                                    clean translated
+                                                    close *)
+                                                 if
+                                                   !open_tool_items
+                                                   <> []
+                                                   && not
+                                                        !stream_terminal
+                                                 then begin
+                                                   emit_text
+                                                     (a2c_stream_flush_frame
+                                                        state);
+                                                   if
+                                                     not
+                                                       (a2c_stream_failed
+                                                          state)
+                                                   then
+                                                     emit_text
+                                                       (incomplete_tool_arguments_event
+                                                          inbound)
+                                                 end
+                                                 else
+                                                   emit_text
+                                                     (a2c_stream_finish
+                                                        state)
+                                             | None ->
+                                                 if
+                                                   track_sse
+                                                   && !open_tool_items
+                                                      <> []
+                                                   && not
+                                                        !stream_terminal
+                                                 then
+                                                   emit_text
+                                                     (incomplete_tool_arguments_event
+                                                        inbound));
                                             close_upstream up;
                                             send_all sock "0\r\n\r\n";
                                             log_status := Some status;

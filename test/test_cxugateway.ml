@@ -5,7 +5,8 @@
    retry, redirects, 204 framing, /models shape, method and
    /v2 routing, header/query leak guards, one log line per
    request, keys commands, health auth, Responses
-   namespace-tool flatten/restore, and the command
+   namespace-tool flatten/restore, Anthropic Messages ->
+   OpenAI Chat canonical translation, and the command
    blacklist policy table. Local 127.0.0.1 mock only. *)
 
 let check name condition =
@@ -185,6 +186,41 @@ class H(http.server.BaseHTTPRequestHandler):
             ev2=json.dumps({'type':'content_block_delta','index':1,'delta':{'type':'input_json_delta','partial_json':'{"path":'}})
             body=('event: content_block_start\ndata: '+ev1+'\n\nevent: content_block_delta\ndata: '+ev2+'\n\n').encode()
             self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path.startswith('/a2cchat'):
+            req=json.loads(raw or b'{}')
+            open(%S,'w').write(json.dumps({'path':self.path,'req':req}))
+            if req.get('stream'):
+                chunks=[
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'reasoning_content':'think '},'finish_reason':None}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'reasoning':'more','content':'Hel'},'finish_reason':None}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'content':'lo'},'finish_reason':None}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'id':'call_9','type':'function','function':{'name':'read','arguments':'{"path":'}}]},'finish_reason':None}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'function':{'arguments':'"y.txt"}'}}]},'finish_reason':'tool_calls'}]},
+                 {'model':'chat-model','choices':[],'usage':{'prompt_tokens':50,'completion_tokens':7,'prompt_tokens_details':{'cached_tokens':11,'cache_write_tokens':3}}}]
+                body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
+                self.send_response(200)
+                self.send_header('Content-Type','text/event-stream')
+                self.send_header('Content-Length',str(len(body)))
+                self.end_headers()
+                for i in range(0,len(body),7):
+                    self.wfile.write(body[i:i+7]); self.wfile.flush()
+            else:
+                body=json.dumps({'id':'chat1','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','reasoning_content':'thinking hard','content':'hello text','tool_calls':[{'id':'call_1','type':'function','function':{'name':'read','arguments':'{"path": "x.txt"}'}}]},'finish_reason':'tool_calls'}],'usage':{'prompt_tokens':100,'completion_tokens':20,'prompt_tokens_details':{'cached_tokens':30,'cache_write_tokens':5}}}).encode()
+                self.reply(200,body)
+        elif self.path.startswith('/a2cerr'):
+            self.reply(400,b'{"error":{"message":"chat boom","code":"bad_chat"}}')
+        elif self.path.startswith('/a2cserr'):
+            ev1=json.dumps({'choices':[{'index':0,'delta':{'content':'partial'},'finish_reason':None}]})
+            ev2=json.dumps({'error':{'message':'stream boom'}})
+            body=('data: '+ev1+'\n\ndata: '+ev2+'\n\ndata: [DONE]\n\n').encode()
+            self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path.startswith('/a2ctrunc'):
+            ev=json.dumps({'choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'id':'call_t','type':'function','function':{'name':'read','arguments':'{"path":'}}]},'finish_reason':None}]})
+            body=('data: '+ev+'\n\n').encode()
+            self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path.startswith('/a2cempty'):
+            body=json.dumps({'model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','content':''},'finish_reason':'length'}],'usage':{'prompt_tokens':1,'completion_tokens':2}}).encode()
+            self.reply(200,body)
         elif self.path.startswith('/echo'):
             body=json.dumps({'path':self.path,'cookie':self.headers.get('Cookie'),'auth':self.headers.get('Authorization')}).encode()
             self.reply(200,body)
@@ -230,7 +266,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.reply(200,usage)
 http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
 |}
-       counter counter (counter ^ "-async")
+       counter counter (counter ^ "-a2c") (counter ^ "-async")
        (counter ^ "-poll") (counter ^ "-poll")
        (counter ^ "-async") upstream_port);
   let group id base extra =
@@ -240,7 +276,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
   in
   let store =
     Printf.sprintf
-      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"asyncprov","name":"asyncprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"nano_banana_2","protocols":["openaiImages"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oainano","name":"oainano","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"deepprov","name":"deepprov","baseUrl":"http://127.0.0.1:%d/asyncvid","apiKey":"sk-async","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"img-async-x","protocols":["deepkeyAsyncVideos"],"defaultProtocol":"deepkeyAsyncVideos"},"groups":[{"id":"deepimg","name":"deepimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img-async-x"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}]}]}|}
+      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"capabilityCatalog":{"data":[{"model_name":"catm","supported_endpoint_types":["openai"]},{"model_name":"catbad","supported_endpoint_types":["anthropic"]}]},"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"asyncprov","name":"asyncprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"nano_banana_2","protocols":["openaiImages"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oainano","name":"oainano","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"deepprov","name":"deepprov","baseUrl":"http://127.0.0.1:%d/asyncvid","apiKey":"sk-async","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"img-async-x","protocols":["deepkeyAsyncVideos"],"defaultProtocol":"deepkeyAsyncVideos"},"groups":[{"id":"deepimg","name":"deepimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img-async-x"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}]}]}|}
       upstream_port
       (group "main" "/bad"
          {|,"enableFallback":true,"fallbackGroupName":"good"|})
@@ -286,6 +322,20 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (Printf.sprintf
          {|{"id":"asyncimg","name":"asyncimg","kind":"image","status":"enabled","baseUrl":"http://127.0.0.1:%d/asyncvid","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2-2K"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}|}
          upstream_port)
+      (group "a2c1" "/a2cchat" "")
+      (group "a2cerr1" "/a2cerr" "")
+      (group "a2cserr1" "/a2cserr" "")
+      (group "a2ctrunc1" "/a2ctrunc" "")
+      (group "a2cempty1" "/a2cempty" "")
+      (group "ant1" "/nsraw" {|,"responseProtocol":"anthropic"|})
+      (group "a2cadvsrc" "/echo"
+         {|,"advancedModelMapping":[{"requestModel":"m1","targetGroupId":"a2c1","targetModel":"m1","enabled":true}]|})
+      (group "a2cauto" "/a2cchat/v1"
+         {|,"responseProtocol":"anthropic","responseProtocolMode":"model_auto","supportedEndpointTypes":["openai"]|})
+      (group "a2ccat" "/a2cchat"
+         {|,"models":["m1","catm","catbad"]|})
+      (group "a2covr" "/echo"
+         {|,"endpointPathOverride":"/custom/messages"|})
       upstream_port upstream_port upstream_port upstream_port
   in
   let store_path = Filename.concat config "cxu.json" in
@@ -323,6 +373,27 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       |> List.filter (fun line -> String.trim line <> "")
     else []
   in
+  (* usage/auto-ban store writes land after the response
+     body reaches curl; poll instead of racing them *)
+  let wait_until predicate =
+    let rec go tries =
+      if predicate () || tries <= 0 then ()
+      else begin
+        Unix.sleepf 0.05;
+        go (tries - 1)
+      end
+    in
+    go 100
+  in
+  let wait_store_stable () =
+    let rec go tries =
+      let first = read_file store_path in
+      Unix.sleepf 0.1;
+      if read_file store_path = first || tries <= 0 then ()
+      else go (tries - 1)
+    in
+    go 50
+  in
   (try
      Unix.sleepf 1.0;
      let curl args =
@@ -353,6 +424,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      let reply = post "main" in
      check "fallback served by good group"
        (contains reply "\"prompt_tokens\":250000");
+     wait_until (fun () -> log_lines () <> []);
      let stored = read_file store_path in
      check "usage charged to good group"
        (contains stored "\"usedQuotaUsd\": 1");
@@ -366,6 +438,8 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      (* auto-ban + disabled 409 *)
      let reply = post "authy" in
      check "authy 401 passthrough" (contains reply "bad key");
+     wait_until (fun () ->
+         contains (read_file store_path) "auto-ban");
      let stored = read_file store_path in
      check "auto-ban disabled group"
        (contains stored "\"status\": \"disabled\"");
@@ -384,6 +458,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      let rotate1 = cli "keys relay polling1 rotate" in
      let rotate2 = cli "keys relay polling1 rotate" in
      check "rotate preview stable" (rotate1 = rotate2);
+     wait_store_stable ();
      let before = read_file store_path in
      let post_unpriced () =
        curl
@@ -396,6 +471,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      in
      ignore (post_unpriced ());
      ignore (post_unpriced ());
+     wait_store_stable ();
      check "polling cursor not persisted"
        (read_file store_path = before);
      (* free-channel delayed retry: 429 then 200 after 2s *)
@@ -419,8 +495,10 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      check "204 not chunked"
        (not (contains reply "Transfer-Encoding: chunked"));
      (* error response usage never billed *)
+     wait_store_stable ();
      let before = read_file store_path in
      ignore (post "erru");
+     wait_store_stable ();
      check "error usage not billed" (read_file store_path = before);
      (* quota / negative quota / advanced target gate *)
      let reply = post "quota1" in
@@ -996,6 +1074,231 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
     check "truncated anthropic tool input error event"
       (contains reply "incomplete_function_call_arguments"
        && contains reply "\"type\":\"error\"");
+     (* Anthropic Messages inbound -> OpenAI Chat upstream
+        (canonical slice): request translation, response and
+        stream translation back, error passthrough, and the
+        advanced-mapping / model_auto / catalog gates *)
+     let post_messages group_name body =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s/v1/messages"
+            (Filename.quote body) gateway_port group_name)
+     in
+     let post_messages_i group_name body =
+       curl
+         (Printf.sprintf
+            "-i -X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s/v1/messages"
+            (Filename.quote body) gateway_port group_name)
+     in
+     let a2c_capture () = read_file (counter ^ "-a2c") in
+     let count_occurrences haystack needle =
+       let rec count index acc =
+         if index + String.length needle > String.length haystack
+         then acc
+         else if
+           String.sub haystack index (String.length needle)
+           = needle
+         then count (index + 1) (acc + 1)
+         else count (index + 1) acc
+       in
+       count 0 0
+     in
+     let reply =
+       post_messages "a2c1"
+         {|{"model":"m1","max_tokens":1234,"temperature":0.5,"top_p":0.9,"system":[{"type":"text","text":"sys one"},{"type":"text","text":"sys two","cache_control":{"type":"ephemeral"}}],"thinking":{"type":"enabled","budget_tokens":4096},"messages":[{"role":"user","content":[{"type":"text","text":"look"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAA"}},{"type":"image","source":{"type":"url","url":"https://img.example/x.png"}}]},{"role":"assistant","content":[{"type":"thinking","thinking":"prior thought"},{"type":"text","text":"calling"},{"type":"tool_use","id":"toolu_1","name":"read","input":{"path":"a.txt"}},{"type":"tool_use","id":"toolu_2","name":"read","input":{"path":"b.txt"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"file body"},{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"BBB"}}]}]},{"role":"user","content":"next question"}],"tools":[{"name":"read","description":"Read file","input_schema":{"type":"object","properties":{"path":{"type":"string"}}}},{"name":"read","description":"duplicate","input_schema":{"type":"object"}},{"name":"write","description":"Write file","input_schema":{"type":"object"}}],"tool_choice":{"type":"tool","name":"read"}}|}
+     in
+     let captured = a2c_capture () in
+     check "a2c upstream chat endpoint"
+       (contains captured
+          {|"path": "/a2cchat/v1/chat/completions"|});
+     check "a2c system joined with cache block"
+       (contains captured {|sys one\n\nsys two|}
+        && contains captured
+             {|"cache_control": {"type": "ephemeral"}|});
+     check "a2c images base64 and url"
+       (contains captured "data:image/png;base64,AAA"
+        && contains captured "https://img.example/x.png");
+     check "a2c thinking and text merged"
+       (contains captured {|prior thought\ncalling|});
+     check "a2c tool_use history"
+       (contains captured {|"tool_call_id": "toolu_1"|}
+        && contains captured "a.txt"
+        && contains captured "file body"
+        && contains captured "[Image attached]"
+        && contains captured "data:image/jpeg;base64,BBB");
+     check "a2c unanswered call synthetic result"
+       (contains captured
+          "[No result was returned for this tool call");
+     check "a2c tools deduped by name"
+       (count_occurrences captured {|"name": "read"|} = 4
+        && contains captured "Read file"
+        && not (contains captured "duplicate"));
+     check "a2c tool choice function"
+       (contains captured
+          {|"tool_choice": {"type": "function", "function": {"name": "read"}}|});
+     check "a2c effort from thinking budget"
+       (contains captured {|"reasoning_effort": "high"|});
+     check "a2c sampling fields"
+       (contains captured {|"max_tokens": 1234|}
+        && contains captured {|"temperature": 0.5|}
+        && contains captured {|"top_p": 0.9|}
+        && contains captured {|"stream": false|}
+        && not (contains captured "stream_options"));
+     check "a2c response anthropic shape"
+       (contains reply {|"type":"message"|}
+        && contains reply {|"model":"chat-model"|}
+        && contains reply {|"id":"msg_|});
+     check "a2c response thinking signature relay"
+       (contains reply {|"type":"thinking"|}
+        && contains reply "thinking hard"
+        && contains reply {|"signature":"relay"|});
+     check "a2c response text and tool_use"
+       (contains reply "hello text"
+        && contains reply {|"type":"tool_use"|}
+        && contains reply {|"id":"call_1"|}
+        && contains reply {|"input":{"path":"x.txt"}|}
+        && contains reply {|"stop_reason":"tool_use"|});
+     check "a2c response usage and cache"
+       (contains reply {|"input_tokens":100|}
+        && contains reply {|"output_tokens":20|}
+        && contains reply {|"cache_read_input_tokens":30|}
+        && contains reply {|"cache_creation_input_tokens":5|});
+     wait_until (fun () ->
+         List.exists
+           (fun line -> contains line {|"inputTokens":100|})
+           (log_lines ()));
+     check "a2c usage logged from raw chat body"
+       (List.exists
+          (fun line -> contains line {|"inputTokens":100|})
+          (log_lines ()));
+     (* stream translation *)
+     let reply =
+       post_messages "a2c1"
+         {|{"model":"m1","max_tokens":100,"stream":true,"output_config":{"effort":"max"},"system":"sys","messages":[{"role":"user","content":"hi"}],"tools":[{"name":"read","description":"Read","input_schema":{"type":"object"}}]}|}
+     in
+     let captured = a2c_capture () in
+     check "a2c stream request flags"
+       (contains captured {|"stream": true|}
+        && contains captured
+             {|"stream_options": {"include_usage": true}|}
+        && contains captured {|"reasoning_effort": "xhigh"|});
+     check "a2c stream message_start"
+       (contains reply "event: message_start"
+        && contains reply {|"model":"m1"|}
+        && not (contains reply "chat-model")
+        && not (contains reply "[DONE]"));
+     check "a2c stream thinking and text deltas"
+       (contains reply {|"type":"thinking_delta"|}
+        && contains reply {|"thinking":"think "|}
+        && contains reply {|"thinking":"more"|}
+        && contains reply {|"type":"text_delta"|}
+        && contains reply {|"text":"Hel"|}
+        && contains reply {|"text":"lo"|});
+     check "a2c stream tool block at end"
+       (contains reply {|"type":"tool_use"|}
+        && contains reply {|"id":"call_9"|}
+        && contains reply {|"type":"input_json_delta"|}
+        && contains reply
+             {|"partial_json":"{\"path\":\"y.txt\"}"|});
+     check "a2c stream message delta usage cache stop"
+       (contains reply "event: message_delta"
+        && contains reply {|"stop_reason":"tool_use"|}
+        && contains reply {|"input_tokens":50|}
+        && contains reply {|"output_tokens":7|}
+        && contains reply {|"cache_read_input_tokens":11|}
+        && contains reply {|"cache_creation_input_tokens":3|}
+        && contains reply "event: message_stop");
+     (* upstream HTTP error passes through unchanged *)
+     let reply =
+       post_messages_i "a2cerr1"
+         {|{"model":"m1","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "a2c error status and body passthrough"
+       (contains reply "400"
+        && contains reply
+             {|{"error":{"message":"chat boom","code":"bad_chat"}}|}
+        && not (contains reply {|"type":"message"|}));
+     (* upstream stream error chunk becomes an error event *)
+     let reply =
+       post_messages "a2cserr1"
+         {|{"model":"m1","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "a2c stream error event"
+       (contains reply {|"text":"partial"|}
+        && contains reply "event: error"
+        && contains reply "stream boom"
+        && not (contains reply "message_stop"));
+     (* truncated tool arguments: incomplete-arguments error
+        instead of a clean translated close *)
+     let reply =
+       post_messages "a2ctrunc1"
+         {|{"model":"m1","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "a2c truncated tool arguments error event"
+       (contains reply "event: message_start"
+        && contains reply "incomplete_function_call_arguments"
+        && not (contains reply "message_stop"));
+     (* length finish maps to max_tokens, empty content *)
+     let reply =
+       post_messages "a2cempty1"
+         {|{"model":"m1","max_tokens":10,"messages":[{"role":"user","content":"  "}]}|}
+     in
+     check "a2c length stop reason"
+       (contains reply {|"stop_reason":"max_tokens"|}
+        && contains reply {|"content":[]|});
+     (* same-protocol anthropic passthrough byte-identical *)
+     let plain_body =
+       {|{ "model" : "m1", "max_tokens" : 10, "messages" : [ {"role":"user","content":"hi"} ] }|}
+     in
+     check "anthropic same-protocol byte-identical"
+       (post_messages "ant1" plain_body = plain_body);
+     (* advanced mapping across protocols allowed for this
+        pair; adaptive thinking maps to medium effort *)
+     let reply =
+       post_messages "a2cadvsrc"
+         {|{"model":"m1","max_tokens":10,"thinking":{"type":"adaptive"},"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "a2c advanced mapping allowed"
+       (contains reply "hello text"
+        && contains (a2c_capture ())
+             {|"reasoning_effort": "medium"|});
+     (* model_auto resolving to openai allowed for this pair *)
+     let reply =
+       post_messages "a2cauto"
+         {|{"model":"m1","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "a2c model_auto allowed"
+       (contains reply "hello text"
+        && contains (a2c_capture ())
+             {|"path": "/a2cchat/v1/chat/completions"|});
+     (* catalog check is target-based when translating *)
+     let reply =
+       post_messages "a2ccat"
+         {|{"model":"catm","max_tokens":10,"messages":[]}|}
+     in
+     check "a2c catalog target supported"
+       (contains reply "hello text"
+        && contains (a2c_capture ()) "(empty request)");
+     let reply =
+       post_messages_i "a2ccat"
+         {|{"model":"catbad","max_tokens":10,"messages":[]}|}
+     in
+     check "a2c catalog target unsupported refused"
+       (contains reply "400"
+        && contains reply
+             "does not support group protocol openai");
+     (* endpoint override disables translation *)
+     let reply =
+       post_messages "a2covr"
+         {|{"model":"m1","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "a2c endpoint override passthrough"
+       (contains reply "/echo/custom/messages"
+        && not (contains reply "chat/completions"));
      (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");

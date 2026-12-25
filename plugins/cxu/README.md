@@ -302,6 +302,44 @@ mapped back through the forwarded request's tool
 compatibility (including the `sa_vm_run` / `mcp__sa_vm__`
 name fixups) and regain their `namespace`; error replies
 and non-Responses traffic pass through untouched.
+One canonical cross-protocol slice is translated: an
+Anthropic Messages request (`/messages`, not
+`count_tokens`) whose target/effective protocol is OpenAI
+Chat (`openai`) — via a fixed group, an advanced mapping,
+or `model_auto` — is converted to a Chat Completions
+request on the group base (system prompt with its trailing
+`cache_control` block, text/thinking/image content,
+`tool_use`/`tool_result` history with synthetic results
+for unanswered calls and tool-result images reposted as a
+follow-up user `image_url` message, tools deduped by name,
+`tool_choice`, `max_tokens`/`temperature`/`top_p`, and
+`reasoning_effort` from `output_config.effort`, adaptive
+thinking, or the thinking token budget, sanitized to the
+levels Chat upstreams accept; streaming adds
+`stream_options.include_usage`), unless an
+`endpointPathOverride` is set or the route is an image
+route. The catalog check for such a request requires the
+target protocol in `supported_endpoint_types` instead of
+the inbound one. Chat replies are converted back to an
+Anthropic message (thinking with signature `relay`, text,
+`tool_use`, stop reason, usage including cache
+read/creation tokens) and Chat SSE to Anthropic SSE
+(`message_start`, thinking/text blocks, tool blocks
+emitted at the end with accumulated `input_json_delta`,
+`message_delta` with usage, `message_stop`; an upstream
+error chunk becomes an `error` event, and a stream ending
+with incomplete tool arguments surfaces the
+incomplete-arguments error instead of closing cleanly).
+Upstream HTTP error replies pass through with status and
+body unchanged, and usage is accounted from the raw Chat
+body. Same-protocol traffic is byte-identical. The other
+canonical directions are not translated yet: Anthropic to
+Responses/Gemini, Chat or Responses inbound to Anthropic
+or each other, and Gemini inbound/outbound (beyond the
+image translation above) keep the existing passthrough or
+cross-protocol refusal; the reference `prompt_cache_key`
+forwarding and its keep-Claude-models-on-native-Messages
+exception are also not ported.
 Check-in toggles are stored/round-tripped only, matching
 the reference (it records them without executing). Command-blacklist
 enforcement at tool-execution time is not possible from a
