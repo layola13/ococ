@@ -24540,4 +24540,200 @@ let () =
          v.P.tab = 1
          && P.answer_of v "a" = Some (Json.String "b")
      | _ -> false);
+  (* D164: Tool_glob boundary (identity/defaults, path helpers,
+     permission metadata, rg-message wording, model content;
+     zero refs in this file before). *)
+  let module G = Tool_glob in
+  check "D164 identity and defaults"
+    (G.name = "glob" && G.id = "opencode.tool.glob"
+    && G.default_search_limit = 100
+    && G.default_search_timeout_ms = 30_000
+    && String.length G.description > 20
+    && G.timeout_message
+       = "Search timed out after 30 seconds. Consider using a more \
+          specific path or pattern.");
+  check "D164 is_absolute"
+    (G.is_absolute "/" && G.is_absolute "/a/b"
+    && not (G.is_absolute "") && not (G.is_absolute "a/b")
+    && not (G.is_absolute "./a") && not (G.is_absolute "~/a"));
+  check "D164 expand_home"
+    (let saved = Sys.getenv_opt "HOME" in
+     Unix.putenv "HOME" "/home/x164";
+     let ok =
+       G.expand_home "~" = "/home/x164"
+       && G.expand_home "~/a/b" = "/home/x164/a/b"
+       && G.expand_home "~/" = "/home/x164/"
+       && G.expand_home "~user/a" = "~user/a"
+       && G.expand_home "/abs" = "/abs" && G.expand_home "rel" = "rel"
+       && G.expand_home "" = ""
+     in
+     (match saved with
+      | Some home -> Unix.putenv "HOME" home
+      | None -> Unix.putenv "HOME" "");
+     ok);
+  check "D164 normalize absolute"
+    (G.normalize "/" = "/" && G.normalize "/a/b/" = "/a/b"
+    && G.normalize "/a/./b" = "/a/b" && G.normalize "/a/../b" = "/b"
+    && G.normalize "/../a" = "/a" && G.normalize "/a/../../b" = "/b"
+    && G.normalize "//a///b" = "/a/b");
+  check "D164 normalize relative"
+    (G.normalize "" = "." && G.normalize "." = "."
+    && G.normalize "./a" = "a" && G.normalize "a/b/.." = "a"
+    && G.normalize "a/../.." = ".." && G.normalize "../a" = "../a"
+    (* quirk pinned as-is: a later .. pops an accumulated .. *)
+    && G.normalize "../../a/../b" = "b"
+    && G.normalize "a//b" = "a/b");
+  check "D164 resolve"
+    (G.resolve ~cwd:"/work/proj" "src" = "/work/proj/src"
+    && G.resolve ~cwd:"/work/proj" "." = "/work/proj"
+    && G.resolve ~cwd:"/work/proj" "../other" = "/work/other"
+    && G.resolve ~cwd:"/work/proj" "/abs/path" = "/abs/path"
+    && G.resolve ~cwd:"/work/proj/" "a" = "/work/proj/a"
+    && G.resolve ~cwd:"/" "a" = "/a");
+  check "D164 contains"
+    (G.contains ~root:"/a/b" "/a/b" && G.contains ~root:"/a/b" "/a/b/c"
+    && not (G.contains ~root:"/a/b" "/a/bc")
+    && not (G.contains ~root:"/a/b" "/a")
+    && not (G.contains ~root:"/a/b" "/a/b2/c")
+    && G.contains ~root:"/" "/a" = false);
+  check "D164 dirname basename"
+    (G.dirname "/a/b/c" = "/a/b" && G.dirname "/a" = "/"
+    && G.dirname "a" = "." && G.dirname "a/b" = "a"
+    && G.basename "/a/b/c" = "c" && G.basename "/a" = "a"
+    && G.basename "a" = "a" && G.basename "/a/b/" = "");
+  check "D164 relative_to"
+    (G.relative_to ~from:"/a/b" "/a/b" = "."
+    && G.relative_to ~from:"/a/b" "/a/b/c/d" = "c/d"
+    && G.relative_to ~from:"/a/b" "/a" = ".."
+    && G.relative_to ~from:"/a/b" "/x/y" = "../../x/y"
+    && G.relative_to ~from:"/" "/a" = "a"
+    && G.relative_to ~from:"/a/b/c" "/a/x" = "../../x");
+  check "D164 path_type"
+    (G.path_type "/" = Some "directory"
+    && G.path_type "/dev/null" = Some "other"
+    && G.path_type "/nonexistent-x164-zz/nope" = None);
+  check "D164 opt fields"
+    (G.opt_field "k" None = []
+    && G.opt_field "k" (Some (Message.Int 3))
+       = [ ("k", Message.Int 3) ]
+    && G.opt_text "k" None = []
+    && G.opt_text "k" (Some "v") = [ ("k", Message.String "v") ]
+    && G.opt_bool "k" (Some true) = [ ("k", Message.Bool true) ]
+    && G.opt_bool "k" None = []
+    && G.opt_int "k" (Some 7) = [ ("k", Message.Int 7) ]
+    && G.opt_int "k" None = []);
+  check "D164 permission internal defaults"
+    (let input164 : G.input =
+       { pattern = "**/*.ml"; path = None; hidden = None; limit = None }
+     in
+     match
+       G.permission_requests ~project_directory:"/tmp/x164"
+         ~cwd:"/tmp/x164" input164
+     with
+     | [ req ] ->
+         req.G.action = "glob" && req.G.resources = [ "**/*.ml" ]
+         && req.G.save = Some [ "*" ]
+         && req.G.metadata = [ ("root", Message.String ".") ]
+     | _ -> false);
+  check "D164 permission metadata opts"
+    (let input164 : G.input =
+       {
+         pattern = "src/**";
+         path = Some "src";
+         hidden = Some true;
+         limit = Some 5;
+       }
+     in
+     match
+       G.permission_requests ~project_directory:"/tmp/x164"
+         ~cwd:"/tmp/x164" input164
+     with
+     | [ req ] ->
+         req.G.resources = [ "src/**" ]
+         && req.G.metadata
+            = [
+                ("root", Message.String "src");
+                ("path", Message.String "src");
+                ("hidden", Message.Bool true);
+                ("limit", Message.Int 5);
+              ]
+     | _ -> false);
+  check "D164 permission external first"
+    (let input164 : G.input =
+       { pattern = "*.txt"; path = Some "/etc"; hidden = None; limit = None }
+     in
+     match
+       G.permission_requests ~project_directory:"/tmp/x164"
+         ~cwd:"/tmp/x164" input164
+     with
+     | ext :: [ req ] ->
+         ext.G.action = "external_directory"
+         && ext.G.metadata = [] && req.G.action = "glob"
+         && req.G.metadata
+            = [
+                ("root", Message.String "/etc");
+                ("path", Message.String "/etc");
+              ]
+     | _ -> false);
+  check "D164 trim"
+    (G.trim "  hello  " = "hello" && G.trim "\n\t hi \r\n" = "hi"
+    && G.trim "" = "" && G.trim "   " = "" && G.trim "a b" = "a b");
+  check "D164 invalid_glob_message"
+    (G.invalid_glob_message "rg: error parsing glob '*.ml': unclosed"
+     = Some "'*.ml': unclosed"
+    && G.invalid_glob_message "error parsing glob [abc" = Some "[abc"
+    && G.invalid_glob_message "rg: error parsing glob   spaced  "
+       = Some "spaced"
+    && G.invalid_glob_message "some other error" = None
+    && G.invalid_glob_message "" = None
+    && G.invalid_glob_message "error parsing" = None);
+  check "D164 normalize_entry_path"
+    (G.normalize_entry_path "./a/b.ml" = "a/b.ml"
+    && G.normalize_entry_path "././a" = "a"
+    && G.normalize_entry_path "/a/b" = "a/b"
+    && G.normalize_entry_path "//a" = "a"
+    && G.normalize_entry_path "a/b" = "a/b"
+    && G.normalize_entry_path "./" = ""
+    && G.normalize_entry_path "" = "");
+  check "D164 execute limit guard"
+    (let base164 : G.input =
+       { pattern = "*"; path = None; hidden = None; limit = Some 0 }
+     in
+     G.execute ~cwd:"/tmp" ~authorize:(fun _ -> true) base164
+     = Error "Limit must be a positive integer"
+     && G.execute ~cwd:"/tmp" ~authorize:(fun _ -> true)
+          { base164 with limit = Some (-3) }
+        = Error "Limit must be a positive integer");
+  check "D164 model content empty"
+    (G.to_model_content ~cwd:"/work" [] false = "No files found"
+    && G.to_model_content ~cwd:"/work" [] true
+       = "No files found\n\n(Results are truncated: showing first 0 \
+          results. Consider using a more specific path or pattern.)");
+  check "D164 model content entries"
+    (let entries164 : G.entry list =
+       [
+         { path = "src/a.ml"; entry_type = "file" };
+         { path = "/abs/b.ml"; entry_type = "file" };
+         { path = "../c.ml"; entry_type = "file" };
+       ]
+     in
+     G.to_model_content ~cwd:"/work/proj" entries164 false
+     = "/work/proj/src/a.ml\n/abs/b.ml\n/work/c.ml");
+  check "D164 model content truncated"
+    (let entries164 : G.entry list =
+       [ { path = "a.ml"; entry_type = "file" } ]
+     in
+     G.to_model_content ~cwd:"/work" entries164 true
+     = "/work/a.ml\n\n(Results are truncated: showing first 1 \
+        results. Consider using a more specific path or pattern.)");
+  check "D164 result record shape"
+    (let result164 : G.result =
+       {
+         entries = [ { path = "a"; entry_type = "file" } ];
+         truncated = true;
+         count = 1;
+       }
+     in
+     result164.G.count = 1 && result164.G.truncated
+     && List.length result164.G.entries = 1);
   print_endline "test_serve_slice_a ok"
