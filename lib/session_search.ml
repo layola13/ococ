@@ -946,8 +946,30 @@ let duck_read_error label (e : Duck_db.classified_error) =
     e.Duck_db.message;
   Error index_unavailable
 
-let duck_sessions duck =
-  match Duck_db.session_v2_all_classified duck with
+(* Phase 187: search reads through a row source so the
+   same list/scan/index code runs embedded (classified
+   twins, incremental index cache on the change feed) or
+   over the daemon (whole-table row_list of the three
+   tables inside one daemon transaction, index rebuilt
+   from the fetched rows per query -- the frame protocol
+   has no change feed).  Fetch errors are stored in the
+   source so each consumer keeps its embedded precedence
+   and label; an unreachable/wrong-db daemon is
+   index_unavailable with a stderr line, never an embedded
+   fallback scan. *)
+type duck_source = {
+  ds_sessions :
+    (Duck_db.cell list list, Duck_db.classified_error) result;
+  ds_messages :
+    (Duck_db.session_message_row list, Duck_db.classified_error)
+    result;
+  ds_parts :
+    (Duck_db.session_part_row list, Duck_db.classified_error)
+    result;
+}
+
+let duck_sessions source =
+  match source.ds_sessions with
   | Ok rows -> Ok (List.filter_map duck_session_of_cells rows)
   | Error e -> duck_read_error "session_v2_all" e
 
@@ -987,45 +1009,6 @@ let duck_summary session =
     @ match session.ds_parent with
       | Some parent -> [ ("parentID", Json.String parent) ]
       | None -> [])
-
-let duck_with (db : Sqlite_store.t) f =
-  Duck_backend.with_duck "session_search" db.Sqlite_store.path
-    db.Sqlite_store.duck_token (fun state ->
-      if state.Duck_backend.broken <> None then Error index_unavailable
-      else f state.Duck_backend.duck)
-
-let list_sessions_duck db input =
-  let limit = clamp (Option.value input.limit ~default:20) 1 100 in
-  let offset = max 0 (Option.value input.offset ~default:0) in
-  duck_with db (fun duck ->
-      let subagents =
-        if input.session_id <> None then true
-        else Option.value input.subagents ~default:false
-      in
-      let* all_sessions = duck_sessions duck in
-      let sessions =
-        all_sessions
-        |> List.filter (duck_session_passes input ~subagents)
-        |> List.stable_sort (fun a b ->
-               match compare b.ds_updated a.ds_updated with
-               | 0 -> compare b.ds_id a.ds_id
-               | order -> order)
-      in
-      let page =
-        sessions
-        |> List.filteri (fun i _ -> i >= offset && i < offset + limit)
-        |> List.map duck_summary
-      in
-      Ok
-        (Json.Object
-           [
-             ("sessions", Json.Array page);
-             ( "next",
-               if List.length sessions > offset + limit then
-                 Json.Number (string_of_int (offset + limit))
-               else Json.Null );
-             ("searchBackend", Json.String "duck-scan-degraded");
-           ]))
 
 let scan_tokens text =
   let normalized = normalize_text text in
@@ -1793,7 +1776,7 @@ type duck_doc = {
   dd_weight : float;
 }
 
-let duck_docs duck sessions =
+let duck_docs source sessions =
   let by_id =
     List.map (fun session -> (session.ds_id, session)) sessions
   in
@@ -1820,7 +1803,7 @@ let duck_docs duck sessions =
      first, then inline content *)
   let part_texts = Hashtbl.create 64 in
   let* part_rows =
-    match Duck_db.session_part_list_classified duck with
+    match source.ds_parts with
     | Ok rows -> Ok rows
     | Error e -> duck_read_error "session_part_list" e
   in
@@ -1842,7 +1825,7 @@ let duck_docs duck sessions =
            | Error _ -> ())
     part_rows;
   let* message_rows =
-    match Duck_db.session_message_all_classified duck with
+    match source.ds_messages with
     | Ok rows -> Ok rows
     | Error e -> duck_read_error "session_message_all" e
   in
@@ -2328,9 +2311,9 @@ let idx_empty () =
     ix_last_seq = 0;
   }
 
-let idx_build duck =
+let idx_build source =
   let index = idx_empty () in
-  let* sessions = duck_sessions duck in
+  let* sessions = duck_sessions source in
   List.iter
     (fun session ->
       if Hashtbl.mem index.ix_sessions session.ds_id then
@@ -2338,7 +2321,7 @@ let idx_build duck =
       else Hashtbl.replace index.ix_sessions session.ds_id session)
     sessions;
   let* message_rows =
-    match Duck_db.session_message_all_classified duck with
+    match source.ds_messages with
     | Ok rows -> Ok rows
     | Error e -> duck_read_error "session_message_all" e
   in
@@ -2352,13 +2335,12 @@ let idx_build duck =
       end)
     message_rows;
   let* part_rows =
-    match Duck_db.session_part_list_classified duck with
+    match source.ds_parts with
     | Ok rows -> Ok rows
     | Error e -> duck_read_error "session_part_list" e
   in
   List.iter (fun row -> idx_add_part index ~append:true row) part_rows;
   idx_rebuild_postings index;
-  index.ix_last_seq <- Duck_db.change_seq duck;
   Ok index
 
 let idx_apply_change index pending_parts (change : Duck_db.change) =
@@ -2490,8 +2472,16 @@ let get_duck_index duck =
         index
       in
       let rebuild () =
-        match idx_build duck with
-        | Ok index -> Ok (replace index)
+        match
+          idx_build
+            { ds_sessions = Duck_db.session_v2_all_classified duck;
+              ds_messages =
+                Duck_db.session_message_all_classified duck;
+              ds_parts = Duck_db.session_part_list_classified duck }
+        with
+        | Ok index ->
+            index.ix_last_seq <- Duck_db.change_seq duck;
+            Ok (replace index)
         | Error _ as error -> error
       in
       match
@@ -2522,6 +2512,100 @@ let get_duck_index duck =
                 then idx_rebuild_postings index;
                 Ok (replace index)
               end))
+
+type duck_env = {
+  de_source : unit -> duck_source;
+  de_index : unit -> (duck_index, string) result;
+}
+
+let sort_parts rows =
+  List.sort
+    (fun a b ->
+      match String.compare a.Duck_db.sp_session_id b.sp_session_id with
+      | 0 -> (
+          match String.compare a.sp_message_id b.sp_message_id with
+          | 0 -> compare a.sp_ordinal b.sp_ordinal
+          | n -> n)
+      | n -> n)
+    rows
+
+let duck_with (db : Sqlite_store.t) f =
+  match Duck_client.socket () with
+  | Some sock -> (
+      match
+        Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
+            Ok
+              { ds_sessions =
+                  Result.map
+                    (List.filter (fun r -> List.length r = 37))
+                    (Duck_client.list_rows call "session_v2"
+                       Duck_db.session_v2_columns);
+                ds_messages =
+                  Duck_client.rows call "session_message"
+                    Duck_db.session_message_columns
+                    Duck_db.session_message_row_of_cells;
+                ds_parts =
+                  Result.map sort_parts
+                    (Duck_client.rows call "session_part"
+                       Duck_db.session_part_columns
+                       Duck_db.session_part_row_of_cells) })
+      with
+      | Ok source ->
+          f
+            { de_source = (fun () -> source);
+              de_index = (fun () -> idx_build source) }
+      | Error e -> duck_read_error "session_v2_all" e)
+  | None ->
+      Duck_backend.with_duck "session_search" db.Sqlite_store.path
+        db.Sqlite_store.duck_token (fun state ->
+          if state.Duck_backend.broken <> None then
+            Error index_unavailable
+          else
+            let duck = state.Duck_backend.duck in
+            f
+              { de_source =
+                  (fun () ->
+                    { ds_sessions =
+                        Duck_db.session_v2_all_classified duck;
+                      ds_messages =
+                        Duck_db.session_message_all_classified duck;
+                      ds_parts =
+                        Duck_db.session_part_list_classified duck });
+                de_index = (fun () -> get_duck_index duck) })
+
+let list_sessions_duck db input =
+  let limit = clamp (Option.value input.limit ~default:20) 1 100 in
+  let offset = max 0 (Option.value input.offset ~default:0) in
+  duck_with db (fun env ->
+      let subagents =
+        if input.session_id <> None then true
+        else Option.value input.subagents ~default:false
+      in
+      let* all_sessions = duck_sessions (env.de_source ()) in
+      let sessions =
+        all_sessions
+        |> List.filter (duck_session_passes input ~subagents)
+        |> List.stable_sort (fun a b ->
+               match compare b.ds_updated a.ds_updated with
+               | 0 -> compare b.ds_id a.ds_id
+               | order -> order)
+      in
+      let page =
+        sessions
+        |> List.filteri (fun i _ -> i >= offset && i < offset + limit)
+        |> List.map duck_summary
+      in
+      Ok
+        (Json.Object
+           [
+             ("sessions", Json.Array page);
+             ( "next",
+               if List.length sessions > offset + limit then
+                 Json.Number (string_of_int (offset + limit))
+               else Json.Null );
+             ("searchBackend", Json.String "duck-scan-degraded");
+           ]))
+
 
 let idx_term_positions index term =
   let seen = Hashtbl.create 64 in
@@ -2656,7 +2740,7 @@ let fts_positive_leaf_ids expr =
   go [] expr
 
 
-let search_sessions_duck_scan duck input expr terms snippet_terms limit =
+let search_sessions_duck_scan source input expr terms snippet_terms limit =
             let subagents =
               if input.session_id <> None then true
               else Option.value input.subagents ~default:true
@@ -2665,8 +2749,8 @@ let search_sessions_duck_scan duck input expr terms snippet_terms limit =
                index in sqlite, whatever the WHERE filters, so the
                corpus is every session's docs and only scoring is
                restricted to sessions passing the filters *)
-            let* sessions = duck_sessions duck in
-            let* all_docs = duck_docs duck sessions in
+            let* sessions = duck_sessions source in
+            let* all_docs = duck_docs source sessions in
             let total = max 1 (List.length all_docs) in
             let corpus =
               List.map (fun doc -> (doc, scan_tokens doc.dd_text)) all_docs
@@ -2855,10 +2939,11 @@ let search_sessions_duck_scan duck input expr terms snippet_terms limit =
               render_duck_results raw limit snippet_terms
                 "duck-scan-degraded"
 
-let search_sessions_duck_index duck input expr terms snippet_terms limit =
-  let* index = get_duck_index duck in
+let search_sessions_duck_index env input expr terms snippet_terms limit =
+  let* index = env.de_index () in
   if index.ix_duplicate then
-    search_sessions_duck_scan duck input expr terms snippet_terms limit
+    search_sessions_duck_scan (env.de_source ()) input expr terms
+      snippet_terms limit
   else
     let subagents =
       if input.session_id <> None then true
@@ -3117,12 +3202,12 @@ let search_sessions_duck db input query =
           | None -> terms
         in
         let limit = clamp (Option.value input.limit ~default:5) 1 20 in
-        duck_with db (fun duck ->
+        duck_with db (fun env ->
             if duck_fts_forced_scan () then
-              search_sessions_duck_scan duck input expr terms
-                snippet_terms limit
+              search_sessions_duck_scan (env.de_source ()) input
+                expr terms snippet_terms limit
             else
-              search_sessions_duck_index duck input expr terms
+              search_sessions_duck_index env input expr terms
                 snippet_terms limit)
 
 (* SessionSearch.search: empty query lists sessions, otherwise FTS. *)

@@ -17683,3 +17683,77 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   不重试等待；bear 真实图、断电耐久、真实
   opencode.db 本体差分、Windows 真机未验；不声称
   lion 合并门槛满足。
+
+## 第一百八十七阶段（2026-12-25，ococ 薄客户端直触收尾：stats/session_search/v1_migration/server_gap/session_deep/worktree/exists workspace）
+
+- 环境开关 OPENCODE_DUCK_DAEMON=<socket> 扩至直触尾巴：
+  stats 扫描（stats_main_usage/activity/models/tools/
+  compaction_usage）、session_search（list 与 FTS
+  scan/index）、v1_migration 全部目标读写（state kv、
+  session/message insert-ignore、copied session 读、
+  delete+insert 投影消息、session update、event clear，
+  及它依赖的 Event_sequence.upsert）、server_gap
+  automation_rewake 的三表 JOIN、worktree_list/find 与
+  exists workspace 分支。session_deep 无 Duck_backend
+  直触，其 attach/inbox/location/fork 入口骑在已改线
+  的 inbox/session_v2/project/save/codemode 族上，本
+  阶段以 daemon 下 attach+admit 实测覆盖。未设或为空
+  仍内嵌直调、行为不变；env 逐调用现读。无新通用 op，
+  复用 row_list/row_put/row_replace/row_delete_keys/
+  batch/kv_get/kv_set 与 phase181 事务。
+- stats/search/rewake 改 row-source：同一聚合/扫描/
+  索引/JOIN 代码内嵌走 classified twins、daemon 在单
+  事务内整表 row_list（stats 只取入口所需表）后客户
+  端计算；fetch 错误存入 source，各消费方保持内嵌
+  优先序、stderr 标签与 None/Error 形状。search 的
+  daemon 索引每查由取回行重建（帧协议无 change feed，
+  内嵌保留增量缓存），duplicate-id 回退 scan 与
+  OPENCODE_DUCK_FTS=scan 标签不变；part 行按内嵌
+  (session_id,message_id,ordinal) 序客户端排序。
+  v1 复合步（insert-ignore 探针、delete+insert、
+  update、event clear、event_sequence upsert）在
+  daemon 事务内读全表、客户端计算、单 batch 应用；
+  message 重复 id/(session,seq) 与 session id 非文本
+  沿用内嵌 Other_error 消息，check_cells 先行，FK
+  父行由 daemon row_put/row_replace 检查。缺表按族
+  已知列 create_table 对齐内嵌 init，损坏段
+  classified 原样透传（v1 的 Other_error 静默、
+  storage kind 打 stderr 口径不变）。
+- daemon 不可达/错库：明确 stderr 报错、保持内嵌
+  形状（stats 全 None、search Error index_unavailable、
+  worktree Ok []/Ok None、exists false、rewake []、
+  v1 status/run Error、event_sequence upsert Error
+  Invalid），绝不静默回退内嵌文件（已测文件字节
+  不变）；daemon classified kind/message 透传。
+- 新增 test_duck_phase187 36/36 ok（修前红 24/36；
+  合成数据：默认内嵌、daemon stats 五入口/search
+  list+index+scan/worktree/exists/rewake/session_deep
+  attach+admit/event_sequence set+only_raise、v1 全程
+  run（legacy 合成源、event clear、state completed、
+  rerun no-op）、8 线程并发 stats/search/worktree/
+  rewake、不可达不回退且内嵌文件未触碰、错库拒绝、
+  重启重连）。
+- phase19–186 基线 4596 逐个亲跑全过计数不变
+  （phase77 计时项首轮 17/18、重跑 18/18 过），含
+  phase187 合计 4632/4632 ok/0 fail。lib+bin
+  构建 rc=0（4.14.1 -j2，含 pty_daemon）；相关既有
+  测试 test_worktree/test_server_gap/test_session_deep/
+  test_stats_debug/test_worktree_wire rc=0
+  （test_v1mig 的 raw SQL 失败为 phase175 后既有、
+  test_duck_search 未入 test/dune，均与本阶段无关）。
+  TMPDIR
+  钉 .tmp-build187 并清理，_build-sq 未提交。
+- 未验证/诚实界：worktree_create/remove、
+  workspace_store 本体、event/event_sequence 其余
+  入口（latest_seq/owner/claim/release/append）、
+  account/artifact/automation/event/space/permission/
+  machine 等未点名族仍内嵌直调，daemon 服务同一
+  文件时勿与内嵌写者混跑；读为全表 row_list 传输
+  （无 keyed 读 op，损坏可见性按全表口径，v1 的
+  keyed 探针同此），search daemon 索引每查重建、
+  无增量缓存，复合写事务持 daemon 写锁期间阻塞
+  其他客户端；v1 无 legacy 表时 status 不触 daemon
+  直接 Completed（与内嵌同形）；daemon 启动竞态只
+  报错不重试等待；bear 真实图、断电耐久、真实
+  opencode.db 本体差分、Windows 真机未验；不声称
+  lion 合并门槛满足。

@@ -937,33 +937,40 @@ let exists store table id =
                      "project duck backend: exists failed: %s\n%!"
                      e.Duck_db.message;
                    false))
-  else if table = "workspace"
-  then
-    Ok
-      (Duck_backend.with_duck table store.path store.duck_token
-         (fun state ->
-           state.broken = None
-           &&
-           if table = "project" then
-             (* phase 113: classified probe; a corrupt project
-                segment is not a silent "absent" *)
-             match Duck_db.project_get_classified state.duck id with
-             | Ok row -> row <> None
-             | Error e ->
-                 Printf.eprintf
-                   "project duck backend: exists failed: %s\n%!"
-                   e.Duck_db.message;
-                 false
-           else
-             (* phase 133: classified probe, same shape as
-                the project branch above *)
-             match Duck_db.workspace_get_classified state.duck id with
-             | Ok row -> row <> None
-             | Error e ->
-                 Printf.eprintf
-                   "workspace duck backend: exists failed: %s\n%!"
-                   e.Duck_db.message;
-                 false))
+  else if table = "workspace" then
+    match Duck_client.socket () with
+    | Some sock ->
+        (* phase 187: daemon probe, same shape as project *)
+        let call = Duck_client.call store.path sock in
+        Ok
+          (match
+             Duck_client.list_rows call "workspace"
+               Duck_db.workspace_columns
+           with
+           | Ok rows ->
+               List.exists
+                 (fun r -> daemon_cell_text r 0 = Some id)
+                 rows
+           | Error e ->
+               Printf.eprintf
+                 "workspace duck daemon: exists failed: %s\n%!"
+                 e.Duck_db.message;
+               false)
+    | None ->
+        Ok
+          (Duck_backend.with_duck table store.path store.duck_token
+             (fun state ->
+               state.broken = None
+               &&
+               (* phase 133: classified probe, same shape as
+                  the project branch above *)
+               match Duck_db.workspace_get_classified state.duck id with
+               | Ok row -> row <> None
+               | Error e ->
+                   Printf.eprintf
+                     "workspace duck backend: exists failed: %s\n%!"
+                     e.Duck_db.message;
+                   false))
   else if table = "session_v2" then
     match Duck_client.socket () with
     | Some sock ->
@@ -10225,26 +10232,61 @@ let worktree_fk_project_classified duck id =
       Duck_db.fk_error_classified "worktree" "project_id" "project"
   | Error _ as e -> e
 
+(* Phase 187: worktree_list/find over the daemon (whole
+   table row_list, filter/sort client-side exactly as
+   Duck_db.worktree_list_classified); unreachable/wrong-db
+   is an explicit stderr line with the embedded []/None
+   shape, never an embedded fallback read.
+   worktree_create/remove stay embedded this phase. *)
+let daemon_worktree_rows call =
+  Duck_client.rows call "worktree" Duck_db.worktree_columns
+    Duck_db.worktree_row_of_cells
+
 (* ops.list: orderBy desc(time_created), asc(directory) *)
 let worktree_list (store : t) ~project_id =
   let rows =
-    Duck_backend.with_duck "worktree" store.path store.duck_token
-      (fun state ->
-        if state.broken <> None then []
-        else
-          match
-            Duck_db.worktree_list_classified state.duck project_id
-          with
-          | Ok rows ->
-              List.map
-                (fun r ->
-                  [ Some r.Duck_db.wt_directory; r.wt_strategy ])
-                rows
-          | Error e ->
-              Printf.eprintf
-                "worktree duck backend: list failed: %s\n%!"
-                e.Duck_db.message;
-              [])
+    match Duck_client.socket () with
+    | Some sock -> (
+        let call = Duck_client.call store.path sock in
+        match daemon_worktree_rows call with
+        | Ok rows ->
+            rows
+            |> List.filter
+                 (fun r -> r.Duck_db.wt_project_id = project_id)
+            |> List.sort (fun a b ->
+                   match
+                     Int64.compare b.Duck_db.wt_created
+                       a.wt_created
+                   with
+                   | 0 ->
+                       String.compare a.wt_directory b.wt_directory
+                   | n -> n)
+            |> List.map (fun r ->
+                   [ Some r.Duck_db.wt_directory; r.wt_strategy ])
+        | Error e ->
+            Printf.eprintf
+              "worktree duck daemon: list failed: %s\n%!"
+              e.Duck_db.message;
+            [])
+    | None ->
+        Duck_backend.with_duck "worktree" store.path
+          store.duck_token (fun state ->
+            if state.broken <> None then []
+            else
+              match
+                Duck_db.worktree_list_classified state.duck
+                  project_id
+              with
+              | Ok rows ->
+                  List.map
+                    (fun r ->
+                      [ Some r.Duck_db.wt_directory; r.wt_strategy ])
+                    rows
+              | Error e ->
+                  Printf.eprintf
+                    "worktree duck backend: list failed: %s\n%!"
+                    e.Duck_db.message;
+                  [])
   in
   List.fold_right
     (fun row acc ->
@@ -10257,22 +10299,42 @@ let worktree_list (store : t) ~project_id =
 let worktree_find (store : t) ~project_id ~directory =
   let* directory = worktree_absolute directory in
   let row =
-    Duck_backend.with_duck "worktree" store.path store.duck_token
-      (fun state ->
-        if state.broken <> None then None
-        else
-          match
-            Duck_db.worktree_find_classified state.duck project_id
-              directory
-          with
-          | Ok (Some r) ->
-              Some [ Some r.wt_directory; r.wt_strategy ]
-          | Ok None -> None
-          | Error e ->
-              Printf.eprintf
-                "worktree duck backend: find failed: %s\n%!"
-                e.Duck_db.message;
-              None)
+    match Duck_client.socket () with
+    | Some sock -> (
+        let call = Duck_client.call store.path sock in
+        match daemon_worktree_rows call with
+        | Ok rows -> (
+            match
+              List.find_opt
+                (fun r ->
+                  r.Duck_db.wt_project_id = project_id
+                  && r.wt_directory = directory)
+                rows
+            with
+            | Some r -> Some [ Some r.wt_directory; r.wt_strategy ]
+            | None -> None)
+        | Error e ->
+            Printf.eprintf
+              "worktree duck daemon: find failed: %s\n%!"
+              e.Duck_db.message;
+            None)
+    | None ->
+        Duck_backend.with_duck "worktree" store.path
+          store.duck_token (fun state ->
+            if state.broken <> None then None
+            else
+              match
+                Duck_db.worktree_find_classified state.duck
+                  project_id directory
+              with
+              | Ok (Some r) ->
+                  Some [ Some r.wt_directory; r.wt_strategy ]
+              | Ok None -> None
+              | Error e ->
+                  Printf.eprintf
+                    "worktree duck backend: find failed: %s\n%!"
+                    e.Duck_db.message;
+                  None)
   in
   match row with
   | None -> Ok None
@@ -11531,9 +11593,31 @@ type stats_duck_session = {
   sds_created : int64;
 }
 
-let stats_duck_sessions duck session_ids =
+(* Phase 187: the stats scan reads through a row source so
+   the same aggregation runs embedded (classified twins) or
+   over the daemon (whole-table row_list inside one daemon
+   transaction, aggregation client-side).  Only the tables
+   an entry point needs are fetched, and a fetch error is
+   stored in the source so each consumer keeps its embedded
+   precedence, stderr label and None shape; a daemon that
+   cannot be reached / serves another file is an explicit
+   stderr line and None, never an embedded fallback scan. *)
+type stats_source = {
+  ss_sessions :
+    (Duck_db.cell list list, Duck_db.classified_error) result;
+  ss_messages :
+    (Duck_db.session_message_row list, Duck_db.classified_error)
+    result;
+  ss_parts :
+    (Duck_db.session_part_row list, Duck_db.classified_error)
+    result;
+  ss_events :
+    (Duck_db.event_row list, Duck_db.classified_error) result;
+}
+
+let stats_duck_sessions source session_ids =
   let rows =
-    match Duck_db.session_v2_all_classified duck with
+    match source.ss_sessions with
     | Ok rows -> rows
     | Error e ->
         Printf.eprintf "session_v2 duck backend: list failed: %s\n%!"
@@ -11595,11 +11679,11 @@ let stats_clamped json path =
    scan; a corrupt session_message segment is None (the
    stats caller falls back to its memory loop), not a
    silent empty scan answering Some zeros. *)
-let stats_duck_messages duck sessions ~from_ms ~to_ms ~types =
+let stats_duck_messages source sessions ~from_ms ~to_ms ~types =
   let by_id =
     List.map (fun s -> (s.sds_id, s)) sessions
   in
-  match Duck_db.session_message_all_classified duck with
+  match source.ss_messages with
   | Error e ->
       Printf.eprintf
         "session_message duck backend: stats failed: %s\n%!"
@@ -11624,20 +11708,72 @@ let stats_duck_messages duck sessions ~from_ms ~to_ms ~types =
                | Error _ -> Some (session, r, Json.Null)
              else None))
 
-let stats_duck_read (store : t) f =
-  Duck_backend.with_duck "stats" store.path store.duck_token
-    (fun state ->
-      if state.broken <> None then None else f state.duck)
+let stats_duck_read (store : t) ~tables f =
+  match Duck_client.socket () with
+  | Some sock -> (
+      match
+        Duck_client.with_txn store.path sock (fun call ->
+            let fetch table columns parse =
+              if List.mem table tables then
+                Duck_client.rows call table columns parse
+              else Ok []
+            in
+            Ok
+              { ss_sessions =
+                  (if List.mem "session_v2" tables then
+                     daemon_session_rows call
+                   else Ok []);
+                ss_messages =
+                  fetch "session_message"
+                    Duck_db.session_message_columns
+                    Duck_db.session_message_row_of_cells;
+                ss_parts =
+                  fetch "session_part" Duck_db.session_part_columns
+                    Duck_db.session_part_row_of_cells;
+                ss_events =
+                  fetch "event" Duck_db.event_columns
+                    Duck_db.event_row_of_cells })
+      with
+      | Ok source -> f source
+      | Error e ->
+          Printf.eprintf "stats duck daemon: read failed: %s\n%!"
+            e.Duck_db.message;
+          None)
+  | None ->
+      Duck_backend.with_duck "stats" store.path store.duck_token
+        (fun state ->
+          if state.broken <> None then None
+          else
+            let duck = state.duck in
+            f
+              { ss_sessions =
+                  (if List.mem "session_v2" tables then
+                     Duck_db.session_v2_all_classified duck
+                   else Ok []);
+                ss_messages =
+                  (if List.mem "session_message" tables then
+                     Duck_db.session_message_all_classified duck
+                   else Ok []);
+                ss_parts =
+                  (if List.mem "session_part" tables then
+                     Duck_db.session_part_all_classified duck
+                   else Ok []);
+                ss_events =
+                  (if List.mem "event" tables then
+                     Duck_db.event_all_classified duck
+                   else Ok []) })
 
 let stats_main_usage (store : t) ~session_ids ~from_ms ~to_ms =
   if session_ids = [] then None
   else
-    stats_duck_read store (fun duck ->
-        match stats_duck_sessions duck session_ids with
+    stats_duck_read store
+      ~tables:[ "session_v2"; "session_message" ]
+      (fun source ->
+        match stats_duck_sessions source session_ids with
         | None -> None
         | Some sessions -> (
             match
-              stats_duck_messages duck sessions ~from_ms ~to_ms
+              stats_duck_messages source sessions ~from_ms ~to_ms
                 ~types:[ "user"; "assistant" ]
             with
             | None -> None
@@ -11708,12 +11844,14 @@ let stats_activity (store : t) ~session_ids ~from_ms ~to_ms ~day_expr =
        contains 0)
   then None
   else
-    stats_duck_read store (fun duck ->
-        match stats_duck_sessions duck session_ids with
+    stats_duck_read store
+      ~tables:[ "session_v2"; "session_message" ]
+      (fun source ->
+        match stats_duck_sessions source session_ids with
         | None -> None
         | Some sessions -> (
             match
-              stats_duck_messages duck sessions ~from_ms ~to_ms
+              stats_duck_messages source sessions ~from_ms ~to_ms
                 ~types:[ "assistant" ]
             with
             | None -> None
@@ -11739,12 +11877,14 @@ let stats_activity (store : t) ~session_ids ~from_ms ~to_ms ~day_expr =
               |> List.sort (fun (a, _) (b, _) -> String.compare a b))))
 
 let stats_models (store : t) ~session_ids ~from_ms ~to_ms =
-  stats_duck_read store (fun duck ->
-      match stats_duck_sessions duck session_ids with
+  stats_duck_read store
+    ~tables:[ "session_v2"; "session_message" ]
+    (fun source ->
+      match stats_duck_sessions source session_ids with
       | None -> None
       | Some sessions -> (
           match
-            stats_duck_messages duck sessions ~from_ms ~to_ms
+            stats_duck_messages source sessions ~from_ms ~to_ms
               ~types:[ "assistant" ]
           with
           | None -> None
@@ -11812,12 +11952,14 @@ let stats_models (store : t) ~session_ids ~from_ms ~to_ms =
           Some (Hashtbl.fold (fun _ v acc -> v :: acc) groups [])))
 
 let stats_tools (store : t) ~session_ids ~from_ms ~to_ms =
-  stats_duck_read store (fun duck ->
-      match stats_duck_sessions duck session_ids with
+  stats_duck_read store
+    ~tables:[ "session_v2"; "session_message"; "session_part" ]
+    (fun source ->
+      match stats_duck_sessions source session_ids with
       | None -> None
       | Some sessions -> (
           match
-            stats_duck_messages duck sessions ~from_ms ~to_ms
+            stats_duck_messages source sessions ~from_ms ~to_ms
               ~types:[ "assistant" ]
           with
           | None -> None
@@ -11848,7 +11990,7 @@ let stats_tools (store : t) ~session_ids ~from_ms ~to_ms =
             in
             (name, status, duration)
           in
-          match Duck_db.session_part_all_classified duck with
+          match source.ss_parts with
           | Error e ->
               Printf.eprintf
                 "session_part duck backend: stats_tools \
@@ -11923,10 +12065,10 @@ let stats_tools (store : t) ~session_ids ~from_ms ~to_ms =
 let stats_compaction_usage (store : t) ~session_ids ~from_ms ~to_ms =
   if session_ids = [] then None
   else
-    stats_duck_read store (fun duck ->
+    stats_duck_read store ~tables:[ "event" ] (fun source ->
         (* phase 130: a corrupt event segment is None
            (caller memory fallback), not silent Some zeros *)
-        match Duck_db.event_all_classified duck with
+        match source.ss_events with
         | Error e ->
             Printf.eprintf
               "event duck backend: stats_compaction_usage \

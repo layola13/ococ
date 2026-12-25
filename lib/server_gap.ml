@@ -9328,72 +9328,156 @@ let automation_rewake state =
   match state.db with
   | None -> []
   | Some db ->
+      let compute inbox revert_of automations =
+        automations
+        |> List.filter_map
+             (fun (a : Duck_db.automation_row) ->
+               match a.aut_last_message_id with
+               | None -> None
+               | Some message_id -> (
+                   match
+                     List.find_opt
+                       (fun (i : Duck_db.session_inbox_row) ->
+                         i.si_id = message_id)
+                       inbox
+                   with
+                   | Some item
+                     when not (revert_of item.si_session_id) ->
+                       Some item.si_session_id
+                   | _ -> None))
+        |> List.sort_uniq String.compare
+      in
       let session_ids =
-        (* phase 19: the JOIN over automation/session_inbox/
-           session_v2 on duck rows *)
-        Duck_backend.with_duck "automation_rewake" db.Sqlite_store.path
-          db.Sqlite_store.duck_token (fun duck_state ->
-            if duck_state.broken <> None then []
-            else
-              let duck = duck_state.duck in
-              (* phase 112: classified reads -- a corrupt
-                 inbox/automation/session table must not
-                 silently suppress the re-wake; shapes
-                 (empty / revert-staged) are kept, the
-                 failure logs to stderr *)
-              let inbox =
-                match
-                  Duck_db.session_inbox_all_classified duck
-                with
-                | Ok rows -> rows
-                | Error e ->
-                    Printf.eprintf
-                      "automation_rewake duck backend: \
-                       session_inbox read failed: %s\n%!"
-                      e.Duck_db.message;
-                    []
-              in
-              let revert_of session_id =
-                match
-                  Duck_db.session_v2_get_classified duck
-                    session_id
-                with
-                | Ok (Some cells) -> (
-                    match List.nth_opt cells 23 with
-                    | Some (Duck_db.Text _) -> true
-                    | _ -> false)
-                | Ok None -> true
-                | Error e ->
-                    Printf.eprintf
-                      "automation_rewake duck backend: \
-                       session_v2 read failed: %s\n%!"
-                      e.Duck_db.message;
-                    true
-              in
-              (match Duck_db.automation_all_classified duck with
-               | Ok rows -> rows
-               | Error e ->
-                   Printf.eprintf
-                     "automation_rewake duck backend: \
-                      automation read failed: %s\n%!"
-                     e.Duck_db.message;
-                   [])
-              |> List.filter_map
-                   (fun (a : Duck_db.automation_row) ->
-                     match a.aut_last_message_id with
-                     | None -> None
-                     | Some message_id -> (
-                         match
-                           List.find_opt
-                             (fun (i : Duck_db.session_inbox_row) ->
-                               i.si_id = message_id)
-                             inbox
-                         with
-                         | Some item
-                           when not (revert_of item.si_session_id) ->
-                             Some item.si_session_id
-                         | _ -> None))
-              |> List.sort_uniq String.compare)
+        match Duck_client.socket () with
+        | Some sock -> (
+            (* phase 187: the rewake JOIN over the daemon --
+               three whole tables in one transaction, join
+               client-side; unreachable/wrong-db logs and
+               answers [], never an embedded fallback read *)
+            match
+              Duck_client.with_txn db.Sqlite_store.path sock
+                (fun call ->
+                  Ok
+                    ( Duck_client.rows call "session_inbox"
+                        Duck_db.session_inbox_columns
+                        Duck_db.session_inbox_row_of_cells,
+                      Duck_client.list_rows call "session_v2"
+                        Duck_db.session_v2_columns,
+                      Duck_client.rows call "automation"
+                        Duck_db.automation_columns
+                        Duck_db.automation_row_of_cells ))
+            with
+            | Error e ->
+                Printf.eprintf
+                  "automation_rewake duck daemon: read failed: \
+                   %s\n%!"
+                  e.Duck_db.message;
+                []
+            | Ok (inbox_r, sessions_r, automations_r) ->
+                let inbox =
+                  match inbox_r with
+                  | Ok rows -> rows
+                  | Error e ->
+                      Printf.eprintf
+                        "automation_rewake duck backend: \
+                         session_inbox read failed: %s\n%!"
+                        e.Duck_db.message;
+                      []
+                in
+                let sessions =
+                  match sessions_r with
+                  | Ok rows -> Some rows
+                  | Error e ->
+                      Printf.eprintf
+                        "automation_rewake duck backend: \
+                         session_v2 read failed: %s\n%!"
+                        e.Duck_db.message;
+                      None
+                in
+                let revert_of session_id =
+                  match sessions with
+                  | None -> true
+                  | Some rows -> (
+                      match
+                        List.find_opt
+                          (fun r ->
+                            match List.nth_opt r 0 with
+                            | Some (Duck_db.Text id) ->
+                                id = session_id
+                            | _ -> false)
+                          rows
+                      with
+                      | Some cells -> (
+                          match List.nth_opt cells 23 with
+                          | Some (Duck_db.Text _) -> true
+                          | _ -> false)
+                      | None -> true)
+                in
+                let automations =
+                  match automations_r with
+                  | Ok rows -> rows
+                  | Error e ->
+                      Printf.eprintf
+                        "automation_rewake duck backend: \
+                         automation read failed: %s\n%!"
+                        e.Duck_db.message;
+                      []
+                in
+                compute inbox revert_of automations)
+        | None ->
+            (* phase 19: the JOIN over automation/session_inbox/
+               session_v2 on duck rows *)
+            Duck_backend.with_duck "automation_rewake"
+              db.Sqlite_store.path db.Sqlite_store.duck_token
+              (fun duck_state ->
+                if duck_state.broken <> None then []
+                else
+                  let duck = duck_state.duck in
+                  (* phase 112: classified reads -- a corrupt
+                     inbox/automation/session table must not
+                     silently suppress the re-wake; shapes
+                     (empty / revert-staged) are kept, the
+                     failure logs to stderr *)
+                  let inbox =
+                    match
+                      Duck_db.session_inbox_all_classified duck
+                    with
+                    | Ok rows -> rows
+                    | Error e ->
+                        Printf.eprintf
+                          "automation_rewake duck backend: \
+                           session_inbox read failed: %s\n%!"
+                          e.Duck_db.message;
+                        []
+                  in
+                  let revert_of session_id =
+                    match
+                      Duck_db.session_v2_get_classified duck
+                        session_id
+                    with
+                    | Ok (Some cells) -> (
+                        match List.nth_opt cells 23 with
+                        | Some (Duck_db.Text _) -> true
+                        | _ -> false)
+                    | Ok None -> true
+                    | Error e ->
+                        Printf.eprintf
+                          "automation_rewake duck backend: \
+                           session_v2 read failed: %s\n%!"
+                          e.Duck_db.message;
+                        true
+                  in
+                  let automations =
+                    match Duck_db.automation_all_classified duck with
+                    | Ok rows -> rows
+                    | Error e ->
+                        Printf.eprintf
+                          "automation_rewake duck backend: \
+                           automation read failed: %s\n%!"
+                          e.Duck_db.message;
+                        []
+                  in
+                  compute inbox revert_of automations)
       in
       (match state.automation_wake with
        | Some wake -> List.iter wake session_ids

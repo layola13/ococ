@@ -106,17 +106,57 @@ let release_owner (db : Sqlite_store.t) aggregate_id owner_id =
 let append (db : Sqlite_store.t) ?owner ~aggregate_id ~type_ ~data () =
   Sqlite_store.event_append_owned db ~owner ~aggregate_id ~type_ ~data
 
-(* v1 migration upsert (set/raise seq, clear owner). *)
+(* v1 migration upsert (set/raise seq, clear owner).
+   Phase 187: over the daemon inside one transaction
+   (read the table, compute, one row_replace batch) so a
+   daemon-served v1 run never writes embedded;
+   unreachable/wrong-db is Error Invalid with the daemon
+   message, no fallback.  latest_seq/owner/claim/release
+   and event_append stay embedded this phase. *)
 let upsert (db : Sqlite_store.t) aggregate_id seq ~only_raise =
-  Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
-      if state.broken <> None then Error (Sqlite_store.Invalid "duck backend broken")
-      else
-        match
-          Duck_db.event_sequence_upsert_classified state.duck
-            aggregate_id seq ~only_raise
-        with
-        | Ok () ->
-            Duck_backend.persist "event_sequence" state;
-            Ok ()
-        | Error e ->
-            Error (Sqlite_store.Invalid e.Duck_db.message))
+  match Duck_client.socket () with
+  | Some sock -> (
+      match
+        Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
+            Result.bind
+              (Duck_client.list_rows call "event_sequence"
+                 Duck_db.event_sequence_columns)
+              (fun rows ->
+                let current =
+                  List.find_map
+                    (function
+                      | [ Duck_db.Text k; Duck_db.Int cur; _ ]
+                        when k = aggregate_id ->
+                          Some (Int64.to_int cur)
+                      | _ -> None)
+                    rows
+                in
+                let seq' =
+                  match current with
+                  | Some cur when only_raise -> max cur seq
+                  | _ -> seq
+                in
+                Duck_client.apply call
+                  [ Duck_client.replace_op "event_sequence"
+                      [ "aggregate_id" ]
+                      [ Duck_db.Text aggregate_id;
+                        Duck_db.Int (Int64.of_int seq');
+                        Duck_db.Null ] ]))
+      with
+      | Ok () -> Ok ()
+      | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
+  | None ->
+      Duck_backend.with_duck "event_sequence" db.Sqlite_store.path
+        db.Sqlite_store.duck_token (fun state ->
+          if state.broken <> None then
+            Error (Sqlite_store.Invalid "duck backend broken")
+          else
+            match
+              Duck_db.event_sequence_upsert_classified state.duck
+                aggregate_id seq ~only_raise
+            with
+            | Ok () ->
+                Duck_backend.persist "event_sequence" state;
+                Ok ()
+            | Error e ->
+                Error (Sqlite_store.Invalid e.Duck_db.message))

@@ -2,7 +2,9 @@
    kv, phase 183 blob + credential/env_secret, phase 184
    instruction + session_v2, phase 185 session
    child-table + job, phase 186 codemode + project +
-   save_session journal batch families).
+   save_session journal batch, phase 187 stats scan +
+   session_search + v1_migration + automation_rewake +
+   worktree_list/find + exists workspace families).
 
    [OPENCODE_DUCK_DAEMON=<socket>] routes the wired
    families through the phase-178 frame protocol to a
