@@ -11279,4 +11279,170 @@ let () =
         (A.authorized ~username:"opencode" ~password:"" (cfg (Some "")))));
 
 
+  (* D111 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D110 awaiting muse rerun): Flag_service gated-tools /
+     registry boundary -- gated_tools_of_flags,
+     gated_snapshot_changed and the registry had zero test
+     references anywhere before this. Default registered/direct
+     sets; artifacts/todo insert in order and stay direct;
+     full_codemode registers cancel and hides shell/websearch
+     from direct; unknown flags ignored; first duplicate key
+     wins. Snapshot change tracks exactly the ten gated keys,
+     source-only and explicit-false-vs-missing are not changes.
+     Registry starts at one rebuild, unrelated flips update the
+     snapshot without rebuilding. Service: current is stale
+     until notify while enabled/all resolve fresh, flips publish
+     only flipped keys to subscribers in registration order,
+     repeat notify is silent, dev channel defaults on except
+     opt-in, session search start fires on each flip to on
+     (latch lives in start). Extracted probe verified locally
+     against lib/flag_service.ml verbatim + verbatim flag
+     registry/resolve segment of lib/server_seed.ml. *)
+  (let module F = Flag_service in
+     let on key = (key, { Server_seed.enabled = true; source = "config" }) in
+     let off key = (key, { Server_seed.enabled = false; source = "config" }) in
+     let gated flags = F.gated_tools_of_flags flags in
+     check "D111 gated default registered"
+       ((gated []).registered
+        = [ "shell"; "opencode_session_interrupt"; "websearch";
+            "generate_image"; "generate_video"; "automation" ]);
+     check "D111 gated default direct"
+       ((gated []).direct = [ "shell"; "websearch" ]);
+     check "D111 gated artifacts"
+       ((gated [ on "artifacts" ]).registered
+        = [ "shell"; "opencode_session_interrupt";
+            "opencode_artifact_create"; "websearch"; "generate_image";
+            "generate_video"; "automation" ]
+        && (gated [ on "artifacts" ]).direct
+           = [ "shell"; "opencode_artifact_create"; "websearch" ]);
+     check "D111 gated todo"
+       ((gated [ on "todo" ]).direct = [ "shell"; "todowrite"; "websearch" ]);
+     check "D111 gated codemode registered"
+       ((gated [ on "full_codemode" ]).registered
+        = [ "shell"; "opencode_session_interrupt"; "cancel"; "websearch";
+            "generate_image"; "generate_video"; "automation" ]);
+     check "D111 gated codemode direct hides shell websearch"
+       ((gated [ on "full_codemode" ]).direct = [ "cancel" ]);
+     check "D111 gated all three"
+       ((gated [ on "artifacts"; on "todo"; on "full_codemode" ]).registered
+        = [ "shell"; "opencode_session_interrupt";
+            "opencode_artifact_create"; "todowrite"; "cancel"; "websearch";
+            "generate_image"; "generate_video"; "automation" ]
+        && (gated [ on "artifacts"; on "todo"; on "full_codemode" ]).direct
+           = [ "opencode_artifact_create"; "todowrite"; "cancel" ]);
+     check "D111 gated unknown flag ignored"
+       ((gated [ on "media_blob" ]).registered = (gated []).registered);
+     check "D111 gated first duplicate wins on"
+       (List.mem "todowrite"
+          (gated [ on "todo"; off "todo" ]).registered);
+     check "D111 gated first duplicate wins off"
+       (not
+          (List.mem "todowrite"
+             (gated [ off "todo"; on "todo" ]).registered));
+     check "D111 snapshot empty unchanged"
+       (not (F.gated_snapshot_changed [] []));
+     List.iter
+       (fun key ->
+         check ("D111 snapshot key " ^ key)
+           (F.gated_snapshot_changed [] [ on key ]
+            && F.gated_snapshot_changed [ on key ] []))
+       [ "todo"; "artifacts"; "full_codemode"; "codemode_wait";
+         "env_secrets"; "sqlite_fts"; "machines"; "home_memory";
+         "project_overlay"; "opencode_api" ];
+     check "D111 snapshot unrelated key"
+       (not (F.gated_snapshot_changed [] [ on "media_blob" ]));
+     check "D111 snapshot explicit false equals missing"
+       (not (F.gated_snapshot_changed [] [ off "todo" ]));
+     check "D111 snapshot source only"
+       (not
+          (F.gated_snapshot_changed [ on "todo" ]
+             [ ("todo", { Server_seed.enabled = true; source = "env" }) ]));
+     let registry = F.make_registry [] in
+     check "D111 registry initial rebuilds" (F.registry_rebuilds registry = 1);
+     check "D111 registry initial gated"
+       ((F.registry_gated registry).direct = [ "shell"; "websearch" ]);
+     check "D111 registry refresh same"
+       (not (F.refresh_registry registry [])
+        && F.registry_rebuilds registry = 1);
+     check "D111 registry refresh unrelated"
+       (not (F.refresh_registry registry [ on "media_blob" ])
+        && F.registry_rebuilds registry = 1
+        && (F.registry_gated registry).registered
+           = (gated []).registered);
+     check "D111 registry refresh todo"
+       (F.refresh_registry registry [ on "media_blob"; on "todo" ]
+        && F.registry_rebuilds registry = 2
+        && List.mem "todowrite" (F.registry_gated registry).direct);
+     check "D111 registry refresh repeat"
+       (not (F.refresh_registry registry [ on "media_blob"; on "todo" ])
+        && F.registry_rebuilds registry = 2);
+     check "D111 registry refresh artifacts"
+       (F.refresh_registry registry [ on "todo"; on "artifacts" ]
+        && F.registry_rebuilds registry = 3);
+     let document fields =
+       Config_load.Document
+         { path = None;
+           info =
+             { Config.empty with
+               extra = [ ("experimental", Json.Object fields) ] } }
+     in
+     let entries = ref [] in
+     let notify = ref (fun () -> ()) in
+     let flags =
+       F.make ~entries:(fun () -> !entries) ~channel:"latest"
+         ~getenv:(fun _ -> None)
+         ~subscribe_updated:(fun callback -> notify := callback)
+         ()
+     in
+     check "D111 service current size" (List.length (F.current flags) = 30);
+     check "D111 service latest all off"
+       (not (F.enabled flags "artifacts") && not (F.enabled flags "todo"));
+     check "D111 service unknown key" (not (F.enabled flags "nope"));
+     entries := [ document [ ("artifacts", Json.Bool true) ] ];
+     check "D111 service enabled fresh" (F.enabled flags "artifacts");
+     check "D111 service all fresh"
+       ((List.assoc "artifacts" (F.all flags)).enabled);
+     check "D111 service current stale until notify"
+       (not (List.assoc "artifacts" (F.current flags)).enabled);
+     let seen = ref [] in
+     F.on_changes flags (fun keys -> seen := ("a", keys) :: !seen);
+     F.on_changes flags (fun keys -> seen := ("b", keys) :: !seen);
+     !notify ();
+     check "D111 service flips to subscribers in order"
+       (!seen = [ ("b", [ "artifacts" ]); ("a", [ "artifacts" ]) ]);
+     check "D111 service current after notify"
+       ((List.assoc "artifacts" (F.current flags)).enabled);
+     !notify ();
+     check "D111 service repeat notify silent" (List.length !seen = 2);
+     let dev =
+       F.make ~entries:(fun () -> []) ~channel:"dev"
+         ~getenv:(fun _ -> None) ~subscribe_updated:(fun _ -> ()) ()
+     in
+     check "D111 service dev defaults"
+       (F.enabled dev "artifacts" && not (F.enabled dev "todo")
+        && F.enabled dev "opencode_api");
+     check "D111 session search id"
+       (F.session_search_id = "opencode.config.session-search");
+     let starts = ref 0 in
+     let search_entries = ref [] in
+     let search_notify = ref (fun () -> ()) in
+     let search_flags =
+       F.make ~entries:(fun () -> !search_entries) ~channel:"latest"
+         ~getenv:(fun _ -> None)
+         ~subscribe_updated:(fun callback -> search_notify := callback)
+         ()
+     in
+     F.start_session_search ~flags:search_flags
+       ~start:(fun () -> incr starts);
+     check "D111 search off at load" (!starts = 0);
+     search_entries := [ document [ ("sqlite_fts", Json.Bool true) ] ];
+     !search_notify ();
+     check "D111 search starts on flip" (!starts = 1);
+     search_entries := [ document [ ("sqlite_fts", Json.Bool false) ] ];
+     !search_notify ();
+     check "D111 search flip off no start" (!starts = 1);
+     search_entries := [ document [ ("sqlite_fts", Json.Bool true) ] ];
+     !search_notify ();
+     check "D111 search reflip calls start again" (!starts = 2));
+
   print_endline "test_serve_slice_a ok"
