@@ -21611,10 +21611,31 @@ let pad_line_to buf width line =
   let missing = width - Tui.text_width line in
   if missing > 0 then Buffer.add_string buf (String.make missing ' ')
 
+(* Per-frame caches keyed by physical file-list identity:
+   rebuilding the file tree / flattening / patch indexes for a
+   10k+ file diff on every frame made draw ~1s and Esc lag
+   behind frames. *)
+let diff_visible_cache :
+    (Tui_feature.diff_file list * int list) option ref =
+  ref None
+
+let diff_tree_rows_cache :
+    (Tui_feature.diff_file list * int list * Tui_feature.tree_row list)
+    option
+    ref =
+  ref None
+
 let diff_visible_files state =
   let files = state.screens.diff_files in
   (* patchFileIndexes ignores tree collapse *)
-  let ordered = Tui_feature.patch_file_indexes files in
+  let ordered =
+    match !diff_visible_cache with
+    | Some (cached_files, ordered) when cached_files == files -> ordered
+    | _ ->
+        let ordered = Tui_feature.patch_file_indexes files in
+        diff_visible_cache := Some (files, ordered);
+        ordered
+  in
   if not state.diff_single then ordered
   else
     match
@@ -21706,9 +21727,16 @@ let diff_body ~width state =
         lines := line :: !lines;
         incr line_count
       in
+      (* array lookup: List.nth_opt per visible file was O(n^2)
+         on a 10k+ file diff *)
+      let files_by_index = Array.of_list files in
       List.iter
         (fun file_index ->
-          match List.nth_opt files file_index with
+          match
+            if file_index >= 0 && file_index < Array.length files_by_index
+            then Some files_by_index.(file_index)
+            else None
+          with
           | None -> ()
           | Some file ->
               file_anchors := (file_index, !line_count) :: !file_anchors;
@@ -21780,7 +21808,9 @@ let diff_body ~width state =
       in
       (* Retain only bounded bodies: a huge diff (generated
          files) otherwise pins tens of MB for the whole session
-         after the panel closes. Past 8MB recompute per open. *)
+         after the panel closes. Past 32MB recompute per open;
+         8MB was under a 10k+ file capped diff's body, so every
+         frame recomputed it (~1s draw, Esc queued behind). *)
       let body_lines, _, _ = body in
       let body_bytes =
         List.fold_left
@@ -21788,7 +21818,7 @@ let diff_body ~width state =
           0 body_lines
       in
       diff_body_cache :=
-        (if body_bytes <= 8 * 1024 * 1024 then
+        (if body_bytes <= 32 * 1024 * 1024 then
            Some
              ( files,
                visible,
@@ -22141,9 +22171,20 @@ let diff_panel_lines ~width ~height state =
         let tree_rows =
           if not show_tree then []
           else
-            let tree = Tui_feature.build_file_tree files in
-            Tui_feature.flatten_file_tree ~expanded:state.diff_expanded
-              tree
+            match !diff_tree_rows_cache with
+            | Some (cached_files, cached_expanded, rows)
+              when cached_files == files
+                   && cached_expanded = state.diff_expanded ->
+                rows
+            | _ ->
+                let tree = Tui_feature.build_file_tree files in
+                let rows =
+                  Tui_feature.flatten_file_tree
+                    ~expanded:state.diff_expanded tree
+                in
+                diff_tree_rows_cache :=
+                  Some (files, state.diff_expanded, rows);
+                rows
         in
         let tree_help_key =
           match
