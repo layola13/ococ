@@ -145,16 +145,47 @@ let starts_with prefix text =
   String.length text >= String.length prefix
   && String.sub text 0 (String.length prefix) = prefix
 
+(* Bounded capture: df on a hung mount (or any wedged helper)
+   must not freeze the console panel forever. *)
 let run_capture command =
   try
-    let channel = Unix.open_process_in command in
+    let read_fd, write_fd = Unix.pipe () in
+    let devnull = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
+    let pid =
+      Unix.create_process "/bin/sh"
+        [| "/bin/sh"; "-c"; command |]
+        devnull write_fd write_fd
+    in
+    Unix.close write_fd;
+    Unix.close devnull;
     let buf = Buffer.create 1024 in
-    (try
-       while true do
-         Buffer.add_channel buf channel 1024
-       done
-     with End_of_file -> ());
-    ignore (Unix.close_process_in channel);
+    let chunk = Bytes.create 4096 in
+    let deadline = Unix.gettimeofday () +. 5.0 in
+    let rec loop () =
+      let remaining = deadline -. Unix.gettimeofday () in
+      if remaining <= 0.0 then begin
+        (try Unix.kill pid Sys.sigkill
+         with Unix.Unix_error _ -> ());
+        (try ignore (Unix.waitpid [] pid)
+         with Unix.Unix_error _ -> ())
+      end
+      else
+        match
+          try Unix.select [ read_fd ] [] [] remaining
+          with Unix.Unix_error (Unix.EINTR, _, _) -> ([], [], [])
+        with
+        | [], _, _ -> loop ()
+        | _ -> (
+            match Unix.read read_fd chunk 0 4096 with
+            | 0 ->
+                (try ignore (Unix.waitpid [] pid)
+                 with Unix.Unix_error _ -> ())
+            | count ->
+                Buffer.add_subbytes buf chunk 0 count;
+                loop ())
+    in
+    loop ();
+    Unix.close read_fd;
     trim (Buffer.contents buf)
   with Unix.Unix_error _ -> ""
 
