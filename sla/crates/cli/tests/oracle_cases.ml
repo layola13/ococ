@@ -1240,6 +1240,9 @@ let setups : (string * setup) list = [
 
   ("ab7-models-envcfg-openai", { env = [("OPENCODE_CONFIG_CONTENT", "{\"provider\":{\"openai\":{\"models\":{\"gpt-x\":{}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-models-envcfg-anthropic", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"provider\":{\"anthropic\":{\"models\":{\"claude-x\":{}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-debug-config-envcfg-theme", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-config-envcfg-model", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5545,5 +5548,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-models-envcfg-anthropic", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("ab7-debug-config-envcfg-theme", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
+  );
+  ("ab7-debug-config-envcfg-model", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
   );
 ]
