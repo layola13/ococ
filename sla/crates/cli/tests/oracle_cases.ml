@@ -1228,6 +1228,9 @@ let setups : (string * setup) list = [
 
   ("ab7-plugin-update-envcfg-named-single", { env = [("OPENCODE_CONFIG_CONTENT", "{\"plugin\":[\"envpkg\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-update-envcfg-named-double", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"plugin\":[\"envpkg\",\"other\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-plugin-update-jsonc-named-comment", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.jsonc", "{\n  // plugins\n  \"plugin\": [\"somepkg\", \"other\"]\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-update-jsonc-named-trailing", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.jsonc", "{\n  \"plugin\": [\"somepkg\", \"other\"],\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5509,5 +5512,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-plugin-update-envcfg-named-double", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"; "envpkg"]))
+  );
+  ("ab7-plugin-update-jsonc-named-comment", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"; "somepkg"]))
+  );
+  ("ab7-plugin-update-jsonc-named-trailing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"; "somepkg"]))
   );
 ]

@@ -385,3 +385,4 @@
   S258 mcp auth OPENCODE_CONFIG_CONTENT remote/local seeded segment coverage.
   S259 plugin check OPENCODE_CONFIG_CONTENT named single/double seeded segment coverage.
   S260 plugin update OPENCODE_CONFIG_CONTENT named single/double seeded segment coverage.
+  S261 plugin update jsonc named comment/trailing seeded segment coverage.
