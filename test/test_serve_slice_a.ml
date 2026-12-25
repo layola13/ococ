@@ -82411,4 +82411,772 @@ None, None ));
            ();
          A293.held t "ses_bg293" = None
          && A293.held t "ses_nope293" = None));
+  (* D294 Tui_sidebar deep boundary (self-select): sidebar
+     sections/render/hit-test/scroll, session tab model
+     (marker/detail/open/close/reopen/move/cycle/history),
+     tab storage (cwd/global/legacy migration), vertical and
+     horizontal tab rails with marquee and hit geometry,
+     sidebar visibility stepping, and the composer box.
+     test_serve_slice_a had zero Tui_sidebar mentions; smallest
+     non-codemode unmentioned face (lib/tui_sidebar.ml, 1820
+     lines; the two smaller unmentioned faces are codemode).
+     Residuals pinned for muse ruling: money rounds through
+     float cents, so 1.005 renders $1.00 and -0.001 renders
+     -$0.00; a percent with no tokens is dropped from the
+     context section and negative cost alone shows no section;
+     a closed MCP header with at most 2 servers still carries
+     the (N active, M error) suffix while its rows stay
+     visible, unlike Todo whose suffix needs more than 2;
+     clamp_sidebar_scroll with body_height 0 clamps to the
+     full content length, and sidebar_hit ignores scroll when
+     the body is tall enough to show everything (offset clamps
+     to 0); render_sidebar at height 1 still returns head+tail
+     (4 lines), onboarding at width 20 overflows its title line
+     to 26 cells and truncates Connect provider to Co before
+     /connect, and the composer footer hints line is never
+     truncated (50 cells at width 42 and at width 10);
+     drop_last_cell treats the CSI introducer bracket itself as
+     the ANSI final byte, so trailing escape parameters count
+     as visible cells; cycle_tab with direction 0 returns the
+     active tab itself and a matches predicate that only
+     accepts the active tab cycles back to it after a full
+     loop; reopen_tab consumes entries it skips as already
+     open only up to the reopened one, while reopen_tab_by_id
+     consumes its entry even when the tab is already open;
+     step_tabs Ctrl_i moves history and active without
+     pinning or rotating the tab order, Leader_digit 0 is a
+     no-op (not tab 10), and Leader_b/Escape/Ctrl_c do nothing
+     in step_tabs (sidebar visibility is step_sidebar, whose
+     escape close boundary is total-tabs <= 120 inclusive);
+     horizontal_layout at width 30 fits a single 24-cell tab
+     of three, add_at_horizontal claims the 3 cells after the
+     markers even where render truncates them away at width
+     10, and a draft tab suppresses the add button in both;
+     legacy stored tabs under a global array load only under
+     global scope, never cwd; load_sidebar_open defaults open
+     on missing/corrupt/non-false values (open:0 is open);
+     composer registered tabs are reordered to canonical order
+     and deduplicated, an empty registration still reports
+     Subagents active, and busy_tab defaults to Subagents when
+     nothing is busy. *)
+  let module A294 = Tui_sidebar in
+  let rtrim294 s =
+    let rec go i =
+      if i > 0 && s.[i - 1] = ' ' then go (i - 1) else String.sub s 0 i
+    in
+    go (String.length s)
+  in
+  let lines294 xs = List.map rtrim294 xs in
+  let contains294 haystack needle =
+    let rec go i =
+      i + String.length needle <= String.length haystack
+      && (String.sub haystack i (String.length needle) = needle
+          || go (i + 1))
+    in
+    go 0
+  in
+  let sb294 ?tokens ?percent ?(cost = 0.) ?limit_left ?(mcp = [])
+      ?(todos = []) ?(mcp_open = true) ?(todo_open = true)
+      ?(onboarding = false) ?directory ?(title = "T") ?(visible = true)
+      ?(scroll = 0) () =
+    A294.create_sidebar ~visible ~title ?tokens ?percent ~cost ?limit_left
+      ~mcp ~mcp_open ~todos ~todo_open ~onboarding ~scroll ?directory
+      ~color_enabled:false ()
+  in
+  let mcp294 =
+    [
+      { A294.name = "a"; status = A294.Connected };
+      { A294.name = "bb"; status = A294.Failed };
+      { A294.name = "ccc"; status = A294.Needs_auth };
+    ]
+  in
+  let todos294 =
+    [
+      { A294.content = "one"; status = A294.Pending };
+      { A294.content = "two words here wrapping around";
+        status = A294.In_progress };
+      { A294.content = "three"; status = A294.Completed };
+    ]
+  in
+  let tab294 ?title ?(detail = "") ?unread ?(busy = false) ?attention
+      ?(draft = false) id =
+    A294.make_tab ?title ~detail ?unread ~busy ?attention ~draft id
+  in
+  let ids294 tabs =
+    String.concat "," (List.map (fun (t : A294.tab) -> t.A294.session_id) tabs)
+  in
+  let t3_294 = [ tab294 ~title:"A" "a"; tab294 "b"; tab294 "c" ] in
+  let state294 = A294.create_tabs ~color_enabled:false t3_294 "a" in
+  check "D294 layout clamps wrap money"
+    (A294.sidebar_width = 42 && A294.tabs_compact_width = 5
+     && A294.tabs_compact_breakpoint = 12 && A294.sidebar_max_width = 72
+     && A294.content_min_width = 44 && A294.content_preferred_width = 64
+     && A294.panel_split_min_width = 108
+     && not (A294.tabs_fit_vertically 105)
+     && A294.tabs_fit_vertically 106
+     && not (A294.tabs_fit_vertically ~width:10 73)
+     && A294.tabs_fit_vertically ~width:10 74
+     && A294.clamp_tabs_width 42 200 = 42
+     && A294.clamp_tabs_width 100 200 = 72
+     && A294.clamp_tabs_width 42 80 = 36
+     && A294.clamp_tabs_width 42 40 = 5
+     && A294.clamp_tabs_width 3 200 = 5
+     && A294.clamp_pane_width 42 200 = 42
+     && A294.clamp_pane_width 100 120 = 76
+     && A294.clamp_pane_width 10 120 = 24
+     && A294.clamp_pane_width 10 40 = 20
+     && A294.clamp_pane_width 100 30 = 15
+     && A294.clamp_pane_width 5 1 = 1
+     && A294.clamp_pane_width 0 0 = 1
+     && A294.wrap 5 "hello world foo" = [ "hello"; "world"; "foo" ]
+     && A294.wrap 5 "abcdefghij kl" = [ "abcde"; "fghij"; "kl" ]
+     && A294.wrap 5 "ab abcdefghij" = [ "ab"; "abcde"; "fghij" ]
+     && A294.wrap 5 "" = [ "" ]
+     && A294.wrap 5 "ab\n\ncd" = [ "ab"; ""; "cd" ]
+     && A294.wrap 0 "abc" = []
+     && A294.wrap 5 "a  b" = [ "a  b" ]
+     && A294.wrap_chars 3 "abcdefg" = [ "abc"; "def"; "g" ]
+     && A294.wrap_chars 3 "" = [ "" ]
+     && A294.wrap_chars 0 "abc" = []
+     && A294.find_index (fun x -> x > 2) [ 1; 2; 3 ] = Some 2
+     && A294.find_index (fun x -> x > 9) [ 1; 2; 3 ] = None
+     && A294.group_thousands 0 = "0"
+     && A294.group_thousands 1234567 = "1,234,567"
+     && A294.group_thousands (-1234) = "-1,234"
+     && A294.money 0. = "$0.00"
+     && A294.money 1.005 = "$1.00"
+     && A294.money (-2.5) = "-$2.50"
+     && A294.money 1234.567 = "$1,234.57"
+     && A294.money 0.999 = "$1.00"
+     && A294.money (-0.001) = "-$0.00"
+     && A294.money 1000000. = "$1,000,000.00");
+  check "D294 context limit mcp todo sections"
+    (A294.todo_marker A294.Completed = "[✓]"
+     && A294.todo_marker A294.In_progress = "[•]"
+     && A294.todo_marker A294.Cancelled = "[-]"
+     && A294.todo_marker A294.Pending = "[ ]"
+     && A294.mcp_status_label A294.Connected = "Connected"
+     && A294.mcp_status_label A294.Pending_mcp = "Connecting"
+     && A294.mcp_status_label A294.Failed = "Error"
+     && A294.mcp_status_label A294.Disabled = "Disabled"
+     && A294.mcp_status_label A294.Needs_auth = "Sign in"
+     && A294.context_section ~width:42 (sb294 ()) = []
+     && lines294 (A294.context_section ~width:42 (sb294 ~cost:1.5 ()))
+        = [ "  Context"; "  $1.50 spent" ]
+     && lines294
+          (A294.context_section ~width:42
+             (sb294 ~tokens:12345 ~percent:67 ~cost:2. ()))
+        = [ "  Context"; "  12,345 tokens"; "  67% used";
+            "  $2.00 spent" ]
+     && lines294
+          (A294.context_section ~width:42 (sb294 ~percent:67 ~cost:2. ()))
+        = [ "  Context"; "  $2.00 spent" ]
+     && A294.context_section ~width:42 (sb294 ~cost:(-1.) ()) = []
+     && A294.limit_section ~width:42 (sb294 ()) = []
+     && lines294
+          (A294.limit_section ~width:42 (sb294 ~limit_left:(-3.25) ()))
+        = [ "  Limit"; "  -$3.25 remaining" ]
+     && lines294 (A294.mcp_section ~width:42 (sb294 ~mcp:mcp294 ()))
+        = [ "  ▼ MCP"; "  • a                          Connected";
+            "  • bb                             Error";
+            "  • ccc                          Sign in" ]
+     && lines294
+          (A294.mcp_section ~width:42 (sb294 ~mcp:mcp294 ~mcp_open:false ()))
+        = [ "  ▶ MCP (1 active, 2 errors)" ]
+     && lines294
+          (A294.mcp_section ~width:42
+             (sb294
+                ~mcp:(List.filteri (fun i _ -> i < 2) mcp294)
+                ~mcp_open:false ()))
+        = [ "  MCP (1 active, 1 error)";
+            "  • a                          Connected";
+            "  • bb                             Error" ]
+     && lines294
+          (A294.mcp_section ~width:12
+             (sb294
+                ~mcp:
+                  [ { A294.name = "verylongservername";
+                      status = A294.Pending_mcp } ]
+                ()))
+        = [ "  MCP"; "  •  Connecting" ]
+     && lines294 (A294.todo_section ~width:20 (sb294 ~todos:todos294 ()))
+        = [ "  ▼ Todo"; "  [ ] one"; "  [•] two words he";
+            "      wrapping"; "      around"; "  [✓] three" ]
+     && lines294
+          (A294.todo_section ~width:42
+             (sb294 ~todos:todos294 ~todo_open:false ()))
+        = [ "  ▶ Todo (2 remaining)" ]
+     && lines294
+          (A294.todo_section ~width:42
+             (sb294
+                ~todos:(List.filteri (fun i _ -> i < 2) todos294)
+                ~todo_open:false ()))
+        = [ "  Todo"; "  [ ] one";
+            "  [•] two words here wrapping around" ]
+     && (A294.toggle_mcp
+           (sb294 ~mcp:(List.filteri (fun i _ -> i < 2) mcp294)
+              ~mcp_open:false ()))
+          .A294.mcp_open = false
+     && (A294.toggle_mcp (sb294 ~mcp:mcp294 ())).A294.mcp_open = false
+     && (A294.toggle_todo (sb294 ~todos:todos294 ())).A294.todo_open
+        = false
+     && (A294.toggle_todo
+           (sb294 ~todos:(List.filteri (fun i _ -> i < 2) todos294) ()))
+          .A294.todo_open = true);
+  check "D294 onboarding content scroll render hit"
+    (let full = sb294 ~tokens:100 ~mcp:mcp294 ~todos:todos294 () in
+     A294.onboarding_lines ~width:42 ~height:21 (sb294 ~onboarding:true ())
+     = []
+     && List.length
+          (A294.onboarding_lines ~width:42 ~height:22
+             (sb294 ~onboarding:true ()))
+        = 12
+     && A294.onboarding_lines ~width:42 ~height:30 (sb294 ()) = []
+     && (match
+           A294.onboarding_lines ~width:20 ~height:22
+             (sb294 ~onboarding:true ())
+         with
+         | _ :: title :: _ ->
+             A294.text_width title = 26
+             && contains294 (rtrim294 title) "Getting started✕"
+         | _ -> false)
+     && List.exists
+          (fun line -> rtrim294 line = "      Co/connect")
+          (A294.onboarding_lines ~width:20 ~height:22
+             (sb294 ~onboarding:true ()))
+     && List.length (A294.content_rows ~width:42 full) = 12
+     && A294.clamp_sidebar_scroll ~body_height:3 { full with A294.scroll = 99 }
+        = 9
+     && A294.clamp_sidebar_scroll ~body_height:3 { full with A294.scroll = -5 }
+        = 0
+     && A294.clamp_sidebar_scroll ~body_height:0 { full with A294.scroll = 99 }
+        = 12
+     && (A294.scroll_sidebar ~body_height:3 ~delta:2 full).A294.scroll = 2
+     && A294.render_sidebar ~width:10 ~height:3 (sb294 ~visible:false ())
+        = [ String.make 10 ' '; String.make 10 ' '; String.make 10 ' ' ]
+     && List.length (A294.render_sidebar ~width:42 ~height:10 full) = 10
+     && List.for_all
+          (fun line -> A294.text_width line = 42)
+          (A294.render_sidebar ~width:42 ~height:8 full)
+     && List.length (A294.render_sidebar ~width:1 ~height:1 full) = 4
+     && List.length (A294.render_sidebar ~width:0 ~height:0 full) = 4
+     && List.exists
+          (fun line ->
+            rtrim294 line = "  /…/proj…/directory/name:feature-branch")
+          (A294.render_sidebar ~width:42 ~height:6
+             (sb294
+                ~directory:
+                  "/very/long/path/to/some/project/directory/name:feature-branch"
+                ()))
+     && A294.drop_last_cell "abc" = "ab"
+     && A294.drop_last_cell "" = ""
+     && A294.drop_last_cell "\027[31mab\027[0m" = "\027[31mab\027[0"
+     && A294.drop_last_cell "\027[31m" = "\027[31"
+     && (let hit ?(height = 20) s y =
+           match A294.sidebar_hit ~width:42 ~height s ~x:5 ~y with
+           | A294.Hit_mcp_header -> "mcp_header"
+           | A294.Hit_todo_header -> "todo_header"
+           | A294.Hit_mcp_row n -> "mcp_row:" ^ n
+           | A294.Hit_none -> "none"
+         in
+         hit full 3 = "none" && hit full 6 = "mcp_header"
+         && hit full 7 = "mcp_row:a" && hit full 9 = "mcp_row:ccc"
+         && hit full 10 = "none" && hit full 11 = "todo_header"
+         && hit { full with A294.scroll = 3 } 6 = "mcp_header"
+         && hit ~height:8 full 6 = "mcp_header"
+         && hit ~height:8 { full with A294.scroll = 5 } 3 = "mcp_row:bb"
+         && hit ~height:8 { full with A294.scroll = 5 } 6 = "todo_header"
+         && A294.sidebar_hit ~width:42 ~height:20 full ~x:42 ~y:5
+            = A294.Hit_none
+         && hit (sb294 ~visible:false ~mcp:mcp294 ()) 5 = "none"));
+  check "D294 tab marker detail open close"
+    (A294.tab_marker (tab294 "a") = " "
+     && A294.tab_marker (tab294 ~draft:true "a") = "+"
+     && A294.tab_marker (tab294 ~unread:A294.Activity "a") = "▪"
+     && A294.tab_marker (tab294 ~unread:A294.Error_unread "a") = "●"
+     && A294.tab_marker ~frame:0 (tab294 ~busy:true "a") = "⠋"
+     && A294.tab_marker ~frame:10 (tab294 ~busy:true "a") = "⠋"
+     && A294.tab_marker ~frame:(-1) (tab294 ~busy:true "a") = "⠏"
+     && A294.tab_marker
+          (tab294 ~busy:true ~attention:A294.Attention_permission "a")
+        = "!"
+     && A294.tab_marker
+          (tab294 ~attention:A294.Attention_question
+             ~unread:A294.Error_unread "a")
+        = "?"
+     && A294.tab_title (tab294 "a") = "Untitled session"
+     && A294.new_session_tab_title = "New session"
+     && A294.tab_detail ~project:"proj" ~current:(Some "feat")
+          ~default_branch:(Some "main") ~worktree:true
+        = "proj ⎇ feat"
+     && A294.tab_detail ~project:"proj" ~current:(Some "main")
+          ~default_branch:(Some "main") ~worktree:true
+        = "proj"
+     && A294.tab_detail ~project:"proj" ~current:(Some "feat")
+          ~default_branch:(Some "main") ~worktree:false
+        = "proj"
+     && A294.tab_detail ~project:"" ~current:(Some "feat")
+          ~default_branch:(Some "main") ~worktree:true
+        = "feat"
+     && A294.tab_detail ~project:"" ~current:None ~default_branch:None
+          ~worktree:true
+        = ""
+     && ids294 (A294.open_tab t3_294 (tab294 ~title:"A2" "a")) = "a,b,c"
+     && (match A294.open_tab t3_294 (tab294 ~title:"A2" "a") with
+         | t :: _ -> A294.tab_title t = "A2" | [] -> false)
+     && (match A294.open_tab t3_294 (tab294 "a") with
+         | t :: _ -> A294.tab_title t = "A" | [] -> false)
+     && ids294 (A294.open_tab t3_294 (tab294 "d")) = "a,b,c,d"
+     && (let close id =
+           let tabs, next = A294.close_tab t3_294 id in
+           ids294 tabs ^ ">" ^ Option.value next ~default:"-"
+         in
+         close "a" = "b,c>b" && close "b" = "a,c>c" && close "c" = "a,b>b"
+         && close "zz" = "a,b,c>-"
+         && (let tabs, next = A294.close_tab [ tab294 "a" ] "a" in
+             ids294 tabs ^ ">" ^ Option.value next ~default:"-" = ">-")));
+  check "D294 closed reopen move cycle"
+    (let stack =
+       List.fold_left
+         (fun st i ->
+           A294.record_closed st (tab294 (Printf.sprintf "s%d" i)) i)
+         [] (List.init 30 (fun i -> i))
+     in
+     A294.closed_tab_limit = 25
+     && List.length stack = 25
+     && (match stack with
+         | e :: _ -> e.A294.tab.A294.session_id = "s5" | [] -> false)
+     && (let stack2 = A294.record_closed stack (tab294 "s29") 0 in
+         List.length stack2 = 25
+         && (match List.rev stack2 with
+             | e :: _ -> e.A294.index = 0 | [] -> false))
+     && (let st =
+           [ { A294.tab = tab294 "x"; index = 1 };
+             { A294.tab = tab294 "y"; index = 99 } ]
+         in
+         let st', tabs', id' = A294.reopen_tab st t3_294 in
+         id' = Some "y"
+         && ids294 (Option.value tabs' ~default:[]) = "a,b,c,y"
+         && List.length st' = 1)
+     && (let st', tabs', id' =
+           A294.reopen_tab
+             [ { A294.tab = tab294 "b"; index = 0 };
+               { A294.tab = tab294 "x"; index = 0 } ]
+             t3_294
+         in
+         id' = Some "x"
+         && ids294 (Option.value tabs' ~default:[]) = "x,a,b,c"
+         && List.length st' = 1)
+     && (let _, tabs', id' =
+           A294.reopen_tab [ { A294.tab = tab294 "b"; index = 0 } ] t3_294
+         in
+         id' = None && tabs' = None)
+     && (let st =
+           [ { A294.tab = tab294 "x"; index = 1 };
+             { A294.tab = tab294 "y"; index = 99 } ]
+         in
+         let st', tabs', id' = A294.reopen_tab_by_id st t3_294 "x" in
+         id' = Some "x"
+         && ids294 (Option.value tabs' ~default:[]) = "a,x,b,c"
+         && List.length st' = 1)
+     && (let st', tabs', id' =
+           A294.reopen_tab_by_id
+             [ { A294.tab = tab294 "b"; index = 0 } ] t3_294 "b"
+         in
+         id' = None && tabs' = None && List.length st' = 0)
+     && ids294 (A294.move_tab t3_294 "a" 2) = "b,c,a"
+     && ids294 (A294.move_tab t3_294 "c" 0) = "c,a,b"
+     && ids294 (A294.move_tab t3_294 "a" 99) = "b,c,a"
+     && ids294 (A294.move_tab t3_294 "a" (-5)) = "a,b,c"
+     && ids294 (A294.move_tab t3_294 "zz" 0) = "a,b,c"
+     && (let cyc active dir =
+           match A294.cycle_tab t3_294 active dir with
+           | Some t -> t.A294.session_id | None -> "-"
+         in
+         cyc "a" 1 = "b" && cyc "c" 1 = "a" && cyc "a" (-1) = "c"
+         && cyc "zz" 1 = "a" && cyc "zz" (-1) = "c" && cyc "b" 0 = "b"
+         && A294.cycle_tab [] "a" 1 = None
+         && A294.cycle_tab ~matches:(fun _ -> false) t3_294 "a" 1 = None
+         && (match
+               A294.cycle_tab
+                 ~matches:(fun t -> t.A294.session_id = "a")
+                 t3_294 "a" 1
+             with
+             | Some t -> t.A294.session_id = "a" | None -> false)));
+  check "D294 history pin rotate activate close_by_id"
+    (let h =
+       A294.record_history
+         (A294.record_history
+            (A294.record_history A294.empty_history "a") "b")
+         "c"
+     in
+     h.A294.entries = [ "a"; "b"; "c" ] && h.A294.index = 2
+     && (A294.record_history h "c").A294.entries = [ "a"; "b"; "c" ]
+     && (let h', id = A294.move_history h t3_294 (-1) in
+         id = Some "b" && h'.A294.index = 1
+         && (A294.record_history h' "z").A294.entries = [ "a"; "b"; "z" ])
+     && (let h', id = A294.move_history h [ tab294 "a" ] (-1) in
+         id = Some "a" && h'.A294.index = 0)
+     && (let h', id = A294.move_history h t3_294 1 in
+         id = None && h'.A294.index = 2)
+     && (let hbig =
+           List.fold_left
+             (fun hh i -> A294.record_history hh (Printf.sprintf "h%d" i))
+             A294.empty_history (List.init 105 (fun i -> i))
+         in
+         List.length hbig.A294.entries = 100
+         && (match hbig.A294.entries with e :: _ -> e = "h5" | [] -> false))
+     && List.length
+          (A294.create_tabs ~color_enabled:false (t3_294 @ [ tab294 "a" ]) "a")
+            .A294.tabs
+        = 3
+     && ids294 (A294.pin_active t3_294 "b") = "b,a,c"
+     && ids294 (A294.pin_active t3_294 "a") = "a,b,c"
+     && ids294 (A294.pin_active t3_294 "zz") = "a,b,c"
+     && ids294 (A294.rotate_to_front t3_294 "b") = "b,c,a"
+     && ids294 (A294.rotate_to_front t3_294 "c") = "c,a,b"
+     && ids294 (A294.rotate_to_front t3_294 "zz") = "a,b,c"
+     && (let s, a = A294.activate state294 "b" in
+         ids294 s.A294.tabs = "b,a,c" && s.A294.active = "b"
+         && s.A294.history.A294.entries = [ "b" ]
+         && a = A294.Activate "b")
+     && (let s, a = A294.activate state294 "zz" in
+         ids294 s.A294.tabs = "a,b,c" && a = A294.No_tab_action)
+     && (let s, a = A294.activate_cyclic state294 "c" in
+         ids294 s.A294.tabs = "c,a,b" && a = A294.Activate "c")
+     && (let s, a = A294.close_tab_by_id state294 "a" in
+         ids294 s.A294.tabs = "b,c" && s.A294.active = "b"
+         && List.length s.A294.closed = 1 && a = A294.Closed "a")
+     && (let _, a = A294.close_tab_by_id state294 "zz" in
+         a = A294.No_tab_action));
+  check "D294 step_tabs keys"
+    (let step st k =
+       let s, a = A294.step_tabs st k in
+       ids294 s.A294.tabs ^ " active=" ^ s.A294.active ^ " "
+       ^ (match a with
+          | A294.Activate i -> "Act:" ^ i
+          | A294.Closed i -> "Closed:" ^ i
+          | A294.Reopened i -> "Reopened:" ^ i
+          | A294.No_tab_action -> "none")
+     in
+     step state294 A294.Ctrl_tab = "b,c,a active=b Act:b"
+     && step state294 A294.Ctrl_shift_tab = "c,a,b active=c Act:c"
+     && step state294 A294.Alt_down = "b,c,a active=b Act:b"
+     && step state294 A294.Alt_up = "c,a,b active=c Act:c"
+     && step
+          (A294.create_tabs ~color_enabled:false
+             [ tab294 "a"; tab294 ~unread:A294.Activity "b"; tab294 "c" ]
+             "a")
+          A294.Alt_shift_down
+        = "b,c,a active=b Act:b"
+     && step state294 A294.Alt_shift_down = "a,b,c active=a none"
+     && step state294 A294.Alt_shift_up = "a,b,c active=a none"
+     && step state294 (A294.Leader_digit 2) = "b,a,c active=b Act:b"
+     && step state294 (A294.Leader_digit 0) = "a,b,c active=a none"
+     && step state294 (A294.Leader_digit 9) = "a,b,c active=a none"
+     && step state294 A294.Leader_w = "b,c active=b Closed:a"
+     && (let after, _ = A294.step_tabs state294 A294.Leader_w in
+         step after A294.Ctrl_shift_t = "a,b,c active=a Reopened:a")
+     && step state294 A294.Ctrl_shift_t = "a,b,c active=a none"
+     && step
+          { state294 with
+            A294.history = { A294.entries = [ "a"; "b"; "c" ]; index = 0 } }
+          A294.Ctrl_i
+        = "a,b,c active=b Act:b"
+     && step
+          { state294 with
+            A294.history = { A294.entries = [ "a"; "b"; "c" ]; index = 2 } }
+          A294.Ctrl_i
+        = "a,b,c active=a none"
+     && step state294 A294.Leader_b = "a,b,c active=a none"
+     && step state294 A294.Escape = "a,b,c active=a none"
+     && step state294 A294.Ctrl_c = "a,b,c active=a none"
+     && step state294 A294.Other_key = "a,b,c active=a none");
+  check "D294 render_tabs vertical geometry"
+    (let st =
+       A294.create_tabs ~color_enabled:false
+         [ tab294 ~title:"A" ~detail:"proj" "a"; tab294 "b"; tab294 "c" ]
+         "a"
+     in
+     lines294 (A294.render_tabs ~width:42 ~height:8 st)
+     = [ ""; "1  A"; "   proj"; ""; "2  Untitled session"; ""; "";
+         "3  Untitled session" ]
+     && List.for_all
+          (fun line -> A294.text_width line = 42)
+          (A294.render_tabs ~width:42 ~height:8 st)
+     && lines294 (A294.render_tabs ~width:5 ~height:8 st)
+        = [ ""; "  ⌕"; ""; "  1"; ""; "  2"; ""; "  3" ]
+     && lines294 (A294.render_tabs ~width:12 ~height:8 st)
+        = [ ""; "1  A"; "   proj"; ""; "2  Untitled"; ""; "";
+            "3  Untitled" ]
+     && List.length (A294.render_tabs ~width:42 ~height:2 st) = 2
+     && (match A294.render_tabs ~width:20 ~height:8 ~hovered:"b" st with
+         | _ :: _ :: _ :: _ :: hover :: _ -> contains294 hover "✕"
+         | _ -> false)
+     && (let tav w y =
+           match A294.tab_at_vertical ~width:w st y with
+           | Some (i, t) -> Printf.sprintf "%d:%s" i t.A294.session_id
+           | None -> "-"
+         in
+         tav 42 0 = "-" && tav 42 1 = "0:a" && tav 42 2 = "0:a"
+         && tav 42 3 = "-" && tav 42 4 = "1:b" && tav 42 6 = "-"
+         && tav 42 7 = "2:c" && tav 5 2 = "-" && tav 5 3 = "0:a"
+         && tav 5 4 = "-" && tav 5 5 = "1:b" && tav 5 7 = "2:c"));
+  check "D294 marquee horizontal layout hit add"
+    (A294.marquee_gap = " · "
+     && A294.marquee_overflows "hello world" 5
+     && not (A294.marquee_overflows "hello" 5)
+     && A294.marquee_cycle_width "hello world" = 14
+     && A294.marquee_text "hello" 10 5 = "hello"
+     && A294.marquee_text "hello world" 5 0 = "hello"
+     && A294.marquee_text "hello world" 5 1 = "ello "
+     && A294.marquee_text "hello world" 5 6 = "world"
+     && A294.marquee_text "hello world" 5 14 = "hello"
+     && A294.marquee_text "hello" 0 1 = ""
+     && (let many =
+           A294.create_tabs ~color_enabled:false
+             (List.init 10 (fun i ->
+                  tab294 ~title:(Printf.sprintf "tab%d" i)
+                    (Printf.sprintf "s%d" i)))
+             "s0"
+         in
+         let lay w st =
+           let l = A294.horizontal_layout ~width:w st in
+           Printf.sprintf "start=%d count=%d cell=%d before_w=%d after=%d markers=%d"
+             l.A294.hl_start l.A294.hl_count l.A294.hl_cell_width
+             l.A294.hl_before_width l.A294.hl_after l.A294.hl_markers
+         in
+         lay 80 many = "start=0 count=7 cell=10 before_w=0 after=3 markers=3"
+         && lay 40 many = "start=0 count=2 cell=17 before_w=0 after=8 markers=3"
+         && lay 40 { many with A294.active = "s9" }
+            = "start=8 count=2 cell=17 before_w=3 after=0 markers=3"
+         && lay 40 { many with A294.active = "s5" }
+            = "start=4 count=2 cell=15 before_w=3 after=4 markers=6"
+         && lay 80 (A294.create_tabs ~color_enabled:false [] "")
+            = "start=0 count=0 cell=8 before_w=0 after=0 markers=0"
+         && lay 80 (A294.create_tabs ~color_enabled:false [ tab294 "a" ] "a")
+            = "start=0 count=1 cell=32 before_w=0 after=0 markers=0"
+         && lay 30 state294
+            = "start=0 count=1 cell=24 before_w=0 after=2 markers=3"
+         && (let tah w st x =
+               match A294.tab_at_horizontal ~width:w st x with
+               | Some (i, t, cx) ->
+                   Printf.sprintf "%d:%s:close%d" i t.A294.session_id cx
+               | None -> "-"
+             in
+             tah 40 many 0 = "0:s0:close15"
+             && tah 40 many 10 = "0:s0:close15"
+             && tah 40 many 17 = "1:s1:close32"
+             && tah 40 many 39 = "-" && tah 40 many (-1) = "-")
+         && not (A294.add_at_horizontal ~width:30 state294 26)
+         && A294.add_at_horizontal ~width:30 state294 27
+         && A294.add_at_horizontal ~width:30 state294 29
+         && not (A294.add_at_horizontal ~width:30 state294 30)
+         && not
+              (A294.add_at_horizontal ~width:30
+                 (A294.create_tabs ~color_enabled:false
+                    (t3_294 @ [ tab294 ~draft:true "d" ]) "a")
+                 27)
+         && rtrim294 (A294.render_tabs_horizontal ~width:40 many)
+            = "   tab0             tab1           8› +"
+         && rtrim294
+              (A294.render_tabs_horizontal ~width:40
+                 { many with A294.active = "s9" })
+            = "‹8    tab8             tab9           +"
+         && rtrim294 (A294.render_tabs_horizontal ~width:30 state294)
+            = "   A                     2› +"
+         && A294.render_tabs_horizontal ~width:10 many = "   tab0  9"
+         && rtrim294
+              (A294.render_tabs_horizontal ~width:20
+                 (A294.create_tabs ~color_enabled:false [] ""))
+            = " +"
+         && contains294
+              (A294.render_tabs_horizontal ~width:30 ~hovered:"a"
+                 ~marquee_offset:2
+                 (A294.create_tabs ~color_enabled:false
+                    [ tab294 ~title:"a very long title here" "a";
+                      tab294 "b" ]
+                    "a"))
+              "✕"
+         && A294.hover_marquee_active ~width:30
+              (A294.create_tabs ~color_enabled:false
+                 [ tab294 ~title:"a very long title here" "a"; tab294 "b" ]
+                 "a")
+              (Some "a")
+         && not (A294.hover_marquee_active ~width:30 state294 (Some "a"))
+         && not (A294.hover_marquee_active ~width:30 state294 None)
+         && not
+              (A294.hover_marquee_active ~width:30 state294 (Some "zz"))));
+  check "D294 storage tabs onboarding view"
+    (let dir = Filename.temp_file "d294" "" in
+     Sys.remove dir;
+     Unix.mkdir dir 0o755;
+     let path = Filename.concat dir "sub/tabs.json" in
+     let write pth text =
+       let oc = open_out_bin pth in
+       output_string oc text;
+       close_out oc
+     in
+     A294.save_stored_tabs ~path ~directory:"/proj"
+       [ tab294 ~title:"A" "a"; tab294 ~draft:true "d"; tab294 "b";
+         tab294 "a" ];
+     let loaded = A294.load_stored_tabs ~path ~directory:"/proj" () in
+     ids294 loaded = "a,b"
+     && List.map A294.tab_title loaded = [ "A"; "Untitled session" ]
+     && ids294 (A294.load_stored_tabs ~path ~directory:"/other" ()) = ""
+     && ids294
+          (A294.load_stored_tabs ~path ~scope:"global" ~directory:"/proj" ())
+        = ""
+     && (A294.save_stored_tabs ~path ~scope:"global" ~directory:"/proj"
+           [ tab294 "g" ];
+         ids294
+           (A294.load_stored_tabs ~path ~scope:"global" ~directory:"/proj"
+              ())
+         = "g"
+         && ids294 (A294.load_stored_tabs ~path ~directory:"/proj" ())
+            = "a,b")
+     && (write path
+           "[{\"sessionID\":\"x\",\"title\":\"X\"},{\"sessionID\":\"\"},{\"title\":\"no\"},{\"sessionID\":\"x\"}]";
+         ids294 (A294.load_stored_tabs ~path ~directory:"/proj" ()) = "x")
+     && (write path "{\"tabs\":[{\"sessionID\":\"y\"}]}";
+         ids294 (A294.load_stored_tabs ~path ~directory:"/proj" ()) = "y")
+     && (write path "{\"global\":[{\"sessionID\":\"z\"}]}";
+         ids294
+           (A294.load_stored_tabs ~path ~scope:"global" ~directory:"/p" ())
+         = "z"
+         && ids294 (A294.load_stored_tabs ~path ~directory:"/p" ()) = "")
+     && (write path "not json";
+         ids294 (A294.load_stored_tabs ~path ~directory:"/p" ()) = "")
+     && ids294
+          (A294.load_stored_tabs
+             ~path:(Filename.concat dir "nope.json") ~directory:"/p" ())
+        = ""
+     && (let opath = Filename.concat dir "onb.json" in
+         not (A294.onboarding_dismissed ~path:opath ())
+         && (A294.dismiss_onboarding ~path:opath ();
+             A294.onboarding_dismissed ~path:opath ())
+         && (write opath "{\"dismissed\":\"yes\"}";
+             not (A294.onboarding_dismissed ~path:opath ())))
+     && (let vpath = Filename.concat dir "view.json" in
+         A294.load_sidebar_open ~path:vpath "p"
+         && (A294.save_sidebar_open ~path:vpath "p" false;
+             not (A294.load_sidebar_open ~path:vpath "p"))
+         && (write vpath "{\"open\":0}";
+             A294.load_sidebar_open ~path:vpath "p")
+         && (write vpath "garbage";
+             A294.load_sidebar_open ~path:vpath "p")));
+  check "D294 step_sidebar composer model"
+    (let sbar = sb294 () in
+     (A294.step_sidebar ~total_width:200 ~tabs_width:42 sbar A294.Leader_b)
+       .A294.visible = false
+     && (A294.step_sidebar ~total_width:162 ~tabs_width:42 sbar A294.Escape)
+          .A294.visible = false
+     && (A294.step_sidebar ~total_width:163 ~tabs_width:42 sbar A294.Escape)
+          .A294.visible = true
+     && (A294.step_sidebar ~total_width:100 ~tabs_width:42
+           (sb294 ~visible:false ()) A294.Escape)
+          .A294.visible = false
+     && (A294.step_sidebar ~total_width:100 ~tabs_width:42 sbar
+           A294.Ctrl_tab)
+          .A294.visible = true
+     && A294.composer_tab_order
+        = [ A294.Subagents; A294.Shell; A294.Scripts; A294.Terminals ]
+     && A294.busy_tab ~scripts:0 ~subagents:0 ~shells:0 = A294.Subagents
+     && A294.busy_tab ~scripts:0 ~subagents:0 ~shells:2 = A294.Shell
+     && A294.busy_tab ~scripts:1 ~subagents:0 ~shells:2 = A294.Scripts
+     && A294.busy_tab ~scripts:1 ~subagents:1 ~shells:2 = A294.Subagents
+     && (let comp =
+           A294.create_composer ~open_:true ~color_enabled:false
+             ~entries:
+               [ (A294.Subagents, [ "job1"; "job2" ]);
+                 (A294.Shell, [ "ls" ]) ]
+             ()
+         in
+         comp.A294.registered = [ A294.Subagents; A294.Shell ]
+         && comp.A294.active_tab = A294.Subagents
+         && A294.composer_entries comp = [ "job1"; "job2" ]
+         && A294.composer_hints comp
+            = [ ("interrupt", "ctrl+d"); ("show inactive", "tab") ]
+         && A294.composer_hints { comp with A294.active_tab = A294.Shell }
+            = [ ("output", "return"); ("kill", "ctrl+d") ]
+         && A294.composer_hints { comp with A294.active_tab = A294.Scripts }
+            = []
+         && A294.composer_empty_text A294.Subagents
+            = " No active subagents"
+         && A294.composer_empty_text A294.Terminals = " No terminals")
+     && (let comp =
+           A294.create_composer
+             ~registered:[ A294.Terminals; A294.Shell; A294.Shell ]
+             ~color_enabled:false ()
+         in
+         comp.A294.registered = [ A294.Shell; A294.Terminals ]
+         && comp.A294.active_tab = A294.Shell)
+     && (let comp =
+           A294.create_composer ~registered:[] ~color_enabled:false ()
+         in
+         comp.A294.registered = [] && comp.A294.active_tab = A294.Subagents)
+     && (A294.create_composer ~default_tab:A294.Scripts
+           ~color_enabled:false ())
+          .A294.active_tab = A294.Subagents);
+  check "D294 composer step render"
+    (let comp =
+       A294.create_composer ~open_:true ~color_enabled:false
+         ~entries:
+           [ (A294.Subagents, [ "job1"; "job2" ]); (A294.Shell, [ "ls" ]) ]
+         ()
+     in
+     let cstep c k =
+       let c', a = A294.step_composer c k in
+       A294.composer_tab_label c'.A294.active_tab
+       ^ " sel=" ^ string_of_int c'.A294.selected
+       ^ " open=" ^ string_of_bool c'.A294.open_
+       ^ " chosen=" ^ string_of_bool c'.A294.chosen ^ " "
+       ^ (match a with
+          | A294.Composer_continue -> "cont"
+          | A294.Close_composer -> "close"
+          | A294.Select_entry (t, i) ->
+              "select:" ^ A294.composer_tab_label t ^ ":" ^ string_of_int i
+          | A294.Interrupt_entry (t, i) ->
+              "intr:" ^ A294.composer_tab_label t ^ ":" ^ string_of_int i)
+     in
+     cstep comp A294.Right = "Shell sel=0 open=true chosen=true cont"
+     && cstep comp A294.Left = "Shell sel=0 open=true chosen=true cont"
+     && cstep comp A294.Down = "Subagents sel=1 open=true chosen=false cont"
+     && cstep { comp with A294.selected = 1 } A294.Down
+        = "Subagents sel=1 open=true chosen=false cont"
+     && cstep comp A294.Up = "Subagents sel=0 open=true chosen=false cont"
+     && cstep { comp with A294.selected = 1 } A294.Return
+        = "Subagents sel=1 open=true chosen=false select:Subagents:1"
+     && cstep comp A294.Ctrl_d
+        = "Subagents sel=0 open=true chosen=false intr:Subagents:0"
+     && cstep { comp with A294.active_tab = A294.Scripts } A294.Return
+        = "Scripts sel=0 open=true chosen=false cont"
+     && cstep comp A294.Composer_escape
+        = "Subagents sel=0 open=false chosen=false close"
+     && cstep comp A294.Composer_ctrl_c
+        = "Subagents sel=0 open=false chosen=false close"
+     && cstep { comp with A294.open_ = false } A294.Right
+        = "Subagents sel=0 open=false chosen=false cont"
+     && cstep
+          (A294.create_composer ~open_:true ~registered:[ A294.Shell ]
+             ~color_enabled:false ())
+          A294.Right
+        = "Shell sel=0 open=true chosen=false cont"
+     && cstep comp A294.Other_composer_key
+        = "Subagents sel=0 open=true chosen=false cont"
+     && lines294 (A294.render_composer ~width:42 comp)
+        = [ "┃"; "┃  Subagents  Shell                  esc"; "┃";
+            "┃ ┃ job1"; "┃   job2"; "┃";
+            "┃  interrupt ctrl+d  show inactive tab  tabs ←/→"; "┃" ]
+     && (match A294.render_composer ~width:42 comp with
+         | _ :: _ :: _ :: _ :: _ :: _ :: footer :: _ ->
+             A294.text_width footer = 50
+         | _ -> false)
+     && A294.render_composer ~width:42 { comp with A294.open_ = false } = []
+     && lines294
+          (A294.render_composer ~width:42
+             (A294.create_composer ~open_:true ~registered:[ A294.Shell ]
+                ~color_enabled:false ()))
+        = [ "┃"; "┃  Shell                             esc"; "┃";
+            "┃  No shell commands"; "┃"; "┃"; "┃" ]);
   print_endline "test_serve_slice_a ok"
