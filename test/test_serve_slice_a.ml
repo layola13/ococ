@@ -41400,4 +41400,301 @@ let () =
      (wire213 info213
       = {|{"$schema":"sch","shell":"s","model":{"providerID":"p","model":"m","variant":"v"},"enterprise":{"url":"u","x":1},"formatter":true,"providers":{},"identities":{"i":{}},"experimental":1}|}));
 
+  (* D214 (self-select, relay down): Config_load deep boundary
+     beyond D205. Pins sanitize_remote strict-vs-lenient split
+     (providers/mcp/websearch/policies reject whole document;
+     agents and lenient keys drop only themselves), credential
+     stripping at provider/model/variant settings with env
+     dropped, own-provider-only model selection, agent field
+     validation and output ordering, remote_document/withhold,
+     parse_document diagnostic wording and legacy-first order,
+     {file:} content trim/escape and comment-prefix rule,
+     load_file directory raising, and load entry ordering with
+     managed policies split/reversed and settings highest.
+     Residuals pinned as-is for muse ruling: remote mcp server
+     headers pass through unstripped; websearch selection extra
+     keys pass through; an agent whose every field is invalid is
+     kept as an empty object; color validation is length-7 plus
+     leading # only (non-hex kept). *)
+  (let module CL214 = Config_load in
+   let j214 s =
+     match Json.parse s with
+     | Ok value -> value
+     | Error error -> failwith (Json.error_to_string error)
+   in
+   let san214 s =
+     match CL214.sanitize_remote (j214 s) with
+     | None -> "NONE"
+     | Some value -> Json.to_string value
+   in
+   check "D214 sanitize non-object empty dangerous keys dropped"
+     (san214 "[1]" = "NONE" && san214 "{}" = "{}"
+      && san214
+           {|{"shell":"x","plugins":[],"permissions":[],"commands":{},"compaction":{"a":1},"media":"no","tool_output":{},"warming":"yes","default_agent":"build","unknown":1}|}
+         = {|{"default_agent":"build","compaction":{"a":1},"tool_output":{}}|});
+   check "D214 sanitize provider env dropped credentials stripped"
+     (san214
+        {|{"providers":{"p":{"env":["K"],"settings":{"apiKey":"s","x":1},"headers":{"A":"1"},"models":{"m":{"settings":{"authToken":"t","y":2},"variants":[{"id":"v","settings":{"accessToken":"u","z":3}},"raw"]}}}}}|}
+      = {|{"providers":{"p":{"settings":{"x":1},"headers":{"A":"1"},"models":{"m":{"settings":{"y":2},"variants":[{"id":"v","settings":{"z":3}},"raw"]}}}}}|});
+   check "D214 sanitize providers strict rejects whole document"
+     (san214 {|{"providers":{"p":1}}|} = "NONE"
+      && san214 {|{"providers":{"p":{"models":[]}}}|} = "NONE"
+      && san214 {|{"providers":{"p":{"models":{"m":1}}}}|} = "NONE"
+      && san214 {|{"providers":[]}|} = "NONE");
+   check "D214 sanitize mcp local dropped timeout dropped"
+     (san214
+        {|{"mcp":{"timeout":{"a":1},"servers":{"r":{"type":"remote","url":"u","headers":{}},"l":{"type":"local","command":["x"]}}}}|}
+      = {|{"mcp":{"servers":{"r":{"type":"remote","url":"u","headers":{}}}}}|}
+      && san214 {|{"mcp":{"timeout":1}}|} = "{}");
+   check "D214 sanitize mcp strict rejects"
+     (san214 {|{"mcp":{"servers":{"r":{"type":"remote"}}}}|} = "NONE"
+      && san214 {|{"mcp":{"servers":{"r":{"type":"sse","url":"u"}}}}|}
+         = "NONE"
+      && san214 {|{"mcp":{"servers":{"r":"u"}}}|} = "NONE"
+      && san214 {|{"mcp":{"servers":[]}}|} = "NONE");
+   check "D214 sanitize websearch strict false or provider object"
+     (san214 {|{"websearch":false}|} = {|{"websearch":false}|}
+      && san214 {|{"websearch":true}|} = "NONE"
+      && san214 {|{"websearch":{"provider":"exa","extra":1}}|}
+         = {|{"websearch":{"provider":"exa","extra":1}}|}
+      && san214 {|{"websearch":{}}|} = "NONE"
+      && san214 {|{"websearch":{"provider":1}}|} = "NONE");
+   check "D214 sanitize policies unknown action effect dropped"
+     (san214
+        {|{"policies":[{"action":"provider.use","resource":"p","effect":"deny"},{"action":"future.use","resource":"x","effect":"deny"},{"action":"tool.use","resource":"t","effect":"ask"}]}|}
+      = {|{"policies":[{"action":"provider.use","resource":"p","effect":"deny"}]}|}
+      && san214 {|{"policies":[]}|} = {|{"policies":[]}|});
+   check "D214 sanitize policies malformed rejects"
+     (san214 {|{"policies":[{"action":"tool.use","effect":"deny"}]}|}
+      = "NONE"
+      && san214 {|{"policies":[{"action":1,"resource":"t","effect":"deny"}]}|}
+         = "NONE"
+      && san214 {|{"policies":{}}|} = "NONE");
+   check "D214 sanitize model own provider only"
+     (san214 {|{"providers":{"p":{}},"model":"p/m#v","default_agent":"build"}|}
+      = {|{"providers":{"p":{}},"model":"p/m#v","default_agent":"build"}|}
+      && san214 {|{"providers":{"p":{}},"model":"q/m"}|}
+         = {|{"providers":{"p":{}}}|}
+      && san214
+           {|{"providers":{"p":{}},"model":{"providerID":"p","model":"m","variant":"v"}}|}
+         = {|{"providers":{"p":{}},"model":{"providerID":"p","model":"m","variant":"v"}}|}
+      && san214
+           {|{"providers":{"p":{}},"model":{"providerID":"p","model":"m","variant":""}}|}
+         = {|{"providers":{"p":{}}}|}
+      && san214 {|{"providers":{"p":{}},"model":"p#x/m"}|}
+         = {|{"providers":{"p":{}}}|}
+      && san214 {|{"providers":{"p":{}},"model":"pm"}|}
+         = {|{"providers":{"p":{}}}|}
+      && san214 {|{"default_agent":1}|} = "{}");
+   check "D214 sanitize agent fields permissions request dropped"
+     (san214
+        {|{"providers":{"p":{}},"agents":{"a":{"model":"p/m","system":"s","description":"d","mode":"primary","hidden":true,"color":"#a1b2c3","steps":3,"disabled":false,"request":{"headers":{}},"permissions":[{"action":"edit","resource":"*","effect":"allow"},{"action":"shell","resource":"*","effect":"deny"},{"action":"read","resource":"*","effect":"ask"},{"action":"x","resource":"*","effect":"bogus"}]},"b":"raw","c":{"mode":"bogus","color":"red","steps":0,"hidden":"yes","model":"q/m","permissions":[{"action":"e","resource":"*","effect":"allow"}]}}}|}
+      = {|{"providers":{"p":{}},"agents":{"a":{"model":"p/m","system":"s","description":"d","mode":"primary","hidden":true,"color":"#a1b2c3","steps":3,"disabled":false,"permissions":[{"action":"shell","resource":"*","effect":"deny"},{"action":"read","resource":"*","effect":"ask"}]},"c":{}}}|}
+      && san214 {|{"agents":[]}|} = "{}"
+      && san214 {|{"agents":{"a":{"color":"#zzzzzz","steps":2.0}}}|}
+         = {|{"agents":{"a":{"color":"#zzzzzz","steps":2.0}}}|});
+   check "D214 sanitize output key order warming shapes"
+     (san214
+        {|{"websearch":false,"policies":[],"mcp":{"servers":{}},"agents":{},"warming":true,"media":{},"tool_output":{},"compaction":{},"default_agent":"b","model":"p/m","providers":{"p":{}}}|}
+      = {|{"providers":{"p":{}},"model":"p/m","default_agent":"b","compaction":{},"tool_output":{},"media":{},"warming":true,"agents":{},"mcp":{"servers":{}},"policies":[],"websearch":false}|}
+      && san214 {|{"warming":{"x":1}}|} = {|{"warming":{"x":1}}|});
+   check "D214 policy actions exact list"
+     (CL214.policy_actions
+      = [ "provider.use"; "tool.use"; "experimental.tool.auto";
+          "experimental.permission.save"; "experimental.server.pair";
+          "integration.connect"; "integration.use"; "mcp.use";
+          "skill.use"; "plugin.use"; "websearch.use" ]);
+   check "D214 remote document decodes sanitized strict none"
+     ((match
+         CL214.remote_document
+           (j214 {|{"shell":"x","providers":{"p":{}},"model":"p/m"}|})
+       with
+       | Some info ->
+           info.Config.shell = None
+           && Option.map Model_ref.to_string info.Config.model
+              = Some "p/m"
+       | None -> false)
+      && CL214.remote_document (j214 {|{"providers":{"p":1}}|}) = None
+      && CL214.remote_document (j214 "[1]") = None);
+   let pol214 =
+     { Config.empty with
+       Config.policies =
+         Some
+           [ j214 {|{"action":"tool.use","resource":"*","effect":"deny"}|} ];
+       shell = Some "x" }
+   in
+   let withheld214 entry =
+     match CL214.entry_info (CL214.withhold entry) with
+     | Some info ->
+         ( info.Config.shell,
+           List.length (Option.value info.Config.policies ~default:[]) )
+     | None -> (Some "no-info", -1)
+   in
+   check "D214 withhold integration wellknown policies only"
+     (withheld214
+        (CL214.Integration
+           { integration_id = "i"; organization = Some "org";
+             info = pol214 })
+      = (None, 1)
+      && withheld214
+           (CL214.Wellknown { integration_id = "w"; info = pol214 })
+         = (None, 1)
+      && withheld214
+           (CL214.Document { path = Some "/p"; info = pol214 })
+         = (Some "x", 1)
+      && CL214.withhold (CL214.Directory "/d") = CL214.Directory "/d");
+   let parse214 s =
+     CL214.parse_document ~getenv:(fun _ -> None) ~home:"/home/d214"
+       ~dir:"/proj" ~source:"src214" s
+   in
+   let diag214 diags =
+     List.map
+       (fun (d : CL214.sourced_diagnostic) ->
+         ( d.CL214.source,
+           String.concat "." d.diagnostic.Config.path,
+           d.diagnostic.Config.message ))
+       diags
+   in
+   check "D214 parse non-object root diagnostic wording"
+     ((match parse214 "[1]" with
+       | None, diags, [] ->
+           diag214 diags
+           = [ ( "src214", "$",
+                 "rejected configuration because its root is not an object" )
+             ]
+       | _ -> false)
+      && (match parse214 {|{"logLevel":"DEBUG","shell":1}|} with
+          | Some _, diags, [] ->
+              diag214 diags
+              = [ ("src214", "logLevel", "omitted unsupported legacy setting");
+                  ( "src214", "shell",
+                    "skipped malformed recognized value" ) ]
+          | _ -> false)
+      && (match parse214 {|{"snapshots":true,"snapshot":false}|} with
+          | Some info, diags, [] ->
+              info.Config.snapshots = Some true
+              && diag214 diags
+                 = [ ( "src214", "snapshots",
+                       "retained native value over legacy value" ) ]
+          | _ -> false));
+   let root214 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "ocaml-d214-%d-%d" (Unix.getpid ())
+          (Random.int 1_000_000))
+   in
+   Unix.mkdir root214 0o755;
+   let write214 path text =
+     let channel = open_out_bin path in
+     output_string channel text;
+     close_out channel
+   in
+   let mkdir214 path =
+     try Unix.mkdir path 0o755 with Unix.Unix_error _ -> ()
+   in
+   write214 (root214 ^ "/secret.txt") "  a\"b\nc  \n";
+   let subst214 text =
+     CL214.substitute ~getenv:(fun _ -> None) ~home:root214 ~dir:root214
+       text
+   in
+   check "D214 substitute file content trimmed escaped comment rule"
+     (subst214 {|{"s":"{file:secret.txt}"}|}
+      = ({|{"s":"a\"b\nc"}|}, [ root214 ^ "/secret.txt" ])
+      && subst214 "x // {file:secret.txt}"
+         = ("x // a\\\"b\\nc", [ root214 ^ "/secret.txt" ])
+      && subst214 "//x {file:secret.txt}"
+         = ("//x {file:secret.txt}", []));
+   check "D214 load file directory raises existing refs path first"
+     ((try
+         ignore (CL214.load_file ~home:root214 root214);
+         false
+       with Sys_error _ -> true)
+      &&
+      (write214 (root214 ^ "/opencode.json")
+         {|{"username":"{file:secret.txt}"}|};
+       match CL214.load_file ~home:root214 (root214 ^ "/opencode.json") with
+       | Some (CL214.Document { path; info }), [], refs ->
+           path = Some (root214 ^ "/opencode.json")
+           && info.Config.username = Some "a\"b\nc"
+           && refs
+              = [ root214 ^ "/opencode.json"; root214 ^ "/secret.txt" ]
+       | _ -> false));
+   let sys214 = root214 ^ "/sys" in
+   let glob214 = root214 ^ "/global" in
+   let proj214 = root214 ^ "/proj" in
+   let projdir214 = proj214 ^ "/.opencode" in
+   List.iter mkdir214 [ sys214; glob214; proj214; projdir214 ];
+   write214 (sys214 ^ "/opencode.json")
+     {|{"username":"managed","shell":"msys","policies":[{"action":"tool.use","resource":"*","effect":"deny"}]}|};
+   write214 (sys214 ^ "/opencode.jsonc")
+     {|{"username":"managed2","timezone":"UTC"}|};
+   write214 (glob214 ^ "/opencode.json")
+     {|{"username":"global","shell":"gsh"}|};
+   write214 (root214 ^ "/explicit.json") {|{"username":"explicit"}|};
+   write214 (proj214 ^ "/opencode.json") {|{"username":"direct"}|};
+   write214 (projdir214 ^ "/opencode.json") {|{"username":"projdir"}|};
+   let paths214 : Global_paths.t =
+     { home = root214; data = root214; cache = root214; config = glob214;
+       state = root214; tmp = root214; bin = root214; log = root214;
+       repos = root214; db = root214 }
+   in
+   let sources214 : Config_discovery.sources =
+     { system = Some (sys214, true); global = Some glob214;
+       explicit = Some (root214 ^ "/explicit.json");
+       direct = [ proj214 ^ "/opencode.json" ];
+       project = [ (projdir214, true); (root214 ^ "/absent", false) ];
+       claude = []; agents = [] }
+   in
+   let loaded214 =
+     CL214.load ~getenv:(fun _ -> None)
+       ~content:{|{"username":"content","shell":"csh"}|} ~paths:paths214
+       ~sources:sources214 ~start:proj214 ()
+   in
+   check "D214 load managed settings highest content below"
+     (loaded214.Config_load.config.Config.username = Some "managed2"
+      && loaded214.config.Config.shell = Some "msys"
+      && loaded214.config.Config.timezone = Some "UTC"
+      && List.length
+           (Option.value loaded214.config.Config.policies ~default:[])
+         = 1
+      && loaded214.diagnostics = []
+      && loaded214.references
+         = [ sys214 ^ "/opencode.json"; sys214 ^ "/opencode.jsonc";
+             glob214 ^ "/opencode.json"; root214 ^ "/explicit.json";
+             proj214 ^ "/opencode.json"; projdir214 ^ "/opencode.json" ]);
+   let shape214 entry =
+     match entry with
+     | CL214.Document { path; info } ->
+         Printf.sprintf "doc:%s:%s:%s"
+           (Option.value path ~default:"-")
+           (Option.value info.Config.username ~default:"-")
+           (match info.Config.policies with
+            | Some items -> string_of_int (List.length items)
+            | None -> "-")
+     | CL214.Directory dir -> "dir:" ^ dir
+     | CL214.Integration _ -> "integration"
+     | CL214.Wellknown _ -> "wellknown"
+   in
+   check "D214 load entry order policies split settings stripped"
+     (List.map shape214 loaded214.entries
+      = [ "doc:" ^ sys214 ^ "/opencode.json:-:1";
+          "doc:" ^ glob214 ^ "/opencode.json:global:-";
+          "dir:" ^ glob214;
+          "doc:" ^ root214 ^ "/explicit.json:explicit:-";
+          "doc:" ^ proj214 ^ "/opencode.json:direct:-";
+          "doc:" ^ projdir214 ^ "/opencode.json:projdir:-";
+          "dir:" ^ projdir214; "doc:-:content:-";
+          "doc:" ^ sys214 ^ "/opencode.json:managed:-";
+          "doc:" ^ sys214 ^ "/opencode.jsonc:managed2:-";
+          "dir:" ^ sys214 ]);
+   let loaded214b =
+     CL214.load ~getenv:(fun _ -> None) ~paths:paths214
+       ~sources:{ sources214 with system = Some (sys214, false) }
+       ~start:proj214 ()
+   in
+   check "D214 load system absent flag skips managed entirely"
+     (loaded214b.config.Config.username = Some "projdir"
+      && loaded214b.config.Config.shell = Some "gsh"
+      && loaded214b.config.Config.policies = None));
+
+
   print_endline "test_serve_slice_a ok"
