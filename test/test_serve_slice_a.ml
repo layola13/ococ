@@ -42633,4 +42633,296 @@ let () =
             Sys.remove fake;
             zero = Ok None && negative));
 
+    (* D220 Http_server deep boundary (self-select, relay down):
+       percent_decode incomplete/invalid escapes and NUL,
+       parse_query duplicates/empty parts/semicolon, split_target
+       fragment-before-query, percent_decode_path separator
+       retention and first-segment api/auth raw guard (double
+       slash bypass), trim CR asymmetry, decode_chunked lax
+       sizes (underscore via int_of_string_opt, extensions,
+       trailers, LF-only, missing CRLF), parse_request header
+       merge/cookie separator/pseudo-header spoof, content-length
+       textual-agree and int_of_string laxity (+2/0x2), host and
+       version and folded-line rejection, transfer-encoding
+       last-token chunked, js_number signed-radix rejection,
+       base64_decode tab/urlsafe/single-char, credential
+       precedence and Basic spellings, unauthorized challenge
+       matrix, cors origin prefix/suffix edges, accepts_gzip
+       q-value spellings, keep-alive matrix, reason/render
+       pseudo-strip and duplicate connection, event frames,
+       storage-failure priority, defect log capture.
+       Residuals pinned as-is for muse ruling: js_number
+       accepts inf/Infinity spellings float_of_string_opt
+       allows (JS Number gives NaN for inf) while signed
+       radix -0x10 is NaN; chunk size 1_0 reads 16 and
+       content-length 0x2/+2 parse; duplicate content-length
+       must agree textually (2 vs 02 rejected); cors
+       http://localhost: prefix allows any suffix and
+       oc://renderer any continuation; accepts_gzip q=0.0000
+       (four zeros) still accepts; render_response emits a
+       second connection header and passes header values
+       through unescaped; base64 single char decodes to
+       empty and padding may appear anywhere. *)
+    (let module S = Http_server in
+     let contains haystack needle =
+       let rec go i =
+         i + String.length needle <= String.length haystack
+         && (String.sub haystack i (String.length needle) = needle
+            || go (i + 1))
+       in
+       go 0
+     in
+     let req ?(method_ = "GET") ?(path = "/api/info") ?(query = [])
+         ?(headers = []) ?(body = "") () : S.request =
+       { S.method_; path; query; headers; body }
+     in
+     check "D220 percent_decode escapes"
+       (S.percent_decode "%2f%2F%41+%2B%00" = "//A +\000"
+        && S.percent_decode "a%2" = "a%2"
+        && S.percent_decode "a%" = "a%"
+        && S.percent_decode "%zz%4" = "%zz%4"
+        && S.percent_decode "%252" = "%2");
+     check "D220 parse_query shape"
+       (S.parse_query "a=1&a=2&&=x&b&c=d=e&f=g;h=i&j=%26"
+        = [ ("a", "1"); ("a", "2"); ("", "x"); ("b", ""); ("c", "d=e");
+            ("f", "g;h=i"); ("j", "&") ]
+        && S.parse_query "" = [] && S.parse_query "&&" = []);
+     check "D220 split_target fragment first"
+       (S.split_target "/api/info#frag?x=1" = ("/api/info", [])
+        && S.split_target "/a?x=1#frag" = ("/a", [ ("x", "1") ])
+        && S.split_target "/a??b" = ("/a", [ ("?b", "") ])
+        && S.split_target "?" = ("", [])
+        && S.split_target "" = ("", []));
+     check "D220 percent_decode_path guards"
+       (S.percent_decode_path "/a%2Fb%5cc%3fd%23e+f" = "/a%2Fb%5cc%3fd%23e+f"
+        && S.percent_decode_path "/%61pi/info" = "/%61pi/info"
+        && S.percent_decode_path "/api/%69nfo" = "/api/info"
+        && S.percent_decode_path "//%61pi/info" = "//api/info"
+        && S.percent_decode_path "/%61uthx" = "/authx"
+        && S.percent_decode_path "/a%2" = "/a%2");
+     check "D220 trim asymmetry"
+       (S.trim " \t hi \t\r" = "hi" && S.trim "\rhi" = "\rhi"
+        && S.trim "\nhi\n" = "\nhi\n" && S.trim " \t\r" = "");
+     check "D220 decode_chunked lax sizes"
+       (S.decode_chunked "3;ext=1\r\nabc\r\n0\r\nTrailer: x\r\n\r\n"
+        = Ok "abc"
+        && S.decode_chunked "1_0\r\n0123456789abcdef\r\n0\r\n\r\n"
+          = Ok "0123456789abcdef"
+        && S.decode_chunked "A\n0123456789\n0\n\n" = Ok "0123456789"
+        && S.decode_chunked " 2 \r\nab\r\n0;done\r\n\r\n" = Ok "ab");
+     check "D220 decode_chunked errors"
+       (S.decode_chunked "" = Error "incomplete chunked body"
+        && S.decode_chunked "zz\r\nab\r\n" = Error "invalid chunk size"
+        && S.decode_chunked "-1\r\nab\r\n" = Error "invalid chunk size"
+        && S.decode_chunked "5\r\nab\r\n" = Error "incomplete chunked body"
+        && S.decode_chunked "3\r\nabcX3\r\ndef\r\n0\r\n\r\n"
+          = Error "invalid chunk size");
+     check "D220 parse_request merge and pseudo headers"
+       (match
+          S.parse_request
+            "get /api/info?x=1 HTTP/1.0\r\nX-A: 1\r\nx-a: 2\r\n\
+             Cookie: a=1\r\ncookie: b=2\r\nX-Raw-Path: /spoof\r\n\
+             X-Http-Version: HTTP/9.9\r\n\r\nbody"
+        with
+        | Ok r ->
+            r.S.method_ = "get" && r.S.path = "/api/info"
+            && r.S.query = [ ("x", "1") ] && r.S.body = "body"
+            && S.header r "x-a" = Some "1, 2"
+            && S.header r "cookie" = Some "a=1; b=2"
+            && S.header r "x-raw-path" = Some "/api/info"
+            && S.header r "x-http-version" = Some "HTTP/1.0"
+        | Error _ -> false);
+     check "D220 parse_request content-length laxity"
+       ((match
+          S.parse_request
+            "POST /a HTTP/1.1\r\nHost: h\r\nContent-Length: 0x2\r\n\r\nabcd"
+        with
+        | Ok r -> r.S.body = "ab"
+        | Error _ -> false)
+       && (match
+             S.parse_request
+               "POST /a HTTP/1.1\r\nHost: h\r\nContent-Length: +2\r\n\r\nabcd"
+           with
+           | Ok r -> r.S.body = "ab"
+           | Error _ -> false)
+       && S.parse_request
+            "POST /a HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\n\
+             Content-Length: 02\r\n\r\nab"
+          = Error "invalid content-length"
+       && S.parse_request
+            "POST /a HTTP/1.1\r\nHost: h\r\nContent-Length: -1\r\n\r\n"
+          = Error "invalid content-length");
+     check "D220 parse_request rejections"
+       (S.parse_request "GET /a HTTP/1.1\r\n\r\n"
+        = Error "missing host header"
+        && S.parse_request "GET /a HTTP/2.0\r\nHost: h\r\n\r\n"
+           = Error "unsupported HTTP version"
+        && S.parse_request "GET  /a HTTP/1.1\r\nHost: h\r\n\r\n"
+           = Error "malformed request line"
+        && S.parse_request "GET /a HTTP/1.1\r\nHost: h\r\n folded\r\n\r\n"
+           = Error "malformed header line"
+        && S.parse_request "GET /a HTTP/1.1\r\nHost: h\r\n: v\r\n\r\n"
+           = Error "malformed header name"
+        && S.parse_request
+             "POST /a HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n\r\nab"
+           = Error "The upload ended before its body was complete"
+        && S.parse_request "GET /a HTTP/1.1\r\nHost: h"
+           = Error "incomplete request headers");
+     check "D220 parse_request transfer-encoding"
+       ((match
+          S.parse_request
+            "POST /a HTTP/1.1\r\nHost: h\r\n\
+             Transfer-Encoding: gzip, Chunked\r\n\r\n2\r\nab\r\n0\r\n\r\n"
+        with
+        | Ok r -> r.S.body = "ab"
+        | Error _ -> false)
+       && (match
+             S.parse_request
+               "POST /a HTTP/1.1\r\nHost: h\r\n\
+                Transfer-Encoding: chunked, gzip\r\n\r\n2\r\nab\r\n0\r\n\r\n"
+           with
+           | Ok r -> r.S.body = "2\r\nab\r\n0\r\n\r\n"
+           | Error _ -> false));
+     check "D220 js_number edges"
+       (S.js_number_of_string "" = Some 0.0
+        && S.js_number_of_string " 0x10 " = Some 16.0
+        && S.js_number_of_string "0b101" = Some 5.0
+        && S.js_number_of_string "-0x10" = None
+        && S.js_number_of_string "+0b1" = None
+        && S.js_number_of_string "1_000" = None
+        && S.js_number_of_string "nan" = None
+        && S.js_number_of_string "inf" = Some infinity
+        && S.js_number_of_string ".5" = Some 0.5
+        && S.js_number_of_string "0x" = None);
+     check "D220 base64_decode residuals"
+       (S.base64_decode "Q" = Some ""
+        && S.base64_decode "Q=Q=" = Some "A"
+        && S.base64_decode "QU JD\nRA==" = Some "ABCD"
+        && S.base64_decode "QQ\tQ" = None
+        && S.base64_decode "QQ-Q" = None
+        && S.base64_decode "" = Some "");
+     check "D220 credential precedence and spellings"
+       (S.credential_of_request
+          (req ~query:[ ("auth_token", "YWxpY2U6cGE6c3M=") ]
+             ~headers:[ ("authorization", "Basic b3BlbmNvZGU6cHc=") ] ())
+        = ("alice", "pa:ss")
+        && S.credential_of_request
+             (req ~query:[ ("auth_token", "") ]
+                ~headers:[ ("authorization", "basic\tb3BlbmNvZGU6cHc=") ]
+                ())
+           = ("opencode", "pw")
+        && S.credential_of_request
+             (req ~headers:[ ("authorization", "Basic") ] ())
+           = ("", "")
+        && S.credential_of_request
+             (req ~headers:[ ("authorization", "Bearer b3BlbmNvZGU6cHc=") ]
+                ())
+           = ("", "")
+        && S.credential_of_request
+             (req ~headers:[ ("authorization", "Basic bm9jb2xvbg==") ] ())
+           = ("", ""));
+     check "D220 unauthorized challenge matrix"
+       ((let navigate = S.unauthorized (req ()) in
+        navigate.S.status = 401
+        && List.mem_assoc "www-authenticate" navigate.S.headers
+        && contains navigate.S.body "UnauthorizedError")
+       && (let cors =
+             S.unauthorized
+               (req ~headers:[ ("sec-fetch-mode", "cors") ] ())
+           in
+           cors.S.status = 401
+           && not (List.mem_assoc "www-authenticate" cors.S.headers))
+       && (S.error_response "NoSuchTagXYZ" "m").S.status = 500
+       && (S.json_response ~status:201 (Json.String "x")).S.body = "\"x\"");
+     check "D220 cors origin edges"
+       (S.cors_origin_allowed "http://localhost:evil"
+        && S.cors_origin_allowed "oc://rendererXYZ"
+        && S.cors_origin_allowed "https://a.b.opencode.ai"
+        && not (S.cors_origin_allowed "http://localhost")
+        && not (S.cors_origin_allowed "https://evilopencode.ai")
+        && not (S.cors_origin_allowed "https://.opencode.ai")
+        && not (S.cors_origin_allowed "https://a_b.opencode.ai")
+        && not (S.cors_origin_allowed "https://opencode.ai:443")
+        && not (S.cors_origin_allowed "https://OPENCODE.AI")
+        && (S.set_cors_origins [ "https://example.test" ];
+            let allowed = S.cors_origin_allowed "https://example.test" in
+            S.set_cors_origins [];
+            allowed && not (S.cors_origin_allowed "https://example.test")));
+     check "D220 accepts_gzip q spellings"
+       (S.accepts_gzip (req ~headers:[ ("accept-encoding", "GZIP") ] ())
+        && S.accepts_gzip
+             (req ~headers:[ ("accept-encoding", "br, gzip;q=0.5") ] ())
+        && S.accepts_gzip
+             (req ~headers:[ ("accept-encoding", "gzip;q=0.0000") ] ())
+        && not
+             (S.accepts_gzip
+                (req ~headers:[ ("accept-encoding", "gzip; q=0.000") ] ()))
+        && not
+             (S.accepts_gzip
+                (req ~headers:[ ("accept-encoding", "xgzip") ] ()))
+        && not (S.accepts_gzip (req ~headers:[ ("accept-encoding", "*") ] ())));
+     check "D220 keep_alive matrix"
+       (S.keep_alive_of_request (req ())
+        && not
+             (S.keep_alive_of_request
+                (req ~headers:[ ("x-http-version", "HTTP/1.0") ] ()))
+        && S.keep_alive_of_request
+             (req
+                ~headers:
+                  [ ("x-http-version", "HTTP/1.0");
+                    ("connection", "keep-alive") ]
+                ())
+        && not
+             (S.keep_alive_of_request
+                (req ~headers:[ ("connection", "keep-alive, Close") ] ()))
+        && not
+             (S.keep_alive_of_request
+                (req
+                   ~headers:
+                     [ ("x-http-version", "HTTP/1.0");
+                       ("connection", "close, keep-alive") ]
+                   ())));
+     check "D220 reason and render residuals"
+       (S.reason 418 = "Unknown" && S.reason 431 <> "Unknown"
+        && (let rendered =
+              S.render_response
+                { S.status = 599;
+                  headers =
+                    [ ("x-http-version", "HTTP/1.1");
+                      ("connection", "keep-alive");
+                      ("x-note", "a\r\ninjected: 1") ];
+                  body = "hi" }
+            in
+            contains rendered "HTTP/1.1 599 Unknown\r\n"
+            && not (contains rendered "x-http-version")
+            && contains rendered "connection: keep-alive\r\n"
+            && contains rendered "connection: close\r\n\r\nhi"
+            && contains rendered "content-length: 2\r\n"
+            && contains rendered "injected: 1"));
+     check "D220 event frames and storage priority"
+       (S.heartbeat_frame = ": heartbeat\n\n"
+        && S.event_frame (Json.Object [ ("a", Json.Number "1") ])
+           = "data: {\"a\":1}\n\n"
+        && (let first = S.event_response (req ()) in
+            let second = S.event_response (req ()) in
+            first.S.status = 200 && first.S.body <> second.S.body
+            && contains first.S.body "server.connected")
+        && S.storage_failure_message "database is locked; readonly"
+           = Some "Storage is in use by another process"
+        && S.storage_failure_message "UNREADONLY-ish"
+           = Some "Storage is read-only"
+        && S.storage_failure_message "" = None);
+     check "D220 defect log capture and ref shape"
+       (let captured = ref [] in
+        let old = !S.defect_log in
+        S.defect_log := (fun line -> captured := line :: !captured);
+        let response = S.defect_response (req ()) (Failure "boom") in
+        S.defect_log := old;
+        response.S.status = 500
+        && contains response.S.body "\"ref\":\"err_"
+        && (match !captured with
+            | [ line ] -> contains line "cause=Failure(\"boom\")"
+            | _ -> false)
+        && String.length (S.defect_ref ()) = 12));;
+
   print_endline "test_serve_slice_a ok"
