@@ -27,6 +27,7 @@ let check name cond = if not cond then failwith ("par570: " ^ name)
 
 let entry text =
   { Tui_input.text; mode = Tui_input.Normal; pasted = []; mentions = [];
+      raw = None;
     files = [] }
 
 (* --- component/prompt/index.tsx clearPrompt retention: a

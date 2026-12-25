@@ -2365,6 +2365,7 @@ let hooks_of_env (env : Tui_data.env) =
           pasted = [];
           mentions = [];
           files = [];
+          raw = None;
         }
   in
   let stash_remove_by_id stash_id current =
@@ -2651,13 +2652,29 @@ let hooks_of_env (env : Tui_data.env) =
               ignore (Session_store.put env.store session);
               session
         in
+        let blob_dir = Filename.concat env.paths.data "blobs" in
+        (* dialog-fork.tsx: the prompt is restored before the
+           fork, allowMissing:false -- a gone blob rejects and
+           no fork is made *)
+        let missing =
+          match before with
+          | Some message_id -> (
+              match Tui_app.message_by_id state message_id with
+              | Some message ->
+                  Prompt_attach.restored_media_missing ~blob_dir message
+              | None -> [])
+          | None -> []
+        in
+        match missing with
+        | hash :: _ -> Error ("Media blob not found: " ^ hash)
+        | [] ->
         let restored, entry =
           match before with
           | Some message_id -> (
               match Tui_app.message_by_id state message_id with
               | Some message ->
                   ( Tui_feature.restored_prompt_text message,
-                    Prompt_attach.restored_prompt_entry message )
+                    Prompt_attach.restored_prompt_entry ~blob_dir message )
               | None -> (None, None))
           | None -> (None, None)
         in
@@ -2695,7 +2712,9 @@ let hooks_of_env (env : Tui_data.env) =
           match Tui_app.message_by_id state message_id with
           | Some message ->
               ( Tui_feature.restored_prompt_text message,
-                Prompt_attach.restored_prompt_entry message )
+                Prompt_attach.restored_prompt_entry
+                  ~blob_dir:(Filename.concat env.paths.data "blobs")
+                  message )
           | None -> (None, None)
         in
         let deep =
@@ -5626,11 +5645,27 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                true
              end
              else if starts "session.revert:" then begin
+               let missing =
+                 match
+                   Tui_app.message_by_id !state (arg "session.revert:")
+                 with
+                 | Some message ->
+                     List.length
+                       (Prompt_attach.restored_media_missing message)
+                 | None -> 0
+               in
                (match hooks.on_revert !state (arg "session.revert:") with
                 | Ok (restored, entry) ->
                     state :=
                       Tui_app.revert_settled !state ?restored_entry:entry
-                        ~restored_prompt:restored
+                        ~restored_prompt:restored;
+                    (match Prompt_attach.missing_media_warning missing with
+                     | Some warning ->
+                         state :=
+                           Tui_app.show_toast !state
+                             (Tui_screens.toast_make
+                                ~variant:Tui_screens.Toast_warning warning)
+                     | None -> ())
                 | Error message ->
                     state :=
                       Tui_app.show_toast !state

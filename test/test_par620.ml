@@ -38,7 +38,7 @@ let contains haystack needle =
   n = 0 || go 0
 
 let base id : Message.base =
-  { id; metadata = None; time_created = 1000L }
+  { id; metadata = None; time_created = 1000L; extra = [] }
 
 let model : Message.model_ref =
   { providerID = "prov620"; id = "mod620"; variant = None }

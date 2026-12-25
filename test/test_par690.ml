@@ -117,6 +117,7 @@ let entry text =
     pasted = [];
     mentions = [];
     files = [];
+    raw = None;
   }
 
 let () =

@@ -25,7 +25,7 @@ let contains haystack needle =
   n = 0 || go 0
 
 let entry text : Tui_input.history_entry =
-  { text; mode = Tui_input.Normal; pasted = []; mentions = []; files = [] }
+  { text; mode = Tui_input.Normal; pasted = []; mentions = []; files = []; raw = None }
 
 let () =
   (* --- footer budget: goal does not shrink the hint room --- *)

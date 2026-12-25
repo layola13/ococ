@@ -232,6 +232,7 @@ let () =
         pasted = [];
         mentions = input.mentions;
         files = [];
+        raw = None;
       }
   in
   assert

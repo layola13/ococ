@@ -80,6 +80,7 @@ let () =
             Message.id = "msg_switch_par608";
             metadata = None;
             time_created = 500L;
+            extra = [];
           };
         model;
         previous = None;

@@ -124,6 +124,7 @@ let () =
             stop = 39;
           };
         ];
+      raw = None;
     }
   in
   let entries = Prompt_attach.append_history state_dir [] entry in

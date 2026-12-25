@@ -59,7 +59,7 @@ let file_chip label =
   }
 
 let entry text : Tui_input.history_entry =
-  { text; mode = Tui_input.Normal; pasted = []; mentions = []; files = [] }
+  { text; mode = Tui_input.Normal; pasted = []; mentions = []; files = []; raw = None }
 
 let () =
   (* parse.ts parseSlashHead(text, /\s/): the separator is one

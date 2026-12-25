@@ -27,7 +27,7 @@ let contains haystack needle =
   n = 0 || go 0
 
 let empty_entry text : Tui_input.history_entry =
-  { text; mode = Normal; pasted = []; mentions = []; files = [] }
+  { text; mode = Normal; pasted = []; mentions = []; files = []; raw = None }
 
 let () =
   (* --- entry serialization shape --- *)
@@ -80,6 +80,7 @@ let () =
             stop = 24;
           };
         ];
+      raw = None;
     }
   in
   let written = Json.to_string (Prompt_attach.entry_to_json with_parts) in

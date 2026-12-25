@@ -30,7 +30,7 @@ let session_state slots =
        (Message.User
           {
             base =
-              { id = "msg_user"; metadata = None; time_created = 1_000L };
+              { id = "msg_user"; metadata = None; time_created = 1_000L; extra = [] };
             text = "hi";
             files = None;
             agents = None;

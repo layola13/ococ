@@ -50,7 +50,7 @@ let () =
   check "undo after clear stays empty" (s.text = "");
   (* history recall and editor result are input.setText: undo reset *)
   let entry : Tui_input.history_entry =
-    { text = "old"; mode = Normal; pasted = []; mentions = []; files = [] }
+    { text = "old"; mode = Normal; pasted = []; mentions = []; files = []; raw = None }
   in
   let s = Tui_input.create ~history:[ entry ] () in
   let s = step s (Tui_input.Char "x") in
@@ -134,7 +134,7 @@ let () =
   check "2 lines does not fold" (s.text = "a\nb" && s.pasted = []);
   (* history up/down cursor rules *)
   let h1 : Tui_input.history_entry =
-    { text = "first"; mode = Normal; pasted = []; mentions = []; files = [] }
+    { text = "first"; mode = Normal; pasted = []; mentions = []; files = []; raw = None }
   in
   let h2 = { h1 with Tui_input.text = "second" } in
   let s = Tui_input.create ~history:[ h1; h2 ] () in

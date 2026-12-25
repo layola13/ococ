@@ -240,7 +240,7 @@ let () =
 
 let () =
   let entry text mode : Tui_input.history_entry =
-    { text; mode; pasted = []; mentions = []; files = [] }
+    { text; mode; pasted = []; mentions = []; files = []; raw = None }
   in
   let state =
     { (Tui_input.of_text "draft") with

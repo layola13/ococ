@@ -745,7 +745,13 @@ let deliver_notice ~store ~persist ~resume ~session_id ~job_id ~status
           let message =
             Message.Synthetic
               {
-                base = { Message.id; metadata; time_created = Message.now_ms () };
+                base =
+                  {
+                    Message.id;
+                    metadata;
+                    time_created = Message.now_ms ();
+                    extra = [];
+                  };
                 text;
                 description = Some description;
               }

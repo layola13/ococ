@@ -143,6 +143,7 @@ let () =
             Message.id = "msg_compact";
             time_created = 0L;
             metadata = None;
+            extra = [];
           };
         reason = "manual";
         status;

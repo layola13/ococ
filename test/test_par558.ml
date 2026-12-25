@@ -118,7 +118,7 @@ let () =
        saved on the way in --- *)
 
 let entry text : Tui_input.history_entry =
-  { text; mode = Normal; pasted = []; mentions = []; files = [] }
+  { text; mode = Normal; pasted = []; mentions = []; files = []; raw = None }
 
 let () =
   let base =

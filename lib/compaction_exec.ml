@@ -328,6 +328,7 @@ let append_compaction session ~id ~reason ~metadata status =
             Message.id;
             metadata;
             time_created = Message.now_ms ();
+            extra = [];
           };
         reason;
         status;

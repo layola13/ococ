@@ -441,7 +441,7 @@ let () =
     Message.User
       {
         base =
-          { Message.id = "msg_asset"; metadata = None; time_created = 100L };
+          { Message.id = "msg_asset"; metadata = None; time_created = 100L; extra = [] };
         text = "Look";
         files =
           Some
@@ -489,7 +489,7 @@ let () =
     Message.User
       {
         base =
-          { Message.id = "msg_asset"; metadata = None; time_created = 100L };
+          { Message.id = "msg_asset"; metadata = None; time_created = 100L; extra = [] };
         text = "Look";
         files = Some [];
         agents = None;
