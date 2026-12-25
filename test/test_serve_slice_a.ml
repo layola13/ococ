@@ -16074,4 +16074,331 @@ let () =
       = [ "docs" ]
      && !publishes139 = 3 && List.length !ensures139 = 3
      && List.length !schedules139 = 3 && !cancels139 = 1));
+  (* D140 Mcp_resilience retry/cold-start/canonical/saved-key/codec
+     boundary (self-select, relay down). Pure functions only;
+     prune (sqlite) not exercised. *)
+  (let module MR = Mcp_resilience in
+   check "D140 constants backoff cold ttl prefix"
+     (MR.backoff_ms = 1_000 && MR.max_backoff_ms = 10_000
+     && MR.cold_start_backoff_ms = 2_000 && MR.cold_start_retries = 6
+     && MR.saved_prefix = "mcp/tools/"
+     && MR.saved_ttl_ms = 2_592_000_000);
+   let r1 = MR.next_retry None 5_000 in
+   let r2 = MR.next_retry (Some r1) 5_000 in
+   let r3 = MR.next_retry (Some r2) 5_000 in
+   let r4 = MR.next_retry (Some r3) 5_000 in
+   let r5 = MR.next_retry (Some r4) 5_000 in
+   let r6 = MR.next_retry (Some r5) 5_000 in
+   check "D140 retry doubles then caps at ten seconds"
+     (List.map (fun (r : MR.retry) -> (r.failures, r.retry_at))
+        [ r1; r2; r3; r4; r5; r6 ]
+      = [
+          (1, 6_000); (2, 7_000); (3, 9_000); (4, 13_000); (5, 15_000);
+          (6, 15_000);
+        ]);
+   let rec cold140 previous acc =
+     match MR.next_cold_start_retry previous 100 with
+     | None -> List.rev acc
+     | Some r -> cold140 (Some r) ((r.failures, r.retry_at) :: acc)
+   in
+   check "D140 cold start quadruples six times then stops"
+     (cold140 None []
+      = [
+          (1, 2_100); (2, 8_100); (3, 32_100); (4, 128_100);
+          (5, 512_100); (6, 2_048_100);
+        ]
+     && MR.next_cold_start_retry
+          (Some { MR.failures = 6; retry_at = 0 })
+          100
+        = None);
+   check "D140 canonical json sorts keys recursively keeps arrays"
+     (MR.canonical_json
+        (Json.Object
+           [
+             ( "b",
+               Json.Array
+                 [
+                   Json.Number "2";
+                   Json.Object
+                     [ ("d", Json.Number "1"); ("a", Json.Bool true) ];
+                 ] );
+             ("a", Json.Null);
+           ])
+      = "{\"a\":null,\"b\":[2,{\"a\":true,\"d\":1}]}"
+     && MR.canonical_json (Json.String "x\"y") = "\"x\\\"y\"");
+   let remote140 : Mcp.remote =
+     {
+       url = "https://example.com/mcp140";
+       headers = None;
+       oauth = Mcp.Oauth_default;
+       identity = None;
+       disabled = None;
+       codemode = None;
+       timeout = None;
+       protocol = None;
+       pool = None;
+     }
+   in
+   let key140 config = MR.saved_key config in
+   check "D140 remote saved key exact hash"
+     (key140 (Mcp.Remote remote140)
+      = "mcp/tools/351e030da681f5cd1c6477b8526c2dcfbfe561b635c39ab4646b590069ea30b3");
+   check "D140 remote key ignores transport enablement identity"
+     (key140
+        (Mcp.Remote
+           {
+             remote140 with
+             oauth = Mcp.Oauth_disabled;
+             identity = Some "id140";
+             disabled = Some true;
+             timeout =
+               Some
+                 { Mcp.startup = Some 1; catalog = None; execution = None };
+             protocol = Some Mcp.Legacy;
+             pool = Some true;
+           })
+      = key140 (Mcp.Remote remote140)
+     && key140 (Mcp.Remote { remote140 with headers = Some [] })
+        = key140 (Mcp.Remote remote140)
+     && key140 (Mcp.Remote { remote140 with codemode = Some true })
+        = key140 (Mcp.Remote remote140));
+   check "D140 remote key tracks url headers codemode workspace credential"
+     (key140
+        (Mcp.Remote { remote140 with url = "https://example.com/other" })
+      <> key140 (Mcp.Remote remote140)
+     && key140
+          (Mcp.Remote
+             { remote140 with headers = Some [ ("a", "1"); ("b", "2") ] })
+        = key140
+            (Mcp.Remote
+               { remote140 with headers = Some [ ("b", "2"); ("a", "1") ] })
+     && key140
+          (Mcp.Remote { remote140 with headers = Some [ ("a", "9") ] })
+        <> key140 (Mcp.Remote remote140)
+     && key140 (Mcp.Remote { remote140 with codemode = Some false })
+        <> key140 (Mcp.Remote remote140)
+     && MR.saved_key ~workspace_id:"ws140" (Mcp.Remote remote140)
+        <> key140 (Mcp.Remote remote140)
+     && MR.saved_key ~credential:"cred140" (Mcp.Remote remote140)
+        <> key140 (Mcp.Remote remote140));
+   let local140 : Mcp.local =
+     {
+       command = [ "srv140"; "--stdio" ];
+       cwd = None;
+       environment = None;
+       disabled = None;
+       codemode = None;
+       timeout = None;
+       protocol = None;
+       pool = None;
+     }
+   in
+   check "D140 local key ignores codemode transport tracks command env cwd"
+     (key140 (Mcp.Local local140) <> key140 (Mcp.Remote remote140)
+     && String.length (key140 (Mcp.Local local140))
+        = String.length "mcp/tools/" + 64
+     && key140
+          (Mcp.Local
+             {
+               local140 with
+               codemode = Some false;
+               disabled = Some true;
+               protocol = Some Mcp.Auto;
+               pool = Some true;
+             })
+        = key140 (Mcp.Local local140)
+     && key140 (Mcp.Local { local140 with environment = Some [] })
+        = key140 (Mcp.Local local140)
+     && key140
+          (Mcp.Local
+             { local140 with environment = Some [ ("A", "1"); ("B", "2") ] })
+        = key140
+            (Mcp.Local
+               { local140 with environment = Some [ ("B", "2"); ("A", "1") ] })
+     && key140 (Mcp.Local { local140 with command = [ "srv140" ] })
+        <> key140 (Mcp.Local local140)
+     && MR.saved_key ~cwd:"/work140" (Mcp.Local local140)
+        <> key140 (Mcp.Local local140));
+   let tool140 : Mcp.tool =
+     {
+       server = "srv140";
+       name = "read140";
+       title = Some "Read";
+       description = None;
+       input_schema =
+         Json.Object [ ("type", Json.String "object") ];
+       output_schema = None;
+       annotations = Some (Json.Object [ ("readOnly", Json.Bool true) ]);
+       meta = None;
+       codemode = false;
+     }
+   in
+   let skill_raw140 =
+     Json.Object
+       [
+         ("uri", Json.String "skill://s140");
+         ( "frontmatter",
+           Json.Object
+             [
+               ("name", Json.String "s140");
+               ("description", Json.String "d140");
+             ] );
+         ("resources", Json.String "dynamic");
+       ]
+   in
+   let retained140 : MR.retained =
+     {
+       tools = [ tool140 ];
+       instructions = Some "use140";
+       skills =
+         [
+           {
+             Mcp.uri = "skill://s140";
+             frontmatter =
+               Json.Object
+                 [
+                   ("name", Json.String "s140");
+                   ("description", Json.String "d140");
+                 ];
+             resources = `Dynamic;
+             raw = skill_raw140;
+           };
+         ];
+     }
+   in
+   let encoded140 = MR.encode_saved ~updated:12345 retained140 in
+   check "D140 encode_saved exact fields omissions"
+     (encoded140
+      = Json.Object
+          [
+            ("updated", Json.Number "12345");
+            ("instructions", Json.String "use140");
+            ("skills", Json.Array [ skill_raw140 ]);
+            ( "tools",
+              Json.Array
+                [
+                  Json.Object
+                    [
+                      ("name", Json.String "read140");
+                      ("title", Json.String "Read");
+                      ( "inputSchema",
+                        Json.Object [ ("type", Json.String "object") ] );
+                      ( "annotations",
+                        Json.Object [ ("readOnly", Json.Bool true) ] );
+                    ];
+                ] );
+          ]);
+   check "D140 decode roundtrip sets server codemode true"
+     (match MR.decode_saved ~server:"srv140" (Some encoded140) with
+      | Some decoded ->
+          decoded.instructions = Some "use140"
+          && List.length decoded.skills = 1
+          && (List.hd decoded.skills).uri = "skill://s140"
+          && (match decoded.tools with
+              | [ tool ] ->
+                  tool.server = "srv140" && tool.name = "read140"
+                  && tool.title = Some "Read" && tool.description = None
+                  && tool.codemode
+              | _ -> false)
+      | None -> false);
+   let saved140 tools =
+     Some
+       (Json.Object
+          [ ("updated", Json.Number "1"); ("tools", Json.Array tools) ])
+   in
+   let good140 =
+     Json.Object
+       [
+         ("name", Json.String "t140");
+         ("title", Json.Number "7");
+         ("description", Json.String "desc140");
+         ("inputSchema", Json.Object [ ("type", Json.String "object") ]);
+         ("outputSchema", Json.String "nope");
+         ("annotations", Json.Array []);
+         ("_meta", Json.Object [ ("k", Json.String "v") ]);
+       ]
+   in
+   check "D140 decode drops wrongly typed optional fields"
+     (match MR.decode_saved ~server:"s" (saved140 [ good140 ]) with
+      | Some decoded -> (
+          decoded.instructions = None && decoded.skills = []
+          && match decoded.tools with
+             | [ tool ] ->
+                 tool.title = None
+                 && tool.description = Some "desc140"
+                 && tool.output_schema = None
+                 && tool.annotations = None
+                 && tool.meta
+                    = Some (Json.Object [ ("k", Json.String "v") ])
+             | _ -> false)
+      | None -> false);
+   check "D140 decode off-schema is a miss"
+     (MR.decode_saved ~server:"s" None = None
+     && MR.decode_saved ~server:"s" (Some (Json.Array [])) = None
+     && MR.decode_saved ~server:"s"
+          (Some (Json.Object [ ("tools", Json.Array []) ]))
+        = None
+     && MR.decode_saved ~server:"s"
+          (Some
+             (Json.Object
+                [
+                  ("updated", Json.String "1");
+                  ("tools", Json.Array []);
+                ]))
+        = None
+     && MR.decode_saved ~server:"s"
+          (Some (Json.Object [ ("updated", Json.Number "1") ]))
+        = None
+     && MR.decode_saved ~server:"s"
+          (saved140
+             [
+               Json.Object
+                 [
+                   ( "inputSchema",
+                     Json.Object [ ("type", Json.String "object") ] );
+                 ];
+             ])
+        = None
+     && MR.decode_saved ~server:"s"
+          (saved140
+             [
+               Json.Object
+                 [
+                   ("name", Json.String "t");
+                   ("inputSchema", Json.String "object");
+                 ];
+             ])
+        = None
+     && MR.decode_saved ~server:"s"
+          (saved140
+             [
+               good140;
+               Json.Object
+                 [
+                   ("name", Json.String "bad");
+                   ( "inputSchema",
+                     Json.Object [ ("type", Json.String "array") ] );
+                 ];
+             ])
+        = None);
+   check "D140 decode drops invalid skills keeps valid"
+     (match
+        MR.decode_saved ~server:"s"
+          (Some
+             (Json.Object
+                [
+                  ("updated", Json.Number "1");
+                  ("instructions", Json.Number "9");
+                  ("tools", Json.Array []);
+                  ( "skills",
+                    Json.Array
+                      [ Json.String "junk"; skill_raw140; Json.Object [] ]
+                  );
+                ]))
+      with
+      | Some decoded ->
+          decoded.instructions = None && decoded.tools = []
+          && List.map (fun (skill : Mcp.skill) -> skill.uri) decoded.skills
+             = [ "skill://s140" ]
+      | None -> false));
   print_endline "test_serve_slice_a ok"
