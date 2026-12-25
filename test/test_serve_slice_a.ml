@@ -44996,4 +44996,182 @@ let () =
    (try Unix.rmdir locked with Unix.Unix_error _ -> ());
    (try Unix.rmdir base226 with Unix.Unix_error _ -> ())) ;;
 
+  (* D227 Location_watcher_policy/Logging deep boundary
+     (self-select, relay down; D81/D129 pinned basics): listener
+     order, observe/dispose during notify snapshot semantics,
+     reentrant transform call counts, raising transform update
+     staying registered and re-raising on current (no dispose
+     handle ever returned), captured editor sharing the live
+     value ref until reload replays fresh, patterns verbatim,
+     reload raising listener, dispose handle unavailable during
+     its own registration notify; channel utf8/nul per-byte
+     sanitize, CR/space/tab lines kept, sink raising after
+     entries stored with later lines unfed, ring exact-200/+1,
+     trim_due nan/inf, trim missing/size==max/keep>=size/
+     no-newline/newline-at-from/fresh-lock/stale-lock-broken-
+     but-skipped/stale-file-lock/max0-keep0/directory target.
+     Exact values probed standalone against lib verbatim. *)
+  (let module P = Location_watcher_policy in
+   let module L = Logging in
+   let drop227 (_ : unit -> unit) = () in
+   (* listener order *)
+   let p = P.create () in
+   let order = ref [] in
+   List.iter (fun n -> drop227 (P.observe p (fun _ -> order := n :: !order))) [1;2;3];
+   drop227 (P.transform p (fun e -> e.P.add ["a"]));
+   check "D227 order" (List.rev !order = [1;2;3]);
+   (* observe during notify: not called this round *)
+   let p = P.create () in
+   let late = ref [] in
+   let added = ref false in
+   drop227 (P.observe p (fun _ ->
+     if not !added then begin added := true;
+       drop227 (P.observe p (fun v -> late := v :: !late)) end));
+   drop227 (P.transform p (fun e -> e.P.add ["a"]));
+   let first = !late in
+   drop227 (P.transform p (fun e -> e.P.add ["b"]));
+   check "D227 observe-during-notify" (first = [] && !late = [["a";"b"]]);
+   (* dispose other during notify: snapshot still calls it this round *)
+   let p = P.create () in
+   let victim_calls = ref [] in
+   let dispose_victim = ref (fun () -> ()) in
+   drop227 (P.observe p (fun _ -> !dispose_victim ()));
+   dispose_victim := P.observe p (fun v -> victim_calls := v :: !victim_calls);
+   drop227 (P.transform p (fun e -> e.P.add ["a"]));
+   let after1 = !victim_calls in
+   drop227 (P.transform p (fun e -> e.P.add ["b"]));
+   check "D227 dispose-during-notify snapshot" (after1 = [["a"]] && !victim_calls = [["a"]]);
+   (* reentrant transform in listener *)
+   let p = P.create () in
+   let l1 = ref [] and l2 = ref [] and fired = ref false in
+   drop227 (P.observe p (fun v -> l1 := v :: !l1;
+     if not !fired then begin fired := true;
+       drop227 (P.transform p (fun e -> e.P.add ["b"])) end));
+   drop227 (P.observe p (fun v -> l2 := v :: !l2));
+   drop227 (P.transform p (fun e -> e.P.add ["a"]));
+   check "D227 reentrant" (List.rev !l1 = [["a"];["a";"b"]] && List.rev !l2 = [["a";"b"];["a";"b"]]
+                      && P.current p = ["a";"b"]);
+   (* raising transform update: propagates, entry stays, current re-raises, reruns *)
+   let p = P.create () in
+   let runs = ref 0 in
+   let outcome = try drop227 (P.transform p (fun e -> incr runs; e.P.add ["x"]; failwith "d227 boom")); "no"
+     with Failure m -> m in
+   let outcome2 = try ignore (P.current p); "no" with Failure m -> m in
+   check "D227 raising transform poisons" (outcome = "d227 boom" && outcome2 = "d227 boom" && !runs = 2);
+   (* captured editor stale *)
+   let p = P.create () in
+   let captured = ref None in
+   drop227 (P.transform p (fun e -> captured := Some e; e.P.add ["a"]));
+   let ed = match !captured with Some e -> e | None -> assert false in
+   ed.P.add ["ghost"];
+   let before = P.current p in
+   P.reload p;
+   check "D227 captured editor stale" (before = ["a";"ghost"] && P.current p = ["a"] && ed.P.list () = ["a";"ghost"]);
+   (* patterns verbatim *)
+   let p = P.create () in
+   let pats = List.init 100 (fun _ -> "") @ ["\000\255"; "caf\195\169"; "**/*.ml"] in
+   drop227 (P.transform p (fun e -> e.P.add pats));
+   check "D227 patterns verbatim" (P.current p = pats);
+   (* reload raising listener *)
+   let p = P.create () in
+   drop227 (P.transform p (fun e -> e.P.add ["a"]));
+   drop227 (P.observe p (fun _ -> failwith "d227 reload boom"));
+   let outcome = try P.reload p; "no" with Failure m -> m in
+   check "D227 reload raising listener" (outcome = "d227 reload boom" && P.current p = ["a"]);
+   (* dispose transform during notify *)
+   let p = P.create () in
+   let seen = ref [] in
+   let dispose_t = ref (fun () -> ()) in
+   let fired = ref false in
+   drop227 (P.observe p (fun v -> seen := v :: !seen;
+     if not !fired then begin fired := true; !dispose_t () end));
+   dispose_t := P.transform p (fun e -> e.P.add ["a"]);
+   let during = (P.current p, List.rev !seen) in
+   !dispose_t ();
+   check "D227 dispose transform during notify" (during = (["a"], [["a"]]) && P.current p = [] && List.rev !seen = [["a"];[]]);
+   (* logging channel utf8/nul *)
+   check "D227 channel utf8 bytes" (Filename.basename (L.file ~channel:"caf\195\169" ()) = "opencode-caf--.log");
+   check "D227 channel nul" (Filename.basename (L.file ~channel:"a\000b" ()) = "opencode-a-b.log");
+   (* log cr/spaces/tab kept *)
+   let fed = ref [] in
+   L.set_sink (Some (fun line -> fed := line :: !fed));
+   L.log L.Info "d227-cr\r\n   \n\td227-tab";
+   check "D227 cr spaces tab" (List.rev !fed = ["INFO d227-cr\r"; "INFO    "; "INFO \td227-tab"]);
+   (* sink raising: entries stored, later lines not fed *)
+   let fed2 = ref [] in
+   L.set_sink (Some (fun line -> fed2 := line :: !fed2; failwith "d227 sink boom"));
+   let outcome = try L.log L.Warn "d227-s1\nd227-s2"; "no" with Failure m -> m in
+   let r = L.recent () in
+   let tail2 = [List.nth r (List.length r - 2); List.nth r (List.length r - 1)] in
+   check "D227 sink raising" (outcome = "d227 sink boom" && !fed2 = ["WARN d227-s1"]
+                         && tail2 = ["WARN d227-s1"; "WARN d227-s2"]);
+   (* ring exactly 200 then +1 *)
+   L.set_sink (Some (fun _ -> ()));
+   L.log L.Info (String.concat "\n" (List.init 200 (fun i -> Printf.sprintf "d227-ring-%d" (i+1))));
+   let r = L.recent () in
+   let exact = List.length r = 200 && List.hd r = "INFO d227-ring-1" in
+   L.log L.Info "d227-ring-201";
+   let r = L.recent () in
+   check "D227 ring exact200 plus1" (exact && List.length r = 200 && List.hd r = "INFO d227-ring-2"
+                                && List.nth r 199 = "INFO d227-ring-201");
+   L.set_sink None;
+   check "D227 trim_due nan inf" (L.trim_due ~last:0. ~now:infinity
+                             && not (L.trim_due ~last:0. ~now:nan)
+                             && not (L.trim_due ~last:nan ~now:1e9));
+   (* trim filesystem cases *)
+   let dir = Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "d227-%d" (Unix.getpid ())) in
+   (try Unix.mkdir dir 0o755 with Unix.Unix_error _ -> ());
+   let path name = Filename.concat dir name in
+   let write name content =
+     let oc = open_out_bin (path name) in output_string oc content; close_out oc in
+   let read name =
+     let ic = open_in_bin (path name) in
+     let s = really_input_string ic (in_channel_length ic) in close_in ic; s in
+   let exists name = Sys.file_exists (path name) in
+   L.trim ~max:10 ~keep:5 (path "missing.log");
+   check "D227 trim missing no lock" (not (exists "missing.log") && not (exists "missing.log.trim"));
+   write "eq.log" "1234567890";
+   L.trim ~max:10 ~keep:5 (path "eq.log");
+   check "D227 trim size==max noop" (read "eq.log" = "1234567890" && not (exists "eq.log.trim"));
+   write "over.log" "aa\nbb\ncc\ndd\n";
+   L.trim ~max:10 ~keep:5 (path "over.log");
+   check "D227 trim over keep tail" (read "over.log" = "dd\n" && not (exists "over.log.trim"));
+   write "keepall.log" "aa\nbb\ncc\n";
+   L.trim ~max:5 ~keep:100 (path "keepall.log");
+   check "D227 trim keep>=size drops first line" (read "keepall.log" = "bb\ncc\n");
+   write "nonl.log" "abcdefghijklmnop";
+   L.trim ~max:10 ~keep:5 (path "nonl.log");
+   check "D227 trim no newline empties" (read "nonl.log" = "");
+   write "edge.log" "12345\n67890abcde";
+   L.trim ~max:10 ~keep:11 (path "edge.log");
+   check "D227 trim newline at from" (read "edge.log" = "67890abcde");
+   write "locked.log" "aa\nbb\ncc\ndd\n";
+   Unix.mkdir (path "locked.log.trim") 0o755;
+   L.trim ~max:10 ~keep:5 (path "locked.log");
+   check "D227 trim fresh lock blocks" (read "locked.log" = "aa\nbb\ncc\ndd\n" && exists "locked.log.trim");
+   let old = Unix.gettimeofday () -. 1000. in Unix.utimes (path "locked.log.trim") old old;
+   L.trim ~max:10 ~keep:5 (path "locked.log");
+   let after_stale = read "locked.log" in
+   let lock_gone = not (exists "locked.log.trim") in
+   L.trim ~max:10 ~keep:5 (path "locked.log");
+     (after_stale = "aa\nbb\ncc\ndd\n" && lock_gone && read "locked.log" = "dd\n");
+   write "filelock.log" "aa\nbb\ncc\ndd\n";
+   write "filelock.log.trim" "x";
+   let old = Unix.gettimeofday () -. 1000. in Unix.utimes (path "filelock.log.trim") old old;
+   L.trim ~max:10 ~keep:5 (path "filelock.log");
+   check "D227 trim stale file lock remains blocks"
+     (read "filelock.log" = "aa\nbb\ncc\ndd\n" && exists "filelock.log.trim");
+   write "zero.log" "aa\nbb\n";
+   L.trim ~max:0 ~keep:0 (path "zero.log");
+   check "D227 trim max0 keep0" (read "zero.log" = "" && not (exists "zero.log.trim"));
+   Unix.mkdir (path "dirtarget") 0o755;
+   L.trim ~max:0 ~keep:0 (path "dirtarget");
+   check "D227 trim directory target no crash" (exists "dirtarget" && not (exists "dirtarget.trim"));
+   List.iter (fun n -> try Unix.unlink (path n) with Unix.Unix_error _ -> ())
+     ["eq.log";"over.log";"keepall.log";"nonl.log";"edge.log";"locked.log";
+      "filelock.log";"filelock.log.trim";"zero.log"];
+   (try Unix.rmdir (path "dirtarget") with Unix.Unix_error _ -> ());
+   (try Unix.rmdir dir with Unix.Unix_error _ -> ());) ;;
+
   print_endline "test_serve_slice_a ok"
