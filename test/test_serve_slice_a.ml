@@ -29586,4 +29586,173 @@ let () =
      check "D176 global disabled drops system global and roots"
        (no_global176.system = None && no_global176.global = None
         && no_global176.claude = [] && no_global176.agents = []));
+    (* D177: Sqrequest mode/path_dirs/candidate/normalize/exe_dir/
+       missing_message/frame-codec boundary (discovery happy path
+       in test_sqfind/test_sqinteg). Residuals pinned as-is for
+       muse ruling: unknown transport strings fall back to Auto;
+       normalize_absolute absolutizes relative input; a bare
+       deleted-suffix alone is not stripped; parse_response_frame
+       defaults missing/non-integer id/status/len to 0 and drops
+       malformed header entries silently; headers_json drops
+       empty-valued headers but keeps duplicates; exe_dir_of
+       stats a relative PATH entry against the process cwd,
+       not the cwd argument, so a dot entry misses unless the
+       file is in the process cwd; json_escape
+       leaves DEL and UTF-8 bytes raw. *)
+    (let module SQ = Sqrequest in
+     check "D177 mode_of_string known and fallback"
+       (SQ.mode_of_string None = SQ.Auto
+        && SQ.mode_of_string (Some " sqrequest ") = SQ.Sqrequest_only
+        && SQ.mode_of_string (Some "CURL") = SQ.Curl_only
+        && SQ.mode_of_string (Some "auto") = SQ.Auto
+        && SQ.mode_of_string (Some "") = SQ.Auto
+        && SQ.mode_of_string (Some "sq") = SQ.Auto);
+     check "D177 candidate_names order"
+       (SQ.candidate_names
+        = [
+            "sqrequest";
+            "sqrequest-linux-x64";
+            "sqrequest-linux-arm64";
+            "sqrequest-darwin-x64";
+            "sqrequest-darwin-arm64";
+            "sqrequest.exe";
+          ]);
+     check "D177 path_dirs_of empty segments are dot"
+       (SQ.path_dirs_of None = []
+        && SQ.path_dirs_of (Some "") = [ "." ]
+        && SQ.path_dirs_of (Some "/a::/b:") = [ "/a"; "."; "/b"; "." ]);
+     check "D177 has_prefix edges"
+       (SQ.has_prefix "" "x" && SQ.has_prefix "sq" "sqrequest"
+        && SQ.has_prefix "sqrequest" "sqrequest"
+        && not (SQ.has_prefix "sqrequestx" "sqrequest")
+        && not (SQ.has_prefix "a" ""));
+     check "D177 normalize_absolute collapses and absolutizes"
+       (SQ.normalize_absolute "/a/b/../c/./d" = "/a/c/d"
+        && SQ.normalize_absolute "/.." = "/"
+        && SQ.normalize_absolute "" = "/"
+        && SQ.normalize_absolute "a/b" = "/a/b"
+        && SQ.normalize_absolute "/a//b/" = "/a/b");
+     check "D177 strip_deleted_suffix only trailing exact"
+       (SQ.strip_deleted_suffix "/x/occ (deleted)" = "/x/occ"
+        && SQ.strip_deleted_suffix " (deleted)" = " (deleted)"
+        && SQ.strip_deleted_suffix "/x (deleted) " = "/x (deleted) "
+        && SQ.strip_deleted_suffix "/x/occ" = "/x/occ");
+     let root177 =
+       Filename.concat (Filename.get_temp_dir_name ())
+         (Printf.sprintf "ocaml-d177-%d-%d" (Unix.getpid ())
+            (Random.int 1_000_000))
+     in
+     Tool_output.ensure_dir root177;
+     Tool_output.write_file (Filename.concat root177 "occ177") "x";
+     check "D177 exe_dir_of absolute relative-slash and empty"
+       (SQ.exe_dir_of ~cwd:"/work" ~path:None "" = None
+        && SQ.exe_dir_of ~cwd:"/work" ~path:None "/a/b/occ" = Some "/a/b"
+        && SQ.exe_dir_of ~cwd:"/work" ~path:None "sub/occ"
+           = Some "/work/sub"
+        && SQ.exe_dir_of ~cwd:"/work" ~path:None "../occ" = Some "/");
+     check "D177 exe_dir_of bare name via PATH"
+       (SQ.exe_dir_of ~cwd:"/work" ~path:None "occ177" = None
+        && SQ.exe_dir_of ~cwd:"/work" ~path:(Some root177) "occ177"
+           = Some root177
+        && SQ.exe_dir_of ~cwd:root177 ~path:(Some ".") "occ177"
+           = None
+        && SQ.exe_dir_of ~cwd:"/work" ~path:(Some root177) "missing177"
+           = None);
+     check "D177 exe_dirs_of dedup keeps first order"
+       (SQ.exe_dirs_of ~proc_exe:(Some "/a/occ (deleted)")
+          ~executable_name:"/a/occ" ~argv0:"/b/occ" ~cwd:"/" ~path:None
+        = [ "/a"; "/b" ]
+        && SQ.exe_dirs_of ~proc_exe:None ~executable_name:"" ~argv0:""
+             ~cwd:"/" ~path:None
+           = []);
+     check "D177 candidates_of expands per dir"
+       (SQ.candidates_of [] = []
+        && SQ.candidates_of [ "/x" ]
+           = List.map (Filename.concat "/x") SQ.candidate_names
+        && List.length (SQ.candidates_of [ "/x"; "/y" ]) = 12);
+     let bare177 =
+       SQ.missing_message_of ~searched:[] ~path_dirs:[] ~nonexecutable:[]
+     in
+     check "D177 missing_message bare has no searched parts"
+       (contains bare177 "sqrequest not found"
+        && not (contains bare177 "Searched:")
+        && not (contains bare177 "not executable")
+        && contains bare177 "OPENCODE_TRANSPORT=curl");
+     let full177 =
+       SQ.missing_message_of ~searched:[ "/x/sqrequest" ]
+         ~path_dirs:[ "/p1"; "/p2" ] ~nonexecutable:[ "/x/sqrequest" ]
+     in
+     check "D177 missing_message full parts"
+       (contains full177 "Searched: /x/sqrequest."
+        && contains full177 "/p1:/p2"
+        && contains full177 "Found but not executable: /x/sqrequest"
+        && contains full177 "chmod +x");
+     check "D177 engine_name"
+       (SQ.engine_name (SQ.Sqrequest "/x/sqrequest") = "sqrequest"
+        && SQ.engine_name SQ.Curl = "curl");
+     check "D177 resolve custom curl_path pins curl"
+       (SQ.resolve ~curl_path:"/usr/bin/curl" = SQ.Curl
+        && !SQ.last_engine = Some SQ.Curl);
+     check "D177 json_escape controls and raw bytes"
+       (SQ.json_escape "a\"b\\c\nd\re\tf" = "a\\\"b\\\\c\\nd\\re\\tf"
+        && SQ.json_escape "\001\031" = "\\u0001\\u001f"
+        && SQ.json_escape "\127" = "\127"
+        && SQ.json_escape "" = "");
+     check "D177 headers_json drops empty keeps duplicates"
+       (SQ.headers_json
+          [ ("A", "1"); ("B", ""); ("A", "2"); ("C\"D", "v\n") ]
+        = "\"A\":\"1\",\"A\":\"2\",\"C\\\"D\":\"v\\n\""
+        && SQ.headers_json [] = "");
+     check "D177 request and cancel frames"
+       (SQ.request_frame ~id:7 ~url:"https://x/y?q=\"1\""
+          ~method_:"POST" ~headers:[ ("A", "1") ] ~body:"hi\n"
+        = "{\"id\":7,\"url\":\"https://x/y?q=\\\"1\\\"\",\
+           \"method\":\"POST\",\"headers\":{\"A\":\"1\"},\
+           \"body_len\":3}\nhi\n"
+        && SQ.cancel_frame ~id:7 = "{\"id\":7,\"cancel\":true}\n");
+     check "D177 parse head pairs and object forms"
+       (SQ.parse_response_frame
+          "{\"id\":1,\"type\":\"head\",\"status\":200,\
+           \"headers\":[[\"a\",\"1\"],[\"a\",\"2\"],[\"bad\"],[3,\"x\"]]}"
+        = Some
+            (SQ.Head
+               { id = 1; status = 200; headers = [ ("a", "1"); ("a", "2") ] })
+        && SQ.parse_response_frame
+             "{\"id\":2,\"type\":\"head\",\"status\":404,\
+              \"headers\":{\"a\":\"1\",\"b\":3}}"
+           = Some
+               (SQ.Head { id = 2; status = 404; headers = [ ("a", "1") ] }));
+     check "D177 parse chunk end error"
+       (SQ.parse_response_frame "{\"id\":3,\"type\":\"chunk\",\"len\":5}"
+        = Some (SQ.Chunk { id = 3; len = 5 })
+        && SQ.parse_response_frame "{\"id\":3,\"type\":\"end\"}"
+           = Some (SQ.End { id = 3 })
+        && SQ.parse_response_frame
+             "{\"id\":4,\"type\":\"error\",\"message\":\"boom\",\
+              \"code\":\"E1\"}"
+           = Some
+               (SQ.Error_frame
+                  { id = 4; message = "boom"; code = Some "E1" })
+        && SQ.parse_response_frame "{\"type\":\"error\"}"
+           = Some
+               (SQ.Error_frame { id = 0; message = ""; code = None }));
+     check "D177 parse rejects unknown and malformed"
+       (SQ.parse_response_frame "{\"id\":1,\"type\":\"wat\"}" = None
+        && SQ.parse_response_frame "not json" = None
+        && SQ.parse_response_frame "[1,2]" = None
+        && SQ.parse_response_frame "{\"id\":1.5,\"type\":\"end\"}"
+           = Some (SQ.End { id = 0 }));
+     let cand177 = Filename.concat root177 "sqrequest-linux-x64" in
+     Tool_output.write_file cand177 "x";
+     Unix.chmod cand177 0o644;
+     check "D177 nonexec candidate found then made executable"
+       (SQ.is_regular_file cand177 && not (SQ.executable cand177)
+        && not (SQ.is_regular_file root177)
+        && SQ.find_in_dir root177 = None
+        && SQ.find_nonexec_in_dir root177 = Some cand177
+        && SQ.try_make_executable cand177
+        && SQ.executable cand177
+        && SQ.find_in_dir root177 = Some cand177
+        && SQ.find_nonexec_in_dir root177 = None
+        && not (SQ.try_make_executable (Filename.concat root177 "nope"))));
   print_endline "test_serve_slice_a ok"
