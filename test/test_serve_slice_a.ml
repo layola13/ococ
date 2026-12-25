@@ -83179,4 +83179,982 @@ None, None ));
                 ~color_enabled:false ()))
         = [ "┃"; "┃  Shell                             esc"; "┃";
             "┃  No shell commands"; "┃"; "┃"; "┃" ]);
+  (* D295 Provider_google_inter deep boundary (self-select):
+     Google Interactions + xAI Responses adapters -- failure
+     classification, media lowering, system_input folding and
+     placement, message lowering with thought-signature rules,
+     request body assembly, stream parser steps/deltas/terminal
+     statuses, usage mapping across continuation hops, the
+     continuation transport state machine, and the xAI body /
+     hosted replay / parser / stored-only continuation.
+     test_serve_slice_a had zero Provider_google_inter mentions;
+     smallest non-codemode unmentioned face
+     (lib/provider_google_inter.ml, 1889 lines; the two smaller
+     unmentioned faces are codemode). Residuals pinned for muse
+     ruling: any uri on google media travels as uri regardless
+     of kind or scheme (image https URL and video ftp URL both
+     pass through, data ignored when uri present), while a
+     document kind with an image mime is rejected and an image
+     kind with a zip mime is accepted; a Ref asset loses its
+     provider id (uri None) so it later fails inline-media;
+     fold/lower_system_input netting: add-then-remove of a new
+     tool is a no-op (no step), but remove-then-add of an
+     existing tool emits both removed_tools and added_tools,
+     and redefining a tool moves it to the end of the folded
+     list; place_system_input with no trailing user_input
+     appends a synthetic Continue. user_input after the update
+     (even on empty input), and a trailing system update is
+     placed before the last user_input, not after it; unsigned
+     tool calls each get skip_thought_signature_validator
+     until any real signature appears (signed reasoning or an
+     explicit call signature suppresses it for later calls,
+     the skip sentinel itself does not); empty user content
+     lowers to a user_input with empty content array, and an
+     empty assistant message does not release held system
+     updates; generation_config is always present ({} when
+     empty), safety_settings Some [] stays present as [],
+     strip_harm_category of bare HARM_CATEGORY_ is empty;
+     parser: unknown event types are ignored but a missing
+     event_type errors, thought_summary delta on a model_output
+     step errors as unsupported, step.stop does not unregister
+     the step (a second stop re-emits Text_end), function_call
+     arguments object at step.start seeds the buffer so a
+     later arguments_delta appends after it, empty/whitespace
+     arguments finish as {}; usage: thought tokens alone leave
+     outputTokens None, cached above input clamps nonCached to
+     0, total_tokens is taken verbatim single-hop (999 kept)
+     but recomputed input+output after a hop, and a resumed
+     hop whose first usage was None reports input/context
+     None even when the final hop reports them; has_tool_calls
+     persists across google_next_request so a later completed
+     still finishes tool-calls; continuation: content since
+     token or a repeated requires_continuation token ends as
+     incomplete-stream (not network), the no-progress budget
+     errors after reconnects exceed 3 keeping the disconnect
+     message when present; xAI: hosted replay items without
+     id (even web_search_call) fall back to a user message
+     carrying the JSON text, a hosted output_item.done without
+     id is silently dropped by the inner parser, xAI SSE EOF
+     without a terminal event is Ok (unlike Google), and
+     xai_continuation_body chains when store is absent, only
+     store:false blocks it. *)
+  let module A295 = Provider_google_inter in
+  let js295 = Provider_openai.json_to_string in
+  let err295 e =
+    Printf.sprintf "ERR %s/%s %S code=%s route=%s" e.A295.tag e.A295.problem
+      e.A295.message
+      (Option.value e.A295.code ~default:"-")
+      (Option.value e.A295.route ~default:"-")
+  in
+  let res295 = function Ok j -> js295 j | Error e -> err295 e in
+  let ev295 = function
+    | Turn.Text_start { id; _ } -> "TS:" ^ id
+    | Turn.Text_delta { id; text; _ } -> "TD:" ^ id ^ ":" ^ text
+    | Turn.Text_end { id; _ } -> "TE:" ^ id
+    | Turn.Reasoning_start { id; native } ->
+        "RS:" ^ id ^ ":"
+        ^ (match native with
+           | Some n -> js295 (Message.Object n)
+           | None -> "-")
+    | Turn.Reasoning_delta { id; text; _ } -> "RD:" ^ id ^ ":" ^ text
+    | Turn.Reasoning_end { id; native; _ } ->
+        "RE:" ^ id ^ ":"
+        ^ (match native with
+           | Some n -> js295 (Message.Object n)
+           | None -> "-")
+    | Turn.Tool_input_start { id; name; native; _ } ->
+        "TIS:" ^ id ^ ":" ^ name ^ ":"
+        ^ (match native with
+           | Some n -> js295 (Message.Object n)
+           | None -> "-")
+    | Turn.Tool_input_delta { id; text; _ } -> "TID:" ^ id ^ ":" ^ text
+    | Turn.Tool_input_end { id; _ } -> "TIE:" ^ id
+    | Turn.Tool_input_error { id; raw; _ } -> "TIERR:" ^ id ^ ":" ^ raw
+    | Turn.Tool_call { id; name; input; providerExecuted; native; _ } ->
+        "TC:" ^ id ^ ":" ^ name ^ ":" ^ js295 input ^ ":pe="
+        ^ (match providerExecuted with
+           | Some b -> string_of_bool b
+           | None -> "-")
+        ^ ":"
+        ^ (match native with
+           | Some n -> js295 (Message.Object n)
+           | None -> "-")
+    | Turn.Tool_result { id; name; result; providerExecuted; _ } ->
+        "TR:" ^ id ^ ":" ^ name ^ ":" ^ js295 result ^ ":pe="
+        ^ (match providerExecuted with
+           | Some b -> string_of_bool b
+           | None -> "-")
+    | Turn.Finish { finish; usage; native } ->
+        let f295 = function
+          | Some f -> string_of_float f
+          | None -> "-"
+        in
+        "FIN:" ^ Turn.finish_reason_to_string finish.Turn.reason ^ ":raw="
+        ^ Option.value finish.Turn.raw ~default:"-"
+        ^ ":usage="
+        ^ (match usage with
+           | None -> "-"
+           | Some u ->
+               Printf.sprintf "ctx=%s in=%s out=%s nonc=%s cache=%s reas=%s \
+                               tot=%s"
+                 (f295 u.Turn.contextTokens) (f295 u.Turn.inputTokens)
+                 (f295 u.Turn.outputTokens)
+                 (f295 u.Turn.nonCachedInputTokens)
+                 (f295 u.Turn.cacheReadInputTokens)
+                 (f295 u.Turn.reasoningTokens) (f295 u.Turn.totalTokens))
+        ^ ":native="
+        ^ (match native with
+           | Some n -> js295 (Message.Object n)
+           | None -> "-")
+    | Turn.Raw payload -> "RAW:" ^ js295 payload
+    | _ -> "OTHER"
+  in
+  let evs295 = function
+    | Ok l -> String.concat " | " (List.map ev295 l)
+    | Error e -> err295 e
+  in
+  let media295 kind media_type ?data ?uri ?filename () : A295.media =
+    { A295.kind; media_type; data; uri; filename }
+  in
+  let tool295 name =
+    A295.tool ~name ~description:(name ^ " d")
+      (Message.Object [ ("type", Message.String "object") ])
+  in
+  let req295 msgs =
+    A295.default_google_request ~provider:"google" ~model:"m1" msgs
+  in
+  let body295 r = res295 (A295.google_body r) in
+  let seq295 payloads =
+    let pr = A295.create_google_parser () in
+    String.concat " ;; "
+      (List.map (fun pl -> evs295 (A295.google_step pr pl)) payloads)
+  in
+  check "D295 constants classify retryable"
+    (A295.google_adapter = "google-interactions"
+     && A295.google_api_name = "interactions"
+     && A295.google_default_base_url
+        = "https://generativelanguage.googleapis.com/v1beta"
+     && A295.google_path = "/interactions"
+     && A295.google_native_keys
+        = [ "previousInteractionId"; "store"; "thinkingLevel";
+            "thinkingSummaries"; "serviceTier"; "safetySettings" ]
+     && A295.xai_adapter = "xai-responses" && A295.xai_name = "xAI Responses"
+     && A295.xai_api_name = "responses"
+     && A295.xai_default_base_url = "https://api.x.ai/v1"
+     && A295.xai_path = "/responses" && A295.xai_metadata_key = "xai"
+     && A295.xai_native_keys = [ "minP"; "contextManagement" ]
+     && A295.xai_rotate_after_ms = 1440000
+     && A295.continuation_status = "requires_continuation"
+     && A295.max_stream_reconnects_without_progress = 3
+     && A295.skip_thought_signature_validator
+        = "skip_thought_signature_validator"
+     && List.map
+          (fun (m, s) ->
+            let e = A295.classify_failure ~message:m ?status:s () in
+            e.A295.tag ^ "/" ^ e.A295.problem ^ "/"
+            ^ string_of_bool (A295.is_retryable e))
+          [ ("rate limit exceeded", Some 429);
+            ("context length exceeded", Some 400);
+            ("content policy violation", Some 400);
+            ("invalid api key", Some 401);
+            ("quota exceeded billing", Some 402);
+            ("request too large", Some 413);
+            ("bad request field", Some 400);
+            ("server exploded", Some 500); ("mystery", None);
+            ("overloaded", Some 529) ]
+        = [ "RateLimit/rate-limit/true";
+            "ContextOverflow/context-overflow/true";
+            "ContentFilter/content-policy/false";
+            "Authentication/auth/false"; "QuotaExceeded/quota/false";
+            "PayloadTooLarge/payload-too-large/false";
+            "InvalidRequest/invalid-request/false";
+            "Provider/internal/true"; "Provider/unknown/true";
+            "Provider/internal/true" ]
+     && List.for_all
+          (fun prob ->
+            A295.is_retryable
+              (A295.make_error ~tag:"RateLimit" ~message:"x" ~problem:prob ())
+            && A295.is_retryable
+                 (A295.make_error ~tag:"ContextOverflow" ~message:"x"
+                    ~problem:prob ()))
+          [ "incomplete-stream"; "internal"; "rate-limit"; "unknown";
+            "network"; "auth" ]
+     && List.map
+          (fun prob ->
+            A295.is_retryable
+              (A295.make_error ~tag:"Provider" ~message:"x" ~problem:prob ()))
+          [ "incomplete-stream"; "internal"; "rate-limit"; "unknown";
+            "network"; "auth" ]
+        = [ true; true; true; true; false; false ]
+     && not
+          (A295.is_retryable
+             (A295.make_error ~tag:"InvalidOutput" ~message:"x"
+                ~problem:"incomplete-stream" ()))
+     && not
+          (A295.is_retryable
+             (A295.make_error ~tag:"QuotaExceeded" ~message:"x"
+                ~problem:"rate-limit" ()))
+     && err295 (A295.invalid_request "nope")
+        = {|ERR InvalidRequest/invalid-request "nope" code=- route=-|}
+     && err295 (A295.event_error "r1" "boom" "BODY")
+        = {|ERR InvalidOutput/invalid-output "boom" code=- route=r1|}
+     && (A295.event_error "r1" "boom" "BODY").A295.body = Some "BODY");
+  check "D295 media matrix canonical"
+    (List.map
+       (fun m -> res295 (A295.google_media_content m))
+       [ media295 "image" "image/png" ~data:"AA" ();
+         media295 "image" "image/png" ~uri:"https://x/y.png" ();
+         media295 "image" "image/png" ~uri:"files/abc" ~data:"AA" ();
+         media295 "video" "video/mp4" ~uri:"HTTPS://x/v.mp4" ();
+         media295 "video" "video/mp4" ~uri:"ftp://x/v.mp4" ~data:"AA" ();
+         media295 "audio" "audio/wav" ();
+         media295 "document" "application/pdf" ~data:"AA" ();
+         media295 "document" "text/csv" ~uri:"files/c" ();
+         media295 "document" "application/msword" ~data:"AA" ();
+         media295 "other" "application/zip" ~data:"AA" ();
+         media295 "image" "application/zip" ~data:"AA" ();
+         media295 "document" "image/png" ~data:"AA" ();
+         media295 "video" "video/mp4" () ]
+     = [ {|{"type":"image","data":"AA","mime_type":"image/png"}|};
+         {|{"type":"image","uri":"https://x/y.png","mime_type":"image/png"}|};
+         {|{"type":"image","uri":"files/abc","mime_type":"image/png"}|};
+         {|{"type":"video","uri":"HTTPS://x/v.mp4","mime_type":"video/mp4"}|};
+         {|{"type":"video","uri":"ftp://x/v.mp4","mime_type":"video/mp4"}|};
+         "ERR InvalidRequest/invalid-request \"Google Interactions requires \
+          inline media (bytes or base64); url sources must be materialized \
+          first\" code=- route=-";
+         {|{"type":"document","data":"AA","mime_type":"application/pdf"}|};
+         {|{"type":"document","uri":"files/c","mime_type":"text/csv"}|};
+         {|{"type":"document","data":"AA","mime_type":"application/msword"}|};
+         "ERR InvalidRequest/invalid-request \"Google Interactions does not \
+          support application/zip document input\" code=- route=-";
+         {|{"type":"image","data":"AA","mime_type":"application/zip"}|};
+         "ERR InvalidRequest/invalid-request \"Google Interactions does not \
+          support image/png document input\" code=- route=-";
+         "ERR InvalidRequest/invalid-request \"Google Interactions requires \
+          inline media (bytes or base64); url sources must be materialized \
+          first\" code=- route=-" ]
+     && List.length A295.office_document_mime_types = 10
+     && (let show295 (m : A295.media) =
+           Printf.sprintf "%s/%s data=%s uri=%s fn=%s" m.A295.kind
+             m.A295.media_type
+             (Option.value m.A295.data ~default:"-")
+             (Option.value m.A295.uri ~default:"-")
+             (Option.value m.A295.filename ~default:"-")
+         in
+         show295
+           (A295.media_of_asset ~filename:"f.png"
+              (Ai_core.Media.url ~media_type:"image/png" "https://x/y.png"))
+         = "image/image/png data=- uri=https://x/y.png fn=f.png"
+         && show295
+              (A295.media_of_asset
+                 (Ai_core.Media.ref_ ~media_type:"video/mp4" "google"
+                    "files/9"))
+            = "video/video/mp4 data=- uri=- fn=-"
+         && show295
+              (A295.media_of_asset
+                 (Ai_core.Media.base64 "aGk=" "image/png"))
+            = "image/image/png data=aGk= uri=- fn=-"
+         && show295
+              (A295.media_of_asset
+                 (Ai_core.Media.bytes ~media_type:"audio/wav" "hi"))
+            = "audio/audio/wav data=aGk= uri=- fn=-"
+         && (match
+               A295.user_of_canonical
+                 [ Ai_core.Content_part.Text "t";
+                   Ai_core.Content_part.Media
+                     { asset =
+                         Ai_core.Media.url ~media_type:"image/png" "https://x";
+                       filename = Some "a.png"; native = None } ]
+             with
+             | A295.User [ A295.Text_content t; A295.Media_content m ] ->
+                 t ^ " " ^ show295 m
+                 = "t image/image/png data=- uri=https://x fn=a.png"
+             | _ -> false)
+         && (match
+               A295.assistant_of_canonical [ Ai_core.Content_part.Text "t" ]
+             with
+             | A295.Assistant [ A295.Text_part t ] -> t = "t"
+             | _ -> false)));
+  check "D295 fold system_input place"
+    (let names295 ts =
+       String.concat ","
+         (List.map (fun (t : A295.tool) -> t.A295.name ^ ":" ^ t.A295.description) ts)
+     in
+     let lsi295 updates before =
+       let tools, step = A295.lower_system_input updates before in
+       names295 tools ^ " || "
+       ^ (match step with Some s -> js295 s | None -> "None")
+     in
+     let upd295 text add remove = (text, add, remove) in
+     names295
+       (A295.fold_tools [ tool295 "a"; tool295 "b"; tool295 "c" ]
+          [ A295.tool ~name:"b" ~description:"B2" (Message.Object []) ]
+          [ "c"; "zzz" ])
+     = "a:a d,b:B2"
+     && lsi295 [ upd295 None [] [] ] [ tool295 "a" ] = "a:a d || None"
+     && lsi295 [ upd295 (Some "hi") [] [] ] [ tool295 "a" ]
+        = {|a:a d || {"type":"system_input","content":[{"type":"text","text":"hi"}]}|}
+     && lsi295 [ upd295 None [ tool295 "b" ] [] ] [ tool295 "a" ]
+        = {|a:a d,b:b d || {"type":"system_input","added_tools":[{"type":"function","name":"b","description":"b d","parameters":{"type":"object"}}]}|}
+     && lsi295
+          [ upd295 None
+              [ A295.tool ~name:"a" ~description:"A2" (Message.Object []) ]
+              [] ]
+          [ tool295 "a"; tool295 "b" ]
+        = {|b:b d,a:A2 || {"type":"system_input","removed_tools":[{"type":"function","name":"a"}],"added_tools":[{"type":"function","name":"a","description":"A2","parameters":{}}]}|}
+     && lsi295 [ upd295 None [] [ "a" ] ] [ tool295 "a"; tool295 "b" ]
+        = {|b:b d || {"type":"system_input","removed_tools":[{"type":"function","name":"a"}]}|}
+     && lsi295
+          [ upd295 None [ tool295 "b" ] []; upd295 None [] [ "b" ] ]
+          [ tool295 "a" ]
+        = "a:a d || None"
+     && lsi295
+          [ upd295 None [] [ "a" ]; upd295 None [ tool295 "a" ] [] ]
+          [ tool295 "a" ]
+        = {|a:a d || {"type":"system_input","removed_tools":[{"type":"function","name":"a"}],"added_tools":[{"type":"function","name":"a","description":"a d","parameters":{"type":"object"}}]}|}
+     && lsi295
+          [ upd295 (Some "t1") [ tool295 "b" ] [ "a" ];
+            upd295 (Some "t2") [] [] ]
+          [ tool295 "a" ]
+        = {|b:b d || {"type":"system_input","content":[{"type":"text","text":"t1"},{"type":"text","text":"t2"}],"removed_tools":[{"type":"function","name":"a"}],"added_tools":[{"type":"function","name":"b","description":"b d","parameters":{"type":"object"}}]}|}
+     && (let step295 ty = Message.Object [ ("type", Message.String ty) ] in
+         let types295 l =
+           String.concat ","
+             (List.map
+                (fun s ->
+                  Option.value (Provider_openai.string_field "type" s)
+                    ~default:"?")
+                l)
+         in
+         types295 (A295.place_system_input [] (step295 "system_input"))
+         = "system_input,user_input"
+         && types295
+              (A295.place_system_input
+                 [ step295 "model_output"; step295 "user_input";
+                   step295 "user_input" ]
+                 (step295 "system_input"))
+            = "model_output,system_input,user_input,user_input"
+         && types295
+              (A295.place_system_input [ step295 "function_result" ]
+                 (step295 "system_input"))
+            = "function_result,model_output,system_input,user_input"
+         && types295
+              (A295.place_system_input
+                 [ step295 "function_result"; step295 "user_input" ]
+                 (step295 "system_input"))
+            = "function_result,model_output,system_input,user_input"
+         && js295
+              (Message.Array
+                 (A295.place_system_input [ step295 "model_output" ]
+                    (step295 "system_input")))
+            = {|[{"type":"model_output"},{"type":"system_input"},{"type":"user_input","content":[{"type":"text","text":"Continue."}]}]|}));
+  check "D295 lower messages signatures results"
+    (let tc295 id name ?sig_ () =
+       A295.Tool_call_part
+         { id; name; input = Message.Object [ ("x", Message.Int 1) ];
+           signature = sig_ }
+     in
+     body295 (req295 [ A295.user_text "hello" ])
+     = {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hello"}]}],"stream":true,"store":false,"generation_config":{}}|}
+     && body295
+          (req295
+             [ A295.Assistant [ tc295 "c1" "read" (); tc295 "c2" "edit" () ] ])
+        = {|{"model":"m1","input":[{"type":"function_call","id":"c1","name":"read","arguments":{"x":1},"signature":"skip_thought_signature_validator"},{"type":"function_call","id":"c2","name":"edit","arguments":{"x":1},"signature":"skip_thought_signature_validator"}],"stream":true,"store":false,"generation_config":{}}|}
+     && body295
+          (req295
+             [ A295.Assistant
+                 [ A295.Reasoning_part { text = "think"; signature = Some "SIG" };
+                   tc295 "c1" "read" () ] ])
+        = {|{"model":"m1","input":[{"type":"thought","signature":"SIG","summary":[{"type":"text","text":"think"}]},{"type":"function_call","id":"c1","name":"read","arguments":{"x":1}}],"stream":true,"store":false,"generation_config":{}}|}
+     && body295
+          (req295
+             [ A295.Assistant
+                 [ A295.Reasoning_part { text = ""; signature = None };
+                   tc295 "c1" "read" () ] ])
+        = {|{"model":"m1","input":[{"type":"thought"},{"type":"function_call","id":"c1","name":"read","arguments":{"x":1},"signature":"skip_thought_signature_validator"}],"stream":true,"store":false,"generation_config":{}}|}
+     && body295
+          (req295
+             [ A295.Assistant
+                 [ tc295 "c1" "read" ~sig_:"S1" (); tc295 "c2" "edit" () ] ])
+        = {|{"model":"m1","input":[{"type":"function_call","id":"c1","name":"read","arguments":{"x":1},"signature":"S1"},{"type":"function_call","id":"c2","name":"edit","arguments":{"x":1}}],"stream":true,"store":false,"generation_config":{}}|}
+     && body295
+          (req295
+             [ A295.Assistant
+                 [ tc295 "c1" "read" ~sig_:A295.skip_thought_signature_validator
+                     ();
+                   tc295 "c2" "edit" () ] ])
+        = {|{"model":"m1","input":[{"type":"function_call","id":"c1","name":"read","arguments":{"x":1},"signature":"skip_thought_signature_validator"},{"type":"function_call","id":"c2","name":"edit","arguments":{"x":1},"signature":"skip_thought_signature_validator"}],"stream":true,"store":false,"generation_config":{}}|}
+     && body295
+          (req295
+             [ A295.Assistant
+                 [ A295.Text_part "a"; A295.Text_part "b";
+                   A295.Reasoning_part { text = "r"; signature = None };
+                   A295.Text_part "c" ] ])
+        = {|{"model":"m1","input":[{"type":"model_output","content":[{"type":"text","text":"a"},{"type":"text","text":"b"}]},{"type":"thought","summary":[{"type":"text","text":"r"}]},{"type":"model_output","content":[{"type":"text","text":"c"}]}],"stream":true,"store":false,"generation_config":{}}|}
+     && body295
+          (req295
+             [ A295.Assistant
+                 [ A295.Tool_result_part
+                     { id = "c1"; name = "read";
+                       result = A295.Text_result "ok";
+                       provider_executed = false; native_item = None } ] ])
+        = "ERR InvalidRequest/invalid-request \"google-interactions \
+           assistant content does not support tool-result\" code=- route=-"
+     && body295 (req295 [ A295.Tool [ A295.Text_part "x" ] ])
+        = "ERR InvalidRequest/invalid-request \"google-interactions tool \
+           content only supports tool-result\" code=- route=-"
+     && body295
+          (req295
+             [ A295.Tool
+                 [ A295.Tool_result_part
+                     { id = "c1"; name = "read";
+                       result =
+                         A295.Json_result
+                           (Message.Object [ ("a", Message.Int 1) ]);
+                       provider_executed = false; native_item = None };
+                   A295.Tool_result_part
+                     { id = "c2"; name = "read";
+                       result =
+                         A295.Json_result (Message.Array [ Message.Int 1 ]);
+                       provider_executed = false; native_item = None };
+                   A295.Tool_result_part
+                     { id = "c3"; name = "read";
+                       result = A295.Error_result "bad";
+                       provider_executed = true; native_item = None };
+                   A295.Tool_result_part
+                     { id = "c4"; name = "read";
+                       result =
+                         A295.Content_result
+                           [ A295.Text_content "t";
+                             A295.Media_content
+                               (media295 "image" "image/png" ~data:"AA" ()) ];
+                       provider_executed = false; native_item = None } ] ])
+        = {|{"model":"m1","input":[{"type":"function_result","call_id":"c1","name":"read","result":{"a":1}},{"type":"function_result","call_id":"c2","name":"read","result":"[1]"},{"type":"function_result","call_id":"c3","name":"read","result":"bad","is_error":true},{"type":"function_result","call_id":"c4","name":"read","result":[{"type":"text","text":"t"},{"type":"image","data":"AA","mime_type":"image/png"}]}],"stream":true,"store":false,"generation_config":{}}|}
+     && body295 (req295 [ A295.User [] ])
+        = {|{"model":"m1","input":[{"type":"user_input","content":[]}],"stream":true,"store":false,"generation_config":{}}|});
+  check "D295 system updates placement wrap"
+    (let upd_req295 su =
+       { (req295
+            [ A295.system_text "first"; A295.user_text "q1";
+              A295.tools_update ~add:[ tool295 "edit" ] ~remove:[ "read" ];
+              A295.Assistant [ A295.Text_part "ans" ];
+              A295.system_text "second"; A295.user_text "q2" ])
+         with
+         A295.system_updates = su; tools = [ tool295 "read" ] }
+     in
+     body295 (upd_req295 true)
+     = {|{"model":"m1","input":[{"type":"system_input","content":[{"type":"text","text":"first"}],"removed_tools":[{"type":"function","name":"read"}],"added_tools":[{"type":"function","name":"edit","description":"edit d","parameters":{"type":"object"}}]},{"type":"user_input","content":[{"type":"text","text":"q1"}]},{"type":"model_output","content":[{"type":"text","text":"ans"}]},{"type":"system_input","content":[{"type":"text","text":"second"}]},{"type":"user_input","content":[{"type":"text","text":"q2"}]}],"stream":true,"store":false,"tools":[{"type":"function","name":"read","description":"read d","parameters":{"type":"object"}}],"generation_config":{}}|}
+     && body295 (upd_req295 false)
+        = {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"<system-update>\nfirst\n</system-update>"}]},{"type":"user_input","content":[{"type":"text","text":"q1"}]},{"type":"model_output","content":[{"type":"text","text":"ans"}]},{"type":"user_input","content":[{"type":"text","text":"<system-update>\nsecond\n</system-update>"}]},{"type":"user_input","content":[{"type":"text","text":"q2"}]}],"stream":true,"store":false,"tools":[{"type":"function","name":"edit","description":"edit d","parameters":{"type":"object"}}],"generation_config":{}}|}
+     && body295
+          { (req295 [ A295.user_text "q"; A295.system_text "tail" ]) with
+            A295.system_updates = true }
+        = {|{"model":"m1","input":[{"type":"system_input","content":[{"type":"text","text":"tail"}]},{"type":"user_input","content":[{"type":"text","text":"q"}]}],"stream":true,"store":false,"generation_config":{}}|}
+     && body295
+          { (req295
+               [ A295.Tool
+                   [ A295.Tool_result_part
+                       { id = "c1"; name = "read";
+                         result = A295.Text_result "ok";
+                         provider_executed = false; native_item = None } ];
+                 A295.system_text "note" ])
+            with
+            A295.system_updates = true }
+        = {|{"model":"m1","input":[{"type":"function_result","call_id":"c1","name":"read","result":"ok"},{"type":"model_output","content":[{"type":"text","text":"…"}]},{"type":"system_input","content":[{"type":"text","text":"note"}]},{"type":"user_input","content":[{"type":"text","text":"Continue."}]}],"stream":true,"store":false,"generation_config":{}}|}
+     && body295
+          { (req295
+               [ A295.Assistant []; A295.system_text "note";
+                 A295.user_text "hi" ])
+            with
+            A295.system_updates = true }
+        = {|{"model":"m1","input":[{"type":"system_input","content":[{"type":"text","text":"note"}]},{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{}}|}
+     && A295.wrap_system_update "a</system-update>b & <x>"
+        = "<system-update>\na&lt;/system-update&gt;b &amp; &lt;x&gt;\n\
+           </system-update>");
+  check "D295 google body options rejections"
+    (body295
+       { (req295 [ A295.user_text "hi" ]) with
+         A295.system = [ "s1"; "s2" ]; tools = [ tool295 "read" ];
+         tool_choice = Some (A295.Function "read");
+         max_tokens = Some 10; temperature = Some 0.5; top_p = Some 0.9;
+         seed = Some 7; stop = Some [ "END"; "STOP" ];
+         options =
+           { A295.default_google_options with
+             previous_interaction_id = Some "prev1"; store = Some true;
+             thinking_level = Some "high"; thinking_summaries = Some "auto";
+             service_tier = Some "flex";
+             safety_settings =
+               Some
+                 [ ("HARM_CATEGORY_HATE_SPEECH", "BLOCK_ONLY_HIGH");
+                   ("harassment", "off") ] } }
+     = {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":true,"previous_interaction_id":"prev1","system_instruction":"s1\ns2","service_tier":"flex","safety_settings":[{"type":"hate_speech","threshold":"block_only_high"},{"type":"harassment","threshold":"off"}],"tools":[{"type":"function","name":"read","description":"read d","parameters":{"type":"object"}}],"generation_config":{"max_output_tokens":10,"temperature":0.5,"top_p":0.9,"seed":7,"stop_sequences":["END","STOP"],"thinking_level":"high","thinking_summaries":"auto","tool_choice":{"allowed_tools":{"mode":"any","tools":["read"]}}}}|}
+     && List.map
+          (fun c ->
+            body295
+              { (req295 [ A295.user_text "hi" ]) with A295.tool_choice = c })
+          [ Some A295.Auto; Some A295.None_choice; Some A295.Required; None ]
+        = [ {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{"tool_choice":"auto"}}|};
+            {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{"tool_choice":"none"}}|};
+            {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{"tool_choice":"any"}}|};
+            {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{}}|} ]
+     && body295 { (req295 []) with A295.top_k = Some 5 }
+        = "ERR InvalidRequest/invalid-request \"Google Interactions does \
+           not support topK, frequencyPenalty, or presencePenalty\" code=- \
+           route=-"
+     && body295 { (req295 []) with A295.frequency_penalty = Some 0.1 }
+        = "ERR InvalidRequest/invalid-request \"Google Interactions does \
+           not support topK, frequencyPenalty, or presencePenalty\" code=- \
+           route=-"
+     && body295 { (req295 []) with A295.presence_penalty = Some 0.1 }
+        = "ERR InvalidRequest/invalid-request \"Google Interactions does \
+           not support topK, frequencyPenalty, or presencePenalty\" code=- \
+           route=-"
+     && body295
+          { (req295 []) with
+            A295.tools =
+              [ A295.tool ~native:(Message.Object []) ~name:"web"
+                  ~description:"w" (Message.Object []) ] }
+        = "ERR InvalidRequest/invalid-request \"Google Interactions hosted \
+           tools are not supported\" code=- route=-"
+     && body295
+          (req295
+             [ A295.tools_update
+                 ~add:
+                   [ A295.tool ~native:(Message.Object []) ~name:"web"
+                       ~description:"w" (Message.Object []) ]
+                 ~remove:[] ])
+        = "ERR InvalidRequest/invalid-request \"Google Interactions hosted \
+           tools are not supported\" code=- route=-"
+     && body295
+          { (req295 []) with
+            A295.options =
+              { A295.default_google_options with safety_settings = Some [] } }
+        = {|{"model":"m1","input":[],"stream":true,"store":false,"safety_settings":[],"generation_config":{}}|}
+     && A295.strip_harm_category "HARM_CATEGORY_SEXUALLY_EXPLICIT"
+        = "sexually_explicit"
+     && A295.strip_harm_category "Dangerous_Content" = "dangerous_content"
+     && A295.strip_harm_category "HARM_CATEGORY_" = "");
+  check "D295 parser steps deltas"
+    (let step1_295 payload =
+       let pr = A295.create_google_parser () in
+       evs295 (A295.google_step pr payload)
+     in
+     step1_295 "not json"
+     = {|ERR InvalidOutput/invalid-output "Invalid google/interactions stream event" code=- route=google-interactions|}
+     && step1_295 {|{"foo":1}|}
+        = {|ERR InvalidOutput/invalid-output "Invalid google/interactions stream event" code=- route=google-interactions|}
+     && step1_295 {|{"event_type":"interaction.ping"}|} = ""
+     && step1_295
+          {|{"event_type":"interaction.created","interaction":{"id":"i1"}}|}
+        = ""
+     && step1_295
+          {|{"event_type":"step.start","index":2,"step":{"type":"thought","signature":"SG","summary":[{"type":"text","text":"sum1"},{"type":"text"},{"text":"sum2"}]}}|}
+        = {|RS:2:{"google":{"interactionSignature":"SG"}} | RD:2:sum1 | RD:2:sum2|}
+     && step1_295
+          {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[{"type":"text","text":"hi"},{"type":"text","text":""}]}}|}
+        = "TS:0 | TD:0:hi"
+     && step1_295
+          {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[{"type":"image"}]}}|}
+        = {|ERR InvalidOutput/invalid-output "Unsupported Interactions output: image" code=- route=google-interactions|}
+     && step1_295
+          {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[{"text":"hi"}]}}|}
+        = {|ERR InvalidOutput/invalid-output "Unsupported Interactions output: " code=- route=google-interactions|}
+     && step1_295
+          {|{"event_type":"step.start","index":1,"step":{"type":"function_call","id":"c1","name":"read","arguments":{"path":"/x"},"signature":"SG"}}|}
+        = {|TIS:c1:read:{"google":{"interactionSignature":"SG"}}|}
+     && step1_295
+          {|{"event_type":"step.start","index":1,"step":{"type":"function_call","name":"read"}}|}
+        = {|ERR InvalidOutput/invalid-output "Interactions function call lacks id or name" code=- route=google-interactions|}
+     && step1_295
+          {|{"event_type":"step.start","index":0,"step":{"type":"user_input"}}|}
+        = {|ERR InvalidOutput/invalid-output "Unsupported Interactions step: user_input" code=- route=google-interactions|}
+     && step1_295 {|{"event_type":"step.start","index":0,"step":{}}|}
+        = {|ERR InvalidOutput/invalid-output "Unsupported Interactions step: " code=- route=google-interactions|}
+     && seq295
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[]}}|};
+            {|{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"yo"}}|};
+            {|{"event_type":"step.delta","index":0,"delta":{"type":"text_annotation_delta"}}|};
+            {|{"event_type":"step.delta","index":0,"delta":{"type":"thought_summary","content":{"text":"s"}}}|};
+            {|{"event_type":"step.stop","index":0}|};
+            {|{"event_type":"step.stop","index":0}|} ]
+        = {|TS:0 ;; TD:0:yo ;;  ;; ERR InvalidOutput/invalid-output "Unsupported Interactions delta: thought_summary" code=- route=google-interactions ;; TE:0 ;; TE:0|}
+     && seq295
+          [ {|{"event_type":"step.delta","index":3,"delta":{"type":"text","text":"x"}}|} ]
+        = {|ERR InvalidOutput/invalid-output "Interactions delta without step.start" code=- route=google-interactions|}
+     && seq295
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"thought","summary":[]}}|};
+            {|{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature","signature":"LATE"}}|};
+            {|{"event_type":"step.delta","index":0,"delta":{"type":"thought_summary","content":{"text":"sum"}}}|};
+            {|{"event_type":"step.stop","index":0}|} ]
+        = {|RS:0:{"google":{"interactionSignature":null}} ;;  ;; RD:0:sum ;; RE:0:{"google":{"interactionSignature":"LATE"}}|}
+     && seq295
+          [ {|{"event_type":"step.start","index":1,"step":{"type":"function_call","id":"c1","name":"read","arguments":{}}}|};
+            {|{"event_type":"step.delta","index":1,"delta":{"type":"arguments_delta","arguments":"{\"path\":"}}|};
+            {|{"event_type":"step.delta","index":1,"delta":{"type":"arguments_delta","arguments":"\"/x\"}"}}|};
+            {|{"event_type":"step.delta","index":1,"delta":{"type":"thought_signature","signature":"SG2"}}|};
+            {|{"event_type":"step.stop","index":1}|} ]
+        = {|TIS:c1:read:{"google":{"interactionSignature":null}} ;; TID:c1:{"path": ;; TID:c1:"/x"} ;;  ;; TC:c1:read:{"path":"/x"}:pe=-:{"google":{"interactionSignature":"SG2"}} | TIE:c1|}
+     && seq295
+          [ {|{"event_type":"step.start","index":1,"step":{"type":"function_call","id":"c1","name":"read"}}|};
+            {|{"event_type":"step.delta","index":1,"delta":{"type":"arguments_delta","arguments":"{oops"}}|};
+            {|{"event_type":"step.stop","index":1}|} ]
+        = {|TIS:c1:read:{"google":{"interactionSignature":null}} ;; TID:c1:{oops ;; TIERR:c1:{oops | TIE:c1|}
+     && seq295
+          [ {|{"event_type":"step.start","index":1,"step":{"type":"function_call","id":"c1","name":"read","arguments":{}}}|};
+            {|{"event_type":"step.stop","index":1}|} ]
+        = {|TIS:c1:read:{"google":{"interactionSignature":null}} ;; TC:c1:read:{}:pe=-:{"google":{"interactionSignature":null}} | TIE:c1|}
+     && seq295
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[]}}|};
+            {|{"event_type":"step.delta","index":0,"delta":{"type":"arguments_delta","arguments":"{}"}}|} ]
+        = {|TS:0 ;; ERR InvalidOutput/invalid-output "Unsupported Interactions delta: arguments_delta" code=- route=google-interactions|});
+  check "D295 parser terminal errors failure_reason"
+    (seq295
+       [ {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[{"type":"text","text":"hi"}]}}|};
+         {|{"event_type":"interaction.completed","interaction":{"id":"i9","status":"completed","usage":{"total_input_tokens":100,"total_cached_tokens":30,"total_output_tokens":20,"total_thought_tokens":5,"total_tokens":125}}}|} ]
+     = {|TS:0 | TD:0:hi ;; FIN:stop:raw=completed:usage=ctx=100. in=100. out=25. nonc=70. cache=30. reas=5. tot=125.:native={"google":{"interactionId":"i9"}}|}
+     && seq295
+          [ {|{"event_type":"step.start","index":1,"step":{"type":"function_call","id":"c1","name":"read","arguments":{"a":1}}}|};
+            {|{"event_type":"interaction.completed","interaction":{"id":"i9","status":"completed"}}|} ]
+        = {|TIS:c1:read:{"google":{"interactionSignature":null}} ;; TC:c1:read:{"a":1}:pe=-:{"google":{"interactionSignature":null}} | TIE:c1 | FIN:tool-calls:raw=completed:usage=-:native={"google":{"interactionId":"i9"}}|}
+     && seq295
+          [ {|{"event_type":"interaction.completed","interaction":{"status":"requires_action"}}|} ]
+        = {|FIN:tool-calls:raw=requires_action:usage=-:native={"google":{"interactionId":null}}|}
+     && seq295
+          [ {|{"event_type":"interaction.completed","interaction":{"status":"incomplete","usage":{"total_output_tokens":3}}}|} ]
+        = {|FIN:length:raw=incomplete:usage=ctx=- in=- out=3. nonc=- cache=- reas=- tot=-:native={"google":{"interactionId":null}}|}
+     && seq295
+          [ {|{"event_type":"interaction.completed","interaction":{"status":"requires_continuation","usage":{"total_input_tokens":10}}}|};
+            {|{"event_type":"interaction.completed","interaction":{"status":"completed"}}|} ]
+        = {| ;; FIN:stop:raw=completed:usage=ctx=10. in=10. out=- nonc=10. cache=- reas=- tot=-:native={"google":{"interactionId":null}}|}
+     && seq295
+          [ {|{"event_type":"interaction.completed","interaction":{"status":"failed","errors":[{"message":"first"},{"code":"MALFORMED_TOOL_CALL","message":"second"}]}}|} ]
+        = {|ERR Provider/incomplete-stream "first\nsecond" code=MALFORMED_TOOL_CALL route=-|}
+     && seq295
+          [ {|{"event_type":"interaction.completed","interaction":{"status":"cancelled"}}|} ]
+        = {|ERR Provider/unknown "Google Interactions cancelled" code=- route=-|}
+     && seq295
+          [ {|{"event_type":"interaction.completed","interaction":{"status":"queued"}}|} ]
+        = {|ERR InvalidOutput/invalid-output "Unexpected terminal Interactions status: queued" code=- route=google-interactions|}
+     && seq295
+          [ {|{"event_type":"interaction.status_update","usage":{"total_input_tokens":50,"total_output_tokens":7,"total_tokens":57}}|};
+            {|{"event_type":"interaction.completed","interaction":{"status":"completed"}}|} ]
+        = {| ;; FIN:stop:raw=completed:usage=ctx=50. in=50. out=7. nonc=50. cache=- reas=- tot=57.:native={"google":{"interactionId":null}}|}
+     && List.map seq295
+          (List.map (fun pl -> [ pl ])
+             [ {|{"event_type":"error","error":"plain failure"}|};
+               {|{"event_type":"error","error":{"code":"malformed-function-call","message":"bad call"}}|};
+               {|{"event_type":"error","error":{"code":"MISSING_THOUGHT_SIGNATURE","message":"no sig"}}|};
+               {|{"event_type":"error","error":{"error_type":"NO_IMAGE","message":"  "}}|};
+               {|{"event_type":"error","error":{"code":"CONTENT_BLOCKED","message":"blocked"}}|};
+               {|{"event_type":"error"}|};
+               {|{"event_type":"error","error":{"message":"rate limit hit"}}|} ])
+        = [ {|ERR Provider/unknown "plain failure" code=- route=-|};
+            {|ERR Provider/incomplete-stream "bad call" code=MALFORMED_FUNCTION_CALL route=-|};
+            {|ERR InvalidOutput/invalid-output "no sig" code=MISSING_THOUGHT_SIGNATURE route=google/interactions|};
+            {|ERR InvalidOutput/invalid-output "Google Interactions stream error" code=NO_IMAGE route=google/interactions|};
+            {|ERR ContentFilter/content-policy "blocked" code=CONTENT_BLOCKED route=-|};
+            {|ERR Provider/unknown "Google Interactions stream error" code=- route=-|};
+            {|ERR RateLimit/rate-limit "rate limit hit" code=- route=-|} ]
+     && List.map
+          (fun c ->
+            err295 (A295.failure_reason ~route:"r" ~code:c ~message:"m" ~body:"B"))
+          [ Some " too-many-tool-calls "; Some "UNEXPECTED_TOOL_CALL";
+            Some "SAFETY"; Some "OTHER"; None ]
+        = [ {|ERR InvalidOutput/invalid-output "m" code=TOO_MANY_TOOL_CALLS route=r|};
+            {|ERR Provider/incomplete-stream "m" code=UNEXPECTED_TOOL_CALL route=-|};
+            {|ERR ContentFilter/content-policy "m" code=SAFETY route=-|};
+            {|ERR Provider/unknown "m" code=OTHER route=-|};
+            {|ERR Provider/unknown "m" code=- route=-|} ]
+     && A295.normalize_code (Some " a-b c ") = Some "A_B C"
+     && A295.normalize_code None = None
+     && A295.recoverable_codes
+        = [ "MALFORMED_FUNCTION_CALL"; "MALFORMED_TOOL_CALL";
+            "UNEXPECTED_TOOL_CALL"; "MALFORMED_RESPONSE" ]
+     && A295.invalid_output_codes
+        = [ "MISSING_THOUGHT_SIGNATURE"; "TOO_MANY_TOOL_CALLS"; "NO_IMAGE" ]);
+  check "D295 usage mapping next_request hop"
+    (let pr295 = A295.create_google_parser ~metadata_key:"g" () in
+     let usage_json295 s = Stream.Json.parse_opt s in
+     let show_usage295 u =
+       match A295.map_google_usage pr295 u with
+       | None -> "None"
+       | Some (u, native) ->
+           ev295
+             (Turn.Finish
+                { finish =
+                    { Turn.reason = Turn.Stop; detail = None; raw = None };
+                  usage = Some u; native })
+     in
+     show_usage295 None = "None"
+     && show_usage295
+          (usage_json295
+             {|{"total_input_tokens":100,"total_cached_tokens":130,"total_output_tokens":20,"total_thought_tokens":5,"total_tokens":999,"raw_prompt_token":88}|})
+        = {|FIN:stop:raw=-:usage=ctx=88. in=100. out=25. nonc=0. cache=130. reas=5. tot=999.:native={"g":{"total_input_tokens":100,"total_cached_tokens":130,"total_output_tokens":20,"total_thought_tokens":5,"total_tokens":999,"raw_prompt_token":88}}|}
+     && show_usage295 (usage_json295 {|{"total_output_tokens":20}|})
+        = {|FIN:stop:raw=-:usage=ctx=- in=- out=20. nonc=- cache=- reas=- tot=-:native={"g":{"total_output_tokens":20}}|}
+     && show_usage295 (usage_json295 {|{"total_thought_tokens":5}|})
+        = {|FIN:stop:raw=-:usage=ctx=- in=- out=- nonc=- cache=- reas=5. tot=-:native={"g":{"total_thought_tokens":5}}|}
+     && (let pr2_295 = A295.create_google_parser () in
+         ignore
+           (A295.google_step pr2_295
+              {|{"event_type":"step.start","index":0,"step":{"type":"thought","signature":"SG","summary":[]}}|});
+         ignore
+           (A295.google_step pr2_295
+              {|{"event_type":"step.start","index":1,"step":{"type":"function_call","id":"c1","name":"read","arguments":{"a":1}}}|});
+         ignore
+           (A295.google_step pr2_295
+              {|{"event_type":"interaction.status_update","usage":{"total_input_tokens":100,"total_output_tokens":10,"total_thought_tokens":2,"total_tokens":112}}|});
+         String.concat " | " (List.map ev295 (A295.google_next_request pr2_295))
+         = {|TC:c1:read:{"a":1}:pe=-:{"google":{"interactionSignature":null}} | TIE:c1 | RE:0:{"google":{"interactionSignature":"SG"}}|}
+         && evs295
+              (A295.google_step pr2_295
+                 {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[{"type":"text","text":"more"}]}}|})
+            = "TS:1:0 | TD:1:0:more"
+         && evs295
+              (A295.google_step pr2_295
+                 {|{"event_type":"interaction.completed","interaction":{"id":"i2","status":"completed","usage":{"total_input_tokens":100,"total_output_tokens":30,"total_thought_tokens":3,"total_tokens":133}}}|})
+            = {|FIN:tool-calls:raw=completed:usage=ctx=100. in=100. out=45. nonc=100. cache=- reas=5. tot=145.:native={"google":{"interactionId":"i2"}}|}));
+  check "D295 parse_sse continuation hops"
+    (let sse295 pls =
+       String.concat "" (List.map (fun x -> "data: " ^ x ^ "\n\n") pls)
+     in
+     evs295
+       (A295.google_parse_sse
+          (sse295
+             [ {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[{"type":"text","text":"hi"}]}}|};
+               {|{"event_type":"interaction.completed","interaction":{"status":"completed"}}|} ]))
+     = {|TS:0 | TD:0:hi | FIN:stop:raw=completed:usage=-:native={"google":{"interactionId":null}}|}
+     && evs295
+          (A295.google_parse_sse
+             (sse295
+                [ {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[]}}|} ]))
+        = {|ERR Provider/incomplete-stream "The provider response ended unexpectedly." code=- route=-|}
+     && evs295 (A295.google_parse_sse "")
+        = {|ERR Provider/incomplete-stream "The provider response ended unexpectedly." code=- route=-|}
+     && evs295
+          (A295.google_parse_sse ~include_raw:true
+             (sse295
+                [ {|{"event_type":"interaction.completed","interaction":{"status":"completed"}}|} ]))
+        = {|RAW:{"event_type":"interaction.completed","interaction":{"status":"completed"}} | FIN:stop:raw=completed:usage=-:native={"google":{"interactionId":null}}|}
+     && (let run295 ?(store : bool option = None) hops =
+           let queue = ref hops in
+           let send _body =
+             match !queue with
+             | h :: t ->
+                 queue := t;
+                 h
+             | [] -> A295.Frames []
+           in
+           let r =
+             { (req295 [ A295.user_text "hi" ]) with
+               A295.options = { A295.default_google_options with store } }
+           in
+           match A295.google_run_continuation ~send r with
+           | Ok o ->
+               Printf.sprintf "bodies=%d [%s] events=%s"
+                 (List.length o.A295.bodies)
+                 (String.concat " ;; " (List.map js295 o.A295.bodies))
+                 (String.concat " | " (List.map ev295 o.A295.events))
+           | Error e -> err295 e
+         in
+         let created295 =
+           {|{"event_type":"interaction.created","interaction":{"id":"own1"}}|}
+         in
+         let tok295 t =
+           Printf.sprintf
+             {|{"event_type":"interaction.status_update","status":"in_progress","interaction_id":"own1","continuation_token":"%s"}|}
+             t
+         in
+         let done295 =
+           {|{"event_type":"interaction.completed","interaction":{"id":"own1","status":"completed","usage":{"total_input_tokens":10,"total_output_tokens":5,"total_tokens":15}}}|}
+         in
+         run295 [ A295.Frames [ created295; done295 ] ]
+         = {|bodies=1 [{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{}}] events=FIN:stop:raw=completed:usage=ctx=10. in=10. out=5. nonc=10. cache=- reas=- tot=15.:native={"google":{"interactionId":"own1"}}|}
+         && run295 ~store:(Some true)
+              [ A295.Frames [ created295; tok295 "t1" ];
+                A295.Frames [ done295 ] ]
+            = {|bodies=2 [{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":true,"generation_config":{}} ;; {"model":"m1","stream":true,"store":true,"generation_config":{},"continuation_token":"t1","previous_interaction_id":"own1"}] events=FIN:stop:raw=completed:usage=ctx=- in=- out=5. nonc=- cache=- reas=- tot=5.:native={"google":{"interactionId":"own1"}}|}
+         && run295
+              [ A295.Frames [ created295; tok295 "t1" ];
+                A295.Frames [ done295 ] ]
+            = {|bodies=2 [{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{}} ;; {"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{},"continuation_token":"t1"}] events=FIN:stop:raw=completed:usage=ctx=- in=- out=5. nonc=- cache=- reas=- tot=5.:native={"google":{"interactionId":"own1"}}|}
+         && run295
+              [ A295.Disconnect ([ created295; tok295 "t1" ], "socket reset");
+                A295.Frames [ done295 ] ]
+            = {|bodies=2 [{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{}} ;; {"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{},"continuation_token":"t1"}] events=FIN:stop:raw=completed:usage=ctx=- in=- out=5. nonc=- cache=- reas=- tot=5.:native={"google":{"interactionId":"own1"}}|}));
+  check "D295 continuation failures budget"
+    (let run295 hops =
+       let queue = ref hops in
+       let send _body =
+         match !queue with
+         | h :: t ->
+             queue := t;
+             h
+         | [] -> A295.Frames []
+       in
+       match
+         A295.google_run_continuation ~send (req295 [ A295.user_text "hi" ])
+       with
+       | Ok o ->
+           Printf.sprintf "bodies=%d events=%s" (List.length o.A295.bodies)
+             (String.concat " | " (List.map ev295 o.A295.events))
+       | Error e -> err295 e
+     in
+     let created295 =
+       {|{"event_type":"interaction.created","interaction":{"id":"own1"}}|}
+     in
+     let tok295 t =
+       Printf.sprintf
+         {|{"event_type":"interaction.status_update","status":"in_progress","interaction_id":"own1","continuation_token":"%s"}|}
+         t
+     in
+     run295 [ A295.Disconnect ([ created295 ], "socket reset") ]
+     = {|ERR Provider/network "socket reset" code=- route=-|}
+     && run295 [ A295.Http_error (429, {|{"error":{"message":"slow down"}}|}) ]
+        = {|ERR RateLimit/rate-limit "slow down" code=- route=-|}
+     && run295 [ A295.Http_error (500, "garbage") ]
+        = {|ERR Provider/internal "Google Interactions request failed" code=- route=-|}
+     && run295
+          [ A295.Frames
+              [ {|{"event_type":"interaction.completed","interaction":{"status":"requires_continuation"}}|} ] ]
+        = {|ERR InvalidOutput/invalid-output "Google Interactions continued without a token" code=- route=google/interactions|}
+     && run295
+          [ A295.Frames [ created295; tok295 "t1" ];
+            A295.Frames
+              [ {|{"event_type":"interaction.completed","interaction":{"id":"own1","status":"requires_continuation","continuation_token":"t1"}}|} ] ]
+        = {|ERR Provider/incomplete-stream "The provider response ended unexpectedly." code=- route=-|}
+     && run295
+          [ A295.Frames
+              [ tok295 "t1";
+                {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[{"type":"text","text":"hi"}]}}|} ] ]
+        = {|ERR Provider/incomplete-stream "The provider response ended unexpectedly." code=- route=-|}
+     && run295 (List.init 8 (fun _ -> A295.Frames [ tok295 "t1" ]))
+        = {|ERR Provider/incomplete-stream "The provider response ended unexpectedly." code=- route=-|}
+     && run295
+          (List.init 8 (fun _ -> A295.Disconnect ([ tok295 "t1" ], "drop")))
+        = {|ERR Provider/incomplete-stream "drop" code=- route=-|});
+  check "D295 xai body replay parser continuation"
+    (let xreq295 msgs = A295.default_xai_request ~model:"grok-1" msgs in
+     res295 (A295.xai_body (xreq295 [ Provider_openai.User "hi" ]))
+     = {|{"model":"grok-1","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"stream":true,"store":false,"include":["reasoning.encrypted_content"]}|}
+     && res295
+          (A295.xai_body
+             { (xreq295 [ Provider_openai.User "hi" ]) with
+               A295.top_k = Some 40; min_p = Some 0.1;
+               base =
+                 { (xreq295 []).A295.base with
+                   Provider_responses.presence_penalty = Some 0.5;
+                   frequency_penalty = Some 0.5; temperature = Some 0.7 } })
+        = {|{"model":"grok-1","input":[],"stream":true,"temperature":0.7,"store":false,"include":["reasoning.encrypted_content"],"top_k":40,"min_p":0.1}|}
+     && res295
+          (A295.xai_body { (xreq295 []) with A295.context_management = true })
+        = "ERR UnsupportedOperation/unsupported-operation \"xAI requires \
+           explicit compaction through ai.compact; automatic context \
+           management is not supported\" code=- route=-"
+     && js295
+          (Message.Array
+             (A295.xai_lower_hosted_replay
+                [ Message.Object
+                    [ ("type", Message.String "x_search_call");
+                      ("id", Message.String "s1") ];
+                  Message.Object [ ("type", Message.String "web_search_call") ];
+                  Message.Object
+                    [ ("type", Message.String "computer_call");
+                      ("id", Message.String "c1") ];
+                  Message.String "junk" ]))
+        = {|[{"type":"x_search_call","id":"s1"},{"type":"message","role":"user","content":[{"type":"input_text","text":"{\"type\":\"web_search_call\"}"}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"{\"type\":\"computer_call\",\"id\":\"c1\"}"}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"\"junk\""}]}]|}
+     && res295
+          (A295.xai_body
+             { (xreq295 [ Provider_openai.User "hi" ]) with
+               A295.hosted_replay =
+                 [ Message.Object
+                     [ ("type", Message.String "image_generation_call");
+                       ("id", Message.String "im1") ] ] })
+        = {|{"model":"grok-1","input":[{"type":"image_generation_call","id":"im1"},{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"stream":true,"store":false,"include":["reasoning.encrypted_content"]}|}
+     && List.map
+          (fun m ->
+            match A295.xai_lower_media m with
+            | Some j -> js295 j
+            | None -> "None")
+          [ media295 "video" "video/mp4" ~uri:"https://x/v.mp4"
+              ~filename:"v.mp4" ();
+            media295 "video" "video/mp4" ~data:"AA" ();
+            media295 "video" "video/mp4" ();
+            media295 "image" "image/png" ~data:"AA" () ]
+        = [ {|{"type":"input_file","filename":"v.mp4","file_url":"https://x/v.mp4"}|};
+            {|{"type":"input_file","filename":"file","file_data":"data:video/mp4;base64,AA"}|};
+            "None"; "None" ]
+     && (match
+           A295.xai_hosted_tool
+             (Message.Object
+                [ ("type", Message.String "x_search_call");
+                  ( "action",
+                    Message.Object [ ("query", Message.String "q") ] ) ])
+         with
+         | Some (n, i) -> n ^ " " ^ js295 i = {|x_search {"query":"q"}|}
+         | None -> false)
+     && A295.xai_restore_hosted_item
+          (Message.Object
+             [ ("type", Message.String "web_search_call");
+               ("id", Message.String "w1") ])
+        <> None
+     && A295.xai_restore_hosted_item
+          (Message.Object [ ("type", Message.String "web_search_call") ])
+        = None
+     && (let xseq295 payloads =
+           let pr = A295.create_xai_parser () in
+           String.concat " ;; "
+             (List.map (fun pl -> evs295 (A295.xai_step pr pl)) payloads)
+         in
+         xseq295
+           [ {|{"type":"response.output_item.done","output_index":0,"item":{"type":"x_search_call","id":"s1","action":{"query":"news"}}}|} ]
+         = {|TC:s1:x_search:{"query":"news"}:pe=true:{"xai":{"itemId":"s1"}} | TR:s1:x_search:{"type":"x_search_call","id":"s1","action":{"query":"news"}}:pe=true|}
+         && xseq295
+              [ {|{"type":"response.output_item.done","output_index":0,"item":{"type":"image_generation_call"}}|} ]
+            = ""
+         && xseq295 [ {|{"error":{"message":"boom","type":"server_error"}}|} ]
+            = {|ERR Provider/unknown "boom" code=server_error route=-|}
+         && xseq295 [ {|{"error":{}}|} ]
+            = {|ERR Provider/unknown "xAI Responses stream error" code=- route=-|}
+         && xseq295
+              [ {|{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg1","role":"assistant","content":[]}}|};
+                {|{"type":"response.output_text.delta","output_index":0,"item_id":"WRONG","delta":"hello"}|};
+                {|{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg1","role":"assistant","content":[{"type":"output_text","text":"hello"}]}}|};
+                {|{"type":"response.completed","response":{"id":"r1","status":"completed","usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}}|} ]
+            = {| ;; TS:msg1 | TD:msg1:hello ;; TE:msg1 ;; FIN:stop:raw=-:usage=ctx=- in=10. out=5. nonc=10. cache=- reas=- tot=15.:native={"xai":{"responseId":"r1"}}|})
+     && evs295 (A295.xai_parse_sse "") = ""
+     && (match
+           A295.xai_continuation_body
+             (Message.Object
+                [ ("model", Message.String "grok");
+                  ("instructions", Message.String "sys");
+                  ("input", Message.Array []);
+                  ("stream", Message.Bool true);
+                  ("store", Message.Bool true);
+                  ("previous_response_id", Message.String "old") ])
+             ~previous_response_id:"r9"
+             ~new_input:
+               [ Message.Object
+                   [ ("type", Message.String "function_call_output") ] ]
+         with
+         | Some j ->
+             js295 j
+             = {|{"model":"grok","store":true,"previous_response_id":"r9","input":[{"type":"function_call_output"}]}|}
+         | None -> false)
+     && A295.xai_continuation_body
+          (Message.Object
+             [ ("store", Message.Bool false); ("input", Message.Array []) ])
+          ~previous_response_id:"r9" ~new_input:[]
+        = None
+     && (match
+           A295.xai_continuation_body
+             (Message.Object [ ("input", Message.Array []) ])
+             ~previous_response_id:"r9" ~new_input:[]
+         with
+         | Some j -> js295 j = {|{"previous_response_id":"r9","input":[]}|}
+         | None -> false)
+     && A295.xai_continuation_body (Message.Array [])
+          ~previous_response_id:"r9" ~new_input:[]
+        = None);
   print_endline "test_serve_slice_a ok"
