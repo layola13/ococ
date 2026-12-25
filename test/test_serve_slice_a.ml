@@ -73639,4 +73639,282 @@ None, None ));
           (A277.extract_indexed_text "user"
              ("{\"text\":\"" ^ String.make 70000 'x' ^ "\"}"))
         = 65536);
+  (* D278 Tool_bash deep boundary (self-select): description and
+     background wording, lexical path normalize/resolve/contains/
+     dirname, command splitting and save patterns, shell name/args
+     shapes, UTF-8 lossy replacement, line/size formatting, split
+     character and head/tail truncation windows, signal naming,
+     notice/model content and timed-out messages.
+     test_serve_slice_a had zero Tool_bash mentions; the execute
+     integration checks in the tool_bash test files are not
+     repeated.
+     Residuals pinned for muse ruling: normalize drops leading
+     ".." segments even for relative paths ("../a" -> "a");
+     resolve treats "local:" with an empty remainder as a plain
+     relative name but strips a non-empty "local:" prefix;
+     contains with root "/" does not contain "/a" (the separator
+     check needs a second slash); dirname "a/b/" is "a/b";
+     split_commands leaves a single "&" unsplit, turns "a&&&b"
+     into ["a"; "&b"] and "a |& b" into ["a"; "& b"], and an
+     unclosed quote swallows the rest; save_pattern of a leading
+     space or empty resource is " *"; shell_name "" is ".";
+     format_size rounds 1536 to "2 KB", keeps exactly 1 MiB as
+     "1024 KB" and renders negative sizes verbatim; signal_name
+     0 is "SIG0" and unknown negative codes print their absolute
+     value; the capped timed_out_message prints the codemode max
+     in raw milliseconds ("max 7200000") next to second counts. *)
+  let module A278 = Tool_bash in
+  check "D278 constants wording"
+    (A278.name = "shell" && A278.id = "opencode.tool.shell"
+     && A278.default_timeout_ms = 120000 && A278.max_timeout_ms = 600000
+     && A278.codemode_timeout_ms = 600000
+     && A278.codemode_max_timeout_ms = 7200000
+     && A278.max_lines = 2000 && A278.max_bytes = 51200
+     && A278.persistent_automation_error
+        = "Persistent shells cannot be started inside automations."
+     && A278.description ()
+        = "Execute a shell command and return its output. Quote file \
+           paths containing spaces or special characters. Prefer \
+           dedicated tools over shell commands when possible. When \
+           output is large, the full result is saved to a file and a \
+           truncated preview is returned. Rely on automatic \
+           truncation unless filtering the output is more useful. \
+           Commands still running after their timeout move to the \
+           background. Background commands return immediately, and \
+           you will be notified when they complete. The current \
+           session ID is available in the OPENCODE_SESSION_ID \
+           environment variable."
+     && A278.description ~shell:"/bin/bash" ~persistent:true ()
+        = "Execute a shell command and return its output. Commands \
+           run on " ^ A278.os_name
+          ^ " using /bin/bash. Quote file paths containing spaces \
+             or special characters. Prefer dedicated tools over \
+             shell commands when possible. When output is large, \
+             the full result is saved to a file and a truncated \
+             preview is returned. Rely on automatic truncation \
+             unless filtering the output is more useful. Commands \
+             still running after their timeout move to the \
+             background. Background commands return immediately, \
+             and you will be notified when they complete. Before \
+             your final message, stop any background process you \
+             started that nobody needs after you finish. The \
+             current session ID is available in the \
+             OPENCODE_SESSION_ID environment variable."
+     && A278.codemode_description ~timeout:true ()
+        = "Execute a shell command and return its output. Quote file \
+           paths containing spaces or special characters. Prefer \
+           dedicated tools over shell commands when possible. When \
+           output is large, the full result is saved to a file and a \
+           truncated preview is returned. Rely on automatic \
+           truncation unless filtering the output is more useful. A \
+           command still running after its timeout is stopped and \
+           the call throws. The current session ID is available in \
+           the OPENCODE_SESSION_ID environment variable."
+     && A278.background_parameter ()
+        = "Run the command in the background and return immediately \
+           (useful for dev servers and long-running builds). You do \
+           not need to use '&' at the end of the command when using \
+           this parameter. You will be notified when it completes. \
+           DO NOT poll for completion."
+     && A278.background_parameter ~wait:true ()
+        = "Run the command in the background and return immediately \
+           (useful for dev servers and long-running builds). You do \
+           not need to use '&' at the end of the command when using \
+           this parameter. You will be notified when it completes; \
+           call `wait` if you need the result before continuing. \
+           Don't poll for completion."
+     && A278.background_instruction ~wait:true ()
+        = "You will be notified when the command finishes, with its \
+           output. Keep working on anything that doesn't depend on \
+           it, and call `wait` when you have nothing else to do. \
+           Don't poll, sleep, or re-read its output while waiting.");
+  check "D278 paths"
+    (A278.is_absolute "/a" && not (A278.is_absolute "a")
+     && not (A278.is_absolute "")
+     && A278.normalize "" = "." && A278.normalize "." = "."
+     && A278.normalize "/" = "/"
+     && A278.normalize "a//b/./c/../d" = "a/b/d"
+     && A278.normalize "../a" = "a" && A278.normalize "/../a" = "/a"
+     && A278.normalize "a/../../b" = "b"
+     && A278.normalize "a/b/" = "a/b"
+     && A278.resolve ~cwd:"/work/proj" "src" = "/work/proj/src"
+     && A278.resolve ~cwd:"/work/proj" "./src" = "/work/proj/src"
+     && A278.resolve ~cwd:"/work/proj" "../up" = "/work/up"
+     && A278.resolve ~cwd:"/work/proj" "/abs/../x" = "/x"
+     && A278.resolve ~cwd:"/work/proj" "local:rel/path"
+        = "/work/proj/rel/path"
+     && A278.resolve ~cwd:"/work/proj" "local:/abs" = "/abs"
+     && A278.resolve ~cwd:"/work/proj" "local:" = "/work/proj/local:"
+     && A278.resolve ~cwd:"/work/proj" "~x" = "/work/proj/~x"
+     && (match Sys.getenv_opt "HOME" with
+         | Some home ->
+             A278.resolve ~cwd:"/work/proj" "~" = A278.normalize home
+             && A278.resolve ~cwd:"/work/proj" "~/"
+                = A278.normalize home
+         | None -> A278.resolve ~cwd:"/work/proj" "~" = "/work/proj/~")
+     && A278.contains ~root:"/a/b" "/a/b"
+     && A278.contains ~root:"/a/b" "/a/b/c"
+     && not (A278.contains ~root:"/a/b" "/a/bc")
+     && not (A278.contains ~root:"/" "/a")
+     && A278.dirname "/a/b" = "/a" && A278.dirname "/a" = "/"
+     && A278.dirname "/" = "/" && A278.dirname "a" = "."
+     && A278.dirname "a/b/" = "a/b" && A278.dirname "" = ".");
+  check "D278 split save"
+    (A278.split_commands "ls -la" = [ "ls -la" ]
+     && A278.split_commands "a; b && c || d | e"
+        = [ "a"; "b"; "c"; "d"; "e" ]
+     && A278.split_commands "echo 'a;b' ; echo \"c|d\""
+        = [ "echo 'a;b'"; "echo \"c|d\"" ]
+     && A278.split_commands "a & b" = [ "a & b" ]
+     && A278.split_commands "a\nb" = [ "a"; "b" ]
+     && A278.split_commands ";;" = []
+     && A278.split_commands "echo 'unclosed; x"
+        = [ "echo 'unclosed; x" ]
+     && A278.split_commands "a&&&b" = [ "a"; "&b" ]
+     && A278.split_commands "a ||| b" = [ "a"; "b" ]
+     && A278.split_commands "a |& b" = [ "a"; "& b" ]
+     && A278.save_pattern "git status" = "git *"
+     && A278.save_pattern "ls" = "ls *"
+     && A278.save_pattern " ls -la" = " *"
+     && A278.save_pattern "" = " *");
+  check "D278 shell name args"
+    (A278.shell_name "/bin/bash" = "bash"
+     && A278.shell_name "/usr/bin/zsh" = "zsh"
+     && A278.shell_name "fish" = "fish"
+     && A278.shell_name "/bin/sh" = "sh"
+     && A278.shell_name "powershell.exe" = "powershell"
+     && A278.shell_name "nu" = "nu" && A278.shell_name "" = "."
+     && A278.shell_args "/bin/bash" "echo hi"
+        = [| "/bin/bash"; "-c"; "echo hi" |]
+     && A278.shell_args "/bin/zsh" "echo hi"
+        = [| "/bin/zsh"; "+o"; "nomatch"; "-c"; "echo hi" |]
+     && A278.shell_args "fish" "echo hi" = [| "fish"; "-c"; "echo hi" |]
+     && A278.shell_args "powershell" "echo hi"
+        = [| "powershell"; "-NoLogo"; "-NoProfile"; "-NonInteractive";
+             "-Command"; "echo hi" |]
+     && A278.shell_args "cmd.exe" "echo hi"
+        = [| "cmd.exe"; "/c"; "echo hi" |]
+     && A278.shell_args "nu" "echo hi" = [| "nu"; "-c"; "echo hi" |]
+     && A278.shell_args "/bin/sh" "echo hi"
+        = [| "/bin/sh"; "-c"; "echo hi" |]);
+  check "D278 utf8 lossy"
+    (A278.utf8_lossy "abc" = "abc"
+     && A278.utf8_lossy "\xc3\xa9" = "\xc3\xa9"
+     && A278.utf8_lossy "\xc3" = "\xef\xbf\xbd"
+     && A278.utf8_lossy "\xc3\x28" = "\xef\xbf\xbd("
+     && A278.utf8_lossy "\xe2\x82" = "\xef\xbf\xbd"
+     && A278.utf8_lossy "\xe2\x82\xac" = "\xe2\x82\xac"
+     && A278.utf8_lossy "\xed\xa0\x80"
+        = "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+     && A278.utf8_lossy "\xf0\x9f\x98\x80" = "\xf0\x9f\x98\x80"
+     && A278.utf8_lossy "\xf4\x90\x80\x80"
+        = "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+     && A278.utf8_lossy "\x80\x80" = "\xef\xbf\xbd\xef\xbf\xbd"
+     && A278.utf8_lossy "\xc0\xaf" = "\xef\xbf\xbd\xef\xbf\xbd"
+     && A278.utf8_lossy "\xe0\x80\x80"
+        = "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+     && A278.utf8_lossy "a\xffb" = "a\xef\xbf\xbdb");
+  check "D278 counts sizes windows"
+    (A278.count_newlines "a\nb\n" = 2 && A278.count_newlines "" = 0
+     && A278.line_count "" = 0 && A278.line_count "a" = 1
+     && A278.line_count "a\n" = 1 && A278.line_count "a\n\n" = 2
+     && A278.format_size 0 = "0 bytes" && A278.format_size 1 = "1 byte"
+     && A278.format_size 2 = "2 bytes"
+     && A278.format_size 1023 = "1023 bytes"
+     && A278.format_size 1024 = "1 KB"
+     && A278.format_size 1536 = "2 KB"
+     && A278.format_size 1048576 = "1024 KB"
+     && A278.format_size 1048577 = "1.0 MB"
+     && A278.format_size 1073741824 = "1024.0 MB"
+     && A278.format_size (-5) = "-5 bytes"
+     && A278.split_character "ab\xc3\xa9cd" 3 false = Some (2, Some 4)
+     && A278.split_character "ab\xc3\xa9cd" 4 false = None
+     && A278.split_character "ab\xc3" 3 true = Some (2, None)
+     && A278.split_character "ab\xc3" 3 false = None
+     && A278.split_character "abcd" 2 false = None
+     && A278.split_character "ab\xc3\xa9" 0 false = None
+     && A278.start_end "l1\nl2\nl3\n" ~limit:100 ~count:2 ~whole:true
+          ~tail_start:100
+        = 6
+     && A278.start_end "aaaa\nbbbb\n" ~limit:6 ~count:5 ~whole:false
+          ~tail_start:100
+        = 5
+     && A278.start_end "aaaaaaaaaa" ~limit:4 ~count:5 ~whole:false
+          ~tail_start:100
+        = 4
+     && A278.start_end "ab\r\ncd" ~limit:3 ~count:5 ~whole:false
+          ~tail_start:100
+        = 4
+     && A278.end_start "l1\nl2\nl3\n" ~from:0 ~count:1 = 6
+     && A278.end_start "l1\nl2\nl3" ~from:0 ~count:2 = 3
+     && A278.end_start "abcdef" ~from:2 ~count:1 = 2
+     && A278.end_start "abcdef" ~from:0 ~count:0 = 6);
+  check "D278 truncate"
+    (A278.truncate_output ~full_output_path:"/tmp/full" "hello\n"
+     = ("hello\n", false)
+     && A278.truncate_output ~max_lines:4 ~max_bytes:10000
+          ~full_output_path:"/tmp/full"
+          (String.concat ""
+             (List.init 20 (fun i -> Printf.sprintf "line%02d\n" i)))
+        = ( "line00\nline01\n\n[lines 3-18 of 20 cut (112 bytes); full \
+             output saved to /tmp/full]\n\nline18\nline19",
+            true )
+     && A278.truncate_output ~max_lines:100 ~max_bytes:20
+          ~full_output_path:"/tmp/full" (String.make 100 'x')
+        = ( "xxxxxxxxxx\n\n[part of line 1 of 1 cut (80 bytes); full \
+             output saved to /tmp/full]\n\nxxxxxxxxxx",
+            true ));
+  check "D278 signal notice model timed"
+    (A278.signal_name Sys.sigterm = "SIGTERM"
+     && A278.signal_name Sys.sigkill = "SIGKILL"
+     && A278.signal_name 9 = "SIGKILL" && A278.signal_name 15 = "SIGTERM"
+     && A278.signal_name 16 = "SIGSTKFLT"
+     && A278.signal_name 31 = "SIGSYS" && A278.signal_name 32 = "SIG32"
+     && A278.signal_name 0 = "SIG0" && A278.signal_name (-999) = "SIG999"
+     && A278.no_output (Some 0) = "(no output, exit code 0)"
+     && A278.no_output (Some 1) = "(no output)"
+     && A278.no_output None = "(no output)"
+     && (let out278 ?(status = A278.Completed) ?exit_code ?signal
+               ?(timeout = false) output : A278.output =
+           { status; exit_code; signal; truncated = false;
+             full_output_path = None; shell_id = None; pid = None;
+             wall_time_seconds = 0.; output; timeout }
+         in
+         A278.notice (out278 ~exit_code:0 "hi") 1000 = None
+         && A278.notice (out278 ~exit_code:3 "hi") 1000
+            = Some "Exit code: 3"
+         && A278.notice (out278 ~signal:"SIGTERM" "hi") 1000
+            = Some "Exit code: 143 (SIGTERM)"
+         && A278.notice (out278 ~signal:"SIGTERM" ~timeout:true "hi") 1500
+            = Some
+                "Command timed out after 1.5 seconds. If it needs \
+                 longer and isn't waiting for input, rerun with a \
+                 larger timeout.\nExit code: 143 (SIGTERM)"
+         && A278.notice ~killed:"user" (out278 ~exit_code:0 "hi") 1000
+            = Some "user"
+         && A278.to_model_content (out278 ~status:A278.Running "partial")
+              1000
+            = [ "partial"; A278.background_instruction_text ]
+         && A278.to_model_content (out278 ~exit_code:0 "") 1000
+            = [ "(no output, exit code 0)" ]
+         && A278.to_model_content (out278 ~exit_code:2 "boom") 1000
+            = [ "boom"; "Exit code: 2" ])
+     && String.length (A278.shell_id_of_pid 0x1234567) = 15
+     && String.sub (A278.shell_id_of_pid 0x1234567) 0 9 = "sh_234567"
+     && String.sub (A278.shell_id_of_pid (-1)) 0 9 = "sh_ffffff"
+     && A278.timed_out_message ~command:"sleep 9\necho x" ~timeout:5000
+          ~output:"part\n" ~full_output_path:(Some "/tmp/f") ~capped:false
+        = "`sleep 9` was stopped at its 5-second timeout. If it needs \
+           longer, pass a larger timeout.\n\nOutput so far:\npart\n\n\
+           Full output: /tmp/f"
+     && A278.timed_out_message ~command:"sleep 9" ~timeout:60000
+          ~output:"" ~full_output_path:None ~capped:true
+        = "`sleep 9` was stopped at its 60-second timeout. If it needs \
+           longer, pass a larger timeout (max 7200000).\n\nIt printed \
+           nothing."
+     && A278.timed_out_message ~command:"sleep 9"
+          ~timeout:A278.codemode_max_timeout_ms ~output:""
+          ~full_output_path:None ~capped:true
+        = "`sleep 9` was stopped at its 7200-second timeout, the \
+           maximum.\n\nIt printed nothing.");
   print_endline "test_serve_slice_a ok"
