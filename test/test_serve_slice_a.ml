@@ -11164,4 +11164,119 @@ let () =
    check "D109 websearch desc year"
      (contains (desc_of "websearch") ("current year is " ^ year)));
 
+  (* D110 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D109 awaiting muse rerun): Server_auth boundary -- zero
+     references in this slice before this. Constants pinned (400d
+     cookie, 1h file ticket, key labels); empty password counts as
+     no password everywhere (required/issue/authorized all false);
+     base64url unpadded with -_ alphabet; ct_equal/equal_secret;
+     session token is stamp.mac with 43-char MAC, verify rejects
+     garbage/alpha/negative stamp/extra dot/empty MAC/wrong
+     password, and (characterization) does not check expiry;
+     file ticket is path-bound, expires exactly at boundary
+     (expires_ms not > now_ms), labels separate session vs ticket
+     MACs; authorized accepts password or session token only with
+     the configured username. Extracted probe verified locally
+     against lib/server_auth.ml verbatim + verbatim sha256/hmac
+     segment of lib/provider_bedrock.ml (55 checks). *)
+  (let module A = Server_auth in
+   let cfg pw = { A.password = pw; username = "opencode" } in
+   check "D110 cookie secs" (A.session_cookie_seconds = 34_560_000);
+   check "D110 ticket ttl" (A.file_ticket_ttl_seconds = 3600);
+   check "D110 session label"
+     (A.session_key_label = "opencode-session-v1");
+   check "D110 ticket label"
+     (A.file_ticket_key_label = "opencode-machine-file-v1");
+   check "D110 pw none" (A.password_of (cfg None) = None);
+   check "D110 pw empty" (A.password_of (cfg (Some "")) = None);
+   check "D110 pw some" (A.password_of (cfg (Some "x")) = Some "x");
+   check "D110 required none" (not (A.required (cfg None)));
+   check "D110 required empty" (not (A.required (cfg (Some ""))));
+   check "D110 required some" (A.required (cfg (Some "x")));
+   check "D110 b64 empty" (A.base64url_encode "" = "");
+   check "D110 b64 f" (A.base64url_encode "f" = "Zg");
+   check "D110 b64 fo" (A.base64url_encode "fo" = "Zm8");
+   check "D110 b64 foo" (A.base64url_encode "foo" = "Zm9v");
+   check "D110 b64 urlchars" (A.base64url_encode "\251\255" = "-_8");
+   check "D110 ct eq" (A.ct_equal "abc" "abc");
+   check "D110 ct neq" (not (A.ct_equal "abc" "abd"));
+   check "D110 ct len" (not (A.ct_equal "abc" "abcd"));
+   check "D110 ct empty" (A.ct_equal "" "");
+   check "D110 ct empty vs a" (not (A.ct_equal "" "a"));
+   check "D110 secret eq" (A.equal_secret "pw" "pw");
+   check "D110 secret neq" (not (A.equal_secret "pw" "px"));
+   let c = cfg (Some "secret") in
+   check "D110 issue none" (A.issue_session (cfg None) ~now_ms:0 = None);
+   check "D110 issue empty"
+     (A.issue_session (cfg (Some "")) ~now_ms:0 = None);
+   let tok =
+     match A.issue_session c ~now_ms:1_000_000 with
+     | Some t -> t
+     | None -> ""
+   in
+   let stamp = string_of_int (1000 + A.session_cookie_seconds) in
+   check "D110 issue stamp"
+     (String.length tok > String.length stamp
+     && String.sub tok 0 (String.length stamp + 1) = stamp ^ ".");
+   check "D110 issue mac len"
+     (String.length tok = String.length stamp + 1 + 43);
+   check "D110 verify ok" (A.verify_session tok c);
+   check "D110 verify wrong pw"
+     (not (A.verify_session tok (cfg (Some "other"))));
+   check "D110 verify no pw cfg" (not (A.verify_session tok (cfg None)));
+   check "D110 verify garbage" (not (A.verify_session "garbage" c));
+   check "D110 verify empty" (not (A.verify_session "" c));
+   check "D110 verify nodot" (not (A.verify_session "12345" c));
+   check "D110 verify alpha stamp" (not (A.verify_session "abc.def" c));
+   check "D110 verify neg stamp" (not (A.verify_session "-1.def" c));
+   check "D110 verify extra dot" (not (A.verify_session (tok ^ ".x") c));
+   check "D110 verify empty mac"
+     (not (A.verify_session (stamp ^ ".") c));
+   let old =
+     match A.issue_session c ~now_ms:0 with Some t -> t | None -> ""
+   in
+   check "D110 verify expired still ok" (A.verify_session old c);
+   check "D110 sign label differs"
+     (A.sign "secret" "payload"
+     <> A.sign ~label:A.file_ticket_key_label "secret" "payload");
+   check "D110 sign deterministic" (A.sign "secret" "p" = A.sign "secret" "p");
+   check "D110 sign pw matters" (A.sign "a" "p" <> A.sign "b" "p");
+   check "D110 ticket none"
+     (A.issue_file_ticket (cfg None) ~path:"/x" ~now_ms:0 = None);
+   let ticket, expires_ms =
+     match A.issue_file_ticket c ~path:"/tmp/a.txt" ~now_ms:2_000_000 with
+     | Some x -> x
+     | None -> ("", 0)
+   in
+   check "D110 ticket expires" (expires_ms = (2000 + 3600) * 1000);
+   check "D110 ticket verify ok"
+     (A.verify_file_ticket ticket ~path:"/tmp/a.txt" c ~now_ms:2_000_000);
+   check "D110 ticket wrong path"
+     (not
+        (A.verify_file_ticket ticket ~path:"/tmp/b.txt" c ~now_ms:2_000_000));
+   check "D110 ticket expired at boundary"
+     (not
+        (A.verify_file_ticket ticket ~path:"/tmp/a.txt" c
+           ~now_ms:expires_ms));
+   check "D110 ticket ok just before"
+     (A.verify_file_ticket ticket ~path:"/tmp/a.txt" c
+        ~now_ms:(expires_ms - 1));
+   check "D110 ticket not session" (not (A.verify_session ticket c));
+   check "D110 session not ticket"
+     (not (A.verify_file_ticket tok ~path:"/tmp/a.txt" c ~now_ms:0));
+   check "D110 authorized pw"
+     (A.authorized ~username:"opencode" ~password:"secret" c);
+   check "D110 authorized token"
+     (A.authorized ~username:"opencode" ~password:tok c);
+   check "D110 authorized wrong user"
+     (not (A.authorized ~username:"admin" ~password:"secret" c));
+   check "D110 authorized wrong pw"
+     (not (A.authorized ~username:"opencode" ~password:"nope" c));
+   check "D110 authorized no cfg pw"
+     (not (A.authorized ~username:"opencode" ~password:"secret" (cfg None)));
+   check "D110 authorized empty cfg pw"
+     (not
+        (A.authorized ~username:"opencode" ~password:"" (cfg (Some "")))));
+
+
   print_endline "test_serve_slice_a ok"
