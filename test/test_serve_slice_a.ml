@@ -17937,4 +17937,89 @@ let () =
     (let t = FA.resolve ctx147 "~/notes.txt" in
      t.absolute = "/home147/notes.txt"
      && t.external_directory <> None);
+  (* D148: Keyed_mutex per-key lock boundary (self-select, relay
+     down). Zero refs before this face. Same key queues FIFO,
+     different keys independent, cancel_waiter interrupts only
+     the waiter, entries reclaimed when users reach zero. *)
+  let module KM = Keyed_mutex in
+  let km148 = KM.make () in
+  check "D148 empty size" (KM.size km148 = 0);
+  check "D148 with_lock value and reclaim"
+    (KM.with_lock km148 "a148" (fun () -> 42) = 42
+    && KM.size km148 = 0);
+  check "D148 with_lock exception releases"
+    (try
+       ignore (KM.with_lock km148 "a148" (fun () -> failwith "x148"));
+       false
+     with Failure _ -> KM.size km148 = 0);
+  KM.acquire km148 "k148";
+  check "D148 held size one" (KM.size km148 = 1);
+  check "D148 other key independent while held"
+    (KM.with_lock km148 "other148" (fun () -> 7) = 7
+    && KM.size km148 = 1);
+  let entered148 = ref false in
+  let waiter148 =
+    Thread.create
+      (fun () ->
+        KM.acquire km148 "k148";
+        entered148 := true;
+        KM.release km148 "k148")
+      ()
+  in
+  Thread.delay 0.2;
+  check "D148 same key queues behind holder" (not !entered148);
+  check "D148 cancel unknown key false"
+    (not (KM.cancel_waiter km148 "nope148" 999999));
+  check "D148 cancel holder false"
+    (not
+       (KM.cancel_waiter km148 "k148" (Thread.id (Thread.self ()))));
+  KM.release km148 "k148";
+  Thread.join waiter148;
+  check "D148 waiter enters after release"
+    (!entered148 && KM.size km148 = 0);
+  KM.acquire km148 "c148";
+  let outcome148 = ref "pending" in
+  let wid148 = ref (-1) in
+  let w148 =
+    Thread.create
+      (fun () ->
+        wid148 := Thread.id (Thread.self ());
+        try
+          KM.acquire km148 "c148";
+          outcome148 := "acquired";
+          KM.release km148 "c148"
+        with KM.Interrupted -> outcome148 := "interrupted")
+      ()
+  in
+  Thread.delay 0.2;
+  check "D148 cancel waiter true" (KM.cancel_waiter km148 "c148" !wid148);
+  Thread.join w148;
+  check "D148 cancelled waiter raises Interrupted"
+    (!outcome148 = "interrupted");
+  check "D148 holder keeps lock after cancel" (KM.size km148 = 1);
+  check "D148 recancel false"
+    (not (KM.cancel_waiter km148 "c148" !wid148));
+  KM.release km148 "c148";
+  check "D148 size zero after holder release" (KM.size km148 = 0);
+  KM.release km148 "ghost148";
+  check "D148 release unknown key noop" (KM.size km148 = 0);
+  KM.acquire km148 "f148";
+  let order148 = ref [] in
+  let mk148 tag =
+    Thread.create
+      (fun () ->
+        KM.acquire km148 "f148";
+        order148 := !order148 @ [ tag ];
+        KM.release km148 "f148")
+      ()
+  in
+  let fw1 = mk148 "w1" in
+  Thread.delay 0.15;
+  let fw2 = mk148 "w2" in
+  Thread.delay 0.15;
+  KM.release km148 "f148";
+  Thread.join fw1;
+  Thread.join fw2;
+  check "D148 waiters FIFO order" (!order148 = [ "w1"; "w2" ]);
+  check "D148 fifo entries reclaimed" (KM.size km148 = 0);
   print_endline "test_serve_slice_a ok"
