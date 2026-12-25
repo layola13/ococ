@@ -113,7 +113,12 @@ toggles).
 
 By default sync points each entry at a loopback gateway
 run by this plugin (`cxu gateway-serve`, auto-started on
-sync, state in `~/.config/opencode/cxu-replay.json`), so
+sync, on plugin load, and when the `/cxu-replay` panel
+opens with the gateway down — so a gateway killed while
+opencode kept running, or a repaired corrupt store,
+heals on panel open instead of leaving models pointing
+at a dead port; gateway alive / no relays / disabled
+writes nothing), so
 the group details take effect **per request**:
 
 - **multi-key rotation**: `polling` advances the persisted

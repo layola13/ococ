@@ -2504,7 +2504,38 @@ let replay_panel () =
             loop ()
         | _ -> Ok [])
   in
-  loop ()
+  (* Panel open heals a dead gateway: if relays exist, the
+     gateway is enabled and down (killed while the host
+     kept running, or a corrupt store was repaired after
+     it died), restart it and re-sync the new port before
+     listing -- otherwise the list looks healthy while cxu
+     models point at a dead port. Async loading like every
+     panel operation: first frame immediate, Esc cancels
+     the wait (the heal still finishes in the background).
+     Gateway alive / no relays / disabled: zero writes.
+     Only on open, not on loop returns, so Gateway > Stop
+     inside the panel is not undone by coming back to the
+     list. A corrupt store raises here once (alerted by
+     the command wrapper); a failed heal alerts in-panel
+     and the list still opens for manual Sync all. *)
+  match
+    dialog_loading ~title:"cxu replay"
+      ~message:"Checking cxu gateway…\nEsc to cancel"
+      (fun () ->
+        ignore (Cxu_common.load_store ());
+        Cxu_common.ensure_gateway_and_sync ())
+  with
+  | None -> Ok []
+  | Some (Ok []) -> loop ()
+  | Some (Ok warnings) ->
+      dialog_alert ~title:"cxu replay"
+        ~message:(String.concat "\n" warnings) ();
+      loop ()
+  | Some (Error message) ->
+      dialog_alert ~title:"cxu replay"
+        ~message:("Gateway restart/sync failed: " ^ message)
+        ();
+      loop ()
 
 (* ---------- /cxu-git: git panel ---------- *)
 
