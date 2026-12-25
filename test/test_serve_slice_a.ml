@@ -74576,4 +74576,227 @@ None, None ));
      && A281.paint_prompt_rail mono281 "|" = "\027[38;2;255;255;255m|\027[0m"
      && A281.paint_entry mono281 { Mini.kind = Mini.User; text = "x" } "" = ""
      && A281.take_last 2 [ 1; 2; 3 ] = [ 2; 3 ] && A281.take_last (-1) [ 1; 2; 3 ] = []);
+  (* D282 Shell_analysis deep boundary (self-select): POSIX and
+     PowerShell shell scan (simple commands, substitutions, heredoc,
+     compound bodies, declarations, opaque reasons), parse save
+     prefixes and cd-family directory targets, permission requests
+     (external_directory / shell / unverifiable), shell name select,
+     save-prefix tables, static-word test, lexical path resolve and
+     containment.
+     test_serve_slice_a had zero Shell_analysis mentions; the shell
+     permission checks elsewhere are not repeated.
+     Residuals pinned for muse ruling: eval, trap, source, exec,
+     sudo, xargs and find -exec scan as ordinary commands (only
+     alias with an assignment is dynamic-execution opaque, and
+     Invoke-Expression scans as an ordinary PowerShell command);
+     a bare assignment statement and a comment scan to no commands;
+     cd with no argument or cd - stays a shell command, while
+     cd /etc /var records both directories and no command; a
+     dynamic cd target stays a shell command with no directory;
+     sudo/env/command/nice wrappers are not unwrapped, so the save
+     prefix is the wrapper (git -C /etc saves "git -C *");
+     contains with root "/" is false for every child, so requests
+     from cwd "/" still ask external_directory for /etc; an empty
+     or declaration-only command asks nothing unless once, when it
+     asks shell for the raw command with no save; opaque without a
+     shell deny asks external_directory "*" plus shell for the raw
+     command, both unsaved, with the reason on the shell request;
+     shell_name strips a trailing .exe even off Windows
+     ("bash.exe" is "bash") and shell_name "/" is "/";
+     is_static_word accepts globs and a leading tilde but rejects
+     brace expansion; input over 64KiB is invalid-structure opaque
+     and substitution nesting past the depth cap is
+     command-substitution opaque. *)
+  let module A282 = Shell_analysis in
+  let scan282 input =
+    match A282.scan input with
+    | A282.Scanned commands ->
+        List.map
+          (fun (c : A282.command) -> (c.resource, c.words, c.declaration))
+          commands
+    | A282.Opaque reason -> [ ("Opaque:" ^ reason, [], false) ]
+  in
+  let parse282 ?home ?shell ~cwd command =
+    match A282.parse ?home ?shell ~cwd command with
+    | A282.Parsed parsed ->
+        ( List.map
+            (fun (c : A282.parsed_command) -> (c.resource, c.save))
+            parsed.commands,
+          parsed.directories )
+    | A282.Opaque_parse reason -> ([ ("Opaque_parse:" ^ reason, "") ], [])
+  in
+  let req282 ?once ~cwd ~deny command =
+    match A282.requests ?once ~cwd ~has_shell_deny:deny command with
+    | A282.Requests requests ->
+        List.map
+          (fun (r : A282.request) -> (r.action, r.resources, r.save, r.reason))
+          requests
+    | A282.Unverifiable message -> [ ("Unverifiable", [ message ], None, None) ]
+  in
+  check "D282 shell name"
+    (A282.max_input_length = 65536 && A282.max_depth = 32
+     && List.map A282.shell_name
+          [ "/bin/bash"; "/usr/bin/zsh"; "C:\\Windows\\System32\\powershell.exe";
+            "pwsh"; "PWSH.EXE"; "/opt/PowerShell/pwsh"; ""; "/"; "bash.exe";
+            "C:/tools/PwSh.Exe"; "relative/sh"; "a/b/";
+            "\\\\server\\share\\cmd.exe" ]
+        = [ "bash"; "zsh"; "powershell"; "pwsh"; "pwsh"; "pwsh"; ""; "/";
+            "bash"; "pwsh"; "sh"; "b"; "cmd" ]
+     && List.map A282.is_powershell_shell
+          [ "pwsh"; "powershell"; "/bin/bash"; "C:\\pwsh.exe"; "zsh" ]
+        = [ true; true; false; true; false ]);
+  check "D282 prefix static"
+    (List.map A282.prefix
+       [ []; [ "ls" ]; [ "git"; "status" ]; [ "git"; "remote"; "add"; "x" ];
+         [ "aws"; "s3"; "ls"; "b" ]; [ "aws" ];
+         [ "docker"; "compose"; "up" ]; [ "docker"; "ps" ];
+         [ "bun"; "run"; "dev" ]; [ "bun"; "install" ];
+         [ "unknown"; "sub"; "x" ]; [ "git" ]; [ "cargo"; "add"; "serde" ] ]
+     = [ []; [ "ls" ]; [ "git"; "status" ]; [ "git"; "remote"; "add" ];
+         [ "aws"; "s3"; "ls" ]; [ "aws" ]; [ "docker"; "compose"; "up" ];
+         [ "docker"; "ps" ]; [ "bun"; "run"; "dev" ]; [ "bun"; "install" ];
+         [ "unknown" ]; [ "git" ]; [ "cargo"; "add"; "serde" ] ]
+     && List.map A282.is_static_word
+          [ "plain"; "'single'"; "\"double\""; "$HOME"; "${HOME}"; "*.ml";
+            "a?b"; "~/x"; "a{b,c}d"; "`cmd`"; "$(cmd)"; "a\\ b"; "" ]
+        = [ true; true; true; false; false; true; true; true; false; false;
+            false; true; true ]);
+  check "D282 resolve contains"
+    (List.map
+       (fun (cwd, path) -> A282.resolve_path ~cwd path)
+       [ ("/home/u/proj", "src"); ("/home/u/proj", "../outside");
+         ("/home/u/proj", "/etc/passwd"); ("/home/u/proj", "./a/./b");
+         ("/home/u/proj", "a/../../b"); ("/", "x"); ("/home/u/proj/", "src");
+         ("/home/u/proj", ""); ("/home/u/proj", "..") ]
+     = [ "/home/u/proj/src"; "/home/u/outside"; "/etc/passwd";
+         "/home/u/proj/a/b"; "/home/u/b"; "/x"; "/home/u/proj/src";
+         "/home/u/proj"; "/home/u" ]
+     && List.map
+          (fun (root, path) -> A282.contains ~root path)
+          [ ("/home/u/proj", "/home/u/proj"); ("/home/u/proj", "/home/u/proj/src");
+            ("/home/u/proj", "/home/u/project"); ("/home/u/proj", "/home/u");
+            ("/", "/etc"); ("/home/u/proj/", "/home/u/proj/src") ]
+        = [ true; true; false; false; false; false ]);
+  check "D282 scan simple"
+    (scan282 "ls -la /tmp" = [ ("ls -la /tmp", [ "ls"; "-la"; "/tmp" ], false) ]
+     && List.map (fun (resource, _, _) -> resource)
+          (scan282 "cat a.txt | grep foo && echo done")
+        = [ "cat a.txt"; "grep foo"; "echo done" ]
+     && List.map (fun (resource, _, _) -> resource)
+          (scan282 "echo $(whoami) `hostname`")
+        = [ "echo $(whoami) `hostname`"; "whoami"; "hostname" ]
+     && scan282 "export FOO=bar; env X=1 make test"
+        = [ ("export FOO=bar", [ "export"; "FOO=bar" ], true);
+            ("env X=1 make test", [ "env"; "X=1"; "make"; "test" ], false) ]
+     && scan282 "echo 'a; rm -rf /' \"b | c\""
+        = [ ("echo 'a; rm -rf /' \"b | c\"",
+             [ "echo"; "a; rm -rf /"; "b | c" ], false) ]
+     && scan282 "" = [] && scan282 "   " = []
+     && scan282 "# just a comment" = [] && scan282 "FOO=bar BAZ=qux" = []
+     && List.map (fun (resource, _, _) -> resource)
+          (scan282 "eval \"$CMD\"; trap 'echo x' EXIT; source ./env.sh")
+        = [ "eval \"$CMD\""; "trap 'echo x' EXIT"; "source ./env.sh" ]);
+  check "D282 scan compound opaque"
+    (List.map (fun (resource, _, _) -> resource)
+       (scan282 "(cd /tmp && ls); { echo x; }")
+     = [ "cd /tmp"; "ls"; "echo x" ]
+     && List.map (fun (resource, _, _) -> resource)
+          (scan282 "for f in *.ml; do echo $f; done")
+        = [ "echo $f" ]
+     && List.map (fun (resource, _, _) -> resource)
+          (scan282 "while true; do ls; done; if ls; then echo y; fi")
+        = [ "true"; "ls"; "ls"; "echo y" ]
+     && List.map (fun (resource, _, _) -> resource)
+          (scan282 "diff <(ls a) <(ls b)")
+        = [ "diff <(ls a) <(ls b)"; "ls a"; "ls b" ]
+     && List.map (fun (resource, _, _) -> resource)
+          (scan282 "cat <<EOF\nhello $(whoami)\nEOF")
+        = [ "cat <<EOF\nhello $(whoami)\nEOF"; "whoami" ]
+     && scan282 "alias ll='ls -la'" = [ ("Opaque:dynamic-execution", [], false) ]
+     && scan282 "alias" = [ ("alias", [ "alias" ], false) ]
+     && scan282 "echo 'unterminated" = [ ("Opaque:unterminated-quote", [], false) ]
+     && scan282 (String.make (64 * 1024 + 1) 'a')
+        = [ ("Opaque:invalid-structure", [], false) ]
+     && scan282
+          (String.concat "" (List.init 40 (fun _ -> "echo $(")) ^ "ls"
+           ^ String.make 40 ')')
+        = [ ("Opaque:command-substitution", [], false) ]);
+  check "D282 parse save dirs"
+    (parse282 ~cwd:"/home/u/proj" "git status --short"
+     = ([ ("git status --short", "git status *") ], [])
+     && parse282 ~cwd:"/home/u/proj" "aws s3 ls s3://bucket"
+        = ([ ("aws s3 ls s3://bucket", "aws s3 ls *") ], [])
+     && parse282 ~cwd:"/home/u/proj" "cd src && ls"
+        = ([ ("ls", "ls *") ], [ "src" ])
+     && parse282 ~cwd:"/home/u/proj" "cd /etc && cd /var && ls"
+        = ([ ("ls", "ls *") ], [ "/etc"; "/var" ])
+     && parse282 ~cwd:"/home/u/proj" "cd /etc /var" = ([], [ "/etc"; "/var" ])
+     && parse282 ~cwd:"/home/u/proj" "cd" = ([ ("cd", "cd *") ], [])
+     && parse282 ~cwd:"/home/u/proj" "cd -" = ([ ("cd -", "cd *") ], [])
+     && parse282 ~cwd:"/home/u/proj" "cd $DIR && ls"
+        = ([ ("cd $DIR", "cd *"); ("ls", "ls *") ], [])
+     && parse282 ~home:"/home/u" ~cwd:"/home/u/proj" "cd ~/docs && ls"
+        = ([ ("ls", "ls *") ], [ "/home/u/docs" ])
+     && parse282 ~cwd:"/home/u/proj" "export FOO=bar" = ([], [])
+     && parse282 ~cwd:"/home/u/proj" "echo hi > out.txt"
+        = ([ ("echo hi > out.txt", "echo *") ], [])
+     && parse282 ~cwd:"/home/u/proj" "sudo ls" = ([ ("sudo ls", "sudo *") ], [])
+     && parse282 ~cwd:"/home/u/proj" "git -C /etc status"
+        = ([ ("git -C /etc status", "git -C *") ], [])
+     && parse282 ~cwd:"/home/u/proj" "alias ll='ls -la'"
+        = ([ ("Opaque_parse:dynamic-execution", "") ], []));
+  check "D282 requests"
+    (req282 ~cwd:"/home/u/proj" ~deny:false "ls -la"
+     = [ ("shell", [ "ls -la" ], Some [ "ls *" ], None) ]
+     && req282 ~cwd:"/home/u/proj" ~deny:false "cd /var && cd /etc && cd /var && ls"
+        = [ ("external_directory", [ "/etc/*"; "/var/*" ],
+             Some [ "/etc/*"; "/var/*" ], None);
+            ("shell", [ "ls" ], Some [ "ls *" ], None) ]
+     && req282 ~once:true ~cwd:"/home/u/proj" ~deny:false "cd /etc && ls"
+        = [ ("external_directory", [ "/etc/*" ], None, None);
+            ("shell", [ "ls" ], None, None) ]
+     && req282 ~cwd:"/home/u/proj" ~deny:false "cd src && ls"
+        = [ ("shell", [ "ls" ], Some [ "ls *" ], None) ]
+     && req282 ~cwd:"/" ~deny:false "cd /etc && ls"
+        = [ ("external_directory", [ "/etc/*" ], Some [ "/etc/*" ], None);
+            ("shell", [ "ls" ], Some [ "ls *" ], None) ]
+     && req282 ~cwd:"/home/u/proj" ~deny:false "" = []
+     && req282 ~once:true ~cwd:"/home/u/proj" ~deny:false ""
+        = [ ("shell", [ "" ], None, None) ]
+     && req282 ~cwd:"/home/u/proj" ~deny:false "export FOO=bar" = []
+     && req282 ~cwd:"/home/u/proj" ~deny:false "alias ll='ls -la'"
+        = [ ("external_directory", [ "*" ], None, None);
+            ("shell", [ "alias ll='ls -la'" ], None, Some "dynamic-execution") ]
+     && req282 ~cwd:"/home/u/proj" ~deny:true "alias ll='ls -la'"
+        = [ ( "Unverifiable",
+              [ "Portable shell scanner cannot analyze command: \
+                 dynamic-execution. A shell deny rule is configured and the \
+                 command cannot be checked against it; rewrite it without \
+                 eval or other dynamic execution." ],
+              None, None ) ]
+     && A282.unverifiable_message "eval"
+        = "Portable shell scanner cannot analyze command: eval. A shell deny \
+           rule is configured and the command cannot be checked against it; \
+           rewrite it without eval or other dynamic execution.");
+  check "D282 powershell"
+    (parse282 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" "Get-ChildItem -Path ."
+     = ([ ("Get-ChildItem -Path .", "Get-ChildItem *") ], [])
+     && parse282 ~shell:"powershell" ~cwd:"C:/Users/u/proj"
+          "Set-Location C:\\Windows; Get-ChildItem"
+        = ([ ("Get-ChildItem", "Get-ChildItem *") ], [ "C:\\Windows" ])
+     && parse282 ~shell:"pwsh" ~cwd:"C:/Users/u/proj"
+          "Set-Location ..; Get-ChildItem"
+        = ([ ("Get-ChildItem", "Get-ChildItem *") ], [ ".." ])
+     && (match A282.scan_powershell "Get-ChildItem; Set-Location C:\\Windows" with
+         | A282.Scanned commands ->
+             List.map (fun (c : A282.command) -> c.resource) commands
+             = [ "Get-ChildItem"; "Set-Location C:\\Windows" ]
+         | A282.Opaque _ -> false)
+     && (match A282.scan_powershell "Invoke-Expression $cmd" with
+         | A282.Scanned commands ->
+             List.map (fun (c : A282.command) -> c.resource) commands
+             = [ "Invoke-Expression $cmd" ]
+         | A282.Opaque _ -> false)
+     && parse282 ~shell:"/bin/zsh" ~cwd:"/home/u/proj" "cd /etc && ls"
+        = ([ ("ls", "ls *") ], [ "/etc" ]));
   print_endline "test_serve_slice_a ok"
