@@ -365,3 +365,4 @@
   S238 mini bool replay triple-tab double-sided padded value dispatch segment coverage (zero production increment).
   S239 mini bool quadruple-space padded value dispatch segment coverage (zero production increment).
   S240 mini bool replay quadruple-space padded value dispatch segment coverage (zero production increment).
+  S241 mini bool quadruple trailing-space value dispatch segment coverage (zero production increment).
