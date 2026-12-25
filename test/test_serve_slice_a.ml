@@ -69049,4 +69049,784 @@ None, None ));
                   Message.Array [ Message.Array [ Message.Int 2 ] ] ) ])
          = "id=- vecs=[1.] tokens=-"))
 ;
+  (* D270 Provider_gemini deep boundary (self-select): dialect identity and model-embedding path, legacy
+     tool-media routing and function-call id omission, thinking-budget fitting, system-update escaping,
+     tool/tool-config lowering, media lowering (fileData routes vs inline), contents lowering (system
+     merge, assistant signatures, tool-result merge, legacy pending media), generation config and body
+     assembly, error-event decoding, finish/usage mapping (incl. continued usage), and the stream parser
+     lifecycle. Existing test_provider_gemini/test_providers2/test_media_lowering assertions are not
+     repeated; this pins the deeper edges. Residuals pinned for muse ruling: path interpolates the model
+     verbatim (empty, slashes, spaces, ? all pass); routes_legacy_tool_media matches the gemini-2.5 /
+     gemini-2-5 pattern anywhere in the id, case-insensitively, requiring a dot/dash/end boundary after
+     the 5 (gemini-2.5x, gemini-2.55 and gemini-12.5 do not match, xgemini-2.5-flash does);
+     omits_function_call_ids is prefix-anchored (xgemini-1 does not match), parses the major version as
+     digits (gemini-02 and gemini-0 omit, gemini-10 and gemini-03 do not, gemini-2x omits, no digits
+     does not); fit_thinking_budget passes negatives and zero through, keeps a budget at exactly
+     max/2, and above max/2 floors at min_thinking_budget 512 even when that exceeds max_tokens itself
+     (budget 51 with max 100 fits to 512, zero/negative max also 512); escape_system_update_text escapes
+     only & < > (quotes kept, a literal &amp; double-escapes); text_part keeps an empty signature;
+     lower_tool drops async/native/freeform and keeps an empty description and null schema verbatim;
+     lower_tool_config Function keeps an empty allowed name; media_part fileData requires a lowercase
+     video/ media type (VIDEO/mp4 fails inline) with an http/https/gs url matched case-insensitively
+     (ftp and empty urls fail), or a google Ref of any media type (provider match is case-sensitive,
+     Google fails as a ref source); inline lowering keeps bad base64 verbatim, bytes re-encode, and the
+     asset media_type wins over the source one; the inline-required Failure message carries 17 spaces
+     before must (source line-wrap artifact); a system update merges into the previous user turn (even a
+     previous system update) but not into a function-response turn, where it opens a second user turn;
+     empty user/user-content/assistant lower to empty text/parts verbatim, empty reasoning still emits
+     a thought part with its signature; every unsigned tool call before any signed sibling gets the skip
+     sentinel (two unsigned calls both get it), unsigned calls after a signed one get none, and an empty
+     signature counts as signed; consecutive tool results merge into one user turn, a tool result after
+     a plain user turn opens a new user turn; tool-result-content texts join with newlines including
+     empty entries, no text yields empty content, inline media nests as functionResponse parts on
+     Gemini 3 but fileData media (and all media on legacy 2.5) detaches into a following Attached media
+     user turn flushed before the next message or at end, accumulating across consecutive results;
+     generation_config is None when empty, a thinking config always emits includeThoughts (default
+     true) even with no budget/level, the budget is fitted against max_tokens, and negative/zero/NaN/
+     inf scalars and an empty stop list pass through; body has no model/provider field, field order is
+     cachedContent, contents, labels, safetySettings, serviceTier, systemInstruction, tools,
+     toolConfig, generationConfig, continuationToken, empty cachedContent/serviceTier/labels duplicates/
+     system entries and null safetySettings pass verbatim, tool_choice without tools emits no
+     toolConfig, and duplicate tools are kept; error_of_event falls back message -> status -> Gemini
+     provider error (empty counts as missing, but an empty status still becomes the code), a non-object
+     error (string/null/missing) decodes to the default message with the whole event as raw body, a
+     float code truncates, a string code is not a status, duplicate error keys keep the first, and an
+     explicit raw wins; content_filter_reasons is exactly the ten listed, case-sensitive;
+     map_finish_reason is case-sensitive, STOP with tool calls is tool-calls, MAX_TOKENS and filter
+     reasons win over tool calls, FINISH_REASON_UNSPECIFIED is unknown directly but terminal_finish_reason
+     maps it (only it) to None, empty reason stays Some; map_usage returns None only for None/Null, an
+     empty or non-object usage yields an all-None record, cached over prompt floors nonCached at 0,
+     thoughts without candidates leave output/total None while reasoning is kept, an explicit total 0
+     wins, cost is kept only when finite and non-negative (0 kept with provider source), and string
+     counts are ignored; map_continued_usage keeps the first prompt/tool-use/cached counts, sums
+     candidates/thoughts/cost, drops the total, and a first entry without prompt leaves input None even
+     when later entries have one; step: malformed JSON errors unknown with the route in the message and
+     no body, a non-record error field errors invalid-output with body retained and cause error:
+     expected record, empty/non-array candidates and non-array parts are silent no-ops, only the first
+     candidate is read, FINISH_REASON_UNSPECIFIED does not finish, error finish reasons error at step
+     time (recoverable ones incomplete-stream, the rest invalid-output, code is the reason), content
+     role must be user/model when a string (missing/null pass, USER errors), unknown parts and
+     functionResponse parts are ignored, empty text is ignored, thought must be boolean true (string
+     true is plain text), inlineData wins over text in the same part and surfaces as Raw, text wins
+     over functionCall in the same part, an empty function-call name errors unknown discarding the
+     frame events, missing args decode as an empty object, scalar args pass, duplicate supplied ids
+     and missing ids get generated tool_<micros>_<n> ids with n counting up; text/thought transitions
+     close the other block, a text signature rides the delta and is cleared before Text_end, a reasoning
+     signature rides Reasoning_end; finish_events emits nothing for an untouched parser, promptFeedback
+     blockReason alone finishes content-filter with the feedback as native (empty blockReason still
+     content-filter with empty raw), a later STOP wins the reason but keeps the feedback native, null
+     promptFeedback keeps the previous value, usage alone finishes unknown, non-object usageMetadata is
+     ignored, a second finish_events re-emits Finish, and step after finish keeps producing events;
+     next_request returns no events, resets finish/feedback, and continued usage retains the first
+     input while summing output/cost; parse_sse on empty/[DONE]/garbage bodies is Ok empty (no
+     incomplete-stream error), include_raw surfaces the raw frame before its events, and a mid-stream
+     error frame errors the whole parse discarding earlier events. *)
+  (let module G270 = Provider_gemini in
+   let js270 = Provider_openai.json_to_string in
+   let obj270 fields270 = Message.Object fields270 in
+   let str270 s270 = Message.String s270 in
+   let asset270 source270 media_type270 : Ai_core.Media.asset =
+     { source = source270; media_type = media_type270 } in
+   let url270 url media_type270 =
+     asset270
+       (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+       media_type270 in
+   let ref270 provider id media_type270 =
+     asset270
+       (Ai_core.Media.Ref { provider; id; media_type = None })
+       media_type270 in
+   let b64_270 data media_type270 =
+     asset270 (Ai_core.Media.Base64 { data; media_type = media_type270 })
+       media_type270 in
+   let try_js270 f270 =
+     try js270 (f270 ())
+     with Failure m270 -> "Failure: " ^ m270 in
+   let req270 ?(model270 = "gemini-3-pro") msgs270 =
+     G270.default_request ~provider:"google" ~model:model270 msgs270 in
+   let contents270 ?model270 msgs270 =
+     js270 (Message.Array (G270.lower_contents (req270 ?model270 msgs270))) in
+   let call270 id270 name270 ?signature270 () : G270.tool_call =
+     { id = id270; name = name270;
+       input = obj270 [ ("a", Message.Int 1) ]; signature = signature270 } in
+   let asst270 ?(text270 = "") ?text_signature270 ?reasoning270
+       ?reasoning_signature270 ?(tool_calls270 = []) () =
+     G270.Assistant
+       { text = text270; text_signature = text_signature270;
+         reasoning = reasoning270;
+         reasoning_signature = reasoning_signature270;
+         tool_calls = tool_calls270 } in
+   let media_cp270 asset270 =
+     Ai_core.Content_part.Media
+       { asset = asset270; filename = None; native = None } in
+   let err270 (e270 : Provider_openai.error) =
+     Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s"
+       e270.problem e270.message
+       (match e270.status with None -> "-" | Some i270 -> string_of_int i270)
+       (Option.value e270.code ~default:"-")
+       (Option.value e270.body ~default:"-")
+       (Option.value e270.cause ~default:"-") in
+   let native270 = function
+     | None -> "None"
+     | Some l270 ->
+         String.concat ","
+           (List.map (fun (k270, v270) -> k270 ^ "=" ^ js270 v270) l270) in
+   let usage270 = function
+     | None -> "None"
+     | Some u270 ->
+         Printf.sprintf
+           "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s"
+           (match u270.Turn.inputTokens with
+            | None -> "-" | Some f270 -> string_of_float f270)
+           (match u270.outputTokens with
+            | None -> "-" | Some f270 -> string_of_float f270)
+           (match u270.nonCachedInputTokens with
+            | None -> "-" | Some f270 -> string_of_float f270)
+           (match u270.cacheReadInputTokens with
+            | None -> "-" | Some f270 -> string_of_float f270)
+           (match u270.reasoningTokens with
+            | None -> "-" | Some f270 -> string_of_float f270)
+           (match u270.totalTokens with
+            | None -> "-" | Some f270 -> string_of_float f270)
+           (match u270.cost_usd with
+            | None -> "-" | Some f270 -> string_of_float f270)
+           (Option.value u270.cost_source ~default:"-") in
+   let ev270 = function
+     | Turn.Text_start t270 -> "Text_start " ^ t270.id
+     | Turn.Text_delta t270 ->
+         "Text_delta " ^ t270.id ^ " " ^ t270.text
+         ^ " native=" ^ native270 t270.native
+     | Turn.Text_end t270 ->
+         "Text_end " ^ t270.id ^ " native=" ^ native270 t270.native
+     | Turn.Reasoning_start t270 -> "Reasoning_start " ^ t270.id
+     | Turn.Reasoning_delta t270 ->
+         "Reasoning_delta " ^ t270.id ^ " " ^ t270.text
+     | Turn.Reasoning_end t270 ->
+         "Reasoning_end " ^ t270.id ^ " native=" ^ native270 t270.native
+     | Turn.Tool_call t270 ->
+         "Tool_call " ^ t270.id ^ " " ^ t270.name ^ " " ^ js270 t270.input
+         ^ " native=" ^ native270 t270.native
+     | Turn.Finish t270 ->
+         "Finish " ^ Turn.finish_reason_to_string t270.finish.reason
+         ^ " raw=" ^ Option.value t270.finish.raw ~default:"-"
+         ^ " usage=" ^ usage270 t270.usage
+         ^ " native=" ^ native270 t270.native
+     | Turn.Raw r270 -> "Raw " ^ js270 r270
+     | _ -> "Other" in
+   let evs270 = function
+     | Error e270 -> "Error " ^ err270 e270
+     | Ok es270 ->
+         Printf.sprintf "Ok[%d] %s" (List.length es270)
+           (String.concat " | " (List.map ev270 es270)) in
+   let step1_270 payload270 =
+     evs270 (G270.step (G270.create_parser ()) payload270) in
+   let seq270 payloads270 =
+     let parser270 = G270.create_parser () in
+     let steps270 =
+       List.map (fun p270 -> evs270 (G270.step parser270 p270)) payloads270 in
+     String.concat " ;; " steps270
+     ^ " ;; finish: " ^ evs270 (Ok (G270.finish_events parser270)) in
+   let gen_id270 id270 suffix270 =
+     String.length id270 > 5
+     && String.sub id270 0 5 = "tool_"
+     && String.sub id270 (String.length id270 - String.length suffix270)
+          (String.length suffix270)
+        = suffix270 in
+   check "D270 identity path native keys"
+     (G270.adapter = "gemini" && G270.api_name = "generate-content"
+      && G270.default_base_url
+         = "https://generativelanguage.googleapis.com/v1beta"
+      && G270.path "" = "/models/:streamGenerateContent?alt=sse"
+      && G270.path "a/b c?d" = "/models/a/b c?d:streamGenerateContent?alt=sse"
+      && G270.skip_thought_signature_validator
+         = "skip_thought_signature_validator"
+      && G270.min_thinking_budget = 512
+      && G270.native_keys
+         = [ "cachedContent"; "safetySettings"; "serviceTier";
+             "thinkingConfig" ]
+      && List.for_all
+        (fun (m270, want270) -> G270.routes_legacy_tool_media m270 = want270)
+        [ ("gemini-2.5", true); ("gemini-2.5x", false);
+          ("GEMINI-2-5-", true); ("xgemini-2.5-flash", true);
+          ("gemini-25", false); ("gemini-2.55", false);
+          ("gemini-2.5.", true); ("gemini-2-5", true);
+          ("gemini-2.5-", true); ("gemini-2.5flash", false);
+          ("gemini-12.5", false); ("", false); ("gemini-2.5.5", true) ]);
+   check "D270 omits function call ids"
+     (List.for_all
+        (fun (m270, want270) -> G270.omits_function_call_ids m270 = want270)
+        [ ("gemini-2", true); ("gemini-02", true); ("gemini-10", false);
+          ("gemini-", false); ("gemini-live-1", true);
+          ("gemini-live-3", false); ("GEMINI-1", true);
+          ("gemini2", false); ("xgemini-1", false); ("gemini-2x", true);
+          ("gemini-03", false); ("gemini-live-", false);
+          ("gemini-0", true); ("", false) ]);
+   check "D270 fit thinking budget"
+     (List.for_all
+        (fun (b270, m270, want270) ->
+          G270.fit_thinking_budget b270 m270 = want270)
+        [ (-5, None, -5); (0, Some 100, 0); (50, Some 100, 50);
+          (51, Some 100, 512); (1000, Some 100, 512);
+          (1000, Some 2001, 1000); (1000, Some 0, 512);
+          (1000, Some (-10), 512); (512, Some 1024, 512);
+          (513, Some 1024, 512); (-5, Some 100, -5) ]);
+   check "D270 escape wrap text part"
+     (G270.escape_system_update_text "a&b<c>d\"e'f&amp;"
+      = "a&amp;b&lt;c&gt;d\"e'f&amp;amp;"
+      && G270.wrap_system_update ""
+         = "<system-update>\n\n</system-update>"
+      && js270 (G270.text_part "hi") = {|{"text":"hi"}|}
+      && js270 (G270.text_part ~signature:"" "hi")
+         = {|{"text":"hi","thoughtSignature":""}|}
+      && js270 (G270.lower_content_part (Ai_core.Content_part.Text ""))
+         = {|{"text":""}|});
+   check "D270 lower tool and config"
+     (let tool270 : G270.tool =
+        { name = "read"; description = ""; input_schema = Message.Null;
+          async_ = Some true; native = Some (obj270 []); freeform = None } in
+      js270 (G270.lower_tool tool270)
+      = {|{"name":"read","description":"","parametersJsonSchema":null}|}
+      && js270 (G270.lower_tool_config G270.Auto)
+         = {|{"functionCallingConfig":{"mode":"AUTO"}}|}
+      && js270 (G270.lower_tool_config G270.None_choice)
+         = {|{"functionCallingConfig":{"mode":"NONE"}}|}
+      && js270 (G270.lower_tool_config G270.Required)
+         = {|{"functionCallingConfig":{"mode":"ANY"}}|}
+      && js270 (G270.lower_tool_config (G270.Function ""))
+         = {|{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":[""]}}|});
+   check "D270 media fileData routes"
+     (try_js270 (fun () ->
+          G270.media_part (url270 "https://x/v.mp4" "video/mp4"))
+      = {|{"fileData":{"mimeType":"video/mp4","fileUri":"https://x/v.mp4"}}|}
+      && try_js270 (fun () ->
+             G270.media_part (url270 "HTTPS://x/v.mp4" "video/mp4"))
+         = {|{"fileData":{"mimeType":"video/mp4","fileUri":"HTTPS://x/v.mp4"}}|}
+      && try_js270 (fun () -> G270.media_part (url270 "gs://b/v" "video/mp4"))
+         = {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b/v"}}|}
+      && try_js270 (fun () ->
+             G270.media_part (ref270 "google" "files/1" "image/png"))
+         = {|{"fileData":{"mimeType":"image/png","fileUri":"files/1"}}|});
+   check "D270 media inline and failures"
+     (let fail270 source270 =
+        "Failure: Gemini requires inline media (bytes or base64); "
+        ^ source270 ^ " sources" ^ String.make 17 ' '
+        ^ "must be materialized first" in
+      try_js270 (fun () -> G270.media_part (url270 "ftp://x/v" "video/mp4"))
+      = fail270 "url"
+      && try_js270 (fun () ->
+             G270.media_part (url270 "https://x/i.png" "image/png"))
+         = fail270 "url"
+      && try_js270 (fun () ->
+             G270.media_part (url270 "https://x/v" "VIDEO/mp4"))
+         = fail270 "url"
+      && try_js270 (fun () -> G270.media_part (url270 "" "video/mp4"))
+         = fail270 "url"
+      && try_js270 (fun () ->
+             G270.media_part (ref270 "Google" "files/1" "image/png"))
+         = fail270 "ref"
+      && try_js270 (fun () ->
+             G270.media_part (ref270 "openai" "f1" "image/png"))
+         = fail270 "ref"
+      && try_js270 (fun () -> G270.media_part (b64_270 "aGk=" "image/png"))
+         = {|{"inlineData":{"mimeType":"image/png","data":"aGk="}}|}
+      && try_js270 (fun () -> G270.media_part (b64_270 "!!!" "image/png"))
+         = {|{"inlineData":{"mimeType":"image/png","data":"!!!"}}|}
+      && try_js270 (fun () ->
+             G270.media_part
+               (asset270
+                  (Ai_core.Media.Bytes
+                     { data = "hi"; media_type = "image/jpeg" })
+                  "image/png"))
+         = {|{"inlineData":{"mimeType":"image/png","data":"aGk="}}|});
+   check "D270 contents system merge"
+     (contents270 [] = "[]"
+      && contents270 [ G270.System "s1" ]
+         = {|[{"role":"user","parts":[{"text":"<system-update>\ns1\n</system-update>"}]}]|}
+      && contents270 [ G270.User "hi"; G270.System "s1" ]
+         = {|[{"role":"user","parts":[{"text":"hi"},{"text":"<system-update>\ns1\n</system-update>"}]}]|}
+      && contents270 [ G270.System "s1"; G270.System "s2" ]
+         = {|[{"role":"user","parts":[{"text":"<system-update>\ns1\n</system-update>"},{"text":"<system-update>\ns2\n</system-update>"}]}]|}
+      && contents270
+           [ G270.Tool_result { id = "c1"; name = "read"; content = "out" };
+             G270.System "s1" ]
+         = {|[{"role":"user","parts":[{"functionResponse":{"id":"c1","name":"read","response":{"name":"read","content":"out"}}}]},{"role":"user","parts":[{"text":"<system-update>\ns1\n</system-update>"}]}]|});
+   check "D270 contents empty reasoning signatures"
+     (contents270 [ G270.User "" ]
+      = {|[{"role":"user","parts":[{"text":""}]}]|}
+      && contents270 [ G270.User_content [] ]
+         = {|[{"role":"user","parts":[]}]|}
+      && contents270 [ asst270 () ] = {|[{"role":"model","parts":[]}]|}
+      && contents270 [ asst270 ~reasoning270:"think" () ]
+         = {|[{"role":"model","parts":[{"text":"think","thought":true}]}]|}
+      && contents270
+           [ asst270 ~text270:"hi" ~reasoning270:""
+               ~reasoning_signature270:"rs" () ]
+         = {|[{"role":"model","parts":[{"text":"","thought":true,"thoughtSignature":"rs"},{"text":"hi"}]}]|}
+      && contents270 [ asst270 ~text270:"hi" ~text_signature270:"ts" () ]
+         = {|[{"role":"model","parts":[{"text":"hi","thoughtSignature":"ts"}]}]|}
+      && contents270
+           [ G270.Assistant_content [ Ai_core.Content_part.Text "gen" ] ]
+         = {|[{"role":"model","parts":[{"text":"gen"}]}]|});
+   check "D270 contents tool call signatures"
+     (contents270
+        [ asst270
+            ~tool_calls270:[ call270 "c1" "f" (); call270 "c2" "g" () ] () ]
+      = {|[{"role":"model","parts":[{"functionCall":{"id":"c1","name":"f","args":{"a":1}},"thoughtSignature":"skip_thought_signature_validator"},{"functionCall":{"id":"c2","name":"g","args":{"a":1}},"thoughtSignature":"skip_thought_signature_validator"}]}]|}
+      && contents270
+           [ asst270
+               ~tool_calls270:
+                 [ call270 "c1" "f" ~signature270:"s1" ();
+                   call270 "c2" "g" () ]
+               () ]
+         = {|[{"role":"model","parts":[{"functionCall":{"id":"c1","name":"f","args":{"a":1}},"thoughtSignature":"s1"},{"functionCall":{"id":"c2","name":"g","args":{"a":1}}}]}]|}
+      && contents270
+           [ asst270
+               ~tool_calls270:
+                 [ call270 "c1" "f" ();
+                   call270 "c2" "g" ~signature270:"s2" ();
+                   call270 "c3" "h" () ]
+               () ]
+         = {|[{"role":"model","parts":[{"functionCall":{"id":"c1","name":"f","args":{"a":1}},"thoughtSignature":"skip_thought_signature_validator"},{"functionCall":{"id":"c2","name":"g","args":{"a":1}},"thoughtSignature":"s2"},{"functionCall":{"id":"c3","name":"h","args":{"a":1}}}]}]|}
+      && contents270
+           [ asst270
+               ~tool_calls270:
+                 [ call270 "c1" "f" ~signature270:"" ();
+                   call270 "c2" "g" () ]
+               () ]
+         = {|[{"role":"model","parts":[{"functionCall":{"id":"c1","name":"f","args":{"a":1}},"thoughtSignature":""},{"functionCall":{"id":"c2","name":"g","args":{"a":1}}}]}]|}
+      && contents270 ~model270:"gemini-2.5-flash"
+           [ asst270 ~tool_calls270:[ call270 "c1" "f" () ] () ]
+         = {|[{"role":"model","parts":[{"functionCall":{"name":"f","args":{"a":1}},"thoughtSignature":"skip_thought_signature_validator"}]}]|});
+   check "D270 contents tool result merge"
+     (contents270
+        [ G270.Tool_result { id = "c1"; name = "f"; content = "a" };
+          G270.Tool_result { id = "c2"; name = "g"; content = "" } ]
+      = {|[{"role":"user","parts":[{"functionResponse":{"id":"c1","name":"f","response":{"name":"f","content":"a"}}},{"functionResponse":{"id":"c2","name":"g","response":{"name":"g","content":""}}}]}]|}
+      && contents270
+           [ G270.User "hi";
+             G270.Tool_result { id = "c1"; name = "f"; content = "a" } ]
+         = {|[{"role":"user","parts":[{"text":"hi"}]},{"role":"user","parts":[{"functionResponse":{"id":"c1","name":"f","response":{"name":"f","content":"a"}}}]}]|}
+      && contents270 ~model270:"gemini-1.5"
+           [ G270.Tool_result { id = "c1"; name = "f"; content = "a" } ]
+         = {|[{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"name":"f","content":"a"}}}]}]|});
+   check "D270 contents tool result content"
+     (contents270
+        [ G270.Tool_result_content
+            { id = "c1"; name = "f";
+              content =
+                [ Ai_core.Content_part.Text "a";
+                  Ai_core.Content_part.Text "";
+                  Ai_core.Content_part.Text "b" ] } ]
+      = {|[{"role":"user","parts":[{"functionResponse":{"id":"c1","name":"f","response":{"name":"f","content":"a\n\nb"}}}]}]|}
+      && contents270
+           [ G270.Tool_result_content
+               { id = "c1"; name = "f";
+                 content = [ media_cp270 (b64_270 "aGk=" "image/png") ] } ]
+         = {|[{"role":"user","parts":[{"functionResponse":{"id":"c1","name":"f","response":{"name":"f","content":""},"parts":[{"inlineData":{"mimeType":"image/png","data":"aGk="}}]}}]}]|});
+   check "D270 contents pending media"
+     (contents270 ~model270:"gemini-2.5-flash"
+        [ G270.Tool_result_content
+            { id = "c1"; name = "f";
+              content =
+                [ Ai_core.Content_part.Text "t";
+                  media_cp270 (b64_270 "aGk=" "image/png") ] };
+          G270.User "next" ]
+      = {|[{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"name":"f","content":"t"}}}]},{"role":"user","parts":[{"text":"Attached media from tool result:"},{"inlineData":{"mimeType":"image/png","data":"aGk="}}]},{"role":"user","parts":[{"text":"next"}]}]|}
+      && contents270
+           [ G270.Tool_result_content
+               { id = "c1"; name = "f";
+                 content =
+                   [ media_cp270 (url270 "https://x/v.mp4" "video/mp4") ] } ]
+         = {|[{"role":"user","parts":[{"functionResponse":{"id":"c1","name":"f","response":{"name":"f","content":""}}}]},{"role":"user","parts":[{"text":"Attached media from tool result:"},{"fileData":{"mimeType":"video/mp4","fileUri":"https://x/v.mp4"}}]}]|}
+      && contents270 ~model270:"gemini-2.5-flash"
+           [ G270.Tool_result_content
+               { id = "c1"; name = "f";
+                 content = [ media_cp270 (b64_270 "QQ==" "image/png") ] };
+             G270.Tool_result_content
+               { id = "c2"; name = "g";
+                 content = [ media_cp270 (b64_270 "Qg==" "image/png") ] } ]
+         = {|[{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"name":"f","content":""}}},{"functionResponse":{"name":"g","response":{"name":"g","content":""}}}]},{"role":"user","parts":[{"text":"Attached media from tool result:"},{"inlineData":{"mimeType":"image/png","data":"QQ=="}},{"inlineData":{"mimeType":"image/png","data":"Qg=="}}]}]|});
+   check "D270 generation config"
+     (let gen270 r270 =
+        match G270.generation_config r270 with
+        | None -> "None" | Some j270 -> js270 j270 in
+      let opts270 thinking270 =
+        { G270.default_options with thinking_config = thinking270 } in
+      gen270 (req270 []) = "None"
+      && gen270
+           { (req270 []) with
+             options =
+               opts270
+                 (Some
+                    { thinking_budget = None; include_thoughts = None;
+                      thinking_level = None }) }
+         = {|{"thinkingConfig":{"includeThoughts":true}}|}
+      && gen270
+           { (req270 []) with
+             max_tokens = Some 100;
+             options =
+               opts270
+                 (Some
+                    { thinking_budget = Some 1000;
+                      include_thoughts = Some false;
+                      thinking_level = Some "high" }) }
+         = {|{"maxOutputTokens":100,"thinkingConfig":{"thinkingBudget":512,"includeThoughts":false,"thinkingLevel":"high"}}|}
+      && gen270
+           { (req270 []) with
+             max_tokens = Some (-1); temperature = Some nan;
+             top_p = Some infinity; top_k = Some 0;
+             frequency_penalty = Some (-0.5); presence_penalty = Some 0.;
+             seed = Some (-7); stop = Some [] }
+         = {|{"maxOutputTokens":-1,"temperature":nan,"topP":inf,"topK":0,"frequencyPenalty":-0.5,"presencePenalty":0.0,"seed":-7,"stopSequences":[]}|});
+   check "D270 body fields options labels system"
+     (js270 (G270.body (req270 [])) = {|{"contents":[]}|}
+      && js270
+           (G270.body
+              { (req270 [ G270.User "hi" ]) with system = [ ""; "sys" ] })
+         = {|{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"systemInstruction":{"parts":[{"text":""},{"text":"sys"}]}}|}
+      && js270
+           (G270.body
+              { (req270 []) with
+                options =
+                  { G270.default_options with
+                    labels = [ ("k", "1"); ("k", "2") ] } })
+         = {|{"contents":[],"labels":{"k":"1","k":"2"}}|}
+      && js270
+           (G270.body
+              { (req270 []) with
+                options =
+                  { G270.default_options with
+                    cached_content = Some "";
+                    safety_settings = Some Message.Null;
+                    service_tier = Some "";
+                    continuation_token = Some "tok" } })
+         = {|{"cachedContent":"","contents":[],"safetySettings":null,"serviceTier":"","continuationToken":"tok"}|}
+      && (let tool270 : G270.tool =
+        { name = "read"; description = ""; input_schema = Message.Null;
+          async_ = None; native = None; freeform = None } in
+      js270
+        (G270.body { (req270 []) with tool_choice = Some G270.Required })
+      = {|{"contents":[]}|}
+      && js270
+           (G270.body
+              { (req270 []) with
+                tools = [ tool270; tool270 ];
+                tool_choice = Some (G270.Function "read") })
+         = {|{"contents":[],"tools":[{"functionDeclarations":[{"name":"read","description":"","parametersJsonSchema":null},{"name":"read","description":"","parametersJsonSchema":null}]}],"toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["read"]}}}|}));
+   check "D270 error of event fallbacks"
+     (err270 (G270.error_of_event (obj270 []))
+      = "problem=unknown message=Gemini provider error status=- code=- body={} cause=-"
+      && err270 (G270.error_of_event (obj270 [ ("error", str270 "boom") ]))
+         = {|problem=unknown message=Gemini provider error status=- code=- body={"error":"boom"} cause=-|}
+      && err270 (G270.error_of_event (obj270 [ ("error", Message.Null) ]))
+         = {|problem=unknown message=Gemini provider error status=- code=- body={"error":null} cause=-|}
+      && err270
+           (G270.error_of_event
+              (obj270
+                 [ ( "error",
+                     obj270
+                       [ ("message", str270 "");
+                         ("status", str270 "INVALID_ARGUMENT");
+                         ("code", Message.Int 400) ] ) ]))
+         = {|problem=invalid-request message=INVALID_ARGUMENT status=400 code=INVALID_ARGUMENT body={"error":{"message":"","status":"INVALID_ARGUMENT","code":400}} cause=-|}
+      && err270
+           (G270.error_of_event
+              (obj270
+                 [ ("error", obj270 [ ("status", str270 "") ]) ]))
+         = {|problem=unknown message=Gemini provider error status=- code= body={"error":{"status":""}} cause=-|});
+   check "D270 error of event code raw dup classify"
+     (err270
+        (G270.error_of_event
+           (obj270
+              [ ( "error",
+                  obj270
+                    [ ("message", str270 "m");
+                      ("code", Message.Float 429.9) ] ) ]))
+      = {|problem=rate-limit message=m status=429 code=- body={"error":{"message":"m","code":429.9}} cause=-|}
+      && err270
+           (G270.error_of_event
+              (obj270
+                 [ ( "error",
+                     obj270
+                       [ ("message", str270 "m");
+                         ("code", str270 "429") ] ) ]))
+         = {|problem=unknown message=m status=- code=429 body={"error":{"message":"m","code":"429"}} cause=-|}
+      && err270
+           (G270.error_of_event ~raw:"RAWBODY"
+              (obj270
+                 [ ("error", obj270 [ ("message", str270 "m") ]) ]))
+         = "problem=unknown message=m status=- code=- body=RAWBODY cause=-"
+      && err270
+           (G270.error_of_event
+              (obj270
+                 [ ("error", obj270 [ ("message", str270 "first") ]);
+                   ("error", obj270 [ ("message", str270 "second") ]) ]))
+         = {|problem=unknown message=first status=- code=- body={"error":{"message":"first"},"error":{"message":"second"}} cause=-|}
+      && err270 (G270.classify ~message:"slow down" ~status:429 ())
+         = "problem=rate-limit message=slow down status=429 code=- body=- cause=-");
+   check "D270 finish reasons terminal"
+     (G270.content_filter_reasons
+      = [ "IMAGE_SAFETY"; "RECITATION"; "SAFETY"; "BLOCKLIST";
+          "PROHIBITED_CONTENT"; "SPII"; "MODEL_ARMOR";
+          "IMAGE_PROHIBITED_CONTENT"; "IMAGE_RECITATION"; "LANGUAGE" ]
+      && List.for_all
+           (fun r270 -> G270.content_filtered (Some r270))
+           G270.content_filter_reasons
+      && not (G270.content_filtered (Some "safety"))
+      && not (G270.content_filtered None)
+      && G270.recoverable_finish_reasons
+         = [ "MALFORMED_RESPONSE"; "MALFORMED_FUNCTION_CALL";
+             "UNEXPECTED_TOOL_CALL" ]
+      && G270.error_finish_reasons
+         = [ "MALFORMED_RESPONSE"; "MALFORMED_FUNCTION_CALL";
+             "UNEXPECTED_TOOL_CALL"; "NO_IMAGE"; "TOO_MANY_TOOL_CALLS";
+             "MISSING_THOUGHT_SIGNATURE" ]
+      && List.for_all
+           (fun (r270, tc270, want270) ->
+             Turn.finish_reason_to_string (G270.map_finish_reason r270 tc270)
+             = want270)
+           [ (None, false, "unknown"); (None, true, "tool-calls");
+             (Some "STOP", false, "stop"); (Some "STOP", true, "tool-calls");
+             (Some "MAX_TOKENS", true, "length");
+             (Some "SAFETY", true, "content-filter");
+             (Some "MALFORMED_FUNCTION_CALL", false, "error");
+             (Some "stop", false, "unknown"); (Some "", false, "unknown");
+             (Some "FINISH_REASON_UNSPECIFIED", false, "unknown") ]
+      && G270.terminal_finish_reason None = None
+      && G270.terminal_finish_reason (Some "FINISH_REASON_UNSPECIFIED")
+         = None
+      && G270.terminal_finish_reason (Some "") = Some ""
+      && G270.terminal_finish_reason (Some "STOP") = Some "STOP");
+   check "D270 map usage"
+     (usage270 (G270.map_usage None) = "None"
+      && usage270 (G270.map_usage (Some Message.Null)) = "None"
+      && usage270 (G270.map_usage (Some (obj270 [])))
+         = "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-"
+      && usage270 (G270.map_usage (Some (Message.Int 3)))
+         = "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-"
+      && usage270
+           (G270.map_usage
+              (Some (obj270 [ ("promptTokenCount", Message.Int 10) ])))
+         = "in=10. out=- noncached=10. cached=- reasoning=- total=10. cost=- src=-"
+      && usage270
+           (G270.map_usage
+              (Some
+                 (obj270
+                    [ ("promptTokenCount", Message.Int 10);
+                      ("cachedContentTokenCount", Message.Int 25);
+                      ("toolUsePromptTokenCount", Message.Int 5) ])))
+         = "in=15. out=- noncached=0. cached=25. reasoning=- total=15. cost=- src=-"
+      && usage270
+           (G270.map_usage
+              (Some (obj270 [ ("thoughtsTokenCount", Message.Int 7) ])))
+         = "in=- out=- noncached=- cached=- reasoning=7. total=- cost=- src=-"
+      && usage270
+           (G270.map_usage
+              (Some
+                 (obj270
+                    [ ("promptTokenCount", Message.Int 10);
+                      ("candidatesTokenCount", Message.Int 5);
+                      ("totalTokenCount", Message.Int 0) ])))
+         = "in=10. out=5. noncached=10. cached=- reasoning=- total=0. cost=- src=-"
+      && usage270
+           (G270.map_usage
+              (Some (obj270 [ ("cost", Message.Float (-1.)) ])))
+         = "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-"
+      && usage270
+           (G270.map_usage (Some (obj270 [ ("cost", Message.Int 0) ])))
+         = "in=- out=- noncached=- cached=- reasoning=- total=- cost=0. src=provider"
+      && usage270
+           (G270.map_usage
+              (Some (obj270 [ ("cost", Message.Float infinity) ])))
+         = "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-"
+      && usage270
+           (G270.map_usage
+              (Some (obj270 [ ("promptTokenCount", str270 "10") ])))
+         = "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-");
+   check "D270 map continued usage"
+     (usage270 (G270.map_continued_usage []) = "None"
+      && usage270
+           (G270.map_continued_usage
+              [ obj270
+                  [ ("promptTokenCount", Message.Int 10);
+                    ("candidatesTokenCount", Message.Int 5);
+                    ("thoughtsTokenCount", Message.Int 2);
+                    ("cost", Message.Float 0.5) ];
+                obj270
+                  [ ("promptTokenCount", Message.Int 99);
+                    ("candidatesTokenCount", Message.Int 7);
+                    ("cost", Message.Float 0.25) ] ])
+         = "in=10. out=14. noncached=10. cached=- reasoning=2. total=24. cost=0.75 src=provider"
+      && usage270
+           (G270.map_continued_usage
+              [ obj270 [ ("candidatesTokenCount", Message.Int 5) ];
+                obj270
+                  [ ("promptTokenCount", Message.Int 99);
+                    ("candidatesTokenCount", Message.Int 7) ] ])
+         = "in=- out=12. noncached=- cached=- reasoning=- total=12. cost=- src=-"
+      && usage270 (G270.map_continued_usage [ obj270 []; obj270 [] ])
+         = "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-");
+   check "D270 step error frames"
+     (step1_270 "{bad"
+      = "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-"
+      && step1_270 "{}" = "Ok[0] "
+      && step1_270
+           {|{"error":{"message":"boom","code":500,"status":"INTERNAL"}}|}
+         = {|Error problem=internal message=boom status=500 code=INTERNAL body={"error":{"message":"boom","code":500,"status":"INTERNAL"}} cause=-|}
+      && step1_270 {|{"error":"boom"}|}
+         = {|Error problem=invalid-output message=Invalid google/generate-content stream event status=- code=- body={"error":"boom"} cause=error: expected record|}
+      && step1_270 {|{"error":null}|}
+         = {|Error problem=invalid-output message=Invalid google/generate-content stream event status=- code=- body={"error":null} cause=error: expected record|}
+      && step1_270 {|{"candidates":[{"finishReason":"MALFORMED_FUNCTION_CALL"}]}|}
+         = "Error problem=incomplete-stream message=Gemini stopped with MALFORMED_FUNCTION_CALL status=- code=MALFORMED_FUNCTION_CALL body=- cause=-"
+      && step1_270 {|{"candidates":[{"finishReason":"NO_IMAGE"}]}|}
+         = "Error problem=invalid-output message=Gemini stopped with NO_IMAGE status=- code=NO_IMAGE body=- cause=-"
+      && step1_270
+           {|{"candidates":[{"content":{"role":"system","parts":[{"text":"a"}]}}]}|}
+         = "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-"
+      && step1_270
+           {|{"candidates":[{"content":{"role":"USER","parts":[{"text":"a"}]}}]}|}
+         = "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-");
+   check "D270 step parts"
+     (step1_270 {|{"candidates":[]}|} = "Ok[0] "
+      && step1_270 {|{"candidates":{}}|} = "Ok[0] "
+      && step1_270
+           {|{"candidates":[{"content":{"role":"model","parts":[{"text":"a"}]}},{"content":{"role":"model","parts":[{"text":"b"}]}}]}|}
+         = "Ok[2] Text_start text-0 | Text_delta text-0 a native=None"
+      && step1_270
+           {|{"candidates":[{"finishReason":"FINISH_REASON_UNSPECIFIED","content":{"role":"model","parts":[{"text":"a"}]}}]}|}
+         = "Ok[2] Text_start text-0 | Text_delta text-0 a native=None"
+      && step1_270 {|{"candidates":[{"content":{"parts":[{"text":"a"}]}}]}|}
+         = "Ok[2] Text_start text-0 | Text_delta text-0 a native=None"
+      && step1_270
+           {|{"candidates":[{"content":{"role":null,"parts":[{"text":"a"}]}}]}|}
+         = "Ok[2] Text_start text-0 | Text_delta text-0 a native=None"
+      && step1_270 {|{"candidates":[{"content":{"role":"model","parts":{}}}]}|}
+         = "Ok[0] "
+      && step1_270
+           {|{"candidates":[{"content":{"role":"model","parts":[{"executableCode":{"code":"x"}}]}}]}|}
+         = "Ok[0] "
+      && step1_270
+           {|{"candidates":[{"content":{"role":"model","parts":[{"text":""}]}}]}|}
+         = "Ok[0] "
+      && step1_270
+           {|{"candidates":[{"content":{"role":"model","parts":[{"text":"think","thought":true}]}}]}|}
+         = "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 think"
+      && step1_270
+           {|{"candidates":[{"content":{"role":"model","parts":[{"text":"think","thought":"true"}]}}]}|}
+         = "Ok[2] Text_start text-0 | Text_delta text-0 think native=None"
+      && step1_270
+           {|{"candidates":[{"content":{"role":"model","parts":[{"text":"a","inlineData":{"mimeType":"image/png","data":"QQ=="}}]}}]}|}
+         = {|Ok[1] Raw {"text":"a","inlineData":{"mimeType":"image/png","data":"QQ=="}}|}
+      && step1_270
+           {|{"candidates":[{"content":{"role":"model","parts":[{"functionResponse":{"name":"f"}}]}}]}|}
+         = "Ok[0] ");
+   check "D270 step function call"
+     (step1_270
+        {|{"candidates":[{"content":{"role":"model","parts":[{"text":"a"},{"functionCall":{"name":""}}]}}]}|}
+      = "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-"
+      && step1_270
+           {|{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"f","args":3,"id":"c1"}}]}}]}|}
+         = "Ok[1] Tool_call c1 f 3 native=None"
+      && step1_270
+           {|{"candidates":[{"content":{"role":"model","parts":[{"text":"a","functionCall":{"name":"f"}}]}}]}|}
+         = "Ok[2] Text_start text-0 | Text_delta text-0 a native=None"
+      && step1_270
+           {|{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"f","id":"c1"},"thoughtSignature":"sig"}]}}]}|}
+         = {|Ok[1] Tool_call c1 f {} native=google={"thoughtSignature":"sig"}|}
+      && (let parser270 = G270.create_parser () in
+          match
+            ( G270.step parser270
+                {|{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"f"}}]}}]}|},
+              G270.step parser270
+                {|{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"g","id":"c1"}}]}}]}|},
+              G270.step parser270
+                {|{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"h","id":"c1"}}]}}]}|} )
+          with
+          | ( Ok [ Turn.Tool_call a270 ],
+              Ok [ Turn.Tool_call b270 ],
+              Ok [ Turn.Tool_call c270 ] ) ->
+              gen_id270 a270.id "_1" && b270.id = "c1"
+              && gen_id270 c270.id "_2" && a270.id <> c270.id
+              && js270 a270.input = "{}"
+          | _ -> false));
+   check "D270 parser text thought signatures"
+     (seq270
+        [ {|{"candidates":[{"content":{"role":"model","parts":[{"text":"a"}]}}]}|};
+          {|{"candidates":[{"content":{"role":"model","parts":[{"text":"t","thought":true}]}}]}|};
+          {|{"candidates":[{"content":{"role":"model","parts":[{"text":"b"}]}}]}|} ]
+      = "Ok[2] Text_start text-0 | Text_delta text-0 a native=None ;; Ok[3] Text_end text-0 native=None | Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t ;; Ok[3] Reasoning_end reasoning-0 native=None | Text_start text-1 | Text_delta text-1 b native=None ;; finish: Ok[0] "
+      && seq270
+           [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"a","thoughtSignature":"ts"}]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5}}|} ]
+         = {|Ok[2] Text_start text-0 | Text_delta text-0 a native=google={"thoughtSignature":"ts"} ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=in=10. out=5. noncached=10. cached=- reasoning=- total=15. cost=- src=- native=None|}
+      && seq270
+           [ {|{"candidates":[{"content":{"role":"model","parts":[{"text":"t","thought":true,"thoughtSignature":"rs"}]}}]}|};
+             {|{"candidates":[{"content":{"role":"model","parts":[{"text":"a"}]}}]}|} ]
+         = {|Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t ;; Ok[3] Reasoning_end reasoning-0 native=google={"thoughtSignature":"rs"} | Text_start text-0 | Text_delta text-0 a native=None ;; finish: Ok[0] |});
+   check "D270 finish events feedback usage"
+     (seq270 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]
+      = {|Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={"promptFeedback":{"blockReason":"SAFETY"}}|}
+      && seq270 [ {|{"promptFeedback":{"blockReason":""}}|} ]
+         = {|Ok[0]  ;; finish: Ok[1] Finish content-filter raw= usage=None native=google={"promptFeedback":{"blockReason":""}}|}
+      && seq270
+           [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|};
+             {|{"candidates":[{"finishReason":"STOP"}]}|} ]
+         = {|Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={"promptFeedback":{"blockReason":"SAFETY"}}|}
+      && seq270
+           [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|};
+             {|{"promptFeedback":null}|} ]
+         = {|Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={"promptFeedback":{"blockReason":"SAFETY"}}|}
+      && seq270 [ {|{"usageMetadata":{"promptTokenCount":3}}|} ]
+         = "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=3. out=- noncached=3. cached=- reasoning=- total=3. cost=- src=- native=None"
+      && seq270 [ {|{"usageMetadata":5}|} ] = "Ok[0]  ;; finish: Ok[0] "
+      && (let parser270 = G270.create_parser () in
+          let _270 =
+            G270.step parser270
+              {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"a"}]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5}}|} in
+          evs270 (Ok (G270.finish_events parser270))
+          = "Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=in=10. out=5. noncached=10. cached=- reasoning=- total=15. cost=- src=- native=None"
+          && evs270 (Ok (G270.finish_events parser270))
+             = "Ok[1] Finish stop raw=STOP usage=in=10. out=5. noncached=10. cached=- reasoning=- total=15. cost=- src=- native=None"
+          && evs270
+               (G270.step parser270
+                  {|{"candidates":[{"content":{"role":"model","parts":[{"text":"b"}]}}]}|})
+             = "Ok[2] Text_start text-1 | Text_delta text-1 b native=None"));
+   check "D270 next request custom parser"
+     (let parser270 = G270.create_parser () in
+      let _270 =
+        G270.step parser270
+          {|{"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"cost":0.5}}|} in
+      evs270 (Ok (G270.next_request parser270)) = "Ok[0] "
+      && (let _270 =
+            G270.step parser270
+              {|{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":99,"candidatesTokenCount":7,"cost":0.25}}|} in
+          evs270 (Ok (G270.finish_events parser270))
+          = "Ok[1] Finish stop raw=STOP usage=in=10. out=12. noncached=10. cached=- reasoning=- total=22. cost=0.75 src=provider native=None")
+      && (let custom270 =
+            G270.create_parser ~metadata_key:"gemini"
+              ~route:"custom/route" () in
+          evs270 (G270.step custom270 "{bad")
+          = "Error problem=unknown message=Invalid custom/route stream event status=- code=- body=- cause=-"
+          && evs270
+               (G270.step custom270
+                  {|{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"f","id":"c1"},"thoughtSignature":"sig"}]}}]}|})
+             = {|Ok[1] Tool_call c1 f {} native=gemini={"thoughtSignature":"sig"}|}
+          && G270.native_signature custom270 None = None
+          && native270 (G270.native_signature custom270 (Some "s"))
+             = {|gemini={"thoughtSignature":"s"}|}));
+   check "D270 parse sse"
+     (evs270 (G270.parse_sse "") = "Ok[0] "
+      && evs270 (G270.parse_sse "data: [DONE]\n\n") = "Ok[0] "
+      && evs270 (G270.parse_sse "garbage line\n\n") = "Ok[0] "
+      && evs270
+           (G270.parse_sse
+              "data: {\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"a\"}]}}]}\n\n")
+         = "Ok[4] Text_start text-0 | Text_delta text-0 a native=None | Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None"
+      && evs270
+           (G270.parse_sse ~include_raw:true
+              "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"a\"}]}}]}\n\n")
+         = {|Ok[3] Raw {"candidates":[{"content":{"role":"model","parts":[{"text":"a"}]}}]} | Text_start text-0 | Text_delta text-0 a native=None|}
+      && evs270
+           (G270.parse_sse
+              "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"a\"}]}}]}\n\ndata: {\"error\":{\"message\":\"boom\"}}\n\n")
+         = {|Error problem=unknown message=boom status=- code=- body={"error":{"message":"boom"}} cause=-|}));
   print_endline "test_serve_slice_a ok"
