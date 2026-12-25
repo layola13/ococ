@@ -57949,4 +57949,673 @@ let () =
    S.upgrade_hook := saved_hook248;
    S.defect_log := saved_log248
   );
+  (* D249 Formatter subsystem deep boundary (self-select).
+     Pricing: lib/formatter.ml (748 lines: builtins catalog and
+     enabled probes, editor/apply_configured/reload/transform,
+     command cache, file first-success-wins, npm_pick, which,
+     find_up, environment_array) had zero Formatter refs in this
+     file (only Config.formatter field pins from D213).
+     Test-only: temp tree under Filename.temp_dir, fake formatter
+     scripts and /bin/true//bin/false only, getenv and npm_which
+     injected (no network, no real formatter binaries, no env
+     mutation), every subprocess is a bounded fake. Native rerun
+     deferred (memory), muse rerun queue. *)
+  (let module F = Formatter in
+   let root249 = Filename.temp_dir "d249" "" in
+   let join249 = Filename.concat in
+   let mkdir249 path =
+     try Unix.mkdir path 0o755
+     with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+   in
+   let rec mkdir_p249 path =
+     if path <> "" && path <> "/" && not (Sys.file_exists path) then begin
+       mkdir_p249 (Filename.dirname path);
+       mkdir249 path
+     end
+   in
+   let write249 path text =
+     let channel = open_out_bin path in
+     output_string channel text;
+     close_out channel
+   in
+   let script249 path body =
+     write249 path ("#!/bin/sh\n" ^ body ^ "\n");
+     Unix.chmod path 0o755
+   in
+   let contains249 haystack needle =
+     let rec go index =
+       index + String.length needle <= String.length haystack
+       && (String.sub haystack index (String.length needle) = needle
+           || go (index + 1))
+     in
+     String.length needle = 0 || go 0
+   in
+   let proj249 = join249 root249 "proj" in
+   let sub249 = join249 proj249 "sub" in
+   let deep249 = join249 sub249 "deep" in
+   let bin249 = join249 root249 "bin" in
+   let altbin249 = join249 root249 "altbin" in
+   let empty249 = join249 root249 "empty" in
+   let cache249 = join249 root249 "cache" in
+   let ruffdir249 = join249 root249 "ruffproj" in
+   List.iter mkdir_p249
+     [ deep249; bin249; altbin249; empty249; cache249; ruffdir249 ];
+   List.iter
+     (fun name -> script249 (join249 bin249 name) "exit 0")
+     [ "gofmt"; "clang-format"; "ocamlformat"; "ruff"; "uv" ];
+   script249 (join249 bin249 "air") "echo 'R language formatter'";
+   script249 (join249 altbin249 "air") "echo 'some other tool'";
+   script249 (join249 bin249 "marker249")
+     "printf %s \"$1\" > \"$MARKER249\"";
+   script249 (join249 bin249 "touch249") ": > \"$MARKER249\"";
+   write249 (join249 proj249 "plain249") "not executable\n";
+   let getenv249 name =
+     if name = "PATH" then Some bin249 else None
+   in
+   let npm_calls249 = ref [] in
+   let npm249 package =
+     npm_calls249 := package :: !npm_calls249;
+     Some "/fake249/npm-bin"
+   in
+   let mk249 ?directory ?worktree ?getenv ?log ?configured () =
+     F.create
+       ~directory:(Option.value directory ~default:proj249)
+       ~worktree:(Option.value worktree ~default:proj249)
+       ~bin:bin249 ~cache_dir:cache249
+       ~getenv:(Option.value getenv ~default:getenv249)
+       ~npm_which:npm249 ?log ?configured ()
+   in
+   let names249 service =
+     List.map (fun (item : F.info) -> item.F.name) (F.formatters service)
+   in
+   let find249 service name =
+     List.find_opt
+       (fun (item : F.info) -> item.F.name = name)
+       (F.formatters service)
+   in
+   let entry249 ?disabled ?command ?environment ?extensions () :
+       Config.formatter_entry =
+     { disabled; command; environment; extensions }
+   in
+   check "D249 make_info fields defaults and id order"
+     (let first =
+        F.make_info ~name:"a249" ~extensions:[ ".a249" ]
+          ~enabled:(fun () -> Some [ "/bin/true" ]) ()
+      in
+      let second =
+        F.make_info ~name:"b249" ~environment:[ ("K249", "v") ]
+          ~extensions:[] ~enabled:(fun () -> None) ()
+      in
+      first.F.name = "a249" && first.F.environment = []
+      && first.F.extensions = [ ".a249" ]
+      && first.F.enabled () = Some [ "/bin/true" ]
+      && second.F.environment = [ ("K249", "v") ]
+      && second.F.enabled () = None && second.F.id = first.F.id + 1);
+   check "D249 extension node extname table"
+     (F.extension "a/b.ts" = ".ts" && F.extension ".gitignore" = ""
+      && F.extension "noext" = "" && F.extension "a.tar.gz" = ".gz"
+      && F.extension "dir.with.dots/file" = "" && F.extension "x." = "."
+      && F.extension "" = "" && F.extension "/a/.hidden.js" = ".js"
+      && F.extension "UPPER.ML" = ".ML");
+   check "D249 replace_first first only and empty needle"
+     (F.replace_first "$FILE-$FILE" ~from:"$FILE" ~to_:"f" = "f-$FILE"
+      && F.replace_first "abc" ~from:"zz" ~to_:"x" = "abc"
+      && F.replace_first "abc" ~from:"" ~to_:"x" = "abc"
+      && F.replace_first "aaa" ~from:"aa" ~to_:"b" = "ba"
+      && F.replace_first "" ~from:"a" ~to_:"b" = "");
+   check "D249 contains exists read_text dirname"
+     (F.contains "abc" "" && F.contains "abc" "bc"
+      && not (F.contains "abc" "d") && F.exists proj249
+      && not (F.exists (join249 root249 "missing249"))
+      && F.read_text (join249 proj249 "plain249")
+         = Some "not executable\n"
+      && F.read_text (join249 root249 "missing249") = None
+      && F.dirname "a/b/" = "a" && F.dirname "/a" = "/"
+      && F.dirname "a" = "." && F.dirname "/" = "/"
+      && F.dirname "a/b/c" = "a/b");
+   write249 (join249 proj249 "package.json") "{\"name\":\"proj249\"}\n";
+   write249 (join249 sub249 "package.json") "{\"name\":\"sub249\"}\n";
+   check "D249 find_up nearest first and stop inclusive"
+     (F.find_up ~start:deep249 ~stop:proj249 "package.json"
+      = [ join249 sub249 "package.json"; join249 proj249 "package.json" ]
+      && F.find_up ~start:deep249 ~stop:sub249 "package.json"
+         = [ join249 sub249 "package.json" ]
+      && F.find_up ~start:proj249 ~stop:proj249 "package.json"
+         = [ join249 proj249 "package.json" ]
+      && F.find_up ~start:deep249 ~stop:proj249 "missing249.json" = []);
+   check "D249 which path bin fallback and slash form"
+     (F.which ~getenv:getenv249 ~bin:empty249 "gofmt"
+      = Some (join249 bin249 "gofmt")
+      && F.which ~getenv:getenv249 ~bin:empty249 "missing249" = None
+      && F.which
+           ~getenv:(fun name ->
+             if name = "PATH" then Some "" else None)
+           ~bin:bin249 "gofmt"
+         = Some (join249 bin249 "gofmt")
+      && F.which ~getenv:getenv249 ~bin:empty249
+           (join249 bin249 "gofmt")
+         = Some (join249 bin249 "gofmt")
+      && F.which ~getenv:getenv249 ~bin:empty249
+           (join249 proj249 "plain249")
+         = None);
+   check "D249 which windows Path shadowed by empty PATH"
+     (F.which
+        ~getenv:(fun name ->
+          if name = "Path" then Some bin249 else None)
+        ~bin:empty249 "gofmt"
+      = None);
+   check "D249 environment_array override and getenv precedence"
+     (let getenv name =
+        if name = "PATH" then Some "/fake249/path" else None
+      in
+      let assoc249 array =
+        Array.to_list array
+        |> List.filter_map (fun entry ->
+               match String.index_opt entry '=' with
+               | Some index ->
+                   Some
+                     ( String.sub entry 0 index,
+                       String.sub entry (index + 1)
+                         (String.length entry - index - 1) )
+               | None -> None)
+      in
+      let overridden =
+        assoc249
+          (F.environment_array ~getenv
+             [
+               ("D249_NEW", "a=b"); ("PATH", "/override249");
+               ("D249_NEW", "last");
+             ])
+      in
+      let plain = assoc249 (F.environment_array ~getenv []) in
+      List.assoc_opt "D249_NEW" overridden = Some "last"
+      && List.assoc_opt "PATH" overridden = Some "/override249"
+      && (Sys.getenv_opt "PATH" = None
+          || List.assoc_opt "PATH" plain = Some "/fake249/path"));
+   check "D249 exit_code and npm_cache_key"
+     (F.exit_code (Unix.WEXITED 3) = Some 3
+      && F.exit_code (Unix.WEXITED 0) = Some 0
+      && F.exit_code (Unix.WSIGNALED 9) = None
+      && F.exit_code (Unix.WSTOPPED 19) = None
+      && F.npm_cache_key "prettier" = "prettier@latest"
+      && F.npm_cache_key "@biomejs/biome" = "@biomejs/biome@latest");
+   let npm_case249 label package files manifest =
+     let directory = join249 root249 label in
+     let bin_dir =
+       join249 (join249 directory "node_modules") ".bin"
+     in
+     mkdir_p249 bin_dir;
+     List.iter (fun name -> write249 (join249 bin_dir name) "") files;
+     (match manifest with
+      | Some text ->
+          let manifest_dir =
+            join249 (join249 directory "node_modules") package
+          in
+          mkdir_p249 manifest_dir;
+          write249 (join249 manifest_dir "package.json") text
+      | None -> ());
+     (directory, bin_dir)
+   in
+   check "D249 npm_pick empty single and missing"
+     (let empty_dir, _ = npm_case249 "npm-empty249" "prettier" [] None in
+      let single_dir, single_bin =
+        npm_case249 "npm-single249" "prettier" [ "only249" ] None
+      in
+      F.npm_pick ~cache_dir:cache249 "prettier" empty_dir = None
+      && F.npm_pick ~cache_dir:cache249 "prettier" single_dir
+         = Some (join249 single_bin "only249")
+      && F.npm_pick ~cache_dir:cache249 "prettier"
+           (join249 root249 "npm-absent249")
+         = None);
+   check "D249 npm_pick manifest bin string and object"
+     (let string_dir, string_bin =
+        npm_case249 "npm-string249" "prettier" [ "aaa249"; "prettier" ]
+          (Some "{\"bin\":\"cli.js\"}")
+      in
+      let scoped_dir, scoped_bin =
+        npm_case249 "npm-scoped249" "@biomejs/biome"
+          [ "aaa249"; "biome" ]
+          (Some "{\"bin\":{\"biome\":\"x.js\",\"other\":\"y.js\"}}")
+      in
+      let first_dir, first_bin =
+        npm_case249 "npm-first249" "prettier" [ "aaa249"; "bbb249" ]
+          (Some "{\"bin\":{\"zzz249\":\"x.js\",\"yyy249\":\"y.js\"}}")
+      in
+      F.npm_pick ~cache_dir:cache249 "prettier" string_dir
+      = Some (join249 string_bin "prettier")
+      && F.npm_pick ~cache_dir:cache249 "@biomejs/biome" scoped_dir
+         = Some (join249 scoped_bin "biome")
+      && F.npm_pick ~cache_dir:cache249 "prettier" first_dir
+         = Some (join249 first_bin "zzz249"));
+   check "D249 npm_pick no or invalid manifest falls back to a file"
+     (let bare_dir, bare_bin =
+        npm_case249 "npm-bare249" "prettier" [ "aaa249"; "bbb249" ] None
+      in
+      let bad_dir, bad_bin =
+        npm_case249 "npm-bad249" "prettier" [ "aaa249"; "bbb249" ]
+          (Some "{not json")
+      in
+      let one_of249 bin_dir = function
+        | Some picked ->
+            picked = join249 bin_dir "aaa249"
+            || picked = join249 bin_dir "bbb249"
+        | None -> false
+      in
+      one_of249 bare_bin
+        (F.npm_pick ~cache_dir:cache249 "prettier" bare_dir)
+      && one_of249 bad_bin
+           (F.npm_pick ~cache_dir:cache249 "prettier" bad_dir));
+   check "D249 has_record_key and has_dependency"
+     (let value =
+        Json.Object
+          [
+            ( "dependencies",
+              Json.Object [ ("prettier", Json.String "^3") ] );
+            ( "devDependencies",
+              Json.Object [ ("oxfmt", Json.String "^1") ] );
+            ("scripts", Json.String "not-a-record");
+          ]
+      in
+      F.has_record_key value "dependencies" "prettier"
+      && not (F.has_record_key value "dependencies" "oxfmt")
+      && not (F.has_record_key value "scripts" "prettier")
+      && not (F.has_record_key value "missing" "prettier")
+      && F.has_dependency value "prettier"
+      && F.has_dependency value "oxfmt"
+      && not (F.has_dependency value "biome")
+      && not (F.has_dependency (Json.String "x") "prettier"));
+   check "D249 web_extensions catalog"
+     (List.length F.web_extensions = 26
+      && List.hd F.web_extensions = ".js"
+      && List.mem ".ts" F.web_extensions
+      && List.mem ".md" F.web_extensions
+      && List.mem ".gql" F.web_extensions
+      && not (List.mem ".py" F.web_extensions)
+      && not (List.mem ".go" F.web_extensions));
+   check "D249 create unconfigured and bool false stay empty"
+     (let plain = mk249 () in
+      let disabled =
+        mk249 ~configured:(Config.Formatter_bool false) ()
+      in
+      let defaulted =
+        F.create ~directory:proj249 ~bin:bin249 ~cache_dir:cache249
+          ~getenv:getenv249 ~npm_which:npm249 ()
+      in
+      F.formatters plain = [] && F.formatters disabled = []
+      && plain.F.directory = proj249 && plain.F.worktree = proj249
+      && plain.F.bin = bin249 && plain.F.cache_dir = cache249
+      && defaulted.F.worktree = proj249);
+   let builtin_names249 =
+     [
+       "gofmt"; "mix"; "oxfmt"; "prettier"; "biome"; "zig";
+       "clang-format"; "ktlint"; "ruff"; "air"; "uv"; "rubocop";
+       "standardrb"; "htmlbeautifier"; "dart"; "ocamlformat";
+       "terraform"; "latexindent"; "gleam"; "shfmt"; "nixfmt";
+       "rustfmt"; "pint"; "ormolu"; "cljfmt"; "dfmt";
+     ]
+   in
+   let service249 =
+     mk249 ~directory:deep249
+       ~configured:(Config.Formatter_bool true) ()
+   in
+   check "D249 create bool true installs builtin catalog in order"
+     (names249 service249 = builtin_names249
+      && List.map
+           (fun (item : F.info) -> item.F.name)
+           (F.builtins service249)
+         = builtin_names249);
+   check "D249 builtin extensions and environment spot pins"
+     (match
+        ( find249 service249 "gofmt", find249 service249 "prettier",
+          find249 service249 "biome", find249 service249 "clang-format",
+          find249 service249 "pint", find249 service249 "air" )
+      with
+      | Some gofmt, Some prettier, Some biome, Some clang, Some pint,
+        Some air ->
+          gofmt.F.extensions = [ ".go" ] && gofmt.F.environment = []
+          && prettier.F.extensions = F.web_extensions
+          && prettier.F.environment = [ ("BUN_BE_BUN", "1") ]
+          && biome.F.environment = [ ("BUN_BE_BUN", "1") ]
+          && List.mem ".c++" clang.F.extensions
+          && List.mem ".H" clang.F.extensions
+          && pint.F.extensions = [ ".php" ]
+          && air.F.extensions = [ ".R" ]
+      | _ -> false);
+   check "D249 builtin executable enabled and missing disabled"
+     (match (find249 service249 "gofmt", find249 service249 "mix") with
+      | Some gofmt, Some mix ->
+          gofmt.F.enabled ()
+          = Some [ join249 bin249 "gofmt"; "-w"; "$FILE" ]
+          && mix.F.enabled () = None
+      | _ -> false);
+   check "D249 clang and ocamlformat config guarded"
+     (match
+        ( find249 service249 "clang-format",
+          find249 service249 "ocamlformat" )
+      with
+      | Some clang, Some ocamlformat ->
+          let before =
+            clang.F.enabled () = None && ocamlformat.F.enabled () = None
+          in
+          write249 (join249 proj249 ".clang-format") "---\n";
+          write249 (join249 proj249 ".ocamlformat") "profile = default\n";
+          before
+          && clang.F.enabled ()
+             = Some [ join249 bin249 "clang-format"; "-i"; "$FILE" ]
+          && ocamlformat.F.enabled ()
+             = Some [ join249 bin249 "ocamlformat"; "-i"; "$FILE" ]
+      | _ -> false);
+   check "D249 prettier npm dependency gate"
+     (match find249 service249 "prettier" with
+      | Some prettier ->
+          npm_calls249 := [];
+          let before = prettier.F.enabled () = None in
+          let calls_before = !npm_calls249 in
+          write249 (join249 sub249 "package.json")
+            "{\"devDependencies\":{\"prettier\":\"^3\"}}\n";
+          before && calls_before = []
+          && prettier.F.enabled ()
+             = Some [ "/fake249/npm-bin"; "--write"; "$FILE" ]
+          && !npm_calls249 = [ "prettier" ]
+      | None -> false);
+   check "D249 biome config gate and scoped npm package"
+     (match find249 service249 "biome" with
+      | Some biome ->
+          npm_calls249 := [];
+          let before = biome.F.enabled () = None in
+          write249 (join249 proj249 "biome.jsonc") "{}\n";
+          before
+          && biome.F.enabled ()
+             = Some
+                 [ "/fake249/npm-bin"; "format"; "--write"; "$FILE" ]
+          && !npm_calls249 = [ "@biomejs/biome" ]
+      | None -> false);
+   check "D249 pint composer require gate"
+     (match find249 service249 "pint" with
+      | Some pint ->
+          write249 (join249 proj249 "composer.json")
+            "{\"require\":{\"other/pkg\":\"1\"}}\n";
+          let before = pint.F.enabled () = None in
+          write249 (join249 proj249 "composer.json")
+            "{\"require-dev\":{\"laravel/pint\":\"1\"}}\n";
+          before
+          && pint.F.enabled () = Some [ "./vendor/bin/pint"; "$FILE" ]
+      | None -> false);
+   check "D249 ruff config gate"
+     (let service =
+        mk249 ~directory:ruffdir249 ~worktree:ruffdir249
+          ~configured:(Config.Formatter_bool true) ()
+      in
+      match find249 service "ruff" with
+      | Some ruff ->
+          write249 (join249 ruffdir249 "pyproject.toml")
+            "[project]\nname = \"x249\"\n";
+          let before = ruff.F.enabled () = None in
+          write249 (join249 ruffdir249 "ruff.toml") "\n";
+          before
+          && ruff.F.enabled ()
+             = Some [ join249 bin249 "ruff"; "format"; "$FILE" ]
+      | None -> false);
+   check "D249 air and uv help probes"
+     (match (find249 service249 "air", find249 service249 "uv") with
+      | Some air, Some uv ->
+          let alt =
+            F.create ~directory:proj249 ~worktree:proj249 ~bin:altbin249
+              ~cache_dir:cache249
+              ~getenv:(fun name ->
+                if name = "PATH" then Some altbin249 else None)
+              ~npm_which:npm249
+              ~configured:(Config.Formatter_bool true) ()
+          in
+          air.F.enabled ()
+          = Some [ join249 bin249 "air"; "format"; "$FILE" ]
+          && uv.F.enabled ()
+             = Some [ join249 bin249 "uv"; "format"; "--"; "$FILE" ]
+          && (match find249 alt "air" with
+              | Some alt_air -> alt_air.F.enabled () = None
+              | None -> false)
+          && (match find249 alt "uv" with
+              | Some alt_uv -> alt_uv.F.enabled () = None
+              | None -> false)
+      | _ -> false);
+   check "D249 editor set replace in place and remove"
+     (let service =
+        mk249 ~configured:(Config.Formatter_bool false) ()
+      in
+      let { F.set = set249; F.remove = remove249 } =
+        F.editor_of service
+      in
+      let info249 name extensions =
+        F.make_info ~name ~extensions
+          ~enabled:(fun () -> Some [ "/bin/true" ]) ()
+      in
+      set249 (info249 "a249" [ ".a249" ]);
+      set249 (info249 "b249" [ ".b249" ]);
+      set249 (info249 "a249" [ ".a2-249" ]);
+      let replaced = names249 service in
+      let replaced_extensions =
+        match find249 service "a249" with
+        | Some item -> item.F.extensions
+        | None -> []
+      in
+      remove249 "a249";
+      remove249 "missing249";
+      replaced = [ "a249"; "b249" ]
+      && replaced_extensions = [ ".a2-249" ]
+      && names249 service = [ "b249" ]);
+   check "D249 configured entries disable override and append"
+     (let service =
+        mk249
+          ~configured:
+            (Config.Formatter_entries
+               [
+                 ("gofmt", entry249 ~disabled:true ());
+                 ( "rustfmt",
+                   entry249 ~command:[ "/bin/true"; "$FILE" ]
+                     ~environment:[ ("R249", "1") ] () );
+                 ( "prettier",
+                   entry249
+                     ~environment:
+                       [ ("BUN_BE_BUN", "0"); ("X249", "1") ]
+                     () );
+                 ( "custom249",
+                   entry249 ~command:[ "/bin/true" ]
+                     ~environment:[ ("C249", "2") ]
+                     ~extensions:[ ".xyz249" ] () );
+                 ("ghost249", entry249 ());
+               ])
+          ()
+      in
+      names249 service
+      = List.filter (fun name -> name <> "gofmt") builtin_names249
+        @ [ "custom249"; "ghost249" ]
+      &&
+      match
+        ( find249 service "rustfmt", find249 service "prettier",
+          find249 service "custom249", find249 service "ghost249" )
+      with
+      | Some rustfmt, Some prettier, Some custom, Some ghost ->
+          rustfmt.F.extensions = [ ".rs" ]
+          && rustfmt.F.environment = [ ("R249", "1") ]
+          && rustfmt.F.enabled () = Some [ "/bin/true"; "$FILE" ]
+          && prettier.F.extensions = F.web_extensions
+          && prettier.F.environment
+             = [ ("BUN_BE_BUN", "0"); ("X249", "1") ]
+          && custom.F.extensions = [ ".xyz249" ]
+          && custom.F.environment = [ ("C249", "2") ]
+          && ghost.F.extensions = [] && ghost.F.environment = []
+          && ghost.F.enabled () = None
+      | _ -> false);
+   check "D249 command caches success only"
+     (let service =
+        mk249 ~configured:(Config.Formatter_bool false) ()
+      in
+      let calls = ref 0 in
+      let state = ref None in
+      let info =
+        F.make_info ~name:"cache249" ~extensions:[ ".cache249" ]
+          ~enabled:(fun () ->
+            incr calls;
+            !state)
+          ()
+      in
+      let first = F.command service info in
+      state := Some [ "/bin/true"; "$FILE" ];
+      let second = F.command service info in
+      let third = F.command service info in
+      first = None && second = Some [ "/bin/true"; "$FILE" ]
+      && third = second && !calls = 2);
+   check "D249 transform immediate reload clears command cache"
+     (let service =
+        mk249 ~configured:(Config.Formatter_bool false) ()
+      in
+      let calls = ref 0 in
+      let info =
+        F.make_info ~name:"count249" ~extensions:[ ".count249" ]
+          ~enabled:(fun () ->
+            incr calls;
+            Some [ "/bin/true" ])
+          ()
+      in
+      F.transform service (fun editor ->
+          let { F.set = set249; F.remove = _ } = editor in
+          set249 info);
+      let immediate = names249 service in
+      ignore (F.command service info);
+      ignore (F.command service info);
+      let cached_calls = !calls in
+      F.reload service;
+      ignore (F.command service info);
+      immediate = [ "count249" ] && names249 service = [ "count249" ]
+      && cached_calls = 1 && !calls = 2);
+   check "D249 transform order survives reload"
+     (let service = mk249 () in
+      let add249 name editor =
+        let { F.set = set249; F.remove = _ } = editor in
+        set249
+          (F.make_info ~name ~extensions:[]
+             ~enabled:(fun () -> None) ())
+      in
+      F.transform service (add249 "first249");
+      F.transform service (add249 "second249");
+      let before = names249 service in
+      F.reload service;
+      before = [ "first249"; "second249" ]
+      && names249 service = before);
+   check "D249 set_configured rebuilds registry"
+     (let service = mk249 () in
+      let empty_before = names249 service = [] in
+      F.set_configured service (Some (Config.Formatter_bool true));
+      let builtins_installed = names249 service = builtin_names249 in
+      F.set_configured service (Some (Config.Formatter_bool false));
+      let cleared = names249 service = [] in
+      F.set_configured service
+        (Some
+           (Config.Formatter_entries
+              [
+                ( "only249",
+                  entry249 ~command:[ "/bin/true" ]
+                    ~extensions:[ ".only249" ] () );
+              ]));
+      empty_before && builtins_installed && cleared
+      && List.length (names249 service) = 27
+      && List.mem "only249" (names249 service));
+   check "D249 of_config reads config formatter field"
+     (let empty = F.of_config ~directory:proj249 Config.empty in
+      let enabled =
+        F.of_config ~directory:proj249 ~worktree:root249
+          { Config.empty with
+            formatter = Some (Config.Formatter_bool true)
+          }
+      in
+      F.formatters empty = [] && names249 enabled = builtin_names249
+      && enabled.F.directory = proj249 && enabled.F.worktree = root249);
+   let marker249 = join249 root249 "marker-out249" in
+   let never249 = join249 root249 "never-out249" in
+   let file_logs249 = ref [] in
+   let file_service249 =
+     mk249
+       ~log:(fun line -> file_logs249 := line :: !file_logs249)
+       ~configured:
+         (Config.Formatter_entries
+            [
+              ( "first249",
+                entry249 ~command:[ "/bin/false"; "$FILE" ]
+                  ~extensions:[ ".xyz249" ] () );
+              ( "second249",
+                entry249
+                  ~command:
+                    [ join249 bin249 "marker249"; "pre-$FILE-post" ]
+                  ~environment:[ ("MARKER249", marker249) ]
+                  ~extensions:[ ".xyz249" ] () );
+              ( "never249",
+                entry249
+                  ~command:[ join249 bin249 "touch249"; "$FILE" ]
+                  ~environment:[ ("MARKER249", never249) ]
+                  ~extensions:[ ".xyz249" ] () );
+            ])
+       ()
+   in
+   check "D249 file falls through failure first success wins"
+     (let target = join249 proj249 "a.xyz249" in
+      let result = F.file file_service249 target in
+      let logs = List.rev !file_logs249 in
+      result
+      && F.read_text marker249 = Some ("pre-" ^ target ^ "-post")
+      && not (Sys.file_exists never249)
+      && List.exists
+           (fun line ->
+             contains249 line "formatter exited unsuccessfully"
+             && contains249 line "(1)")
+           logs
+      && List.exists
+           (fun line -> contains249 line "formatting file")
+           logs);
+   check "D249 file local false and unmatched extension"
+     (let log_count = List.length !file_logs249 in
+      (not
+         (F.file file_service249 ~local:false
+            (join249 proj249 "a.xyz249")))
+      && (not (F.file file_service249 (join249 proj249 "a.qqq249")))
+      && List.length !file_logs249 = log_count);
+   check "D249 file disabled empty and missing commands fail"
+     (let logs = ref [] in
+      let service =
+        mk249
+          ~log:(fun line -> logs := line :: !logs)
+          ~configured:
+            (Config.Formatter_entries
+               [
+                 ("ghost249", entry249 ~extensions:[ ".xyz249" ] ());
+                 ( "empty249",
+                   entry249 ~command:[] ~extensions:[ ".xyz249" ] () );
+                 ( "missing249",
+                   entry249
+                     ~command:[ "/nonexistent249/fmt"; "$FILE" ]
+                     ~extensions:[ ".xyz249" ] () );
+               ])
+          ()
+      in
+      (not (F.file service (join249 proj249 "b.xyz249")))
+      && List.exists
+           (fun line -> contains249 line "failed to format file")
+           !logs
+      && List.exists
+           (fun line ->
+             contains249 line "formatter exited unsuccessfully"
+             && contains249 line "(127)")
+           !logs);
+   let rec rm_rf249 path =
+     if Sys.file_exists path then
+       if (Unix.lstat path).Unix.st_kind = Unix.S_DIR then begin
+         Array.iter
+           (fun name -> rm_rf249 (join249 path name))
+           (Sys.readdir path);
+         Unix.rmdir path
+       end
+       else Sys.remove path
+   in
+   rm_rf249 root249;
+   check "D249 cleanup temp tree" (not (Sys.file_exists root249))
+  );
   print_endline "test_serve_slice_a ok"
