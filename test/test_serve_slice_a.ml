@@ -39476,4 +39476,169 @@ let () =
        [ Config_load.Directory "/dup"; Config_load.Directory "/dup" ]
      = [ Config_observers.Directory "/dup";
          Config_observers.Directory "/dup" ]);
+
+  (* D205: Config_load substitute/suppliers/parse/load/overlay
+     boundary. Missing env/file substitute empty; a {file:} on a
+     // comment line is left literal with no reference; duplicate
+     file references are preserved here (dedup is load's job);
+     env values that break JSON parsing are re-substituted
+     escaped when a {file:} is also present. Non-object roots
+     and malformed documents yield no info. project_overlay:
+     OPENCODE_FLAGS last occurrence wins, -all is ignored (only
+     a positive all overrides), a non-bool last experimental
+     document shadows earlier ones and falls through to
+     all_flags. *)
+  let module CL = Config_load in
+  let getenv205 = function
+    | "A" -> Some "1"
+    | "Q" -> Some "a\"b"
+    | "NL" -> Some "x\ny"
+    | _ -> None
+  in
+  let subst205 text =
+    CL.substitute ~getenv:getenv205 ~home:"/home/d205" ~dir:"/proj/sub"
+      text
+  in
+  check "D205 substitute env missing empty malformed literal"
+    (subst205 {|{"u":"{env:A}-{env:MISSING}"}|}
+     = ({|{"u":"1-"}|}, [])
+    && subst205 "{env:}" = ("{env:}", [])
+    && subst205 "{env:A" = ("{env:A", []));
+  check "D205 substitute file missing relative home absolute"
+    (subst205 {|{"s":"{file:../no.txt}"}|}
+     = ({|{"s":""}|}, [ "/proj/no.txt" ])
+    && subst205 {|{"s":"{file:~/no.txt}"}|}
+       = ({|{"s":""}|}, [ "/home/d205/no.txt" ])
+    && subst205 {|{"s":"{file:/abs/../no.txt}"}|}
+       = ({|{"s":""}|}, [ "/no.txt" ]));
+  check "D205 substitute file comment literal duplicate refs kept"
+    (subst205 "// {file:no.txt}\n{\"s\":\"x\"}"
+     = ("// {file:no.txt}\n{\"s\":\"x\"}", [])
+    && subst205 "  // {file:no.txt}" = ("  // {file:no.txt}", [])
+    && subst205 "{file:a.txt} {file:a.txt}"
+       = (" ", [ "/proj/sub/a.txt"; "/proj/sub/a.txt" ])
+    && subst205 "{file:}" = ("{file:}", []));
+  check "D205 substitute env escaped fallback with file present"
+    (subst205 {|{"u":"{env:Q}","s":"{file:no.txt}"}|}
+     = ({|{"u":"a\"b","s":""}|}, [ "/proj/sub/no.txt" ])
+    && subst205 {|{"u":"{env:NL}","s":"{file:no.txt}"}|}
+       = ({|{"u":"x\ny","s":""}|}, [ "/proj/sub/no.txt" ]));
+  check "D205 normalize action renamed tool provider id maps"
+    (CL.normalize_action "write" = "edit"
+    && CL.normalize_action "patch" = "edit"
+    && CL.normalize_action "apply_patch" = "edit"
+    && CL.normalize_action "task" = "subagent"
+    && CL.normalize_action "bash" = "shell"
+    && CL.normalize_action "experimental_image_generate"
+       = "generate_image"
+    && CL.normalize_action "experimental_video_generate"
+       = "generate_video"
+    && CL.normalize_action "read" = "read"
+    && CL.renamed_tool "bash" = "bash"
+    && CL.renamed_tool "experimental_image_generate"
+       = "generate_image"
+    && CL.provider_id "azure-cognitive-services" = "azure"
+    && CL.provider_id "google-vertex-anthropic" = "google-vertex"
+    && CL.provider_id "openai" = "openai");
+  let prov205 : Config.provider =
+    { canonical = None; name = None; env = None; package = None;
+      settings = None; headers = None; body = None; identity = None;
+      discovery = None; models = None; compatibility = None }
+  in
+  let cfg205 ?providers ?extra () : Config.t =
+    { Config.empty with
+      providers = (providers : (string * Config.provider) list option);
+      extra = Option.value extra ~default:[] }
+  in
+  let wk205 id providers =
+    CL.Wellknown
+      { integration_id = id; info = cfg205 ?providers () }
+  in
+  check "D205 suppliers last wellknown wins document ignored"
+    (CL.suppliers
+       [ wk205 "o1" (Some [ ("p1", prov205); ("p2", prov205) ]);
+         CL.Document
+           { path = None; info = cfg205 ~providers:[ ("p1", prov205) ] () };
+         wk205 "o2" (Some [ ("p1", prov205) ]);
+         wk205 "o3" None ]
+     = [ ("p1", "o2"); ("p2", "o1") ]
+    && CL.suppliers [] = []
+    && CL.entry_info (CL.Directory "/d205") = None
+    && CL.entry_info
+         (CL.Document { path = None; info = Config.empty })
+       = Some Config.empty);
+  let parse205 text =
+    CL.parse_document ~getenv:getenv205 ~home:"/home/d205"
+      ~dir:"/proj" ~source:"src205" text
+  in
+  check "D205 parse malformed and non-object roots rejected"
+    (match parse205 {|{"u":}|} with
+     | None, [ diag ], [] ->
+         diag.CL.source = "src205"
+         && diag.diagnostic.Config.kind = Config.Invalid
+         && diag.diagnostic.path = [ "$" ]
+         && diag.diagnostic.message
+            = "rejected malformed JSON or JSONC document"
+     | _ -> false)
+  ;
+  check "D205 parse array and string roots no info"
+    ((match parse205 "[1,2]" with None, _, [] -> true | _ -> false)
+    && (match parse205 {|"hi"|} with None, _, [] -> true | _ -> false)
+    && (match parse205 "{}" with
+        | Some info, [], [] -> info = Config.empty
+        | _ -> false));
+  check "D205 parse legacy snapshot migrates"
+    (match parse205 {|{"snapshot":false}|} with
+     | Some info, [], [] -> info.Config.snapshots = Some false
+     | _ -> false);
+  check "D205 load file missing and directory absent"
+    (CL.load_file ~home:"/home/d205" "/nonexistent-d205/opencode.json"
+     = (None, [], [])
+    && CL.load_directory ~home:"/home/d205" "/nonexistent-d205/cfg"
+       = ([ CL.Directory "/nonexistent-d205/cfg" ], [], []));
+  let exp205 fields =
+    CL.Document
+      { path = None;
+        info =
+          cfg205
+            ~extra:[ ("experimental", Json.Object fields) ]
+            () }
+  in
+  let overlay205 flags entries =
+    CL.project_overlay_enabled
+      ~getenv:(fun name ->
+        if name = "OPENCODE_FLAGS" then flags else None)
+      entries
+  in
+  check "D205 overlay env precedence last wins neg all ignored"
+    (overlay205 None [] = false
+    && overlay205 (Some "project_overlay") [] = true
+    && overlay205 (Some "-project_overlay")
+         [ exp205 [ ("project_overlay", Json.Bool true) ] ]
+       = false
+    && overlay205 (Some "all") [] = true
+    && overlay205 (Some "-all")
+         [ exp205 [ ("project_overlay", Json.Bool true) ] ]
+       = true
+    && overlay205 (Some "project_overlay,-project_overlay") [] = false
+    && overlay205 (Some "-project_overlay,project_overlay") [] = true
+    && overlay205 (Some " project_overlay , other ") [] = true);
+  check "D205 overlay document last shadows all flags fallback"
+    (overlay205 None [ exp205 [ ("project_overlay", Json.Bool true) ] ]
+     = true
+    && overlay205 None
+         [ exp205 [ ("project_overlay", Json.Bool true) ];
+           exp205 [ ("project_overlay", Json.Bool false) ] ]
+       = false
+    && overlay205 None
+         [ exp205 [ ("project_overlay", Json.Bool true) ];
+           exp205 [ ("project_overlay", Json.String "yes") ] ]
+       = false
+    && overlay205 None [ exp205 [ ("all_flags", Json.Bool true) ] ]
+       = true
+    && overlay205 None
+         [ exp205 [ ("all_flags", Json.Bool true) ];
+           exp205 [ ("project_overlay", Json.Bool false) ] ]
+       = false
+    && overlay205 None [ CL.Directory "/d205" ] = false);
   print_endline "test_serve_slice_a ok"
