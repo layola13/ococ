@@ -23172,6 +23172,806 @@ let recover_file src dst =
                    written
                end))
 
+
+(* ---- Phase 161: dump / import (sqlite3 .dump / .read
+   analogue) ----
+
+   [dump_db db] / [dump_file path] export every table
+   as SQL-flavoured text in the sqlite .dump shape:
+
+     PRAGMA foreign_keys=OFF;
+     PRAGMA user_version=<schema version>;
+     BEGIN TRANSACTION;
+     CREATE TABLE "t" ("a","b");
+     INSERT INTO "t" VALUES (...);
+     CREATE INDEX "idx_t_a" ON "t"("a");
+     COMMIT;
+
+   Tables and rows are in creation / insertion order,
+   declared key indexes last (sqlite order).  Duck
+   columns carry no declared type, so CREATE TABLE
+   lists bare quoted names (sqlite accepts typeless
+   columns).  Cells keep their type: NULL, int64
+   decimal, text single-quoted with quotes doubled --
+   except a text cell carrying control bytes (below
+   0x20 other than tab / newline, or 0x7f, CR
+   included) is written whole as an X'hex' blob
+   literal and restored as text on import, so the
+   dump itself never contains raw control bytes from
+   cell data.  Newline and tab stay literal inside
+   the quoted string, as sqlite quote() leaves them.
+   High bytes (>= 0x80) stay literal: cell bytes are
+   preserved exactly, valid UTF-8 or not.
+   Identifiers are double-quoted with quotes doubled;
+   an identifier carrying control bytes is an honest
+   [Other_error] instead of a dump no reader could
+   trust.  A zero-column table dumps as
+   CREATE TABLE "t" (); with INSERT ... VALUES ();
+   rows -- a duck shape sqlite has no equivalent for,
+   round-tripped here and documented as the bound.
+
+   [dump_file] loads without migrating (the load
+   dispatch minus [migrate_file]): the source is only
+   read, byte-identical afterwards whatever its
+   format or schema version, and the dump carries
+   that version in PRAGMA user_version.  A torn
+   journal tail dumps the clean prefix (phase 42);
+   corruption is the classified load error, never a
+   partial dump.  The whole dump is one string in
+   memory (tables materialize to dump them); a
+   streaming writer is future CLI work, not claimed.
+
+   [import_dump text] parses exactly this shape (plus
+   the tolerant hand-written variants: lowercase
+   keywords, -- comments, multi-row VALUES, an
+   optional INSERT column list mapped by name with
+   omitted columns NULL, CREATE TABLE / INDEX
+   IF NOT EXISTS, bare statements without the
+   transaction wrapper).  Anything else -- unknown
+   statement, unknown PRAGMA, typed column
+   definitions, INSERT OR ..., real literals,
+   duplicate table, INSERT into an unknown table,
+   column-count mismatch, bad / odd hex, unterminated
+   string, BEGIN without COMMIT, empty dump -- is a
+   classified [Other_error] naming the line, and no
+   partial db is returned: the db is built fresh and
+   discarded whole on any error, so a bad dump never
+   invents rows.  A user_version above
+   [current_schema_version] is [Unsupported_file];
+   absent user_version means the current version.
+   Inserts run with FK suspended (the dump's
+   foreign_keys=OFF contract: creation order may put
+   a child before its parent); row / cell / table /
+   column bounds are the usual classified checks.
+   Indexes apply after the statements, in dump order.
+   dump -> import -> dump is byte-identical.
+
+   [import_dump_file dump_path dst] additionally
+   lands the imported db as a fresh DUCKDB7 snapshot
+   at [dst], which must not exist (recover's rule:
+   never clobber, product lands by hard link from a
+   unique temp); a bad dump creates nothing. *)
+
+type dump_report = {
+  dr_tables : int;
+  dr_rows : int;
+  dr_indexes : int;
+  dr_bytes : int; (* dump text length *)
+  dr_schema_version : int;
+}
+
+type import_report = {
+  im_tables : int;
+  im_rows : int;
+  im_indexes : int;
+  im_schema_version : int;
+}
+
+let dump_bad message =
+  raise (Classified_error (classified Other_error message))
+
+let dump_quote_ident s =
+  String.iter
+    (fun ch ->
+      let c = Char.code ch in
+      if c < 0x20 || c = 0x7f then
+        dump_bad
+          ("dump: identifier contains control bytes: "
+          ^ String.escaped s))
+    s;
+  "\""
+  ^ String.concat "\"\"" (String.split_on_char '"' s)
+  ^ "\""
+
+let dump_text_needs_hex s =
+  let rec go i =
+    if i >= String.length s then false
+    else
+      let c = Char.code s.[i] in
+      if (c < 0x20 && c <> 0x09 && c <> 0x0a) || c = 0x7f
+      then true
+      else go (i + 1)
+  in
+  go 0
+
+let dump_cell_sql = function
+  | Null -> "NULL"
+  | Int i -> Int64.to_string i
+  | Text s ->
+      if dump_text_needs_hex s then begin
+        let buf = Buffer.create (2 * String.length s + 3) in
+        Buffer.add_string buf "X'";
+        String.iter
+          (fun ch -> Printf.bprintf buf "%02x" (Char.code ch))
+          s;
+        Buffer.add_char buf '\'';
+        Buffer.contents buf
+      end
+      else
+        "'" ^ String.concat "''" (String.split_on_char '\'' s)
+        ^ "'"
+
+let dump_db db =
+  try
+    let buf = Buffer.create 4096 in
+    Buffer.add_string buf "PRAGMA foreign_keys=OFF;\n";
+    Printf.bprintf buf "PRAGMA user_version=%d;\n"
+      db.schema_version;
+    Buffer.add_string buf "BEGIN TRANSACTION;\n";
+    let rows_total = ref 0 in
+    List.iter
+      (fun t ->
+        (match materialize_classified t with
+         | Ok () -> ()
+         | Error e -> raise (Classified_error e));
+        Printf.bprintf buf "CREATE TABLE %s (%s);\n"
+          (dump_quote_ident t.name)
+          (String.concat ","
+             (List.map dump_quote_ident t.columns));
+        List.iter
+          (fun row ->
+            if List.length row <> List.length t.columns then
+              dump_bad
+                ("dump: row width mismatch in table " ^ t.name);
+            incr rows_total;
+            Printf.bprintf buf "INSERT INTO %s VALUES (%s);\n"
+              (dump_quote_ident t.name)
+              (String.concat ","
+                 (List.map dump_cell_sql row)))
+          (List.rev t.rows))
+      db.tables;
+    List.iter
+      (fun ki ->
+        (match find_table db ki.ki_table with
+         | Some t
+           when column_index t.columns ki.ki_column <> None ->
+             ()
+         | _ ->
+             dump_bad
+               ("dump: declared index on unknown column: "
+               ^ ki.ki_table ^ "." ^ ki.ki_column));
+        Printf.bprintf buf "CREATE INDEX %s ON %s(%s);\n"
+          (dump_quote_ident
+             ("idx_" ^ ki.ki_table ^ "_" ^ ki.ki_column))
+          (dump_quote_ident ki.ki_table)
+          (dump_quote_ident ki.ki_column))
+      db.indexes;
+    Buffer.add_string buf "COMMIT;\n";
+    let text = Buffer.contents buf in
+    Ok
+      ( text,
+        { dr_tables = List.length db.tables;
+          dr_rows = !rows_total;
+          dr_indexes = List.length db.indexes;
+          dr_bytes = String.length text;
+          dr_schema_version = db.schema_version } )
+  with Classified_error e -> Error e
+
+(* [load_classified] minus migration: dump must never
+   rewrite its source, so an older schema version is
+   dumped as-is (user_version carries it) instead of
+   being reconciled and persisted first. *)
+let load_no_migrate path =
+  try
+    let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+    let file_size = (Unix.fstat fd).Unix.st_size in
+    let prefix =
+      if file_size = 0 then ""
+      else read_exact_at fd 0 (min 8 file_size)
+    in
+    if
+      prefix = magic_v3 || prefix = magic_v4
+      || prefix = magic_v5 || prefix = magic_v6
+      || prefix = magic_v7
+    then begin
+      let format =
+        if prefix = magic_v7 then 7
+        else if prefix = magic_v6 then 6
+        else if prefix = magic_v5 then 5
+        else if prefix = magic_v4 then 4
+        else 3
+      in
+      Ok
+        (Fun.protect
+           ~finally:(fun () -> Unix.close fd)
+           (fun () -> deserialize_v34 format fd path file_size))
+    end
+    else begin
+      Unix.close fd;
+      let ic = open_in_bin path in
+      let data =
+        Fun.protect
+          ~finally:(fun () -> close_in_noerr ic)
+          (fun () -> In_channel.input_all ic)
+      in
+      if
+        String.length data >= String.length magic
+        && String.sub data 0 (String.length magic) = magic
+      then Ok (deserialize_v2 data path)
+      else if
+        String.length data >= String.length magic_v1
+        && String.sub data 0 (String.length magic_v1)
+             = magic_v1
+      then Ok (deserialize_v1 data)
+      else if String.length data >= 6 && String.sub data 0 6 = "DUCKDB"
+      then
+        Error
+          (classified Unsupported_file
+             ("unsupported duck file format "
+             ^ String.sub data 0 (min 8 (String.length data))
+             ^ "; file left untouched"))
+      else
+        Error (classified Corrupt_file "corrupt db file: bad magic")
+    end
+  with
+  | Corrupt msg ->
+      Error (classified Corrupt_file ("corrupt db file: " ^ msg))
+  | Unsupported msg -> Error (classified Unsupported_file msg)
+  | Classified_error e -> Error e
+  | Sys_error msg -> Error (classified Io_error ("load: " ^ msg))
+  | Unix.Unix_error (e, _, _) ->
+      Error (classified Io_error ("load: " ^ Unix.error_message e))
+
+let dump_file path =
+  Result.bind (load_no_migrate path) dump_db
+
+(* --- dump parser (import) --- *)
+
+type dump_token =
+  | Dt_ident of string
+  | Dt_string of string
+  | Dt_blob of string (* X'hex' decoded, restored as text *)
+  | Dt_int of int64
+  | Dt_word of string
+  | Dt_punct of char
+
+exception Bad_dump of string
+
+let bad_dump line message =
+  raise
+    (Bad_dump
+       (Printf.sprintf "dump parse at line %d: %s" line message))
+
+let tokenize_dump s =
+  let n = String.length s in
+  let toks = ref [] in
+  let i = ref 0 in
+  let line = ref 1 in
+  let push t = toks := (t, !line) :: !toks in
+  let hex_value line ch =
+    if ch >= '0' && ch <= '9' then Char.code ch - Char.code '0'
+    else if ch >= 'a' && ch <= 'f' then
+      Char.code ch - Char.code 'a' + 10
+    else if ch >= 'A' && ch <= 'F' then
+      Char.code ch - Char.code 'A' + 10
+    else bad_dump line "bad hex blob"
+  in
+  while !i < n do
+    let c = s.[!i] in
+    if c = '\n' then begin
+      incr line;
+      incr i
+    end
+    else if c = ' ' || c = '\t' || c = '\r' then incr i
+    else if c = '-' && !i + 1 < n && s.[!i + 1] = '-' then begin
+      while !i < n && s.[!i] <> '\n' do
+        incr i
+      done
+    end
+    else if c = '"' then begin
+      let start_line = !line in
+      incr i;
+      let buf = Buffer.create 16 in
+      let rec go () =
+        if !i >= n then
+          bad_dump start_line "unterminated quoted identifier";
+        if s.[!i] = '"' then begin
+          if !i + 1 < n && s.[!i + 1] = '"' then begin
+            Buffer.add_char buf '"';
+            i := !i + 2;
+            go ()
+          end
+          else incr i
+        end
+        else begin
+          if s.[!i] = '\n' then incr line;
+          Buffer.add_char buf s.[!i];
+          incr i;
+          go ()
+        end
+      in
+      go ();
+      push (Dt_ident (Buffer.contents buf))
+    end
+    else if
+      c = '\''
+      || ((c = 'X' || c = 'x') && !i + 1 < n && s.[!i + 1] = '\'')
+    then begin
+      let start_line = !line in
+      let blob = c = 'X' || c = 'x' in
+      i := !i + if blob then 2 else 1;
+      let buf = Buffer.create 64 in
+      let rec go () =
+        if !i >= n then
+          bad_dump start_line "unterminated string literal";
+        if s.[!i] = '\'' then begin
+          if (not blob) && !i + 1 < n && s.[!i + 1] = '\''
+          then begin
+            Buffer.add_char buf '\'';
+            i := !i + 2;
+            go ()
+          end
+          else incr i
+        end
+        else begin
+          if s.[!i] = '\n' then incr line;
+          Buffer.add_char buf s.[!i];
+          incr i;
+          go ()
+        end
+      in
+      go ();
+      let raw = Buffer.contents buf in
+      if blob then begin
+        if String.length raw mod 2 <> 0 then
+          bad_dump start_line "odd hex blob";
+        let bytes = Bytes.create (String.length raw / 2) in
+        for k = 0 to Bytes.length bytes - 1 do
+          Bytes.set bytes k
+            (Char.chr
+               ((hex_value start_line raw.[2 * k] lsl 4)
+               lor hex_value start_line raw.[(2 * k) + 1]))
+        done;
+        push (Dt_blob (Bytes.to_string bytes))
+      end
+      else push (Dt_string raw)
+    end
+    else if
+      c = '(' || c = ')' || c = ',' || c = ';' || c = '='
+    then begin
+      push (Dt_punct c);
+      incr i
+    end
+    else if
+      (c >= '0' && c <= '9')
+      || (c = '-' && !i + 1 < n && s.[!i + 1] >= '0'
+          && s.[!i + 1] <= '9')
+    then begin
+      let start = !i in
+      if c = '-' then incr i;
+      while !i < n && s.[!i] >= '0' && s.[!i] <= '9' do
+        incr i
+      done;
+      match
+        Int64.of_string_opt (String.sub s start (!i - start))
+      with
+      | Some v -> push (Dt_int v)
+      | None -> bad_dump !line "bad integer literal"
+    end
+    else begin
+      let start = !i in
+      while
+        !i < n
+        && (let ch = s.[!i] in
+            (ch >= 'a' && ch <= 'z')
+            || (ch >= 'A' && ch <= 'Z')
+            || (ch >= '0' && ch <= '9') || ch = '_')
+      do
+        incr i
+      done;
+      if !i = start then
+        bad_dump !line
+          (Printf.sprintf "unexpected character %c" c);
+      push (Dt_word (String.sub s start (!i - start)))
+    end
+  done;
+  List.rev !toks
+
+let import_dump text =
+  let db = open_db () in
+  try
+    let toks = Array.of_list (tokenize_dump text) in
+    let pos = ref 0 in
+    let peek () =
+      if !pos < Array.length toks then Some toks.(!pos)
+      else None
+    in
+    let last_line () =
+      if Array.length toks = 0 then 1
+      else snd toks.(Array.length toks - 1)
+    in
+    let next () =
+      match peek () with
+      | Some t ->
+          incr pos;
+          t
+      | None -> bad_dump (last_line ()) "unexpected end of dump"
+    in
+    let expect_punct c =
+      match next () with
+      | Dt_punct c', _ when c' = c -> ()
+      | _, line ->
+          bad_dump line (Printf.sprintf "expected '%c'" c)
+    in
+    let expect_word w =
+      match next () with
+      | Dt_word w', _ when String.uppercase_ascii w' = w -> ()
+      | _, line -> bad_dump line ("expected " ^ w)
+    in
+    let accept_word w =
+      match peek () with
+      | Some (Dt_word w', _) when String.uppercase_ascii w' = w
+        ->
+          incr pos;
+          true
+      | _ -> false
+    in
+    let ident () =
+      match next () with
+      | Dt_ident s, _ -> s
+      | Dt_word s, _ -> s
+      | _, line -> bad_dump line "expected identifier"
+    in
+    let or_bad line = function
+      | Ok () -> ()
+      | Error e ->
+          bad_dump line e.message
+    in
+    let schema_version = ref None in
+    let indexes = ref [] in
+    let rows_total = ref 0 in
+    let in_txn = ref false in
+    let saw_statement = ref false in
+    let rec statements () =
+      match peek () with
+      | None -> ()
+      | Some (Dt_word w, line) -> (
+          saw_statement := true;
+          match String.uppercase_ascii w with
+          | "PRAGMA" -> begin
+              ignore (next ());
+              let name = ident () in
+              expect_punct '=';
+              (match String.lowercase_ascii name with
+               | "foreign_keys" -> (
+                   match next () with
+                   | Dt_word v, _
+                     when List.mem (String.uppercase_ascii v)
+                            [ "OFF"; "ON" ] ->
+                       ()
+                   | Dt_int (0L | 1L), _ -> ()
+                   | _, l ->
+                       bad_dump l
+                         "expected OFF or ON for foreign_keys")
+               | "user_version" -> (
+                   match next () with
+                   | Dt_int v, l ->
+                       if v < 0L then
+                         bad_dump l "negative user_version"
+                       else if
+                         v
+                         > Int64.of_int current_schema_version
+                       then
+                         raise
+                           (Classified_error
+                              (classified Unsupported_file
+                                 ("dump user_version "
+                                 ^ Int64.to_string v
+                                 ^ " is newer than this build \
+                                    supports (up to "
+                                 ^ string_of_int
+                                     current_schema_version
+                                 ^ ")")))
+                       else schema_version := Some (Int64.to_int v)
+                   | _, l ->
+                       bad_dump l
+                         "expected integer user_version")
+               | other ->
+                   bad_dump line ("unsupported PRAGMA " ^ other));
+              expect_punct ';';
+              statements ()
+            end
+          | "BEGIN" -> begin
+              ignore (next ());
+              if !in_txn then bad_dump line "nested BEGIN";
+              ignore
+                (accept_word "DEFERRED"
+                || accept_word "IMMEDIATE"
+                || accept_word "EXCLUSIVE");
+              ignore (accept_word "TRANSACTION");
+              expect_punct ';';
+              in_txn := true;
+              statements ()
+            end
+          | "COMMIT" -> begin
+              ignore (next ());
+              if not !in_txn then
+                bad_dump line "COMMIT without BEGIN";
+              ignore (accept_word "TRANSACTION");
+              expect_punct ';';
+              in_txn := false;
+              statements ()
+            end
+          | "CREATE" -> begin
+              ignore (next ());
+              match next () with
+              | Dt_word w2, _
+                when String.uppercase_ascii w2 = "TABLE" ->
+                  if accept_word "IF" then begin
+                    expect_word "NOT";
+                    expect_word "EXISTS"
+                  end;
+                  let name = ident () in
+                  expect_punct '(';
+                  let cols =
+                    match peek () with
+                    | Some (Dt_punct ')', _) -> []
+                    | _ ->
+                        let rec collect acc =
+                          let col = ident () in
+                          match peek () with
+                          | Some (Dt_punct ',', _) ->
+                              ignore (next ());
+                              collect (col :: acc)
+                          | _ -> List.rev (col :: acc)
+                        in
+                        collect []
+                  in
+                  expect_punct ')';
+                  expect_punct ';';
+                  if find_table db name <> None then
+                    bad_dump line ("duplicate table " ^ name);
+                  or_bad line
+                    (create_table_classified db name cols);
+                  statements ()
+              | Dt_word w2, _
+                when String.uppercase_ascii w2 = "INDEX" ->
+                  if accept_word "IF" then begin
+                    expect_word "NOT";
+                    expect_word "EXISTS"
+                  end;
+                  let _idx_name = ident () in
+                  expect_word "ON";
+                  let table = ident () in
+                  expect_punct '(';
+                  let column = ident () in
+                  expect_punct ')';
+                  expect_punct ';';
+                  indexes := !indexes @ [ (table, column, line) ];
+                  statements ()
+              | _, l -> bad_dump l "unsupported CREATE"
+            end
+          | "INSERT" -> begin
+              ignore (next ());
+              expect_word "INTO";
+              let name = ident () in
+              let table =
+                match find_table db name with
+                | Some t -> t
+                | None ->
+                    bad_dump line
+                      ("INSERT into unknown table " ^ name)
+              in
+              (* optional column list, mapped by name;
+                 omitted columns are NULL *)
+              let target_columns =
+                match peek () with
+                | Some (Dt_punct '(', _) ->
+                    ignore (next ());
+                    let rec collect acc =
+                      let col = ident () in
+                      if
+                        column_index table.columns col = None
+                      then
+                        bad_dump line
+                          ("INSERT into unknown column " ^ name
+                          ^ "." ^ col);
+                      if List.mem col acc then
+                        bad_dump line
+                          ("INSERT column listed twice: " ^ col);
+                      match peek () with
+                      | Some (Dt_punct ',', _) ->
+                          ignore (next ());
+                          collect (col :: acc)
+                      | _ -> List.rev (col :: acc)
+                    in
+                    let cols = collect [] in
+                    expect_punct ')';
+                    cols
+                | _ -> table.columns
+              in
+              expect_word "VALUES";
+              let rec row_groups () =
+                expect_punct '(';
+                let cells =
+                  match peek () with
+                  | Some (Dt_punct ')', _) -> []
+                  | _ ->
+                      let cell () =
+                        match next () with
+                        | Dt_word w, _
+                          when String.uppercase_ascii w = "NULL"
+                          ->
+                            Null
+                        | Dt_int v, _ -> Int v
+                        | Dt_string s, _ -> Text s
+                        | Dt_blob s, _ -> Text s
+                        | _, l -> bad_dump l "bad cell literal"
+                      in
+                      let rec collect acc =
+                        let c = cell () in
+                        match peek () with
+                        | Some (Dt_punct ',', _) ->
+                            ignore (next ());
+                            collect (c :: acc)
+                        | _ -> List.rev (c :: acc)
+                      in
+                      collect []
+                in
+                expect_punct ')';
+                if List.length cells <> List.length target_columns
+                then
+                  bad_dump line
+                    ("column count mismatch for " ^ name);
+                let row =
+                  List.map
+                    (fun col ->
+                      match
+                        let rec find_idx idx = function
+                          | [] -> None
+                          | c :: rest ->
+                              if c = col then Some idx
+                              else find_idx (idx + 1) rest
+                        in
+                        find_idx 0 target_columns
+                      with
+                      | Some idx -> List.nth cells idx
+                      | None -> Null)
+                    table.columns
+                in
+                or_bad line (insert_classified db name row);
+                incr rows_total;
+                match peek () with
+                | Some (Dt_punct ',', _) ->
+                    ignore (next ());
+                    row_groups ()
+                | _ -> ()
+              in
+              row_groups ();
+              expect_punct ';';
+              statements ()
+            end
+          | other ->
+              bad_dump line ("unsupported statement " ^ other))
+      | Some (_, line) -> bad_dump line "unexpected token"
+    in
+    with_fk_suspended db statements;
+    if not !saw_statement then bad_dump 1 "empty dump";
+    if !in_txn then
+      bad_dump (last_line ())
+        "BEGIN without COMMIT (truncated dump?)";
+    List.iter
+      (fun (table, column, line) ->
+        match create_index db table column with
+        | Ok () -> ()
+        | Error msg -> bad_dump line msg)
+      !indexes;
+    (match !schema_version with
+     | Some v -> db.schema_version <- v
+     | None -> ());
+    clear_journal db;
+    db.journal_base_frames <- 0;
+    db.journal_base_real_frames <- 0;
+    Ok
+      ( db,
+        { im_tables = List.length db.tables;
+          im_rows = !rows_total;
+          im_indexes = List.length db.indexes;
+          im_schema_version = db.schema_version } )
+  with
+  | Bad_dump msg -> Error (classified Other_error msg)
+  | Classified_error e -> Error e
+
+let import_dump_file dump_path dst =
+  let exists_error () =
+    classified Other_error
+      ("import: destination exists: " ^ dst
+      ^ "; import never clobbers")
+  in
+  let dst_state =
+    try
+      ignore (Unix.lstat dst);
+      `Exists
+    with
+    | Unix.Unix_error (Unix.ENOENT, _, _) -> `Absent
+    | Unix.Unix_error (e, _, _) ->
+        `Error
+          (classified Io_error
+             ("import: " ^ Unix.error_message e))
+  in
+  match dst_state with
+  | `Exists -> Error (exists_error ())
+  | `Error e -> Error e
+  | `Absent -> (
+      let text_result =
+        try
+          let ic = open_in_bin dump_path in
+          Ok
+            (Fun.protect
+               ~finally:(fun () -> close_in_noerr ic)
+               (fun () -> In_channel.input_all ic))
+        with Sys_error msg ->
+          Error (classified Io_error ("import: " ^ msg))
+      in
+      match text_result with
+      | Error e -> Error e
+      | Ok text -> (
+          match import_dump text with
+          | Error e -> Error e
+          | Ok (db, report) -> (
+              (* snapshot to a unique temp, then land it
+                 without clobbering (recover's rule) *)
+              let tmp = ref None in
+              let unlink_tmp () =
+                match !tmp with
+                | Some t ->
+                    (try Unix.unlink t
+                     with Unix.Unix_error _ -> ())
+                | None -> ()
+              in
+              try
+                let tmp_name, tmp_fd = open_unique_tmp dst in
+                tmp := Some tmp_name;
+                Unix.close tmp_fd;
+                Unix.unlink tmp_name;
+                match save_snapshot db tmp_name with
+                | Error e ->
+                    unlink_tmp ();
+                    Error e
+                | Ok () -> (
+                    try
+                      Unix.link tmp_name dst;
+                      unlink_tmp ();
+                      fsync_dir dst;
+                      (try Unix.chmod dst 0o600
+                       with Unix.Unix_error _ -> ());
+                      Ok report
+                    with
+                    | Unix.Unix_error (Unix.EEXIST, _, _) ->
+                        unlink_tmp ();
+                        Error (exists_error ())
+                    | Unix.Unix_error (e, _, _) ->
+                        unlink_tmp ();
+                        Error
+                          (classified Io_error
+                             ("import: "
+                             ^ Unix.error_message e)))
+              with Unix.Unix_error (e, _, _) ->
+                unlink_tmp ();
+                Error
+                  (classified Io_error
+                     ("import: " ^ Unix.error_message e)))))
+
 (* ---- Phase 84: thread serialization of entry points ----
 
    Every db-first function defined above is rebound here
@@ -25105,6 +25905,13 @@ let compact_classified db a1 =
 
 let compact db a1 =
   with_db_lock db (fun () -> compact db a1)
+
+(* Phase 161: dump_db is db-first and takes the same
+   per-db lock; dump_file / import_dump /
+   import_dump_file work on paths / text, not a shared
+   db value. *)
+let dump_db db =
+  with_db_lock db (fun () -> dump_db db)
 
 let reconcile_schema db =
   with_db_lock db (fun () -> reconcile_schema db)

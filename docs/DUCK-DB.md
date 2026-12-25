@@ -15958,3 +15958,155 @@ fixture 同 phase159：alpha 2500 行（3 段，段上限
   候选尾巴余格式级段共享（DUCKDB8 级）、索引
   帧整帧重写、持久索引 payload 整帧解析与合并
   门槛项。
+
+## 第一百六十一阶段（2026-12-25，export/dump API：SQL 文本导出与重导入）
+
+选题理由：恢复族第三件。phase159 integrity_check
+定位损坏、phase160 recover 抢救行之后，ococ 树内
+仍无 SQL 风格导出（原型只在独立 CLI）：.duck 文件
+不能导出成可重导入文本做备份/检查，也无从文本
+重建库的入口。本阶段在 lib/duck_db.ml 暴露正式
+dump/import API，对齐 sqlite3 .dump/.read 语义，
+供独立 CLI 备份接线打底。无格式变更（DUCKDB7），
+只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+新测试 test_duck_phase161 修前编译红：
+Unbound value D.dump_file——dump/import 入口在
+ococ 树内不存在（独立 CLI 原型
+duck-standalone/recovery.ml 的 dump/import 只作
+语义参考，未改其文件）。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- 新增 dump_db / dump_file 与 dump_report，
+  import_dump / import_dump_file 与 import_report。
+  dump 形状同 sqlite .dump：PRAGMA
+  foreign_keys=OFF; PRAGMA user_version=<schema
+  版本>; BEGIN TRANSACTION; 逐表 CREATE TABLE
+  "t" ("a","b"); 与 INSERT INTO "t" VALUES (...);
+  （建表序/插入序），声明索引最后 CREATE INDEX
+  "idx_t_a" ON "t"("a");，COMMIT; 收尾。duck 列
+  无声明类型，CREATE TABLE 只列裸引号列名
+  （sqlite 接受无类型列）。
+- 类型保真：NULL、int64 十进制（含 min/max）、
+  文本单引号包裹且引号双写；含控制字节的文本格
+  （<0x20 除 tab/换行、0x7f，含 CR）整格写
+  X'hex' blob 字面量、import 时还原为文本，
+  dump 本身不含格数据的原始控制字节；换行/tab
+  在引号内字面保留（同 sqlite quote()）；高字节
+  （>=0x80）字面保留，格字节逐字保真不论是否
+  合法 UTF-8。标识符双引号包裹、引号双写；标识
+  符含控制字节、行宽与列数不符、声明索引指向
+  未知列：诚实 Other_error，不发不可导入的 dump。
+  零列表示 duck 形状（CREATE TABLE "t" (); +
+  VALUES ();），sqlite 无对应形，往返保真并在
+  代码注释标为诚实界。
+- dump_file 走非迁移加载（load 分发去掉
+  migrate_file）：源只读、逐字不动，任意格式/
+  schema 版本照原样导出且 user_version 携带
+  该版本；撕裂 journal 尾导出干净前缀
+  （phase42）；损坏即 classified load 错误，
+  不发半份 dump。dump 全文一串内存、表物化后
+  导出，流式写出未做（见诚实界）。dump_db 是
+  db-first 入口，已加 phase84 per-db 锁重绑定。
+- import_dump 严格解析上述形状，容忍手写变体：
+  小写关键字、-- 注释、多行 VALUES、INSERT
+  列名单按名映射（缺列 NULL、未知/重复列报错）、
+  CREATE TABLE/INDEX IF NOT EXISTS、无事务包裹
+  的裸语句、BEGIN IMMEDIATE、小写 x'hex'。
+  其余一律 classified Other_error 并报行号：
+  未知语句/未知 PRAGMA/带类型列定义/INSERT
+  OR .../实数字面量/重复建表/INSERT 未知表/
+  列数不符/坏或奇数 hex/字符串未终止/BEGIN
+  无 COMMIT（截断）/空 dump。db 全新构建、
+  任一错误整份丢弃，不返回半成品、不造行；
+  user_version 高于当前版 Unsupported_file，
+  缺省为当前版。插入在 FK 挂起下进行
+  （foreign_keys=OFF 契约：建表序可子表在父表
+  前），行/格/表/列界走既有 classified 检查；
+  索引在语句后按 dump 序施加。dump→import→
+  dump 逐字一致。
+- import_dump_file 把导入结果落为 DUCKDB7 新
+  快照，目标必须不存在（同 recover：lstat 判定、
+  唯一临时文件硬链接落地、中途出现拒覆盖）；
+  dump 损坏/缺失不建目标，缺失 Io_error。
+
+### 读数（合成 fixture）
+
+- alpha（引号/换行/tab/控制字节/CR/NULL/空文本/
+  int64 极值）+ 空表 + FK 子表 session_v2 建在
+  父表 project 前，快照后 journal 追加 1 行：
+  dump 报告 4 表/9 行/2 索引/字节数/user_version
+  全对，形状逐项核（头尾、CREATE TABLE、引号
+  双写、X'00011f7f80ff'、CR 格 hex、换行字面、
+  NULL 与极值、空表无 INSERT、索引形），源
+  逐字不动。
+- import 后 dump 逐字一致、行与索引声明与原库
+  等、控制格还原为文本；import_dump_file 产物
+  integrity ok 且再 dump 逐字一致；目标已存在
+  拒且不覆盖。
+- 坏 dump 12 形（空/截断无 COMMIT/未知语句/
+  INSERT 未知表/列数不符/坏 hex/奇数 hex/
+  字符串未终止/重复建表/未知 PRAGMA/索引未知
+  列/尾随垃圾）全 Other_error 不造行；未来
+  user_version Unsupported_file；坏 dump 文件
+  不建目标、缺失 dump Io_error；dump 缺失源
+  Io_error、坏 magic 源 Corrupt_file 且源不动。
+- 手写 dump（小写/注释/多行 VALUES/列名单缺列
+  NULL/无 user_version）与小写 x'hex' + BEGIN
+  IMMEDIATE 均导入正确；引号标识符与零列表
+  往返逐字一致；2500 行跨段 + journal 行
+  dump→import 文件→dump 逐字一致、源不动。
+
+### 诚实界
+
+- dump 全文内存一串、表全物化，大库导出的内存
+  界同 materialize；未做流式 dump/import，独立
+  CLI 接线时再议。import 同样整份文本读入、
+  逐行插入（索引后建，无逐行索引维护）。
+- 只认 duck dump 形状加上述手写变体：真 sqlite
+  .dump 的带类型列定义、PRIMARY KEY/约束、
+  sqlite_sequence、ANALYZE 行、实数/TRUE/FALSE
+  字面量一律明确报错不猜——从 sqlite 文件迁移
+  走既有 sqlite 读取路，不走文本 import。
+  零列表与无类型列是 duck 形状，sqlite 侧
+  零列表不可导入（见机制）。
+- FK 不重验（foreign_keys=OFF 契约，同 sqlite
+  .dump 恢复）；孤儿行照收，结构完整性由
+  integrity_check_file 证明。并发写者下 dump
+  不取文件锁，调用方须保证源静止（同
+  integrity/recover 口径）。
+- 未在 bear 真实图验证；真实 opencode.db 未碰，
+  只合成数据；不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase161 41/41 ok（形状与报告、
+  转义与 hex、空表、索引、源不动、往返逐字
+  一致、import 文件与不覆盖、坏 dump 12 形与
+  分类、手写变体、引号标识符/零列表、2500 行
+  规模往返）。修前编译红见复现节。
+- phase19–160 基线 3672 逐个亲跑全过，含
+  phase161 合计 3713 ok/0 fail（phase77 计时项
+  首跑 worst_save 抖动红、单独重跑 18/18，
+  与本阶段改动无关；phase159/160 在最终代码
+  上复跑 25/25、35/35）。显式 sqlite 子集
+  10/10（OPENCODE_KV_BACKEND=sqlite，第十九
+  阶段清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、legacy v1/v2 真文件
+  dump（无真 fixture，非迁移加载路与 load
+  同分发）；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收恢复族
+  第三件 export/dump API，无格式变化。恢复族
+  余周期备份与独立 CLI 接线（integrity/recover/
+  dump/import 四入口已齐）；候选尾巴余格式级段
+  共享（DUCKDB8 级）、索引帧整帧重写、持久索引
+  payload 整帧解析与合并门槛项。
