@@ -1,0 +1,1 @@
+timestamp=2023-11-14T22:13:21.000Z level=INFO run=cfe57892 message="cli starting" version=2.5.1 channel=latest local=false args="[\"debug\",\"paths\",\"log\"]" role=cli

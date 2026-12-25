@@ -1258,6 +1258,9 @@ let setups : (string * setup) list = [
 
   ("ab7-debug-config-xdg-theme", { env = [("XDG_CONFIG_HOME", "home/xdg")]; dirs = ["cwd"; "home"; "tmp"; "home/xdg"; "home/xdg/opencode"]; files = [("home/xdg/opencode/opencode.json", "{\"theme\":\"dark\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-config-xdg-model", { env = [("XDG_CONFIG_HOME", "home/xdg")]; dirs = ["cwd"; "home"; "tmp"; "home/xdg"; "home/xdg/opencode"]; files = [("home/xdg/opencode/opencode.json", "{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-debug-paths-xdgdata-data", { env = [("XDG_DATA_HOME", "home/xdgdata")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-paths-xdgdata-log", { env = [("XDG_DATA_HOME", "home/xdgdata")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5599,5 +5602,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-debug-config-xdg-model", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
+  );
+  ("ab7-debug-paths-xdgdata-data", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "data"]))
+  );
+  ("ab7-debug-paths-xdgdata-log", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "log"]))
   );
 ]

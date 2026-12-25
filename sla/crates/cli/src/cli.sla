@@ -456,17 +456,21 @@ fn cl_global_paths(st: &ClState) -> GlobalPaths {
     return gp_of_env_from(cl_env_clone(st), st.cwd, cl_cat(st.fix_root, cl_s("/home")));
 }
 
-fn cl_ensure_directories(st: &ClState, paths: &GlobalPaths) {
-    cl_fs_mkdir_p(st, paths.data);
-    if !cl_starts_with(paths.config, cl_s("/")) {
-        cl_fs_mkdir_p(st, cl_cat(cl_cat(st.cwd, cl_s("/")), paths.config));
+fn cl_ensure_one(st: &ClState, path: Str) {
+    if !cl_starts_with(path, cl_s("/")) {
+        cl_fs_mkdir_p(st, cl_cat(cl_cat(st.cwd, cl_s("/")), path));
     };
-    cl_fs_mkdir_p(st, paths.config);
-    cl_fs_mkdir_p(st, paths.state);
-    cl_fs_mkdir_p(st, paths.log);
-    cl_fs_mkdir_p(st, paths.bin);
-    cl_fs_mkdir_p(st, paths.repos);
-    cl_fs_mkdir_p(st, paths.tmp);
+    cl_fs_mkdir_p(st, path);
+}
+
+fn cl_ensure_directories(st: &ClState, paths: &GlobalPaths) {
+    cl_ensure_one(st, paths.data);
+    cl_ensure_one(st, paths.config);
+    cl_ensure_one(st, paths.state);
+    cl_ensure_one(st, paths.log);
+    cl_ensure_one(st, paths.bin);
+    cl_ensure_one(st, paths.repos);
+    cl_ensure_one(st, paths.tmp);
 }
 
 // ---- release identity (cl_wire defaults) ----
@@ -1924,6 +1928,14 @@ fn cl_append_log_line(st: &ClState, line: Str) {
     let paths: GlobalPaths = cl_global_paths(st);
     cl_ensure_directories(st, &paths);
     let target: Str = gp_join(paths.log, cl_s("opencode.log"));
+    if !cl_starts_with(target, cl_s("/")) {
+        let rel_target: Str = cl_cat(cl_cat(st.cwd, cl_s("/")), target);
+        let existing: Option<Str> = cl_fs_read(st, rel_target);
+        match existing {
+            Some(_) => {},
+            None => { cl_fs_add_file(st, rel_target, line); }
+        };
+    };
     if !st.log_trim_started {
         st.log_trim_started = true;
         cl_real_trim_sync(st, target);
