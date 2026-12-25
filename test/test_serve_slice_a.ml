@@ -43986,4 +43986,241 @@ let () =
            = [ Filename.concat base "AGENTS.md" ]
         && I.scan_pattern base "sub" = []));;
 
+    (* D224 Json/Jsonc_edit deep boundary (self-select, relay down):
+       parse literals/numbers/trailing content, JSONC comments and
+       trailing commas, BOM position, string escapes and surrogate
+       handling, duplicate-key dedup position/value, depth cap,
+       error line/column, syntax_error_string Bun wording classes,
+       find/as_* accessors and as_int 2^53 bound, equal numeric and
+       object-order semantics, compact/pretty printing and raw
+       number passthrough, Jsonc_edit modify insert/replace/nested/
+       non-object intermediate and remove line/comma/comment shapes.
+       Residuals pinned as-is for muse ruling: a lone high surrogate
+       followed by a non-low \u escape consumes and drops that
+       escape (the escaped character is lost, only U+FFFD remains);
+       a BOM is accepted only at offset 0, after whitespace it is
+       an unexpected character; Json.equal compares numbers as
+       floats so 1e999 equals 2e999 (both infinity) and a
+       non-numeric raw Number equals itself by string fallback,
+       while duplicate-key objects compare through the first
+       occurrence; to_string prints a raw Number verbatim even if
+       invalid; syntax_error_string reports a digit where a comma
+       was expected as Unexpected token; Jsonc_edit scan_string
+       decodes an escape as the literal next character, so a key
+       written with \n or \uXXXX is not recognised -- modify
+       inserts a duplicate property and remove is a no-op;
+       modify on a duplicate key replaces only the last
+       occurrence and remove deletes only the last, leaving the
+       earlier one in the text; modify insertion after a trailing
+       comma leaves a blank line and the closing brace on the new
+       property line, and without one puts the comma at the start
+       of its own line; an array intermediate is replaced whole
+       by the nested object. *)
+    (let module J = Json in
+     let module E = Jsonc_edit in
+     let ok text = match J.parse text with Ok v -> Some v | Error _ -> None in
+     let err text =
+       match J.parse text with
+       | Ok _ -> None
+       | Error e -> Some (J.error_to_string e)
+     in
+     let syntax text =
+       match J.parse text with
+       | Ok _ -> None
+       | Error e -> Some (J.syntax_error_string text e)
+     in
+     check "D224 parse scalars and trailing content"
+       (ok "null" = Some J.Null
+        && ok " true " = Some (J.Bool true)
+        && ok "-0" = Some (J.Number "-0")
+        && ok "123456789012345678901234567890"
+           = Some (J.Number "123456789012345678901234567890")
+        && err "truex" = Some "Unexpected trailing content at line 1 column 5"
+        && err "01" = Some "Unexpected trailing content at line 1 column 2"
+        && err "0x10" = Some "Unexpected trailing content at line 1 column 2"
+        && err "nul" = Some "Expected null at line 1 column 1"
+        && err "" = Some "Unexpected end of input at line 1 column 1"
+        && err "NaN" = Some "Unexpected character 'N' at line 1 column 1");
+     check "D224 parse number grammar"
+       (ok "-0.0e-0" = Some (J.Number "-0.0e-0")
+        && ok "1e999" = Some (J.Number "1e999")
+        && err "1." = Some "Invalid number at line 1 column 3"
+        && err "1e" = Some "Invalid number at line 1 column 3"
+        && err "1e+" = Some "Invalid number at line 1 column 4"
+        && err "-" = Some "Invalid number at line 1 column 1"
+        && err ".5" = Some "Unexpected character '.' at line 1 column 1"
+        && err "+1" = Some "Unexpected character '+' at line 1 column 1");
+     check "D224 parse jsonc comments trailing commas bom"
+       (ok "[1,]" = Some (J.Array [ J.Number "1" ])
+        && ok "{\"a\":1,}" = Some (J.Object [ ("a", J.Number "1") ])
+        && ok "//c\n1" = Some (J.Number "1")
+        && ok "/*c*/1" = Some (J.Number "1")
+        && ok "1 //x" = Some (J.Number "1")
+        && ok "\xef\xbb\xbf1" = Some (J.Number "1")
+        && err " \xef\xbb\xbf1" <> None
+        && err "/*c" = Some "Unterminated comment at line 1 column 1"
+        && err "[,1]" = Some "Unexpected character ',' at line 1 column 2"
+        && err "[1,,2]" = Some "Unexpected character ',' at line 1 column 4"
+        && err "{a:1}" = Some "Expected string key at line 1 column 2");
+     check "D224 parse string escapes and surrogates"
+       (ok "\"\\/\\b\\f\"" = Some (J.String "/\b\012")
+        && ok "\"\\u00e9\"" = Some (J.String "\xc3\xa9")
+        && ok "\"\\ud83d\\ude00\"" = Some (J.String "\xf0\x9f\x98\x80")
+        && ok "\"\\uD800\"" = Some (J.String "\xef\xbf\xbd")
+        && ok "\"\\uDC00\"" = Some (J.String "\xef\xbf\xbd")
+        && ok "\"\\uD800\\u0041\"" = Some (J.String "\xef\xbf\xbd")
+        && ok "\"\\uD800x\"" = Some (J.String "\xef\xbf\xbdx")
+        && err "\"\\x\"" = Some "Invalid escape sequence at line 1 column 4"
+        && err "\"\\u00zz\"" = Some "Invalid unicode escape at line 1 column 4"
+        && err "\"a\001b\""
+           = Some "Control character in string at line 1 column 3"
+        && err "\"unterminated"
+           = Some "Unterminated string at line 1 column 14");
+     check "D224 duplicate keys first position last value"
+       (ok "{\"a\":1,\"a\":2,\"b\":3,\"a\":4}"
+        = Some (J.Object [ ("a", J.Number "4"); ("b", J.Number "3") ])
+        && ok "{\"\":1}" = Some (J.Object [ ("", J.Number "1") ]));
+     check "D224 depth cap and error positions"
+       (let deep n = String.make n '[' ^ "1" ^ String.make n ']' in
+        ok (deep 512) <> None
+        && err (deep 513)
+           = Some "Maximum JSON nesting depth exceeded at line 1 column 514"
+        && err "{\n  \"a\": tru\n}" = Some "Expected true at line 2 column 8"
+        && err "[\n1,\n2 3]" = Some "Expected ',' or ']' at line 3 column 3");
+     check "D224 syntax error bun wording"
+       (syntax "" = Some "SyntaxError: JSON Parse error: Unexpected EOF"
+        && syntax "\"abc"
+           = Some "SyntaxError: JSON Parse error: Unterminated string"
+        && syntax "{"
+           = Some "SyntaxError: JSON Parse error: Unexpected EOF"
+        && syntax "xyz"
+           = Some "SyntaxError: JSON Parse error: Unexpected identifier \"xyz\""
+        && syntax "{a:1}"
+           = Some "SyntaxError: JSON Parse error: Unexpected identifier \"a\""
+        && syntax "}"
+           = Some "SyntaxError: JSON Parse error: Unexpected token '}'"
+        && syntax "[1 2]"
+           = Some "SyntaxError: JSON Parse error: Unexpected token '2'"
+        && syntax "@"
+           = Some "SyntaxError: JSON Parse error: Unexpected token '@'");
+     check "D224 accessors and as_int bound"
+       (J.find "a" (J.Object [ ("a", J.Number "1"); ("a", J.Number "2") ])
+        = Some (J.Number "1")
+        && J.find "a" (J.Array []) = None
+        && J.as_string (J.String "s") = Some "s"
+        && J.as_string J.Null = None
+        && J.as_bool (J.Bool false) = Some false
+        && J.as_array (J.Array []) = Some []
+        && J.as_object (J.Object []) = Some []
+        && J.as_float (J.Number "1e999") = Some infinity
+        && J.as_int (J.Number "1e2") = Some 100
+        && J.as_int (J.Number "-0") = Some 0
+        && J.as_int (J.Number "1.5") = None
+        && J.as_int (J.Number "9007199254740991") = Some 9007199254740991
+        && J.as_int (J.Number "9007199254740992") = None
+        && J.as_int (J.String "1") = None);
+     check "D224 equal semantics"
+       (J.equal (J.Number "1") (J.Number "1.0")
+        && J.equal (J.Number "0") (J.Number "-0")
+        && J.equal (J.Number "1e999") (J.Number "2e999")
+        && J.equal (J.Number "abc") (J.Number "abc")
+        && J.equal
+             (J.Object [ ("a", J.Number "1"); ("b", J.Number "2") ])
+             (J.Object [ ("b", J.Number "2"); ("a", J.Number "1") ])
+        && not
+             (J.equal
+                (J.Object [ ("a", J.Number "1"); ("a", J.Number "2") ])
+                (J.Object [ ("a", J.Number "1"); ("a", J.Number "9") ]))
+        && not (J.equal J.Null (J.Bool false))
+        && not (J.equal (J.Array [ J.Null ]) (J.Array [])));
+     check "D224 printing compact pretty raw"
+       (J.to_string (J.Number "01x") = "01x"
+        && J.to_string (J.String "a\"b\\c\nd\001e")
+           = "\"a\\\"b\\\\c\\nd\\u0001e\""
+        && J.to_string_pretty
+             (J.Object
+                [ ("a", J.Array [ J.Number "1"; J.Object [] ]);
+                  ("b", J.Array []) ])
+           = "{\n  \"a\": [\n    1,\n    {}\n  ],\n  \"b\": []\n}"
+        && J.to_string_pretty (J.String "s") = "\"s\""
+        && J.to_string_pretty (J.Array []) = "[]"
+        && (try
+              ignore (J.parse_exn "{");
+              false
+            with Failure message ->
+              message = "Expected string key at line 1 column 2"));
+     check "D224 modify insert shapes"
+       (E.modify "{}" [ "a" ] (J.Number "1") = Some "{\n  \"a\": 1\n}"
+        && E.modify "{ /* c */ }" [ "a" ] (J.Number "1")
+           = Some "{ /* c */ \n  \"a\": 1\n}"
+        && E.modify "{\n  \"a\": 1\n}" [ "b" ] (J.Number "2")
+           = Some "{\n  \"a\": 1\n,\n  \"b\": 2\n}"
+        && E.modify "{\n  \"a\": 1,\n}" [ "b" ] (J.Number "2")
+           = Some "{\n  \"a\": 1,\n\n  \"b\": 2,}"
+        && E.modify "{}" [ "a\"b" ] (J.Number "1")
+           = Some "{\n  \"a\\\"b\": 1\n}"
+        && E.modify "// hi\n{\"a\":1}" [ "b" ] (J.Number "2")
+           = Some "// hi\n{\"a\":1,\n  \"b\": 2\n}");
+     check "D224 modify replace and duplicate last only"
+       (E.modify "{\"a\": /*c*/ 1}" [ "a" ] (J.Number "9")
+        = Some "{\"a\": /*c*/ 9}"
+        && E.modify "{\"a\":1,\"a\":2}" [ "a" ] (J.Number "9")
+           = Some "{\"a\":1,\"a\":9}"
+        && E.modify "{\"a\": [1,2]}" [ "a" ] (J.Array [ J.String "p" ])
+           = Some "{\"a\": [\n    \"p\"\n  ]}"
+        && E.modify "{\"a\":[1,{\"b\":2}]}" [ "a" ]
+             (J.Object [ ("x", J.Array [ J.Number "1" ]) ])
+           = Some "{\"a\":{\n    \"x\": [\n      1\n    ]\n  }}");
+     check "D224 modify nested and intermediate replacement"
+       (E.modify "{\"a\":{\"x\":1}}" [ "a"; "y" ] (J.Bool true)
+        = Some "{\"a\":{\"x\":1,\n    \"y\": true\n  }}"
+        && E.modify "{\"a\":5}" [ "a"; "y" ] (J.Bool true)
+           = Some "{\"a\":{\n    \"y\": true\n  }}"
+        && E.modify "{\"a\":[{\"b\":1}]}" [ "a"; "b" ] (J.Number "9")
+           = Some "{\"a\":{\n    \"b\": 9\n  }}"
+        && E.modify "{}" [ "a"; "b"; "c" ] (J.String "v")
+           = Some
+               "{\n  \"a\": {\n    \"b\": {\n      \"c\": \"v\"\n    }\n  }\n}"
+        && E.modify "{\"a\":{}}" [ "a"; "b" ] (J.Number "1")
+           = Some "{\"a\":{\n    \"b\": 1\n  }}");
+     check "D224 modify escaped key duplicate insert"
+       (E.modify "{\"a\\nb\":1}" [ "a\nb" ] (J.Number "9")
+        = Some "{\"a\\nb\":1,\n  \"a\\nb\": 9\n}"
+        && E.modify "{\"a\\u0062\":1}" [ "ab" ] (J.Number "9")
+           = Some "{\"a\\u0062\":1,\n  \"ab\": 9\n}");
+     check "D224 modify unwalkable documents"
+       (E.modify "[1]" [ "a" ] (J.Number "1") = None
+        && E.modify "" [ "a" ] (J.Number "1") = None
+        && E.modify "{\"a\":1}" [] (J.Number "1") = None
+        && E.modify "{bad}" [ "a" ] (J.Number "1") = None
+        && E.modify "{\"a\" 1}" [ "a" ] (J.Number "9") = None
+        && E.modify "{\"a\":1" [ "b" ] (J.Number "2") = None);
+     check "D224 remove line and comma shapes"
+       (E.remove "{\n  \"a\": 1,\n  \"b\": 2\n}" [ "a" ]
+        = Some "{\n  \"b\": 2\n}"
+        && E.remove "{\n  \"a\": 1,\n  \"b\": 2\n}" [ "b" ]
+           = Some "{\n  \"a\": 1\n}"
+        && E.remove "{\"a\":1,\"b\":2}" [ "a" ] = Some "{\"b\":2}"
+        && E.remove "{\"a\":1,\"b\":2}" [ "b" ] = Some "{\"a\":1}"
+        && E.remove "{\"a\":1}" [ "a" ] = Some "{}"
+        && E.remove "{\n  \"a\": 1\n}" [ "a" ] = Some "{\n}"
+        && E.remove "{\"a\":1,}" [ "a" ] = Some "{}");
+     check "D224 remove absent nested duplicate comment"
+       (E.remove "{\"a\":1}" [ "z" ] = Some "{\"a\":1}"
+        && E.remove "{\"a\":5}" [ "a"; "b" ] = Some "{\"a\":5}"
+        && E.remove "{\"a\":{\"b\":1,\"c\":2}}" [ "a"; "b" ]
+           = Some "{\"a\":{\"c\":2}}"
+        && E.remove "{\"a\":1,\"a\":2}" [ "a" ] = Some "{\"a\":1}"
+        && E.remove "{\n  // keep\n  \"a\": 1,\n  \"b\": 2\n}" [ "a" ]
+           = Some "{\n  // keep\n  \"b\": 2\n}"
+        && E.remove "{\"a\":1 /*c*/,\"b\":2}" [ "a" ] = Some "{\"b\":2}"
+        && E.remove "{\"a\":[1,2],\"b\":3}" [ "a" ] = Some "{\"b\":3}");
+     check "D224 remove escaped key noop and unwalkable"
+       (E.remove "{\"a\\nb\":1,\"c\":2}" [ "a\nb" ]
+        = Some "{\"a\\nb\":1,\"c\":2}"
+        && E.remove "[1]" [ "a" ] = None
+        && E.remove "" [ "a" ] = None
+        && E.remove "{\"a\":1}" [] = None
+        && E.remove "{bad}" [ "a" ] = None)) ;;
+
   print_endline "test_serve_slice_a ok"
