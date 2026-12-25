@@ -23460,4 +23460,449 @@ let () =
            (W.snapshot service)
          = [ "https://a161.example"; "https://b161.example" ]
      | _ -> false);
+  (* D162: Form_elicitation boundary (credential gating, schema
+     representability, properties, answer mapping, create_params;
+     zero refs before, codemode faces skipped per muse 89656). *)
+  let module F = Form_elicitation in
+  let parse162 = Json.parse_exn in
+  let fld162 text =
+    match F.field_of_json (parse162 text) with
+    | Some field -> field
+    | None -> failwith "fld162"
+  in
+  let schema162 ?(form = true) ?(kind = "question") fields =
+    F.requested_schema ~form_elicitation:form
+      ~metadata:(Some (Json.Object [ ("kind", Json.String kind) ]))
+      ~fields:(List.map parse162 fields)
+  in
+  check "D162 unshown question message exact"
+    (F.unshown_question_message
+    = "The question couldn't be shown to the user in this client. \
+       Continue without an answer: make reasonable assumptions and \
+       state them, or ask the user in your reply if you can't proceed.");
+  check "D162 credential_like_text variants"
+    (F.credential_like_text "Password"
+    && F.credential_like_text "my PASSPHRASE here"
+    && F.credential_like_text "a secret"
+    && F.credential_like_text "tokens"
+    && F.credential_like_text "API-KEY"
+    && F.credential_like_text "api_key"
+    && F.credential_like_text "api key"
+    && F.credential_like_text "apikey"
+    && F.credential_like_text "credentials"
+    && F.credential_like_text "private-key"
+    && F.credential_like_text "private key"
+    && (not (F.credential_like_text "keyboard"))
+    && (not (F.credential_like_text "author"))
+    && not (F.credential_like_text ""));
+  check "D162 field_of_json full"
+    (let f =
+       fld162
+         {|{"key":"name162","type":"string","title":"Name","description":"Your name","required":true,"custom":true,"hidden":false,"default":"bob","options":[{"value":"a","label":"A","description":"first"},{"value":"b","label":"B"}],"format":"email","minLength":2,"maxLength":9,"pattern":"^x","minimum":1.5,"maximum":10,"minItems":1,"maxItems":3,"when":{"k":1}}|}
+     in
+     f.F.key = "name162" && f.F.type_ = "string" && f.F.title = Some "Name"
+     && f.F.description = Some "Your name" && f.F.required && f.F.custom
+     && (not f.F.hidden)
+     && f.F.default = Some (Json.String "bob")
+     && f.F.options = [ ("a", "A", Some "first"); ("b", "B", None) ]
+     && f.F.format = Some "email" && f.F.min_length = Some 2
+     && f.F.max_length = Some 9 && f.F.pattern = Some "^x"
+     && f.F.minimum = Some 1.5 && f.F.maximum = Some 10.0
+     && f.F.min_items = Some 1 && f.F.max_items = Some 3
+     && f.F.when_ = Some (parse162 {|{"k":1}|}));
+  check "D162 field_of_json rejects and defaults"
+    (F.field_of_json (parse162 {|"x"|}) = None
+    && F.field_of_json (parse162 {|{"type":"string"}|}) = None
+    && F.field_of_json (parse162 {|{"key":"k"}|}) = None
+    && F.field_of_json (parse162 {|{"key":1,"type":"string"}|}) = None
+    &&
+    let f =
+      fld162
+        {|{"key":"k162","type":"number","required":"yes","minLength":1.5,"minimum":"3","options":[{"value":"a"},{"value":1,"label":"B"},{"value":"c","label":"C","description":2},"junk"]}|}
+    in
+    (not f.F.required) && (not f.F.custom) && (not f.F.hidden)
+    && f.F.title = None && f.F.default = None && f.F.min_length = None
+    && f.F.minimum = None && f.F.options = [ ("c", "C", None) ]);
+  check "D162 is_select matrix"
+    ((not
+        (F.is_select (fld162 {|{"key":"a","type":"string"}|})))
+    && F.is_select
+         (fld162
+            {|{"key":"a","type":"string","options":[{"value":"x","label":"X"}]}|})
+    && F.is_select (fld162 {|{"key":"a","type":"multiselect"}|})
+    && (not
+          (F.is_select
+             (fld162
+                {|{"key":"a","type":"number","options":[{"value":"x","label":"X"}]}|})))
+    && not (F.is_select (fld162 {|{"key":"a","type":"boolean"}|})));
+  check "D162 credential_like sources"
+    (F.credential_like (fld162 {|{"key":"api_token","type":"string"}|})
+    && F.credential_like
+         (fld162 {|{"key":"a","type":"string","title":"Your password"}|})
+    && F.credential_like
+         (fld162
+            {|{"key":"a","type":"string","description":"the secret value"}|})
+    && F.credential_like
+         (fld162
+            {|{"key":"a","type":"string","options":[{"value":"x","label":"Use token"}]}|})
+    && (not
+          (F.credential_like
+             (fld162
+                {|{"key":"a","type":"number","options":[{"value":"x","label":"Use token"}]}|})))
+    && not (F.credential_like (fld162 {|{"key":"color","type":"string"}|})));
+  check "D162 elicited strips custom only for credential select"
+    (let cred_select =
+       fld162
+         {|{"key":"mode","type":"string","custom":true,"options":[{"value":"x","label":"Token"}]}|}
+     in
+     (not (F.elicited cred_select).F.custom)
+     &&
+     let plain_select =
+       fld162
+         {|{"key":"mode","type":"string","custom":true,"options":[{"value":"x","label":"Fast"}]}|}
+     in
+     (F.elicited plain_select).F.custom
+     &&
+     let cred_plain =
+       fld162 {|{"key":"password","type":"string","custom":true}|}
+     in
+     (F.elicited cred_plain).F.custom);
+  check "D162 collects_secret matrix"
+    ((not
+        (F.collects_secret
+           (fld162 {|{"key":"password","type":"boolean"}|})))
+    && (not
+          (F.collects_secret
+             (fld162
+                {|{"key":"mode","type":"string","options":[{"value":"x","label":"Token"}]}|})))
+    && F.collects_secret
+         (fld162
+            {|{"key":"mode","type":"string","custom":true,"options":[{"value":"x","label":"Token"}]}|})
+    && F.collects_secret (fld162 {|{"key":"password","type":"string"}|})
+    && F.collects_secret (fld162 {|{"key":"token","type":"number"}|})
+    && not (F.collects_secret (fld162 {|{"key":"color","type":"string"}|})));
+  check "D162 custom_key"
+    (F.custom_key (fld162 {|{"key":"color","type":"string"}|})
+    = "color_custom");
+  check "D162 representable defaults"
+    (let select default =
+       fld162
+         (Printf.sprintf
+            {|{"key":"c","type":"string","default":%s,"options":[{"value":"a","label":"A"},{"value":"b","label":"B"}]}|}
+            default)
+     in
+     F.representable (select {|"a"|}) [ "c" ]
+     && (not (F.representable (select {|"z"|}) [ "c" ]))
+     && F.representable (select "1") [ "c" ]
+     &&
+     let multi =
+       fld162
+         {|{"key":"c","type":"multiselect","default":["a",1],"options":[{"value":"a","label":"A"}]}|}
+     in
+     F.representable multi [ "c" ]
+     &&
+     let multi_bad =
+       fld162
+         {|{"key":"c","type":"multiselect","default":["z"],"options":[{"value":"a","label":"A"}]}|}
+     in
+     (not (F.representable multi_bad [ "c" ]))
+     && F.representable (fld162 {|{"key":"n","type":"number"}|}) [ "n" ]
+     && F.representable (fld162 {|{"key":"s","type":"string"}|}) [ "s" ]);
+  check "D162 representable custom gates"
+    (let custom_string extra =
+       fld162
+         (Printf.sprintf
+            {|{"key":"c","type":"string","custom":true,%s"options":[{"value":"a","label":"A"}]}|}
+            extra)
+     in
+     F.representable (custom_string "") [ "c" ]
+     && (not (F.representable (custom_string {|"required":true,|}) [ "c" ]))
+     && (not (F.representable (custom_string "") [ "c"; "c_custom" ]))
+     &&
+     let custom_multi extra =
+       fld162
+         (Printf.sprintf
+            {|{"key":"c","type":"multiselect","custom":true,%s"options":[{"value":"a","label":"A"}]}|}
+            extra)
+     in
+     F.representable (custom_multi "") [ "c" ]
+     && (not (F.representable (custom_multi {|"minItems":1,|}) [ "c" ]))
+     && not (F.representable (custom_multi {|"maxItems":2,|}) [ "c" ]));
+  check "D162 number_json"
+    (F.number_json 3.0 = Json.Number "3"
+    && F.number_json 2.5 = Json.Number "2.5"
+    && F.number_json (-0.5) = Json.Number "-0.5"
+    && F.number_json 100000.0 = Json.Number "100000");
+  check "D162 string_constraints"
+    (F.string_constraints
+       (fld162
+          {|{"key":"s","type":"string","format":"email","minLength":2,"maxLength":9,"pattern":"^x"}|})
+     = [
+         ("format", Json.String "email");
+         ("minLength", Json.Number "2");
+         ("maxLength", Json.Number "9");
+         ("pattern", Json.String "^x");
+       ]
+    && F.string_constraints
+         (fld162 {|{"key":"s","type":"string","required":true}|})
+       = [ ("minLength", Json.Number "1") ]
+    && F.string_constraints
+         (fld162
+            {|{"key":"s","type":"string","required":true,"minLength":0}|})
+       = [ ("minLength", Json.Number "1") ]
+    && F.string_constraints
+         (fld162
+            {|{"key":"s","type":"string","required":true,"minLength":3}|})
+       = [ ("minLength", Json.Number "3") ]
+    && F.string_constraints (fld162 {|{"key":"s","type":"string"}|}) = []
+    && F.string_constraints
+         (fld162 {|{"key":"s","type":"string","minLength":0}|})
+       = [ ("minLength", Json.Number "0") ]);
+  check "D162 options_json base and default properties"
+    (F.options_json
+       (fld162
+          {|{"key":"c","type":"string","options":[{"value":"a","label":"A","description":"first"},{"value":"b","label":"B"}]}|})
+     = parse162
+         {|[{"const":"a","title":"A","description":"first"},{"const":"b","title":"B"}]|}
+    && F.base_properties
+         (fld162
+            {|{"key":"c","type":"string","title":"T","description":"D"}|})
+       = [ ("title", Json.String "T"); ("description", Json.String "D") ]
+    && F.base_properties (fld162 {|{"key":"c","type":"string"}|}) = []
+    && F.default_property
+         (fld162 {|{"key":"c","type":"string","default":null}|})
+       = [ ("default", Json.Null) ]
+    && F.default_property (fld162 {|{"key":"c","type":"string"}|}) = []);
+  check "D162 other_property"
+    (F.other_property
+       (fld162 {|{"key":"color","type":"string","required":true}|})
+       "Type your own answer"
+     = ( "color_custom",
+         parse162
+           {|{"type":"string","title":"color (other)","description":"Type your own answer","minLength":1}|} )
+    && F.other_property
+         (fld162
+            {|{"key":"color","type":"multiselect","title":"Colour","required":true}|})
+         "Add your own answer"
+       = ( "color_custom",
+           parse162
+             {|{"type":"string","title":"Colour (other)","description":"Add your own answer"}|} ));
+  check "D162 properties plain string and select custom"
+    (F.properties
+       (fld162
+          {|{"key":"name","type":"string","title":"Name","required":true,"default":"bob"}|})
+     = [
+         ( "name",
+           parse162
+             {|{"type":"string","title":"Name","minLength":1,"default":"bob"}|} );
+       ]
+    && F.properties
+         (fld162
+            {|{"key":"c","type":"string","custom":true,"options":[{"value":"a","label":"A"}]}|})
+       = [
+           ( "c",
+             parse162
+               {|{"type":"string","oneOf":[{"const":"a","title":"A"}]}|} );
+           ( "c_custom",
+             parse162
+               {|{"type":"string","title":"c (other)","description":"Type your own answer"}|} );
+         ]);
+  check "D162 properties multiselect number boolean unknown"
+    (F.properties
+       (fld162
+          {|{"key":"c","type":"multiselect","required":true,"maxItems":2,"custom":true,"options":[{"value":"a","label":"A"}]}|})
+     = [
+         ( "c",
+           parse162
+             {|{"type":"array","items":{"anyOf":[{"const":"a","title":"A"}]},"minItems":1,"maxItems":2}|} );
+         ( "c_custom",
+           parse162
+             {|{"type":"string","title":"c (other)","description":"Add your own answer"}|} );
+       ]
+    && F.properties
+         (fld162
+            {|{"key":"n","type":"integer","minimum":1.5,"maximum":10,"default":3}|})
+       = [
+           ( "n",
+             parse162
+               {|{"type":"integer","minimum":1.5,"maximum":10,"default":3}|} );
+         ]
+    && F.properties
+         (fld162 {|{"key":"b","type":"boolean","default":true}|})
+       = [ ("b", parse162 {|{"type":"boolean","default":true}|}) ]
+    && F.properties (fld162 {|{"key":"x","type":"external"}|}) = []);
+  check "D162 requested_schema kind gates"
+    (schema162 ~form:false [ {|{"key":"a","type":"string"}|} ] = None
+    && schema162 ~kind:"other" [ {|{"key":"a","type":"string"}|} ] = None
+    && F.requested_schema ~form_elicitation:true ~metadata:None
+         ~fields:[ parse162 {|{"key":"a","type":"string"}|} ]
+       = None
+    && schema162 ~kind:"websearch.provider"
+         [ {|{"key":"a","type":"string"}|} ]
+       <> None
+    && schema162 [ {|{"key":"a"}|} ] = None);
+  check "D162 requested_schema secret gates"
+    (schema162 [ {|{"key":"password","type":"string"}|} ] = None
+    && schema162 [ {|{"key":"password","type":"boolean"}|} ] <> None
+    &&
+    match
+      schema162
+        [
+          {|{"key":"mode","type":"string","custom":true,"options":[{"value":"x","label":"Token"}]}|};
+        ]
+    with
+    | Some (Json.Object top) -> (
+        match List.assoc_opt "properties" top with
+        | Some (Json.Object props) ->
+            List.mem_assoc "mode" props
+            && not (List.mem_assoc "mode_custom" props)
+        | _ -> false)
+    | _ -> false);
+  check "D162 requested_schema external when hidden"
+    (schema162 [ {|{"key":"x","type":"external"}|} ] = None
+    && schema162 [ {|{"key":"a","type":"string","when":{"k":1}}|} ] = None
+    && schema162
+         [ {|{"key":"a","type":"string","hidden":true,"required":true}|} ]
+       = None
+    &&
+    match
+      schema162
+        [
+          {|{"key":"h","type":"string","hidden":true,"required":true,"default":"d"}|};
+          {|{"key":"a","type":"string","required":true}|};
+        ]
+    with
+    | Some schema ->
+        schema
+        = parse162
+            {|{"type":"object","properties":{"a":{"type":"string","minLength":1}},"required":["a"]}|}
+    | None -> false);
+  check "D162 requested_schema representable and shape"
+    (schema162
+       [
+         {|{"key":"c","type":"string","default":"z","options":[{"value":"a","label":"A"}]}|};
+       ]
+     = None
+    && schema162
+         [
+           {|{"key":"c","type":"string","custom":true,"required":true,"options":[{"value":"a","label":"A"}]}|};
+         ]
+       = None
+    &&
+    match
+      schema162
+        [
+          {|{"key":"name","type":"string","required":true}|};
+          {|{"key":"age","type":"integer"}|};
+        ]
+    with
+    | Some schema ->
+        schema
+        = parse162
+            {|{"type":"object","properties":{"name":{"type":"string","minLength":1},"age":{"type":"integer"}},"required":["name"]}|}
+    | None -> false);
+  check "D162 field_answer hidden and external"
+    (F.field_answer
+       (fld162
+          {|{"key":"h","type":"string","hidden":true,"default":"d"}|})
+       [ ("h", Json.String "given") ]
+     = Some (Json.String "d")
+    && F.field_answer
+         (fld162 {|{"key":"h","type":"external","hidden":true}|})
+         [ ("h", Json.String "given") ]
+       = Some (Json.String "given")
+    && F.field_answer
+         (fld162 {|{"key":"h","type":"string","hidden":true}|})
+         [ ("h", Json.String "given") ]
+       = None);
+  check "D162 field_answer custom string"
+    (let f =
+       fld162
+         {|{"key":"c","type":"string","custom":true,"options":[{"value":"a","label":"A"}]}|}
+     in
+     F.field_answer f
+       [ ("c", Json.String "a"); ("c_custom", Json.String "  mine ") ]
+     = Some (Json.String "  mine ")
+     && F.field_answer f
+          [ ("c", Json.String "a"); ("c_custom", Json.String "   ") ]
+        = Some (Json.String "a")
+     && F.field_answer f
+          [ ("c", Json.String "a"); ("c_custom", Json.Number "1") ]
+        = Some (Json.String "a")
+     &&
+     let plain =
+       fld162
+         {|{"key":"c","type":"string","options":[{"value":"a","label":"A"}]}|}
+     in
+     F.field_answer plain
+       [ ("c", Json.String "a"); ("c_custom", Json.String "mine") ]
+     = Some (Json.String "a"));
+  check "D162 field_answer custom multiselect"
+    (let f =
+       fld162
+         {|{"key":"c","type":"multiselect","custom":true,"options":[{"value":"a","label":"A"}]}|}
+     in
+     F.field_answer f
+       [
+         ("c", Json.Array [ Json.String "a" ]);
+         ("c_custom", Json.String "mine");
+       ]
+     = Some (Json.Array [ Json.String "a"; Json.String "mine" ])
+     && F.field_answer f [ ("c_custom", Json.String "mine") ]
+        = Some (Json.Array [ Json.String "mine" ])
+     && F.field_answer f
+          [ ("c", Json.String "a"); ("c_custom", Json.String "mine") ]
+        = Some (Json.Array [ Json.String "mine" ]));
+  check "D162 answer accept mapping"
+    (F.answer
+       ~fields:
+         (List.map parse162
+            [
+              {|{"key":"name","type":"string"}|};
+              {|{"key":"h","type":"string","hidden":true,"default":"d"}|};
+              {|{"key":"missing","type":"string"}|};
+              {|{"key":"bad"}|};
+              {|{"key":"mode","type":"string","custom":true,"options":[{"value":"x","label":"Token"}]}|};
+            ])
+       ~action:"accept"
+       ~content:
+         (Some
+            (parse162
+               {|{"name":"bob","mode":"x","mode_custom":"typed"}|}))
+     = Some
+         [
+           ("name", Json.String "bob");
+           ("h", Json.String "d");
+           ("mode", Json.String "x");
+         ]
+    && F.answer
+         ~fields:
+           (List.map parse162
+              [
+                {|{"key":"name","type":"string"}|};
+                {|{"key":"h","type":"string","hidden":true,"default":"d"}|};
+              ])
+         ~action:"accept" ~content:None
+       = Some [ ("h", Json.String "d") ]
+    && F.answer
+         ~fields:[ parse162 {|{"key":"name","type":"string"}|} ]
+         ~action:"decline"
+         ~content:(Some (parse162 {|{"name":"bob"}|}))
+       = None
+    && F.answer
+         ~fields:[ parse162 {|{"key":"name","type":"string"}|} ]
+         ~action:"cancel" ~content:None
+       = None);
+  check "D162 create_params"
+    (F.create_params ~session_id:"s162" ~tool_call_id:"t162"
+       ~message:"pick"
+       ~requested_schema:(parse162 {|{"type":"object"}|})
+       ()
+     = parse162
+         {|{"mode":"form","sessionId":"s162","toolCallId":"t162","message":"pick","requestedSchema":{"type":"object"}}|}
+    && F.create_params ~session_id:"s162" ~message:"pick"
+         ~requested_schema:(parse162 {|{"type":"object"}|})
+         ()
+       = parse162
+           {|{"mode":"form","sessionId":"s162","message":"pick","requestedSchema":{"type":"object"}}|});
   print_endline "test_serve_slice_a ok"
