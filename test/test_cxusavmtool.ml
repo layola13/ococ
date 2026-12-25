@@ -1901,6 +1901,127 @@ let () =
     (ai_read "src/ex/err.txt" = "l1\nl2\n"
      && not (Sys.file_exists
                (Filename.concat workspace "src/ex/err-out.txt")));
+  (* analyze_scope: semantics follow the action name +
+     existing savm conventions (no reference text in repo).
+     The harness links the no-grammar stub, so this runs
+     the labeled lexer fallback: flat declaration scopes,
+     no invented nesting/extent. Real-grammar nesting is
+     asserted through the server below. *)
+  oi_put "src/scope.py"
+    "def greet(name):\n    return name\n\nclass Greeter:\n    \
+     def hello(self):\n        return greet(\"x\")\n\ntotal = \
+     greet(\"y\")\n";
+  (* file-only scope listing; camelCase action normalizes *)
+  let sc1 = expect_ok "sc file only" (run cfg
+    {|{"action":"analyzeScope","path":"src/scope.py"}|}) in
+  check "sc action normalized"
+    (Json.find "action" sc1 = Some (Json.String "analyze_scope")
+     && Json.find "ok" sc1 = Some (Json.Bool true)
+     && Json.find "engine" sc1
+        = Some (Json.String "lexer-fallback"));
+  check "sc file only count"
+    (Json.find "count" sc1 = Some (Json.Number "4")
+     && Json.find "totalLines" sc1 = Some (Json.Number "8")
+     && Json.find "truncated" sc1 = Some (Json.Bool false));
+  check "sc file only output"
+    (ai_contains (output_of sc1)
+       "[analyze_scope] src/scope.py (8 lines, 4 scope(s), \
+        lexer-fallback)"
+     && ai_contains (output_of sc1)
+          "file scope.py [L1-8] declares: function greet, \
+           class Greeter, function hello");
+  check "sc lexer note honest"
+    (match Json.find "note" sc1 with
+     | Some (Json.String note) ->
+         ai_contains note "lexer-fallback: declaration lines only"
+     | _ -> false);
+  check "sc scopes shape"
+    (match Json.find "scopes" sc1 with
+     | Some (Json.Array (root :: _)) ->
+         Json.find "kind" root = Some (Json.String "file")
+         && Json.find "parent" root = Some Json.Null
+         && (match Json.find "declarations" root with
+             | Some (Json.Array decls) -> List.length decls = 3
+             | _ -> false)
+     | _ -> false);
+  (* symbol lookup: definition, enclosing chain, references *)
+  let sc2 = expect_ok "sc symbol" (run cfg
+    {|{"action":"analyze_scope","path":"src/scope.py","symbol":"greet"}|}) in
+  check "sc symbol defined"
+    (Json.find "defined" sc2 = Some (Json.Bool true)
+     && Json.find "definitionCount" sc2 = Some (Json.Number "1")
+     && Json.find "referenceCount" sc2 = Some (Json.Number "3"));
+  check "sc symbol chain"
+    (match Json.find "enclosingChain" sc2 with
+     | Some (Json.Array [ only ]) ->
+         Json.find "kind" only = Some (Json.String "file")
+     | _ -> false);
+  check "sc symbol references kinds"
+    (match Json.find "references" sc2 with
+     | Some (Json.Array [ first; second; _ ]) ->
+         Json.find "kind" first = Some (Json.String "definition")
+         && Json.find "line" first = Some (Json.Number "1")
+         && Json.find "kind" second = Some (Json.String "use")
+         && Json.find "line" second = Some (Json.Number "6")
+     | _ -> false);
+  check "sc symbol output"
+    (ai_contains (output_of sc2)
+       "symbol greet: function defined at L1 enclosing: file \
+        scope.py, 3 reference(s)");
+  (* symbol beats name alias *)
+  let sc3 = expect_ok "sc symbol priority" (run cfg
+    {|{"action":"analyze_scope","path":"src/scope.py","symbol":"Greeter","name":"greet"}|}) in
+  check "sc symbol priority fields"
+    (Json.find "symbol" sc3 = Some (Json.String "Greeter")
+     && Json.find "defined" sc3 = Some (Json.Bool true));
+  (* line query: declaration line is inside its lexer scope,
+     the body line only inside the file scope (no fake
+     extent from the fallback) *)
+  let sc4 = expect_ok "sc line decl" (run cfg
+    {|{"action":"analyze_scope","path":"src/scope.py","line":1}|}) in
+  check "sc line chain"
+    (ai_contains (output_of sc4)
+       "line 1 enclosing: file scope.py > function greet"
+     && (match Json.find "innermostScope" sc4 with
+         | Some inner ->
+             Json.find "name" inner = Some (Json.String "greet")
+         | None -> false));
+  let sc5 = expect_ok "sc line body" (run cfg
+    {|{"action":"analyze_scope","path":"src/scope.py","lineNumber":2}|}) in
+  check "sc line body lexer honest"
+    (ai_contains (output_of sc5)
+       "line 2 enclosing: file scope.py\n");
+  (* not found: ok with defined=false, like find_definition *)
+  let sc6 = expect_ok "sc not found" (run cfg
+    {|{"action":"analyze_scope","path":"src/scope.py","symbol":"nope_xyz"}|}) in
+  check "sc not found fields"
+    (Json.find "defined" sc6 = Some (Json.Bool false)
+     && Json.find "definitionCount" sc6 = Some (Json.Number "0")
+     && Json.find "referenceCount" sc6 = Some (Json.Number "0")
+     && ai_contains (output_of sc6)
+          "symbol nope_xyz: not defined in this file, 0 \
+           reference(s)");
+  (* explicit errors: missing path/file, directory, line
+     range, wrong-typed fields *)
+  expect_error "sc missing path" "analyze_scope: missing path"
+    (run cfg {|{"action":"analyze_scope"}|});
+  expect_error "sc missing file" "file does not exist"
+    (run cfg
+       {|{"action":"analyze_scope","path":"src/nope_scope.py"}|});
+  expect_error "sc directory" "is a directory"
+    (run cfg {|{"action":"analyze_scope","path":"src"}|});
+  expect_error "sc line out of range" "out of range"
+    (run cfg
+       {|{"action":"analyze_scope","path":"src/scope.py","line":99}|});
+  expect_error "sc line zero" "1-based"
+    (run cfg
+       {|{"action":"analyze_scope","path":"src/scope.py","line":0}|});
+  expect_error "sc line type" "field 'line' must be an integer"
+    (run cfg
+       {|{"action":"analyze_scope","path":"src/scope.py","line":"x"}|});
+  expect_error "sc symbol type" "field 'symbol' must be a string"
+    (run cfg
+       {|{"action":"analyze_scope","path":"src/scope.py","symbol":42}|});
   print_endline "harness ok"
 |harness}
 
@@ -2081,6 +2202,8 @@ let () =
         tool_req 31 {|{"action":"file_outline","path":"src/sample.mli"}|};
         tool_req 32 {|{"action":"find_definition","symbol":"dup"}|};
         tool_req 33 {|{"action":"find_references","symbol":"dup"}|};
+        tool_req 34
+          {|{"action":"analyze_scope","path":"src/sample.py","symbol":"hello","line":6}|};
       ]
   in
   check "ast engine tree-sitter" (contains out {|"engine":"tree-sitter"|});
@@ -2090,6 +2213,19 @@ let () =
   check "ast references definition kind"
     (contains out {|"kind":"definition"|});
   check "ast references use kind" (contains out {|"kind":"use"|});
+  (* analyze_scope nested scopes, real grammar: method
+     hello nests under class Greeter under the file scope *)
+  check "ast analyze_scope nested chain"
+    (contains out
+       "line 6 enclosing: file sample.py > class Greeter > \
+        method hello");
+  check "ast analyze_scope parent + visible"
+    (contains out {|"parent":"Greeter"|}
+     && contains out {|"scope":"Greeter"|});
+  check "ast analyze_scope symbol"
+    (contains out
+       "symbol hello: method defined at L5 enclosing: file \
+        sample.py > class Greeter");
   check "ast workspace outline" (contains out "sample.rs");
   check "ast c outline add" (contains out {|"name":"add"|});
   check "ast go outline Greet" (contains out {|"name":"Greet"|});

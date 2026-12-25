@@ -7783,6 +7783,581 @@ let find_implementations_action _cfg ~workspace input =
            ]))
 
 
+(* analyze_scope (no reference text for this action exists
+   in the repo -- only its name in the README gap list -- so
+   its semantics follow the action name and the existing
+   savm conventions, not a verified reference port): scope
+   structure of one file, built from the same outline
+   symbols as file_outline (tree-sitter, or the labeled
+   lexer fallback). The file itself is the root scope; a
+   declaration is a nested scope when its kind is
+   scope-forming (function/method/class/interface/struct/
+   enum/trait/impl/module) or it has outline children.
+   Declarations listed per scope are the outline symbols
+   declared directly in it, so locals inside a function
+   body (excluded from the outline) are not listed -- the
+   result note says so, and the lexer fallback only knows
+   declaration lines, so its scopes have no real extent or
+   nesting. Optional symbol (symbol > name) reports where
+   it is defined in the file (ok with defined=false when
+   it is not, like find_definition) plus its identifier
+   references in the file; optional line (line >
+   line_number > lineNumber, 1-based) reports the
+   enclosing scope chain for that line. *)
+type scope = {
+  sc_name : string;
+  sc_kind : string;
+  sc_start : int;
+  sc_end : int;
+  sc_depth : int;
+  sc_parent : string option;
+  sc_signature : string;
+  sc_decls : symbol list;
+  sc_children : scope list;
+}
+
+let scope_forming_kinds =
+  [
+    "function"; "method"; "class"; "interface"; "struct"; "enum";
+    "trait"; "impl"; "module";
+  ]
+
+let is_scope_symbol sym =
+  List.mem sym.s_kind scope_forming_kinds || sym.s_children <> []
+
+let rec scope_of_symbol depth parent sym =
+  {
+    sc_name = sym.s_name;
+    sc_kind = sym.s_kind;
+    sc_start = sym.s_start;
+    sc_end = sym.s_end;
+    sc_depth = depth;
+    sc_parent = parent;
+    sc_signature = sym.s_signature;
+    sc_decls = sym.s_children;
+    sc_children =
+      List.filter_map
+        (fun child ->
+          if is_scope_symbol child then
+            Some (scope_of_symbol (depth + 1) (Some sym.s_name) child)
+          else None)
+        sym.s_children;
+  }
+
+let rec flatten_scopes scope =
+  scope :: List.concat_map flatten_scopes scope.sc_children
+
+let decl_json sym =
+  Json.Object
+    [
+      ("name", Json.String sym.s_name);
+      ("kind", Json.String sym.s_kind);
+      ("startLine", Json.Number (string_of_int sym.s_start));
+      ("endLine", Json.Number (string_of_int sym.s_end));
+      ("signature", Json.String sym.s_signature);
+    ]
+
+let scope_summary_json scope =
+  Json.Object
+    [
+      ("name", Json.String scope.sc_name);
+      ("kind", Json.String scope.sc_kind);
+      ("startLine", Json.Number (string_of_int scope.sc_start));
+      ("endLine", Json.Number (string_of_int scope.sc_end));
+      ("depth", Json.Number (string_of_int scope.sc_depth));
+    ]
+
+let scope_json scope =
+  Json.Object
+    [
+      ("name", Json.String scope.sc_name);
+      ("kind", Json.String scope.sc_kind);
+      ("startLine", Json.Number (string_of_int scope.sc_start));
+      ("endLine", Json.Number (string_of_int scope.sc_end));
+      ("depth", Json.Number (string_of_int scope.sc_depth));
+      ( "parent",
+        match scope.sc_parent with
+        | Some parent -> Json.String parent
+        | None -> Json.Null );
+      ("signature", Json.String scope.sc_signature);
+      ( "declarations",
+        Json.Array (List.map decl_json scope.sc_decls) );
+    ]
+
+(* innermost-last chain of scopes containing [line]; when
+   sibling scopes overlap, the smallest containing range
+   wins (ties keep document order) *)
+let chain_for_line root line =
+  let rec descend scope =
+    let containing =
+      List.filter
+        (fun child -> child.sc_start <= line && line <= child.sc_end)
+        scope.sc_children
+    in
+    match containing with
+    | [] -> [ scope ]
+    | first :: rest ->
+        let best =
+          List.fold_left
+            (fun best child ->
+              if child.sc_end - child.sc_start
+                 < best.sc_end - best.sc_start
+              then child
+              else best)
+            first rest
+        in
+        scope :: descend best
+  in
+  descend root
+
+let analyze_scope_action _cfg ~workspace input =
+  match pick_path input with
+  | None -> Error "sa_vm_run analyze_scope: missing path"
+  | Some path -> (
+      let symbol =
+        List.find_map
+          (fun key ->
+            match get_string key input with
+            | Some symbol when String.trim symbol <> "" ->
+                Some (String.trim symbol)
+            | _ -> None)
+          [ "symbol"; "name" ]
+      in
+      let line =
+        get_int_any [ "line"; "line_number"; "lineNumber" ] input
+      in
+      let abs = absolutize ~workspace path in
+      match
+        try Some (Unix.stat abs) with Unix.Unix_error _ -> None
+      with
+      | None ->
+          Error
+            ("sa_vm_run analyze_scope: file does not exist: " ^ path)
+      | Some stat when stat.Unix.st_kind = Unix.S_DIR ->
+          Error ("sa_vm_run analyze_scope: " ^ path ^ " is a directory")
+      | Some _ -> (
+          try
+            let source = read_whole abs in
+            let engine, language, symbols, ast =
+              outline_of_source path source
+            in
+            let parse_errors =
+              match ast with
+              | None -> 0
+              | Some root ->
+                  let rec count (node : Savm_treesitter.node) =
+                    (if node.kind = "ERROR" || node.kind = "MISSING"
+                     then 1
+                     else 0)
+                    + List.fold_left
+                        (fun acc child -> acc + count child)
+                        0 node.children
+                  in
+                  count root
+            in
+            let total_lines = List.length (split_lines source) in
+            match line with
+            | Some line when line < 1 ->
+                Error
+                  "sa_vm_run analyze_scope: line is 1-based (got \
+                   a line below 1)"
+            | Some line when line > total_lines ->
+                Error
+                  (Printf.sprintf
+                     "sa_vm_run analyze_scope: line %d out of \
+                      range (%s has %d lines)"
+                     line path total_lines)
+            | _ ->
+                let root =
+                  {
+                    sc_name = Filename.basename path;
+                    sc_kind = "file";
+                    sc_start = 1;
+                    sc_end = max 1 total_lines;
+                    sc_depth = 0;
+                    sc_parent = None;
+                    sc_signature = path;
+                    sc_decls = symbols;
+                    sc_children =
+                      List.filter_map
+                        (fun sym ->
+                          if is_scope_symbol sym then
+                            Some
+                              (scope_of_symbol 1
+                                 (Some (Filename.basename path))
+                                 sym)
+                          else None)
+                        symbols;
+                  }
+                in
+                let all_scopes = flatten_scopes root in
+                let max_scopes =
+                  clamp_limit
+                    (get_int_any [ "max_scopes"; "max_symbols" ] input)
+                    ~default:500 ~max:100000
+                in
+                let shown_scopes =
+                  List.filteri (fun i _ -> i < max_scopes) all_scopes
+                in
+                let scopes_truncated =
+                  List.length all_scopes > List.length shown_scopes
+                in
+                (* definitions of the symbol in this file, each
+                   with the scope chain enclosing it *)
+                let definitions =
+                  match symbol with
+                  | None -> []
+                  | Some symbol ->
+                      let rec search ancestors syms =
+                        List.concat_map
+                          (fun sym ->
+                            let here =
+                              if sym.s_name = symbol then
+                                [ (sym, ancestors) ]
+                              else []
+                            in
+                            here
+                            @ search (ancestors @ [ sym ])
+                                sym.s_children)
+                          syms
+                      in
+                      search [] symbols
+                in
+                let chain_of_ancestors ancestors =
+                  root
+                  :: List.map
+                       (fun sym ->
+                         scope_of_symbol 0 None sym)
+                       ancestors
+                  |> List.mapi (fun depth scope ->
+                         { scope with sc_depth = depth })
+                in
+                let limit =
+                  clamp_limit
+                    (get_int_any [ "max_results"; "limit" ] input)
+                    ~default:50 ~max:100000
+                in
+                let shown_definitions =
+                  List.filteri
+                    (fun i _ -> i < limit)
+                    definitions
+                in
+                let definitions_truncated =
+                  List.length definitions
+                  > List.length shown_definitions
+                in
+                (* identifier references in the file: the same
+                   scan rename_symbol uses (tree-sitter
+                   identifier nodes, lexer fallback skips
+                   strings/comments) *)
+                let references =
+                  match symbol with
+                  | None -> []
+                  | Some symbol ->
+                      let _, _, edits =
+                        rename_edits_in_content path source symbol
+                      in
+                      let line_offsets =
+                        let offsets = ref [ 0 ] in
+                        String.iteri
+                          (fun i c ->
+                            if c = '\n' then
+                              offsets := (i + 1) :: !offsets)
+                          source;
+                        Array.of_list (List.rev !offsets)
+                      in
+                      List.map
+                        (fun edit ->
+                          let is_definition =
+                            List.exists
+                              (fun (sym, _) ->
+                                (sym.s_name_start_byte
+                                 <> sym.s_name_end_byte
+                                 && edit.r_start
+                                    >= sym.s_name_start_byte
+                                 && edit.r_end <= sym.s_name_end_byte)
+                                || (engine = "lexer-fallback"
+                                    && edit.r_line = sym.s_start))
+                              definitions
+                          in
+                          let column =
+                            if
+                              edit.r_line >= 1
+                              && edit.r_line
+                                 <= Array.length line_offsets
+                            then
+                              edit.r_start
+                              - line_offsets.(edit.r_line - 1)
+                              + 1
+                            else 1
+                          in
+                          Json.Object
+                            [
+                              ( "line",
+                                Json.Number
+                                  (string_of_int edit.r_line) );
+                              ( "column",
+                                Json.Number (string_of_int column) );
+                              ( "kind",
+                                Json.String
+                                  (if is_definition then "definition"
+                                   else "use") );
+                              ("preview", Json.String edit.r_preview);
+                            ])
+                        edits
+                in
+                let shown_references =
+                  List.filteri (fun i _ -> i < limit) references
+                in
+                let references_truncated =
+                  List.length references
+                  > List.length shown_references
+                in
+                let chain =
+                  match line with
+                  | Some line -> chain_for_line root line
+                  | None -> (
+                      match definitions with
+                      | (_, ancestors) :: _ ->
+                          chain_of_ancestors ancestors
+                      | [] -> [])
+                in
+                let visible =
+                  let effective =
+                    if chain = [] then [ root ] else chain
+                  in
+                  List.concat_map
+                    (fun scope ->
+                      List.map
+                        (fun sym ->
+                          Json.Object
+                            [
+                              ("name", Json.String sym.s_name);
+                              ("kind", Json.String sym.s_kind);
+                              ( "startLine",
+                                Json.Number
+                                  (string_of_int sym.s_start) );
+                              ("scope", Json.String scope.sc_name);
+                            ])
+                        scope.sc_decls)
+                    effective
+                in
+                let truncated =
+                  scopes_truncated || definitions_truncated
+                  || references_truncated
+                in
+                let notes =
+                  (if engine = "lexer-fallback" then
+                     [
+                       "lexer-fallback: declaration lines only; \
+                        scope extents and nesting are not known";
+                     ]
+                   else
+                     [
+                       "declarations are outline symbols; locals \
+                        inside a function body are not listed";
+                     ])
+                  @ (match symbol with
+                     | Some symbol when definitions = [] ->
+                         [
+                           Printf.sprintf
+                             "symbol '%s' is not defined in this \
+                              file"
+                             symbol;
+                         ]
+                     | _ -> [])
+                  @
+                  if parse_errors > 0 then
+                    [
+                      Printf.sprintf
+                        "%d parse error node(s); scopes may be \
+                         partial"
+                        parse_errors;
+                    ]
+                  else []
+                in
+                let output_lines =
+                  ref
+                    [
+                      Printf.sprintf
+                        "[analyze_scope] %s (%d lines, %d \
+                         scope(s), %s)"
+                        path total_lines
+                        (List.length all_scopes) engine;
+                    ]
+                in
+                let push text =
+                  output_lines := text :: !output_lines
+                in
+                List.iter
+                  (fun scope ->
+                    let indent =
+                      String.make (scope.sc_depth * 2) ' '
+                    in
+                    push
+                      (Printf.sprintf "%s%s %s [L%d-%d]%s" indent
+                         scope.sc_kind scope.sc_name scope.sc_start
+                         scope.sc_end
+                         (match scope.sc_decls with
+                          | [] -> ""
+                          | decls ->
+                              " declares: "
+                              ^ String.concat ", "
+                                  (List.map
+                                     (fun sym ->
+                                       sym.s_kind ^ " " ^ sym.s_name)
+                                     decls))))
+                  shown_scopes;
+                (match line with
+                 | Some line ->
+                     push
+                       (Printf.sprintf
+                          "line %d enclosing: %s" line
+                          (String.concat " > "
+                             (List.map
+                                (fun scope ->
+                                  scope.sc_kind ^ " " ^ scope.sc_name)
+                                chain)))
+                 | None -> ());
+                (match symbol with
+                 | Some symbol ->
+                     push
+                       (match definitions with
+                        | [] ->
+                            Printf.sprintf
+                              "symbol %s: not defined in this \
+                               file, %d reference(s)"
+                              symbol (List.length references)
+                        | (sym, ancestors) :: _ ->
+                            Printf.sprintf
+                              "symbol %s: %s defined at L%d \
+                               enclosing: %s, %d reference(s)"
+                              symbol sym.s_kind sym.s_start
+                              (String.concat " > "
+                                 (List.map
+                                    (fun scope ->
+                                      scope.sc_kind ^ " "
+                                      ^ scope.sc_name)
+                                    (chain_of_ancestors ancestors)))
+                              (List.length references))
+                 | None -> ());
+                List.iter (fun note -> push ("  [" ^ note ^ "]")) notes;
+                let output =
+                  String.concat "\n" (List.rev !output_lines)
+                in
+                let output =
+                  output
+                  ^ (if scopes_truncated then
+                       truncation_marker
+                         (List.length shown_scopes)
+                         (List.length all_scopes)
+                     else "")
+                  ^ (if references_truncated then
+                       truncation_marker
+                         (List.length shown_references)
+                         (List.length references)
+                     else "")
+                in
+                Ok
+                  (result_json ~action:"analyze_scope"
+                     ([
+                        ("filePath", Json.String path);
+                        ( "language",
+                          match language with
+                          | Some lang -> Json.String lang
+                          | None -> Json.Null );
+                        ("engine", Json.String engine);
+                        ( "totalLines",
+                          Json.Number (string_of_int total_lines) );
+                        ( "parseErrors",
+                          Json.Number (string_of_int parse_errors) );
+                        ( "count",
+                          Json.Number
+                            (string_of_int
+                               (List.length all_scopes)) );
+                        ("truncated", Json.Bool truncated);
+                        ( "scopes",
+                          Json.Array
+                            (List.map scope_json shown_scopes) );
+                        ( "enclosingChain",
+                          Json.Array
+                            (List.map scope_summary_json chain) );
+                        ( "innermostScope",
+                          match List.rev chain with
+                          | innermost :: _ ->
+                              scope_summary_json innermost
+                          | [] -> Json.Null );
+                        ( "visibleDeclarations",
+                          Json.Array visible );
+                        ( "note",
+                          Json.String (String.concat "; " notes) );
+                        ("output", Json.String output);
+                      ]
+                     @ (match line with
+                        | Some line ->
+                            [
+                              ( "line",
+                                Json.Number (string_of_int line) );
+                            ]
+                        | None -> [])
+                     @
+                     match symbol with
+                     | None -> []
+                     | Some symbol ->
+                         [
+                           ("symbol", Json.String symbol);
+                           ( "defined",
+                             Json.Bool (definitions <> []) );
+                           ( "definitionCount",
+                             Json.Number
+                               (string_of_int
+                                  (List.length definitions)) );
+                           ( "definitions",
+                             Json.Array
+                               (List.map
+                                  (fun (sym, ancestors) ->
+                                    Json.Object
+                                      [
+                                        ( "name",
+                                          Json.String sym.s_name );
+                                        ( "kind",
+                                          Json.String sym.s_kind );
+                                        ( "line",
+                                          Json.Number
+                                            (string_of_int
+                                               sym.s_start) );
+                                        ( "startLine",
+                                          Json.Number
+                                            (string_of_int
+                                               sym.s_start) );
+                                        ( "endLine",
+                                          Json.Number
+                                            (string_of_int sym.s_end)
+                                        );
+                                        ( "column",
+                                          Json.Number
+                                            (string_of_int sym.s_col)
+                                        );
+                                        ( "signature",
+                                          Json.String
+                                            sym.s_signature );
+                                        ( "enclosingChain",
+                                          Json.Array
+                                            (List.map
+                                               scope_summary_json
+                                               (chain_of_ancestors
+                                                  ancestors)) );
+                                      ])
+                                  shown_definitions) );
+                           ( "referenceCount",
+                             Json.Number
+                               (string_of_int
+                                  (List.length references)) );
+                           ( "references",
+                             Json.Array shown_references );
+                         ]))
+          with Sys_error message -> Error ("sa_vm_run: " ^ message)))
+
 (* reference SaVmActionType aliases for implemented actions *)
 let canonical_action = function
   | "read" | "vm_read" -> "read_file"
@@ -7846,7 +8421,8 @@ let validate_input input =
           "lines"; "tail_lines"; "head_lines"; "count"; "limit";
           "max_lines"; "max_bytes"; "maxBytes"; "max_entries";
           "maxEntries"; "max_results"; "max_matches"; "max_files";
-          "max_symbols"; "max_depth"; "max_count"; "maxCount";
+          "max_symbols"; "max_scopes"; "max_depth"; "max_count";
+          "maxCount"; "line"; "line_number"; "lineNumber";
           "timeout_ms"; "timeout"; "diff_context"; "yield_time_ms";
           "yield_ms"; "yieldTimeMs";
         ]
@@ -8287,6 +8863,7 @@ let rec execute_at depth cfg ~workspace input =
           workspace_outline_action ~repo_map:true cfg ~workspace input
       | "find_implementations" ->
           find_implementations_action cfg ~workspace input
+      | "analyze_scope" -> analyze_scope_action cfg ~workspace input
       | other when starts_with "jev_" other ->
           Error
             ("sa_vm_run: jev_* actions are not copied into \

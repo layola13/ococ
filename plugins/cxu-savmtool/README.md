@@ -208,6 +208,39 @@ errors), `find_definition`, `find_references`
 (definition/use, comments/strings skipped by construction),
 `workspace_outline`/`repo_map`, `find_implementations`
 (basic: rust impl blocks, TS/JS implements/extends).
+`analyze_scope` (no reference text for this action exists
+in the repo -- only its name in the gap list -- so its
+semantics follow the action name and the existing savm
+conventions, not a verified reference port): one file
+(`path` aliases as `file_outline`), optional `symbol`
+(`symbol` > `name`) and/or 1-based `line`
+(`line` > `line_number` > `lineNumber`; out-of-range is
+an explicit error, missing path/file/directory too).
+Reports the scope structure built from the outline
+symbols: the file is the root scope, scope-forming
+declarations (function/method/class/interface/struct/
+enum/trait/impl/module, or any declaration with outline
+children) nest under their enclosing scope, and each
+scope (name/kind/startLine/endLine/depth/parent) lists
+the outline symbols declared directly in it -- locals
+inside a function body are outline-excluded and not
+listed, and the result `note` says so. With `line`, the
+`enclosingChain` is the innermost-last chain of scopes
+containing that line; with `symbol`, `defined`/
+`definitions` (each with its enclosing chain; not
+defined in the file is an ok `defined=false` with a
+note, like `find_definition`) plus identifier
+`references` in the file (definition/use, same scan as
+`rename_symbol`); `visibleDeclarations` lists the direct
+declarations of the effective chain (file scope when
+neither is given). `count` is the total scope count;
+`max_scopes`/`max_symbols` cap the scope list (default
+500), `max_results`/`limit` cap definitions/references
+(default 50), truncation sets `truncated` with a marker.
+The lexer fallback only knows declaration lines, so its
+scopes are flat siblings of the file scope with no real
+extent or nesting, labeled `engine: "lexer-fallback"`
+with an explanatory note.
 Languages: bash, javascript, typescript, tsx, python, rust,
 go, json, toml, yaml, zig, c, cpp, java, c_sharp, ocaml,
 ocaml_interface. Results carry `engine: "tree-sitter"`;
@@ -257,7 +290,7 @@ warns loudly.
   (no Bun/TS/JS); they return an explicit error.
 - Remaining reference actions (~60): SLA `source`
   execution, `run_py`, `clear_tool_history`,
-  `get_diagnostics`, `analyze_scope`,
+  `get_diagnostics`,
   `code_graph`, connector_* actions. Unknown actions return
   an explicit unimplemented error.
 - contextSavings optimizations not implemented.
