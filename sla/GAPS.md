@@ -9127,3 +9127,30 @@ single process segfaults case ~1364 (arena
 offset crosses 2^31, 2100000000 same point),
 oracle 1-line discovery-probe clog ordering
 flake known; no default-basis PASS claim.
+
+AE12-S89 run --server generic-env residual 21
+deterministic subset (8 new cases,
+1750 total): GST_REGISTRY_FORK=no,
+GST_DEBUG_FILE=/tmp/gst-debug.log,
+GST_TRACERS=leaks,
+GST_PLUGIN_FEATURE_RANK=fakesink:MAX,
+ALSA_CONFIG_DIR=/tmp/alsa-config,
+SPA_DEBUG=3,
+LIBCAMERA_CONFIG_DIR=/tmp/libcamera-config,
+GST_STATE_IGNORE_ELEMENTS=fakesink
+all code0, no observable effect.
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.
