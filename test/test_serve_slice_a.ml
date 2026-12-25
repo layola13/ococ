@@ -46817,4 +46817,280 @@ let () =
           = X.scalar_mult bob (X.derive_public_key alice)
           && X.scalar_mult alice (X.derive_public_key bob) <> zero32)));
 
+  (* D233 (self-select, relay down): Unicode_norm/Usage_limits deep
+     boundary. Pins table shape (2061 decomposition / 922 combining
+     entries, strictly ascending keys), combining_class outside the
+     table (negative, 767, past-max 125259, max_int all 0),
+     single-part canonical decompositions (ohm/Kelvin/Angstrom),
+     three-level recursion, Hangul and compatibility characters
+     left undecomposed, negative/max_int codepoints passing through,
+     leading combining marks reordering with no starter, equal-class
+     stability, starter barrier, table_lookup on empty/duplicate/
+     unsorted tables, origin_of degenerate forms (bare host/path and
+     empty authority kept verbatim), finite_field rejecting
+     nan/infinity/string, budget negative limit and empty ruleID
+     accepted with fractional-second truncation and offset applied,
+     duplicate JSON keys last-wins in budget decode but first-wins
+     in credential metadata, strict model/vendor item rejection
+     while non-finite optional spent degrades to None, meter percent
+     outside 0..100 accepted, meter date-only/infinite/case-variant
+     rejection, HTTP status boundaries 199/299/300 with 403
+     swallowing any body, announce per-workspace throttle surviving
+     a backwards clock, and empty orgID proceeding with a
+     double-slash usage URL. *)
+  (let module UN = Unicode_norm in
+   let module UL = Usage_limits in
+   let strictly_ascending table =
+     let ok = ref true in
+     for i = 1 to Array.length table - 1 do
+       if fst table.(i - 1) >= fst table.(i) then ok := false
+     done;
+     !ok
+   in
+   check "D233 table shape"
+     (Array.length UN.decomposition_table = 2061
+      && Array.length UN.combining_class_table = 922
+      && strictly_ascending UN.decomposition_table
+      && strictly_ascending UN.combining_class_table);
+   check "D233 combining class edges"
+     (UN.combining_class (-1) = 0 && UN.combining_class 0 = 0
+      && UN.combining_class 767 = 0 && UN.combining_class 768 = 230
+      && UN.combining_class 125258 = 7 && UN.combining_class 125259 = 0
+      && UN.combining_class max_int = 0);
+   check "D233 single part canonical"
+     (UN.decompose [ 8486 ] = [ 937 ] && UN.decompose [ 8490 ] = [ 75 ]
+      && UN.decompose [ 8491 ] = [ 65; 778 ]);
+   check "D233 three level recursion"
+     (UN.decompose [ 8066 ] = [ 945; 787; 768; 837 ]);
+   check "D233 hangul and compatibility untouched"
+     (UN.decompose [ 44032; 64257; 189; 160; 181 ]
+      = [ 44032; 64257; 189; 160; 181 ]);
+   check "D233 out of range passthrough"
+     (UN.decompose [ -1; 233; max_int ] = [ -1; 101; 769; max_int ]);
+   check "D233 leading marks reorder equal class stable"
+     (UN.decompose [ 769; 807 ] = [ 807; 769 ]
+      && UN.decompose [ 97; 770; 769 ] = [ 97; 770; 769 ]);
+   check "D233 starter barrier and multi pass reorder"
+     (UN.decompose [ 97; 807; 98; 769 ] = [ 97; 807; 98; 769 ]
+      && UN.decompose [ 97; 769; 768; 807 ] = [ 97; 807; 769; 768 ]);
+   check "D233 table lookup degenerate"
+     (UN.table_lookup [||] 1 = None
+      && UN.table_lookup [| (1, "a"); (1, "b"); (1, "c") |] 1 = Some "b"
+      && UN.table_lookup [| (3, "c"); (1, "a"); (2, "b") |] 3 = None
+      && UN.table_lookup [| (3, "c"); (1, "a"); (2, "b") |] 1 = Some "a");
+   check "D233 origin scheme forms"
+     (UL.origin_of "https://h" = "https://h"
+      && UL.origin_of "https://h/" = "https://h"
+      && UL.origin_of "https://h/p?q" = "https://h"
+      && UL.origin_of "https://h:8080/p" = "https://h:8080"
+      && UL.origin_of "//h/p" = "//h");
+   check "D233 origin degenerate verbatim"
+     (UL.origin_of "h/p" = "h/p" && UL.origin_of "/p" = "/p"
+      && UL.origin_of "https:///p" = "https://"
+      && UL.origin_of "a//b/c" = "a//b" && UL.origin_of "" = "");
+   check "D233 finite field rejects"
+     (UL.finite_field [ ("x", Json.Number "nan") ] "x" = None
+      && UL.finite_field [ ("x", Json.Number "1e999") ] "x" = None
+      && UL.finite_field [ ("x", Json.String "1") ] "x" = None
+      && UL.finite_field [] "x" = None
+      && UL.finite_field [ ("x", Json.Number "-0.5") ] "x" = Some (-0.5));
+   let budget233 extra =
+     UL.budget_of_json
+       (Json.parse_exn
+          ("{\"ruleID\":\"\",\"limitDollars\":-5,\"spentDollars\":0,"
+           ^ "\"scope\":\"each\",\"per\":\"set\",\"coverage\":\"all\","
+           ^ "\"models\":[],\"vendors\":[],\"picked\":true,"
+           ^ "\"shared\":false,"
+           ^ "\"resetsAt\":\"2027-01-02T03:04:05.1239+02:30\"" ^ extra
+           ^ "}"))
+   in
+   check "D233 budget negative empty id fraction offset"
+     (match budget233 ",\"inputPriceAtLeast\":\"x\"" with
+      | Some budget ->
+          budget.UL.id = "" && budget.UL.limit = -5.0
+          && budget.UL.resets_at = 1798850045123
+          && budget.UL.input_price_at_least = None
+      | None -> false);
+   check "D233 budget duplicate key last wins"
+     (match
+        UL.budget_of_json
+          (Json.parse_exn
+             ("{\"ruleID\":\"first233\",\"ruleID\":\"second233\","
+              ^ "\"limitDollars\":1,\"spentDollars\":0,\"scope\":\"each\","
+              ^ "\"per\":\"set\",\"coverage\":\"all\",\"models\":[],"
+              ^ "\"vendors\":[],\"picked\":true,\"shared\":false,"
+              ^ "\"resetsAt\":\"2027-01-02T03:04:05Z\"}"))
+      with
+      | Some budget -> budget.UL.id = "second233"
+      | None -> false);
+   let budget233_of models vendors scope picked =
+     UL.budget_of_json
+       (Json.parse_exn
+          (Printf.sprintf
+             "{\"ruleID\":\"r233\",\"limitDollars\":1,\"spentDollars\":0,\
+              \"scope\":%S,\"per\":\"set\",\"coverage\":\"all\",\
+              \"models\":%s,\"vendors\":%s,\"picked\":%s,\"shared\":false,\
+              \"resetsAt\":\"2027-01-02T03:04:05Z\"}"
+             scope models vendors picked))
+   in
+   check "D233 budget strict items optional spent degrades"
+     (budget233_of "[{\"providerID\":\"p\"}]" "[]" "each" "true" = None
+      && budget233_of "[1]" "[]" "each" "true" = None
+      && budget233_of "{}" "[]" "each" "true" = None
+      && budget233_of "[]" "[{\"name\":1}]" "each" "true" = None
+      && budget233_of "[]" "[]" "Each" "true" = None
+      && budget233_of "[]" "[]" "each" "1" = None
+      && (match
+            budget233_of
+              "[{\"providerID\":\"p\",\"modelID\":\"m\",\"name\":\"n\",\
+                \"spentDollars\":1e999}]"
+              "[]" "each" "true"
+          with
+          | Some budget -> (
+              match budget.UL.models with
+              | [ model ] -> model.UL.spent = None
+              | _ -> false)
+          | None -> false));
+   check "D233 meter percent outside range"
+     (match
+        ( UL.meter_of_json
+            (Json.parse_exn
+               "{\"status\":\"rate-limited\",\"percent\":250,\
+                \"resetsAt\":\"2027-01-02 03:04:05\"}"),
+          UL.meter_of_json
+            (Json.parse_exn
+               "{\"status\":\"ok\",\"percent\":-12.5,\
+                \"resetsAt\":\"2027-01-02T03:04:05Z\"}") )
+      with
+      | Some over, Some under ->
+          over.UL.percent = 250.0 && over.UL.limited
+          && under.UL.percent = -12.5 && not under.UL.limited
+      | _ -> false);
+   check "D233 meter rejects"
+     (UL.meter_of_json
+        (Json.parse_exn
+           "{\"status\":\"ok\",\"percent\":1,\"resetsAt\":\"2027-01-02\"}")
+      = None
+      && UL.meter_of_json
+           (Json.parse_exn
+              "{\"status\":\"ok\",\"percent\":1e999,\
+               \"resetsAt\":\"2027-01-02T03:04:05Z\"}")
+         = None
+      && UL.meter_of_json
+           (Json.parse_exn
+              "{\"status\":\"OK\",\"percent\":1,\
+               \"resetsAt\":\"2027-01-02T03:04:05Z\"}")
+         = None
+      && UL.meter_of_json (Json.parse_exn "[]") = None);
+   let cred233 metadata =
+     Credential.Key { key = "key233"; metadata }
+   in
+   let service233 ~credential responses now refreshes =
+     let queue = ref responses in
+     UL.make_service ~credential
+       ~http:
+         {
+           UL.get =
+             (fun ~url:_ ~headers:_ ->
+               match !queue with
+               | [] -> Error "empty233"
+               | response :: rest ->
+                   queue := rest;
+                   response);
+         }
+       ~refresh:(fun name -> refreshes := name :: !refreshes)
+       ~now_ms:(fun () -> !now)
+   in
+   let budgets233 code body =
+     UL.read_budgets
+       (service233
+          ~credential:(fun () -> Ok None)
+          [ Ok (code, body) ] (ref 0) (ref []))
+       ~server:"https://h233/base" ~credential:(cred233 None)
+   in
+   check "D233 budgets status boundaries"
+     (match
+        ( budgets233 199 "[]", budgets233 299 "[]", budgets233 300 "[]",
+          budgets233 403 "not json" )
+      with
+      | Error e199, Ok [], Error e300, Ok [] ->
+          e199.UL.message
+          = "OpenCode Console budgets are unavailable: status 199"
+          && e300.UL.message
+             = "OpenCode Console budgets are unavailable: status 300"
+      | _ -> false);
+   let go233 code body =
+     UL.read_go
+       (service233
+          ~credential:(fun () -> Ok None)
+          [ Ok (code, body) ] (ref 0) (ref []))
+       ~server:"https://h233/base" ~credential:(cred233 None)
+       ~workspace_id:"ws233"
+   in
+   check "D233 invalid bodies and go 403 junk"
+     ((match (budgets233 200 "{}", budgets233 200 "null") with
+      | Error e1, Error e2 ->
+          e1.UL.message
+          = "OpenCode Console budgets are unavailable: invalid response"
+          && e2.UL.message = e1.UL.message
+      | _ -> false)
+     && go233 403 "junk" = Ok None
+     && (match go233 200 "{\"usage\":[]}" with
+         | Error error ->
+             error.UL.message
+             = "OpenCode Go usage is unavailable: invalid response"
+         | _ -> false)
+     && (match
+           go233 200
+             "{\"usage\":{\"rolling\":{\"status\":\"ok\",\"percent\":1,\
+              \"resetsAt\":\"2027-01-02T03:04:05Z\"}}}"
+         with
+         | Error _ -> true
+         | _ -> false));
+   check "D233 announce per workspace backwards clock"
+     (let now = ref 100_000 and refreshes = ref [] in
+      let service =
+        service233 ~credential:(fun () -> Ok None) [] now refreshes
+      in
+      UL.announce service "a233";
+      UL.announce service "b233";
+      UL.announce service "a233";
+      now := 50_000;
+      UL.announce service "a233";
+      now := 159_999;
+      UL.announce service "a233";
+      let throttled = List.length !refreshes = 2 in
+      now := 160_000;
+      UL.announce service "a233";
+      throttled && List.length !refreshes = 3);
+   let get233 metadata =
+     UL.get
+       (service233
+          ~credential:(fun () -> Ok (Some (cred233 (Some metadata))))
+          [ Ok (403, "x"); Ok (403, "x") ]
+          (ref 0) (ref []))
+   in
+   check "D233 get empty org non-string name"
+     (match
+        get233
+          [ ("orgID", Json.String ""); ("orgName", Json.Number "3") ]
+      with
+      | Ok (Some info) ->
+          info.UL.workspace_id = "" && info.UL.workspace_name = None
+          && info.UL.usage_url
+             = "https://opencode.ai/console//activity/overview"
+      | _ -> false);
+   check "D233 metadata duplicate first wins access forms"
+     ((match
+         get233
+           [ ("orgID", Json.String "first233");
+             ("orgID", Json.String "second233") ]
+       with
+       | Ok (Some info) -> info.UL.workspace_id = "first233"
+       | _ -> false)
+      && UL.access_of
+           (Credential.External { method_id = "ext233"; metadata = None })
+         = ""
+      && UL.metadata_of (cred233 None) = []));
+
   print_endline "test_serve_slice_a ok"
