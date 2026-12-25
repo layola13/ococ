@@ -1210,6 +1210,9 @@ let setups : (string * setup) list = [
 
   ("ab7-plugin-check-envcfg-single", { env = [("OPENCODE_CONFIG_CONTENT", "{\"plugin\":[\"envpkg\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-check-envcfg-double", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"plugin\":[\"envpkg\",\"other\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-plugin-update-envcfg-single", { env = [("OPENCODE_CONFIG_CONTENT", "{\"plugin\":[\"envpkg\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-update-envcfg-double", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"plugin\":[\"envpkg\",\"other\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5455,5 +5458,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-plugin-check-envcfg-double", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"]))
+  );
+  ("ab7-plugin-update-envcfg-single", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"]))
+  );
+  ("ab7-plugin-update-envcfg-double", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"]))
   );
 ]

@@ -23235,6 +23235,44 @@ fn h_seg_222() {
     h_run_case(cl_s("ab7-plugin-check-envcfg-double"), code, &st, &detail);
 }
 
+fn h_seg_223() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_env_set(&st, cl_s("OPENCODE_CONFIG_CONTENT"), cl_s("{\"plugin\":[\"envpkg\"]}"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("plugin"));
+    argv.push(cl_s("update"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-plugin-update-envcfg-single"), code, &st, &detail);
+}
+
+fn h_seg_224() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_env_set(&st, cl_s("OPENCODE_CONFIG_CONTENT"), cl_s("{\"theme\":\"dark\",\"plugin\":[\"envpkg\",\"other\"]}"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("plugin"));
+    argv.push(cl_s("update"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-plugin-update-envcfg-double"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_seg_1();
     h_seg_2();
@@ -23458,5 +23496,7 @@ fn main() -> i64 {
     h_seg_220();
     h_seg_221();
     h_seg_222();
+    h_seg_223();
+    h_seg_224();
     return 0;
 }
