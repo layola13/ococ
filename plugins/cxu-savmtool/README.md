@@ -83,6 +83,39 @@ nonexistent file are the reference errors, missing
 statement/symbol+module is the reference applied=false
 success. CamelCase `isType`/`dryRun`/`importStatement`
 also accepted, like other actions.
+`organize_imports`/`clean_unused_imports`/`sort_imports`
+(reference `nativeOrganizeImports` +
+`organizeImportsInContent`): JS/TS files only
+(`.ts/.tsx/.js/.jsx/.mts/.cts/.mjs/.cjs`, otherwise a
+`Skipped:` success; no top-level imports is a
+`No imports found` success). Options `sort`,
+`remove_unused`, `merge_duplicates` all default true
+(camelCase `removeUnused`/`mergeDuplicates`/`dryRun` also
+accepted); `dry_run` previews without writing. Unused
+default/namespace/named specifiers are removed (a fully
+unused import drops entirely; side-effect imports always
+stay; JSX keeps `React`), duplicate named-only imports of
+one module merge (type-only and value separately;
+default/namespace/side-effect never merge), and imports
+sort by reference priority groups (node builtins, external,
+`@/`/`@codex-ui/` aliases, parent, local, local styles)
+with locale-style ordering; named specifiers always sort,
+even with `sort:false`. Stdout is `[organize_imports]
+APPLIED|DRY-RUN (preview only): <summary>` with an
+`imports_organized` event (`filePath`/`changed`/
+`removedCount`/`mergedCount`/`dryRun`); missing path and
+nonexistent file are the reference errors. Reference
+quirks reproduced: the splice replaces everything between
+the first and last import, so comments or statements
+interleaved between imports are dropped, import attributes
+(`with`/`assert`) are dropped on render, removing every
+import leaves leading blank lines, and JSX attribute names
+count as used identifiers. The reference parses with the
+TypeScript compiler AST; this port hand-lexes JS/TS
+(strings/comments/templates/regexes/JSX), so exotic syntax,
+malformed-file error recovery, type-literal property names
+in annotations, and exact ICU `localeCompare` tertiary
+ordering may differ in edge cases.
 
 Process/http/git: `run_host` (argv spawn, timeout,
 head/tail/max_bytes truncation), `http_fetch` (curl argv,
@@ -146,7 +179,7 @@ warns loudly.
 - Remaining reference actions (~60): SLA `source`
   execution, `run_py`, `clear_tool_history`, `rename_symbol`,
   `move_file_with_imports`, `extract_to_file`,
-  `get_diagnostics`, `organize_imports`, `analyze_scope`,
+  `get_diagnostics`, `analyze_scope`,
   `code_graph`, connector_* actions. Unknown actions return
   an explicit unimplemented error.
 - contextSavings optimizations not implemented.

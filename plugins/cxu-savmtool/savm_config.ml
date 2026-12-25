@@ -902,6 +902,7 @@ let batch1_actions =
     "write_file";
     "edit_file";
     "add_import";
+    "organize_imports";
     "apply_patch";
     "copy_file";
     "move_file";
@@ -933,6 +934,9 @@ let tool_description =
    unless replace_all), add_import/insert_import (statement, \
    or symbol+module with is_type; dry_run previews; merges \
    into an existing named import of the same module), \
+   organize_imports/clean_unused_imports/sort_imports \
+   (sort/remove_unused/merge_duplicates default true; \
+   dry_run previews; JS/TS files only), \
    apply_patch (unified diff or *** \
    Begin Patch), copy_file/move_file (from/to), \
    delete_file, ensure_dir, run_host (exe+args or argv, \
@@ -988,6 +992,11 @@ let tool_input_schema =
             ("module", Json.Object [ ("type", Json.String "string") ]);
             ("is_type", Json.Object [ ("type", Json.String "boolean") ]);
             ("dry_run", Json.Object [ ("type", Json.String "boolean") ]);
+            ("sort", Json.Object [ ("type", Json.String "boolean") ]);
+            ( "remove_unused",
+              Json.Object [ ("type", Json.String "boolean") ] );
+            ( "merge_duplicates",
+              Json.Object [ ("type", Json.String "boolean") ] );
             ("url", Json.Object [ ("type", Json.String "string") ]);
             ("method", Json.Object [ ("type", Json.String "string") ]);
             ("headers", Json.Object [ ("type", Json.String "object") ]);
