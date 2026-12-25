@@ -25462,4 +25462,440 @@ let () =
      match tool165 "a" (Some true) with
      | A.Tool t -> t.name = "a" && t.async_ = Some true
      | A.Namespace _ -> false);
+  (* D166: Shell_registry boundary (constants, info_json shape,
+     create/list/get/output paging with UTF-8 edges, stop/timeout
+     escalation, remove/cleanup/evict retention; zero refs in
+     this file before). Real /bin/sh children in a private temp
+     tree, bounded polling, explicit shell and env. *)
+  let module S = Shell_registry in
+  let root166 =
+    Filename.concat (Filename.get_temp_dir_name ())
+      ("xhj166-" ^ string_of_int (Unix.getpid ()))
+  in
+  let out166 = Filename.concat root166 "nested/out" in
+  let events166 = ref [] in
+  let reg166 =
+    S.make
+      ~on_event:(fun name payload ->
+        events166 := (name, payload) :: !events166)
+      ~output_dir:out166 ~directory:root166 ()
+  in
+  let env166 = [| "PATH=/usr/bin:/bin" |] in
+  let create166 ?cwd ?timeout_ms command =
+    S.create ~shell:"/bin/sh" ~env:env166 reg166
+      { S.command; cwd; timeout_ms; metadata = Json.Object [ ("k", Json.String "v166") ] }
+  in
+  let wait166 id pred =
+    let rec go n =
+      match S.get reg166 id with
+      | Some info when pred info -> Some info
+      | _ when n <= 0 -> S.get reg166 id
+      | _ ->
+          Unix.sleepf 0.02;
+          go (n - 1)
+    in
+    go 250
+  in
+  let exited166 id =
+    wait166 id (fun info -> info.S.status <> "running")
+  in
+  let field166 name = function
+    | Json.Object fields -> List.assoc_opt name fields
+    | _ -> None
+  in
+  check "D166 constants"
+    (S.exited_limit = 25 && S.directory_name = "shell"
+    && S.stop_grace_seconds = 3.0
+    && S.retention_seconds = 7. *. 24. *. 3600.);
+  check "D166 info_json minimal omits optionals"
+    (let info : S.info =
+       {
+         id = "sh_x";
+         status = "running";
+         command = "ls";
+         cwd = "/w";
+         shell = "/bin/sh";
+         file = "/w/sh_x.out";
+         pid = None;
+         exit = None;
+         signal = None;
+         killed = Some "hidden";
+         metadata = Json.Null;
+         started = 42;
+         completed = None;
+       }
+     in
+     S.info_json info
+     = Json.Object
+         [
+           ("id", Json.String "sh_x");
+           ("status", Json.String "running");
+           ("command", Json.String "ls");
+           ("cwd", Json.String "/w");
+           ("shell", Json.String "/bin/sh");
+           ("file", Json.String "/w/sh_x.out");
+           ("metadata", Json.Null);
+           ("time", Json.Object [ ("started", Json.Number "42") ]);
+         ]);
+  check "D166 info_json full carries pid exit signal completed"
+    (let info : S.info =
+       {
+         id = "sh_y";
+         status = "exited";
+         command = "ls";
+         cwd = "/w";
+         shell = "/bin/sh";
+         file = "/w/sh_y.out";
+         pid = Some 7;
+         exit = Some 3;
+         signal = Some "SIGTERM";
+         killed = None;
+         metadata = Json.Bool true;
+         started = 42;
+         completed = Some 99;
+       }
+     in
+     let json = S.info_json info in
+     field166 "pid" json = Some (Json.Number "7")
+     && field166 "exit" json = Some (Json.Number "3")
+     && field166 "signal" json = Some (Json.String "SIGTERM")
+     && field166 "killed" json = None
+     && field166 "time" json
+        = Some
+            (Json.Object
+               [
+                 ("started", Json.Number "42");
+                 ("completed", Json.Number "99");
+               ]));
+  check "D166 empty registry surfaces"
+    (S.list reg166 = [] && S.get reg166 "sh_none" = None
+    && S.stop reg166 "sh_none" "stopped" = None
+    && S.set_timeout reg166 "sh_none" 100 = None
+    && not (S.release reg166 "sh_none")
+    && not (S.remove reg166 "sh_none")
+    && S.output reg166 "sh_none" ~cursor:None ~limit:None = None);
+  check "D166 signal_name table and fallback"
+    (S.signal_name Sys.sigterm = "SIGTERM"
+    && S.signal_name Sys.sigkill = "SIGKILL"
+    && S.signal_name Sys.sigusr1 = "SIGUSR1");
+  let hello166 =
+    match create166 "printf hello166" with
+    | Ok info -> info
+    | Error message -> failwith ("D166 create: " ^ message)
+  in
+  check "D166 create shape id file cwd metadata"
+    (String.length hello166.S.id > 3
+    && String.sub hello166.S.id 0 3 = "sh_"
+    && hello166.S.command = "printf hello166"
+    && hello166.S.cwd = root166 && hello166.S.shell = "/bin/sh"
+    && hello166.S.file
+       = Filename.concat out166 (hello166.S.id ^ ".out")
+    && hello166.S.metadata
+       = Json.Object [ ("k", Json.String "v166") ]
+    && hello166.S.pid <> None && hello166.S.started > 0);
+  check "D166 output dir and file modes"
+    ((Unix.stat out166).Unix.st_perm land 0o777 = 0o700
+    && (Unix.stat hello166.S.file).Unix.st_perm land 0o777 = 0o600);
+  check "D166 exited zero retained, list running only"
+    (match exited166 hello166.S.id with
+     | Some info ->
+         info.S.status = "exited" && info.S.exit = Some 0
+         && info.S.signal = None && info.S.completed <> None
+         && S.list reg166 = []
+         && S.get reg166 hello166.S.id = Some info
+     | None -> false);
+  check "D166 created and exited events"
+    (let names = List.rev_map fst !events166 in
+     names = [ "shell.created"; "shell.exited" ]
+     &&
+     match List.rev !events166 with
+     | [ (_, created); (_, exited) ] ->
+         field166 "info" created <> None
+         && field166 "id" exited = Some (Json.String hello166.S.id)
+         && field166 "exit" exited = Some (Json.Number "0")
+         && field166 "status" exited = Some (Json.String "exited")
+     | _ -> false);
+  check "D166 output full and cursor paging"
+    (S.output reg166 hello166.S.id ~cursor:None ~limit:None
+     = Some
+         (Json.Object
+            [
+              ("output", Json.String "hello166");
+              ("cursor", Json.Number "8");
+              ("size", Json.Number "8");
+              ("truncated", Json.Bool false);
+            ])
+    && S.output reg166 hello166.S.id ~cursor:(Some 5) ~limit:(Some 2)
+       = Some
+           (Json.Object
+              [
+                ("output", Json.String "16");
+                ("cursor", Json.Number "7");
+                ("size", Json.Number "8");
+                ("truncated", Json.Bool false);
+              ]));
+  check "D166 output cursor beyond and nonpositive limit"
+    (S.output reg166 hello166.S.id ~cursor:(Some 99) ~limit:None
+     = Some
+         (Json.Object
+            [
+              ("output", Json.String "");
+              ("cursor", Json.Number "8");
+              ("size", Json.Number "8");
+              ("truncated", Json.Bool false);
+            ])
+    && S.output reg166 hello166.S.id ~cursor:(Some 3) ~limit:(Some 0)
+       = Some
+           (Json.Object
+              [
+                ("output", Json.String "");
+                ("cursor", Json.Number "3");
+                ("size", Json.Number "8");
+                ("truncated", Json.Bool false);
+              ])
+    && S.output reg166 hello166.S.id ~cursor:(Some (-4))
+         ~limit:(Some 3)
+       = Some
+           (Json.Object
+              [
+                ("output", Json.String "hel");
+                ("cursor", Json.Number "3");
+                ("size", Json.Number "8");
+                ("truncated", Json.Bool false);
+              ]));
+  let utf166 =
+    match create166 "printf 'a\\303\\251b'" with
+    | Ok info -> info
+    | Error message -> failwith ("D166 utf create: " ^ message)
+  in
+  ignore (exited166 utf166.S.id);
+  check "D166 output utf8 edges never split"
+    (S.output reg166 utf166.S.id ~cursor:(Some 2) ~limit:None
+     = Some
+         (Json.Object
+            [
+              ("output", Json.String "b");
+              ("cursor", Json.Number "4");
+              ("size", Json.Number "4");
+              ("truncated", Json.Bool false);
+            ])
+    && S.output reg166 utf166.S.id ~cursor:(Some 0) ~limit:(Some 2)
+       = Some
+           (Json.Object
+              [
+                ("output", Json.String "a");
+                ("cursor", Json.Number "1");
+                ("size", Json.Number "4");
+                ("truncated", Json.Bool false);
+              ])
+    && S.output reg166 utf166.S.id ~cursor:(Some 1) ~limit:(Some 2)
+       = Some
+           (Json.Object
+              [
+                ("output", Json.String "\xc3\xa9");
+                ("cursor", Json.Number "3");
+                ("size", Json.Number "4");
+                ("truncated", Json.Bool false);
+              ]));
+  check "D166 nonzero exit and stderr captured"
+    (match create166 "printf err166 >&2; exit 3" with
+     | Ok info -> (
+         match exited166 info.S.id with
+         | Some done_ ->
+             done_.S.status = "exited" && done_.S.exit = Some 3
+             && S.output reg166 info.S.id ~cursor:None ~limit:None
+                |> Option.map (field166 "output")
+                = Some (Some (Json.String "err166"))
+         | None -> false)
+     | Error _ -> false);
+  check "D166 relative cwd resolves under directory"
+    (match create166 ~cwd:"nested" "pwd" with
+     | Ok info ->
+         info.S.cwd = Filename.concat root166 "nested"
+         && ignore (exited166 info.S.id) = ()
+         && S.output reg166 info.S.id ~cursor:None ~limit:None
+            |> Option.map (field166 "output")
+            = Some
+                (Some
+                   (Json.String
+                      (Filename.concat root166 "nested" ^ "\n")))
+     | Error _ -> false);
+  check "D166 empty cwd falls back to directory"
+    (match create166 ~cwd:"" "true" with
+     | Ok info ->
+         info.S.cwd = root166 && ignore (exited166 info.S.id) = ()
+     | Error _ -> false);
+  check "D166 bad cwd child exits 127"
+    (match create166 ~cwd:"/nonexistent-xhj166" "true" with
+     | Ok info -> (
+         match exited166 info.S.id with
+         | Some done_ -> done_.S.exit = Some 127
+         | None -> false)
+     | Error _ -> false);
+  check "D166 missing shell child exits 127"
+    (match
+       S.create ~shell:"/nonexistent-xhj166/sh" ~env:env166 reg166
+         {
+           S.command = "true";
+           cwd = None;
+           timeout_ms = None;
+           metadata = Json.Null;
+         }
+     with
+     | Ok info -> (
+         match exited166 info.S.id with
+         | Some done_ -> done_.S.exit = Some 127
+         | None -> false)
+     | Error _ -> false);
+  check "D166 signal death names signal, no exit"
+    (match create166 "kill -TERM $$" with
+     | Ok info -> (
+         match exited166 info.S.id with
+         | Some done_ ->
+             done_.S.status = "exited" && done_.S.exit = None
+             && done_.S.signal = Some "SIGTERM"
+         | None -> false)
+     | Error _ -> false);
+  let sleeper166 =
+    match create166 "sleep 30" with
+    | Ok info -> info
+    | Error message -> failwith ("D166 sleeper: " ^ message)
+  in
+  check "D166 running listed and stop terminates with reason"
+    (List.exists
+       (fun (info : S.info) -> info.S.id = sleeper166.S.id)
+       (S.list reg166)
+    && S.stop reg166 sleeper166.S.id "stopped166" <> None
+    &&
+    match exited166 sleeper166.S.id with
+    | Some done_ ->
+        done_.S.status = "stopped166"
+        && done_.S.signal = Some "SIGTERM" && done_.S.exit = None
+    | None -> false);
+  check "D166 stop on exited is inert, release true"
+    (S.stop reg166 sleeper166.S.id "again166" <> None
+    && (match S.get reg166 sleeper166.S.id with
+        | Some info -> info.S.status = "stopped166"
+        | None -> false)
+    && S.release reg166 sleeper166.S.id);
+  check "D166 timeout_ms arms timeout stop"
+    (match create166 ~timeout_ms:60 "sleep 30" with
+     | Ok info -> (
+         match exited166 info.S.id with
+         | Some done_ ->
+             done_.S.status = "timeout"
+             && done_.S.signal = Some "SIGTERM"
+         | None -> false)
+     | Error _ -> false);
+  check "D166 explicit zero timeout does not stop (pinned)"
+    (match create166 ~timeout_ms:0 "sleep 30" with
+     | Ok info ->
+         Unix.sleepf 0.15;
+         (match S.get reg166 info.S.id with
+          | Some live -> live.S.status = "running"
+          | None -> false)
+         && S.remove reg166 info.S.id
+     | Error _ -> false);
+  check "D166 set_timeout rearm and clear"
+    (match create166 ~timeout_ms:60000 "sleep 30" with
+     | Ok info ->
+         S.set_timeout reg166 info.S.id 0 <> None
+         && Unix.sleepf 0.15 = ()
+         && (match S.get reg166 info.S.id with
+             | Some live -> live.S.status = "running"
+             | None -> false)
+         && S.set_timeout reg166 info.S.id 60 <> None
+         &&
+         (match exited166 info.S.id with
+          | Some done_ -> done_.S.status = "timeout"
+          | None -> false)
+     | Error _ -> false);
+  check "D166 remove running kills, deletes file, events"
+    (match create166 "sleep 30" with
+     | Ok info ->
+         let before = List.length !events166 in
+         S.remove reg166 info.S.id
+         && S.get reg166 info.S.id = None
+         && not (Sys.file_exists info.S.file)
+         && not (S.remove reg166 info.S.id)
+         && List.length !events166 = before + 2
+         &&
+         (match !events166 with
+          | (deleted, _) :: (exited, payload) :: _ ->
+              deleted = "shell.deleted" && exited = "shell.exited"
+              && field166 "status" payload
+                 = Some (Json.String "killed")
+          | _ -> false)
+     | Error _ -> false);
+  check "D166 remove exited deletes retained file"
+    (S.remove reg166 hello166.S.id
+    && not (Sys.file_exists hello166.S.file)
+    && S.get reg166 hello166.S.id = None);
+  check "D166 cleanup sweeps only old sh_ out files"
+    (let write166 name age =
+       let path = Filename.concat out166 name in
+       let oc = open_out_bin path in
+       output_string oc "x";
+       close_out oc;
+       let when_ = Unix.gettimeofday () -. age in
+       Unix.utimes path when_ when_;
+       path
+     in
+     let old = write166 "sh_old166old166old.out" (8. *. 24. *. 3600.) in
+     let fresh = write166 "sh_new166new166new.out" 0. in
+     let short = write166 "sh_short.out" (8. *. 24. *. 3600.) in
+     let other = write166 "zz_old166old166old.out" (8. *. 24. *. 3600.) in
+     let txt = write166 "sh_old166old166old.txt" (8. *. 24. *. 3600.) in
+     S.cleanup reg166;
+     (not (Sys.file_exists old)) && Sys.file_exists fresh
+     && Sys.file_exists short && Sys.file_exists other
+     && Sys.file_exists txt);
+  check "D166 cleanup keeps running run file however old"
+    (match create166 "sleep 30" with
+     | Ok info ->
+         let when_ = Unix.gettimeofday () -. (8. *. 24. *. 3600.) in
+         Unix.utimes info.S.file when_ when_;
+         S.cleanup reg166;
+         Sys.file_exists info.S.file && S.remove reg166 info.S.id
+     | Error _ -> false);
+  check "D166 exited cap evicts oldest beyond 25, file kept"
+    (let reg2 =
+       S.make ~output_dir:(Filename.concat root166 "cap")
+         ~directory:root166 ()
+     in
+     let ids = ref [] in
+     for _ = 1 to 27 do
+       match
+         S.create ~shell:"/bin/sh" ~env:env166 reg2
+           {
+             S.command = "true";
+             cwd = None;
+             timeout_ms = None;
+             metadata = Json.Null;
+           }
+       with
+       | Ok info ->
+           ids := info.S.id :: !ids;
+           let rec go n =
+             match S.get reg2 info.S.id with
+             | Some done_ when done_.S.status <> "running" -> ()
+             | _ when n > 0 ->
+                 Unix.sleepf 0.01;
+                 go (n - 1)
+             | _ -> ()
+           in
+           go 250
+       | Error message -> failwith ("D166 cap create: " ^ message)
+     done;
+     let ids = List.rev !ids in
+     let retained =
+       List.filter (fun id -> S.get reg2 id <> None) ids
+     in
+     List.length retained = 25
+     && S.get reg2 (List.hd ids) = None
+     && S.get reg2 (List.nth ids 1) = None
+     && S.get reg2 (List.nth ids 2) <> None
+     && Sys.file_exists
+          (Filename.concat (Filename.concat root166 "cap")
+             (List.hd ids ^ ".out")));
   print_endline "test_serve_slice_a ok"
