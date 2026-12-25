@@ -90,8 +90,9 @@ let duck_persist state = Duck_backend.persist "kv" state
    [OPENCODE_DUCK_DAEMON=<socket>] routes this whole
    module (get/set/set_many/remove/remove_many/scan/
    Leader_lease) through the phase-178 frame protocol
-   to a [ococ duck serve] daemon; unset or empty keeps
-   the embedded path above, byte for byte.  The env is
+   to a [ococ duck serve] daemon; phase 192: unset or
+   empty means auto (daemon default), [off] keeps the
+   embedded path above, byte for byte.  The env is
    read per call (phase-37 precedent), so a process can
    be reconfigured without restart.  One connection is
    cached per (socket, expected duck file) and

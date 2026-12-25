@@ -99,7 +99,9 @@ let () =
     | Error _ -> failwith "open_store"
   in
   (* default: embedded seed *)
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  (* phase192: embedded sections pin [off] explicitly;
+     unset/empty is now the auto daemon default *)
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "default embedded credential create"
     (match
        Sqlite_store.credential_create db ~id:"cred_seed"
@@ -453,7 +455,7 @@ let () =
      | Ok _ -> false);
   check "unreachable writes never touched embedded file"
     (read_file duck_path = before);
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after unreachable, no ghost rows"
     (match Sqlite_store.credential_get db "cred_ghost" with
      | Ok None ->
@@ -483,7 +485,7 @@ let () =
      | Ok ("0" :: _) -> true
      | Ok _ -> false);
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   (* restart reconnect on a second store *)
   let store2_path = Filename.concat dir "two.db" in
   let duck2_path = store2_path ^ ".duck" in
@@ -514,6 +516,6 @@ let () =
      | Ok entries -> List.length entries = 2
      | Error _ -> false);
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

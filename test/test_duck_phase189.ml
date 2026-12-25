@@ -118,7 +118,9 @@ let () =
   let store_path = Filename.concat dir "opencode.db" in
   let duck_path = store_path ^ ".duck" in
   let sock = Filename.concat dir "duck.sock" in
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  (* phase192: embedded sections pin [off] explicitly;
+     unset/empty is now the auto daemon default *)
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   let db =
     match Sqlite_store.open_store store_path with
     | Ok db -> db
@@ -359,7 +361,7 @@ let () =
     && not !ran);
   check "unreachable writes never touched embedded file"
     (read_file duck_path = before);
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after unreachable"
     (Space_store.epoch_claim db "epoch189x" = Some "epoch189d"
     && List.map
@@ -420,7 +422,7 @@ let () =
     && not (raw_has wrong_sock "machine" 0 "box189wrong")
     && not (raw_has wrong_sock "kv" 0 "machine.invite:box189wrong"));
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after wrong-db"
     (Space_store.epoch_claim db "epoch189y" = Some "epoch189d"
     && Kv.get db "mcp/tools/fresh189" <> None);
@@ -458,6 +460,6 @@ let () =
      = [ "kthree" ]
     && List.length (Permission_saved.list db3 "prj189") = 1);
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

@@ -153,7 +153,9 @@ let () =
     | Ok db -> db
     | Error _ -> failwith "open_store"
   in
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  (* phase192: embedded sections pin [off] explicitly;
+     unset/empty is now the auto daemon default *)
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "default embedded project+worktree seed"
     (Sqlite_store.upsert_project db ~id:"prj188" ~worktree:dir ()
      = Ok ()
@@ -564,7 +566,7 @@ let () =
          (Artifact_automation_store.automation_delete db "aut188a"));
   check "unreachable writes never touched embedded file"
     (read_file duck_path = before);
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after unreachable"
     ((match Workspace_store.get db "ws188" with
       | Some r -> r.Duck_db.ws_provider = "remote"
@@ -618,7 +620,7 @@ let () =
     && not (raw_has wrong_sock "artifact" 0 "art188wrong")
     && not (raw_has wrong_sock "event_sequence" 0 "agg188wrong"));
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after wrong-db"
     (Workspace_store.get db "ws188" <> None
     && Event_sequence.latest_seq db "agg188wrong" = None);
@@ -650,6 +652,6 @@ let () =
      | Ok [ e ] -> e.Sqlite_store.directory = "/tmp/wt188three"
      | _ -> false);
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

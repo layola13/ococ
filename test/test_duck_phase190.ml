@@ -7,7 +7,9 @@
    connect/hello/identify to a bounded deadline.
    Explicit socket paths keep phase 182-189 semantics
    (unreachable = explicit error, no spawn, no
-   fallback); unset/empty stays embedded.  Synthetic
+   fallback); unset/empty then stayed embedded
+   (phase 192 flips it to auto; embedded sections
+   here pin [off]).  Synthetic
    data only (fake credential value). *)
 
 open Ocaml_opencode_lib
@@ -95,10 +97,13 @@ let () =
     | Error _ -> failwith "open_store"
   in
   Duck_client.set_auto_spawn_hook (Some (fork_hook count_file));
-  (* default: embedded, no socket, no spawn *)
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  (* off: embedded, no socket, no spawn (phase192:
+     unset/empty is the auto default, covered there) *)
+  (* phase192: embedded sections pin [off] explicitly;
+     unset/empty is now the auto daemon default *)
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   Kv.set db "pre" (Json.String "embedded");
-  check "default embedded kv"
+  check "off embedded kv"
     (Kv.get db "pre" = Some (Json.String "embedded")
     && not (Sys.file_exists derived_sock)
     && spawn_count count_file = 0);
@@ -260,7 +265,7 @@ let () =
     | Ok db -> db
     | Error _ -> failwith "open_store3"
   in
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   Kv.set db3 "seed" (Json.String "embedded3");
   Duck_client.set_auto_spawn_hook
     (Some (fun _ _ -> Error "synthetic spawn failure"));
@@ -305,7 +310,7 @@ let () =
   Duck_client.disconnect ();
   Duck_client.stop_auto_daemons ();
   ignore (wait_for (fun () -> not (Sys.file_exists derived_sock)));
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded readback after auto daemon stops"
     (Kv.get db "via" = Some (Json.String "auto-daemon")
     && Instruction_store.blob_get db "hash190"

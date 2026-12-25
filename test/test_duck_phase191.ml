@@ -5,8 +5,12 @@
    even under DEFAULT=1; explicit socket/auto keep their
    phase 182-190 semantics and win over DEFAULT; any
    DEFAULT value other than exactly [1] does not enable.
-   No env at all still means embedded: this is the
-   rehearsal switch, not the defaulting flip itself.
+   No env at all then still meant embedded: this was
+   the rehearsal switch, not the flip itself.  Phase
+   192 flips the default (unset/empty = auto, DEFAULT
+   superseded/inert); the resolution and embedded
+   sections below are updated to that口径, counts
+   unchanged, daemon sections unchanged.
    Also: multi-process concurrent ococ clients under
    DEFAULT=1 (one daemon, no lost writes) and orphan
    daemon reuse after the spawning parent is kill -9'd,
@@ -105,7 +109,8 @@ let () =
     set_env daemon default;
     Duck_client.socket () = want
   in
-  check "resolve: no env = embedded" (resolves "" "" None);
+  check "resolve: no env = auto (phase192 flip)"
+    (resolves "" "" (Some "auto"));
   check "resolve: DEFAULT=1 = auto"
     (resolves "" "1" (Some "auto"));
   check "resolve: off beats DEFAULT=1"
@@ -115,26 +120,26 @@ let () =
     (resolves "auto" "0" (Some "auto"));
   check "resolve: explicit socket beats DEFAULT=1"
     (resolves "/tmp/x191.sock" "1" (Some "/tmp/x191.sock"));
-  check "resolve: DEFAULT=0 does not enable"
-    (resolves "" "0" None);
-  check "resolve: DEFAULT=yes does not enable"
-    (resolves "" "yes" None);
+  check "resolve: DEFAULT=0 superseded (phase192)"
+    (resolves "" "0" (Some "auto"));
+  check "resolve: DEFAULT=yes superseded (phase192)"
+    (resolves "" "yes" (Some "auto"));
   (* ---- end to end on one store ---- *)
   let dir = tmpdir "main" in
   let store_path = Filename.concat dir "opencode.db" in
   let derived_sock = store_path ^ ".duck.sock" in
   let count_file = Filename.concat dir "spawns.log" in
   Duck_client.set_auto_spawn_hook (Some (fork_hook count_file));
-  set_env "" "";
+  set_env "off" ""; (* phase192: unset is auto now *)
   let db = open_db store_path in
   Kv.set db "pre" (Json.String "embedded");
-  check "default (no env) embedded, no socket/spawn"
+  check "off embedded, no socket/spawn (phase192 pin)"
     (Kv.get db "pre" = Some (Json.String "embedded")
     && not (Sys.file_exists derived_sock)
     && spawn_count count_file = 0);
-  set_env "" "0";
+  set_env "off" "0";
   Kv.set db "pre0" (Json.String "embedded0");
-  check "DEFAULT=0 embedded, no socket/spawn"
+  check "off+DEFAULT=0 embedded, no socket/spawn"
     (Kv.get db "pre0" = Some (Json.String "embedded0")
     && not (Sys.file_exists derived_sock)
     && spawn_count count_file = 0);
@@ -188,7 +193,7 @@ let () =
   let sock_c = store_c ^ ".duck.sock" in
   let count_c = Filename.concat dir_c "spawns.log" in
   Duck_client.set_auto_spawn_hook (Some (fork_hook count_c));
-  set_env "" "";
+  set_env "off" ""; (* phase192 seed pin *)
   let db_c = open_db store_c in
   ignore
     (Sqlite_store.upsert_project db_c ~id:"prj191"
@@ -317,7 +322,7 @@ let () =
   let count_d = Filename.concat dir_d "spawns.log" in
   let ready_d = Filename.concat dir_d "ready" in
   Duck_client.set_auto_spawn_hook (Some (fork_hook count_d));
-  set_env "" "";
+  set_env "off" ""; (* phase192 seed pin *)
   let db_d = open_db store_d in
   Duck_client.disconnect ();
   let parent_pid =
@@ -392,7 +397,7 @@ let () =
     && pid_alive wrong_pid && Sys.file_exists sock_e);
   (try Unix.kill wrong_pid Sys.sigterm with Unix.Unix_error _ -> ());
   ignore (wait_for (fun () -> not (Sys.file_exists sock_e)));
-  set_env "" "";
+  set_env "off" "";
   Printf.printf "phase191: %d/%d ok\n%!" (!total - !failures)
     !total;
   if !failures > 0 then exit 1

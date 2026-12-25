@@ -79,7 +79,9 @@ let () =
     | Error _ -> failwith "open_store"
   in
   (* default: embedded *)
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  (* phase192: embedded sections pin [off] explicitly;
+     unset/empty is now the auto daemon default *)
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   Kv.set db "pre" (Json.String "embedded");
   check "default embedded set/get"
     (Kv.get db "pre" = Some (Json.String "embedded"));
@@ -176,7 +178,7 @@ let () =
   Kv.remove db "via";
   check "unreachable daemon lease claim refused"
     (not (Kv.Leader_lease.claim lease_a 4000));
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "unreachable writes never reached embedded file"
     (Kv.get db "ghost" = None && Kv.get db "ghost2" = None);
   check "unreachable remove did not delete embedded row"
@@ -216,7 +218,7 @@ let () =
   check "wrong-db daemon set never landed"
     (raw_call wrong_sock "kv_get" [ "wrong" ] = Ok [ "0" ]);
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after wrong-db refusal"
     (Kv.get db "via" = Some (Json.String "daemon"));
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;

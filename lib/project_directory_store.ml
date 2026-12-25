@@ -28,8 +28,8 @@
    kept, write drops keep their verbatim message.
    Phase 186: OPENCODE_DUCK_DAEMON routes the family
    through the daemon (project FK pre-check with the
-   embedded message); unset/empty keeps the embedded
-   bodies, unreachable/wrong-db keeps the embedded
+   embedded message); phase 192: unset/empty means
+   auto, [off] keeps the embedded bodies, unreachable/wrong-db keeps the embedded
    shapes with no silent fallback. *)
 
 type row = Duck_db.project_directory_row

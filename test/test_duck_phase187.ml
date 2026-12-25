@@ -142,7 +142,9 @@ let () =
     | Ok db -> db
     | Error _ -> failwith "open_store"
   in
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  (* phase192: embedded sections pin [off] explicitly;
+     unset/empty is now the auto daemon default *)
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "default embedded project+session seed"
     (Sqlite_store.upsert_project db ~id:"prj187" ~worktree:dir ()
      = Ok ()
@@ -443,7 +445,7 @@ let () =
         [ [ text "prt_v1"; text "msg_v1"; text "ses_v1"; int 100;
             int 100;
             text "{\"type\":\"text\",\"text\":\"hello v1\"}" ] ]);
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   let db2 =
     match Sqlite_store.open_store ~schema:false store2_path with
     | Ok db -> db
@@ -540,7 +542,7 @@ let () =
         | Ok _ -> false));
   check "unreachable writes never touched embedded file"
     (read_file duck_path = before);
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after unreachable"
     (stats_main db <> None
     && contains (search_text db (Some "zebra")) "ses_a"
@@ -570,7 +572,7 @@ let () =
   check "wrong-db writes never landed"
     (not (raw_has wrong_sock "event_sequence" 0 "ses_wrong"));
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after wrong-db"
     (stats_main db <> None
     && Event_sequence.latest_seq db "ses_wrong" = None);
@@ -602,6 +604,6 @@ let () =
     (stats_main db3 <> None
     && contains (search_text db3 (Some "zebra")) "ses_a");
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

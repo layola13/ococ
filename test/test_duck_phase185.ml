@@ -150,7 +150,9 @@ let () =
     | Ok db -> db
     | Error _ -> failwith "open_store"
   in
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  (* phase192: embedded sections pin [off] explicitly;
+     unset/empty is now the auto daemon default *)
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "default embedded project"
     (Sqlite_store.upsert_project db ~id:"prj185" ~worktree:dir ()
      = Ok ());
@@ -606,7 +608,7 @@ let () =
         | Ok _ -> false));
   check "unreachable writes never touched embedded file"
     (read_file duck_path = before);
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after unreachable, no ghost rows"
     (Sqlite_store.message_seq db "ses_seed" "msg_unreach" = None
     && Session_part_store.get db "msg_seed" 7 <> None
@@ -640,7 +642,7 @@ let () =
     && not (raw_has wrong_sock "job" 0 "notif_wrong")
     && not (raw_has wrong_sock "session_inbox" 0 "inbox_wrong"));
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after wrong-db"
     (Sqlite_store.message_seq db "ses_seed" "msg_wrong" = None
     && Job_store.get db "notif_wrong" = None);
@@ -674,6 +676,6 @@ let () =
     (Sqlite_store.message_seq db2 "ses_two" "msg_two" = Some 0
     && Job_store.get db2 "notif_two" <> None);
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

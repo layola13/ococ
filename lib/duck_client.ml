@@ -28,8 +28,8 @@
    is never killed.  Explicit socket paths keep the
    phase 182-189 semantics exactly: unreachable is an
    explicit error, no spawn, no retry, no fallback.
-   Unset/empty still means embedded: auto is opt-in,
-   the default is unchanged.
+   Unset/empty then still meant embedded (auto was
+   opt-in; phase 192 flips that default).
 
    Phase 191 rehearses the defaulting flip without
    flipping it: [OPENCODE_DUCK_DAEMON_DEFAULT=1] makes
@@ -39,8 +39,8 @@
    will need); an explicit socket/[auto] wins over
    DEFAULT; any DEFAULT value other than exactly [1]
    does not enable (no error, simply inert).  With no
-   env at all the behaviour is still embedded, byte
-   for byte.  [stop_daemon]/[stop_daemon_file] (CLI:
+   env at all the behaviour was still embedded, byte
+   for byte (phase 192 flips it).  [stop_daemon]/[stop_daemon_file] (CLI:
    [ococ duck stop <duck file>]) is the explicit
    cleanup path for an orphaned auto daemon: connect
    to the derived socket, hello + identify must name
@@ -49,10 +49,31 @@
    refused and left untouched, and no daemon at all
    is an explicit error, never a silent success).
 
+   Phase 192 flips the default: unset/empty
+   [OPENCODE_DUCK_DAEMON] now means [auto] -- the
+   auto-start daemon is the default path for every
+   wired family, no env needed.  [off] is the embedded
+   escape hatch; an explicit socket keeps the phase
+   182-191 semantics (unreachable = explicit error, no
+   spawn, no fallback) and wins over the default;
+   explicit [auto] is unchanged.  The phase-191
+   rehearsal switch [OPENCODE_DUCK_DAEMON_DEFAULT] is
+   superseded and inert: 1/0/yes/empty all leave the
+   new default in place (kept only so launch scripts
+   still setting it do not break; it is still cleared
+   from spawned daemon env, which also pins
+   [OPENCODE_DUCK_DAEMON=off] against recursion).
+   Auto spawn assumes the executable implements
+   [duck serve] (the ococ CLI), or
+   [OPENCODE_DUCK_DAEMON_EXE] points at one that does;
+   embedders/test binaries that do not must pin [off]
+   (or inject the spawn hook).  Resolution stays in
+   [socket] below, one place for every family.
+
    [OPENCODE_DUCK_DAEMON=<socket>] routes the wired
    families through the phase-178 frame protocol to a
-   [ococ duck serve] daemon; unset or empty keeps the
-   embedded path, byte for byte.  The env is read per
+   [ococ duck serve] daemon; [off] keeps the embedded
+   path, byte for byte.  The env is read per
    call (phase-37 precedent), so a process can be
    reconfigured without restart.  One connection is
    cached per (socket, expected duck file) and
@@ -86,19 +107,18 @@ let auto_value = "auto"
 
 let off_value = "off"
 
-(* Switch resolution (phase 191), read per call:
-   [off] forces embedded; an explicit socket or [auto]
-   wins over the rehearsal default; unset/empty falls
-   to [auto] only when OPENCODE_DUCK_DAEMON_DEFAULT is
-   exactly [1], otherwise embedded. *)
+(* Switch resolution (phase 192, the flip), read per
+   call: [off] forces embedded; an explicit socket or
+   [auto] is taken as-is; unset/empty means [auto] --
+   the daemon is the default.  The phase-191 rehearsal
+   switch OPENCODE_DUCK_DAEMON_DEFAULT no longer gates
+   anything (superseded; any value leaves the default
+   in place). *)
 let socket () =
   match Sys.getenv_opt "OPENCODE_DUCK_DAEMON" with
   | Some sock when sock = off_value -> None
   | Some sock when sock <> "" -> Some sock
-  | _ -> (
-      match Sys.getenv_opt "OPENCODE_DUCK_DAEMON_DEFAULT" with
-      | Some "1" -> Some auto_value
-      | _ -> None)
+  | _ -> Some auto_value
 
 let mutex = Mutex.create ()
 
@@ -272,8 +292,11 @@ let spawn_default duck_file sock =
         [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
     in
     (* The daemon process must never route as a client
-       of itself: pin DAEMON=off and clear the phase-191
-       rehearsal default in its environment (the old
+       of itself: pin DAEMON=off (phase 192: unset now
+       means auto, so this pin is what keeps the daemon
+       embedded, no recursion) and clear the superseded
+       phase-191 rehearsal default in its environment
+       (the old
        prefix filter compared 22 chars against the
        21-char [OPENCODE_DUCK_DAEMON=] and never
        matched; only the prepended empty value kept the

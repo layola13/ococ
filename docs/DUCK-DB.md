@@ -18032,3 +18032,84 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   锁文件与 daemon.log 不自动清理；bear 真实图、
   断电耐久、真实 opencode.db 本体差分未验；不声称
   lion 合并门槛满足。
+
+## 第一百九十二阶段（2026-12-26，daemon 真翻默认：无 env 默认 auto）
+
+- 真翻默认（muse 94958 派）：解析仍集中在
+  Duck_client.socket 一处、全族共用、env 逐调用现读。
+  开关语义表：
+
+  | OPENCODE_DUCK_DAEMON | 语义 |
+  |---|---|
+  | 未设 / 为空 | auto（phase190 自动拉起，**新默认**） |
+  | off | 内嵌直调（逃生口，保留） |
+  | auto | auto（不变） |
+  | 显式 socket 路径 | 该 socket（不变：不可达明确报错、不拉起、不重试、不静默回退，优先于默认） |
+
+  OPENCODE_DUCK_DAEMON_DEFAULT（phase191 演练开关）
+  处置：**已被默认取代、惰性保留**——1/0/yes/空
+  均不改变上表（无 env 一律 auto），仅为旧启动
+  脚本仍设置它时不报错；不再有「DEFAULT=0 关
+  默认」这回事，关默认只认 OPENCODE_DUCK_DAEMON=off。
+- 机制不变、只是默认路径换了：派生 socket
+  <duck 文件>.sock、spawn 锁串行化只拉起一个、
+  connect+hello+identify 复用/错库拒绝、自拉起
+  daemon atexit SIGTERM 清理、复用永不杀、duck stop
+  identify 核对后 shutdown（phase190/191 全套）。
+  spawn 子进程 env 继续钉 OPENCODE_DUCK_DAEMON=off
+  并清空 DEFAULT 防递归——翻默认后这根钉是 daemon
+  本体保持内嵌的唯一保障。auto 拉起仍假设自身
+  可执行文件实现 `duck serve`（ococ CLI）或
+  OPENCODE_DUCK_DAEMON_EXE 指向实现者；不实现
+  duck serve 的嵌入方/测试二进制须显式钉 off
+  （或注入 spawn hook / 设 EXE），否则首调用明确
+  报错不回退。
+- 默认路径（无 env）复验（合成 fixture）：6 进程
+  并发各写 20 kv + 建 session + 建 credential
+  （合成假值），spawn 恰 1、120 kv/6 session/
+  6 credential 无丢失，停后 off 内嵌读回一致；
+  拉起父进程 kill -9 后孤儿 daemon identify 复用
+  （spawn 不增），duck stop 清理后无 env 重拉读回；
+  错库 daemon 占据派生 socket 时无 env 调用拒绝
+  （miss、不 spawn、不杀错库），duck stop 同样
+  拒绝；断开重连复用同一 daemon。
+- 新增 test_duck_phase192 30/30 ok（修前红 14/30：
+  无 env 仍内嵌、无 socket/spawn，DEFAULT=0/yes
+  仍关默认。合成数据、credential 全假值：解析
+  八形、无 env 拉起读写落盘、off 无 socket 无
+  spawn、显式 socket 优先且不可达不回退、auto
+  不变、duck stop 后重拉、错库拒绝、6 进程并发、
+  孤儿复用+stop 清理+重拉、重连复用）。
+- 既有测试口径改动（默认翻转的必然项，计数全
+  不变）：test/dune 加 (env (_ (env-vars
+  (OPENCODE_DUCK_DAEMON off)))) 给测试执行钉内嵌
+  （测试二进制不能自 serve；dune runtest 已验
+  phase19 过；直跑 exe 须同样 export off，
+  phase182–192 在测试内逐段 putenv 覆盖）；
+  phase182–190 嵌入段 putenv "" 改钉 "off"
+  （182 三处、183–186/188/189 各四处、187 五处、
+  190 三处，含注释/断言名注明）；phase191 解析
+  三断言改新口径（无 env=auto、DEFAULT=0/yes
+  已取代仍 auto）、嵌入/种子段改钉 off，
+  daemon 段不变。phase19–181 无代码改动，靠
+  test/dune 钉 off（直跑 export off）。
+- phase19–191 基线 4749 逐个亲跑全过计数不变
+  （export OPENCODE_DUCK_DAEMON=off 直跑），含
+  phase192 合计 4779/4779 ok/0 fail。lib+bin 构建
+  rc=0（4.14.1 -j2，含 pty_daemon）；相关既有测试
+  test_machine/test_machine_link/test_permission/
+  test_worktree/test_server_gap/test_mcp_wiring
+  rc=0。真实二进制冒烟：隔离 HOME 无 env
+  session list rc=0（daemon.log/spawn.lock 落盘、
+  退出后 socket 已清理，连跑两次均 rc=0）、
+  off 时 rc=0 且无 socket/log/lock、duck stop
+  无 daemon rc=1。TMPDIR 钉 .tmp-build192 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：Windows socket/信号语义未验
+  （unix socket 与 SIGTERM 清理均为 POSIX 假设，
+  翻默认后 Windows 行为未实测）；真实
+  opencode.db 本体差分、FTS 真实语料同序、断电
+  耐久、bear 真实图未验；spawn 锁文件与
+  daemon.log 不自动清理；daemon 孤儿靠 identify
+  复用或 duck stop 清理，无自动回收；不声称
+  lion 合并门槛满足。

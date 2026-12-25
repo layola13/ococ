@@ -145,7 +145,9 @@ let () =
     | Ok db -> db
     | Error _ -> failwith "open_store"
   in
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  (* phase192: embedded sections pin [off] explicitly;
+     unset/empty is now the auto daemon default *)
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "default embedded project"
     (Sqlite_store.upsert_project db ~id:"prj186" ~worktree:dir ()
      = Ok ());
@@ -632,7 +634,7 @@ let () =
      | Ok _ -> false);
   check "unreachable writes never touched embedded file"
     (read_file duck_path = before);
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after unreachable, no ghost rows"
     (Project_store.get db "prj186" <> None
     && Project_store.get db "prj_unreach" = None
@@ -676,7 +678,7 @@ let () =
     && not (raw_has wrong_sock "project" 0 "prj_wrong")
     && not (raw_has wrong_sock "session_message" 0 "msg_usave"));
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after wrong-db"
     (Codemode_repl_store.blob_get db "hash_wrong" = None
     && Project_store.get db "prj_wrong" = None);
@@ -712,6 +714,6 @@ let () =
     (Codemode_repl_store.blob_get db2 "hash_two" <> None
     && texts db2 "ses_two" = [ "two"; "two again" ]);
   Kv.daemon_disconnect ();
-  Unix.putenv "OPENCODE_DUCK_DAEMON" "";
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1
