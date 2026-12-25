@@ -46614,4 +46614,207 @@ let () =
       && not (W.is_app_execution_alias (Filename.concat d2 "only2"))));
 
 
+  (* D232 (self-select, relay down): Worktree pure schema/slug/path
+     deep boundary + X25519 small-order. Pins trim set (space/tab/
+     LF/CR only, VT/FF kept), is_absolute windows drive forms,
+     branch-only trimming in create input (other strings verbatim,
+     non-string optionals dropped), force only from Bool, error
+     envelope forceRequired presence, config_directory relative
+     join, slugify collapse/unicode-as-separator, normalize_path
+     dotdot past root, adopt windows case-insensitive subpath
+     preserving session casing, relative_subpath outside returns
+     normalized directory, move_plan/children exact match, and
+     X25519 small-order u (0,1,p-1,p) collapsing to all-zero
+     (independent ladder probe) with DH symmetry. *)
+  (let module W = Worktree in
+   let module X = X25519 in
+   let parse s = Json.parse_exn s in
+   check "D232 trim charset"
+     (W.trim " \t\n\r a b \r\n\t" = "a b"
+      && W.trim "\x0b\x0ca\x0c\x0b" = "\x0b\x0ca\x0c\x0b"
+      && W.trim "" = "" && W.trim "   " = "");
+   check "D232 is_absolute forms"
+     (W.is_absolute "/" && W.is_absolute "/a"
+      && W.is_absolute "C:/a" && W.is_absolute "c:\\a"
+      && not (W.is_absolute "C:a") && not (W.is_absolute "C:")
+      && not (W.is_absolute "\\\\srv\\share")
+      && not (W.is_absolute "") && not (W.is_absolute "a/b"));
+   check "D232 strategy id trim"
+     (W.strategy_id_of_string "  git\t" = Some "git"
+      && W.strategy_id_of_string " \n " = None
+      && W.strategy_id_of_string "a b" = Some "a b");
+   check "D232 create input branch trimmed others verbatim"
+     (match
+        W.create_input_of_json
+          (parse
+             {|{"projectID":" p ","from":" f ","branch":"  feat/x ","directory":" d ","name":" n "}|})
+      with
+      | Ok i ->
+          i.W.project_id = " p " && i.W.from = Some " f "
+          && i.W.branch = Some "feat/x"
+          && i.W.directory = Some " d " && i.W.name = Some " n "
+      | Error _ -> false);
+   check "D232 create input blank branch and nonstring optionals"
+     (match
+        W.create_input_of_json
+          (parse
+             {|{"projectID":"p","branch":"  ","from":1,"directory":null,"name":true}|})
+      with
+      | Ok i ->
+          i.W.branch = None && i.W.from = None
+          && i.W.directory = None && i.W.name = None
+      | Error _ -> false);
+   check "D232 create input missing project"
+     (W.create_input_of_json (parse {|{}|})
+      = Error "worktree create requires projectID"
+      && W.create_input_of_json (parse {|{"projectID":1}|})
+         = Error "worktree create requires projectID"
+      && W.create_input_of_json (parse {|[]|})
+         = Error "worktree create requires projectID");
+   check "D232 remove input force only bool"
+     (match
+        W.remove_input_of_json
+          (parse {|{"projectID":"p","directory":"/d","force":"yes"}|})
+      with
+      | Ok i -> not i.W.force
+      | Error _ -> false)
+   ;
+   check "D232 remove input errors"
+     (W.remove_input_of_json (parse {|{"projectID":"p"}|})
+      = Error "worktree remove requires projectID and directory"
+      && W.remove_input_of_json (parse {|{"directory":"/d"}|})
+         = Error "worktree remove requires projectID and directory");
+   check "D232 error tags messages force"
+     (W.error_tag (W.Project_not_found "p") = "Project.NotFoundError"
+      && W.error_tag (W.Git_worktree { operation = `List; directory = None; message = "m"; force_required = true })
+         = "Git.WorktreeError"
+      && W.error_force_required (W.Operation { message = "m"; force_required = None }) = None
+      && W.error_force_required (W.Destination_exists "/d") = None
+      && W.error_message (W.Source_directory_not_found { project_id = "p"; directory = None })
+         = "Worktree source not found for project: p");
+   check "D232 error envelope force presence"
+     (W.error_to_json (W.Operation { message = "m"; force_required = Some false })
+      = parse {|{"name":"WorktreeError","data":{"message":"m","forceRequired":false}}|}
+      && W.error_to_json (W.Invalid_directory "/d")
+         = parse {|{"name":"WorktreeError","data":{"message":"Invalid worktree directory: /d"}}|});
+   check "D232 config directory"
+     (W.config_directory ~primary_checkout:"/proj" (parse {|{"directory":"  wt/a "}|})
+      = Some "/proj/wt/a"
+      && W.config_directory ~primary_checkout:"/proj" (parse {|{"directory":"/abs"}|})
+         = Some "/abs"
+      && W.config_directory ~primary_checkout:"/proj" (parse {|{"directory":"C:/win"}|})
+         = Some "C:/win"
+      && W.config_directory ~primary_checkout:"/proj" (parse {|{"directory":"  "}|}) = None
+      && W.config_directory ~primary_checkout:"/proj" (parse {|{"directory":1}|}) = None
+      && W.config_directory ~primary_checkout:"/proj/" (parse {|{"directory":"wt"}|})
+         = Some "/proj/wt");
+   check "D232 slugify collapse and separators"
+     (W.slugify "  Hello,  World! " = "hello-world"
+      && W.slugify "--a--b--" = "a-b"
+      && W.slugify "a_b.c/d\\e" = "a-b-c-d-e"
+      && W.slugify "123 Go" = "123-go"
+      && W.slugify "" = "" && W.slugify "!!! ---" = ""
+      && W.slugify "caf\xc3\xa9x" = "caf-x");
+   check "D232 slug create shape"
+     (let s = W.slug_create () in
+      match String.split_on_char '-' s with
+      | [ a; n ] ->
+          Array.mem a W.slug_adjectives && Array.mem n W.slug_nouns
+      | _ -> false);
+   check "D232 normalize path"
+     (W.normalize_path "/a//b/./c/../d" = "/a/b/d"
+      && W.normalize_path "/../a" = "/a"
+      && W.normalize_path "a/../../b" = "/b"
+      && W.normalize_path "" = "" && W.normalize_path "/" = ""
+      && W.normalize_path "C:\\a\\b" = "/C:/a/b"
+      && W.normalize_path "/a/.../b" = "/a/.../b");
+   check "D232 adopt windows case subpath casing"
+     (W.adopt ~session_project_id:"old" ~session_directory:"/C:/Proj/Sub/Dir"
+        ~session_workspace_id:None ~event_project_id:"new"
+        ~event_directory:"/c:/proj" ~event_previous:"old" ()
+      = Some ("new", Some "Sub/Dir")
+      && W.adopt ~session_project_id:"old" ~session_directory:"/C:/Proj"
+           ~session_workspace_id:None ~event_project_id:"new"
+           ~event_directory:"/c:/proj" ~event_previous:"old" ()
+         = Some ("new", None));
+   check "D232 adopt guards"
+     (W.adopt ~session_project_id:"old" ~session_directory:"/a/b"
+        ~session_workspace_id:(Some "ws") ~event_project_id:"new"
+        ~event_directory:"/a" ~event_previous:"old" () = None
+      && W.adopt ~session_project_id:"other" ~session_directory:"/a/b"
+           ~session_workspace_id:None ~event_project_id:"new"
+           ~event_directory:"/a" ~event_previous:"old" () = None
+      && W.adopt ~session_project_id:"other" ~session_directory:"/a/b"
+           ~session_workspace_id:None ~event_project_id:"new"
+           ~event_directory:"/a" ~event_previous:"old"
+           ~event_adopted:[ "other" ] () = Some ("new", Some "b")
+      && W.adopt ~session_project_id:"global" ~session_directory:"/ab"
+           ~session_workspace_id:None ~event_project_id:"new"
+           ~event_directory:"/a" ~event_previous:"old" () = None
+      && W.adopt ~session_project_id:"new" ~session_directory:"/a/b"
+           ~session_workspace_id:None ~event_project_id:"new"
+           ~event_directory:"/a" ~event_previous:"old" () = None);
+   check "D232 resolve move directory"
+     (W.resolve_move_directory ~session_directory:"/sess" ~home:"/home/u" " ~ "
+      = "/home/u"
+      && W.resolve_move_directory ~session_directory:"/sess" ~home:"/home/u" "~/x"
+         = "/home/u/x"
+      && W.resolve_move_directory ~session_directory:"/sess" ~home:"/home/u" "~x"
+         = "/sess/~x"
+      && W.resolve_move_directory ~session_directory:"/sess" ~home:"/home/u" "/abs"
+         = "/abs"
+      && W.resolve_move_directory ~session_directory:"/sess" ~home:"/home/u" "rel"
+         = "/sess/rel");
+   check "D232 relative subpath"
+     (W.relative_subpath ~project_directory:"/a/b" ~directory:"/a/b" = ""
+      && W.relative_subpath ~project_directory:"/a/b" ~directory:"/a/b/c/d" = "c/d"
+      && W.relative_subpath ~project_directory:"/a/b" ~directory:"/a/bc" = "/a/bc"
+      && W.relative_subpath ~project_directory:"/a/b/" ~directory:"/a/b/./c" = "c");
+   check "D232 move plan"
+     (W.move_plan ~active:false ~source_unavailable:false () = W.Apply_directly
+      && W.move_plan ~active:true ~source_unavailable:true () = W.Apply_directly
+      && W.move_plan ~active:true ~source_unavailable:false () = W.Admit_to_inbox "steer"
+      && W.move_plan ~active:true ~source_unavailable:false ~delivery:"queue" ()
+         = W.Admit_to_inbox "queue");
+   check "D232 move children exact"
+     (let parent : W.session_binding =
+        { session_id = "p"; parent_id = None; project_id = "pr";
+          directory = "/d"; workspace_id = Some "w"; subpath = None }
+      in
+      let child id dir ws : W.session_binding =
+        { session_id = id; parent_id = Some "p"; project_id = "pr";
+          directory = dir; workspace_id = ws; subpath = None }
+      in
+      List.map (fun (c : W.session_binding) -> c.session_id)
+        (W.move_children ~parent
+           ~children:
+             [ child "a" "/d" (Some "w"); child "b" "/d/" (Some "w");
+               child "c" "/d" None; child "d" "/d" (Some "w") ])
+      = [ "a"; "d" ]);
+   let hex s =
+     String.concat ""
+       (List.init (String.length s) (fun i ->
+            Printf.sprintf "%02x" (Char.code s.[i])))
+   in
+   let unhex s =
+     String.init (String.length s / 2) (fun i ->
+         Char.chr (int_of_string ("0x" ^ String.sub s (2 * i) 2)))
+   in
+   let alice =
+     unhex "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"
+   in
+   let zero32 = String.make 32 '\000' in
+   check "D232 x25519 small order zero"
+     (X.scalar_mult alice zero32 = zero32
+      && X.scalar_mult alice (unhex "0100000000000000000000000000000000000000000000000000000000000000") = zero32
+      && X.scalar_mult alice (unhex "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f") = zero32
+      && X.scalar_mult alice (unhex "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f") = zero32);
+   check "D232 x25519 dh symmetry and alice pub"
+     (hex (X.derive_public_key alice)
+      = "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
+      && (let bob = String.make 32 '\x2b' in
+          X.scalar_mult alice (X.derive_public_key bob)
+          = X.scalar_mult bob (X.derive_public_key alice)
+          && X.scalar_mult alice (X.derive_public_key bob) <> zero32)));
+
   print_endline "test_serve_slice_a ok"
