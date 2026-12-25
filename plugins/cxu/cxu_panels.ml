@@ -7,8 +7,8 @@
    protocol/key-mode/ratio per group. *)
 open Plugin_sdk
 
-let opt ?description ?category title =
-  dialog_option ?description ?category title
+let opt ?description ?category ?(disabled = false) title =
+  dialog_option ?description ?category ~disabled title
 
 (* Panel copy i18n (r33a): existing cxu locale-pack keys via
    Cxu_lang_common.t; a missing key returns the key itself,
@@ -31,15 +31,37 @@ let actions_category () = tr "settings.members.actions" "Actions"
 (* short success = toast (non-blocking), long output
    (diff/history/stats/list) = scrollable alert, errors
    always alert *)
+(* commons result lines are English templates; the ones with
+   an existing cxu pack key are rendered through it (the
+   rest stay English until a key exists -- never invent a
+   key the packs do not carry). *)
+let translate_result_line line =
+  let exact =
+    [
+      ("Profile exported.", "settings.profile.exported");
+      ("Profile imported.", "settings.profile.imported");
+      ("Relay config exported.", "settings.relay.relayExported");
+      ("Profile export failed.", "settings.profile.exportFailed");
+      ("Profile import failed.", "settings.profile.importFailed");
+      ("Failed to fetch models", "settings.relay.fetchModelsFailed");
+    ]
+  in
+  match List.assoc_opt line exact with
+  | Some key -> tr key line
+  | None -> line
+
 let show_result title = function
   | Ok lines ->
+      let lines = List.map translate_result_line lines in
       let message = String.concat "\n" lines in
       if List.length lines <= 2 && String.length message <= 160
       then dialog_toast ~title message
       else dialog_alert ~title ~message ();
       Ok []
   | Error message ->
-      dialog_alert ~title:(title ^ " failed") ~message ();
+      dialog_alert
+        ~title:(title ^ " " ^ tr "settings.gateway.kpi.fail" "failed")
+        ~message ();
       Ok []
 
 (* panel exec is argv-shaped everywhere: values with spaces
@@ -49,14 +71,9 @@ let show_result title = function
    every argument is a single token by construction (theme
    id/mode, lang code, git branch/flag) or the whole tail is
    one path. Explorer open reads directly instead. *)
-let git_exec_args name args =
-  Cxu_git_common.exec name (String.concat " " args)
-
-let theme_exec_args name args =
-  Cxu_theme_common.exec name (String.concat " " args)
-
-let lang_exec_args name args =
-  Cxu_lang_common.exec name (String.concat " " args)
+let git_exec_args = Cxu_git_common.exec_args
+let theme_exec_args = Cxu_theme_common.exec_args
+let lang_exec_args = Cxu_lang_common.exec_args
 
 let prompt_required ~title ?description ?placeholder ?value
     ?(secret = false) () =
@@ -203,6 +220,30 @@ let enum_options = function
       Some [ "third_party"; "rich"; "charity"; "official" ]
   | _ -> None
 
+(* display translation for wizard field labels; the label
+   itself stays the English apply key *)
+let field_label_text = function
+  | "Instance name" -> tr "settings.relay.instanceName" "Instance name"
+  | "Service provider" ->
+      tr "settings.relay.serviceProvider" "Service provider"
+  | "Base URL" -> tr "settings.relay.baseUrl" "Base URL"
+  | "API key" -> tr "settings.relay.apiKey" "API Key"
+  | "Response protocol" ->
+      tr "settings.relay.responseProtocol" "Response protocol"
+  | "Group name" -> tr "settings.relay.groupName" "Group Name / ID"
+  | "Group ratio" -> tr "settings.relay.groupRatio" "Group Ratio"
+  | "Priority" -> tr "settings.relay.priority" "Priority"
+  | "Weight" -> tr "settings.relay.weight" "Weight"
+  | "Model mapping" ->
+      tr "settings.relay.groupModelMapping" "Model mapping"
+  | "Status-code mapping" ->
+      tr "settings.relay.groupStatusCodeMapping"
+        "Status-code mapping"
+  | "Remark" -> tr "settings.relay.remark" "Remark"
+  | "Channel name" -> tr "settings.relay.channelName" "Channel name"
+  | "Models" -> tr "settings.relay.models" "Models"
+  | other -> other
+
 let edit_fields_panel ~title ~fields ~bools ~provider
     ~readonly ~get_json ~apply =
   let rec loop () =
@@ -258,7 +299,7 @@ let edit_fields_panel ~title ~fields ~bools ~provider
             let value =
               if List.mem field bools then
                 match
-                  dialog_select ~title:field
+                  dialog_select ~title:(field_label_text field)
                     ?current:
                       (index_of current [ "true"; "false" ])
                     [ opt "true"; opt "false" ]
@@ -270,7 +311,7 @@ let edit_fields_panel ~title ~fields ~bools ~provider
                 match enum_options enum_field with
                 | Some choices -> (
                     match
-                      dialog_select ~title:field
+                      dialog_select ~title:(field_label_text field)
                         ?current:(index_of current choices)
                         (List.map opt choices)
                     with
@@ -280,7 +321,7 @@ let edit_fields_panel ~title ~fields ~bools ~provider
                     (* secret fields: never prefill (masked text
                        would be written back as a real key);
                        empty submit keeps the current value *)
-                    dialog_prompt ~title:field
+                    dialog_prompt ~title:(field_label_text field)
                       ~secret:(field = "apiKey" || field = "keys")
                       ~description:
                         (if field = "apiKey" || field = "keys"
@@ -504,8 +545,8 @@ type wizard_field = {
 
 let prompt_field ~title ?description ?placeholder ?(secret = false)
     value =
-  dialog_prompt ~title ?description ?placeholder ~secret
-    ~value:(if secret then "" else value) ()
+  dialog_prompt ~title:(field_label_text title) ?description
+    ?placeholder ~secret ~value:(if secret then "" else value) ()
 
 let protocol_field draft =
   {
@@ -522,7 +563,7 @@ let protocol_field draft =
           go 0 Cxu_common.protocols
         in
         match
-          dialog_select ~title:"Response protocol" ?current
+          dialog_select ~title:(field_label_text "Response protocol") ?current
             (List.map
                (fun p ->
                  opt
@@ -539,28 +580,9 @@ let protocol_field draft =
         | None -> None);
   }
 
-let field_label_text = function
-  | "Instance name" -> tr "settings.relay.instanceName" "Instance name"
-  | "Service provider" ->
-      tr "settings.relay.serviceProvider" "Service provider"
-  | "Base URL" -> tr "settings.relay.baseUrl" "Base URL"
-  | "API key" -> tr "settings.relay.apiKey" "API Key"
-  | "Response protocol" ->
-      tr "settings.relay.responseProtocol" "Response protocol"
-  | "Group name" -> tr "settings.relay.groupName" "Group Name / ID"
-  | "Group ratio" -> tr "settings.relay.groupRatio" "Group Ratio"
-  | "Priority" -> tr "settings.relay.priority" "Priority"
-  | "Weight" -> tr "settings.relay.weight" "Weight"
-  | "Model mapping" ->
-      tr "settings.relay.groupModelMapping" "Model mapping"
-  | "Status-code mapping" ->
-      tr "settings.relay.groupStatusCodeMapping"
-        "Status-code mapping"
-  | "Remark" -> tr "settings.relay.remark" "Remark"
-  | "Channel name" -> tr "settings.relay.channelName" "Channel name"
-  | "Models" -> tr "settings.relay.models" "Models"
-  | other -> other
-
+(* field-list step: returns `Next / `Back (Esc or Back row);
+   edits write through [apply] immediately so Esc at any
+   point keeps every entered value *)
 let wizard_step ~title ~fields ~next_label ~apply =
   let rec loop () =
     let options =
@@ -1943,7 +1965,12 @@ let git_panel () =
     let status =
       Cxu_git_common.read_status (Cxu_git_common.cwd ())
     in
-    if not status.is_repository then
+    if status.error <> None then
+      (* git missing / corrupt repo / dubious ownership: show
+         the real error, never "not a repository" or clean *)
+      show_result "cxu git"
+        (Error (Option.value status.error ~default:"git failed"))
+    else if not status.is_repository then
       show_result "cxu git"
         (Error "The selected workspace is not a Git repository")
     else
@@ -1987,7 +2014,7 @@ let git_panel () =
                    (if staged_row then "staged"
                     else if e.untracked then "untracked"
                     else "modified"))
-              e.path)
+              (Cxu_git_common.entry_title e))
           rows
       in
       let actions =
@@ -2001,7 +2028,15 @@ let git_panel () =
           opt ~category:(actions_category ()) "Fetch";
           opt ~category:(actions_category ()) "Pull (ff-only)";
           opt ~category:(actions_category ()) "Push";
+          opt ~category:(actions_category ()) (tr "app.refresh" "Refresh");
         ]
+      in
+      let empty_offset = if rows = [] then 1 else 0 in
+      let entry_options =
+        (if rows = [] then
+           [ opt ~category:"Changes (0)" "No working tree changes" ]
+         else [])
+        @ entry_options
       in
       match
         dialog_select
@@ -2023,11 +2058,15 @@ let git_panel () =
                else [ opt "Discard changes" ])
             @ [ opt (back_label ()) ]
           in
-          match dialog_select ~title:e.path menu with
+          match
+            dialog_select ~title:(Cxu_git_common.entry_title e) menu
+          with
           | Some 0 ->
-              show_result ("Diff · " ^ e.path)
+              show_result
+                ("Diff · " ^ Cxu_git_common.entry_title e)
                 (match
-                   Cxu_git_common.read_diff dir (Some e.path)
+                   Cxu_git_common.read_diff_paths dir
+                     (Cxu_git_common.entry_paths e)
                      staged_row
                  with
                  | Ok patch ->
@@ -2040,11 +2079,12 @@ let git_panel () =
           | Some 1 ->
               show_result "Git"
                 (match
-                   Cxu_git_common.mutate_paths dir
-                     (if staged_row then
-                        [ "restore"; "--staged"; "--" ]
-                      else [ "add"; "--" ])
-                     [ e.path ]
+                   if staged_row then
+                     Cxu_git_common.unstage_paths dir
+                       (Cxu_git_common.entry_paths e)
+                   else
+                     Cxu_git_common.mutate_paths dir [ "add"; "--" ]
+                       (Cxu_git_common.entry_paths e)
                  with
                  | Ok result ->
                      Ok (Cxu_git_common.status_result result)
@@ -2062,45 +2102,13 @@ let git_panel () =
                   ()
               then
                 show_result "Git"
-                  (if e.untracked then
-                     match
-                       ( Cxu_git_common.repo_root dir,
-                         Cxu_git_common.normalize_relative e.path )
-                     with
-                     | Ok root, Ok relative ->
-                         let target =
-                           Filename.concat root relative
-                         in
-                         (try
-                            if
-                              (Unix.lstat target).Unix.st_kind
-                              = Unix.S_DIR
-                            then
-                              ignore
-                                (Sys.command
-                                   (Printf.sprintf "rm -rf -- %s"
-                                      (Filename.quote target)))
-                            else Sys.remove target
-                          with _ -> ());
-                         Ok
-                           (Cxu_git_common.changes_lines
-                              (Cxu_git_common.read_status dir))
-                     | Error _ as error, _ -> error
-                     | _, (Error _ as error) -> error
-                   else
-                     match
-                       Cxu_git_common.mutate_paths dir
-                         [ "restore"; "--worktree"; "--" ]
-                         [ e.path ]
-                     with
-                     | Ok result ->
-                         Ok (Cxu_git_common.status_result result)
-                     | Error _ as error -> error)
+                  (Cxu_git_common.discard_path dir e.path)
                 |> ignore;
               loop ()
           | _ -> loop ())
       | Some index -> (
-          match index - List.length entries with
+          match index - List.length entries - empty_offset with
+          | -1 -> loop ()
           | 0 -> (
               (* web: message + Amend checkbox; disabled with
                  nothing staged unless amend *)
@@ -2163,15 +2171,20 @@ let git_panel () =
                  there returns to the git panel. *)
               let dir = Cxu_git_common.cwd () in
               let rec branches_loop () =
-                let branches =
-                  match Cxu_git_common.read_branches dir with
-                  | Ok (_, branches) -> branches
-                  | Error _ -> []
-                in
+                match Cxu_git_common.read_branches dir with
+                | Error message ->
+                    dialog_alert ~title:"Branches" ~message ();
+                    loop ()
+                | Ok (_, branches) -> (
+                let empty_offset = if branches = [] then 1 else 0 in
                 match
                   dialog_select ~title:"Branches"
                     ~placeholder:"Search branches"
-                    (List.map
+                    ((if branches = [] then
+                        [ opt ~category:"Local"
+                            "No branches yet (no commits)" ]
+                      else [])
+                    @ List.map
                        (fun (b : Cxu_git_common.branch) ->
                          opt
                            ~category:
@@ -2233,7 +2246,10 @@ let git_panel () =
                           |> ignore;
                         branches_loop ()
                     | _ -> branches_loop ())
-                | Some i when i = List.length branches -> (
+                | Some i when i < List.length branches + empty_offset ->
+                    branches_loop ()
+                | Some i
+                  when i = List.length branches + empty_offset -> (
                     match
                       prompt_required ~title:"New branch name" ()
                     with
@@ -2244,7 +2260,7 @@ let git_panel () =
                              [ branch ])
                         |> ignore;
                         branches_loop ())
-                | _ -> loop ()
+                | _ -> loop ())
               in
               branches_loop ()
           | 4 ->
@@ -2269,7 +2285,10 @@ let git_panel () =
                           (tr "settings.codex.segment.history"
                              "History")
                         ~placeholder:"Search commits"
-                        (List.map
+                        ((if commits = [] then
+                            [ opt "No commits yet" ]
+                          else [])
+                        @ List.map
                            (fun (c : Cxu_git_common.commit) ->
                              opt
                                ~description:
@@ -2306,14 +2325,19 @@ let git_panel () =
                  list. *)
               let dir = Cxu_git_common.cwd () in
               let rec stash_loop () =
-                let entries =
-                  match Cxu_git_common.read_stash dir with
-                  | Ok entries -> entries
-                  | Error _ -> []
-                in
+                match Cxu_git_common.read_stash dir with
+                | Error message ->
+                    dialog_alert ~title:"Stash" ~message ();
+                    loop ()
+                | Ok entries -> (
+                let empty_offset = if entries = [] then 1 else 0 in
                 match
                   dialog_select ~title:"Stash"
-                    (List.map
+                    ((if entries = [] then
+                        [ opt ~category:"Stash entries"
+                            "No stash entries" ]
+                      else [])
+                    @ List.map
                        (fun (e : Cxu_git_common.stash_entry) ->
                          opt ~category:"Stash entries"
                            ~description:e.subject e.ref_)
@@ -2360,9 +2384,12 @@ let git_panel () =
                           |> ignore;
                         stash_loop ()
                     | _ -> stash_loop ())
-                | Some i when i < List.length entries + 2 -> (
+                | Some i when i < List.length entries + empty_offset ->
+                    stash_loop ()
+                | Some i
+                  when i < List.length entries + empty_offset + 2 -> (
                     let include_untracked =
-                      i = List.length entries + 1
+                      i = List.length entries + empty_offset + 1
                     in
                     match
                       dialog_prompt ~title:"Stash message"
@@ -2388,7 +2415,7 @@ let git_panel () =
                            | Error _ as error -> error)
                         |> ignore;
                         stash_loop ())
-                | _ -> loop ()
+                | _ -> loop ())
               in
               stash_loop ()
           | 6 ->
@@ -2401,6 +2428,7 @@ let git_panel () =
                 (git_exec_args "cxu-git-pull" [])
               |> ignore;
               loop ()
+          | 9 -> loop ()
           | 8 -> (
               match
                 dialog_select ~title:"Push"
@@ -2425,9 +2453,12 @@ let git_panel () =
 
 (* ---------- /cxu-explorer: file panel ---------- *)
 
+(* Hidden-files toggle survives the panel closing (module
+   state, like the clipboard in Explorer_common). *)
+let explorer_hidden = ref false
+
 let explorer_panel () =
-  let hidden = ref false in
-  let clipboard : (string * bool) option ref = ref None in
+  let hidden = explorer_hidden in
   let result_of = function
     | Ok rel -> Ok [ rel ]
     | Error _ as error -> error
@@ -2436,142 +2467,196 @@ let explorer_panel () =
     match Explorer_common.read_file rel with
     | Error message -> dialog_alert ~title:rel ~message ()
     | Ok content ->
-        let lines =
-          ref
-            (if content = "" then []
-             else String.split_on_char '\n' content)
+        let initial_lines =
+          if content = "" then []
+          else String.split_on_char '\n' content
         in
-        let dirty = ref false in
-        let rec loop () =
-          let numbered =
-            List.mapi
-              (fun i line ->
-                opt ~category:"Lines"
-                  ~description:(string_of_int (i + 1))
-                  (if line = "" then " " else line))
-              !lines
-          in
-          let actions =
-            [ opt ~category:(actions_category ()) "＋ Insert line at end…";
-              opt ~category:(actions_category ())
-                (if !dirty then tr "settings.workspace.files.save" "Save" ^ " (" ^ tr "settings.workspace.files.unsavedChanges" "Unsaved changes" ^ ")"
-                 else tr "settings.workspace.files.save" "Save");
-              opt ~category:(actions_category ()) (tr "settings.close" "Close") ]
-          in
-          match
-            dialog_select
-              ~title:
-                (rel ^ " · " ^ if !dirty then tr "settings.workspace.files.unsavedChanges" "Unsaved changes" else tr "settings.workspace.files.saved" "Saved")
-              ~placeholder:"Search lines" (numbered @ actions)
-          with
-          | None ->
-              (* Esc on a dirty buffer must not silently drop
-                 edits: confirm (Cancel default) first *)
+        (* a single gigantic line (minified JSON) cannot be
+           edited line-wise; refuse with the reason instead of
+           flooding the dialog *)
+        let longest =
+          List.fold_left
+            (fun acc line -> max acc (String.length line))
+            0 initial_lines
+        in
+        if longest > 10000 then
+          dialog_alert ~title:rel
+            ~message:
+              (Printf.sprintf
+                 "Line too long to edit here (%d chars, limit \
+                  10000). Use Open (preview) to inspect it."
+                 longest)
+            ()
+        else
+          let lines = ref initial_lines in
+          let original = ref content in
+          let page = ref 0 in
+          let page_size = 200 in
+          (* dirty is a content comparison: editing back to the
+             original text is clean again *)
+          let dirty () = String.concat "\n" !lines <> !original in
+          let rec loop () =
+            let total = List.length !lines in
+            let pages = max 1 ((total + page_size - 1) / page_size) in
+            if !page >= pages then page := pages - 1;
+            if !page < 0 then page := 0;
+            let start = !page * page_size in
+            let page_lines =
+              List.filteri
+                (fun i _ -> i >= start && i < start + page_size)
+                !lines
+            in
+            let numbered =
+              List.mapi
+                (fun j line ->
+                  opt ~category:"Lines"
+                    ~description:(string_of_int (start + j + 1))
+                    (if line = "" then " " else line))
+                page_lines
+            in
+            let actions =
+              [ opt ~category:(actions_category ()) "＋ Insert line at end…";
+                opt ~category:(actions_category ())
+                  (if dirty () then
+                     tr "settings.workspace.files.save" "Save" ^ " ("
+                     ^ tr "settings.workspace.files.unsavedChanges"
+                         "Unsaved changes"
+                     ^ ")"
+                   else tr "settings.workspace.files.save" "Save") ]
+              @ (if pages > 1 then
+                   [ opt ~category:(actions_category ())
+                       (Printf.sprintf "Next page (%d/%d)" (!page + 1)
+                          pages);
+                     opt ~category:(actions_category ())
+                       (Printf.sprintf "Previous page (%d/%d)"
+                          (!page + 1) pages) ]
+                 else [])
+              @ [ opt ~category:(actions_category ())
+                    (tr "settings.close" "Close") ]
+            in
+            let close () =
               if
-                (not !dirty)
+                (not (dirty ()))
                 || dialog_confirm ~danger:true ~title:"Close"
-                     ~message:
-                       "Unsaved changes. Close without saving?"
+                     ~message:"Unsaved changes. Close without saving?"
                      ()
               then ()
               else loop ()
-          | Some i when i < List.length !lines -> (
-              match
-                dialog_select
-                  ~title:
-                    (Printf.sprintf "%s:%d" rel (i + 1))
-                  [ opt "Edit line…"; opt "Insert line after…";
-                    opt "Delete line"; opt (back_label ()) ]
-              with
-              | Some 0 -> (
-                  match
-                    dialog_prompt ~title:"Edit line"
-                      ~value:(List.nth !lines i) ()
-                  with
-                  | None -> loop ()
-                  | Some text ->
-                      lines :=
-                        List.mapi
-                          (fun j line -> if j = i then text else line)
-                          !lines;
-                      dirty := true;
-                      loop ())
-              | Some 1 -> (
-                  match dialog_prompt ~title:"Insert line" () with
-                  | None -> loop ()
-                  | Some text ->
-                      lines :=
-                        List.concat
-                          (List.mapi
-                             (fun j line ->
-                               if j = i then [ line; text ]
-                               else [ line ])
-                             !lines);
-                      dirty := true;
-                      loop ())
-              | Some 2 ->
-                  lines :=
-                    List.filteri (fun j _ -> j <> i) !lines;
-                  dirty := true;
-                  loop ()
-              | _ -> loop ())
-          | Some i -> (
-              match i - List.length !lines with
-              | 0 -> (
-                  match dialog_prompt ~title:"Insert line" () with
-                  | None -> loop ()
-                  | Some text ->
-                      lines := !lines @ [ text ];
-                      dirty := true;
-                      loop ())
-              | 1 -> (
-                  match
-                    Explorer_common.write_file rel
-                      (String.concat "\n" !lines)
-                  with
-                  | Ok () ->
-                      dirty := false;
+            in
+            match
+              dialog_select
+                ~title:
+                  (Printf.sprintf "%s · %s · %d lines · %s%s" rel
+                     (if dirty () then
+                        tr "settings.workspace.files.unsavedChanges"
+                          "Unsaved changes"
+                      else tr "settings.workspace.files.saved" "Saved")
+                     total
+                     (Explorer_common.language_of_path rel)
+                     (if pages > 1 then
+                        Printf.sprintf " · page %d/%d" (!page + 1) pages
+                      else ""))
+                ~placeholder:"Search lines" (numbered @ actions)
+            with
+            | None -> close ()
+            | Some i when i < List.length page_lines -> (
+                let i = start + i in
+                match
+                  dialog_select
+                    ~title:(Printf.sprintf "%s:%d" rel (i + 1))
+                    [ opt "Edit line…"; opt "Insert line after…";
+                      opt "Delete line"; opt (back_label ()) ]
+                with
+                | Some 0 -> (
+                    match
+                      dialog_prompt ~title:"Edit line"
+                        ~value:(List.nth !lines i) ()
+                    with
+                    | None -> loop ()
+                    | Some text ->
+                        lines :=
+                          List.mapi
+                            (fun j line -> if j = i then text else line)
+                            !lines;
+                        loop ())
+                | Some 1 -> (
+                    match dialog_prompt ~title:"Insert line" () with
+                    | None -> loop ()
+                    | Some text ->
+                        lines :=
+                          List.concat
+                            (List.mapi
+                               (fun j line ->
+                                 if j = i then [ line; text ]
+                                 else [ line ])
+                               !lines);
+                        loop ())
+                | Some 2 ->
+                    lines := List.filteri (fun j _ -> j <> i) !lines;
+                    loop ()
+                | _ -> loop ())
+            | Some i -> (
+                let action = i - List.length page_lines in
+                let paging = if pages > 1 then 2 else 0 in
+                match action with
+                | 0 -> (
+                    match dialog_prompt ~title:"Insert line" () with
+                    | None -> loop ()
+                    | Some text ->
+                        lines := !lines @ [ text ];
+                        page :=
+                          max 0
+                            ((List.length !lines - 1) / page_size);
+                        loop ())
+                | 1 ->
+                    if not (dirty ()) then begin
+                      (* clean Save is a no-op: never rewrite the
+                         file (mtime/watchers stay untouched) *)
                       dialog_alert ~title:rel
-                        ~message:(tr "settings.workspace.files.saved" "Saved") ();
+                        ~message:
+                          (tr "settings.workspace.files.saved" "Saved"
+                          ^ " (no changes)")
+                        ();
                       loop ()
-                  | Error message ->
-                      dialog_alert ~title:"Save failed" ~message ();
-                      loop ())
-              | _ ->
-                  if
-                    (not !dirty)
-                    || dialog_confirm ~danger:true ~title:"Close"
-                         ~message:
-                           "Unsaved changes. Close without saving?"
-                         ()
-                  then ()
-                  else loop ())
-        in
-        loop ()
+                    end
+                    else
+                      let content = String.concat "\n" !lines in
+                      (match Explorer_common.write_file rel content with
+                       | Ok () ->
+                           original := content;
+                           dialog_alert ~title:rel
+                             ~message:
+                               (tr "settings.workspace.files.saved"
+                                  "Saved")
+                             ();
+                           loop ()
+                       | Error message ->
+                           dialog_alert ~title:"Save failed" ~message ();
+                           loop ())
+                | 2 when paging = 2 ->
+                    page := min (pages - 1) (!page + 1);
+                    loop ()
+                | 3 when paging = 2 ->
+                    page := max 0 (!page - 1);
+                    loop ()
+                | _ -> close ())
+          in
+          loop ()
   and entry_menu rel (e : Explorer_common.entry) =
     let menu =
       (if e.is_dir then [ opt "Open folder" ]
        else [ opt "Open (preview)"; opt (tr "settings.theme.edit" "Edit") ])
-      @ [ opt (tr "history.rename" "Rename" ^ "…"); opt (tr "splitView.copy" "Copy"); opt "Move to…";
+      @ [ opt (tr "history.rename" "Rename" ^ "…");
+          opt (tr "splitView.copy" "Copy"); opt "Cut"; opt "Move to…";
           opt (tr "history.delete" "Delete"); opt (back_label ()) ]
     in
     let base = if e.is_dir then 1 else 2 in
     match dialog_select ~title:e.rel menu with
     | Some 0 when e.is_dir -> browse e.rel
     | Some 0 ->
-        show_result e.rel
-          (match Explorer_common.read_file e.rel with
-           | Error _ as error -> error
-           | Ok content ->
-               let lines = String.split_on_char '\n' content in
-               Ok
-                 ((Printf.sprintf "%s · Saved · %d lines · %s"
-                     e.rel (List.length lines)
-                     (Explorer_common.language_of_path e.rel))
-                  :: List.mapi
-                       (fun i line ->
-                         Printf.sprintf "%4d %s" (i + 1) line)
-                       (List.filteri (fun i _ -> i < 200) lines)))
+        (* preview is exactly preview_lines: truncation note
+           and binary hint included, never an error dialog *)
+        show_result e.rel (Explorer_common.preview_lines e.rel)
         |> ignore;
         browse rel
     | Some 1 when not e.is_dir ->
@@ -2586,30 +2671,38 @@ let explorer_panel () =
             |> ignore;
             browse rel)
     | Some i when i = base + 1 ->
-        clipboard := Some (e.rel, false);
+        Explorer_common.set_clipboard e.rel ~cut:false;
         dialog_alert ~title:"Copy"
-          ~message:
-            ("Copied " ^ e.rel ^ ". Paste inside a folder.") ();
+          ~message:("Copied " ^ e.rel ^ ". Paste inside a folder.")
+          ();
         browse rel
-    | Some i when i = base + 2 -> (
+    | Some i when i = base + 2 ->
+        Explorer_common.set_clipboard e.rel ~cut:true;
+        dialog_alert ~title:"Cut"
+          ~message:("Cut " ^ e.rel ^ ". Paste inside a folder.") ();
+        browse rel
+    | Some i when i = base + 3 -> (
         match
           dialog_prompt ~title:"Move to folder"
-            ~description:"Destination directory (empty = root)"
+            ~description:
+              "Destination directory, relative to the workspace \
+               root (empty = root). It must already exist."
             ~value:rel ()
         with
         | None -> browse rel
         | Some dest ->
+            (* move_into resolves the destination against the
+               root: ../outside is refused, never escaped *)
             show_result "Move"
               (result_of
-                 (Explorer_common.move_into e.rel
-                    (String.trim dest)))
+                 (Explorer_common.move_into e.rel (String.trim dest)))
             |> ignore;
             browse rel)
-    | Some i when i = base + 3 ->
+    | Some i when i = base + 4 ->
         if
           dialog_confirm ~title:"Delete"
-            ~message:
-              ("Delete " ^ e.rel ^ "? This cannot be undone.") ()
+            ~message:("Delete " ^ e.rel ^ "? This cannot be undone.")
+            ()
         then
           show_result "Delete"
             (result_of
@@ -2621,67 +2714,87 @@ let explorer_panel () =
     | _ -> browse rel
   and browse rel =
     match Explorer_common.list_dir ~hidden:!hidden rel with
-    | Error message -> Error message
+    | Error message ->
+        dialog_alert
+          ~title:
+            (tr "settings.workspace.files.explorer"
+               "File explorer")
+          ~message ();
+        if rel = "" then Ok []
+        else browse (Explorer_common.parent_rel rel)
     | Ok entries ->
+        let clipboard = Explorer_common.clipboard_contents () in
         let entry_options =
-          List.map
-            (fun (e : Explorer_common.entry) ->
-              opt
-                ~category:(if rel = "" then tr "settings.nav.workspace" "Workspace" else rel)
-                ~description:(if e.is_dir then "folder" else "file")
-                ((if e.is_dir then "▸ " else "  ") ^ e.name))
-            entries
+          (if entries = [] then
+             [ opt ~category:"Workspace" "This folder is empty." ]
+           else [])
+          @ List.map
+              (fun (e : Explorer_common.entry) ->
+                opt
+                  ~category:
+                    (if rel = "" then
+                       tr "settings.nav.workspace" "Workspace"
+                     else rel)
+                  ~description:
+                    ((if e.is_dir then "folder" else "file")
+                    ^ if e.symlink then " · symlink" else "")
+                  ((if e.is_dir then "▸ " else "  ") ^ e.name))
+              entries
         in
+        let empty_offset = if entries = [] then 1 else 0 in
         let actions =
           [ opt ~category:(actions_category ()) "＋ New file…";
             opt ~category:(actions_category ()) "＋ New folder…";
-            opt ~category:(actions_category ()) (tr "settings.codex.segment.search" "Search" ^ "…");
+            opt ~category:(actions_category ())
+              (tr "settings.codex.segment.search" "Search" ^ "…");
             opt ~category:(actions_category ())
               (if !hidden then "Hide hidden files"
                else "Show hidden files");
             opt ~category:(actions_category ()) (tr "app.refresh" "Refresh") ]
-          @ (match !clipboard with
-             | Some (source, _) ->
+          @ (match clipboard with
+             | Some (source, cut) ->
                  [ opt ~category:(actions_category ())
-                     (tr "splitView.paste" "Paste" ^ " " ^ source) ]
+                     (tr "splitView.paste" "Paste" ^ " " ^ source
+                     ^ if cut then " (cut)" else "");
+                   opt ~category:(actions_category ()) "Clear clipboard" ]
              | None -> [])
           @ [ opt ~category:(actions_category ()) "Up" ]
         in
         (match
            dialog_select
              ~title:
-               ("cxu " ^ tr "settings.workspace.files.explorer" "File explorer" ^ " · "
+               ("cxu " ^ tr "settings.workspace.files.explorer"
+                  "File explorer"
+               ^ " · "
                ^ if rel = "" then Explorer_common.root () else rel)
              ~placeholder:"Search files" (entry_options @ actions)
          with
          | None ->
              (* Esc = Up: parent folder, exit only at root *)
              if rel = "" then Ok []
-             else
-               let parent =
-                 match String.rindex_opt rel '/' with
-                 | Some i -> String.sub rel 0 i
-                 | None -> ""
-               in
-               browse parent
-         | Some index when index < List.length entries ->
-             entry_menu rel (List.nth entries index)
+             else browse (Explorer_common.parent_rel rel)
+         | Some index when index < List.length entries + empty_offset ->
+             if entries = [] then browse rel
+             else entry_menu rel (List.nth entries index)
          | Some index -> (
-             let action = index - List.length entries in
+             let action =
+               index - List.length entries - empty_offset
+             in
              let paste_offset =
-               match !clipboard with Some _ -> 1 | None -> 0
+               match clipboard with Some _ -> 2 | None -> 0
              in
              match action with
              | 0 -> (
                  (* web: new file here, in the current folder,
-                    then open it *)
+                    then open it; a nested name lands in its
+                    parent folder afterwards *)
                  match prompt_required ~title:"New file name" () with
                  | None -> browse rel
                  | Some name -> (
                      match Explorer_common.create_file rel name with
                      | Ok created ->
                          edit_file created;
-                         browse rel
+                         browse (Explorer_common.parent_rel created)
                      | Error message ->
                          dialog_alert ~title:"New file" ~message ();
                          browse rel))
@@ -2699,7 +2812,8 @@ let explorer_panel () =
                  | None -> browse rel
                  | Some query -> (
                      match
-                       Explorer_common.search_with_status ~hidden:!hidden query
+                       Explorer_common.search_with_status
+                         ~hidden:!hidden query
                      with
                      | Error message ->
                          dialog_alert ~title:"Search" ~message ();
@@ -2711,49 +2825,63 @@ let explorer_panel () =
                           | None -> ());
                          match
                            dialog_select ~title:"Search results"
-                             (List.map
-                                (fun (e : Explorer_common.entry) ->
-                                  opt
-                                    ~description:
-                                      (if e.is_dir then "folder"
-                                       else "file")
-                                    e.rel)
-                                hits
+                             ((if hits = [] then
+                                 [ opt
+                                     ("No matching files for: " ^ query) ]
+                               else [])
+                             @ List.map
+                                 (fun (e : Explorer_common.entry) ->
+                                   opt
+                                     ~description:
+                                       ((if e.is_dir then "folder"
+                                         else "file")
+                                       ^ if e.symlink then " · symlink"
+                                         else "")
+                                     e.rel)
+                                 hits
                              @ [ opt (back_label ()) ])
                          with
                          | Some i when i < List.length hits ->
                              let hit = List.nth hits i in
                              if hit.is_dir then browse hit.rel
-                             else begin
-                               edit_file hit.rel;
-                               browse rel
-                             end
+                             else
+                               (* opening from search goes through
+                                  the same preview as the tree *)
+                               (match
+                                  dialog_select ~title:hit.rel
+                                    [ opt "Open (preview)";
+                                      opt (tr "settings.theme.edit" "Edit");
+                                      opt (back_label ()) ]
+                                with
+                                | Some 0 ->
+                                    show_result hit.rel
+                                      (Explorer_common.preview_lines
+                                         hit.rel)
+                                    |> ignore;
+                                    browse rel
+                                | Some 1 ->
+                                    edit_file hit.rel;
+                                    browse rel
+                                | _ -> browse rel)
                          | _ -> browse rel)))
              | 3 ->
                  hidden := not !hidden;
                  browse rel
              | 4 -> browse rel
-             | 5 when paste_offset = 1 -> (
-                 match !clipboard with
-                 | Some (source, cut) ->
-                     Explorer_common.set_clipboard source ~cut;
-                     (match Explorer_common.paste_into rel with
-                      | Ok _ as ok ->
-                          clipboard := None;
-                          show_result "Paste" (result_of ok) |> ignore
-                      | Error _ as err ->
-                          show_result "Paste" (result_of err) |> ignore);
+             | 5 when paste_offset = 2 -> (
+                 match Explorer_common.paste_into rel with
+                 | Ok _ as ok ->
+                     show_result "Paste" (result_of ok) |> ignore;
                      browse rel
-                 | None -> browse rel)
+                 | Error _ as err ->
+                     show_result "Paste" (result_of err) |> ignore;
+                     browse rel)
+             | 6 when paste_offset = 2 ->
+                 Explorer_common.clear_clipboard ();
+                 browse rel
              | _ ->
                  if rel = "" then Ok []
-                 else
-                   let parent =
-                     match String.rindex_opt rel '/' with
-                     | Some i -> String.sub rel 0 i
-                     | None -> ""
-                   in
-                   browse parent))
+                 else browse (Explorer_common.parent_rel rel)))
   in
   browse ""
 
@@ -2762,127 +2890,394 @@ let explorer_panel () =
 let pending_theme_request : Json.t option ref = ref None
 
 let theme_panel () =
+  let keep_current = ref None in
+  let keep_filter = ref "" in
   let rec loop () =
+    let store = Cxu_theme_common.load_store () in
     let themes = Cxu_theme_common.all_themes () in
-    let options =
-      List.map
-        (fun (t : Cxu_theme_common.theme) ->
-          opt ~category:t.source ~description:t.description
-            t.name)
-        themes
-      @ [ opt ~category:(actions_category ()) "Show palette…";
-          opt ~category:(actions_category ()) "System theme (dark/light)";
-          opt ~category:(actions_category ()) "Mode: cli / web…";
-          opt ~category:(actions_category ()) (tr "settings.theme.importTheme" "Import theme" ^ "…");
-          opt ~category:(actions_category ()) "Export themes…";
-          opt ~category:(actions_category ()) "Delete custom theme…";
-          opt ~category:(actions_category ()) "Restore previous theme";
-          opt ~category:(actions_category ()) (tr "settings.theme.install" "Install");
-          opt ~category:(actions_category ()) (tr "settings.theme.remove" "Remove");
-          opt ~category:(actions_category ()) "Theme status" ]
+    let current_index =
+      let rec go i = function
+        | [] -> None
+        | (t : Cxu_theme_common.theme) :: _
+          when store.current = Some t.id ->
+            Some i
+        | _ :: rest -> go (i + 1) rest
+      in
+      go 0 themes
     in
-    (* pending host theme request is set only after the exec
-       succeeds; a failed apply must not repaint the host *)
+    let theme_option (t : Cxu_theme_common.theme) =
+      let active = store.current = Some t.id in
+      let installed = Cxu_theme_common.is_installed store t in
+      let marks =
+        (if active then
+           "✓ " ^ tr "themeQuickSwitcher.current" "Current"
+         else if installed then
+           tr "settings.plugins.installed" "installed"
+         else tr "settings.theme.notInstalled" "not installed")
+        ^ Printf.sprintf " · ●%s ●%s ●%s" t.preview_primary
+            t.preview_secondary t.preview_background
+      in
+      opt ~category:t.source
+        ~description:(marks ^ " — " ^ t.description) t.name
+    in
+    let options =
+      List.map theme_option themes
+      @ [
+          opt ~category:(actions_category ())
+            (tr "settings.theme.showPalette" "Show palette" ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.appearance.system" "System"
+             ^ " · "
+             ^ tr "settings.appearance.theme" "Theme"
+             ^ (if store.theme_mode = Some "system" then
+                  " ("
+                  ^ tr "themeQuickSwitcher.current" "Current"
+                  ^ ": "
+                  ^ Option.value store.current ~default:"?"
+                  ^ ")"
+                else ""));
+          opt ~category:(actions_category ())
+            (tr "themeQuickSwitcher.terminal" "Terminal"
+             ^ ": "
+             ^ (if store.terminal_mode = "web" then
+                  tr "themeQuickSwitcher.followWeb" "Follow WEB"
+                else tr "themeQuickSwitcher.cliDefault" "CLI default")
+             ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.importTheme" "Import theme" ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.exportThemes" "Export themes" ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.deleteCustomTheme"
+               "Delete custom theme"
+             ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.restorePrevious"
+               "Restore previous theme");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.install" "Install" ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.remove" "Remove" ^ "…");
+          opt ~category:(actions_category ())
+            (tr "settings.theme.themeStatus" "Theme status");
+        ]
+    in
+    (* Every theme action goes through here: the host theme
+       request is computed from the pre-exec state (restore
+       target, delete/remove-current fallback, import's last
+       theme), exec runs, and only on success is the pending
+       request set -- screen and cli.json can no longer
+       diverge, and a failed exec never repaints. *)
     let apply_theme name arg =
+      let request = Cxu_theme_common.theme_request name arg in
       match theme_exec_args name [ arg ] with
       | Ok lines ->
-          pending_theme_request :=
-            Cxu_theme_common.theme_request name arg;
+          pending_theme_request := request;
           Ok lines
       | Error message ->
-          dialog_alert ~title:"Theme failed" ~message ();
+          dialog_alert
+            ~title:(tr "settings.appearance.theme" "Theme")
+            ~message ();
           loop ()
     in
-    match
-      dialog_select ~title:("cxu " ^ tr "settings.appearance.theme" "Theme")
-        ~placeholder:"Search themes" options
-    with
+    let apply_theme_args name args =
+      let request =
+        Cxu_theme_common.theme_request name
+          (String.concat " " args)
+      in
+      match theme_exec_args name args with
+      | Ok lines ->
+          pending_theme_request := request;
+          show_result (tr "settings.appearance.theme" "Theme")
+            (Ok lines)
+          |> ignore;
+          loop ()
+      | Error message ->
+          dialog_alert
+            ~title:(tr "settings.appearance.theme" "Theme")
+            ~message ();
+          loop ()
+    in
+    let choice, typed =
+      dialog_select_full
+        ~title:("cxu " ^ tr "settings.appearance.theme" "Theme")
+        ~placeholder:(tr "settings.theme.searchThemes" "Search themes")
+        ?current:
+          (match !keep_current with
+           | Some _ as kept -> kept
+           | None -> current_index)
+        ~filter:!keep_filter options
+    in
+    keep_filter := typed;
+    (match choice with
+     | Some index -> keep_current := Some index
+     | None -> ());
+    match choice with
     | None -> Ok []
     | Some index when index < List.length themes ->
         let theme = List.nth themes index in
         apply_theme "cxu-theme" theme.id
     | Some index -> (
-        let pick_theme title =
+        let pick_theme title candidates =
+          let current =
+            let rec go i = function
+              | [] -> None
+              | (t : Cxu_theme_common.theme) :: _
+                when store.current = Some t.id ->
+                  Some i
+              | _ :: rest -> go (i + 1) rest
+            in
+            go 0 candidates
+          in
           match
-            dialog_select ~title
-              (List.map
-                 (fun (t : Cxu_theme_common.theme) ->
-                   opt ~description:t.source t.name)
-                 themes)
+            dialog_select ~title ?current
+              (List.map theme_option candidates)
           with
-          | Some i -> Some (List.nth themes i)
+          | Some i -> Some (List.nth candidates i)
           | None -> None
         in
         match index - List.length themes with
         | 0 -> (
-            match pick_theme "Show palette" with
+            match
+              pick_theme
+                (tr "settings.theme.showPalette" "Show palette")
+                themes
+            with
             | None -> loop ()
             | Some theme ->
                 show_result theme.name
                   (theme_exec_args "cxu-theme-show" [ theme.id ])
                 |> ignore;
                 loop ())
-        | 1 -> apply_theme "cxu-theme-system" ""
+        | 1 -> (
+            (* system sub-panel marks the current mode/value *)
+            let resolved =
+              Option.value store.current
+                ~default:"official-light"
+            in
+            let options =
+              [
+                opt
+                  ~description:
+                    (tr "settings.appearance.systemDescription"
+                       "Follow OS light/dark preference."
+                     ^ if store.theme_mode = Some "system" then
+                         " · "
+                         ^ tr "themeQuickSwitcher.current" "Current"
+                         ^ ": " ^ resolved
+                       else "")
+                  (tr "settings.appearance.system" "System");
+                opt
+                  ~description:
+                    (if store.current = Some "official-black" then
+                       tr "themeQuickSwitcher.current" "Current"
+                     else "")
+                  (tr "settings.appearance.dark" "Dark");
+                opt
+                  ~description:
+                    (if store.current = Some "official-light" then
+                       tr "themeQuickSwitcher.current" "Current"
+                     else "")
+                  (tr "settings.appearance.light" "Light");
+              ]
+            in
+            match
+              dialog_select
+                ~title:
+                  (tr "settings.appearance.system" "System"
+                   ^ " · "
+                   ^ tr "settings.appearance.theme" "Theme")
+                ?current:
+                  (if store.theme_mode = Some "system" then Some 0
+                   else current_index |> Option.map (fun _ -> 0)
+                        |> fun _ -> None)
+                options
+            with
+            | None -> loop ()
+            | Some 0 -> apply_theme "cxu-theme-system" ""
+            | Some 1 -> apply_theme "cxu-theme-system" "dark"
+            | Some _ -> apply_theme "cxu-theme-system" "light")
         | 2 -> (
             match
-              dialog_select ~title:"Theme mode"
-                [ opt ~description:"host CLI theme" "cli";
-                  opt ~description:"cxu web theme" "web" ]
+              dialog_select
+                ~title:
+                  (tr "themeQuickSwitcher.terminal" "Terminal")
+                ?current:
+                  (Some
+                     (if store.terminal_mode = "web" then 1 else 0))
+                [
+                  opt
+                    ~description:
+                      (tr "settings.theme.terminalCliHint"
+                         "embedded terminal keeps fixed CLI colours"
+                       ^ if store.terminal_mode = "cli" then
+                           " · "
+                           ^ tr "themeQuickSwitcher.current"
+                               "Current"
+                         else "")
+                    (tr "themeQuickSwitcher.cliDefault"
+                       "CLI default");
+                  opt
+                    ~description:
+                      (tr "settings.theme.terminalWebHint"
+                         "embedded terminal follows the cxu theme"
+                       ^ if store.terminal_mode = "web" then
+                           " · "
+                           ^ tr "themeQuickSwitcher.current"
+                               "Current"
+                         else "")
+                    (tr "themeQuickSwitcher.followWeb"
+                       "Follow WEB");
+                ]
             with
             | None -> loop ()
             | Some mode ->
                 let mode = [| "cli"; "web" |].(mode) in
                 apply_theme "cxu-theme-mode" mode)
         | 3 -> (
-            match prompt_required ~title:"Import themes from" () with
-            | None -> loop ()
-            | Some path ->
-                show_result "Import themes"
-                  (theme_exec_args "cxu-theme-import" [ path ])
-                |> ignore;
-                loop ())
-        | 4 -> (
             match
-              prompt_required ~title:"Export all themes to"
-                ~placeholder:"cxu-themes.json" ()
+              prompt_required
+                ~title:
+                  (tr "settings.theme.importTheme" "Import theme")
+                ~description:
+                  (tr "settings.theme.importSwitchHint"
+                     "The imported theme is installed and \
+                      switched to immediately.")
+                ~placeholder:"~/my-theme.json" ()
             with
             | None -> loop ()
             | Some path ->
-                show_result "Export themes"
-                  (theme_exec_args "cxu-theme-export"
-                     [ "all"; path ])
-                |> ignore;
-                loop ())
+                if
+                  dialog_confirm
+                    ~title:
+                      (tr "settings.theme.importTheme"
+                         "Import theme")
+                    ~message:
+                      (tr "settings.theme.importSwitchHint"
+                         "The imported theme is installed and \
+                          switched to immediately.")
+                    ()
+                then
+                  apply_theme_args "cxu-theme-import" [ path ]
+                else loop ())
+        | 4 -> (
+            (* export: pick one theme or all, confirm overwrite *)
+            let candidates = themes in
+            match
+              dialog_select
+                ~title:
+                  (tr "settings.theme.exportThemes"
+                     "Export themes")
+                (opt ~category:(actions_category ())
+                   (tr "settings.theme.exportAll" "Export all themes")
+                 :: List.map theme_option candidates)
+            with
+            | None -> loop ()
+            | Some choice -> (
+                let id =
+                  if choice = 0 then "all"
+                  else (List.nth candidates (choice - 1)).id
+                in
+                match
+                  prompt_required
+                    ~title:
+                      (tr "settings.theme.exportThemes"
+                         "Export themes")
+                    ~placeholder:"~/cxu-themes.json" ()
+                with
+                | None -> loop ()
+                | Some path ->
+                    let expanded =
+                      Cxu_theme_common.expand_home path
+                    in
+                    if
+                      (not (Sys.file_exists expanded))
+                      || dialog_confirm ~danger:true
+                           ~title:
+                             (tr "settings.theme.exportThemes"
+                                "Export themes")
+                           ~message:
+                             (Printf.sprintf "%s %s?"
+                                (tr "settings.theme.overwrite"
+                                   "Overwrite")
+                                expanded)
+                           ()
+                    then
+                      apply_theme_args "cxu-theme-export"
+                        [ id; path; "--force" ]
+                    else loop ()))
         | 5 -> (
-            match pick_theme "Delete custom theme" with
+            (* delete lists custom themes only *)
+            match
+              pick_theme
+                (tr "settings.theme.deleteCustomTheme"
+                   "Delete custom theme")
+                store.custom
+            with
             | None -> loop ()
             | Some theme ->
                 if
-                  dialog_confirm ~title:"Delete theme"
-                    ~message:("Delete " ^ theme.name ^ "?") ()
+                  dialog_confirm ~danger:true
+                    ~title:
+                      (tr "settings.theme.deleteCustomTheme"
+                         "Delete custom theme")
+                    ~message:
+                      (trv "settings.theme.deleteAria"
+                         [ ("name", theme.name) ]
+                         ("Delete " ^ theme.name ^ "?"))
+                    ()
                 then
-                  show_result "Delete theme"
-                    (theme_exec_args "cxu-theme-delete"
-                       [ theme.id ])
-                  |> ignore;
-                loop ())
+                  apply_theme_args "cxu-theme-delete" [ theme.id ]
+                else loop ())
         | 6 -> apply_theme "cxu-theme-restore" ""
-        | 7 ->
-            show_result "Install themes"
-              (theme_exec_args "cxu-theme-install" [])
-            |> ignore;
-            loop ()
-        | 8 ->
-            if
-              dialog_confirm ~title:"Remove theme files"
-                ~message:"Remove installed cxu theme files?" ()
-            then
-              show_result "Remove themes"
-                (theme_exec_args "cxu-theme-remove" [])
-              |> ignore;
-            loop ()
+        | 7 -> (
+            (* install: one not-yet-installed theme at a time *)
+            let candidates =
+              List.filter
+                (fun t ->
+                  not (Cxu_theme_common.is_installed store t))
+                themes
+            in
+            match
+              pick_theme
+                (tr "settings.theme.install" "Install")
+                candidates
+            with
+            | None -> loop ()
+            | Some theme ->
+                apply_theme_args "cxu-theme-install" [ theme.id ])
+        | 8 -> (
+            (* remove: one removable (non-default, installed)
+               theme at a time *)
+            let candidates =
+              List.filter
+                (fun t ->
+                  Cxu_theme_common.is_installed store t
+                  && not
+                       (List.mem t.id
+                          Cxu_theme_common.default_installed_ids))
+                themes
+            in
+            match
+              pick_theme (tr "settings.theme.remove" "Remove")
+                candidates
+            with
+            | None -> loop ()
+            | Some theme ->
+                if
+                  dialog_confirm ~danger:true
+                    ~title:(tr "settings.theme.remove" "Remove")
+                    ~message:
+                      (Printf.sprintf "%s %s?"
+                         (tr "settings.theme.remove" "Remove")
+                         theme.name)
+                    ()
+                then
+                  apply_theme_args "cxu-theme-remove" [ theme.id ]
+                else loop ())
         | _ ->
-            show_result "Theme status"
+            show_result
+              (tr "settings.theme.themeStatus" "Theme status")
               (theme_exec_args "cxu-theme-status" [])
             |> ignore;
             loop ())
@@ -2893,12 +3288,20 @@ let theme_panel () =
 
 let lang_panel () =
   let current = Cxu_lang_common.current_locale () in
+  let pinned = Cxu_lang_common.env_locale () in
   let options =
     List.map
       (fun (code, label) ->
         opt
           ~description:
-            (code ^ if code = current then " · " ^ tr "settings.relay.active" "Active" else "")
+            (code
+             ^ (if code = current then
+                  " · " ^ tr "settings.relay.active" "Active"
+                else "")
+             ^ match pinned with
+               | Some pinned when pinned = code ->
+                   " · OPENCODE_LOCALE"
+               | _ -> "")
           label)
       Cxu_lang_common.locale_options
   in
@@ -2911,65 +3314,140 @@ let lang_panel () =
     go 0 Cxu_lang_common.locale_options
   in
   match
-    dialog_select ~title:("cxu lang · " ^ tr "app.language" "Language") ?current:current_index
-      options
+    dialog_select
+      ~title:("cxu lang · " ^ tr "app.language" "Language")
+      ?current:current_index options
   with
   | None -> Ok []
   | Some index ->
       let code, _label =
         List.nth Cxu_lang_common.locale_options index
       in
+      (* exec reports the OPENCODE_LOCALE pin itself; the
+         panel must not claim a live switch it cannot make *)
       lang_exec_args "cxu-lang" [ code ]
 
 (* ---------- /cxu-splitview: split panel (cxu builtin) ---------- *)
 
 let pending_layout_request : Json.t option ref = ref None
 
-let split_layout value =
-  Split_common.record_action value;
+(* No state pre-write: the host applies the layout request
+   and writes split-view.json back from the layout it
+   actually reached (stateFile), so a no-op (preset with no
+   peer, pick cancelled, focus with no split) never leaves
+   the stored state claiming a split that is not on screen.
+   The label rides along so the host toasts only when the
+   layout really changed. *)
+let split_layout ?label value =
   pending_layout_request :=
     Some
       (Json.Object
-         [
-           ("split", Json.String value);
-           ( "frontendRenderer",
-             Json.String
-               (Filename.concat
-                  (Filename.dirname Sys.executable_name)
-                  "frontend") );
-         ])
+         ([
+            ("split", Json.String value);
+            ( "frontendRenderer",
+              Json.String
+                (Filename.concat
+                   (Filename.dirname Sys.executable_name)
+                   "frontend") );
+            ("stateFile", Json.String (Split_common.state_path ()));
+          ]
+         @
+         match label with
+         | Some label -> [ ("label", Json.String label) ]
+         | None -> []))
 
 let split_actions () =
+  let state = Split_common.read_state () in
+  let on = state.on in
+  let rows_layout =
+    state.direction = "up" || state.direction = "down"
+  in
   [
-    (tr "splitView.splitRight" "Split right"
-     ^ " · choose conversation", "pick-right");
-    (tr "splitView.splitLeft" "Split left"
-     ^ " · choose conversation", "pick-left");
-    (tr "splitView.splitUp" "Split up" ^ " · choose conversation",
-     "pick-up");
-    (tr "splitView.splitDown" "Split down"
-     ^ " · choose conversation", "pick-down");
-    ("Toggle split", "toggle");
-    ("Focus other pane", "focus");
-    (tr "splitView.maximizePane" "Maximize pane", "maximize");
-    (tr "splitView.restorePane" "Restore pane", "restore");
-    (tr "splitView.reverse" "Reverse Views", "reverse");
-    (tr "splitView.presetColumns" "Two columns", "preset-columns");
-    (tr "splitView.presetRows" "Two rows", "preset-rows");
-    ("Grow main pane", "resize-grow");
-    ("Shrink main pane", "resize-shrink");
-    (tr "splitView.closePane" "Close pane", "close-live");
-    (tr "splitView.separate" "Separate View" ^ " (close split)",
-     "close");
+    ( tr "splitView.splitRight" "Split right"
+      ^ " · "
+      ^ tr "splitView.chooseConversation" "choose conversation",
+      "pick-right", false );
+    ( tr "splitView.splitLeft" "Split left"
+      ^ " · "
+      ^ tr "splitView.chooseConversation" "choose conversation",
+      "pick-left", false );
+    ( tr "splitView.splitUp" "Split up"
+      ^ " · "
+      ^ tr "splitView.chooseConversation" "choose conversation",
+      "pick-up", false );
+    ( tr "splitView.splitDown" "Split down"
+      ^ " · "
+      ^ tr "splitView.chooseConversation" "choose conversation",
+      "pick-down", false );
+    (tr "splitView.toggle" "Toggle split", "toggle", false);
+    ( tr "splitView.focusOther" "Focus other pane",
+      "focus", not on );
+    ( tr "splitView.maximizePane" "Maximize pane",
+      "maximize", (not on) || state.maximized );
+    ( tr "splitView.restorePane" "Restore pane",
+      "restore", (not on) || not state.maximized );
+    (tr "splitView.reverse" "Reverse Views", "reverse", not on);
+    ( tr "splitView.presetColumns" "Two columns",
+      "preset-columns", false );
+    ( tr "splitView.presetRows" "Two rows",
+      "preset-rows", false );
+    ( tr "splitView.growMain" "Grow main pane",
+      "resize-grow", not on );
+    ( tr "splitView.shrinkMain" "Shrink main pane",
+      "resize-shrink", not on );
+    ( tr "splitView.scrollUp" "Scroll other pane up",
+      "scroll-up", not on );
+    ( tr "splitView.scrollDown" "Scroll other pane down",
+      "scroll-down", not on );
+    ( tr "splitView.closeLeft" "Close Left View",
+      "close-left", (not on) || rows_layout );
+    ( tr "splitView.closeRight" "Close Right View",
+      "close-right", (not on) || rows_layout );
+    (tr "splitView.closePane" "Close pane", "close-live", not on);
+    ( tr "splitView.separate" "Separate View"
+      ^ " ("
+      ^ tr "splitView.closeSplit" "close split"
+      ^ ")",
+      "close", not on );
   ]
 
 let splitview_panel () =
+  let state = Split_common.read_state () in
+  let status =
+    Printf.sprintf "%s: %s · %s · %s %d%% · %s%s"
+      (tr "splitView.status" "Split view")
+      (if state.on then tr "splitView.on" "on"
+       else tr "splitView.off" "off")
+      state.direction
+      (tr "splitView.ratio" "ratio") state.ratio
+      (if state.session = "" then
+         tr "splitView.noSession" "no other session"
+       else state.session)
+      (if state.maximized then
+         " · " ^ tr "splitView.maximizePane" "Maximize pane"
+       else "")
+  in
+  let actions = split_actions () in
   match
-    dialog_select ~title:"cxu splitview"
-      (List.map (fun (label, _) -> opt label) (split_actions ()))
+    dialog_select ~title:("cxu " ^ tr "splitView.status" "Split view")
+      (* status row stays visible (host dialog-select drops
+         disabled rows, original semantics); selecting it
+         is a no-op. Disabled actions below are dropped by
+         the host the same way. *)
+      (opt ~description:status status
+       :: List.map
+            (fun (label, _, disabled) -> opt ~disabled label)
+            actions)
   with
   | None -> Ok []
+  | Some 0 -> Ok []
   | Some index ->
-      let label, value = List.nth (split_actions ()) index in
-      split_layout value;
-      Ok [ label ]
+      let label, value, disabled =
+        List.nth actions (index - 1)
+      in
+      if disabled then Ok []
+      else begin
+        split_layout ~label value;
+        (* host toasts [label] only if the layout changed *)
+        Ok []
+      end

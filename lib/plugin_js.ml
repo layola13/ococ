@@ -39,6 +39,13 @@ type host = {
   mutable stderr_tail : string;
   mutable next_id : int;
   mutable closed : bool;
+  (* One plugin process serves requests sequentially (its stdin
+     loop), and concurrent tool calls settle on separate threads:
+     serialize requests per host. Reentrant for reverse-RPC
+     handlers that call back into the same host. *)
+  lock : Mutex.t;
+  mutable lock_owner : int;
+  mutable lock_depth : int;
 }
 
 let max_frame = 16 * 1024 * 1024
@@ -78,6 +85,9 @@ let spawn_program ?on_reverse ~program ~args () =
           stderr_tail = "";
           next_id = 1;
           closed = false;
+          lock = Mutex.create ();
+          lock_owner = -1;
+          lock_depth = 0;
         }
   | exception Unix.Unix_error (error, _, _) ->
       List.iter
@@ -177,7 +187,27 @@ let read_line host ~timeout_ms =
   in
   loop ()
 
-let request ?(timeout_ms = 30_000) host method_name params =
+let with_host_lock host run =
+  let self = Thread.id (Thread.self ()) in
+  if host.lock_owner = self then begin
+    host.lock_depth <- host.lock_depth + 1;
+    Fun.protect
+      ~finally:(fun () -> host.lock_depth <- host.lock_depth - 1)
+      run
+  end
+  else begin
+    Mutex.lock host.lock;
+    host.lock_owner <- self;
+    host.lock_depth <- 1;
+    Fun.protect
+      ~finally:(fun () ->
+        host.lock_owner <- -1;
+        host.lock_depth <- 0;
+        Mutex.unlock host.lock)
+      run
+  end
+
+let request_inner ?(timeout_ms = 30_000) host method_name params =
   if host.closed then Error "Plugin process is closed"
   else
     let id = host.next_id in
@@ -295,6 +325,9 @@ let request ?(timeout_ms = 30_000) host method_name params =
         in
         await_reply ())
 
+let request ?timeout_ms host method_name params =
+  with_host_lock host (fun () -> request_inner ?timeout_ms host method_name params)
+
 type hook_registration = {
   domain : string;
   name : string;
@@ -310,6 +343,12 @@ type tool_info = {
   async_ : bool option;
   native : Json.t option;
   freeform : Ai_freeform.format option;
+  (* Tool.Options (schema/tool.ts): codemode false registers a
+     direct tool, absent/true joins the Code Mode catalog
+     (tool/runtime.ts defaultCodeMode); permission names the
+     whole-tool permission action (default: the tool name). *)
+  codemode : bool option;
+  permission : string option;
 }
 
 type command_info = { name : string; description : string option }
@@ -506,6 +545,27 @@ let load ?timeout_ms ?(options = Json.Object []) ?(location = Json.Object [])
                               freeform =
                                 Option.bind (Json.find "freeform" item)
                                   Ai_freeform.format_of_json;
+                              codemode =
+                                (let options = Json.find "options" item in
+                                 let declared =
+                                   match
+                                     Option.bind options (Json.find "codemode")
+                                   with
+                                   | Some _ as value -> value
+                                   | None -> Json.find "codemode" item
+                                 in
+                                 match declared with
+                                 | Some (Json.Bool value) -> Some value
+                                 | Some (Json.Object _) -> Some true
+                                 | _ -> None);
+                              permission =
+                                (match
+                                   Option.bind (Json.find "options" item)
+                                     (fun options ->
+                                       string_field "permission" options)
+                                 with
+                                 | Some _ as value -> value
+                                 | None -> string_field "permission" item);
                             }
                       | None -> None)
                     items

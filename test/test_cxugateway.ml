@@ -4,8 +4,11 @@
    failover, in-memory polling cursor, free-channel delayed
    retry, redirects, 204 framing, /models shape, method and
    /v2 routing, header/query leak guards, one log line per
-   request, keys commands, health auth, and the command
-   blacklist policy table. Local 127.0.0.1 mock only. *)
+   request, keys commands, health auth, Responses
+   namespace-tool flatten/restore, Anthropic Messages ->
+   OpenAI Chat canonical translation, and the command
+   blacklist policy table, and the CLI store lock. Local
+   127.0.0.1 mock only. *)
 
 let check name condition =
   if not condition then failwith ("check failed: " ^ name)
@@ -89,7 +92,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self): self.handle_req()
     def do_POST(self): self.handle_req()
     def handle_req(self):
-        self.rfile.read(int(self.headers.get('Content-Length') or 0))
+        raw=self.rfile.read(int(self.headers.get('Content-Length') or 0))
         usage=b'{"id":"x","choices":[],"usage":{"prompt_tokens":250000,"completion_tokens":250000}}'
         if self.path.startswith('/bad'):
             self.reply(500,b'{"error":"boom"}')
@@ -110,14 +113,163 @@ class H(http.server.BaseHTTPRequestHandler):
             self.reply(307,b'',{'Location':'/good/v1/chat/completions'})
         elif self.path.startswith('/nocontent'):
             self.send_response(204); self.send_header('Content-Length','0'); self.end_headers()
+        elif self.path.startswith('/pairing'):
+            req=json.loads(raw or b'{}')
+            order=','.join((it.get('type') or it.get('role') or '?')+':'+(it.get('call_id') or '') for it in req.get('input') or [])
+            outs=','.join(str(it.get('output')) for it in req.get('input') or [] if 'output' in it)
+            body=json.dumps({'order':order,'outs':outs}).encode()
+            self.reply(200,body)
+        elif self.path.startswith('/customjson'):
+            body=json.dumps({'id':'r1','output':[{'type':'custom_tool_call','call_id':'x1','name':'patch','input':'{"input": "diff-body"}'},{'type':'custom_tool_call','call_id':'x2','name':'patch','input':'{"input": "keep", "extra": 1}'},{'type':'custom_tool_call','call_id':'x3','name':'patch','input':'plain free form'}],'usage':{'input_tokens':10,'output_tokens':5}}).encode()
+            self.reply(200,body)
+        elif self.path.startswith('/customsse'):
+            ev1=json.dumps({'type':'response.custom_tool_call_input.done','item_id':'x1','input':'{"input": "sse-diff"}'})
+            ev2=json.dumps({'type':'response.output_item.done','item':{'type':'custom_tool_call','call_id':'x1','name':'patch','input':'{"input": "sse-diff"}'}})
+            body=('data: '+ev1+'\n\ndata: '+ev2+'\n\ndata: [DONE]\n\n').encode()
+            self.send_response(200)
+            self.send_header('Content-Type','text/event-stream')
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            for i in range(0,len(body),7):
+                self.wfile.write(body[i:i+7]); self.wfile.flush()
+        elif self.path.startswith('/nsfwd'):
+            req=json.loads(raw or b'{}')
+            def tname(t):
+                if not isinstance(t,dict): return repr(t)
+                f=t.get('function') if isinstance(t.get('function'),dict) else {}
+                return t.get('name') or f.get('name') or t.get('type') or '?'
+            def isum(it):
+                if not isinstance(it,dict): return repr(it)
+                if it.get('type')=='additional_tools':
+                    return 'additional_tools['+'|'.join(tname(t) for t in it.get('tools') or [])+']'
+                return str(it.get('type') or it.get('role') or '?')+':'+str(it.get('name') or '')+':'+str(it.get('namespace') or '-')
+            tools='|'.join(tname(t) for t in req.get('tools') or [])
+            inp='|'.join(isum(it) for it in req.get('input') or []) if isinstance(req.get('input'),list) else str(req.get('input'))
+            ch=req.get('tool_choice')
+            if isinstance(ch,dict):
+                f=ch.get('function') if isinstance(ch.get('function'),dict) else {}
+                choice=str(ch.get('name') or f.get('name') or '')+':'+str(ch.get('namespace') or '-')
+            else: choice=str(ch)
+            self.reply(200,json.dumps({'tools':tools,'input':inp,'choice':choice}).encode())
+        elif self.path.startswith('/nsraw'):
+            self.reply(200,raw)
+        elif self.path.startswith('/nsjson'):
+            body=json.dumps({'id':'r2','output':[{'type':'function_call','call_id':'a1','name':'alpha__read','arguments':'{}'},{'type':'function_call','call_id':'g1','name':'search','arguments':'{}'},{'type':'function_call','call_id':'p1','name':'calc','arguments':'{}'},{'type':'function_call','call_id':'s1','name':'read','arguments':'{}'},{'type':'function_call','call_id':'v1','name':'sa_vm_run','arguments':'{}'},{'type':'custom_tool_call','call_id':'b1','name':'beta__read','input':'{"input": "diff-body"}'},{'type':'function_call','call_id':'k1','name':'beta__read','namespace':'preset','arguments':'{}'},{'type':'function_call','call_id':'c9','name':'alpha__read__2','arguments':'{}'}],'usage':{'input_tokens':10,'output_tokens':5}},separators=(',',':')).encode()
+            self.reply(200,body)
+        elif self.path.startswith('/nssse'):
+            ev1=json.dumps({'type':'response.output_item.done','item':{'type':'function_call','call_id':'a1','name':'alpha__read','arguments':'{}'}},separators=(',',':'))
+            ev2=json.dumps({'type':'response.completed','response':{'output':[{'type':'custom_tool_call','call_id':'b1','name':'beta__read','input':'{"input": "sse-diff"}'}]}},separators=(',',':'))
+            body=('data: '+ev1+'\n\ndata: '+ev2+'\n\ndata: [DONE]\n\n').encode()
+            self.send_response(200)
+            self.send_header('Content-Type','text/event-stream')
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            for i in range(0,len(body),7):
+                self.wfile.write(body[i:i+7]); self.wfile.flush()
+        elif self.path.startswith('/nserr'):
+            self.reply(500,b'{"type":"function_call","name":"alpha__read","error":"boom"}')
+        elif self.path.startswith('/truncsse'):
+            ev=json.dumps({'type':'response.function_call_arguments.delta','item_id':'f1','output_index':0,'delta':'{"path": "x'})
+            body=('data: '+ev+'\n\n').encode()
+            self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path.startswith('/finsse'):
+            ev1=json.dumps({'type':'response.function_call_arguments.delta','item_id':'f1','output_index':0,'delta':'{}'})
+            ev2=json.dumps({'type':'response.function_call_arguments.done','item_id':'f1','output_index':0,'arguments':'{}'})
+            ev3=json.dumps({'type':'response.completed','response':{'output':[]}})
+            body=('data: '+ev1+'\n\ndata: '+ev2+'\n\ndata: '+ev3+'\n\n').encode()
+            self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path.startswith('/truncchat'):
+            ev=json.dumps({'choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'function':{'arguments':'{"path":'}}]},'finish_reason':None}]})
+            body=('data: '+ev+'\n\n').encode()
+            self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path.startswith('/truncant'):
+            ev1=json.dumps({'type':'content_block_start','index':1,'content_block':{'type':'tool_use','id':'t1','name':'edit'}})
+            ev2=json.dumps({'type':'content_block_delta','index':1,'delta':{'type':'input_json_delta','partial_json':'{"path":'}})
+            body=('event: content_block_start\ndata: '+ev1+'\n\nevent: content_block_delta\ndata: '+ev2+'\n\n').encode()
+            self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path.startswith('/a2cchat'):
+            req=json.loads(raw or b'{}')
+            open(%S,'w').write(json.dumps({'path':self.path,'req':req}))
+            if req.get('stream'):
+                chunks=[
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'reasoning_content':'think '},'finish_reason':None}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'reasoning':'more','content':'Hel'},'finish_reason':None}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'content':'lo'},'finish_reason':None}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'id':'call_9','type':'function','function':{'name':'read','arguments':'{"path":'}}]},'finish_reason':None}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'function':{'arguments':'"y.txt"}'}}]},'finish_reason':'tool_calls'}]},
+                 {'model':'chat-model','choices':[],'usage':{'prompt_tokens':50,'completion_tokens':7,'prompt_tokens_details':{'cached_tokens':11,'cache_write_tokens':3}}}]
+                body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
+                self.send_response(200)
+                self.send_header('Content-Type','text/event-stream')
+                self.send_header('Content-Length',str(len(body)))
+                self.end_headers()
+                for i in range(0,len(body),7):
+                    self.wfile.write(body[i:i+7]); self.wfile.flush()
+            else:
+                body=json.dumps({'id':'chat1','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','reasoning_content':'thinking hard','content':'hello text','tool_calls':[{'id':'call_1','type':'function','function':{'name':'read','arguments':'{"path": "x.txt"}'}}]},'finish_reason':'tool_calls'}],'usage':{'prompt_tokens':100,'completion_tokens':20,'prompt_tokens_details':{'cached_tokens':30,'cache_write_tokens':5}}}).encode()
+                self.reply(200,body)
+        elif self.path.startswith('/a2cerr'):
+            self.reply(400,b'{"error":{"message":"chat boom","code":"bad_chat"}}')
+        elif self.path.startswith('/a2cserr'):
+            ev1=json.dumps({'choices':[{'index':0,'delta':{'content':'partial'},'finish_reason':None}]})
+            ev2=json.dumps({'error':{'message':'stream boom'}})
+            body=('data: '+ev1+'\n\ndata: '+ev2+'\n\ndata: [DONE]\n\n').encode()
+            self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path.startswith('/a2ctrunc'):
+            ev=json.dumps({'choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'id':'call_t','type':'function','function':{'name':'read','arguments':'{"path":'}}]},'finish_reason':None}]})
+            body=('data: '+ev+'\n\n').encode()
+            self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path.startswith('/a2cempty'):
+            body=json.dumps({'model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','content':''},'finish_reason':'length'}],'usage':{'prompt_tokens':1,'completion_tokens':2}}).encode()
+            self.reply(200,body)
         elif self.path.startswith('/echo'):
             body=json.dumps({'path':self.path,'cookie':self.headers.get('Cookie'),'auth':self.headers.get('Authorization')}).encode()
             self.reply(200,body)
+        elif self.path.startswith('/gemchat'):
+            req=json.loads(raw or b'{}')
+            prompt=req['messages'][0]['content'][0]['text']
+            url='https://img.example'+self.path+'?prompt='+prompt+'&modalities='+','.join(req.get('modalities') or [])+'&auth='+('1' if self.headers.get('Authorization')=='Bearer sk-gem' else '0')
+            body=json.dumps({'choices':[{'message':{'content':[{'type':'image_url','image_url':{'url':url}},{'type':'text','text':'see '+url}]}}]}).encode()
+            self.reply(200,body)
+        elif self.path.startswith('/gemnative'):
+            req=json.loads(raw or b'{}')
+            prompt=req['contents'][0]['parts'][0]['text']
+            uri='https://img.example'+self.path+'?prompt='+prompt+'&mods='+','.join(req['generationConfig']['responseModalities'])+'&goog='+('1' if self.headers.get('X-Goog-Api-Key')=='sk-native' else '0')
+            body=json.dumps({'candidates':[{'content':{'parts':[{'inlineData':{'data':'aGVsbG8=','mimeType':'image/png'}},{'fileData':{'fileUri':uri}}]}}]}).encode()
+            self.reply(200,body)
+        elif self.path.startswith('/asyncvid'):
+            if self.command=='POST':
+                req=json.loads(raw or b'{}')
+                if req.get('prompt')=='notask':
+                    self.reply(200,b'{"status":"queued"}')
+                elif req.get('prompt')=='failtask':
+                    self.reply(200,b'{"task_id":"fail1"}')
+                else:
+                    info={'size':req.get('size'),'n':req.get('n'),'fmt':req.get('response_format'),'model':req.get('model'),'auth':'1' if self.headers.get('Authorization')=='Bearer sk-async' else '0','path':self.path}
+                    open(%S,'w').write(json.dumps(info))
+                    self.reply(200,b'{"task_id":"task1"}')
+            elif self.path.endswith('/videos/fail1'):
+                self.reply(200,b'{"status":"failed","error":{"message":"async boom"}}')
+            elif self.path.endswith('/videos/task1'):
+                try: n=int(open(%S).read())
+                except Exception: n=0
+                open(%S,'w').write(str(n+1))
+                if n<1:
+                    self.reply(200,b'{"status":"processing"}')
+                else:
+                    info=json.load(open(%S))
+                    url='https://img.example'+info['path']+'?size='+str(info['size'])+'&n='+str(info['n'])+'&fmt='+str(info['fmt'])+'&model='+str(info['model'])+'&auth='+info['auth']
+                    body=json.dumps({'status':'completed','created_at':123,'url':url,'result':{'images':[url]}}).encode()
+                    self.reply(200,body)
+            else:
+                self.reply(404,b'{"error":"no task"}')
         else:
             self.reply(200,usage)
 http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
 |}
-       counter counter upstream_port);
+       counter counter (counter ^ "-a2c") (counter ^ "-async")
+       (counter ^ "-poll") (counter ^ "-poll")
+       (counter ^ "-async") upstream_port);
   let group id base extra =
     Printf.sprintf
       {|{"id":"%s","name":"%s","kind":"text","status":"enabled","baseUrl":"http://127.0.0.1:%d%s","groupRatio":2,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["m1"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-test"],"commandBlacklistEnabled":true,"commandBlacklist":["dropme"],"networkAllowlist":["*.example.com"]%s}|}
@@ -125,7 +277,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
   in
   let store =
     Printf.sprintf
-      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]}]}|}
+      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"capabilityCatalog":{"data":[{"model_name":"catm","supported_endpoint_types":["openai"]},{"model_name":"catbad","supported_endpoint_types":["anthropic"]}]},"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"asyncprov","name":"asyncprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"nano_banana_2","protocols":["openaiImages"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oainano","name":"oainano","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"deepprov","name":"deepprov","baseUrl":"http://127.0.0.1:%d/asyncvid","apiKey":"sk-async","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"img-async-x","protocols":["deepkeyAsyncVideos"],"defaultProtocol":"deepkeyAsyncVideos"},"groups":[{"id":"deepimg","name":"deepimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img-async-x"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}]}]}|}
       upstream_port
       (group "main" "/bad"
          {|,"enableFallback":true,"fallbackGroupName":"good"|})
@@ -144,12 +296,48 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (group "redir1" "/redir" "")
       (group "nocontent1" "/nocontent" "")
       (group "echo1" "/echo" "")
+      (group "pair1" "/pairing" "")
+      (group "customjson1" "/customjson" "")
+      (group "customsse1" "/customsse" "")
+      (group "nsfwd1" "/nsfwd" "")
+      (group "nsraw1" "/nsraw" "")
+      (group "nsjson1" "/nsjson" "")
+      (group "nssse1" "/nssse" "")
+      (group "nserr1" "/nserr" "")
       (group "erru" "/errusage" "")
       (group "bl1" "/good"
          {|,"networkAllowlist":["*.example.com","example.com/api/"]|})
       (group "bl2" "/good" {|,"networkAllowlist":[" * "]|})
       (group "bl3" "/good"
          {|,"networkAllowlist":["example.com/api/"]|})
+      (group "trunc1" "/truncsse" "")
+      (group "fin1" "/finsse" "")
+      (group "truncchat1" "/truncchat" "")
+      (group "truncant1" "/truncant" "")
+      (Printf.sprintf
+         {|{"id":"imggrp","name":"imggrp","kind":"image","status":"enabled","baseUrl":"http://127.0.0.1:%d/echo","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img1"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-img"]}|}
+         upstream_port)
+      (Printf.sprintf
+         {|{"id":"gemimg","name":"gemimg","kind":"image","status":"enabled","baseUrl":"http://127.0.0.1:%d/gemchat","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-gem"]}|}
+         upstream_port)
+      (Printf.sprintf
+         {|{"id":"asyncimg","name":"asyncimg","kind":"image","status":"enabled","baseUrl":"http://127.0.0.1:%d/asyncvid","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2-2K"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}|}
+         upstream_port)
+      (group "a2c1" "/a2cchat" "")
+      (group "a2cerr1" "/a2cerr" "")
+      (group "a2cserr1" "/a2cserr" "")
+      (group "a2ctrunc1" "/a2ctrunc" "")
+      (group "a2cempty1" "/a2cempty" "")
+      (group "ant1" "/nsraw" {|,"responseProtocol":"anthropic"|})
+      (group "a2cadvsrc" "/echo"
+         {|,"advancedModelMapping":[{"requestModel":"m1","targetGroupId":"a2c1","targetModel":"m1","enabled":true}]|})
+      (group "a2cauto" "/a2cchat/v1"
+         {|,"responseProtocol":"anthropic","responseProtocolMode":"model_auto","supportedEndpointTypes":["openai"]|})
+      (group "a2ccat" "/a2cchat"
+         {|,"models":["m1","catm","catbad"]|})
+      (group "a2covr" "/echo"
+         {|,"endpointPathOverride":"/custom/messages"|})
+      upstream_port upstream_port upstream_port upstream_port
   in
   let store_path = Filename.concat config "cxu.json" in
   write_file store_path store;
@@ -186,6 +374,27 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       |> List.filter (fun line -> String.trim line <> "")
     else []
   in
+  (* usage/auto-ban store writes land after the response
+     body reaches curl; poll instead of racing them *)
+  let wait_until predicate =
+    let rec go tries =
+      if predicate () || tries <= 0 then ()
+      else begin
+        Unix.sleepf 0.05;
+        go (tries - 1)
+      end
+    in
+    go 100
+  in
+  let wait_store_stable () =
+    let rec go tries =
+      let first = read_file store_path in
+      Unix.sleepf 0.1;
+      if read_file store_path = first || tries <= 0 then ()
+      else go (tries - 1)
+    in
+    go 50
+  in
   (try
      Unix.sleepf 1.0;
      let curl args =
@@ -216,6 +425,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      let reply = post "main" in
      check "fallback served by good group"
        (contains reply "\"prompt_tokens\":250000");
+     wait_until (fun () -> log_lines () <> []);
      let stored = read_file store_path in
      check "usage charged to good group"
        (contains stored "\"usedQuotaUsd\": 1");
@@ -229,6 +439,8 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      (* auto-ban + disabled 409 *)
      let reply = post "authy" in
      check "authy 401 passthrough" (contains reply "bad key");
+     wait_until (fun () ->
+         contains (read_file store_path) "auto-ban");
      let stored = read_file store_path in
      check "auto-ban disabled group"
        (contains stored "\"status\": \"disabled\"");
@@ -247,6 +459,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      let rotate1 = cli "keys relay polling1 rotate" in
      let rotate2 = cli "keys relay polling1 rotate" in
      check "rotate preview stable" (rotate1 = rotate2);
+     wait_store_stable ();
      let before = read_file store_path in
      let post_unpriced () =
        curl
@@ -259,6 +472,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      in
      ignore (post_unpriced ());
      ignore (post_unpriced ());
+     wait_store_stable ();
      check "polling cursor not persisted"
        (read_file store_path = before);
      (* free-channel delayed retry: 429 then 200 after 2s *)
@@ -282,8 +496,10 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      check "204 not chunked"
        (not (contains reply "Transfer-Encoding: chunked"));
      (* error response usage never billed *)
+     wait_store_stable ();
      let before = read_file store_path in
      ignore (post "erru");
+     wait_store_stable ();
      check "error usage not billed" (read_file store_path = before);
      (* quota / negative quota / advanced target gate *)
      let reply = post "quota1" in
@@ -348,6 +564,210 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
             gateway_port)
      in
      check "v2 normalized" (contains reply "\"prompt_tokens\"");
+     (* image group: generations/edits served through the
+        gateway with the group key, chat still refused,
+        /models lists image models, auto image route picks
+        the image group, auto chat models exclude it *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/imggrp/v1/images/generations"
+            (Filename.quote {|{"model":"img1","prompt":"cat"}|})
+            gateway_port)
+     in
+     check "image generations forwarded"
+       (contains reply "/echo/v1/images/generations");
+     check "image generations group key"
+       (contains reply "Bearer sk-img");
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/imggrp/v1/images/edits"
+            (Filename.quote {|{"model":"img1","prompt":"cat"}|})
+            gateway_port)
+     in
+     check "image edits forwarded"
+       (contains reply "/echo/v1/images/edits");
+     check "image group chat refused"
+       (contains (post "imggrp") "does not serve chat");
+     let reply =
+       curl
+         (Printf.sprintf
+            "http://127.0.0.1:%d/cxu/relay/imggrp/v1/models"
+            gateway_port)
+     in
+     check "image group models listed"
+       (contains reply "\"id\":\"img1\"");
+     let reply =
+       curl
+         (Printf.sprintf
+            "http://127.0.0.1:%d/cxu/relay/auto/v1/models"
+            gateway_port)
+     in
+     check "auto chat models exclude image group"
+       (not (contains reply "\"id\":\"img1\""));
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/auto/v1/images/generations"
+            (Filename.quote {|{"model":"img1","prompt":"cat"}|})
+            gateway_port)
+     in
+     check "auto image route picks image group"
+       (contains reply "/echo/v1/images/generations"
+        && contains reply "Bearer sk-img");
+     (* Gemini image translation: gemini-*-image-preview on a
+        relay base goes to chat/completions with modalities,
+        result normalized to OpenAI images data (deduped) *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/gemimg/v1/images/generations"
+            (Filename.quote
+               {|{"model":"gemini-3-pro-image-preview","prompt":"cat"}|})
+            gateway_port)
+     in
+     check "gemini chat image translated"
+       (contains reply
+          "/gemchat/v1/chat/completions?prompt=cat&modalities=text,image&auth=1");
+     check "gemini chat image deduped"
+       (let needle = "img.example/gemchat" in
+        let rec count index acc =
+          if index + String.length needle > String.length reply
+          then acc
+          else if
+            String.sub reply index (String.length needle) = needle
+          then count (index + 1) (acc + 1)
+          else count (index + 1) acc
+        in
+        count 0 0 = 1);
+     (* provider image.defaultProtocol=geminiGenerateContent:
+        native /v1beta/models/<model>:generateContent with
+        X-Goog-Api-Key, inlineData -> b64_json, fileData -> url *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/gemprov/gemnative/v1/images/generations"
+            (Filename.quote
+               {|{"model":"gemini-3-pro-image-preview","prompt":"dog"}|})
+            gateway_port)
+     in
+     check "gemini generateContent translated"
+       (contains reply
+          "/gemnative/v1beta/models/gemini-3-pro-image-preview:generateContent?prompt=dog&mods=TEXT,IMAGE&goog=1");
+     check "gemini inlineData b64_json"
+       (contains reply {|"b64_json":"aGVsbG8="|});
+     (* image.protocols=[openaiImages] keeps a Gemini model on
+        the OpenAI images route untouched *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/oaiprov/oaiimg/v1/images/generations"
+            (Filename.quote
+               {|{"model":"gemini-3-pro-image-preview","prompt":"cat"}|})
+            gateway_port)
+     in
+     check "openaiImages protocol passthrough"
+       (contains reply "/echo/v1/images/generations");
+     (* async-video translation: nano_banana model submits to
+        /v1/videos with size/n/response_format defaults, polls
+        the task (processing then completed), result url
+        normalized + deduped, created from created_at *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/asyncimg/v1/images/generations"
+            (Filename.quote
+               {|{"model":"nano_banana_2-2K","prompt":"cat","size":"2048x2048"}|})
+            gateway_port)
+     in
+     check "async video submitted and polled"
+       (contains reply
+          "/asyncvid/v1/videos?size=2048x2048&n=1&fmt=url&model=nano_banana_2-2K&auth=1");
+     check "async video created from task"
+       (contains reply {|"created":123|});
+     check "async video url deduped"
+       (let needle = "img.example/asyncvid" in
+        let rec count index acc =
+          if index + String.length needle > String.length reply
+          then acc
+          else if
+            String.sub reply index (String.length needle) = needle
+          then count (index + 1) (acc + 1)
+          else count (index + 1) acc
+        in
+        count 0 0 = 1);
+     (* submit without a task id: reference 502 shape *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-i -X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/asyncimg/v1/images/generations"
+            (Filename.quote
+               {|{"model":"nano_banana_2-2K","prompt":"notask"}|})
+            gateway_port)
+     in
+     check "async no task id 502"
+       (contains reply "502"
+        && contains reply "Async image API returned no task id"
+        && contains reply {|"endpoint":"videos"|});
+     (* failed task surfaces the reference error text *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-i -X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/asyncimg/v1/images/generations"
+            (Filename.quote
+               {|{"model":"nano_banana_2-2K","prompt":"failtask"}|})
+            gateway_port)
+     in
+     check "async failed task error"
+       (contains reply "400" && contains reply "async boom");
+     (* image.protocols=[openaiImages] keeps a nano_banana
+        model on the OpenAI images route untouched *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/asyncprov/oainano/v1/images/generations"
+            (Filename.quote
+               {|{"model":"nano_banana_2","prompt":"cat"}|})
+            gateway_port)
+     in
+     check "nano openaiImages passthrough"
+       (contains reply "/echo/v1/images/generations");
+     (* provider defaultProtocol=deepkeyAsyncVideos translates
+        even a non-nano model *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/deepprov/deepimg/v1/images/generations"
+            (Filename.quote
+               {|{"model":"img-async-x","prompt":"dog"}|})
+            gateway_port)
+     in
+     check "defaultProtocol async translated"
+       (contains reply
+          "/asyncvid/v1/videos?size=1024x1024&n=1&fmt=url&model=img-async-x&auth=1");
      (* header/query leak guards *)
      let reply =
        curl
@@ -361,6 +781,525 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      check "cookie not forwarded" (contains reply "\"cookie\": null");
      check "query key filtered"
        (not (contains reply "leakme") && contains reply "x=1");
+     (* Responses tool pairing normalization: intervening
+        items deferred until the call group closes, unanswered
+        calls get the reference placeholder output *)
+     let post_responses body =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/pair1/v1/responses"
+            (Filename.quote body) gateway_port)
+     in
+     let paired =
+       post_responses
+         {|{"model":"m1","input":[{"role":"user","content":"hi"},{"type":"function_call","call_id":"c1","name":"read","arguments":"{}"},{"role":"assistant","content":"between"},{"type":"function_call","call_id":"c2","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"c2","output":"two"},{"type":"function_call_output","call_id":"c1","output":"one"},{"role":"user","content":"next"}]}|}
+     in
+     check "pairing defers intervening item"
+       (contains paired
+          "\"order\": \"user:,function_call:c1,function_call:c2,function_call_output:c2,function_call_output:c1,assistant:,user:\"");
+     let unanswered =
+       post_responses
+         {|{"model":"m1","input":[{"type":"function_call","call_id":"c9","name":"read","arguments":"{}"},{"role":"user","content":"again"}]}|}
+     in
+     check "pairing placeholder for unanswered call"
+       (contains unanswered
+          "\"order\": \"function_call:c9,function_call_output:c9,user:\""
+        && contains unanswered
+             "[No result was returned for this tool call \
+              before the turn ended.]");
+     let custom =
+       post_responses
+         {|{"model":"m1","input":[{"type":"custom_tool_call","call_id":"x1","name":"patch","input":"diff"}]}|}
+     in
+     check "pairing custom tool placeholder type"
+       (contains custom
+          "\"order\": \"custom_tool_call:x1,custom_tool_call_output:x1\"");
+     let already =
+       post_responses
+         {|{"model":"m1","input":[{"type":"function_call","call_id":"c1","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"one"},{"role":"user","content":"next"}]}|}
+     in
+     check "pairing already paired unchanged"
+       (contains already
+          "\"order\": \"function_call:c1,function_call_output:c1,user:\""
+        && contains already "\"outs\": \"one\"");
+     (* Responses custom-tool input unwrap
+        (normalizeCustomToolInputs): single-field {"input":...}
+        wrappers come back as the raw string in JSON and SSE
+        responses; multi-field and free-form inputs stay *)
+     let post_group group_name =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s/v1/responses"
+            (Filename.quote {|{"model":"m1","input":"hi"}|})
+            gateway_port group_name)
+     in
+     let reply = post_group "customjson1" in
+     check "custom tool input unwrapped json"
+       (contains reply "\"input\":\"diff-body\""
+        && not (contains reply "diff-body\\\"}"));
+     check "custom tool multi-field input kept"
+       (contains reply "extra" && contains reply "keep");
+     check "custom tool free-form input kept"
+       (contains reply "plain free form");
+     let reply = post_group "customsse1" in
+     check "custom tool input unwrapped sse"
+       (contains reply "\"input\":\"sse-diff\""
+        && not (contains reply "sse-diff\\\"}"));
+     check "custom tool sse done preserved"
+       (contains reply "data: [DONE]");
+     (* Responses namespace tools
+        (prepareResponsesRequestForRelay /
+        restoreRelayToolNamespaces): groups flatten to
+        member tools under transport names on forward,
+        calls/tool_choice rewrite and drop namespace,
+        replies restore name + namespace *)
+     let post_ns group_name body =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s/v1/responses"
+            (Filename.quote body) gateway_port group_name)
+     in
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"},{"type":"function","name":"write"}]},{"type":"function","name":"calc"},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"search"}]}],"input":[{"role":"user","content":"hi"}],"tool_choice":{"type":"function","name":"search","namespace":"beta"}}|}
+     in
+     check "namespace unique members plain transport names"
+       (contains reply "\"tools\": \"read|write|calc|search\"");
+     check "namespace tool_choice namespace dropped"
+       (contains reply "\"choice\": \"search:-\"");
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]},{"type":"function","name":"read"}],"input":[{"type":"function_call","call_id":"c1","name":"read","namespace":"beta","arguments":"{}"},{"type":"function_call","call_id":"c2","name":"read","namespace":"alpha","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"one"},{"type":"function_call_output","call_id":"c2","output":"two"}],"tool_choice":{"type":"function","function":{"name":"read"},"namespace":"alpha"}}|}
+     in
+     check "namespace duplicate members prefixed"
+       (contains reply
+          "\"tools\": \"alpha__read|beta__read|read\"");
+     check "namespace input calls rewritten"
+       (contains reply
+          "\"input\": \
+           \"function_call:beta__read:-|function_call:alpha__read:-|function_call_output::-|function_call_output::-\"");
+     check "namespace tool_choice function rewritten"
+       (contains reply "\"choice\": \"alpha__read:-\"");
+     (* the plain tool definition passes through unchanged
+        (reference flattenResponsesTools), but its identity
+        transport name takes the collision suffix, which a
+        call already using that name resolves through *)
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]},{"type":"function","name":"alpha__read"}],"input":[{"type":"function_call","call_id":"c1","name":"alpha__read__2","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"one"}]}|}
+     in
+     check "namespace transport collision suffix"
+       (contains reply
+          "\"tools\": \"alpha__read|beta__read|alpha__read\""
+        && contains reply "function_call:alpha__read__2:-");
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"function","name":"alpha__read__2"},{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]},{"type":"function","name":"alpha__read"}],"input":[{"type":"function_call","call_id":"c1","name":"alpha__read__3","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"one"}]}|}
+     in
+     check "namespace transport collision suffix skips taken"
+       (contains reply
+          "\"tools\": \
+           \"alpha__read__2|alpha__read|beta__read|alpha__read\""
+        && contains reply "function_call:alpha__read__3:-");
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"epsilon","tools":[{"type":"function","name":"fetch"}]}],"input":[{"type":"additional_tools","tools":[{"type":"namespace","name":"delta","tools":[{"type":"function","name":"fetch"}]},{"type":"function","name":"ping"}]},{"type":"function_call","call_id":"c1","name":"fetch","namespace":"delta","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"one"}]}|}
+     in
+     check "namespace additional_tools flattened"
+       (contains reply "\"tools\": \"epsilon__fetch\""
+        && contains reply
+             "additional_tools[delta__fetch|ping]|function_call:delta__fetch:-");
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","tools":[{"type":"function","name":"x"}]},{"type":"namespace","name":"empty"},{"type":"namespace","name":"alpha","tools":[{"type":"function","description":"no name"},{"type":"function","name":"ok"}]},{"type":"namespace","namespace":"zeta","tools":[{"type":"function","name":"zap"},{"type":"function","function":{"name":"zip"}}]},{"type":"web_search"}],"input":"hi"}|}
+     in
+     check "namespace invalid groups and members dropped"
+       (contains reply "\"tools\": \"ok|zap|zip|web_search\"");
+     let reply =
+       post_ns "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]}],"input":[{"type":"function_call","call_id":"c1","name":"nope","namespace":"nowhere","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"one"}],"tool_choice":{"type":"function","name":"nope","namespace":"nowhere"}}|}
+     in
+     check "namespace unresolvable call and choice unchanged"
+       (contains reply "function_call:nope:nowhere"
+        && contains reply "\"choice\": \"nope:nowhere\"");
+     let plain_body =
+       {|{ "model" : "m1", "input" : [ {"role":"user","content":"hi"}, {"type":"function_call","call_id":"c1","name":"read","arguments":"{}"}, {"type":"function_call_output","call_id":"c1","output":"one"} ], "tools" : [ {"type":"function","name":"read"} ] }|}
+     in
+     check "no-namespace request byte-identical"
+       (post_ns "nsraw1" plain_body = plain_body);
+     let reply =
+       post_ns "nsjson1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"gamma","tools":[{"type":"function","name":"search"}]},{"type":"function","name":"calc"},{"type":"namespace","name":"mcp__sa_vm","tools":[{"type":"function","name":"sa_vm_run"}]},{"type":"namespace","name":"other","tools":[{"type":"function","name":"sa_vm_run"}]},{"type":"function","name":"alpha__read"}],"input":"hi"}|}
+     in
+     check "namespace reply json restored"
+       (contains reply
+          "\"name\":\"read\",\"arguments\":\"{}\",\"namespace\":\"alpha\""
+        && not (contains reply "\"name\":\"alpha__read\""));
+     check "namespace reply unique member restored"
+       (contains reply
+          "\"name\":\"search\",\"arguments\":\"{}\",\"namespace\":\"gamma\"");
+     check "namespace reply plain tool untouched"
+       (contains reply "\"name\":\"calc\",\"arguments\":\"{}\"}");
+     check "namespace reply suffix fixup first match"
+       (contains reply
+          "\"call_id\":\"s1\",\"name\":\"read\",\"arguments\":\"{}\",\"namespace\":\"alpha\"");
+     check "namespace reply sa_vm_run special case"
+       (contains reply
+          "\"call_id\":\"v1\",\"name\":\"sa_vm_run\",\"arguments\":\"{}\",\"namespace\":\"mcp__sa_vm\"");
+     check "namespace reply custom tool unwrap and restore"
+       (contains reply "\"input\":\"diff-body\""
+        && contains reply "\"name\":\"read\",\"namespace\":\"beta\"");
+     check "namespace reply collision identity plain"
+       (contains reply
+          "\"call_id\":\"c9\",\"name\":\"alpha__read__2\",\"arguments\":\"{}\"}");
+     check "namespace reply preset namespace kept"
+       (contains reply
+          "\"name\":\"beta__read\",\"namespace\":\"preset\"");
+     let reply =
+       post_ns "nssse1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]}],"input":"hi"}|}
+     in
+     check "namespace reply sse restored"
+       (contains reply
+          "\"name\":\"read\",\"arguments\":\"{}\",\"namespace\":\"alpha\""
+        && contains reply
+             "\"name\":\"read\",\"namespace\":\"beta\""
+        && contains reply "\"input\":\"sse-diff\""
+        && contains reply "data: [DONE]"
+        && not (contains reply "alpha__read")
+        && not (contains reply "beta__read"));
+     let reply =
+       post_ns "nserr1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]}],"input":"hi"}|}
+     in
+     check "namespace error reply untouched"
+       (contains reply "\"name\":\"alpha__read\""
+        && not (contains reply "namespace"));
+     let post_chat_ns group_name body =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s/v1/chat/completions"
+            (Filename.quote body) gateway_port group_name)
+     in
+     let reply =
+       post_chat_ns "nsfwd1"
+         {|{"model":"m1","messages":[],"tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]}]}|}
+     in
+     check "non-responses forward not flattened"
+       (contains reply "\"tools\": \"alpha\"");
+     let reply =
+       post_chat_ns "nsjson1"
+         {|{"model":"m1","messages":[],"tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]}]}|}
+     in
+     check "non-responses reply not restored"
+       (contains reply "\"name\":\"alpha__read\"");
+     (* /responses/compact raw passthrough: no namespace
+        flattening or tool pairing on forward, no custom
+        unwrap or namespace restore on reply *)
+     let post_compact group_name body =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s/v1/responses/compact"
+            (Filename.quote body) gateway_port group_name)
+     in
+     let reply =
+       post_compact "nsfwd1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"function","name":"calc"}],"input":[{"type":"function_call","call_id":"c1","name":"read","namespace":"alpha","arguments":"{}"}],"tool_choice":{"type":"function","name":"read","namespace":"alpha"}}|}
+     in
+     check "compact forward not flattened"
+       (contains reply "\"tools\": \"alpha|calc\""
+        && contains reply "function_call:read:alpha"
+        && contains reply "\"choice\": \"read:alpha\"");
+     let compact_body =
+       {|{ "model" : "m1", "input" : [ {"type":"function_call","call_id":"c9","name":"read","namespace":"alpha","arguments":"{}"} ], "tools" : [ {"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]} ] }|}
+     in
+     check "compact request byte-identical"
+       (post_compact "nsraw1" compact_body = compact_body);
+     let reply =
+       post_compact "nsjson1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]}],"input":"hi"}|}
+     in
+     check "compact reply json not restored or unwrapped"
+       (contains reply "\"name\":\"alpha__read\""
+        && contains reply "diff-body\\\"}"
+        && not (contains reply "\"namespace\":\"alpha\""));
+     let reply =
+       post_compact "nssse1"
+         {|{"model":"m1","tools":[{"type":"namespace","name":"alpha","tools":[{"type":"function","name":"read"}]},{"type":"namespace","name":"beta","tools":[{"type":"function","name":"read"}]}],"input":"hi"}|}
+     in
+     check "compact reply sse not restored or unwrapped"
+       (contains reply "\"name\":\"alpha__read\""
+        && contains reply "sse-diff\\\"}"
+        && contains reply "data: [DONE]");
+    (* incomplete tool-arguments stream detection: EOF
+       with arguments still open surfaces an explicit
+       error event; a completed stream stays clean *)
+    let reply = post_ns "trunc1" {|{"model":"m1","input":"hi"}|} in
+    check "truncated responses arguments error event"
+      (contains reply "incomplete_function_call_arguments"
+       && contains reply
+            "remote model stream ended before tool \
+             arguments were complete");
+    let reply = post_ns "fin1" {|{"model":"m1","input":"hi"}|} in
+    check "completed responses stream no error event"
+      (contains reply "response.completed"
+       && not
+            (contains reply
+               "incomplete_function_call_arguments"));
+    let reply =
+      post_chat_ns "truncchat1"
+        {|{"model":"m1","messages":[],"stream":true}|}
+    in
+    check "truncated chat tool arguments error event"
+      (contains reply "incomplete_function_call_arguments");
+    let reply =
+      curl
+        (Printf.sprintf
+           "-X POST -H 'Content-Type: application/json' \
+            --data-binary %s \
+            http://127.0.0.1:%d/cxu/relay/truncant1/v1/messages"
+           (Filename.quote
+              {|{"model":"m1","messages":[],"stream":true}|})
+           gateway_port)
+    in
+    check "truncated anthropic tool input error event"
+      (contains reply "incomplete_function_call_arguments"
+       && contains reply "\"type\":\"error\"");
+     (* Anthropic Messages inbound -> OpenAI Chat upstream
+        (canonical slice): request translation, response and
+        stream translation back, error passthrough, and the
+        advanced-mapping / model_auto / catalog gates *)
+     let post_messages group_name body =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s/v1/messages"
+            (Filename.quote body) gateway_port group_name)
+     in
+     let post_messages_i group_name body =
+       curl
+         (Printf.sprintf
+            "-i -X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s/v1/messages"
+            (Filename.quote body) gateway_port group_name)
+     in
+     let a2c_capture () = read_file (counter ^ "-a2c") in
+     let count_occurrences haystack needle =
+       let rec count index acc =
+         if index + String.length needle > String.length haystack
+         then acc
+         else if
+           String.sub haystack index (String.length needle)
+           = needle
+         then count (index + 1) (acc + 1)
+         else count (index + 1) acc
+       in
+       count 0 0
+     in
+     let reply =
+       post_messages "a2c1"
+         {|{"model":"m1","max_tokens":1234,"temperature":0.5,"top_p":0.9,"system":[{"type":"text","text":"sys one"},{"type":"text","text":"sys two","cache_control":{"type":"ephemeral"}}],"thinking":{"type":"enabled","budget_tokens":4096},"messages":[{"role":"user","content":[{"type":"text","text":"look"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAA"}},{"type":"image","source":{"type":"url","url":"https://img.example/x.png"}}]},{"role":"assistant","content":[{"type":"thinking","thinking":"prior thought"},{"type":"text","text":"calling"},{"type":"tool_use","id":"toolu_1","name":"read","input":{"path":"a.txt"}},{"type":"tool_use","id":"toolu_2","name":"read","input":{"path":"b.txt"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"file body"},{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"BBB"}}]}]},{"role":"user","content":"next question"}],"tools":[{"name":"read","description":"Read file","input_schema":{"type":"object","properties":{"path":{"type":"string"}}}},{"name":"read","description":"duplicate","input_schema":{"type":"object"}},{"name":"write","description":"Write file","input_schema":{"type":"object"}}],"tool_choice":{"type":"tool","name":"read"}}|}
+     in
+     let captured = a2c_capture () in
+     check "a2c upstream chat endpoint"
+       (contains captured
+          {|"path": "/a2cchat/v1/chat/completions"|});
+     check "a2c system joined with cache block"
+       (contains captured {|sys one\n\nsys two|}
+        && contains captured
+             {|"cache_control": {"type": "ephemeral"}|});
+     check "a2c images base64 and url"
+       (contains captured "data:image/png;base64,AAA"
+        && contains captured "https://img.example/x.png");
+     check "a2c thinking and text merged"
+       (contains captured {|prior thought\ncalling|});
+     check "a2c tool_use history"
+       (contains captured {|"tool_call_id": "toolu_1"|}
+        && contains captured "a.txt"
+        && contains captured "file body"
+        && contains captured "[Image attached]"
+        && contains captured "data:image/jpeg;base64,BBB");
+     check "a2c unanswered call synthetic result"
+       (contains captured
+          "[No result was returned for this tool call");
+     check "a2c tools deduped by name"
+       (count_occurrences captured {|"name": "read"|} = 4
+        && contains captured "Read file"
+        && not (contains captured "duplicate"));
+     check "a2c tool choice function"
+       (contains captured
+          {|"tool_choice": {"type": "function", "function": {"name": "read"}}|});
+     check "a2c effort from thinking budget"
+       (contains captured {|"reasoning_effort": "high"|});
+     check "a2c sampling fields"
+       (contains captured {|"max_tokens": 1234|}
+        && contains captured {|"temperature": 0.5|}
+        && contains captured {|"top_p": 0.9|}
+        && contains captured {|"stream": false|}
+        && not (contains captured "stream_options"));
+     check "a2c response anthropic shape"
+       (contains reply {|"type":"message"|}
+        && contains reply {|"model":"chat-model"|}
+        && contains reply {|"id":"msg_|});
+     check "a2c response thinking signature relay"
+       (contains reply {|"type":"thinking"|}
+        && contains reply "thinking hard"
+        && contains reply {|"signature":"relay"|});
+     check "a2c response text and tool_use"
+       (contains reply "hello text"
+        && contains reply {|"type":"tool_use"|}
+        && contains reply {|"id":"call_1"|}
+        && contains reply {|"input":{"path":"x.txt"}|}
+        && contains reply {|"stop_reason":"tool_use"|});
+     check "a2c response usage and cache"
+       (contains reply {|"input_tokens":100|}
+        && contains reply {|"output_tokens":20|}
+        && contains reply {|"cache_read_input_tokens":30|}
+        && contains reply {|"cache_creation_input_tokens":5|});
+     wait_until (fun () ->
+         List.exists
+           (fun line -> contains line {|"inputTokens":100|})
+           (log_lines ()));
+     check "a2c usage logged from raw chat body"
+       (List.exists
+          (fun line -> contains line {|"inputTokens":100|})
+          (log_lines ()));
+     (* stream translation *)
+     let reply =
+       post_messages "a2c1"
+         {|{"model":"m1","max_tokens":100,"stream":true,"output_config":{"effort":"max"},"system":"sys","messages":[{"role":"user","content":"hi"}],"tools":[{"name":"read","description":"Read","input_schema":{"type":"object"}}]}|}
+     in
+     let captured = a2c_capture () in
+     check "a2c stream request flags"
+       (contains captured {|"stream": true|}
+        && contains captured
+             {|"stream_options": {"include_usage": true}|}
+        && contains captured {|"reasoning_effort": "xhigh"|});
+     check "a2c stream message_start"
+       (contains reply "event: message_start"
+        && contains reply {|"model":"m1"|}
+        && not (contains reply "chat-model")
+        && not (contains reply "[DONE]"));
+     check "a2c stream thinking and text deltas"
+       (contains reply {|"type":"thinking_delta"|}
+        && contains reply {|"thinking":"think "|}
+        && contains reply {|"thinking":"more"|}
+        && contains reply {|"type":"text_delta"|}
+        && contains reply {|"text":"Hel"|}
+        && contains reply {|"text":"lo"|});
+     check "a2c stream tool block at end"
+       (contains reply {|"type":"tool_use"|}
+        && contains reply {|"id":"call_9"|}
+        && contains reply {|"type":"input_json_delta"|}
+        && contains reply
+             {|"partial_json":"{\"path\":\"y.txt\"}"|});
+     check "a2c stream message delta usage cache stop"
+       (contains reply "event: message_delta"
+        && contains reply {|"stop_reason":"tool_use"|}
+        && contains reply {|"input_tokens":50|}
+        && contains reply {|"output_tokens":7|}
+        && contains reply {|"cache_read_input_tokens":11|}
+        && contains reply {|"cache_creation_input_tokens":3|}
+        && contains reply "event: message_stop");
+     (* upstream HTTP error passes through unchanged *)
+     let reply =
+       post_messages_i "a2cerr1"
+         {|{"model":"m1","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "a2c error status and body passthrough"
+       (contains reply "400"
+        && contains reply
+             {|{"error":{"message":"chat boom","code":"bad_chat"}}|}
+        && not (contains reply {|"type":"message"|}));
+     (* upstream stream error chunk becomes an error event *)
+     let reply =
+       post_messages "a2cserr1"
+         {|{"model":"m1","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "a2c stream error event"
+       (contains reply {|"text":"partial"|}
+        && contains reply "event: error"
+        && contains reply "stream boom"
+        && not (contains reply "message_stop"));
+     (* truncated tool arguments: incomplete-arguments error
+        instead of a clean translated close *)
+     let reply =
+       post_messages "a2ctrunc1"
+         {|{"model":"m1","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "a2c truncated tool arguments error event"
+       (contains reply "event: message_start"
+        && contains reply "incomplete_function_call_arguments"
+        && not (contains reply "message_stop"));
+     (* length finish maps to max_tokens, empty content *)
+     let reply =
+       post_messages "a2cempty1"
+         {|{"model":"m1","max_tokens":10,"messages":[{"role":"user","content":"  "}]}|}
+     in
+     check "a2c length stop reason"
+       (contains reply {|"stop_reason":"max_tokens"|}
+        && contains reply {|"content":[]|});
+     (* same-protocol anthropic passthrough byte-identical *)
+     let plain_body =
+       {|{ "model" : "m1", "max_tokens" : 10, "messages" : [ {"role":"user","content":"hi"} ] }|}
+     in
+     check "anthropic same-protocol byte-identical"
+       (post_messages "ant1" plain_body = plain_body);
+     (* advanced mapping across protocols allowed for this
+        pair; adaptive thinking maps to medium effort *)
+     let reply =
+       post_messages "a2cadvsrc"
+         {|{"model":"m1","max_tokens":10,"thinking":{"type":"adaptive"},"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "a2c advanced mapping allowed"
+       (contains reply "hello text"
+        && contains (a2c_capture ())
+             {|"reasoning_effort": "medium"|});
+     (* model_auto resolving to openai allowed for this pair *)
+     let reply =
+       post_messages "a2cauto"
+         {|{"model":"m1","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "a2c model_auto allowed"
+       (contains reply "hello text"
+        && contains (a2c_capture ())
+             {|"path": "/a2cchat/v1/chat/completions"|});
+     (* catalog check is target-based when translating *)
+     let reply =
+       post_messages "a2ccat"
+         {|{"model":"catm","max_tokens":10,"messages":[]}|}
+     in
+     check "a2c catalog target supported"
+       (contains reply "hello text"
+        && contains (a2c_capture ()) "(empty request)");
+     let reply =
+       post_messages_i "a2ccat"
+         {|{"model":"catbad","max_tokens":10,"messages":[]}|}
+     in
+     check "a2c catalog target unsupported refused"
+       (contains reply "400"
+        && contains reply
+             "does not support group protocol openai");
+     (* endpoint override disables translation *)
+     let reply =
+       post_messages "a2covr"
+         {|{"model":"m1","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}|}
+     in
+     check "a2c endpoint override passthrough"
+       (contains reply "/echo/custom/messages"
+        && not (contains reply "chat/completions"));
      (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
@@ -479,4 +1418,53 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      cleanup ();
      raise error);
   cleanup ();
+  (* CLI store lock: a foreign POSIX lockf holder (the
+     gateway accounting shape; flock(2) would not interact
+     with OCaml Unix.lockf on Linux) blocks mutating CLI
+     commands, does
+     not block read-only ones, and releasing it lets the
+     mutation through; a locked set+sync completes without
+     self-deadlock. *)
+  let holder = Filename.concat home "lock_holder.py" in
+  let ready = Filename.concat home "lock-ready" in
+  write_file holder
+    (Printf.sprintf
+       "import fcntl,time,sys\n\
+        f=open(sys.argv[1],'a+')\n\
+        fcntl.lockf(f,fcntl.LOCK_EX)\n\
+        open(sys.argv[2],'w').write('ready')\n\
+        time.sleep(30)\n");
+  let holder_pid =
+    spawn
+      (Printf.sprintf "exec python3 %s %s %s"
+         (Filename.quote holder)
+         (Filename.quote (store_path ^ ".lock"))
+         (Filename.quote ready))
+  in
+  wait_until (fun () -> Sys.file_exists ready);
+  let run_timed args =
+    run_capture
+      (Printf.sprintf "timeout 2 env %s %s %s; echo exit:$?" env
+         (Filename.quote cxu) args)
+  in
+  check "mutating CLI blocks on store lock"
+    (contains (run_timed "stats-reset") "exit:124");
+  let listed = run_timed "list" in
+  check "read-only CLI ignores store lock"
+    (contains listed "exit:0" && contains listed "relay");
+  (try Unix.kill holder_pid Sys.sigkill with _ -> ());
+  ignore (Unix.waitpid [] holder_pid);
+  check "mutating CLI proceeds after lock release"
+    (contains (run_timed "stats-reset") "exit:0");
+  ignore
+    (run_capture
+       (Printf.sprintf
+          "python3 -c %s %s"
+          (Filename.quote
+             "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['gateway']={'enabled':False}; json.dump(d,open(p,'w'))")
+          (Filename.quote store_path)));
+  let set_reply = run_timed "set relay remark=locktest" in
+  check "locked set+sync completes"
+    (contains set_reply "exit:0"
+    && contains (read_file store_path) "locktest");
   print_endline "test_cxugateway ok"

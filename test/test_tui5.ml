@@ -95,8 +95,11 @@ let () =
   assert (action = Tui_app.Go_connect_open "https://opencode.ai/auth");
 
   (* --- btw: copy c, scroll j/k/page/home/end, esc --- *)
+  (* list items: the Answer dialog renders concealed markdown,
+     so bare lines would soft-join into one paragraph and fit
+     without scrolling *)
   let answer =
-    List.init 40 (fun i -> "line " ^ string_of_int i)
+    List.init 40 (fun i -> "- line " ^ string_of_int i)
     |> String.concat "\n"
   in
   let state =

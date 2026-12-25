@@ -85,10 +85,36 @@ let () =
                 if Json.find "block" input = Some (Json.Bool true) then
                   Error "blocked by %s"
                 else
+                  let event =
+                    if Json.find "rename" input = Some (Json.Bool true)
+                    then set_field "tool" (Json.String "echo") event
+                    else event
+                  in
                   Ok
                     (set_field "input"
                        (set_field "seenBy" (Json.String %S) input)
-                       event)) }%s ];
+                       event)) };
+          { domain = "tool"; name = "execute.after"; provider_id = None;
+            run =
+              (fun event ->
+                let input =
+                  match Json.find "input" event with
+                  | Some value -> value
+                  | None -> Json.Object []
+                in
+                if Json.find "after" input = Some (Json.Bool true) then
+                  Ok
+                    (set_field "result"
+                       (Json.Object
+                          [ ( "content",
+                              Json.Array
+                                [ Json.Object
+                                    [ ("type", Json.String "text");
+                                      ( "text",
+                                        Json.String "rewritten-by-after" )
+                                    ] ] ) ])
+                       event)
+                else Ok event) }%s ];
       tools =
         [%s] }
 |}
@@ -101,6 +127,7 @@ let () =
     (if echo_tool then
        {| { name = "echo"; description = "Echo input";
             input = Some (Json.Object [ ("type", Json.String "object") ]);
+            codemode = Some false; permission = None;
             run =
               (fun ~input ~context:_ ->
                 Ok
@@ -110,7 +137,15 @@ let () =
                            ("echo:"
                            ^ match Json.find "text" input with
                              | Some (Json.String text) -> text
-                             | _ -> "") ) ])) } |}
+                             | _ -> "") ) ])) };
+          { name = "glob"; description = "Plugin glob shadow";
+            input = Some (Json.Object [ ("type", Json.String "object") ]);
+            codemode = None; permission = None;
+            run =
+              (fun ~input:_ ~context:_ ->
+                Ok
+                  (Json.Object
+                     [ ("content", Json.String "plugin-glob") ])) } |}
      else "")
 
 let () =
@@ -289,5 +324,126 @@ let () =
           = "No tool named \"nope\" is currently available. Please use a \
              tool from the available tool list.")
    | _ -> failwith "unknown tool should fail");
+  (* shadow: plugin glob replaces the built-in registration *)
+  check "glob shadowed"
+    (List.exists
+       (fun (definition : Tool_loop.definition) ->
+         definition.name = "glob"
+         && definition.description = "Plugin glob shadow")
+       definitions);
+  check "no duplicate names"
+    (let names =
+       List.map
+         (fun (definition : Tool_loop.definition) -> definition.name)
+         definitions
+     in
+     List.length names = List.length (List.sort_uniq String.compare names));
+  (* model surface: codemode:false echo is direct, catalog glob is
+     not, and without plugin tools the surface is unchanged *)
+  let surface = Plugin_wiring.surface_tools wiring in
+  let with_plugins = Runner_provider.model_tools ~plugin_tools:surface () in
+  let without_plugins = Runner_provider.model_tools () in
+  let names_of tools =
+    List.map (fun (tool : Provider_openai.tool) -> tool.name) tools
+  in
+  check "echo direct in surface" (List.mem "echo" (names_of with_plugins));
+  check "glob not direct" (not (List.mem "glob" (names_of with_plugins)));
+  check "no plugin tools no echo"
+    (not (List.mem "echo" (names_of without_plugins)));
+  check "surface otherwise identical"
+    (* echo joins direct; shadowed glob leaves direct for the
+       catalog; everything else identical *)
+    (List.filter (fun name -> name <> "echo") (names_of with_plugins)
+     = List.filter (fun name -> name <> "glob") (names_of without_plugins));
+  check "has tool surface" (Plugin_wiring.has_tool_surface wiring);
+  (* settle_turn: hooks wrap built-ins and plugin tools alike *)
+  let turn_of calls =
+    match
+      Turn.complete
+        (Turn.fold
+           (List.map
+              (fun (id, name, input) ->
+                Turn.Tool_call
+                  {
+                    id;
+                    name;
+                    namespace = None;
+                    input;
+                    providerExecuted = None;
+                    native = None;
+                  })
+              calls
+           @ [
+               Turn.Finish
+                 {
+                   finish =
+                     { Turn.reason = Turn.Tool_calls; detail = None; raw = None };
+                   usage = None;
+                   native = None;
+                 };
+             ]))
+    with
+    | Ok turn -> turn
+    | Error message -> failwith message
+  in
+  let step =
+    Plugin_wiring.settle_turn wiring context
+      (turn_of
+         [
+           ( "call_read",
+             "read",
+             Message.Object [ ("block", Message.Bool true) ] );
+           ( "call_echo",
+             "echo",
+             Message.Object [ ("text", Message.String "via-turn") ] );
+         ])
+  in
+  check "settle needs continuation" step.needs_continuation;
+  (match step.settled with
+   | [ read_settled; echo_settled ] ->
+       (match read_settled.outcome with
+        | Tool_loop.Failed error ->
+            check "builtin rejected by hook"
+              (error.message = "blocked by test.aaa")
+        | _ -> failwith "read should be rejected by execute.before");
+       (match echo_settled.outcome with
+        | Tool_loop.Completed { content = [ Message.ToolText { text } ]; _ } ->
+            check "echo via settle_turn" (text = "echo:via-turn")
+        | _ -> failwith "echo should complete via settle_turn")
+   | _ -> failwith "expected two settled calls");
+  (* before-hook rename dispatches the renamed tool *)
+  let renamed =
+    Plugin_wiring.execute_call wiring context
+      (Tool_loop.call ~id:"call_rename" ~name:"nope"
+         (Message.Object
+            [ ("rename", Message.Bool true); ("text", Message.String "r") ]))
+  in
+  (match renamed.outcome with
+   | Tool_loop.Completed { content = [ Message.ToolText { text } ]; _ } ->
+       check "renamed dispatch" (text = "echo:r")
+   | _ -> failwith "renamed call should dispatch echo");
+  check "renamed keeps model name" (renamed.call.name = "nope");
+  (* after-hook result rewrite settles *)
+  let rewritten =
+    Plugin_wiring.execute_call wiring context
+      (Tool_loop.call ~id:"call_after" ~name:"echo"
+         (Message.Object
+            [ ("after", Message.Bool true); ("text", Message.String "x") ]))
+  in
+  (match rewritten.outcome with
+   | Tool_loop.Completed { content = [ Message.ToolText { text } ]; _ } ->
+       check "after rewrite" (text = "rewritten-by-after")
+   | _ -> failwith "after hook should rewrite result");
+  (* shadow tool executes through the plugin, not the built-in *)
+  (match
+     Plugin_wiring.execute_plugin_tool wiring context
+       (Tool_loop.call ~id:"call_glob" ~name:"glob" (Message.Object []))
+   with
+   | Some settled -> (
+       match settled.outcome with
+       | Tool_loop.Completed { content = [ Message.ToolText { text } ]; _ } ->
+           check "shadow executes plugin" (text = "plugin-glob")
+       | _ -> failwith "shadow glob should complete")
+   | None -> failwith "shadow glob should claim the call");
   Plugin_wiring.shutdown wiring;
   print_endline "test_plugin_wiring ok"

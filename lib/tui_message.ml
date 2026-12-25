@@ -14247,6 +14247,62 @@ let render_messages_window ?color ?theme ?thinking ?tps ?turn_tokens
   in
   (total, offset, slice 0 height [] chunks)
 
+(* Scan marked lines (\002<id>\003 shown \004) for the link
+   target covering ([row], [col]): rows in order, carrying an
+   open link across wraps so every row segment of a wrapped
+   label resolves. Click-time only; the marked lines are
+   scanned, never painted. *)
+let session_link_at_marked_lines ~row ~col lines =
+  if row < 0 || col < 0 then None
+  else begin
+    (* scan rows in order, carrying an open link across wraps *)
+    let open_target = ref None in
+    let found = ref None in
+    List.iteri
+      (fun r line ->
+        if !found = None && r <= row then begin
+          let n = String.length line in
+          let i = ref 0 in
+          let cell = ref 0 in
+          while !i < n do
+            let c = line.[!i] in
+            if c = '\002' then begin
+              match String.index_from_opt line (!i + 1) '\003' with
+              | Some stop ->
+                  open_target :=
+                    Some (String.sub line (!i + 1) (stop - !i - 1));
+                  i := stop + 1
+              | None -> i := n
+            end
+            else if c = '\004' then begin
+              open_target := None;
+              incr i
+            end
+            else if c = '\027' && !i + 1 < n && line.[!i + 1] = '[' then begin
+              let j = ref (!i + 2) in
+              while !j < n && not (line.[!j] >= '@' && line.[!j] <= '~') do
+                incr j
+              done;
+              i := min n (!j + 1)
+            end
+            else begin
+              let _, step = decode_cp line !i in
+              let step = max 1 step in
+              let w =
+                Tui.text_width (String.sub line !i step)
+              in
+              if
+                r = row && col >= !cell && col < !cell + max 1 w
+              then found := !open_target;
+              cell := !cell + w;
+              i := !i + step
+            end
+          done
+        end)
+      lines;
+    !found
+  end
+
 (* session-link.ts targetAt: the session id whose link covers
    ([row], [col]) inside the chunk of [message_id] (row 0-based
    in the chunk, col in terminal cells from the chunk's left
@@ -14303,49 +14359,16 @@ let session_link_at ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
         nodes;
       !lines
     in
-    (* scan rows in order, carrying an open link across wraps *)
-    let open_target = ref None in
-    let found = ref None in
-    List.iteri
-      (fun r line ->
-        if !found = None && r <= row then begin
-          let n = String.length line in
-          let i = ref 0 in
-          let cell = ref 0 in
-          while !i < n do
-            let c = line.[!i] in
-            if c = '\002' then begin
-              match String.index_from_opt line (!i + 1) '\003' with
-              | Some stop ->
-                  open_target :=
-                    Some (String.sub line (!i + 1) (stop - !i - 1));
-                  i := stop + 1
-              | None -> i := n
-            end
-            else if c = '\004' then begin
-              open_target := None;
-              incr i
-            end
-            else if c = '\027' && !i + 1 < n && line.[!i + 1] = '[' then begin
-              let j = ref (!i + 2) in
-              while !j < n && not (line.[!j] >= '@' && line.[!j] <= '~') do
-                incr j
-              done;
-              i := min n (!j + 1)
-            end
-            else begin
-              let _, step = decode_cp line !i in
-              let step = max 1 step in
-              let w =
-                Tui.text_width (String.sub line !i step)
-              in
-              if
-                r = row && col >= !cell && col < !cell + max 1 w
-              then found := !open_target;
-              cell := !cell + w;
-              i := !i + step
-            end
-          done
-        end)
-      chunk_lines;
-    !found
+    session_link_at_marked_lines ~row ~col chunk_lines
+
+(* session-link.ts targetAt for a bare markdown document (the
+   /btw Answer dialog: <markdown conceal ref={useSessionLinks()}>):
+   re-render concealed with link targets marked and resolve the
+   target covering ([row], [col]) in the rendered rows. Same
+   click-time-only marker discipline as [session_link_at]. *)
+let markdown_session_link_at ?theme ?session_label ~width ~row ~col text =
+  if session_label = None || row < 0 || col < 0 then None
+  else
+    markdown_lines ~color:false ?theme ~mode:Rendered ?session_label
+      ~session_link_targets:true ~width text
+    |> session_link_at_marked_lines ~row ~col

@@ -86,53 +86,100 @@ let normalize raw =
 (* Same resolution as the host (lib/platform.ml
    Paths.config + lib/i18n.ml) and cxu-theme. *)
 let config_dir () =
-  match Sys.getenv_opt "OPENCODE_CONFIG_DIR" with
-  | Some dir when dir <> "" -> dir
-  | _ -> (
-      match Sys.getenv_opt "XDG_CONFIG_HOME" with
-      | Some dir when dir <> "" -> Filename.concat dir "opencode"
-      | _ -> (
-          match Sys.getenv_opt "HOME" with
-          | Some home when home <> "" ->
-              Filename.concat
-                (Filename.concat home ".config")
-                "opencode"
-          | _ -> ".config/opencode"))
+  (* Unified host/plugin resolution (lib/platform.ml
+     Paths.config): OPENCODE_CONFIG_DIR, then
+     $XDG_CONFIG_HOME/opencode, then on Win32
+     %APPDATA%\opencode (roaming; USERPROFILE\AppData\Roaming
+     when APPDATA is unset), then $HOME/.config/opencode,
+     and with no home at all a cwd-relative
+     .config/opencode instead of crashing. *)
+  let env name =
+    match Sys.getenv_opt name with
+    | Some value when value <> "" -> Some value
+    | _ -> None
+  in
+  match env "OPENCODE_CONFIG_DIR" with
+  | Some dir -> dir
+  | None -> (
+      match env "XDG_CONFIG_HOME" with
+      | Some dir -> Filename.concat dir "opencode"
+      | None ->
+          if Sys.os_type = "Win32" then
+            match env "APPDATA" with
+            | Some dir -> Filename.concat dir "opencode"
+            | None -> (
+                match env "USERPROFILE" with
+                | Some home ->
+                    Filename.concat
+                      (Filename.concat
+                         (Filename.concat home "AppData")
+                         "Roaming")
+                      "opencode"
+                | None -> (
+                    match env "HOME" with
+                    | Some home ->
+                        Filename.concat
+                          (Filename.concat home ".config")
+                          "opencode"
+                    | None -> ".config/opencode"))
+          else
+            match env "HOME" with
+            | Some home ->
+                Filename.concat
+                  (Filename.concat home ".config") "opencode"
+            | None -> ".config/opencode")
 
 let store_path () =
   match Sys.getenv_opt "CXU_LANG_STORE" with
   | Some path when path <> "" -> path
   | _ -> Filename.concat (config_dir ()) "cxu-lang.json"
 
+(* Locale packs ship beside the plugin executable and in
+   the installed plugin dir. The package is "cxu" now; the
+   old "cxu-lang" install dir is still probed so an older
+   install keeps working. Resolution is cached (t() must
+   not stat a candidate list per call) and re-probed only
+   when the cached dir loses its en.json. *)
+let locales_dir_cache : string option option ref = ref None
+
 let locales_dir () =
-  let candidates =
-    (match Sys.getenv_opt "CXU_LANG_LOCALES" with
-     | Some dir when dir <> "" -> [ dir ]
-     | _ -> [])
-    @ [
+  match !locales_dir_cache with
+  | Some (Some dir)
+    when Sys.file_exists (Filename.concat dir "en.json") ->
+      Some dir
+  | _ ->
+      let plugin_locales base name =
         Filename.concat
-          (Filename.dirname Sys.executable_name)
-          "locales";
-        Filename.concat
-          (Filename.concat
-             (Filename.concat (config_dir ()) "plugin")
-             "cxu-lang")
-          "locales";
-        Filename.concat
-          (Filename.concat
-             (Filename.concat ".opencode" "plugin")
-             "cxu-lang")
-          "locales";
-        Filename.concat
-          (Filename.concat "plugins" "cxu-lang")
-          "locales";
-        "locales";
-      ]
-  in
-  List.find_opt
-    (fun dir ->
-      Sys.file_exists (Filename.concat dir "en.json"))
-    candidates
+          (Filename.concat (Filename.concat base "plugin") name)
+          "locales"
+      in
+      let candidates =
+        (match Sys.getenv_opt "CXU_LANG_LOCALES" with
+         | Some dir when dir <> "" -> [ dir ]
+         | _ -> [])
+        @ [
+            Filename.concat
+              (Filename.dirname Sys.executable_name)
+              "locales";
+            plugin_locales (config_dir ()) "cxu";
+            plugin_locales (config_dir ()) "cxu-lang";
+            plugin_locales ".opencode" "cxu";
+            plugin_locales ".opencode" "cxu-lang";
+            Filename.concat
+              (Filename.concat "plugins" "cxu") "locales";
+            Filename.concat
+              (Filename.concat "plugins" "cxu-lang") "locales";
+            "locales";
+          ]
+      in
+      let found =
+        List.find_opt
+          (fun dir ->
+            Sys.file_exists (Filename.concat dir "en.json"))
+          candidates
+      in
+      locales_dir_cache := Some found;
+      found
 
 (* ---- small IO / JSON helpers ---- *)
 
@@ -190,9 +237,22 @@ let stamp_of path : stamp =
 let locale_cache : (string * stamp * string) option ref =
   ref None
 
+let locale_checked_at = ref 0.
+
 let stored_locale () =
   let path = store_path () in
-  let stamp = stamp_of path in
+  let now = Unix.gettimeofday () in
+  (* t() is called per rendered string; stat the store at
+     most 4x/sec, a switch still lands within 250ms *)
+  let stamp =
+    match !locale_cache with
+    | Some (cached_path, cached_stamp, _)
+      when cached_path = path && now -. !locale_checked_at < 0.25 ->
+        cached_stamp
+    | _ ->
+        locale_checked_at := now;
+        stamp_of path
+  in
   match !locale_cache with
   | Some (cached_path, cached_stamp, code)
     when cached_path = path && cached_stamp = stamp ->
@@ -213,11 +273,18 @@ let stored_locale () =
       locale_cache := Some (path, stamp, code);
       code
 
-let current_locale () =
+(* OPENCODE_LOCALE pins this process: persisting a switch
+   does not change the running UI until restart. *)
+let env_locale () =
   match Sys.getenv_opt "OPENCODE_LOCALE" with
   | Some raw when raw <> "" ->
-      Option.value (normalize raw) ~default:"en"
-  | _ -> stored_locale ()
+      Some (Option.value (normalize raw) ~default:"en")
+  | _ -> None
+
+let current_locale () =
+  match env_locale () with
+  | Some code -> code
+  | None -> stored_locale ()
 
 (* Persist the choice (merging into any existing store
    object so unknown fields survive) and refresh the
@@ -256,7 +323,8 @@ let set_locale raw =
 (* ---- packs + t() ---- *)
 
 let pack_cache :
-    (string, string option * stamp * (string, string) Hashtbl.t)
+    ( string,
+      string option * stamp * float * (string, string) Hashtbl.t )
     Hashtbl.t =
   Hashtbl.create 4
 
@@ -266,12 +334,19 @@ let load_pack code =
     | Some dir -> Some (Filename.concat dir (code ^ ".json"))
     | None -> None
   in
+  let now = Unix.gettimeofday () in
+  match Hashtbl.find_opt pack_cache code with
+  | Some (cached_path, _, checked_at, pack)
+    when cached_path = path && now -. checked_at < 0.25 ->
+      pack
+  | _ -> (
   let stamp =
     match path with Some path -> stamp_of path | None -> None
   in
   match Hashtbl.find_opt pack_cache code with
-  | Some (cached_path, cached_stamp, pack)
+  | Some (cached_path, cached_stamp, _, pack)
     when cached_path = path && cached_stamp = stamp ->
+      Hashtbl.replace pack_cache code (path, stamp, now, pack);
       pack
   | _ ->
       let pack = Hashtbl.create 1024 in
@@ -290,8 +365,8 @@ let load_pack code =
              | Error _ -> ()
            with _ -> ())
        | None -> ());
-      Hashtbl.replace pack_cache code (path, stamp, pack);
-      pack
+      Hashtbl.replace pack_cache code (path, stamp, now, pack);
+      pack)
 
 let replace_all text needle replacement =
   let n = String.length needle and len = String.length text in
@@ -328,16 +403,51 @@ let t ?(locale = current_locale ()) ?(values = []) key =
       replace_all current ("{" ^ name ^ "}") value)
     template values
 
-let pack_stats code =
+(* Honest coverage: a missing pack file is NOT 100% (the
+   old stats divided by an empty en pack), and entries
+   whose text is byte-identical to English are counted
+   separately instead of inflating "translated". *)
+type pack_stats = {
+  pack_size : int;
+  covered : int; (* en keys present in the pack *)
+  identical : int; (* of those, text identical to en *)
+  total : int; (* en keys *)
+  pack_missing : bool; (* no pack file / no locales dir *)
+  en_missing : bool;
+}
+
+let pack_file code =
+  match locales_dir () with
+  | Some dir ->
+      let path = Filename.concat dir (code ^ ".json") in
+      if Sys.file_exists path then Some path else None
+  | None -> None
+
+let pack_stats_full code =
   let pack = load_pack code and en = load_pack "en" in
   let total = Hashtbl.length en in
-  let covered =
+  let covered, identical =
     Hashtbl.fold
-      (fun key _ acc ->
-        if Hashtbl.mem pack key then acc + 1 else acc)
-      en 0
+      (fun key text (covered, identical) ->
+        match Hashtbl.find_opt pack key with
+        | Some translated ->
+            ( covered + 1,
+              if translated = text then identical + 1 else identical )
+        | None -> (covered, identical))
+      en (0, 0)
   in
-  (Hashtbl.length pack, covered, total)
+  {
+    pack_size = Hashtbl.length pack;
+    covered;
+    identical;
+    total;
+    pack_missing = pack_file code = None;
+    en_missing = pack_file "en" = None;
+  }
+
+let pack_stats code =
+  let stats = pack_stats_full code in
+  (stats.pack_size, stats.covered, stats.total)
 
 (* ---- plugin's own UI copy, per locale ---- *)
 
@@ -353,6 +463,9 @@ let ui locale key =
           ("coverage", "Translation coverage");
           ("keys", "keys");
           ("missing", "missing keys fall back to English");
+          ("pinned", "warning: OPENCODE_LOCALE={pinned} pins this process; the saved choice applies after restart");
+          ("packMissing", "locale pack missing; English fallback");
+          ("identical", "identical to English");
           ("note", "UI copy only; the system prompt is untouched");
         ] );
       ( "zh",
@@ -364,6 +477,9 @@ let ui locale key =
           ("coverage", "翻译覆盖率");
           ("keys", "条");
           ("missing", "缺失条目自动回退英文");
+          ("pinned", "警告：OPENCODE_LOCALE={pinned} 钉死本进程；已保存的选择重启后生效");
+          ("packMissing", "语言包缺失；回退英文");
+          ("identical", "与英文相同");
           ("note", "只切换界面文案，不改系统提示词");
         ] );
       ( "zh-TW",
@@ -375,6 +491,9 @@ let ui locale key =
           ("coverage", "翻譯覆蓋率");
           ("keys", "條");
           ("missing", "缺失條目自動回退英文");
+          ("pinned", "警告：OPENCODE_LOCALE={pinned} 釘死本程序；已儲存的選擇重新啟動後生效");
+          ("packMissing", "語言包缺失；回退英文");
+          ("identical", "與英文相同");
           ("note", "只切換介面文案，不改系統提示詞");
         ] );
       ( "ja",
@@ -386,6 +505,9 @@ let ui locale key =
           ("coverage", "翻訳カバレッジ");
           ("keys", "件");
           ("missing", "不足分は英語にフォールバック");
+          ("pinned", "警告: OPENCODE_LOCALE={pinned} がこのプロセスを固定しています。保存した選択は再起動後に有効です");
+          ("packMissing", "ロケールパックがありません。英語にフォールバック");
+          ("identical", "英語と同一");
           ("note", "UI 文言のみ。システムプロンプトは変更しません");
         ] );
       ( "ko",
@@ -397,6 +519,9 @@ let ui locale key =
           ("coverage", "번역 커버리지");
           ("keys", "개");
           ("missing", "누락 항목은 영어로 대체");
+          ("pinned", "경고: OPENCODE_LOCALE={pinned}가 이 프로세스를 고정합니다. 저장한 선택은 재시작 후 적용됩니다");
+          ("packMissing", "로케일 팩 없음; 영어로 대체");
+          ("identical", "영어와 동일");
           ("note", "UI 문구만 전환, 시스템 프롬프트는 그대로");
         ] );
       ( "vi",
@@ -408,6 +533,9 @@ let ui locale key =
           ("coverage", "Độ phủ bản dịch");
           ("keys", "mục");
           ("missing", "mục thiếu sẽ dùng tiếng Anh");
+          ("pinned", "cảnh báo: OPENCODE_LOCALE={pinned} ghim tiến trình này; lựa chọn đã lưu áp dụng sau khi khởi động lại");
+          ("packMissing", "thiếu gói ngôn ngữ; dùng tiếng Anh");
+          ("identical", "giống tiếng Anh");
           ("note", "Chỉ đổi chữ giao diện, không đổi system prompt");
         ] );
       ( "de",
@@ -419,6 +547,9 @@ let ui locale key =
           ("coverage", "Übersetzungsabdeckung");
           ("keys", "Einträge");
           ("missing", "fehlende Einträge fallen auf Englisch zurück");
+          ("pinned", "Warnung: OPENCODE_LOCALE={pinned} fixiert diesen Prozess; die gespeicherte Wahl gilt nach Neustart");
+          ("packMissing", "Locale-Paket fehlt; Englisch als Fallback");
+          ("identical", "identisch mit Englisch");
           ("note", "Nur UI-Texte; System-Prompt bleibt unverändert");
         ] );
       ( "fr",
@@ -430,6 +561,9 @@ let ui locale key =
           ("coverage", "Couverture de traduction");
           ("keys", "entrées");
           ("missing", "les entrées manquantes retombent en anglais");
+          ("pinned", "attention : OPENCODE_LOCALE={pinned} épingle ce processus ; le choix enregistré s’appliquera après redémarrage");
+          ("packMissing", "pack de langue manquant ; repli en anglais");
+          ("identical", "identique à l’anglais");
           ("note", "Textes UI seulement ; system prompt inchangé");
         ] );
       ( "es",
@@ -441,6 +575,9 @@ let ui locale key =
           ("coverage", "Cobertura de traducción");
           ("keys", "entradas");
           ("missing", "las entradas faltantes usan inglés");
+          ("pinned", "aviso: OPENCODE_LOCALE={pinned} fija este proceso; la elección guardada se aplicará al reiniciar");
+          ("packMissing", "falta el paquete de idioma; se usa inglés");
+          ("identical", "idéntico al inglés");
           ("note", "Solo textos de UI; system prompt intacto");
         ] );
       ( "pt",
@@ -452,6 +589,9 @@ let ui locale key =
           ("coverage", "Cobertura de tradução");
           ("keys", "entradas");
           ("missing", "entradas ausentes usam inglês");
+          ("pinned", "aviso: OPENCODE_LOCALE={pinned} fixa este processo; a escolha guardada vale após reiniciar");
+          ("packMissing", "pacote de idioma em falta; usa inglês");
+          ("identical", "idêntico ao inglês");
           ("note", "Só textos da UI; system prompt intacto");
         ] );
     ]
@@ -497,23 +637,43 @@ let list_lines () =
 
 let status_lines () =
   let current = current_locale () in
-  let size, covered, total = pack_stats current in
-  let percent =
-    if total = 0 then 100 else covered * 100 / total
+  let stats = pack_stats_full current in
+  let coverage =
+    if stats.en_missing then
+      Printf.sprintf "%s: %s (en pack missing)"
+        (ui current "coverage") (ui current "packMissing")
+    else if stats.pack_missing then
+      Printf.sprintf "%s: 0/%d %s (0%%); %s"
+        (ui current "coverage") stats.total (ui current "keys")
+        (ui current "packMissing")
+    else
+      let percent =
+        if stats.total = 0 then 0
+        else stats.covered * 100 / stats.total
+      in
+      Printf.sprintf
+        "%s: %d/%d %s (%d%%), %d %s, pack %d %s; %s"
+        (ui current "coverage") stats.covered stats.total
+        (ui current "keys") percent stats.identical
+        (ui current "identical") stats.pack_size
+        (ui current "keys") (ui current "missing")
   in
   [
     Printf.sprintf "%s: %s (%s, htmlLang %s)"
       (ui current "current") (label_of current) current
       (html_lang current);
-    Printf.sprintf "%s: %d/%d %s (%d%%), pack %d %s; %s"
-      (ui current "coverage") covered total
-      (ui current "keys") percent size (ui current "keys")
-      (ui current "missing");
+    coverage;
     "store: " ^ store_path ();
     "locales: "
     ^ Option.value (locales_dir ()) ~default:"(not found)";
-    ui current "note";
   ]
+  @ (match env_locale () with
+     | Some pinned ->
+         [
+           ui_t current "pinned" [ ("pinned", pinned) ];
+         ]
+     | None -> [])
+  @ [ ui current "note" ]
 
 let help_lines () =
   let current = current_locale () in
@@ -580,7 +740,7 @@ let exec name input =
   | "cxu-lang-help" -> Ok (help_lines ())
   | "cxu-lang-t" -> (
       match split_words input with
-      | [] -> Error "usage: /cxu-lang <key> [name=value ...]"
+      | [] -> Error "usage: /cxu-lang-t <key> [name=value ...]"
       | key :: _ ->
           let rest =
             let start = String.length key in
@@ -603,13 +763,20 @@ let exec name input =
                 ("failed to persist locale to " ^ store_path ())
             else
               Ok
-              [
-                ui_t code "changed"
-                  [ ("label", label_of code); ("code", code) ];
-                t ~locale:code "app.language" ^ ": "
-                ^ label_of code;
-                  ui code "note";
-                ]
+                ([
+                   ui_t code "changed"
+                     [ ("label", label_of code); ("code", code) ];
+                   t ~locale:code "app.language" ^ ": "
+                   ^ label_of code;
+                 ]
+                @ (match env_locale () with
+                   | Some pinned when pinned <> code ->
+                       [
+                         ui_t code "pinned"
+                           [ ("pinned", pinned) ];
+                       ]
+                   | _ -> [])
+                @ [ ui code "note" ])
         | None ->
             Error
               (ui_t (current_locale ()) "unknown"
@@ -631,3 +798,5 @@ let slot_text () =
 
 let slot_texts () =
   [ ("append", "sidebar.content", slot_text ()) ]
+
+let exec_args name args = exec name (String.concat " " args)

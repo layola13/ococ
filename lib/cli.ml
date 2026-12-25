@@ -52,7 +52,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.194)";
+      "  OpenCode command line interface (opencode-fast 0.1.195)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -2344,6 +2344,16 @@ type context = {
      took ~0.5s before any paint. The startup thread runs this;
      a turn submitted before it lands waits in ensure_catalog. *)
   deferred_catalog_load : (unit -> unit) option ref;
+  (* Config hot reload (watcher / location.reload): the reload
+     rebuilds the catalog over the new config and hands the
+     pre-finalize base here so the load_context closures
+     (merged_base/catalog_base, discovery overlay, policy
+     filter, attribution, free transforms) stay in sync instead
+     of resurrecting the startup config on the next refresh.
+     Installed by load_context; None keeps the reload's own
+     attribution/free fallback. *)
+  finalize_reloaded_catalog :
+    (Models_catalog.catalog -> Models_catalog.catalog) option ref;
   catalog_mutex : Mutex.t;
   (* Session deep state (inbox/fork/move/revert/form), shared by
      the server handlers and the goal plugin's compact admission,
@@ -3263,6 +3273,21 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
         (Config.empty, [])
     | Sys_error _ as exn -> raise exn
     | _ -> (Config.empty, [])
+  in
+  (* The context under construction, for catalog closures that
+     run after it exists (deferred catalog load, background
+     catalog refresh, discovery overlay): they must read the
+     live config/entries, not the startup snapshot, or a config
+     hot reload (cxu sync) is overwritten by the stale overlay
+     the next time one of them lands. *)
+  let ctx_ref = ref None in
+  let live_config () =
+    match !ctx_ref with Some ctx -> ctx.config | None -> config
+  in
+  let live_entries () =
+    match !ctx_ref with
+    | Some ctx -> ctx.config_entries
+    | None -> config_entries
   in
   (* Store_wiring owns the sqlite load/persist path (migration
      checks, session/credential caches). A database that cannot be
@@ -4680,7 +4705,9 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
        compacts after the first frame lands (idle RSS returns
        the catalog parse pages then). *)
     let started = Unix.gettimeofday () in
-    let overlaid, _configured = Models_catalog.apply_config base config in
+    let overlaid, _configured =
+      Models_catalog.apply_config base (live_config ())
+    in
     Tui_wiring.timing_log "catalog.apply_config" started;
     let started = Unix.gettimeofday () in
     let overlaid = discover_models overlaid in
@@ -4697,7 +4724,8 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
   (* --mem 32 and below: only usable providers are decoded *)
   if Gc_policy.minimal_ui () then begin
     let configured =
-      List.map fst (Option.value config.Config.providers ~default:[])
+      List.map fst
+        (Option.value (live_config ()).Config.providers ~default:[])
     in
     let env_set name =
       match Sys.getenv_opt name with Some v -> v <> "" | None -> false
@@ -4736,7 +4764,9 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
   let plugin_entries, _diagnostics = Plugin.entries_of_config config in
   (* plugin/module.ts: plugin.use deny blocks the load. *)
   let plugin_entries =
-    let statements = Managed_policy.statements_of_entries config_entries in
+    let statements =
+      Managed_policy.statements_of_entries (live_entries ())
+    in
     List.filter
       (fun entry ->
         let spec = Plugin.entry_target entry in
@@ -4826,7 +4856,6 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
      Kept so a connection change can re-finalize (paid opencode
      models enable on sign-in, disable on sign-out). *)
   let merged_base = ref !catalog_base in
-  let ctx_ref = ref None in
   let refresh_connected () =
     let ids = connected_ids_of () in
     if ids <> !connected_ids then begin
@@ -4860,6 +4889,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
       plugin_wiring = None;
       deferred_plugin_load = ref None;
       deferred_catalog_load = ref None;
+      finalize_reloaded_catalog = ref None;
       catalog_mutex = Mutex.create ();
       deep;
       compaction_executor = ref None;
@@ -4870,7 +4900,9 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     (fun raw ->
       let prepared = Models_catalog.prepare raw in
       Gc_policy.trace "refresh.apply.prepared";
-      let configured = fst (Models_catalog.apply_config prepared config) in
+      let configured =
+        fst (Models_catalog.apply_config prepared (live_config ()))
+      in
       Gc_policy.trace "refresh.apply.configured";
       let base = discover_models configured in
       Gc_policy.trace "refresh.apply.discovered";
@@ -4926,6 +4958,16 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
      inserting. *)
   if landed <> [] || !console_entry <> None then apply_overlay landed;
   ctx_ref := Some ctx;
+  (* Config hot reload lands here: adopt the reloaded base as
+     the merged/catalog base so deferred load, discovery
+     overlay and connection refresh finalize over the new
+     config instead of resurrecting the startup one. *)
+  ctx.finalize_reloaded_catalog :=
+    Some
+      (fun overlaid ->
+        catalog_base := overlaid;
+        merged_base := overlaid;
+        finalize_catalog overlaid);
   (* plugin/provider/opencode.ts ProviderRefresh.register: usage
      limits ask for a reload when Console starts reporting Go for
      the workspace, since the config fetched before the
@@ -5260,6 +5302,7 @@ let tui_plugin_pending_dialogs_hook :
 
 let tui_plugin_dispatch_hook :
     ((Tui_plugin_js.dialog_request -> Json.t) ->
+     (Tui_plugin_js.toast -> unit) ->
      string ->
      string option ->
      Tui_plugin_js.toast list * Json.t option * Json.t option
@@ -9844,6 +9887,14 @@ let resolve_copilot_auto ctx ~session (model : Message.model_ref) =
                     variant = None;
                   })
 
+(* Plugin-registered tools for this context's model surface
+   (tool.ts transform): empty when no plugin registers tools, so
+   the surface and prompt shape stay plugin-free identical. *)
+let plugin_surface_tools ctx =
+  match ctx.plugin_wiring with
+  | Some wiring -> Plugin_wiring.surface_tools wiring
+  | None -> []
+
 let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
     ~agent_id ~model ~emit =
   (* One drain per session: a concurrent turn for the same
@@ -10293,6 +10344,43 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
   let codemode_entries () =
     let policy = policy_of (agent_info ctx agent_id) session in
     let gates = namespace_gates ~session_id:session.Session.id ctx in
+    let plugin_tools = plugin_surface_tools ctx in
+    let plugin_claimed =
+      List.map
+        (fun ((d : Tool_loop.definition), _) -> d.name)
+        plugin_tools
+    in
+    let denied_actions =
+      List.filter
+        (Permission.is_action_denied policy)
+        (List.map
+           (fun (d : Tool_loop.definition) -> d.permission_action)
+           (Tool_loop.registry
+           @ List.map fst plugin_tools))
+    in
+    let plugin_entries =
+      Codemode_exec.entries_of_schemas
+        (List.filter_map
+           (fun ((d : Tool_loop.definition), input_schema) ->
+             if
+               d.codemode = Tool_loop.Direct
+               || List.mem d.permission_action denied_actions
+             then None
+             else
+               Some
+                 ( d.name,
+                   d.description,
+                   Option.value input_schema
+                     ~default:
+                       (Message.Object
+                          [
+                            ("type", Message.String "object");
+                            ("properties", Message.Object []);
+                          ]),
+                   None,
+                   d.freeform <> None ))
+           plugin_tools)
+    in
     Codemode_exec.registry_entries ~mode
       ~input_schemas:Runner_provider.tool_schemas
       ~output_schemas:Runner_provider.tool_output_schemas
@@ -10323,14 +10411,9 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
                 | Some info -> Some (info.id, info.model_id)
                 | None -> Some (model.id, model.id))
            ~websearch:(websearch_available ctx)
-           ~full_codemode:mode.full ())
-      ~denied_actions:
-        (List.filter
-           (Permission.is_action_denied policy)
-           (List.map
-              (fun (d : Tool_loop.definition) -> d.permission_action)
-              Tool_loop.registry))
-      ()
+           ~full_codemode:mode.full ()
+        @ plugin_claimed)
+      ~denied_actions ~extra_entries:plugin_entries ()
   in
   (match Hashtbl.find_opt codemode_hosts session.id with
   | Some host -> Codemode_exec.set_entries host (codemode_entries ())
@@ -10508,6 +10591,13 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
         ?agents:
           (if mode.agents then Some (Codemode_agents_wire.handler env)
            else None)
+        ~plugin_execute:(fun context call ->
+          (* dynamic: a plugin reload swaps ctx.plugin_wiring
+             under the cached codemode host *)
+          match ctx.plugin_wiring with
+          | Some wiring ->
+              Plugin_wiring.execute_plugin_tool wiring context call
+          | None -> None)
         context
     in
     (* fetch.ts fetchOpencode: the in-process API, gated by the
@@ -10866,7 +10956,9 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
            (Permission.is_action_denied policy)
            (List.map
               (fun (d : Tool_loop.definition) -> d.permission_action)
-              Tool_loop.registry))
+              (Tool_loop.registry
+              @ List.map fst (plugin_surface_tools ctx))))
+      ~plugin_tools:(plugin_surface_tools ctx)
       ?structured_schema:
         (if mode.agents then
            Option.map
@@ -11482,7 +11574,17 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
             let result =
               Fun.protect
                 ~finally:(fun () -> active_tool_message_id := None)
-                (fun () -> Tool_loop.settle_turn context turn)
+                (fun () ->
+                  (* tool.ts snapshot.execute: plugin tools and
+                     execute.before/after hooks wrap every direct
+                     call in main and subagent turns alike; with
+                     no plugin tool surface the plain path keeps
+                     settlement byte-identical. *)
+                  match ctx.plugin_wiring with
+                  | Some wiring
+                    when Plugin_wiring.has_tool_surface wiring ->
+                      Plugin_wiring.settle_turn wiring context turn
+                  | _ -> Tool_loop.settle_turn context turn)
             in
             List.iter
               (fun (settled : Tool_loop.settled) ->
@@ -18623,7 +18725,24 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
            (default_model_ref ctx))
       ?config_model:ctx.config.Config.model
       ?goal:
-        (match goal_of ctx with
+        (* goal.tsx createGoal: the goal loads async after the
+           session shows (initial signal undefined, rpc get fills
+           it, changed events keep it current) -- the first frame
+           never waits on it. The light build is that first frame,
+           so it must not trigger goal_of construction either:
+           building runs the startup sweep (kv scan + per-goal
+           session checks), which on a large HOME held the light
+           build (and build_data_mutex) for seconds before TUI
+           entry. Light reuses an already-built instance only;
+           the startup thread's full build constructs it and the
+           goal lands with that snapshot. *)
+        (match
+           if light then
+             if Plugin.builtin_enabled_of_config ctx.config Goal.plugin_id
+             then !(ctx.goal)
+             else None
+           else goal_of ctx
+         with
          | Some goal -> (
              match
                Goal_wire.rpc_get goal !current_session.Session.id
@@ -18774,6 +18893,13 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
     startup_data := !startup_data @ [ data ];
     Mutex.unlock startup_data_mutex
   in
+  (* Config hot reload while the TUI runs (cxu sync writes a
+     provider entry): the watcher rebuilt ctx.catalog; re-feed
+     the TUI data on the idle tick so an open /model picker
+     shows the new relay models without a restart, like the
+     original's model.updated reactivity. build_data is
+     mutex-serialized; this runs on the watcher thread. *)
+  config_reloaded_hook := Some (fun () -> push_startup_data ());
   (* plugin/context.tsx reconcile starts on mount, gated on
      neither catalog nor server-plugin wiring: local TUI
      plugins (config + discovered, plugins_of_ctx needs no
@@ -19249,13 +19375,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                     | None -> ([], []))
               else (!last_plugin_slot_texts, []));
           on_plugin_command =
-            (fun on_dialog id input ->
+            (fun on_dialog on_toast id input ->
               Mutex.lock build_data_mutex;
               Fun.protect
                 ~finally:(fun () -> Mutex.unlock build_data_mutex)
                 (fun () ->
                   match !tui_plugin_dispatch_hook with
-                  | Some dispatch -> dispatch on_dialog id input
+                  | Some dispatch ->
+                      dispatch on_dialog on_toast id input
                   | None -> ([], None, None, None, None)));
           on_service_restart =
             (fun () ->
@@ -22463,156 +22590,151 @@ let service_command args =
    reload entries, reapply observers (Config_wire.reload) and
    publish config.updated. Polling stands in for the native
    watcher; plan/inputs semantics are the original's. *)
-let config_watch_snapshot sources =
-  let is_input = Config_watch.inputs sources [] in
-  let files = ref [] in
-  let rec walk depth path =
-    if depth <= 6 && List.length !files < 4000 then
-      match (try Some (Unix.stat path) with _ -> None) with
-      | None -> ()
-      | Some stat ->
-          if stat.Unix.st_kind = Unix.S_DIR then
-            if not (List.mem (Filename.basename path)
-                      Config_watch.ignored_directories) then begin
-              (* directories are snapshot entries too (size -2):
-                 the quick poll stats known entries only and a
-                 changed directory mtime triggers the full walk,
-                 instead of readdir-ing the whole tree twice a
-                 second at idle *)
-              files := (path, stat.Unix.st_mtime, -2) :: !files;
-              (try
-                 Array.iter
-                   (fun name -> walk (depth + 1) (Filename.concat path name))
-                   (Sys.readdir path)
-               with _ -> ())
-            end
-          else if is_input path then
-            files := (path, stat.Unix.st_mtime, stat.Unix.st_size) :: !files
-  in
-  List.iter
-    (function
-      | Config_watch.Directory { path; _ } -> walk 0 path
-      | Config_watch.Entries { path; names } ->
-          List.iter
-            (fun name ->
-              let file = Filename.concat path name in
-              if is_input file then
-                match (try Some (Unix.stat file) with _ -> None) with
-                | Some stat ->
-                    files :=
-                      (file, stat.Unix.st_mtime, stat.Unix.st_size) :: !files
-                | None -> files := (file, -1., -1) :: !files)
-            names)
-    (Config_watch.plan sources);
-  List.sort compare !files
-
-(* Cheap idle poll: stat the known snapshot entries only. Any
-   mtime/size drift (or a vanished/appeared entry) falls back to
-   the full discover+walk. *)
-let config_watch_unchanged snapshot =
-  List.for_all
-    (fun (path, mtime, size) ->
-      match (try Some (Unix.stat path) with _ -> None) with
-      | None -> mtime = -1.
-      | Some stat ->
-          stat.Unix.st_mtime = mtime
-          && (size = -2 || stat.Unix.st_size = size))
-    snapshot
-
 let reload_config_now ctx ~paths ~directory =
+  (* Config hot reload (config.ts reload + provider.reload):
+     rebuild config/catalog/agents over the reloaded entries so
+     a provider written while running (cxu sync) reaches
+     /model without a restart, like the original. Compute
+     everything before assigning: a failed reload keeps the
+     previous config/catalog live instead of half-applying.
+     Plugin transforms are not re-run. *)
   try
     let next_sources = discover_sources paths directory in
-                let loaded =
-                  Config_load.load
-                    ?content:(Sys.getenv_opt "OPENCODE_CONFIG_CONTENT")
-                    ~paths ~sources:next_sources ~start:directory ()
-                in
-                (* domain reload: rebuild config/catalog/agents
-                   over the reloaded entries (config.ts reload
-                   replays the domain services; plugin transforms
-                   are not re-run) *)
-                ctx.config <- loaded.Config_load.config;
-                ctx.config_entries <-
-                  insert_remote_entries loaded.Config_load.entries;
-                let base =
-                  Models_catalog.prepare (load_catalog paths)
-                in
-                let overlaid, _ =
-                  Models_catalog.apply_config base ctx.config
-                in
-                let catalog =
-                  List.fold_left
-                    (fun catalog
-                         (rule : Provider_plugins.Attribution.rule) ->
-                      let configured =
-                        if rule.configured_only then
-                          Some ctx.connected_ids
-                        else None
-                      in
-                      let providers =
-                        Provider_plugins.Attribution.apply ?configured
-                          rule
-                          (List.map
-                             (fun (snap : Models_catalog.snapshot) ->
-                               snap.provider)
-                             catalog)
-                      in
-                      List.map2
-                        (fun (snap : Models_catalog.snapshot) provider ->
-                          { snap with provider })
-                        catalog providers)
-                    overlaid Provider_plugins.Attribution.rules
-                in
-                ctx.catalog <-
-                  Free_models.prepare ~getenv:Sys.getenv_opt
-                    ~connected:ctx.connected catalog;
-                ctx.agents <-
-                  Agent.apply_documents ~home:paths.home
-                    (Agent.registry_of
-                       (Agent.builtins ~home:paths.home
-                          ~full_codemode:(flag_of ctx "full_codemode")
-                          ()))
-                    (agent_documents ctx.config_entries);
-                Config_wire.reload ctx.config_wire ctx.config_entries;
-                List.iter
-                  (fun (cached, directory, service) ->
-                    if cached == ctx then
-                      register_reference_config ~directory ctx service)
-                  !reference_services;
-                (match !goal_event_producer with
-                 | Some producer ->
-                     Server_events.publish producer
-                       ~type_:"config.updated" ~data:(Json.Object [])
-                 | None -> ());
-                (match !config_reloaded_hook with
-                 | Some sync -> (try sync () with _ -> ())
-                 | None -> ());
+    let loaded =
+      Config_load.load
+        ?content:(Sys.getenv_opt "OPENCODE_CONFIG_CONTENT") ~paths
+        ~sources:next_sources ~start:directory ()
+    in
+    (* A malformed/rejected document keeps the previous
+       config/catalog live (fail-closed): writing bad JSON must
+       not empty the model list or crash the session; fixing
+       the file reloads cleanly on the next watcher tick. *)
+    (match
+       List.find_opt
+         (fun (item : Config_load.sourced_diagnostic) ->
+           item.diagnostic.Config.kind = Config.Invalid
+           && item.diagnostic.Config.path = [ "$" ])
+         loaded.Config_load.diagnostics
+     with
+     | Some item ->
+         failwith
+           (Printf.sprintf "%s: %s" item.source
+              item.diagnostic.Config.message)
+     | None -> ());
+    let config = loaded.Config_load.config in
+    let entries = insert_remote_entries loaded.Config_load.entries in
+    let base = Models_catalog.prepare (load_catalog paths) in
+    let overlaid, _ = Models_catalog.apply_config base config in
+    (* Assign config/entries before finalizing: the finalize
+       closure reads live entries for the policy filter. *)
+    let previous_config = ctx.config in
+    let previous_entries = ctx.config_entries in
+    let previous_catalog = ctx.catalog in
+    let previous_agents = ctx.agents in
+    (try
+       ctx.config <- config;
+       ctx.config_entries <- entries;
+       let catalog =
+         match !(ctx.finalize_reloaded_catalog) with
+         | Some finalize -> finalize overlaid
+         | None ->
+             let catalog =
+               List.fold_left
+                 (fun catalog
+                      (rule : Provider_plugins.Attribution.rule) ->
+                   let configured =
+                     if rule.configured_only then Some ctx.connected_ids
+                     else None
+                   in
+                   let providers =
+                     Provider_plugins.Attribution.apply ?configured rule
+                       (List.map
+                          (fun (snap : Models_catalog.snapshot) ->
+                            snap.provider)
+                          catalog)
+                   in
+                   List.map2
+                     (fun (snap : Models_catalog.snapshot) provider ->
+                       { snap with provider })
+                     catalog providers)
+                 overlaid Provider_plugins.Attribution.rules
+             in
+             Free_models.prepare ~getenv:Sys.getenv_opt
+               ~connected:ctx.connected catalog
+       in
+       let agents =
+         Agent.apply_documents ~home:paths.home
+           (Agent.registry_of
+              (Agent.builtins ~home:paths.home
+                 ~full_codemode:(flag_of ctx "full_codemode") ()))
+           (agent_documents entries)
+       in
+       ctx.catalog <- catalog;
+       ctx.agents <- agents
+     with e ->
+       ctx.config <- previous_config;
+       ctx.config_entries <- previous_entries;
+       ctx.catalog <- previous_catalog;
+       ctx.agents <- previous_agents;
+       raise e);
+    Config_wire.reload ctx.config_wire ctx.config_entries;
+    List.iter
+      (fun (cached, directory, service) ->
+        if cached == ctx then
+          register_reference_config ~directory ctx service)
+      !reference_services;
+    (match !goal_event_producer with
+     | Some producer ->
+         List.iter
+           (fun type_ ->
+             Server_events.publish producer ~type_
+               ~data:(Json.Object []))
+           [ "config.updated"; "provider.updated"; "model.updated" ]
+     | None -> ());
+    (match !config_reloaded_hook with
+     | Some sync -> (try sync () with _ -> ())
+     | None -> ());
+    Debug_log.logf "config reload: providers=%d configured=%s"
+      (List.length ctx.catalog)
+      (String.concat ","
+         (List.map fst
+            (Option.value ctx.config.Config.providers ~default:[])));
     Ok ()
-  with e -> Error (Printexc.to_string e)
+  with e ->
+    Debug_log.logf "config reload failed: %s" (Printexc.to_string e);
+    Error (Printexc.to_string e)
 
 let start_config_watcher ctx ~paths ~directory =
-  if not (filewatcher_enabled ()) then ()
+  if not (filewatcher_enabled ()) then
+    Debug_log.log "config watcher: disabled by env"
   else
   ignore
     (Thread.create
        (fun () ->
          let sources = ref (discover_sources paths directory) in
-         let snapshot = ref (config_watch_snapshot !sources) in
+         let snapshot = ref (Config_watch.snapshot !sources) in
+         Debug_log.logf "config watcher: started directory=%s files=%d"
+           directory (List.length !snapshot);
          while true do
            Unix.sleepf 1.0;
            (try
-              if config_watch_unchanged !snapshot then ()
+              if Config_watch.unchanged !snapshot then ()
               else
               let next_sources = discover_sources paths directory in
-              let next = config_watch_snapshot next_sources in
+              let next = Config_watch.snapshot next_sources in
               if next <> !snapshot then begin
+                Debug_log.logf
+                  "config watcher: change detected files=%d -> %d"
+                  (List.length !snapshot) (List.length next);
                 (* debounce 100ms like the original reload stream *)
                 Unix.sleepf 0.1;
                 sources := next_sources;
-                snapshot := config_watch_snapshot next_sources;
+                snapshot := Config_watch.snapshot next_sources;
                 ignore (reload_config_now ctx ~paths ~directory)
               end
-            with _ -> ())
+            with e ->
+              Debug_log.logf "config watcher: poll failed: %s"
+                (Printexc.to_string e))
          done)
        ())
 
@@ -26456,7 +26578,7 @@ let () =
         | None -> ());
   tui_plugin_dispatch_hook :=
     Some
-      (fun on_dialog id input ->
+      (fun on_dialog on_toast id input ->
         let host =
           List.find_opt
             (fun (loaded : Tui_plugin_js.loaded) ->
@@ -26472,7 +26594,8 @@ let () =
         | None -> ([], None, None, None, None)
         | Some loaded -> (
             match
-              Tui_plugin_js.dispatch ~on_dialog loaded ~id ?input ()
+              Tui_plugin_js.dispatch ~on_dialog ~on_toast loaded ~id
+                ?input ()
             with
             | Ok toasts ->
                 ( toasts,

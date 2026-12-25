@@ -633,111 +633,111 @@ let js_number value =
 (* dialog-config.tsx settings registry, verbatim order *)
 let settings =
   [
-    setting ~title:"Theme" ~category:(I18n.tr "Appearance") ~path:[ "theme"; "name" ]
+    setting ~title:"Theme" ~category:"Appearance" ~path:[ "theme"; "name" ]
       ~description:"Color theme used across the interface"
       ~default:(SString "opencode") ~keywords:[ "color scheme"; "colors" ]
       ~opens_picker:true ();
-    setting ~title:(I18n.tr "Color mode") ~category:(I18n.tr "Appearance")
+    setting ~title:"Color mode" ~category:"Appearance"
       ~path:[ "theme"; "mode" ]
       ~description:"Dark or light variant, or follow the system"
       ~default:(SString "system") ~values:(strings [ "system"; "dark"; "light" ])
       ~keywords:[ "dark mode"; "light mode"; "system theme" ] ();
-    setting ~title:"Animations" ~category:(I18n.tr "Appearance") ~path:[ "animations" ]
+    setting ~title:"Animations" ~category:"Appearance" ~path:[ "animations" ]
       ~description:"Whether spinners and transitions animate"
       ~default:(SBool false) ~values:bool_values ~labels:bool_labels
       ~keywords:[ "motion"; "effects" ] ();
-    setting ~title:"Sidebar" ~category:(I18n.tr "Session") ~path:[ "session"; "sidebar" ]
+    setting ~title:"Sidebar" ~category:"Session" ~path:[ "session"; "sidebar" ]
       ~description:"Whether the sidebar shows when there is room"
       ~default:(SString "auto") ~values:(strings [ "hide"; "auto" ])
       ~keywords:[ "side panel" ] ();
-    setting ~title:"Scrollbar" ~category:(I18n.tr "Session")
+    setting ~title:"Scrollbar" ~category:"Session"
       ~path:[ "session"; "scrollbar" ]
       ~description:"Whether a scrollbar is shown next to the chat"
       ~default:(SBool false) ~values:bool_values ~labels:bool_labels
       ~keywords:[ "scroll bar" ] ();
-    setting ~title:"Scroll on send" ~category:(I18n.tr "Session")
+    setting ~title:"Scroll on send" ~category:"Session"
       ~path:[ "session"; "submit_scroll" ]
       ~description:"Whether sending a prompt jumps to the latest message"
       ~default:(SString "bottom") ~values:(strings [ "bottom"; "keep" ])
       ~labels:[ "jump to latest"; "keep position" ]
       ~keywords:[ "submit"; "scroll position"; "jump to latest"; "follow" ] ();
-    setting ~title:(I18n.tr "Thinking") ~category:(I18n.tr "Session")
+    setting ~title:"Thinking" ~category:"Session"
       ~path:[ "session"; "thinking" ]
       ~description:"Whether model thinking is shown in the chat"
       ~default:(SString "hide") ~values:(strings [ "hide"; "show" ])
       ~keywords:[ "reasoning"; "chain of thought" ] ();
-    setting ~title:"Markdown" ~category:(I18n.tr "Session")
+    setting ~title:"Markdown" ~category:"Session"
       ~path:[ "session"; "markdown" ]
       ~description:"Whether chat markdown is rendered or shown as source"
       ~default:(SString "rendered") ~values:(strings [ "source"; "rendered" ])
       ~keywords:[ "syntax"; "concealment"; "rendering" ] ();
-    setting ~title:"Tool grouping" ~category:(I18n.tr "Session")
+    setting ~title:"Tool grouping" ~category:"Session"
       ~path:[ "session"; "grouping" ]
       ~description:"Whether consecutive reads and searches are grouped"
       ~default:(SString "auto") ~values:(strings [ "none"; "auto" ])
       ~keywords:[ "transcript"; "messages"; "reads"; "searches" ] ();
-    setting ~title:"Verbosity" ~category:(I18n.tr "Session")
+    setting ~title:"Verbosity" ~category:"Session"
       ~path:[ "session"; "verbosity" ]
       ~description:"How much tool activity is shown in the chat"
       ~default:(SString "low") ~values:(strings [ "low"; "medium"; "high" ])
       ~keywords:[ "detail"; "activity"; "summary"; "transcript" ] ();
-    setting ~title:"Transcript images" ~category:(I18n.tr "Session")
+    setting ~title:"Transcript images" ~category:"Session"
       ~path:[ "session"; "image_preview" ]
       ~description:"Whether images are shown in the chat"
       ~default:(SBool false) ~rich_media_default:(SBool true)
       ~values:bool_values ~labels:bool_labels
       ~keywords:[ "attachments"; "images"; "tool output" ] ();
-    setting ~title:"TPS" ~category:(I18n.tr "Session") ~path:[ "session"; "tps" ]
+    setting ~title:"TPS" ~category:"Session" ~path:[ "session"; "tps" ]
       ~description:"Whether tokens per second are shown for responses"
       ~default:(SBool true) ~values:bool_values ~labels:bool_labels
       ~keywords:[ "tokens per second"; "throughput" ] ();
-    setting ~title:"Session cost" ~category:(I18n.tr "Session")
+    setting ~title:"Session cost" ~category:"Session"
       ~path:[ "session"; "footer_cost" ]
       ~description:"Whether the session's cost is shown in the footer"
       ~default:(SBool false) ~values:bool_values ~labels:bool_labels
       ~keywords:[ "spend"; "cost"; "price"; "footer"; "money" ] ();
-    setting ~title:"New session location" ~category:(I18n.tr "Session")
+    setting ~title:"New session location" ~category:"Session"
       ~path:[ "session"; "new_location" ]
       ~description:"Directory new sessions start in"
       ~default:(SString "launch") ~values:(strings [ "launch"; "inherit" ])
       ~labels:[ "launch directory"; "active session" ]
       ~keywords:[ "directory"; "cwd"; "inherit" ] ();
-    setting ~title:"Permissions" ~category:(I18n.tr "Session")
+    setting ~title:"Permissions" ~category:"Session"
       ~path:[ "session"; "permissions" ]
       ~description:"Whether permission requests ask you or auto accept"
       ~default:(SString "prompt") ~values:(strings [ "prompt"; "autoaccept" ])
       ~labels:[ "prompt"; "auto accept" ]
       ~keywords:[ "approve"; "accept"; "permission requests" ] ();
-    setting ~title:"Mode" ~category:(I18n.tr "Tabs") ~path:[ "tabs"; "mode" ]
+    setting ~title:"Mode" ~category:"Tabs" ~path:[ "tabs"; "mode" ]
       ~description:"Whether sessions open in tabs" ~default:(SString "auto")
       ~values:(strings [ "off"; "on"; "auto" ]) ();
-    setting ~title:"Scope" ~category:(I18n.tr "Tabs") ~path:[ "tabs"; "scope" ]
+    setting ~title:"Scope" ~category:"Tabs" ~path:[ "tabs"; "scope" ]
       ~description:"Whether tabs are per directory or shared everywhere"
       ~default:(SString "cwd") ~values:(strings [ "cwd"; "global" ])
       ~labels:[ "current directory"; "global" ] ();
-    setting ~title:"Layout" ~category:(I18n.tr "Tabs") ~path:[ "tabs"; "layout" ]
+    setting ~title:"Layout" ~category:"Tabs" ~path:[ "tabs"; "layout" ]
       ~description:"Whether tabs run along the top or down the side"
       ~default:(SString "horizontal")
       ~values:(strings [ "horizontal"; "vertical" ])
       ~keywords:[ "sidebar"; "orientation"; "left" ] ();
-    setting ~title:"Indicators" ~category:(I18n.tr "Tabs") ~path:[ "tabs"; "indicators" ]
+    setting ~title:"Indicators" ~category:"Tabs" ~path:[ "tabs"; "indicators" ]
       ~description:"Whether tabs show status icons or always numbers"
       ~default:(SString "status") ~values:(strings [ "status"; "numbers" ])
       ~labels:[ "status icons"; "always show numbers" ]
       ~keywords:[ "tab numbers"; "number mode"; "status icons" ] ();
-    setting ~title:"Layout" ~category:(I18n.tr "Diffs") ~path:[ "diffs"; "view" ]
+    setting ~title:"Layout" ~category:"Diffs" ~path:[ "diffs"; "view" ]
       ~description:"Whether diffs are side by side or in one column"
       ~default:(SString "auto") ~values:(strings [ "auto"; "split"; "unified" ])
       ~keywords:[ "diff layout"; "split diff"; "unified diff" ] ();
-    setting ~title:"Wrapping" ~category:(I18n.tr "Diffs") ~path:[ "diffs"; "wrap" ]
+    setting ~title:"Wrapping" ~category:"Diffs" ~path:[ "diffs"; "wrap" ]
       ~description:"Whether long lines in diffs wrap"
       ~default:(SString "word") ~values:(strings [ "none"; "word" ])
       ~keywords:[ "diff wrap"; "word wrap"; "line wrap" ] ();
-    setting ~title:(I18n.tr "File tree") ~category:(I18n.tr "Diffs") ~path:[ "diffs"; "tree" ]
+    setting ~title:"File tree" ~category:"Diffs" ~path:[ "diffs"; "tree" ]
       ~description:"Whether a file tree is shown next to diffs"
       ~default:(SBool true) ~values:bool_values ~labels:bool_labels
       ~keywords:[ "diff files" ] ();
-    setting ~title:"Single patch" ~category:(I18n.tr "Diffs") ~path:[ "diffs"; "single" ]
+    setting ~title:"Single patch" ~category:"Diffs" ~path:[ "diffs"; "single" ]
       ~description:"Whether diffs show one file at a time"
       ~default:(SBool false) ~values:bool_values ~labels:bool_labels
       ~keywords:[ "one file"; "selected file" ] ();
@@ -790,17 +790,17 @@ let settings =
         | SNumber value -> js_number value ^ " ms"
         | _ -> "NaN ms")
       ~keywords:[ "leader key"; "shortcut timeout" ] ();
-    setting ~title:(I18n.tr "Notifications") ~category:(I18n.tr "Alerts")
+    setting ~title:"Notifications" ~category:"Alerts"
       ~path:[ "attention"; "notifications" ]
       ~description:"Whether to notify when a session needs attention"
       ~default:(SBool false) ~values:bool_values ~labels:bool_labels
       ~keywords:[ "system notifications"; "desktop notifications"; "alerts" ]
       ();
-    setting ~title:"Sounds" ~category:(I18n.tr "Alerts") ~path:[ "attention"; "sound" ]
+    setting ~title:"Sounds" ~category:"Alerts" ~path:[ "attention"; "sound" ]
       ~description:"Whether a sound plays when a session needs attention"
       ~default:(SBool false) ~values:bool_values ~labels:bool_labels
       ~keywords:[ "audio"; "sound effects"; "alerts" ] ();
-    setting ~title:"Volume" ~category:(I18n.tr "Alerts") ~path:[ "attention"; "volume" ]
+    setting ~title:"Volume" ~category:"Alerts" ~path:[ "attention"; "volume" ]
       ~description:"Volume of alert sounds" ~default:(SNumber 0.4) ~step:0.1
       ~min_value:0.0 ~max_value:1.0
       ~format:(function
@@ -816,17 +816,17 @@ let settings =
               (Float.floor ((value *. 100.0) +. 0.5))
         | _ -> "NaN%")
       ~keywords:[ "sound volume"; "audio volume" ] ();
-    setting ~title:"Release highlights" ~category:(I18n.tr "Alerts")
+    setting ~title:"Release highlights" ~category:"Alerts"
       ~path:[ "highlights" ]
       ~description:"Whether release highlights are shown after an update"
       ~default:(SBool true) ~values:bool_values ~labels:bool_labels
       ~keywords:[ "what's new"; "changelog"; "release notes" ] ();
-    setting ~title:"Window title" ~category:(I18n.tr "Terminal")
+    setting ~title:"Window title" ~category:"Terminal"
       ~path:[ "terminal"; "title" ]
       ~description:"Whether the window title shows the current session"
       ~default:(SBool true) ~values:bool_values ~labels:bool_labels
       ~keywords:[ "terminal title"; "tab title" ] ();
-    setting ~title:"Copy behavior" ~category:(I18n.tr "Terminal")
+    setting ~title:"Copy behavior" ~category:"Terminal"
       ~path:[ "terminal"; "copy" ]
       ~description:"Whether selecting text copies it"
       ~default:(copy_behavior_default ~windows:Platform.is_windows)
@@ -970,7 +970,9 @@ let config_dialog ?theme ?color_enabled ?current ?selected_id
     settings
     |> List.mapi (fun index setting ->
            let value =
-             setting_display ~rich_media (stored setting) setting
+             I18n.tr
+               (setting_display ~rich_media (stored setting)
+                  setting)
            in
            (* DialogSelectChoice: active open "  value \xe2\x86\xb5",
               active cycle "\xe2\x80\xb9 value \xe2\x80\xba", inactive padded;
@@ -983,13 +985,15 @@ let config_dialog ?theme ?color_enabled ?current ?selected_id
              else "  " ^ value ^ "  "
            in
            Tui_dialog.make_item
-             ~value:(string_of_int index) ~title:setting.title
-             ~category:setting.category
+             ~value:(string_of_int index)
+             ~title:(I18n.tr setting.title)
+             ~category:(I18n.tr setting.category)
              ~search_text:(String.concat " " setting.keywords)
              ~footer ~choice_footer:new_designs
              ~footer_overhang:(if new_designs then 2 else 0)
              ?detail:
-               (if new_designs then Some setting.description else None)
+               (if new_designs then Some (I18n.tr setting.description)
+                else None)
              ())
   in
   (* focusTarget=current in both designs, centered on open:
@@ -1000,10 +1004,12 @@ let config_dialog ?theme ?color_enabled ?current ?selected_id
       (if new_designs then None else Some (string_of_int current_index))
     ~focus_target:(string_of_int current_index) ~preserve_selection:true
     ~kind:Tui_dialog.Commands ~title:(I18n.tr "Settings")
-    ~title_placeholder:"Search settings" ~filter_threshold:0.7
+    ~title_placeholder:(I18n.tr "Search settings")
+    ~filter_threshold:0.7
     ~search_in_title:true
     ~footer_actions:
-      (if new_designs then [] else [ ("change", "\xe2\x86\x90/\xe2\x86\x92") ])
+      (if new_designs then []
+       else [ (I18n.tr "change", "\xe2\x86\x90/\xe2\x86\x92") ])
     options
 
 (* --- DialogSessionRename (ui/dialog-prompt) --- *)

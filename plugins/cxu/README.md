@@ -68,8 +68,9 @@ Protocol → package: `openai-response` → `@ai-sdk/openai`,
 `@ai-sdk/anthropic`, `gemini` → `@ai-sdk/google`. Only
 `cxu-*` entries are touched; the rest of your config is
 preserved. `/cxu-replay` removes all `cxu-*` entries.
-Restart opencode-fast (or start a new session) after sync
-for `/model` to pick the entries up.
+Sync hot-reloads: the config watcher picks the new entries
+up live, so `/model` shows the relay models in the same
+session without a restart.
 
 ## Local gateway (per-request rotation)
 
@@ -253,8 +254,95 @@ stored relay definitions/keys.
 
 ## Known limits
 
-Still stored/round-tripped only: image-group generation
-endpoints, and check-in toggles. Command-blacklist
+Image groups serve `POST /v1/images/generations` and
+`/v1/images/edits` through the gateway (same key rotation,
+quota, mapping and fallback dispatch as chat; chat routes
+to an image group are refused, `/models` lists its models,
+and the `auto` entry picks image groups on image routes).
+Gemini image models (`gemini-*-image-preview`, or a
+provider `image.defaultProtocol`/`image.protocols`
+selecting a Gemini protocol) are translated like the
+reference UI: `chat/completions` with `modalities`
+[text, image] on relay bases, native
+`/v1beta/models/<model>:generateContent` (Bearer +
+`X-Goog-Api-Key`) on `generativelanguage.googleapis.com`
+bases or when `geminiGenerateContent` is selected; the
+result (`image_url`, `inlineData`, `fileData`, embedded
+URLs, deduped) is normalized back to the OpenAI images
+shape (`data: [{url}|{b64_json}]`). Async-video models
+(`nano_banana*`, or a provider selecting
+`deepkeyAsyncVideos`) submit to `/videos` (model, prompt,
+size/n/response_format with the reference defaults), poll
+`/videos/<task_id>` every 2s for up to 300s, and normalize
+the completed task the same way; a submit without a task
+id is a 502 and a failed task surfaces its error text.
+`/images/edits` passes through as-is. Forwarded Responses
+requests get the reference namespace-tool flattening:
+namespace tool groups (top-level and in `additional_tools`
+input items) become their member tools under transport
+names (the plain member name when unique, `namespace__name`
+when the member name repeats across seeds, `__2`/`__3`
+suffixes on collisions), and input calls and `tool_choice`
+are rewritten to the transport name with `namespace`
+dropped. They also get the reference tool-pairing
+normalization: each `function_call`/`custom_tool_call`
+group is immediately followed by its outputs (intervening
+items deferred until the group closes) and unanswered
+calls
+receive a placeholder output, so strict upstreams do not
+reject interleaved histories with `Missing
+function_call_output`. Responses replies (JSON and SSE)
+get the reference custom-tool input normalization: a
+`custom_tool_call` input wrapped as a single-field
+`{"input": "..."}` object is unwrapped back to the raw
+string (also on `response.custom_tool_call_input.done`
+events); multi-field or free-form inputs pass through
+unchanged. The same replies get the reference namespace
+restore: `function_call`/`custom_tool_call` names are
+mapped back through the forwarded request's tool
+compatibility (including the `sa_vm_run` / `mcp__sa_vm__`
+name fixups) and regain their `namespace`; error replies
+and non-Responses traffic pass through untouched.
+One canonical cross-protocol slice is translated: an
+Anthropic Messages request (`/messages`, not
+`count_tokens`) whose target/effective protocol is OpenAI
+Chat (`openai`) — via a fixed group, an advanced mapping,
+or `model_auto` — is converted to a Chat Completions
+request on the group base (system prompt with its trailing
+`cache_control` block, text/thinking/image content,
+`tool_use`/`tool_result` history with synthetic results
+for unanswered calls and tool-result images reposted as a
+follow-up user `image_url` message, tools deduped by name,
+`tool_choice`, `max_tokens`/`temperature`/`top_p`, and
+`reasoning_effort` from `output_config.effort`, adaptive
+thinking, or the thinking token budget, sanitized to the
+levels Chat upstreams accept; streaming adds
+`stream_options.include_usage`), unless an
+`endpointPathOverride` is set or the route is an image
+route. The catalog check for such a request requires the
+target protocol in `supported_endpoint_types` instead of
+the inbound one. Chat replies are converted back to an
+Anthropic message (thinking with signature `relay`, text,
+`tool_use`, stop reason, usage including cache
+read/creation tokens) and Chat SSE to Anthropic SSE
+(`message_start`, thinking/text blocks, tool blocks
+emitted at the end with accumulated `input_json_delta`,
+`message_delta` with usage, `message_stop`; an upstream
+error chunk becomes an `error` event, and a stream ending
+with incomplete tool arguments surfaces the
+incomplete-arguments error instead of closing cleanly).
+Upstream HTTP error replies pass through with status and
+body unchanged, and usage is accounted from the raw Chat
+body. Same-protocol traffic is byte-identical. The other
+canonical directions are not translated yet: Anthropic to
+Responses/Gemini, Chat or Responses inbound to Anthropic
+or each other, and Gemini inbound/outbound (beyond the
+image translation above) keep the existing passthrough or
+cross-protocol refusal; the reference `prompt_cache_key`
+forwarding and its keep-Claude-models-on-native-Messages
+exception are also not ported.
+Check-in toggles are stored/round-tripped only, matching
+the reference (it records them without executing). Command-blacklist
 enforcement at tool-execution time is not possible from a
 no-hooks plugin; the policy itself is fully implemented
 and checkable via `/cxu-replay`. Usage cost uses the

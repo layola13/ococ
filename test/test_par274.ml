@@ -250,6 +250,14 @@ let () =
   (* --- /cd submits as Cd_directory, empty arg errors --- *)
   let _, action = Tui_app.submit_prompt app "/cd /tmp" in
   check "cd action" (action = Tui_app.Cd_directory "/tmp");
+  (* /cd moves the CURRENT session in place: switch_session onto
+     the same id must land the new directory (footer/completion
+     root), not keep the old live tui wholesale *)
+  session.Session.location <-
+    { Session.directory = "/tmp/elsewhere"; workspaceID = None };
+  let app = Tui_app.switch_session app session in
+  check "same-session switch lands cd directory"
+    ((Tui_app.tui app).Tui.directory = "/tmp/elsewhere");
   let _, action = Tui_app.submit_prompt app ("/cd" ^ nbsp ^ "/tmp") in
   check "cd NBSP separator action" (action = Tui_app.Cd_directory "/tmp");
   let state, action = Tui_app.submit_prompt app "/cd" in
