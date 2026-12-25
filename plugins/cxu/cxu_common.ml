@@ -8797,9 +8797,35 @@ let a2c_stream_finish state =
     Buffer.contents out
   end
 
+(* Gemini native carries the model in the path
+   (/models/<model>:streamGenerateContent), not the body:
+   without extracting it, mapping/catalog/blacklist/usage
+   all see an empty model and a mapped model never reaches
+   the upstream path. Any model name passes through -- no
+   whitelist -- upstream errors surface verbatim. *)
+let path_model segments =
+  let rec go = function
+    | "models" :: segment :: _ -> (
+        match String.index_opt segment ':' with
+        | Some index -> String.sub segment 0 index
+        | None -> segment)
+    | _ :: rest -> go rest
+    | [] -> ""
+  in
+  go segments
+
 let forward_request sock ~meth ~path ~query ~headers ~body =
   let started = Unix.gettimeofday () in
-  let model = body_model body in
+  let segments =
+    String.split_on_char '/' path
+    |> List.filter (fun part -> part <> "")
+    |> List.map url_decode_segment
+  in
+  let model =
+    match body_model body with
+    | "" -> path_model segments
+    | model -> model
+  in
   (* final outcome for the single request-log line *)
   let log_provider = ref "" in
   let log_group = ref "" in
@@ -8812,11 +8838,6 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
   let reply status body =
     log_status := Some status;
     send_json sock status body
-  in
-  let segments =
-    String.split_on_char '/' path
-    |> List.filter (fun part -> part <> "")
-    |> List.map url_decode_segment
   in
   (match segments with
    | "cxu" :: provider_name :: group_name :: rest ->
@@ -9393,6 +9414,53 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                  join_relay_endpoint base
                                    (expand_endpoint_template override
                                       upstream_model)
+                             | _ when inbound = "gemini" ->
+                                 (* web default endpoint is
+                                    /v1beta/models/{model}:generateContent
+                                    (stream: ...:streamGenerateContent?alt=sse).
+                                    opencode's google protocol
+                                    appends /models/<model>:...
+                                    to the gateway baseURL, so a
+                                    verbatim base ^ rest_path
+                                    drops /v1beta when the relay
+                                    base has no version segment
+                                    (fetch models adds it, chat
+                                    404s) and keeps a wrong /v1
+                                    when the base is deepkey-style
+                                    .../v1. Canonicalize through
+                                    join_relay_endpoint, which
+                                    dedups /v1 and /v1beta bases;
+                                    a trailing /openai (the
+                                    OpenAI-compat Gemini base) is
+                                    not part of the native path.
+                                    The path model is the mapped
+                                    upstream model. *)
+                                 let action =
+                                   if
+                                     Filename.check_suffix
+                                       rest_path
+                                       ":streamGenerateContent"
+                                   then "streamGenerateContent"
+                                   else "generateContent"
+                                 in
+                                 let base =
+                                   let base =
+                                     strip_trailing_slash
+                                       (String.trim base)
+                                   in
+                                   if
+                                     Filename.check_suffix base
+                                       "/openai"
+                                   then
+                                     String.sub base 0
+                                       (String.length base - 7)
+                                   else base
+                                 in
+                                 join_relay_endpoint base
+                                   ("/v1beta/models/"
+                                    ^ uri_encode_component
+                                        upstream_model
+                                    ^ ":" ^ action)
                              | _ -> base ^ rest_path)
                             ^ (if query = "" then ""
                                else "?" ^ query)
