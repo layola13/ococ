@@ -746,6 +746,33 @@
    are retained in memory until the save, as before.
    No format change.  See docs/DUCK-DB.md phase 150.
 
+   Phase 151: incremental compaction, sixteenth
+   substep.  The old frames a preserving compaction
+   verifies before reusing them still came back
+   whole: each reused segment/index frame (a segment
+   runs to the ~4 MiB cap) was read into one string
+   to checksum it, the prefix checksum fill lane64d
+   each row out of a whole segment string, and an
+   index merge read the old index frame whole and
+   copied the payload out of it -- so a cold
+   compaction with no verified-base fingerprint
+   allocated every reused frame once over.
+   Verification now streams each frame through a
+   bounded 16 KiB buffer into the incremental
+   lane64 (the frame-copy fallback re-reads the
+   verified range through the same buffer, the
+   prefix fill lane64s row spans as the chunks pass,
+   and the merge collects the one payload it retains
+   while verifying, with no raw-frame copy); the
+   final file is byte-identical and a corrupt reused
+   frame still fails before the rename with the same
+   message.  [last_compaction_stats] reports the
+   frame bytes verified streamed.  Honest bound: a
+   merged index still retains its verified old
+   payload, and each verification pass allocates its
+   own bounded buffer.  No format change.  See
+   docs/DUCK-DB.md phase 151.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -1148,6 +1175,17 @@ type compaction_stats = {
   (* phase 149: rebuilt index payload bytes emitted
      piecewise instead of materialized whole *)
   cs_index_streamed_bytes : int;
+  (* phase 151: old frame bytes (length prefix and
+     trailer included, directory excluded -- it has
+     [cs_directory_old_streamed_bytes]) whose checksum
+     verification streamed through a bounded buffer
+     instead of materializing the frame whole: reused
+     and prefix segment/index frames verified on a
+     preserving rewrite, prefix checksum-fill passes
+     and the old index frame of an index merge; 0 on
+     a full rewrite and when a matching fingerprint
+     skipped verification entirely *)
+  cs_old_frame_streamed_bytes : int;
 }
 
 type db = {
@@ -11436,25 +11474,6 @@ let read_frame_at format fd offset payload_len =
     raise (Corrupt "frame checksum mismatch");
   payload
 
-(* Phase 139: checksum-verify a DUCKDB7 frame, returning
-   its raw frame bytes (length prefix and trailer
-   included) without materializing the payload as a
-   separate string; same checks and messages as
-   [read_frame_at] at format 7.  Used for reused
-   frames: the kernel-copy path discards the bytes, the
-   fallback writes them verbatim. *)
-let verify_frame_at fd offset payload_len =
-  if payload_len < 1 || payload_len > max_record_bytes then
-    raise (Corrupt "frame length out of range");
-  let raw = read_exact_at fd offset (4 + payload_len + 8) in
-  if u32_of_string raw 0 <> payload_len then
-    raise (Corrupt "frame length mismatch");
-  if
-    lane64_sub raw 4 payload_len
-    <> String.get_int64_be raw (4 + payload_len)
-  then raise (Corrupt "frame checksum mismatch");
-  raw
-
 (* Phase 147: the old directory frame is never
    materialized.  It is verified, parsed for its index
    entries and diffed against through this bounded
@@ -11465,12 +11484,19 @@ let verify_frame_at fd offset payload_len =
    compaction) are gone. *)
 let dir_stream_chunk = 16384
 
-(* Streaming twin of [verify_frame_at] for the directory
-   frame: same checks and messages, but the payload is
-   fed to the incremental lane64 in bounded chunks and
-   only its first nine bytes ('G' plus the snapshot end)
-   are returned. *)
-let stream_verify_frame fd offset payload_len =
+(* Streaming checksum-verify of a DUCKDB7 frame: same
+   checks and messages as [read_frame_at] at format 7,
+   but the payload is fed to the incremental lane64 in
+   bounded chunks and only its first nine bytes ('G'
+   plus the snapshot end, for the directory frame) are
+   returned.  Phase 147 introduced it for the old
+   directory frame; phase 151 routes every old-frame
+   verification in a preserving compaction through it.
+   [on_payload] sees each payload chunk as
+   (payload-relative position, chunk, offset, length)
+   before the buffer is reused, so it must consume or
+   copy the bytes, never retain the chunk string. *)
+let stream_verify_frame_gen fd offset payload_len on_payload =
   if payload_len < 1 || payload_len > max_record_bytes then
     raise (Corrupt "frame length out of range");
   if u32_of_string (read_exact_at fd offset 4) 0 <> payload_len
@@ -11481,6 +11507,7 @@ let stream_verify_frame fd offset payload_len =
   let head_len = ref 0 in
   ignore (Unix.lseek fd (offset + 4) Unix.SEEK_SET);
   let remaining = ref payload_len in
+  let pos = ref 0 in
   while !remaining > 0 do
     let want = min (Bytes.length buf) !remaining in
     let n = Unix.read fd buf 0 want in
@@ -11490,15 +11517,109 @@ let stream_verify_frame fd offset payload_len =
       Bytes.blit buf 0 head !head_len take;
       head_len := !head_len + take
     end;
-    (* the feed consumes the chunk before the next read
-       mutates [buf] *)
+    (* the feed and [on_payload] consume the chunk
+       before the next read mutates [buf] *)
     lane64_stream_feed lane (Bytes.unsafe_to_string buf) 0 n;
+    on_payload !pos (Bytes.unsafe_to_string buf) 0 n;
+    pos := !pos + n;
     remaining := !remaining - n
   done;
   let trailer = read_exact_at fd (offset + 4 + payload_len) 8 in
   if lane64_stream_finish lane <> trailer then
     raise (Corrupt "frame checksum mismatch");
   Bytes.unsafe_to_string head
+
+let stream_verify_frame fd offset payload_len =
+  stream_verify_frame_gen fd offset payload_len
+    (fun _ _ _ _ -> ())
+
+(* Phase 151: copy a verified frame range to the temp
+   file through the same bounded buffer (the
+   frame-copy fallback of a preserving compaction;
+   the kernel copy normally places these bytes).
+   Verification ran first, exactly as the whole-frame
+   read it replaces, so a corrupt frame still fails
+   before any of its bytes are written. *)
+let stream_copy_frame fd offset payload_len dest dest_offset =
+  let total = 4 + payload_len + 8 in
+  let buf = Bytes.create (min dir_stream_chunk total) in
+  ignore (Unix.lseek fd offset Unix.SEEK_SET);
+  ignore (Unix.lseek dest dest_offset Unix.SEEK_SET);
+  let remaining = ref total in
+  while !remaining > 0 do
+    let want = min (Bytes.length buf) !remaining in
+    let n = Unix.read fd buf 0 want in
+    if n = 0 then raise (Corrupt "truncated");
+    let written = ref 0 in
+    while !written < n do
+      let w = Unix.write dest buf !written (n - !written) in
+      if w = 0 then raise Short_write;
+      written := !written + w
+    done;
+    remaining := !remaining - n
+  done
+
+(* Phase 151: verify a prefix segment frame streamed
+   while filling per-row lane64 checksums from the
+   passing chunks.  [spans] are (payload-relative
+   offset, length, destination index) in offset
+   order, disjoint row bytes inside the payload; a
+   span inside one chunk lane64s in place, a span
+   crossing chunks feeds its own incremental lane64
+   (whose finish bytes are the same big-endian value
+   [lane64_sub] returned from the whole string). *)
+let stream_frame_checksums fd offset payload_len spans checksums =
+  let idx = ref 0 in
+  let pending = ref None in
+  let on_payload pos s off n =
+    let rec consume () =
+      if !idx < Array.length spans then begin
+        let rel, len, dest = spans.(!idx) in
+        let stop = rel + len in
+        if stop <= pos + n && rel < pos + n then begin
+          let lo = max rel pos in
+          if lo = rel then
+            Bytes.set_int64_be checksums (8 * dest)
+              (lane64_sub s (off + lo - pos) len)
+          else begin
+            let lane =
+              match !pending with
+              | Some lane -> lane
+              | None ->
+                  let lane = lane64_stream_create len in
+                  pending := Some lane;
+                  lane
+            in
+            lane64_stream_feed lane s (off + lo - pos)
+              (stop - lo);
+            Bytes.set_int64_be checksums (8 * dest)
+              (String.get_int64_be
+                 (lane64_stream_finish lane) 0);
+            pending := None
+          end;
+          incr idx;
+          consume ()
+        end
+        else if rel < pos + n then begin
+          (* span starts in this chunk, ends past it *)
+          let lo = max rel pos in
+          let lane =
+            match !pending with
+            | Some lane -> lane
+            | None ->
+                let lane = lane64_stream_create len in
+                pending := Some lane;
+                lane
+          in
+          lane64_stream_feed lane s (off + lo - pos)
+            (pos + n - lo)
+        end
+      end
+    in
+    consume ()
+  in
+  ignore
+    (stream_verify_frame_gen fd offset payload_len on_payload)
 
 (* Phase 147: parse the directory's index entries (the
    phase-143 merge table) in a second bounded-buffer
@@ -18945,6 +19066,10 @@ let save_snapshot db path =
     (* phase 149: rebuilt index payload bytes emitted
        piecewise, never materialized whole *)
     let index_streamed = ref 0 in
+    (* phase 151: old frame bytes whose checksum
+       verification streamed through a bounded buffer
+       instead of materializing the frame whole *)
+    let old_frame_streamed = ref 0 in
     let hole_punched = ref 0 in
     let index_segments = ref [] in
     Fun.protect
@@ -19239,15 +19364,17 @@ let save_snapshot db path =
         in
         verify_skipped := skip_verify;
         (* [force_read] (phase 142) reads and verifies the
-           frame even under a matching fingerprint and
-           returns its raw bytes: prefix segments of a
-           table whose rebuilt index carries per-row
-           checksums need those bytes, since a row
-           checksum cannot be derived from the chunk
-           table.  The read is charged against the
-           verify-skipped share *)
-        let copy_frame_gen ~force_read offset len =
-          if skip_verify && not force_read then None
+           frame even under a matching fingerprint:
+           prefix segments of a table whose rebuilt index
+           carries per-row checksums need those bytes,
+           since a row checksum cannot be derived from
+           the chunk table; [fill] carries the row spans
+           whose checksums the passing chunks fill
+           (phase 151: streamed, the frame is never
+           materialized).  The read is charged against
+           the verify-skipped share *)
+        let copy_frame_gen ~force_read ~fill offset len =
+          if skip_verify && not force_read then ()
           else begin
             if skip_verify then
               verify_read_bytes :=
@@ -19257,28 +19384,43 @@ let save_snapshot db path =
               | Some (old_fd, _, _, _, _) -> old_fd
               | None -> assert false
             in
-            let raw =
-              try verify_frame_at old_fd offset len with
-              | Corrupt msg ->
-                  raise
-                    (Classified_error
-                       (classified Corrupt_file
-                          ("corrupt db file: " ^ msg)))
-              | Unix.Unix_error (e, _, _) ->
-                  raise
-                    (Classified_error
-                       (classified Io_error
-                          ("load: " ^ Unix.error_message e)))
-            in
-            if not !kernel_copied then begin
-              ignore (Unix.lseek fd offset Unix.SEEK_SET);
-              write_all fd raw
-            end;
-            Some raw
+            (try
+               match fill with
+               | Some (spans, checksums) ->
+                   stream_frame_checksums old_fd offset len
+                     spans checksums
+               | None ->
+                   ignore
+                     (stream_verify_frame old_fd offset len)
+             with
+             | Corrupt msg ->
+                 raise
+                   (Classified_error
+                      (classified Corrupt_file
+                         ("corrupt db file: " ^ msg)))
+             | Unix.Unix_error (e, _, _) ->
+                 raise
+                   (Classified_error
+                      (classified Io_error
+                         ("load: " ^ Unix.error_message e))));
+            old_frame_streamed :=
+              !old_frame_streamed + 4 + len + 8;
+            if not !kernel_copied then
+              (* phase 151: the verified range re-reads
+                 through the bounded buffer; a short read
+                 here is the same corruption the verify
+                 pass reported, write errors keep the
+                 outer save classification *)
+              try stream_copy_frame old_fd offset len fd offset
+              with Corrupt msg ->
+                raise
+                  (Classified_error
+                     (classified Corrupt_file
+                        ("corrupt db file: " ^ msg)))
           end
         in
         let copy_frame offset len =
-          ignore (copy_frame_gen ~force_read:false offset len)
+          copy_frame_gen ~force_read:false ~fill:None offset len
         in
         write_all fd magic_v7;
         write_all fd plan.pl_header_frame;
@@ -19303,34 +19445,32 @@ let save_snapshot db path =
                     (* phase 142: prefix segment frame stays
                        at its old offset; when the rebuilt
                        index needs per-row checksums, fill
-                       them from the verified raw bytes
-                       (span offsets were pinned by the
-                       plan's length check).  Phase 144: a
-                       lazy append plan has no prefix span
-                       arrays and needs no prefix checksums
-                       unless an index merge fails, so it
-                       never forces the read here *)
+                       them from the verified bytes (span
+                       offsets were pinned by the plan's
+                       length check; phase 151 fills them
+                       from the streamed chunks).  Phase
+                       144: a lazy append plan has no
+                       prefix span arrays and needs no
+                       prefix checksums unless an index
+                       merge fails, so it never forces the
+                       read here *)
                     let fill_checksums =
                       tp.tp_need_checksum && tp.tp_base_rows = 0
                     in
-                    let raw =
-                      copy_frame_gen ~force_read:fill_checksums
-                        tp.tp_seg_offsets.(si) payload_len
+                    let fill =
+                      if not fill_checksums then None
+                      else
+                        Some
+                          ( Array.init seg_rows (fun k ->
+                                let i = first + k in
+                                ( tp.tp_span_offsets.(i)
+                                  - tp.tp_seg_offsets.(si) - 4,
+                                  tp.tp_span_lens.(i),
+                                  i )),
+                            tp.tp_span_checksums )
                     in
-                    (match raw with
-                     | Some raw when fill_checksums ->
-                         for k = 0 to seg_rows - 1 do
-                           let i = first + k in
-                           let rel =
-                             tp.tp_span_offsets.(i)
-                             - tp.tp_seg_offsets.(si)
-                           in
-                           Bytes.set_int64_be
-                             tp.tp_span_checksums (8 * i)
-                             (lane64_sub raw rel
-                                tp.tp_span_lens.(i))
-                         done
-                     | _ -> ())
+                    copy_frame_gen ~force_read:fill_checksums
+                      ~fill tp.tp_seg_offsets.(si) payload_len
                 | None ->
                     assert (!pos = tp.tp_seg_offsets.(si));
                     write_segment_frame tp si)
@@ -19438,30 +19578,36 @@ let save_snapshot db path =
                   let first = ref 0 in
                   Array.iter
                     (fun seg ->
-                      let raw =
-                        try
-                          verify_frame_at old_fd seg.seg_offset
-                            seg.seg_len
-                        with
-                        | Corrupt msg ->
-                            raise
-                              (Classified_error
-                                 (classified Corrupt_file
-                                    ("corrupt db file: " ^ msg)))
-                        | Unix.Unix_error (e, _, _) ->
-                            raise
-                              (Classified_error
-                                 (classified Io_error
-                                    ("load: "
-                                     ^ Unix.error_message e)))
+                      (* phase 151: streamed verify + fill,
+                         the prefix segment is never read
+                         whole *)
+                      let spans =
+                        Array.init seg.seg_rows (fun k ->
+                            let i = !first + k in
+                            ( span_offsets.(i) - seg.seg_offset
+                              - 4,
+                              sizes.(i),
+                              i ))
                       in
-                      for k = 0 to seg.seg_rows - 1 do
-                        let i = !first + k in
-                        Bytes.set_int64_be checksums (8 * i)
-                          (lane64_sub raw
-                             (span_offsets.(i) - seg.seg_offset)
-                             sizes.(i))
-                      done;
+                      (try
+                         stream_frame_checksums old_fd
+                           seg.seg_offset seg.seg_len spans
+                           checksums
+                       with
+                       | Corrupt msg ->
+                           raise
+                             (Classified_error
+                                (classified Corrupt_file
+                                   ("corrupt db file: " ^ msg)))
+                       | Unix.Unix_error (e, _, _) ->
+                           raise
+                             (Classified_error
+                                (classified Io_error
+                                   ("load: "
+                                    ^ Unix.error_message e))));
+                      old_frame_streamed :=
+                        !old_frame_streamed + 4 + seg.seg_len
+                        + 8;
                       first := !first + seg.seg_rows)
                     tp.tp_prefix_reuse;
                   checksums
@@ -19516,30 +19662,44 @@ let save_snapshot db path =
                       with
                       | None -> None
                       | Some (old_offset, old_len) ->
-                          let raw =
-                            try
-                              verify_frame_at old_fd old_offset
-                                old_len
-                            with
-                            | Corrupt msg ->
-                                raise
-                                  (Classified_error
-                                     (classified Corrupt_file
-                                        ("corrupt db file: " ^ msg)))
-                            | Unix.Unix_error (e, _, _) ->
-                                raise
-                                  (Classified_error
-                                     (classified Io_error
-                                        ("load: "
-                                        ^ Unix.error_message e)))
-                          in
+                          (* phase 151: the payload the merge
+                             retains is collected while the
+                             frame verifies streamed; no
+                             raw-frame string and no
+                             [String.sub] copy of it *)
+                          let payload = Bytes.create old_len in
+                          (try
+                             ignore
+                               (stream_verify_frame_gen old_fd
+                                  old_offset old_len
+                                  (fun pos s off n ->
+                                    Bytes.blit_string s off
+                                      payload pos n))
+                           with
+                           | Corrupt msg ->
+                               raise
+                                 (Classified_error
+                                    (classified Corrupt_file
+                                       ("corrupt db file: "
+                                        ^ msg)))
+                           | Unix.Unix_error (e, _, _) ->
+                               raise
+                                 (Classified_error
+                                    (classified Io_error
+                                       ("load: "
+                                        ^ Unix.error_message
+                                            e))));
+                          old_frame_streamed :=
+                            !old_frame_streamed + 4 + old_len
+                            + 8;
                           let base_rows =
                             Array.fold_left
                               (fun acc seg -> acc + seg.seg_rows)
                               0 tp.tp_prefix_reuse
                           in
                           prepare_merged_index ki col n_cols tp
-                            (String.sub raw 4 old_len) base_rows)
+                            (Bytes.unsafe_to_string payload)
+                            base_rows)
                   | None -> None
               in
               let prepared =
@@ -19778,7 +19938,8 @@ let save_snapshot db path =
           cs_directory_old_streamed_bytes =
             directory_old_streamed;
           cs_segment_streamed_bytes = !segment_streamed;
-          cs_index_streamed_bytes = !index_streamed
+          cs_index_streamed_bytes = !index_streamed;
+          cs_old_frame_streamed_bytes = !old_frame_streamed
         };
     (* phase 140: every frame in the new snapshot was
        freshly built, verified while reusing, or carried

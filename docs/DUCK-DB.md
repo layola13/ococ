@@ -14853,3 +14853,131 @@ keyed batch、torn tail 截断续写、base 被换走
   射），无格式变化。候选尾巴余：格式级段共
   享（双目录槽，DUCKDB8 级变更）、索引帧整
   帧重写与合并门槛项。
+
+## 第一百五十一阶段（2026-12-25，增量压实第十六子步：旧帧校验流式）
+
+选题理由：phase150 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）、索引帧整帧重写（改放置写回旧索引
+槽做差分 patch 会动 dead/rebuilt 账目与快照
+布局，风险高）与合并门槛项（真实 opencode.db
+本机为空壳不可做、FTS 无真实语料、断电不可
+真断、全量 runtest 9 个上游错误归 main）。
+phase146–150 流式化了压实/追加发射的全部
+payload 与旧目录帧，但 preserving 压实复用前
+校验的旧帧仍整帧物化：verify_frame_at 把每
+份复用段/索引帧（单段上限约 4MiB）整串读回
+算校验，前缀行校验从整段串里逐行 lane64，
+索引合并整帧读回再 String.sub 拷出 payload。
+冷载无 verified-base 指纹、phase140 跳不过
+校验时，一次小触碰压实把全部复用帧各分配
+一遍。本阶段无格式变更（DUCKDB7），只合
+成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 同 phase147 形（big 8000 行、mid
+3000、plain 2000 无索引、small 10 unpacked，
+big/mid/small 带 id 索引，文件 4,581,968B）。
+冷载只往 small append 1 行压实：reused
+4,429,288B 逐帧整串读回校验，全程分配
+4,652,144B。stats 无旧帧流式口径（恒 0
+桩）。新测试修前 10/16，红处全是旧帧未流
+式，正确性不变量（数据/lookup 完整、指纹
+跳过、损坏复用帧报错且文件不动、empty）
+全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- stream_verify_frame 泛化为
+  stream_verify_frame_gen（on_payload 回调看
+  每块 payload，消费/拷贝后缓冲即复用）：
+  复用/前缀段与复用索引帧的校验改走它，
+  16KiB 有界缓冲喂增量 lane64，检查与消息
+  同 verify_frame_at（已删）。帧拷贝回退在
+  校验通过后以同一缓冲流式重读帧范围写
+  temp（校验先于写字节，损坏帧仍在 rename
+  前失败；写错误保留外层 save 分类）。
+- 前缀行校验填充改 stream_frame_checksums：
+  行 span 随块流过时填充，span 在单块内就
+  地 lane64_sub、跨块走自己的增量 lane64
+  （finish 字节即原 lane64_sub 的大端值）；
+  materialized_plan 回退的第二遍填充同法。
+  索引合并的旧 payload 在流式校验时逐块收
+  集进一份 Bytes，不再有 raw 帧串加 sub 拷
+  贝两份。最终文件逐字相同，形状/消息/
+  sqlite 路径不变。stats 新增
+  cs_old_frame_streamed_bytes（流式校验的旧
+  帧字节，含长度前缀与 trailer，目录除外
+  ——目录有 cs_directory_old_streamed_bytes；
+  全量重写与指纹跳过校验时为 0；仍计
+  reused/rebuilt 原账目不变）。
+
+### 读数（合成 fixture）
+
+- 冷载 small 触碰压实 old_frame_streamed
+  4,449,655B（reused 4,429,288B 加 small
+  合并尝试的旧索引帧），verify_skipped=0，
+  全程分配 4,652,144 → 516,072B，省
+  4,136,072B。同进程 no-op 压实指纹命中：
+  old_frame_streamed=0、verify_skipped 等于
+  reused 4,431,612B。
+- 冷载 mid append 10 行：old_frame_streamed
+  4,431,612B > reused 4,404,403B（多出旧
+  mid 索引帧），index_merged 23,060B 同
+  phase143。unpacked 物化表 append 的
+  force-read 前缀填充在指纹命中下仍流式
+  100,653B（3000B 行与 40000B 行 span 跨
+  16KiB 块），verify_skipped 837,941B <
+  reused 938,107B，重载 lookup 全对。lazy
+  append-only unpacked 表合并不能、phase144
+  回退第二遍填充流式 >120,000B。
+- 复用 big 段内改坏一字节：冷压实以
+  "corrupt db file: frame checksum mismatch"
+  失败、文件大小不变。tiny 冷压实
+  old_frame_streamed 838,344B，首存与 empty
+  库为 0。重载后各表行数与 lookup 全对。
+
+### 诚实界
+
+- 省的是旧帧整串物化（冷压实约一遍 reused
+  字节的分配与单帧至约 4MiB 的峰值保留），
+  不是校验本身：每帧仍逐字节 lane64，帧拷
+  贝回退多读一遍帧范围（页缓存），每遍校
+  验各分配一份 16KiB 缓冲。合并索引仍保留
+  一份已校验旧 payload 供 splice 切片
+  （phase143 既有保留，未扩大）；全量重写
+  的物化读段（read_frame_at）未动。未在
+  bear 真实图验证；真实 opencode.db 未碰，
+  只合成数据；不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase151 16/16 ok（首存为
+  0、冷压实全复用帧流式+分配有界、指纹跳
+  过为 0、mid append 合并帧流式、重载完
+  整、force-read 前缀填充跨块校验、lazy
+  回退第二遍填充、损坏复用帧报错且文件不
+  动、tiny 与 empty）。修前同 fixture
+  10/16（见复现）。
+- phase19–150 基线 3492 逐个亲跑全过，含
+  phase151 合计 3508 ok/0 fail（phase77 计
+  时偶发 17/18，单独复跑 18/18 两次）。显
+  式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段
+  清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、无 reflink 文件系统
+  上的帧拷贝回退分支（本机内核拷贝成功，
+  流式拷贝与校验同缓冲代码但未真触发）；
+  不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第十六子步（旧帧校验流式），无格
+  式变化。候选尾巴余：格式级段共享（双目
+  录槽，DUCKDB8 级变更）、索引帧整帧重写
+  与合并门槛项。
