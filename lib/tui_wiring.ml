@@ -4127,8 +4127,11 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             ~version ~selected:!selected ~copy_state:!copy_state
             ~scroll:!scroll
         in
+        (* a crash mid synchronized frame leaves ?2026h
+           pending and the terminal holds this paint too:
+           close sync output before painting raw *)
         Tui_notty.write_stdout
-          ("\027[2J\027[H" ^ String.concat "\r\n" lines)
+          ("\027[?2026l\027[2J\027[H" ^ String.concat "\r\n" lines)
       in
       let rec wait () =
         paint ();

@@ -693,6 +693,16 @@ let terminal_focused_value () = !terminal_focused
 
 let note_terminal_focus focused = terminal_focused := Some focused
 
+(* A fresh term (startup, crash-screen restart) starts with
+   unknown focus: the terminal only reports CSI I/O on a
+   focus CHANGE, so a stale [Some false] from the previous
+   term would make draw skip every frame forever and the
+   re-entered alternate screen stays blank (crash restart
+   white screen). Flag a repaint for the first draw too. *)
+let reset_terminal_focus () =
+  terminal_focused := None;
+  focus_repaint_pending := true
+
 (* OSC 7501 support reply, when the terminal answers the query *)
 let program_status_reported = ref false
 let color_scheme_reported : int option ref = ref None
@@ -1349,6 +1359,7 @@ let reassert_terminal_modes () =
 
 let create_term ?(mouse = true) () =
   install_term_restore ();
+  reset_terminal_focus ();
   disable_cr_translation ();
   let term = Notty_unix.Term.create ~mouse ~bpaste:true () in
   term_mouse_enabled := mouse;
@@ -1379,6 +1390,7 @@ let release_term term =
 (* After an external editor suspend (release_term), re-apply the
    CR setting before refreshing, or Enter breaks again. *)
 let resume_term term =
+  reset_terminal_focus ();
   disable_cr_translation ();
   Notty_unix.Term.refresh term;
   write_stdout_early
