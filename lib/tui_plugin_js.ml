@@ -77,6 +77,7 @@ type dialog_action = {
 }
 
 type dialog_request = {
+  seq : int; (* plugin dialog seq; 0 = none (JS show) *)
   kind : string;
   title : string;
   message : string option;
@@ -303,8 +304,10 @@ let slot_texts_of_json = function
         items
   | _ -> []
 
-let dialog_request_of_fields ?(size = "medium") ?(centered = false) fields =
+let dialog_request_of_fields ?(size = "medium") ?(centered = false)
+    ?(seq = 0) fields =
   {
+    seq;
     kind = Option.value (string_field fields "kind") ~default:"alert";
     title = Option.value (string_field fields "title") ~default:"";
     message = string_field fields "message";
@@ -493,7 +496,7 @@ let host_read_line ?(timeout_s = 120.) ic inbuf pending_lines =
    dialog_clear/dialog_set are consumed live, anything else
    queues for the request loop. Host EOF clears (PluginBoundary
    onCrash dialog.clear). *)
-let host_poll_dialog loaded =
+let host_poll_dialog ?(seq = 0) loaded =
   let fd = Unix.descr_of_in_channel loaded.ic in
   let rec drain () =
     match Platform.Process.select [ fd ] [] [] 0. with
@@ -518,8 +521,17 @@ let host_poll_dialog loaded =
                    (match Json.parse line with
                     | Ok (Json.Object fields)
                       when string_field fields "type"
-                           = Some "dialog_clear" ->
-                        `Clear
+                           = Some "dialog_clear" -> (
+                        (* a seq-scoped clear (async loading
+                           dialog settled) only closes its own
+                           dialog; a stale clear after Esc must
+                           never close the next dialog *)
+                        match List.assoc_opt "seq" fields with
+                        | Some (Json.Number n)
+                          when seq <> 0
+                               && int_of_string_opt n <> Some seq ->
+                            lines ()
+                        | _ -> `Clear)
                     | Ok (Json.Object fields)
                       when string_field fields "type"
                            = Some "dialog_set" ->
@@ -882,12 +894,29 @@ let request ?on_dialog ?on_toast loaded payload =
                     read ()
                 | Some "dialog_clear" ->
                     (* clear with no dialog presenting closes a
-                       queued dialog.show (dialog.tsx clear) *)
-                    (match List.rev loaded.pending_dialogs with
-                     | (seq, _) :: rest ->
-                         loaded.pending_dialogs <- List.rev rest;
-                         send_dialog_result loaded seq Json.Null
-                     | [] -> ());
+                       queued dialog.show (dialog.tsx clear); a
+                       seq-scoped clear (async loading settled
+                       after Esc) only closes its own pending
+                       dialog, never an unrelated queued show *)
+                    (match List.assoc_opt "seq" fields with
+                     | Some (Json.Number n) -> (
+                         match int_of_string_opt n with
+                         | Some target
+                           when List.mem_assoc target
+                                  loaded.pending_dialogs ->
+                             loaded.pending_dialogs <-
+                               List.remove_assoc target
+                                 loaded.pending_dialogs;
+                             send_dialog_result loaded target
+                               Json.Null
+                         | _ -> ())
+                     | _ -> (
+                         match List.rev loaded.pending_dialogs with
+                         | (seq, _) :: rest ->
+                             loaded.pending_dialogs <-
+                               List.rev rest;
+                             send_dialog_result loaded seq Json.Null
+                         | [] -> ()));
                     read ()
                 | Some "dialog"
                   when string_field fields "kind" = Some "show" ->
@@ -898,7 +927,7 @@ let request ?on_dialog ?on_toast loaded payload =
                     let seq = seq_of fields in
                     let request =
                       dialog_request_of_fields ~size:loaded.dialog_size
-                        ~centered:loaded.dialog_centered fields
+                        ~centered:loaded.dialog_centered ~seq fields
                     in
                     loaded.pending_dialogs <-
                       loaded.pending_dialogs @ [ (seq, request) ];
@@ -907,7 +936,7 @@ let request ?on_dialog ?on_toast loaded payload =
                     let seq = seq_of fields in
                     let request =
                       dialog_request_of_fields ~size:loaded.dialog_size
-                        ~centered:loaded.dialog_centered fields
+                        ~centered:loaded.dialog_centered ~seq fields
                     in
                     (* DialogSelect search/action round-trips run
                        while the dialog is open: the host answers
@@ -936,10 +965,13 @@ let request ?on_dialog ?on_toast loaded payload =
                                 let nested =
                                   dialog_request_of_fields
                                     ~size:loaded.dialog_size
-                                    ~centered:loaded.dialog_centered reply
+                                    ~centered:loaded.dialog_centered
+                                    ~seq:nested_seq reply
                                 in
                                 nested.clear_poll <-
-                                  (fun () -> host_poll_dialog loaded);
+                                  (fun () ->
+                                    host_poll_dialog ~seq:nested_seq
+                                      loaded);
                                 let answer =
                                   match on_dialog with
                                   | Some handler -> handler nested
@@ -1010,7 +1042,7 @@ let request ?on_dialog ?on_toast loaded payload =
                                     | None -> []))
                                  "dialog_action_result"));
                     request.clear_poll <-
-                      (fun () -> host_poll_dialog loaded);
+                      (fun () -> host_poll_dialog ~seq loaded);
                     let answer =
                       match on_dialog with
                       | Some handler -> handler request
