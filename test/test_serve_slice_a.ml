@@ -39641,4 +39641,167 @@ let () =
            exp205 [ ("project_overlay", Json.Bool false) ] ]
        = false
     && overlay205 None [ CL.Directory "/d205" ] = false);
+  (* D206: Config_discovery resolve/is_dir/discover-ordering deep
+     boundary (basics in D176). Residuals pinned as-is for muse
+     ruling: discover lists missing candidates for every ancestor
+     up to the root (direct/project/claude/agents are not
+     existence-filtered), farthest ancestor first; starting
+     inside the global config directory walks only that directory
+     and its own opencode.json/jsonc are filtered as global
+     files, leaving direct empty; global_enabled=false filters
+     by global-root prefix, so home/.claude disappears while
+     home/opencode.json stays visible; explicit "" normalizes
+     to the cwd. *)
+  let module CD206 = Config_discovery in
+  let cwd206 = Sys.getcwd () in
+  check "D206 normalize empty dot relative"
+    (CD206.normalize "" = cwd206 && CD206.normalize "." = cwd206
+    && CD206.normalize "a/.." = cwd206);
+  check "D206 resolve missing falls back normalize"
+    (CD206.resolve "/nope206/../x" = "/x");
+  let root206 =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "ocaml-d206-%d-%d" (Unix.getpid ())
+         (Random.int 1_000_000))
+  in
+  let home206 = Filename.concat root206 "home" in
+  let nested206 = Filename.concat root206 "proj/nested" in
+  let config206 = Filename.concat home206 ".config/opencode" in
+  Tool_output.ensure_dir nested206;
+  Tool_output.ensure_dir config206;
+  Tool_output.ensure_dir (Filename.concat home206 ".claude");
+  let real206 = Filename.concat root206 "realdir" in
+  Tool_output.ensure_dir real206;
+  let link206 = Filename.concat root206 "linkdir" in
+  Unix.symlink real206 link206;
+  let broken206 = Filename.concat root206 "broken" in
+  Unix.symlink (Filename.concat root206 "gone") broken206;
+  check "D206 resolve symlink vs broken"
+    (CD206.resolve link206 = CD206.resolve real206
+    && CD206.resolve broken206 = CD206.normalize broken206);
+  let file206 = Filename.concat root206 "afile" in
+  Tool_output.write_file file206 "x";
+  check "D206 is_dir exists edges"
+    (CD206.is_dir real206 && CD206.exists real206 && CD206.exists file206
+    && not (CD206.is_dir file206)
+    && not (CD206.exists broken206)
+    && not (CD206.is_dir broken206)
+    && not (CD206.exists (Filename.concat root206 "nope")));
+  let paths206 : Global_paths.t =
+    {
+      home = home206;
+      data = Filename.concat root206 "data";
+      cache = Filename.concat root206 "cache";
+      config = config206;
+      state = Filename.concat root206 "state";
+      tmp = Filename.concat root206 "tmp";
+      bin = Filename.concat root206 "bin";
+      log = Filename.concat root206 "log";
+      repos = Filename.concat root206 "repos";
+      db = Filename.concat root206 "db";
+    }
+  in
+  let last2_206 l =
+    match List.rev l with a :: b :: _ -> (b, a) | _ -> ("", "")
+  in
+  let src206 = CD206.discover ~paths:paths206 ~start:nested206 () in
+  check "D206 direct farthest first missing included"
+    (List.hd src206.direct = "/opencode.json"
+    && List.nth src206.direct 1 = "/opencode.jsonc"
+    && last2_206 src206.direct
+       = ( Filename.concat nested206 "opencode.json",
+           Filename.concat nested206 "opencode.jsonc" ));
+  check "D206 project missing ancestors included"
+    (List.hd src206.project = ("/.opencode", false)
+    && snd (last2_206 (List.map fst src206.project))
+       = Filename.concat nested206 ".opencode"
+    && List.for_all (fun (_, isdir) -> not isdir) src206.project);
+  check "D206 claude agents global head then root"
+    (List.hd src206.claude = Filename.concat home206 ".claude"
+    && List.nth src206.claude 1 = "/.claude"
+    && snd (last2_206 src206.claude)
+       = Filename.concat nested206 ".claude"
+    && List.hd src206.agents = Filename.concat home206 ".agents"
+    && List.nth src206.agents 1 = "/.agents");
+  let in_cfg206 = CD206.discover ~paths:paths206 ~start:config206 () in
+  check "D206 start in config dir single directory"
+    (in_cfg206.direct = []
+    && in_cfg206.project
+       = [ (Filename.concat config206 ".opencode", false) ]
+    && in_cfg206.claude
+       = [ Filename.concat home206 ".claude";
+           Filename.concat config206 ".claude" ]
+    && in_cfg206.agents
+       = [ Filename.concat home206 ".agents";
+           Filename.concat config206 ".agents" ]);
+  let under_home206 = Filename.concat home206 "proj2" in
+  Tool_output.ensure_dir under_home206;
+  let no_glob206 =
+    CD206.discover ~global_enabled:false ~paths:paths206
+      ~start:under_home206 ()
+  in
+  check "D206 global disabled prefix filter"
+    (no_glob206.system = None && no_glob206.global = None
+    && List.hd no_glob206.claude = "/.claude"
+    && not (List.mem (Filename.concat home206 ".claude") no_glob206.claude)
+    && List.mem (Filename.concat under_home206 ".claude") no_glob206.claude
+    && List.mem (Filename.concat home206 "opencode.json") no_glob206.direct);
+  let with_glob206 =
+    CD206.discover ~paths:paths206 ~start:under_home206 ()
+  in
+  check "D206 global enabled home json visible root once"
+    (List.mem (Filename.concat home206 "opencode.json") with_glob206.direct
+    && List.length
+         (List.filter
+            (fun x -> x = Filename.concat home206 ".claude")
+            with_glob206.claude)
+       = 1
+    && List.hd with_glob206.claude = Filename.concat home206 ".claude");
+  let expl206 =
+    CD206.discover ~project_enabled:false ~explicit:"rel/../x.json"
+      ~paths:paths206 ~start:nested206 ()
+  in
+  let expl_empty206 =
+    CD206.discover ~project_enabled:false ~explicit:"" ~paths:paths206
+      ~start:nested206 ()
+  in
+  check "D206 explicit relative and empty"
+    (expl206.explicit = Some (cwd206 ^ "/x.json")
+    && expl_empty206.explicit = Some cwd206);
+  check "D206 dedup case and empty"
+    (CD206.dedup [ ""; "a"; ""; "A"; "a" ] = [ ""; "a"; "A" ]);
+  let up206 = CD206.directories_up "a/b" in
+  check "D206 directories_up relative"
+    (List.hd up206 = cwd206 ^ "/a/b" && List.mem cwd206 up206
+    && snd (last2_206 up206) = "/");
+  check "D206 parent relative"
+    (CD206.parent "a" = cwd206
+    && CD206.parent "" = Filename.dirname cwd206);
+  check "D206 global_files trailing slash"
+    (CD206.global_files { paths206 with config = "/x206/" }
+    = [ "/x206/opencode.json"; "/x206/opencode.jsonc" ]);
+  let no_claude206 =
+    CD206.discover ~global_enabled:false ~claude_enabled:false
+      ~paths:paths206 ~start:nested206 ()
+  in
+  check "D206 claude disabled agents ancestors remain"
+    (no_claude206.claude = []
+    && List.hd no_claude206.agents = "/.agents"
+    && snd (last2_206 no_claude206.agents)
+       = Filename.concat nested206 ".agents");
+  let p2_206 = Filename.concat root206 "p2" in
+  let p3_206 = Filename.concat root206 "p3" in
+  Tool_output.ensure_dir p2_206;
+  Tool_output.ensure_dir p3_206;
+  Unix.symlink real206 (Filename.concat p2_206 ".opencode");
+  Unix.symlink file206 (Filename.concat p3_206 ".opencode");
+  let s2_206 = CD206.discover ~paths:paths206 ~start:p2_206 () in
+  let s3_206 = CD206.discover ~paths:paths206 ~start:p3_206 () in
+  check "D206 project symlink dir vs file"
+    (List.mem (Filename.concat p2_206 ".opencode", true) s2_206.project
+    && List.mem (Filename.concat p3_206 ".opencode", false) s3_206.project);
+  check "D206 system bool matches is_dir"
+    (match src206.system with
+     | Some (dir, isdir) -> dir = "/etc/opencode" && isdir = CD206.is_dir dir
+     | None -> false);
   print_endline "test_serve_slice_a ok"
