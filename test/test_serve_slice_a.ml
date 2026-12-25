@@ -35934,4 +35934,333 @@ let () =
                  ("type", Json.String "response.create");
                  ("input", Json.String "hi");
                ]));
+    (* D195 Http_engine boundary (self-select, relay down):
+       curl_escape/curl_config, sq_headers/sq_meta, exit_code,
+       split_head/parse_head (interim 1xx and proxy CONNECT
+       handling), write_all/read_stderr, spawn failure, fake-curl
+       request/collect (config pipe, stdin body, cap, deadline),
+       spawn_stream head pipe with read_head/read_chunk/
+       finish_stream, EOF-without-head and read_chunk timeout
+       with abort_stream cleanup.
+       Residuals pinned as-is for muse ruling: curl_config does
+       not escape the header name, only the value; sq_headers
+       keeps a space-padded content-length name; split_head
+       accepts status 99 and 600 and rejects a double space
+       after the version; parse_head of a bare status line
+       yields reason "" rather than Bad; split_head interim/
+       proxy skipping is broken -- find_header_end closes over
+       the original raw, so go body reuses the first block
+       index and raises Invalid_argument on a short final
+       response or misparses a longer one (parse_head/read_head
+       interim handling is separate and correct). *)
+    (let module E = Http_engine in
+     let contains haystack needle =
+       let rec go i =
+         i + String.length needle <= String.length haystack
+         && (String.sub haystack i (String.length needle) = needle
+            || go (i + 1))
+       in
+       go 0
+     in
+     let make_fake script =
+       let path = Filename.temp_file "d195-fake-curl-" ".sh" in
+       let oc = open_out path in
+       output_string oc ("#!/bin/sh\n" ^ script);
+       close_out oc;
+       Unix.chmod path 0o755;
+       path
+     in
+     check "D195 curl_escape and curl_config"
+       (E.curl_escape "plain" = "plain"
+        && E.curl_escape "a\"b\\c" = "a\\\"b\\\\c"
+        && E.curl_escape "a\nb\rc\td" = "abc\td"
+        && E.curl_escape "" = ""
+        && E.curl_config [] = ""
+        && E.curl_config [ ("x-a", "1"); ("x-a", "2") ]
+           = "header = \"x-a: 1\"\nheader = \"x-a: 2\"\n"
+        && E.curl_config [ ("x\"y", "v\nw") ]
+           = "header = \"x\"y: vw\"\n");
+     check "D195 sq_headers filtering"
+       (E.sq_headers [] = []
+        && E.sq_headers
+             [
+               ("Content-Length", "5");
+               ("content-length", "0");
+               ("Expect", "");
+               ("expect", "  \t ");
+               ("Expect", "100-continue");
+               ("x-dup", "a");
+               ("x-dup", "b");
+               (" content-length", "9");
+             ]
+           = [
+               ("Expect", "100-continue");
+               ("x-dup", "a");
+               ("x-dup", "b");
+               (" content-length", "9");
+             ]);
+     check "D195 sq_meta shape and escaping"
+       (E.sq_meta ~method_:"POST" ~url:"https://x.test/a?b=1"
+          ~headers:[ ("x-a", "1"); ("content-length", "3") ] ~redirects:5
+        = "{\"url\":\"https://x.test/a?b=1\",\"method\":\"POST\",\
+           \"headers\":[[\"x-a\",\"1\"]],\"redirects\":5}\n"
+        && E.sq_meta ~method_:"G\"ET" ~url:"https://x.test/\"\\\n\t\001"
+             ~headers:[] ~redirects:0
+           = "{\"url\":\"https://x.test/\\\"\\\\\\n\\t\\u0001\",\
+              \"method\":\"G\\\"ET\",\"headers\":[],\"redirects\":0}\n"
+        && contains
+             (E.sq_meta ~method_:"GET" ~url:"u" ~headers:[] ~redirects:(-1))
+             "\"redirects\":-1");
+     check "D195 exit_code"
+       (E.exit_code (Unix.WEXITED 0) = 0
+        && E.exit_code (Unix.WEXITED 7) = 7
+        && E.exit_code (Unix.WSIGNALED 9) = 137
+        && E.exit_code (Unix.WSTOPPED 19) = 147);
+     check "D195 split_head basic"
+       (E.split_head
+          "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-A:  b:c \r\n\
+           no-colon\r\nX-Empty:\r\n\r\nbody\r\n\r\ntail"
+        = Some
+            ( 200,
+              [
+                ("content-type", "text/plain");
+                ("x-a", "b:c");
+                ("x-empty", "");
+              ],
+              "body\r\n\r\ntail" )
+        && E.split_head "HTTP/1.0 404 Not Found\nx-a: 1\n\nmissing"
+           = Some (404, [ ("x-a", "1") ], "missing")
+        && E.split_head "HTTP/1.1 204 No Content\r\n\r\n"
+           = Some (204, [], ""));
+     check "D195 split_head interim and proxy skip residual"
+       (* find_header_end closes over the original raw, so the
+          recursive go body reuses the first block index: a short
+          final response raises, a longer one misparses. *)
+       ((try
+           ignore
+             (E.split_head
+                "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n\r\nok");
+           false
+         with Invalid_argument _ -> true)
+        && (try
+              ignore
+                (E.split_head
+                   "HTTP/1.1 200 Connection Established\r\n\r\n\
+                    HTTP/1.1 201 Created\r\n\r\nmade");
+              false
+            with Invalid_argument _ -> true)
+        && E.split_head
+             "HTTP/1.1 100 C\r\n\r\nHTTP/1.1 200 OK\r\nx-a: 123456789\r\n\r\nbody"
+           = Some (200, [], "-a: 123456789\r\n\r\nbody")
+        && E.split_head "HTTP/1.1 200 OK established\r\n\r\nx"
+           = Some (200, [], "x"));
+     check "D195 split_head rejects and residuals"
+       (E.split_head "" = None
+        && E.split_head "HTTP/1.1 200 OK" = None
+        && E.split_head "garbage\r\n\r\nbody" = None
+        && E.split_head "HTTP/1.1 abc OK\r\n\r\nbody" = None
+        && E.split_head "HTTP/1.1  200 OK\r\n\r\nbody" = None
+        && E.split_head "HTTP/1.1 99 Weird\r\n\r\nbody"
+           = Some (99, [], "body")
+        && E.split_head "HTTP/1.1 600 Weird\r\n\r\nbody"
+           = Some (600, [], "body")
+        && (try
+              ignore (E.split_head "HTTP/1.1 100 Continue\r\n\r\n");
+              false
+            with Invalid_argument _ -> true));
+     check "D195 parse_head head"
+       ((match
+          E.parse_head
+            "HTTP/1.1 201 Created Here\r\nX-A: 1\r\n\r\nprefix-bytes"
+        with
+        | Some (`Head head) ->
+            head.E.status = 201 && head.E.reason = "Created Here"
+            && head.E.headers = [ ("x-a", "1") ]
+            && head.E.prefix = "prefix-bytes"
+        | _ -> false)
+       && (match E.parse_head "HTTP/1.1 200\r\n\r\n" with
+           | Some (`Head head) ->
+               head.E.status = 200 && head.E.reason = ""
+               && head.E.headers = [] && head.E.prefix = ""
+           | _ -> false)
+       && E.parse_head "HTTP/1.1 200 OK\r\nx-a: 1" = None
+       && E.parse_head "" = None);
+     check "D195 parse_head interim and bad"
+       (E.parse_head "HTTP/1.1 100 Continue\r\n\r\nrest"
+        = Some (`Interim "rest")
+        && E.parse_head "HTTP/1.1 200 Connection Established\r\n\r\nrest"
+           = Some (`Interim "rest")
+        && E.parse_head "nonsense\r\n\r\nbody" = Some (`Bad "nonsense")
+        && E.parse_head "HTTP/1.1 abc OK\r\n\r\nbody"
+           = Some (`Bad "HTTP/1.1 abc OK"));
+     check "D195 write_all and read_stderr"
+       (let path = Filename.temp_file "d195-err-" ".log" in
+        let fd = Unix.openfile path [ Unix.O_RDWR ] 0o600 in
+        E.write_all fd "";
+        E.write_all fd "hello";
+        let first = E.read_stderr fd in
+        E.write_all fd " world";
+        let second = E.read_stderr fd in
+        Unix.close fd;
+        Sys.remove path;
+        first = "hello" && second = "hello world"
+        && E.read_stderr fd = "");
+     check "D195 spawn failure pins curl config path"
+       (let seen_config = ref "" in
+        match
+          E.request ~curl_path:"/nonexistent/d195-curl" ~method_:"GET"
+            ~url:"http://127.0.0.1:1/" ~headers:[ ("x-a", "1") ] ~body:None
+            ~redirects:0
+            ~curl_argv:(fun config ->
+              seen_config := config;
+              [ "/nonexistent/d195-curl" ])
+            ()
+        with
+        | Error message ->
+            message <> "" && contains !seen_config "/dev/fd/"
+        | Ok _ -> false);
+     check "D195 fake curl request config stdin stderr exit"
+       (let fake =
+          make_fake
+            "cat \"$1\" >&2\nprintf 'STDIN:' >&2\ncat >&2\n\
+             printf 'HTTP/1.1 200 OK\\r\\ncontent-length: 4\\r\\n\\r\\nfake'\n\
+             exit 3\n"
+        in
+        let result =
+          E.request ~curl_path:fake ~method_:"POST" ~url:"http://x.test/"
+            ~headers:[ ("x-secret", "s\"1") ] ~body:(Some "payload")
+            ~redirects:0
+            ~curl_argv:(fun config -> [ fake; config ])
+            ()
+        in
+        Sys.remove fake;
+        match result with
+        | Ok collected ->
+            collected.E.engine = Sqrequest.Curl
+            && collected.E.status = Unix.WEXITED 3
+            && E.exit_code collected.E.status = 3
+            && not collected.E.timed_out && not collected.E.too_large
+            && E.split_head collected.E.raw = Some (200, [ ("content-length", "4") ], "fake")
+            && contains collected.E.stderr "header = \"x-secret: s\\\"1\""
+            && contains collected.E.stderr "STDIN:payload"
+        | Error _ -> false);
+     check "D195 stdin_text overrides body on curl"
+       (let fake = make_fake "cat\n" in
+        let result =
+          E.request ~curl_path:fake ~stdin_text:"from-stdin" ~method_:"POST"
+            ~url:"http://x.test/" ~headers:[] ~body:(Some "from-body")
+            ~redirects:0
+            ~curl_argv:(fun _ -> [ fake ])
+            ()
+        in
+        Sys.remove fake;
+        match result with
+        | Ok collected -> collected.E.raw = "from-stdin"
+        | Error _ -> false);
+     check "D195 collect cap"
+       (let fake =
+          make_fake "printf '0123456789abcdef0123456789abcdef'\n"
+        in
+        let result =
+          E.request ~curl_path:fake ~cap:10 ~method_:"GET"
+            ~url:"http://x.test/" ~headers:[] ~body:None ~redirects:0
+            ~curl_argv:(fun _ -> [ fake ])
+            ()
+        in
+        Sys.remove fake;
+        match result with
+        | Ok collected ->
+            collected.E.too_large && not collected.E.timed_out
+            && String.length collected.E.raw = 10
+            && collected.E.raw = "0123456789"
+        | Error _ -> false);
+     check "D195 collect deadline already past"
+       (let fake = make_fake "sleep 5\n" in
+        let result =
+          E.request ~curl_path:fake
+            ~deadline:(Unix.gettimeofday () -. 1.0) ~method_:"GET"
+            ~url:"http://x.test/" ~headers:[] ~body:None ~redirects:0
+            ~curl_argv:(fun _ -> [ fake ])
+            ()
+        in
+        Sys.remove fake;
+        match result with
+        | Ok collected ->
+            collected.E.timed_out && not collected.E.too_large
+            && collected.E.raw = ""
+        | Error _ -> false);
+     check "D195 spawn_stream head pipe read finish"
+       (let fake =
+          make_fake
+            "printf 'HTTP/1.1 200 OK\\r\\nx-a: 1\\r\\n\\r\\n' > \"$2\"\n\
+             printf 'stream-body'\nprintf 'err-note' >&2\n"
+        in
+        let seen_head = ref "" in
+        match
+          E.spawn_stream ~curl_path:fake ~method_:"GET"
+            ~url:"http://x.test/" ~headers:[] ~body:None ~redirects:0
+            ~curl_argv:(fun config head ->
+              seen_head := head;
+              [ fake; config; head ])
+            ()
+        with
+        | Error _ ->
+            Sys.remove fake;
+            false
+        | Ok spawned ->
+            let head_ok =
+              match E.read_head spawned with
+              | Ok head ->
+                  head.E.status = 200 && head.E.headers = [ ("x-a", "1") ]
+                  && head.E.prefix = ""
+              | Error _ -> false
+            in
+            let chunk_ok =
+              match E.read_chunk spawned with
+              | Ok (Some bytes) -> bytes = "stream-body"
+              | _ -> false
+            in
+            let eof_ok = E.read_chunk spawned = Ok None in
+            let status, stderr = E.finish_stream spawned in
+            Sys.remove fake;
+            contains !seen_head "/dev/fd/" && spawned.E.head_fd <> None
+            && spawned.E.engine = Sqrequest.Curl && head_ok && chunk_ok
+            && eof_ok && status = Unix.WEXITED 0 && stderr = "err-note");
+     check "D195 read_head eof without head"
+       (let fake = make_fake "printf 'boom' >&2\nexit 2\n" in
+        match
+          E.spawn ~curl_path:fake ~method_:"GET" ~url:"http://x.test/"
+            ~headers:[] ~body:None ~redirects:0
+            ~curl_argv:(fun _ -> [ fake ])
+            ()
+        with
+        | Error _ ->
+            Sys.remove fake;
+            false
+        | Ok spawned ->
+            let result = E.read_head spawned in
+            E.kill spawned;
+            Thread.join spawned.E.writer;
+            Sys.remove fake;
+            (match result with
+             | Error (E.Eof_without_head _) -> true
+             | _ -> false));
+     check "D195 read_chunk timeout and abort"
+       (let fake = make_fake "sleep 5\n" in
+        match
+          E.spawn ~curl_path:fake ~method_:"GET" ~url:"http://x.test/"
+            ~headers:[] ~body:None ~redirects:0
+            ~curl_argv:(fun _ -> [ fake ])
+            ()
+        with
+        | Error _ ->
+            Sys.remove fake;
+            false
+        | Ok spawned ->
+            let result =
+              E.read_chunk ~deadline:(Unix.gettimeofday () -. 1.0) spawned
+            in
+            E.abort_stream spawned;
+            Sys.remove fake;
+            result = Error E.Timeout));
   print_endline "test_serve_slice_a ok"
