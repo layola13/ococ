@@ -15720,3 +15720,103 @@ Invalid_argument("String.blit / Bytes.blit_string")
   格式级段共享（双目录槽，DUCKDB8 级变更）、
   索引帧整帧重写、持久索引 payload 整帧解析
   与合并门槛项。
+
+## 第一百五十九阶段（2026-12-25，integrity_check API：损坏报告而非整库失败）
+
+选题理由：用户 2026-12-25 定 DB 独立二进制、ococ
+调用独立 duck、API 看齐 sqlite 语义、全量替换不
+回退。审计阻断项之一是损坏无恢复：帧/段损坏整库
+load 失败，无 integrity-check/salvage/导出入口。
+独立 CLI 在别仓推进恢复族命令，本阶段在 ococ 仓
+内把校验能力暴露到 Duck_db API 供 CLI/daemon 用，
+选 integrity_check 一件闭合（salvage/export 后续
+阶段在同一报告形状上续）。无格式变更（DUCKDB7），
+只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture：alpha 2500 行带 id 索引 + journal 追加
+1 行。翻转 alpha 段内一字节：load 仍 Ok（懒加载
+不可见）、触 alpha 才 Error "corrupt db file:
+frame checksum mismatch"，无入口能定位是哪段；
+翻转 journal 帧一字节：整库 load Error（journal
+offset 84791/84853），快照段是否完好无从得知。
+新测试修前因 integrity_check_file 不存在编译红。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- 新增 integrity_check_file：只读走完整文件、
+  不改文件（legacy DUCKDB1/2 只解码不迁移）。
+  依次校验 header/directory 帧、每表每段帧
+  （校验和 + 行解码对目录行数 + DUCKDB6/7 chunk
+  校验表）、每持久索引帧（校验和 + 记录类型）、
+  journal 逐帧（校验和 + 回放到一次性 db，语义
+  不可能 op 在其帧偏移报告）。
+- 段/索引损坏不早停：其余段/索引/journal 照查，
+  报告一次列全定位（kind 沿 phase71 六类、帧
+  offset、table、segment 序号、消息）。journal
+  在首个坏帧停（其后 op 回放状态已不可信，续查
+  会造假问题），快照部分不受影响。
+- 语义对齐 PRAGMA integrity_check：可读文件永远
+  返回报告不抛错，integrity_report_to_lines 健康
+  时为 ["ok"]、损坏时一行一问题；只有路径不可
+  读是 Error Io_error（消息同 load_classified）。
+  坏 magic 报 corrupt、未来格式报 unsupported。
+  撕裂 journal 尾保持 phase42 语义：非损坏，
+  ir_torn_tail_bytes 报告丢弃字节、ir_ok 仍真。
+- ir_rows 为 journal 回放后逻辑行数；journal 坏
+  帧停走时为快照目录行数。旧形状/消息/sqlite
+  路径逐字不变，新增 API 不动旧面。
+
+### 读数（合成 fixture）
+
+- 健康：format 7、2 表 2512 行、段 4/索引 2/
+  journal 帧全查、lines=["ok"]、文件逐字不动。
+- 单段翻字节：恰 1 issue（corrupt、alpha 段 0、
+  offset 定位）、其余计数全满、文件不动；双段
+  损坏报 2 issue 不早停；journal 翻字节：1 issue
+  定位帧 offset、快照段/索引仍全查；索引帧翻
+  字节、截断快照、坏 magic、DUCKDB9、空文件均
+  报告不抛；撕裂尾 ok + dropped 7B；缺失文件
+  Io_error。
+
+### 诚实界
+
+- 只报告不修复：salvage/recover（跳坏帧抢救行）、
+  export/dump、周期备份未做，是后续阶段。
+- 索引帧整帧校验和 + 记录类型，未重解析块目录：
+  人工重算帧校验和的伪造索引载荷不在检出范围
+  （段载荷同理只靠行解码兜底）。journal 首坏帧
+  之后不查；段损坏且 journal 含对该表 D/R 时回
+  放可能再报一条 journal issue。legacy v1/v2 无
+  段目录，失败为 offset 0 单 issue。
+- 未在 bear 真实图验证；真实 opencode.db 未碰，
+  只合成数据；不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase159 25/25 ok（健康计数与
+  sqlite 形状、单/双段定位、journal 定位、索引
+  损坏、撕裂尾、截断、坏 magic/未来格式/空文件/
+  缺失文件、文件不动）。修前编译红 + 探针读数
+  见复现节。
+- phase19–158 基线 3612 逐个亲跑全过，含
+  phase159 合计 3637 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、legacy v1/v2 真文件
+  integrity（无真 fixture）；不声称 lion 合并
+  门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收恢复族
+  第一件 integrity_check API，无格式变化。恢复
+  族余 salvage/recover、export/dump、周期备份
+  与独立 CLI 接线；候选尾巴余格式级段共享
+  （DUCKDB8 级）、索引帧整帧重写、持久索引
+  payload 整帧解析与合并门槛项。

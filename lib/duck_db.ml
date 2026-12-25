@@ -21971,6 +21971,510 @@ let open_file path =
   Result.map_error classified_error_to_string
     (open_file_classified path)
 
+(* ---- Phase 159: integrity check (PRAGMA
+   integrity_check analogue) ----
+
+   [integrity_check_file] walks a .duck file without
+   modifying it and reports damage instead of failing
+   the whole load: header and directory frames, every
+   table segment frame (checksum, row decode against
+   the directory row count, and the DUCKDB6/7 chunk
+   checksum table when present), every persisted
+   index frame (checksum and record type), and the
+   journal tail frame by frame (checksum plus replay
+   into a throwaway db, so semantically impossible
+   ops are reported at their frame offset).  A bad
+   segment or index does not stop the walk: every
+   other segment/index is still checked, so the
+   report lists all located damage in one pass --
+   the input a salvage/recover command needs.  The
+   journal walk stops at its first bad frame (later
+   ops replay against a state that no longer matches
+   the file, so checking them would invent issues);
+   snapshot segments/indexes are checked regardless.
+   A torn journal tail keeps phase-42 semantics: not
+   corruption, reported in [ir_torn_tail_bytes] with
+   [ir_ok] still true.  Damage kinds reuse the
+   phase-71 [error_kind] labels.  Only an unreadable
+   path is an [Error] ([Io_error], same message as
+   [load_classified]); a readable file always yields
+   a report, including bad magic ([Corrupt_file]) and
+   a future format ([Unsupported_file]).
+   [ir_rows] is the logical row count after journal
+   replay, or the snapshot directory count when the
+   journal walk stopped on a bad frame.  Legacy
+   DUCKDB1/2 files have no segment directory: they
+   are decoded whole (never migrated -- the check
+   must not rewrite the file) and a failure is a
+   single issue at offset 0.  Index frames are
+   checksum-verified whole; their block directory is
+   not re-parsed, so a crafted index payload with a
+   recomputed frame checksum is out of scope, exactly
+   as a crafted segment payload is caught only by
+   the row decode. *)
+
+type integrity_issue = {
+  ii_kind : error_kind;
+  ii_offset : int; (* frame offset; 0 when unlocated *)
+  ii_table : string option;
+  ii_segment : int option; (* segment index in table *)
+  ii_message : string;
+}
+
+type integrity_report = {
+  ir_ok : bool;
+  ir_format : int; (* 0 = unknown magic *)
+  ir_file_bytes : int;
+  ir_tables : int;
+  ir_rows : int;
+  ir_segments_checked : int;
+  ir_indexes_checked : int;
+  ir_journal_frames : int; (* frames replayed clean *)
+  ir_torn_tail_bytes : int;
+  ir_issues : integrity_issue list;
+}
+
+(* sqlite shape: ["ok"], or one line per issue *)
+let integrity_report_to_lines report =
+  if report.ir_ok then [ "ok" ]
+  else
+    List.map
+      (fun issue ->
+        Printf.sprintf "%s at offset %d%s%s: %s"
+          (error_kind_to_string issue.ii_kind)
+          issue.ii_offset
+          (match issue.ii_table with
+           | Some table -> " table " ^ table
+           | None -> "")
+          (match issue.ii_segment with
+           | Some seg -> " segment " ^ string_of_int seg
+           | None -> "")
+          issue.ii_message)
+      report.ir_issues
+
+let integrity_check_file path =
+  let issue kind offset table segment message =
+    { ii_kind = kind; ii_offset = offset; ii_table = table;
+      ii_segment = segment; ii_message = message }
+  in
+  let empty_report format file_bytes issues =
+    { ir_ok = issues = []; ir_format = format;
+      ir_file_bytes = file_bytes; ir_tables = 0; ir_rows = 0;
+      ir_segments_checked = 0; ir_indexes_checked = 0;
+      ir_journal_frames = 0; ir_torn_tail_bytes = 0;
+      ir_issues = issues }
+  in
+  try
+    let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        let file_size = (Unix.fstat fd).Unix.st_size in
+        let prefix =
+          if file_size = 0 then ""
+          else read_exact_at fd 0 (min 8 file_size)
+        in
+        let format =
+          if prefix = magic_v7 then 7
+          else if prefix = magic_v6 then 6
+          else if prefix = magic_v5 then 5
+          else if prefix = magic_v4 then 4
+          else if prefix = magic_v3 then 3
+          else 0
+        in
+        if format = 0 then begin
+          (* legacy whole-file formats, bad magic, or a
+             future DUCKDBn: decode without migrating *)
+          let data =
+            if file_size = 0 then ""
+            else read_exact_at fd 0 file_size
+          in
+          let legacy fmt db =
+            { (empty_report fmt file_size []) with
+              ir_tables = List.length db.tables;
+              ir_rows =
+                List.fold_left
+                  (fun acc t -> acc + t.row_count) 0 db.tables;
+              ir_journal_frames = db.journal_base_real_frames;
+              ir_torn_tail_bytes =
+                (if db.base_torn then db.base_torn_bytes
+                 else 0) }
+          in
+          try
+            if prefix = magic then
+              Ok (legacy 2 (deserialize_v2 data path))
+            else if prefix = magic_v1 then
+              Ok (legacy 1 (deserialize_v1 data))
+            else if
+              String.length data >= 6
+              && String.sub data 0 6 = "DUCKDB"
+            then
+              Ok
+                (empty_report 0 file_size
+                   [ issue Unsupported_file 0 None None
+                       ("unsupported duck file format "
+                       ^ String.sub data 0
+                           (min 8 (String.length data))
+                       ^ "; file left untouched") ])
+            else
+              Ok
+                (empty_report 0 file_size
+                   [ issue Corrupt_file 0 None None
+                       "corrupt db file: bad magic" ])
+          with
+          | Corrupt msg ->
+              Ok
+                (empty_report
+                   (if prefix = magic then 2 else 1)
+                   file_size
+                   [ issue Corrupt_file 0 None None
+                       ("corrupt db file: " ^ msg) ])
+          | Unsupported msg ->
+              Ok
+                (empty_report
+                   (if prefix = magic then 2 else 1)
+                   file_size
+                   [ issue Unsupported_file 0 None None msg ])
+          | Classified_error e ->
+              Ok
+                (empty_report
+                   (if prefix = magic then 2 else 1)
+                   file_size
+                   [ issue e.kind 0 None None e.message ])
+        end
+        else begin
+          let trailer = frame_trailer_len format in
+          let issues = ref [] in
+          let add i = issues := i :: !issues in
+          let db = open_db () in
+          db.schema_version <- 0;
+          (* header + directory: without them no segment
+             can be located, so a failure here is the
+             whole report *)
+          let snapshot_end =
+            try
+              let read_frame_seq offset =
+                if offset + 4 > file_size then
+                  raise (Corrupt "truncated");
+                let len =
+                  u32_of_string (read_exact_at fd offset 4) 0
+                in
+                if len < 1 || len > max_record_bytes then
+                  raise
+                    (Corrupt "log record length out of range");
+                if offset + 4 + len + trailer > file_size then
+                  raise (Corrupt "truncated");
+                ( read_frame_at format fd offset len,
+                  offset + 4 + len + trailer )
+              in
+              let header, pos =
+                read_frame_seq (String.length magic_v3)
+              in
+              if header = "" || header.[0] <> 'H' then
+                raise (Corrupt "missing header record");
+              let cur = { data = header; pos = 1 } in
+              let version = get_u32 cur in
+              if cur.pos <> String.length header then
+                raise (Corrupt "trailing bytes in header");
+              if version > current_schema_version then
+                raise
+                  (Unsupported
+                     ("duck schema version "
+                     ^ string_of_int version
+                     ^ " is newer than this build supports \
+                        (up to "
+                     ^ string_of_int current_schema_version
+                     ^ "); file left untouched"));
+              db.schema_version <- version;
+              let snapshot_end =
+                if format >= 4 then
+                  parse_directory_streamed db format fd path
+                    file_size pos
+                else begin
+                  let directory, dir_end = read_frame_seq pos in
+                  parse_directory_whole db format path
+                    file_size directory dir_end
+                end
+              in
+              Some snapshot_end
+            with
+            | Corrupt msg ->
+                add
+                  (issue Corrupt_file
+                     (String.length magic_v3) None None
+                     ("corrupt db file: " ^ msg));
+                None
+            | Unsupported msg ->
+                add
+                  (issue Unsupported_file
+                     (String.length magic_v3) None None msg);
+                None
+          in
+          match snapshot_end with
+          | None ->
+              Ok
+                (empty_report format file_size
+                   (List.rev !issues))
+          | Some snapshot_end ->
+              db.base_path <- Some path;
+              db.base_format <- format;
+              let snapshot_rows =
+                List.fold_left
+                  (fun acc t -> acc + t.row_count) 0 db.tables
+              in
+              (* every segment frame: checksum + row
+                 decode, then the chunk table when the
+                 directory carries one *)
+              let segments_checked = ref 0 in
+              List.iter
+                (fun t ->
+                  match t.snap with
+                  | None -> ()
+                  | Some st ->
+                      Array.iteri
+                        (fun idx seg ->
+                          incr segments_checked;
+                          try
+                            (if format >= 4 then
+                               ignore
+                                 (parse_segment_streamed fd
+                                    seg.seg_offset seg.seg_len
+                                    (List.length t.columns)
+                                    seg.seg_rows)
+                             else begin
+                               let payload =
+                                 read_frame_at format fd
+                                   seg.seg_offset seg.seg_len
+                               in
+                               ignore
+                                 (parse_segment payload
+                                    (List.length t.columns)
+                                    seg.seg_rows)
+                             end);
+                            if seg.seg_chunks <> "" then begin
+                              let chunk_idx = ref 0 in
+                              let lane = ref None in
+                              let left = ref 0 in
+                              let chunk_len idx =
+                                min seg.seg_chunk_bytes
+                                  (seg.seg_len
+                                  - (idx * seg.seg_chunk_bytes))
+                              in
+                              let on_payload _pos chunk off len =
+                                let off = ref off in
+                                let len = ref len in
+                                while !len > 0 do
+                                  (match !lane with
+                                   | None ->
+                                       lane :=
+                                         Some
+                                           (lane64_stream_create
+                                              (chunk_len
+                                                 !chunk_idx));
+                                       left :=
+                                         chunk_len !chunk_idx
+                                   | Some _ -> ());
+                                  let take = min !left !len in
+                                  lane64_stream_feed
+                                    (Option.get !lane) chunk
+                                    !off take;
+                                  off := !off + take;
+                                  len := !len - take;
+                                  left := !left - take;
+                                  if !left = 0 then begin
+                                    let got =
+                                      lane64_stream_finish
+                                        (Option.get !lane)
+                                    in
+                                    let want =
+                                      String.sub seg.seg_chunks
+                                        (!chunk_idx * 8) 8
+                                    in
+                                    if got <> want then
+                                      raise
+                                        (Corrupt
+                                           "segment chunk \
+                                            checksum mismatch");
+                                    lane := None;
+                                    incr chunk_idx
+                                  end
+                                done
+                              in
+                              ignore
+                                (stream_verify_frame_gen fd
+                                   seg.seg_offset seg.seg_len
+                                   on_payload)
+                            end
+                          with
+                          | Corrupt msg ->
+                              add
+                                (issue Corrupt_file
+                                   seg.seg_offset (Some t.name)
+                                   (Some idx)
+                                   ("corrupt db file: " ^ msg))
+                          | Unix.Unix_error (e, _, _) ->
+                              add
+                                (issue Io_error seg.seg_offset
+                                   (Some t.name) (Some idx)
+                                   ("load: "
+                                   ^ Unix.error_message e)))
+                        st.st_segments)
+                db.tables;
+              (* every persisted index frame *)
+              let indexes_checked = ref 0 in
+              List.iter
+                (fun ki ->
+                  match ki.ki_snap with
+                  | None -> ()
+                  | Some (offset, len) ->
+                      incr indexes_checked;
+                      (try
+                         let head =
+                           if format >= 4 then
+                             stream_verify_frame fd offset len
+                           else
+                             String.sub
+                               (read_frame_at format fd offset
+                                  len)
+                               0 1
+                         in
+                         if
+                           head = ""
+                           || not
+                                (String.contains "XYZWVPU"
+                                   head.[0])
+                         then
+                           raise
+                             (Corrupt
+                                "bad index record type")
+                       with
+                       | Corrupt msg ->
+                           add
+                             (issue Corrupt_file offset
+                                (Some ki.ki_table) None
+                                ("corrupt db file: index "
+                                ^ ki.ki_table ^ "."
+                                ^ ki.ki_column ^ ": " ^ msg))
+                       | Unix.Unix_error (e, _, _) ->
+                           add
+                             (issue Io_error offset
+                                (Some ki.ki_table) None
+                                ("load: "
+                                ^ Unix.error_message e))))
+                db.indexes;
+              (* journal tail, frame by frame; stop at
+                 the first bad frame, torn tail is not
+                 corruption (phase 42) *)
+              let journal_frames = ref 0 in
+              let torn_bytes = ref 0 in
+              let journal_clean = ref true in
+              let pos = ref snapshot_end in
+              while !journal_clean && !pos < file_size do
+                if file_size - !pos < 4 then begin
+                  torn_bytes := file_size - !pos;
+                  pos := file_size
+                end
+                else begin
+                  let len =
+                    u32_of_string (read_exact_at fd !pos 4) 0
+                  in
+                  if len < 1 || len > max_record_bytes then begin
+                    add
+                      (issue Corrupt_file !pos None None
+                         (Printf.sprintf
+                            "corrupt db file: log record \
+                             length out of range at journal \
+                             offset %d (file size %d); tail \
+                             garbage is not auto-dropped, \
+                             file left untouched"
+                            !pos file_size));
+                    journal_clean := false
+                  end
+                  else if file_size - !pos < 4 + len + trailer
+                  then begin
+                    torn_bytes := file_size - !pos;
+                    pos := file_size
+                  end
+                  else begin
+                    let verify_error msg =
+                      Printf.sprintf
+                        "%s at journal offset %d (file size \
+                         %d); tail garbage is not \
+                         auto-dropped, file left untouched"
+                        msg !pos file_size
+                    in
+                    (try
+                       let leading =
+                         if format >= 4 then
+                           (read_exact_at fd (!pos + 4) 1).[0]
+                         else '\000'
+                       in
+                       let _applied =
+                         if
+                           format >= 4 && len >= 5
+                           && leading = 'A'
+                         then
+                           replay_batch_frame_streamed db fd
+                             !pos len verify_error
+                         else if format >= 4 && leading <> 'A'
+                         then
+                           replay_single_frame_streamed db fd
+                             !pos len verify_error
+                         else begin
+                           let payload =
+                             try
+                               read_frame_at format fd !pos len
+                             with Corrupt msg ->
+                               raise
+                                 (Corrupt (verify_error msg))
+                           in
+                           apply_op db payload
+                         end
+                       in
+                       incr journal_frames;
+                       pos := !pos + 4 + len + trailer
+                     with
+                     | Corrupt msg ->
+                         add
+                           (issue Corrupt_file !pos None None
+                              ("corrupt db file: " ^ msg));
+                         journal_clean := false
+                     | Classified_error e ->
+                         add
+                           (issue e.kind !pos None None
+                              e.message);
+                         journal_clean := false
+                     | Unix.Unix_error (e, _, _) ->
+                         add
+                           (issue Io_error !pos None None
+                              ("load: " ^ Unix.error_message e));
+                         journal_clean := false)
+                  end
+                end
+              done;
+              let issues = List.rev !issues in
+              Ok
+                { ir_ok = issues = [];
+                  ir_format = format;
+                  ir_file_bytes = file_size;
+                  ir_tables = List.length db.tables;
+                  ir_rows =
+                    (if !journal_clean then
+                       List.fold_left
+                         (fun acc t -> acc + t.row_count) 0
+                         db.tables
+                     else snapshot_rows);
+                  ir_segments_checked = !segments_checked;
+                  ir_indexes_checked = !indexes_checked;
+                  ir_journal_frames = !journal_frames;
+                  ir_torn_tail_bytes = !torn_bytes;
+                  ir_issues = issues }
+        end)
+  with
+  | Sys_error msg -> Error (classified Io_error ("load: " ^ msg))
+  | Unix.Unix_error (e, _, _) ->
+      Error (classified Io_error ("load: " ^ Unix.error_message e))
+
 (* ---- Phase 84: thread serialization of entry points ----
 
    Every db-first function defined above is rebound here
