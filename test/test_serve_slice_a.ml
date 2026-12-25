@@ -38131,4 +38131,311 @@ let () =
             !updates = 2
             && fallback_name (S.resolve_service svc S.Compat))
         && S.list_service svc = S.list ~bin:"/bin" ()));
+  (* D201: Config_observers direct boundary (self-select, relay
+     down). Ids, entry/latest/layers, observe race + select gate,
+     directory-source, sources flush, websearch state machine and
+     every apply_* editor, incl. wrong-type fields clearing to
+     None and integration layers dropping. *)
+  let module CO = Config_observers in
+  let cfg201 ?shell ?snapshots ?extra () : Config.t =
+    { Config.empty with shell; snapshots;
+      extra = Option.value extra ~default:[] }
+  in
+  let obj201 fields = Json.Object fields in
+  let num201 n = Json.Number (string_of_int n) in
+  check "D201 observer ids"
+    (CO.shell_id = "opencode.config.shell"
+    && CO.websearch_id = "opencode.config.websearch"
+    && CO.tool_output_id = "opencode.config.tool-output"
+    && CO.snapshot_id = "opencode.config.snapshot"
+    && CO.image_id = "opencode.config.image"
+    && CO.compaction_id = "opencode.config.compaction"
+    && CO.location_watcher_id = "opencode.config.location-watcher"
+    && CO.worktree_id = "opencode.config.worktree");
+  check "D201 document info_of latest extra"
+    (let a = cfg201 ~shell:"/bin/a" ~extra:[ ("k", num201 1) ] () in
+     let b = cfg201 () in
+     let c = cfg201 ~shell:"/bin/c" () in
+     CO.document a = CO.Document a
+     && CO.info_of (CO.Document a) = Some a
+     && CO.info_of (CO.Integration_document a) = Some a
+     && CO.info_of (CO.Directory "/d") = None
+     && CO.extra "k" a = Some (num201 1) && CO.extra "k" b = None
+     && CO.latest (fun x -> x.Config.shell)
+          [ CO.Document a; CO.Directory "/d"; CO.Document b ]
+        = Some "/bin/a"
+     && CO.latest (fun x -> x.Config.shell)
+          [ CO.Document a; CO.Integration_document c ]
+        = Some "/bin/c"
+     && CO.latest (fun x -> x.Config.shell) [] = None
+     && CO.latest (fun _ -> None) [ CO.Document a ] = None);
+  check "D201 layers integration drop rules"
+    (let withk n =
+       cfg201 ~extra:[ ("media", num201 n) ] ()
+     in
+     let plain = cfg201 () in
+     CO.layers
+       [ CO.Integration_document (withk 1); CO.Document (withk 2) ]
+       "media"
+     = [ CO.Document (withk 2) ]
+     && CO.layers
+          [ CO.Document (withk 2); CO.Integration_document (withk 1) ]
+          "media"
+        = [ CO.Document (withk 2); CO.Integration_document (withk 1) ]
+     && CO.layers
+          [ CO.Integration_document (withk 1);
+            CO.Integration_document (withk 3) ]
+          "media"
+        = [ CO.Integration_document (withk 3) ]
+     && CO.layers [ CO.Integration_document plain; CO.Document plain ]
+          "media"
+        = [ CO.Document plain ]
+     && CO.layers [ CO.Directory "/d" ] "media" = [ CO.Directory "/d" ]
+     && CO.layers [] "media" = []);
+  check "D201 observe race reread and select gate"
+    (let source = ref [ CO.Document (cfg201 ~shell:"/bin/a" ()) ] in
+     let refresh = ref (fun () -> ()) in
+     let reloads = ref 0 in
+     let loaded =
+       CO.observe ~entries:(fun () -> !source)
+         ~subscribe:(fun f ->
+           refresh := f;
+           source := [ CO.Document (cfg201 ~shell:"/bin/b" ()) ])
+         ~reload:(fun () -> incr reloads)
+         ~select:(fun entries ->
+           CO.latest (fun x -> x.Config.shell) entries)
+         ()
+     in
+     CO.latest (fun x -> x.Config.shell) loaded.CO.entries
+     = Some "/bin/b"
+     && !reloads = 0
+     && (!refresh ();
+         !reloads = 0)
+     && (source := [ CO.Document (cfg201 ~shell:"/bin/c" ()) ];
+         !refresh ();
+         !reloads = 1
+         && CO.latest (fun x -> x.Config.shell) loaded.entries
+            = Some "/bin/c"));
+  check "D201 observe without select always reloads"
+    (let source = ref ([] : CO.entry list) in
+     let refresh = ref (fun () -> ()) in
+     let reloads = ref 0 in
+     let loaded =
+       CO.observe ~entries:(fun () -> !source)
+         ~subscribe:(fun f -> refresh := f)
+         ~reload:(fun () -> incr reloads) ()
+     in
+     loaded.CO.entries = []
+     && (!refresh ();
+         !refresh ();
+         !reloads = 2));
+  check "D201 is_directory_source boundaries"
+    (let entries = [ CO.Directory "/cfg"; CO.Document (cfg201 ()) ] in
+     CO.is_directory_source entries "/cfg/agent" [ "agent"; "tool" ]
+     && CO.is_directory_source entries "/cfg/tool/x.md"
+          [ "agent"; "tool" ]
+     && not (CO.is_directory_source entries "/cfg/agentx" [ "agent" ])
+     && not (CO.is_directory_source entries "/cfg" [ "agent" ])
+     && not (CO.is_directory_source entries "/cfg/agent" [])
+     && not (CO.is_directory_source [] "/cfg/agent" [ "agent" ]));
+  check "D201 observe_sources flush debounce"
+    (let docs = ref [ "a" ] in
+     let reloads = ref 0 in
+     let on_change = ref (fun _ -> ()) in
+     let on_updated = ref (fun () -> ()) in
+     let state =
+       CO.observe_sources
+         ~entries:(fun () -> [ CO.Directory "/cfg" ])
+         ~directories:[ "agent" ] ~load:(fun () -> !docs)
+         ~reload:(fun () -> incr reloads)
+         ~subscribe_updated:(fun f -> on_updated := f)
+         ~subscribe_changes:(fun f -> on_change := f)
+     in
+     !(state.CO.loaded_documents) = [ "a" ] && not state.pending
+     && (CO.flush_sources state;
+         !reloads = 0)
+     && (!on_change "/other/x";
+         not state.pending)
+     && (!on_change "/cfg/agent/x";
+         state.pending)
+     && (docs := [ "b" ];
+         !on_updated ();
+         CO.flush_sources state;
+         !reloads = 1 && !(state.loaded_documents) = [ "b" ]
+         && not state.pending)
+     && (CO.flush_sources state;
+         !reloads = 1));
+  check "D201 websearch add providers selection stored fallback"
+    (let ws =
+       CO.websearch_create
+         ~stored:(fun () -> Some (CO.Provider "stored")) ()
+     in
+     CO.websearch_selection ws = Some (CO.Provider "stored")
+     && not (CO.websearch_available ws)
+     && (CO.websearch_add ws "zeta" "Alpha";
+         CO.websearch_add ws "alpha" "Zulu";
+         CO.websearch_add ws "zeta" "Dup";
+         CO.websearch_providers ws
+         = [ ("zeta", "Alpha"); ("alpha", "Zulu") ]
+         && CO.websearch_available ws)
+     && (ws.CO.selection <- Some (CO.Provider "missing");
+         CO.websearch_selection ws = Some (CO.Provider "stored"))
+     && (ws.selection <- Some CO.Disabled;
+         CO.websearch_selection ws = Some CO.Disabled
+         && not (CO.websearch_available ws)
+         && CO.websearch_default ws = Error "WebSearch.Disabled")
+     && (ws.selection <- Some CO.Random;
+         CO.websearch_default ws = Ok (Some ("zeta", "Alpha")))
+     && (ws.selection <- Some (CO.Provider "alpha");
+         CO.websearch_default ws = Ok (Some ("alpha", "Zulu"))));
+  check "D201 websearch transform reload preserves providers"
+    (let ws = CO.websearch_create () in
+     CO.websearch_add ws "p1" "One";
+     CO.websearch_transform ws (fun e ->
+         e.CO.selection <- Some (CO.Provider "p1"));
+     ws.CO.selection = Some (CO.Provider "p1")
+     && (CO.websearch_reload ws;
+         ws.selection = Some (CO.Provider "p1")
+         && CO.websearch_providers ws = [ ("p1", "One") ])
+     && (let empty = CO.websearch_create () in
+         CO.websearch_default empty = Ok None
+         && (empty.selection <- Some CO.Random;
+             CO.websearch_default empty = Ok None)));
+  check "D201 apply shell tool-output snapshot latest none"
+    (let shell = Shell_select.create () in
+     let output = Tool_output.create ~data:"/nonexistent-d201" () in
+     let snap =
+       Snapshot.create ~directory:"/p" ~project_directory:"/p"
+         ~data:"/nonexistent-d201" ~project_id:"p201" ~vcs_git:true ()
+     in
+     let loaded entries : CO.loaded = { CO.entries } in
+     CO.apply_shell shell (loaded []);
+     shell.Shell_select.shell = None
+     && (CO.apply_shell shell
+           (loaded
+              [ CO.Document (cfg201 ~shell:"/bin/a" ());
+                CO.Document (cfg201 ()) ]);
+         shell.shell = Some "/bin/a")
+     && (CO.apply_tool_output output
+           (loaded
+              [ CO.Document
+                  (cfg201
+                     ~extra:
+                       [ ( "tool_output",
+                           obj201
+                             [ ("max_lines", num201 3);
+                               ("max_bytes", Json.String "x") ] ) ]
+                     ()) ]);
+         output.Tool_output.limits.max_lines = 3
+         && output.limits.max_bytes = Tool_output.max_bytes)
+     && (CO.apply_snapshot snap
+           (loaded [ CO.Document (cfg201 ~snapshots:false ()) ]);
+         snap.Snapshot.enabled = false)
+     && (CO.apply_snapshot snap (loaded []);
+         (* transforms accumulate: the earlier false editor replays
+            after the empty one, so enabled stays false *)
+         snap.enabled = false));
+  check "D201 apply_websearch variants"
+    (let loaded entries : CO.loaded = { CO.entries } in
+     let run extra =
+       let ws = CO.websearch_create () in
+       CO.websearch_add ws "p1" "One";
+       CO.apply_websearch ws
+         (loaded [ CO.Document (cfg201 ~extra ()) ]);
+       ws.CO.selection
+     in
+     run [ ("websearch", Json.Bool false) ] = Some CO.Disabled
+     && run
+          [ ( "websearch",
+              obj201 [ ("provider", Json.String "random") ] ) ]
+        = Some CO.Random
+     && run
+          [ ("websearch", obj201 [ ("provider", Json.String "p1") ]) ]
+        = Some (CO.Provider "p1")
+     && run [ ("websearch", Json.Bool true) ] = None
+     && run [ ("websearch", obj201 [ ("provider", num201 1) ]) ] = None
+     && run [] = None);
+  check "D201 apply_image layers and wrong type clears"
+    (let limits : CO.image_limits =
+       { auto_resize = Some false; max_width = Some 1;
+         max_height = Some 2; max_base64_bytes = Some 3 }
+     in
+     let media fields =
+       cfg201
+         ~extra:[ ("media", obj201 [ ("image", obj201 fields) ]) ] ()
+     in
+     CO.apply_image limits
+       { CO.entries =
+           [ CO.Integration_document
+               (media [ ("max_width", num201 111);
+                        ("max_height", num201 222) ]);
+             CO.Document
+               (media [ ("auto_resize", Json.Bool true);
+                        ("max_width", Json.String "wide") ]) ] };
+     limits.CO.auto_resize = Some true && limits.max_width = None
+     && limits.max_height = Some 2 && limits.max_base64_bytes = Some 3);
+  check "D201 apply_compaction keep and wrong types"
+    (let settings : CO.compaction_settings =
+       { auto = None; background = None; buffer = None; keep = None }
+     in
+     CO.apply_compaction settings
+       { CO.entries =
+           [ CO.Document
+               (cfg201
+                  ~extra:
+                    [ ( "compaction",
+                        obj201
+                          [ ("auto", Json.Bool true);
+                            ("background", num201 1);
+                            ("buffer", num201 5);
+                            ( "keep",
+                              obj201 [ ("tokens", num201 7) ] ) ] ) ]
+                  ());
+             CO.Document
+               (cfg201
+                  ~extra:
+                    [ ( "compaction",
+                        obj201 [ ("keep", Json.String "x") ] ) ]
+                  ()) ] };
+     settings.CO.auto = Some true && settings.background = None
+     && settings.buffer = Some 5 && settings.keep = Some 7);
+  check "D201 apply_location_watcher sequence"
+    (let seen = ref [] in
+     CO.apply_location_watcher
+       (fun items -> seen := !seen @ [ items ])
+       { CO.entries =
+           [ CO.Document
+               (cfg201
+                  ~extra:
+                    [ ( "watcher",
+                        obj201
+                          [ ( "ignore",
+                              Json.Array
+                                [ Json.String "a"; num201 1;
+                                  Json.String "b" ] ) ] ) ]
+                  ());
+             CO.Document
+               (cfg201
+                  ~extra:
+                    [ ( "watcher",
+                        obj201 [ ("ignore", Json.String "x") ] ) ]
+                  ());
+             CO.Directory "/cfg" ] };
+     !seen = [ [ "a"; "b" ] ]);
+  check "D201 apply_worktree resolution sequence"
+    (let seen = ref [] in
+     let entry directory =
+       CO.Document
+         (cfg201
+            ~extra:
+              [ ("worktree", obj201 [ ("directory", directory) ]) ] ())
+     in
+     CO.apply_worktree ~home:"/home/d201"
+       ~project_canonical:"/proj"
+       (fun path -> seen := !seen @ [ path ])
+       { CO.entries =
+           [ entry (Json.String "~/wt"); entry (Json.String "rel/wt");
+             entry (Json.String "/abs/wt"); entry (Json.String "~");
+             entry (num201 1) ] };
+     !seen = [ "/home/d201/wt"; "/proj/rel/wt"; "/abs/wt"; "/proj/~" ]);
   print_endline "test_serve_slice_a ok"
