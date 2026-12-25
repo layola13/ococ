@@ -326,3 +326,4 @@
   S199 mini bool double-space-padded value dispatch segment coverage (zero production increment).
   S200 mini bool replay double-space-padded value dispatch segment coverage (zero production increment).
   S201 mini bool trailing double-space value dispatch segment coverage (zero production increment).
+  S202 mini bool replay trailing double-space value dispatch segment coverage (zero production increment).
