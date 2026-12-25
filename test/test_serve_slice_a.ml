@@ -17201,4 +17201,266 @@ let () =
        | Error _ -> true
        | Ok () -> false));
   Sys.remove file_dir143;
+  (* D144: Drive_ui capabilities/handshake/handle/dispatch/
+     parse_endpoint/header_value boundary (self-select, relay
+     down). Socket serve path already covered by test_cli13;
+     here the pure protocol boundaries are pinned. *)
+  let module DU = Drive_ui in
+  check "D144 capabilities exact list and order"
+    (DU.capabilities
+     = [
+         "ui.type";
+         "ui.press";
+         "ui.enter";
+         "ui.arrow";
+         "ui.focus";
+         "ui.click";
+         "ui.click.semantic";
+         "ui.mouse";
+         "ui.resize";
+         "ui.matches";
+         "ui.state";
+         "ui.snapshot";
+         "ui.capture";
+         "ui.recording.finish";
+         "ui.recording.pointer";
+       ]);
+  let exec144 = ref [] in
+  let harness144 : DU.harness =
+    {
+      DU.capture = (fun () -> Json.String "cap144");
+      state = (fun () -> Json.String "state144");
+      snapshot = (fun () -> Json.String "snap144");
+      matches = (fun text -> text = "hit144");
+      execute =
+        (fun action _params ->
+          exec144 := action :: !exec144;
+          if action = "ui.press" then Error "boom144"
+          else Ok (Json.String ("exec:" ^ action)));
+    }
+  in
+  let ui144 =
+    DU.start ~endpoint:"ws://127.0.0.1:0" ~version:"9.9.144" harness144
+  in
+  check "D144 url is loopback ws with bound port"
+    (let u = DU.url ui144 in
+     String.length u > 15 && String.sub u 0 15 = "ws://127.0.0.1:");
+  let fails144 f message =
+    match (try ignore (f ()); None with Failure m -> Some m) with
+    | Some m -> m = message
+    | None -> false
+  in
+  let hs144 params = DU.handshake ui144 params in
+  check "D144 handshake ok shape"
+    (hs144
+       (Json.Object
+          [
+            ("expectedRole", Json.String "ui");
+            ( "offeredVersions",
+              Json.Array [ Json.Number "2"; Json.Number "1" ] );
+            ( "requiredCapabilities",
+              Json.Array
+                [ Json.String "ui.type"; Json.Number "7"; Json.String "ui.capture" ]
+            );
+          ])
+     = Json.Object
+         [
+           ("protocolVersion", Json.Number "1");
+           ("role", Json.String "ui");
+           ( "server",
+             Json.Object
+               [
+                 ("name", Json.String "opencode");
+                 ("version", Json.String "9.9.144");
+               ] );
+           ( "capabilities",
+             Json.Array (List.map (fun c -> Json.String c) DU.capabilities) );
+           ("surface", Json.String "terminal");
+         ]);
+  check "D144 handshake wrong and missing role"
+    (fails144
+       (fun () ->
+         hs144
+           (Json.Object
+              [
+                ("expectedRole", Json.String "core");
+                ("offeredVersions", Json.Array [ Json.Number "1" ]);
+              ]))
+       "Expected simulation endpoint role core, received ui"
+    && fails144
+         (fun () ->
+           hs144
+             (Json.Object
+                [ ("offeredVersions", Json.Array [ Json.Number "1" ]) ]))
+         "Expected simulation endpoint role , received ui");
+  check "D144 handshake version gate"
+    (fails144
+       (fun () ->
+         hs144
+           (Json.Object
+              [
+                ("expectedRole", Json.String "ui");
+                ("offeredVersions", Json.Array [ Json.Number "2" ]);
+              ]))
+       "No mutually supported simulation protocol version"
+    && fails144
+         (fun () ->
+           hs144
+             (Json.Object
+                [
+                  ("expectedRole", Json.String "ui");
+                  ("offeredVersions", Json.String "1");
+                ]))
+         "No mutually supported simulation protocol version");
+  check "D144 handshake missing capabilities in order"
+    (fails144
+       (fun () ->
+         hs144
+           (Json.Object
+              [
+                ("expectedRole", Json.String "ui");
+                ("offeredVersions", Json.Array [ Json.Number "1" ]);
+                ( "requiredCapabilities",
+                  Json.Array [ Json.String "ui.nope"; Json.String "x.y" ] );
+              ]))
+       "Simulation endpoint is missing required capabilities: ui.nope, x.y");
+  check "D144 handshake non-array required ignored"
+    (match
+       hs144
+         (Json.Object
+            [
+              ("expectedRole", Json.String "ui");
+              ("offeredVersions", Json.Array [ Json.Number "1" ]);
+              ("requiredCapabilities", Json.String "ui.type");
+            ])
+     with
+    | Json.Object fields -> List.mem_assoc "capabilities" fields
+    | _ -> false);
+  check "D144 handle reads and matches default"
+    (DU.handle ui144 "ui.capture" (Json.Object []) = Json.String "cap144"
+    && DU.handle ui144 "ui.state" (Json.Object []) = Json.String "state144"
+    && DU.handle ui144 "ui.snapshot" (Json.Object [])
+       = Json.String "snap144"
+    && DU.handle ui144 "ui.matches"
+         (Json.Object [ ("text", Json.String "hit144") ])
+       = Json.Bool true
+    && DU.handle ui144 "ui.matches" (Json.Object []) = Json.Bool false
+    && DU.handle ui144 "ui.matches"
+         (Json.Object [ ("text", Json.Number "3") ])
+       = Json.Bool false);
+  check "D144 handle actions dispatch to execute"
+    (List.for_all
+       (fun action ->
+         DU.handle ui144 action (Json.Object [])
+         = Json.String ("exec:" ^ action))
+       [
+         "ui.type";
+         "ui.enter";
+         "ui.arrow";
+         "ui.focus";
+         "ui.click";
+         "ui.mouse";
+         "ui.resize";
+       ]
+    && List.length !exec144 = 7);
+  check "D144 handle execute error and recording finish"
+    (fails144
+       (fun () -> DU.handle ui144 "ui.press" (Json.Object []))
+       "boom144"
+    && fails144
+         (fun () -> DU.handle ui144 "ui.recording.finish" (Json.Object []))
+         "UI recording is not available");
+  check "D144 capability-only methods are unknown to handle"
+    (fails144
+       (fun () -> DU.handle ui144 "ui.click.semantic" (Json.Object []))
+       "Unknown simulation method: ui.click.semantic"
+    && fails144
+         (fun () -> DU.handle ui144 "ui.recording.pointer" (Json.Object []))
+         "Unknown simulation method: ui.recording.pointer"
+    && fails144
+         (fun () -> DU.handle ui144 "" (Json.Object []))
+         "Unknown simulation method: ");
+  let sent144 = ref [] in
+  let send144 text = sent144 := text :: !sent144 in
+  DU.dispatch ui144 send144
+    "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ui.state\"}";
+  check "D144 dispatch result envelope"
+    (!sent144
+     = [ "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":\"state144\"}" ]);
+  sent144 := [];
+  DU.dispatch ui144 send144 "{\"method\":\"ui.state\"}";
+  check "D144 dispatch notification sends nothing" (!sent144 = []);
+  DU.dispatch ui144 send144
+    "{\"id\":\"a144\",\"method\":\"ui.nope\",\"params\":{}}";
+  check "D144 dispatch error envelope keeps id"
+    (match !sent144 with
+    | [ text ] -> (
+        match Json.parse text with
+        | Ok (Json.Object fields) -> (
+            List.assoc_opt "id" fields = Some (Json.String "a144")
+            &&
+            match List.assoc_opt "error" fields with
+            | Some (Json.Object error) ->
+                List.assoc_opt "code" error = Some (Json.Number "-32000")
+                && List.assoc_opt "message" error
+                   = Some (Json.String "Unknown simulation method: ui.nope")
+            | _ -> false)
+        | _ -> false)
+    | _ -> false);
+  sent144 := [];
+  DU.dispatch ui144 send144 "not json144";
+  check "D144 dispatch parse error id null"
+    (match !sent144 with
+    | [ text ] -> (
+        match Json.parse text with
+        | Ok (Json.Object fields) ->
+            List.assoc_opt "id" fields = Some Json.Null
+            && List.mem_assoc "error" fields
+        | _ -> false)
+    | _ -> false);
+  sent144 := [];
+  DU.dispatch ui144 send144 "{\"id\":9}";
+  check "D144 dispatch missing method defaults empty"
+    (match !sent144 with
+    | [ text ] -> (
+        match Json.parse text with
+        | Ok (Json.Object fields) -> (
+            match List.assoc_opt "error" fields with
+            | Some (Json.Object error) ->
+                List.assoc_opt "message" error
+                = Some (Json.String "Unknown simulation method: ")
+            | _ -> false)
+        | _ -> false)
+    | _ -> false);
+  check "D144 parse_endpoint valid forms"
+    (DU.parse_endpoint "ws://127.0.0.1:0" = 0
+    && DU.parse_endpoint "ws://127.0.0.1:8080/path" = 8080);
+  check "D144 parse_endpoint invalid forms"
+    (List.for_all
+       (fun endpoint ->
+         fails144
+           (fun () -> DU.parse_endpoint endpoint)
+           ("Invalid Drive ui endpoint: " ^ endpoint))
+       [
+         "ws://127.0.0.1:";
+         "ws://localhost:80";
+         "http://127.0.0.1:80";
+         "ws://127.0.0.1";
+       ]);
+  check "D144 header_value case trim colon and missing"
+    (let headers =
+       [
+         "GET / HTTP/1.1";
+         "Sec-WebSocket-Key:  abc144 ";
+         "X-Test: a:b:c";
+         "nocolon";
+         "  Host : h144";
+       ]
+     in
+     DU.header_value headers "sec-websocket-key" = Some "abc144"
+     && DU.header_value headers "x-test" = Some "a:b:c"
+     && DU.header_value headers "host" = Some "h144"
+     && DU.header_value headers "missing" = None
+     && DU.header_value [] "x" = None);
+  DU.stop ui144;
   print_endline "test_serve_slice_a ok"
