@@ -73160,4 +73160,241 @@ None, None ));
           (contains
              (snd (List.hd SB275.opencode_api_files))
              SB275.opencode_api_md));
+  (* D276 Ai_media_jobs deep boundary (self-select): transcription
+     pre-flight precedence, stream decoding/collect, job-id encoding
+     and cancel specs, merge_json, frame classification and the
+     promise-client lifecycle. test_serve_slice_a had zero
+     Ai_media_jobs mentions; basic image/interactions checks in
+     test_par53/test_ut_ai* are not repeated.
+     Residuals pinned for muse ruling: an unknown transcription
+     route validates Ok; diarize/transcribe substring checks and
+     audio_kind are case-sensitive; an empty prompt still counts
+     as a prompt; a media type with parameters is rejected;
+     assemblyai_speaker_labels is true for speakers=Some 0;
+     frames after transcript.text.done are never read, even an
+     error frame; a data URL with empty mime classifies image
+     with media_type Some ""; a query string defeats the frame
+     suffix classification; disposing twice is Ok and the default
+     client stays undisposed after a failed dispose. *)
+  let module A276 = Ai_media_jobs in
+  let err276 = function
+    | Ok () -> "Ok"
+    | Error (e : A276.ai_error) ->
+        e.tag ^ "|" ^ Option.value e.operation ~default:"-" ^ "|"
+        ^ e.message
+  in
+  let opt276 route model =
+    A276.transcription_options ~route ~model ()
+  in
+  let val276 o = err276 (A276.validate_transcription o) in
+  check "D276 transcription precedence and unknown route"
+    (val276
+       { (opt276 "nope" "m") with speakers = Some 0; prompt = Some "p" }
+     = "InvalidRequest|-|speakers must be a positive count"
+     && val276
+          { (opt276 "nope" "m") with prompt = Some "p"; start_job = true }
+        = "Ok"
+     && val276
+          { (opt276 "deepgram-transcription" "m") with
+            start_job = true; prompt = Some "p"; http_body = true }
+        = "Unsupported|transcription.start|Deepgram transcription has no job start"
+     && val276
+          { (opt276 "google-transcription" "Transcribe") with
+            speakers = Some 2 }
+        = "Unsupported|transcription.model|this Google model is not a transcription model"
+     && val276
+          { (opt276 "google-transcription" "gemini-transcribe") with
+            speakers = Some 2 }
+        = "Unsupported|media.speakers|Google takes no speaker count"
+     && val276
+          { (opt276 "assemblyai-transcription" "m") with
+            audio_kind = "REF" }
+        = "Ok"
+     && val276
+          { (opt276 "elevenlabs-transcription" "m") with prompt = Some "" }
+        = "Unsupported|media.prompt|ElevenLabs takes no prompt");
+  check "D276 openai transcription case and media type"
+    (val276
+       { (opt276 "openai-transcription" "DIARIZE-x") with diarize = true }
+     = "Unsupported|media.diarize|this model does not support diarization"
+     && val276
+          { (opt276 "openai-transcription" "gpt-diarize") with
+            prompt = Some "" }
+        = "Unsupported|media.prompt|the diarization model takes no prompt"
+     && val276
+          { (opt276 "openai-transcription" "whisper-1") with
+            timestamps = Some "word" }
+        = "Ok"
+     && val276
+          { (opt276 "openai-transcription" "x") with
+            timestamps = Some "segment" }
+        = "Ok"
+     && val276
+          { (opt276 "openai-transcription" "x") with
+            audio_media_type = Some "AUDIO/WAV" }
+        = "Ok"
+     && val276
+          { (opt276 "openai-transcription" "x") with
+            audio_media_type = Some "audio/wav; codecs=1" }
+        = "InvalidRequest|-|unsupported audio media type"
+     && err276 (A276.transcription_cancel "AssemblyAI-transcription")
+        = "Ok"
+     && A276.assemblyai_speaker_labels ~diarize:false
+          ~speakers:(Some 0));
+  let ev276 frame =
+    match A276.decode_transcription_event frame with
+    | Ok A276.Ignored -> "Ignored"
+    | Ok (A276.Text_delta s) -> "Delta " ^ s
+    | Ok (A276.Segment s) ->
+        Printf.sprintf "Seg [%s] %g %g %s" s.text s.start_seconds
+          s.end_seconds (Option.value s.speaker ~default:"-")
+    | Ok (A276.Finish f) ->
+        Printf.sprintf "Finish [%s] segs=%d dur=%s" f.text
+          (List.length f.segments)
+          (match f.duration_seconds with
+           | Some d -> string_of_float d
+           | None -> "-")
+    | Error e -> "Err " ^ e.tag ^ " " ^ e.message
+  in
+  check "D276 transcription event decoding"
+    (List.map ev276
+       [ " [DONE] "; "not json";
+         "{\"type\":\"transcript.text.delta\"}";
+         "{\"type\":\"transcript.text.segment\",\"text\":\" hi \",\"start\":1,\"end\":2.5,\"speaker\":3}";
+         "{\"type\":\"transcript.text.done\",\"usage\":{\"seconds\":\"3\"}}";
+         "{\"type\":\"error\",\"error\":{}}";
+         "{\"type\":\"error\"}"; "{\"type\":\"other\"}" ]
+     = [ "Ignored"; "Ignored"; "Ignored"; "Seg [hi] 1 2.5 -";
+         "Finish [] segs=0 dur=-";
+         "Err Provider transcription stream error";
+         "Err Provider transcription stream error"; "Ignored" ]);
+  check "D276 collect and verbose transcription"
+    ((match
+        A276.collect_transcription
+          [ "{\"type\":\"transcript.text.delta\",\"delta\":\"a\"}";
+            "{\"type\":\"transcript.text.segment\",\"text\":\"s\",\"start\":0,\"end\":1}";
+            "{\"type\":\"transcript.text.done\",\"text\":\"done\"}";
+            "{\"type\":\"error\",\"error\":{\"message\":\"late\"}}" ]
+      with
+      | Ok [ A276.Text_delta "a"; A276.Segment _; A276.Finish f ] ->
+          f.text = "done" && List.length f.segments = 1
+          && (List.hd f.segments).text = "s"
+      | _ -> false)
+     && (match A276.collect_transcription [] with
+         | Error e ->
+             e.tag = "Provider"
+             && e.message
+                = "transcription stream ended without transcript.text.done"
+         | Ok _ -> false)
+     && (let segs, lang =
+           A276.decode_verbose_transcription
+             (match
+                Json.parse
+                  "{\"language\":\"EN\",\"segments\":[{\"text\":\" a \",\"start\":0,\"end\":1},{\"text\":\"b\"},3]}"
+              with
+              | Ok j -> j
+              | Error _ -> Json.Null)
+         in
+         List.length segs = 1 && (List.hd segs).text = "a"
+         && lang = Some "en"));
+  check "D276 job id encoding and cancel specs"
+    (A276.encode_job_id "a b/c?d~e.f_g-h%" = "a%20b%2Fc%3Fd~e.f_g-h%25"
+     && A276.interactions_job_path "x/y" = "/interactions/x%2Fy"
+     && A276.interactions_cancel_path "x/y"
+        = "/interactions/x%2Fy/cancel"
+     && List.map
+          (fun p ->
+            match A276.video_cancel_spec ~provider:p ~id:"i d" with
+            | Ok (m, path) -> m ^ " " ^ path
+            | Error e ->
+                "Err " ^ e.tag ^ " "
+                ^ Option.value e.operation ~default:"-" ^ " "
+                ^ e.message)
+          [ "google"; "byteplus"; "volcengine"; "minimax"; "xai";
+            "openrouter"; "acme" ]
+        = [ "POST /interactions/i%20d/cancel";
+            "DELETE /contents/generations/tasks/i%20d";
+            "DELETE /contents/generations/tasks/i%20d";
+            "DELETE /v2/video_generation/i%20d";
+            "DELETE /videos/i%20d";
+            "Err Unsupported video.cancel openrouter/openrouter-video has no way to cancel a video generation";
+            "Err Unsupported video.cancel acme/acme-video has no way to cancel a video generation" ]);
+  let j276 s = match Json.parse s with Ok x -> x | Error _ -> Json.Null in
+  check "D276 merge_json shapes"
+    (Json.to_string
+       (A276.merge_json
+          (j276 "{\"a\":{\"x\":1,\"y\":2},\"b\":1}")
+          (j276 "{\"a\":{\"y\":3,\"z\":4},\"b\":{\"q\":9},\"c\":5}"))
+     = "{\"a\":{\"x\":1,\"y\":3,\"z\":4},\"b\":{\"q\":9},\"c\":5}"
+     && Json.to_string
+          (A276.merge_json (j276 "{\"a\":{\"x\":1}}") (j276 "{\"a\":7}"))
+        = "{\"a\":7}"
+     && Json.to_string (A276.merge_json (j276 "5") (j276 "{\"a\":1}"))
+        = "{\"a\":1}"
+     && Json.to_string (A276.merge_json (j276 "{\"a\":1}") (j276 "5"))
+        = "{\"a\":1}"
+     && Json.to_string
+          (Json.Object
+             (A276.merge_native_fields
+                [ ("a", Json.Number "1") ]
+                (Some (Json.String "x"))))
+        = "{\"a\":1}"
+     && Json.to_string
+          (Json.Object
+             (A276.merge_native_fields [ ("a", Json.Number "1") ] None))
+        = "{\"a\":1}");
+  let fk276 f =
+    A276.frame_kind f ^ "/"
+    ^ Option.value (A276.frame_media_type f) ~default:"-"
+  in
+  check "D276 frame classification"
+    (fk276 (A276.frame_url "data:video/mp4;base64,AAAA")
+     = "video/video/mp4"
+     && fk276 (A276.frame_url "data:;base64,AAAA") = "image/"
+     && fk276 (A276.frame_url "http://x/CLIP.MOV?dl=1") = "image/-"
+     && fk276
+          (A276.frame_url ~media_type:"AUDIO/OGG" "http://x/a.mp4")
+        = "audio/AUDIO/OGG"
+     && fk276 (A276.frame_ref "fid") = "image/-"
+     && A276.data_url_parts "data:image/png;base64,AA,BB"
+        = Some ("image/png", "AA,BB")
+     && A276.data_url_parts "data:image/png" = None
+     && not (A276.is_http_url "http://")
+     && A276.is_http_url "https://x"
+     && not (A276.is_data_url "data:")
+     && Json.to_string
+          (A276.frame_json
+             { A276.url = Some "u"; file_id = Some "f";
+               media_type = None; provider = None })
+        = "{\"file_id\":\"f\"}"
+     && err276
+          (A276.validate_frame
+             (A276.frame_url ~media_type:"IMAGE/PNG" "u"))
+        = "Ok"
+     && err276
+          (A276.validate_frame (A276.frame_url ~media_type:"image" "u"))
+        = "InvalidRequest|-|expected an image, got image"
+     && A276.xai_video_path (Some (j276 "{\"mode\":\"Edit\"}"))
+        = "/videos/generations");
+  check "D276 promise client lifecycle"
+    (let c = A276.promise_client () in
+     err276 (A276.promise_dispose c) = "Ok"
+     && err276 (A276.promise_dispose c) = "Ok"
+     && err276 (A276.promise_check ~aborted:true c)
+        = "InvalidRequest|-|this AI client has been disposed"
+     && err276 (A276.promise_dispose A276.default_promise_client)
+        = "InvalidRequest|-|the default client cannot be disposed"
+     && err276 (A276.promise_check A276.default_promise_client) = "Ok"
+     && err276
+          (A276.promise_check ~aborted:true ~abort_reason:"stop"
+             (A276.promise_client ()))
+        = "Aborted|-|stop"
+     && err276
+          (A276.promise_text_input ~built_request:false ~has_tools:true
+             ~has_tool_choice:false)
+        = "InvalidRequest|-|ai.text takes a plain prompt; use ai.generate for tools or built requests"
+     && err276
+          (A276.promise_text_input ~built_request:false ~has_tools:false
+             ~has_tool_choice:false)
+        = "Ok");
   print_endline "test_serve_slice_a ok"
