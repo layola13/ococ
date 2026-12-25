@@ -21937,4 +21937,431 @@ let () =
     (List.map (fun n -> size158 (String.make n 'x'))
        [ 0; 18; 33; 54; 79; 107; 135; 155; 193; 231; 272 ]
      = [ 21; 25; 29; 33; 37; 41; 45; 49; 53; 57; 61 ]);
+  (* D159: Mcp_skill parse/ids/address/registry boundary (zero
+     refs in slice_a before this face; codemode faces skipped
+     per muse 89656). *)
+  let file159 uri digest : Mcp.skill_file_entry = { uri; digest; size = 0 } in
+  let fm159 name description =
+    Json.Object
+      [ ("name", Json.String name); ("description", Json.String description) ]
+  in
+  let entry159 ?(frontmatter = fm159 "foo" "does foo") uri resources :
+      Mcp.skill =
+    { uri; frontmatter; resources; raw = Json.Null }
+  in
+  let root159 = "skill://srv/foo/" in
+  let std159 ?frontmatter ?(extra = []) () =
+    entry159 ?frontmatter (root159 ^ "SKILL.md")
+      (`Files
+        (file159 (root159 ^ "SKILL.md") "d-manifest"
+         :: file159 (root159 ^ "notes.txt") "d-notes"
+         :: file159 (root159 ^ "sub/deep.md") "d-deep"
+         :: extra))
+  in
+  let served159 = function
+    | Mcp_skill.Served skill -> Some skill
+    | Mcp_skill.Rejected _ -> None
+  in
+  let rejected159 = function
+    | Mcp_skill.Rejected { server; uri; reason } -> Some (server, uri, reason)
+    | Mcp_skill.Served _ -> None
+  in
+  check "D159 parse file path safe forms"
+    (Mcp_skill.parse_file_path "a/b.txt" = Some "a/b.txt"
+     && Mcp_skill.parse_file_path "a b.txt" = Some "a b.txt"
+     && Mcp_skill.parse_file_path "SKILL.md" = Some "SKILL.md"
+     && Mcp_skill.parse_file_path "%41.txt" = Some "%41.txt");
+  check "D159 parse file path unsafe forms"
+    (List.for_all
+       (fun value -> Mcp_skill.parse_file_path value = None)
+       [ ""; "../x"; "a/../b"; "a/./b"; "a//b"; "/abs"; "a\\b"; "a?b";
+         "a#b"; "http://x"; "C:/x"; "%2e%2e/x"; "%zz"; "a/" ]);
+  check "D159 dynamic entry rejected"
+    (rejected159
+       (Mcp_skill.parse_entry ~server:"srv"
+          (entry159 (root159 ^ "SKILL.md") `Dynamic))
+     = Some ("srv", root159 ^ "SKILL.md", Mcp_skill.Dynamic));
+  check "D159 no manifest rejected"
+    (rejected159
+       (Mcp_skill.parse_entry ~server:"srv"
+          (entry159 (root159 ^ "SKILL.md")
+             (`Files [ file159 (root159 ^ "notes.txt") "d1" ])))
+     = Some ("srv", root159 ^ "SKILL.md", Mcp_skill.No_manifest)
+     && rejected159
+          (Mcp_skill.parse_entry ~server:"srv"
+             (entry159 (root159 ^ "SKILL.md") (`Files [])))
+        = Some ("srv", root159 ^ "SKILL.md", Mcp_skill.No_manifest));
+  check "D159 manifest outside root does not count"
+    (rejected159
+       (Mcp_skill.parse_entry ~server:"srv"
+          (entry159 (root159 ^ "SKILL.md")
+             (`Files
+               [ file159 "skill://srv/other/SKILL.md" "d1";
+                 file159 (root159 ^ "notes.txt") "d2" ])))
+     = Some ("srv", root159 ^ "SKILL.md", Mcp_skill.No_manifest));
+  check "D159 served fields files exclude manifest keep order"
+    (match served159 (Mcp_skill.parse_entry ~server:"srv" (std159 ())) with
+     | Some skill ->
+         skill.Mcp_skill.server = "srv" && skill.name = "foo"
+         && skill.description = "does foo"
+         && skill.manifest = "d-manifest"
+         && skill.files
+            = [ ("notes.txt", "d-notes"); ("sub/deep.md", "d-deep") ]
+     | None -> false);
+  check "D159 outside and unsafe files dropped"
+    (match
+       served159
+         (Mcp_skill.parse_entry ~server:"srv"
+            (std159
+               ~extra:
+                 [ file159 "skill://srv/other/x.txt" "d-out";
+                   file159 (root159 ^ "../escape.txt") "d-esc";
+                   file159 (root159 ^ "bad?query") "d-q";
+                   file159 root159 "d-root" ]
+               ()))
+     with
+     | Some skill ->
+         skill.files
+         = [ ("notes.txt", "d-notes"); ("sub/deep.md", "d-deep") ]
+     | None -> false);
+  check "D159 frontmatter missing or mistyped blanks name description"
+    (let blank frontmatter =
+       match
+         served159
+           (Mcp_skill.parse_entry ~server:"srv" (std159 ~frontmatter ()))
+       with
+       | Some skill -> skill.name = "" && skill.description = ""
+       | None -> false
+     in
+     blank Json.Null
+     && blank (Json.Object [ ("name", Json.Number "3") ])
+     && blank (Json.String "foo"));
+  check "D159 duplicate manifest first digest wins both excluded"
+    (match
+       served159
+         (Mcp_skill.parse_entry ~server:"srv"
+            (entry159 (root159 ^ "SKILL.md")
+               (`Files
+                 [ file159 (root159 ^ "SKILL.md") "d-first";
+                   file159 (root159 ^ "SKILL.md") "d-second";
+                   file159 (root159 ^ "a.txt") "d-a" ])))
+     with
+     | Some skill ->
+         skill.manifest = "d-first" && skill.files = [ ("a.txt", "d-a") ]
+     | None -> false);
+  check "D159 version shape deterministic resource order free"
+    (let version_of entry =
+       match served159 (Mcp_skill.parse_entry ~server:"srv" entry) with
+       | Some skill -> skill.version
+       | None -> ""
+     in
+     let forward = version_of (std159 ()) in
+     let reversed =
+       version_of
+         (entry159 (root159 ^ "SKILL.md")
+            (`Files
+              [ file159 (root159 ^ "sub/deep.md") "d-deep";
+                file159 (root159 ^ "notes.txt") "d-notes";
+                file159 (root159 ^ "SKILL.md") "d-manifest" ]))
+     in
+     String.length forward = 71
+     && String.sub forward 0 7 = "sha256:"
+     && forward = reversed && forward = version_of (std159 ()));
+  check "D159 version moves with digest server and unlisted resource"
+    (let version_of server entry =
+       match served159 (Mcp_skill.parse_entry ~server entry) with
+       | Some skill -> skill.version
+       | None -> ""
+     in
+     let base = version_of "srv" (std159 ()) in
+     base <> version_of "other" (std159 ())
+     && base
+        <> version_of "srv"
+             (std159 ~extra:[ file159 "skill://elsewhere/x" "d-x" ] ())
+     && base
+        <> version_of "srv"
+             (entry159 (root159 ^ "SKILL.md")
+                (`Files [ file159 (root159 ^ "SKILL.md") "d-changed" ])));
+  check "D159 accept partitions preserving order"
+    (let accepted, rejected =
+       Mcp_skill.accept
+         [ ("srv", std159 ());
+           ("srv", entry159 "skill://srv/dyn/SKILL.md" `Dynamic);
+           ( "srv",
+             entry159 "skill://srv/bar/SKILL.md"
+               (`Files
+                 [ file159 "skill://srv/bar/SKILL.md" "d-bar" ]) );
+           ("srv", entry159 "skill://srv/none/SKILL.md" (`Files [])) ]
+     in
+     List.map (fun skill -> skill.Mcp_skill.name) accepted = [ "foo"; "foo" ]
+     && rejected
+        = [ ("srv", "skill://srv/dyn/SKILL.md", Mcp_skill.Dynamic);
+            ("srv", "skill://srv/none/SKILL.md", Mcp_skill.No_manifest) ]);
+  check "D159 label encodes separators only"
+    (Mcp_skill.label "uber/gateway" = "uber%2Fgateway"
+     && Mcp_skill.label "a\\b" = "a%5Cb"
+     && Mcp_skill.label "a/b\\c/d" = "a%2Fb%5Cc%2Fd"
+     && Mcp_skill.label "plain-name_1" = "plain-name_1"
+     && Mcp_skill.label "" = "");
+  check "D159 path segments scheme and manifest stripping"
+    (Mcp_skill.path_segments "skill://srv/foo/SKILL.md" = [ "srv"; "foo" ]
+     && Mcp_skill.path_segments "foo/bar" = [ "foo"; "bar" ]
+     && Mcp_skill.path_segments "foo/SKILL.md" = [ "foo" ]
+     && Mcp_skill.path_segments "SKILL.md" = [ "SKILL.md" ]
+     && Mcp_skill.path_segments "a://h/x/y.txt" = [ "h"; "x"; "y.txt" ]);
+  let named159 server uri name =
+    match
+      served159
+        (Mcp_skill.parse_entry ~server
+           (entry159 ~frontmatter:(fm159 name "d") uri
+              (`Files
+                [ file159
+                    (String.sub uri 0 (String.length uri - 8) ^ "SKILL.md")
+                    "d-m" ])))
+    with
+    | Some skill -> skill
+    | None -> failwith "D159 named159 fixture"
+  in
+  check "D159 ids unique name and encoded server"
+    (List.map snd
+       (Mcp_skill.ids
+          [ named159 "uber/gw" "skill://h/foo/SKILL.md" "foo";
+            named159 "srv" "skill://h/bar/SKILL.md" "bar" ])
+     = [ "uber%2Fgw:foo"; "srv:bar" ]);
+  check "D159 ids same name told apart by trailing segments"
+    (List.map snd
+       (Mcp_skill.ids
+          [ named159 "srv" "skill://h/a/foo/SKILL.md" "foo";
+            named159 "srv" "skill://h/b/foo/SKILL.md" "foo" ])
+     = [ "srv:a.foo"; "srv:b.foo" ]
+     && List.map snd
+          (Mcp_skill.ids
+             [ named159 "srv" "skill://h/a/x/foo/SKILL.md" "foo";
+               named159 "srv" "skill://h/b/x/foo/SKILL.md" "foo" ])
+        = [ "srv:a.x.foo"; "srv:b.x.foo" ]);
+  check "D159 ids identical paths fall back to uri hash"
+    (let uri = "skill://h/foo/SKILL.md" in
+     List.map snd
+       (Mcp_skill.ids [ named159 "srv" uri "foo"; named159 "srv" uri "foo" ])
+     = [ "srv:h.foo."
+         ^ String.sub (Provider_bedrock.sha256_hex uri) 0 8;
+         "srv:h.foo."
+         ^ String.sub (Provider_bedrock.sha256_hex uri) 0 8 ]);
+  check "D159 ids same name different servers do not collide"
+    (List.map snd
+       (Mcp_skill.ids
+          [ named159 "one" "skill://h/foo/SKILL.md" "foo";
+            named159 "two" "skill://h/foo/SKILL.md" "foo" ])
+     = [ "one:foo"; "two:foo" ]);
+  check "D159 address valid forms"
+    (Mcp_skill.address "srv:skill://h/foo/SKILL.md"
+     = Some ("srv", "skill://h/foo/SKILL.md")
+     && Mcp_skill.address "uber%2Fgw:a+b-c.d://h/SKILL.md"
+        = Some ("uber%2Fgw", "a+b-c.d://h/SKILL.md")
+     && Mcp_skill.address "srv:SKILL://h/SKILL.md"
+        = Some ("srv", "SKILL://h/SKILL.md"));
+  check "D159 address rejected forms"
+    (List.for_all
+       (fun value -> Mcp_skill.address value = None)
+       [ "no-colon"; ":skill://h/SKILL.md"; "srv:skill://h/foo.md";
+         "srv:foo/SKILL.md"; "srv:1http://h/SKILL.md";
+         "srv:skill://h/SKILL.md/"; "srv:"; "srv:/SKILL.md";
+         "srv:skill:SKILL.md" ]);
+  let registry159 ?(read_skill = fun ~server:_ ~entry:_ ~file:_ ->
+                   Ok { Mcp_skill.body = Some "body"; bytes = "body" })
+      ?(get_skill = fun ~server:_ ~uri:_ -> Error "no such skill") entries =
+    Mcp_skill.create ~read_skill ~get_skill entries
+  in
+  check "D159 registrations listed ids unsafe skipped empty name kept"
+    (let registry =
+       registry159
+         [ ("srv", std159 ());
+           ( "srv",
+             entry159 ~frontmatter:(fm159 "a/b" "d")
+               "skill://srv/slash/SKILL.md"
+               (`Files [ file159 "skill://srv/slash/SKILL.md" "d-s" ]) );
+           ( "srv",
+             entry159 ~frontmatter:Json.Null "skill://srv/anon/SKILL.md"
+               (`Files [ file159 "skill://srv/anon/SKILL.md" "d-a" ]) ) ]
+     in
+     List.map snd (Mcp_skill.registrations registry) = [ "srv:foo"; "srv:" ]);
+  check "D159 skills changed same versions is no reload"
+    (let registry = registry159 [ ("srv", std159 ()) ] in
+     not (Mcp_skill.skills_changed registry ~server:"srv" [ ("srv", std159 ()) ])
+     && List.map snd (Mcp_skill.registrations registry) = [ "srv:foo" ]);
+  check "D159 skills changed replaces only that server"
+    (let registry =
+       registry159
+         [ ("srv", std159 ());
+           ( "other",
+             entry159 ~frontmatter:(fm159 "bar" "d")
+               "skill://other/bar/SKILL.md"
+               (`Files [ file159 "skill://other/bar/SKILL.md" "d-b" ]) ) ]
+     in
+     Mcp_skill.skills_changed registry ~server:"srv"
+       [ ( "srv",
+           entry159 ~frontmatter:(fm159 "baz" "d") "skill://srv/baz/SKILL.md"
+             (`Files [ file159 "skill://srv/baz/SKILL.md" "d-z" ]) ) ]
+     && List.map snd (Mcp_skill.registrations registry)
+        = [ "other:bar"; "srv:baz" ]);
+  check "D159 skills changed empty list clears server and reloads"
+    (let registry = registry159 [ ("srv", std159 ()) ] in
+     Mcp_skill.skills_changed registry ~server:"srv" []
+     && Mcp_skill.registrations registry = []
+     && Mcp_skill.skills_changed registry ~server:"srv"
+          [ ("other", std159 ()) ]
+     && Mcp_skill.registrations registry = []);
+  check "D159 read caches by digest and manifest file alias"
+    (let calls = ref 0 in
+     let registry =
+       registry159
+         ~read_skill:(fun ~server:_ ~entry:_ ~file:_ ->
+           incr calls;
+           Ok
+             { Mcp_skill.body = Some (string_of_int !calls);
+               bytes = string_of_int !calls })
+         [ ("srv", std159 ()) ]
+     in
+     let skill = List.hd (List.map fst (Mcp_skill.registrations registry)) in
+     let first = Mcp_skill.read registry skill "srv:foo" "d-manifest" None in
+     let alias =
+       Mcp_skill.read registry skill "srv:foo" "d-manifest" (Some "SKILL.md")
+     in
+     let other_digest =
+       Mcp_skill.read registry skill "srv:foo" "d-other" None
+     in
+     !calls = 2
+     && (match (first, alias, other_digest) with
+         | Ok a, Ok b, Ok c -> a.body = Some "1" && b.body = Some "1"
+                               && c.body = Some "2"
+         | _ -> false));
+  check "D159 read errors formatted and not cached"
+    (let calls = ref 0 in
+     let registry =
+       registry159
+         ~read_skill:(fun ~server:_ ~entry:_ ~file:_ ->
+           incr calls;
+           if !calls = 1 then Error (`Mismatch ("digest", "digest differs"))
+           else Error (`Failed "boom"))
+         [ ("srv", std159 ()) ]
+     in
+     let skill = List.hd (List.map fst (Mcp_skill.registrations registry)) in
+     Mcp_skill.read registry skill "srv:foo" "d-manifest" None
+     = Error "Failed to load SKILL.md of skill srv:foo: digest differs"
+     && Mcp_skill.read registry skill "srv:foo" "d-manifest"
+          (Some "notes.txt")
+        = Error "Failed to load notes.txt of skill srv:foo: boom"
+     && !calls = 2);
+  check "D159 materialize record shape and origin version"
+    (let registry = registry159 [ ("srv", std159 ()) ] in
+     match Mcp_skill.registrations registry with
+     | [ (served, id) ] -> (
+         match Mcp_skill.materialize registry (served, id) with
+         | Ok skill ->
+             skill.Instructions.id = "srv:foo" && skill.name = "srv:foo"
+             && skill.description = Some "does foo"
+             && skill.autoinvoke = None
+             && skill.path = "skill://srv:foo/SKILL.md"
+             && skill.content = "body"
+             && skill.files = [ ("notes.txt", ""); ("sub/deep.md", "") ]
+             && skill.origin_server = Some "srv"
+             && Instructions.origin_version_of "srv:foo"
+                = Some served.version
+         | Error _ -> false)
+     | _ -> false);
+  check "D159 materialize blank description and missing body"
+    (let registry =
+       registry159
+         ~read_skill:(fun ~server:_ ~entry:_ ~file:_ ->
+           Ok { Mcp_skill.body = None; bytes = "\000\001" })
+         [ ("srv", std159 ~frontmatter:(fm159 "foo" "") ()) ]
+     in
+     match Mcp_skill.skills registry with
+     | [ skill ] -> skill.description = None && skill.content = ""
+     | _ -> false);
+  check "D159 skills drops materialize failures"
+    (let registry =
+       registry159
+         ~read_skill:(fun ~server:_ ~entry:_ ~file:_ ->
+           Error (`Failed "down"))
+         [ ("srv", std159 ()) ]
+     in
+     Mcp_skill.skills registry = []);
+  check "D159 resolve non address and known listed skip get"
+    (let gets = ref 0 in
+     let registry =
+       registry159
+         ~get_skill:(fun ~server:_ ~uri:_ ->
+           incr gets;
+           Error "unused")
+         [ ("srv", std159 ()) ]
+     in
+     Mcp_skill.resolve registry "srv:foo" = Ok None
+     && Mcp_skill.resolve registry "srv:skill://srv/foo/SKILL.md"
+        = Ok (Some "srv:foo")
+     && !gets = 0);
+  check "D159 resolve confirms registers whole path id once"
+    (let gets = ref 0 in
+     let registry =
+       registry159
+         ~get_skill:(fun ~server:_ ~uri ->
+           incr gets;
+           Ok
+             (entry159 ~frontmatter:(fm159 "deep" "d") uri
+                (`Files [ file159 uri "d-deep" ])))
+         []
+     in
+     Mcp_skill.resolve registry "srv:skill://h/deep/SKILL.md"
+     = Ok (Some "srv:h.deep")
+     && Mcp_skill.resolve registry "srv:skill://h/deep/SKILL.md"
+        = Ok (Some "srv:h.deep")
+     && !gets = 1
+     && List.map snd (Mcp_skill.registrations registry) = [ "srv:h.deep" ]);
+  check "D159 resolve get error and unaccepted entry"
+    (let failing =
+       registry159 ~get_skill:(fun ~server:_ ~uri:_ -> Error "gone") []
+     in
+     let dynamic =
+       registry159
+         ~get_skill:(fun ~server:_ ~uri -> Ok (entry159 uri `Dynamic))
+         []
+     in
+     Mcp_skill.resolve failing "srv:skill://h/x/SKILL.md"
+     = Error "MCP server \"srv\" did not confirm skill://h/x/SKILL.md: gone"
+     && Mcp_skill.resolve dynamic "srv:skill://h/x/SKILL.md" = Ok None);
+  check "D159 resolve confirmed id taken by listed is skipped"
+    (let registry =
+       registry159
+         ~get_skill:(fun ~server:_ ~uri ->
+           Ok
+             (entry159 ~frontmatter:(fm159 "deep" "d") uri
+                (`Files [ file159 uri "d-deep" ])))
+         [ ( "srv",
+             entry159 ~frontmatter:(fm159 "h.deep" "d")
+               "skill://srv/listed/SKILL.md"
+               (`Files [ file159 "skill://srv/listed/SKILL.md" "d-l" ]) ) ]
+     in
+     Mcp_skill.resolve registry "srv:skill://h/deep/SKILL.md" = Ok None
+     && List.map snd (Mcp_skill.registrations registry) = [ "srv:h.deep" ]);
+  check "D159 skills changed clears confirmed for that server"
+    (let gets = ref 0 in
+     let registry =
+       registry159
+         ~get_skill:(fun ~server:_ ~uri ->
+           incr gets;
+           Ok
+             (entry159 ~frontmatter:(fm159 "deep" "d") uri
+                (`Files [ file159 uri "d-deep" ])))
+         [ ("srv", std159 ()) ]
+     in
+     ignore (Mcp_skill.resolve registry "srv:skill://h/deep/SKILL.md");
+     ignore
+       (Mcp_skill.skills_changed registry ~server:"srv"
+          [ ( "srv",
+              entry159 ~frontmatter:(fm159 "baz" "d")
+                "skill://srv/baz/SKILL.md"
+                (`Files [ file159 "skill://srv/baz/SKILL.md" "d-z" ]) ) ]);
+     Mcp_skill.resolve registry "srv:skill://h/deep/SKILL.md"
+     = Ok (Some "srv:h.deep")
+     && !gets = 2);
   print_endline "test_serve_slice_a ok"
