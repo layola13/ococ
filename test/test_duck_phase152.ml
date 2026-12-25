@@ -17,9 +17,9 @@
    then replayed one sub-op at a time read straight
    from the file; the sub-op strings are the rows
    being applied anyway.  Single-op frames (including
-   a keyed 'B'/'E' batch) keep the whole-frame read,
-   and [load_journal_streamed_bytes] reports the
-   batch payload bytes this load replayed streamed.
+   a keyed 'B'/'E' batch) streamed since phase 156,
+   and [load_journal_streamed_bytes] reports every
+   journal payload this load replayed streamed.
    No format change (DUCKDB7).  Synthetic data only;
    never touches a real opencode.db. *)
 
@@ -131,14 +131,16 @@ let () =
     (streamed db = batch1 + batch2
      && List.length (die (D.select_all db "t")) = 2510
      && lookup_ok db "t" 2509 200);
-  (* a single-op frame is not a batch: replayed whole
-     as before, not counted *)
+  (* a single-op frame is not a batch: streamed since
+     phase 156 and counted with the batches *)
   no_compact db;
   die (D.insert db "t" (row 2510 200));
+  let size_before = file_size path in
   die (D.save db path);
+  let single1 = file_size path - size_before - 12 in
   let db = die (D.load path) in
-  check "single-op frame replay not counted"
-    (streamed db = batch1 + batch2
+  check "single-op frame replay counted since phase 156"
+    (single1 > 0 && streamed db = batch1 + batch2 + single1
      && lookup_ok db "t" 2510 200);
   (* delete+insert batch *)
   no_compact db;
@@ -153,7 +155,7 @@ let () =
   let batch3 = file_size path - size_before - 12 in
   let db = die (D.load path) in
   check "delete+insert batch streams and replays"
-    (batch3 > 0 && streamed db = batch1 + batch2 + batch3
+    (batch3 > 0 && streamed db = batch1 + batch2 + single1 + batch3
      && lookup_ok db "t" 2511 300
      && die (D.lookup_by db "t" "id" (D.Int 2510L)) = []);
   (* create table + index + insert in one batch *)
@@ -169,11 +171,10 @@ let () =
   let db = die (D.load path) in
   check "create/index/insert batch streams and replays"
     (batch4 > 0
-     && streamed db = batch1 + batch2 + batch3 + batch4
+     && streamed db = batch1 + batch2 + single1 + batch3 + batch4
      && lookup_ok db "u" 1 500);
   (* keyed batch via sync_rows (modifications only):
-     one 'B' frame, replayed whole as before and not
-     counted as a streamed batch *)
+     one 'B' frame, streamed since phase 156 *)
   let kpath = Filename.concat dir "keyed.duck" in
   let kdb = D.open_db () in
   no_compact kdb;
@@ -186,10 +187,13 @@ let () =
         if i = 42 then row i 777 else row i 200)
   in
   let _change = die (D.sync_rows kdb "t" "id" candidates) in
+  let size_before = file_size kpath in
   die (D.save kdb kpath);
+  let kframe = file_size kpath - size_before - 12 in
   let kdb2 = die (D.load kpath) in
-  check "keyed batch frame replay not counted, data intact"
-    (streamed kdb2 = 0 && lookup_ok kdb2 "t" 42 777
+  check "keyed batch frame streamed since phase 156, data intact"
+    (kframe > 0 && streamed kdb2 = kframe
+     && lookup_ok kdb2 "t" 42 777
      && lookup_ok kdb2 "t" 43 200);
   (* torn tail after a batch: the batch streams, the
      torn bytes drop as before, the next save
@@ -201,16 +205,20 @@ let () =
   Unix.close oc;
   let db = die (D.load path) in
   check "torn tail drops after streamed batch replay"
-    (streamed db = batch1 + batch2 + batch3 + batch4
+    (streamed db = batch1 + batch2 + single1 + batch3 + batch4
      && D.incomplete_tail_dropped_bytes db = 7
      && lookup_ok db "t" 2511 300);
   no_compact db;
   die (D.insert db "t" (row 2512 200));
+  let size_before = file_size path in
   die (D.save db path);
+  (* the save truncates the 7 torn bytes first *)
+  let single2 = file_size path - size_before - 12 + 7 in
   let db = die (D.load path) in
   check "save after torn tail reloads intact"
-    (lookup_ok db "t" 2512 200
-     && streamed db = batch1 + batch2 + batch3 + batch4);
+    (lookup_ok db "t" 2512 200 && single2 > 0
+     && streamed db
+        = batch1 + batch2 + single1 + batch3 + batch4 + single2);
   (* corrupt one byte inside the first batch frame:
      streamed verification fails before any sub-op
      applies, same journal-offset message, file

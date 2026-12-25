@@ -12247,6 +12247,226 @@ let replay_batch_frame_streamed db fd offset payload_len
     db.load_journal_streamed_bytes + payload_len;
   !applied
 
+(* Phase 156: replay one journal single-op frame
+   streamed.  The frame is checksum-verified through
+   the bounded buffer first -- a corrupt frame applies
+   nothing, exactly as the whole-frame [read_frame_at]
+   it replaces -- then the op is decoded and applied
+   straight from the file through the same bounded
+   buffer, so neither the raw frame string nor the
+   payload copy is allocated; the cell strings are the
+   rows being applied anyway.  This covers the bare
+   'C'/'K'/'I'/'D'/'R' ops and the keyed 'B'/'E'
+   batches, whose payload is bounded only by the
+   journal cap.  Decode checks, check order, mutation
+   order and messages mirror [apply_single_op] and the
+   cursor decoders it uses; [verify_error] wraps a
+   verification failure the way the caller wraps
+   [read_frame_at]'s, while decode and apply failures
+   stay unwrapped, as before.  Returns 1. *)
+let replay_single_frame_streamed db fd offset payload_len
+    verify_error =
+  let head =
+    try stream_verify_frame fd offset payload_len
+    with Corrupt msg -> raise (Corrupt (verify_error msg))
+  in
+  (* [head] holds the first bytes of the payload and
+     the checksum just proved them the frame's own;
+     the caller routed here on a leading byte that is
+     not a batch 'A' *)
+  let payload_start = offset + 4 in
+  let buf = Bytes.create dir_stream_chunk in
+  let buf_pos = ref 0 in
+  let buf_len = ref 0 in
+  let cur = ref 0 in
+  let need n =
+    if n < 0 || !cur + n > payload_len then
+      raise (Corrupt "truncated")
+  in
+  let refill () =
+    let remaining = payload_len - !cur in
+    if remaining <= 0 then raise (Corrupt "truncated");
+    let want = min dir_stream_chunk remaining in
+    ignore (Unix.lseek fd (payload_start + !cur) Unix.SEEK_SET);
+    let rec go got =
+      if got < want then begin
+        let n = Unix.read fd buf got (want - got) in
+        if n = 0 then raise (Corrupt "truncated");
+        go (got + n)
+      end
+    in
+    go 0;
+    buf_pos := 0;
+    buf_len := want
+  in
+  let byte () =
+    need 1;
+    if !buf_pos >= !buf_len then refill ();
+    let b = Bytes.get buf !buf_pos in
+    incr buf_pos;
+    incr cur;
+    b
+  in
+  let bytes_exact n =
+    need n;
+    let out = Bytes.create n in
+    let got = ref 0 in
+    while !got < n do
+      if !buf_pos >= !buf_len then refill ();
+      let take = min (!buf_len - !buf_pos) (n - !got) in
+      Bytes.blit buf !buf_pos out !got take;
+      buf_pos := !buf_pos + take;
+      cur := !cur + take;
+      got := !got + take
+    done;
+    Bytes.unsafe_to_string out
+  in
+  let u32 () =
+    need 4;
+    let v = ref 0 in
+    for _ = 1 to 4 do
+      v := (!v lsl 8) lor Char.code (byte ())
+    done;
+    if !v < 0 then raise (Corrupt "length overflow");
+    !v
+  in
+  let str () =
+    let n = u32 () in
+    need n;
+    bytes_exact n
+  in
+  let cell () =
+    need 1;
+    match byte () with
+    | '\000' -> Null
+    | '\001' ->
+        need 8;
+        let acc = ref 0L in
+        for _ = 1 to 8 do
+          acc :=
+            Int64.logor (Int64.shift_left !acc 8)
+              (Int64.of_int (Char.code (byte ())))
+        done;
+        Int !acc
+    | '\002' ->
+        let s = str () in
+        if String.length s > max_cell_bytes then
+          raise (Corrupt "cell over bound");
+        Text s
+    | _ -> raise (Corrupt "bad cell tag")
+  in
+  let table name =
+    match find_table db name with
+    | Some t -> t
+    | None -> raise (Corrupt ("log op on unknown table: " ^ name))
+  in
+  let row_of t =
+    let n = u32 () in
+    if n <> List.length t.columns then
+      raise (Corrupt "log row column count mismatch");
+    List.init n (fun _ -> cell ())
+  in
+  ignore (byte ());
+  (match head.[0] with
+   | 'C' ->
+       let name = str () in
+       let n_cols = u32 () in
+       let columns = List.init n_cols (fun _ -> str ()) in
+       check_table_shape name columns;
+       if find_table db name <> None then
+         raise (Corrupt ("log creates existing table: " ^ name));
+       if List.length db.tables >= max_tables then
+         raise (Corrupt "too many tables");
+       db.tables <- db.tables @ [ make_table name columns [] 0 None ]
+   | 'K' ->
+       let name = str () in
+       let column = str () in
+       let t = table name in
+       if column_index t.columns column = None then
+         raise (Corrupt ("log index on unknown column: " ^ name));
+       if
+         not
+           (List.exists
+              (fun ki -> ki.ki_table = name && ki.ki_column = column)
+              db.indexes)
+       then
+         db.indexes <-
+           db.indexes
+           @ [ { ki_table = name; ki_column = column;
+                 ki_snap = None; ki_cache = None; ki_sorted = None;
+                 ki_cache_streamed_bytes = 0 } ]
+   | 'I' ->
+       let t = table (str ()) in
+       let row = row_of t in
+       if t.row_count >= max_rows then raise (Corrupt "too many rows");
+       (match t.snap with
+        | Some _ -> t.ov_inserted <- row :: t.ov_inserted
+        | None ->
+            invalidate_indexes db t.name;
+            t.snap_stale <- true;
+            t.rows <- row :: t.rows);
+       t.row_count <- t.row_count + 1;
+       index_note_insert db t row
+   | 'D' ->
+       let t = table (str ()) in
+       (match materialize_classified t with
+        | Ok () -> ()
+        | Error e -> raise (Classified_error e));
+       invalidate_indexes db t.name;
+       t.base_layout <- None;
+       let row = row_of t in
+       let rec drop = function
+         | [] -> raise (Corrupt "log deletes missing row")
+         | r :: rest -> if r = row then rest else r :: drop rest
+       in
+       t.rows <- drop t.rows;
+       t.row_count <- t.row_count - 1
+   | 'R' ->
+       let t = table (str ()) in
+       (match materialize_classified t with
+        | Ok () -> ()
+        | Error e -> raise (Classified_error e));
+       invalidate_indexes db t.name;
+       t.base_layout <- None;
+       let old_row = row_of t in
+       let new_row = row_of t in
+       let rec swap = function
+         | [] -> raise (Corrupt "log replaces missing row")
+         | r :: rest -> if r = old_row then new_row :: rest else r :: swap rest
+       in
+       t.rows <- swap t.rows
+   | 'B' ->
+       let name = str () in
+       let key_column = str () in
+       let t = table name in
+       let n = u32 () in
+       if n > max_rows then raise (Corrupt "keyed batch over row bound");
+       let entries =
+         List.init n (fun _ ->
+             let key = cell () in
+             let row = row_of t in
+             (key, Some row))
+       in
+       (match !keyed_batch_replay_hook db name key_column entries with
+        | Ok () -> ()
+        | Error e -> raise (Classified_error e))
+   | 'E' ->
+       let name = str () in
+       let key_column = str () in
+       let _t = table name in
+       let n = u32 () in
+       if n > max_rows then raise (Corrupt "keyed batch over row bound");
+       let entries = List.init n (fun _ -> (cell (), None)) in
+       (match !keyed_batch_replay_hook db name key_column entries with
+        | Ok () -> ()
+        | Error e -> raise (Classified_error e))
+   | _ -> raise (Corrupt "bad log record type"));
+  if !cur <> payload_len then
+    raise (Corrupt "trailing bytes in log record");
+  db.load_journal_streamed_bytes <-
+    db.load_journal_streamed_bytes + payload_len;
+  1
+
 (* Phase 155: the whole-payload directory parse,
    kept for the MD5-trailer format; the lane64
    formats parse streamed below.  Sets [db.tables],
@@ -12639,19 +12859,26 @@ let deserialize_v34 format fd path file_size =
              left untouched"
             msg !pos file_size
         in
-        (* phase 152: a batch frame on a lane64 format
-           replays streamed; the leading byte only
-           routes -- the streamed checksum still proves
-           the frame before any sub-op applies, so a
-           corrupt leading byte fails either way with
-           the same message.  Single-op frames and the
-           MD5-trailer format keep the whole-frame read *)
+        (* phase 152/156: a journal frame on a lane64
+           format replays streamed -- batch ('A') frames
+           since phase 152, bare single-op frames since
+           phase 156; the leading byte only routes --
+           the streamed checksum still proves the frame
+           before any op applies, so a corrupt leading
+           byte fails either way with the same message.
+           A batch frame too short to hold its op count
+           and the MD5-trailer format keep the
+           whole-frame read *)
+        let leading =
+          if format >= 4 then (read_exact_at fd (!pos + 4) 1).[0]
+          else '\000'
+        in
         let applied =
-          if
-            format >= 4 && len >= 5
-            && (read_exact_at fd (!pos + 4) 1).[0] = 'A'
-          then
+          if format >= 4 && len >= 5 && leading = 'A' then
             replay_batch_frame_streamed db fd !pos len
+              verify_error
+          else if format >= 4 && leading <> 'A' then
+            replay_single_frame_streamed db fd !pos len
               verify_error
           else begin
             let payload =
