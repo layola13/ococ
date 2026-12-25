@@ -61662,4 +61662,588 @@ let () =
       = [ ("tool:t1:1", 1, "tool", "image", "image/png", Some "x.png",
            Some "t1", None, Some [ "/tmp/x.png" ], None) ])
   );
+  (* D259 Ai_http_runtime deep boundary (self-select): duration
+     string/object parsing, timeout config/decode/clamping, header
+     and chunk scope decisions, mergeTransport record merging,
+     middleware composition order, provider/local method census,
+     stream-diagnostic reasons, SSE framing filter, tool-result
+     values, projection, definitions and dispatch/run_tools.
+     Residuals pinned for muse ruling: negative-infinity clamps to
+     MAX_SAFE_INTEGER like positive infinity; a lone empty string
+     record merges to Some {} while multi-record empty merges to
+     None; merged key order is last-touched-first at each level;
+     a timeout object mixing phase and duration keys is rejected
+     whole; ".5s"/"5.s"/"+3s" parse but "1e3 ms" and lowercase
+     "infinity" do not; a bogus ToolResultValue type tag wraps
+     verbatim; dispatch still runs provider_executed calls (the
+     loop is expected to filter them). *)
+  (let module C259 = Ai_http_runtime in
+   let num259 text259 = Json.Number text259 in
+   let str259 text259 = Json.String text259 in
+   let obj259 fields259 = Json.Object fields259 in
+   let pt259 value259 =
+     match C259.parse_timeouts value259 with
+     | None -> None
+     | Some t259 ->
+         Some (t259.C259.total_ms, t259.C259.headers_ms, t259.C259.chunk_ms)
+   in
+   let http259 status259 : Provider_error.http_context =
+     { url = "https://example.test/v1"; status = status259;
+       headers = [ ("x-req", "r1") ] }
+   in
+   check "D259 duration string units and terms"
+     (C259.parse_duration_string "1.5h" = Some 5_400_000.
+      && C259.parse_duration_string "2 weeks 3 days" = Some 1_468_800_000.
+      && C259.parse_duration_string "1h30m" = Some 5_400_000.
+      && C259.parse_duration_string "1 HOUR" = Some 3_600_000.
+      && C259.parse_duration_string "  4\tmin  " = Some 240_000.
+      && C259.parse_duration_string "3 us" = Some 0.003
+      && C259.parse_duration_string "250ms" = Some 250.
+      && C259.parse_duration_string "0s" = Some 0.
+      && C259.unit_ms "w" = Some 604_800_000.
+      && C259.unit_ms "fortnight" = None
+      && C259.duration_field_ms "minutes" = Some 60_000.
+      && C259.duration_field_ms "min" = None);
+   check "D259 duration string rejects and leniencies"
+     (C259.parse_duration_string "30" = None
+      && C259.parse_duration_string "" = None
+      && C259.parse_duration_string "1e3 ms" = None
+      && C259.parse_duration_string "infinity" = None
+      && C259.parse_duration_string "1.5.2s" = None
+      && C259.parse_duration_string "1h x" = None
+      && C259.parse_duration_string ".5 s" = Some 500.
+      && C259.parse_duration_string "5. s" = Some 5_000.
+      && C259.parse_duration_string "+3s" = Some 3_000.
+      && C259.parse_duration_string "-5s" = Some (-5_000.)
+      && C259.parse_duration_string "Infinity" = Some Float.infinity
+      && C259.parse_duration_string "-Infinity" = Some Float.neg_infinity);
+   check "D259 parse_timeouts defaults scalar false zero"
+     (pt259 None = Some (Float.infinity, 300_000., 900_000.)
+      && pt259 (Some (obj259 [])) = Some (Float.infinity, 300_000., 900_000.)
+      && pt259 (Some (num259 "0")) = Some (Float.infinity, 300_000., 900_000.)
+      && pt259 (Some (num259 "5")) = Some (5., 300_000., 900_000.)
+      && pt259 (Some (Json.Bool false))
+         = Some (Float.infinity, 300_000., 900_000.)
+      && pt259 (Some (str259 "30s")) = Some (30_000., 300_000., 900_000.)
+      && C259.default_timeouts.C259.headers_ms = 300_000.);
+   check "D259 parse_timeouts config duration-object invalid"
+     (pt259
+        (Some
+           (obj259
+              [ ("total", num259 "1000"); ("headers", str259 "2s");
+                ("chunk", Json.Bool false) ]))
+      = Some (1_000., 2_000., Float.infinity)
+      && pt259 (Some (obj259 [ ("seconds", num259 "30") ]))
+         = Some (30_000., 300_000., 900_000.)
+      && pt259
+           (Some
+              (obj259
+                 [ ("total", num259 "10"); ("seconds", num259 "30") ]))
+         = None
+      && pt259 (Some (num259 "-1")) = None
+      && pt259 (Some (str259 "-5s")) = None
+      && pt259 (Some (Json.Bool true)) = None
+      && pt259
+           (Some (Json.Array [ num259 "2"; num259 "500000000" ]))
+         = Some (2_500., 300_000., 900_000.)
+      && pt259 (Some (Json.Array [ num259 "2" ])) = None
+      && C259.is_timeout_config (obj259 [])
+      && not (C259.is_timeout_config (obj259 [ ("seconds", num259 "1") ]))
+      && not (C259.is_timeout_config (num259 "1"))
+      && C259.timeout_config (Some (str259 "5s")) = (Some (str259 "5s"), None, None));
+   check "D259 decode_timeout and invalid error"
+     (C259.decode_timeout None ~fallback:7. = Ok 7.
+      && C259.decode_timeout (Some (Json.Bool false)) ~fallback:7.
+         = Ok Float.infinity
+      && C259.decode_timeout (Some (str259 "soon")) ~fallback:7.
+         = Error "Invalid timeout: soon"
+      && C259.decode_timeout (Some (num259 "-2")) ~fallback:7.
+         = Error "Invalid timeout: -2"
+      && C259.invalid_timeout_error.Provider_error.tag = "InvalidRequest"
+      && C259.invalid_timeout_error.Provider_error.message
+         = "http.timeout is not a valid timeout");
+   check "D259 to_timeout_ms clamping and transport handoff"
+     (C259.to_timeout_ms 1.2 = 2
+      && C259.to_timeout_ms 1. = 1
+      && C259.to_timeout_ms (-5.) = 0
+      && C259.to_timeout_ms Float.infinity = 9_007_199_254_740_991
+      && C259.to_timeout_ms Float.neg_infinity = 9_007_199_254_740_991
+      && C259.to_timeout_ms 1e20 = 9_007_199_254_740_991
+      && (let tt259 =
+            C259.transport_timeouts
+              { C259.total_ms = Float.infinity; headers_ms = 1_500.2;
+                chunk_ms = 0. }
+          in
+          tt259.Provider_transport.total_ms = None
+          && tt259.Provider_transport.headers_ms = Some 1_501
+          && tt259.Provider_transport.chunk_ms = Some 0));
+   check "D259 headers_limit first_timeout body gate"
+     (let t259 =
+        { C259.total_ms = 1_000.; headers_ms = 2_000.; chunk_ms = 300. }
+      in
+      C259.headers_limit t259 = (1_000., "total")
+      && C259.headers_limit
+           { C259.total_ms = 5_000.; headers_ms = 2_000.; chunk_ms = 300. }
+         = (2_000., "headers")
+      && C259.first_timeout t259 ~headers_after_ms:1_000. ~body_stall_ms:0.
+         = None
+      && C259.first_timeout t259 ~headers_after_ms:1_001. ~body_stall_ms:0.
+         = Some ("request", "total", 1_000)
+      && C259.first_timeout t259 ~headers_after_ms:100. ~body_stall_ms:400.
+         = Some ("read", "chunk", 300)
+      && C259.first_timeout t259 ~headers_after_ms:700. ~body_stall_ms:400.
+         = Some ("read", "chunk", 300)
+      && C259.first_timeout t259 ~headers_after_ms:900. ~body_stall_ms:200.
+         = Some ("read", "total", 1_000)
+      && C259.first_timeout t259 ~headers_after_ms:100. ~body_stall_ms:200.
+         = None
+      && C259.no_body_status 204 && C259.no_body_status 304
+      && not (C259.no_body_status 200)
+      && C259.body_timeouts_apply t259 ~status:200
+      && not (C259.body_timeouts_apply t259 ~status:204)
+      && not
+           (C259.body_timeouts_apply
+              { C259.total_ms = Float.infinity;
+                headers_ms = Float.infinity; chunk_ms = Float.infinity }
+              ~status:200));
+   check "D259 timeout_reason fields"
+     (let r259 =
+        C259.timeout_reason ~url:"https://example.test/v1"
+          ~operation:"request" ~scope:"headers" ~timeout_ms:2_000
+          ~http:(http259 200) ()
+      in
+      r259.Provider_error.tag = "Timeout"
+      && r259.Provider_error.message
+         = "Timed out waiting for response headers"
+      && r259.Provider_error.operation = Some "request"
+      && r259.Provider_error.scope = Some "headers"
+      && r259.Provider_error.timeout_ms = Some 2_000
+      && r259.Provider_error.route = Some "https://example.test/v1"
+      && (match r259.Provider_error.http with
+          | Some h259 -> h259.Provider_error.status = 200
+          | None -> false)
+      && (C259.timeout_reason ~url:"u" ~operation:"read" ~scope:"chunk"
+            ~timeout_ms:300 ())
+           .Provider_error.message
+         = "Timed out waiting for response data");
+   check "D259 merge records deep and string"
+     (C259.merge_json_records [] = None
+      && C259.merge_json_records [ None; Some (obj259 []) ] = None
+      && C259.merge_json_records
+           [ Some
+               (obj259
+                  [ ("a", obj259 [ ("x", num259 "1"); ("y", num259 "2") ]);
+                    ("b", num259 "1") ]);
+             Some
+               (obj259
+                  [ ("a", obj259 [ ("y", num259 "3"); ("z", num259 "4") ]) ]) ]
+         = Some
+             (obj259
+                [ ("b", num259 "1");
+                  ("a",
+                   obj259
+                     [ ("z", num259 "4"); ("y", num259 "3");
+                       ("x", num259 "1") ]) ])
+      && C259.merge_string_records [ Some (str259 "x") ] = Some (str259 "x")
+      && C259.merge_string_records [ Some (obj259 []) ] = Some (obj259 [])
+      && C259.merge_string_records
+           [ Some (obj259 [ ("a", str259 "1"); ("b", str259 "2") ]);
+             Some (obj259 [ ("a", str259 "9") ]) ]
+         = Some (obj259 [ ("b", str259 "2"); ("a", str259 "9") ])
+      && C259.last_defined [ Some 1; None; Some 3; None ] = Some 3
+      && C259.last_defined [ None; None ] = None);
+   check "D259 merge_transport phases and fields"
+     (let http_of259 fields259 = Some (obj259 [ ("http", obj259 fields259) ]) in
+      C259.merge_transport [ None; Some (obj259 []) ] = None
+      && C259.merge_transport
+           [ http_of259
+               [ ("headers", obj259 [ ("a", str259 "1") ]);
+                 ("timeout", num259 "5000"); ("encoding", str259 "gzip") ];
+             http_of259
+               [ ("headers", obj259 [ ("b", str259 "2") ]);
+                 ("timeout", obj259 [ ("chunk", num259 "7") ]) ];
+             None; Some (obj259 []) ]
+         = Some
+             (obj259
+                [ ("http",
+                   obj259
+                     [ ("headers",
+                        obj259 [ ("a", str259 "1"); ("b", str259 "2") ]);
+                       ("timeout",
+                        obj259 [ ("total", num259 "5000"); ("chunk", num259 "7") ]);
+                       ("encoding", str259 "gzip") ]) ])
+      && C259.merge_transport
+           [ http_of259
+               [ ("timeout",
+                  obj259 [ ("total", num259 "1"); ("headers", num259 "2") ]) ];
+             http_of259 [ ("timeout", num259 "9") ] ]
+         = Some
+             (obj259
+                [ ("http",
+                   obj259
+                     [ ("timeout",
+                        obj259
+                          [ ("total", num259 "9"); ("headers", num259 "2") ]) ]) ]));
+   check "D259 middleware composition order"
+     (let order259 = ref [] in
+      let wrap259 name259 : C259.middleware =
+       fun request259 next259 ->
+        order259 := name259 :: !order259;
+        next259
+          { request259 with
+            C259.headers = (name259, "1") :: request259.C259.headers }
+      in
+      let handler259 request259 =
+        order259 := "handler" :: !order259;
+        Ok
+          ({ C259.status = 200; headers = (request259 : C259.http_request).C259.headers;
+             body = (request259 : C259.http_request).C259.url; body_used = false }
+           : C259.http_response)
+      in
+      let request259 =
+        { C259.url = "u"; method_ = "POST"; headers = []; body = "" }
+      in
+      (match
+         C259.effective_middleware ~client:(Some (wrap259 "client"))
+           ~scoped:(Some (wrap259 "scoped")) ~next:(Some (wrap259 "next"))
+       with
+       | Some mw259 -> (
+           match mw259 request259 handler259 with
+           | Ok resp259 ->
+               List.rev !order259 = [ "client"; "scoped"; "next"; "handler" ]
+               && resp259.C259.headers
+                  = [ ("next", "1"); ("scoped", "1"); ("client", "1") ]
+           | Error _ -> false)
+       | None -> false)
+      && C259.compose_middleware None None = None
+      && (match C259.compose_middleware (Some (wrap259 "only")) None with
+          | Some _ -> true
+          | None -> false));
+   check "D259 method census complete"
+     (List.length C259.provider_call_methods = 27
+      && List.length C259.local_methods = 17
+      && List.length C259.effect_local_methods = 16
+      && List.mem "dispose" C259.local_methods
+      && not (List.mem "dispose" C259.effect_local_methods)
+      && C259.methods_complete
+           (C259.provider_call_methods @ C259.local_methods)
+           ~local:C259.local_methods
+      && C259.methods_complete
+           (List.rev (C259.provider_call_methods @ C259.effect_local_methods))
+           ~local:C259.effect_local_methods
+      && not
+           (C259.methods_complete
+              (C259.provider_call_methods @ C259.local_methods @ [ "generate" ])
+              ~local:C259.local_methods));
+   check "D259 frame_error_body retention"
+     (C259.frame_error_body ~reason_body:(Some "semantic")
+        ~event_json:"{\"a\":1}" ~frame:"data: x" ~execution_body:None
+      = Some "semantic"
+      && C259.frame_error_body ~reason_body:(Some "{\"a\":1}")
+           ~event_json:"{\"a\":1}" ~frame:"data: x"
+           ~execution_body:(Some "wire")
+         = Some "wire"
+      && C259.frame_error_body ~reason_body:None ~event_json:"{}"
+           ~frame:"data: x" ~execution_body:None
+         = Some "data: x"
+      && C259.frame_error_body ~reason_body:(Some "{\"a\":1}")
+           ~event_json:"{\"a\":1}" ~frame:"data: x" ~execution_body:None
+         = Some "data: x");
+   check "D259 diagnostic reasons attach and hosted args"
+     (let base259 =
+        { (Provider_error.make_reason "Provider" "boom") with
+          Provider_error.http = Some (http259 500) }
+      in
+      (match (C259.attach_http base259 (Some (http259 200))).Provider_error.http with
+       | Some h259 -> h259.Provider_error.status = 500
+       | None -> false)
+      && (match
+            (C259.attach_http
+               (Provider_error.make_reason "Provider" "boom")
+               (Some (http259 201)))
+              .Provider_error.http
+          with
+          | Some h259 -> h259.Provider_error.status = 201
+          | None -> false)
+      && (let r259 = C259.incomplete_stream_reason ~route:"chat" (Some (http259 200)) in
+          r259.Provider_error.tag = "Provider"
+          && r259.Provider_error.problem = Some "incomplete-stream"
+          && r259.Provider_error.route = Some "chat"
+          && r259.Provider_error.body = None)
+      && (let r259 = C259.network_read_reason ~message:"reset" None in
+          r259.Provider_error.tag = "Network"
+          && r259.Provider_error.operation = Some "read")
+      && (let r259 = C259.invalid_event_reason ~route:"chat" ~frame:"data: {" in
+          r259.Provider_error.tag = "InvalidOutput"
+          && r259.Provider_error.body = Some "data: {")
+      && C259.hosted_tool_arguments ~protocol:"anthropic" ~name:"bash"
+           "{\"cmd\":\"ls\"}"
+         = Ok (obj259 [ ("cmd", str259 "ls") ])
+      && (match
+            C259.hosted_tool_arguments ~protocol:"anthropic" ~name:"bash" "{"
+          with
+          | Error r259 ->
+              r259.Provider_error.tag = "InvalidOutput"
+              && r259.Provider_error.body = Some "{"
+          | Ok _ -> false));
+   check "D259 client_error transport vs status"
+     (let with_http259 tag259 =
+        { (Provider_error.make_reason tag259 "failed") with
+          Provider_error.http = Some (http259 429);
+          body = Some "slow down" }
+      in
+      C259.client_error (with_http259 "Network")
+      = C259.Transport_error { description = "failed" }
+      && C259.client_error (with_http259 "Timeout")
+         = C259.Transport_error { description = "failed" }
+      && C259.client_error (with_http259 "RateLimit")
+         = C259.Status_code_error
+             { status = 429; headers = [ ("x-req", "r1") ];
+               body = Some "slow down" }
+      && C259.client_error (Provider_error.make_reason "Provider" "x")
+         = C259.Transport_error { description = "x" });
+   check "D259 sse and lines framing filter"
+     (C259.sse_data_kept ~event:"message" ~data:"{\"a\":1}" ()
+      && not (C259.sse_data_kept ~event:"message" ~data:"" ())
+      && not (C259.sse_data_kept ~event:"message" ~data:"null" ())
+      && not (C259.sse_data_kept ~event:"message" ~data:": keepalive" ())
+      && not (C259.sse_data_kept ~event:"message" ~data:"[DONE]" ())
+      && C259.sse_data_kept ~include_done:true ~event:"message" ~data:"[DONE]" ()
+      && C259.sse_data_kept ~events:[ "update" ] ~event:"update" ~data:"[DONE]" ()
+      && not
+           (C259.sse_data_kept ~events:[ "update" ] ~event:"message"
+              ~data:"x" ())
+      && C259.lines_kept " data"
+      && not (C259.lines_kept "  \t "));
+   check "D259 tool result value recognition and make"
+     (C259.is_content
+        (obj259 [ ("type", str259 "text"); ("text", str259 "hi") ])
+      && C259.is_content
+           (obj259
+              [ ("type", str259 "file"); ("uri", str259 "u");
+                ("mime", str259 "m") ])
+      && not (C259.is_content (obj259 [ ("type", str259 "text") ]))
+      && C259.is_tool_result_value
+           (obj259
+              [ ("type", str259 "content");
+                ("value",
+                 Json.Array
+                   [ obj259 [ ("type", str259 "text"); ("text", str259 "hi") ] ]) ])
+      && not
+           (C259.is_tool_result_value
+              (obj259
+                 [ ("type", str259 "content");
+                   ("value", Json.Array [ obj259 [ ("type", str259 "bogus") ] ]) ]))
+      && C259.default_tool_result_value (str259 "hi")
+         = obj259 [ ("type", str259 "text"); ("value", str259 "hi") ]
+      && C259.default_tool_result_value (num259 "1")
+         = obj259 [ ("type", str259 "json"); ("value", num259 "1") ]
+      && C259.tool_result_value_make ~type_:"content" (str259 "x")
+         = obj259 [ ("type", str259 "content"); ("value", Json.Array []) ]
+      && C259.tool_result_value_make ~type_:"bogus" (num259 "1")
+         = obj259 [ ("type", str259 "bogus"); ("value", num259 "1") ]
+      && C259.tool_result_value_make
+           (obj259
+              [ ("type", str259 "text"); ("value", str259 "hi");
+                ("extra", num259 "1") ])
+         = obj259
+             [ ("type", str259 "text"); ("value", str259 "hi");
+               ("extra", num259 "1") ]);
+   check "D259 project projection shapes"
+     (C259.project ~to_model_output:None ~id:"1" ~input:Json.Null
+        ~output:(str259 "raw")
+      = obj259 [ ("type", str259 "text"); ("value", str259 "raw") ]
+      && C259.project
+           ~to_model_output:
+             (Some (fun ~id:_ ~input:_ ~output:_ -> []))
+           ~id:"1" ~input:Json.Null ~output:(str259 "raw")
+         = obj259 [ ("type", str259 "content"); ("value", Json.Array []) ]
+      && C259.project
+           ~to_model_output:
+             (Some
+                (fun ~id:_ ~input:_ ~output:_ ->
+                  [ obj259
+                      [ ("type", str259 "text"); ("text", str259 "only");
+                        ("extra", num259 "1") ] ]))
+           ~id:"1" ~input:Json.Null ~output:Json.Null
+         = obj259 [ ("type", str259 "text"); ("value", str259 "only") ]
+      && C259.project
+           ~to_model_output:
+             (Some
+                (fun ~id:_ ~input:_ ~output:_ ->
+                  [ obj259
+                      [ ("type", str259 "file"); ("uri", str259 "u");
+                        ("mime", str259 "m") ] ]))
+           ~id:"1" ~input:Json.Null ~output:Json.Null
+         = obj259
+             [ ("type", str259 "content");
+               ("value",
+                Json.Array
+                  [ obj259
+                      [ ("type", str259 "file"); ("uri", str259 "u");
+                        ("mime", str259 "m") ] ]) ]);
+   check "D259 definitions and result events"
+     (let tool259 =
+        C259.runtime_tool ~name:"bash" ~description:"run"
+          ~input_schema:(obj259 [ ("type", str259 "object") ])
+          ~output_schema:(obj259 [ ("type", str259 "string") ]) ()
+      in
+      C259.to_definitions [ tool259 ]
+      = [ obj259
+            [ ("name", str259 "bash"); ("description", str259 "run");
+              ("inputSchema", obj259 [ ("type", str259 "object") ]);
+              ("outputSchema", obj259 [ ("type", str259 "string") ]) ] ]
+      && (let call259 =
+            C259.tool_call ~namespace:"ns" ~native:(num259 "9") ~id:"c1"
+              ~name:"bash" (obj259 [])
+          in
+          let ev259 = C259.result_event call259 (str259 "ok") in
+          ev259.C259.result = str259 "ok"
+          && ev259.C259.events
+             = [ obj259
+                   [ ("type", str259 "tool-result"); ("id", str259 "c1");
+                     ("name", str259 "bash"); ("namespace", str259 "ns");
+                     ("result", str259 "ok"); ("native", num259 "9") ] ]
+          && (C259.error_result call259 "bad").C259.result
+             = obj259 [ ("type", str259 "error"); ("value", str259 "bad") ]));
+   check "D259 dispatch unknown handler decode namespace"
+     (let result_of259 outcome259 =
+        match outcome259 with
+        | Ok r259 -> Some r259.C259.result
+        | Error _ -> None
+      in
+      result_of259
+        (C259.dispatch [] (C259.tool_call ~id:"1" ~name:"nope" Json.Null))
+      = Some
+          (obj259
+             [ ("type", str259 "error");
+               ("value",
+                str259
+                  "No tool named \"nope\" is currently available. Please use a tool from the available tool list.") ])
+      && result_of259
+           (C259.dispatch
+              [ C259.runtime_tool ~name:"idle" ~description:"d"
+                  ~input_schema:Json.Null () ]
+              (C259.tool_call ~id:"1" ~name:"idle" Json.Null))
+         = Some
+             (obj259
+                [ ("type", str259 "error");
+                  ("value", str259 "Tool has no execute handler: idle") ])
+      && result_of259
+           (C259.dispatch
+              [ C259.runtime_tool ~name:"strict" ~description:"d"
+                  ~input_schema:Json.Null
+                  ~decode:(fun _ -> Error "want object")
+                  ~execute:(fun _ _ -> str259 "never") () ]
+              (C259.tool_call ~id:"1" ~name:"strict" Json.Null))
+         = Some
+             (obj259
+                [ ("type", str259 "error");
+                  ("value", str259 "Invalid tool input: want object") ])
+      && result_of259
+           (C259.dispatch
+              [ C259.runtime_tool ~name:"ns.echo" ~description:"d"
+                  ~input_schema:Json.Null
+                  ~execute:(fun input259 _ -> input259) () ]
+              (C259.tool_call ~namespace:"ns" ~id:"1" ~name:"echo"
+                 (str259 "hi")))
+         = Some (obj259 [ ("type", str259 "text"); ("value", str259 "hi") ]));
+   check "D259 dispatch failures encode legacy context"
+     (let result_of259 outcome259 =
+        match outcome259 with
+        | Ok r259 -> Some r259.C259.result
+        | Error _ -> None
+      in
+      let failing259 name259 execute259 =
+        C259.runtime_tool ~name:name259 ~description:"d"
+          ~input_schema:Json.Null ~execute:execute259 ()
+      in
+      result_of259
+        (C259.dispatch
+           [ failing259 "tf" (fun _ _ -> raise (C259.Tool_failure "denied")) ]
+           (C259.tool_call ~id:"1" ~name:"tf" Json.Null))
+      = Some
+          (obj259
+             [ ("type", str259 "error"); ("value", str259 "denied") ])
+      && result_of259
+           (C259.dispatch
+              [ failing259 "boom" (fun _ _ -> failwith "kaput") ]
+              (C259.tool_call ~id:"1" ~name:"boom" Json.Null))
+         = Some
+             (obj259
+                [ ("type", str259 "error"); ("value", str259 "kaput") ])
+      && (match
+            C259.dispatch
+              [ C259.runtime_tool ~name:"enc" ~description:"d"
+                  ~input_schema:Json.Null
+                  ~encode:(fun _ -> Error "want string")
+                  ~execute:(fun _ _ -> num259 "1") () ]
+              (C259.tool_call ~id:"1" ~name:"enc" Json.Null)
+          with
+          | Error r259 ->
+              r259.Provider_error.tag = "InvalidOutput"
+              && r259.Provider_error.message
+                 = "Tool enc returned a value that doesn't match its output schema: want string"
+          | Ok _ -> false)
+      && result_of259
+           (C259.dispatch
+              [ C259.runtime_tool ~name:"legacy" ~description:"d"
+                  ~input_schema:Json.Null ~legacy_result:true
+                  ~execute:(fun _ _ ->
+                    obj259 [ ("type", str259 "text"); ("value", str259 "kept") ])
+                  () ]
+              (C259.tool_call ~id:"1" ~name:"legacy" Json.Null))
+         = Some (obj259 [ ("type", str259 "text"); ("value", str259 "kept") ])
+      && (let aborted259 = ref true in
+          result_of259
+            (C259.dispatch ~signal_aborted:aborted259
+               [ failing259 "ctx"
+                   (fun _ ctx259 ->
+                     str259
+                       (ctx259.C259.id ^ "/" ^ ctx259.C259.name ^ "/"
+                       ^ string_of_bool !(ctx259.C259.signal_aborted))) ]
+               (C259.tool_call ~id:"c9" ~name:"ctx" Json.Null))
+          = Some
+              (obj259
+                 [ ("type", str259 "text"); ("value", str259 "c9/ctx/true") ])));
+   check "D259 run_tools order pending error provider-executed"
+     (let ran259 = ref [] in
+      let tool259 =
+        C259.runtime_tool ~name:"echo" ~description:"d"
+          ~input_schema:Json.Null
+          ~execute:(fun input259 _ ->
+            ran259 := Json.to_string input259 :: !ran259;
+            input259)
+          ()
+      in
+      (match
+         C259.run_tools [ tool259 ]
+           [ (C259.tool_call ~id:"1" ~name:"echo" (str259 "a"), None);
+             (C259.tool_call ~id:"2" ~name:"echo" (str259 "b"),
+              Some "upstream failed");
+             (C259.tool_call ~provider_executed:true ~id:"3" ~name:"echo"
+                (str259 "c"),
+              None) ]
+       with
+       | Ok results259 ->
+           List.map (fun r259 -> r259.C259.result) results259
+           = [ obj259 [ ("type", str259 "text"); ("value", str259 "a") ];
+               obj259
+                 [ ("type", str259 "error");
+                   ("value", str259 "upstream failed") ];
+               obj259 [ ("type", str259 "text"); ("value", str259 "c") ] ]
+           && List.rev !ran259 = [ "\"a\""; "\"c\"" ]
+       | Error _ -> false)
+      && (match
+            C259.run_tools
+              [ C259.runtime_tool ~name:"enc" ~description:"d"
+                  ~input_schema:Json.Null
+                  ~encode:(fun _ -> Error "bad")
+                  ~execute:(fun _ _ -> Json.Null) () ]
+              [ (C259.tool_call ~id:"1" ~name:"enc" Json.Null, None);
+                (C259.tool_call ~id:"2" ~name:"enc" Json.Null, None) ]
+          with
+          | Error r259 -> r259.Provider_error.tag = "InvalidOutput"
+          | Ok _ -> false))
+  );
   print_endline "test_serve_slice_a ok"
