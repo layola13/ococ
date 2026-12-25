@@ -55941,4 +55941,568 @@ let () =
       && wait245 (fun () -> X.is_closed s245k && !closes245k = 1)
       && !sent245k = [])
   );
+  (* D246 Http_server auth/cors/site/content-type/event/defect/
+     render deep boundary (self-select, muse 94871 D246
+     continue). Pricing: D220 pinned parse_request/query/chunked/
+     js_number; credential/authorized/cookie, cors/preflight,
+     request_site_rejected, unsupported_content_type,
+     accepts_gzip/compress guards, reason/keep_alive/render,
+     defect/storage messages and leftover had no boundary pins.
+     Test-only, in-process requests, defect_log captured and
+     restored, cors origins reset, server_port pinned explicitly.
+     Native rerun deferred (memory), muse rerun queue. *)
+  (let module S = Http_server in
+   let contains246 haystack needle =
+     let rec go i =
+       i + String.length needle <= String.length haystack
+       && (String.sub haystack i (String.length needle) = needle
+           || go (i + 1))
+     in
+     go 0
+   in
+   let req246 ?(method_ = "GET") ?(path = "/api/agent") ?(query = [])
+       ?(headers = []) ?(body = "") () : S.request =
+     { S.method_; path; query; headers; body }
+   in
+   let basic246 encoded = [ ("authorization", "Basic " ^ encoded) ] in
+   check "D246 header and query_param lookup"
+     (S.header (req246 ~headers:[ ("x-foo", "1"); ("x-foo", "2") ] ())
+        "X-Foo"
+      = Some "1"
+      && S.header (req246 ()) "x-foo" = None
+      && S.query_param
+           (req246 ~query:[ ("a", "1"); ("A", "2") ] ())
+           "a"
+         = Some "1"
+      && S.query_param (req246 ~query:[ ("a", "1") ] ()) "A" = None);
+   check "D246 json and error response shape"
+     (let ok = S.json_response (Json.String "hi") in
+      ok.S.status = 200
+      && ok.S.headers = [ ("content-type", "application/json") ]
+      && ok.S.body = "\"hi\""
+      && (S.json_response ~status:201 Json.Null).S.status = 201
+      && (let err = S.error_response "UnauthorizedError" "nope" in
+          err.S.status = 401
+          && contains246 err.S.body "\"_tag\":\"UnauthorizedError\""
+          && contains246 err.S.body "\"message\":\"nope\"")
+      && (S.error_response "NoSuchTag246" "x").S.status = 500);
+   check "D246 storage failure message ladder"
+     (S.storage_failure_message "SQLite: database is locked"
+      = Some "Storage is in use by another process"
+      && S.storage_failure_message "SQLITE_BUSY"
+         = Some "Storage is in use by another process"
+      && S.storage_failure_message "attempt to write a readonly database"
+         = Some "Storage is read-only"
+      && S.storage_failure_message "disk I/O error"
+         = Some "Storage couldn't be read or written"
+      && S.storage_failure_message "database disk image is malformed"
+         = Some "Storage is damaged"
+      && S.storage_failure_message "database or disk is full"
+         = Some "Storage is full"
+      && S.storage_failure_message "unable to open database file"
+         = Some "Storage couldn't be opened"
+      && S.storage_failure_message "database is locked and readonly"
+         = Some "Storage is in use by another process"
+      && S.storage_failure_message "some other failure" = None);
+   check "D246 defect ref shape"
+     (let ref_ = S.defect_ref () in
+      String.length ref_ = 12
+      && String.sub ref_ 0 4 = "err_"
+      && String.for_all
+           (fun c ->
+             (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+           (String.sub ref_ 4 8));
+   check "D246 defect response logs and storage message"
+     (let logs = ref [] in
+      let saved = !S.defect_log in
+      S.defect_log := (fun line -> logs := line :: !logs);
+      let plain =
+        S.defect_response (req246 ~path:"/api/agent" ())
+          (Failure "boom246")
+      in
+      let stored =
+        S.defect_response (req246 ())
+          (Failure "database is locked")
+      in
+      S.defect_log := saved;
+      plain.S.status = 500
+      && contains246 plain.S.body "\"_tag\":\"UnknownError\""
+      && contains246 plain.S.body "\"ref\":\"err_"
+      && contains246 plain.S.body "Server failed to handle the request"
+      && contains246 stored.S.body "Storage is in use by another process"
+      && List.length !logs = 2
+      && contains246 (List.nth !logs 1)
+           "request failed ref=err_"
+      && contains246 (List.nth !logs 1) "GET /api/agent"
+      && contains246 (List.nth !logs 1) "boom246");
+   check "D246 encode failure truncation"
+     (let logs = ref [] in
+      let saved = !S.defect_log in
+      S.defect_log := (fun line -> logs := line :: !logs);
+      let resp =
+        S.encode_failure_response ~kind:"json" ~endpoint:"/api/x"
+          ~route:"session.create" ~reason:(String.make 2000 'r')
+      in
+      let short =
+        S.encode_failure_response ~kind:"json" ~endpoint:"/api/x"
+          ~route:"session.create" ~reason:"short246"
+      in
+      S.defect_log := saved;
+      resp.S.status = 500 && short.S.status = 500
+      && contains246 resp.S.body "Server failed to encode its response"
+      && contains246 (List.nth !logs 1) "kind=json endpoint=/api/x"
+      && contains246 (List.nth !logs 1) "route=session.create"
+      && contains246 (List.nth !logs 1) "... (976 more chars)"
+      && contains246 (List.nth !logs 0) "short246"
+      && not (contains246 (List.nth !logs 0) "more chars"));
+   check "D246 base64 decode laxity"
+     (S.base64_decode "TWFu" = Some "Man"
+      && S.base64_decode "TWE=" = Some "Ma"
+      && S.base64_decode "TQ==" = Some "M"
+      && S.base64_decode "TWE" = Some "Ma"
+      && S.base64_decode " TW\nFu\r\n" = Some "Man"
+      && S.base64_decode "" = Some ""
+      && S.base64_decode "T" = Some ""
+      && S.base64_decode "TW*u" = None
+      && S.base64_decode "TWFu-TWFu" = None);
+   check "D246 credential precedence and basic parsing"
+     (S.credential_of_request
+        (req246 ~query:[ ("auth_token", "b3BlbmNvZGU6cHc=") ]
+           ~headers:(basic246 "b3RoZXI6cHc=") ())
+      = ("opencode", "pw")
+      && S.credential_of_request
+           (req246 ~query:[ ("auth_token", "") ]
+              ~headers:(basic246 "b3BlbmNvZGU6cHc=") ())
+         = ("opencode", "pw")
+      && S.credential_of_request
+           (req246
+              ~headers:[ ("authorization", "basic\tb3BlbmNvZGU6cDp3") ]
+              ())
+         = ("opencode", "p:w")
+      && S.credential_of_request
+           (req246 ~headers:(basic246 "bm9jb2xvbg==") ())
+         = ("", "")
+      && S.credential_of_request
+           (req246 ~headers:[ ("authorization", "BasicXYZ") ] ())
+         = ("", "")
+      && S.credential_of_request
+           (req246 ~headers:[ ("authorization", "Bearer abc") ] ())
+         = ("", "")
+      && S.credential_of_request (req246 ()) = ("", ""));
+   check "D246 unauthorized challenge by fetch mode"
+     (let challenged = S.unauthorized (req246 ()) in
+      challenged.S.status = 401
+      && List.assoc_opt "www-authenticate" challenged.S.headers
+         = Some "Basic realm=\"Secure Area\""
+      && contains246 challenged.S.body "Authentication required"
+      && List.mem_assoc "www-authenticate"
+           (S.unauthorized
+              (req246 ~headers:[ ("sec-fetch-mode", "navigate") ] ()))
+             .S.headers
+      && not
+           (List.mem_assoc "www-authenticate"
+              (S.unauthorized
+                 (req246 ~headers:[ ("sec-fetch-mode", "cors") ] ()))
+                .S.headers));
+   check "D246 authorized password gate"
+     (S.authorized (req246 ())
+      && S.authorized ~password:"" (req246 ())
+      && S.authorized ~password:"pw"
+           (req246 ~headers:(basic246 "b3BlbmNvZGU6cHc=") ())
+      && not
+           (S.authorized ~password:"pw"
+              (req246 ~headers:(basic246 "b3RoZXI6cHc=") ()))
+      && not
+           (S.authorized ~password:"pw"
+              (req246 ~headers:(basic246 "b3BlbmNvZGU6d3Jvbmc=") ()))
+      && S.authorized ~password:"pw"
+           (req246 ~query:[ ("auth_token", "b3BlbmNvZGU6cHc=") ] ())
+      && not (S.authorized ~password:"pw" (req246 ())));
+   check "D246 cookie authorized session port name"
+     (S.set_server_port 24600;
+      let token =
+        match
+          Server_auth.issue_session
+            { Server_auth.password = Some "pw"; username = "opencode" }
+            ~now_ms:
+              (int_of_float (Unix.gettimeofday () *. 1000.))
+        with
+        | Some token -> token
+        | None -> failwith "D246 issue_session"
+      in
+      let with_cookie value =
+        req246 ~headers:[ ("cookie", value) ] ()
+      in
+      S.cookie_authorized
+        (with_cookie ("other=1; opencode_session_24600=" ^ token))
+        "pw"
+      && not
+           (S.cookie_authorized
+              (with_cookie ("opencode_session_24601=" ^ token))
+              "pw")
+      && not
+           (S.cookie_authorized
+              (with_cookie ("opencode_session_24600=" ^ token ^ "x"))
+              "pw")
+      && not
+           (S.cookie_authorized
+              (with_cookie ("opencode_session_24600=" ^ token))
+              "other-pw")
+      && not (S.cookie_authorized (req246 ()) "pw")
+      && S.authorized ~password:"pw"
+           (with_cookie ("opencode_session_24600=" ^ token)));
+   check "D246 event frames and stream counter"
+     (S.heartbeat_frame = ": heartbeat\n\n"
+      && S.event_frame (Json.Object [ ("a", Json.String "b") ])
+         = "data: {\"a\":\"b\"}\n\n"
+      && S.sse_headers
+         = [
+             ("content-type", "text/event-stream");
+             ("cache-control", "no-cache, no-transform");
+             ("x-accel-buffering", "no");
+             ("x-content-type-options", "nosniff");
+           ]
+      && (let first = S.event_response (req246 ()) in
+          let second = S.event_response (req246 ()) in
+          first.S.status = 200 && first.S.headers = S.sse_headers
+          && contains246 first.S.body "server.connected"
+          && contains246 first.S.body "\"stream\":\"stream_"
+          && first.S.body <> second.S.body));
+   check "D246 allowed methods from routes"
+     (List.mem "GET" (S.allowed_methods "/api/agent")
+      && S.allowed_methods "/no-such-246" = []
+      && (let methods =
+            S.allowed_methods "/api/experimental/artifacts"
+          in
+          List.mem "GET" methods && List.mem "POST" methods
+          && methods = List.sort_uniq String.compare methods));
+   check "D246 cors origin allowed prefixes"
+     (S.set_cors_origins [];
+      S.cors_origin_allowed "http://localhost:4096"
+      && S.cors_origin_allowed "http://localhost:"
+      && S.cors_origin_allowed "http://127.0.0.1:4096"
+      && S.cors_origin_allowed "oc://renderer"
+      && S.cors_origin_allowed "oc://renderer.evil"
+      && S.cors_origin_allowed "tauri://localhost"
+      && S.cors_origin_allowed "https://tauri.localhost"
+      && S.cors_origin_allowed "https://opencode.ai"
+      && S.cors_origin_allowed "https://app.opencode.ai"
+      && S.cors_origin_allowed "https://a.b-c.opencode.ai"
+      && not (S.cors_origin_allowed "https://App.opencode.ai")
+      && not (S.cors_origin_allowed "https://a_b.opencode.ai")
+      && not (S.cors_origin_allowed "http://opencode.ai")
+      && not (S.cors_origin_allowed "https://evilopencode.ai")
+      && not (S.cors_origin_allowed "https://opencode.ai.evil.com")
+      && not (S.cors_origin_allowed "http://localhost.evil.com")
+      && (S.set_cors_origins [ "https://example246.com" ];
+          let allowed =
+            S.cors_origin_allowed "https://example246.com"
+          in
+          S.set_cors_origins [];
+          allowed
+          && not (S.cors_origin_allowed "https://example246.com")));
+   check "D246 cors headers and preflight shape"
+     (S.cors_headers
+        (req246 ~headers:[ ("origin", "http://localhost:1") ] ())
+      = [ ("access-control-allow-origin", "http://localhost:1") ]
+      && S.cors_headers
+           (req246 ~headers:[ ("origin", "https://evil.com") ] ())
+         = []
+      && S.cors_headers (req246 ()) = []
+      && (let pre =
+            S.preflight_response
+              (req246 ~method_:"OPTIONS"
+                 ~headers:
+                   [
+                     ("origin", "http://localhost:1");
+                     ("access-control-request-headers", "x-a, x-b");
+                   ]
+                 ())
+          in
+          pre.S.status = 204 && pre.S.body = ""
+          && List.assoc_opt "vary" pre.S.headers
+             = Some "Origin, Access-Control-Request-Headers"
+          && List.assoc_opt "access-control-allow-methods" pre.S.headers
+             = Some "GET, HEAD, PUT, PATCH, POST, DELETE"
+          && List.assoc_opt "access-control-max-age" pre.S.headers
+             = Some "86400"
+          && List.assoc_opt "access-control-allow-headers" pre.S.headers
+             = Some "x-a, x-b"
+          && List.assoc_opt "access-control-allow-origin" pre.S.headers
+             = Some "http://localhost:1")
+      && (let pre = S.preflight_response (req246 ~method_:"OPTIONS" ()) in
+          List.assoc_opt "vary" pre.S.headers = Some "Origin"
+          && List.assoc_opt "access-control-allow-headers" pre.S.headers
+             = Some ""
+          && not
+               (List.mem_assoc "access-control-allow-origin"
+                  pre.S.headers)));
+   check "D246 route has payload experimental strip"
+     (S.route_has_payload "session.create"
+      && S.route_has_payload "experimental.session.create"
+      && S.route_has_payload "experimental.blob.create"
+      && not (S.route_has_payload "agent.list")
+      && not (S.route_has_payload "experimental.")
+      && not
+           (S.route_has_payload "experimental.experimental.session.create"));
+   check "D246 request site rejected matrix"
+     (let site ?(mode = "cors") ?origin ?host path =
+        let headers =
+          [ ("sec-fetch-site", "cross-site"); ("sec-fetch-mode", mode) ]
+          @ (match origin with
+             | Some value -> [ ("origin", value) ]
+             | None -> [])
+          @ (match host with
+             | Some value -> [ ("host", value) ]
+             | None -> [])
+        in
+        S.request_site_rejected (req246 ~path ~headers ())
+      in
+      not (S.request_site_rejected (req246 ()))
+      && not (site "/other" ~mode:"navigate")
+      && site "/api/agent" ~mode:"navigate"
+      && site "/api" ~mode:"navigate"
+      && site "/API/agent" ~mode:"navigate"
+      && not (site "/api/agent")
+      && not
+           (site "/api/agent" ~origin:"http://example.com:4096"
+              ~host:"example.com:4096")
+      && not (site "/api/agent" ~origin:"http://localhost:4096")
+      && site "/api/agent" ~origin:"https://evil.com"
+           ~host:"example.com"
+      && not
+           (site "/api/experimental/artifacts/abc/view"
+              ~mode:"navigate")
+      && not
+           (site "/api/experimental/artifacts/abc/view/extra"
+              ~mode:"navigate")
+      && site "/api/experimental/artifacts/abc/viewx" ~mode:"navigate"
+      && site "/api/experimental/artifacts//view" ~mode:"navigate"
+      && S.request_site_rejected
+           (req246 ~path:"/api/agent"
+              ~headers:
+                [
+                  ("sec-fetch-site", "same-site");
+                  ("sec-fetch-mode", "navigate");
+                ]
+              ())
+      && not
+           (S.request_site_rejected
+              (req246 ~path:"/api/agent"
+                 ~headers:
+                   [
+                     ("sec-fetch-site", "same-origin");
+                     ("sec-fetch-mode", "navigate");
+                   ]
+                 ())));
+   check "D246 unsupported content type gate"
+     (let route246 operation : Protocol.route =
+        {
+          Protocol.group = "g246";
+          method_ = "POST";
+          operation;
+          path = "/api/x";
+          experimental = false;
+        }
+      in
+      let with_ct ?(body = "{}") value =
+        req246 ~method_:"POST" ~body
+          ~headers:[ ("content-type", value) ] ()
+      in
+      S.unsupported_content_type (req246 ~body:"{}" ())
+        (route246 "session.create")
+      = None
+      && S.unsupported_content_type
+           (with_ct "application/json; charset=utf-8")
+           (route246 "session.create")
+         = None
+      && S.unsupported_content_type (with_ct "Application/JSON")
+           (route246 "session.create")
+         = None
+      && (match
+            S.unsupported_content_type
+              (with_ct " text/plain ; charset=utf-8")
+              (route246 "session.create")
+          with
+          | Some resp ->
+              resp.S.status = 415
+              && resp.S.headers = [ ("content-type", "text/plain") ]
+              && resp.S.body = "Unsupported content-type: text/plain"
+          | None -> false)
+      && S.unsupported_content_type (with_ct "text/plain")
+           (route246 "experimental.blob.create")
+         = None
+      && S.unsupported_content_type (with_ct "text/plain")
+           (route246 "experimental.fs.write")
+         = None
+      && S.unsupported_content_type (with_ct ~body:"" "text/plain")
+           (route246 "session.create")
+         = None
+      && S.unsupported_content_type (with_ct "text/plain")
+           (route246 "agent.list")
+         = None);
+   check "D246 accepts gzip qvalue parsing"
+     (let accepts value =
+        S.accepts_gzip
+          (req246 ~headers:[ ("accept-encoding", value) ] ())
+      in
+      not (S.accepts_gzip (req246 ()))
+      && accepts "gzip" && accepts "br, gzip" && accepts "GZIP"
+      && accepts "gzip;q=0.5"
+      && not (accepts "gzip;q=0")
+      && not (accepts "gzip;q=0.000")
+      && accepts "gzip;q=0.0000"
+      && not (accepts "xgzip")
+      && not (accepts "gzip ; q=0")
+      && not (accepts "deflate"));
+   check "D246 compress response guards"
+     (let big = String.make 4096 'a' in
+      let resp246 ?(status = 200) ?(headers = []) body : S.response =
+        { S.status; headers; body }
+      in
+      let gzip_req =
+        req246 ~headers:[ ("accept-encoding", "gzip") ] ()
+      in
+      S.compress_response gzip_req (resp246 "small") = resp246 "small"
+      && S.compress_response gzip_req (resp246 ~status:204 big)
+         = resp246 ~status:204 big
+      && S.compress_response gzip_req (resp246 ~status:304 big)
+         = resp246 ~status:304 big
+      && S.compress_response gzip_req
+           (resp246 ~headers:[ ("content-encoding", "br") ] big)
+         = resp246 ~headers:[ ("content-encoding", "br") ] big
+      && S.compress_response gzip_req
+           (resp246 ~headers:[ ("cache-control", "no-transform") ] big)
+         = resp246 ~headers:[ ("cache-control", "no-transform") ] big
+      && S.compress_response (req246 ()) (resp246 big) = resp246 big
+      && (let out =
+            S.compress_response gzip_req
+              (resp246 ~headers:[ ("content-length", "4096") ] big)
+          in
+          out = resp246 ~headers:[ ("content-length", "4096") ] big
+          || (List.assoc_opt "content-encoding" out.S.headers
+              = Some "gzip"
+              && String.length out.S.body < String.length big
+              && not (List.mem_assoc "content-length" out.S.headers))));
+   check "D246 reason table and unknown"
+     (S.reason 100 = "Continue" && S.reason 200 = "OK"
+      && S.reason 204 = "No Content"
+      && S.reason 206 = "Partial Content"
+      && S.reason 304 = "Not Modified"
+      && S.reason 401 = "Unauthorized"
+      && S.reason 403 = "Forbidden"
+      && S.reason 405 = "Method Not Allowed"
+      && S.reason 413 = "Payload Too Large"
+      && S.reason 415 = "Unsupported Media Type"
+      && S.reason 431 = "Request Header Fields Too Large"
+      && S.reason 500 = "Internal Server Error"
+      && S.reason 503 = "Service Unavailable"
+      && S.reason 418 = "Unknown" && S.reason 999 = "Unknown");
+   check "D246 keep alive version and connection tokens"
+     (let alive ?version ?connection () =
+        let headers =
+          (match version with
+           | Some value -> [ ("x-http-version", value) ]
+           | None -> [])
+          @ (match connection with
+             | Some value -> [ ("connection", value) ]
+             | None -> [])
+        in
+        S.keep_alive_of_request (req246 ~headers ())
+      in
+      alive ~version:"HTTP/1.1" ()
+      && not (alive ~version:"HTTP/1.1" ~connection:"close" ())
+      && not
+           (alive ~version:"HTTP/1.1" ~connection:"keep-alive, Close" ())
+      && not (alive ~version:"HTTP/1.0" ())
+      && alive ~version:"HTTP/1.0" ~connection:"keep-alive" ()
+      && alive ()
+      && not (alive ~connection:"close" ()));
+   check "D246 render response headers date length connection"
+     (let rendered =
+        S.render_response
+          {
+            S.status = 201;
+            headers =
+              [
+                ("x-http-version", "HTTP/1.0");
+                ("x-original-method", "HEAD");
+                ("X-Custom", "v1");
+                ("X-Custom", "v2");
+                ("date", "Wed, 01 Jan 2025 00:00:00 GMT");
+                ("content-length", "99");
+              ];
+            body = "hello";
+          }
+      in
+      contains246 rendered "HTTP/1.1 201 Created\r\n"
+      && not (contains246 rendered "x-http-version")
+      && not (contains246 rendered "x-original-method")
+      && contains246 rendered "X-Custom: v1\r\nX-Custom: v2\r\n"
+      && contains246 rendered "date: Wed, 01 Jan 2025 00:00:00 GMT\r\n"
+      && contains246 rendered "content-length: 99\r\n"
+      && contains246 rendered "connection: close\r\n\r\nhello"
+      && (let auto =
+            S.render_response ~keep_alive:true
+              { S.status = 404; headers = []; body = "no" }
+          in
+          contains246 auto "HTTP/1.1 404 Not Found\r\n"
+          && contains246 auto "date: "
+          && contains246 auto " GMT\r\n"
+          && contains246 auto "content-length: 2\r\n"
+          && contains246 auto "connection: keep-alive\r\n\r\nno"));
+   check "D246 http date shape and constants"
+     (let date = S.http_date_now () in
+      String.length date = 29
+      && String.sub date 25 4 = " GMT"
+      && date.[3] = ','
+      && S.max_header_bytes = 16384
+      && S.headers_timeout_seconds = 60.0
+      && S.request_timeout_seconds = 300.0);
+   check "D246 leftover stash take per fd"
+     (let fd_a, fd_b = Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+      let first = S.take_leftover fd_a in
+      S.stash_leftover fd_a "pipelined246";
+      let taken = S.take_leftover fd_a in
+      let drained = S.take_leftover fd_a in
+      S.stash_leftover fd_a "x";
+      S.stash_leftover fd_a "";
+      let cleared = S.take_leftover fd_a in
+      Unix.close fd_a;
+      Unix.close fd_b;
+      first = "" && taken = "pipelined246" && drained = ""
+      && cleared = "");
+   check "D246 handle options and cross site forbidden"
+     (let called = ref false in
+      let handler _ _ _ =
+        called := true;
+        None
+      in
+      let pre =
+        S.handle ~handler
+          (req246 ~method_:"OPTIONS"
+             ~headers:[ ("origin", "http://localhost:1") ] ())
+      in
+      let forbidden =
+        S.handle ~handler
+          (req246 ~path:"/api/agent"
+             ~headers:
+               [
+                 ("sec-fetch-site", "cross-site");
+                 ("sec-fetch-mode", "navigate");
+                 ("origin", "http://localhost:1");
+               ]
+             ())
+      in
+      pre.S.status = 204 && not !called
+      && forbidden.S.status = 403
+      && contains246 forbidden.S.body "\"_tag\":\"ForbiddenError\""
+      && contains246 forbidden.S.body
+           "Cross-site requests to the API are not allowed"
+      && List.assoc_opt "vary" forbidden.S.headers
+         = Some "Origin, Accept-Encoding"
+      && List.assoc_opt "access-control-allow-origin" forbidden.S.headers
+         = Some "http://localhost:1"
+      && not !called)
+  );
   print_endline "test_serve_slice_a ok"
