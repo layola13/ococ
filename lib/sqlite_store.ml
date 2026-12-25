@@ -246,7 +246,14 @@ let run_script_locked store script =
                with _ -> ())
              ())
       end;
-      let pending = Buffer.create 4096 in
+      (* Partial-line chunks, newest first. A row can be MBs of
+         JSON on one line; re-splitting the whole pending buffer
+         per 8K chunk made pump quadratic in the row size (pure
+         CPU, seconds on a large session row). Chunks without a
+         newline are only consed; the join+split happens once,
+         when a newline actually arrives. *)
+      let pending = ref [] in
+      let pending_text () = String.concat "" (List.rev !pending) in
       let lines = ref [] in
       let chunk = Bytes.create 8192 in
       let rec pump () =
@@ -288,7 +295,7 @@ let run_script_locked store script =
             | -1 -> pump ()
             | 0 ->
                 (* EOF: CLI exited (SQL error under .bail, or crash). *)
-                let rest = Buffer.contents pending in
+                let rest = pending_text () in
                 if rest <> "" then lines := rest :: !lines;
                 mark_dead store;
                 let output =
@@ -301,16 +308,20 @@ let run_script_locked store script =
                      (if output = "" then "sqlite3 exited unexpectedly"
                       else output))
             | n ->
-                Buffer.add_subbytes pending chunk 0 n;
-                let text = Buffer.contents pending in
+                let piece = Bytes.sub_string chunk 0 n in
+                if not (String.contains piece '\n') then begin
+                  pending := piece :: !pending;
+                  pump ()
+                end
+                else
+                let text = pending_text () ^ piece in
                 let parts = String.split_on_char '\n' text in
                 let complete, tail =
                   match List.rev parts with
                   | last :: rev_rest -> (List.rev rev_rest, last)
                   | [] -> ([], "")
                 in
-                Buffer.clear pending;
-                Buffer.add_string pending tail;
+                pending := (if tail = "" then [] else [ tail ]);
                 let rec scan = function
                   | [] -> pump ()
                   | line :: rest ->

@@ -20110,7 +20110,24 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
            (default_model_ref ctx))
       ?config_model:ctx.config.Config.model
       ?goal:
-        (match goal_of ctx with
+        (* goal.tsx createGoal: the goal loads async after the
+           session shows (initial signal undefined, rpc get fills
+           it, changed events keep it current) -- the first frame
+           never waits on it. The light build is that first frame,
+           so it must not trigger goal_of construction either:
+           building runs the startup sweep (kv scan + per-goal
+           session checks), which on a large HOME held the light
+           build (and build_data_mutex) for seconds before TUI
+           entry. Light reuses an already-built instance only;
+           the startup thread's full build constructs it and the
+           goal lands with that snapshot. *)
+        (match
+           if light then
+             if Plugin.builtin_enabled_of_config ctx.config Goal.plugin_id
+             then !(ctx.goal)
+             else None
+           else goal_of ctx
+         with
          | Some goal -> (
              match
                Goal_wire.rpc_get goal !current_session.Session.id

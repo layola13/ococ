@@ -427,7 +427,13 @@ let goal_ops ?deep ?wake ?on_enqueued ?on_title_changed ~store ~db ~generate
                  ?skills:(convert input.skills) text));
     generate;
     compact;
-    get_session = (fun session_id -> Session_store.get store session_id);
+    (* goal.ts session.get returns Session.Info (no history);
+       get_metadata is the same shape here. Session_store.get
+       would hydrate the full history on a cache miss -- the
+       startup sweep calls this per stored goal, so on a large
+       HOME it pulled every goal session's history in. *)
+    get_session =
+      (fun session_id -> Session_store.get_metadata store session_id);
     update_title =
       (fun ~session_id ~title ->
         match Session_store.get store session_id with
@@ -460,7 +466,15 @@ let goal_create ?deep ?wake ?on_enqueued ?on_title_changed ~store ~db
       (goal_ops ?deep ?wake ?on_enqueued ?on_title_changed ~store ~db
          ~generate ~emit_changed ~persist ~compact ())
   in
-  Goal_wire.sweep goal;
+  (* goal.ts runs the startup sweep forkScoped: it pauses goals
+     an earlier process left active and drops deleted sessions'
+     goals, but plugin load (and the first TUI frame behind it)
+     never waits on the kv scan. A goal that wakes first is
+     covered by the boot check in the hooks. *)
+  ignore
+    (Thread.create
+       (fun () -> try Goal_wire.sweep goal with _ -> ())
+       ());
   goal
 
 (* ---------- plugin transform snapshot merge ---------- *)
