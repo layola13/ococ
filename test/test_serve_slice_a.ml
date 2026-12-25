@@ -84958,4 +84958,1110 @@ None, None ));
          A296.runtime_state := `Idle;
          idle_ok && running_ok && error_ok))
 ;
+  (* D297 Mcp_remote deep boundary (self-select):
+     streamable-HTTP MCP transport and OAuth pure surface --
+     error rendering and status mapping, WWW-Authenticate
+     parsing, URL parsing and the dial-url host rules,
+     protected-resource selection, percent/form codecs,
+     SHA-256/base64url/PKCE, discovery metadata decode and
+     issuer validation, registration kind and client
+     information, authorization URL and callback parsing,
+     token decode and token-endpoint client authentication,
+     credential projection and refresh decisions, the
+     authorize state machine over injected steps, mcp
+     auth/logout CLI text and choices, and the transport
+     helpers that need no network (classify_failure,
+     messages_of_response, header_block, rpc_error_of,
+     refusal/transient/retrying, request headers, session
+     capture, protocol envelope, advertised capabilities).
+     test_serve_slice_a had zero Mcp_remote mentions; the
+     smaller unmentioned non-codemode faces stay not
+     independently probeable (Tui_notty needs the external
+     Notty/Notty_unix libraries, absent from the 5.3.0
+     switch; Server_events and Mcp_wiring each pull a
+     242-module closure), so Mcp_remote
+     (lib/mcp_remote.ml, 3151 lines, direct deps Credential,
+     Http_engine, Json, Mcp, Stream) is the smallest
+     independently probeable face. Residuals pinned for
+     muse ruling: parse_url accepts an empty authority
+     (https:///path) and an empty scheme (://x);
+     hostname_of returns an unclosed [::1 whole;
+     rejects_unknown_query is false for bare
+     googleapis.com and for a.zohomcp; dial_url appends
+     past x=codemode and xcodemode=false values;
+     without_dial_params rewrites a bare flag pair to
+     flag=; select_resource lets a published parent path
+     cover a configured subpath and returns the parent;
+     authorization_server_metadata_urls duplicates the
+     openid-configuration candidate for an origin issuer;
+     query_params of a bare ? is one empty pair;
+     percent_decode leaves invalid escapes literal and
+     turns + into space; duplicate WWW-Authenticate
+     parameters resolve last-wins; registration_kind does
+     not consult Oauth_disabled, so a disabled setting
+     with CIMD metadata still yields Cimd;
+     prepare_authorization_url compares the scheme
+     case-sensitively, so HTTPS:// is refused, and a
+     scheme without // (javascript:) reports invalid
+     rather than the scheme error, while
+     accounts.google.com with an explicit port still
+     gains access_type=offline; parse_callback accepts a
+     code with no state at all, and an empty
+     error_description wins over error and state;
+     decode_tokens drops a string expires_in to None;
+     token_request lets a registered
+     client_secret_post win over advertised basic;
+     credential_of_tokens maps expires_in 0 to expires 0
+     (no lifetime) and metadata_field reads only OAuth
+     credentials, never Key metadata; token_decision
+     never constructs Needs_login; messages_of_response
+     silently drops non-JSON SSE payloads; rpc_error_of
+     renders a message-less error object as its JSON;
+     refusal_of_error is None for HTTP 500 while
+     is_transient excludes 501; advertised defaults true
+     when capabilities are unknown; with_envelope drops
+     non-object params and appends existing _meta after
+     the envelope; capture_session ignores empty ids and
+     modern clients; classify_failure keeps returning
+     Session_expired after the first report (only the
+     callback is once-only). *)
+  let module A297 = Mcp_remote in
+  let js297 j = Json.to_string j in
+  let parse297 s =
+    match Json.parse s with
+    | Ok v -> v
+    | Error e -> failwith (Json.error_to_string e)
+  in
+  let ch297 =
+    { A297.resource_metadata_url = Some "https://x/.well-known";
+      scope = Some "read" }
+  in
+  let show_ch297 c =
+    Printf.sprintf "rm=%s scope=%s"
+      (Option.value c.A297.resource_metadata_url ~default:"-")
+      (Option.value c.A297.scope ~default:"-")
+  in
+  let meta297 iss =
+    { A297.issuer = iss; authorization_endpoint = None;
+      token_endpoint = None; registration_endpoint = None;
+      scopes_supported = [];
+      client_id_metadata_document_supported = false;
+      token_endpoint_auth_methods_supported = [] }
+  in
+  let client297 redirs =
+    { A297.client_id = "cid"; client_secret = None;
+      redirect_uris = redirs; raw = Json.Object [] }
+  in
+  let client_full297 =
+    { A297.client_id = "cid"; client_secret = Some "s3";
+      redirect_uris = None;
+      raw =
+        parse297
+          {|{"client_id":"cid","token_endpoint_auth_method":"client_secret_post"}|}
+    }
+  in
+  let tokens297 =
+    { A297.access_token = "at"; refresh_token = Some "rt";
+      expires_in = Some 3600; scope = None;
+      token_type = Some "Bearer";
+      issuer = Some "https://auth.example.com" }
+  in
+  let discovery297 =
+    { A297.authorization_server = "https://auth.example.com";
+      metadata = None; resource = None }
+  in
+  let cred297 =
+    A297.credential_of_tokens ~method_id:"mcp_abc"
+      ~server_url:"https://example.com/mcp" ~tokens:tokens297
+      ~client:(Some client_full297) ~discovery:(Some discovery297)
+      ~requested_scope:(Some "read") ~now_ms:1_000_000
+  in
+  check "D297 constants errors status"
+    (A297.client_metadata_url
+     = "https://opencode.ai/oauth/opencode/client.json"
+     && A297.refresh_ahead_ms = 30_000
+     && A297.terminate_timeout_ms = 1_000
+     && List.map A297.error_to_string
+          [ A297.Needs_auth
+              { server = "s"; message = "m"; challenge = ch297 };
+            A297.Session_expired { server = "srv" };
+            A297.Request_interrupted { server = "srv" };
+            A297.Reply_lost { server = "srv" };
+            A297.Http { status = 503; message = "down" };
+            A297.Rpc "boom";
+            A297.Rpc_code { code = -32601; message = "nf" };
+            A297.Transport "conn" ]
+        = [ "m"; "MCP server session expired: srv";
+            "MCP request to srv was interrupted when the connection \
+             was replaced";
+            "MCP request to srv lost its reply: the response stream \
+             ended and could not be resumed";
+            "HTTP 503: down"; "boom"; "nf"; "conn" ]
+     && (match
+           A297.status_of_error
+             (A297.Needs_auth
+                { server = "s"; message = "m"; challenge = ch297 })
+         with
+         | Mcp.Needs_auth "m" -> true
+         | _ -> false)
+     && (match
+           A297.status_of_error (A297.Http { status = 500; message = "x" })
+         with
+         | Mcp.Failed "HTTP 500: x" -> true
+         | _ -> false)
+     && A297.requires_authorization "https://x/mcp"
+        = "MCP server \"https://x/mcp\" requires user authorization");
+  check "D297 www authenticate"
+    (List.map
+       (fun v -> show_ch297 (A297.parse_www_authenticate v))
+       [ {|Bearer resource_metadata="https://x/.well-known/oauth-protected-resource", scope="read write"|};
+         "Bearer scope=read, resource_metadata=https://y/meta";
+         "Bearer"; ""; {|Bearer SCOPE="a\"b", error="invalid_token"|};
+         {|Bearer scope="first", scope="second"|}; "Bearer realm";
+         {|Bearer scope = "spaced" , resource_metadata = "https://z"|};
+         {|Bearer resource_metadata="https://a", resource_metadata="https://b"|} ]
+     = [ "rm=https://x/.well-known/oauth-protected-resource scope=read \
+          write";
+         "rm=https://y/meta scope=read"; "rm=- scope=-"; "rm=- scope=-";
+         "rm=- scope=a\"b"; "rm=- scope=second"; "rm=- scope=-";
+         "rm=https://z scope=spaced"; "rm=https://b scope=-" ]
+     && show_ch297
+          (A297.challenge_of_headers
+             [ ("Content-Type", "text");
+               ("WWW-Authenticate", {|Bearer scope="s1"|}) ])
+        = "rm=- scope=s1"
+     && show_ch297 (A297.challenge_of_headers [ ("x", "y") ])
+        = "rm=- scope=-"
+     && show_ch297
+          (A297.challenge_of_headers
+             [ ("www-authenticate", {|Bearer scope="first"|});
+               ("www-authenticate", {|Bearer scope="second"|}) ])
+        = "rm=- scope=first");
+  check "D297 url parse host rejects"
+    (List.map
+       (fun u ->
+         match A297.parse_url u with
+         | None -> "None"
+         | Some x ->
+             Printf.sprintf "scheme=%s auth=%s path=%s query=%s origin=%s"
+               x.A297.scheme x.A297.authority x.A297.path
+               (Option.value x.A297.query ~default:"-")
+               (A297.origin_of x))
+       [ "https://example.com/mcp?x=1#frag"; "https://example.com";
+         "https://example.com?x=1";
+         "https://user:pass@example.com:8443/a/b"; "mailto:a@b";
+         "example.com/mcp"; "https:///path";
+         "https://example.com/a?b=c?d"; "https://example.com/a#frag?x";
+         "://x"; "https://[::1]:8080/mcp" ]
+     = [ "scheme=https auth=example.com path=/mcp query=x=1 \
+          origin=https://example.com";
+         "scheme=https auth=example.com path= query=- \
+          origin=https://example.com";
+         "scheme=https auth=example.com path= query=x=1 \
+          origin=https://example.com";
+         "scheme=https auth=user:pass@example.com:8443 path=/a/b \
+          query=- origin=https://user:pass@example.com:8443";
+         "None"; "None";
+         "scheme=https auth= path=/path query=- origin=https://";
+         "scheme=https auth=example.com path=/a query=b=c?d \
+          origin=https://example.com";
+         "scheme=https auth=example.com path=/a query=- \
+          origin=https://example.com";
+         "scheme= auth=x path= query=- origin=://x";
+         "scheme=https auth=[::1]:8080 path=/mcp query=- \
+          origin=https://[::1]:8080" ]
+     && List.map A297.hostname_of
+          [ "example.com:8443"; "user@example.com";
+            "user:pass@example.com:80"; "[::1]:8080"; "[::1"; "";
+            "example.com" ]
+        = [ "example.com"; "example.com"; "example.com"; "[::1]"; "[::1";
+            ""; "example.com" ]
+     && List.map A297.rejects_unknown_query
+          [ "gmailmcp.googleapis.com"; "googleapis.com";
+            "xgoogleapis.com"; "zohomcp.com"; "api.zohomcp.eu"; "zohomcp";
+            "a.zohomcp"; "mcp.dropbox.com"; "dropbox.com"; "localhost";
+            "[::1]"; "127.0.0.1"; "127.1.2.3"; "127.0.0.x"; "127.0.0";
+            "example.com" ]
+        = [ true; false; false; true; true; false; false; true; false;
+            true; true; true; true; false; false; false ]);
+  check "D297 dial without select metadata urls"
+    (List.map
+       (fun (cm, u) -> A297.dial_url ~codemode:cm u)
+       [ (None, "https://example.com/mcp");
+         (Some true, "https://example.com/mcp?x=1");
+         (Some false, "https://example.com/mcp");
+         (None, "https://example.com/mcp?codemode=true");
+         (None, "https://example.com/mcp?codemode");
+         (None, "https://example.com/mcp?x=codemode");
+         (None, "https://example.com/mcp?xcodemode=false");
+         (None, "https://localhost:3000/mcp"); (None, "not a url");
+         (None, "https://example.com/mcp#frag");
+         (None, "https://example.com/mcp?x=1#frag");
+         (None, "https://mcp.dropbox.com/mcp") ]
+     = [ Some "https://example.com/mcp?codemode=false";
+         Some "https://example.com/mcp?x=1&codemode=false"; None; None;
+         None; Some "https://example.com/mcp?x=codemode&codemode=false";
+         Some "https://example.com/mcp?xcodemode=false&codemode=false";
+         None; None;
+         Some "https://example.com/mcp?codemode=false#frag";
+         Some "https://example.com/mcp?x=1&codemode=false#frag"; None ]
+     && List.map
+          (fun (r, c) -> A297.without_dial_params ~resource:r ~configured:c)
+          [ ("https://example.com/mcp?codemode=false",
+             "https://example.com/mcp");
+            ("https://example.com/mcp?x=1&codemode=false&y=2",
+             "https://example.com/mcp");
+            ("https://example.com/mcp?codemode", "https://example.com/mcp");
+            ("https://example.com/mcp?codemode=false",
+             "https://example.com/mcp?codemode=true");
+            ("https://other.com/mcp?codemode=false",
+             "https://example.com/mcp");
+            ("https://example.com/other?codemode=false",
+             "https://example.com/mcp");
+            ("https://example.com/mcp?flag&codemode=false",
+             "https://example.com/mcp");
+            ("https://example.com/mcp", "https://example.com/mcp") ]
+        = [ "https://example.com/mcp"; "https://example.com/mcp?x=1&y=2";
+            "https://example.com/mcp";
+            "https://example.com/mcp?codemode=false";
+            "https://other.com/mcp?codemode=false";
+            "https://example.com/other?codemode=false";
+            "https://example.com/mcp?flag="; "https://example.com/mcp" ]
+     && List.map
+          (fun (c, pub) ->
+            match A297.select_resource ~configured:c ~published:pub with
+            | Ok s -> "Ok " ^ s
+            | Error e -> "Error " ^ e)
+          [ ("https://example.com/mcp#frag", None);
+            ("https://example.com/mcp", Some "https://example.com/mcp");
+            ("https://example.com/mcp/sub", Some "https://example.com/mcp");
+            ("https://example.com/mcp/", Some "https://example.com/mcp");
+            ("https://example.com/mcpx", Some "https://example.com/mcp");
+            ("https://example.com/mcp",
+             Some "https://example.com/mcp?codemode=false");
+            ("https://example.com/mcp", Some "https://other.com/mcp") ]
+        = [ "Ok https://example.com/mcp"; "Ok https://example.com/mcp";
+            "Ok https://example.com/mcp"; "Ok https://example.com/mcp";
+            "Error Protected resource https://example.com/mcp does not \
+             cover https://example.com/mcpx";
+            "Ok https://example.com/mcp";
+            "Error Protected resource https://other.com/mcp does not \
+             cover https://example.com/mcp" ]
+     && List.map A297.protected_resource_metadata_url
+          [ "https://example.com/mcp"; "https://example.com/";
+            "https://example.com"; "bogus" ]
+        = [ Some
+              "https://example.com/.well-known/oauth-protected-resource/mcp";
+            Some "https://example.com/.well-known/oauth-protected-resource";
+            Some "https://example.com/.well-known/oauth-protected-resource";
+            None ]
+     && List.map A297.authorization_server_metadata_urls
+          [ "https://auth.example.com"; "https://auth.example.com/tenant";
+            "https://auth.example.com/tenant/"; "bogus" ]
+        = [ [ "https://auth.example.com/.well-known/oauth-authorization-server";
+              "https://auth.example.com/.well-known/openid-configuration";
+              "https://auth.example.com/.well-known/openid-configuration" ];
+            [ "https://auth.example.com/.well-known/oauth-authorization-server/tenant";
+              "https://auth.example.com/.well-known/openid-configuration/tenant";
+              "https://auth.example.com/tenant/.well-known/openid-configuration" ];
+            [ "https://auth.example.com/.well-known/oauth-authorization-server/tenant";
+              "https://auth.example.com/.well-known/openid-configuration/tenant";
+              "https://auth.example.com/tenant/.well-known/openid-configuration" ];
+            [] ]
+     && List.map A297.strip_trailing_slash
+          [ "https://x/"; "https://x//"; ""; "/" ]
+        = [ "https://x"; "https://x/"; ""; "" ]);
+  check "D297 encode decode query"
+    (List.map A297.url_encode
+       [ "abcXYZ019-_.~"; "a b+c/d=e&f"; ""; "\xc3\xa9"; "100%" ]
+     = [ "abcXYZ019-_.~"; "a%20b%2Bc%2Fd%3De%26f"; ""; "%C3%A9";
+         "100%25" ]
+     && A297.form_encode [ ("a b", "x&y"); ("k", ""); ("", "v") ]
+        = "a%20b=x%26y&k=&=v"
+     && A297.form_encode [] = ""
+     && List.map A297.query_params
+          [ "https://x/cb?code=abc&state=s%20t"; "https://x/cb?flag&k=";
+            "https://x/cb"; "https://x/cb?"; "bogus";
+            "https://x/cb?a=b=c" ]
+        = [ [ ("code", "abc"); ("state", "s%20t") ];
+            [ ("flag", ""); ("k", "") ]; []; [ ("", "") ]; [];
+            [ ("a", "b=c") ] ]
+     && List.map A297.percent_decode
+          [ "a+b"; "%41%42"; "%zz"; "%4"; "%"; "100%25"; "%2f%2F"; "a%2";
+            "%c3%a9" ]
+        = [ "a b"; "AB"; "%zz"; "%4"; "%"; "100%"; "//"; "a%2";
+            "\xc3\xa9" ]);
+  check "D297 sha base64 pkce"
+    ((let hex s =
+        String.concat ""
+          (List.init (String.length s) (fun i ->
+               Printf.sprintf "%02x" (Char.code s.[i])))
+      in
+      hex (A297.sha256 "")
+      = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      && hex (A297.sha256 "abc")
+         = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      && String.length (A297.sha256 "x") = 32)
+     && List.map A297.base64url [ ""; "f"; "fo"; "foo"; "foob"; "\xfb\xff\xfe" ]
+        = [ ""; "Zg"; "Zm8"; "Zm9v"; "Zm9vYg"; "-__-" ]
+     && List.map A297.base64_encode [ ""; "f"; "fo"; "foo"; "user:pass" ]
+        = [ ""; "Zg=="; "Zm8="; "Zm9v"; "dXNlcjpwYXNz" ]
+     && A297.code_challenge "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+     && String.length (A297.new_state ()) = 43
+     && String.length (A297.new_code_verifier ()) = 43
+     && String.length (A297.random_bytes 16) = 16
+     && String.length (A297.random_bytes 0) = 0);
+  check "D297 metadata decode issuer"
+    ((match
+        A297.decode_server_metadata
+          (parse297
+             {|{"issuer":"https://auth.example.com","authorization_endpoint":"https://auth.example.com/authorize","token_endpoint":"https://auth.example.com/token","registration_endpoint":"https://auth.example.com/register","scopes_supported":["read",42,"write"],"client_id_metadata_document_supported":true,"token_endpoint_auth_methods_supported":["none","client_secret_post"]}|})
+      with
+      | Some m ->
+          m.A297.issuer = Some "https://auth.example.com"
+          && m.A297.authorization_endpoint
+             = Some "https://auth.example.com/authorize"
+          && m.A297.token_endpoint = Some "https://auth.example.com/token"
+          && m.A297.registration_endpoint
+             = Some "https://auth.example.com/register"
+          && m.A297.scopes_supported = [ "read"; "write" ]
+          && m.A297.client_id_metadata_document_supported
+          && m.A297.token_endpoint_auth_methods_supported
+             = [ "none"; "client_secret_post" ]
+      | None -> false)
+     && (match A297.decode_server_metadata (parse297 {|{}|}) with
+         | Some m ->
+             m.A297.issuer = None && m.A297.scopes_supported = []
+             && not m.A297.client_id_metadata_document_supported
+             && m.A297.token_endpoint_auth_methods_supported = []
+         | None -> false)
+     && A297.decode_server_metadata (parse297 {|[]|}) = None
+     && (match
+           A297.decode_server_metadata
+             (parse297
+                {|{"issuer":42,"scopes_supported":"read","client_id_metadata_document_supported":"yes"}|})
+         with
+         | Some m ->
+             m.A297.issuer = None && m.A297.scopes_supported = []
+             && not m.A297.client_id_metadata_document_supported
+         | None -> false)
+     && (match
+           A297.decode_resource_metadata
+             (parse297
+                {|{"resource":"https://example.com/mcp","authorization_servers":["https://auth.example.com"],"scopes_supported":["read"]}|})
+         with
+         | Some m ->
+             m.A297.resource = Some "https://example.com/mcp"
+             && m.A297.authorization_servers = [ "https://auth.example.com" ]
+             && m.A297.scopes_supported = [ "read" ]
+         | None -> false)
+     && A297.decode_resource_metadata (parse297 {|"x"|}) = None
+     && List.map A297.normalize_expected_issuer
+          [ "HTTPS://Auth.Example.COM:443/"; "http://example.com:80/tenant";
+            "https://example.com:8443/"; "https://example.com/tenant?x=1";
+            "bogus"; "https://example.com:4430/"; "ftp://example.com:21/" ]
+        = [ "https://auth.example.com"; "http://example.com/tenant";
+            "https://example.com:8443"; "https://example.com/tenant?x=1";
+            "bogus"; "https://example.com:4430"; "ftp://example.com:21" ]
+     && List.map
+          (fun (e, r) -> A297.issuer_matches ~expected:e ~received:r)
+          [ ("https://auth.example.com", "https://auth.example.com/");
+            ("https://auth.example.com/", "https://auth.example.com");
+            ("https://auth.example.com", "https://auth.example.com/other");
+            ("HTTPS://AUTH.EXAMPLE.COM:443/", "https://auth.example.com");
+            ("https://auth.example.com", "https://auth.example.com//") ]
+        = [ true; true; false; true; false ]
+     && List.map
+          (fun iss ->
+            match
+              A297.validate_metadata_issuer
+                ~expected:"https://auth.example.com" (meta297 iss)
+            with
+            | Ok () -> "Ok"
+            | Error e -> "Error " ^ e)
+          [ Some "https://auth.example.com/";
+            Some "https://evil.example.com"; None ]
+        = [ "Ok";
+            "Error Issuer mismatch: expected https://auth.example.com, \
+             received https://evil.example.com";
+            "Error Issuer mismatch: expected https://auth.example.com, \
+             received no issuer" ]);
+  check "D297 registration client info"
+    ((let oauth_cfg cid redir : Mcp.oauth_setting =
+        Mcp.Oauth_config
+          { Mcp.client_id = cid; client_secret = None; scope = None;
+            callback_port = None; redirect_uri = redir;
+            auth_server_metadata_url = None }
+      in
+      let meta_cimd methods =
+        Some
+          { (meta297 None) with
+            A297.client_id_metadata_document_supported = true;
+            token_endpoint_auth_methods_supported = methods }
+      in
+      let kind = function
+        | `Static -> "Static"
+        | `Cimd -> "Cimd"
+        | `Dynamic -> "Dynamic"
+      in
+      List.map
+        (fun (oauth, meta) ->
+          kind (A297.registration_kind ~oauth ~metadata:meta))
+        [ (oauth_cfg (Some "cid") None, None);
+          (oauth_cfg (Some "cid") (Some "https://x/cb"),
+           meta_cimd [ "none" ]);
+          (Mcp.Oauth_default, meta_cimd [ "none" ]);
+          (Mcp.Oauth_default, meta_cimd [ "client_secret_post" ]);
+          (oauth_cfg None (Some "https://x/cb"), meta_cimd [ "none" ]);
+          (Mcp.Oauth_default, None);
+          (Mcp.Oauth_disabled, meta_cimd [ "none" ]) ]
+      = [ "Static"; "Static"; "Cimd"; "Dynamic"; "Dynamic"; "Dynamic";
+          "Cimd" ])
+     && js297
+          (A297.client_metadata
+             ~redirect_uris:
+               [ "http://127.0.0.1:9/cb"; "http://localhost:9/cb" ]
+             ~scope:(Some "read") ~has_secret:true)
+        = {|{"redirect_uris":["http://127.0.0.1:9/cb","http://localhost:9/cb"],"client_name":"opencode","client_uri":"https://opencode.ai","logo_uri":"https://opencode.ai/web-app-manifest-512x512.png","grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"client_secret_post","scope":"read"}|}
+     && js297
+          (A297.client_metadata ~redirect_uris:[] ~scope:None
+             ~has_secret:false)
+        = {|{"redirect_uris":[],"client_name":"opencode","client_uri":"https://opencode.ai","logo_uri":"https://opencode.ai/web-app-manifest-512x512.png","grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none"}|}
+     && (match
+           A297.decode_client_information
+             (parse297
+                {|{"client_id":"cid","client_secret":"s3","redirect_uris":["http://127.0.0.1:9/cb",42]}|})
+         with
+         | Some c ->
+             c.A297.client_id = "cid" && c.A297.client_secret = Some "s3"
+             && c.A297.redirect_uris = Some [ "http://127.0.0.1:9/cb" ]
+         | None -> false)
+     && (match
+           A297.decode_client_information (parse297 {|{"client_id":"cid"}|})
+         with
+         | Some c ->
+             c.A297.client_secret = None && c.A297.redirect_uris = None
+         | None -> false)
+     && A297.decode_client_information (parse297 {|{"client_secret":"s3"}|})
+        = None
+     && A297.decode_client_information (parse297 {|[]|}) = None
+     && (match
+           A297.decode_client_information
+             (parse297 {|{"client_id":"cid","redirect_uris":"http://x"}|})
+         with
+         | Some c -> c.A297.redirect_uris = None
+         | None -> false)
+     && A297.covers_redirects (client297 None) [ "http://a"; "http://b" ]
+     && A297.covers_redirects
+          (client297 (Some [ "http://a"; "http://b" ])) [ "http://a" ]
+     && not
+          (A297.covers_redirects (client297 (Some [ "http://a" ]))
+             [ "http://a"; "http://b" ])
+     && A297.covers_redirects (client297 (Some [])) []
+     && A297.loopback_redirects ~port:4321 ~path:"/callback"
+        = [ "http://127.0.0.1:4321/callback";
+            "http://localhost:4321/callback" ]);
+  check "D297 authorization url callback"
+    (A297.authorization_url ~endpoint:"https://auth.example.com/authorize"
+       ~client_id:"cid" ~redirect_uri:"http://127.0.0.1:9/cb"
+       ~scope:(Some "read write") ~state:"st"
+       ~verifier:"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+       ~resource:(Some "https://example.com/mcp")
+     = "https://auth.example.com/authorize?response_type=code&client_id=cid&redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcb&state=st&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&scope=read%20write&resource=https%3A%2F%2Fexample.com%2Fmcp"
+     && A297.authorization_url
+          ~endpoint:"https://auth.example.com/authorize?prompt=consent"
+          ~client_id:"cid" ~redirect_uri:"http://127.0.0.1:9/cb"
+          ~scope:None ~state:"st" ~verifier:"ver" ~resource:None
+        = "https://auth.example.com/authorize?prompt=consent&response_type=code&client_id=cid&redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcb&state=st&code_challenge=z1Qq2hNe4-3LvnsxADGSx1KVx-_w7-dZOgoLD3ktUlY&code_challenge_method=S256"
+     && List.map
+          (fun u ->
+            match
+              A297.prepare_authorization_url
+                ~server_url:"https://example.com/mcp" u
+            with
+            | Ok s -> "Ok " ^ s
+            | Error e -> "Error " ^ e)
+          [ "https://accounts.google.com/o/oauth2/v2/auth?client_id=x";
+            "https://accounts.google.com/o/oauth2/v2/auth?access_type=online";
+            "https://accounts.google.com/o/oauth2/v2/auth";
+            "https://accounts.google.com:443/auth";
+            "https://auth.example.com/authorize";
+            "http://localhost:9/authorize"; "javascript:alert(1)";
+            "ftp://auth.example.com/authorize";
+            "HTTPS://accounts.google.com/auth"; "not a url" ]
+        = [ "Ok https://accounts.google.com/o/oauth2/v2/auth?client_id=x&access_type=offline";
+            "Ok https://accounts.google.com/o/oauth2/v2/auth?access_type=online";
+            "Ok https://accounts.google.com/o/oauth2/v2/auth?access_type=offline";
+            "Ok https://accounts.google.com:443/auth?access_type=offline";
+            "Ok https://auth.example.com/authorize";
+            "Ok http://localhost:9/authorize";
+            "Error MCP server \"https://example.com/mcp\" returned an \
+             invalid authorization URL";
+            "Error MCP server \"https://example.com/mcp\" returned a ftp: \
+             authorization URL; only http and https are supported";
+            "Error MCP server \"https://example.com/mcp\" returned a \
+             HTTPS: authorization URL; only http and https are supported";
+            "Error MCP server \"https://example.com/mcp\" returned an \
+             invalid authorization URL" ]
+     && List.map
+          (fun u ->
+            match
+              A297.parse_callback ~state:"st" ~host:(Some "127.0.0.1") u
+            with
+            | A297.Callback_code { code; iss; host } ->
+                Printf.sprintf "code=%s iss=%s host=%s" code
+                  (Option.value iss ~default:"-")
+                  (Option.value host ~default:"-")
+            | A297.Callback_wait -> "wait"
+            | A297.Callback_cancelled -> "cancelled"
+            | A297.Callback_error e -> "error " ^ e)
+          [ "http://127.0.0.1:9/cb?code=abc&state=st&iss=https%3A%2F%2Fauth.example.com";
+            "http://127.0.0.1:9/cb?code=abc"; "http://127.0.0.1:9/cb";
+            "http://127.0.0.1:9/cb?error=access_denied&state=st";
+            "http://127.0.0.1:9/cb?error=access_denied&state=other";
+            "http://127.0.0.1:9/cb?error=access_denied";
+            "http://127.0.0.1:9/cb?error=server_error&error_description=It%20broke";
+            "http://127.0.0.1:9/cb?error_description=&error=access_denied&state=st";
+            "http://127.0.0.1:9/cb?code=abc&state=other";
+            "http://127.0.0.1:9/cb?state=st";
+            "http://127.0.0.1:9/cb?code=a%2Bb&state=st" ]
+        = [ "code=abc iss=https://auth.example.com host=127.0.0.1";
+            "code=abc iss=- host=127.0.0.1"; "wait"; "cancelled";
+            "error access_denied"; "error access_denied";
+            "error It broke"; "error "; "error OAuth state mismatch";
+            "error Missing authorization code";
+            "code=a+b iss=- host=127.0.0.1" ]);
+  check "D297 tokens token auth oauth error"
+    ((match
+        A297.decode_tokens
+          (parse297
+             {|{"access_token":"at","refresh_token":"rt","expires_in":3600,"scope":"read","token_type":"Bearer","issuer":"https://auth.example.com"}|})
+      with
+      | Ok t ->
+          t.A297.access_token = "at" && t.A297.refresh_token = Some "rt"
+          && t.A297.expires_in = Some 3600 && t.A297.scope = Some "read"
+          && t.A297.token_type = Some "Bearer"
+          && t.A297.issuer = Some "https://auth.example.com"
+      | Error _ -> false)
+     && (match
+           A297.decode_tokens
+             (parse297 {|{"access_token":"at","expires_in":"3600"}|})
+         with
+         | Ok t -> t.A297.expires_in = None && t.A297.refresh_token = None
+         | Error _ -> false)
+     && A297.decode_tokens (parse297 {|{"refresh_token":"rt"}|})
+        = Error "OAuth token response did not include an access_token"
+     && A297.decode_tokens (parse297 {|[]|})
+        = Error "OAuth token response was not an object"
+     && List.map A297.token_auth_method_name
+          [ A297.Client_secret_basic; A297.Client_secret_post;
+            A297.Token_auth_none ]
+        = [ "client_secret_basic"; "client_secret_post"; "none" ]
+     && List.map
+          (fun n ->
+            Option.map A297.token_auth_method_name
+              (A297.token_auth_method_of_name n))
+          [ "client_secret_basic"; "client_secret_post"; "none";
+            "private_key_jwt" ]
+        = [ Some "client_secret_basic"; Some "client_secret_post";
+            Some "none"; None ]
+     && List.map
+          (fun (supported, registered, secret) ->
+            A297.token_auth_method_name
+              (A297.select_token_auth_method ~supported
+                 ~registered_method:registered ~client_secret:secret))
+          [ ([ "client_secret_basic" ], None, None);
+            ([ "client_secret_basic" ], None, Some "");
+            ([ "client_secret_basic" ], Some "client_secret_post", Some "s3");
+            ([ "client_secret_basic" ], Some "private_key_jwt", Some "s3");
+            ([ "client_secret_post"; "client_secret_basic" ], None, Some "s3");
+            ([ "client_secret_post" ], None, Some "s3");
+            ([ "none" ], None, Some "s3"); ([], None, Some "s3");
+            ([ "private_key_jwt" ], None, Some "s3") ]
+        = [ "none"; "none"; "client_secret_post"; "client_secret_basic";
+            "client_secret_basic"; "client_secret_post"; "none";
+            "client_secret_post"; "client_secret_post" ]
+     && A297.token_client_auth ~supported:[ "client_secret_basic" ]
+          ~registered_method:None ~client_id:"cid"
+          ~client_secret:(Some "s3cr3t")
+        = ([ ("Authorization", "Basic Y2lkOnMzY3IzdA==") ], [])
+     && A297.token_client_auth ~supported:[ "client_secret_post" ]
+          ~registered_method:None ~client_id:"cid"
+          ~client_secret:(Some "s3cr3t")
+        = ([], [ ("client_id", "cid"); ("client_secret", "s3cr3t") ])
+     && A297.token_client_auth ~supported:[] ~registered_method:None
+          ~client_id:"cid" ~client_secret:None
+        = ([], [ ("client_id", "cid") ])
+     && A297.registered_token_auth_method client_full297
+        = Some "client_secret_post"
+     && A297.registered_token_auth_method (client297 None) = None
+     && A297.token_request ~supported:[ "client_secret_basic" ]
+          ~client:client_full297
+          [ ("grant_type", "refresh_token"); ("refresh_token", "rt") ]
+        = ( [],
+            "grant_type=refresh_token&refresh_token=rt&client_id=cid&client_secret=s3" )
+     && A297.token_request_body ~grant:"authorization_code"
+          ~client:client_full297
+          ~redirect_uri:(Some "http://127.0.0.1:9/cb") ~code:(Some "abc")
+          ~verifier:(Some "ver") ~refresh_token:None ~scope:(Some "read")
+          ~resource:(Some "https://example.com/mcp")
+        = "grant_type=authorization_code&client_id=cid&client_secret=s3&code=abc&redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcb&code_verifier=ver&scope=read&resource=https%3A%2F%2Fexample.com%2Fmcp"
+     && A297.token_request_body ~grant:"refresh_token"
+          ~client:{ client_full297 with A297.client_secret = None }
+          ~redirect_uri:None ~code:None ~verifier:None
+          ~refresh_token:(Some "rt") ~scope:None ~resource:None
+        = "grant_type=refresh_token&client_id=cid&refresh_token=rt"
+     && List.map
+          (fun body ->
+            let e = A297.parse_oauth_error body in
+            Printf.sprintf "code=%s message=%s uri=%s" e.A297.code
+              e.A297.message (Option.value e.A297.uri ~default:"-"))
+          [ {|{"error":"invalid_grant","error_description":"expired","error_uri":"https://x/e"}|};
+            {|{"error":"invalid_client"}|}; {|{"error":""}|};
+            {|{"error_description":"only desc"}|}; "<html>400</html>"; "" ]
+        = [ "code=invalid_grant message=expired uri=https://x/e";
+            "code=invalid_client message=invalid_client uri=-";
+            "code=server_error message=server_error uri=-";
+            "code=server_error message=server_error uri=-";
+            "code=server_error message=server_error uri=-";
+            "code=server_error message=server_error uri=-" ]);
+  check "D297 credential decisions authorize"
+    (js297 (Credential.value_to_json cred297)
+     = {|{"type":"oauth","methodID":"mcp_abc","refresh":"rt","access":"at","expires":4600000,"metadata":{"serverUrl":"https://example.com/mcp","tokenType":"Bearer","scope":"read","issuer":"https://auth.example.com","discovery":{"authorizationServer":"https://auth.example.com","resource":"https://example.com/mcp"},"client":{"client_id":"cid","token_endpoint_auth_method":"client_secret_post"}}}|}
+     && js297
+          (Credential.value_to_json
+             (A297.credential_of_tokens ~method_id:"m"
+                ~server_url:"https://example.com/mcp"
+                ~tokens:
+                  { tokens297 with
+                    A297.expires_in = Some 0; refresh_token = None;
+                    scope = Some "write"; token_type = None; issuer = None }
+                ~client:None ~discovery:None
+                ~requested_scope:(Some "read") ~now_ms:5))
+        = {|{"type":"oauth","methodID":"m","refresh":"","access":"at","expires":0,"metadata":{"serverUrl":"https://example.com/mcp","scope":"write"}}|}
+     && A297.metadata_field cred297 "serverUrl"
+        = Some (Json.String "https://example.com/mcp")
+     && A297.metadata_field cred297 "nope" = None
+     && A297.metadata_field
+          (Credential.Key
+             { key = "k"; metadata = Some [ ("a", Json.String "b") ] })
+          "a"
+        = None
+     && (match A297.client_from_credential cred297 with
+         | Some c -> c.A297.client_id = "cid"
+         | None -> false)
+     && (match A297.discovery_from_credential cred297 with
+         | Some d ->
+             d.A297.authorization_server = "https://auth.example.com"
+             && d.A297.resource = Some "https://example.com/mcp"
+             && d.A297.metadata = None
+         | None -> false)
+     && List.map A297.refresh_rejected
+          [ "invalid_grant"; "invalid_client"; "unauthorized_client";
+            "server_error"; "" ]
+        = [ true; true; true; false; false ]
+     && (let decision ~now_ms ~spent cred =
+           match A297.token_decision ~now_ms ~spent cred with
+           | A297.Present (Some a) -> "Present " ^ a
+           | A297.Present None -> "Present -"
+           | A297.Refresh_ahead -> "Refresh_ahead"
+           | A297.Needs_login -> "Needs_login"
+         in
+         [ decision ~now_ms:1_000_000 ~spent:None (Some cred297);
+           decision ~now_ms:4_580_000 ~spent:None (Some cred297);
+           decision ~now_ms:4_580_000 ~spent:(Some "rt") (Some cred297);
+           decision ~now_ms:0 ~spent:None None;
+           decision ~now_ms:0 ~spent:None
+             (Some (Credential.Key { key = "k"; metadata = None })) ]
+         = [ "Present at"; "Refresh_ahead"; "Present at"; "Present -";
+             "Present -" ])
+     && List.map
+          (fun (has, res) ->
+            match
+              A297.unauthorized_outcome ~has_refresh:has ~refresh_result:res
+            with
+            | A297.Retry_with_new_token -> "Retry"
+            | A297.Sign_out_and_needs_auth -> "Sign_out"
+            | A297.Keep_and_fail m -> "Keep " ^ m)
+          [ (false, Ok ()); (true, Ok ()); (true, Error "invalid_grant");
+            (true, Error "server_error") ]
+        = [ "Sign_out"; "Retry"; "Sign_out";
+            "Keep Could not refresh the OAuth token: server_error" ]
+     && (let waits = ref 0 in
+         let opened = ref "" in
+         let steps : A297.authorize_steps =
+           { discover =
+               (fun () ->
+                 Ok
+                   { discovery297 with
+                     A297.metadata =
+                       Some (meta297 (Some "https://auth.example.com")) });
+             register =
+               (fun _ ->
+                 Ok
+                   { A297.client_id = "cid"; client_secret = None;
+                     redirect_uris = None;
+                     raw = parse297 {|{"client_id":"cid"}|} });
+             open_url = (fun url -> opened := url; Ok ());
+             wait_callback =
+               (fun () ->
+                 incr waits;
+                 if !waits < 3 then Ok A297.Callback_wait
+                 else
+                   Ok
+                     (A297.Callback_code
+                        { code = "abc"; iss = None; host = None }));
+             exchange =
+               (fun _ _ ~code ~redirect_uri ~verifier ->
+                 if
+                   code = "abc"
+                   && redirect_uri = "http://127.0.0.1:9/cb"
+                   && verifier = "ver"
+                 then Ok tokens297
+                 else Error "bad exchange") }
+         in
+         let run steps =
+           A297.run_authorize ~name:"srv"
+             ~server_url:"https://example.com/mcp" ~method_id:"mcp_abc"
+             ~scope:(Some "read") ~redirect_uri:"http://127.0.0.1:9/cb"
+             ~state:"st" ~verifier:"ver" ~now_ms:1_000_000 steps
+         in
+         (match run steps with
+          | Ok r ->
+              r.A297.url
+              = "https://auth.example.com/authorize?response_type=code&client_id=cid&redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcb&state=st&code_challenge=z1Qq2hNe4-3LvnsxADGSx1KVx-_w7-dZOgoLD3ktUlY&code_challenge_method=S256&scope=read&resource=https%3A%2F%2Fexample.com%2Fmcp"
+              && !opened = r.A297.url && !waits = 3
+              && r.A297.instructions
+                 = "Authorize srv in your browser. This window will close \
+                    automatically."
+              && js297 (Credential.value_to_json r.A297.credential)
+                 = {|{"type":"oauth","methodID":"mcp_abc","refresh":"rt","access":"at","expires":4600000,"metadata":{"serverUrl":"https://example.com/mcp","tokenType":"Bearer","scope":"read","issuer":"https://auth.example.com","discovery":{"authorizationServer":"https://auth.example.com","resource":"https://example.com/mcp"},"client":{"client_id":"cid"}}}|}
+          | Error _ -> false)
+         && (match
+               run
+                 { steps with
+                   A297.wait_callback =
+                     (fun () -> Ok A297.Callback_cancelled) }
+             with
+             | Error "OAuth authorization was cancelled" -> true
+             | _ -> false)
+         && (match
+               run
+                 { steps with
+                   A297.discover = (fun () -> Error "discovery down") }
+             with
+             | Error "discovery down" -> true
+             | _ -> false))
+     && A297.authorize_instructions "srv"
+        = "Authorize srv in your browser. This window will close \
+           automatically.");
+  check "D297 cli choices transport client"
+    (A297.auth_intro = "Authenticate an MCP server"
+     && A297.auth_no_servers = "No OAuth-capable MCP servers configured"
+     && A297.auth_example_info
+        = "Remote MCP servers support OAuth by default. Add one with \
+           `opencode mcp add` or in opencode.json:\n\n  \"mcp\": {\n    \
+           \"servers\": {\n      \"my-server\": {\n        \"type\": \
+           \"remote\",\n        \"url\": \"https://example.com/mcp\"\n      }\n    \
+           }\n  }"
+     && A297.auth_not_found "srv" = "MCP server not found: srv"
+     && A297.auth_not_oauth_capable "srv"
+        = "MCP server \"srv\" is not an OAuth-capable remote server"
+     && A297.auth_expired "srv"
+        = "srv has expired credentials. Re-authenticating..."
+     && A297.auth_already_valid "srv"
+        = "srv already has valid credentials. Re-authenticate?"
+     && A297.auth_pass_name
+        = "Pass an MCP server name when running without an interactive \
+           terminal"
+     && List.map A297.status_hint
+          [ Mcp.Needs_auth "m"; Mcp.Failed "m"; Mcp.Disabled;
+            Mcp.Connected; Mcp.Pending ]
+        = [ Some "needs authentication"; Some "failed"; Some "disabled";
+            None; None ]
+     && List.map
+          (fun c ->
+            Printf.sprintf "%s %s connected=%b hint=%s" c.A297.label
+              c.A297.integration_id c.A297.connected
+              (Option.value c.A297.hint ~default:"-"))
+          (A297.auth_choices
+             [ ("zeta", "mcp_z", true, (Mcp.Connected, true));
+               ("alpha", "mcp_b", true, (Mcp.Needs_auth "m", false));
+               ("alpha", "mcp_a", true, (Mcp.Failed "m", false));
+               ("hidden", "mcp_h", false, (Mcp.Connected, true)) ])
+        = [ "alpha mcp_a connected=false hint=failed";
+            "alpha mcp_b connected=false hint=needs authentication";
+            "zeta mcp_z connected=true hint=-" ]
+     && A297.logout_no_credentials "srv"
+        = "No stored credentials for srv"
+     && A297.logout_removed "srv" = "Removed OAuth credentials for srv"
+     && A297.identity_refused ~server:"srv" ~identity:"google"
+        = "MCP server \"srv\" refused the google token. Sign in to \
+           google again in /connect."
+     && A297.anonymous_provider.A297.token () = None
+     && A297.anonymous_provider.A297.on_unauthorized ch297
+        = Error "no credential"
+     && List.map
+          (fun (a, b) -> A297.contains a b)
+          [ ("hello world", "o w"); ("hello", ""); ("", "x") ]
+        = [ true; true; false ]
+     && List.map A297.is_method_not_found
+          [ {|{"error":{"code":-32601,"message":"nf"}}|};
+            {|{"error":{"code":-32602}}|}; "not json"; {|{"result":{}}|} ]
+        = [ true; false; false; false ]
+     && List.map js297
+          (A297.messages_of_response
+             { A297.status = 200;
+               headers = [ ("content-type", "application/json") ];
+               body = {|{"jsonrpc":"2.0","id":1,"result":{}}|} })
+        = [ {|{"jsonrpc":"2.0","id":1,"result":{}}|} ]
+     && List.map js297
+          (A297.messages_of_response
+             { A297.status = 200;
+               headers = [ ("content-type", "text/event-stream") ];
+               body = "data: {\"a\":1}\n\ndata: notjson\n\ndata: {\"b\":2}\n\n" })
+        = [ {|{"a":1}|}; {|{"b":2}|} ]
+     && A297.messages_of_response
+          { A297.status = 200; headers = []; body = "nope" }
+        = []
+     && A297.messages_of_response
+          { A297.status = 202; headers = []; body = "" }
+        = []
+     && A297.header_block
+          "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: abc\r\n\r\n{\"a\":1}"
+        = Some
+            ( 200,
+              [ ("content-type", "application/json");
+                ("mcp-session-id", "abc") ],
+              "{\"a\":1}" )
+     && A297.header_block "HTTP/1.1 200 OK\nx-a: 1\n\nbody"
+        = Some (200, [ ("x-a", "1") ], "body")
+     && A297.header_block "no headers here" = None
+     && A297.header_block "garbage\r\n\r\nbody" = None
+     && List.map
+          (fun s ->
+            match parse297 s with
+            | Json.Object fields -> (
+                match A297.rpc_error_of fields with
+                | Some e -> A297.error_to_string e
+                | None -> "None")
+            | _ -> "not object")
+          [ {|{"error":{"code":-32602,"message":"bad params"}}|};
+            {|{"error":{"message":"only msg"}}|};
+            {|{"error":{"code":"x","message":"m"}}|}; {|{"result":{}}|};
+            {|{"error":{"code":-1}}|} ]
+        = [ "bad params"; "only msg"; "m"; "None"; {|{"code":-1}|} ]
+     && List.map
+          (fun e ->
+            match A297.refusal_of_error e with
+            | Some Mcp.Refusal_missing -> "Missing"
+            | Some Mcp.Refusal_answered -> "Answered"
+            | Some Mcp.Refusal_repeats -> "Repeats"
+            | None -> "None")
+          [ A297.Needs_auth
+              { server = "s"; message = "m"; challenge = ch297 };
+            A297.Http { status = 404; message = "x" };
+            A297.Http { status = 410; message = "x" };
+            A297.Http { status = 403; message = "x" };
+            A297.Http { status = 500; message = "x" }; A297.Rpc "x";
+            A297.Rpc_code { code = 1; message = "x" };
+            A297.Transport "x"; A297.Session_expired { server = "s" } ]
+        = [ "None"; "Missing"; "Missing"; "Answered"; "None"; "Answered";
+            "Answered"; "None"; "None" ]
+     && List.map A297.is_transient
+          [ A297.Http { status = 408; message = "x" };
+            A297.Http { status = 429; message = "x" };
+            A297.Http { status = 500; message = "x" };
+            A297.Http { status = 501; message = "x" };
+            A297.Http { status = 404; message = "x" };
+            A297.Transport "x"; A297.Rpc "x" ]
+        = [ true; true; true; false; false; true; false ]
+     && (let attempts = ref 0 in
+         let r =
+           A297.retrying ~timeout_ms:5_000 (fun () ->
+               incr attempts;
+               if !attempts < 2 then
+                 Error (A297.Http { status = 503; message = "x" })
+               else Ok "done")
+         in
+         r = Ok "done" && !attempts = 2)
+     && (let attempts = ref 0 in
+         let r =
+           A297.retrying ~timeout_ms:5_000 (fun () ->
+               incr attempts;
+               Error (A297.Http { status = 404; message = "x" }))
+         in
+         (match r with
+          | Error e -> A297.error_to_string e = "HTTP 404: x"
+          | Ok _ -> false)
+         && !attempts = 1)
+     && (let attempts = ref 0 in
+         let r =
+           A297.retrying ~timeout_ms:100 (fun () ->
+               incr attempts;
+               Error (A297.Transport "x"))
+         in
+         (match r with
+          | Error e -> A297.error_to_string e = "x"
+          | Ok _ -> false)
+         && !attempts = 1)
+     && (let remote_cfg : Mcp.remote =
+           { Mcp.url = "https://example.com/mcp";
+             headers = Some [ ("x-custom", "1") ];
+             oauth = Mcp.Oauth_default; identity = None; disabled = None;
+             codemode = None; timeout = None; protocol = None;
+             pool = None }
+         in
+         let client : A297.client =
+           { A297.name = "srv"; directory = "/work"; version = "1.2.3";
+             roots = true; config = remote_cfg; dial_url = None;
+             provider =
+               { A297.token = (fun () -> Some "tok");
+                 on_unauthorized = (fun _ -> Error "no") };
+             session_id = Some "sess1"; next_id = 1; progress_counter = 0;
+             protocol_version = Some "2025-06-18"; modern = false;
+             instructions = Some "be nice";
+             server_info =
+               Some (parse297 {|{"title":"  My Server  ","name":"srv"}|});
+             capabilities =
+               Some (parse297 {|{"tools":{},"resources":{}}|});
+             client_capabilities = parse297 {|{"roots":{}}|};
+             closed = false; session_reported = false; elicitation = None;
+             on_tools_changed = Some (fun () -> ());
+             on_prompts_changed = None; on_resources_changed = None;
+             stream_pids = []; listen_kinds = []; listen_backoff_ms = 1000;
+             listen_generation = 0; get_stream_started = false;
+             declare_events = true; declare_skills = true;
+             declare_apps = false; event_types = Hashtbl.create 4;
+             event_streams = Hashtbl.create 4; listed_tools = [];
+             on_session_expired = None }
+         in
+         let url_ok = A297.client_url client = "https://example.com/mcp" in
+         client.A297.dial_url <-
+           Some "https://example.com/mcp?codemode=false";
+         let dial_ok =
+           A297.client_url client
+           = "https://example.com/mcp?codemode=false"
+         in
+         client.A297.dial_url <- None;
+         let headers_ok =
+           A297.request_headers client
+           = [ ("accept", "application/json, text/event-stream");
+               ("content-type", "application/json");
+               ("mcp-session-id", "sess1");
+               ("mcp-protocol-version", "2025-06-18"); ("x-custom", "1");
+               ("authorization", "Bearer tok") ]
+         in
+         client.A297.modern <- true;
+         let modern_headers_ok =
+           A297.request_headers client
+           = [ ("accept", "application/json, text/event-stream");
+               ("content-type", "application/json");
+               ("mcp-protocol-version", "2025-06-18"); ("x-custom", "1");
+               ("authorization", "Bearer tok") ]
+         in
+         client.A297.modern <- false;
+         let misc_ok =
+           A297.instructions client = Some "be nice"
+           && A297.server_title client = Some "My Server"
+           && A297.advertised client "tools"
+           && not (A297.advertised client "prompts")
+           && (let nocaps =
+                 { client with
+                   A297.capabilities = None; server_info = None;
+                   instructions = None }
+               in
+               A297.advertised nocaps "anything"
+               && A297.server_title nocaps = None
+               && A297.instructions nocaps = None)
+           && js297
+                (A297.with_envelope client
+                   (parse297 {|{"x":1,"_meta":{"keep":"yes"}}|}))
+              = {|{"x":1,"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"opencode","version":"1.2.3"},"io.modelcontextprotocol/clientCapabilities":{"roots":{}},"keep":"yes"}}|}
+           && js297 (A297.with_envelope client (Json.String "s"))
+              = {|{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"opencode","version":"1.2.3"},"io.modelcontextprotocol/clientCapabilities":{"roots":{}}}}|}
+           && A297.changed_callback client "tools" <> None
+           && A297.changed_callback client "prompts" = None
+           && A297.changed_callback client "bogus" = None
+           && not (A297.events_offered client)
+           && not (A297.skills_offered client)
+         in
+         A297.capture_session client
+           { A297.status = 200;
+             headers = [ ("mcp-session-id", "sess2") ]; body = "" };
+         let capture_ok = client.A297.session_id = Some "sess2" in
+         A297.capture_session client
+           { A297.status = 200; headers = [ ("mcp-session-id", "") ];
+             body = "" };
+         let capture_empty_ok = client.A297.session_id = Some "sess2" in
+         client.A297.modern <- true;
+         A297.capture_session client
+           { A297.status = 200;
+             headers = [ ("mcp-session-id", "sess3") ]; body = "" };
+         let capture_modern_ok = client.A297.session_id = Some "sess2" in
+         client.A297.modern <- false;
+         let classify resp =
+           A297.error_to_string (A297.classify_failure client resp)
+         in
+         let c401 =
+           classify
+             { A297.status = 401;
+               headers = [ ("www-authenticate", {|Bearer scope="read"|}) ];
+               body = "" }
+           = "MCP server \"https://example.com/mcp\" requires user \
+              authorization"
+         in
+         let c404 =
+           classify { A297.status = 404; headers = []; body = "gone" }
+           = "MCP server session expired: srv"
+           && client.A297.session_reported
+         in
+         let c404_again =
+           classify { A297.status = 404; headers = []; body = "gone" }
+           = "MCP server session expired: srv"
+         in
+         client.A297.session_reported <- false;
+         let c404_mnf =
+           classify
+             { A297.status = 404; headers = [];
+               body = {|{"error":{"code":-32601,"message":"nf"}}|} }
+           = "HTTP 404: {\"error\":{\"code\":-32601,\"message\":\"nf\"}}"
+         in
+         let c400 =
+           classify
+             { A297.status = 400; headers = [];
+               body = "Bad Request: Server not initialized" }
+           = "MCP server session expired: srv"
+         in
+         client.A297.session_id <- None;
+         client.A297.session_reported <- false;
+         let c404_nosession =
+           classify { A297.status = 404; headers = []; body = "gone" }
+           = "HTTP 404: gone"
+         in
+         let c500 =
+           classify { A297.status = 500; headers = []; body = "  " }
+           = "HTTP 500: MCP request failed with HTTP 500"
+         in
+         let c403 =
+           classify
+             { A297.status = 403; headers = []; body = "forbidden scope" }
+           = "HTTP 403: forbidden scope"
+         in
+         let disabled_ok =
+           match
+             A297.connect_remote_ex ~directory:"/work" ~name:"srv"
+               ~global_timeout:None
+               { remote_cfg with Mcp.disabled = Some true }
+           with
+           | Error e ->
+               A297.error_to_string e.A297.error = "disabled"
+               && e.A297.refusal = None
+           | Ok _ -> false
+         in
+         url_ok && dial_ok && headers_ok && modern_headers_ok && misc_ok
+         && capture_ok && capture_empty_ok && capture_modern_ok && c401
+         && c404 && c404_again && c404_mnf && c400 && c404_nosession
+         && c500 && c403 && disabled_ok));
   print_endline "test_serve_slice_a ok"
