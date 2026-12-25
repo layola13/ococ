@@ -583,8 +583,13 @@ let protocol_field draft =
 (* field-list step: returns `Next / `Back (Esc or Back row);
    edits write through [apply] immediately so Esc at any
    point keeps every entered value *)
+(* [fields] is a thunk rebuilt every iteration: field_display
+   values (masked key, edited URL, fetched model count) must
+   reflect the draft after each edit, not the snapshot from
+   when the step opened. Selection stays on the edited row. *)
 let wizard_step ~title ~fields ~next_label ~apply =
-  let rec loop () =
+  let rec loop current =
+    let fields = fields () in
     let options =
       List.map
         (fun field ->
@@ -599,18 +604,18 @@ let wizard_step ~title ~fields ~next_label ~apply =
           opt ~category:(actions_category ()) (back_label ());
         ]
     in
-    match dialog_select ~title options with
+    match dialog_select ~title ?current options with
     | None -> `Back
     | Some i when i < List.length fields ->
         let field = List.nth fields i in
         (match field.field_edit () with
          | Some value -> apply field.field_label value
          | None -> ());
-        loop ()
+        loop (Some i)
     | Some i when i = List.length fields -> `Next
     | Some _ -> `Back
   in
-  loop ()
+  loop None
 
 let valid_base_url url =
   String.length url > 7
@@ -875,7 +880,7 @@ let advanced_wizard draft =
     match
       wizard_step
         ~title:(trv "settings.relay.advancedWizardTitle" [ ("step", "1") ] "Advanced relay setup · Step 1" ^ " · " ^ tr "settings.relay.advancedStep1" "Connection")
-        ~fields:(connection_fields draft) ~next_label:(tr "settings.relay.next" "Next")
+        ~fields:(fun () -> connection_fields draft) ~next_label:(tr "settings.relay.next" "Next")
         ~apply:(apply_connection draft)
     with
     | `Back -> vendor ()
@@ -888,7 +893,7 @@ let advanced_wizard draft =
   and group_step () =
     match
       wizard_step ~title:(trv "settings.relay.advancedWizardTitle" [ ("step", "2") ] "Advanced relay setup · Step 2" ^ " · " ^ tr "settings.relay.advancedStep2" "Advanced")
-        ~fields:(group_fields_wizard draft) ~next_label:(tr "settings.relay.next" "Next")
+        ~fields:(fun () -> group_fields_wizard draft) ~next_label:(tr "settings.relay.next" "Next")
         ~apply:(apply_group draft)
     with
     | `Back -> connection_step ()
@@ -945,6 +950,46 @@ let advanced_wizard draft =
   vendor ()
 
 let quick_create draft =
+  (* signature of the last immediate fetch, so re-entering the
+     same key/base does not refetch; a changed key or base
+     URL fetches again right away (web quick-create pulls
+     models as soon as the key lands) *)
+  let last_fetch = ref "" in
+  let fetch_now () =
+    if
+      (not draft.manual_models)
+      && String.trim draft.name <> ""
+      && valid_base_url (String.trim draft.base_url)
+      && String.trim draft.api_key <> ""
+    then begin
+      let signature =
+        String.trim draft.base_url ^ "\n" ^ draft.protocol ^ "\n"
+        ^ String.trim draft.api_key
+      in
+      if signature <> !last_fetch then begin
+        last_fetch := signature;
+        dialog_toast ~title:"Quick create"
+          "Fetching models from upstream…";
+        match fetch_gate draft with
+        | Ok () ->
+            dialog_alert ~title:"Models fetched"
+              ~message:
+                (Printf.sprintf "Fetched %d models:\n%s"
+                   (List.length draft.models)
+                   (String.concat "\n"
+                      (List.filteri (fun i _ -> i < 20)
+                         draft.models)
+                   ^ if List.length draft.models > 20 then
+                       Printf.sprintf "\n… and %d more"
+                         (List.length draft.models - 20)
+                     else ""))
+              ()
+        | Error message ->
+            last_fetch := "";
+            wizard_alert "Fetch models failed" message
+      end
+    end
+  in
   let rec vendor () =
     vendor_step
       ~title:
@@ -953,8 +998,34 @@ let quick_create draft =
         ^ tr "settings.relay.vendorDirectory" "Service providers")
       draft loop
   and loop () =
-    let fields =
+    let fields () =
       connection_fields draft
+      @ [
+          {
+            field_label = "Models";
+            field_display =
+              (if draft.manual_models then
+                 "manual"
+               else if draft.models = [] then
+                 "not fetched yet (enter API key to fetch)"
+               else
+                 Printf.sprintf "%d fetched: %s"
+                   (List.length draft.models)
+                   (String.concat ", "
+                      (List.filteri (fun i _ -> i < 3) draft.models)
+                   ^ if List.length draft.models > 3 then ", …"
+                     else ""));
+            field_edit =
+              (fun () ->
+                if draft.models = [] then None
+                else begin
+                  dialog_alert ~title:"Models"
+                    ~message:(String.concat "\n" draft.models)
+                    ();
+                  None
+                end);
+          };
+        ]
       @ [
           {
             field_label = "Manual models";
@@ -995,7 +1066,12 @@ let quick_create draft =
         ~fields
         ~next_label:(tr "settings.relay.createChannel" "Create relay")
         ~apply:(fun label value ->
-          if label = "Manual models" then
+          (* begin/end matters: without it the trailing else
+             binds to the inner if and connection fields
+             (name/base URL/API key/protocol) are never
+             applied -- the key looked accepted but stayed
+             empty and Create relay always failed *)
+          if label = "Manual models" then begin
             if value = "off" then draft.manual_models <- false
             else if
               String.length value > 3
@@ -1005,7 +1081,13 @@ let quick_create draft =
               draft.manual_models_text <-
                 String.sub value 3 (String.length value - 3)
             end
-          else apply_connection draft label value)
+          end
+          else if label = "Models" then ()
+          else begin
+            apply_connection draft label value;
+            if label = "API key" || label = "Base URL" then
+              fetch_now ()
+          end)
     with
     | `Back -> vendor ()
     | `Next ->
@@ -1039,6 +1121,7 @@ let quick_create draft =
                 draft.capabilities <- Json.Object [];
                 Ok ()
               end
+            else if draft.models <> [] then Ok ()
             else fetch_gate draft
           in
           (match ready with
@@ -1755,17 +1838,51 @@ let replay_panel () =
     let store = Cxu_common.load_store () in
     let providers = Cxu_common.active_providers store in
     let provider_options =
-      List.map
-        (fun provider ->
+      if providers = [] then
+        [
           opt ~category:(tr "settings.permissions.relays" "Relays")
             ~description:
-              (Printf.sprintf "%s · %d groups"
-                 (Cxu_common.get_string_default "baseUrl" ""
-                    provider)
-                 (List.length (Cxu_common.groups_of provider)))
-            (Cxu_common.provider_id provider))
-        providers
+              "No relays yet — select to add your first relay \
+               (Quick create)"
+            "(no relays yet)";
+        ]
+      else
+        List.map
+          (fun provider ->
+            let groups = Cxu_common.groups_of provider in
+            let model_count =
+              List.fold_left
+                (fun acc group ->
+                  acc
+                  + match Cxu_common.get "models" group with
+                    | Some (Json.Array items) -> List.length items
+                    | _ -> 0)
+                0 groups
+            in
+            let enabled =
+              List.exists
+                (fun group ->
+                  Cxu_common.get_string_default "status" "enabled"
+                    group
+                  = "enabled")
+                groups
+            in
+            let name =
+              Cxu_common.get_string_default "name" "" provider
+            in
+            opt ~category:(tr "settings.permissions.relays" "Relays")
+              ~description:
+                (Printf.sprintf "%s · %s · %d groups · %d models · %s"
+                   (Cxu_common.provider_id provider)
+                   (Cxu_common.get_string_default "baseUrl" ""
+                      provider)
+                   (List.length groups) model_count
+                   (if enabled then "enabled" else "disabled"))
+              (if name = "" then Cxu_common.provider_id provider
+               else name))
+          providers
     in
+    let provider_rows = List.length provider_options in
     let actions =
       [
         opt ~category:(actions_category ()) ("＋ " ^ tr "settings.relay.addChannel" "Add channel");
@@ -1784,12 +1901,15 @@ let replay_panel () =
         (provider_options @ actions)
     with
     | None -> Ok []
+    | Some index when providers = [] && index = 0 ->
+        ignore (replay_add ());
+        loop ()
     | Some index when index < List.length providers ->
         ignore
           (replay_provider_menu (List.nth providers index));
         loop ()
     | Some index -> (
-        match index - List.length providers with
+        match index - provider_rows with
         | 0 ->
             ignore (replay_add ());
             loop ()
