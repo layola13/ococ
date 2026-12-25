@@ -16856,4 +16856,349 @@ let () =
         && info.UL.usage_url
            = "https://opencode.ai/console/team/ws142/activity/overview"
     | _ -> false);
+  (* D143 Session_blob hash/ref/split/externalize/refs boundary
+     (self-select, relay down): kept-inline mimes, hash/ref codec,
+     data-uri payload gate, user file externalization with dedupe,
+     tool completed/error vs running/streaming, refs_of dedupe,
+     externalize disabled identity, staged read-only blob file,
+     stage error on a file blob_dir. slice_a had zero
+     Session_blob refs. *)
+  let module SB = Session_blob in
+  let hash143 =
+    "9e047e8824c764e49cc8d77644e0950d75857d9729914ff7fedb278dc0903a86"
+  in
+  let tool_hash143 =
+    "d837cae2d6c225487f5fe19c2eaf33e5bd1da3b5cbc8ab1c262fc3af5da4ebb9"
+  in
+  let err_hash143 =
+    "5d911feb0ca817398c72ba4bdf63615cd327bbfc3de371d9f756ef5578702209"
+  in
+  let base143 id = { Message.id; metadata = None; time_created = 0L } in
+  let user143 files =
+    Message.User
+      {
+        base = base143 "d143u";
+        text = "hi143";
+        files;
+        agents = None;
+        skills = None;
+      }
+  in
+  let assistant143 content =
+    Message.Assistant
+      {
+        base = base143 "d143a";
+        agent = "build";
+        model =
+          { Message.id = "model"; providerID = "provider"; variant = None };
+        credentialID = None;
+        content;
+        snapshot = None;
+        finish = None;
+        rawFinish = None;
+        native = None;
+        cost = None;
+        tokens = None;
+        error = None;
+        time_first_token = None;
+        time_streamed = None;
+        time_completed = None;
+        retry = None;
+      }
+  in
+  let tool143 id state =
+    Message.Tool
+      {
+        id;
+        name = "execute";
+        executed = None;
+        native = None;
+        state;
+        time_created = 0L;
+        time_ran = None;
+        time_completed = None;
+      }
+  in
+  check "D143 kept inline mimes"
+    (SB.kept_inline = [ "text/plain"; "application/x-directory" ]);
+  check "D143 is_hash boundary"
+    (SB.is_hash hash143
+    && not (SB.is_hash (String.uppercase_ascii hash143))
+    && not (SB.is_hash (String.sub hash143 0 63))
+    && not (SB.is_hash (String.make 64 'g'))
+    && not (SB.is_hash ""));
+  check "D143 ref codec"
+    (SB.ref_of_hash hash143 = "media:" ^ hash143
+    && SB.hash_of_ref ("media:" ^ hash143) = Some hash143
+    && SB.hash_of_ref "media:short" = None
+    && SB.hash_of_ref ("media:" ^ String.uppercase_ascii hash143) = None
+    && SB.hash_of_ref ("https://example.test/" ^ hash143) = None
+    && SB.hash_of_ref "media:" = None
+    && SB.hash_of_ref ("media" ^ hash143) = None);
+  check "D143 hash_of_bytes known vectors"
+    (SB.hash_of_bytes ""
+     = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    && SB.hash_of_bytes "abc"
+       = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    && SB.hash_of_bytes "PNG143-bytes" = hash143);
+  check "D143 data uri payload gate"
+    (SB.data_uri_payload "data:image/png;base64,UE5H" = Some "UE5H"
+    && SB.data_uri_payload "data:text/plain;charset=utf-8;base64,QQ=="
+       = Some "QQ=="
+    && SB.data_uri_payload "data:image/png,UE5H" = None
+    && SB.data_uri_payload "data:image/png;base64" = None
+    && SB.data_uri_payload "https://example.test/x" = None
+    && SB.data_uri_payload "data:;base64," = Some ""
+    && SB.data_uri_payload "data:image/png;BASE64,UE5H" = None
+    && SB.data_uri_payload "data:image/png;base64x,UE5H" = None);
+  let png143 =
+    Message.Object
+      [
+        ("mime", Message.String "image/png");
+        ("data", Message.String "UE5HMTQzLWJ5dGVz");
+        ("name", Message.String "pic143.png");
+        ("uri", Message.String "old143");
+      ]
+  in
+  let dup143 =
+    Message.Object
+      [
+        ("mime", Message.String "image/jpeg");
+        ("data", Message.String "UE5HMTQzLWJ5dGVz");
+        ("name", Message.String "dup143.jpg");
+      ]
+  in
+  let text143 =
+    Message.Object
+      [
+        ("mime", Message.String "text/plain");
+        ("data", Message.String "aGVsbG8xNDM=");
+        ("name", Message.String "note143.txt");
+      ]
+  in
+  let dir143_file =
+    Message.Object
+      [
+        ("mime", Message.String "application/x-directory");
+        ("data", Message.String "UE5HMTQzLWJ5dGVz");
+      ]
+  in
+  let no_mime143 =
+    Message.Object [ ("data", Message.String "UE5HMTQzLWJ5dGVz") ]
+  in
+  let no_data143 =
+    Message.Object [ ("mime", Message.String "image/png") ]
+  in
+  let user_msg143 =
+    user143
+      (Some
+         [
+           png143; dup143; text143; dir143_file; no_mime143; no_data143;
+           Message.String "plain143";
+         ])
+  in
+  let stored143, blobs143 = SB.split user_msg143 in
+  check "D143 split user files stored shape"
+    (stored143
+     = user143
+         (Some
+            [
+              Message.Object
+                [
+                  ("uri", Message.String ("media:" ^ hash143));
+                  ("mime", Message.String "image/png");
+                  ("name", Message.String "pic143.png");
+                ];
+              Message.Object
+                [
+                  ("uri", Message.String ("media:" ^ hash143));
+                  ("mime", Message.String "image/jpeg");
+                  ("name", Message.String "dup143.jpg");
+                ];
+              text143; dir143_file; no_mime143; no_data143;
+              Message.String "plain143";
+            ]));
+  check "D143 split user dedupes blob first wins"
+    (match blobs143 with
+    | [ blob ] ->
+        blob.SB.hash = hash143 && blob.SB.bytes = "PNG143-bytes"
+        && blob.SB.mime = "image/png" && blob.SB.name = Some "pic143.png"
+    | _ -> false);
+  check "D143 refs_of stored user dedupes"
+    (SB.refs_of stored143
+     = [ (hash143, "image/png", Some "pic143.png") ]);
+  let plain143 = user143 (Some [ text143 ]) in
+  check "D143 split kept-inline identity" (SB.split plain143 = (plain143, []));
+  check "D143 split no files identity"
+    (SB.split (user143 None) = (user143 None, []));
+  let system143 =
+    Message.System
+      { base = base143 "d143s"; text = "sys143"; description = None }
+  in
+  check "D143 split system identity" (SB.split system143 = (system143, []));
+  check "D143 refs_of empty shapes"
+    (SB.refs_of system143 = [] && SB.refs_of (user143 None) = []);
+  let completed143 =
+    tool143 "d143t1"
+      (Message.Completed
+         {
+           input = [];
+           content =
+             [
+               Message.ToolText { text = "done143" };
+               Message.ToolFile
+                 {
+                   uri = "data:image/png;base64,dG9vbDE0My1ieXRlcw==";
+                   mime = "image/png";
+                   name = Some "tool143.png";
+                 };
+               Message.ToolFile
+                 {
+                   uri = "https://example.test/remote143.png";
+                   mime = "image/png";
+                   name = None;
+                 };
+             ];
+           metadata = None;
+         })
+  in
+  let error143 =
+    tool143 "d143t2"
+      (Message.Error
+         {
+           input = [];
+           error = Message.tools_interrupted_error;
+           content =
+             Some
+               [
+                 Message.ToolFile
+                   {
+                     uri = "data:application/pdf;base64,ZXJyMTQz";
+                     mime = "application/pdf";
+                     name = None;
+                   };
+               ];
+           metadata = None;
+         })
+  in
+  let error_none143 =
+    tool143 "d143t3"
+      (Message.Error
+         {
+           input = [];
+           error = Message.tools_interrupted_error;
+           content = None;
+           metadata = None;
+         })
+  in
+  let running143 =
+    tool143 "d143t4"
+      (Message.Running { input = []; metadata = []; data = None })
+  in
+  let streaming143 =
+    tool143 "d143t5" (Message.Streaming { input = "partial143" })
+  in
+  let assistant_msg143 =
+    assistant143
+      [
+        Message.Text { text = "hi143"; native = None };
+        completed143; error143; error_none143; running143; streaming143;
+      ]
+  in
+  let stored_a143, blobs_a143 = SB.split assistant_msg143 in
+  check "D143 split assistant tool blobs order"
+    (List.map (fun (blob : SB.blob) -> blob.SB.hash) blobs_a143
+     = [ tool_hash143; err_hash143 ]
+    && List.map (fun (blob : SB.blob) -> blob.SB.bytes) blobs_a143
+       = [ "tool143-bytes"; "err143" ]);
+  check "D143 refs_of stored assistant"
+    (SB.refs_of stored_a143
+     = [
+         (tool_hash143, "image/png", Some "tool143.png");
+         (err_hash143, "application/pdf", None);
+       ]);
+  check "D143 split running streaming untouched"
+    (SB.split (assistant143 [ running143; streaming143; error_none143 ])
+     = (assistant143 [ running143; streaming143; error_none143 ], []));
+  let manual_refs143 =
+    user143
+      (Some
+         [
+           Message.Object
+             [
+               ("uri", Message.String ("media:" ^ hash143));
+               ("mime", Message.String "image/png");
+               ("name", Message.String "a143.png");
+             ];
+           Message.Object
+             [
+               ("uri", Message.String ("media:" ^ hash143));
+               ("mime", Message.String "image/jpeg");
+             ];
+           Message.Object
+             [
+               ("uri", Message.String "media:short");
+               ("mime", Message.String "image/png");
+             ];
+           Message.Object
+             [ ("uri", Message.String ("media:" ^ tool_hash143)) ];
+           Message.String "plain143";
+         ])
+  in
+  check "D143 refs_of manual dedupe and skips"
+    (SB.refs_of manual_refs143
+     = [ (hash143, "image/png", Some "a143.png") ]);
+  check "D143 externalize disabled identity"
+    (SB.externalize ~enabled:false ~blob_dir:"/nonexistent-d143/blobs"
+       user_msg143
+     = Ok (user_msg143, [])
+    && not (Sys.file_exists "/nonexistent-d143"));
+  let blob_dir143 =
+    Filename.concat (Filename.get_temp_dir_name ())
+      ("d143-blobs-" ^ string_of_int (Unix.getpid ()))
+  in
+  let staged143 =
+    SB.externalize ~enabled:true ~blob_dir:blob_dir143
+      (user143 (Some [ png143 ]))
+  in
+  check "D143 externalize enabled stages blob"
+    (match staged143 with
+    | Ok (_, [ blob ]) -> blob.SB.hash = hash143
+    | _ -> false);
+  let staged_path143 = Filename.concat blob_dir143 hash143 in
+  check "D143 staged file bytes and read-only mode"
+    (let ic = open_in_bin staged_path143 in
+     let bytes = really_input_string ic (in_channel_length ic) in
+     close_in ic;
+     bytes = "PNG143-bytes"
+     && (Unix.stat staged_path143).Unix.st_perm land 0o777 = 0o400);
+  check "D143 externalize again existing blob ok"
+    (match
+       SB.externalize ~enabled:true ~blob_dir:blob_dir143
+         (user143 (Some [ png143 ]))
+     with
+    | Ok (_, [ blob ]) -> blob.SB.hash = hash143
+    | _ -> false);
+  Unix.chmod staged_path143 0o600;
+  Sys.remove staged_path143;
+  Unix.rmdir blob_dir143;
+  let file_dir143 = Filename.temp_file "d143" ".tmp" in
+  let blob143 : SB.blob =
+    {
+      SB.hash = hash143;
+      bytes = "PNG143-bytes";
+      mime = "image/png";
+      name = Some "pic143.png";
+    }
+  in
+  check "D143 stage into file blob_dir errors"
+    (match SB.stage ~blob_dir:file_dir143 blob143 with
+    | Error _ -> true
+    | Ok () -> false);
+  check "D143 stage_all empty ok and error propagates"
+    (SB.stage_all ~blob_dir:file_dir143 [] = Ok ()
+    && (match SB.stage_all ~blob_dir:file_dir143 [ blob143 ] with
+       | Error _ -> true
+       | Ok () -> false));
+  Sys.remove file_dir143;
   print_endline "test_serve_slice_a ok"
