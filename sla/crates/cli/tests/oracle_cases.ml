@@ -1261,6 +1261,9 @@ let setups : (string * setup) list = [
 
   ("ab7-debug-paths-xdgdata-data", { env = [("XDG_DATA_HOME", "home/xdgdata")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-paths-xdgdata-log", { env = [("XDG_DATA_HOME", "home/xdgdata")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-debug-paths-xdgcache-cache", { env = [("XDG_CACHE_HOME", "home/xdgcache")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-paths-xdgcache-bin", { env = [("XDG_CACHE_HOME", "home/xdgcache")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5608,5 +5611,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-debug-paths-xdgdata-log", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "log"]))
+  );
+  ("ab7-debug-paths-xdgcache-cache", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "cache"]))
+  );
+  ("ab7-debug-paths-xdgcache-bin", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "bin"]))
   );
 ]

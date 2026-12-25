@@ -396,3 +396,4 @@
   S269 debug config OPENCODE_CONFIG_DIR seeded segment coverage.
   S270 debug config XDG_CONFIG_HOME seeded segment coverage.
   S271 debug paths XDG_DATA_HOME seeded segment coverage.
+  S272 debug paths XDG_CACHE_HOME seeded segment coverage.
