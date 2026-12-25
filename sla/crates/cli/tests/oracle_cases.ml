@@ -1180,6 +1180,9 @@ let setups : (string * setup) list = [
 
   ("ab7-plugin-remove-jsonc-comment", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  // plugins\n  \"plugin\": [\"somepkg\", \"other\"]\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-remove-jsonc-trailing", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  \"plugin\": [\"somepkg\", \"other\"],\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-mcp-list-jsonc-comment", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  // servers\n  \"mcp\": { \"servers\": { \"srv\": { \"type\": \"remote\", \"url\": \"https://example.com/mcp\" } } }\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-list-jsonc-trailing", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  \"mcp\": { \"servers\": { \"srv\": { \"type\": \"local\", \"command\": [\"ls\"] } } },\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5365,5 +5368,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-plugin-remove-jsonc-trailing", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "remove"; "other"]))
+  );
+  ("ab7-mcp-list-jsonc-comment", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("ab7-mcp-list-jsonc-trailing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
   );
 ]

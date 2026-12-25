@@ -369,3 +369,4 @@
   S242 mini bool replay quadruple trailing-space value dispatch segment coverage (zero production increment).
   S243 mcp add jsonc block-comment/trailing-comma merge segment coverage.
   S244 plugin remove jsonc comment/trailing-comma seeded segment coverage.
+  S245 mcp list jsonc comment/trailing-comma seeded segment coverage.
