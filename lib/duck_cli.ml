@@ -34,6 +34,8 @@ let help =
       "  pragma <db> <name>[=arg]      PRAGMA name / name=arg / name(arg)";
       "  analyze <db> [table]          ANALYZE: refresh index statistics";
       "  reindex <db> [name]           REINDEX: rebuild declared indexes";
+      "  serve <db> <socket> [--busy-timeout-ms N]";
+      "                                daemon: unix-socket frame protocol";
       "";
       "  Dot commands and bare names are both accepted";
       "  (.dump = dump, .recover = recover, ...).";
@@ -229,6 +231,14 @@ let reindex path name =
                 report.D.reindex_rows;
               0))
 
+let serve db socket busy =
+  match
+    Duck_serve.serve ~db_path:db ~socket_path:socket
+      ~busy_timeout_ms:busy ~max_clients:max_int ()
+  with
+  | Ok () -> 0
+  | Error e -> classified_exit e
+
 let run args =
   match args with
   | [] -> usage_exit ()
@@ -256,6 +266,11 @@ let run args =
       | "analyze", [ path; table ] -> analyze path (Some table)
       | "reindex", [ path ] -> reindex path None
       | "reindex", [ path; name ] -> reindex path (Some name)
+      | "serve", [ db; socket ] -> serve db socket 0
+      | "serve", [ db; socket; "--busy-timeout-ms"; n ] -> (
+          match int_of_string_opt n with
+          | Some busy when busy >= 0 -> serve db socket busy
+          | _ -> usage_exit ())
       | _ ->
           prerr_endline
             ("Error: unknown duck command or wrong arguments: "

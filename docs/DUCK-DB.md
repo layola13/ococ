@@ -17141,3 +17141,61 @@ fixture SQL 内联，计数不变。
   主测试集全量（本阶段只跑 phase19–177+
   test_migrations+lib/bin）、Windows 真机；
   不声称 lion 合并门槛满足。
+
+## 第一百七十八阶段（2026-12-25，独立化 daemon serve 接线：unix socket 帧协议）
+
+`ococ duck serve <db> <socket> [--busy-timeout-ms N]`
+落地独立 duck daemon 的最小完整切片（新
+lib/duck_serve.ml，duck_cli 接线），协议对齐
+duck-standalone PROTOCOL.md，不造新存储语义：
+每 op 薄调 Duck_db classified 入口。
+
+- 帧：4 字节大端长度前缀 + 长度前缀字段序列，
+  二进制安全；帧上限 256MiB、字段上限 16MiB+64
+  （与单格界一致），超限/截断回 classified err。
+  请求 `[id, op, args...]`，响应 `[id, ok, payload...]`
+  或 `[id, err, kind, message]`，kind 为 classified
+  六类标签原文（corrupt/incomplete-tail/lock-timeout/
+  io/unsupported/other），客户端重建同一
+  classified_error。
+- 握手：首帧须 `hello 1`，回 `duck-daemon/1 proto=1`；
+  版本不符或未握手先发 op 回 unsupported，不静默
+  降级（无回退口径）。
+- 通用层 op：ping、kv_get/kv_set（可带 now_ms）/
+  kv_delete（回删除数）、create_table、row_put/
+  row_list/row_delete（回删除数）、stats、close。
+  Cell 字段编码 N / I<十进制> / T<原文>，与
+  Duck_db.cell 一一对应。写 op save（journal
+  append+fsync）后才 ack；save 失败重载最后 ack
+  态，内存不与盘面分叉。损坏库启动即回 corrupt。
+- batch 帧：`[n, (op, argc, args...)...]`，子 op 限
+  通用层（生命周期/嵌套 batch 预检拒绝），内存中
+  顺序执行、一次 save 后 ack，结果
+  `[n, (len, payload...)...]`；任一子 op 失败整批
+  回滚（重载最后 ack 态，文件逐字不变）。
+- busy 语义：同文件单 serve——进程内注册表 +
+  `<db>.serve.lock` advisory lockf（锁文件永不删，
+  同 sqlite -wal/-shm 先例）；第二个 serve 按
+  busy_timeout（默认 0，sqlite 形状）忙等，超时回
+  lock-timeout、message `database is locked`。
+- 薄客户端种子同在 duck_serve.ml（connect/call/
+  close_client），供后续 ococ 侧改线复用；本阶段
+  ococ 主路径仍内嵌直调，未改线。
+- 新增 test_duck_phase178 35/35 ok（修前红：
+  Duck_serve 不存在；合成数据：握手/版本拒绝、
+  kv 二进制安全值、行类型格、batch 原子成功与
+  失败回滚、busy lock-timeout、跨会话持久、盘面
+  文件可被 Duck_db 直读、损坏库 corrupt、CLI
+  help/参数）。
+- phase19–177 基线 4205 逐个亲跑全过，含
+  phase178 合计 4240/4240 ok/0 fail。lib+bin
+  构建 rc=0（4.14.1 -j2，含 pty_daemon）。
+  TMPDIR 钉 .tmp-build178 并清理，_build-sq 未提交。
+- 未验证/诚实界：单连接顺序服务（accept 后串行
+  处理一客户端，多客户端并发/流水线乱序响应未做，
+  协议 id 已预留）；lease/claim/FTS 原子域 op、
+  事务 begin/commit、pragma busy_timeout op、
+  幂等键崩溃重放未入本切片；跨进程 busy 只靠
+  lockf（同机口径，NFS 未验）；bear 真实图、断电
+  耐久、真实 opencode.db 本体差分、Windows 真机
+  未验；不声称 lion 合并门槛满足。
