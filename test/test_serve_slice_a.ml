@@ -45409,4 +45409,309 @@ let () =
       EL.publish bus1 (ev "agent.updated");
       !n1 = 1 && !n2 = 2));
 
+
+  (* D229 (self-select, relay down): Fs_util/Git_executable deep
+     boundary -- D80 pinned the denied/recoverable tables,
+     path_resolve basics, resolve win32-case/fallback/fatal and
+     the safe wrappers; D84 pinned git constants, posix/host
+     resolve basics, disguised shim, candidate order, developer
+     dirs and laziness. Pins the remainder: tag/code case and
+     whitespace sensitivity, AlreadyExists-with-EPERM staying
+     fatal, degenerate path segments (dots, backslash, tilde,
+     spaces), resolve handing real_path the normalized path and
+     returning its answer verbatim, platform spelling, empty
+     method/code fatal wording, callback raises propagating
+     through every safe wrapper, verbatim paths in the read/stat
+     wrappers, posix_join empty/absolute-second edges, explicit
+     empty DEVELOPER_DIR falling through past the env, read_link
+     argument/empty-head/raise, link reading on plain files,
+     darwin empty/relative resolved, shim-valued candidates
+     excluded without probing, duplicate dirs probed twice, and
+     git_executable consulting which uncached. *)
+  (let module FU = Fs_util in
+   let module GE = Git_executable in
+   let fail tag code : FU.failure =
+     { FU.tag; code; method_ = "realPath"; path = "/x" }
+   in
+   check "D229 denied tag code case whitespace"
+     (not (FU.is_access_denied (fail "permissiondenied" None))
+      && not (FU.is_access_denied (fail "PermissionDenied " None))
+      && not (FU.is_access_denied (fail "Unknown" (Some "eperm")))
+      && not (FU.is_access_denied (fail "Unknown" (Some "EPERM ")))
+      && FU.is_access_denied (fail "PermissionDenied" (Some "")));
+   check "D229 recoverable unknown eperm alreadyexists not"
+     (FU.recoverable (fail "Unknown" (Some "EPERM"))
+      && not (FU.recoverable (fail "AlreadyExists" (Some "EPERM")))
+      && FU.recoverable (fail "NotFound" (Some "EIO"))
+      && not (FU.recoverable (fail "notfound" None))
+      && not (FU.recoverable (fail "Unknown" (Some "EACCES"))));
+   check "D229 path resolve degenerate segments"
+     (FU.path_resolve "//" = "/"
+      && FU.path_resolve "/." = "/"
+      && FU.path_resolve "/a/.../..hidden/.hidden" = "/a/.../..hidden/.hidden"
+      && FU.path_resolve "/a\\b/c" = "/a\\b/c"
+      && FU.path_resolve "/a b/c d" = "/a b/c d"
+      && FU.path_resolve "~/x" = Sys.getcwd () ^ "/~/x"
+      && FU.path_resolve ".." = Filename.dirname (Sys.getcwd ())
+      && FU.path_resolve "a/./" = Sys.getcwd () ^ "/a");
+   check "D229 resolve normalized in verbatim out"
+     (let seen = ref "" in
+      FU.resolve
+        ~real_path:(fun p ->
+          seen := p;
+          FU.Ok "/real//x/")
+        "/a/./b/../c"
+      = "/real//x/"
+      && !seen = "/a/c");
+   check "D229 resolve platform spelling trailing slash"
+     (FU.resolve ~platform:"WIN32" ~real_path:(fun _ -> FU.Ok "/A/B") "/a/b"
+      = "/A/B"
+      && FU.resolve ~platform:"win32" ~real_path:(fun _ -> FU.Ok "/A/B/")
+           "/a/b"
+         = "/A/B/"
+      && FU.resolve ~platform:"win32" ~real_path:(fun _ -> FU.Ok "/a/b")
+           "/a/b"
+         = "/a/b");
+   check "D229 resolve denied fallbacks"
+     (FU.resolve
+        ~real_path:(fun _ -> FU.Failed (fail "PermissionDenied" None))
+        "/a/./b"
+      = "/a/b"
+      && FU.resolve
+           ~real_path:(fun _ -> FU.Failed (fail "Unknown" (Some "EPERM")))
+           "/a/./b"
+         = "/a/b");
+   check "D229 resolve alreadyexists eperm fatal"
+     ((try
+         ignore
+           (FU.resolve
+              ~real_path:(fun _ ->
+                FU.Failed (fail "AlreadyExists" (Some "EPERM")))
+              "/x");
+         "no"
+       with Failure m -> m)
+      = "Filesystem operation failed: realPath: EPERM"
+      && (try
+            ignore
+              (FU.resolve
+                 ~real_path:(fun _ -> FU.Failed (fail "Unknown" (Some "EACCES")))
+                 "/x");
+            "no"
+          with Failure m -> m)
+         = "Filesystem operation failed: realPath: EACCES");
+   check "D229 resolve fatal empty method code"
+     ((try
+         ignore
+           (FU.resolve
+              ~real_path:(fun _ ->
+                FU.Failed
+                  { FU.tag = "Unknown"; code = Some ""; method_ = ""; path = "/x" })
+              "/x");
+         "no"
+       with Failure m -> m)
+      = "Filesystem operation failed: : "
+      && (try
+            ignore
+              (FU.resolve
+                 ~real_path:(fun _ ->
+                   FU.Failed
+                     { FU.tag = "Unknown"; code = None; method_ = ""; path = "/x" })
+                 "/x");
+            "no"
+          with Failure m -> m)
+         = "Filesystem operation failed: ");
+   check "D229 resolve raising real_path propagates"
+     ((try
+         ignore (FU.resolve ~real_path:(fun _ -> failwith "boom") "/x");
+         "no"
+       with Failure m -> m)
+      = "boom");
+   check "D229 read safe verbatim path empty denied"
+     (let seen = ref "" in
+      FU.read_file_string_safe
+        ~read_file:(fun p ->
+          seen := p;
+          FU.Ok "")
+        "./rel/../x"
+      = Some ""
+      && !seen = "./rel/../x"
+      && FU.read_file_string_safe
+           ~read_file:(fun _ -> FU.Failed (fail "PermissionDenied" None))
+           "/x"
+         = None
+      && FU.read_file_string_safe
+           ~read_file:(fun _ -> FU.Failed (fail "Unknown" (Some "EPERM")))
+           "/x"
+         = None);
+   check "D229 read safe fatal tag raise propagates"
+     ((try
+         ignore
+           (FU.read_file_string_safe
+              ~read_file:(fun _ -> FU.Failed (fail "AlreadyExists" None))
+              "/x");
+         "no"
+       with Failure m -> m)
+      = "AlreadyExists"
+      && (try
+            ignore
+              (FU.read_file_string_safe
+                 ~read_file:(fun _ -> failwith "io-boom")
+                 "/x");
+            "no"
+          with Failure m -> m)
+         = "io-boom");
+   check "D229 exists safe raise propagates"
+     (not
+        (FU.exists_safe
+           ~exists:(fun _ -> FU.Failed (fail "PermissionDenied" None))
+           "/x")
+      && (try
+            ignore (FU.exists_safe ~exists:(fun _ -> failwith "stat-boom") "/x");
+            "no"
+          with Failure m -> m)
+         = "stat-boom");
+   check "D229 is dir file kind edges raise"
+     (not (FU.is_dir ~stat:(fun _ -> FU.Ok "Directory ") "/x")
+      && not (FU.is_dir ~stat:(fun _ -> FU.Ok "DIRECTORY") "/x")
+      && not (FU.is_dir ~stat:(fun _ -> FU.Ok "Symlink") "/x")
+      && not (FU.is_file ~stat:(fun _ -> FU.Ok "Symlink") "/x")
+      && not (FU.is_file ~stat:(fun _ -> FU.Ok "File ") "/x")
+      && (try
+            ignore (FU.is_dir ~stat:(fun _ -> failwith "dir-boom") "/x");
+            "no"
+          with Failure m -> m)
+         = "dir-boom"
+      && (try
+            ignore (FU.is_file ~stat:(fun _ -> failwith "file-boom") "/x");
+            "no"
+          with Failure m -> m)
+         = "file-boom");
+   check "D229 posix normalize degenerate"
+     (GE.posix_normalize "a/.." = "."
+      && GE.posix_normalize "a/../.." = "."
+      && GE.posix_normalize "/a/../.." = "/"
+      && GE.posix_normalize "//a///b" = "/a/b"
+      && GE.posix_normalize ".../x" = ".../x"
+      && GE.posix_normalize "a\\b" = "a\\b"
+      && GE.posix_normalize "a/b/" = "a/b");
+   check "D229 posix join empty absolute second"
+     (GE.posix_join "" "usr/bin/git" = "/usr/bin/git"
+      && GE.posix_join "/opt" "" = "/opt"
+      && GE.posix_join "" "" = "/"
+      && GE.posix_join "." "git" = "git"
+      && GE.posix_join "/opt" "/etc/git" = "/opt/etc/git");
+   check "D229 host resolve dot dotdot"
+     (GE.host_resolve "." = Sys.getcwd ()
+      && GE.host_resolve ".." = Filename.dirname (Sys.getcwd ())
+      && GE.host_resolve "a/.." = Sys.getcwd ());
+   check "D229 explicit empty developer dir falls through"
+     (let saved = Sys.getenv_opt "DEVELOPER_DIR" in
+      Unix.putenv "DEVELOPER_DIR" "/Env/Developer";
+      let fell =
+        GE.darwin_developer_dirs ~developer_dir:""
+          ~read_link:(fun _ -> Some "/sel") ()
+      in
+      let blank_kept =
+        GE.darwin_developer_dirs ~developer_dir:" "
+          ~read_link:(fun _ -> Some "/sel") ()
+      in
+      let no_link =
+        GE.darwin_developer_dirs ~developer_dir:"" ~read_link:(fun _ -> None) ()
+      in
+      (match saved with
+       | Some value -> Unix.putenv "DEVELOPER_DIR" value
+       | None -> Unix.putenv "DEVELOPER_DIR" "");
+      fell = "/sel" :: GE.default_developer_dirs
+      && blank_kept = [ " " ]
+      && no_link = GE.default_developer_dirs);
+   check "D229 read link arg empty head raise"
+     (let seen = ref "" in
+      GE.darwin_developer_dirs
+        ~read_link:(fun p ->
+          seen := p;
+          Some "")
+        ()
+      = "" :: GE.default_developer_dirs
+      && !seen = "/var/db/xcode_select_link"
+      && (try
+            ignore
+              (GE.darwin_developer_dirs
+                 ~read_link:(fun _ -> failwith "link-boom")
+                 ());
+            "no"
+          with Failure m -> m)
+         = "link-boom");
+   check "D229 read link plain file and dir"
+     (let root = Filename.temp_file "d229-git" "" in
+      let plain = GE.read_xcode_select_link root in
+      let plain_real = Unix.realpath root in
+      Sys.remove root;
+      Unix.mkdir root 0o755;
+      let dir = GE.read_xcode_select_link root in
+      let dir_real = Unix.realpath root in
+      Unix.rmdir root;
+      plain = Some plain_real && dir = Some dir_real);
+   check "D229 darwin empty relative resolved"
+     (GE.resolve_git_executable "darwin" (Some "") = Sys.getcwd ()
+      && GE.resolve_git_executable "darwin" (Some "usr/bin/git")
+         = Sys.getcwd () ^ "/usr/bin/git");
+   check "D229 shim valued candidates excluded unprobed"
+     (let seen = ref [] in
+      GE.resolve_git_executable
+        ~developer_dirs:[ "/"; "/opt/dev" ]
+        ~exists:(fun candidate ->
+          seen := candidate :: !seen;
+          true)
+        "darwin" (Some "/usr/bin/git")
+      = "/opt/dev/usr/bin/git"
+      && List.rev !seen = [ "/opt/dev/usr/bin/git" ]
+      && GE.resolve_git_executable ~developer_dirs:[ "/" ]
+           ~exists:(fun _ -> true) "darwin" (Some "/usr/bin/git")
+         = "git");
+   check "D229 duplicate dirs normalized probed twice"
+     (let seen = ref [] in
+      GE.resolve_git_executable
+        ~developer_dirs:[ "/opt/../Library/Dev"; "/opt/../Library/Dev" ]
+        ~exists:(fun candidate ->
+          seen := candidate :: !seen;
+          false)
+        "darwin" (Some "/usr/bin/git")
+      = "git"
+      && List.rev !seen
+         = [ "/Library/Dev/usr/bin/git"; "/Library/Dev/usr/bin/git" ]);
+   check "D229 exists raise only on shim path"
+     ((try
+         ignore
+           (GE.resolve_git_executable ~developer_dirs:[ "/opt/dev" ]
+              ~exists:(fun _ -> failwith "exists-boom")
+              "darwin" (Some "/usr/bin/git"));
+         "no"
+       with Failure m -> m)
+      = "exists-boom"
+      && GE.resolve_git_executable
+           ~exists:(fun _ -> failwith "consulted")
+           "darwin" (Some "/opt/bin/git")
+         = "/opt/bin/git"
+      && GE.resolve_git_executable
+           ~exists:(fun _ -> failwith "consulted")
+           "win32" (Some "/tools/git.exe")
+         = "/tools/git.exe"
+      && GE.resolve_git_executable
+           ~exists:(fun _ -> failwith "consulted")
+           "linux" (Some "/usr/bin/git")
+         = "git"
+      && GE.resolve_git_executable "Darwin" (Some "/usr/bin/git") = "git"
+      && GE.resolve_git_executable "WIN32" (Some "/tools/git.exe") = "git");
+   check "D229 git executable uncached which"
+     (let calls = ref 0 in
+      let which () =
+        incr calls;
+        Some "/opt/homebrew/bin/git"
+      in
+      GE.git_executable "darwin" which = "/opt/homebrew/bin/git"
+      && GE.git_executable "darwin" which = "/opt/homebrew/bin/git"
+      && !calls = 2
+      && GE.git_executable "linux" (fun () -> failwith "consulted") = "git"
+      && GE.git_executable "darwin" (fun () -> None) = "git"));
+
   print_endline "test_serve_slice_a ok"
