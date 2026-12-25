@@ -41190,4 +41190,214 @@ let () =
    Unix.rmdir (Filename.concat root ".npmrc");
    Unix.rmdir root);
 
+  (* D213 (self-select, relay down): Config deep boundary. Pins
+     root rejection wording, duplicate keys last-wins at parse,
+     literal case sensitivity, string-list all-or-nothing,
+     permission filtering, agent color-vs-invalid-field split,
+     provider header filtering vs entry drop, formatter
+     empty/all-invalid/mixed maps, enterprise url silence,
+     env substitution edges, merge empty-vs-none and extra
+     ordering with mcp/compaction folds, provider canonical
+     reset and model reasoning variant reset, formatter bool
+     reset, agent request merge, and info wire field order. *)
+  (let dec213 s =
+     match Json.parse s with
+     | Ok value -> Config.decode value
+     | Error error -> failwith (Json.error_to_string error)
+   in
+   let ok213 s =
+     match dec213 s with
+     | Ok pair -> pair
+     | Error _ -> failwith "D213 decode"
+   in
+   let paths213 diagnostics =
+     List.sort compare
+       (List.map
+          (fun (d : Config.diagnostic) -> String.concat "." d.path)
+          diagnostics)
+   in
+   let wire213 config = Json.to_string (Config.info_to_json config) in
+   check "D213 root non-object rejected with exact diagnostic"
+     (match dec213 "[1]" with
+      | Error [ d ] ->
+          d.Config.kind = Config.Invalid && d.path = [ "$" ]
+          && d.message
+             = "rejected configuration because its root is not an object"
+      | _ -> false);
+   check "D213 parse_text root error position pinned"
+     (match Config.parse_text "5" with
+      | Error e ->
+          e.Json.message
+          = "rejected configuration because its root is not an object"
+          && e.offset = 0 && e.line = 1 && e.column = 1
+      | Ok _ -> false);
+   let dup213, dup_diag213 =
+     ok213 {|{"shell":"a","shell":"b","watcher":1,"watcher":2,"unknown":3}|}
+   in
+   check "D213 duplicate keys last wins unknown dropped"
+     (dup213.Config.shell = Some "b" && dup_diag213 = []
+      && dup213.extra = [ ("watcher", Json.Number "2") ]);
+   let lit213, lit_diag213 =
+     ok213 {|{"update":"Auto","share":"auto","skills":["a",1],"instructions":[]}|}
+   in
+   check "D213 literal case and string list all or nothing"
+     (lit213.Config.update = None && lit213.share = Some "auto"
+      && lit213.skills = None && lit213.instructions = Some []
+      && paths213 lit_diag213 = [ "skills"; "update" ]);
+   let perm213, perm_diag213 =
+     ok213
+       {|{"permissions":[{"action":"a","resource":"r","effect":"Allow"},{"action":"a","resource":"r","effect":"allow"},5]}|}
+   in
+   check "D213 permissions filter invalid keep valid"
+     (match perm213.Config.permissions with
+      | Some [ rule ] ->
+          rule.Config.action = "a"
+          && wire213 perm213
+             = {|{"permissions":[{"action":"a","resource":"r","effect":"allow"}]}|}
+          && paths213 perm_diag213 = [ "permissions"; "permissions" ]
+      | _ -> false);
+   let agents213, agents_diag213 =
+     ok213
+       {|{"agents":{"a":{"color":"red","mode":"primary"},"b":{"mode":"bogus"},"c":{"steps":0},"d":{"steps":2.0},"e":{"steps":2.5}}}|}
+   in
+   check "D213 agent bad color kept invalid field drops agent"
+     (List.map fst (Option.value agents213.Config.agents ~default:[])
+      = [ "a"; "d" ]
+      && paths213 agents_diag213
+         = [ "agents.b.mode"; "agents.c.steps"; "agents.e.steps" ]
+      && (match
+            Option.bind agents213.agents (List.assoc_opt "a")
+          with
+          | Some agent -> agent.Config.color = None
+          | None -> false)
+      && (match
+            Option.bind agents213.agents (List.assoc_opt "d")
+          with
+          | Some agent -> agent.Config.steps = Some 2
+          | None -> false));
+   let providers213, providers_diag213 =
+     ok213
+       {|{"providers":{"p":{"headers":{"A":"1","B":2},"name":"n"},"q":{"headers":"x"},"r":{"env":["A",1]}}}|}
+   in
+   check "D213 provider headers filtered other invalid drops entry"
+     (List.map fst (Option.value providers213.Config.providers ~default:[])
+      = [ "p" ]
+      && paths213 providers_diag213
+         = [ "providers.q.headers"; "providers.r.env" ]
+      && (match
+            Option.bind providers213.providers (List.assoc_opt "p")
+          with
+          | Some provider -> provider.Config.headers = Some [ ("A", "1") ]
+          | None -> false));
+   let fmt_empty213, _ = ok213 {|{"formatter":{}}|} in
+   let fmt_bad213, fmt_bad_diag213 =
+     ok213 {|{"formatter":{"a":{"disabled":"x"}}}|}
+   in
+   let fmt_mixed213, _ =
+     ok213 {|{"formatter":{"a":{"disabled":"x"},"b":{}}}|}
+   in
+   check "D213 formatter empty kept all invalid omitted mixed kept"
+     (fmt_empty213.Config.formatter = Some (Config.Formatter_entries [])
+      && fmt_bad213.formatter = None
+      && paths213 fmt_bad_diag213 = [ "formatter.a.disabled" ]
+      && (match fmt_mixed213.formatter with
+          | Some (Config.Formatter_entries [ ("b", _) ]) -> true
+          | _ -> false));
+   let ent213, ent_diag213 = ok213 {|{"enterprise":{"url":5}}|} in
+   let ent_bad213, ent_bad_diag213 = ok213 {|{"enterprise":"x"}|} in
+   check "D213 enterprise non-string url silent non-object diagnosed"
+     (ent213.Config.enterprise_url = None && ent_diag213 = []
+      && ent213.extra <> []
+      && ent_bad213.enterprise_url = None
+      && paths213 ent_bad_diag213 = [ "enterprise" ]);
+   let env213 = function
+     | "A" -> Some "x\"y"
+     | "B" -> Some "plain"
+     | "C D" -> Some "sp"
+     | _ -> None
+   in
+   check "D213 substitute missing empty name spaced name repeat"
+     (Config.substitute_env ~getenv:env213
+        {|{"a":"{env:B}","b":"{env:MISSING}","c":"{env:}","d":"{env:C D}","e":"{env:B}{env:B}"}|}
+      = {|{"a":"plain","b":"","c":"{env:}","d":"sp","e":"plainplain"}|});
+   check "D213 substitute escaped fallback only when raw breaks"
+     (Config.substitute_env ~getenv:env213 {|{"a":"{env:A}"}|}
+      = {|{"a":"x\"y"}|}
+      && Config.substitute_env ~getenv:env213 "{env:B" = "{env:B");
+   let empty_merge213 = Config.merge [] in
+   let c1_213, _ = ok213 {|{"skills":[],"instructions":["a","b"],"shell":"x"}|} in
+   let c2_213, _ = ok213 {|{"instructions":["b","c"],"shell":""}|} in
+   let merged213 = Config.merge [ c1_213; c2_213 ] in
+   check "D213 merge empty versus none dedup empty shell wins"
+     (empty_merge213.Config.skills = None
+      && empty_merge213.agents = None && empty_merge213.formatter = None
+      && merged213.skills = Some []
+      && merged213.instructions = Some [ "a"; "b"; "c" ]
+      && merged213.shell = Some "");
+   let x1_213, _ =
+     ok213
+       {|{"watcher":1,"lsp":2,"mcp":{"timeout":{"a":1},"servers":{"s1":{"x":1}}},"compaction":{"keep":{"tokens":1,"n":1},"auto":true}}|}
+   in
+   let x2_213, _ =
+     ok213
+       {|{"watcher":9,"media":3,"mcp":{"timeout":{"b":2},"servers":{"s1":{"y":2},"s2":{}}},"compaction":{"keep":{"tokens":2}}}|}
+   in
+   check "D213 extra merge order mcp and compaction folds"
+     (Json.to_string
+        (Json.Object (Config.merge [ x1_213; x2_213 ]).Config.extra)
+      = {|{"lsp":2,"watcher":9,"media":3,"mcp":{"timeout":{"a":1,"b":2},"servers":{"s1":{"y":2},"s2":{}}},"compaction":{"keep":{"tokens":2,"n":1},"auto":true}}|});
+   let p1_213, _ =
+     ok213
+       {|{"providers":{"p":{"canonical":"a","name":"Old","package":"pkg","settings":{"x":1,"nested":{"a":1}},"headers":{"X-A":"1"},"models":{"m":{"name":"M","variants":[{"id":"v","settings":{"s":1}}],"capabilities":{"reasoning":true,"tools":true}}}}}}|}
+   in
+   let p2_213, _ =
+     ok213 {|{"providers":{"p":{"canonical":"b","name":"","models":{"m2":{}}}}}|}
+   in
+   check "D213 provider canonical change resets overlay keeps name"
+     (wire213 (Config.merge [ p1_213; p2_213 ])
+      = {|{"providers":{"p":{"canonical":"b","name":"Old","models":{"m2":{}}}}}|});
+   let p3_213, _ =
+     ok213
+       {|{"providers":{"p":{"settings":{"nested":{"b":2}},"headers":{"x-a":"2","X-B":"3"},"models":{"m":{"name":"","capabilities":{"reasoning":false},"variants":[{"id":"w"}]}}}}}|}
+   in
+   check "D213 provider merge deep settings headers reasoning reset"
+     (wire213 (Config.merge [ p1_213; p3_213 ])
+      = {|{"providers":{"p":{"canonical":"a","name":"Old","package":"pkg","settings":{"x":1,"nested":{"a":1,"b":2}},"headers":{"x-a":"2","X-B":"3"},"models":{"m":{"name":"M","capabilities":{"reasoning":false,"tools":true},"variants":[{"id":"w"}]}}}}}|});
+   let f1_213, _ =
+     ok213
+       {|{"formatter":{"a":{"command":["x"],"environment":{"K":"1","J":"1"}}}}|}
+   in
+   let f2_213, _ = ok213 {|{"formatter":false}|} in
+   let f3_213, _ = ok213 {|{"formatter":{"b":{"disabled":true}}}|} in
+   let f4_213, _ = ok213 {|{"formatter":{"a":{"environment":{"K":"2"}}}}|} in
+   check "D213 formatter bool resets entries restart env overlay"
+     (wire213 (Config.merge [ f1_213; f2_213 ]) = {|{"formatter":false}|}
+      && wire213 (Config.merge [ f1_213; f2_213; f3_213 ])
+         = {|{"formatter":{"b":{"disabled":true}}}|}
+      && wire213 (Config.merge [ f1_213; f4_213 ])
+         = {|{"formatter":{"a":{"command":["x"],"environment":{"K":"2","J":"1"}}}}|});
+   let a1_213, _ =
+     ok213
+       {|{"agents":{"a":{"request":{"headers":{"A":"1"},"body":{"x":1},"other":1},"permissions":[{"action":"a","resource":"r","effect":"allow"}]}}}|}
+   in
+   let a2_213, _ =
+     ok213
+       {|{"agents":{"a":{"request":{"headers":{"B":"2"},"body":{"y":2}},"permissions":[{"action":"b","resource":"r","effect":"deny"}]},"b":{}}}|}
+   in
+   check "D213 agent request assign permissions concat order"
+     (wire213 (Config.merge [ a1_213; a2_213 ])
+      = {|{"agents":{"a":{"request":{"headers":{"A":"1","B":"2"},"body":{"x":1,"y":2},"other":1},"permissions":[{"action":"a","resource":"r","effect":"allow"},{"action":"b","resource":"r","effect":"deny"}]},"b":{}}}|});
+   let model213, model_diag213 =
+     ok213 {|{"model":{"providerID":"p","model":"m","variant":""}}|}
+   in
+   check "D213 model object empty variant drops model only"
+     (model213.Config.model = None && paths213 model_diag213 = [ "model" ]);
+   let info213, _ =
+     ok213
+       {|{"experimental":1,"identities":{"i":{}},"providers":{},"formatter":true,"enterprise":{"url":"u","x":1},"shell":"s","$schema":"sch","model":"p/m#v"}|}
+   in
+   check "D213 info wire schema field order enterprise from extra"
+     (wire213 info213
+      = {|{"$schema":"sch","shell":"s","model":{"providerID":"p","model":"m","variant":"v"},"enterprise":{"url":"u","x":1},"formatter":true,"providers":{},"identities":{"i":{}},"experimental":1}|}));
+
   print_endline "test_serve_slice_a ok"
