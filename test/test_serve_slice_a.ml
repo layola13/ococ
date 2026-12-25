@@ -62246,4 +62246,842 @@ let () =
           | Error r259 -> r259.Provider_error.tag = "InvalidOutput"
           | Ok _ -> false))
   );
+  (* D260 Session_cmd deep boundary (self-select): Message/Json
+     conversion leniencies, list table/json rendering and store
+     listing, delete cascade, settled census, sanitize redaction
+     across user attachments / assistant tool states / compaction /
+     shell / skill, export plain vs sanitized, transcript
+     formatting toggles, title fallback, import parse taxonomy and
+     import_into guards (dup ids, foreign-owned ids, missing
+     parent, idle clamping, directory/project overrides), and an
+     export -> import roundtrip.
+     Residuals pinned for muse ruling: Float nan/infinity render as
+     bare nan/inf number tokens (invalid JSON); number decoding
+     accepts 0x10, 1_000 and +5 as Int and raises Failure on an
+     empty raw number; model_json emits providerID before id;
+     shell status "Running" (capital) counts as settled;
+     whitespace-only text survives redaction verbatim; tool Error
+     and compaction-failed error messages are NOT redacted, nor
+     are skill name / system description; import keeps negative
+     and truncated-float token counts, drops outcome and busy
+     when no idle time is present, and a directory override drops
+     the stored workspaceID; a bare "ses" id imports fine. *)
+  (let module C260 = Session_cmd in
+   let contains260 hay260 needle260 =
+     let n260 = String.length hay260 and m260 = String.length needle260 in
+     let rec go260 i260 =
+       i260 + m260 <= n260
+       && (String.sub hay260 i260 m260 = needle260 || go260 (i260 + 1))
+     in
+     m260 = 0 || go260 0
+   in
+   let js260 value260 = Json.to_string value260 in
+   let base260 id260 : Message.base =
+     { id = id260; metadata = None; time_created = 1000L }
+   in
+   let model260 : Message.model_ref =
+     { id = "m1"; providerID = "p1"; variant = None }
+   in
+   check "D260 json_of_message_json scalars and floats"
+     (js260 (C260.json_of_message_json Message.Null) = "null"
+      && js260 (C260.json_of_message_json (Message.Bool true)) = "true"
+      && js260 (C260.json_of_message_json (Message.Int (-7))) = "-7"
+      && js260 (C260.json_of_message_json (Message.Float 3.0)) = "3"
+      && js260 (C260.json_of_message_json (Message.Float 3.25)) = "3.25"
+      && js260 (C260.json_of_message_json (Message.Float (-0.0))) = "-0"
+      && js260 (C260.json_of_message_json (Message.Float 1e20))
+         = "100000000000000000000"
+      && js260 (C260.json_of_message_json (Message.Float nan)) = "nan"
+      && js260 (C260.json_of_message_json (Message.Float infinity)) = "inf"
+      && js260
+           (C260.json_of_message_json
+              (Message.Object
+                 [ ("a", Message.Array [ Message.Int 1; Message.String "x" ]) ]))
+         = "{\"a\":[1,\"x\"]}");
+   check "D260 message_json_of_json number leniencies"
+     (let num260 raw260 = C260.message_json_of_json (Json.Number raw260) in
+      num260 "42" = Message.Int 42
+      && num260 "007" = Message.Int 7
+      && num260 "+5" = Message.Int 5
+      && num260 "0x10" = Message.Int 16
+      && num260 "1_000" = Message.Int 1000
+      && num260 "3.0" = Message.Float 3.0
+      && num260 "1e3" = Message.Float 1000.0
+      && num260 " 5" = Message.Float 5.0
+      && (match num260 "9999999999999999999" with
+          | Message.Float f260 -> f260 = 1e19
+          | _ -> false)
+      && (try
+            ignore (num260 "");
+            false
+          with Failure _ -> true));
+   check "D260 json conversion roundtrip nested"
+     (let value260 =
+        Message.Object
+          [
+            ("n", Message.Null);
+            ("b", Message.Bool false);
+            ( "arr",
+              Message.Array
+                [ Message.Int 1; Message.Float 2.5; Message.String "s" ] );
+            ("obj", Message.Object [ ("k", Message.Int (-3)) ]);
+          ]
+      in
+      C260.message_json_of_json (C260.json_of_message_json value260)
+      = value260);
+   check "D260 model_json order clean_title redact whitespace"
+     (js260 (C260.model_json model260)
+      = "{\"providerID\":\"p1\",\"id\":\"m1\"}"
+      && js260 (C260.model_json { model260 with variant = Some "v" })
+         = "{\"providerID\":\"p1\",\"id\":\"m1\",\"variant\":\"v\"}"
+      && C260.clean_title "a\tb\nc\rd" = "a b c d"
+      && C260.redact "k" "i" "" = ""
+      && C260.redact "k" "i" "   " = "   "
+      && C260.redact "k" "i" "\t" = "\t"
+      && C260.redact "k" "i" " x " = "[redacted:k:i]");
+   check "D260 is_settled census"
+     (let asst260 tc260 =
+        Message.assistant ~id:"msg_a260" ~agent:"build" ~model:model260
+          ?time_completed:tc260
+          [ Message.Text { text = "hi"; native = None } ]
+      in
+      let shell260 status260 =
+        Message.shell ~id:"msg_s260" ~shellID:"sh1" ~command:"ls"
+          ~status:status260 ()
+      in
+      (not (C260.is_settled (asst260 None)))
+      && C260.is_settled (asst260 (Some 5L))
+      && (not (C260.is_settled (shell260 "running")))
+      && C260.is_settled (shell260 "exited")
+      && C260.is_settled (shell260 "timeout")
+      && C260.is_settled (shell260 "Running")
+      && C260.is_settled (shell260 "")
+      && (not
+            (C260.is_settled
+               (Message.Compaction
+                  {
+                    base = base260 "msg_c260";
+                    reason = "auto";
+                    status = Message.Compaction_running { summary = "s" };
+                  })))
+      && C260.is_settled
+           (Message.User
+              {
+                base = base260 "msg_u260";
+                text = "hi";
+                files = None;
+                agents = None;
+                skills = None;
+              }));
+   let sess260 id260 title260 created260 updated260 =
+     Session.create ?title:title260 ~time_created:created260
+       ~time_updated:updated260
+       ~location:{ Session.directory = "/d"; workspaceID = None }
+       id260
+   in
+   let entry260 session260 : C260.entry =
+     { session = session260; project_id = "proj"; directory = "/d" }
+   in
+   check "D260 list_output table rendering"
+     (let table260 =
+        C260.list_output C260.Table
+          [
+            entry260 (sess260 "ses_1" (Some "Hello\tWorld") 1000L 2000L);
+            entry260 (sess260 "ses_2" None 3000L 4000L);
+          ]
+      in
+      C260.list_output C260.Table [] = ""
+      && contains260 table260 "ses_1\tHello World\t"
+      && contains260 table260 "ses_2\tUntitled session\t"
+      && (contains260 table260 " AM\n" || contains260 table260 " PM\n")
+      && String.length table260 > 0
+      && table260.[String.length table260 - 1] = '\n');
+   check "D260 list_output json rendering"
+     (let json260 =
+        C260.list_output C260.Json
+          [
+            entry260 (sess260 "ses_1" (Some "Hello\tWorld") 1000L 2000L);
+            entry260 (sess260 "ses_2" None 3000L 4000L);
+          ]
+      in
+      C260.list_output C260.Json [] = "[]\n"
+      && contains260 json260 "\"id\": \"ses_1\""
+      && contains260 json260 "\"title\": \"Hello\\tWorld\""
+      && contains260 json260 "\"title\": null"
+      && contains260 json260 "\"updated\": 2000"
+      && contains260 json260 "\"created\": 3000"
+      && contains260 json260 "\"projectId\": \"proj\""
+      && contains260 json260 "\"directory\": \"/d\""
+      && json260.[String.length json260 - 1] = '\n');
+   check "D260 list store root newest-first and max_count"
+     (let store260 = Session_store.create_store () in
+      ignore
+        (Session_store.put store260
+           (sess260 "ses_old" (Some "Old") 1000L 2000L));
+      ignore
+        (Session_store.put store260
+           (sess260 "ses_new" (Some "New") 3000L 4000L));
+      ignore
+        (Session_store.put store260
+           (Session.create ~parentID:"ses_old" ~title:"Kid"
+              ~time_created:5000L ~time_updated:9000L
+              ~location:{ Session.directory = "/d"; workspaceID = None }
+              "ses_kid"));
+      let all260 =
+        C260.list store260 ~project_id:"proj" ~directory:"/d" ()
+      in
+      let one260 =
+        C260.list store260 ~project_id:"proj" ~directory:"/d" ~max_count:1 ()
+      in
+      contains260 all260 "ses_new"
+      && contains260 all260 "ses_old"
+      && (not (contains260 all260 "ses_kid"))
+      && contains260 one260 "ses_new"
+      && (not (contains260 one260 "ses_old"))
+      && C260.list store260 ~project_id:"proj" ~directory:"/d" ~max_count:0 ()
+         = ""
+      && C260.list store260 ~project_id:"proj" ~directory:"/d"
+           ~max_count:(-3) ()
+         = "");
+   check "D260 delete ok missing and cascade"
+     (let store260 = Session_store.create_store () in
+      ignore
+        (Session_store.put store260
+           (sess260 "ses_parent" (Some "P") 1000L 2000L));
+      ignore
+        (Session_store.put store260
+           (Session.create ~parentID:"ses_parent" ~title:"Kid"
+              ~time_created:3000L ~time_updated:4000L
+              ~location:{ Session.directory = "/d"; workspaceID = None }
+              "ses_kid"));
+      C260.delete store260 "ses_nope"
+      = Error "Session not found: ses_nope"
+      && C260.delete store260 "ses_parent"
+         = Ok "Session ses_parent deleted\n"
+      && Session_store.get store260 "ses_parent" = None
+      && Session_store.get store260 "ses_kid" = None
+      && C260.delete store260 "ses_parent"
+         = Error "Session not found: ses_parent");
+   let user260 =
+     Message.User
+       {
+         base =
+           {
+             (base260 "msg_u260") with
+             metadata = Some [ ("k", Message.String "v") ];
+           };
+         text = "secret text";
+         files =
+           Some
+             [
+               Message.Object
+                 [
+                   ("name", Message.String "f.txt");
+                   ("data", Message.String "B64");
+                   ( "source",
+                     Message.Object
+                       [
+                         ("type", Message.String "file");
+                         ("path", Message.String "/x");
+                       ] );
+                   ( "mention",
+                     Message.Object [ ("text", Message.String "@f.txt") ] );
+                 ];
+               Message.Object [ ("name", Message.String "g") ];
+               Message.String "notobj";
+             ];
+         agents =
+           Some [ Message.Object [ ("name", Message.String "ag") ] ];
+         skills =
+           Some
+             [
+               Message.Object
+                 [
+                   ("name", Message.String "sk");
+                   ("text", Message.String "body");
+                 ];
+             ];
+       }
+   in
+   let san260 message260 =
+     js260
+       (C260.json_of_message_json
+          (Message_json.to_json (C260.sanitize_message message260)))
+   in
+   check "D260 sanitize user attachments"
+     (let out260 = san260 user260 in
+      contains260 out260 "\"redacted\":\"message-metadata:msg_u260\""
+      && contains260 out260 "[redacted:text:msg_u260]"
+      && contains260 out260 "[redacted:file-name:0]"
+      && contains260 out260 "[redacted:file-name:1]"
+      && contains260 out260 "[redacted:file-mention:0]"
+      && contains260 out260 "\"data\":\"\""
+      && contains260 out260 "\"source\":{\"type\":\"inline\"}"
+      && contains260 out260 "[redacted:agent-name:0]"
+      && contains260 out260 "[redacted:skill-name:0]"
+      && contains260 out260 "[redacted:skill:0]"
+      && contains260 out260 "\"notobj\""
+      && (not (contains260 out260 "secret"))
+      && (not (contains260 out260 "B64"))
+      && (not (contains260 out260 "f.txt")));
+   check "D260 sanitize whitespace and empty metadata preserved"
+     (let out260 =
+        san260
+          (Message.User
+             {
+               base =
+                 { (base260 "msg_e260") with metadata = Some [] };
+               text = "   ";
+               files = None;
+               agents = Some [];
+               skills = None;
+             })
+      in
+      contains260 out260 "\"text\":\"   \""
+      && contains260 out260 "\"agents\":[]"
+      && (not (contains260 out260 "redacted")));
+   check "D260 sanitize assistant tool states"
+     (let tool260 state260 =
+        Message.assistant ~id:"msg_tool260" ~agent:"build" ~model:model260
+          ~time_completed:9L
+          [
+            Message.Tool
+              {
+                id = "t1";
+                name = "bash";
+                executed = Some true;
+                native = Some [ ("n", Message.Int 1) ];
+                state = state260;
+                time_created = 1L;
+                time_ran = None;
+                time_completed = None;
+              };
+            Message.Reasoning
+              {
+                text = "think secret";
+                native = Some [ ("n", Message.Int 2) ];
+                time_created = None;
+                time_completed = None;
+              };
+            Message.Compaction_part
+              {
+                provider = "p1";
+                id = Some "c1";
+                encrypted = Some "ENC";
+                text = Some "sum secret";
+              };
+          ]
+      in
+      let streaming260 =
+        san260 (tool260 (Message.Streaming { input = "{\"cmd\":\"ls\"}" }))
+      in
+      let running260 =
+        san260
+          (tool260
+             (Message.Running
+                {
+                  input = [ ("cmd", Message.String "ls") ];
+                  metadata = [ ("k", Message.Int 1) ];
+                  data = Some (Message.String "d");
+                }))
+      in
+      let completed260 =
+        san260
+          (tool260
+             (Message.Completed
+                {
+                  input = [ ("cmd", Message.String "ls") ];
+                  content =
+                    [
+                      Message.ToolText { text = "out secret" };
+                      Message.ToolFile
+                        {
+                          uri = "file:///x";
+                          mime = "text/plain";
+                          name = Some "x.txt";
+                        };
+                      Message.ToolFile
+                        { uri = "  "; mime = "text/plain"; name = None };
+                    ];
+                  metadata = None;
+                }))
+      in
+      let error260 =
+        san260
+          (tool260
+             (Message.Error
+                {
+                  input = [ ("cmd", Message.String "ls") ];
+                  error =
+                    {
+                      Message.type_ = "tool.error";
+                      message = "boom secret";
+                      status = None;
+                      retryAfterMs = None;
+                    };
+                  content = None;
+                  metadata = Some [];
+                }))
+      in
+      contains260 streaming260 "[redacted:tool-input:msg_tool260]"
+      && contains260 streaming260 "\"redacted\":\"tool-native:msg_tool260\""
+      && contains260 streaming260 "[redacted:reasoning:msg_tool260]"
+      && contains260 streaming260 "\"encrypted\":\"redacted:msg_tool260\""
+      && (not (contains260 streaming260 "ENC"))
+      && contains260 running260 "\"redacted\":\"tool-metadata:msg_tool260\""
+      && contains260 completed260 "[redacted:tool-output:msg_tool260]"
+      && contains260 completed260 "[redacted:tool-file-uri:msg_tool260]"
+      && contains260 completed260 "[redacted:tool-file-name:msg_tool260]"
+      && contains260 completed260 "\"uri\":\"  \""
+      && (not (contains260 completed260 "out secret"))
+      && contains260 error260 "boom secret"
+      && contains260 error260 "\"redacted\":\"tool-metadata:msg_tool260\"");
+   check "D260 sanitize compaction shell skill system synthetic"
+     (let comp260 status260 =
+        Message.Compaction
+          { base = base260 "msg_comp260"; reason = "auto"; status = status260 }
+      in
+      let running260 =
+        san260 (comp260 (Message.Compaction_running { summary = "sum secret" }))
+      in
+      let completed260 =
+        san260
+          (comp260
+             (Message.Compaction_completed
+                {
+                  model = None;
+                  credentialID = None;
+                  native_messages = Some [ Message.String "x" ];
+                  native_extra = [];
+                  summary = "sum secret";
+                  cost = None;
+                  tokens = None;
+                }))
+      in
+      let bare260 =
+        san260
+          (comp260
+             (Message.Compaction_completed
+                {
+                  model = None;
+                  credentialID = None;
+                  native_messages = None;
+                  native_extra = [];
+                  summary = "sum";
+                  cost = None;
+                  tokens = None;
+                }))
+      in
+      let failed260 =
+        san260
+          (comp260
+             (Message.Compaction_failed
+                {
+                  error =
+                    {
+                      Message.type_ = "compaction.error";
+                      message = "fail secret";
+                      status = None;
+                      retryAfterMs = None;
+                    };
+                  cost = None;
+                  tokens = None;
+                }))
+      in
+      let shell260 =
+        san260
+          (Message.Shell
+             {
+               base = base260 "msg_sh260";
+               shellID = "sh1";
+               command = "rm secret";
+               status = "exited";
+               exit = Some 0.;
+               output =
+                 Some
+                   {
+                     Message.output = "out secret";
+                     cursor = 0;
+                     size = 10;
+                     truncated = false;
+                   };
+               time_completed = Some 5L;
+             })
+      in
+      let skill260 =
+        san260
+          (Message.Skill
+             {
+               base = base260 "msg_sk260";
+               skill = "sk";
+               name = "Skill Name";
+               text = "body secret";
+             })
+      in
+      let system260 =
+        san260
+          (Message.System
+             {
+               base = base260 "msg_syst260";
+               text = "sys secret";
+               description = Some "desc kept";
+             })
+      in
+      let synthetic260 =
+        san260
+          (Message.Synthetic
+             {
+               base = base260 "msg_sy260";
+               text = "syn secret";
+               description = Some "desc secret";
+             })
+      in
+      contains260 running260 "[redacted:compaction-summary:msg_comp260]"
+      && contains260 completed260
+           "\"redacted\":\"compaction-native:msg_comp260\""
+      && (not (contains260 bare260 "compaction-native"))
+      && contains260 failed260 "fail secret"
+      && contains260 shell260 "[redacted:shell-command:msg_sh260]"
+      && contains260 shell260 "[redacted:shell-output:msg_sh260]"
+      && contains260 skill260 "[redacted:skill:msg_sk260]"
+      && contains260 skill260 "Skill Name"
+      && (not (contains260 skill260 "body secret"))
+      && contains260 system260 "[redacted:system:msg_syst260]"
+      && contains260 system260 "desc kept"
+      && contains260 synthetic260 "[redacted:synthetic:msg_sy260]"
+      && contains260 synthetic260
+           "[redacted:synthetic-description:msg_sy260]");
+   let export_sess260 =
+     Session.create ~title:"My Title" ~time_created:1000L
+       ~time_updated:2000L ~metadata:[ ("k", Json.String "v") ]
+       ~location:{ Session.directory = "/home/x"; workspaceID = None }
+       "ses_exp260"
+   in
+   let () =
+     export_sess260.Session.messages_rev <-
+       List.rev
+         [
+           user260;
+           Message.assistant ~id:"msg_un260" ~agent:"build" ~model:model260
+             [ Message.Text { text = "pending"; native = None } ];
+           Message.assistant ~id:"msg_done260" ~agent:"build" ~model:model260
+             ~time_completed:9L
+             [ Message.Text { text = "done"; native = None } ];
+           Message.shell ~id:"msg_run260" ~shellID:"sh1" ~command:"ls"
+             ~status:"running" ();
+           Message.shell ~id:"msg_exit260" ~shellID:"sh2" ~command:"pwd"
+             ~status:"exited" ();
+         ]
+   in
+   let export_entry260 : C260.entry =
+     { session = export_sess260; project_id = "proj"; directory = "/home/x" }
+   in
+   check "D260 export plain settled filter and info"
+     (let out260 = C260.export export_entry260 () in
+      contains260 out260 "\"id\": \"ses_exp260\""
+      && contains260 out260 "\"title\": \"My Title\""
+      && contains260 out260 "\"directory\": \"/home/x\""
+      && contains260 out260 "\"id\": \"msg_u260\""
+      && contains260 out260 "\"id\": \"msg_done260\""
+      && contains260 out260 "\"id\": \"msg_exit260\""
+      && (not (contains260 out260 "msg_un260"))
+      && (not (contains260 out260 "msg_run260"))
+      && contains260 out260 "secret text"
+      && out260.[String.length out260 - 1] = '\n');
+   check "D260 export sanitize redacts info and messages"
+     (let out260 = C260.export export_entry260 ~sanitize:true () in
+      contains260 out260 "[redacted:session-title:ses_exp260]"
+      && contains260 out260 "/[redacted:session-directory:ses_exp260]"
+      && contains260 out260 "\"redacted\": \"session-metadata:ses_exp260\""
+      && contains260 out260 "[redacted:text:msg_u260]"
+      && (not (contains260 out260 "My Title"))
+      && (not (contains260 out260 "secret text"))
+      && (not (contains260 out260 "/home/x")));
+   check "D260 export_by_id and fixed output strings"
+     (let store260 = Session_store.create_store () in
+      C260.export_by_id store260 ~project_id:"p" ~directory:"/d" "ses_zz"
+      = Error "Session not found: ses_zz"
+      && C260.export_no_id_error
+         = "Pass a session ID when running without an interactive terminal"
+      && C260.import_output (C260.Imported "ses_x")
+         = "Imported session: ses_x\n"
+      && C260.import_output C260.Already_exists = "Session already exists\n"
+      && C260.import_already_exists_output = "Session already exists\n");
+   check "D260 transcript full rendering"
+     (let messages260 =
+        [
+          user260;
+          Message.shell ~id:"msg_sh260" ~shellID:"sh1" ~command:"ls"
+            ~status:"exited" ();
+          Message.assistant ~id:"msg_t260" ~agent:"build" ~model:model260
+            ~time_completed:9L
+            [
+              Message.Reasoning
+                {
+                  text = "think";
+                  native = None;
+                  time_created = None;
+                  time_completed = None;
+                };
+              Message.Text { text = "answer"; native = None };
+              Message.Tool
+                {
+                  id = "t1";
+                  name = "bash";
+                  executed = None;
+                  native = None;
+                  state =
+                    Message.Completed
+                      {
+                        input = [ ("cmd", Message.String "ls") ];
+                        content =
+                          [
+                            Message.ToolText { text = "out" };
+                            Message.ToolFile
+                              {
+                                uri = "file:///x";
+                                mime = "text/plain";
+                                name = None;
+                              };
+                          ];
+                        metadata = None;
+                      };
+                  time_created = 1L;
+                  time_ran = None;
+                  time_completed = None;
+                };
+            ];
+          Message.System
+            { base = base260 "msg_sys260"; text = "sys secret"; description = None };
+        ]
+      in
+      let out260 =
+        C260.format_session_transcript export_sess260 messages260
+      in
+      contains260 out260 "# My Title\n"
+      && contains260 out260 "**Session ID:** ses_exp260"
+      && contains260 out260 "## User\n\nsecret text"
+      && contains260 out260 "## Shell\n\n```\n$ ls\n\n```"
+      && contains260 out260 "## Assistant"
+      && contains260 out260 "_Thinking:_\n\nthink"
+      && contains260 out260 "answer"
+      && contains260 out260 "**Tool: bash**"
+      && contains260 out260 "\"cmd\": \"ls\""
+      && contains260 out260 "out\nfile:///x"
+      && (not (contains260 out260 "sys secret")));
+   check "D260 transcript toggles empty and tool states"
+     (let tool_msg260 state260 =
+        Message.assistant ~id:"msg_tt260" ~agent:"build" ~model:model260
+          ~time_completed:9L
+          [
+            Message.Tool
+              {
+                id = "t1";
+                name = "bash";
+                executed = None;
+                native = None;
+                state = state260;
+                time_created = 1L;
+                time_ran = None;
+                time_completed = None;
+              };
+          ]
+      in
+      let reasoning_only260 =
+        Message.assistant ~id:"msg_ro260" ~agent:"build" ~model:model260
+          ~time_completed:9L
+          [
+            Message.Reasoning
+              {
+                text = "only think";
+                native = None;
+                time_created = None;
+                time_completed = None;
+              };
+          ]
+      in
+      let toggled260 =
+        C260.format_session_transcript ~thinking:false ~tools:false
+          export_sess260 [ reasoning_only260 ]
+      in
+      let streaming260 =
+        C260.format_session_transcript export_sess260
+          [ tool_msg260 (Message.Streaming { input = "{\"cmd\":1}" }) ]
+      in
+      let error260 =
+        C260.format_session_transcript export_sess260
+          [
+            tool_msg260
+              (Message.Error
+                 {
+                   input = [ ("cmd", Message.String "ls") ];
+                   error =
+                     {
+                       Message.type_ = "x";
+                       message = "it broke";
+                       status = None;
+                       retryAfterMs = None;
+                     };
+                   content = None;
+                   metadata = None;
+                 });
+          ]
+      in
+      let empty260 = C260.format_session_transcript export_sess260 [] in
+      (not (contains260 toggled260 "only think"))
+      && (not (contains260 toggled260 "## Assistant"))
+      && contains260 streaming260 "**Tool: bash**"
+      && contains260 streaming260 "{\"cmd\":1}"
+      && contains260 error260 "it broke"
+      && contains260 empty260 "# My Title"
+      && contains260 empty260 "---\n\n\n");
+   check "D260 session_title_fallback census"
+     (C260.session_title_fallback
+        (sess260 "ses_a" None 3000L 4000L)
+      = "New session - 1970-01-01T00:00:03.000Z"
+      && C260.session_title_fallback
+           (Session.create ~parentID:"ses_a" ~time_created:5123L
+              ~time_updated:6000L
+              ~location:{ Session.directory = "/d"; workspaceID = None }
+              "ses_b")
+         = "Child session - 1970-01-01T00:00:05.123Z"
+      && C260.session_title_fallback
+           (sess260 "ses_c" (Some "Hello\tWorld") 1000L 2000L)
+         = "Hello\tWorld");
+   let info260 ?(extra260 = "") id260 =
+     Printf.sprintf
+       "{\"id\":\"%s\",\"projectID\":\"proj\",\"cost\":2,\"tokens\":{\"input\":10.9,\"output\":-3,\"reasoning\":0,\"cache\":{\"read\":1,\"write\":2}},\"time\":{\"created\":1000,\"updated\":2000%s},\"location\":{\"directory\":\"/imp\",\"workspaceID\":\"ws1\"},\"model\":{\"id\":\"m1\",\"providerID\":\"p1\",\"variant\":\"v1\"},\"agent\":\"build\",\"metadata\":{\"a\":1},\"outcome\":\"succeeded\"}"
+       id260 extra260
+   in
+   let imp260 ?extra260 id260 messages260 =
+     Printf.sprintf "{\"info\":%s,\"messages\":[%s]}"
+       (info260 ?extra260 id260) messages260
+   in
+   let user_json260 id260 =
+     Printf.sprintf
+       "{\"id\":\"%s\",\"type\":\"user\",\"time\":{\"created\":1000},\"text\":\"hi\"}"
+       id260
+   in
+   check "D260 import_parse error taxonomy"
+     (let parse260 text260 =
+        match C260.import_parse text260 with
+        | Ok (_, id260, messages260) ->
+            "Ok " ^ id260 ^ " " ^ string_of_int (List.length messages260)
+        | Error message260 -> "Error " ^ message260
+      in
+      parse260 "not json"
+      = "Error SchemaError: Expected a valid JSON string"
+      && parse260 "[]" = "Error SchemaError: Expected object"
+      && parse260 "\"x\"" = "Error SchemaError: Expected object"
+      && parse260 "{}" = "Error " ^ C260.bad_request
+      && parse260 (imp260 "xyz_1" "") = "Error " ^ C260.bad_request
+      && parse260 (imp260 "se" "") = "Error " ^ C260.bad_request
+      && parse260 (imp260 "ses" "") = "Ok ses 0"
+      && parse260
+           (Printf.sprintf "{\"info\":%s,\"messages\":{}}" (info260 "ses_na"))
+         = "Error " ^ C260.bad_request
+      && parse260 (imp260 "ses_bad" "{\"type\":\"bogus\"}")
+         = "Error " ^ C260.bad_request
+      && parse260
+           "{\"info\":{\"id\":\"ses_a\",\"projectID\":\"p\",\"cost\":0,\"tokens\":{\"input\":1,\"output\":2,\"reasoning\":3},\"time\":{\"created\":1,\"updated\":2},\"location\":{\"directory\":\"/d\"}},\"messages\":[]}"
+         = "Error " ^ C260.bad_request
+      && parse260
+           "{\"info\":{\"id\":\"ses_a\",\"projectID\":\"p\",\"cost\":\"0\",\"tokens\":{\"input\":1,\"output\":2,\"reasoning\":3,\"cache\":{\"read\":0,\"write\":0}},\"time\":{\"created\":1,\"updated\":2},\"location\":{\"directory\":\"/d\"}},\"messages\":[]}"
+         = "Error " ^ C260.bad_request
+      && parse260
+           "{\"info\":{\"id\":\"ses_a\",\"projectID\":\"p\",\"cost\":0,\"tokens\":{\"input\":1,\"output\":2,\"reasoning\":3,\"cache\":{\"read\":0,\"write\":0}},\"time\":{\"created\":1,\"updated\":2}},\"messages\":[]}"
+         = "Error " ^ C260.bad_request);
+   check "D260 import_into success fields and already exists"
+     (let store260 = Session_store.create_store () in
+      C260.import_into store260 (imp260 "ses_good260" (user_json260 "msg_1"))
+      = Ok (C260.Imported "ses_good260")
+      && C260.import_into store260 (imp260 "ses_good260" "")
+         = Ok C260.Already_exists
+      &&
+      match Session_store.get store260 "ses_good260" with
+      | None -> false
+      | Some session260 ->
+          session260.Session.projectID = "proj"
+          && session260.Session.cost = 2.0
+          && session260.Session.tokens.input = 10
+          && session260.Session.tokens.output = -3
+          && session260.Session.tokens.cache_read = 1
+          && session260.Session.tokens.cache_write = 2
+          && session260.Session.time_created = 1000L
+          && session260.Session.location.directory = "/imp"
+          && session260.Session.location.workspaceID = Some "ws1"
+          && session260.Session.agent = Some "build"
+          && session260.Session.outcome = None
+          && (match session260.Session.model with
+              | Some ref260 ->
+                  ref260.Message.id = "m1"
+                  && ref260.Message.providerID = "p1"
+                  && ref260.Message.variant = Some "v1"
+              | None -> false)
+          && List.length (Session.history session260) = 1);
+   check "D260 import_into dup foreign parent and unsettled guards"
+     (let store260 = Session_store.create_store () in
+      C260.import_into store260
+        (imp260 "ses_dup260" (user_json260 "msg_1" ^ "," ^ user_json260 "msg_1"))
+      = Error "Session messages already exist: ses_dup260"
+      && C260.import_into store260 (imp260 "ses_one260" (user_json260 "msg_1"))
+         = Ok (C260.Imported "ses_one260")
+      && C260.import_into store260 (imp260 "ses_two260" (user_json260 "msg_1"))
+         = Error "Session messages already exist: ses_two260"
+      && Session_store.get store260 "ses_two260" = None
+      && C260.import_into store260
+           "{\"info\":{\"id\":\"ses_kid260\",\"parentID\":\"ses_ghost\",\"projectID\":\"proj\",\"cost\":0,\"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}},\"time\":{\"created\":1,\"updated\":2},\"location\":{\"directory\":\"/d\"}},\"messages\":[]}"
+         = Error "Session not found: ses_ghost"
+      && C260.import_into store260
+           (imp260 "ses_un260"
+              "{\"id\":\"msg_un260\",\"type\":\"assistant\",\"time\":{\"created\":1000},\"agent\":\"build\",\"model\":{\"id\":\"m\",\"providerID\":\"p\"},\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}")
+         = Ok (C260.Imported "ses_un260")
+      &&
+      match Session_store.get store260 "ses_un260" with
+      | Some session260 -> Session.history session260 = []
+      | None -> false);
+   check "D260 import_into idle clamp and overrides"
+     (let store260 = Session_store.create_store () in
+      C260.import_into store260
+        (imp260 ~extra260:",\"idle\":5000,\"busy\":9000,\"viewed\":3000,\"archived\":7000"
+           "ses_idle260" "")
+      = Ok (C260.Imported "ses_idle260")
+      && C260.import_into store260
+           (imp260 ~extra260:",\"busy\":9000" "ses_busy260" "")
+         = Ok (C260.Imported "ses_busy260")
+      && C260.import_into ~directory:"/override" ~project_id:"other" store260
+           (imp260 "ses_ovr260" "")
+         = Ok (C260.Imported "ses_ovr260")
+      &&
+      match
+        ( Session_store.get store260 "ses_idle260",
+          Session_store.get store260 "ses_busy260",
+          Session_store.get store260 "ses_ovr260" )
+      with
+      | Some idle260, Some busy260, Some override260 ->
+          idle260.Session.time_busy = Some 5000L
+          && idle260.Session.time_idle = Some 5000L
+          && idle260.Session.time_viewed = Some 3000L
+          && idle260.Session.time_archived = Some 7000L
+          && idle260.Session.outcome = Some "succeeded"
+          && busy260.Session.time_busy = None
+          && busy260.Session.outcome = None
+          && override260.Session.location.directory = "/override"
+          && override260.Session.location.workspaceID = None
+          && override260.Session.projectID = "other"
+      | _ -> false);
+   check "D260 export import roundtrip"
+     (let store260 = Session_store.create_store () in
+      let exported260 = C260.export export_entry260 () in
+      C260.import_into store260 exported260
+      = Ok (C260.Imported "ses_exp260")
+      &&
+      match Session_store.get store260 "ses_exp260" with
+      | None -> false
+      | Some session260 ->
+          session260.Session.title = Some "My Title"
+          && session260.Session.location.directory = "/home/x"
+          && List.map Message.id (Session.history session260)
+             = [ "msg_u260"; "msg_done260"; "msg_exit260" ])
+  );
   print_endline "test_serve_slice_a ok"
