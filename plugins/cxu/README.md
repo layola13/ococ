@@ -68,8 +68,9 @@ Protocol → package: `openai-response` → `@ai-sdk/openai`,
 `@ai-sdk/anthropic`, `gemini` → `@ai-sdk/google`. Only
 `cxu-*` entries are touched; the rest of your config is
 preserved. `/cxu-replay` removes all `cxu-*` entries.
-Restart opencode-fast (or start a new session) after sync
-for `/model` to pick the entries up.
+Sync hot-reloads: the config watcher picks the new entries
+up live, so `/model` shows the relay models in the same
+session without a restart.
 
 ## Local gateway (per-request rotation)
 
