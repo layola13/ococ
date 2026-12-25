@@ -95,6 +95,7 @@ let () =
       tools =
         [ { name = "echo"; description = "Echo input";
             input = Some (Json.Object [ ("type", Json.String "object") ]);
+            codemode = None; permission = None;
             run =
               (fun ~input ~context:_ ->
                 Ok
@@ -107,6 +108,7 @@ let () =
                              | Some (Json.String text) -> text
                              | _ -> "") ) ])) };
           { name = "fail"; description = "Always fails"; input = None;
+            codemode = None; permission = None;
             run = (fun ~input:_ ~context:_ -> Error "tool exploded") } ] }
 |};
   in

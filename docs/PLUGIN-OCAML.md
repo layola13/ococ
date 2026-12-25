@@ -45,6 +45,7 @@ let () =
       tools =
         [ { name = "echo"; description = "Echo input";
             input = Some (Json.Object [ ("type", Json.String "object") ]);
+            codemode = None; permission = None;
             run =
               (fun ~input ~context:_ ->
                 Ok (Json.Object [ ("output", input) ])) } ] }
@@ -68,6 +69,15 @@ shape agent `{agents:[...],default}`, command
 `[{name,description}]`, provider
 `[{provider,models:[...]}]`, model
 `{models:{providerID:[...]},defaultModel}`),
+Tool records carry `codemode` / `permission` options (the
+original `Tool.Options`): `codemode = Some false` registers a
+direct model tool, `None`/`Some true` joins the Code Mode
+catalog; `permission` names the whole-tool permission action
+(default: the tool name). A plugin tool whose name matches a
+built-in replaces that registration. Tool `execute.before`
+hooks wrap every direct call (main and subagent turns) and may
+mutate input, rename the call, or reject it; `execute.after`
+observes `status`/`result`/`error` and may rewrite the result.
 `artifact_providers` / `vcs_providers` / `worktree_providers`
 (with `*_default`), `on_load` (setup;
 may `call_host` reverse RPCs such as `storage.get/set`,

@@ -23,6 +23,12 @@ type tool = {
   name : string;
   description : string;
   input : Json.t option;
+  (* Tool.Options: [codemode = Some false] registers a direct
+     model tool; [None]/[Some true] joins the Code Mode catalog
+     (the original default). [permission] names the whole-tool
+     permission action, defaulting to the tool name. *)
+  codemode : bool option;
+  permission : string option;
   run : input:Json.t -> context:Json.t -> (Json.t, string) result;
 }
 
@@ -378,10 +384,22 @@ let load_result (plugin : server_plugin) =
                      ("name", Json.String tool.name);
                      ("description", Json.String tool.description);
                    ]
+                  @ (match tool.input with
+                     | Some input -> [ ("input", input) ]
+                     | None -> [])
                   @
-                  match tool.input with
-                  | Some input -> [ ("input", input) ]
-                  | None -> []))
+                  let options =
+                    (match tool.codemode with
+                     | Some value -> [ ("codemode", Json.Bool value) ]
+                     | None -> [])
+                    @
+                    match tool.permission with
+                    | Some value -> [ ("permission", Json.String value) ]
+                    | None -> []
+                  in
+                  match options with
+                  | [] -> []
+                  | _ -> [ ("options", Json.Object options) ]))
               plugin.tools) );
        ( "commands",
          Json.Array

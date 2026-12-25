@@ -75,6 +75,10 @@ let sa_vm_run_tool =
     name = "sa_vm_run";
     description = Savm_config.tool_description;
     input = Some Savm_config.tool_input_schema;
+    (* direct tool: replaceExec blocks the execute catalog, so
+       sa_vm_run must sit in the model tool surface itself *)
+    codemode = Some false;
+    permission = None;
     run =
       (fun ~input ~context ->
         let cfg = Savm_config.load_config_cached () in
