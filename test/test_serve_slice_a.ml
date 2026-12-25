@@ -14258,4 +14258,112 @@ let () =
           (match P.agree ~phone_key ~id:"dev1" with
            | Some again -> again.P.server_key <> agreement.P.server_key
            | None -> false)));
+  (* D132: Websocket handshake/frame/parser boundary. *)
+  let module W = Websocket in
+  check "D132 guid and accept rfc6455"
+    (W.guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+    && W.accept_key "dGhlIHNhbXBsZSBub25jZQ=="
+       = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+  check "D132 accept empty and short key"
+    (W.accept_key "" = "Kfh9QIsMVZcl6xEPYxPHzW8SZ8w="
+    && W.accept_key "x" = "JVxkmtKFjDcI/Pm/AGPEKSN6wT8=");
+  check "D132 handshake response exact"
+    (W.handshake_response "dGhlIHNhbXBsZSBub25jZQ=="
+     = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+        Connection: Upgrade\r\nSec-WebSocket-Accept: \
+        s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n");
+  check "D132 base64 rfc4648"
+    (W.base64_encode "" = "" && W.base64_encode "f" = "Zg=="
+    && W.base64_encode "fo" = "Zm8=" && W.base64_encode "foo" = "Zm9v"
+    && W.base64_encode "foob" = "Zm9vYg=="
+    && W.base64_encode "fooba" = "Zm9vYmE="
+    && W.base64_encode "foobar" = "Zm9vYmFy");
+  check "D132 hex to bytes"
+    (W.hex_to_bytes "" = "" && W.hex_to_bytes "00ff10" = "\000\255\016"
+    && W.hex_to_bytes "FFaB" = "\255\171"
+    && W.hex_to_bytes "abc" = "\171" && W.hex_to_bytes "zz" = "\000");
+  check "D132 opcode roundtrip"
+    (List.for_all
+       (fun (n, op) -> W.opcode_of_int n = op && W.int_of_opcode op = n)
+       [ (0, W.Continuation); (1, W.Text); (2, W.Binary); (8, W.Close);
+         (9, W.Ping); (10, W.Pong); (3, W.Other 3); (11, W.Other 11);
+         (15, W.Other 15) ]);
+  check "D132 encode small frames"
+    (W.text_frame "Hello" = "\129\005Hello"
+    && W.binary_frame "" = "\130\000"
+    && W.pong_frame "hi" = "\138\002hi"
+    && W.encode_frame ~fin:false W.Continuation "x" = "\000\001x"
+    && W.encode_frame W.Ping "" = "\137\000");
+  check "D132 encode length forms"
+    (let f125 = W.text_frame (String.make 125 'a') in
+     let f126 = W.text_frame (String.make 126 'a') in
+     let f65535 = W.binary_frame (String.make 65535 'b') in
+     let f65536 = W.binary_frame (String.make 65536 'b') in
+     String.length f125 = 127 && f125.[1] = '\125'
+     && String.length f126 = 130 && f126.[1] = '\126'
+     && f126.[2] = '\000' && f126.[3] = '\126'
+     && String.length f65535 = 65539 && f65535.[1] = '\126'
+     && f65535.[2] = '\255' && f65535.[3] = '\255'
+     && String.length f65536 = 65546 && f65536.[1] = '\127'
+     && String.sub f65536 2 8 = "\000\000\000\000\000\001\000\000");
+  check "D132 close frame and code"
+    (W.close_frame 1000 = "\136\002\003\232"
+    && W.close_frame ~reason:"bye" 1001 = "\136\005\003\233bye"
+    && W.close_code "\003\232" = Some 1000
+    && W.close_code "\003\232bye" = Some 1000
+    && W.close_code "" = None && W.close_code "x" = None);
+  let masked_hello = "\129\133\055\250\033\061\127\159\077\081\088" in
+  let hello_frame = { W.fin = true; W.opcode = W.Text; W.payload = "Hello" } in
+  check "D132 feed masked rfc6455 hello"
+    (W.feed (W.make_parser ()) masked_hello = W.Frames [ hello_frame ]);
+  check "D132 feed incremental split"
+    (let p = W.make_parser () in
+     W.feed p (String.sub masked_hello 0 3) = W.Frames []
+     && W.feed p (String.sub masked_hello 3 5) = W.Frames []
+     && W.feed p (String.sub masked_hello 8 3) = W.Frames [ hello_frame ]);
+  check "D132 feed empty and two frames"
+    (let p = W.make_parser () in
+     W.feed p "" = W.Frames []
+     && W.feed p (masked_hello ^ masked_hello)
+        = W.Frames [ hello_frame; hello_frame ]);
+  check "D132 feed unmasked is protocol error"
+    (W.feed (W.make_parser ()) "\129\005Hello"
+     = W.Protocol_error "unmasked client frame"
+    && W.feed (W.make_parser ()) (W.text_frame "hi")
+       = W.Protocol_error "unmasked client frame");
+  check "D132 feed masked empty ping and fragment"
+    (W.feed (W.make_parser ()) "\137\128\001\002\003\004"
+     = W.Frames [ { W.fin = true; W.opcode = W.Ping; W.payload = "" } ]
+    && W.feed (W.make_parser ()) "\001\129\000\000\000\000x"
+       = W.Frames
+           [ { W.fin = false; W.opcode = W.Text; W.payload = "x" } ]);
+  check "D132 feed rsv bits ignored"
+    (W.feed (W.make_parser ()) "\193\129\000\000\000\000x"
+     = W.Frames [ { W.fin = true; W.opcode = W.Text; W.payload = "x" } ]);
+  check "D132 feed 126 length masked"
+    (let mask = "\001\002\003\004" in
+     let payload = String.make 126 'a' in
+     let masked =
+       String.init 126 (fun i ->
+           Char.chr (Char.code 'a' lxor Char.code mask.[i mod 4]))
+     in
+     let wire = "\130\254\000\126" ^ mask ^ masked in
+     let p = W.make_parser () in
+     W.feed p (String.sub wire 0 3) = W.Frames []
+     && W.feed p (String.sub wire 3 (String.length wire - 3))
+        = W.Frames
+            [ { W.fin = true; W.opcode = W.Binary; W.payload = payload } ]);
+  check "D132 feed 127 length nonminimal masked"
+    (W.feed (W.make_parser ())
+       "\129\255\000\000\000\000\000\000\000\005\000\000\000\000Hello"
+     = W.Frames [ hello_frame ]);
+  check "D132 feed too large"
+    (W.feed (W.make_parser ())
+       "\130\255\000\000\000\000\004\000\000\001"
+     = W.Protocol_error "frame too large");
+  check "D132 feed incomplete payload waits"
+    (let p = W.make_parser () in
+     W.feed p (String.sub masked_hello 0 10) = W.Frames []
+     && W.feed p (String.sub masked_hello 10 1)
+        = W.Frames [ hello_frame ]);
   print_endline "test_serve_slice_a ok"
