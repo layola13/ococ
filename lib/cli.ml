@@ -20285,7 +20285,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
       Models_catalog.available_catalog ~getenv:Sys.getenv_opt
         ~connected_ids:ctx.connected_ids ctx.catalog
     in
-    Tui_wiring.data_of ~light ~directory
+    Tui_wiring.data_of ~light ~built_at:started ~directory
       ~project_id:!current_session.Session.projectID
       ?project_info:env.project_info
       ~goal_enabled:
@@ -20520,11 +20520,98 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
       (if light then "build_data.light" else "build_data.full") started;
     result
   in
+  let last_data : Tui_wiring.data option ref = ref None in
   let build_data ?light () =
     Mutex.lock build_data_mutex;
     Fun.protect
       ~finally:(fun () -> Mutex.unlock build_data_mutex)
-      (fun () -> build_data_inner ?light ())
+      (fun () ->
+        let data = build_data_inner ?light () in
+        (match !last_data with
+         | Some previous when previous.Tui_wiring.built_at > data.built_at ->
+             ()
+         | _ -> last_data := Some data);
+        data)
+  in
+  (* Targeted /models + /connect snapshot: ensure the lazy
+     catalog, then overlay only model/integration fields on the
+     last snapshot. No build_data_mutex (a startup full build
+     doing git diff over many untracked files held it for
+     minutes and the dialog sat empty), no git/stats/skills
+     scans. The original reads reactive provider/model stores
+     the same way (dialog-model.tsx useData memos). *)
+  let models_data () =
+    ctx.refresh_connected ();
+    let available_catalog =
+      Models_catalog.available_catalog ~getenv:Sys.getenv_opt
+        ~connected_ids:ctx.connected_ids ctx.catalog
+    in
+    let base =
+      match !last_data with
+      | Some data -> data
+      | None -> build_data ~light:true ()
+    in
+    let catalog = ctx.catalog in
+    let data =
+      {
+        base with
+        Tui_wiring.models =
+          Tui_wiring.models_of_catalog
+            ?workspace_name:(workspace_name ()) available_catalog;
+        model_pref_lists = Tui_wiring.model_pref_lists ();
+        provider_integrations =
+          Tui_wiring.provider_integrations_of available_catalog;
+        agents = Tui_wiring.agents_of_registry ctx.agents;
+        primary_agents = Tui_wiring.primary_agents_of_registry ctx.agents;
+        agent_colors = Tui_wiring.agent_colors_of_registry ctx.agents;
+        agent_models = Tui_wiring.agent_models_of_registry ctx.agents;
+        config_model = ctx.config.Config.model;
+        integrations =
+          (match connect_executor with
+           | Some executor -> Connect_exec.integrations executor
+           | None -> base.integrations);
+        model_variants =
+          List.concat_map
+            (fun (snapshot : Models_catalog.snapshot) ->
+              List.filter_map
+                (fun (model : Models_catalog.model_info) ->
+                  if model.variants = [] then None
+                  else
+                    Some
+                      ( model.provider_id ^ "/" ^ model.model_id,
+                        List.map
+                          (fun (v : Models_catalog.variant) -> v.id)
+                          model.variants ))
+                snapshot.models)
+            catalog;
+        context_limits =
+          List.concat_map
+            (fun (snapshot : Models_catalog.snapshot) ->
+              List.map
+                (fun (model : Models_catalog.model_info) ->
+                  ( model.provider_id ^ "/" ^ model.model_id,
+                    model.limit_context ))
+                snapshot.models)
+            catalog;
+        cache_support =
+          List.concat_map
+            (fun (snapshot : Models_catalog.snapshot) ->
+              List.map
+                (fun (model : Models_catalog.model_info) ->
+                  ( model.provider_id ^ "/" ^ model.model_id,
+                    Context_usage.cost_tiers_price_cache model.cost ))
+                snapshot.models)
+            catalog;
+        workspace_name = workspace_name ();
+        default_model =
+          Option.map
+            (fun (ref : Message.model_ref) -> (ref.providerID, ref.id))
+            (default_model_ref ctx);
+        built_at = Unix.gettimeofday ();
+      }
+    in
+    last_data := Some data;
+    data
   in
   (* startup snapshots built on the startup thread, delivered on
      idle ticks: one after catalog+plugins land (model labels /
@@ -20763,9 +20850,12 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                | _ -> ignore (Session_store.put ctx.store session)));
           on_catalog_needed = (fun () -> catalog_wanted := true);
           on_refresh_data =
-            (fun () ->
+            (fun kind ->
               if !catalog_wanted then ensure_catalog ctx;
-              Some (build_data ()));
+              Some
+                (match kind with
+                 | `Models -> models_data ()
+                 | `Full -> build_data ()));
           on_startup_data =
             (fun () ->
               Mutex.lock startup_data_mutex;
