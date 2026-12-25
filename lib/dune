@@ -5,4 +5,4 @@
   (language c)
   (names pty_stubs term_stubs duck_stubs)
   (flags -D_GNU_SOURCE -fPIC))
- (c_library_flags -lutil))
+ (c_library_flags -lutil -lcrypto -lz))

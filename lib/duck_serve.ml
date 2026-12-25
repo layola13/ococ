@@ -1,4 +1,20 @@
-(* Phase 196: batch existence / row-hash read ops
+(* Phase 197: sealed (encrypted) files -- when
+   [db_path] is a DUCKDB8 sealed file (or a new file
+   with a sealed mode configured), the daemon
+   unseals it into a private temp work file (0700
+   dir, 0600 file, /dev/shm preferred), serves from
+   there, and re-seals atomically over [db_path] on
+   every commit, so acked writes are sealed before
+   the ack exactly as plaintext writes are saved
+   before it.  Factors come from the environment /
+   key file only (Duck_sealed.config_of_env), never
+   argv; wrong key / wrong machine / missing factor
+   refuse startup with the unified not-a-database
+   error and no socket.  Plaintext files serve
+   exactly as before.  The FTS sidecar follows the
+   work file into the private dir, so no plaintext
+   posting index lands beside a sealed file.
+   Phase 196: batch existence / row-hash read ops
    row_exists_many / lookup_many / list_key_hashes
    (see Duck_lookup).  Phase 195: persistent FTS
    posting index + bm25
@@ -247,6 +263,10 @@ type server = {
      serve / auto-spawned, i.e. install_signal_handlers),
      never for an in-process test server. *)
   allow_shutdown : bool;
+  (* Phase 197: [Some] when serving a sealed file;
+     [db] then lives on the session work file and
+     [db_path] only ever holds sealed bytes. *)
+  sealed : Duck_sealed.session option;
   mutable db : D.db;
   mutable dirty : bool;
   fts : Duck_fts.manager;
@@ -257,24 +277,60 @@ type server = {
 let now_ms () = Int64.of_float (Unix.gettimeofday () *. 1000.0)
 
 let reload srv =
-  if Sys.file_exists srv.db_path then
-    match D.load_classified srv.db_path with
-    | Ok db ->
-        srv.db <- db;
+  match srv.sealed with
+  | Some session ->
+      if Sys.file_exists srv.db_path then
+        match Duck_sealed.reload_work session srv.db_path with
+        | Error _ as e -> e
+        | Ok () -> (
+            match
+              D.load_classified
+                (Duck_sealed.session_work_path session)
+            with
+            | Ok db ->
+                srv.db <- db;
+                srv.dirty <- false;
+                Ok ()
+            | Error _ as e -> e)
+      else begin
+        srv.db <- D.open_db ();
+        ignore (D.kv_init srv.db);
         srv.dirty <- false;
         Ok ()
-    | Error _ as e -> e
-  else begin
-    srv.db <- D.open_db ();
-    ignore (D.kv_init srv.db);
-    srv.dirty <- false;
-    Ok ()
-  end
+      end
+  | None ->
+      if Sys.file_exists srv.db_path then
+        match D.load_classified srv.db_path with
+        | Ok db ->
+            srv.db <- db;
+            srv.dirty <- false;
+            Ok ()
+        | Error _ as e -> e
+      else begin
+        srv.db <- D.open_db ();
+        ignore (D.kv_init srv.db);
+        srv.dirty <- false;
+        Ok ()
+      end
 
 (* Save-before-ack for writes; on save failure reload the
    last acked state so memory never diverges from disk. *)
 let commit srv =
-  match D.save_classified srv.db srv.db_path with
+  let saved =
+    match srv.sealed with
+    | None -> D.save_classified srv.db srv.db_path
+    | Some session -> (
+        (* save to the plaintext work file, then seal
+           atomically over the sealed path; the ack
+           still waits for the sealed bytes to land *)
+        match
+          D.save_classified srv.db
+            (Duck_sealed.session_work_path session)
+        with
+        | Error _ as e -> e
+        | Ok () -> Duck_sealed.commit_work session srv.db_path)
+  in
+  match saved with
   | Ok () ->
       srv.dirty <- false;
       Ok ()
@@ -1566,6 +1622,10 @@ let handle_client srv fd =
             if shutdown then begin
               (try Unix.unlink srv.socket_path
                with Unix.Unix_error _ -> ());
+              (match srv.sealed with
+               | Some session ->
+                   Duck_sealed.cleanup_session session
+               | None -> ());
               exit 0
             end
             else if keep then loop ()
@@ -1622,11 +1682,36 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
       Fun.protect
         ~finally:(fun () -> release db_path lock_fd)
         (fun () ->
+          (* Phase 197: decide sealed vs plaintext and
+             verify factors before any socket exists;
+             a factor failure is the unified
+             not-a-database refusal.  A real daemon
+             process then scrubs the key from its
+             environment so spawned children do not
+             inherit it. *)
+          match Duck_sealed.open_session db_path with
+          | Error _ as e -> e
+          | Ok sealed ->
+          if install_signal_handlers then
+            Duck_sealed.scrub_env_key ();
+          Fun.protect
+            ~finally:(fun () ->
+              match sealed with
+              | Some session ->
+                  Duck_sealed.cleanup_session session
+              | None -> ())
+            (fun () ->
           let srv =
             { db_path; socket_path;
               allow_shutdown = install_signal_handlers;
+              sealed;
               db = D.open_db (); dirty = false;
-              fts = Duck_fts.create_manager db_path;
+              fts =
+                Duck_fts.create_manager
+                  (match sealed with
+                   | Some session ->
+                       Duck_sealed.session_work_path session
+                   | None -> db_path);
               rw = rw_create (); txn_counter = 0 }
           in
           match reload srv with
@@ -1655,6 +1740,10 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                     let on_signal _ =
                       (try Unix.unlink socket_path
                        with Unix.Unix_error _ -> ());
+                      (match sealed with
+                       | Some session ->
+                           Duck_sealed.cleanup_session session
+                       | None -> ());
                       exit 0
                     in
                     Sys.set_signal Sys.sigterm
@@ -1721,7 +1810,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                       Ok ()
                     end
                   in
-                  accept_loop ())))
+                  accept_loop ()))))
   end
 
 (* ---- thin client (ococ side seed) ---- *)

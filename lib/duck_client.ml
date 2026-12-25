@@ -284,6 +284,37 @@ let stop_auto_daemons () =
 
 let () = at_exit stop_auto_daemons
 
+(* Environment for an auto-spawned daemon: the
+   caller's environment with the daemon-routing
+   switches pinned (see spawn_default), everything
+   else passed through -- in particular the phase-197
+   sealed-mode variables (OPENCODE_DUCK_SEALED_MODE,
+   OPENCODE_DUCK_KEY, OPENCODE_DUCK_KEY_FILE,
+   DUCK_MACHINE_ID), so an auto-started daemon can
+   open a sealed file with the factors the client
+   process was given.  Factors travel by environment
+   (or by key-file path), never argv: the spawn argv
+   is exactly [exe; "duck"; "serve"; file; sock],
+   and /proc/<pid>/cmdline is world-readable while
+   /proc/<pid>/environ is same-user/root only.  The
+   daemon scrubs OPENCODE_DUCK_KEY from its own
+   environment once read and never logs it. *)
+let spawn_env () =
+  let starts_with prefix s =
+    String.length s >= String.length prefix
+    && String.sub s 0 (String.length prefix) = prefix
+  in
+  Unix.environment ()
+  |> Array.to_list
+  |> List.filter (fun kv ->
+         not
+           (starts_with "OPENCODE_DUCK_DAEMON=" kv
+           || starts_with "OPENCODE_DUCK_DAEMON_DEFAULT=" kv))
+  |> fun kept ->
+  Array.of_list
+    ("OPENCODE_DUCK_DAEMON=off"
+    :: "OPENCODE_DUCK_DAEMON_DEFAULT=" :: kept)
+
 let spawn_default duck_file sock =
   let exe =
     match Sys.getenv_opt "OPENCODE_DUCK_DAEMON_EXE" with
@@ -314,22 +345,7 @@ let spawn_default duck_file sock =
        matched; only the prepended empty value kept the
        child embedded, and DEFAULT=1 would have undone
        that). *)
-    let starts_with prefix s =
-      String.length s >= String.length prefix
-      && String.sub s 0 (String.length prefix) = prefix
-    in
-    let env =
-      Unix.environment ()
-      |> Array.to_list
-      |> List.filter (fun kv ->
-             not
-               (starts_with "OPENCODE_DUCK_DAEMON=" kv
-               || starts_with "OPENCODE_DUCK_DAEMON_DEFAULT=" kv))
-      |> fun kept ->
-      Array.of_list
-        ("OPENCODE_DUCK_DAEMON=off"
-        :: "OPENCODE_DUCK_DAEMON_DEFAULT=" :: kept)
-    in
+    let env = spawn_env () in
     let pid =
       Unix.create_process_env exe
         [| exe; "duck"; "serve"; duck_file; sock |]

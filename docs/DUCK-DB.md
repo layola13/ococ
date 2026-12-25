@@ -18521,3 +18521,124 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   opencode.db 本体差分、FTS 真实语料同序、
   真断电、Windows 未验（同前段）；不声称
   lion 合并门槛满足。
+
+## 第一百九十七阶段（2026-12-26，daemon 接 sealed 加密模式：DUCKDB8 信封、machine/user-key 双因子、薄客户端 env 传参）
+
+- 缺口与红 fixture：此前 daemon 只认明文
+  DUCKDB 文件，独立原型的 sealed 加密模式
+  （duck-standalone ENCRYPTION.md）未接 daemon，
+  加密库 daemon 打不开。先写
+  test_duck_phase197（合成数据/合成口令），
+  修前构建红（Unbound module Duck_sealed），
+  修后 40/40 ok。
+- 新模块 lib/duck_sealed.ml：与原型逐字节兼容
+  的 DUCKDB8 信封——magic、模式位、PBKDF2
+  迭代数（默认 120000）、salt、verifier
+  （已知常量的 AES-256-GCM 密文，验钥在碰
+  数据帧之前）、逐帧记录（flags
+  compressed/encrypted/segment + 原长 + 存长
+  + nonce/tag）。段帧先 zlib-1 压缩后
+  AES-256-GCM 加密（压后不更小存原文），
+  journal 帧不压但加密；unseal 逐字重建明文
+  DUCKDB 字节，明文文件 unseal 为自身（旧
+  明文库照读）。四模式 machine / user-key /
+  machine+user-key（双因子共同派生、缺一
+  不可、与单因子不等价，材料域分隔与原型
+  一致）/ none（信封无加密）。本构建无任何
+  内嵌密钥：因子全部由操作者经 env/密钥
+  文件提供。算法全走 libcrypto/libz C stubs
+  （duck_stubs.c 新增，lib/dune 链接
+  -lcrypto -lz），不自研算法。
+- daemon（lib/duck_serve.ml）：文件头权威。
+  已有 sealed 文件以其模式打开（env 模式
+  若设须与头一致，否则统一拒绝），启动时
+  先验钥、失败不起 socket；已有明文文件
+  即使设了 sealed 模式 env 也照旧明文服务
+  （不静默转换，转换走显式 duck seal）；
+  新文件仅当配置非 none 模式时创建为
+  sealed。服务期间明文只落在私有临时目录
+  的 work 文件（0700 目录、0600 文件、优先
+  /dev/shm），每次 commit 先存 work 文件再
+  整体重封（新 salt/nonce）原子 rename 覆盖
+  sealed 路径，ack 仍在落盘之后；batch 失败
+  reload 重新 unseal 回滚。FTS sidecar 随
+  work 文件进私有目录，sealed 文件旁不落
+  明文倒排索引。信号/shutdown/正常返回均
+  清理临时目录。
+- 因子接口（env/文件，绝不 argv）：
+  OPENCODE_DUCK_SEALED_MODE（新文件模式/
+  与已有头须一致）、OPENCODE_DUCK_KEY_FILE
+  （0600 文件、去一个尾随换行，优先于
+  OPENCODE_DUCK_KEY）、OPENCODE_DUCK_KEY、
+  DUCK_MACHINE_ID（覆盖机器码，原型兼容，
+  供模拟/测试；缺省读 /etc/machine-id、
+  /var/lib/dbus/machine-id、hostname）。
+  无 --key 参数：argv 在 /proc/<pid>/cmdline
+  世界可读，env 在 /proc/<pid>/environ 仅
+  同用户/root 可读，密钥文件靠文件权限；
+  推荐密钥文件。真 daemon 进程读钥后清掉
+  自身 env 中的 OPENCODE_DUCK_KEY，子进程
+  不继承；密钥不进 daemon 日志（真进程
+  冒烟亲核 cmdline 与日志均无钥）。
+- 错误语义统一：错口令、错机器码、缺因子、
+  模式与头不一致、篡改、信封结构损坏全部
+  classified corrupt + 同一消息
+  `file is not a database (incorrect key,
+  passphrase, or machine binding)`，不泄露
+  哪个因子错。配置错误（模式名非法、密钥
+  文件不可读、新建 user-key 库未给钥）是
+  other 且不回显密钥值。
+- 薄客户端（lib/duck_client.ml）：auto 拉起
+  daemon 的 spawn 环境抽为 spawn_env，sealed
+  四变量随其余 env 透传给 daemon，argv 恒
+  为 `duck serve <file> <sock>` 不带钥；
+  已在跑的 daemon 经 identify 复用，其打开
+  时的因子为准（客户端后续 env 变化不
+  影响已开 daemon）。auto + sealed 合成
+  端到端已验（fork daemon、kv 读写、落盘
+  仍 sealed）。
+- CLI：`duck seal <db> [dst]`（模式 env、
+  缺省 machine，原地原子转换）、
+  `duck unseal <db> [dst]`（导出明文，
+  换机迁移路径：旧机 unseal、新机 seal；
+  原型 rebind 的等价两步）、
+  `duck sealed-info <db>`（无钥报
+  mode/iters/frames/compressed）。错钥
+  unseal 退出 1 且文件不动。
+- 新增 test_duck_phase197 40/40 ok（信封
+  往返逐字、明文标记不可见、三模式+双因子
+  错/缺/篡改统一消息、daemon 错钥/缺钥/
+  错机器码/模式不一致统一拒绝、env 与
+  密钥文件开库、写后仍 sealed 且重开可读、
+  明文兼容与不静默转换、新建 sealed、
+  batch 回滚、FTS 无明文 sidecar、none
+  信封、CLI seal/unseal/info、auto 透传、
+  spawn_env）。真进程冒烟（main.exe duck
+  serve 双因子新库、kv 读写、SIGTERM 退出
+  0 且 socket 清理、错钥重启退出 1 统一
+  消息、cmdline/日志无钥）亲跑通过。
+  phase19–196 基线 4963 逐个亲跑计数不变
+  （首轮 phase77 一项抖动 17/18，单独重跑
+  两次均 18/18），含 phase197 合计
+  5003 ok。
+  lib+bin 构建 rc=0（4.14.1 -j2，含
+  pty_daemon）。TMPDIR 钉 .tmp-build197
+  并清理，_build-sq 未提交。
+- 未验证/诚实界：每次 commit 整体重封
+  O(文件大小)（原型同级中转限制的 daemon
+  版；增量 journal 加密未做，写放大未测）；
+  明文 work 文件在 daemon 存活期存在于
+  私有临时目录，kill -9/断电后残留不自动
+  清（/dev/shm 优先降低落盘面）；与原型
+  二进制互读按信封格式逐字段对齐构造，
+  未运行原型二进制交叉验证；机器码强度
+  防随手拷贝、不防读到 machine-id 的针对
+  性攻击；内嵌（OPENCODE_DUCK_DAEMON=off）
+  路径不打开 sealed 文件（daemon 是 sealed
+  的打开路径，off 下读 sealed 仍按损坏/
+  不支持拒绝、不静默清空）；新增运行时
+  依赖 libcrypto/libz（无此库平台 sealed
+  拒绝、明文路径不受影响），Windows 未验
+  （同前段）；真实 opencode.db 本体差分、
+  FTS 真实语料同序、真断电未验；不声称
+  lion 合并门槛满足。

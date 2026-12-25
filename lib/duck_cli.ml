@@ -37,6 +37,12 @@ let help =
       "  serve <db> <socket> [--busy-timeout-ms N]";
       "                                daemon: unix-socket frame protocol";
       "  stop <db>                     stop the auto daemon serving <db>";
+      "  seal <db> [dst]               encrypt to DUCKDB8 sealed form";
+      "                                (mode OPENCODE_DUCK_SEALED_MODE,";
+      "                                default machine; key by env/key";
+      "                                file only, never argv)";
+      "  unseal <db> [dst]             decrypt sealed file to plaintext";
+      "  sealed-info <db>              sealed mode/frames, no key needed";
       "                                (socket <db>.sock, identify-checked)";
       "";
       "  Dot commands and bare names are both accepted";
@@ -257,6 +263,75 @@ let stop db =
       0
   | Error e -> classified_exit e
 
+(* Phase 197: sealed conversion.  Factors come from
+   the environment / key file only (Duck_sealed
+   config); there is deliberately no --key flag,
+   because argv is world-readable in
+   /proc/<pid>/cmdline.  In-place when [dst] is
+   omitted (atomic rewrite); a wrong factor is the
+   unified not-a-database error. *)
+let seal src dst =
+  match Duck_sealed.config_of_env () with
+  | Error e -> classified_exit e
+  | Ok cfg ->
+      let mode =
+        Option.value cfg.Duck_sealed.cfg_mode
+          ~default:Duck_sealed.Machine
+      in
+      (match
+         Duck_sealed.seal_file ~mode
+           ~passphrase:cfg.Duck_sealed.cfg_passphrase
+           ~machine_id:(Some cfg.Duck_sealed.cfg_machine_id)
+           src (Option.value dst ~default:src)
+       with
+       | Error e -> classified_exit e
+       | Ok () ->
+           Printf.printf "sealed %s mode=%s\n%!" src
+             (Duck_sealed.mode_to_string mode);
+           0)
+
+let unseal src dst =
+  match Duck_sealed.config_of_env () with
+  | Error e -> classified_exit e
+  | Ok cfg -> (
+      match
+        Duck_sealed.unseal_file
+          ~passphrase:cfg.Duck_sealed.cfg_passphrase
+          ~machine_id:(Some cfg.Duck_sealed.cfg_machine_id)
+          src (Option.value dst ~default:src)
+      with
+      | Error e -> classified_exit e
+      | Ok () ->
+          Printf.printf "unsealed %s\n%!" src;
+          0)
+
+let sealed_info path =
+  try
+    let ic = open_in_bin path in
+    let data =
+      Fun.protect
+        ~finally:(fun () -> close_in_noerr ic)
+        (fun () -> In_channel.input_all ic)
+    in
+    match Duck_sealed.info_bytes data with
+    | Error e -> classified_exit e
+    | Ok info ->
+        (match info.Duck_sealed.info_mode with
+         | None ->
+             Printf.printf "plaintext bytes=%d\n%!"
+               info.Duck_sealed.info_bytes
+         | Some mode ->
+             Printf.printf
+               "sealed mode=%s iters=%d frames=%d \
+                compressed=%d bytes=%d\n%!"
+               (Duck_sealed.mode_to_string mode)
+               info.Duck_sealed.info_iters
+               info.Duck_sealed.info_frames
+               info.Duck_sealed.info_compressed
+               info.Duck_sealed.info_bytes);
+        0
+  with Sys_error msg -> error_exit msg
+
 let run args =
   match args with
   | [] -> usage_exit ()
@@ -290,6 +365,11 @@ let run args =
           | Some busy when busy >= 0 -> serve db socket busy
           | _ -> usage_exit ())
       | "stop", [ db ] -> stop db
+      | "seal", [ src ] -> seal src None
+      | "seal", [ src; dst ] -> seal src (Some dst)
+      | "unseal", [ src ] -> unseal src None
+      | "unseal", [ src; dst ] -> unseal src (Some dst)
+      | "sealed-info", [ path ] -> sealed_info path
       | _ ->
           prerr_endline
             ("Error: unknown duck command or wrong arguments: "
