@@ -7,7 +7,8 @@
    request, keys commands, health auth, Responses
    namespace-tool flatten/restore, Anthropic Messages ->
    OpenAI Chat canonical translation, and the command
-   blacklist policy table. Local 127.0.0.1 mock only. *)
+   blacklist policy table, and the CLI store lock. Local
+   127.0.0.1 mock only. *)
 
 let check name condition =
   if not condition then failwith ("check failed: " ^ name)
@@ -1417,4 +1418,53 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      cleanup ();
      raise error);
   cleanup ();
+  (* CLI store lock: a foreign POSIX lockf holder (the
+     gateway accounting shape; flock(2) would not interact
+     with OCaml Unix.lockf on Linux) blocks mutating CLI
+     commands, does
+     not block read-only ones, and releasing it lets the
+     mutation through; a locked set+sync completes without
+     self-deadlock. *)
+  let holder = Filename.concat home "lock_holder.py" in
+  let ready = Filename.concat home "lock-ready" in
+  write_file holder
+    (Printf.sprintf
+       "import fcntl,time,sys\n\
+        f=open(sys.argv[1],'a+')\n\
+        fcntl.lockf(f,fcntl.LOCK_EX)\n\
+        open(sys.argv[2],'w').write('ready')\n\
+        time.sleep(30)\n");
+  let holder_pid =
+    spawn
+      (Printf.sprintf "exec python3 %s %s %s"
+         (Filename.quote holder)
+         (Filename.quote (store_path ^ ".lock"))
+         (Filename.quote ready))
+  in
+  wait_until (fun () -> Sys.file_exists ready);
+  let run_timed args =
+    run_capture
+      (Printf.sprintf "timeout 2 env %s %s %s; echo exit:$?" env
+         (Filename.quote cxu) args)
+  in
+  check "mutating CLI blocks on store lock"
+    (contains (run_timed "stats-reset") "exit:124");
+  let listed = run_timed "list" in
+  check "read-only CLI ignores store lock"
+    (contains listed "exit:0" && contains listed "relay");
+  (try Unix.kill holder_pid Sys.sigkill with _ -> ());
+  ignore (Unix.waitpid [] holder_pid);
+  check "mutating CLI proceeds after lock release"
+    (contains (run_timed "stats-reset") "exit:0");
+  ignore
+    (run_capture
+       (Printf.sprintf
+          "python3 -c %s %s"
+          (Filename.quote
+             "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['gateway']={'enabled':False}; json.dump(d,open(p,'w'))")
+          (Filename.quote store_path)));
+  let set_reply = run_timed "set relay remark=locktest" in
+  check "locked set+sync completes"
+    (contains set_reply "exit:0"
+    && contains (read_file store_path) "locktest");
   print_endline "test_cxugateway ok"

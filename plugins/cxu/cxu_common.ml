@@ -287,22 +287,52 @@ let save_store store =
     (Json.to_string_pretty store ^ "\n")
 
 (* Cross-process store lock: gateway usage/auto-ban updates
-   reload-modify-save under an flock so concurrent requests
-   (and CLI writes that take the same lock) cannot lose
-   each other's increments or rename over a torn store. *)
+   and every CLI/TUI-panel store mutation reload-modify-save
+   under the same flock, so a concurrent gateway increment
+   cannot be lost by a CLI save of a stale store (or the
+   reverse), and no writer renames over a torn store.
+
+   Re-entrant in-process: a locked CLI command may call
+   [update_store]/[sync] helpers that take the lock again;
+   POSIX fcntl locks are per-process, so a naive nested
+   lockf would succeed and its unlock would drop the outer
+   lock early. The owner/depth pair (guarded by the mutex
+   for cross-thread exclusion, which flock alone does not
+   give inside one process) makes nesting a no-op. *)
+let store_lock_mutex = Mutex.create ()
+let store_lock_owner = ref None
+let store_lock_depth = ref 0
+
 let with_store_lock f =
-  mkdir_p (Filename.dirname (store_path ()));
-  let fd =
-    Unix.openfile (store_path () ^ ".lock")
-      [ Unix.O_WRONLY; Unix.O_CREAT ] 0o600
-  in
-  Fun.protect
-    ~finally:(fun () ->
-      (try Unix.lockf fd Unix.F_ULOCK 0 with Unix.Unix_error _ -> ());
-      Unix.close fd)
-    (fun () ->
-      Unix.lockf fd Unix.F_LOCK 0;
-      f ())
+  let self = Thread.id (Thread.self ()) in
+  if !store_lock_owner = Some self then begin
+    incr store_lock_depth;
+    Fun.protect ~finally:(fun () -> decr store_lock_depth) f
+  end
+  else begin
+    Mutex.lock store_lock_mutex;
+    Fun.protect
+      ~finally:(fun () ->
+        store_lock_owner := None;
+        store_lock_depth := 0;
+        Mutex.unlock store_lock_mutex)
+      (fun () ->
+        store_lock_owner := Some self;
+        store_lock_depth := 1;
+        mkdir_p (Filename.dirname (store_path ()));
+        let fd =
+          Unix.openfile (store_path () ^ ".lock")
+            [ Unix.O_WRONLY; Unix.O_CREAT ] 0o600
+        in
+        Fun.protect
+          ~finally:(fun () ->
+            (try Unix.lockf fd Unix.F_ULOCK 0
+             with Unix.Unix_error _ -> ());
+            Unix.close fd)
+          (fun () ->
+            Unix.lockf fd Unix.F_LOCK 0;
+            f ()))
+  end
 
 let update_store f =
   with_store_lock (fun () ->
@@ -10692,7 +10722,7 @@ let unique_provider_id store desired =
    nativeModels union; group name/id increment on collision.
    A same-name provider (active or trashed) merges instead
    of erroring; merging into trash restores it. *)
-let create_relay ?target_pid ~service_id ~service_name ~name
+let create_relay_unlocked ?target_pid ~service_id ~service_name ~name
     ~base_url ~api_key ~protocol ~group_name ~ratio ~priority
     ~weight ~model_mapping ~status_mapping ~remark ~models
     ~capabilities () =
@@ -10889,9 +10919,21 @@ let create_relay ?target_pid ~service_id ~service_name ~name
                       (List.length models)
                     :: warnings ))
 
+(* Panel quick-create is a store mutation: same lock as
+   CLI writes (see with_store_lock). *)
+let create_relay ?target_pid ~service_id ~service_name ~name
+    ~base_url ~api_key ~protocol ~group_name ~ratio ~priority
+    ~weight ~model_mapping ~status_mapping ~remark ~models
+    ~capabilities () =
+  with_store_lock (fun () ->
+      create_relay_unlocked ?target_pid ~service_id ~service_name
+        ~name ~base_url ~api_key ~protocol ~group_name ~ratio
+        ~priority ~weight ~model_mapping ~status_mapping ~remark
+        ~models ~capabilities ())
+
 (* fetched-models panel apply: toggle semantics + kind
    filter + capabilities merge, one save + sync *)
-let apply_fetched_models pid gid ~selected ~capabilities =
+let apply_fetched_models_unlocked pid gid ~selected ~capabilities =
   let store = load_store () in
   match require_provider store pid with
   | Error _ as error -> error
@@ -10950,7 +10992,11 @@ let apply_fetched_models pid gid ~selected ~capabilities =
 (* panel mapping save: write the JSON array directly, never
    round-trip rules through a comma/colon string (model names
    may contain both) *)
-let set_group_field_json pid gid field value =
+let apply_fetched_models pid gid ~selected ~capabilities =
+  with_store_lock (fun () ->
+      apply_fetched_models_unlocked pid gid ~selected ~capabilities)
+
+let set_group_field_json_unlocked pid gid field value =
   let store = load_store () in
   match require_provider store pid with
   | Error _ as error -> error
@@ -10971,7 +11017,11 @@ let set_group_field_json pid gid field value =
                     field
                  :: warnings)))
 
-let exec_args name args =
+let set_group_field_json pid gid field value =
+  with_store_lock (fun () ->
+      set_group_field_json_unlocked pid gid field value)
+
+let exec_args_unlocked name args =
   try
     let store = load_store () in
     match (name, args) with
@@ -13337,6 +13387,32 @@ let exec_args name args =
   with
   | Failure message -> Error message
   | Sys_error message -> Error message
+
+(* CLI/TUI store mutations run whole-command under the
+   store lock: handlers load the store once at entry and
+   save it back, so locking only the save would still lose
+   a gateway usage/auto-ban update that landed between the
+   load and the save. Pure reads and upstream probes
+   (test/keys-test/blacklist check) stay unlocked so a slow
+   relay cannot stall gateway accounting; add/fetch/catalog
+   fetch upstream while locked, which bounds the stall by
+   the fetch deadline and keeps their save atomic. *)
+let exec_args name args =
+  let read_only =
+    match (name, args) with
+    | ( ( "cxu-help" | "cxu-list" | "cxu-show" | "cxu-stats"
+        | "cxu-export" | "cxu-export-keys" | "cxu-export-backup"
+        | "cxu-templates" | "cxu-console" | "cxu-test" ),
+        _ ) ->
+        true
+    | "cxu-keys", [ _; _; ("list" | "test") ] -> true
+    | "cxu-blacklist", _ :: _ :: "check" :: _ -> true
+    | "cxu-blacklist", [ _; _; "rules" ] -> true
+    | "cxu-gateway", ([] | [ "status" ]) -> true
+    | _ -> false
+  in
+  if read_only then exec_args_unlocked name args
+  else with_store_lock (fun () -> exec_args_unlocked name args)
 
 let exec name input = exec_args name (split_args input)
 
