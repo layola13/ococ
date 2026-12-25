@@ -45174,4 +45174,239 @@ let () =
    (try Unix.rmdir (path "dirtarget") with Unix.Unix_error _ -> ());
    (try Unix.rmdir dir with Unix.Unix_error _ -> ());) ;;
 
+  (* D228 (self-select, relay down): Debug_log/Event_logger deep
+     boundary -- D91 pinned pure args/redact/truncate basics and
+     D77 pinned Event_logger listing/order/snapshot; test_dbglog
+     pins default-off/debug/env-on. Pins the remainder: first
+     --log-level occurrence deciding in both forms, redact
+     over/under-redaction edges, truncate negative/byte-split,
+     the Unset/Off/On state machine (enabled before init, log
+     dropped while Unset, first init deciding, failed init
+     poisoning to Off), and Event_logger raising/reentrant/
+     self-unsubscribe publish semantics. *)
+  (let module DL = Debug_log in
+   let module EL = Event_logger in
+   check "D228 args eq first decides"
+     (not (DL.args_enabled [ "--log-level=info"; "--log-level=debug" ])
+      && DL.args_enabled [ "--log-level=DEBUG" ]
+      && DL.args_enabled [ "--log-level="; "--log-level"; "debug" ]);
+   check "D228 args value consumed verbatim"
+     (not (DL.args_enabled [ "--log-level"; "--log-level" ])
+      && not (DL.args_enabled [ "--log-level=debug " ])
+      && not (DL.args_enabled [ "--log-levelx=debug" ])
+      && not (DL.args_enabled [ "x--log-level=debug" ])
+      && DL.args_enabled [ "--log-level"; "Trace" ]);
+   check "D228 redact prefix inside word"
+     (DL.redact "xsk-abc123 y" = "xsk-[redacted] y"
+      && DL.redact "mytoken=abc123" = "mytoken=[redacted]");
+   check "D228 redact key prefix over-redacts"
+     (DL.redact "tokenize=abc" = "token[redacted]"
+      && DL.redact "secretary: abc" = "secret[redacted]: abc");
+   check "D228 redact bearer needs single space"
+     (DL.redact "bearerabc" = "bearerabc"
+      && DL.redact "Bearer  abc123" = "Bearer [redacted] abc123");
+   check "D228 redact authorization bearer value only"
+     (DL.redact "authorization: Bearer abc123"
+      = "authorization: [redacted] abc123");
+   check "D228 redact quoted and bracket values"
+     (DL.redact "token=\"abc123\" end" = "token=\"[redacted]\" end"
+      && DL.redact "token: [abc123]" = "token: [abc123]");
+   check "D228 redact token charset"
+     (DL.redact "token: a/b+c=d~e f" = "token: [redacted] f"
+      && DL.redact "x-api-key: abc123" = "x-api-key: [redacted]"
+      && DL.redact "sk-" = "sk-[redacted]");
+   check "D228 truncate negative raises byte split"
+     ((try ignore (DL.truncate ~max:(-1) "a"); false
+       with Invalid_argument _ -> true)
+      && DL.truncate ~max:1 "\xc3\xa9" = "\xc3...[truncated]"
+      && DL.truncate ~max:100 "abc" = "abc");
+   check "D228 contains_ci and clock shapes"
+     (DL.contains_ci "AbC" "b" && not (DL.contains_ci "abc" "")
+      && not (DL.contains_ci "ab" "abc")
+      && String.length (DL.timestamp ()) = 15
+      && String.length (DL.clock ()) = 12);
+   (* state machine, env and XDG pointed at a temp tree *)
+   let saved_env = Sys.getenv_opt "OPENCODE_DEBUG_LOG" in
+   let saved_xdg = Sys.getenv_opt "XDG_DATA_HOME" in
+   let dir =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "d228-%d" (Unix.getpid ()))
+   in
+   (try Unix.mkdir dir 0o755 with Unix.Unix_error _ -> ());
+   let restore () =
+     DL.reset_for_test ();
+     Unix.putenv "OPENCODE_DEBUG_LOG"
+       (Option.value saved_env ~default:"");
+     Unix.putenv "XDG_DATA_HOME" (Option.value saved_xdg ~default:"")
+   in
+   Unix.putenv "XDG_DATA_HOME" dir;
+   List.iter
+     (fun (value, expected) ->
+       Unix.putenv "OPENCODE_DEBUG_LOG" value;
+       DL.reset_for_test ();
+       check ("D228 env_enabled " ^ value)
+         (DL.env_enabled () = expected && DL.enabled () = expected
+          && DL.path () = None))
+     [ ("1", true); ("true", true); ("TRUE", true); ("yes", true);
+       ("True", false); ("YES", false); (" true", false);
+       ("0", false); ("", false) ];
+   Unix.putenv "OPENCODE_DEBUG_LOG" "1";
+   DL.reset_for_test ();
+   DL.log "d228 dropped while unset";
+   check "D228 log dropped while unset"
+     (DL.enabled () && DL.path () = None
+      && not (Sys.file_exists (Filename.concat dir "opencode")));
+   Unix.putenv "OPENCODE_DEBUG_LOG" "0";
+   DL.reset_for_test ();
+   DL.init ~args:[ "--log-level"; "info" ] ~version:"v-off" ();
+   DL.init ~args:[ "--log-level"; "debug" ] ~version:"v-late" ();
+   DL.ensure ();
+   check "D228 first init off decides"
+     (not (DL.enabled ()) && DL.path () = None);
+   DL.reset_for_test ();
+   DL.init ~args:[ "--log-level"; "debug" ] ~version:"v-first" ();
+   let path1 = DL.path () in
+   DL.init ~args:[] ~version:"v-second" ();
+   DL.ensure ();
+   check "D228 init on idempotent path"
+     (DL.enabled () && DL.path () = path1 && path1 <> None);
+   (match path1 with
+    | Some p ->
+        DL.logf "d228 marker token=%s" "abc123";
+        let ic = open_in_bin p in
+        let content = really_input_string ic (in_channel_length ic) in
+        close_in ic;
+        let contains needle =
+          let n = String.length needle in
+          let rec go i =
+            i + n <= String.length content
+            && (String.sub content i n = needle || go (i + 1))
+          in
+          go 0
+        in
+        check "D228 log file content redacted"
+          (contains "version=v-first" && not (contains "v-second")
+           && contains "d228 marker token=[redacted]"
+           && not (contains "abc123")
+           && Filename.dirname p
+              = Filename.concat (Filename.concat dir "opencode") "log")
+    | None -> check "D228 log file content redacted" false);
+   (* failed init: XDG under a regular file cannot be created *)
+   let blocker = Filename.concat dir "blocker" in
+   let oc = open_out_bin blocker in
+   output_string oc "x";
+   close_out oc;
+   Unix.putenv "XDG_DATA_HOME" (Filename.concat blocker "sub");
+   DL.reset_for_test ();
+   DL.init ~args:[ "--log-level"; "debug" ] ~version:"v-fail" ();
+   let failed_off = not (DL.enabled ()) && DL.path () = None in
+   Unix.putenv "XDG_DATA_HOME" dir;
+   DL.init ~args:[ "--log-level"; "debug" ] ~version:"v-retry" ();
+   check "D228 failed init poisons off"
+     (failed_off && not (DL.enabled ()) && DL.path () = None);
+   DL.mkdir_p "";
+   DL.mkdir_p "/";
+   DL.mkdir_p blocker;
+   check "D228 mkdir_p degenerate no crash" (Sys.file_exists blocker);
+   check "D228 read_first_line missing"
+     (DL.read_first_line (Filename.concat dir "nope") = "");
+   restore ();
+   (* Event_logger publish semantics *)
+   let ev type_ = { EL.type_; data = Json.Null } in
+   check "D228 is_logged all five"
+     (List.for_all EL.is_logged EL.event_types
+      && List.length EL.event_types = 5);
+   check "D228 log_entry data identity"
+     (let data = Json.Object [ ("k", Json.String "v") ] in
+      match EL.log_entry { EL.type_ = "agent.updated"; data } with
+      | Some
+          (Json.Array
+             [ Json.String "event";
+               Json.Object
+                 [ ( "event",
+                     Json.Object
+                       [ ("type", Json.String "agent.updated");
+                         ("data", got) ] ) ] ]) ->
+          got == data
+      | _ -> false);
+   check "D228 publish raising listener stops rest"
+     (let bus = EL.create () in
+      let hits = ref 0 in
+      let _u1 = EL.listen bus (fun _ -> failwith "d228 boom") in
+      let _u2 = EL.listen bus (fun _ -> incr hits) in
+      let raised =
+        try EL.publish bus (ev "x"); false with Failure _ -> true
+      in
+      let raised_again =
+        try EL.publish bus (ev "x"); false with Failure _ -> true
+      in
+      raised && raised_again && !hits = 0);
+   check "D228 attach raising log propagates stays"
+     (let bus = EL.create () in
+      let calls = ref 0 in
+      let _u =
+        EL.attach ~bus ~log:(fun _ -> incr calls; failwith "d228 log")
+      in
+      let raised =
+        try EL.publish bus (ev "config.updated"); false
+        with Failure _ -> true
+      in
+      EL.publish bus (ev "session.updated");
+      raised && !calls = 1);
+   check "D228 reentrant publish depth first"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      let _u1 =
+        EL.listen bus (fun e ->
+            seen := ("a:" ^ e.EL.type_) :: !seen;
+            if e.EL.type_ = "outer" then EL.publish bus (ev "inner"))
+      in
+      let _u2 =
+        EL.listen bus (fun e -> seen := ("b:" ^ e.EL.type_) :: !seen)
+      in
+      EL.publish bus (ev "outer");
+      List.rev !seen = [ "a:outer"; "a:inner"; "b:inner"; "b:outer" ]);
+   check "D228 self unsubscribe during publish"
+     (let bus = EL.create () in
+      let hits = ref [] in
+      let unsub = ref (fun () -> ()) in
+      unsub :=
+        EL.listen bus (fun _ ->
+            hits := "self" :: !hits;
+            !unsub ());
+      let _u2 = EL.listen bus (fun _ -> hits := "other" :: !hits) in
+      EL.publish bus (ev "x");
+      EL.publish bus (ev "x");
+      List.rev !hits = [ "self"; "other"; "other" ]);
+   check "D228 listen during publish next round"
+     (let bus = EL.create () in
+      let hits = ref [] in
+      let added = ref false in
+      let _u =
+        EL.listen bus (fun _ ->
+            hits := "first" :: !hits;
+            if not !added then begin
+              added := true;
+              let _late =
+                EL.listen bus (fun _ -> hits := "late" :: !hits)
+              in
+              ()
+            end)
+      in
+      EL.publish bus (ev "x");
+      let after_first = List.rev !hits in
+      EL.publish bus (ev "x");
+      after_first = [ "first" ]
+      && List.rev !hits = [ "first"; "first"; "late" ]);
+   check "D228 buses independent attach pair"
+     (let bus1 = EL.create () and bus2 = EL.create () in
+      let n1 = ref 0 and n2 = ref 0 in
+      let u1 = EL.attach ~bus:bus1 ~log:(fun _ -> incr n1) in
+      let _u2 = EL.attach ~bus:bus1 ~log:(fun _ -> incr n2) in
+      EL.publish bus2 (ev "agent.updated");
+      EL.publish bus1 (ev "agent.updated");
+      u1 ();
+      EL.publish bus1 (ev "agent.updated");
+      !n1 = 1 && !n2 = 2));
+
   print_endline "test_serve_slice_a ok"
