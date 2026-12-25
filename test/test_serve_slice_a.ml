@@ -71927,4 +71927,676 @@ None, None ));
              = "[duo-workflow-r|A|r|200000|64000;\
                 duo-workflow-r|A2|r|200000|64000]"))
   );
+  (* D273 Tui_plugin_js deep boundary (self-select): ready-line JSON decoders
+     (string_field, toasts/commands/bindings/slot_texts/strings), dialog request
+     field decoding, default slot input, buffered host line reader, entry
+     resolution and load error paths, not-running loaded behaviour, dialog
+     result wire format, and the dialog clear/set poll. Existing
+     test_fix27/test_sqplugin/test_tui12 assertions (host read timeout and
+     data, OCaml plugin ready/dispatch/deactivate, JS migration error) are
+     not repeated; this pins the deeper edges. Residuals pinned for muse
+     ruling: string_field on a hand-built field list keeps the first
+     occurrence (a non-string first hides a later string), while Json.parse
+     duplicate keys keep the last value, so parsed duplicates resolve last;
+     string_field is case-sensitive and empty string is Some; toasts need an
+     array of objects with a string message (empty message kept, non-object
+     and message-less entries dropped, non-string title/variant become None,
+     empty title/variant kept); commands keep every object entry (even {}
+     with key empty, enabled/layerEnabled/targetActive default true, mode
+     base, priority 0, palette/suggested/arguments/bindDisabled false),
+     non-objects dropped, key falls back to id only when key is missing or
+     non-string (empty key beats id), slash reads the slash field not
+     slashName, aliases keep only strings in order (empty kept) and a
+     non-array aliases is [], boolean fields accept only JSON booleans
+     (string/number/null fall back to defaults), priority parses the raw
+     number text with int_of_string_opt (3.5 and 1e3 and overflow become 0,
+     -0 is 0, hand-built Number 007/+3/0x10/1_000 parse as 7/3/16/1000,
+     leading/trailing space fails to 0); bindings require a string id (empty
+     id kept, missing/non-string id and non-objects dropped, duplicates
+     kept) with the same mode/priority/enabled/targetActive defaults;
+     slot_texts require string placement/path/text with text nonempty
+     (empty placement/path and space-only text kept, missing or non-string
+     fields dropped); strings_of_json keeps only strings (empty and
+     duplicates kept, nested arrays dropped, non-array is []); dialog
+     defaults kind alert, title empty, size medium, centered false,
+     search_fn/action_fn None, clear_poll None, empty kind and explicit
+     empty size pass through, currentIndex parses like priority (negative
+     kept, 2.5/1e2/overflow/string become None), options/actions keep object
+     entries with empty defaults (selection required, disabled only JSON
+     true) and drop non-objects, non-array options/actions are [];
+     default_slot_input is empty session/name, width 80, presentation panel,
+     not focused; host_read_line returns pending lines before buffered
+     bytes (empty pending line kept) without touching the fd, splits inbuf
+     at the first newline keeping the remainder and any carriage return,
+     returns a buffered line even with a negative timeout, and with no
+     complete line and a non-positive timeout returns None leaving the
+     partial buffer intact; resolve_entry raises Sys_error for a missing or
+     empty path (Sys.is_directory) instead of returning None, an existing
+     file resolves as itself, an empty directory is None, index.ts beats
+     index.js beats index.mjs beats tui.ts beats tui.js, an executable tui
+     file beats package.json while a non-executable tui falls through,
+     package.json exports ./tui string wins over main, condition objects
+     probe import then default then bun then node skipping non-strings,
+     exports with no usable condition or a non-string/non-object exports
+     falls back to main, a bad-JSON or non-object manifest or non-string
+     main falls back to index files, and manifest entries are concatenated
+     verbatim (empty main gives the directory with trailing slash, an
+     absolute main is still prefixed, dotdot and trailing slash kept);
+     load raises Sys_error for a missing entry, an empty directory errors
+     entry not found naming the directory, a manifest main pointing at a
+     missing file errors entry not found naming the resolved path, .js and
+     .JS and .txt and extensionless non-executable and .ML entries get the
+     JS/TS TUI migration error (only lowercase .ml gets the compile-first
+     source error); on a not-alive loaded, request and dispatch error TUI
+     plugin is not running, render_slots returns the current slot_texts
+     with no events and does not drain queued panel_events, deactivate is
+     a no-op, answer_pending_dialog still removes every pending entry with
+     the seq (duplicates included, unknown seq no-op) without sending;
+     send_dialog_result writes one compact NDJSON line type dialog_result
+     with seq (negative kept) and value verbatim, answer_pending_dialog on
+     a live loaded sends it and clears the pending entry, send_dialog_result
+     on a broken channel raises Sys_error while answer_pending_dialog
+     swallows it; host_poll_dialog on an idle pipe is None, dialog_clear is
+     Clear, dialog_set is Set with size/centered defaults medium/false for
+     missing or wrong-typed fields and updates the loaded presentation,
+     other and unparseable lines queue onto pending_lines in order and
+     return None, a partial line stays in inbuf until completed, and a
+     leftover complete line after a Clear/Set in the same chunk is not
+     processed by the next poll while the pipe is idle (it only drains
+     when new bytes arrive), host EOF is Clear and marks the loaded not
+     alive. Live load/dispatch/render round-trips against a real plugin
+     process stay with the existing sqplugin/tui12/tui15/tui17/tui18/tui19
+     tests and muse native rerun. *)
+  (let module S273 = Tui_plugin_js in
+   let j273 = Json.parse_exn in
+   let so273 = function None -> "-" | Some s273 -> s273 in
+   let io273 = function None -> "-" | Some i273 -> string_of_int i273 in
+   let lst273 xs273 = "[" ^ String.concat ";" xs273 ^ "]" in
+   let contains273 hay273 needle273 =
+     let rec go273 i273 =
+       i273 + String.length needle273 <= String.length hay273
+       && (String.sub hay273 i273 (String.length needle273) = needle273
+           || go273 (i273 + 1))
+     in
+     go273 0 in
+   let fields273 s273 =
+     match j273 s273 with Json.Object f273 -> f273 | _ -> [] in
+   let toast273 (t273 : S273.toast) =
+     Printf.sprintf "title=%s msg=%s var=%s" (so273 t273.title) t273.message
+       (so273 t273.variant) in
+   let cmd273 (c273 : S273.command) =
+     Printf.sprintf
+       "key=%s id=%s title=%s desc=%s group=%s slash=%s aliases=%s args=%b \
+        bind=%s binddis=%b palette=%b sugg=%b en=%b mode=%s prio=%d len=%b \
+        target=%s tactive=%b"
+       c273.key (so273 c273.id) (so273 c273.title) (so273 c273.description)
+       (so273 c273.group) (so273 c273.slash_name) (lst273 c273.slash_aliases)
+       c273.slash_arguments (so273 c273.bind) c273.bind_disabled c273.palette
+       c273.suggested c273.enabled c273.layer_mode c273.layer_priority
+       c273.layer_enabled (so273 c273.layer_target) c273.layer_target_active
+   in
+   let bind273 (b273 : S273.layer_binding) =
+     Printf.sprintf "id=%s mode=%s prio=%d en=%b tactive=%b" b273.binding_id
+       b273.binding_mode b273.binding_priority b273.binding_enabled
+       b273.binding_target_active in
+   let dialog273 (d273 : S273.dialog_request) =
+     Printf.sprintf
+       "kind=%s title=%s msg=%s desc=%s ph=%s val=%s confirm=%s cancel=%s \
+        cur=%s size=%s centered=%b search=%b action=%b clear=%s opts=[%s] \
+        actions=[%s]"
+       d273.kind d273.title (so273 d273.message) (so273 d273.description)
+       (so273 d273.placeholder) (so273 d273.value) (so273 d273.confirm_label)
+       (so273 d273.cancel_label) (io273 d273.current_index) d273.size
+       d273.centered (d273.search_fn <> None) (d273.action_fn <> None)
+       (match d273.clear_poll () with
+        | `None -> "None"
+        | `Clear -> "Clear"
+        | `Set (s273, b273) -> Printf.sprintf "Set(%s,%b)" s273 b273)
+       (String.concat ";"
+          (List.map
+             (fun (o273 : S273.dialog_option) ->
+               Printf.sprintf "%s/%s/%s/%s/dis=%b" o273.option_title
+                 (so273 o273.option_description) (so273 o273.option_footer)
+                 (so273 o273.option_category) o273.option_disabled)
+             d273.options))
+       (String.concat ";"
+          (List.map
+             (fun (a273 : S273.dialog_action) ->
+               Printf.sprintf "%s/%s/%s/%s" (so273 a273.action_bind)
+                 a273.action_title (so273 a273.action_side)
+                 a273.action_selection)
+             d273.actions)) in
+   let mkloaded273 ~alive273 ~oc273 ~ic273 : S273.loaded =
+     {
+       plugin_id = "pid-x";
+       entry = "entry-x";
+       commands = [];
+       bindings = [];
+       modes = [ "base" ];
+       pending_dialogs = [];
+       dialog_size = "medium";
+       dialog_centered = false;
+       panel_state = None;
+       panel_events = [];
+       toasts = [];
+       slots = [];
+       slot_texts = [ ("p", "x", "hi") ];
+       pages = [];
+       oc = oc273;
+       ic = ic273;
+       inbuf = ref "";
+       pending_lines = ref [];
+       pid = 0;
+       alive = alive273;
+     } in
+   check "D273 string field"
+     (so273 (S273.string_field (fields273 {|{"a":"x","b":1}|}) "a") = "x"
+      && so273 (S273.string_field (fields273 {|{"b":1}|}) "b") = "-"
+      && so273 (S273.string_field (fields273 {|{}|}) "a") = "-"
+      && so273 (S273.string_field (fields273 {|{"a":""}|}) "a") = ""
+      && so273 (S273.string_field (fields273 {|{"A":"x"}|}) "a") = "-"
+      && so273 (S273.string_field (fields273 {|{"a":"first","a":"second"}|}) "a")
+         = "second"
+      && so273 (S273.string_field (fields273 {|{"a":1,"a":"second"}|}) "a")
+         = "second"
+      && so273
+           (S273.string_field
+              [ ("a", Json.String "first"); ("a", Json.String "second") ]
+              "a")
+         = "first"
+      && so273
+           (S273.string_field
+              [ ("a", Json.Number "1"); ("a", Json.String "second") ]
+              "a")
+         = "-");
+   check "D273 toasts decode"
+     (let toasts273 s273 = lst273 (List.map toast273 (S273.toasts_of_json (j273 s273))) in
+      toasts273 {|{"message":"m"}|} = "[]"
+      && toasts273 {|null|} = "[]"
+      && toasts273 {|"x"|} = "[]"
+      && toasts273 {|[]|} = "[]"
+      && toasts273
+           {|[{"message":"m1","title":"t","variant":"error"},{"title":"no-msg"},42,"s",null,{"message":""},{"message":5},{"message":"m2","title":1,"variant":true}]|}
+         = "[title=t msg=m1 var=error;title=- msg= var=-;title=- msg=m2 \
+            var=-]");
+   check "D273 toasts empty and duplicate fields"
+     (let toasts273 s273 = lst273 (List.map toast273 (S273.toasts_of_json (j273 s273))) in
+      toasts273 {|[{"message":"m","title":"","variant":""}]|}
+      = "[title= msg=m var=]"
+      && toasts273 {|[{"message":"first","message":"second"}]|}
+         = "[title=- msg=second var=-]");
+   check "D273 commands defaults and dropped"
+     (let cmds273 s273 = lst273 (List.map cmd273 (S273.commands_of_json (j273 s273))) in
+      cmds273 {|{}|} = "[]"
+      && cmds273 {|[{}]|}
+         = "[key= id=- title=- desc=- group=- slash=- aliases=[] args=false \
+            bind=- binddis=false palette=false sugg=false en=true mode=base \
+            prio=0 len=true target=- tactive=true]"
+      && cmds273 {|[42,"x",null,[],{"id":"a"}]|}
+         = "[key=a id=a title=- desc=- group=- slash=- aliases=[] \
+            args=false bind=- binddis=false palette=false sugg=false \
+            en=true mode=base prio=0 len=true target=- tactive=true]");
+   check "D273 commands key fallback"
+     (let keys273 s273 =
+        lst273
+          (List.map
+             (fun (c273 : S273.command) -> c273.key ^ "/" ^ so273 c273.id)
+             (S273.commands_of_json (j273 s273))) in
+      keys273 {|[{"key":"k","id":"i"},{"id":"only"},{"key":""},{"key":5,"id":"fallback"},{"key":"","id":"i"}]|}
+      = "[k/i;only/only;/-;fallback/fallback;/i]");
+   check "D273 commands full"
+     (lst273
+        (List.map cmd273
+           (S273.commands_of_json
+              (j273
+                 {|[{"key":"k","id":"i","title":"T","description":"D","group":"G","slash":"sl","aliases":["a",1,"b",null,""],"arguments":true,"bind":"ctrl+x","bindDisabled":true,"palette":true,"suggested":true,"enabled":false,"mode":"insert","priority":-3,"layerEnabled":false,"target":"editor","targetActive":false}]|})))
+      = "[key=k id=i title=T desc=D group=G slash=sl aliases=[a;b;] \
+         args=true bind=ctrl+x binddis=true palette=true sugg=true en=false \
+         mode=insert prio=-3 len=false target=editor tactive=false]");
+   check "D273 commands wrong types"
+     (lst273
+        (List.map cmd273
+           (S273.commands_of_json
+              (j273
+                 {|[{"aliases":"a","arguments":"yes","bindDisabled":1,"palette":"true","suggested":0,"enabled":"false","mode":5,"priority":"3","layerEnabled":"no","targetActive":null,"title":1,"bind":false}]|})))
+      = "[key= id=- title=- desc=- group=- slash=- aliases=[] args=false \
+         bind=- binddis=false palette=false sugg=false en=true mode=base \
+         prio=0 len=true target=- tactive=true]");
+   check "D273 commands priority parsing"
+     (lst273
+        (List.map
+           (fun (c273 : S273.command) -> string_of_int c273.layer_priority)
+           (S273.commands_of_json
+              (j273
+                 {|[{"priority":3.5},{"priority":1e3},{"priority":99999999999999999999},{"priority":-0},{"priority":0},{"priority":-3}]|})))
+      = "[0;0;0;0;0;-3]"
+      && lst273
+           (List.map
+              (fun n273 ->
+                string_of_int
+                  (List.hd
+                     (S273.commands_of_json
+                        (Json.Array
+                           [ Json.Object [ ("priority", Json.Number n273) ] ])))
+                    .layer_priority)
+              [ "007"; "+3"; " 3"; "3 "; "0x10"; "1_000"; "-0"; "" ])
+         = "[7;3;0;0;16;1000;0;0]");
+   check "D273 commands aliases slash duplicates"
+     (let cmds273 s273 = lst273 (List.map cmd273 (S273.commands_of_json (j273 s273))) in
+      lst273
+        (List.map
+           (fun (c273 : S273.command) -> lst273 c273.slash_aliases)
+           (S273.commands_of_json (j273 {|[{"aliases":{}},{"aliases":null},{"aliases":[1,true]}]|})))
+      = "[[];[];[]]"
+      && (List.hd
+            (S273.commands_of_json (j273 {|[{"slashName":"x","slash":"y"}]|})))
+           .slash_name
+         = Some "y"
+      && cmds273 {|[{"id":"first","id":"second","enabled":false,"enabled":true}]|}
+         = "[key=second id=second title=- desc=- group=- slash=- aliases=[] \
+            args=false bind=- binddis=false palette=false sugg=false \
+            en=true mode=base prio=0 len=true target=- tactive=true]");
+   check "D273 bindings decode"
+     (let binds273 s273 =
+        lst273 (List.map bind273 (S273.bindings_of_json (j273 s273))) in
+      binds273 {|"x"|} = "[]"
+      && binds273
+           {|[{"id":"a"},{"mode":"insert"},42,{"id":""},{"id":5},{"id":"b","mode":"m","priority":2,"enabled":false,"targetActive":false},{"id":"c","priority":2.5,"enabled":"no","targetActive":0,"mode":1}]|}
+         = "[id=a mode=base prio=0 en=true tactive=true;id= mode=base \
+            prio=0 en=true tactive=true;id=b mode=m prio=2 en=false \
+            tactive=false;id=c mode=base prio=0 en=true tactive=true]"
+      && binds273 {|[{"id":"a"},{"id":"a"}]|}
+         = "[id=a mode=base prio=0 en=true tactive=true;id=a mode=base \
+            prio=0 en=true tactive=true]");
+   check "D273 slot texts decode"
+     (let slots273 s273 =
+        lst273
+          (List.map
+             (fun (a273, b273, c273) -> a273 ^ ":" ^ b273 ^ ":" ^ c273)
+             (S273.slot_texts_of_json (j273 s273))) in
+      slots273 {|{}|} = "[]"
+      && slots273
+           {|[{"placement":"p","path":"x","text":"hi"},{"placement":"p","path":"x","text":""},{"placement":"","path":"","text":"t"},{"placement":"p","text":"t"},{"path":"x","text":"t"},{"placement":"p","path":"x"},42,{"placement":1,"path":"x","text":"t"},{"placement":"p","path":"x","text":" "}]|}
+         = "[p:x:hi;::t;p:x: ]");
+   check "D273 strings decode"
+     (lst273 (S273.strings_of_json (j273 {|["a",1,"",null,true,"a",[],{}]|}))
+      = "[a;;a]"
+      && lst273 (S273.strings_of_json (j273 {|{"a":1}|})) = "[]"
+      && lst273 (S273.strings_of_json (j273 {|[["a"],"b"]|})) = "[b]"
+      && lst273 (S273.strings_of_json (j273 {|[]|})) = "[]");
+   check "D273 dialog defaults"
+     (dialog273 (S273.dialog_request_of_fields [])
+      = "kind=alert title= msg=- desc=- ph=- val=- confirm=- cancel=- \
+         cur=- size=medium centered=false search=false action=false \
+         clear=None opts=[] actions=[]"
+      && dialog273
+           (S273.dialog_request_of_fields ~size:"large" ~centered:true [])
+         = "kind=alert title= msg=- desc=- ph=- val=- confirm=- cancel=- \
+            cur=- size=large centered=true search=false action=false \
+            clear=None opts=[] actions=[]"
+      && (S273.dialog_request_of_fields ~size:"" (fields273 {|{"kind":""}|}))
+           .kind
+         = ""
+      && (S273.dialog_request_of_fields ~size:"" (fields273 {|{"kind":""}|}))
+           .size
+         = "");
+   check "D273 dialog full"
+     (dialog273
+        (S273.dialog_request_of_fields
+           (fields273
+              {|{"kind":"select","title":"T","message":"M","description":"D","placeholder":"P","value":"V","confirmLabel":"OK","cancelLabel":"No","currentIndex":-2,"options":[{"title":"o1","description":"d","footer":"f","category":"c","disabled":true},42,{}],"actions":[{"bind":"ctrl+a","title":"A","side":"left","selection":"none"},42,{}]}|}))
+      = "kind=select title=T msg=M desc=D ph=P val=V confirm=OK cancel=No \
+         cur=-2 size=medium centered=false search=false action=false \
+         clear=None opts=[o1/d/f/c/dis=true;/-/-/-/dis=false] \
+         actions=[ctrl+a/A/left/none;-//-/required]");
+   check "D273 dialog wrong types and current index"
+     (dialog273
+        (S273.dialog_request_of_fields
+           (fields273
+              {|{"kind":1,"title":null,"currentIndex":2.5,"options":{},"actions":"x"}|}))
+      = "kind=alert title= msg=- desc=- ph=- val=- confirm=- cancel=- \
+         cur=- size=medium centered=false search=false action=false \
+         clear=None opts=[] actions=[]"
+      && lst273
+           (List.map
+              (fun s273 ->
+                io273
+                  (S273.dialog_request_of_fields (fields273 s273))
+                    .current_index)
+              [ {|{"currentIndex":0}|}; {|{"currentIndex":1e2}|};
+                {|{"currentIndex":99999999999999999999}|};
+                {|{"currentIndex":"3"}|} ])
+         = "[0;-;-;-]"
+      && lst273
+           (List.map
+              (fun n273 ->
+                io273
+                  (S273.dialog_request_of_fields
+                     [ ("currentIndex", Json.Number n273) ])
+                    .current_index)
+              [ "007"; "+3"; "0x10"; "1_000" ])
+         = "[7;3;16;1000]"
+      && lst273
+           (List.map
+              (fun (o273 : S273.dialog_option) ->
+                string_of_bool o273.option_disabled)
+              (S273.dialog_request_of_fields
+                 (fields273 {|{"options":[{"disabled":"yes"},{"disabled":false},{"disabled":true}]}|}))
+                .options)
+         = "[false;false;true]");
+   check "D273 default slot input"
+     (let d273 = S273.default_slot_input in
+      d273.session_id = "" && d273.name = "" && d273.width = 80
+      && d273.presentation = "panel" && not d273.focused);
+   check "D273 host read buffered"
+     (let hr273 inbuf273 pending273 =
+        let ib273 = ref inbuf273 and pl273 = ref pending273 in
+        let r273 = S273.host_read_line ~timeout_s:0. stdin ib273 pl273 in
+        Printf.sprintf "r=%s inbuf=%S pending=%s" (so273 r273) !ib273
+          (lst273 !pl273) in
+      hr273 "buf\nrest" [ "p1"; "p2" ] = "r=p1 inbuf=\"buf\\nrest\" pending=[p2]"
+      && hr273 "" [ "" ] = "r= inbuf=\"\" pending=[]"
+      && hr273 "hello\nworld" [] = "r=hello inbuf=\"world\" pending=[]"
+      && hr273 "hello\r\nworld" [] = "r=hello\r inbuf=\"world\" pending=[]"
+      && hr273 "\nrest" [] = "r= inbuf=\"rest\" pending=[]"
+      && hr273 "a\nb\nc" [] = "r=a inbuf=\"b\\nc\" pending=[]");
+   check "D273 host read timeout edges"
+     (let ib273 = ref "partial" and pl273 = ref [] in
+      S273.host_read_line ~timeout_s:0. stdin ib273 pl273 = None
+      && !ib273 = "partial"
+      && (let ib273 = ref "" and pl273 = ref [] in
+          S273.host_read_line ~timeout_s:(-1.) stdin ib273 pl273 = None)
+      && (let ib273 = ref "" and pl273 = ref [ "p" ] in
+          S273.host_read_line ~timeout_s:(-5.) stdin ib273 pl273 = Some "p")
+      && (let ib273 = ref "x\ny" and pl273 = ref [] in
+          let r273 = S273.host_read_line ~timeout_s:(-5.) stdin ib273 pl273 in
+          r273 = Some "x" && !ib273 = "y"));
+   check "D273 resolve entry basics"
+     (let root273 = Filename.temp_file "d273" "" in
+      Sys.remove root273;
+      Unix.mkdir root273 0o755;
+      let raises273 path273 =
+        try ignore (S273.resolve_entry path273); false
+        with Sys_error e273 -> contains273 e273 "No such file or directory"
+      in
+      raises273 "/nonexistent-d273-xyz/entry"
+      && raises273 ""
+      && S273.resolve_entry root273 = None
+      && (let file273 = Filename.concat root273 "entry.js" in
+          let oc273 = open_out file273 in
+          close_out oc273;
+          S273.resolve_entry file273 = Some file273));
+   check "D273 resolve entry index order"
+     (let root273 = Filename.temp_file "d273" "" in
+      Sys.remove root273;
+      Unix.mkdir root273 0o755;
+      let write273 name273 =
+        let oc273 = open_out (Filename.concat root273 name273) in
+        close_out oc273 in
+      let at273 name273 = Some (Filename.concat root273 name273) in
+      write273 "tui.js";
+      S273.resolve_entry root273 = at273 "tui.js"
+      && (write273 "tui.ts"; S273.resolve_entry root273 = at273 "tui.ts")
+      && (write273 "index.mjs"; S273.resolve_entry root273 = at273 "index.mjs")
+      && (write273 "index.js"; S273.resolve_entry root273 = at273 "index.js")
+      && (write273 "index.ts"; S273.resolve_entry root273 = at273 "index.ts"));
+   check "D273 resolve entry manifest exports"
+     (let root273 = Filename.temp_file "d273" "" in
+      Sys.remove root273;
+      Unix.mkdir root273 0o755;
+      let manifest273 content273 =
+        let oc273 = open_out (Filename.concat root273 "package.json") in
+        output_string oc273 content273;
+        close_out oc273 in
+      let at273 name273 = Some (Filename.concat root273 name273) in
+      manifest273 {|{"main":"main.js"}|};
+      S273.resolve_entry root273 = at273 "main.js"
+      && (manifest273 {|{"exports":{"./tui":"exp.js"},"main":"main.js"}|};
+          S273.resolve_entry root273 = at273 "exp.js")
+      && (manifest273
+            {|{"exports":{"./tui":{"node":"n.js","bun":"b.js","default":"d.js","import":"i.js"}}}|};
+          S273.resolve_entry root273 = at273 "i.js")
+      && (manifest273 {|{"exports":{"./tui":{"node":"n.js","bun":"b.js"}}}|};
+          S273.resolve_entry root273 = at273 "b.js")
+      && (manifest273 {|{"exports":{"./tui":{"import":1,"default":"d.js"}}}|};
+          S273.resolve_entry root273 = at273 "d.js"));
+   check "D273 resolve entry manifest fallbacks"
+     (let root273 = Filename.temp_file "d273" "" in
+      Sys.remove root273;
+      Unix.mkdir root273 0o755;
+      let write273 name273 content273 =
+        let oc273 = open_out (Filename.concat root273 name273) in
+        output_string oc273 content273;
+        close_out oc273 in
+      let at273 name273 = Some (Filename.concat root273 name273) in
+      write273 "index.ts" "";
+      write273 "package.json" {|{"exports":{"./tui":{"types":"t.d.ts"}},"main":"main.js"}|};
+      S273.resolve_entry root273 = at273 "main.js"
+      && (write273 "package.json" {|{"exports":{"./tui":42},"main":"main.js"}|};
+          S273.resolve_entry root273 = at273 "main.js")
+      && (write273 "package.json" {|{"exports":"./x.js","main":"m.js"}|};
+          S273.resolve_entry root273 = at273 "m.js")
+      && (write273 "package.json" {|not json|};
+          S273.resolve_entry root273 = at273 "index.ts")
+      && (write273 "package.json" {|["main.js"]|};
+          S273.resolve_entry root273 = at273 "index.ts")
+      && (write273 "package.json" {|{"main":42}|};
+          S273.resolve_entry root273 = at273 "index.ts"));
+   check "D273 resolve entry concat quirks and tui exec"
+     (let root273 = Filename.temp_file "d273" "" in
+      Sys.remove root273;
+      Unix.mkdir root273 0o755;
+      let write273 name273 content273 mode273 =
+        let path273 = Filename.concat root273 name273 in
+        let oc273 = open_out path273 in
+        output_string oc273 content273;
+        close_out oc273;
+        Unix.chmod path273 mode273 in
+      write273 "package.json" {|{"main":""}|} 0o644;
+      S273.resolve_entry root273 = Some (root273 ^ "/")
+      && (write273 "package.json" {|{"exports":{"./tui":""}}|} 0o644;
+          S273.resolve_entry root273 = Some (root273 ^ "/"))
+      && (write273 "package.json" {|{"main":"/abs/path.js"}|} 0o644;
+          S273.resolve_entry root273 = Some (root273 ^ "//abs/path.js"))
+      && (write273 "package.json" {|{"main":"sub/../main.js"}|} 0o644;
+          S273.resolve_entry root273 = Some (root273 ^ "/sub/../main.js"))
+      && (write273 "package.json" {|{"main":"dir/"}|} 0o644;
+          S273.resolve_entry root273 = Some (root273 ^ "/dir/"))
+      && (write273 "tui" "" 0o755;
+          S273.resolve_entry root273
+          = Some (Filename.concat root273 "tui"))
+      && (Unix.chmod (Filename.concat root273 "tui") 0o644;
+          S273.resolve_entry root273 = Some (root273 ^ "/dir/")));
+   check "D273 load error paths"
+     (let root273 = Filename.temp_file "d273" "" in
+      Sys.remove root273;
+      Unix.mkdir root273 0o755;
+      let write273 name273 content273 =
+        let path273 = Filename.concat root273 name273 in
+        let oc273 = open_out path273 in
+        output_string oc273 content273;
+        close_out oc273;
+        path273 in
+      let load273 path273 =
+        try
+          match S273.load path273 with
+          | Ok _ -> "Ok"
+          | Error e273 -> "Error " ^ e273
+        with Sys_error e273 -> "Sys_error " ^ e273 in
+      let migration273 path273 =
+        "Error JS/TS TUI plugin " ^ path273
+        ^ " is not supported: opencode-fast 0.1.13 removed the Bun/Node \
+           plugin runtime. Migrate the plugin to OCaml: ship a compiled \
+           OCaml executable named \"tui\" in the plugin directory speaking \
+           the NDJSON TUI plugin protocol (see docs/PLUGIN-OCAML.md)." in
+      contains273 (load273 "/nonexistent-d273-xyz/entry")
+        "No such file or directory"
+      && load273 root273 = "Error TUI plugin entry not found: " ^ root273
+      && load273 (write273 "entry.js" "") = migration273 (Filename.concat root273 "entry.js")
+      && load273 (write273 "entry.txt" "") = migration273 (Filename.concat root273 "entry.txt")
+      && load273 (write273 "entry" "") = migration273 (Filename.concat root273 "entry")
+      && load273 (write273 "ENTRY.JS" "") = migration273 (Filename.concat root273 "ENTRY.JS")
+      && load273 (write273 "ENTRY.ML" "") = migration273 (Filename.concat root273 "ENTRY.ML")
+      && load273 (write273 "entry.ml" "")
+         = "Error OCaml plugin source "
+           ^ Filename.concat root273 "entry.ml"
+           ^ " must be compiled first: build it with ocamlopt/dune and ship \
+              the executable as \"server\" (and/or \"tui\") in the plugin \
+              directory (see docs/PLUGIN-OCAML.md).");
+   check "D273 load manifest missing and dir js"
+     (let root273 = Filename.temp_file "d273" "" in
+      Sys.remove root273;
+      Unix.mkdir root273 0o755;
+      let write273 name273 content273 =
+        let oc273 = open_out (Filename.concat root273 name273) in
+        output_string oc273 content273;
+        close_out oc273 in
+      let load273 path273 =
+        match S273.load path273 with
+        | Ok _ -> "Ok"
+        | Error e273 -> "Error " ^ e273 in
+      write273 "package.json" {|{"main":"missing.js"}|};
+      load273 root273
+      = "Error TUI plugin entry not found: "
+        ^ Filename.concat root273 "missing.js"
+      && (Sys.remove (Filename.concat root273 "package.json");
+          write273 "tui.ts" "";
+          contains273 (load273 root273)
+            ("JS/TS TUI plugin " ^ Filename.concat root273 "tui.ts")));
+   check "D273 not running loaded"
+     (let dead273 = mkloaded273 ~alive273:false ~oc273:stdout ~ic273:stdin in
+      (match S273.request dead273 (j273 {|{"type":"dispatch"}|}) with
+       | Error e273 -> e273 = "TUI plugin is not running"
+       | Ok _ -> false)
+      && (match S273.dispatch dead273 ~id:"x" () with
+          | Error e273 -> e273 = "TUI plugin is not running"
+          | Ok _ -> false)
+      && (match S273.dispatch dead273 ~id:"x" ~input:"y" () with
+          | Error e273 -> e273 = "TUI plugin is not running"
+          | Ok _ -> false)
+      && (dead273.panel_events <- [ S273.Panel_focus ];
+          let texts273, events273 =
+            S273.render_slots dead273 S273.default_slot_input in
+          texts273 = [ ("p", "x", "hi") ] && events273 = []
+          && dead273.panel_events = [ S273.Panel_focus ]
+          && not dead273.alive)
+      && (S273.deactivate dead273; not dead273.alive));
+   check "D273 answer pending dead and wire format"
+     (let rd273, wr273 = Unix.pipe () in
+      let pic273 = Unix.in_channel_of_descr rd273 in
+      let poc273 = Unix.out_channel_of_descr wr273 in
+      let req273 = S273.dialog_request_of_fields [] in
+      let dead273 = mkloaded273 ~alive273:false ~oc273:poc273 ~ic273:stdin in
+      dead273.pending_dialogs <- [ (1, req273); (2, req273); (1, req273) ];
+      S273.answer_pending_dialog dead273 1 Json.Null;
+      let after273 =
+        List.map (fun (s273, _) -> s273) dead273.pending_dialogs in
+      S273.answer_pending_dialog dead273 99 Json.Null;
+      let live273 = mkloaded273 ~alive273:true ~oc273:poc273 ~ic273:stdin in
+      S273.send_dialog_result live273 7 (Json.String "yes");
+      S273.send_dialog_result live273 (-1) Json.Null;
+      S273.send_dialog_result live273 0 (j273 {|{"a":[1,true]}|});
+      live273.pending_dialogs <- [ (5, req273) ];
+      S273.answer_pending_dialog live273 5 (Json.Bool true);
+      let ib273 = ref "" and pl273 = ref [] in
+      let line273 () = S273.host_read_line ~timeout_s:2. pic273 ib273 pl273 in
+      let l1_273 = line273 () in
+      let l2_273 = line273 () in
+      let l3_273 = line273 () in
+      let l4_273 = line273 () in
+      Unix.close wr273;
+      Unix.close rd273;
+      after273 = [ 2 ]
+      && List.map (fun (s273, _) -> s273) dead273.pending_dialogs = [ 2 ]
+      && l1_273 = Some {|{"type":"dialog_result","seq":7,"value":"yes"}|}
+      && l2_273 = Some {|{"type":"dialog_result","seq":-1,"value":null}|}
+      && l3_273 = Some {|{"type":"dialog_result","seq":0,"value":{"a":[1,true]}}|}
+      && l4_273 = Some {|{"type":"dialog_result","seq":5,"value":true}|}
+      && live273.pending_dialogs = []);
+   check "D273 broken channel dialog result"
+     (let rd273, wr273 = Unix.pipe () in
+      let poc273 = Unix.out_channel_of_descr wr273 in
+      Unix.close wr273;
+      Unix.close rd273;
+      let broken273 = mkloaded273 ~alive273:true ~oc273:poc273 ~ic273:stdin in
+      (try S273.send_dialog_result broken273 1 Json.Null; false
+       with Sys_error _ -> true)
+      && (broken273.pending_dialogs <-
+            [ (3, S273.dialog_request_of_fields []) ];
+          (try S273.answer_pending_dialog broken273 3 Json.Null; true
+           with Sys_error _ -> false)
+          && broken273.pending_dialogs = []));
+   check "D273 host poll dialog basics"
+     (let rd273, wr273 = Unix.pipe () in
+      let pic273 = Unix.in_channel_of_descr rd273 in
+      let loaded273 = mkloaded273 ~alive273:true ~oc273:stdout ~ic273:pic273 in
+      let poll273 () =
+        match S273.host_poll_dialog loaded273 with
+        | `None -> "None"
+        | `Clear -> "Clear"
+        | `Set (s273, b273) -> Printf.sprintf "Set(%s,%b)" s273 b273 in
+      let wl273 s273 =
+        ignore (Unix.write wr273 (Bytes.of_string s273) 0 (String.length s273))
+      in
+      let r0_273 = poll273 () in
+      wl273 "{\"type\":\"dialog_clear\"}\n";
+      let r1_273 = poll273 () in
+      wl273 "{\"type\":\"dialog_set\",\"size\":\"small\",\"centered\":true}\n";
+      let r2_273 = poll273 () in
+      let size2_273 = loaded273.dialog_size in
+      let centered2_273 = loaded273.dialog_centered in
+      wl273 "{\"type\":\"dialog_set\"}\n";
+      let r3_273 = poll273 () in
+      wl273 "{\"type\":\"other\",\"x\":1}\n";
+      let r4_273 = poll273 () in
+      let pending4_273 = !(loaded273.pending_lines) in
+      wl273 "not json\n";
+      let r5_273 = poll273 () in
+      let pending5_273 = !(loaded273.pending_lines) in
+      Unix.close wr273;
+      Unix.close rd273;
+      r0_273 = "None" && r1_273 = "Clear" && r2_273 = "Set(small,true)"
+      && size2_273 = "small" && centered2_273
+      && r3_273 = "Set(medium,false)" && loaded273.dialog_size = "medium"
+      && not loaded273.dialog_centered && r4_273 = "None"
+      && pending4_273 = [ {|{"type":"other","x":1}|} ] && r5_273 = "None"
+      && pending5_273 = [ {|{"type":"other","x":1}|}; "not json" ]);
+   check "D273 host poll partial leftover eof"
+     (let rd273, wr273 = Unix.pipe () in
+      let pic273 = Unix.in_channel_of_descr rd273 in
+      let loaded273 = mkloaded273 ~alive273:true ~oc273:stdout ~ic273:pic273 in
+      let poll273 () =
+        match S273.host_poll_dialog loaded273 with
+        | `None -> "None"
+        | `Clear -> "Clear"
+        | `Set (s273, b273) -> Printf.sprintf "Set(%s,%b)" s273 b273 in
+      let wl273 s273 =
+        ignore (Unix.write wr273 (Bytes.of_string s273) 0 (String.length s273))
+      in
+      wl273 "{\"type\":\"dialog_cl";
+      let r1_273 = poll273 () in
+      let inbuf1_273 = !(loaded273.inbuf) in
+      wl273 "ear\"}\n";
+      let r2_273 = poll273 () in
+      wl273 "{\"type\":\"dialog_set\",\"size\":5,\"centered\":\"yes\"}\n\
+             {\"type\":\"other\"}\n";
+      let r3_273 = poll273 () in
+      let pending3_273 = !(loaded273.pending_lines) in
+      let inbuf3_273 = !(loaded273.inbuf) in
+      let r4_273 = poll273 () in
+      let pending4_273 = !(loaded273.pending_lines) in
+      wl273 "{\"type\":\"dialog_clear\"}\n{\"type\":\"other2\"}\n";
+      let r5_273 = poll273 () in
+      let pending5_273 = !(loaded273.pending_lines) in
+      Unix.close wr273;
+      let r6_273 = poll273 () in
+      let alive6_273 = loaded273.alive in
+      Unix.close rd273;
+      r1_273 = "None" && inbuf1_273 = "{\"type\":\"dialog_cl"
+      && r2_273 = "Clear" && r3_273 = "Set(medium,false)"
+      && pending3_273 = [] && inbuf3_273 = "{\"type\":\"other\"}\n"
+      && r4_273 = "None" && pending4_273 = [] && r5_273 = "Clear"
+      && pending5_273 = [ {|{"type":"other"}|} ] && r6_273 = "Clear"
+      && not alive6_273)
+  );
   print_endline "test_serve_slice_a ok"
