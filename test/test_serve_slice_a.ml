@@ -76284,4 +76284,652 @@ None, None ));
              in
              ok5 && not reg5.plugin_active && reg5.plugin_routes = []
              && reg5.plugin_cleanups = 0)));
+  (* D286 Plugin_wiring deep boundary (self-select): load-plan
+     discovery + configured entries + remove operations,
+     entrypoint/features/source classification, load failure
+     isolation, reverse-RPC reload stash, hook matching, plugin
+     tool definitions, Json/Message conversion, tool result
+     normalization, generation resolve and registry activation,
+     codemode hook wiring. test_serve_slice_a had zero
+     Plugin_wiring mentions.
+     Residuals pinned for muse ruling: normalize_path keeps
+     double slashes and a trailing slash and maps "." to "";
+     is_local_path is true for "." and ".." only because they
+     exist, and false for file:// targets and bare relative
+     paths; a relative remove ("-./plugin/b.ts") does not remove
+     the discovered plugin because Remove targets are never
+     resolved against the config directory, while an absolute
+     remove does; a configured entry naming the same directory
+     as a discovered one keeps BOTH plan items (both relabeled
+     Configured, options from each operation), and naming the
+     same discovered file drops it with the must-be-directory
+     diagnostic emitted twice; duplicate configured packages are
+     kept twice; file://rel/plug unwraps to a bare relative path;
+     features_of reports server=true for packages, missing paths
+     and standalone files but all-false for an empty directory,
+     and a tui-only executable directory still has no server
+     entrypoint; a plain .txt/plain file fails with the JS/TS
+     migration wording; has_hook_point misses provider-scoped
+     hooks (queried with provider None) although has_hook finds
+     them for their provider; a plugin tool shadowing a built-in
+     is dropped from definitions yet still returned by
+     find_plugin_tool; message_of_json parses "+5", "0x10" and
+     "1_000" as ints and junk numbers as strings;
+     json_of_message renders Float 2. as 2 and nan/inf as bare
+     nan/inf number text; normalize_result with output but no
+     content (or non-string/array content) returns the whole
+     object as output, and silently drops file parts without
+     mime, unknown part types and text parts without text;
+     selector ".*" matches nothing plain and "foo.*" does not
+     match "foo"; resolve pending duplicates accumulate, a
+     blocked reload drops the previously loaded package, and a
+     duplicate generation id keeps the earlier plugin while
+     recording the failure under that same id; activate restores
+     the previous value under the new failed revision with the
+     error kept and failed_revision false, and a first-load
+     failure is not retried at the same revision. *)
+  let module A286 = Plugin_wiring in
+  let root286 =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "d286-%d" (Unix.getpid ()))
+  in
+  (try Unix.mkdir root286 0o755 with _ -> ());
+  let mkdir286 d = try Unix.mkdir d 0o755 with _ -> () in
+  let write286 path content =
+    let oc = open_out_bin path in
+    output_string oc content;
+    close_out oc
+  in
+  let cfg286 = Filename.concat root286 "cfg" in
+  mkdir286 cfg286;
+  let plug286 = Filename.concat cfg286 "plugin" in
+  mkdir286 plug286;
+  let plugs286 = Filename.concat cfg286 "plugins" in
+  mkdir286 plugs286;
+  write286 (Filename.concat plug286 "b.ts") "x";
+  write286 (Filename.concat plug286 "a.js") "x";
+  write286 (Filename.concat plug286 "c.txt") "x";
+  write286 (Filename.concat plug286 "d.ml") "x";
+  mkdir286 (Filename.concat plug286 "dirplug");
+  write286 (Filename.concat plugs286 "z.js") "x";
+  mkdir286 (Filename.concat plugs286 "adir");
+  let targets286 (pl : A286.plan) =
+    List.map (fun (i : A286.plan_item) -> i.target) pl.items
+  in
+  let item286 target : A286.plan_item =
+    { target; options = []; kind = A286.Configured; name = None }
+  in
+  check "D286 normalize is_local"
+    (A286.normalize_path "a/./b" = "a/b"
+     && A286.normalize_path "a/../b" = "b"
+     && A286.normalize_path "/a/../b" = "/b"
+     && A286.normalize_path "/../a" = "/a"
+     && A286.normalize_path "../a" = "../a"
+     && A286.normalize_path "a/../../b" = "../b"
+     && A286.normalize_path "" = ""
+     && A286.normalize_path "." = ""
+     && A286.normalize_path ".." = ".."
+     && A286.normalize_path "a//b" = "a//b"
+     && A286.normalize_path "/" = "/"
+     && A286.normalize_path "a/" = "a/"
+     && A286.normalize_path "./x" = "x"
+     && A286.normalize_path "a/b/../../.." = ".."
+     && A286.is_local_path "/x"
+     && A286.is_local_path "./x"
+     && A286.is_local_path "../x"
+     && A286.is_local_path "."
+     && A286.is_local_path ".."
+     && not (A286.is_local_path "pkg")
+     && not (A286.is_local_path "file:///x")
+     && not (A286.is_local_path "")
+     && not (A286.is_local_path "a/b")
+     && not (A286.is_local_path "-x"));
+  check "D286 plan discovery configured remove"
+    (targets286
+       (A286.plan ~config_directories:[ cfg286 ] ~config_directory:cfg286 [])
+     = [ Filename.concat plug286 "a.js"; Filename.concat plug286 "b.ts";
+         Filename.concat plug286 "d.ml"; Filename.concat plug286 "dirplug";
+         Filename.concat plugs286 "adir"; Filename.concat plugs286 "z.js" ]
+     && (let pl =
+           A286.plan ~config_directories:[ cfg286 ] ~config_directory:cfg286
+             [ Plugin.Spec ("-" ^ Filename.concat plug286 "b.ts") ]
+         in
+         not (List.mem (Filename.concat plug286 "b.ts") (targets286 pl))
+         && List.length pl.items = 5)
+     && (let pl =
+           A286.plan ~config_directories:[ cfg286 ] ~config_directory:cfg286
+             [ Plugin.Spec "-./plugin/b.ts" ]
+         in
+         List.mem (Filename.concat plug286 "b.ts") (targets286 pl))
+     && (let pl =
+           A286.plan ~config_directories:[] ~config_directory:cfg286
+             [ Plugin.Spec "./mine"; Plugin.Spec "../up";
+               Plugin.Spec "file:///abs/plug"; Plugin.Spec "file://rel/plug";
+               Plugin.Spec "some-pkg"; Plugin.Spec "*"; Plugin.Spec "foo.*";
+               Plugin.Spec "opencode.builtin"; Plugin.Spec "-";
+               Plugin.Entry
+                 { package = "withopts"; options = [ ("k", Json.Number "1") ] } ]
+         in
+         targets286 pl
+         = [ Filename.concat cfg286 "mine";
+             Filename.concat (Filename.dirname cfg286) "up"; "/abs/plug";
+             "rel/plug"; "some-pkg"; "withopts" ]
+         && pl.diagnostics = [ "Plugin remove operation requires a target" ]
+         && List.for_all
+              (fun (i : A286.plan_item) -> i.kind = A286.Configured)
+              pl.items)
+     && (write286 (Filename.concat cfg286 "afile.js") "x";
+         let pl =
+           A286.plan ~config_directories:[] ~config_directory:cfg286
+             [ Plugin.Spec "./afile.js" ]
+         in
+         pl.items = []
+         && pl.diagnostics = [ "configured plugin path must be a directory" ])
+     && (let pl =
+           A286.plan ~config_directories:[ cfg286 ] ~config_directory:cfg286
+             [ Plugin.Spec "./plugin/a.js" ]
+         in
+         not (List.mem (Filename.concat plug286 "a.js") (targets286 pl))
+         && pl.diagnostics
+            = [ "configured plugin path must be a directory";
+                "configured plugin path must be a directory" ])
+     && (let pl =
+           A286.plan ~config_directories:[ cfg286 ] ~config_directory:cfg286
+             [ Plugin.Entry
+                 { package = "./plugin/dirplug";
+                   options = [ ("k", Json.Number "1") ] } ]
+         in
+         let same =
+           List.filter
+             (fun (i : A286.plan_item) ->
+               i.target = Filename.concat plug286 "dirplug")
+             pl.items
+         in
+         List.length same = 2
+         && List.for_all
+              (fun (i : A286.plan_item) -> i.kind = A286.Configured)
+              same
+         && List.map (fun (i : A286.plan_item) -> List.map fst i.options) same
+            = [ []; [ "k" ] ])
+     && targets286
+          (A286.plan ~config_directories:[] ~config_directory:cfg286
+             [ Plugin.Spec "dup-pkg"; Plugin.Spec "dup-pkg" ])
+        = [ "dup-pkg"; "dup-pkg" ]
+     && targets286
+          (A286.plan ~config_directories:[] ~config_directory:cfg286
+             [ Plugin.Spec "re-pkg"; Plugin.Spec "-re-pkg";
+               Plugin.Spec "re-pkg" ])
+        = [ "re-pkg" ]
+     && targets286
+          (A286.plan ~config_directories:[] ~config_directory:cfg286
+             [ Plugin.Spec "-nope-pkg"; Plugin.Spec "keep-pkg" ])
+        = [ "keep-pkg" ]);
+  check "D286 entrypoint features source"
+    (let jsdir = Filename.concat root286 "jsdir" in
+     mkdir286 jsdir;
+     write286 (Filename.concat jsdir "index.js") "x";
+     let emptydir = Filename.concat root286 "emptydir" in
+     mkdir286 emptydir;
+     let execdir = Filename.concat root286 "execdir" in
+     mkdir286 execdir;
+     write286 (Filename.concat execdir "server") "#!/bin/sh\n";
+     Unix.chmod (Filename.concat execdir "server") 0o755;
+     write286 (Filename.concat execdir "index.js") "x";
+     let tsfile = Filename.concat root286 "solo.ts" in
+     write286 tsfile "x";
+     let mlfile = Filename.concat root286 "solo.ml" in
+     write286 mlfile "x";
+     let txtfile = Filename.concat root286 "solo.txt" in
+     write286 txtfile "x";
+     let execfile = Filename.concat root286 "soloexec" in
+     write286 execfile "#!/bin/sh\n";
+     Unix.chmod execfile 0o755;
+     let featdir = Filename.concat root286 "featdir" in
+     mkdir286 featdir;
+     write286 (Filename.concat featdir "tui.js") "x";
+     write286 (Filename.concat featdir "rpc.js") "x";
+     write286 (Filename.concat featdir "plugin.toml") "x";
+     let tuiexec = Filename.concat root286 "tuiexec" in
+     mkdir286 tuiexec;
+     write286 (Filename.concat tuiexec "tui") "#!/bin/sh\n";
+     Unix.chmod (Filename.concat tuiexec "tui") 0o755;
+     let is_err_prefix prefix = function
+       | Error e -> String.starts_with ~prefix e
+       | Ok _ -> false
+     in
+     is_err_prefix "Plugin package has no server, GUI, or TUI entrypoint: some-pkg"
+       (A286.entrypoint_of (item286 "some-pkg"))
+     && is_err_prefix "Plugin entrypoint not found: "
+          (A286.entrypoint_of (item286 (Filename.concat root286 "missing")))
+     && is_err_prefix "JS/TS plugin "
+          (A286.entrypoint_of (item286 jsdir))
+     && is_err_prefix "Plugin entrypoint not found: "
+          (A286.entrypoint_of (item286 emptydir))
+     && A286.entrypoint_of (item286 execdir)
+        = Ok (Filename.concat execdir "server")
+     && is_err_prefix "JS/TS plugin " (A286.entrypoint_of (item286 tsfile))
+     && is_err_prefix "OCaml plugin source "
+          (A286.entrypoint_of (item286 mlfile))
+     && is_err_prefix "JS/TS plugin " (A286.entrypoint_of (item286 txtfile))
+     && A286.entrypoint_of (item286 execfile) = Ok execfile
+     && is_err_prefix "Plugin entrypoint not found: "
+          (A286.entrypoint_of (item286 tuiexec))
+     && (let f = A286.features_of (item286 jsdir) in
+         f.server && not f.tui && not f.rpc && not f.gui)
+     && (let f = A286.features_of (item286 emptydir) in
+         not f.server && not f.tui && not f.rpc && not f.gui)
+     && (let f = A286.features_of (item286 "some-pkg") in
+         f.server && not f.tui)
+     && (let f = A286.features_of (item286 tsfile) in f.server)
+     && (let f = A286.features_of (item286 featdir) in
+         not f.server && f.tui && f.rpc && f.gui)
+     && (let f = A286.features_of (item286 tuiexec) in
+         not f.server && f.tui && not f.rpc && not f.gui)
+     && A286.source_of (item286 "/x/y") = Plugin.Local "/x/y"
+     && (match A286.source_of (item286 "some-pkg") with
+         | Plugin.Package r ->
+             r.target = "some-pkg" && r.version = None && not r.outdated
+             && not r.updating
+         | _ -> false)
+     && (let i =
+           A286.installed (item286 "pkg") ~directory:"/inst/dir"
+             ~name:(Some "nm")
+         in
+         i.target = "/inst/dir" && i.name = Some "nm"));
+  check "D286 load failures reverse retain"
+    (let tsfile = Filename.concat root286 "load.ts" in
+     write286 tsfile "x";
+     let emptydir = Filename.concat root286 "loadempty" in
+     mkdir286 emptydir;
+     let wiring =
+       A286.load
+         { A286.items = [ item286 "some-pkg"; item286 tsfile; item286 emptydir ];
+           diagnostics = [ "pre-diag" ] }
+     in
+     wiring.diagnostics = [ "pre-diag" ]
+     && List.length wiring.plugins = 3
+     && List.length (A286.infos wiring) = 3
+     && A286.active wiring = []
+     && A286.plugin_tools wiring = []
+     && List.length (A286.definitions wiring)
+        = List.length Tool_loop.registry
+     && A286.find_plugin_tool wiring "x" = None
+     && A286.artifact_providers wiring = []
+     && A286.artifact_default wiring = None
+     && A286.host_for_rpc wiring ~rpc_id:"r" = None
+     && not (A286.has_hook_point wiring ~domain:"tool" ~name:"execute.before")
+     && A286.trigger wiring ~domain:"tool" ~name:"execute.before"
+          (Json.Object [ ("a", Json.Number "1") ])
+        = Ok (Json.Object [ ("a", Json.Number "1") ])
+     && List.for_all
+          (fun (pl : A286.loaded_plugin) ->
+            pl.loaded = None && pl.host = None && pl.plugin_revision = ""
+            && pl.info.id = None
+            && (match pl.info.state with Plugin.Failed _ -> true | _ -> false))
+          wiring.plugins
+     && (match wiring.plugins with
+         | [ p1; _; p3 ] ->
+             (match p1.info.source with
+              | Plugin.Package r -> r.target = "some-pkg"
+              | _ -> false)
+             && p1.info.features.server && not p3.info.features.server
+         | _ -> false)
+     && (A286.retain wiring;
+         let kept = !(wiring.retained) in
+         A286.shutdown wiring;
+         let still = !(wiring.retained) in
+         A286.dispose wiring;
+         kept && still && not !(wiring.retained))
+     && (let w2 =
+           A286.reload wiring
+             { A286.items = [ item286 "some-pkg"; item286 "pkg-b" ];
+               diagnostics = [ "d2" ] }
+         in
+         w2.diagnostics = [ "d2" ] && List.length w2.plugins = 2
+         && w2.retained == wiring.retained)
+     && A286.on_reverse "bogus.method" (Json.Object [])
+        = Error "Unknown reverse method: bogus.method"
+     && A286.on_reverse "vcs.reload" (Json.Object []) = Ok Json.Null
+     && A286.on_reverse "worktree.reload"
+          (Json.Object [ ("pluginID", Json.Number "3") ])
+        = Ok Json.Null
+     && (let fired = ref 0 in
+         A286.on_artifact_reload (fun () -> incr fired);
+         ignore
+           (A286.on_reverse "artifact.reload"
+              (Json.Object [ ("pluginID", Json.String "d286-ghost") ]));
+         let after_stash = !fired in
+         let loaded : Plugin_js.loaded =
+           { id = "d286-ghost"; hooks = []; tools = []; rpcs = [];
+             commands = []; transforms = Json.Object [];
+             artifact_providers = []; artifact_default = None;
+             vcs_providers = []; vcs_default = None;
+             worktree_providers = []; worktree_default = None }
+         in
+         A286.register_artifact_loaded loaded;
+         let after_register = !fired in
+         A286.register_artifact_loaded loaded;
+         let after_again = !fired in
+         ignore
+           (A286.on_reverse "artifact.reload"
+              (Json.Object [ ("pluginID", Json.String "d286-ghost") ]));
+         after_stash = 0 && after_register = 1 && after_again = 1
+         && !fired = 2));
+  check "D286 hooks tools definitions"
+    (let loaded : Plugin_js.loaded =
+       { id = "plug1";
+         hooks =
+           [ { Plugin_js.domain = "tool"; name = "execute.before";
+               provider_id = None };
+             { Plugin_js.domain = "session"; name = "prompt";
+               provider_id = Some "provA" } ];
+         tools =
+           [ { Plugin_js.name = "d286tool"; description = "does things";
+               input = None; async_ = Some true;
+               native =
+                 Some
+                   (Json.Object
+                      [ ("n", Json.Number "42"); ("f", Json.Number "1.5");
+                        ("big", Json.Number "1e3"); ("s", Json.String "x") ]);
+               freeform = None };
+             { Plugin_js.name = "read"; description = "shadow"; input = None;
+               async_ = None; native = None; freeform = None } ];
+         rpcs = [ "rpc1" ]; commands = []; transforms = Json.Object [];
+         artifact_providers = []; artifact_default = Some "deflt";
+         vcs_providers = []; vcs_default = None; worktree_providers = [];
+         worktree_default = None }
+     in
+     let lp : A286.loaded_plugin =
+       { info =
+           { Plugin.id = Some "plug1"; source = Plugin.Local "/x";
+             features = { Plugin.no_features with server = true };
+             state = Plugin.Active };
+         loaded = Some loaded; host = None; plugin_target = "/x";
+         plugin_revision = "rev"; dispose_transforms = (fun () -> ()) }
+     in
+     let w : A286.t =
+       { plugins = [ lp ]; diagnostics = [];
+         registry = Plugin_transform.create_registry (); retained = ref false }
+     in
+     A286.has_hook loaded ~domain:"tool" ~name:"execute.before"
+       ~provider_id:None
+     && A286.has_hook loaded ~domain:"tool" ~name:"execute.before"
+          ~provider_id:(Some "any")
+     && not
+          (A286.has_hook loaded ~domain:"session" ~name:"prompt"
+             ~provider_id:None)
+     && A286.has_hook loaded ~domain:"session" ~name:"prompt"
+          ~provider_id:(Some "provA")
+     && not
+          (A286.has_hook loaded ~domain:"session" ~name:"prompt"
+             ~provider_id:(Some "provB"))
+     && A286.has_hook_point w ~domain:"tool" ~name:"execute.before"
+     && not (A286.has_hook_point w ~domain:"session" ~name:"prompt")
+     && A286.trigger w ~domain:"tool" ~name:"execute.before"
+          (Json.String "ev")
+        = Ok (Json.String "ev")
+     && List.map
+          (fun (t : A286.plugin_tool) -> (t.plugin_id, t.info.name, t.host))
+          (A286.plugin_tools w)
+        = [ ("plug1", "d286tool", None); ("plug1", "read", None) ]
+     && (let defs = A286.definitions w in
+         List.length defs = List.length Tool_loop.registry + 1
+         && not
+              (List.exists
+                 (fun (d : Tool_loop.definition) ->
+                   d.description = "shadow")
+                 defs)
+         && (match
+               List.find_opt
+                 (fun (d : Tool_loop.definition) -> d.name = "d286tool")
+                 defs
+             with
+             | Some d ->
+                 d.id = "plug1.d286tool" && d.permission_action = "d286tool"
+                 && d.leaf_name = "d286tool" && not d.idempotent
+                 && not d.pinned && d.async_ = Some true
+                 && d.namespace = None && d.codemode_description = None
+                 && d.freeform = None
+                 && d.native
+                    = Some
+                        (Message.Object
+                           [ ("n", Message.Int 42); ("f", Message.Float 1.5);
+                             ("big", Message.Float 1000.);
+                             ("s", Message.String "x") ])
+             | None -> false))
+     && (match A286.find_plugin_tool w "d286tool" with
+         | Some t -> t.plugin_id = "plug1"
+         | None -> false)
+     && (match A286.find_plugin_tool w "read" with
+         | Some t -> t.info.description = "shadow"
+         | None -> false)
+     && A286.artifact_default w = Some "deflt"
+     && A286.host_for_rpc w ~rpc_id:"rpc1" = None
+     && A286.artifact_providers w = []);
+  check "D286 json conversion normalize"
+    (A286.message_of_json (Json.Number "42") = Message.Int 42
+     && A286.message_of_json (Json.Number "-7") = Message.Int (-7)
+     && A286.message_of_json (Json.Number "1.5") = Message.Float 1.5
+     && A286.message_of_json (Json.Number "1e3") = Message.Float 1000.
+     && A286.message_of_json (Json.Number "abc") = Message.String "abc"
+     && A286.message_of_json (Json.Number "") = Message.String ""
+     && A286.message_of_json (Json.Number "+5") = Message.Int 5
+     && A286.message_of_json (Json.Number "0x10") = Message.Int 16
+     && A286.message_of_json (Json.Number "1_000") = Message.Int 1000
+     && A286.json_of_message (Message.Int 42) = Json.Number "42"
+     && A286.json_of_message (Message.Float 1.5) = Json.Number "1.5"
+     && A286.json_of_message (Message.Float 2.) = Json.Number "2"
+     && A286.json_of_message (Message.Float 1e20) = Json.Number "1e+20"
+     && A286.json_of_message (Message.Float nan) = Json.Number "nan"
+     && A286.json_of_message (Message.Float infinity) = Json.Number "inf"
+     && A286.normalize_result (Json.String "hello")
+        = ([ Message.ToolText { text = "hello" } ], None)
+     && A286.normalize_result (Json.Number "5") = ([], Some (Message.Int 5))
+     && A286.normalize_result Json.Null = ([], Some Message.Null)
+     && A286.normalize_result
+          (Json.Object
+             [ ("content", Json.String "hi"); ("output", Json.Number "9") ])
+        = ([ Message.ToolText { text = "hi" } ], Some (Message.Int 9))
+     && A286.normalize_result
+          (Json.Object
+             [ ( "content",
+                 Json.Array
+                   [ Json.Object
+                       [ ("type", Json.String "text");
+                         ("text", Json.String "t1") ];
+                     Json.Object
+                       [ ("type", Json.String "file");
+                         ("uri", Json.String "file:///a");
+                         ("mime", Json.String "text/plain");
+                         ("name", Json.String "a.txt") ];
+                     Json.Object
+                       [ ("type", Json.String "file");
+                         ("uri", Json.String "file:///b") ];
+                     Json.Object
+                       [ ("type", Json.String "image");
+                         ("text", Json.String "no") ];
+                     Json.Object [ ("type", Json.String "text") ];
+                     Json.String "bare" ] ) ])
+        = ( [ Message.ToolText { text = "t1" };
+              Message.ToolFile
+                { uri = "file:///a"; mime = "text/plain";
+                  name = Some "a.txt" } ],
+            None )
+     && A286.normalize_result (Json.Object [])
+        = ([], Some (Message.Object []))
+     && A286.normalize_result
+          (Json.Object [ ("output", Json.String "o") ])
+        = ([], Some (Message.Object [ ("output", Message.String "o") ]))
+     && A286.normalize_result
+          (Json.Object [ ("content", Json.Number "3") ])
+        = ([], Some (Message.Object [ ("content", Message.Int 3) ])));
+  check "D286 selector resolve"
+    (let gen id : A286.generation =
+       { id; revision = "r-" ^ id; source = None; features = None }
+     in
+     let ids (r : A286.resolve_result) =
+       List.map (fun (g : A286.generation) -> g.id) r.plugins
+     in
+     A286.selector_matches "*" "anything"
+     && A286.selector_matches "*" ""
+     && A286.selector_matches "foo.*" "foo.bar"
+     && not (A286.selector_matches "foo.*" "foo")
+     && not (A286.selector_matches "foo.*" "foobar")
+     && A286.selector_matches "foo" "foo"
+     && not (A286.selector_matches ".*" "x")
+     && (let r =
+           A286.resolve ~pre:[ gen "pre1"; gen "opencode.core" ]
+             ~post:[ gen "post1" ] ~guarded:[ "opencode.core" ] ~running:[]
+             ~load:(function
+               | "newpkg" -> A286.Loaded (gen "newpkg-id")
+               | "pendingpkg" -> A286.Pending
+               | _ -> A286.Load_failed "boom")
+             [ Plugin.Add { target = "newpkg"; options = [] };
+               Plugin.Add { target = "pendingpkg"; options = [] };
+               Plugin.Add { target = "failpkg"; options = [] } ]
+         in
+         ids r = [ "pre1"; "opencode.core"; "newpkg-id"; "post1" ]
+         && List.map fst r.packages = [ "newpkg" ]
+         && r.pending = [ "pendingpkg" ]
+         && (match r.failures with
+             | [ i ] ->
+                 i.id = None
+                 && (match i.state with
+                     | Plugin.Failed e -> e.error = "boom"
+                     | _ -> false)
+             | _ -> false))
+     && ids
+          (A286.resolve ~pre:[ gen "pre1"; gen "opencode.core" ]
+             ~post:[ gen "post1" ] ~guarded:[ "opencode.core" ] ~running:[]
+             ~load:(fun _ -> A286.Blocked)
+             [ Plugin.Remove "opencode.*"; Plugin.Remove "pre1" ])
+        = [ "opencode.core"; "post1" ]
+     && (let r =
+           A286.resolve ~pre:[ gen "pre1" ] ~post:[] ~guarded:[] ~running:[]
+             ~load:(fun _ -> A286.Load_failed "boom")
+             [ Plugin.Add { target = "failpkg"; options = [] };
+               Plugin.Remove "*" ]
+         in
+         ids r = [] && r.failures = [])
+     && (let r =
+           A286.resolve ~pre:[ gen "pre1" ] ~post:[] ~guarded:[] ~running:[]
+             ~load:(fun _ -> A286.Loaded (gen "pre1"))
+             [ Plugin.Add { target = "dupepkg"; options = [] } ]
+         in
+         ids r = [ "pre1" ]
+         && (match r.failures with
+             | [ i ] ->
+                 i.id = Some "pre1"
+                 && (match i.state with
+                     | Plugin.Failed e ->
+                         e.error = "Duplicate plugin ID: pre1"
+                     | _ -> false)
+             | _ -> false))
+     && (let calls = ref 0 in
+         let r =
+           A286.resolve ~pre:[] ~post:[] ~guarded:[] ~running:[]
+             ~load:(fun _ ->
+               incr calls;
+               if !calls = 1 then A286.Loaded (gen "xid") else A286.Blocked)
+             [ Plugin.Add { target = "x"; options = [] };
+               Plugin.Add { target = "x"; options = [] } ]
+         in
+         ids r = [] && r.packages = [])
+     && (let r =
+           A286.resolve ~pre:[] ~post:[] ~guarded:[]
+             ~running:[ ("y", gen "yold") ]
+             ~load:(fun _ -> A286.Load_failed "kaboom")
+             [ Plugin.Add { target = "y"; options = [] } ]
+         in
+         ids r = [ "yold" ] && List.length r.failures = 1)
+     && (let r =
+           A286.resolve ~pre:[ gen "pre1" ] ~post:[] ~guarded:[] ~running:[]
+             ~load:(fun t -> A286.Load_failed ("loaded " ^ t))
+             [ Plugin.Add { target = "opencode.nothere"; options = [] };
+               Plugin.Add { target = "pre.*"; options = [] };
+               Plugin.Add { target = "*"; options = [] } ]
+         in
+         ids r = [ "pre1" ] && r.failures = [])
+     && (A286.resolve ~pre:[] ~post:[] ~guarded:[] ~running:[]
+           ~load:(fun _ -> A286.Pending)
+           [ Plugin.Add { target = "p1"; options = [] };
+             Plugin.Add { target = "p1"; options = [] } ])
+          .pending
+        = [ "p1"; "p1" ]);
+  check "D286 activate codemode hooks"
+    (let log = ref [] in
+     let def id rev ?(fail = false) () : string A286.generation_def =
+       { def_id = id; def_revision = rev;
+         def_load =
+           (fun () ->
+             log := ("load " ^ id ^ "@" ^ rev) :: !log;
+             if fail then Error ("fail " ^ id) else Ok (id ^ "-val"));
+         def_close = (fun v -> log := ("close " ^ v) :: !log) }
+     in
+     let reg = A286.create_registry () in
+     let slots () =
+       List.map
+         (fun (s : string A286.slot) ->
+           ( s.slot_def.def_id, s.slot_def.def_revision, s.slot_value,
+             s.slot_error, s.slot_failed_revision ))
+         (A286.registry_slots reg)
+     in
+     A286.activate reg [ def "a" "1" (); def "b" "1" () ] = Ok ()
+     && slots ()
+        = [ ("a", "1", Some "a-val", None, false);
+            ("b", "1", Some "b-val", None, false) ]
+     && List.rev !log = [ "load a@1"; "load b@1" ]
+     && (log := [];
+         A286.activate reg [ def "a" "1" (); def "b" "1" () ] = Ok ()
+         && !log = [])
+     && (log := [];
+         A286.activate reg [ def "a" "1" (); def "b" "2" () ] = Ok ()
+         && List.rev !log = [ "close b-val"; "load b@2" ])
+     && A286.activate reg [ def "a" "1" (); def "a" "2" () ]
+        = Error "Duplicate plugin ID: a"
+     && slots ()
+        = [ ("a", "1", Some "a-val", None, false);
+            ("b", "2", Some "b-val", None, false) ]
+     && (log := [];
+         A286.activate reg [ def "a" "1" () ] = Ok ()
+         && List.rev !log = [ "close b-val" ])
+     && (log := [];
+         A286.activate reg [ def "a" "2" ~fail:true () ] = Ok ()
+         && List.rev !log = [ "close a-val"; "load a@2"; "load a@1" ]
+         && slots () = [ ("a", "2", Some "a-val", Some "fail a", false) ])
+     && (log := [];
+         A286.activate reg [ def "a" "2" ~fail:true () ] = Ok ()
+         && !log = [])
+     && (let reg2 = A286.create_registry () in
+         ignore (A286.activate reg2 [ def "x" "1" ~fail:true () ]);
+         log := [];
+         ignore (A286.activate reg2 [ def "x" "1" () ]);
+         !log = []
+         && (match A286.registry_slots reg2 with
+             | [ s ] ->
+                 s.slot_value = None && s.slot_error = Some "fail x"
+                 && s.slot_failed_revision
+             | _ -> false))
+     && (let empty : A286.t =
+           { plugins = []; diagnostics = [];
+             registry = Plugin_transform.create_registry ();
+             retained = ref false }
+         in
+         let hooks = A286.codemode_hooks empty ~session_id:"s1" in
+         hooks.extension_before = None && hooks.extension_after = None
+         && (match hooks.tool_before with
+             | Some f ->
+                 f
+                   { Codemode_exec.name = "t"; input = Message.Object [];
+                     key = "k" }
+                 = Ok ()
+             | None -> false)
+         && (match hooks.tool_after with
+             | Some f ->
+                 f
+                   { Codemode_exec.name = "t"; input = Message.Object [];
+                     key = "k" }
+                   (Codemode_exec.Success_result Message.Null);
+                 true
+             | None -> false)));;
   print_endline "test_serve_slice_a ok"
