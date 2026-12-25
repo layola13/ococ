@@ -13522,4 +13522,152 @@ let () =
      (match K.prefix_end "\228\184\173" with
       | Some e -> "\228\184\173x" < e
       | None -> false));
+  (* D126 Ai_speech describe/mime/rate/provider/gemini/speed/usage
+     boundary (self-select, relay down; Ai_speech zero direct test
+     refs, used from generate_ops): mime table is exact-lowercase
+     with octet-stream fallback, OpenAI native format wins and pcm
+     pins s16le/24000/mono, Deepgram headerless encodings ride a
+     default WAV container unless container=none (mulaw/alaw 8000,
+     linear16 24000, explicit rate wins), rate= scan is
+     case-insensitive substring, first wins, empty digits None,
+     Google WAV base is case/space-insensitive and non-WAV keeps
+     the mime verbatim, unknown routes pass through, gemini-3.8
+     -tts needs dash-or-end, speed must be positive finite,
+     usage header keeps trimmed non-negative finite only.
+     Exact values probed against lib/ai_speech.ml verbatim. *)
+  (let module S = Ai_speech in
+   check "D126 mime wav" (S.mime_of_format "wav" = "audio/wav");
+   check "D126 mime opus ogg" (S.mime_of_format "opus" = "audio/ogg");
+   check "D126 mime mp3 mpeg" (S.mime_of_format "mp3" = "audio/mpeg");
+   check "D126 mime unknown octet"
+     (S.mime_of_format "ogg" = "application/octet-stream");
+   check "D126 mime case octet"
+     (S.mime_of_format "WAV" = "application/octet-stream");
+   check "D126 openai default mp3"
+     (let d = S.describe_openai ~format:None ~native_format:None in
+      d.media_type = "audio/mpeg"
+      && (match d.info with
+          | Some i ->
+              i.format = "mp3" && i.encoding = None
+              && i.sample_rate = None && i.channels = None
+          | None -> false));
+   check "D126 openai native pcm wins"
+     (let d =
+        S.describe_openai ~format:(Some "wav") ~native_format:(Some "pcm")
+      in
+      d.media_type = "audio/pcm"
+      && (match d.info with
+          | Some i ->
+              i.encoding = Some "pcm_s16le" && i.sample_rate = Some 24000
+              && i.channels = Some 1
+          | None -> false));
+   check "D126 deepgram default mp3"
+     ((S.describe_deepgram ~encoding:None ~container:None
+         ~sample_rate:None)
+        .media_type
+      = "audio/mpeg");
+   check "D126 deepgram linear16 wav container"
+     (let d =
+        S.describe_deepgram ~encoding:(Some "linear16") ~container:None
+          ~sample_rate:None
+      in
+      d.media_type = "audio/wav"
+      && (match d.info with
+          | Some i -> i.format = "wav" && i.encoding = None
+          | None -> false));
+   check "D126 deepgram linear16 none"
+     (let d =
+        S.describe_deepgram ~encoding:(Some "linear16")
+          ~container:(Some "none") ~sample_rate:None
+      in
+      d.media_type = "audio/pcm"
+      && (match d.info with
+          | Some i ->
+              i.encoding = Some "pcm_s16le" && i.sample_rate = Some 24000
+              && i.channels = Some 1
+          | None -> false));
+   check "D126 deepgram mulaw rate override"
+     (let d =
+        S.describe_deepgram ~encoding:(Some "mulaw")
+          ~container:(Some "none") ~sample_rate:(Some 11025)
+      in
+      d.media_type = "audio/mulaw"
+      && (match d.info with
+          | Some i ->
+              i.encoding = Some "pcm_mulaw" && i.sample_rate = Some 11025
+          | None -> false));
+   check "D126 deepgram alaw 8000"
+     (let d =
+        S.describe_deepgram ~encoding:(Some "alaw")
+          ~container:(Some "none") ~sample_rate:None
+      in
+      d.media_type = "audio/alaw"
+      && (match d.info with
+          | Some i -> i.sample_rate = Some 8000
+          | None -> false));
+   check "D126 deepgram nonheaderless keeps format"
+     ((S.describe_deepgram ~encoding:(Some "opus")
+         ~container:(Some "none") ~sample_rate:None)
+        .media_type
+      = "audio/ogg");
+   check "D126 rate none" (S.sample_rate_of_mime None = None);
+   check "D126 rate basic"
+     (S.sample_rate_of_mime (Some "audio/L16;rate=16000") = Some 16000);
+   check "D126 rate case"
+     (S.sample_rate_of_mime (Some "AUDIO/L16;RATE=8000") = Some 8000);
+   check "D126 rate digits stop"
+     (S.sample_rate_of_mime (Some "rate=22050;codec=pcm") = Some 22050);
+   check "D126 rate empty digits"
+     (S.sample_rate_of_mime (Some "rate=;x") = None);
+   check "D126 rate first wins"
+     (S.sample_rate_of_mime (Some "rate=8000;rate=16000") = Some 8000);
+   check "D126 rate substring"
+     (S.sample_rate_of_mime (Some "xrate=44100") = Some 44100);
+   check "D126 google none default"
+     (let d = S.describe_google ~mime_type:None in
+      d.media_type = "audio/L16;codec=pcm;rate=24000"
+      && (match d.info with
+          | Some i ->
+              i.format = "pcm" && i.sample_rate = Some 24000
+              && i.channels = Some 1
+          | None -> false));
+   check "D126 google wav case trim"
+     (let d = S.describe_google ~mime_type:(Some "Audio/WAV ; rate=16000") in
+      d.media_type = "audio/wav"
+      && (match d.info with
+          | Some i ->
+              i.format = "wav" && i.sample_rate = Some 16000
+              && i.channels = None && i.encoding = None
+          | None -> false));
+   check "D126 google pcm preserves mime"
+     (let d =
+        S.describe_google ~mime_type:(Some "audio/L16;codec=pcm;rate=8000")
+      in
+      d.media_type = "audio/L16;codec=pcm;rate=8000"
+      && (match d.info with
+          | Some i -> i.sample_rate = Some 8000
+          | None -> false));
+   check "D126 route openai" (S.provider_of_route "openai-speech" = "openai");
+   check "D126 route unknown passthrough"
+     (S.provider_of_route "acme-speech" = "acme-speech");
+   check "D126 gemini tts end" (S.is_gemini_38_tts "gemini-3.8-flash-tts");
+   check "D126 gemini tts dash suffix"
+     (S.is_gemini_38_tts "gemini-3.8-pro-tts-preview");
+   check "D126 gemini tts glued no"
+     (not (S.is_gemini_38_tts "gemini-3.8-flash-tts2"));
+   check "D126 gemini wrong ver"
+     (not (S.is_gemini_38_tts "gemini-3.9-flash-tts"));
+   check "D126 speed none" (S.valid_speed None);
+   check "D126 speed tiny" (S.valid_speed (Some 1e-300));
+   check "D126 speed zero no" (not (S.valid_speed (Some 0.)));
+   check "D126 speed nan no" (not (S.valid_speed (Some Float.nan)));
+   check "D126 speed inf no" (not (S.valid_speed (Some Float.infinity)));
+   check "D126 usage none" (S.parse_usage_header None = None);
+   check "D126 usage blank" (S.parse_usage_header (Some "  ") = None);
+   check "D126 usage trimmed" (S.parse_usage_header (Some " 3 ") = Some 3.);
+   check "D126 usage zero kept" (S.parse_usage_header (Some "0") = Some 0.);
+   check "D126 usage neg ignored" (S.parse_usage_header (Some "-1") = None);
+   check "D126 usage nan ignored" (S.parse_usage_header (Some "nan") = None);
+   check "D126 usage inf ignored" (S.parse_usage_header (Some "inf") = None);
+   check "D126 usage exp" (S.parse_usage_header (Some "1e3") = Some 1000.));
   print_endline "test_serve_slice_a ok"
