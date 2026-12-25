@@ -1328,10 +1328,10 @@ let rec fetch_models_panel pid gid =
                 Cxu_common.filter_models_for_kind kind fetched_all
               in
               let current =
-                Cxu_common.get_strings "models" group
+                ref (Cxu_common.get_strings "models" group)
               in
               let selected =
-                ref (if current = [] then fetched else [])
+                ref (if !current = [] then fetched else [])
               in
               let filter = ref "" in
               let current_row = ref None in
@@ -1356,18 +1356,22 @@ let rec fetch_models_panel pid gid =
               (* group models the upstream list does not
                  contain (e.g. a -thinking suffix the relay
                  does not serve) must be visible here, not
-                 silently kept: selecting one removes it *)
-              let missing =
+                 silently kept. Enter on such a row deletes
+                 it immediately (with confirm): hiding the
+                 delete behind select-then-Apply left users
+                 unable to remove a nonexistent model, the
+                 description truncating before the hint. *)
+              let missing () =
                 List.filter
                   (fun model -> not (List.mem model fetched))
-                  current
+                  !current
               in
-              let rows = missing @ fetched in
               let rec loop () =
+                let rows = missing () @ fetched in
                 let options =
                   List.map
                     (fun model ->
-                      let in_group = List.mem model current in
+                      let in_group = List.mem model !current in
                       let upstream = List.mem model fetched in
                       opt
                         ~category:
@@ -1378,15 +1382,15 @@ let rec fetch_models_panel pid gid =
                              "⚠ In group, not fetched upstream")
                         ~description:
                           ((if not upstream then
-                              "not in upstream list · chat will \
-                               fail · select to remove"
+                              "not in upstream list · Enter to delete"
                             else if in_group then
                               "in group · select to remove"
                             else "not in group · select to add")
                            ^ if List.mem model !selected then
                                " · selected"
                              else "")
-                        ((if List.mem model !selected then
+                        ((if not upstream then "🗑 "
+                          else if List.mem model !selected then
                             "✓ "
                           else "  ")
                          ^ model))
@@ -1411,13 +1415,49 @@ let rec fetch_models_panel pid gid =
                 | Some i when i < List.length rows ->
                     current_row := Some i;
                     let model = List.nth rows i in
-                    selected :=
-                      (if List.mem model !selected then
-                         List.filter
-                           (fun item -> item <> model)
-                           !selected
-                       else !selected @ [ model ]);
-                    loop ()
+                    if not (List.mem model fetched) then begin
+                      (* nonexistent upstream: direct delete *)
+                      if
+                        dialog_confirm ~danger:true
+                          ~title:"Delete model"
+                          ~message:
+                            ("Delete " ^ model
+                           ^ " from this group? It is not in \
+                              the upstream model list, so chat \
+                              with it will fail.")
+                          ()
+                      then begin
+                        let result =
+                          Cxu_common.apply_fetched_models pid
+                            gid ~selected:[ model ] ~fetched
+                            ~capabilities
+                        in
+                        (match result with
+                         | Ok _ ->
+                             current :=
+                               List.filter
+                                 (fun item -> item <> model)
+                                 !current;
+                             selected :=
+                               List.filter
+                                 (fun item -> item <> model)
+                                 !selected;
+                             current_row := None
+                         | Error _ -> ());
+                        ignore
+                          (show_result "Fetch models" result)
+                      end;
+                      loop ()
+                    end
+                    else begin
+                      selected :=
+                        (if List.mem model !selected then
+                           List.filter
+                             (fun item -> item <> model)
+                             !selected
+                         else !selected @ [ model ]);
+                      loop ()
+                    end
                 | Some i -> (
                     current_row := Some i;
                     match i - List.length rows with
