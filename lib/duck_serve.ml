@@ -1,4 +1,7 @@
-(* Phase 195: persistent FTS posting index + bm25
+(* Phase 196: batch existence / row-hash read ops
+   row_exists_many / lookup_many / list_key_hashes
+   (see Duck_lookup).  Phase 195: persistent FTS
+   posting index + bm25
    ops fts_bm25 / fts_stats (see Duck_fts).
    Phase 194: keyed read ops row_get / row_get_many
    (see row_get_op) so single-row thin-client reads no
@@ -167,7 +170,9 @@ let cells_of_fields fields =
    shared state and [reload] replaces the reference,
    [dirty] is shared: every op that touches the db
    runs under this read/write lock.  Read ops
-   (kv_get / row_list / row_get / row_get_many / stats)
+   (kv_get / row_list / row_get / row_get_many /
+   row_exists_many / lookup_many / list_key_hashes /
+   stats)
    hold the shared lock
    and may enter concurrently; write ops and every
    [batch] frame (even a read-only one, so a batch
@@ -616,6 +621,124 @@ let row_get_many_op db table nkeys_s rest =
                                                         row)
                                              rows))))))
 
+(* Phase 196 batch existence / row-hash reads (core
+   in Duck_lookup, shared with the embedded twin).
+   [row_exists_many table nkeys col... ntuples
+   (cell... per tuple)] -> [ntuples; "0"/"1"...];
+   [lookup_many] same args -> [ntuples; per tuple
+   "0" | "1" hash] (MD5 hex of the canonical cell
+   encoding, see Duck_lookup); [list_key_hashes table
+   nkeys col... [offset limit]] -> [total; returned;
+   nkeys; per row keycells... hash] in row order,
+   duplicate keys kept, default page offset 0 /
+   limit Duck_lookup.max_page.  Absent keys never
+   fabricate a row/hash; request order and duplicates
+   preserved; unknown table/column keep the existing
+   [other] messages verbatim; zero key columns, bad
+   cells, truncated frames and over-cap tuple/page
+   counts are refused [other].  All read ops (shared
+   lock), batchable, transaction-usable. *)
+let batch_lookup_args op table nkeys_s rest =
+  match int_of_string_opt nkeys_s with
+  | None -> other ("bad " ^ op ^ " nkeys: " ^ nkeys_s)
+  | Some nkeys ->
+      if nkeys < 1 || List.length rest < nkeys + 1 then
+        other (op ^ " needs nkeys cols then ntuples")
+      else
+        let rec take n acc = function
+          | [] -> (List.rev acc, [])
+          | x :: xs ->
+              if n = 0 then (List.rev acc, x :: xs)
+              else take (n - 1) (x :: acc) xs
+        in
+        let key_cols, rest = take nkeys [] rest in
+        (match rest with
+         | [] -> other (op ^ " needs ntuples")
+         | ntuples_s :: cell_fields -> (
+             match int_of_string_opt ntuples_s with
+             | None -> other ("bad " ^ op ^ " ntuples: " ^ ntuples_s)
+             | Some ntuples ->
+                 if
+                   ntuples < 0
+                   || ntuples > Duck_lookup.max_tuples
+                   || List.length cell_fields <> ntuples * nkeys
+                 then other (op ^ " tuple count mismatch or over cap")
+                 else
+                   match cells_of_fields cell_fields with
+                   | Error _ as e -> e
+                   | Ok cells ->
+                       let rec tuples acc cells =
+                         if cells = [] then List.rev acc
+                         else
+                           let tuple, rest = take nkeys [] cells in
+                           tuples (tuple :: acc) rest
+                       in
+                       Ok (table, key_cols, tuples [] cells)))
+
+let exists_many_op db table nkeys_s rest =
+  match batch_lookup_args "row_exists_many" table nkeys_s rest with
+  | Error _ as e -> e
+  | Ok (table, key_cols, tuples) ->
+      Result.map
+        (fun flags ->
+          string_of_int (List.length flags)
+          :: List.map (fun b -> if b then "1" else "0") flags)
+        (Duck_lookup.exists_many db table key_cols tuples)
+
+let lookup_many_op db table nkeys_s rest =
+  match batch_lookup_args "lookup_many" table nkeys_s rest with
+  | Error _ as e -> e
+  | Ok (table, key_cols, tuples) ->
+      Result.map
+        (fun hashes ->
+          string_of_int (List.length hashes)
+          :: List.concat_map
+               (function
+                 | None -> [ "0" ]
+                 | Some hash -> [ "1"; hash ])
+               hashes)
+        (Duck_lookup.lookup_many db table key_cols tuples)
+
+let list_key_hashes_op db table nkeys_s rest =
+  match int_of_string_opt nkeys_s with
+  | None -> other ("bad list_key_hashes nkeys: " ^ nkeys_s)
+  | Some nkeys ->
+      if nkeys < 1 || List.length rest < nkeys then
+        other "list_key_hashes needs nkeys cols"
+      else
+        let rec take n acc = function
+          | [] -> (List.rev acc, [])
+          | x :: xs ->
+              if n = 0 then (List.rev acc, x :: xs)
+              else take (n - 1) (x :: acc) xs
+        in
+        let key_cols, rest = take nkeys [] rest in
+        let page =
+          match rest with
+          | [] -> Ok (0, Duck_lookup.max_page)
+          | [ offset_s; limit_s ] -> (
+              match
+                (int_of_string_opt offset_s, int_of_string_opt limit_s)
+              with
+              | Some offset, Some limit -> Ok (offset, limit)
+              | _ -> other "bad list_key_hashes offset/limit")
+          | _ -> other "list_key_hashes page needs offset and limit"
+        in
+        (match page with
+         | Error _ as e -> e
+         | Ok (offset, limit) ->
+             Result.map
+               (fun (total, entries) ->
+                 string_of_int total
+                 :: string_of_int (List.length entries)
+                 :: string_of_int nkeys
+                 :: List.concat_map
+                      (fun (key_cells, hash) ->
+                        List.map cell_to_field key_cells @ [ hash ])
+                      entries)
+               (Duck_lookup.list_key_hashes db table key_cols ~offset
+                  ~limit))
+
 (* One generic-layer op against the in-memory db.
    Returns payload fields; writes only mark [dirty] --
    the caller decides when to save (single op: now;
@@ -678,6 +801,12 @@ let apply_op srv op args =
       row_get_op db table nkeys_s rest
   | "row_get_many", table :: nkeys_s :: rest ->
       row_get_many_op db table nkeys_s rest
+  | "row_exists_many", table :: nkeys_s :: rest ->
+      exists_many_op db table nkeys_s rest
+  | "lookup_many", table :: nkeys_s :: rest ->
+      lookup_many_op db table nkeys_s rest
+  | "list_key_hashes", table :: nkeys_s :: rest ->
+      list_key_hashes_op db table nkeys_s rest
   | "row_delete", [ table; key_column; key ] -> (
       match cell_of_field key with
       | Error _ as e -> e
@@ -914,7 +1043,8 @@ let apply_op srv op args =
 let batchable = function
   | "kv_get" | "kv_set" | "kv_delete" | "kv_scan" | "identify"
   | "create_table" | "row_put" | "row_replace" | "row_delete_keys"
-  | "row_list" | "row_get" | "row_get_many" | "row_delete" | "stats"
+  | "row_list" | "row_get" | "row_get_many" | "row_exists_many"
+  | "lookup_many" | "list_key_hashes" | "row_delete" | "stats"
   | "ping" | "lease_acquire"
   | "lease_renew" | "lease_release" | "lease_get" | "claim"
   | "claim_release" | "claim_append" | "claim_get" | "fts_create"
@@ -1030,7 +1160,8 @@ let is_write_op = function
 
 let is_read_op = function
   | "kv_get" | "kv_scan" | "identify" | "row_list" | "row_get"
-  | "row_get_many" | "stats"
+  | "row_get_many" | "row_exists_many" | "lookup_many"
+  | "list_key_hashes" | "stats"
   | "lease_get" | "claim_get"
   | "fts_list" | "fts_search" | "fts_bm25" | "fts_stats" ->
       true

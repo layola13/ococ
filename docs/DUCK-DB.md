@@ -18423,3 +18423,101 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   合即重建）；真实 opencode.db 本体差分、
   FTS 真实语料同序、真断电、Windows 未验
   （同前段）；不声称 lion 合并门槛满足。
+
+## 第一百九十六阶段（2026-12-26，批量存在性/行哈希读 op：row_exists_many / lookup_many / list_key_hashes、薄客户端与内嵌双子、万级实测）
+
+- 现状缺口（修前红 28/49：三 op 均未知 op，
+  万级 key 存在性/哈希只能逐个 row_get 往返
+  或全表 row_list；拒绝形检查因 unknown-op
+  同为 other 而空过）。新模块 lib/duck_lookup.ml
+  为共享核心，daemon op 与内嵌双子共用同一
+  实现，daemon/off 同结果。
+- daemon 协议新 op：`row_exists_many table
+  nkeys col... ntuples (cell.../tuple)` 回
+  `[ntuples; "0"/"1"...]`；`lookup_many` 同参
+  回 `[ntuples; 每 tuple "0" | "1" hash]`；
+  `list_key_hashes table nkeys col...
+  [offset limit]` 回 `[total; returned; nkeys;
+  每行 keycells... hash]`，行序、重复键逐行
+  保留（sync 清单形），缺省 offset 0 / limit
+  上限 100000，total 恒回全表行数供分页终止。
+  缺席不造行/不造哈希，请求序与重复 tuple
+  保留，首个全键匹配行胜（phase194 语义）；
+  未知表/列 classified other 且消息与既有 op
+  逐字一致（`no such table: X` / `no such
+  column: X`）；零键列、坏 cell、截断帧、
+  tuple 数超 100000 上限、limit 不在
+  1..100000、offset 负数均 other 拒绝（零
+  tuple 允许，同 row_get_many）。三 op 均读
+  op（共享锁）、可进 batch、事务内可用
+  （read-your-writes、回滚后缺席已验）。
+  服务端首键列有声明索引时逐 tuple 探索引，
+  无索引时单扫建哈希 O(rows+tuples)（不做
+  tuples×rows）；list_key_hashes 每页 O(rows)
+  物化计数切片，大表分页逐页重扫。
+- 行哈希：MD5 hex（32 小写 hex） over 规范
+  cell 编码——每 cell 为帧字段形（`N` /
+  `I<decimal>` / `T<text>`）加 4 字节大端
+  长度前缀、按列序，含键 cell 本身。选
+  stdlib Digest MD5：跨进程/重启/OCaml 版本
+  稳定（Hashtbl.hash 与 Marshal 不保证）、
+  C 实现快；是 sync 变更检测哈希、非安全
+  原语——蓄意 MD5 碰撞会读作「未变」，敌手
+  可控行内容时勿用。长度前缀使 cell 边界
+  无歧义（"ab"+"c" 与 "a"+"bc"、Int 1 与
+  Text "1"、Null 与空串哈希两两不同，测试
+  以独立构造的规范字节钉 known vector）。
+- 薄客户端 helper：Duck_client.exists_many /
+  lookup_many / list_key_hashes（解析 payload、
+  畸形回复 classified other），缺表建表 parity
+  与 get_rows_many 一致（只认精确
+  no-such-table 才建后重试、corrupt/io 直通，
+  新表读全缺席/total 0）；内嵌双子
+  exists_many_embedded / lookup_many_embedded /
+  list_key_hashes_embedded 直接对嵌入 db 跑
+  同一 Duck_lookup 核心 + 同一缺表建表（调用
+  方负责落盘），与 daemon 结果逐项相等已验
+  （含 workspace 索引表路径）。
+- 万级实测（合成 big 表 10000 行、3 列、
+  payload 64B/行、无声明索引，daemon 本机
+  socket，帧字节为响应帧全长、耗时均值）：
+  row_list 全表 908919 字节、约 18.7 ms/call
+  （5 次均值）；逐个 row_get ×10000 合计
+  1158890 字节、约 5645 ms 总耗时；
+  row_exists_many(10000) 一帧 50024 字节
+  （约为全表 1/18、逐个往返合计 1/23）、
+  约 14.3 ms/call（20 次均值，约为逐个往返
+  1/400）；lookup_many(10000) 410024 字节
+  （约为全表 45%）、约 27.7 ms/call；
+  list_key_hashes 全表 490038 字节（约为
+  全表 54%）、约 16.6 ms/call。无索引时
+  服务端仍单扫全表建哈希，lookup/list 的
+  耗时与 row_list 同量级（省的是字节与往返
+  数、不是服务端扫描）；耗时随负载浮动，
+  字节确定，测试只断言字节比
+  （exists <1/10 全表且 <1/10 逐个合计、
+  lookup/list < 全表），不断言耗时比。
+- 新增 test_duck_phase196 59/59 ok（协议
+  序/缺席/重复/复合/未知表列/畸形帧/超上限、
+  batch、事务、行变更哈希变、万级实测、
+  哈希 known vector、客户端 helper、内嵌
+  双子等价）。phase19–195 基线 4904 逐个
+  亲跑计数不变，含 phase196 合计
+  4963/4963 ok/0 fail。lib+bin 构建 rc=0
+  （4.14.1 -j2，含 pty_daemon）。TMPDIR 钉
+  .tmp-build196 并清理，_build-sq 未提交。
+- 未验证/诚实界：哈希是 MD5 变更检测、
+  非抗碰撞安全原语（见上）；无声明索引时
+  服务端 O(rows) 扫描不省（daemon 不主动
+  声明 domain 索引，同 phase194），索引路径
+  只在 workspace 小表验语义、万级索引读
+  放大未实测；list_key_hashes 分页逐页
+  O(rows) 重扫、无游标快照（分页期间并发
+  写可致页间重复/漏行，total 只报当页时刻
+  行数）；tuple/页上限 100000 是帧界诚实界
+  （超限 other 拒绝、调用方分片），未验
+  100000 满额帧的内存峰值；重复键下首行
+  胜（同 phase194，PK 族无重复）；真实
+  opencode.db 本体差分、FTS 真实语料同序、
+  真断电、Windows 未验（同前段）；不声称
+  lion 合并门槛满足。

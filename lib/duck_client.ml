@@ -1042,3 +1042,139 @@ let fts_stats (call : call) name =
       Error
         (Duck_db.classified Duck_db.Other_error
            "malformed fts reply")
+
+(* Phase 196: batch existence / row-hash helpers over
+   the daemon ops [row_exists_many] / [lookup_many] /
+   [list_key_hashes] (core semantics in Duck_lookup),
+   with the same missing-table creation parity as
+   [get_rows_many]: only the exact no-such-table
+   refusal creates the table with [columns] and
+   retries, so a fresh table reads all-absent / total
+   0 instead of erroring; corrupt/io kinds pass
+   through.  The [*_embedded] twins run the same
+   Duck_lookup core directly on an embedded db (off
+   mode) with the same missing-table creation, so
+   both paths answer identically; the caller owns
+   saving the embedded db. *)
+let malformed_lookup =
+  Error
+    (Duck_db.classified Duck_db.Other_error "malformed lookup reply")
+
+let with_table_creation (call : call) table columns run =
+  match run () with
+  | Error e when e.Duck_db.message = "no such table: " ^ table -> (
+      match call "create_table" (table :: columns) with
+      | Ok _ -> run ()
+      | Error _ as e -> e)
+  | result -> result
+
+let lookup_args table key_cols tuples =
+  table :: string_of_int (List.length key_cols)
+  :: key_cols
+  @ string_of_int (List.length tuples)
+    :: List.concat_map (List.map Duck_serve.cell_to_field) tuples
+
+let exists_many (call : call) table columns key_cols tuples =
+  let decode = function
+    | n :: flags
+      when int_of_string_opt n = Some (List.length tuples)
+           && List.length flags = List.length tuples
+           && List.for_all (fun f -> f = "0" || f = "1") flags ->
+        Ok (List.map (fun f -> f = "1") flags)
+    | _ -> malformed_lookup
+  in
+  with_table_creation call table columns (fun () ->
+      match
+        call "row_exists_many" (lookup_args table key_cols tuples)
+      with
+      | Ok payload -> decode payload
+      | Error _ as e -> e)
+
+let lookup_many (call : call) table columns key_cols tuples =
+  let decode = function
+    | n :: rest when int_of_string_opt n = Some (List.length tuples) ->
+        let rec go acc fields k =
+          if k = 0 then
+            if fields = [] then Ok (List.rev acc)
+            else malformed_lookup
+          else
+            match fields with
+            | "0" :: fields -> go (None :: acc) fields (k - 1)
+            | "1" :: hash :: fields ->
+                go (Some hash :: acc) fields (k - 1)
+            | _ -> malformed_lookup
+        in
+        go [] rest (List.length tuples)
+    | _ -> malformed_lookup
+  in
+  with_table_creation call table columns (fun () ->
+      match call "lookup_many" (lookup_args table key_cols tuples) with
+      | Ok payload -> decode payload
+      | Error _ as e -> e)
+
+let list_key_hashes (call : call) table columns key_cols
+    ?(offset = 0) ?(limit = Duck_lookup.max_page) () =
+  let args =
+    table :: string_of_int (List.length key_cols)
+    :: key_cols
+    @ [ string_of_int offset; string_of_int limit ]
+  in
+  let decode = function
+    | total :: returned :: nkeys :: rest -> (
+        match
+          ( int_of_string_opt total, int_of_string_opt returned,
+            int_of_string_opt nkeys )
+        with
+        | Some total, Some returned, Some nkeys
+          when total >= 0 && returned >= 0
+               && nkeys = List.length key_cols
+               && List.length rest = returned * (nkeys + 1) ->
+            let rec go acc fields k =
+              if k = 0 then Ok (total, List.rev acc)
+              else
+                let rec take j acc = function
+                  | [] -> (List.rev acc, [])
+                  | x :: xs ->
+                      if j = 0 then (List.rev acc, x :: xs)
+                      else take (j - 1) (x :: acc) xs
+                in
+                let key_fields, rest = take nkeys [] fields in
+                (match rest with
+                 | hash :: rest -> (
+                     match
+                       Duck_serve.cells_of_fields key_fields
+                     with
+                     | Ok key_cells ->
+                         go ((key_cells, hash) :: acc) rest (k - 1)
+                     | Error _ as e -> e)
+                 | [] -> malformed_lookup)
+            in
+            go [] rest returned
+        | _ -> malformed_lookup)
+    | _ -> malformed_lookup
+  in
+  with_table_creation call table columns (fun () ->
+      match call "list_key_hashes" args with
+      | Ok payload -> decode payload
+      | Error _ as e -> e)
+
+let ensure_table_embedded db table columns =
+  if Duck_db.table_columns db table <> None then Ok ()
+  else Duck_db.create_table_classified db table columns
+
+let exists_many_embedded db table columns key_cols tuples =
+  match ensure_table_embedded db table columns with
+  | Error _ as e -> e
+  | Ok () -> Duck_lookup.exists_many db table key_cols tuples
+
+let lookup_many_embedded db table columns key_cols tuples =
+  match ensure_table_embedded db table columns with
+  | Error _ as e -> e
+  | Ok () -> Duck_lookup.lookup_many db table key_cols tuples
+
+let list_key_hashes_embedded db table columns key_cols
+    ?(offset = 0) ?(limit = Duck_lookup.max_page) () =
+  match ensure_table_embedded db table columns with
+  | Error _ as e -> e
+  | Ok () ->
+      Duck_lookup.list_key_hashes db table key_cols ~offset ~limit
