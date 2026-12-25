@@ -9447,3 +9447,305 @@ in oracle order. Pty --script
 dialoggrapheme preset added. Mini Kit
 untouched; AJ2 not executed; nothing
 added to 25027.
+
+Dialogfuzzywire wiring landed (TUI111,
+parent d70ac45637e2 TUI110
+dialoggrapheme, cumulative 860, WIP
+not PASS, native serial rerun after
+TUI110, merge review via muse):
+segment dialogfuzzywire, tui_bin +
+tui_host orchestration only, no lib
+module re-ported, no new extern,
+payload/root untouched. Delta: lib
+tui_dialog visible_options
+(tui_dialog.ml:203-262) with a
+non-empty filter goes through
+visible_scored (:186-196):
+fuzzysort.go over title/category/
+searchText, scoreFn title*2+category
++searchText, a threshold filter and
+best-first ordering, so the first
+visible row and nav/page/home/end/
+return order follow the score; SLA
+th_df_visible kept only the
+case-insensitive subsequence subset
+over the bare id in table order.
+ThHw gains a dialogfuzzy switch,
+default off so every prior entry
+stays frozen and prior oracle lines
+stay byte-identical; the bin entry
+and the dialogfuzzywire script turn
+it on (dialoggrapheme/dialogfilter/
+dialognav/pastewire/bg/openmenu/
+palette/homeend/scrollkey/modelcycle/
+variant/leader/tabhist/reopen/
+tabselect/unread/alttab/ctrltab/
+shiftab/wide/graphe/undo/edit/
+legacy/alt/fnkey/x10/urxvt/altctrl/
+keypad/visual/acmove/ctrlshift stay
+1). Dialogfuzzy on, an open palette
+or open menu with a non-empty filter
+orders its visible subset by an
+integer score over the bare id:
+subsequence (case-insensitive) stays
+the match gate (nomatch unchanged,
+the dialog stays open and nav/page/
+home/end/return never closes or
+runs), then exact +1000, prefix
++500, per matched byte +10,
+exact-case byte +1, consecutive-run
++15, word-boundary (start or after
+- _ . / space) +20, camel
+(lower->upper) +20, internal gap
+-2 per byte, first-match offset -1
+per byte, extra length -1 per byte;
+ties keep stable table order.
+Selection resets to 0 on every
+filter edit (typing, grapheme-cluster
+backspace as dialoggrapheme, ctrl+c
+clear), nav/page/home/end/return act
+on the scored order only, and labels
+follow the filter/nomatch state
+(command-palette-filter:<filter>:<id>
+/ command-palette-nomatch:<filter>
+and open-menu likewise; an empty
+filter keeps the plain
+command-palette:<id> label and table
+order). Open reset and esc/run filter
+retention are exactly as
+dialogfilterwire. Closed-state
+typing, backspace and ctrl+c keep
+their prior routes, shift/ctrl/alt
+Char and modified backspace keep the
+modal continue with filter and
+selection unchanged, leader pending
+is leader-consume and an expired
+leader falls through so the edit and
+scored order apply, bracketed-paste
+text stays plain literal and never
+enters the filter, and line mode
+never paints. The bin cmds/recents
+inputs stay empty until their faces
+wire, so neither dialog opens in the
+bin and scored order is unreachable
+there: ctrl+p/ctrl+o stay the
+command-palette-empty / open-menu-
+empty no-ops and closed typing,
+backspace and ctrl+c keep their
+prior routes exactly (dialog fuzzy
+is script/oracle/native covered only,
+disclosed). Not wired, disclosed per
+item: fuzzysort float full scoring
+(lib scores title*2 + category +
+searchText as floats with a filter
+threshold; here only the bare-id
+integer-score subset above, no
+threshold, no title/category/
+searchText fields or weights, no
+accent/diacritic fold, no space-
+separated segment scoring, no
+fuzzysort heap tie order -- ties are
+stable table order), suggested-
+duplication and group_order, cmds
+real source in the bin (empty until
+the commands face wires; bare ids
+only, no title/category/keybind/
+dedupe/cap) and cmds paint, recents
+real source in the bin (empty until
+the recents face wires session.list/
+projects/worktrees; bare ids only,
+no kind/title/directory/attention/
+archived/child/dedupe/recency/cap)
+and recents paint, scroll_reveal and
+scroll_offset paint sync for the
+scored selection, the plugins dialog
+clamp (lib plugins page +-10 clamps
+with min/max, unlike the
+DialogSelect wrap; plugins dialog
+itself unwired), the other dialogs'
+fuzzy/filter (models/agents/theme/
+sessions/worktrees and every other
+dialog.select consumer beyond
+palette/open menu), project ->
+worktrees second-level view and
+new-worktree dialog, Open_selected
+real switching side effects, command
+real dispatch side effects, clipboard
+real read spawn in the bin (empty
+until the clipboard face wires
+wl-paste/xclip/xsel/pbpaste and
+friends with the 2s deadline; plain
+text only, no mime negotiation),
+image clipboard file chip,
+resolve_pasted attachment/SVG/video
+handling, oversized paste toast,
+paste folding thresholds in full
+(fold/expand/[Pasted ~N lines] chip
+not triggered by ctrl+v), ac refresh
+after paste, terminal.suspend ctrl+z
+(suspend label route only, no
+SIGTSTP), session.rename ctrl+r (no
+rename panel), session.child
+composer, app.clear, running/bgjobs
+real source in the bin (empty/not-
+running until the jobs face; bare
+ids only, is_running injected flag
+only), background_all real side
+effects, synthetic queued message,
+footer/toast paint, diff.page.up
+ctrl+b in the diff viewer, kphome and
+kpend keypad forms, messages real
+source in the bin, messages_last_user
+real positioning and jump-to-message
+offsets, transcript real total/view/
+offset source and paint sync in the
+bin, diff viewer home/end/first/
+last, which-key ctrl+alt+home/end/
+pageup/pagedown, session.message.
+next/previous and session.message.
+user.next/previous (lib default
+none), mouse wheel/scrollbar offset
+sync, models real source in the bin,
+recent_rank persistence and ordering,
+model.cycle_favorite and
+model.cycle_favorite_reverse (lib
+default none), model.list dialog,
+provider switching side effects and
+Model_selected sync, dialog/modal
+f2/shift+f2, model variants real
+source in the bin, variant.list
+dialog, variant preference
+persistence, agent.cycle.reverse (lib
+default none), ac reverse move,
+dialog shift-tab reverse step, agent
+color sync and paint agent name,
+agents real source in the bin,
+dialog/modal ctrl+t, 1005 utf8 mouse
+(byte ambiguity with X10, not
+enabled on enter), modifyOtherKeys
+ESC[27;mods;code~, CSI E center, CSI
+letter forms with a non-1 first
+field, private-marker CSI bodies,
+super+z and super+shift+z undo/redo
+and super+a Select_all (the decoder
+folds super into meta), legacy 0x1f
+ctrl+- byte on its own, alt split
+across reads, ESC+NUL plain verbatim,
+kitty meta+shift a/e select variants,
+pasted/mentions/files chip snapshot
+restore, drive-phase dialogfuzzywire
+key poll-consumed while a submit
+drive runs, full UAX #29 beyond the
+th_graphe_next subset, word-step
+grapheme classes, transcript
+off-screen stitch + sidebar/tab
+clip, dialog/tab/scrollbar/transcript
+mouse targets beyond the toast box,
+edge autoscroll, host clipboard spawn
+(no spawn extern; OSC52 only),
+editor real-exec, system theme
+generation, save_setting write-back,
+dialog-theme-list, theme toggle/ac
+dispatch, oklch full migration and
+the full token set (subset only).
+Script injections disclosed per item:
+reply| raw decoder bytes (the
+dialogfuzzywire cases feed real
+plain/legacy/kitty bytes through
+th_decoder_feed, not ev| key
+injection, except the named ev|
+forms) plus cmds|<id,...> commands
+injection and recents|<id,...>
+recents injection (long 25-row
+tables) and clip|<text> clipboard
+injection and bgjobs|<id,...> jobs
+injection and msgs|<id:role:text,...>
+messages injection and scroll|
+<total>,<view>,<offset>,<sticky>
+transcript injection and models|/
+model| and variants|/variant| and
+now|<ms> leader clock and tabs|/tab|/
+unread|/closed|/hist|/histidx| table/
+current/stack/history injection and
+agents|/agent| and edit|<key>/
+cursor|<n> and resize|<cols>x<rows>
+and tdirs|/tfile|/tclear/tdisc and
+cfg|/tui|/envc|/mux|/speed|/accel|/
+show|/dismiss/activate/tick and tp|
+transport settle as dialoggrapheme.
+Caps/theme/paint/settle/mouse/
+selection/scroll/toast/manual/
+multiclick/themedisc/builtin/v2/wide/
+graphe/edit/undo/legacy/alt/ctrlshift/
+acmove/visual/fnkey/x10/urxvt/altctrl/
+keypad/shiftab/ctrltab/alttab/unread/
+tabselect/reopen/tabhist/leader/
+variant/modelcycle/scrollkey/homeend/
+palette/openmenu/bg/pastewire/
+dialognav/dialogfilter/dialoggrapheme
+semantics unchanged: caps scheme
+recorded only, theme cli.json
+semantics, focus-in/resize invalidate,
+sync/truecolor disclosure, mouse
+status facts, enter 1003h + 1015h,
+selwire OSC52 copy, scrollwire speed/
+acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy +
+selection-key clear, multiclickwire
+word/line selection, themediscwire
+custom discovery, builtinwire 32
+builtin v1 themes, v2wire opencode-
+classic + custom v2 paint subset,
+widewire display-width cells,
+graphewire grapheme paint/selection/
+multiclick/toast, editwire grapheme
+edit step/delete, undowire ctrl+-/
+ctrl+. undo/redo + ctrl+d Delete,
+legacywire legacy CSI/SS3 key decode,
+altwire alt/meta ESC-prefix decode,
+ctrlshiftwire ctrl+shift select/
+delete-line + ctrl letter lowercasing,
+acmovewire ctrl+p/n autocomplete move,
+visualwire visual-row home/end +
+shift+up/down select, fnkeywire
+F13-F20/linux/SS3 key decode, x10wire
+legacy X10 mouse decode, urxvt 1015
+mouse decode, altctrlwire ESC+ctrl/
+CR/LF/TAB/BS decode, keypadwire SS3
+keypad operator/enter decode,
+shiftabwire shift-tab agent.cycle,
+ctrltabwire ctrl+tab session tab cycle,
+alttabwire alt+down/up session tab
+cycle, unreadwire alt+shift+down/up
+unread tab cycle, tabselectwire
+ctrl+digit session tab select,
+reopenwire ctrl+shift+t session tab
+reopen, tabhistwire ctrl+i session tab
+history forward, leaderwire ctrl+x
+leader pending layer, variantwire
+ctrl+t variant.cycle, modelcyclewire
+f2/shift+f2 model.cycle_recent/reverse,
+scrollkeywire session transcript scroll
+keys, homeendwire session first/last/
+last-user keys, palettewire ctrl+p
+command palette, openmenuwire ctrl+o
+open menu, bgwire ctrl+b session.
+background, pastewire ctrl+v prompt.
+paste, dialognavwire dialog page/home/
+end, dialogfilterwire dialog filter
+editing, dialoggrapheme dialog filter
+grapheme-cluster backspace. Validation
+is native only: oracle double-run (byte
+mirror) + dump-sa + build-asm
+(SA_NO_INLINE=1, --fn-size-error 5000)
++ as/ld segmented run 0 diff; run-file
+disabled. The whole-harness native run
+exhausts the static 256 MiB heap arena,
+so the runner executes the prior
+segments plus dialogfuzzywire/
+dialogfuzzywire2 (two 64-case
+TH_SEGMENT sub-segments, palettewire
+precedent) and concatenates in oracle
+order. Pty --script dialogfuzzywire
+preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.

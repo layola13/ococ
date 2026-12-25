@@ -948,6 +948,45 @@ fn main() -> i64 {
     // scroll_reveal paint, plugins
     // clamp and the other dialogs stay
     // unwired, disclosed.
+    // Dialogfuzzywire (TUI111):
+    // hw.dialogfuzzy = 1 below --
+    // open palette/open menu with a
+    // non-empty filter orders the
+    // visible subset by the bare-id
+    // integer score (lib
+    // visible_options/visible_scored,
+    // tui_dialog.ml:186-262:
+    // exact/prefix/consecutive/
+    // word-boundary/camel bonuses,
+    // gap/length penalties, stable
+    // table order on ties,
+    // subsequence match gate), sel
+    // reset 0 on edit, nav/page/home/
+    // end/return on the scored order,
+    // labels along the filter/nomatch
+    // state; the bin cmds/recents
+    // tables stay empty until their
+    // faces wire, so neither dialog
+    // opens here and scored order is
+    // unreachable in the bin: closed
+    // typing/backspace/ctrl+c keep
+    // their prior routes, ctrl+p/
+    // ctrl+o stay the empty no-ops,
+    // no literal, no ac complete, no
+    // refresh. Shift/ctrl/alt Char
+    // keeps its route, leader
+    // pending is leader-consume,
+    // paste bytes stay plain literal,
+    // line mode never paints.
+    // Fuzzysort float full scoring/
+    // threshold/title/category/
+    // searchText weights, accent
+    // fold, space segments, heap tie
+    // order, suggested-duplication,
+    // group_order, scroll_reveal
+    // paint, plugins clamp and the
+    // other dialogs stay unwired,
+    // disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -988,6 +1027,7 @@ fn main() -> i64 {
     hw.dialognav = 1;
     hw.dialogfilter = 1;
     hw.dialoggrapheme = 1;
+    hw.dialogfuzzy = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
