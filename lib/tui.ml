@@ -67,7 +67,10 @@ type state = {
 }
 
 (* routes/home.tsx placeholders *)
-let normal_placeholders =
+(* a function, not a module-level list: the examples must
+   re-translate on a live /cxu-lang switch (a frozen list kept
+   the startup language's examples after switching back) *)
+let normal_placeholders () =
   [ (I18n.tr "Fix a TODO in the codebase"); (I18n.tr "What is the tech stack of this project?"); (I18n.tr "Fix broken tests") ]
 
 let shell_placeholders = [ "ls -la"; "git status"; "pwd" ]
@@ -82,7 +85,7 @@ let random_placeholder_index () = Random.int 3
 let placeholder_text state =
   match state.mode with
   | Normal ->
-      let examples = Array.of_list normal_placeholders in
+      let examples = Array.of_list (normal_placeholders ()) in
       Printf.sprintf "%s… \"%s\"" (I18n.tr "Ask anything")
         examples.(state.placeholder_index mod Array.length examples)
   | Shell ->

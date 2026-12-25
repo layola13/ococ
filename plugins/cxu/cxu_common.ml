@@ -11619,6 +11619,16 @@ let exec_args_unlocked name args =
         in
         let old_keys = get_strings "keys" group in
         let* group = assign_all assign_group group assignments in
+        (* re-enabling clears the auto-ban record: a stale
+           banReason would resurface as a fake ban the next
+           time the group is disabled by hand *)
+        let group =
+          if get_string_default "status" "enabled" group = "enabled"
+          then
+            group |> remove_field "banReason"
+            |> remove_field "bannedAt"
+          else group
+        in
         let provider = replace_group provider group in
         (* keep the quick-create mirror in step: a group pool
            that was exactly [provider.apiKey] and is edited to
