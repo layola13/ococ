@@ -74162,4 +74162,208 @@ None, None ));
      && A279.decoded_cache_shape_ok []
      && (let day = A279.utc_day () in
          String.length day = 10 && day.[4] = '-' && day.[7] = '-'));
+  (* D280 Cli_wire deep boundary (self-select): plugin storage
+     namespace and in-memory goal storage, relay URL validation,
+     PTY handoff decode, string/bool fields, release identity,
+     handler error pretty printing, agent/plugin seed JSON,
+     transform merge, config entries / flag / machine relays, watchdog timers and boot id.
+     test_serve_slice_a had zero Cli_wire mentions; the CLI
+     integration checks elsewhere are not repeated.
+     Residuals pinned for muse ruling: plugin_storage_namespace
+     hex-encodes per byte (UTF-8 bytes separately), the empty id
+     is "plugin::"; relay_url_valid accepts any bracketed
+     authority without checking the contents ("http://[]" and
+     "http://[not-an-ip]" are valid), leading-zero ports, a
+     single-label host and one trailing dot, but the scheme is
+     case-sensitive and a numeric TLD is rejected unless the
+     host is a dotted quad; pty_handoff_of_string accepts empty
+     strings, expiresAt 0 and extra fields verbatim;
+     release_identity with only a preview channel yields a
+     trailing-dash version "0.0.0-beta-"; merge_transforms drops
+     snapshot agents without id, keeps the base mode on a bogus
+     mode string, and a redefined command moves to the end with
+     the last description winning; machine_relays_of_entries
+     treats [true] and a bare string as invalid (falls back to
+     defaults) while [false] and [] disable relays. *)
+  let module A280 = Cli_wire in let parse280 text =
+    match Json.parse text with Ok value -> value | Error _ -> Json.Null in
+  check "D280 namespace storage" (A280.goal_plugin_id = "opencode.goal"
+     && A280.plugin_storage_namespace "" = "plugin::"
+     && A280.plugin_storage_namespace "a" = "plugin:0061:"
+     && A280.plugin_storage_namespace A280.goal_plugin_id
+        = "plugin:006f00700065006e0063006f00640065002e0067006f0061006c:"
+     && A280.plugin_storage_namespace "caf\xc3\xa9" = "plugin:00630061006600c300a9:"
+     && (let storage = A280.goal_storage ~db:None () in
+         let empty_get = storage.Goal_wire.get "k" in
+         storage.Goal_wire.set "goal:b" (Json.Number "2");
+         storage.Goal_wire.set "goal:a" (Json.Number "1");
+         storage.Goal_wire.set "other" (Json.String "x");
+         storage.Goal_wire.set "goal:a" (Json.Number "9");
+         let got = storage.Goal_wire.get "goal:a" in
+         let scan_goal = storage.Goal_wire.scan "goal:" in
+         let scan_all = storage.Goal_wire.scan "" in storage.Goal_wire.remove "goal:a";
+         storage.Goal_wire.remove "goal:a"; empty_get = None && got = Some (Json.Number "9")
+         && List.map fst scan_goal = [ "goal:a"; "goal:b" ]
+         && List.map fst scan_all = [ "goal:a"; "goal:b"; "other" ]
+         && storage.Goal_wire.get "goal:a" = None && List.map fst (storage.Goal_wire.scan "")
+            = [ "goal:b"; "other" ]));
+  check "D280 relay url valid" (List.for_all A280.relay_url_valid
+       [ "https://example.com"; "http://example.com/path?q=1#frag";
+         "https://sub.example.co.uk:8443/x"; "http://localhost";
+         "http://localhost:8080"; "https://example.com.";
+         "http://127.0.0.1"; "http://127.0.0.1:65535";
+         "http://0.0.0.0"; "http://[::1]"; "http://[::1]:8080/x";
+         "https://EXAMPLE.COM"; "http://a-b.example-1.com";
+         "http://example.com:080"; "http://example.com?";
+         "http://[not-an-ip]"; "http://[]"; "http://a";
+         "http://example.com:80/path:90"; "https://example.com:08080" ] && A280.relay_url_valid
+          ("http://" ^ String.make 63 'a' ^ ".com"));
+  check "D280 relay url invalid" (List.for_all (fun value -> not (A280.relay_url_valid value))
+       [ ""; "example.com"; "ftp://example.com"; "HTTPS://example.com";
+         "https://"; "http://"; "https:///path";
+         "https://user@example.com"; "https://user:pass@example.com";
+         "https://example.com:0"; "https://example.com:65536";
+         "https://example.com:99999999999999999999";
+         "https://example.com:80a"; "https://example.com:-80";
+         "http://example.com:/path"; "http://[::1]extra";
+         "http://[::1]:0"; "http://[::1]:65536"; "http://[::1]:";
+         "https://exa mple.com"; "https://example.com\\path";
+         "https://example.com/\x01"; "https://example.com\x7f";
+         "https://-example.com"; "https://example-.com";
+         "https://example..com"; "https://.example.com";
+         "https://example.com.."; "https://exam_ple.com";
+         "http://999.1.1.1"; "http://1.2.3.4.5"; "http://12345";
+         "http://example.123"; "http://1.2.3"; "https://example.com:80:90" ] && not
+          (A280.relay_url_valid ("http://" ^ String.make 64 'a' ^ ".com")));
+  check "D280 pty handoff fields" ((match A280.pty_handoff_of_string
+          "{\"directory\":\"/d\",\"instanceID\":\"i\",\"ticket\":\"t\",\
+           \"expiresAt\":123}" with | Some value -> Json.to_string value
+          = "{\"directory\":\"/d\",\"instanceID\":\"i\",\"ticket\":\"t\",\
+             \"expiresAt\":123}" | None -> false) && (match A280.pty_handoff_of_string
+             "{\"directory\":\"\",\"instanceID\":\"\",\"ticket\":\"\",\
+              \"expiresAt\":0,\"extra\":true}" with | Some _ -> true | None -> false)
+     && List.for_all (fun text -> A280.pty_handoff_of_string text = None)
+          [ "{\"directory\":\"/d\",\"instanceID\":\"i\",\"ticket\":\"t\"}";
+            "{\"directory\":1,\"instanceID\":\"i\",\"ticket\":\"t\",\
+             \"expiresAt\":123}"; "{\"directory\":\"/d\",\"instanceID\":\"i\",\"ticket\":\"t\",\
+             \"expiresAt\":\"123\"}"; "[]"; "null"; "\"x\""; "not json"; ""; "{}" ]
+     && A280.pty_handoff_warning = "Ignoring invalid PTY restart handoff; persistent terminals \
+           will start fresh" && (let obj = parse280 "{\"s\":\"v\",\"b\":true,\"n\":1}" in
+         A280.string_field "s" obj = Some "v" && A280.bool_field "b" obj = Some true
+         && A280.string_field "n" obj = None && A280.bool_field "n" obj = None
+         && A280.string_field "missing" obj = None
+         && A280.string_field "s" (Json.Array []) = None));
+  check "D280 release handler pretty" (A280.release_identity () = ("latest", "2.5.1")
+     && A280.release_identity ~env_channel:"beta" ~env_version:"9.9.9" () = ("beta", "9.9.9")
+     && A280.release_identity ~env_channel:"beta" () = ("beta", "0.0.0-beta-")
+     && A280.release_identity ~env_version:"9.9.9" () = ("latest", "9.9.9")
+     && A280.release_identity ~branch:"feature/x" ~run_number:"42" ()
+        = ("feature-x", "0.0.0-feature-x-42")
+     && A280.release_identity ~branch:"feature/x" ~run_number:"42" ~run_attempt:"2" ()
+        = ("feature-x", "0.0.0-feature-x-42.2")
+     && A280.release_identity ~branch:"feature/x" ~run_number:"42" ~run_attempt:"1" ()
+        = ("feature-x", "0.0.0-feature-x-42") && A280.release_identity ~branch:"dev"
+          ~now_iso:"2026-12-26T03:46:00Z" () = ("dev", "0.0.0-dev-202612260346")
+     && A280.release_identity ~branch:"" ~run_number:"7" () = ("detached", "0.0.0-detached-7")
+     && A280.release_identity ~env_channel:"" ~env_version:"" () = ("latest", "2.5.1")
+     && A280.handler_error_pretty (Failure "boom") "frame1\nframe2\n"
+        = "Error: boom\n    at frame1\n    at frame2"
+     && A280.handler_error_pretty (Invalid_argument "bad arg") "" = "Error: bad arg"
+     && A280.handler_error_pretty Division_by_zero "  indented  \n\n\t\nlast"
+        = "Error: Division_by_zero\n    at indented\n    at last"
+     && A280.handler_error_pretty Not_found "" = "Error: Not_found");
+  let agent280 = Agent.default_info "build" in
+  let full280 = { agent280 with Agent.name = "Builder"; mode = Agent.Subagent; hidden = true;
+      description = Some "does things"; system = Some "sys"; model = Some {
+            Model_ref.provider_id = "p1"; model_id = "m1"; variant = Some "high"; }; } in
+  let registry280 = { Agent.agents = [ full280 ]; default = Some "build" } in
+  check "D280 seed merge transforms" (Json.to_string (A280.agent_seed_json agent280)
+     = "{\"id\":\"build\",\"name\":\"build\",\"mode\":\"primary\",\
+        \"hidden\":false}" && Json.to_string (A280.agent_seed_json full280)
+        = "{\"id\":\"build\",\"name\":\"Builder\",\"mode\":\"subagent\",\
+           \"hidden\":true,\"description\":\"does things\",\
+           \"system\":\"sys\",\"model\":{\"id\":\"m1\",\
+           \"providerID\":\"p1\",\"variant\":\"high\"}}" && Json.to_string
+          (A280.plugin_seed_state ~agents:registry280 ~catalog:[]
+             ~commands:[ ("help", Some "show help"); ("quit", None) ])
+        = "{\"agent\":{\"agents\":{\"build\":{\"id\":\"build\",\
+           \"name\":\"Builder\",\"mode\":\"subagent\",\"hidden\":true,\
+           \"description\":\"does things\",\"system\":\"sys\",\
+           \"model\":{\"id\":\"m1\",\"providerID\":\"p1\",\
+           \"variant\":\"high\"}}},\"default\":\"build\"},\
+           \"command\":{\"help\":{\"name\":\"help\",\
+           \"description\":\"show help\"},\"quit\":{\"name\":\"quit\"}},\
+           \"provider\":{},\"model\":{\"models\":{}}}" && Json.to_string (A280.plugin_seed_state
+             ~agents:{ Agent.agents = []; default = None } ~catalog:[] ~commands:[])
+        = "{\"agent\":{\"agents\":{}},\"command\":{},\"provider\":{},\
+           \"model\":{\"models\":{}}}" && (let agents, catalog, commands, default_model =
+           A280.merge_transforms ~agents:registry280 ~catalog:[]
+             ~commands:[ ("help", Some "old"); ("keep", None) ] (parse280
+                "{\"agent\":{\"agents\":[{\"id\":\"build\",\
+                 \"name\":\"Renamed\",\"mode\":\"all\",\"hidden\":false},\
+                 {\"id\":\"new\",\"mode\":\"bogus\"},{\"name\":\"noid\"}],\
+                 \"default\":\"new\"},\"command\":[{\"name\":\"help\",\
+                 \"description\":\"new\"},{\"name\":\"extra\"},\
+                 {\"description\":\"noname\"},{\"name\":\"help\",\
+                 \"description\":\"last\"}],\"model\":{\"models\":{},\
+                 \"defaultModel\":{\"providerID\":\"p9\",\
+                 \"modelID\":\"m9\"}}}") in List.map (fun (agent : Agent.info) ->
+             ( agent.id, agent.name, Agent.mode_to_string agent.mode,
+               agent.hidden, agent.description )) agents.Agent.agents
+         = [ ("build", "Renamed", "all", false, Some "does things");
+             ("new", "new", "primary", false, None) ]
+         && agents.Agent.default = Some "new" && catalog = [] && commands
+            = [ ("keep", None); ("extra", None); ("help", Some "last") ]
+         && (match default_model with | Some ref ->
+                 ref.Model_ref.provider_id = "p9" && ref.model_id = "m9" && ref.variant = None
+             | None -> false)) && (let agents, catalog, commands, default_model =
+           A280.merge_transforms ~agents:registry280 ~catalog:[]
+             ~commands:[ ("help", Some "old") ] (parse280
+                "{\"agent\":{\"agents\":{}},\"provider\":[],\
+                 \"model\":{\"defaultModel\":{\"providerID\":\"p9\"}}}") in
+         List.map (fun (agent : Agent.info) -> agent.id) agents.Agent.agents = [ "build" ]
+         && agents.Agent.default = Some "build" && catalog = []
+         && commands = [ ("help", Some "old") ] && default_model = None));
+  check "D280 entries relays flag" (let cfg280 shell extra =
+       { Config.empty with Config.shell = shell; Config.extra = extra } in let entries280 =
+       [ Config_load.Document { path = Some "/a"; info = cfg280 (Some "sh1") [] };
+         Config_load.Directory "/dir"; Config_load.Integration
+           { integration_id = "i1"; organization = None; info = cfg280 (Some "sh2") [] };
+         Config_load.Wellknown { integration_id = "w1"; info = cfg280 (Some "sh3") [] } ] in
+     let doc280 value = Config_load.Document { path = None; info = cfg280 None [ ( "experimental",
+                   Json.Object [ ("machine_relays", value) ] ) ] } in List.map
+       (fun config -> config.Config.shell) (A280.entries_configs entries280)
+     = [ Some "sh1"; Some "sh2"; Some "sh3" ] && A280.entries_configs [] = []
+     && not (A280.flag_enabled entries280 "no_such_flag_xyz") && not
+          (A280.flag_enabled ~channel:"local" entries280 "no_such_flag_xyz")
+     && A280.machine_relays_of_entries [] = None
+     && A280.machine_relays_of_entries [ doc280 (Json.Bool false) ] = Some []
+     && A280.machine_relays_of_entries [ doc280 (Json.Bool true) ] = None
+     && A280.machine_relays_of_entries [ doc280 (Json.Array []) ] = Some []
+     && A280.machine_relays_of_entries [ doc280 (Json.Array [ Json.String "https://a.example.com";
+                   Json.String "http://b.example.com:8080" ]) ]
+        = Some [ "https://a.example.com"; "http://b.example.com:8080" ]
+     && A280.machine_relays_of_entries
+          [ doc280 (Json.Array [ Json.String "ftp://a.example.com" ]) ] = None
+     && A280.machine_relays_of_entries [ doc280 (Json.Array [ Json.Number "1" ]) ] = None
+     && A280.machine_relays_of_entries [ doc280 (Json.String "https://a.example.com") ] = None
+     && A280.machine_relays_of_entries [ doc280
+              (Json.Array [ Json.String "https://a.example.com" ]); doc280 (Json.Bool false) ]
+        = Some [] && A280.machine_relays_of_entries
+          [ doc280 (Json.Bool false); Config_load.Directory "/d" ] = Some []);
+  check "D280 timers boot" (let initially = A280.has_timer ~session_id:"s280" in
+     A280.arm_timer ~session_id:"s280" ~delay_ms:600000 (fun () -> ());
+     let armed = A280.has_timer ~session_id:"s280" in
+     let other = A280.has_timer ~session_id:"other280" in
+     A280.arm_timer ~session_id:"s280" ~delay_ms:600000 (fun () -> ());
+     let rearmed = A280.has_timer ~session_id:"s280" in A280.disarm_timer ~session_id:"s280";
+     let disarmed = A280.has_timer ~session_id:"s280" in A280.disarm_timer ~session_id:"s280";
+     A280.arm_timer ~session_id:"a280" ~delay_ms:600000 (fun () -> ());
+     A280.arm_timer ~session_id:"b280" ~delay_ms:600000 (fun () -> ()); A280.disarm_all_timers ();
+     let boot = Lazy.force A280.boot_id in
+     (not initially) && armed && (not other) && rearmed && (not disarmed)
+     && not (A280.has_timer ~session_id:"a280") && not (A280.has_timer ~session_id:"b280")
+     && String.length boot = 36 && boot.[8] = '-' && boot.[13] = '-'
+     && boot.[14] = '4' && boot.[18] = '-' && boot.[23] = '-' && String.contains "89ab" boot.[19]
+     && Lazy.force A280.boot_id = boot) ;
   print_endline "test_serve_slice_a ok"
