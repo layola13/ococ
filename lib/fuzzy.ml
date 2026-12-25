@@ -971,25 +971,35 @@ let rec compare_lists compare a b =
       let c = compare x y in
       if c <> 0 then c else compare_lists compare xs ys
 
-let locale_compare a b =
-  let a_cps = codepoints a and b_cps = codepoints b in
-  let primary =
-    compare_lists
-      (fun (a1, a2) (b1, b2) ->
-        let c = compare a1 b1 in
-        if c <> 0 then c else compare a2 b2)
-      (List.map locale_primary a_cps)
-      (List.map locale_primary b_cps)
-  in
+(* Precomputed locale_compare key: sorting a 10k+ file diff list
+   with locale_compare re-decoded both paths on every comparison.
+   Same ordering, decoded once per row. *)
+type locale_key = string * string * string
+
+let locale_key s =
+  let cps = codepoints s in
+  let primary = Buffer.create (List.length cps * 4) in
+  let case = Buffer.create (List.length cps) in
+  List.iter
+    (fun cp ->
+      let cls, value = locale_primary cp in
+      Buffer.add_char primary (Char.chr cls);
+      Buffer.add_char primary (Char.chr ((value lsr 16) land 0xFF));
+      Buffer.add_char primary (Char.chr ((value lsr 8) land 0xFF));
+      Buffer.add_char primary (Char.chr (value land 0xFF));
+      Buffer.add_char case (if is_uppercase_cp cp then '\001' else '\000'))
+    cps;
+  (Buffer.contents primary, Buffer.contents case, s)
+
+let compare_locale_key (a_primary, a_case, a) (b_primary, b_case, b) =
+  let primary = String.compare a_primary b_primary in
   if primary <> 0 then primary
   else begin
-    let case =
-      compare_lists compare
-        (List.map is_uppercase_cp a_cps)
-        (List.map is_uppercase_cp b_cps)
-    in
+    let case = String.compare a_case b_case in
     if case <> 0 then case else String.compare a b
   end
+
+let locale_compare a b = compare_locale_key (locale_key a) (locale_key b)
 
 (* Rust str::to_lowercase, via lowercase_cp, with the
    context-sensitive final sigma *)

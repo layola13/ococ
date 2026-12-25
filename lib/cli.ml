@@ -20613,6 +20613,85 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
     last_data := Some data;
     data
   in
+  (* Targeted /diff snapshot: screens only (bounded untracked
+     walk in Tui_data), no build_data_mutex, no stats/skills/
+     catalog/plugin scans. Opening /diff queued behind the full
+     startup build and sat empty for 60s+ in a large repo. *)
+  let diff_data () =
+    let base =
+      match !last_data with
+      | Some data -> data
+      | None -> build_data ~light:true ()
+    in
+    let source = base.Tui_wiring.screens.Tui_screens.diff_source in
+    let diff_files, diff_source_detail =
+      if source = "turn" then
+        match env.current_session_id with
+        | Some id -> (
+            match Session_store.get env.store id with
+            | Some session ->
+                Tui_data.turn_diff_files
+                  ~history:(Session.history session)
+                  ~active:
+                    (match env.deep with
+                     | Some deep -> Session_deep.is_active deep id
+                     | None -> false)
+                  ~snapshot:
+                    (Option.bind env.deep Session_deep.snapshot_of)
+                  ()
+            | None -> ([], Some "Diff unavailable"))
+        | None -> ([], Some "Diff unavailable")
+      else
+        Tui_data.diff_files_of_source ~directory:env.directory
+          ~mode:source
+          ?base:base.Tui_wiring.screens.Tui_screens.diff_base ()
+    in
+    let diff_branches =
+      if base.Tui_wiring.screens.Tui_screens.diff_branches = [] then
+        Tui_data.diff_branches_of env.directory
+      else base.Tui_wiring.screens.Tui_screens.diff_branches
+    in
+    let data =
+      {
+        base with
+        Tui_wiring.screens =
+          {
+            base.Tui_wiring.screens with
+            Tui_screens.diff_files;
+            diff_source_detail;
+            diff_loading = false;
+            diff_branches;
+          };
+        built_at = Unix.gettimeofday ();
+      }
+    in
+    last_data := Some data;
+    data
+  in
+  (* Targeted /stats snapshot: session-store scan only, never
+     waits on the workspace git walk / full build. *)
+  let stats_data () =
+    let base =
+      match !last_data with
+      | Some data -> data
+      | None -> build_data ~light:true ()
+    in
+    let data =
+      {
+        base with
+        Tui_wiring.screens =
+          {
+            base.screens with
+            Tui_screens.stats_input =
+              Some (Tui_data.stats_input_of_store ctx.store);
+            stats_lines = Tui_data.stats_lines_of ctx.store;
+          };
+        built_at = Unix.gettimeofday ();
+      }
+    in
+    last_data := Some data;
+    data
+  in
   (* startup snapshots built on the startup thread, delivered on
      idle ticks: one after catalog+plugins land (model labels /
      dialog data), one after MCP/update settle *)
@@ -20855,6 +20934,8 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
               Some
                 (match kind with
                  | `Models -> models_data ()
+                 | `Diff -> diff_data ()
+                 | `Stats -> stats_data ()
                  | `Full -> build_data ()));
           on_startup_data =
             (fun () ->
