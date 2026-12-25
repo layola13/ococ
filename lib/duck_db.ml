@@ -703,6 +703,27 @@
    blocks it checksums.  No format change.  See
    docs/DUCK-DB.md phase 148.
 
+   Phase 149: incremental compaction, fourteenth
+   substep.  A rebuilt index frame was still built
+   whole -- one exact-size [Bytes] for 'P'/'U', per-
+   block [Buffer]s copied into one payload for
+   'V'/'W', and a merged append-only index spliced
+   into a fresh whole payload.  Entry lengths are
+   exact before any encoding, so each block is now
+   encoded twice through a bounded 16 KiB staging
+   buffer: once feeding only its lane64 for the
+   index directory (which precedes the blocks), once
+   emitting the bytes; copied merge blocks emit as
+   slices of the verified old payload.  Only the
+   header, its MD5 and the block directory are
+   retained, and the final file is byte-identical.
+   [last_compaction_stats] reports the rebuilt index
+   payload bytes streamed.  Honest bound: blocks
+   are encoded twice (CPU for allocation), and a
+   merged index still holds the verified old index
+   payload the splice reads from.  No format
+   change.  See docs/DUCK-DB.md phase 149.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -1068,7 +1089,14 @@ type change = {
    rebuilt and emitted piecewise through a bounded
    staging buffer instead of materializing each
    segment payload as one string; reused and prefix
-   segment frames are not counted. *)
+   segment frames are not counted.  Phase 149:
+   [cs_index_streamed_bytes] is the total payload
+   length of the index frames this snapshot rewrite
+   rebuilt (canonical or merged) and emitted
+   piecewise through a bounded staging buffer
+   instead of materializing each index payload as
+   one string; reused index frames are not
+   counted. *)
 type compaction_stats = {
   cs_reused_tables : int;
   cs_reused_bytes : int;
@@ -1095,6 +1123,9 @@ type compaction_stats = {
   (* phase 148: rebuilt segment payload bytes emitted
      piecewise instead of materialized whole *)
   cs_segment_streamed_bytes : int;
+  (* phase 149: rebuilt index payload bytes emitted
+     piecewise instead of materialized whole *)
+  cs_index_streamed_bytes : int;
 }
 
 type db = {
@@ -8959,15 +8990,6 @@ let put_zigzag buf (v : int64) =
     (Int64.logxor (Int64.shift_left v 1)
        (Int64.shift_right v 63))
 
-let put_cell_meta buf = function
-  | Null -> Buffer.add_char buf '\000'
-  | Int i ->
-      Buffer.add_char buf '\001';
-      put_zigzag buf i
-  | Text s ->
-      Buffer.add_char buf '\002';
-      put_uvarint buf (Int64.of_int (String.length s))
-
 (* Phase 37 compact serial-type cell encoding ('S' row
    segments, 'U' index keys): tag 0 = Null; tags 1-8 =
    Int in that many signed big-endian bytes (minimal
@@ -10128,14 +10150,213 @@ let emit_directory_pieces plan snapshot_end index_offsets emit =
     plan.pl_indexes index_offsets;
   flush ()
 
-(* Build one covering sorted index payload: phase 38 'P'
-   packed (small-row tables), else phase 37 'U' compact
-   when every block fits u16 entry offsets, else phase 33
-   'V' slim when row offsets fit u32 and blocks fit u16,
-   else phase 32 'W'.  [rows] are cell arrays in insertion
-   order; spans are the plan's parallel arrays.  'P'/'U'
-   are exact-size single-[Bytes] builds (phase 43). *)
-let build_index_payload ~packed_allowed ki col n_cols rows tp =
+(* Phase 149: a rebuilt index payload is prepared as
+   an exact length plus an emit function instead of
+   one materialized string.  The index directory
+   precedes the blocks it checksums, so a single
+   sequential pass cannot write it; but entry lengths
+   are exact before any encoding (the phase-43
+   length pass for 'P'/'U', analytic lengths for
+   'V'/'W'), so each block is encoded twice through
+   a bounded 16 KiB staging buffer -- once in
+   [prepare_index_payload] / [prepare_merged_index]
+   feeding only its incremental lane64 for the
+   directory, once at emit time writing the bytes.
+   The header, its MD5 and the directory (one entry
+   per 512-entry block, small next to the blocks)
+   are the only payload-sized pieces retained, as
+   one exact-size directory [Bytes].  Copied merge
+   blocks emit as slices of the verified old payload
+   the merge already holds.  The emitted bytes are
+   identical to the whole-string build. *)
+type prepared_index = {
+  pi_len : int;
+  pi_emit : (string -> int -> int -> unit) -> unit;
+}
+
+type index_staging = {
+  is_buf : Bytes.t;
+  is_str : string;
+  is_scratch : Bytes.t;
+  is_scratch_str : string;
+  mutable is_len : int;
+  mutable is_count : int;
+  mutable is_sink : string -> int -> int -> unit;
+}
+
+let index_staging_create () =
+  let buf = Bytes.create 16384 in
+  let scratch = Bytes.create 4096 in
+  { is_buf = buf;
+    is_str = Bytes.unsafe_to_string buf;
+    is_scratch = scratch;
+    is_scratch_str = Bytes.unsafe_to_string scratch;
+    is_len = 0;
+    is_count = 0;
+    is_sink = (fun _ _ _ -> ()) }
+
+let index_staging_begin st sink =
+  st.is_len <- 0;
+  st.is_count <- 0;
+  st.is_sink <- sink
+
+let index_staging_flush st =
+  if st.is_len > 0 then begin
+    st.is_sink st.is_str 0 st.is_len;
+    st.is_count <- st.is_count + st.is_len;
+    st.is_len <- 0
+  end
+
+let rec index_staging_add st s off len =
+  if len > 0 then begin
+    let take = min (Bytes.length st.is_buf - st.is_len) len in
+    Bytes.blit_string s off st.is_buf st.is_len take;
+    st.is_len <- st.is_len + take;
+    if st.is_len = Bytes.length st.is_buf then
+      index_staging_flush st;
+    index_staging_add st s (off + take) (len - take)
+  end
+
+(* small encoded pieces (headers, varints, metadata)
+   are built in the scratch and staged; text bodies
+   pass through the staging buffer in slices *)
+let index_staging_scratch st len =
+  index_staging_add st st.is_scratch_str 0 len
+
+let emit_cell_compact_staged st = function
+  | Text s ->
+      let len = String.length s in
+      if len <= 239 then begin
+        Bytes.set st.is_scratch 0 (Char.chr (16 + len));
+        index_staging_scratch st 1
+      end
+      else begin
+        Bytes.set st.is_scratch 0 '\009';
+        index_staging_scratch st
+          (write_uvarint_bytes st.is_scratch 1 len)
+      end;
+      index_staging_add st s 0 len
+  | (Null | Int _) as cell ->
+      index_staging_scratch st
+        (write_cell_compact_bytes st.is_scratch 0 cell)
+
+let emit_cell_wide_staged st = function
+  | Text s ->
+      let len = String.length s in
+      Bytes.set st.is_scratch 0 '\002';
+      Bytes.set_int32_be st.is_scratch 1 (Int32.of_int len);
+      index_staging_scratch st 5;
+      index_staging_add st s 0 len
+  | (Null | Int _) as cell ->
+      index_staging_scratch st
+        (write_cell_bytes st.is_scratch 0 cell)
+
+let emit_cell_meta_wide_staged st = function
+  | Null ->
+      Bytes.set st.is_scratch 0 '\000';
+      index_staging_scratch st 1
+  | Int i ->
+      Bytes.set st.is_scratch 0 '\001';
+      index_staging_scratch st
+        (write_zigzag_bytes st.is_scratch 1 i)
+  | Text s ->
+      Bytes.set st.is_scratch 0 '\002';
+      index_staging_scratch st
+        (write_uvarint_bytes st.is_scratch 1 (String.length s))
+
+(* Assemble a prepared index from its block shape:
+   [emit_block st b] encodes block [b] into the
+   staging buffer (already begun on the caller's
+   sink) and must produce exactly [block_lens.(b)]
+   bytes.  Blocks whose checksum is already known
+   (copied merge blocks) carry it in
+   [known_checksums]; the rest are checksummed by a
+   first encoding pass here.  [emit_copied], when
+   present, emits a known-checksum block directly to
+   the sink instead of encoding it. *)
+let assemble_prepared_index ~mode ~wide_dir ki n n_cols
+    ~dir_len ~block_lens ~first_keys ~last_keys
+    ~known_checksums ~emit_block ~emit_copied =
+  let n_blocks = Array.length block_lens in
+  let header = Buffer.create 128 in
+  Buffer.add_char header mode;
+  put_str header ki.ki_table;
+  put_str header ki.ki_column;
+  put_u32 header n;
+  put_u32 header index_block_entries;
+  put_u32 header n_blocks;
+  put_u32 header dir_len;
+  put_u32 header (n_cols - 1);
+  let header_prefix = Buffer.contents header in
+  let header_len = String.length header_prefix in
+  let blocks_start = header_len + 16 + dir_len in
+  let total =
+    blocks_start + Array.fold_left ( + ) 0 block_lens
+  in
+  let block_offsets = Array.make n_blocks 0 in
+  let pos = ref blocks_start in
+  for b = 0 to n_blocks - 1 do
+    block_offsets.(b) <- !pos;
+    pos := !pos + block_lens.(b)
+  done;
+  let checksums = Bytes.create (8 * n_blocks) in
+  let st = index_staging_create () in
+  for b = 0 to n_blocks - 1 do
+    match known_checksums.(b) with
+    | Some sum -> Bytes.blit_string sum 0 checksums (8 * b) 8
+    | None ->
+        let stream = lane64_stream_create block_lens.(b) in
+        index_staging_begin st (lane64_stream_feed stream);
+        emit_block st b;
+        index_staging_flush st;
+        assert (st.is_count = block_lens.(b));
+        Bytes.blit_string (lane64_stream_finish stream) 0
+          checksums (8 * b) 8
+  done;
+  let dir = Bytes.create dir_len in
+  let pos = ref 0 in
+  for b = 0 to n_blocks - 1 do
+    pos :=
+      (if wide_dir then write_cell_bytes else
+         write_cell_compact_bytes)
+        dir !pos first_keys.(b);
+    pos :=
+      (if wide_dir then write_cell_bytes else
+         write_cell_compact_bytes)
+        dir !pos last_keys.(b);
+    Bytes.set_int32_be dir !pos (Int32.of_int block_offsets.(b));
+    Bytes.set_int32_be dir (!pos + 4)
+      (Int32.of_int block_lens.(b));
+    Bytes.blit checksums (8 * b) dir (!pos + 8) 8;
+    pos := !pos + 16
+  done;
+  assert (!pos = dir_len);
+  let dir_str = Bytes.unsafe_to_string dir in
+  let md5 = Digest.string (header_prefix ^ dir_str) in
+  { pi_len = total;
+    pi_emit =
+      (fun emit ->
+        emit header_prefix 0 header_len;
+        emit md5 0 16;
+        if dir_len > 0 then emit dir_str 0 dir_len;
+        for b = 0 to n_blocks - 1 do
+          match (known_checksums.(b), emit_copied) with
+          | Some _, Some emit_copied -> emit_copied emit b
+          | _ ->
+              index_staging_begin st emit;
+              emit_block st b;
+              index_staging_flush st;
+              assert (st.is_count = block_lens.(b))
+        done) }
+
+(* Prepare one covering sorted index payload: phase
+   38 'P' packed (small-row tables), else phase 37
+   'U' compact when every block fits u16 entry
+   offsets, else phase 33 'V' slim when row offsets
+   fit u32 and blocks fit u16, else phase 32 'W'.
+   [rows] are cell arrays in insertion order; spans
+   are the plan's parallel arrays. *)
+let prepare_index_payload ~packed_allowed ki col n_cols rows tp =
   let n = Array.length rows in
   let span_offsets = tp.tp_span_offsets in
   let span_lens = tp.tp_span_lens in
@@ -10206,94 +10427,15 @@ let build_index_payload ~packed_allowed ki col n_cols rows tp =
     done;
     4 + ((if mode = 'P' then 1 else 2) * count) + !entries
   in
-  (* 'V'/'W' buffer path (fallback widths only) *)
-  let build_blocks_wide slim =
+  let first_keys =
+    Array.init n_blocks (fun b -> keys.(order.(b * index_block_entries)))
+  in
+  let last_keys =
     Array.init n_blocks (fun b ->
         let start = b * index_block_entries in
         let count = min index_block_entries (n - start) in
-        let entries_buf = Buffer.create (count * 40) in
-        let offsets = Array.make count 0 in
-        for i = 0 to count - 1 do
-          let seq = order.(start + i) in
-          offsets.(i) <- Buffer.length entries_buf;
-          put_cell entries_buf keys.(seq);
-          if slim then begin
-            put_u32 entries_buf span_offsets.(seq);
-            put_uvarint entries_buf (Int64.of_int span_lens.(seq));
-            Buffer.add_subbytes entries_buf tp.tp_span_checksums
-              (8 * seq) 8
-          end
-          else begin
-            put_u64 entries_buf span_offsets.(seq);
-            put_u32 entries_buf span_lens.(seq);
-            Buffer.add_subbytes entries_buf tp.tp_span_checksums
-              (8 * seq) 8;
-            put_u32 entries_buf seq
-          end;
-          Array.iteri
-            (fun j cell ->
-              if j <> col then put_cell_meta entries_buf cell)
-            rows.(seq)
-        done;
-        let header_len = 4 + ((if slim then 2 else 4) * count) in
-        let buf =
-          Buffer.create (header_len + Buffer.length entries_buf)
-        in
-        put_u32 buf count;
-        Array.iter
-          (fun rel ->
-            if slim then put_u16 buf (header_len + rel)
-            else put_u32 buf (header_len + rel))
-          offsets;
-        Buffer.add_buffer buf entries_buf;
-        Buffer.contents buf)
+        keys.(order.(start + count - 1)))
   in
-  let assemble_wide mode blocks =
-    let dir_len =
-      Array.fold_left
-        (fun acc b ->
-          let start = b * index_block_entries in
-          let count = min index_block_entries (n - start) in
-          acc + cell_size keys.(order.(start))
-          + cell_size keys.(order.(start + count - 1))
-          + 16)
-        0
-        (Array.init n_blocks (fun b -> b))
-    in
-    let header = Buffer.create 128 in
-    Buffer.add_char header mode;
-    put_str header ki.ki_table;
-    put_str header ki.ki_column;
-    put_u32 header n;
-    put_u32 header index_block_entries;
-    put_u32 header n_blocks;
-    put_u32 header dir_len;
-    put_u32 header (n_cols - 1);
-    let header_prefix = Buffer.contents header in
-    let blocks_start = String.length header_prefix + 16 + dir_len in
-    let dir = Buffer.create dir_len in
-    let block_pos = ref blocks_start in
-    Array.iteri
-      (fun b payload ->
-        let start = b * index_block_entries in
-        let count = min index_block_entries (n - start) in
-        put_cell dir keys.(order.(start));
-        put_cell dir keys.(order.(start + count - 1));
-        put_u32 dir !block_pos;
-        put_u32 dir (String.length payload);
-        Buffer.add_string dir (lane64_bytes payload);
-        block_pos := !block_pos + String.length payload)
-      blocks;
-    let dir_bytes = Buffer.contents dir in
-    assert (String.length dir_bytes = dir_len);
-    let buf = Buffer.create !block_pos in
-    Buffer.add_string buf header_prefix;
-    Buffer.add_string buf (Digest.string (header_prefix ^ dir_bytes));
-    Buffer.add_string buf dir_bytes;
-    Array.iter (Buffer.add_string buf) blocks;
-    Buffer.contents buf
-  in
-  (* exact-size 'P'/'U' assembly *)
   let assemble_compact mode lengths =
     let block_lens =
       Array.init n_blocks (fun b -> block_len mode lengths b)
@@ -10301,118 +10443,174 @@ let build_index_payload ~packed_allowed ki col n_cols rows tp =
     let dir_len =
       Array.fold_left
         (fun acc b ->
-          let start = b * index_block_entries in
-          let count = min index_block_entries (n - start) in
-          acc + cell_compact_size keys.(order.(start))
-          + cell_compact_size keys.(order.(start + count - 1))
-          + 16)
+          acc + cell_compact_size first_keys.(b)
+          + cell_compact_size last_keys.(b) + 16)
         0
         (Array.init n_blocks (fun b -> b))
     in
-    let header = Buffer.create 128 in
-    Buffer.add_char header mode;
-    put_str header ki.ki_table;
-    put_str header ki.ki_column;
-    put_u32 header n;
-    put_u32 header index_block_entries;
-    put_u32 header n_blocks;
-    put_u32 header dir_len;
-    put_u32 header (n_cols - 1);
-    let header_prefix = Buffer.contents header in
-    let header_len = String.length header_prefix in
-    let blocks_start = header_len + 16 + dir_len in
-    let total =
-      blocks_start + Array.fold_left ( + ) 0 block_lens
-    in
-    let buf = Bytes.create total in
-    Bytes.blit_string header_prefix 0 buf 0 header_len;
-    (* blocks first; the directory (with block checksums)
-       and header MD5 are written into their slots after *)
-    let block_pos = ref blocks_start in
-    let block_offsets = Array.make n_blocks 0 in
-    for b = 0 to n_blocks - 1 do
+    let emit_block st b =
       let start = b * index_block_entries in
       let count = min index_block_entries (n - start) in
-      let base = !block_pos in
-      block_offsets.(b) <- base;
-      Bytes.set_int32_be buf base (Int32.of_int count);
-      let header_bytes = 4 + ((if mode = 'P' then 1 else 2) * count) in
-      (* entry offset / length table *)
+      let header_bytes =
+        4 + ((if mode = 'P' then 1 else 2) * count)
+      in
+      Bytes.set_int32_be st.is_scratch 0 (Int32.of_int count);
       let rel = ref header_bytes in
       for i = 0 to count - 1 do
         let len = lengths.(start + i) in
         if mode = 'P' then
-          Bytes.set buf (base + 4 + i) (Char.chr len)
+          Bytes.set st.is_scratch (4 + i) (Char.chr len)
         else
-          Bytes.set_uint16_be buf (base + 4 + (2 * i)) !rel;
+          Bytes.set_uint16_be st.is_scratch (4 + (2 * i)) !rel;
         rel := !rel + len
       done;
       assert (!rel = block_lens.(b));
+      index_staging_scratch st header_bytes;
       let base_key = keys.(order.(start)) in
       let prev_offset = ref 0 in
-      let pos = ref (base + header_bytes) in
       for i = 0 to count - 1 do
         let seq = order.(start + i) in
-        let entry_start = !pos in
         (if mode = 'P' then
            match (base_key, keys.(seq)) with
            | Int base_v, Int cur ->
-               Bytes.set buf !pos '\010';
-               pos :=
-                 write_zigzag_bytes buf (!pos + 1)
-                   (Int64.sub cur base_v)
-           | _ ->
-               pos := write_cell_compact_bytes buf !pos keys.(seq)
-         else
-           pos := write_cell_compact_bytes buf !pos keys.(seq));
+               Bytes.set st.is_scratch 0 '\010';
+               index_staging_scratch st
+                 (write_zigzag_bytes st.is_scratch 1
+                    (Int64.sub cur base_v))
+           | _ -> emit_cell_compact_staged st keys.(seq)
+         else emit_cell_compact_staged st keys.(seq));
         if i mod 16 = 0 then
-          pos := write_uvarint_bytes buf !pos span_offsets.(seq)
+          index_staging_scratch st
+            (write_uvarint_bytes st.is_scratch 0
+               span_offsets.(seq))
         else
-          pos :=
-            write_zigzag_bytes buf !pos
-              (Int64.of_int (span_offsets.(seq) - !prev_offset));
+          index_staging_scratch st
+            (write_zigzag_bytes st.is_scratch 0
+               (Int64.of_int (span_offsets.(seq) - !prev_offset)));
         prev_offset := span_offsets.(seq);
-        pos := write_uvarint_bytes buf !pos span_lens.(seq);
-        if mode = 'U' then begin
-          Bytes.blit tp.tp_span_checksums (8 * seq) buf !pos 8;
-          pos := !pos + 8
-        end;
-        Array.iteri
-          (fun j cell ->
-            if j <> col then
-              pos := write_cell_meta_compact_bytes buf !pos cell)
-          rows.(seq);
-        assert (!pos - entry_start = lengths.(start + i))
-      done;
-      assert (!pos = base + block_lens.(b));
-      block_pos := base + block_lens.(b)
+        index_staging_scratch st
+          (write_uvarint_bytes st.is_scratch 0 span_lens.(seq));
+        if mode = 'U' then
+          index_staging_add st
+            (Bytes.unsafe_to_string tp.tp_span_checksums)
+            (8 * seq) 8;
+        let row = rows.(seq) in
+        for j = 0 to Array.length row - 1 do
+          if j <> col then
+            index_staging_scratch st
+              (write_cell_meta_compact_bytes st.is_scratch 0
+                 row.(j))
+        done
+      done
+    in
+    assemble_prepared_index ~mode ~wide_dir:false ki n n_cols
+      ~dir_len ~block_lens ~first_keys ~last_keys
+      ~known_checksums:(Array.make n_blocks None)
+      ~emit_block ~emit_copied:None
+  in
+  (* 'V'/'W' wide form (fallback widths only): entry
+     lengths are analytic, so the same two-pass
+     staging replaces the per-block [Buffer]s *)
+  let cell_wide_size = function
+    | Null -> 1
+    | Int _ -> 9
+    | Text s -> 5 + String.length s
+  in
+  let cell_meta_wide_size = function
+    | Null -> 1
+    | Int i -> 1 + zigzag_len64 i
+    | Text s -> 1 + uvarint_len (String.length s)
+  in
+  let wide_entry_len slim seq =
+    let meta = ref 0 in
+    let row = rows.(seq) in
+    for j = 0 to Array.length row - 1 do
+      if j <> col then
+        meta := !meta + cell_meta_wide_size row.(j)
     done;
-    assert (!block_pos = total);
-    (* block directory *)
-    let pos = ref (header_len + 16) in
-    for b = 0 to n_blocks - 1 do
+    cell_wide_size keys.(seq)
+    + (if slim then 4 else 8)
+    + (if slim then uvarint_len span_lens.(seq) else 4) + 8
+    + (if slim then 0 else 4)
+    + !meta
+  in
+  let wide_block_lens slim =
+    Array.init n_blocks (fun b ->
+        let start = b * index_block_entries in
+        let count = min index_block_entries (n - start) in
+        let entries = ref 0 in
+        for i = 0 to count - 1 do
+          entries :=
+            !entries + wide_entry_len slim order.(start + i)
+        done;
+        4 + ((if slim then 2 else 4) * count) + !entries)
+  in
+  let assemble_wide slim =
+    let mode = if slim then 'V' else 'W' in
+    let block_lens = wide_block_lens slim in
+    let dir_len =
+      Array.fold_left
+        (fun acc b ->
+          acc + cell_wide_size first_keys.(b)
+          + cell_wide_size last_keys.(b) + 16)
+        0
+        (Array.init n_blocks (fun b -> b))
+    in
+    let emit_block st b =
       let start = b * index_block_entries in
       let count = min index_block_entries (n - start) in
-      pos :=
-        write_cell_compact_bytes buf !pos keys.(order.(start));
-      pos :=
-        write_cell_compact_bytes buf !pos
-          keys.(order.(start + count - 1));
-      Bytes.set_int32_be buf !pos (Int32.of_int block_offsets.(b));
-      Bytes.set_int32_be buf (!pos + 4)
-        (Int32.of_int block_lens.(b));
-      Bytes.set_int64_be buf (!pos + 8)
-        (lane64_sub_bytes buf block_offsets.(b) block_lens.(b));
-      pos := !pos + 16
-    done;
-    assert (!pos = blocks_start);
-    let dir_bytes =
-      Bytes.sub_string buf (header_len + 16) dir_len
+      let header_bytes = 4 + ((if slim then 2 else 4) * count) in
+      Bytes.set_int32_be st.is_scratch 0 (Int32.of_int count);
+      let rel = ref header_bytes in
+      for i = 0 to count - 1 do
+        if slim then
+          Bytes.set_uint16_be st.is_scratch (4 + (2 * i)) !rel
+        else
+          Bytes.set_int32_be st.is_scratch (4 + (4 * i))
+            (Int32.of_int !rel);
+        rel := !rel + wide_entry_len slim order.(start + i)
+      done;
+      assert (!rel = block_lens.(b));
+      index_staging_scratch st header_bytes;
+      for i = 0 to count - 1 do
+        let seq = order.(start + i) in
+        emit_cell_wide_staged st keys.(seq);
+        if slim then begin
+          Bytes.set_int32_be st.is_scratch 0
+            (Int32.of_int span_offsets.(seq));
+          index_staging_scratch st 4
+        end
+        else begin
+          Bytes.set_int64_be st.is_scratch 0
+            (Int64.of_int span_offsets.(seq));
+          index_staging_scratch st 8
+        end;
+        if slim then
+          index_staging_scratch st
+            (write_uvarint_bytes st.is_scratch 0 span_lens.(seq))
+        else begin
+          Bytes.set_int32_be st.is_scratch 0
+            (Int32.of_int span_lens.(seq));
+          index_staging_scratch st 4
+        end;
+        index_staging_add st
+          (Bytes.unsafe_to_string tp.tp_span_checksums)
+          (8 * seq) 8;
+        if not slim then begin
+          Bytes.set_int32_be st.is_scratch 0 (Int32.of_int seq);
+          index_staging_scratch st 4
+        end;
+        let row = rows.(seq) in
+        for j = 0 to Array.length row - 1 do
+          if j <> col then
+            emit_cell_meta_wide_staged st row.(j)
+        done
+      done
     in
-    Bytes.blit_string
-      (Digest.string (header_prefix ^ dir_bytes))
-      0 buf header_len 16;
-    Bytes.unsafe_to_string buf
+    assemble_prepared_index ~mode ~wide_dir:true ki n n_cols
+      ~dir_len ~block_lens ~first_keys ~last_keys
+      ~known_checksums:(Array.make n_blocks None)
+      ~emit_block ~emit_copied:None
   in
   match if packed_allowed then entry_lengths 'P' else None with
   | Some lengths -> assemble_compact 'P' lengths
@@ -10430,17 +10628,13 @@ let build_index_payload ~packed_allowed ki col n_cols rows tp =
               (fun offset -> offset < 0x1_0000_0000)
               span_offsets
           in
-          if offsets_fit then begin
-            let blocks = build_blocks_wide true in
-            if
-              Array.for_all
-                (fun payload -> String.length payload < 65536)
-                blocks
-            then assemble_wide 'V' blocks
-            else assemble_wide 'W' (build_blocks_wide false)
-          end
-          else assemble_wide 'W' (build_blocks_wide false))
-
+          if
+            offsets_fit
+            && Array.for_all
+                 (fun len -> len < 65536)
+                 (wide_block_lens true)
+          then assemble_wide true
+          else assemble_wide false)
 
 let op_payload = function
   | JCreate (name, columns) ->
@@ -17947,7 +18141,7 @@ let record_verified_base db path =
    before appended on equal keys: appended sequence
    numbers are all larger), then re-encoded in the same
    'P'/'U' form.  The result is byte-identical to
-   [build_index_payload] over all rows; only the sort
+   [prepare_index_payload] over all rows; only the sort
    and re-encode of the spliced blocks is saved.  Any
    doubt returns [None] and the caller rebuilds
    canonical: old payload not 'P'/'U', the mode would
@@ -17961,7 +18155,8 @@ let record_verified_base db path =
    before calling, so a corrupt old index fails the
    compaction instead of being masked by the rebuild,
    exactly like a corrupt prefix segment (phase 142).
-   Returns the payload and the spliced block bytes. *)
+   Returns the prepared (streaming) payload and
+   the spliced block bytes. *)
 exception Merge_fallback
 
 type merge_entry = {
@@ -17972,7 +18167,7 @@ type merge_entry = {
   me_meta : string; (* raw compact metadata bytes *)
 }
 
-let merge_index_payload ki col n_cols tp old_payload base_rows =
+let prepare_merged_index ki col n_cols tp old_payload base_rows =
   try
     (* phase 144: [tp_rows] may hold only the appended
        rows of a lazy table ([tp_base_rows] = [base_rows]
@@ -18245,116 +18440,99 @@ let merge_index_payload ki col n_cols tp old_payload base_rows =
       done;
       !acc
     in
-    let header = Buffer.create 128 in
-    Buffer.add_char header mode;
-    put_str header ki.ki_table;
-    put_str header ki.ki_column;
-    put_u32 header n;
-    put_u32 header index_block_entries;
-    put_u32 header n_blocks;
-    put_u32 header dir_len;
-    put_u32 header (n_cols - 1);
-    let header_prefix = Buffer.contents header in
-    let header_len = String.length header_prefix in
-    let new_blocks_start = header_len + 16 + dir_len in
-    let total =
-      new_blocks_start + copied_bytes
-      + Array.fold_left ( + ) 0 tail_block_lens
+    (* phase 149: prepare the merged payload for
+       streaming emission instead of splicing it into
+       one whole [Bytes]: copied blocks emit as slices
+       of [old_payload] with their known checksums,
+       tail blocks encode twice through the staging
+       buffer (directory checksum pass, then emit) *)
+    let block_lens =
+      Array.init n_blocks (fun b ->
+          if b < copy_blocks then old_blocks.(b).blk_len
+          else tail_block_lens.(b - copy_blocks))
     in
-    let buf = Bytes.create total in
-    Bytes.blit_string header_prefix 0 buf 0 header_len;
-    let block_offsets = Array.make n_blocks 0 in
-    let block_lens = Array.make n_blocks 0 in
-    let block_pos = ref new_blocks_start in
-    for b = 0 to copy_blocks - 1 do
-      let blk = old_blocks.(b) in
-      block_offsets.(b) <- !block_pos;
-      block_lens.(b) <- blk.blk_len;
-      Bytes.blit_string old_payload blk.blk_offset buf !block_pos
-        blk.blk_len;
-      block_pos := !block_pos + blk.blk_len
-    done;
-    for b = 0 to n_tail_blocks - 1 do
-      let start = b * index_block_entries in
+    let first_keys =
+      Array.init n_blocks (fun b ->
+          if b < copy_blocks then old_blocks.(b).blk_first
+          else tail.((b - copy_blocks) * index_block_entries).me_key)
+    in
+    let last_keys =
+      Array.init n_blocks (fun b ->
+          if b < copy_blocks then old_blocks.(b).blk_last
+          else begin
+            let start = (b - copy_blocks) * index_block_entries in
+            let count =
+              min index_block_entries (n_tail - start)
+            in
+            tail.(start + count - 1).me_key
+          end)
+    in
+    let known_checksums =
+      Array.init n_blocks (fun b ->
+          if b < copy_blocks then
+            Some old_blocks.(b).blk_checksum
+          else None)
+    in
+    let emit_block st b =
+      let tb = b - copy_blocks in
+      let start = tb * index_block_entries in
       let count = min index_block_entries (n_tail - start) in
-      let base = !block_pos in
-      block_offsets.(copy_blocks + b) <- base;
-      block_lens.(copy_blocks + b) <- tail_block_lens.(b);
-      Bytes.set_int32_be buf base (Int32.of_int count);
-      let header_bytes = 4 + ((if mode = 'P' then 1 else 2) * count) in
+      let header_bytes =
+        4 + ((if mode = 'P' then 1 else 2) * count)
+      in
+      Bytes.set_int32_be st.is_scratch 0 (Int32.of_int count);
       let rel = ref header_bytes in
       for i = 0 to count - 1 do
         let len = tail_lengths.(start + i) in
         if mode = 'P' then
-          Bytes.set buf (base + 4 + i) (Char.chr len)
+          Bytes.set st.is_scratch (4 + i) (Char.chr len)
         else
-          Bytes.set_uint16_be buf (base + 4 + (2 * i)) !rel;
+          Bytes.set_uint16_be st.is_scratch (4 + (2 * i)) !rel;
         rel := !rel + len
       done;
+      assert (!rel = tail_block_lens.(tb));
+      index_staging_scratch st header_bytes;
       let base_key = tail.(start).me_key in
       let prev_offset = ref 0 in
-      let pos = ref (base + header_bytes) in
       for i = 0 to count - 1 do
         let e = tail.(start + i) in
-        let entry_start = !pos in
         (if mode = 'P' then
            match (base_key, e.me_key) with
            | Int base_v, Int cur ->
-               Bytes.set buf !pos '\010';
-               pos :=
-                 write_zigzag_bytes buf (!pos + 1)
-                   (Int64.sub cur base_v)
-           | _ -> pos := write_cell_compact_bytes buf !pos e.me_key
-         else pos := write_cell_compact_bytes buf !pos e.me_key);
+               Bytes.set st.is_scratch 0 '\010';
+               index_staging_scratch st
+                 (write_zigzag_bytes st.is_scratch 1
+                    (Int64.sub cur base_v))
+           | _ -> emit_cell_compact_staged st e.me_key
+         else emit_cell_compact_staged st e.me_key);
         if i mod 16 = 0 then
-          pos := write_uvarint_bytes buf !pos e.me_offset
+          index_staging_scratch st
+            (write_uvarint_bytes st.is_scratch 0 e.me_offset)
         else
-          pos :=
-            write_zigzag_bytes buf !pos
-              (Int64.of_int (e.me_offset - !prev_offset));
+          index_staging_scratch st
+            (write_zigzag_bytes st.is_scratch 0
+               (Int64.of_int (e.me_offset - !prev_offset)));
         prev_offset := e.me_offset;
-        pos := write_uvarint_bytes buf !pos e.me_len;
+        index_staging_scratch st
+          (write_uvarint_bytes st.is_scratch 0 e.me_len);
         if mode = 'U' then begin
-          Bytes.set_int64_be buf !pos e.me_checksum;
-          pos := !pos + 8
+          Bytes.set_int64_be st.is_scratch 0 e.me_checksum;
+          index_staging_scratch st 8
         end;
-        Bytes.blit_string e.me_meta 0 buf !pos
-          (String.length e.me_meta);
-        pos := !pos + String.length e.me_meta;
-        assert (!pos - entry_start = tail_lengths.(start + i))
-      done;
-      assert (!pos = base + tail_block_lens.(b));
-      block_pos := base + tail_block_lens.(b)
-    done;
-    assert (!block_pos = total);
-    let pos = ref (header_len + 16) in
-    for b = 0 to n_blocks - 1 do
-      let first_key, last_key =
-        if b < copy_blocks then
-          (old_blocks.(b).blk_first, old_blocks.(b).blk_last)
-        else begin
-          let start = (b - copy_blocks) * index_block_entries in
-          let count = min index_block_entries (n_tail - start) in
-          (tail.(start).me_key, tail.(start + count - 1).me_key)
-        end
-      in
-      pos := write_cell_compact_bytes buf !pos first_key;
-      pos := write_cell_compact_bytes buf !pos last_key;
-      Bytes.set_int32_be buf !pos (Int32.of_int block_offsets.(b));
-      Bytes.set_int32_be buf (!pos + 4) (Int32.of_int block_lens.(b));
-      if b < copy_blocks then
-        Bytes.blit_string old_blocks.(b).blk_checksum 0 buf (!pos + 8) 8
-      else
-        Bytes.set_int64_be buf (!pos + 8)
-          (lane64_sub_bytes buf block_offsets.(b) block_lens.(b));
-      pos := !pos + 16
-    done;
-    assert (!pos = new_blocks_start);
-    let dir_bytes = Bytes.sub_string buf (header_len + 16) dir_len in
-    Bytes.blit_string
-      (Digest.string (header_prefix ^ dir_bytes))
-      0 buf header_len 16;
-    Some (Bytes.unsafe_to_string buf, copied_bytes)
+        index_staging_add st e.me_meta 0
+          (String.length e.me_meta)
+      done
+    in
+    let emit_copied emit b =
+      let blk = old_blocks.(b) in
+      emit old_payload blk.blk_offset blk.blk_len
+    in
+    Some
+      ( assemble_prepared_index ~mode ~wide_dir:false ki n
+          n_cols ~dir_len ~block_lens ~first_keys ~last_keys
+          ~known_checksums ~emit_block
+          ~emit_copied:(Some emit_copied),
+        copied_bytes )
   with Merge_fallback -> None
 
 (* Phase 136 reuse candidates for a snapshot rewrite of
@@ -18669,31 +18847,24 @@ let save_snapshot db path =
     (* phase 148: rebuilt segment payload bytes emitted
        piecewise, never materialized whole *)
     let segment_streamed = ref 0 in
+    (* phase 149: rebuilt index payload bytes emitted
+       piecewise, never materialized whole *)
+    let index_streamed = ref 0 in
     let hole_punched = ref 0 in
     let index_segments = ref [] in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
         (* phase 43: build/write/drop one payload at a
-           time; the directory frame slot is reserved and
+           time (phases 146-149: segment, index and
+           directory payloads stream piecewise); the
+           directory frame slot is reserved and
            filled last by seeking back (its length is known
            from the plan, its contents need the index
            offsets).  A failure anywhere leaves only the
            temp file, removed by the handler below. *)
         let pos = ref 0 in
         let len_buf = Bytes.create 4 in
-        let write_frame_at offset payload =
-          ignore (Unix.lseek fd offset Unix.SEEK_SET);
-          Bytes.set_int32_be len_buf 0
-            (Int32.of_int (String.length payload));
-          write_all fd (Bytes.unsafe_to_string len_buf);
-          write_all fd payload;
-          write_all fd (lane64_bytes payload)
-        in
-        let write_frame payload =
-          write_frame_at !pos payload;
-          pos := !pos + 4 + String.length payload + 8
-        in
         (* phase 148: write one rebuilt segment frame
            streaming its payload through the bounded
            staging buffer in [emit_segment_payload];
@@ -18720,6 +18891,26 @@ let save_snapshot db path =
           write_all fd trailer;
           segment_streamed := !segment_streamed + payload_len;
           pos := !pos + 4 + payload_len + 8
+        in
+        (* phase 149: write one rebuilt index frame
+           streaming its prepared payload pieces; the
+           trailer is the incremental lane64 over the
+           pieces, exactly the whole-payload trailer *)
+        let write_index_frame prepared =
+          ignore (Unix.lseek fd !pos Unix.SEEK_SET);
+          Bytes.set_int32_be len_buf 0
+            (Int32.of_int prepared.pi_len);
+          write_all fd (Bytes.unsafe_to_string len_buf);
+          let lane = lane64_stream_create prepared.pi_len in
+          let emitted = ref 0 in
+          prepared.pi_emit (fun s off len ->
+              lane64_stream_feed lane s off len;
+              emitted := !emitted + len;
+              write_sub s off len);
+          assert (!emitted = prepared.pi_len);
+          write_all fd (lane64_stream_finish lane);
+          index_streamed := !index_streamed + prepared.pi_len;
+          pos := !pos + 4 + prepared.pi_len + 8
         in
         (* phase 145/146/147: write the directory frame.
            The payload is emitted as pieces
@@ -19252,16 +19443,16 @@ let save_snapshot db path =
                               (fun acc seg -> acc + seg.seg_rows)
                               0 tp.tp_prefix_reuse
                           in
-                          merge_index_payload ki col n_cols tp
+                          prepare_merged_index ki col n_cols tp
                             (String.sub raw 4 old_len) base_rows)
                   | None -> None
               in
-              let payload =
+              let prepared =
                 match merged with
-                | Some (payload, spliced) ->
+                | Some (prepared, spliced) ->
                     index_merged_bytes :=
                       !index_merged_bytes + spliced;
-                    payload
+                    prepared
                 | None ->
                     (* phase 144: a lazy append plan with no
                        merge materializes and rebuilds
@@ -19282,15 +19473,16 @@ let save_snapshot db path =
                           rows_cache := Some (tp, rows);
                           rows
                     in
-                    build_index_payload ~packed_allowed:tp.tp_packed
-                      ki col n_cols rows tp
+                    prepare_index_payload
+                      ~packed_allowed:tp.tp_packed ki col n_cols
+                      rows tp
               in
               let offset = !pos in
-              write_frame payload;
+              write_index_frame prepared;
               index_segments :=
-                (ki, (offset, String.length payload))
+                (ki, (offset, prepared.pi_len))
                 :: !index_segments;
-              (offset, String.length payload))
+              (offset, prepared.pi_len))
             plan.pl_indexes
         in
         snapshot_end := !pos;
@@ -19490,7 +19682,8 @@ let save_snapshot db path =
           cs_directory_streamed_bytes = !directory_streamed;
           cs_directory_old_streamed_bytes =
             directory_old_streamed;
-          cs_segment_streamed_bytes = !segment_streamed
+          cs_segment_streamed_bytes = !segment_streamed;
+          cs_index_streamed_bytes = !index_streamed
         };
     (* phase 140: every frame in the new snapshot was
        freshly built, verified while reusing, or carried

@@ -14626,3 +14626,126 @@ plain 2000 无索引、small 10×2000 unpacked 索
   无格式变化。候选尾巴余：格式级段共享（双
   目录槽，DUCKDB8 级变更）、索引帧整帧重
   写、index payload 整串构建与合并门槛项。
+
+## 第一百四十九阶段（2026-12-25，增量压实第十四子步：index payload 流式发射）
+
+选题理由：phase148 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）、索引帧整帧重写（改放置写回旧索引
+槽做差分 patch 会动 dead/rebuilt 账目与快照
+布局，风险高）与合并门槛项（真实 opencode.db
+本机为空壳不可做、FTS 无真实语料、断电不可
+真断、全量 runtest 9 个上游错误归 main）。
+index payload 是余下最大的整串物化且可无格
+式变更闭合：它的目录在块前且带块校验、看似
+须 seek-back，但条目长度在编码前已精确已知
+（'P'/'U' 是 phase43 长度遍，'V'/'W' 可解析
+算长），故每块可两遍编码——一遍只喂 lane64
+供目录、一遍发射。本阶段无格式变更
+（DUCKDB7），只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 五表（big 8000 行降序插入、mid 3000、
+small 10×2000 unpacked、wide 300 行 300B 文
+本键+300B 文本元数据逼出 'W'、dup 600 行
+200 个重复键，big/mid/dup/wide packed 'P'、
+small 'U'）。首存每份索引先建成一整串
+（'P'/'U' exact-size Bytes、'W' 分块 Buffer
+再拼）才写出，文件 4,499,257B、全程分配
+11,360,976B；big append 2000 行合并压实分配
+2,893,704B，其中合并索引 payload 110,243B
+整串物化。stats 无 index 流式口径（恒 0 桩）。
+新测试修前 6/14，红处全是 index 未流式，正
+确性不变量（数据/lookup 完整、损坏目录回退
+全量、no-op 与 empty）全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- build_index_payload/merge_index_payload 改
+  prepare_index_payload/prepare_merged_index：
+  返回精确长度 + emit 函数。块经 16KiB staging
+  缓冲两遍编码（小字段走 scratch、文本体切片
+  穿过 staging，与整串构建同为一次拷贝）：第
+  一遍只喂增量 lane64 得块校验，第二遍在
+  header+MD5+目录（每 512 条目一目录项，远小
+  于块，保留一份 exact-size 目录 Bytes）之后
+  发射。'V'/'W' 条目长解析计算（W 的 span_len
+  是 u32、V 是 uvarint，照旧形），模式判定与
+  修前逐字相同。合并索引的 copied 块以已校验
+  旧 payload 切片发射、校验沿用旧目录值，尾
+  块同法两遍编码。
+- 最终文件逐字相同（首存文件长与各轮
+  reused/rebuilt/dead 读数修前修后同数），形
+  状/消息/sqlite 路径不变；复用索引帧不经此
+  路、不计数。stats 新增
+  cs_index_streamed_bytes（本轮重建索引
+  payload 总长，canonical 与 merged 均计；
+  no-op 压实为 0；仍计 rebuilt、不计 reused）。
+
+### 读数（合成 fixture）
+
+- 首存 index_streamed 221,225B（五表索引
+  payload 合计），全程分配 11,360,976 →
+  9,802,672B，省 1,558,304B，文件长不变
+  4,499,257B。
+- small append 1 行：只流式 small 的 'U' 索引
+  288B，其余索引复用。mid append 10 行：合并
+  索引流式 27,290B、index_merged 23,060B 同
+  phase143。big append 2000 行：合并索引流式
+  110,243B、index_merged 84,264B；压实分配
+  2,893,704 → 2,917,704B（见诚实界）。no-op
+  压实 index_streamed=0。
+- wide 删+插非 append 变更：'W' 索引整份流式
+  >90,000B。目录 chunk 表区改坏一字节：回退
+  全量重写，index_streamed 243,458B（当轮全
+  部索引），数据完整。重载后五表行数、重复键
+  3 行与 wide 文本键 lookup 全对。tiny 索引精
+  确值 103B（header 32+MD5 16+目录 20+块
+  35）、empty 索引表 48B、empty 库 0。
+
+### 诚实界
+
+- 省的是 index payload 整串物化与峰值保留，
+  代价是块编码两遍（CPU 与小分配换保留）：
+  big append 合并压实分配反升 24,000B——尾块
+  第二遍编码的小分配抵掉并略超 110,243B
+  payload 物化的节省；canonical 首存则净省
+  1.56MB。合并索引仍保留已校验的旧索引
+  payload 供 copied 块切片（phase143 既有保
+  留，未扩大）。目录 Bytes 与 header/MD5 仍物
+  化（每 512 条目约数十字节量级，文本键目录
+  项可达键长两倍）。索引帧仍整帧重写（不写回
+  旧槽）。未在 bear 真实图验证；真实
+  opencode.db 未碰，只合成数据；不声称 lion
+  合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase149 14/14 ok（首存全索
+  引流式、small 触碰只流式小索引、no-op 为
+  0、mid/big append 合并索引流式、big append
+  分配有界、wide 'W' 重写流式、重载五表完
+  整、损坏目录回退全索引流式与重载、tiny 精
+  确值、empty 索引与 empty 库）。修前同
+  fixture 6/14（见复现）。
+- phase19–148 基线 3462 逐个亲跑全过，含
+  phase149 合计 3476 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、无 reflink 文件系统
+  上的帧拷贝回退分支（本机内核拷贝成功）；
+  不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第十四子步（index payload 流式发
+  射），无格式变化。候选尾巴余：格式级段共
+  享（双目录槽，DUCKDB8 级变更）、索引帧整
+  帧重写与合并门槛项。
