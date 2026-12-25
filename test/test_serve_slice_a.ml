@@ -42387,4 +42387,250 @@ let () =
      HS.clear h;
      check "D218 real clock cleared inactive" (not (HS.active h))););
 
+    (* D219 Http_engine deep boundary (self-select, relay down):
+       curl_escape control-char passthrough, curl_config name
+       injection, sq_headers padded-name retention, sq_meta
+       duplicates/max redirects, exit_code extremes, split_head
+       status-token laxity (any version, +200/0200/0x200/2_00/-5
+       via int_of_string_opt), empty header name, folded line
+       drop, 201 phrase not skipped, 200 phrase substring and
+       199 interim hitting the known closure bug, parse_head
+       reason spacing/bare version/negative code, binary
+       read_stderr, write_all closed fd, collect cap exact/0,
+       future deadline, self-signal status, spawn head_fd None,
+       read_head interim skip/bad/too-large/past deadline,
+       read_chunk max split/0/negative, kill twice.
+       Residuals pinned as-is for muse ruling: status code is
+       int_of_string_opt-lax (hex 0x200 reads 512, -5 accepted);
+       curl_config header name is wholly unescaped, a newline
+       in the name injects a config line; read_chunk ~max:0
+       reads Ok None with data pending and negative max raises
+       Invalid_argument; exit_code of a signaled child uses
+       OCaml's negative signal numbers (128 + Sys.sigkill). *)
+    (let module E = Http_engine in
+     let contains haystack needle =
+       let rec go i =
+         i + String.length needle <= String.length haystack
+         && (String.sub haystack i (String.length needle) = needle
+            || go (i + 1))
+       in
+       go 0
+     in
+     let make_fake script =
+       let path = Filename.temp_file "d219-fake-curl-" ".sh" in
+       let oc = open_out path in
+       output_string oc ("#!/bin/sh\n" ^ script);
+       close_out oc;
+       Unix.chmod path 0o755;
+       path
+     in
+     let request ?cap ?deadline script =
+       let fake = make_fake script in
+       let result =
+         E.request ~curl_path:fake ?cap ?deadline ~method_:"GET"
+           ~url:"http://x.test/" ~headers:[] ~body:None ~redirects:0
+           ~curl_argv:(fun _ -> [ fake ]) ()
+       in
+       Sys.remove fake;
+       result
+     in
+     let spawn script =
+       let fake = make_fake script in
+       ( fake,
+         E.spawn ~curl_path:fake ~method_:"GET" ~url:"http://x.test/"
+           ~headers:[] ~body:None ~redirects:0
+           ~curl_argv:(fun _ -> [ fake ]) () )
+     in
+     check "D219 curl_escape control passthrough"
+       (E.curl_escape "a\001b\127c\\nd" = "a\001b\127c\\\\nd"
+        && E.curl_escape "\n\r" = "");
+     check "D219 curl_config name injection residual"
+       (E.curl_config [ ("x-a\ninjected = \"y", "v"); ("", "") ]
+        = "header = \"x-a\ninjected = \"y: v\"\nheader = \": \"\n");
+     check "D219 sq_headers padded names kept"
+       (E.sq_headers
+          [
+            ("Content-Length ", "5");
+            ("EXPECT", "");
+            ("Expect", "0");
+            ("content-length\t", "5");
+          ]
+        = [ ("Content-Length ", "5"); ("Expect", "0"); ("content-length\t", "5") ]);
+     check "D219 sq_meta duplicates and max redirects"
+       (let meta =
+          E.sq_meta ~method_:"" ~url:"" ~headers:[ ("a", "1"); ("a", "1") ]
+            ~redirects:max_int
+        in
+        contains meta "\"headers\":[[\"a\",\"1\"],[\"a\",\"1\"]]"
+        && contains meta ("\"redirects\":" ^ string_of_int max_int ^ "}\n"));
+     check "D219 exit_code extremes"
+       (E.exit_code (Unix.WEXITED 255) = 255
+        && E.exit_code (Unix.WSIGNALED 0) = 128
+        && E.exit_code (Unix.WEXITED (-1)) = -1
+        && E.exit_code (Unix.WSTOPPED 0) = 128);
+     check "D219 split_head status token laxity"
+       (E.split_head "XYZ 200 OK\r\n\r\nb" = Some (200, [], "b")
+        && E.split_head "HTTP/1.1 +200 OK\r\n\r\nb" = Some (200, [], "b")
+        && E.split_head "HTTP/1.1 0200 OK\r\n\r\nb" = Some (200, [], "b")
+        && E.split_head "HTTP/1.1 0x200 OK\r\n\r\nb" = Some (512, [], "b")
+        && E.split_head "HTTP/1.1 2_00 OK\r\n\r\nb" = Some (200, [], "b")
+        && E.split_head "HTTP/1.1 -5 OK\r\n\r\nb" = Some (-5, [], "b"));
+     check "D219 split_head empty name and folded line"
+       (E.split_head
+          "HTTP/1.1 200 OK\r\n: v\r\nX-A:\t  spaced\t\r\n folded\r\n\r\nb"
+        = Some (200, [ ("", "v"); ("x-a", "spaced") ], "b"));
+     check "D219 split_head phrase only skips 200"
+       (E.split_head "HTTP/1.1 201 Connection Established\r\n\r\nb"
+        = Some (201, [], "b")
+        && (try
+              ignore
+                (E.split_head
+                   "HTTP/1.1 200 xconnection establishedx\r\n\r\nb");
+              false
+            with Invalid_argument _ -> true)
+        && (try
+              ignore
+                (E.split_head
+                   "HTTP/1.1 199 Early\r\n\r\nHTTP/1.1 200 OK\r\n\r\nok");
+              false
+            with Invalid_argument _ -> true));
+     check "D219 parse_head reason spacing"
+       ((match E.parse_head "HTTP/1.1 200  OK Fine\r\n\r\nb" with
+         | Some (`Head head) -> head.E.reason = " OK Fine"
+         | _ -> false)
+        && (match E.parse_head "HTTP/1.1 200 \r\n\r\nb" with
+            | Some (`Head head) -> head.E.reason = ""
+            | _ -> false)
+        && E.parse_head "HTTP/1.1\r\n\r\nb" = Some (`Bad "HTTP/1.1"));
+     check "D219 parse_head code extremes"
+       ((match E.parse_head "HTTP/1.1 -5 Weird\r\n\r\nb" with
+         | Some (`Head head) -> head.E.status = -5
+         | _ -> false)
+        && (match E.parse_head "HTTP/1.1 99 Weird\r\n\r\nb" with
+            | Some (`Head head) -> head.E.status = 99
+            | _ -> false)
+        && E.parse_head "HTTP/1.1 101 Switching\r\n\r\nrest"
+           = Some (`Interim "rest")
+        && (match E.parse_head "HTTP/1.1 200 OK\r\n: v\r\n\r\nb" with
+            | Some (`Head head) -> head.E.headers = [ ("", "v") ]
+            | _ -> false));
+     check "D219 read_stderr binary and closed"
+       (let path = Filename.temp_file "d219-err-" ".log" in
+        let fd = Unix.openfile path [ Unix.O_RDWR ] 0o600 in
+        E.write_all fd "bin\000ary\255";
+        let first = E.read_stderr fd in
+        let second = E.read_stderr fd in
+        Unix.close fd;
+        Sys.remove path;
+        first = "bin\000ary\255" && second = first
+        && E.read_stderr fd = ""
+        && (try
+              E.write_all fd "x";
+              false
+            with Unix.Unix_error (Unix.EBADF, _, _) -> true));
+     check "D219 collect cap exact and zero"
+       ((match request ~cap:4 "printf 'abcd'\n" with
+         | Ok c -> c.E.raw = "abcd" && not c.E.too_large
+         | Error _ -> false)
+        && (match request ~cap:0 "printf 'a'\n" with
+            | Ok c -> c.E.raw = "" && c.E.too_large
+            | Error _ -> false)
+        && (match request ~cap:0 "true\n" with
+            | Ok c -> c.E.raw = "" && not c.E.too_large
+            | Error _ -> false));
+     check "D219 collect future deadline and self-signal"
+       ((match
+           request ~deadline:(Unix.gettimeofday () +. 30.0) "printf 'hi'\n"
+         with
+         | Ok c -> c.E.raw = "hi" && not c.E.timed_out
+         | Error _ -> false)
+        && (match request "kill -9 $$\n" with
+            | Ok c ->
+                c.E.status = Unix.WSIGNALED Sys.sigkill
+                && E.exit_code c.E.status = 128 + Sys.sigkill
+            | Error _ -> false));
+     check "D219 spawn head_fd none read_head interim kill twice"
+       (match
+          spawn
+            "printf 'HTTP/1.1 100 Continue\\r\\n\\r\\nHTTP/1.1 200 \
+             OK\\r\\nx-a: 1\\r\\n\\r\\nbody'\n"
+        with
+        | fake, Error _ ->
+            Sys.remove fake;
+            false
+        | fake, Ok spawned ->
+            let head_ok =
+              match E.read_head spawned with
+              | Ok head ->
+                  head.E.status = 200 && head.E.reason = "OK"
+                  && head.E.headers = [ ("x-a", "1") ]
+                  && head.E.prefix = "body"
+              | Error _ -> false
+            in
+            E.kill spawned;
+            E.kill spawned;
+            Thread.join spawned.E.writer;
+            Sys.remove fake;
+            spawned.E.head_fd = None && head_ok);
+     check "D219 read_head bad line"
+       (match spawn "printf 'nonsense\\r\\n\\r\\nbody'\n" with
+        | fake, Error _ ->
+            Sys.remove fake;
+            false
+        | fake, Ok spawned ->
+            let result = E.read_head spawned in
+            E.abort_stream spawned;
+            Sys.remove fake;
+            result = Error (E.Eof_without_head "nonsense"));
+     check "D219 read_head too large"
+       (match spawn "head -c 1100000 /dev/zero | tr '\\0' 'a'\n" with
+        | fake, Error _ ->
+            Sys.remove fake;
+            false
+        | fake, Ok spawned ->
+            let result = E.read_head spawned in
+            E.abort_stream spawned;
+            Sys.remove fake;
+            result = Error (E.Eof_without_head "response head too large"));
+     check "D219 read_head past deadline"
+       (match spawn "sleep 5\n" with
+        | fake, Error _ ->
+            Sys.remove fake;
+            false
+        | fake, Ok spawned ->
+            let result =
+              E.read_head ~deadline:(Unix.gettimeofday () -. 1.0) spawned
+            in
+            E.abort_stream spawned;
+            Sys.remove fake;
+            result = Error E.Timeout);
+     check "D219 read_chunk max split"
+       (match spawn "printf 'abcdefgh'\n" with
+        | fake, Error _ ->
+            Sys.remove fake;
+            false
+        | fake, Ok spawned ->
+            let first = E.read_chunk ~max:4 spawned in
+            let second = E.read_chunk ~max:4 spawned in
+            let status, _ = E.finish_stream spawned in
+            Sys.remove fake;
+            first = Ok (Some "abcd") && second = Ok (Some "efgh")
+            && status = Unix.WEXITED 0);
+     check "D219 read_chunk max zero and negative residual"
+       (match spawn "printf 'abcdefgh'\n" with
+        | fake, Error _ ->
+            Sys.remove fake;
+            false
+        | fake, Ok spawned ->
+            let zero = E.read_chunk ~max:0 spawned in
+            let negative =
+              try
+                ignore (E.read_chunk ~max:(-1) spawned);
+                false
+              with Invalid_argument _ -> true
+            in
+            E.abort_stream spawned;
+            Sys.remove fake;
+            zero = Ok None && negative));
+
   print_endline "test_serve_slice_a ok"
