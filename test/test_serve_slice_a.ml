@@ -53773,6 +53773,887 @@ let () =
            | Ok _, Ok _ -> true
            | _ -> false)
           && !hooked = [ "abc" ] && ciphers.M.sent = 2));
+  );
+
+  (* D243 Machine_link hello/refusal/registry/resumable deep
+     boundary (self-select). Pricing: parse_hello/hello_json/
+     refusal, registry invite/join/authenticate/identify/remove/
+     status/list/relay_policy, resumable/attachment parse and
+     claim_socket had zero refs in this file before (D168 pinned
+     relay_mode/configure_relays through Machine_iroh, D242 pinned
+     Join/Noise/frames); all sit inside the 53-module real closure
+     proven standalone in D241/D242 (no stubs, no C externals, no
+     openssl spawn: identity is a plain record here). Expired /
+     replace=false-with-key / refused / online states that the
+     public API cannot reach in one step are set through the
+     exposed entry record fields, noted where used. Native rerun
+     deferred (memory), muse rerun queue. *)
+  (let module M = Machine_link in
+   let id243 : M.identity =
+     { seed = String.make 32 's'; public_key = String.make 32 'h' }
+   in
+   let reg243 () = M.make_registry id243 in
+   let entry243 reg name =
+     match M.entry_of reg name with
+     | Some entry -> entry
+     | None -> failwith ("no entry " ^ name)
+   in
+   let invite243 reg name =
+     match
+       M.invite reg ~name
+         ~reach:[ Json.Object [ ("type", Json.String "iroh") ] ]
+         ~replace:false
+     with
+     | Ok (join_str, expires) -> (
+         match M.Join.decode join_str with
+         | Some value -> (join_str, value.M.Join.secret, expires)
+         | None -> failwith "invite join string does not decode")
+     | Error _ -> failwith "invite unexpectedly refused"
+   in
+   let hello243 text =
+     match M.parse_hello text with
+     | Ok hello -> hello
+     | Error _ -> failwith "hello243 fixture refused"
+   in
+   let hello_text243 =
+     "{\"type\":\"hello\",\"protocol\":4,\"os\":\"linux\",\"arch\":\"x64\",\
+      \"home\":\"/home/x\",\"instance\":\"i1\",\"processes\":[]}"
+   in
+   let conn243 ?(alive = true) ?describe hello : M.connection =
+     {
+       M.machine = "box-a";
+       key = String.make 32 'k';
+       hello;
+       carrier =
+         {
+           M.send = (fun _ -> ());
+           receive = (fun () -> None);
+           describe;
+         };
+       ciphers =
+         M.make_ciphers
+           {
+             M.Noise.send_state =
+               M.Noise.cipher_state (Some (String.make 32 'a'));
+             receive_state =
+               M.Noise.cipher_state (Some (String.make 32 'b'));
+           };
+       alive;
+       pending = Hashtbl.create 4;
+       pending_mutex = Mutex.create ();
+       next_req = 0;
+       inbox = Queue.create ();
+       mux = None;
+       handler = None;
+       links = Hashtbl.create 4;
+     }
+   in
+   check "D243 hello_json exact shape and option omission"
+     (Json.to_string
+        (M.hello_json ~protocol:4 ~os:"linux" ~arch:"x64" ~home:"/home/x"
+           ~shell:"/bin/sh" ~instance:"i1" ~version:"0.2.0"
+           ~capabilities:[ "mux"; "fs" ] ())
+      = "{\"type\":\"hello\",\"protocol\":4,\"os\":\"linux\",\
+         \"arch\":\"x64\",\"home\":\"/home/x\",\"shell\":\"/bin/sh\",\
+         \"instance\":\"i1\",\"processes\":[],\"version\":\"0.2.0\",\
+         \"capabilities\":[\"mux\",\"fs\"]}"
+     && Json.to_string
+          (M.hello_json ~protocol:3 ~os:"win" ~arch:"arm" ~home:"C:\\h"
+             ~instance:"i2" ())
+        = "{\"type\":\"hello\",\"protocol\":3,\"os\":\"win\",\
+           \"arch\":\"arm\",\"home\":\"C:\\\\h\",\"instance\":\"i2\",\
+           \"processes\":[]}"
+     && Json.to_string
+          (M.hello_json ~protocol:3 ~os:"win" ~arch:"arm" ~home:"/h"
+             ~instance:"i2" ~capabilities:[] ())
+        = Json.to_string
+            (M.hello_json ~protocol:3 ~os:"win" ~arch:"arm" ~home:"/h"
+               ~instance:"i2" ()));
+   check "D243 parse_hello roundtrip optional and capabilities filter"
+     ((let wire =
+        M.hello_json ~protocol:4 ~os:"linux" ~arch:"x64" ~home:"/home/x"
+          ~shell:"/bin/sh" ~instance:"i1" ~version:"0.2.0"
+          ~capabilities:[ "mux" ] ()
+      in
+      match M.parse_hello (Json.to_string wire) with
+      | Ok hello ->
+          hello.M.protocol = 4 && hello.M.os = "linux"
+          && hello.M.arch = "x64" && hello.M.home = "/home/x"
+          && hello.M.shell = Some "/bin/sh" && hello.M.instance = "i1"
+          && hello.M.version = Some "0.2.0"
+          && hello.M.capabilities = [ "mux" ] && hello.M.raw = wire
+      | Error _ -> false)
+     && (match
+           M.parse_hello
+             "{\"type\":\"hello\",\"protocol\":4,\"os\":\"\",\"arch\":\"\",\
+              \"home\":\"/\",\"instance\":\"\",\"processes\":[1,\"x\"],\
+              \"shell\":7,\"version\":null,\
+              \"capabilities\":[\"a\",1,true,\"b\"],\"extra\":{\"k\":1}}"
+         with
+         | Ok hello ->
+             hello.M.os = "" && hello.M.arch = "" && hello.M.instance = ""
+             && hello.M.shell = None && hello.M.version = None
+             && hello.M.capabilities = [ "a"; "b" ]
+             && Json.find "extra" hello.M.raw
+                = Some (Json.Object [ ("k", Json.Number "1") ])
+         | Error _ -> false)
+     && (match
+           M.parse_hello
+             "{\"type\":\"hello\",\"protocol\":4,\"os\":\"l\",\"arch\":\"x\",\
+              \"home\":\"/h\",\"instance\":\"i\",\"processes\":[],\
+              \"capabilities\":\"mux\"}"
+         with
+         | Ok hello -> hello.M.capabilities = []
+         | Error _ -> false));
+   check "D243 parse_hello protocol boundaries and number forms"
+     (let with_proto proto =
+        Printf.sprintf
+          "{\"type\":\"hello\",\"protocol\":%s,\"os\":\"l\",\"arch\":\"x\",\
+           \"home\":\"/h\",\"instance\":\"i\",\"processes\":[]}"
+          proto
+      in
+      let verdict proto =
+        match M.parse_hello (with_proto proto) with
+        | Ok hello -> "ok" ^ string_of_int hello.M.protocol
+        | Error (M.Protocol_mismatch { worker; server }) ->
+            Printf.sprintf "mismatch%d/%d" worker server
+        | Error M.Protocol_error -> "error"
+      in
+      verdict "3" = "ok3" && verdict "4" = "ok4"
+      && verdict "2" = "mismatch2/4" && verdict "5" = "mismatch5/4"
+      && verdict "0" = "mismatch0/4" && verdict "-1" = "mismatch-1/4"
+      && verdict "3.0" = "ok3" && verdict "3e0" = "ok3"
+      && verdict "3.5" = "error" && verdict "\"3\"" = "error"
+      && verdict "true" = "error" && verdict "null" = "error"
+      && verdict "9007199254740993" = "error"
+      && verdict "1e20" = "error");
+   check "D243 parse_hello required fields and duplicate keys"
+     (let refused text =
+        M.parse_hello text = Error M.Protocol_error
+      in
+      refused ""
+      && refused "not json"
+      && refused "[]"
+      && refused "null"
+      && refused "\"hello\""
+      && refused
+           "{\"protocol\":4,\"os\":\"l\",\"arch\":\"x\",\"home\":\"/h\",\
+            \"instance\":\"i\",\"processes\":[]}"
+      && refused
+           "{\"type\":\"bye\",\"protocol\":4,\"os\":\"l\",\"arch\":\"x\",\
+            \"home\":\"/h\",\"instance\":\"i\",\"processes\":[]}"
+      && refused
+           "{\"type\":7,\"protocol\":4,\"os\":\"l\",\"arch\":\"x\",\
+            \"home\":\"/h\",\"instance\":\"i\",\"processes\":[]}"
+      && refused
+           "{\"type\":\"hello\",\"os\":\"l\",\"arch\":\"x\",\"home\":\"/h\",\
+            \"instance\":\"i\",\"processes\":[]}"
+      && refused
+           "{\"type\":\"hello\",\"protocol\":4,\"arch\":\"x\",\"home\":\"/h\",\
+            \"instance\":\"i\",\"processes\":[]}"
+      && refused
+           "{\"type\":\"hello\",\"protocol\":4,\"os\":\"l\",\"home\":\"/h\",\
+            \"instance\":\"i\",\"processes\":[]}"
+      && refused
+           "{\"type\":\"hello\",\"protocol\":4,\"os\":\"l\",\"arch\":\"x\",\
+            \"instance\":\"i\",\"processes\":[]}"
+      && refused
+           "{\"type\":\"hello\",\"protocol\":4,\"os\":\"l\",\"arch\":\"x\",\
+            \"home\":\"/h\",\"processes\":[]}"
+      && refused
+           "{\"type\":\"hello\",\"protocol\":4,\"os\":\"l\",\"arch\":\"x\",\
+            \"home\":\"/h\",\"instance\":\"i\"}"
+      && refused
+           "{\"type\":\"hello\",\"protocol\":4,\"os\":\"l\",\"arch\":\"x\",\
+            \"home\":\"/h\",\"instance\":\"i\",\"processes\":{}}"
+      && refused
+           "{\"type\":\"hello\",\"protocol\":4,\"os\":7,\"arch\":\"x\",\
+            \"home\":\"/h\",\"instance\":\"i\",\"processes\":[]}"
+      && refused
+           "{\"type\":\"hello\",\"protocol\":4,\"os\":\"l\",\"arch\":\"x\",\
+            \"home\":\"relative\",\"instance\":\"i\",\"processes\":[]}"
+      (* protocol range is judged before the required fields *)
+      && M.parse_hello "{\"type\":\"hello\",\"protocol\":2}"
+         = Error (M.Protocol_mismatch { worker = 2; server = 4 })
+      (* duplicate keys: the later value wins *)
+      && (match
+            M.parse_hello
+              "{\"type\":\"hello\",\"protocol\":2,\"protocol\":4,\
+               \"os\":\"first\",\"os\":\"second\",\"arch\":\"x\",\
+               \"home\":\"/h\",\"instance\":\"i\",\"processes\":[]}"
+          with
+          | Ok hello -> hello.M.protocol = 4 && hello.M.os = "second"
+          | Error _ -> false)
+      && M.parse_hello
+           "{\"type\":\"hello\",\"protocol\":4,\"protocol\":2,\"os\":\"l\",\
+            \"arch\":\"x\",\"home\":\"/h\",\"instance\":\"i\",\"processes\":[]}"
+         = Error (M.Protocol_mismatch { worker = 2; server = 4 }));
+   check "D243 valid_hello_home matrix"
+     (List.for_all M.valid_hello_home
+        [ "/"; "/home/x"; "//"; "/\\"; "C:\\Users"; "c:/x"; "a:\\"; "Z:/";
+          "\\\\srv\\share"; "\\\\" ]
+     && not
+          (List.exists M.valid_hello_home
+             [ ""; "rel"; "./x"; "C:x"; "C:"; "1:/x"; "CC:/x"; "\\x";
+               "\\/x" ]));
+   check "D243 refusal json and describe exact strings"
+     (Json.to_string
+        (M.refusal_json (M.Protocol_mismatch { worker = 2; server = 4 }))
+      = "{\"type\":\"protocol-mismatch\",\"worker\":2,\"server\":4}"
+     && Json.to_string (M.refusal_json M.Protocol_error)
+        = "{\"type\":\"protocol-error\"}"
+     && M.describe_refusal M.Protocol_error
+        = "worker sent a first message this server can't read; update \
+           opencode-worker on that machine"
+     && M.describe_refusal (M.Protocol_mismatch { worker = 2; server = 4 })
+        = "worker speaks protocol 2, this server needs 4; update \
+           opencode-worker on that machine"
+     && M.describe_refusal (M.Protocol_mismatch { worker = -1; server = 4 })
+        = "worker speaks protocol -1, this server needs 4; update \
+           opencode-worker on that machine"
+     && M.describe_refusal (M.Protocol_mismatch { worker = 5; server = 4 })
+        = "worker speaks protocol 5, this server needs 4; update \
+           OpenCode on this server"
+     && M.describe_refusal (M.Protocol_mismatch { worker = 4; server = 4 })
+        = "worker speaks protocol 4, this server needs 4; update \
+           OpenCode on this server");
+   check "D243 invite happy expiry digest and unpaired status"
+     (let reg = reg243 () in
+      let before = M.now_ms () in
+      match
+        M.invite reg ~name:"box-a"
+          ~reach:[ Json.Object [ ("type", Json.String "iroh") ] ]
+          ~replace:false
+      with
+      | Ok (join_str, expires) ->
+          let after = M.now_ms () in
+          before + M.invite_ttl_ms <= expires
+          && expires <= after + M.invite_ttl_ms
+          && (match M.Join.decode join_str with
+              | Some value ->
+                  value.M.Join.home = String.make 32 'h'
+                  && String.length value.M.Join.secret = 32
+                  && value.M.Join.expires = expires
+                  && value.M.Join.reach
+                     = [ Json.Object [ ("type", Json.String "iroh") ] ]
+                  && (entry243 reg "box-a").M.invitation
+                     = Some
+                         (M.secret_digest value.M.Join.secret, expires, false)
+              | None -> false)
+          && M.known reg "box-a"
+          && not (M.is_paired reg "box-a")
+          && not (M.is_online reg "box-a")
+          && Json.to_string (M.list_json reg)
+             = "[{\"id\":\"box-a\",\"status\":{\"type\":\"unpaired\"}}]"
+      | Error _ -> false);
+   check "D243 invite invalid names create no entry"
+     (let reg = reg243 () in
+      let invalid name =
+        M.invite reg ~name ~reach:[] ~replace:false
+        = Error (M.Invalid_name name)
+        && not (M.known reg name)
+      in
+      invalid "" && invalid "a" && invalid "local" && invalid "Ab"
+      && invalid "-ab" && invalid "a_b" && invalid "a b"
+      && invalid (String.make 64 'a')
+      && M.list_json reg = Json.Array []
+      (* invalid name is judged before the join-length budget *)
+      && M.invite reg ~name:"local"
+           ~reach:
+             [ Json.Object
+                 [ ("type", Json.String "url");
+                   ("url", Json.String (String.make 4000 'a')) ] ]
+           ~replace:false
+         = Error (M.Invalid_name "local"));
+   check "D243 invite join too long exact and precedence"
+     (let reg = reg243 () in
+      let big_reach =
+        [ Json.Object
+            [ ("type", Json.String "url");
+              ("url", Json.String ("https://x/" ^ String.make 4000 'a')) ] ]
+      in
+      let expected =
+        M.Join.encoded_length ~reach:big_reach ~expires:1700000000000
+      in
+      expected > M.Join.max_length
+      && M.invite reg ~name:"box-b" ~reach:big_reach ~replace:false
+         = Error (M.Join_too_long expected)
+      && not (M.known reg "box-b")
+      (* too-long is judged before already-paired *)
+      && (let _join, secret, _expires = invite243 reg "box-a" in
+          M.join reg ~secret ~key:(String.make 32 'k') = Some "box-a"
+          && M.invite reg ~name:"box-a" ~reach:big_reach ~replace:false
+             = Error (M.Join_too_long expected)
+          && (entry243 reg "box-a").M.invitation = None));
+   check "D243 invite already paired and replace flow"
+     (let reg = reg243 () in
+      let _join, secret, _expires = invite243 reg "box-a" in
+      let old_key = String.make 32 'k' in
+      let new_key = String.make 32 'z' in
+      M.join reg ~secret ~key:old_key = Some "box-a"
+      && M.invite reg ~name:"box-a" ~reach:[] ~replace:false
+         = Error (M.Already_paired "box-a")
+      && (entry243 reg "box-a").M.invitation = None
+      && (match M.invite reg ~name:"box-a" ~reach:[] ~replace:true with
+          | Ok (join_str, expires) -> (
+              match M.Join.decode join_str with
+              | Some value ->
+                  (entry243 reg "box-a").M.invitation
+                  = Some (M.secret_digest value.M.Join.secret, expires, true)
+                  && M.join reg ~secret:value.M.Join.secret ~key:new_key
+                     = Some "box-a"
+              | None -> false)
+          | Error _ -> false)
+      && M.identify reg old_key = None
+      && M.identify reg new_key = Some "box-a");
+   check "D243 invite overwrites pending invitation"
+     (let reg = reg243 () in
+      let _j1, secret1, _e1 = invite243 reg "box-a" in
+      let _j2, secret2, expires2 = invite243 reg "box-a" in
+      secret1 <> secret2
+      && (entry243 reg "box-a").M.invitation
+         = Some (M.secret_digest secret2, expires2, false)
+      && M.join reg ~secret:secret1 ~key:(String.make 32 'k') = None
+      && not (M.is_paired reg "box-a")
+      && M.join reg ~secret:secret2 ~key:(String.make 32 'k') = Some "box-a");
+   check "D243 join spends secret and pairs key"
+     (let reg = reg243 () in
+      let _join, secret, _expires = invite243 reg "box-a" in
+      let key = String.make 32 'k' in
+      M.join reg ~secret ~key = Some "box-a"
+      && M.is_paired reg "box-a"
+      && M.identify reg key = Some "box-a"
+      && (entry243 reg "box-a").M.invitation = None
+      && (entry243 reg "box-a").M.key = Some key
+      && M.join reg ~secret ~key:(String.make 32 'z') = None
+      && M.identify reg (String.make 32 'z') = None
+      && Json.to_string (M.list_json reg)
+         = "[{\"id\":\"box-a\",\"status\":{\"type\":\"offline\"}}]");
+   check "D243 join wrong secret and bad key do not spend"
+     (let reg = reg243 () in
+      let _join, secret, _expires = invite243 reg "box-a" in
+      let key = String.make 32 'k' in
+      M.join reg ~secret:(String.make 32 'x') ~key = None
+      && M.join reg ~secret:"" ~key = None
+      && M.join reg ~secret ~key:"" = None
+      && M.join reg ~secret ~key:(String.make 31 'k') = None
+      && M.join reg ~secret ~key:(String.make 33 'k') = None
+      && (entry243 reg "box-a").M.invitation <> None
+      && M.join reg ~secret ~key = Some "box-a");
+   check "D243 join duplicate key spends secret on the try"
+     (let reg = reg243 () in
+      let _ja, secret_a, _ea = invite243 reg "box-a" in
+      let _jb, secret_b, _eb = invite243 reg "box-b" in
+      let key = String.make 32 'k' in
+      M.join reg ~secret:secret_a ~key = Some "box-a"
+      && M.join reg ~secret:secret_b ~key = None
+      && not (M.is_paired reg "box-b")
+      && (entry243 reg "box-b").M.invitation = None
+      && M.join reg ~secret:secret_b ~key:(String.make 32 'z') = None
+      && M.identify reg key = Some "box-a");
+   check "D243 join expired invitation sweep and malformed key"
+     (let reg = reg243 () in
+      let expire name =
+        let entry = entry243 reg name in
+        match entry.M.invitation with
+        | Some (hash, _expires, replace) ->
+            entry.M.invitation <- Some (hash, M.now_ms () - 1000, replace)
+        | None -> failwith "expire fixture has no invitation"
+      in
+      let _ja, secret_a, _ea = invite243 reg "box-a" in
+      expire "box-a";
+      M.join reg ~secret:secret_a ~key:(String.make 32 'k') = None
+      && (entry243 reg "box-a").M.invitation = None
+      && not (M.is_paired reg "box-a")
+      (* a join attempt sweeps every expired invitation, even on a
+         secret that matches nothing *)
+      && (let _jb, _sb, _eb = invite243 reg "box-b" in
+          let _jc, _sc, _ec = invite243 reg "box-c" in
+          expire "box-b";
+          expire "box-c";
+          M.join reg ~secret:(String.make 32 'x') ~key:(String.make 32 'k')
+          = None
+          && (entry243 reg "box-b").M.invitation = None
+          && (entry243 reg "box-c").M.invitation = None)
+      (* but a malformed key returns before the sweep *)
+      && (let _jd, secret_d, _ed = invite243 reg "box-d" in
+          expire "box-d";
+          M.join reg ~secret:secret_d ~key:"short" = None
+          && (entry243 reg "box-d").M.invitation <> None
+          && M.join reg ~secret:secret_d ~key:(String.make 32 'k') = None
+          && (entry243 reg "box-d").M.invitation = None)
+      (* replace=false invitation over an existing key: spent, key
+         kept (state set through the exposed entry record) *)
+      && (let _je, secret_e, _ee = invite243 reg "box-e" in
+          let kept = String.make 32 'e' in
+          (entry243 reg "box-e").M.key <- Some kept;
+          M.join reg ~secret:secret_e ~key:(String.make 32 'z') = None
+          && (entry243 reg "box-e").M.key = Some kept
+          && (entry243 reg "box-e").M.invitation = None
+          && M.join reg ~secret:secret_e ~key:(String.make 32 'y') = None));
+   check "D243 authenticate known key and secret ladder"
+     (let reg = reg243 () in
+      let _ja, secret_a, _ea = invite243 reg "box-a" in
+      let key_a = String.make 32 'k' in
+      M.authenticate reg ~key:key_a ~has_secret:false ~secret:secret_a
+      = None
+      && (entry243 reg "box-a").M.invitation <> None
+      && M.authenticate reg ~key:key_a ~has_secret:true
+           ~secret:(String.make 32 'x')
+         = None
+      && (entry243 reg "box-a").M.invitation <> None
+      && M.authenticate reg ~key:key_a ~has_secret:true ~secret:secret_a
+         = Some "box-a"
+      && M.authenticate reg ~key:key_a ~has_secret:false ~secret:""
+         = Some "box-a"
+      (* a known key never spends another machine's invitation *)
+      && (let _jb, secret_b, _eb = invite243 reg "box-b" in
+          M.authenticate reg ~key:key_a ~has_secret:true ~secret:secret_b
+          = Some "box-a"
+          && (entry243 reg "box-b").M.invitation <> None
+          && M.join reg ~secret:secret_b ~key:(String.make 32 'z')
+             = Some "box-b")
+      && M.authenticate reg ~key:"short" ~has_secret:true ~secret:secret_a
+         = None);
+   check "D243 identify matrix"
+     (let reg = reg243 () in
+      let key_a = String.make 32 'a' in
+      let key_b = String.make 32 'b' in
+      M.identify reg key_a = None
+      && (let _ja, secret_a, _ea = invite243 reg "box-a" in
+          let _jb, secret_b, _eb = invite243 reg "box-b" in
+          M.join reg ~secret:secret_a ~key:key_a = Some "box-a"
+          && M.join reg ~secret:secret_b ~key:key_b = Some "box-b")
+      && M.identify reg key_a = Some "box-a"
+      && M.identify reg key_b = Some "box-b"
+      && M.identify reg (String.make 31 'a' ^ "z") = None
+      && M.identify reg (String.make 31 'a') = None
+      && M.identify reg (String.make 33 'a') = None
+      && M.identify reg "" = None);
+   check "D243 remove kills connection and peer state"
+     (let reg = reg243 () in
+      let _ja, _sa, _ea = invite243 reg "box-a" in
+      M.remove reg "box-zz" = false
+      && M.remove reg "box-a" = true
+      && not (M.known reg "box-a")
+      && M.remove reg "box-a" = false
+      && (let _jb, secret_b, _eb = invite243 reg "box-b" in
+          let key_b = String.make 32 'b' in
+          let conn = conn243 (hello243 hello_text243) in
+          let joined = M.join reg ~secret:secret_b ~key:key_b in
+          (entry243 reg "box-b").M.connection <- Some conn;
+          joined = Some "box-b"
+          && M.is_online reg "box-b"
+             && (Hashtbl.replace reg.M.forwards "f1" ("box-b", "box-c", "x");
+                 Hashtbl.replace reg.M.forwards "f2" ("box-c", "box-d", "y");
+                 Hashtbl.replace reg.M.forwards "f3" ("box-c", "box-b", "z");
+                 Hashtbl.replace reg.M.peer_links "box-b box-c" "box-b";
+                 Hashtbl.replace reg.M.peer_links "box-bx box-c" "box-bx";
+                 Hashtbl.replace reg.M.peer_links "box-c box-d" "box-c";
+                 M.remove reg "box-b" = true
+                 && conn.M.alive = false
+                 && not (M.known reg "box-b")
+                 && M.identify reg key_b = None
+                 && Hashtbl.length reg.M.forwards = 1
+                 && Hashtbl.mem reg.M.forwards "f2"
+                 && Hashtbl.length reg.M.peer_links = 2
+                 && Hashtbl.mem reg.M.peer_links "box-bx box-c"
+                 && Hashtbl.mem reg.M.peer_links "box-c box-d")));
+   check "D243 status_json unpaired offline incompatible online"
+     (let reg = reg243 () in
+      let _ja, secret_a, _ea = invite243 reg "box-a" in
+      let entry = entry243 reg "box-a" in
+      let status () = Json.to_string (M.status_json reg entry) in
+      status () = "{\"type\":\"unpaired\"}"
+      && M.join reg ~secret:secret_a ~key:(String.make 32 'k')
+         = Some "box-a"
+      && status () = "{\"type\":\"offline\"}"
+      && (entry.M.refused <-
+            Some (M.Protocol_mismatch { worker = 2; server = 4 });
+          status ()
+          = "{\"type\":\"incompatible\",\"reason\":\
+             {\"type\":\"protocol-mismatch\",\"worker\":2,\"server\":4}}")
+      && (entry.M.refused <- Some M.Protocol_error;
+          status ()
+          = "{\"type\":\"incompatible\",\"reason\":\
+             {\"type\":\"protocol-error\"}}")
+      (* a live connection outranks the refused marker *)
+      && (let hello =
+            hello243
+              "{\"type\":\"hello\",\"protocol\":4,\"os\":\"linux\",\
+               \"arch\":\"x64\",\"home\":\"/h\",\"instance\":\"i\",\
+               \"processes\":[],\"version\":\"0.2.0\"}"
+          in
+          entry.M.connection <-
+            Some
+              (conn243
+                 ~describe:(fun () ->
+                   Json.Object [ ("type", Json.String "iroh") ])
+                 hello);
+          status ()
+          = "{\"type\":\"online\",\"os\":\"linux\",\"arch\":\"x64\",\
+             \"version\":\"0.2.0\",\"connection\":{\"type\":\"iroh\"}}")
+      && (entry.M.refused <- None;
+          entry.M.connection <-
+            Some (conn243 (hello243 hello_text243));
+          status ()
+          = "{\"type\":\"online\",\"os\":\"linux\",\"arch\":\"x64\",\
+             \"connection\":{\"type\":\"websocket\"}}")
+      (* a dead connection falls back to refused, then offline *)
+      && (entry.M.connection <-
+            Some (conn243 ~alive:false (hello243 hello_text243));
+          entry.M.refused <- Some M.Protocol_error;
+          status ()
+          = "{\"type\":\"incompatible\",\"reason\":\
+             {\"type\":\"protocol-error\"}}"
+          && (entry.M.refused <- None;
+              status () = "{\"type\":\"offline\"}")));
+   check "D243 list_json sorted exact and empty"
+     (let reg = reg243 () in
+      M.list_json reg = Json.Array []
+      && (let _jz, _sz, _ez = invite243 reg "box-z" in
+          let _ja, _sa, _ea = invite243 reg "box-a" in
+          let _jm, secret_m, _em = invite243 reg "box-m" in
+          M.join reg ~secret:secret_m ~key:(String.make 32 'm')
+          = Some "box-m"
+          && Json.to_string (M.list_json reg)
+             = "[{\"id\":\"box-a\",\"status\":{\"type\":\"unpaired\"}},\
+                {\"id\":\"box-m\",\"status\":{\"type\":\"offline\"}},\
+                {\"id\":\"box-z\",\"status\":{\"type\":\"unpaired\"}}]"
+          && M.remove reg "box-a"
+          && Json.to_string (M.list_json reg)
+             = "[{\"id\":\"box-m\",\"status\":{\"type\":\"offline\"}},\
+                {\"id\":\"box-z\",\"status\":{\"type\":\"unpaired\"}}]"));
+   check "D243 relay_policy connection_relayed transfer chunk"
+     (let reg = reg243 () in
+      let hello = hello243 hello_text243 in
+      let relayed_conn =
+        conn243
+          ~describe:(fun () ->
+            Json.Object
+              [ ("type", Json.String "iroh");
+                ( "route",
+                  Json.Object
+                    [ ("path", Json.String "relayed");
+                      ("rtt", Json.Number "9") ] ) ])
+          hello
+      in
+      M.relay_policy ~relayed:false M.Public_relays = (4 * 1024 * 1024, None)
+      && M.relay_policy ~relayed:false M.Custom_relays
+         = (4 * 1024 * 1024, None)
+      && M.relay_policy ~relayed:true M.Public_relays = (64 * 1024, Some 1)
+      && M.relay_policy ~relayed:true M.Custom_relays = (256 * 1024, Some 4)
+      && reg.M.relay_mode = M.Public_relays
+      && M.registry_identity reg = id243
+      && M.connection_relayed relayed_conn
+      && not (M.connection_relayed (conn243 hello))
+      && not
+           (M.connection_relayed
+              (conn243
+                 ~describe:(fun () ->
+                   Json.Object
+                     [ ("type", Json.String "iroh");
+                       ( "route",
+                         Json.Object
+                           [ ("path", Json.String "direct") ] ) ])
+                 hello))
+      && not
+           (M.connection_relayed
+              (conn243
+                 ~describe:(fun () ->
+                   Json.Object
+                     [ ("type", Json.String "websocket");
+                       ( "route",
+                         Json.Object
+                           [ ("path", Json.String "relayed") ] ) ])
+                 hello))
+      && not
+           (M.connection_relayed
+              (conn243 ~describe:(fun () -> Json.Array []) hello))
+      && not
+           (M.connection_relayed
+              (conn243
+                 ~describe:(fun () ->
+                   Json.Object
+                     [ ("type", Json.String "iroh");
+                       ("route", Json.String "relayed") ])
+                 hello))
+      && M.transfer_chunk_bytes reg relayed_conn = 64 * 1024
+      && (M.configure_relays reg M.Custom_relays;
+          M.transfer_chunk_bytes reg relayed_conn = 256 * 1024
+          && M.transfer_chunk_bytes reg (conn243 hello) = 4 * 1024 * 1024));
+   let state243 : M.resumable =
+     {
+       M.res_machine = "box-a";
+       res_hello = hello243 hello_text243;
+       res_key = Some "a2V5";
+       res_transport =
+         {
+           M.Noise.send_key = String.make 32 'a';
+           send_nonce = 9007199254740993L;
+           receive_key = String.make 32 'b';
+           receive_nonce = 7L;
+         };
+       mux_state =
+         Some
+           {
+             M.Mux.cs = 1;
+             cr = 2;
+             cc = 3;
+             cw = 262144;
+             nc = 4;
+             lr = 5;
+             mb = 1024;
+             ps = true;
+           };
+     }
+   in
+   check "D243 resumable_json exact and parse roundtrip"
+     (Json.to_string (M.resumable_json state243)
+      = "{\"machine\":\"box-a\",\"hello\":{\"type\":\"hello\",\
+         \"protocol\":4,\"os\":\"linux\",\"arch\":\"x64\",\
+         \"home\":\"/home/x\",\"instance\":\"i1\",\"processes\":[]},\
+         \"key\":\"a2V5\",\"transport\":{\"send\":{\"key\":\
+         \"YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE\",\
+         \"nonce\":\"9007199254740993\"},\"receive\":{\"key\":\
+         \"YmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmI\",\
+         \"nonce\":\"7\"}},\"mux\":{\"cs\":1,\"cr\":2,\"cc\":3,\
+         \"cw\":262144,\"nc\":4,\"lr\":5,\"mb\":1024,\"ps\":true}}"
+     && (match M.parse_resumable (M.resumable_json state243) with
+         | Some parsed ->
+             parsed.M.res_machine = "box-a"
+             && parsed.M.res_hello.M.os = "linux"
+             && parsed.M.res_key = Some "a2V5"
+             && parsed.M.res_transport.M.Noise.send_key
+                = String.make 32 'a'
+             && parsed.M.res_transport.M.Noise.send_nonce
+                = 9007199254740993L
+             && parsed.M.res_transport.M.Noise.receive_key
+                = String.make 32 'b'
+             && parsed.M.res_transport.M.Noise.receive_nonce = 7L
+             && (match parsed.M.mux_state with
+                 | Some mux ->
+                     mux.M.Mux.cs = 1 && mux.M.Mux.cr = 2
+                     && mux.M.Mux.cc = 3 && mux.M.Mux.cw = 262144
+                     && mux.M.Mux.nc = 4 && mux.M.Mux.lr = 5
+                     && mux.M.Mux.mb = 1024 && mux.M.Mux.ps
+                 | None -> false)
+         | None -> false)
+     && (let bare = { state243 with M.res_key = None; mux_state = None } in
+         match M.parse_resumable (M.resumable_json bare) with
+         | Some parsed ->
+             parsed.M.res_key = None && parsed.M.mux_state = None
+             && Json.find "key" (M.resumable_json bare) = None
+             && Json.find "mux" (M.resumable_json bare) = None
+         | None -> false));
+   check "D243 parse_resumable rejection and lenient forms"
+     (let base = M.resumable_json state243 in
+      let set_field json name value =
+        match json with
+        | Json.Object fields ->
+            Json.Object
+              (List.map
+                 (fun (k, v) -> if k = name then (k, value) else (k, v))
+                 fields)
+        | _ -> json
+      in
+      let drop_field json name =
+        match json with
+        | Json.Object fields ->
+            Json.Object (List.filter (fun (k, _v) -> k <> name) fields)
+        | _ -> json
+      in
+      let transport = match Json.find "transport" base with
+        | Some value -> value
+        | None -> Json.Null
+      in
+      let send = match Json.find "send" transport with
+        | Some value -> value
+        | None -> Json.Null
+      in
+      let with_send send' =
+        set_field base "transport" (set_field transport "send" send')
+      in
+      let rejects json = M.parse_resumable json = None in
+      rejects (drop_field base "machine")
+      && rejects (set_field base "machine" (Json.Number "7"))
+      && rejects (drop_field base "hello")
+      && rejects (set_field base "hello" (Json.String "hello"))
+      && rejects
+           (set_field base "hello"
+              (Json.Object
+                 [ ("type", Json.String "hello");
+                   ("protocol", Json.Number "2");
+                   ("os", Json.String "l"); ("arch", Json.String "x");
+                   ("home", Json.String "/h");
+                   ("instance", Json.String "i");
+                   ("processes", Json.Array []) ]))
+      && rejects (drop_field base "transport")
+      && rejects (set_field base "transport" (drop_field transport "send"))
+      && rejects
+           (set_field base "transport" (drop_field transport "receive"))
+      && rejects (with_send (set_field send "key" (Json.String "!!")))
+      && rejects
+           (with_send
+              (set_field send "key"
+                 (Json.String (M.base64url_encode (String.make 31 'a')))))
+      && rejects (with_send (drop_field send "nonce"))
+      && rejects (with_send (set_field send "nonce" (Json.Number "7")))
+      && rejects (with_send (set_field send "nonce" (Json.String "-1")))
+      && rejects (with_send (set_field send "nonce" (Json.String "1.5")))
+      && rejects (with_send (set_field send "nonce" (Json.String "")))
+      && rejects
+           (with_send
+              (set_field send "nonce"
+                 (Json.String "9223372036854775808")))
+      (* lenient forms the parser accepts today *)
+      && (match
+            M.parse_resumable
+              (with_send (set_field send "nonce" (Json.String "+5")))
+          with
+          | Some parsed ->
+              parsed.M.res_transport.M.Noise.send_nonce = 5L
+          | None -> false)
+      && (match
+            M.parse_resumable
+              (with_send (set_field send "nonce" (Json.String "0x10")))
+          with
+          | Some parsed ->
+              parsed.M.res_transport.M.Noise.send_nonce = 16L
+          | None -> false)
+      && (match
+            M.parse_resumable
+              (with_send (set_field send "nonce" (Json.String "5_000")))
+          with
+          | Some parsed ->
+              parsed.M.res_transport.M.Noise.send_nonce = 5000L
+          | None -> false)
+      (* non-canonical base64url key (last char low bits flipped) *)
+      && (match
+            M.parse_resumable
+              (with_send
+                 (set_field send "key"
+                    (Json.String
+                       "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWF")))
+          with
+          | Some parsed ->
+              parsed.M.res_transport.M.Noise.send_key = String.make 32 'a'
+          | None -> false)
+      (* res_key is carried unvalidated; a non-string drops to None *)
+      && (match
+            M.parse_resumable (set_field base "key" (Json.String "junk!!"))
+          with
+          | Some parsed -> parsed.M.res_key = Some "junk!!"
+          | None -> false)
+      && (match
+            M.parse_resumable (set_field base "key" (Json.Number "7"))
+          with
+          | Some parsed -> parsed.M.res_key = None
+          | None -> false)
+      && (match
+            M.parse_resumable (set_field base "machine" (Json.String ""))
+          with
+          | Some parsed -> parsed.M.res_machine = ""
+          | None -> false));
+   check "D243 parse_resumable mux range boundaries"
+     (let base = M.resumable_json state243 in
+      let mux_fields =
+        [ ("cs", Json.Number "0"); ("cr", Json.Number "0");
+          ("cc", Json.Number "0"); ("cw", Json.Number "262144");
+          ("nc", Json.Number "2"); ("lr", Json.Number "0");
+          ("mb", Json.Number "1024"); ("ps", Json.Bool false) ]
+      in
+      let with_mux fields =
+        match base with
+        | Json.Object top ->
+            Json.Object
+              (List.map
+                 (fun (k, v) ->
+                   if k = "mux" then (k, Json.Object fields) else (k, v))
+                 top)
+        | _ -> base
+      in
+      let set_mux name value =
+        with_mux
+          (List.map
+             (fun (k, v) -> if k = name then (k, value) else (k, v))
+             mux_fields)
+      in
+      let accepts json = M.parse_resumable json <> None in
+      let rejects json = M.parse_resumable json = None in
+      accepts (with_mux mux_fields)
+      && accepts (set_mux "cs" (Json.Number "4294967295"))
+      && rejects (set_mux "cs" (Json.Number "4294967296"))
+      && rejects (set_mux "cs" (Json.Number "-1"))
+      && rejects (set_mux "cr" (Json.Number "4294967296"))
+      && rejects (set_mux "cc" (Json.Number "-1"))
+      && rejects (set_mux "lr" (Json.Number "4294967296"))
+      && rejects (set_mux "cw" (Json.Number "262143"))
+      && accepts (set_mux "cw" (Json.Number "4294967295"))
+      && rejects (set_mux "nc" (Json.Number "1"))
+      && accepts (set_mux "nc" (Json.Number "4294967295"))
+      && rejects (set_mux "mb" (Json.Number "1023"))
+      && accepts (set_mux "mb" (Json.Number "65514"))
+      && rejects (set_mux "mb" (Json.Number "65515"))
+      && rejects (set_mux "ps" (Json.String "yes"))
+      && rejects
+           (with_mux (List.filter (fun (k, _v) -> k <> "ps") mux_fields))
+      && rejects (set_mux "cs" (Json.Number "1.5"))
+      && accepts (set_mux "cs" (Json.Number "1.0"))
+      && (match base with
+          | Json.Object top ->
+              rejects
+                (Json.Object
+                   (List.map
+                      (fun (k, v) ->
+                        if k = "mux" then (k, Json.Array []) else (k, v))
+                      top))
+          | _ -> false));
+   check "D243 attachment version gate"
+     (let attachment = M.attachment_json state243 in
+      (match attachment with
+       | Json.Object (("v", Json.Number "1") :: _rest) -> true
+       | _ -> false)
+      && (match M.parse_attachment attachment with
+          | Some parsed -> parsed.M.res_machine = "box-a"
+          | None -> false)
+      && M.parse_attachment (M.resumable_json state243) = None
+      && (let with_v value =
+            match attachment with
+            | Json.Object fields ->
+                Json.Object
+                  (List.map
+                     (fun (k, v) -> if k = "v" then (k, value) else (k, v))
+                     fields)
+            | _ -> attachment
+          in
+          M.parse_attachment (with_v (Json.Number "0")) = None
+          && M.parse_attachment (with_v (Json.Number "2")) = None
+          && M.parse_attachment (with_v (Json.String "1")) = None
+          && M.parse_attachment (with_v (Json.Number "1.5")) = None
+          && M.parse_attachment (with_v (Json.Number "1.0")) <> None)
+      && M.parse_attachment (Json.Array []) = None
+      && M.parse_attachment
+           (Json.Object [ ("v", Json.Number "1") ])
+         = None);
+   check "D243 claim_socket lifecycle"
+     (M.claim_socket ~state_id:"state-243-a" ~socket_id:"sock-1"
+     && not (M.claim_socket ~state_id:"state-243-a" ~socket_id:"sock-1")
+     && M.claim_socket ~state_id:"state-243-a" ~socket_id:"sock-2"
+     && M.claim_socket ~state_id:"state-243-b" ~socket_id:"sock-1"
+     && (M.release_socket ~state_id:"state-243-a" ~socket_id:"sock-1";
+         M.claim_socket ~state_id:"state-243-a" ~socket_id:"sock-1")
+     && not (M.claim_socket ~state_id:"state-243-a" ~socket_id:"sock-2")
+     && (M.release_socket ~state_id:"state-243-unknown"
+           ~socket_id:"sock-9";
+         M.release_socket ~state_id:"state-243-a" ~socket_id:"sock-9";
+         M.claim_socket ~state_id:"state-243-unknown" ~socket_id:"sock-9")
+     && (M.release_socket ~state_id:"state-243-a" ~socket_id:"sock-1";
+         M.release_socket ~state_id:"state-243-a" ~socket_id:"sock-2";
+         M.release_socket ~state_id:"state-243-b" ~socket_id:"sock-1";
+         M.release_socket ~state_id:"state-243-unknown"
+           ~socket_id:"sock-9";
+         true))
   )
   ;
   print_endline "test_serve_slice_a ok"
