@@ -32569,4 +32569,141 @@ let () =
         && E.miss_hint "alpha beta\ngamma delta\n" "alpha  beta" "x"
            = Some "The closest lines in the file:\n1: alpha beta"
         && E.miss_hint "alpha beta\n" "omega theta" "x" = None));
+    (* D187 Tool_glob execute/run_rg boundary (self-select, relay
+       down; second pass after D164 identity/path/permission/
+       wording): real ripgrep search over a temp tree, authorize
+       denial, missing and non-directory search paths, hidden
+       filtering, limit truncation, no-match, invalid glob,
+       sub-path with location-relative entries, run_rg outcome
+       shape and bad-cwd exit, internal external_request, plus
+       wording/path residuals. Residuals pinned as-is for muse
+       ruling: trim strips only space/CR/LF/TAB (VT/FF stay);
+       invalid_glob_message needs the prefix at offset 0 and an
+       empty tail yields Some ""; expand_home with HOME="" maps
+       "~" to "" and "~/a" to "/a"; run_rg in a missing cwd
+       exits 126 with no lines. Entry order is ripgrep's, so
+       paths are sorted before comparison. *)
+    (let module G = Tool_glob in
+     let root187 = Filename.temp_file "d187" "" in
+     Sys.remove root187;
+     Unix.mkdir root187 0o755;
+     Unix.mkdir (root187 ^ "/sub") 0o755;
+     let write187 p =
+       let oc = open_out (root187 ^ "/" ^ p) in
+       output_string oc "x\n";
+       close_out oc
+     in
+     write187 "a.ml";
+     write187 "b.txt";
+     write187 "sub/c.ml";
+     write187 ".hidden.ml";
+     let input187 ?path ?hidden ?limit pattern : G.input =
+       { pattern; path; hidden; limit }
+     in
+     let paths187 (r : G.result) =
+       List.sort String.compare
+         (List.map (fun (e : G.entry) -> e.path) r.entries)
+     in
+     check "D187 find_rg present" (G.find_rg () <> None);
+     check "D187 execute authorize denial"
+       (G.execute ~cwd:root187 ~authorize:(fun _ -> false)
+          (input187 "*.ml")
+        = Error "Permission denied: glob *.ml");
+     check "D187 execute missing search path"
+       (G.execute ~cwd:root187 ~authorize:(fun _ -> true)
+          (input187 ~path:"nope187-zz" "*")
+        = Error "Search path does not exist: nope187-zz");
+     check "D187 execute non-directory search path"
+       (G.execute ~cwd:root187 ~authorize:(fun _ -> true)
+          (input187 ~path:"/dev/null" "*")
+        = Error "Search path is not a directory: /dev/null");
+     check "D187 execute search excludes hidden"
+       (match
+          G.execute ~cwd:root187 ~authorize:(fun _ -> true)
+            (input187 "**/*.ml")
+        with
+        | Ok r ->
+            paths187 r = [ "a.ml"; "sub/c.ml" ] && r.count = 2
+            && not r.truncated
+            && List.for_all
+                 (fun (e : G.entry) -> e.entry_type = "file")
+                 r.entries
+        | Error _ -> false);
+     check "D187 execute hidden true includes dotfile"
+       (match
+          G.execute ~cwd:root187 ~authorize:(fun _ -> true)
+            (input187 ~hidden:true "**/*.ml")
+        with
+        | Ok r ->
+            paths187 r = [ ".hidden.ml"; "a.ml"; "sub/c.ml" ]
+            && r.count = 3
+        | Error _ -> false);
+     check "D187 execute limit truncates"
+       (match
+          G.execute ~cwd:root187 ~authorize:(fun _ -> true)
+            (input187 ~limit:1 "**/*.ml")
+        with
+        | Ok r -> r.count = 1 && r.truncated && List.length r.entries = 1
+        | Error _ -> false);
+     check "D187 execute no match"
+       (match
+          G.execute ~cwd:root187 ~authorize:(fun _ -> true)
+            (input187 "*.zzz187")
+        with
+        | Ok r -> r.entries = [] && r.count = 0 && not r.truncated
+        | Error _ -> false);
+     check "D187 execute invalid glob"
+       (match
+          G.execute ~cwd:root187 ~authorize:(fun _ -> true)
+            (input187 "[")
+        with
+        | Error e ->
+            String.length e > 24
+            && String.sub e 0 24 = "Invalid glob in pattern "
+        | Ok _ -> false);
+     check "D187 execute sub path location relative"
+       (match
+          G.execute ~location:(Filename.dirname root187) ~cwd:root187
+            ~authorize:(fun _ -> true) (input187 ~path:"sub" "*.ml")
+        with
+        | Ok r -> paths187 r = [ Filename.basename root187 ^ "/sub/c.ml" ]
+        | Error _ -> false);
+     check "D187 run_rg version outcome"
+       (match
+          G.run_rg ~cwd:root187 ~args:[ "--version" ] ~max_items:10
+            ~is_item:(fun _ -> true)
+        with
+        | Ok o -> o.code = 0 && not o.timed_out && o.lines <> []
+        | Error _ -> false);
+     check "D187 run_rg bad cwd"
+       (match
+          G.run_rg ~cwd:"/nonexistent-d187-zz" ~args:[ "--version" ]
+            ~max_items:10 ~is_item:(fun _ -> true)
+        with
+        | Ok o -> o.code = 126 && o.lines = []
+        | Error _ -> false);
+     check "D187 external_request internal"
+       (G.external_request ~cwd:root187
+          ~kind:(Some File_access.Directory) (root187 ^ "/sub")
+        = []);
+     check "D187 wording and path residuals"
+       (G.invalid_glob_message "  error parsing glob x" = None
+        && G.invalid_glob_message "rg: error parsing glob " = Some ""
+        && G.trim "\x0bhi\x0c" = "\x0bhi\x0c"
+        && G.normalize_entry_path ".hidden/a" = ".hidden/a"
+        && G.normalize_entry_path "./.hidden" = ".hidden"
+        && G.normalize_entry_path "a/./b" = "a/./b"
+        && G.contains ~root:"/" "/" && G.dirname "" = "."
+        && G.basename "" = "" && G.dirname "/" = "/"
+        && G.basename "/" = ""
+        && G.path_type Sys.executable_name = Some "file"
+        && G.resolve ~cwd:"rel187" "a" = "rel187/a");
+     check "D187 expand_home empty HOME"
+       (let saved = Sys.getenv_opt "HOME" in
+        Unix.putenv "HOME" "";
+        let ok = G.expand_home "~" = "" && G.expand_home "~/a" = "/a" in
+        (match saved with
+         | Some home -> Unix.putenv "HOME" home
+         | None -> Unix.putenv "HOME" "");
+        ok));
   print_endline "test_serve_slice_a ok"
