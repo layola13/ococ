@@ -70789,4 +70789,1142 @@ None, None ));
            (M271.parse_sse
               "data: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":null}]}\n\ndata: {\"error\":{\"message\":\"boom\"}}\n")
          = {|Error problem=unknown message=boom status=- code=- body={"error":{"message":"boom"}}|}));
+  (* D272 Subscription_models deep boundary (self-select): merge_settings override order, Copilot
+     remote/model/tier decoding and pricing, fallback/declared endpoint routing, variant shapes,
+     build/auto/derive/route_catalog model assembly, DigitalOcean routers, LiteLLM grouping and
+     apply, Google AI plan snapshot, GitLab apply, Copilot Auto request/pick/decide/tier/usable
+     and the per-session route cache, Google quota URL/UA/retry/duration/describe/rewrite_error,
+     and GitLab discovery instance/headers/slug/decode. No existing test_subscription_models
+     assertions exist to repeat; this pins the deeper edges. Residuals pinned for muse ruling:
+     merge_settings drops every existing copy of an overridden key and appends new fields in
+     order (duplicate new fields both kept, non-object existing treated as empty);
+     decode_remote requires picker/id/name/version/family/max_output/max_prompt/tool_calls with
+     exact types (empty strings and false/zero/negative values pass, floats truncate toward
+     zero for prompt/output/context/budget), policy state exactly lowercase disabled rejects
+     (Disabled and non-object policy pass), optional booleans are true only for JSON true,
+     endpoints/media/efforts keep only strings in order, pricing is price * 10000/batch_size
+     only when batch_size is a positive number (zero/negative/string/missing batch zeroes all
+     prices), a numeric cache_read_price wins over cache_price (a non-numeric
+     cache_read_price falls back to cache_price), duplicate JSON keys keep the last value; decode_models reads only
+     a data array and drops undecodable entries; decode_tiers keeps only type exactly auto with
+     status.enabled exactly true, empty and duplicate tier ids kept, missing/non-object auto
+     or non-array tiers yield []; fallback_endpoint: gpt-<major>=5 is Responses except any id
+     with prefix gpt-5-mini (gpt-5-minix and gpt-5-mini-2 included), gpt-05/gpt-50/gpt-5x are
+     Responses, an overflowing major (gpt-999999999999999999999) falls back to Chat, grok- and
+     mai-code- prefixes (bare grok/mai-code excluded) are Responses, all case-sensitive;
+     endpoint_of prefers /v1/messages then /responses then /chat/completions by exact string
+     before the id fallback; route appends /v1 only for Messages (empty root gives /v1);
+     variants: non-Messages with efforts emits reasoningEffort/reasoningSummary/include per
+     effort (duplicates and empty kept), Messages adaptive emits thinking adaptive/summarized
+     plus effort, otherwise max/high budget variants (Messages budgetTokens max-1 and max/2
+     integer division, zero/negative budgets pass through, non-Messages settings are empty
+     objects), adaptive without efforts still uses budget, no efforts and no budget is [];
+     build keeps previous family/name/headers/body and nonzero released (previous family None
+     and empty name win over remote, released 0 stays 0), settings merge baseURL last,
+     enabled comes from picker not previous, image input from vision or an image/ media
+     prefix (case-sensitive, bare image excluded), pdf only when endpoint is not Chat and
+     vision and exact application/pdf media, limit_context falls back to prompt, cost is one
+     untiered row with cache_write 0; auto_model pool is auto or any auto_discount (0 counts),
+     limits are pool minima (context via context-or-prompt), tier variants keep duplicates and
+     empty with no settings/headers/body, empty pool is None; derive keeps existing aliases
+     whose model_id is live in existing order, then adds every remote whose id is not a kept
+     model id (an alias for gpt-5 does not suppress adding gpt-5 itself, duplicate remotes
+     both added), then appends auto even when a remote id auto already exists; route_catalog
+     maps anthropic package to Messages and openai package to Responses, everything else by
+     model_id fallback, Chat strips every pdf input, gpt-5-chat-latest is disabled by model
+     id field id only (an alias id pointing at it stays enabled), settings merge baseURL;
+     digitalocean_models keeps duplicate router names, drops empty/non-string names, sorts by
+     byte order (A before a before a-space before b), fixed 128000/8192 limits and router:
+     prefix; Litellm group sorts unique nonempty names, one non-chat/responses mode in a
+     group drops the whole group (missing/non-string mode and non-object model_info count as
+     chat), capabilities are all-deployments true, context/output are least present values
+     (negative/float-truncated kept, string ignored), cost and claude detection read only the
+     first deployment (cache prices default to the input price, claude is a case-insensitive
+     substring of litellm_params.model or the id when absent/non-string), cost needs both
+     input and output per-token numbers (zero counts, string drops cost); decode_listed
+     carries only mode/max_input_tokens/max_output_tokens into grouping (supports and cost
+     fields dropped, duplicate ids merge by least limits); apply overwrites name/model_id,
+     preserves existing capabilities only for listed-and-configured models, limits and cost
+     fall back to the existing model when undiscovered; google_plan_snapshot emits plan
+     models in plan order (first duplicate in the catalog wins, missing dropped), renames,
+     forces provider/package, merges thinkingSummaries auto last, clears cost and environment,
+     provider settings carry the v1beta baseURL and 3600000 header/chunk timeouts;
+     gitlab_apply appends discovered models not already existing (duplicates within
+     discovered both added, empty id/name/ref and zero/negative limits pass) with Agent
+     Platform name and workflowRef settings; Copilot_auto request_body field order is
+     prompt/has_image/tier with has_image only true and empty tier kept, decode_picked needs
+     string token, numeric expiry and selected_model.id (empty/negative pass); decide: an
+     available pick wins even when already expired (until is expiry*1000-300000, may be
+     negative), otherwise any previous route is kept verbatim even expired or tier-mismatched,
+     a tiered request without previous errors naming the tier (unavailable-pick wording when
+     a pick existed), untiered falls back to the first is_chat_fallback remote before any
+     auto_discount remote, then first auto_discount (0 counts), retry until now+300000, no
+     candidate errors; tier_error only when tier set, known list present and tier absent
+     (empty tier errors against an empty known list); usable needs until strictly after now
+     plus exact account and tier; the route cache sweeps entries with until <= now on put
+     (a just-put already-expired entry survives until the next put), mark_reroute on an
+     unknown session is a no-op, session_token_header only for the picked model with a
+     token; Google_quota rewrite_url only rewrites a trailing /interactions suffix (query,
+     trailing slash, capitalised and bare interactions untouched), user_agent keeps versions
+     whose first three dot parts start numeric (1.2.3-beta, 1.2.3.4 and trailing space kept,
+     1.2/v1.2.3/1..3/1.2.x/leading space become 0.0.0), contains_ci empty needle is true,
+     retry_in parses h/m/s groups after an optional retry-in marker (bare 19104s and 5m30s
+     work, unitless trailing numbers ignored after a parsed group, 1.2.3s and unitless-only
+     yield 0, .5s works, case-insensitive), duration rounds to minutes with a 1m floor and
+     d/h/m forms at 1440/60 minute thresholds; describe_limit: sanitized limit-0 and
+     zero-quota-value or upgrade-only messages are unavailable, an allowance violation is
+     preferred over an earlier zero non-allowance violation when choosing the violation,
+     allowance ids (Month/Per30Days/Week/PerDay substrings, case-insensitive) and monthly/
+     today messages yield the allowance text (reset clause only at wait >= 300), otherwise
+     wait < 300 is burst; describe: 400 unsupported/location wordings map to unavailable/
+     region texts, other 400 is None, any other status yields the upgrade text unless the
+     body (not the message) contains scope/SERVICE_DISABLED/serviceusage/oauth-client
+     markers; rewrite_error only for 400/402/403/429 with a JSON error field, string errors
+     use the header wait verbatim (burst retry is ceil of max(wait,15)), object errors fall
+     back to RetryInfo/message when the header is missing or <= 0, quota violations only
+     from a @type ending google.rpc.QuotaFailure with string-or-number quotaValue, non-object
+     non-string errors (number/null) behave as an empty-message object and burst on 429,
+     non-burst copy becomes 402 with no retry; Gitlab_discovery instance_url precedence is
+     credential then provider then env then gitlab.com with empty strings skipped but a
+     space kept, headers are Bearer/PRIVATE-TOKEN verbatim, slug lowercases ASCII and maps
+     underscore/slash/dot to dash (spaces and non-ASCII bytes kept), decode lists selectable
+     models in order (empty name kept, empty/missing ref or name dropped, duplicates kept)
+     plus a duo-workflow-default entry from pinned else default ref, missing data/available
+     yields [] and non-array selectable still yields the default entry. *)
+  (let module S272 = Subscription_models in
+   let module C272 = S272.Copilot in
+   let module L272 = S272.Litellm in
+   let module A272 = S272.Copilot_auto in
+   let module Q272 = S272.Google_quota in
+   let module G272 = S272.Gitlab_discovery in
+   let module MC272 = Models_catalog in
+   let js272 = Json.to_string in
+   let j272 = Json.parse_exn in
+   let so272 = function None -> "-" | Some s272 -> s272 in
+   let io272 = function None -> "-" | Some i272 -> string_of_int i272 in
+   let fo272 = function None -> "-" | Some f272 -> string_of_float f272 in
+   let lst272 xs272 = "[" ^ String.concat ";" xs272 ^ "]" in
+   let remote272 (r272 : C272.remote) =
+     Printf.sprintf
+       "id=%s name=%s ver=%s picker=%b fb=%b auto=%b disc=%s eps=%s fam=%s \
+        ctx=%s prompt=%d out=%d tools=%b vision=%b media=%s efforts=%s \
+        adapt=%b budget=%s pin=%s pout=%s pcache=%s"
+       r272.id r272.name r272.version r272.picker r272.fallback r272.auto
+       (fo272 r272.auto_discount) (lst272 r272.endpoints) r272.family
+       (io272 r272.context) r272.prompt r272.output r272.tools r272.vision
+       (lst272 r272.media) (lst272 r272.efforts) r272.adaptive
+       (io272 r272.max_budget)
+       (string_of_float r272.price_input)
+       (string_of_float r272.price_output)
+       (string_of_float r272.price_cache) in
+   let remote_o272 = function
+     | None -> "None" | Some r272 -> remote272 r272 in
+   let cost272 (c272 : MC272.cost) =
+     Printf.sprintf "tier=%s in=%s out=%s cr=%s cw=%s" (io272 c272.tier_size)
+       (string_of_float c272.input) (string_of_float c272.output)
+       (string_of_float c272.cache_read) (string_of_float c272.cache_write) in
+   let model272 (m272 : MC272.model_info) =
+     Printf.sprintf
+       "id=%s mid=%s prov=%s fam=%s name=%s pkg=%s set=%s hdr=%s body=%s \
+        tools=%b in=%s out=%s var=[%s] rel=%s cost=[%s] status=%s en=%b \
+        ctx=%d limin=%s limout=%d"
+       m272.id m272.model_id m272.provider_id (so272 m272.family) m272.name
+       (so272 m272.package)
+       (match m272.settings with None -> "-" | Some s272 -> js272 s272)
+       (match m272.headers with
+        | None -> "-"
+        | Some hs272 ->
+            lst272 (List.map (fun (k272, v272) -> k272 ^ "=" ^ v272) hs272))
+       (match m272.body with None -> "-" | Some b272 -> js272 b272)
+       m272.capabilities.tools (lst272 m272.capabilities.input)
+       (lst272 m272.capabilities.output)
+       (String.concat ";"
+          (List.map
+             (fun (v272 : MC272.variant) ->
+               v272.id ^ ":"
+               ^ (match v272.settings with
+                  | None -> "-" | Some s272 -> js272 s272)
+               ^ ":"
+               ^ (match v272.headers with None -> "-" | Some _ -> "H")
+               ^ ":"
+               ^ (match v272.body with None -> "-" | Some b272 -> js272 b272))
+             m272.variants))
+       (string_of_float m272.released)
+       (String.concat ";" (List.map cost272 m272.cost))
+       m272.status m272.enabled m272.limit_context
+       (io272 m272.limit_input) m272.limit_output in
+   let models272 ms272 = String.concat "\n  " (List.map model272 ms272) in
+   let disc272 (d272 : L272.discovered) =
+     Printf.sprintf
+       "id=%s listed=%b claude=%b ctx=%s out=%s tools=%b vision=%b pdf=%b \
+        reason=%b cost=%s"
+       d272.id d272.listed d272.claude (io272 d272.context)
+       (io272 d272.output) d272.tools d272.vision d272.pdf d272.reasoning
+       (match d272.cost with None -> "-" | Some c272 -> cost272 c272) in
+   let ep272 = function
+     | C272.Messages -> "Messages" | C272.Responses -> "Responses"
+     | C272.Chat -> "Chat" in
+   let mkremote272 ?(id = "m1") ?(picker = true) ?(fallback = false)
+       ?(auto = false) ?(discount = None) ?(endpoints = []) ?(vision = false)
+       ?(media = []) ?(efforts = []) ?(adaptive = false) ?(budget = None)
+       ?(context = None) ?(prompt = 100) ?(output = 50) () : C272.remote =
+     { id; name = "Name " ^ id; version = "v1"; picker; fallback; auto;
+       auto_discount = discount; endpoints; family = "fam"; context; prompt;
+       output; tools = true; vision; media; efforts; adaptive;
+       max_budget = budget; price_input = 1.5; price_output = 2.5;
+       price_cache = 0.5 } in
+   check "D272 constants and merge settings"
+     (C272.api_version = "2026-08-01" && C272.user_api_version = "2025-04-01"
+      && C272.standard_tiers = [ "efficiency"; "balance"; "intelligence" ]
+      && C272.auto_id = "auto"
+      && js272 (S272.merge_settings None [ ("a", Json.Number "1") ])
+         = {|{"a":1}|}
+      && js272
+           (S272.merge_settings (Some (Json.String "x"))
+              [ ("a", Json.Number "1") ])
+         = {|{"a":1}|}
+      && js272
+           (S272.merge_settings (Some (j272 {|{"a":1,"b":2,"c":3}|}))
+              [ ("b", Json.Number "9"); ("d", Json.Number "4");
+                ("b", Json.Number "10") ])
+         = {|{"a":1,"c":3,"b":9,"d":4,"b":10}|}
+      && js272 (S272.merge_settings (Some (j272 {|{"a":1}|})) [])
+         = {|{"a":1}|}
+      && js272
+           (S272.merge_settings (Some (j272 {|{"a":1,"a":2,"b":3}|}))
+              [ ("a", Json.Number "9") ])
+         = {|{"b":3,"a":9}|});
+   check "D272 copilot decode remote full and pricing"
+     (remote_o272
+        (C272.decode_remote
+           (j272
+              {|{"model_picker_enabled":true,"id":"gpt-5","name":"GPT 5","version":"2026-01","is_chat_fallback":true,"auto":false,"supported_endpoints":["/responses",42,"/chat/completions"],"capabilities":{"family":"gpt","limits":{"max_output_tokens":100.9,"max_prompt_tokens":200.2,"max_context_window_tokens":300.7,"vision":{"supported_media_types":["image/png",7,"application/pdf"]}},"supports":{"tool_calls":true,"vision":true,"reasoning_effort":["low",9,"high"],"adaptive_thinking":true,"max_thinking_budget":1000.9}},"billing":{"auto_discount":0.25,"token_prices":{"batch_size":100,"default":{"input_price":2,"output_price":3,"cache_price":4}}}}|}))
+      = "id=gpt-5 name=GPT 5 ver=2026-01 picker=true fb=true auto=false \
+         disc=0.25 eps=[/responses;/chat/completions] fam=gpt ctx=300 \
+         prompt=200 out=100 tools=true vision=true \
+         media=[image/png;application/pdf] efforts=[low;high] adapt=true \
+         budget=1000 pin=200. pout=300. pcache=400."
+      && remote_o272
+           (C272.decode_remote
+              (j272
+                 {|{"model_picker_enabled":false,"id":"","name":"","version":"","capabilities":{"family":"","limits":{"max_output_tokens":0,"max_prompt_tokens":-5.5},"supports":{"tool_calls":false}},"billing":{"token_prices":{"batch_size":4,"default":{"input_price":1,"output_price":2,"cache_price":3,"cache_read_price":8}}}}|}))
+         = "id= name= ver= picker=false fb=false auto=false disc=- eps=[] \
+            fam= ctx=- prompt=-5 out=0 tools=false vision=false media=[] \
+            efforts=[] adapt=false budget=- pin=2500. pout=5000. \
+            pcache=20000."
+      && remote_o272
+           (C272.decode_remote
+              (j272
+                 {|{"model_picker_enabled":true,"id":"a","name":"n","version":"v","capabilities":{"family":"f","limits":{"max_output_tokens":1,"max_prompt_tokens":2},"supports":{"tool_calls":true}},"billing":{"token_prices":{"batch_size":100,"default":{"input_price":1,"cache_price":3,"cache_read_price":"x"}}}}|}))
+         = "id=a name=n ver=v picker=true fb=false auto=false disc=- \
+            eps=[] fam=f ctx=- prompt=2 out=1 tools=true vision=false \
+            media=[] efforts=[] adapt=false budget=- pin=100. pout=0. \
+            pcache=300.");
+   check "D272 copilot decode remote rejects and defaults"
+     (List.for_all
+        (fun s272 -> C272.decode_remote (j272 s272) = None)
+        [ {|{"id":"a","name":"n","version":"v","capabilities":{"family":"f","limits":{"max_output_tokens":1,"max_prompt_tokens":2},"supports":{"tool_calls":true}}}|};
+          {|{"model_picker_enabled":"true","id":"a","name":"n","version":"v","capabilities":{"family":"f","limits":{"max_output_tokens":1,"max_prompt_tokens":2},"supports":{"tool_calls":true}}}|};
+          {|{"model_picker_enabled":true,"id":3,"name":"n","version":"v","capabilities":{"family":"f","limits":{"max_output_tokens":1,"max_prompt_tokens":2},"supports":{"tool_calls":true}}}|};
+          {|{"model_picker_enabled":true,"id":"a","name":"n","version":"v","capabilities":{"limits":{"max_output_tokens":1,"max_prompt_tokens":2},"supports":{"tool_calls":true}}}|};
+          {|{"model_picker_enabled":true,"id":"a","name":"n","version":"v","capabilities":{"family":"f","limits":{"max_output_tokens":"1","max_prompt_tokens":2},"supports":{"tool_calls":true}}}|};
+          {|{"model_picker_enabled":true,"id":"a","name":"n","version":"v","capabilities":{"family":"f","limits":{"max_output_tokens":1,"max_prompt_tokens":2},"supports":{}}}|};
+          {|{"model_picker_enabled":true,"id":"a","name":"n","version":"v","capabilities":[]}|};
+          {|[]|}; {|null|};
+          {|{"model_picker_enabled":true,"id":"a","name":"n","version":"v","policy":{"state":"disabled"},"capabilities":{"family":"f","limits":{"max_output_tokens":1,"max_prompt_tokens":2},"supports":{"tool_calls":true}}}|} ]
+      && remote_o272
+           (C272.decode_remote
+              (j272
+                 {|{"model_picker_enabled":true,"id":"first","id":"second","name":"n","version":"v","policy":{"state":"Disabled"},"is_chat_fallback":"true","auto":1,"supported_endpoints":"/responses","capabilities":{"family":"f","limits":{"max_output_tokens":-1.9,"max_prompt_tokens":-2.9,"max_context_window_tokens":-3.9,"vision":[]},"supports":{"tool_calls":true,"vision":"yes","reasoning_effort":"low","adaptive_thinking":1,"max_thinking_budget":-4.9}},"billing":{"auto_discount":"0.5","token_prices":{"batch_size":"100","default":{"input_price":5}}}}|}))
+         = "id=second name=n ver=v picker=true fb=false auto=false disc=- \
+            eps=[] fam=f ctx=-3 prompt=-2 out=-1 tools=true vision=false \
+            media=[] efforts=[] adapt=false budget=-4 pin=0. pout=0. \
+            pcache=0."
+      && (match
+            C272.decode_remote
+              (j272
+                 {|{"model_picker_enabled":true,"id":"a","name":"n","version":"v","policy":"disabled","capabilities":{"family":"f","limits":{"max_output_tokens":1,"max_prompt_tokens":2},"supports":{"tool_calls":true}},"billing":{"token_prices":{"batch_size":-2,"default":{"input_price":5}}}}|})
+          with
+          | Some r272 -> r272.price_input = 0.
+          | None -> false));
+   check "D272 copilot decode models and tiers"
+     (lst272
+        (List.map
+           (fun (r272 : C272.remote) -> r272.id)
+           (C272.decode_models
+              (j272
+                 {|{"data":[{"model_picker_enabled":true,"id":"a","name":"n","version":"v","capabilities":{"family":"f","limits":{"max_output_tokens":1,"max_prompt_tokens":2},"supports":{"tool_calls":true}}},{},42]}|})))
+      = "[a]"
+      && C272.decode_models (j272 {|{"data":{}}|}) = []
+      && C272.decode_models (j272 {|[]|}) = []
+      && C272.decode_tiers
+           (j272
+              {|{"auto":{"tiers":[{"id":"efficiency","type":"auto","status":{"enabled":true}},{"id":"x","type":"Auto","status":{"enabled":true}},{"id":"y","type":"auto","status":{"enabled":false}},{"id":"z","type":"auto"},{"id":"","type":"auto","status":{"enabled":true}},{"id":"efficiency","type":"auto","status":{"enabled":true}},42,{"type":"auto","status":{"enabled":true}}]}}|})
+         = [ "efficiency"; ""; "efficiency" ]
+      && C272.decode_tiers (j272 {|{}|}) = []
+      && C272.decode_tiers (j272 {|{"auto":[]}|}) = []
+      && C272.decode_tiers (j272 {|{"auto":{"tiers":{}}}|}) = []);
+   check "D272 copilot fallback endpoint"
+     (List.map
+        (fun id272 -> id272 ^ "=" ^ ep272 (C272.fallback_endpoint id272))
+        [ ""; "gpt-"; "gpt-4"; "gpt-4o"; "gpt-5"; "gpt-5-mini";
+          "gpt-5-minix"; "gpt-5-mini-2"; "gpt-50"; "gpt-05"; "gpt-5x";
+          "gpt-x5"; "GPT-5"; "gpt-999999999999999999999"; "grok-"; "grok";
+          "grok-4"; "Grok-4"; "mai-code-"; "mai-code"; "mai-code-1";
+          "claude-1" ]
+      = [ "=Chat"; "gpt-=Chat"; "gpt-4=Chat"; "gpt-4o=Chat";
+          "gpt-5=Responses"; "gpt-5-mini=Chat"; "gpt-5-minix=Chat";
+          "gpt-5-mini-2=Chat"; "gpt-50=Responses"; "gpt-05=Responses";
+          "gpt-5x=Responses"; "gpt-x5=Chat"; "GPT-5=Chat";
+          "gpt-999999999999999999999=Chat"; "grok-=Responses"; "grok=Chat";
+          "grok-4=Responses"; "Grok-4=Chat"; "mai-code-=Responses";
+          "mai-code=Chat"; "mai-code-1=Responses"; "claude-1=Chat" ]);
+   check "D272 copilot endpoint of and route"
+     (List.map
+        (fun eps272 ->
+          ep272
+            (C272.endpoint_of
+               (mkremote272 ~id:"claude-1" ~endpoints:eps272 ())))
+        [ [ "/v1/messages"; "/responses"; "/chat/completions" ];
+          [ "/responses"; "/chat/completions" ]; [ "/chat/completions" ];
+          [ "/v1/messages/" ]; [ "messages" ]; [] ]
+      = [ "Messages"; "Responses"; "Chat"; "Chat"; "Chat"; "Chat" ]
+      && C272.route C272.Messages "https://r"
+         = ("@opencode/ai/providers/anthropic", "https://r/v1")
+      && C272.route C272.Messages ""
+         = ("@opencode/ai/providers/anthropic", "/v1")
+      && C272.route C272.Responses "https://r/"
+         = ("@opencode/ai/providers/openai-compatible-responses",
+            "https://r/")
+      && C272.route C272.Chat ""
+         = ("@opencode/ai/providers/openai-compatible", ""));
+   check "D272 copilot variants"
+     (let var272 vs272 =
+        lst272
+          (List.map
+             (fun (v272 : MC272.variant) ->
+               v272.id ^ "="
+               ^ (match v272.settings with
+                  | None -> "-" | Some s272 -> js272 s272))
+             vs272) in
+      var272
+        (C272.variants
+           (mkremote272 ~efforts:[ "low"; "low"; "" ] ~budget:(Some 100) ())
+           C272.Chat)
+      = {|[low={"reasoningEffort":"low","reasoningSummary":"auto","include":["reasoning.encrypted_content"]};low={"reasoningEffort":"low","reasoningSummary":"auto","include":["reasoning.encrypted_content"]};={"reasoningEffort":"","reasoningSummary":"auto","include":["reasoning.encrypted_content"]}]|}
+      && var272
+           (C272.variants (mkremote272 ~efforts:[ "high" ] ()) C272.Responses)
+         = {|[high={"reasoningEffort":"high","reasoningSummary":"auto","include":["reasoning.encrypted_content"]}]|}
+      && var272
+           (C272.variants
+              (mkremote272 ~efforts:[ "low"; "max" ] ~adaptive:true
+                 ~budget:(Some 100) ())
+              C272.Messages)
+         = {|[low={"thinking":{"type":"adaptive","display":"summarized"},"effort":"low"};max={"thinking":{"type":"adaptive","display":"summarized"},"effort":"max"}]|}
+      && var272
+           (C272.variants
+              (mkremote272 ~efforts:[ "low" ] ~budget:(Some 101) ())
+              C272.Messages)
+         = {|[max={"thinking":{"type":"enabled","budgetTokens":100}};high={"thinking":{"type":"enabled","budgetTokens":50}}]|}
+      && var272
+           (C272.variants (mkremote272 ~budget:(Some 101) ()) C272.Chat)
+         = "[max={};high={}]"
+      && var272
+           (C272.variants (mkremote272 ~budget:(Some 1) ()) C272.Responses)
+         = "[max={};high={}]"
+      && var272
+           (C272.variants (mkremote272 ~budget:(Some 0) ()) C272.Messages)
+         = {|[max={"thinking":{"type":"enabled","budgetTokens":-1}};high={"thinking":{"type":"enabled","budgetTokens":0}}]|}
+      && var272
+           (C272.variants (mkremote272 ~budget:(Some (-5)) ()) C272.Messages)
+         = {|[max={"thinking":{"type":"enabled","budgetTokens":-6}};high={"thinking":{"type":"enabled","budgetTokens":-2}}]|}
+      && var272 (C272.variants (mkremote272 ()) C272.Messages) = "[]"
+      && var272
+           (C272.variants
+              (mkremote272 ~adaptive:true ~budget:(Some 10) ()) C272.Messages)
+         = {|[max={"thinking":{"type":"enabled","budgetTokens":9}};high={"thinking":{"type":"enabled","budgetTokens":5}}]|});
+   check "D272 copilot build capabilities"
+     (model272
+        (C272.build ~root:"https://r" ~id:"alias"
+           (mkremote272 ~id:"gpt-5" ~vision:true
+              ~media:[ "application/pdf" ] ~context:(Some 999) ())
+           None)
+      = "id=alias mid=gpt-5 prov=github-copilot fam=fam name=Name gpt-5 \
+         pkg=@opencode/ai/providers/openai-compatible-responses \
+         set={\"baseURL\":\"https://r\"} hdr=- body=- tools=true \
+         in=[text;image;pdf] out=[text] var=[] rel=0. \
+         cost=[tier=- in=1.5 out=2.5 cr=0.5 cw=0.] status=active en=true \
+         ctx=999 limin=100 limout=50"
+      && (C272.build ~root:"https://r" ~id:"a"
+            (mkremote272 ~id:"claude" ~endpoints:[ "/chat/completions" ]
+               ~vision:true ~media:[ "application/pdf" ] ())
+            None).capabilities.input
+         = [ "text"; "image" ]
+      && (C272.build ~root:"https://r" ~id:"a"
+            (mkremote272 ~id:"claude" ~endpoints:[ "/v1/messages" ]
+               ~media:[ "image/png"; "application/pdf" ] ())
+            None).capabilities.input
+         = [ "text"; "image" ]
+      && (C272.build ~root:"https://r" ~id:"a"
+            (mkremote272 ~id:"claude" ~media:[ "Image/png"; "image" ] ())
+            None).capabilities.input
+         = [ "text" ]
+      && (C272.build ~root:"https://r" ~id:"a"
+            (mkremote272 ~id:"claude" ~endpoints:[ "/responses" ]
+               ~vision:true ~media:[ "application/pdf" ] ())
+            None).capabilities.input
+         = [ "text"; "image"; "pdf" ]);
+   check "D272 copilot build previous"
+     (let prev272 =
+        { (MC272.empty_model "github-copilot" "alias") with
+          family = Some "prevfam"; name = "Prev Name";
+          settings = Some (j272 {|{"baseURL":"old","keep":1}|});
+          headers = Some [ ("X", "1") ]; body = Some (j272 {|{"b":2}|});
+          released = 123.5; enabled = false } in
+      model272
+        (C272.build ~root:"https://r" ~id:"alias"
+           (mkremote272 ~id:"gpt-5" ~picker:false ()) (Some prev272))
+      = "id=alias mid=gpt-5 prov=github-copilot fam=prevfam name=Prev Name \
+         pkg=@opencode/ai/providers/openai-compatible-responses \
+         set={\"keep\":1,\"baseURL\":\"https://r\"} hdr=[X=1] \
+         body={\"b\":2} tools=true in=[text] out=[text] var=[] rel=123.5 \
+         cost=[tier=- in=1.5 out=2.5 cr=0.5 cw=0.] status=active en=false \
+         ctx=100 limin=100 limout=50"
+      && (let m272 =
+            C272.build ~root:"https://r" ~id:"alias"
+              (mkremote272 ~id:"gpt-5" ())
+              (Some
+                 { prev272 with released = 0.; family = None; name = "" }) in
+          m272.family = None && m272.name = "" && m272.released = 0.
+          && m272.enabled)
+      && (C272.build ~root:"https://r" ~id:"alias"
+            (mkremote272 ~id:"gpt-5" ())
+            (Some { prev272 with settings = Some (Json.String "x") })).settings
+         = Some (j272 {|{"baseURL":"https://r"}|}));
+   check "D272 copilot auto model"
+     (C272.auto_model ~root:"https://r" [ mkremote272 () ] [ "t" ] = None
+      && (match
+            C272.auto_model ~root:"https://r"
+              [ mkremote272 ~id:"a" ~auto:true ~context:(Some 500)
+                  ~prompt:400 ~output:40 ();
+                mkremote272 ~id:"b" ~discount:(Some 0.) ~prompt:300
+                  ~output:60 ();
+                mkremote272 ~id:"c" ~prompt:1 ~output:1 () ]
+              [ "efficiency"; "efficiency"; "" ]
+          with
+          | None -> false
+          | Some m272 ->
+              model272 m272
+              = "id=auto mid=auto prov=github-copilot fam=- name=Auto \
+                 pkg=@opencode/ai/providers/openai-compatible \
+                 set={\"baseURL\":\"https://r\"} hdr=- body=- tools=true \
+                 in=[text;image] out=[text] \
+                 var=[efficiency:-:-:-;efficiency:-:-:-;:-:-:-] rel=0. \
+                 cost=[] status=active en=true ctx=300 limin=300 \
+                 limout=40"));
+   check "D272 copilot derive"
+     (let existing272 =
+        [ { (MC272.empty_model "github-copilot" "alias") with
+            model_id = "gpt-5"; name = "Alias" };
+          { (MC272.empty_model "github-copilot" "gone") with
+            model_id = "gone-id" };
+          { (MC272.empty_model "github-copilot" "m2") with model_id = "m2" } ]
+      in
+      List.map
+        (fun (m272 : MC272.model_info) -> m272.id ^ "/" ^ m272.name)
+        (C272.derive ~root:"https://r"
+           [ mkremote272 ~id:"gpt-5" ~auto:true (); mkremote272 ~id:"m2" ();
+             mkremote272 ~id:"m3" (); mkremote272 ~id:"m3" () ]
+           existing272 [ "balance" ])
+      = [ "alias/Alias"; "m2/m2"; "gpt-5/Name gpt-5"; "m3/Name m3";
+          "m3/Name m3"; "auto/Auto" ]
+      && C272.derive ~root:"https://r" [] [] [] = []
+      && List.map
+           (fun (m272 : MC272.model_info) -> m272.id)
+           (C272.derive ~root:"https://r"
+              [ mkremote272 ~id:"auto" ~auto:true () ] [] [])
+         = [ "auto"; "auto" ]);
+   check "D272 copilot route catalog"
+     (let rc272 pkg272 mid272 id272 input272 enabled272 =
+        let m272 =
+          { (MC272.empty_model "github-copilot" id272) with
+            model_id = mid272; package = pkg272;
+            settings = Some (j272 {|{"baseURL":"old","k":1}|});
+            capabilities =
+              { (MC272.empty_model "p" "x").capabilities with
+                input = input272 };
+            enabled = enabled272 } in
+        C272.route_catalog ~root:"https://r" m272 in
+      let a272 =
+        rc272 (Some "@opencode/ai/providers/anthropic") "claude" "claude"
+          [ "text"; "pdf" ] true in
+      a272.package = Some "@opencode/ai/providers/anthropic"
+      && a272.settings = Some (j272 {|{"k":1,"baseURL":"https://r/v1"}|})
+      && a272.capabilities.input = [ "text"; "pdf" ]
+      && (rc272 (Some "@opencode/ai/providers/openai") "claude" "claude"
+            [ "text"; "pdf" ] true).package
+         = Some "@opencode/ai/providers/openai-compatible-responses"
+      && (rc272 (Some "whatever") "gpt-5" "gpt-5" [ "text"; "pdf" ] true)
+           .capabilities.input
+         = [ "text"; "pdf" ]
+      && (rc272 None "claude" "claude" [ "pdf"; "text"; "pdf"; "image" ] true)
+           .capabilities.input
+         = [ "text"; "image" ]
+      && not
+           (rc272 None "gpt-5-chat-latest" "gpt-5-chat-latest" [ "text" ]
+              true).enabled
+      && (rc272 None "gpt-5-chat-latest" "alias" [ "text" ] true).enabled
+      && not (rc272 None "claude" "claude" [ "text" ] false).enabled);
+   check "D272 digitalocean routers"
+     (models272
+        (S272.digitalocean_models
+           (j272
+              {|{"model_routers":[{"name":"b"},{"name":"a"},{"name":"b"},{"name":""},{"name":3},{},"x",{"name":"A"},{"name":"a "}]}|}))
+      = "id=router:A mid=router:A prov=digitalocean \
+         fam=digitalocean-inference-routers name=A pkg=- set=- hdr=- \
+         body=- tools=true in=[text] out=[text] var=[] rel=0. cost=[] \
+         status=active en=true ctx=128000 limin=- limout=8192\n  \
+         id=router:a mid=router:a prov=digitalocean \
+         fam=digitalocean-inference-routers name=a pkg=- set=- hdr=- \
+         body=- tools=true in=[text] out=[text] var=[] rel=0. cost=[] \
+         status=active en=true ctx=128000 limin=- limout=8192\n  \
+         id=router:a  mid=router:a  prov=digitalocean \
+         fam=digitalocean-inference-routers name=a  pkg=- set=- hdr=- \
+         body=- tools=true in=[text] out=[text] var=[] rel=0. cost=[] \
+         status=active en=true ctx=128000 limin=- limout=8192\n  \
+         id=router:b mid=router:b prov=digitalocean \
+         fam=digitalocean-inference-routers name=b pkg=- set=- hdr=- \
+         body=- tools=true in=[text] out=[text] var=[] rel=0. cost=[] \
+         status=active en=true ctx=128000 limin=- limout=8192\n  \
+         id=router:b mid=router:b prov=digitalocean \
+         fam=digitalocean-inference-routers name=b pkg=- set=- hdr=- \
+         body=- tools=true in=[text] out=[text] var=[] rel=0. cost=[] \
+         status=active en=true ctx=128000 limin=- limout=8192"
+      && S272.digitalocean_models (j272 {|{}|}) = []
+      && S272.digitalocean_models (j272 {|{"model_routers":{}}|}) = []);
+   check "D272 litellm group"
+     (String.concat "\n  "
+        (List.map disc272
+           (L272.group ~listed:false
+              [ j272 {|{"model_name":"zeta","litellm_params":{"model":"openai/gpt"},"model_info":{"mode":"chat","max_input_tokens":100.9,"max_output_tokens":50,"supports_function_calling":true,"supports_vision":true,"supports_pdf_input":true,"supports_reasoning":true,"input_cost_per_token":0.000001,"output_cost_per_token":0.000002}}|};
+                j272 {|{"model_name":"zeta","litellm_params":{"model":"anthropic/claude"},"model_info":{"mode":"responses","max_input_tokens":80,"supports_function_calling":true,"supports_vision":false,"supports_pdf_input":true,"supports_reasoning":true,"input_cost_per_token":9,"output_cost_per_token":9}}|};
+                j272 {|{"model_name":"alpha","litellm_params":{"model":"CLAUDE-3"},"model_info":{"max_input_tokens":"x","supports_function_calling":true}}|};
+                j272 {|{"model_name":""}|}; j272 {|{"model_name":3}|};
+                j272 {|{"other":1}|} ]))
+      = "id=alpha listed=false claude=true ctx=- out=- tools=true \
+         vision=false pdf=false reason=false cost=-\n  id=zeta \
+         listed=false claude=false ctx=80 out=50 tools=true vision=false \
+         pdf=true reason=true cost=tier=- in=1. out=2. cr=1. cw=1.");
+   check "D272 litellm group mode and cost"
+     (List.map
+        (fun (d272 : L272.discovered) -> d272.id)
+        (L272.group ~listed:true
+           [ j272 {|{"model_name":"a","model_info":{"mode":"chat"}}|};
+             j272 {|{"model_name":"a","model_info":{"mode":"embedding"}}|};
+             j272 {|{"model_name":"b","model_info":{"mode":"Chat"}}|};
+             j272 {|{"model_name":"c","model_info":{"mode":3}}|};
+             j272 {|{"model_name":"d"}|};
+             j272 {|{"model_name":"e","model_info":"chat"}|};
+             j272 {|{"model_name":"f","model_info":{"mode":"responses"}}|} ])
+      = [ "c"; "d"; "e"; "f" ]
+      && String.concat "\n  "
+           (List.map disc272
+              (L272.group ~listed:false
+                 [ j272 {|{"model_name":"a","model_info":{"input_cost_per_token":2,"output_cost_per_token":3,"cache_read_input_token_cost":0.5}}|};
+                   j272 {|{"model_name":"b","model_info":{"input_cost_per_token":2}}|};
+                   j272 {|{"model_name":"c","model_info":{"input_cost_per_token":"2","output_cost_per_token":3}}|};
+                   j272 {|{"model_name":"d","model_info":{"input_cost_per_token":0,"output_cost_per_token":0,"cache_creation_input_token_cost":"x"}}|} ]))
+         = "id=a listed=false claude=false ctx=- out=- tools=false \
+            vision=false pdf=false reason=false cost=tier=- in=2000000. \
+            out=3000000. cr=500000. cw=2000000.\n  id=b listed=false \
+            claude=false ctx=- out=- tools=false vision=false pdf=false \
+            reason=false cost=-\n  id=c listed=false claude=false ctx=- \
+            out=- tools=false vision=false pdf=false reason=false \
+            cost=-\n  id=d listed=false claude=false ctx=- out=- \
+            tools=false vision=false pdf=false reason=false cost=tier=- \
+            in=0. out=0. cr=0. cw=0."
+      && (match
+            L272.group ~listed:false
+              [ j272 {|{"model_name":"a","model_info":{"max_input_tokens":-5.9,"max_output_tokens":0}}|};
+                j272 {|{"model_name":"a","model_info":{"max_input_tokens":10,"max_output_tokens":-1}}|} ]
+          with
+          | [ d272 ] -> d272.context = Some (-5) && d272.output = Some (-1)
+          | _ -> false)
+      && List.map
+           (fun (d272 : L272.discovered) ->
+             d272.id ^ ":" ^ string_of_bool d272.claude)
+           (L272.group ~listed:false
+              [ j272 {|{"model_name":"a","litellm_params":{"model":"xclaudex"}}|};
+                j272 {|{"model_name":"b","litellm_params":{"model":"claud"}}|};
+                j272 {|{"model_name":"claude-x"}|};
+                j272 {|{"model_name":"d","litellm_params":{"model":3}}|};
+                j272 {|{"model_name":"e","litellm_params":"claude"}|} ])
+         = [ "a:true"; "b:false"; "claude-x:true"; "d:false"; "e:false" ]);
+   check "D272 litellm decode info and listed"
+     (String.concat "\n  "
+        (List.map disc272
+           (L272.decode_info
+              (j272
+                 {|{"data":[{"model_name":"a","model_info":{"mode":"chat","max_input_tokens":10}}]}|})))
+      = "id=a listed=false claude=false ctx=10 out=- tools=false \
+         vision=false pdf=false reason=false cost=-"
+      && String.concat "\n  "
+           (List.map disc272
+              (L272.decode_listed
+                 (j272
+                    {|{"data":[{"id":"b","mode":"chat","max_input_tokens":100,"max_output_tokens":10,"supports_vision":true,"input_cost_per_token":5},{"id":"a","mode":"embedding"},{"id":""},{"id":3},{},{"id":"b","mode":"responses","max_input_tokens":50}]}|})))
+         = "id=b listed=true claude=false ctx=50 out=10 tools=false \
+            vision=false pdf=false reason=false cost=-");
+   check "D272 litellm apply"
+     (let disc_mk272 ?(listed = false) id272 : L272.discovered =
+        { id = id272; listed; claude = false; context = Some 111;
+          output = None; tools = false; vision = true; pdf = true;
+          reasoning = true;
+          cost =
+            Some
+              { MC272.tier_size = None; input = 1.; output = 2.;
+                cache_read = 3.; cache_write = 4. } } in
+      let existing272 =
+        [ { (MC272.empty_model "litellm" "a") with
+            name = "Old A"; limit_context = 999; limit_output = 888;
+            cost =
+              [ { MC272.tier_size = Some 5; input = 9.; output = 9.;
+                  cache_read = 9.; cache_write = 9. } ] } ] in
+      models272
+        (L272.apply ~configured:[ "a" ] existing272
+           [ disc_mk272 "a"; disc_mk272 "new" ])
+      = "id=a mid=a prov=litellm fam=- name=a pkg=- set=- hdr=- body=- \
+         tools=false in=[text;image;pdf] out=[text] var=[] rel=0. \
+         cost=[tier=- in=1. out=2. cr=3. cw=4.] status=active en=true \
+         ctx=111 limin=- limout=888\n  id=new mid=new prov=litellm fam=- \
+         name=new pkg=- set=- hdr=- body=- tools=false \
+         in=[text;image;pdf] out=[text] var=[] rel=0. \
+         cost=[tier=- in=1. out=2. cr=3. cw=4.] status=active en=true \
+         ctx=111 limin=- limout=32000"
+      && (match
+            L272.apply ~configured:[ "a" ] existing272
+              [ disc_mk272 ~listed:true "a" ]
+          with
+          | [ m272 ] ->
+              m272.capabilities.tools
+              && m272.capabilities.input = [ "text"; "image" ]
+              && m272.limit_context = 111 && m272.limit_output = 888
+          | _ -> false)
+      && (match
+            L272.apply ~configured:[] existing272
+              [ disc_mk272 ~listed:true "a" ]
+          with
+          | [ m272 ] ->
+              (not m272.capabilities.tools)
+              && m272.capabilities.input = [ "text"; "image"; "pdf" ]
+          | _ -> false)
+      && (match
+            L272.apply ~configured:[] existing272
+              [ { (disc_mk272 "a") with
+                  context = None; output = Some 7; cost = None } ]
+          with
+          | [ m272 ] ->
+              m272.limit_context = 999 && m272.limit_output = 7
+              && (match m272.cost with
+                  | [ c272 ] -> c272.tier_size = Some 5 && c272.input = 9.
+                  | _ -> false)
+          | _ -> false));
+   check "D272 google plan snapshot"
+     (S272.google_plan_models
+      = [ ("gemini-4-hydrogen", "Gemini 4 Hydrogen");
+          ("gemini-4-neon", "Gemini 4 Neon");
+          ("gemini-4-carbon", "Gemini 4 Carbon");
+          ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite");
+          ("gemini-flash-lite-latest", "Gemini Flash-Lite Latest") ]
+      && (let snap272 =
+            S272.google_plan_snapshot
+              { MC272.provider = MC272.empty_provider "google";
+                models =
+                  [ { (MC272.empty_model "google" "gemini-4-neon") with
+                      name = "Old Neon";
+                      settings =
+                        Some
+                          (j272 {|{"thinkingSummaries":"off","keep":1}|});
+                      cost =
+                        [ { MC272.tier_size = None; input = 1.; output = 1.;
+                            cache_read = 1.; cache_write = 1. } ] };
+                    MC272.empty_model "google" "other";
+                    { (MC272.empty_model "google" "gemini-4-hydrogen") with
+                      settings = Some (Json.String "x") };
+                    MC272.empty_model "google" "gemini-4-neon" ];
+                environment = [ "GOOGLE_API_KEY" ] } in
+          snap272.provider.id = "google-ai-plan"
+          && snap272.provider.name = "Google AI Ultra plan"
+          && snap272.provider.integration_id = Some "google-ai-plan"
+          && snap272.provider.package
+             = "@opencode/ai/providers/google/interactions"
+          && snap272.provider.settings
+             = Some
+                 (j272
+                    {|{"baseURL":"https://generativelanguage.googleapis.com/v1beta","headerTimeout":3600000,"chunkTimeout":3600000}|})
+          && snap272.environment = []
+          && List.map
+               (fun (m272 : MC272.model_info) ->
+                 m272.id ^ "|" ^ m272.name ^ "|" ^ m272.provider_id ^ "|"
+                 ^ so272 m272.package ^ "|"
+                 ^ (match m272.settings with
+                    | None -> "-" | Some s272 -> js272 s272)
+                 ^ "|" ^ string_of_int (List.length m272.cost))
+               snap272.models
+             = [ "gemini-4-hydrogen|Gemini 4 Hydrogen|google-ai-plan|\
+                  @opencode/ai/providers/google/interactions|\
+                  {\"thinkingSummaries\":\"auto\"}|0";
+                 "gemini-4-neon|Gemini 4 Neon|google-ai-plan|\
+                  @opencode/ai/providers/google/interactions|\
+                  {\"keep\":1,\"thinkingSummaries\":\"auto\"}|0" ])
+      && (S272.google_plan_snapshot
+            { MC272.provider = MC272.empty_provider "google"; models = [];
+              environment = [] }).models
+         = []);
+   check "D272 gitlab apply"
+     (let gm272 id272 name272 ref272 ctx272 out272 : S272.gitlab_model =
+        { id = id272; name = name272; ref = ref272; context = ctx272;
+          output = out272 } in
+      List.map
+        (fun (m272 : MC272.model_info) ->
+          Printf.sprintf "%s|%s|%s|%s|%s|%d|%d" m272.id m272.name
+            (so272 m272.package)
+            (match m272.settings with
+             | None -> "-" | Some s272 -> js272 s272)
+            (lst272 m272.capabilities.input) m272.limit_context
+            m272.limit_output)
+        (S272.gitlab_apply
+           [ MC272.empty_model "gitlab" "existing" ]
+           [ gm272 "existing" "E" "r1" 1 2; gm272 "new" "N" "r2" 200000 64000;
+             gm272 "new" "N2" "r3" 3 4; gm272 "" "" "" 0 (-1) ])
+      = [ "existing|existing|-|-|[text;image]|200000|32000";
+          "new|Agent Platform (N)|gitlab-ai-provider|\
+           {\"workflowRef\":\"r2\"}|[text;image;pdf]|200000|64000";
+          "new|Agent Platform (N2)|gitlab-ai-provider|\
+           {\"workflowRef\":\"r3\"}|[text;image;pdf]|3|4";
+          "|Agent Platform ()|gitlab-ai-provider|{\"workflowRef\":\"\"}|\
+           [text;image;pdf]|0|-1" ]);
+   check "D272 copilot auto request and picked"
+     (js272 (A272.request_body ~prompt:"" ~has_image:false ~tier:None)
+      = {|{"prompt":""}|}
+      && js272
+           (A272.request_body ~prompt:"hi" ~has_image:true ~tier:(Some ""))
+         = {|{"prompt":"hi","has_image":true,"tier":""}|}
+      && js272
+           (A272.request_body ~prompt:"hi" ~has_image:false
+              ~tier:(Some "balance"))
+         = {|{"prompt":"hi","tier":"balance"}|}
+      && (match
+            A272.decode_picked
+              (j272
+                 {|{"session_token":"","expires_at":0,"selected_model":{"id":""}}|})
+          with
+          | Some pk272 ->
+              pk272.session_token = "" && pk272.expires_at_s = 0.
+              && pk272.model = ""
+          | None -> false)
+      && List.for_all
+           (fun s272 -> A272.decode_picked (j272 s272) = None)
+           [ {|{"expires_at":1,"selected_model":{"id":"m"}}|};
+             {|{"session_token":"t","expires_at":"1","selected_model":{"id":"m"}}|};
+             {|{"session_token":"t","expires_at":1,"selected_model":"m"}|};
+             {|{"session_token":"t","expires_at":1,"selected_model":{}}|} ]
+      && (match
+            A272.decode_picked
+              (j272
+                 {|{"session_token":"t","expires_at":-2.5,"selected_model":{"id":"m"}}|})
+          with
+          | Some pk272 -> pk272.expires_at_s = -2.5 && pk272.model = "m"
+          | None -> false));
+   check "D272 copilot auto decide picked and previous"
+     (let route272 = function
+        | Ok (r272 : A272.session_route) ->
+            Printf.sprintf "Ok model=%s acct=%s tier=%s tk=%s until=%s \
+                            reroute=%b"
+              r272.model r272.account (so272 r272.tier) (so272 r272.token)
+              (string_of_float r272.until_ms) r272.reroute
+        | Error e272 -> "Error " ^ e272 in
+      let prev272 : A272.session_route =
+        { model = "prev"; account = "acct"; tier = Some "balance";
+          token = Some "ptok"; until_ms = 1.; reroute = true } in
+      route272
+        (A272.decide ~now_ms:10000. ~account:"acct" ~tier:(Some "balance")
+           ~previous:None
+           ~picked:
+             (Some
+                { A272.session_token = "tok"; expires_at_s = 1000.;
+                  model = "m1" })
+           ~available:[ "m1" ] ~remotes:[])
+      = "Ok model=m1 acct=acct tier=balance tk=tok until=700000. \
+         reroute=false"
+      && route272
+           (A272.decide ~now_ms:9999999. ~account:"a" ~tier:None
+              ~previous:None
+              ~picked:
+                (Some
+                   { A272.session_token = "t"; expires_at_s = 0.;
+                     model = "m" })
+              ~available:[ "m" ] ~remotes:[])
+         = "Ok model=m acct=a tier=- tk=t until=-300000. reroute=false"
+      && route272
+           (A272.decide ~now_ms:10000. ~account:"acct"
+              ~tier:(Some "balance") ~previous:(Some prev272)
+              ~picked:
+                (Some
+                   { A272.session_token = "tok"; expires_at_s = 1000.;
+                     model = "nope" })
+              ~available:[ "m1" ] ~remotes:[])
+         = "Ok model=prev acct=acct tier=balance tk=ptok until=1. \
+            reroute=true"
+      && route272
+           (A272.decide ~now_ms:10000. ~account:"other" ~tier:None
+              ~previous:(Some prev272) ~picked:None ~available:[]
+              ~remotes:[])
+         = "Ok model=prev acct=acct tier=balance tk=ptok until=1. \
+            reroute=true");
+   check "D272 copilot auto decide fallback and errors"
+     (let decide272 ?(tier = None) ?(picked = None) ?(available = [])
+          ?(remotes = []) () =
+        match
+          A272.decide ~now_ms:10000. ~account:"acct" ~tier ~previous:None
+            ~picked ~available ~remotes
+        with
+        | Ok (r272 : A272.session_route) ->
+            Printf.sprintf "Ok %s tk=%s until=%s tier=%s" r272.model
+              (so272 r272.token) (string_of_float r272.until_ms)
+              (so272 r272.tier)
+        | Error e272 -> "Error " ^ e272 in
+      decide272 ~tier:(Some "balance")
+        ~picked:
+          (Some
+             { A272.session_token = "tok"; expires_at_s = 1000.;
+               model = "nope" })
+        ()
+      = "Error Copilot Auto tier 'balance' selected an unavailable model"
+      && decide272 ~tier:(Some "") ()
+         = "Error Copilot Auto could not select tier ''"
+      && decide272
+           ~remotes:
+             [ mkremote272 ~id:"a" ~discount:(Some 0.1) ();
+               mkremote272 ~id:"b" ~fallback:true ();
+               mkremote272 ~id:"c" ~fallback:true () ]
+           ()
+         = "Ok b tk=- until=310000. tier=-"
+      && decide272
+           ~remotes:
+             [ mkremote272 ~id:"a" ();
+               mkremote272 ~id:"b" ~discount:(Some 0.) ();
+               mkremote272 ~id:"c" ~discount:(Some 0.2) () ]
+           ()
+         = "Ok b tk=- until=310000. tier=-"
+      && decide272 ~remotes:[ mkremote272 ~id:"a" ~auto:true () ] ()
+         = "Error Copilot Auto could not select a model");
+   check "D272 copilot auto tier error and usable"
+     (A272.tier_error ~tier:(Some "x") ~known_tiers:(Some [ "a" ])
+      = Some "Copilot Auto tier 'x' is not enabled for this account"
+      && A272.tier_error ~tier:(Some "a") ~known_tiers:(Some [ "a" ]) = None
+      && A272.tier_error ~tier:(Some "x") ~known_tiers:None = None
+      && A272.tier_error ~tier:None ~known_tiers:(Some []) = None
+      && A272.tier_error ~tier:(Some "") ~known_tiers:(Some [])
+         = Some "Copilot Auto tier '' is not enabled for this account"
+      && (let route272 : A272.session_route =
+            { model = "prev"; account = "acct"; tier = Some "t";
+              token = None; until_ms = 101.; reroute = false } in
+          (match
+             A272.usable ~now_ms:100. ~account:"acct" ~tier:(Some "t")
+               route272
+           with
+           | Some r272 -> r272.model = "prev" | None -> false)
+          && A272.usable ~now_ms:100. ~account:"acct" ~tier:(Some "t")
+               { route272 with until_ms = 100. }
+             = None
+          && A272.usable ~now_ms:100. ~account:"other" ~tier:(Some "t")
+               route272
+             = None
+          && A272.usable ~now_ms:100. ~account:"acct" ~tier:None route272
+             = None));
+   check "D272 copilot auto route cache"
+     (let base272 : A272.session_route =
+        { model = "m1"; account = "acct"; tier = None;
+          token = Some "tok1"; until_ms = 100.; reroute = true } in
+      A272.put ~now_ms:0. "s272-a" base272;
+      A272.put ~now_ms:0. "s272-b"
+        { base272 with model = "m2"; token = None; until_ms = 50. };
+      (match A272.get "s272-a" with
+       | Some r272 -> r272.model = "m1" && r272.reroute | None -> false)
+      && (A272.mark_reroute "s272-a";
+          A272.mark_reroute "s272-unknown";
+          A272.get "s272-unknown" = None
+          && A272.session_token_header "s272-a" "m1"
+             = Some ("Copilot-Session-Token", "tok1")
+          && A272.session_token_header "s272-a" "m2" = None
+          && A272.session_token_header "s272-b" "m2" = None
+          && (A272.put ~now_ms:50. "s272-c"
+                { base272 with model = "m3"; until_ms = 1000. };
+              A272.get "s272-b" = None
+              && (match A272.get "s272-a" with
+                  | Some r272 -> r272.model = "m1" | None -> false)
+              && (A272.put ~now_ms:100. "s272-d"
+                    { base272 with model = "m4"; until_ms = 100. };
+                  (match A272.get "s272-d" with
+                   | Some r272 -> r272.model = "m4" | None -> false)
+                  && A272.get "s272-a" = None))));
+   check "D272 google quota url ua contains"
+     (Q272.plan = "Google AI Ultra" && Q272.name = "Google AI Ultra plan"
+      && Q272.guide_url = "https://ai.dev/connect"
+      && Q272.plans_url = "https://ai.dev/ultra"
+      && Q272.burst
+         = "Google is limiting requests right now. Retrying shortly."
+      && Q272.unavailable
+         = "This model or feature isn't available on the Google AI Ultra \
+            plan. Switch to another Gemini model or use a Gemini API key."
+      && List.map Q272.rewrite_url
+           [ "https://x/v1/interactions"; "https://x/interactions?y=1";
+             "https://x/interactions/"; "/interactions"; "interactions";
+             "https://x/Interactions"; ""; "https://x/interactions2" ]
+         = [ "https://x/v1/interactions:createPerUserQuota";
+             "https://x/interactions?y=1"; "https://x/interactions/";
+             "/interactions:createPerUserQuota"; "interactions";
+             "https://x/Interactions"; ""; "https://x/interactions2" ]
+      && List.map Q272.user_agent
+           [ "1.2.3"; "1.2.3-beta"; "1.2"; "1.2.3.4"; "v1.2.3";
+             "01.02.003"; "1..3"; ""; "1.2.x"; "1.2.3 "; " 1.2.3"; "1.2.-3" ]
+         = [ "opencode/1.2.3"; "opencode/1.2.3-beta"; "opencode/0.0.0";
+             "opencode/1.2.3.4"; "opencode/0.0.0"; "opencode/01.02.003";
+             "opencode/0.0.0"; "opencode/0.0.0"; "opencode/0.0.0";
+             "opencode/1.2.3 "; "opencode/0.0.0"; "opencode/0.0.0" ]
+      && Q272.contains_ci "Hello" "ell" && Q272.contains_ci "Hello" ""
+      && not (Q272.contains_ci "" "x") && Q272.contains_ci "" ""
+      && not (Q272.contains_ci "abc" "ABCD"));
+   check "D272 google quota retry and duration"
+     (List.map
+        (fun s272 -> s272 ^ "=" ^ string_of_float (Q272.retry_in s272))
+        [ "19104s"; "Please retry in 5h18m24s"; "retry in 1.5m";
+          "retry in 2h"; "retry in 90"; "retry in abc"; ""; "5m30s";
+          " 30s "; "retry in 1h30"; "retry in 1x"; "RETRY IN 45S";
+          "retry in .5s"; "retry in 1.2.3s";
+          "wait 10s then retry in 20s"; "retry in 0s" ]
+      = [ "19104s=19104."; "Please retry in 5h18m24s=19104.";
+          "retry in 1.5m=90."; "retry in 2h=7200."; "retry in 90=0.";
+          "retry in abc=0."; "=0."; "5m30s=330."; " 30s =30.";
+          "retry in 1h30=3600."; "retry in 1x=0."; "RETRY IN 45S=45.";
+          "retry in .5s=0.5"; "retry in 1.2.3s=0.";
+          "wait 10s then retry in 20s=20."; "retry in 0s=0." ]
+      && List.map
+           (fun f272 ->
+             string_of_float f272 ^ "=" ^ Q272.duration f272)
+           [ 0.; 29.; 30.; 89.; 90.; 3540.; 3600.; 5400.; 86340.; 86400.;
+             90000.; 172800.; -100. ]
+         = [ "0.=1m"; "29.=1m"; "30.=1m"; "89.=1m"; "90.=2m"; "3540.=59m";
+             "3600.=1h 0m"; "5400.=1h 30m"; "86340.=23h 59m";
+             "86400.=1d 0h"; "90000.=1d 1h"; "172800.=2d 0h"; "-100.=1m" ]);
+   check "D272 google quota describe limit"
+     (let viol272 id272 value272 : Q272.violation =
+        { quota_id = id272; quota_value = value272 } in
+      let allowance272 =
+        "You've reached your monthly Google AI Ultra allowance in \
+         third-party apps." in
+      let tail272 =
+        " Switch to a Gemini API key \
+         (https://aistudio.google.com/apikey) or wait for it to reset. \
+         Learn more: https://ai.dev/connect" in
+      List.map Q272.allowance_id
+        [ None; Some "xMonthy"; Some "per30days"; Some "WEEK";
+          Some "PerDay"; Some "PerMinute"; Some "" ]
+      = [ false; true; true; true; true; false; false ]
+      && Q272.describe_limit ~message:"slow down" ~violations:[] ~wait:10.
+         = Q272.burst
+      && Q272.describe_limit ~message:"slow down" ~violations:[] ~wait:299.
+         = Q272.burst
+      && Q272.describe_limit ~message:"slow down" ~violations:[] ~wait:300.
+         = allowance272 ^ " It resets in 5m." ^ tail272
+      && Q272.describe_limit ~message:"You have reached your monthly limit"
+           ~violations:[] ~wait:0.
+         = allowance272 ^ tail272
+      && Q272.describe_limit ~message:"reached today's limit"
+           ~violations:[] ~wait:3600.
+         = allowance272 ^ " It resets in 1h 0m." ^ tail272
+      && Q272.describe_limit
+           ~message:"Rate limit exceeded (limit: 0 per month)"
+           ~violations:[] ~wait:0.
+         = Q272.unavailable
+      && Q272.describe_limit
+           ~message:"rate limit exceeded (limit: 5 per month)"
+           ~violations:[] ~wait:0.
+         = allowance272 ^ tail272
+      && Q272.describe_limit
+           ~message:"rate limit exceeded (limit: 5 per day)"
+           ~violations:[] ~wait:7200.
+         = allowance272 ^ " It resets in 2h 0m." ^ tail272
+      && Q272.describe_limit ~message:"slow"
+           ~violations:[ viol272 (Some "PerMinute") (Some "0") ] ~wait:10.
+         = Q272.unavailable
+      && Q272.describe_limit ~message:"slow"
+           ~violations:[ viol272 (Some "PerDay") (Some "0") ] ~wait:10.
+         = Q272.unavailable
+      && Q272.describe_limit ~message:"slow"
+           ~violations:[ viol272 (Some "PerDay") (Some "5") ] ~wait:10.
+         = allowance272 ^ tail272
+      && Q272.describe_limit ~message:"Please upgrade your tier"
+           ~violations:[] ~wait:0.
+         = Q272.unavailable
+      && Q272.describe_limit
+           ~message:"Please upgrade your tier, please retry in 5m"
+           ~violations:[] ~wait:0.
+         = Q272.burst
+      && Q272.describe_limit ~message:"Please upgrade your tier"
+           ~violations:[] ~wait:10.
+         = Q272.burst
+      && Q272.describe_limit ~message:"slow"
+           ~violations:
+             [ viol272 (Some "PerMinute") (Some "0");
+               viol272 (Some "PerDay") (Some "5") ]
+           ~wait:10.
+         = allowance272 ^ tail272
+      && Q272.describe_limit ~message:"reached your monthly"
+           ~violations:[ viol272 None (Some "0") ] ~wait:0.
+         = allowance272 ^ tail272);
+   check "D272 google quota describe"
+     (let upgrade272 =
+        "Your Google account doesn't have an eligible Google AI Ultra \
+         plan. Upgrade to Google AI Ultra at https://ai.dev/ultra or use \
+         a Gemini API key." in
+      Q272.describe ~status:400
+        ~message:"not supported for per-user quota" ~body:""
+      = Some Q272.unavailable
+      && Q272.describe ~status:400
+           ~message:"This ISN'T SUPPORTED FOR THIS REQUEST" ~body:""
+         = Some Q272.unavailable
+      && Q272.describe ~status:400
+           ~message:"aren't supported for this request" ~body:""
+         = Some Q272.unavailable
+      && Q272.describe ~status:400 ~message:"location is not supported"
+           ~body:""
+         = Some
+             "Gemini API access isn't available in your region. See \
+              https://ai.google.dev/gemini-api/docs/available-regions."
+      && Q272.describe ~status:400
+           ~message:"not available in your current location" ~body:""
+         = Some
+             "Gemini API access isn't available in your region. See \
+              https://ai.google.dev/gemini-api/docs/available-regions."
+      && Q272.describe ~status:400 ~message:"other"
+           ~body:"scope SERVICE_DISABLED"
+         = None
+      && List.for_all
+           (fun body272 ->
+             Q272.describe ~status:403 ~message:"nope" ~body:body272 = None)
+           [ "missing scope here"; "SERVICE_DISABLED";
+             "serviceusage.googleapis.com";
+             "OAuth client is not authorized" ]
+      && Q272.describe ~status:403 ~message:"scope" ~body:"plain"
+         = Some upgrade272
+      && Q272.describe ~status:429 ~message:"nope" ~body:"plain"
+         = Some upgrade272
+      && Q272.describe ~status:200 ~message:"nope" ~body:"plain"
+         = Some upgrade272);
+   check "D272 google quota rewrite error"
+     (let rw272 status272 body272 header272 =
+        match
+          Q272.rewrite_error ~status:status272 ~body:body272
+            ~retry_after_header:header272
+        with
+        | None -> "None"
+        | Some (s272, m272, r272) ->
+            Printf.sprintf "%d|%s|%s" s272 m272 (fo272 r272) in
+      let burst272 = "429|" ^ Q272.burst ^ "|" in
+      rw272 500 {|{"error":"x"}|} None = "None"
+      && rw272 429 "not json" None = "None"
+      && rw272 429 {|{"x":1}|} None = "None"
+      && rw272 429 {|{"error":"slow down"}|} None = burst272 ^ "15."
+      && rw272 429 {|{"error":"slow down"}|} (Some 3.) = burst272 ^ "15."
+      && rw272 429 {|{"error":"slow down"}|} (Some 0.) = burst272 ^ "15."
+      && rw272 429 {|{"error":"slow down"}|} (Some 100.2)
+         = burst272 ^ "101."
+      && rw272 429
+           {|{"error":"reached your monthly limit, please retry in 2h"}|}
+           None
+         = "402|You've reached your monthly Google AI Ultra allowance in \
+            third-party apps. It resets in 2h 0m. Switch to a Gemini API \
+            key (https://aistudio.google.com/apikey) or wait for it to \
+            reset. Learn more: https://ai.dev/connect|-"
+      && rw272 403 {|{"error":"nope"}|} None
+         = "402|Your Google account doesn't have an eligible Google AI \
+            Ultra plan. Upgrade to Google AI Ultra at \
+            https://ai.dev/ultra or use a Gemini API key.|-"
+      && rw272 400 {|{"error":"not supported for per-user quota"}|} None
+         = "402|" ^ Q272.unavailable ^ "|-"
+      && rw272 400 {|{"error":"other"}|} None = "None"
+      && rw272 429
+           {|{"error":{"message":"slow","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"20s"}]}}|}
+           None
+         = burst272 ^ "20."
+      && rw272 429
+           {|{"error":{"message":"slow","details":[{"@type":"google.rpc.RetryInfo","retryDelay":"20s"}]}}|}
+           (Some 0.)
+         = burst272 ^ "20."
+      && rw272 429 {|{"error":{"message":"slow"}}|} (Some (-5.))
+         = burst272 ^ "15."
+      && rw272 429
+           {|{"error":{"message":"slow","details":[{"@type":"x/google.rpc.QuotaFailure","violations":[{"quotaId":"PerMinute","quotaValue":0}]}]}}|}
+           None
+         = "402|" ^ Q272.unavailable ^ "|-"
+      && rw272 429
+           {|{"error":{"message":"slow","details":[{"@type":"google.rpc.QuotaFailureX","violations":[{"quotaId":"PerMinute","quotaValue":"0"}]}]}}|}
+           None
+         = burst272 ^ "15."
+      && rw272 429 {|{"error":{}}|} None = burst272 ^ "15."
+      && rw272 429 {|{"error":42}|} None = burst272 ^ "15."
+      && rw272 429 {|{"error":null}|} None = burst272 ^ "15."
+      && rw272 402 {|{"error":{"message":"scope missing"}}|} None = "None");
+   check "D272 gitlab discovery"
+     (List.map
+        (fun (c272, p272, e272) ->
+          G272.instance_url ~credential_instance:c272
+            ~provider_instance:p272 ~env_instance:e272)
+        [ (Some "https://cred", Some "https://prov", Some "https://env");
+          (Some "", Some "https://prov", Some "https://env");
+          (None, Some "", Some "https://env"); (None, None, Some "");
+          (None, None, None); (Some " ", None, None) ]
+      = [ "https://cred"; "https://prov"; "https://env";
+          "https://gitlab.com"; "https://gitlab.com"; " " ]
+      && G272.headers (`Oauth "tok")
+         = [ ("Authorization", "Bearer tok") ]
+      && G272.headers (`Key "") = [ ("PRIVATE-TOKEN", "") ]
+      && G272.query
+         = "query($rootNamespaceId: ID!) { aiChatAvailableModels(\
+            rootNamespaceId: $rootNamespaceId) { defaultModel { name ref } \
+            selectableModels { name ref } pinnedModel { name ref } } }"
+      && List.map G272.slug_of_ref
+           [ "Claude_4.5/Sonnet"; ""; "ABC"; "a b_c/d.e" ]
+         = [ "claude-4-5-sonnet"; ""; "abc"; "a b-c-d-e" ]
+      && (let gd272 s272 =
+            lst272
+              (List.map
+                 (fun (m272 : S272.gitlab_model) ->
+                   Printf.sprintf "%s|%s|%s|%d|%d" m272.id m272.name
+                     m272.ref m272.context m272.output)
+                 (G272.decode (j272 s272))) in
+          gd272
+            {|{"data":{"aiChatAvailableModels":{"selectableModels":[{"name":"A","ref":"Ref_A"},{"name":"","ref":"x/y"},{"name":"B","ref":""},{"ref":"z"},{"name":"C"},42],"pinnedModel":{"name":"P","ref":"pin_ref"},"defaultModel":{"name":"D","ref":"def_ref"}}}}|}
+          = "[duo-workflow-ref-a|A|Ref_A|200000|64000;\
+             duo-workflow-x-y||x/y|200000|64000;\
+             duo-workflow-default|Default|pin_ref|200000|64000]"
+          && gd272
+               {|{"data":{"aiChatAvailableModels":{"selectableModels":[],"defaultModel":{"name":"D","ref":"def"}}}}|}
+             = "[duo-workflow-default|Default|def|200000|64000]"
+          && gd272
+               {|{"data":{"aiChatAvailableModels":{"pinnedModel":{"name":"P","ref":""},"defaultModel":{"name":"D","ref":"def"}}}}|}
+             = "[duo-workflow-default|Default|def|200000|64000]"
+          && gd272 {|{}|} = "[]"
+          && gd272 {|{"data":null}|} = "[]"
+          && gd272 {|{"data":{"aiChatAvailableModels":null}}|} = "[]"
+          && gd272
+               {|{"data":{"aiChatAvailableModels":{"selectableModels":{},"pinnedModel":{"name":"P","ref":"p"}}}}|}
+             = "[duo-workflow-default|Default|p|200000|64000]"
+          && gd272
+               {|{"data":{"aiChatAvailableModels":{"selectableModels":[{"name":"A","ref":"r"},{"name":"A2","ref":"r"}]}}}|}
+             = "[duo-workflow-r|A|r|200000|64000;\
+                duo-workflow-r|A2|r|200000|64000]"))
+  );
   print_endline "test_serve_slice_a ok"
