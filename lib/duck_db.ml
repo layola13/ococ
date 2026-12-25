@@ -1379,6 +1379,7 @@ type savepoint_state = {
   sp_schema_version : int;
   sp_user_version : int;
   sp_user_version_dirty : bool;
+  sp_reindex_dirty : bool;
   sp_journal : journal_op list;
   sp_journal_bytes : int;
   sp_journal_overflow : bool;
@@ -1401,6 +1402,16 @@ type db = {
      carry a header change). *)
   mutable user_version : int;
   mutable user_version_dirty : bool;
+  (* phase 168: a REINDEX rebuilt at least one index
+     since the base snapshot; the persisted index
+     frames no longer describe the indexes (one may
+     be the corrupt frame REINDEX just repaired in
+     memory), so the next save must rewrite the
+     snapshot instead of journal-appending past them,
+     exactly as [user_version_dirty] forces it for a
+     header change.  Cleared by the snapshot rewrite
+     that writes fresh index frames. *)
+  mutable reindex_dirty : bool;
   (* phase 164: PRAGMA foreign_keys=OFF connection
      state; enforcement is on by default (phase 24),
      unlike sqlite's default OFF.  Never persisted,
@@ -1716,6 +1727,7 @@ let max_name_bytes = 63
 let open_db () =
   { tables = []; schema_version = current_schema_version;
     user_version = 0; user_version_dirty = false;
+    reindex_dirty = false;
     fk_connection_off = false; busy_timeout_ms = -1;
     journal = []; journal_bytes = 0;
     journal_overflow = false; journal_base_frames = 0;
@@ -21293,6 +21305,7 @@ let save_snapshot db path =
     db.base_torn_bytes <- 0;
     db.base_format <- 7;
     db.user_version_dirty <- false;
+    db.reindex_dirty <- false;
     (* phase 136: reused tables stay lazy; their segment
        offsets are unchanged, only the inode moved.  The
        parsed-segment cache spans are payload-relative
@@ -21813,7 +21826,8 @@ let save_classified db path =
       total_frames >= 4 * db.compact_max_frames
       || total_bytes >= 4 * db.compact_max_bytes
     in
-    if db.user_version_dirty then save_snapshot db path
+    if db.user_version_dirty || db.reindex_dirty then
+      save_snapshot db path
     else if db.journal = [] && not db.base_torn && not over_soft
     then Ok ()
     else if over_hard || (db.journal = [] && over_soft)
@@ -25519,6 +25533,7 @@ let capture_savepoint db =
     sp_schema_version = db.schema_version;
     sp_user_version = db.user_version;
     sp_user_version_dirty = db.user_version_dirty;
+    sp_reindex_dirty = db.reindex_dirty;
     sp_journal = db.journal;
     sp_journal_bytes = db.journal_bytes;
     sp_journal_overflow = db.journal_overflow;
@@ -25531,6 +25546,7 @@ let restore_savepoint db sp =
   db.schema_version <- sp.sp_schema_version;
   db.user_version <- sp.sp_user_version;
   db.user_version_dirty <- sp.sp_user_version_dirty;
+  db.reindex_dirty <- sp.sp_reindex_dirty;
   db.journal <- sp.sp_journal;
   db.journal_bytes <- sp.sp_journal_bytes;
   db.journal_overflow <- sp.sp_journal_overflow;
@@ -25908,6 +25924,163 @@ let explain_query_plan_classified db table ?column ?key:_ () =
 let explain_query_plan db table ?column ?key () =
   Result.map_error classified_error_to_string
     (explain_query_plan_classified db table ?column ?key ())
+
+(* ---- Phase 168: REINDEX ----
+
+   [reindex db ?name ()] mirrors sqlite's REINDEX over
+   the declared key indexes: no name rebuilds every
+   declared index, a table name rebuilds that table's
+   indexes, an index name ([idx_<table>_<column>], the
+   phase-167 naming) rebuilds just that one.  Name
+   matching is case-insensitive, as in sqlite; an
+   index name wins over a table of the same name
+   (sqlite's schema namespace makes the collision
+   impossible, ours allows it).  An unknown name --
+   including a collation name: duck indexes carry no
+   collation, so sqlite's REINDEX <collation> form
+   has nothing to select here -- answers sqlite's
+   "unable to identify the object to be reindexed".
+   A table with no indexes, and an empty db, reindex
+   to an empty report, as in sqlite.
+
+   Rebuilding one index drops its persisted index
+   frame pointer, sorted descriptor and in-memory
+   cache, then rescans the table (segment scan for a
+   lazy table, overlay reconciled, exactly the
+   [index_cache_classified] build with the persisted
+   frame out of the way) and counts the entries.
+   That is the repair path for a corrupted persisted
+   index frame: lookups stop consulting it at once,
+   and [reindex_dirty] makes the next [save] rewrite
+   the snapshot with a fresh index frame instead of
+   journal-appending past the corrupt one (the
+   snapshot writer's full-reuse decision already
+   refuses a table whose index has no persisted
+   frame, so the fresh frame is built from the rows).
+   The rebuilt cache is dropped again after counting:
+   REINDEX verifies the table scans clean without
+   pinning a full hash cache per index in memory;
+   the next lookup rebuilds it from the segments.
+   If any target's table scan fails (a corrupt table
+   segment, say), every target's old frame pointer,
+   descriptor and cache are restored and the
+   classified error propagates -- a failed REINDEX
+   changes nothing, as sqlite's transactional
+   REINDEX rolls back.  ANALYZE statistics in
+   [sqlite_stat1] are untouched, exactly as sqlite's
+   REINDEX leaves them: the data did not change, so
+   fresh statistics stay fresh.  Scope is the main
+   db only, like ANALYZE; attached schemas are not
+   reindexed through the main handle.  Declared
+   indexes here are never unique, so the unique-
+   violation failure sqlite's REINDEX can hit has no
+   counterpart. *)
+
+type reindex_report = {
+  reindex_indexes : string list;
+  reindex_rows : int;
+}
+
+let reindex_classified db ?name () =
+  let targets =
+    match name with
+    | None -> Ok db.indexes
+    | Some name ->
+        let wanted = String.lowercase_ascii name in
+        (match
+           List.filter
+             (fun ki ->
+               String.lowercase_ascii
+                 (index_name ki.ki_table ki.ki_column)
+               = wanted)
+             db.indexes
+         with
+         | _ :: _ as hits -> Ok hits
+         | [] -> (
+             match
+               List.find_opt
+                 (fun t ->
+                   String.lowercase_ascii t.name = wanted)
+                 db.tables
+             with
+             | Some t ->
+                 Ok
+                   (List.filter
+                      (fun ki -> ki.ki_table = t.name)
+                      db.indexes)
+             | None ->
+                 Error
+                   (classified Other_error
+                      "unable to identify the object to be \
+                       reindexed")))
+  in
+  Result.bind targets (fun targets ->
+      (* resolve every target before mutating any *)
+      let rec resolve acc = function
+        | [] -> Ok (List.rev acc)
+        | ki :: rest -> (
+            match find_table db ki.ki_table with
+            | None ->
+                Error
+                  (classified Other_error
+                     ("no such table: " ^ ki.ki_table))
+            | Some t -> (
+                match column_index t.columns ki.ki_column with
+                | None ->
+                    Error
+                      (classified Other_error
+                         ("no such column: " ^ ki.ki_table
+                        ^ "." ^ ki.ki_column))
+                | Some col -> resolve ((ki, t, col) :: acc) rest))
+      in
+      Result.bind (resolve [] targets) (fun resolved ->
+          let olds =
+            List.map
+              (fun (ki, _, _) ->
+                (ki, ki.ki_snap, ki.ki_cache, ki.ki_sorted))
+              resolved
+          in
+          let restore () =
+            List.iter
+              (fun (ki, snap, cache, sorted) ->
+                ki.ki_snap <- snap;
+                ki.ki_cache <- cache;
+                ki.ki_sorted <- sorted)
+              olds
+          in
+          let rec rebuild rows = function
+            | [] ->
+                if resolved <> [] then db.reindex_dirty <- true;
+                Ok
+                  { reindex_indexes =
+                      List.map
+                        (fun (ki, _, _) ->
+                          index_name ki.ki_table ki.ki_column)
+                        resolved;
+                    reindex_rows = rows }
+            | (ki, t, col) :: rest -> (
+                ki.ki_snap <- None;
+                ki.ki_cache <- None;
+                ki.ki_sorted <- None;
+                match index_cache_classified db ki t col with
+                | Error e ->
+                    restore ();
+                    Error e
+                | Ok cache ->
+                    let entries =
+                      Hashtbl.fold
+                        (fun _ _ n -> n + 1)
+                        cache 0
+                    in
+                    ki.ki_cache <- None;
+                    ki.ki_sorted <- None;
+                    rebuild (rows + entries) rest)
+          in
+          rebuild 0 resolved))
+
+let reindex db ?name () =
+  Result.map_error classified_error_to_string
+    (reindex_classified db ?name ())
 
 (* ---- Phase 84: thread serialization of entry points ----
 
@@ -27974,6 +28147,13 @@ let explain_query_plan_classified db table ?column ?key () =
 let explain_query_plan db table ?column ?key () =
   with_db_lock db (fun () ->
       explain_query_plan db table ?column ?key ())
+
+(* Phase 168: reindex entries *)
+let reindex_classified db ?name () =
+  with_db_lock db (fun () -> reindex_classified db ?name ())
+
+let reindex db ?name () =
+  with_db_lock db (fun () -> reindex db ?name ())
 
 let reconcile_schema db =
   with_db_lock db (fun () -> reconcile_schema db)

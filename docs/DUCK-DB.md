@@ -16652,3 +16652,83 @@ user_version 非零时 header 帧多一个可选 u32，未设过
   尾巴余格式级段共享（DUCKDB8 级）、索引帧
   整帧重写、持久索引 payload 整帧解析与合并
   门槛项。
+
+## 第一百六十八阶段（2026-12-25，REINDEX API：索引重建与损坏帧修复）
+
+### 缺口（盘点结论）
+
+- 此前无 REINDEX 面：duck_db.ml grep reindex 无
+  入口，持久索引帧损坏后 lookup_by 报 corrupt，
+  修复只有 phase160 salvage/recover 到新文件。
+  新测试修前编译红（Unbound value
+  D.reindex_classified）。
+
+### 机制（sqlite 语义对齐，口径写明）
+
+- reindex db ?name ()（classified + 字符串双子，
+  报告含重建索引名表与条目总数）：无参重建全部
+  声明索引，表名重建该表全部索引，索引名
+  idx_<表>_<列>（phase167 命名）重建单个；名字
+  大小写不敏感同 sqlite，索引名优先于同名表
+  （sqlite schema 命名空间不许重名、本库允许，
+  明记）；未知/空名报 sqlite 原形 "unable to
+  identify the object to be reindexed"
+  （Other_error，本机 sqlite3 实测）；无索引表与
+  空库重建为空报告同 sqlite。collation 形
+  （REINDEX nocase）诚实不支持：duck 索引不带
+  collation，无可选项，按未知名字拒绝。
+- 重建单索引：丢持久索引帧指针、sorted 描述符
+  与内存缓存，整表重扫（懒表段扫描、overlay
+  对账，即 index_cache 构建去掉持久帧来源）计数
+  条目；重建缓存计数后即丢弃，不为每个索引常驻
+  全量 hash，下次 lookup 从段重建。任一目标表
+  扫描失败（表段损坏等）全目标旧帧指针/描述符/
+  缓存一并恢复、classified 错误透传，失败
+  REINDEX 不改状态同 sqlite 事务回滚。
+- 损坏修复落盘：reindex_dirty 标记（仿
+  user_version_dirty）使下次 save 强制重写快照
+  写新鲜索引帧，而非 journal append 越过损坏帧；
+  快照写者全复用判定本就拒绝无持久帧索引的表，
+  新鲜帧由行重建。标记随 savepoint 捕获/恢复，
+  回滚 reindex 不留强制重写。无格式变更，旧
+  形状/消息/sqlite 路径不变。
+- ANALYZE 统计不动：同 sqlite REINDEX 不碰
+  sqlite_stat1，数据未变、新鲜统计重建后仍新鲜
+  （测试钉死估计不变）。作用域主库 only 同
+  ANALYZE，挂载 schema 不经主句柄重建；声明
+  索引永不 unique，sqlite REINDEX 的唯一冲突
+  失败无对应面。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase168 33/33 ok（未知/空名
+  sqlite 形拒绝、单索引/表/全库三形与条目计数、
+  大小写不敏感、无索引表与空库空报告、NULL 与
+  重复键全重建、统计不动且仍新鲜、健康
+  save/load 与 overlay 行重建后 lookup 一致、
+  损坏持久索引帧 lookup 红→未知/兄弟索引重建
+  不修复→表重建修复且 lookup 与健康时逐行一致、
+  普通 save 落盘修复后 reload 与 integrity ok、
+  savepoint 回滚 reindex 后 lookup 与 save 健康、
+  with_lock 重入）。
+- phase19–167 基线 3981 逐个亲跑全过，含
+  phase168 合计 4014 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、表段损坏时 reindex
+  失败恢复（代码恢复旧状态、无合成触发）、
+  legacy v1/v2 真文件 reindex（无真 fixture）；
+  不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；恢复族六入口、
+  pragma 面、ATTACH/DETACH、SAVEPOINT 事务、
+  ANALYZE/EXPLAIN 与 REINDEX 已齐，余独立 CLI
+  接线；候选尾巴余格式级段共享（DUCKDB8 级）、
+  索引帧整帧重写、持久索引 payload 整帧解析
+  与合并门槛项。
