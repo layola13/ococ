@@ -445,7 +445,8 @@ let bool_field b = [ if b then "1" else "0" ]
    the FTS5 shape (AND/OR/NOT/NEAR/parentheses).
    Phase 206: [fts_create] takes an optional
    fourth tokenizer argument ([porter] /
-   [unicode61] specs, default unchanged) and
+   [unicode61] specs, default unchanged; phase
+   207 adds [ascii] / [trigram] specs) and
    [fts_stats] appends the tokenizer as a
    trailing field.  Honest bounds in Duck_fts:
    sidecar persist best-effort. *)

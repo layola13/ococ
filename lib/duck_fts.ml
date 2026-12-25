@@ -160,6 +160,37 @@
    under another tokenizer (or an old-magic
    sidecar) is rebuilt, never trusted.
 
+   Phase 207 adds the ascii and trigram
+   tokenizers, selectable the same way.  [ascii]
+   is sqlite's: a token byte is an ASCII
+   letter/digit or any byte >= 0x80 (non-ASCII
+   runs join adjacent ASCII letters into one
+   token), only ASCII A-Z folds, every other
+   byte separates -- no diacritic folding, no
+   non-ASCII case folding.  [trigram] is
+   sqlite's: every character counts, separators
+   included, tokens are the overlapping
+   3-character windows of the folded character
+   stream (rd0 case fold; [remove_diacritics
+   1/2] drops combining marks and folds rd2;
+   [case_sensitive 1] keeps case and refuses
+   remove_diacritics >= 1).  Query words and
+   phrases tokenize identically, so a trigram
+   term is a phrase of its trigrams (substring
+   matching), a term under 3 characters
+   tokenizes to nothing and matches nothing
+   (zero-token NEAR leaves are dropped), and a
+   trailing [*] prefixes the last trigram.
+   A bare word tokenizing to several tokens is
+   a phrase under ascii/trigram ([foo_bar] =
+   ["foo bar"], as in sqlite); a zero-token
+   word/phrase/[^term] is a never-matching leaf
+   under every tokenizer.  [porter ascii] /
+   [porter trigram] are refused unsupported.
+   The sidecar format is unchanged (DUCKFTS4);
+   the fingerprint and saved tokenizer string
+   distinguish the new tokenizers.
+
    Sidecar persistence is best-effort: if the
    sidecar cannot be written (read-only directory)
    search still answers correctly from memory and
@@ -190,14 +221,27 @@ let other message = Error (D.classified D.Other_error message)
    is the phase-202 default (unicode61
    remove_diacritics 2 folding + CJK bigrams);
    [Porter] stems non-CJK word tokens with the
-   classic Porter algorithm after folding. *)
+   classic Porter algorithm after folding.
+   Phase 207: [Ascii] is sqlite's ascii
+   tokenizer; [Trigram (case_sensitive,
+   remove_diacritics)] is sqlite's trigram
+   tokenizer with its two options. *)
 type tokenizer =
   | Unicode61
   | Porter
+  | Ascii
+  | Trigram of bool * int
 
 let string_of_tokenizer = function
   | Unicode61 -> "unicode61"
   | Porter -> "porter"
+  | Ascii -> "ascii"
+  | Trigram (case_sensitive, rd) ->
+      "trigram"
+      ^ (if case_sensitive then " case_sensitive 1" else "")
+      ^ if rd > 0 then
+          " remove_diacritics " ^ string_of_int rd
+        else ""
 
 let tokenizer_of_string spec =
   let words =
@@ -212,10 +256,36 @@ let tokenizer_of_string spec =
   | [ "porter"; "unicode61" ]
   | [ "porter"; "unicode61"; "remove_diacritics"; "2" ] ->
       Ok Porter
-  | ("ascii" | "trigram") :: _ ->
-      other
-        ("unsupported fts tokenizer: " ^ List.hd words)
-  | ("unicode61" | "porter") :: _ ->
+  | [ "ascii" ] -> Ok Ascii
+  | "trigram" :: options ->
+      (* [case_sensitive 0/1] and
+         [remove_diacritics 0/1/2] pairs in either
+         order, repeated options last-wins, as
+         sqlite's constructor takes them;
+         case_sensitive 1 with remove_diacritics
+         >= 1 is a constructor error there *)
+      let rec parse case_sensitive rd = function
+        | [] ->
+            if case_sensitive && rd >= 1 then
+              other "error in tokenizer constructor"
+            else Ok (Trigram (case_sensitive, rd))
+        | "case_sensitive" :: value :: rest -> (
+            match value with
+            | "0" -> parse false rd rest
+            | "1" -> parse true rd rest
+            | _ -> other "error in tokenizer constructor")
+        | "remove_diacritics" :: value :: rest -> (
+            match value with
+            | "0" -> parse case_sensitive 0 rest
+            | "1" -> parse case_sensitive 1 rest
+            | "2" -> parse case_sensitive 2 rest
+            | _ -> other "error in tokenizer constructor")
+        | _ -> other "error in tokenizer constructor"
+      in
+      parse false 0 options
+  | "porter" :: (("ascii" | "trigram") as base) :: _ ->
+      other ("unsupported fts tokenizer: porter " ^ base)
+  | ("unicode61" | "porter" | "ascii") :: _ ->
       other "error in tokenizer constructor"
   | word :: _ -> other ("no such tokenizer: " ^ word)
   | [] -> other "error in tokenizer constructor"
@@ -395,7 +465,7 @@ let tokenize text =
    unchanged. *)
 let stem_token tokenizer token =
   match tokenizer with
-  | Unicode61 -> token
+  | Unicode61 | Ascii | Trigram _ -> token
   | Porter ->
       let n = String.length token in
       let rec has_cjk i =
@@ -406,13 +476,98 @@ let stem_token tokenizer token =
       in
       if has_cjk 0 then token else porter_stem token
 
-let tokenize_with tokenizer text =
-  List.map (stem_token tokenizer) (tokenize text)
+(* Phase 207 ascii tokenizer, byte-wise as
+   sqlite's: a token byte is an ASCII letter or
+   digit or any byte >= 0x80, ASCII A-Z folds to
+   lowercase, every other byte separates. *)
+let tokenize_spans_ascii text =
+  let tokens = ref [] in
+  let buf = Buffer.create 16 in
+  let lo = ref 0 in
+  let flush hi =
+    if Buffer.length buf > 0 then begin
+      tokens := (Buffer.contents buf, !lo, hi) :: !tokens;
+      Buffer.clear buf
+    end
+  in
+  String.iteri
+    (fun i c ->
+      let code = Char.code c in
+      if
+        (code >= 0x30 && code <= 0x39)
+        || (code >= 0x41 && code <= 0x5a)
+        || (code >= 0x61 && code <= 0x7a)
+        || code >= 0x80
+      then begin
+        if Buffer.length buf = 0 then lo := i;
+        Buffer.add_char buf
+          (if code >= 0x41 && code <= 0x5a then
+             Char.chr (code + 32)
+           else c)
+      end
+      else flush i)
+    text;
+  flush (String.length text);
+  List.rev !tokens
+
+(* Phase 207 trigram tokenizer: overlapping
+   3-character windows over the folded character
+   stream, separators included, decoded and
+   re-encoded with sqlite's trigram character
+   model ([Sqlite_file.fts_trigram_decode] /
+   [fts_trigram_encode], phase 68).  A token
+   spans its first character's start to its
+   third character's end; a combining mark
+   dropped under remove_diacritics >= 1 extends
+   the previous character's span, so a mark
+   inside a window is inside the highlight. *)
+let tokenize_spans_trigram case_sensitive rd text =
+  let n = String.length text in
+  let chars = ref [] in
+  let i = ref 0 in
+  while !i < n do
+    let lo = !i in
+    let cp, len = Sqlite_file.fts_trigram_decode text !i in
+    i := !i + len;
+    if rd >= 1 && Sqlite_file.fts_is_dropped_mark cp then begin
+      match !chars with
+      | (encoded, clo, _) :: rest ->
+          chars := (encoded, clo, !i) :: rest
+      | [] -> ()
+    end
+    else begin
+      let cp =
+        if case_sensitive then cp
+        else if rd >= 1 then Sqlite_file.fts_fold_cp 2 cp
+        else Sqlite_file.fts_fold_cp 0 cp
+      in
+      let one = Buffer.create 4 in
+      Sqlite_file.fts_trigram_encode one cp;
+      chars := (Buffer.contents one, lo, !i) :: !chars
+    end
+  done;
+  let rec windows acc = function
+    | (a, alo, _) :: ((b, _, _) :: (c, _, chi) :: _ as rest) ->
+        windows ((a ^ b ^ c, alo, chi) :: acc) rest
+    | _ -> List.rev acc
+  in
+  windows [] (List.rev !chars)
 
 let tokenize_spans_with tokenizer text =
+  match tokenizer with
+  | Ascii -> tokenize_spans_ascii text
+  | Trigram (case_sensitive, rd) ->
+      tokenize_spans_trigram case_sensitive rd text
+  | Unicode61 | Porter ->
+      List.map
+        (fun (token, lo, hi) ->
+          (stem_token tokenizer token, lo, hi))
+        (tokenize_spans text)
+
+let tokenize_with tokenizer text =
   List.map
-    (fun (token, lo, hi) -> (stem_token tokenizer token, lo, hi))
-    (tokenize_spans text)
+    (fun (token, _, _) -> token)
+    (tokenize_spans_with tokenizer text)
 
 (* Phase 203 query grammar (FTS5 shape).  A [leaf]
    is a term, a prefix, or a phrase (optionally a
@@ -438,7 +593,15 @@ let syntax_error message = other ("fts syntax error: " ^ message)
 (* Leaves for one bare word: tokenize, implicit AND
    between the tokens, trailing [*] makes the last
    token a prefix (the phase-180 shape; a CJK word
-   expands to its unigram/bigram leaves). *)
+   expands to its unigram/bigram leaves).  Phase
+   207: under ascii/trigram a multi-token word is
+   one phrase leaf, as in sqlite ([foo_bar] is
+   ["foo bar"]; a trigram word is the phrase of
+   its trigrams, i.e. substring matching), and a
+   zero-token word is a never-matching [Term ""]
+   leaf under every tokenizer (sqlite [MATCH '_']
+   is empty, not an error; no index holds the
+   empty token). *)
 let leaves_of_word tokenizer word =
   let prefix =
     String.length word > 1 && word.[String.length word - 1] = '*'
@@ -448,14 +611,22 @@ let leaves_of_word tokenizer word =
     else word
   in
   match tokenize_with tokenizer word with
-  | [] -> []
-  | tokens ->
-      let rec go = function
-        | [ last ] -> [ if prefix then Prefix last else Term last ]
-        | t :: rest -> Term t :: go rest
-        | [] -> []
-      in
-      go tokens
+  | [] -> [ Term "" ]
+  | tokens -> (
+      match tokenizer with
+      | Ascii | Trigram _ -> (
+          match tokens with
+          | [ single ] ->
+              [ if prefix then Prefix single else Term single ]
+          | _ -> [ Phrase (tokens, prefix) ])
+      | Unicode61 | Porter ->
+          let rec go = function
+            | [ last ] ->
+                [ if prefix then Prefix last else Term last ]
+            | t :: rest -> Term t :: go rest
+            | [] -> []
+          in
+          go tokens)
 
 type token =
   | TPrimary of query (* phrase-ish: implicit-ANDable *)
@@ -489,26 +660,45 @@ let lex tokenizer query =
     | None -> Error "unterminated fts phrase"
     | Some j -> (
         let inner = String.sub query (i + 1) (j - i - 1) in
+        (* a zero-token phrase matches nothing, as
+           in sqlite (["!!!"], trigram ["qu"]) *)
+        let leaf_of tokens prefix =
+          match tokens with
+          | [] -> Term ""
+          | _ -> Phrase (tokens, prefix)
+        in
         match tokenize_with tokenizer inner with
-        | [] -> Error "empty fts phrase"
         | tokens ->
             if j + 1 < n && query.[j + 1] = '*' then
-              Ok (Phrase (tokens, true), inner, true, j + 2)
-            else Ok (Phrase (tokens, false), inner, false, j + 1))
+              Ok (leaf_of tokens true, inner, true, j + 2)
+            else
+              Ok (leaf_of tokens false, inner, false, j + 1))
   in
-  (* NEAR group: [i] is just past the opening paren *)
+  (* NEAR group: [i] is just past the opening paren.
+     A zero-token leaf ([Term ""]) is dropped, as
+     in sqlite (trigram [NEAR(qu quick)] is
+     [quick]); a group of only zero-token leaves
+     matches nothing, an empty group is an error *)
   let lex_near i =
-    let rec leaves i acc =
+    let rec leaves i acc dropped =
       let i = skip_ws i in
       if i >= n then Error "unterminated NEAR group"
       else if query.[i] = ')' then
-        if acc = [] then Error "empty NEAR group"
-        else Ok (Near (List.rev acc, 10), i + 1)
-      else if query.[i] = ',' then distance (i + 1) acc
+        if acc = [] && not dropped then
+          Error "empty NEAR group"
+        else
+          Ok
+            ( Near
+                ( (if acc = [] then [ Term "" ]
+                   else List.rev acc),
+                  10 ),
+              i + 1 )
+      else if query.[i] = ',' then distance (i + 1) acc dropped
       else if query.[i] = '"' then
         match lex_phrase i with
         | Error _ as e -> e
-        | Ok (leaf, _, _, j) -> leaves j (leaf :: acc)
+        | Ok (Term "", _, _, j) -> leaves j acc true
+        | Ok (leaf, _, _, j) -> leaves j (leaf :: acc) dropped
       else
         let j =
           let rec scan k =
@@ -531,9 +721,13 @@ let lex tokenizer query =
              || word = "NEAR"
           then Error ("operator in NEAR group: " ^ word)
           else
-            leaves j
-              (List.rev_append (leaves_of_word tokenizer word) acc)
-    and distance i acc =
+            match leaves_of_word tokenizer word with
+            | [ Term "" ] -> leaves j acc true
+            | word_leaves ->
+                leaves j
+                  (List.rev_append word_leaves acc)
+                  dropped
+    and distance i acc dropped =
       let i = skip_ws i in
       let j =
         let rec scan k =
@@ -550,11 +744,18 @@ let lex tokenizer query =
         | Some d ->
             let j = skip_ws j in
             if j < n && query.[j] = ')' then
-              if acc = [] then Error "empty NEAR group"
-              else Ok (Near (List.rev acc, d), j + 1)
+              if acc = [] && not dropped then
+                Error "empty NEAR group"
+              else
+                Ok
+                  ( Near
+                      ( (if acc = [] then [ Term "" ]
+                         else List.rev acc),
+                        d ),
+                    j + 1 )
             else Error "expected ) after NEAR distance"
     in
-    leaves i []
+    leaves i [] false
   in
   (* column set [{title body}:] starting at the [{]
      at [i]; returns the names and the index just
@@ -674,7 +875,10 @@ let lex tokenizer query =
             else word
           in
           match tokenize_with tokenizer bare with
-          | [] -> Error "empty ^term"
+          | [] ->
+              (* zero-token ^term matches nothing *)
+              go false k
+                (TPrimary (Leaf (Term "", true)) :: acc)
           | [ token ] ->
               go false k
                 (TPrimary
@@ -735,10 +939,16 @@ let lex tokenizer query =
               | Error _ as e -> e
               | Ok (near, j) -> go false j (TPrimary near :: acc)
             else
+              (* bare NEAR is an ordinary word:
+                 tokenized like one (porter stems
+                 it, trigram phrases its trigrams) *)
+              let leaf =
+                match tokenize_with tokenizer "near" with
+                | [ token ] -> Term token
+                | tokens -> Phrase (tokens, false)
+              in
               go false j
-                (TPrimary
-                   (Leaf (Term (stem_token tokenizer "near"), false))
-                 :: acc)
+                (TPrimary (Leaf (leaf, false)) :: acc)
         | _ -> (
             match leaves_of_word tokenizer word with
             | [] -> go false j acc
@@ -2122,30 +2332,50 @@ let snippet mgr db name query limit col open_mark close_mark
                                        idx.tokenizer
                                        (List.nth texts c))
                                 in
-                                let distinct, bonus, _ =
+                                let distinct, bonus, start =
                                   snippet_window ntok marks c
                                     tokens
                                 in
+                                (* column tie-breaks
+                                   (phase 207, sqlite
+                                   snippet probes):
+                                   mark instances inside
+                                   the chosen window (not
+                                   the whole column: a
+                                   column with more
+                                   far-apart marks does
+                                   not outrank an earlier
+                                   column), then window
+                                   fullness (a column
+                                   shorter than the
+                                   window ranks below a
+                                   full window) *)
                                 let instances =
                                   List.length
-                                    (marks_in_column marks c)
+                                    (List.filter
+                                       (fun (_, pos, len) ->
+                                         pos < start + tokens
+                                         && pos + len > start)
+                                       (marks_in_column marks
+                                          c))
+                                in
+                                let fullness = min ntok tokens in
+                                let key =
+                                  ( distinct, bonus, instances,
+                                    fullness )
                                 in
                                 match best with
-                                | None ->
-                                    Some
-                                      (distinct, bonus, instances, c)
-                                | Some (bd, bb, bi, _)
-                                  when (distinct, bonus, instances)
-                                       > (bd, bb, bi) ->
-                                    Some
-                                      (distinct, bonus, instances, c)
+                                | None -> Some (key, c)
+                                | Some (best_key, _)
+                                  when key > best_key ->
+                                    Some (key, c)
                                 | some -> some)
                               None
                               (List.init ncols (fun c -> c))
                           in
                           match best with
                           | None -> ""
-                          | Some (_, _, _, c) ->
+                          | Some (_, c) ->
                               snippet_column idx.tokenizer
                                 (List.nth texts c)
                                 marks c open_mark close_mark
@@ -2283,7 +2513,9 @@ let create_gen db name table column tokenizer_opt =
                        | Error _ as e -> e
                        | Ok () -> (
                            match tokenizer_opt with
-                           | Some Porter -> (
+                           | Some
+                               ((Porter | Ascii | Trigram _)
+                                as tokenizer) -> (
                                match
                                  ensure tok_registry
                                    [ "name"; "tokenizer" ]
@@ -2297,7 +2529,7 @@ let create_gen db name table column tokenizer_opt =
                                         [ D.Text name;
                                           D.Text
                                             (string_of_tokenizer
-                                               Porter) ]))
+                                               tokenizer) ]))
                            | Some Unicode61 | None -> Ok true))))))
 
 let create db name table column =

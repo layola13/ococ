@@ -13,8 +13,8 @@
    FTS5 [tokenize='porter unicode61
    remove_diacritics 2'] shape; other tokenizers
    and other remove_diacritics values are refused
-   (duck has no ascii/trigram generic tokenizer
-   and only the rd2 folding).
+   (phase 207 adds ascii/trigram; porter ascii /
+   porter trigram stay refused).
 
    Stemming is the classic Porter algorithm as
    sqlite's FTS5 porter tokenizer applies it
@@ -441,10 +441,10 @@ let () =
      with
      | Error e -> e.Duck_db.message = "no such tokenizer: foo"
      | Ok _ -> false);
-  check "ascii tokenizer refused"
+  check "porter ascii tokenizer refused"
     (match
        Duck_fts.create_with_tokenizer db "bad_fts" "docs" "title"
-         "ascii"
+         "porter ascii"
      with
      | Error _ -> true
      | Ok _ -> false);

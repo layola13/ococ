@@ -19436,3 +19436,103 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   迁移；真实 opencode.db 本体差分、FTS
   真实语料同序未验；不声称 lion 合并
   门槛满足。
+
+## 第二百零七阶段（2026-12-26，FTS ascii/trigram 分词器）
+
+- 现状缺口（修前红亲证）：通用 duck FTS
+  （phase195/202/203/204/205/206）只认
+  unicode61 rd2 + CJK 与 porter，ascii /
+  trigram 注册被明拒 unsupported，与 sqlite
+  FTS5 tokenize='ascii' / 'trigram'
+  不一致。新增 test_duck_phase207 修前编译
+  红（Duck_fts.Ascii 未绑定）。本段沿
+  phase206 的 create_with_tokenizer / daemon
+  fts_create 第四参数 / 薄客户端接线把两个
+  分词器做实，默认 unicode61 不变；
+  session_search 与 sqlite_file 的
+  MATCH/导出未动（其 ascii/trigram 本已
+  存在，phase66/68）。
+- ascii 机制（sqlite 3.45.1 实测）：token
+  字节为 ASCII 字母数字或任意 >= 0x80
+  字节，非 ASCII 串与相邻 ASCII 字母连成
+  一 token（café、中文test 均为单
+  token），仅 ASCII A-Z 折叠（CAFÉ 折
+  cafÉ、永不等于 cafe），其余字节分隔；
+  无变音折叠、无非 ASCII 大小写折叠。
+  与派单草图「非 ASCII 字节作分隔」不同，
+  以 sqlite 实测为准。
+- trigram 机制（同实测）：每字符都计、
+  分隔符亦入窗，token 为折叠后字符流的
+  3 字符滑窗（默认 unicode61 rd0 大小写
+  折叠；remove_diacritics 1/2 丢组合标记
+  并按 rd2 折叠，丢弃标记扩展前一字符
+  span 使 highlight 含标记；case_sensitive
+  1 保大小写且与 remove_diacritics >= 1
+  同现报 constructor error，与 sqlite
+  一致）。查询同法分词：词/短语成其
+  trigram 短语即子串匹配（quick 命中
+  quickbrown、uickbro 跨接缝命中）；
+  短于 3 字符的词项分词为空、匹配空集
+  而非报错（qu OR quick 仍命中、qu AND
+  quick 为空、NEAR 零 token 叶丢弃、
+  NEAR(qu) 为空）；尾 * 前缀最后
+  trigram（quick* 与 quick 同集、qu*
+  为空）；^ 首 token、列过滤、NEAR
+  （距离按 trigram 位置）、bm25（文档长
+  按 trigram token 数）经既有机器组合。
+  snippet 窗口按 trigram token 计、标记
+  按窗裁剪（5 token 时 the [qui]...），
+  与 sqlite 逐字对齐；snippet -1 选列
+  tie-break 改为窗口内标记实例数 +
+  窗口满度（phase205/206 fixture 不回
+  归）。
+- 规格解析：接受 ascii、trigram 带
+  case_sensitive 0/1 与 remove_diacritics
+  0/1/2 任序组合（重复选项后胜、显式
+  0 归一）；porter ascii / porter
+  trigram（sqlite 接受）明拒 unsupported
+  fts tokenizer: porter ascii/trigram；
+  未知分词器仍 no such tokenizer，其余
+  选项形报 error in tokenizer
+  constructor。裸词多 token 在
+  ascii/trigram 下成短语叶（foo_bar =
+  "foo bar"，同 sqlite）；零 token
+  裸词/短语/^词在所有分词器下为永不命
+  中叶（sqlite MATCH '_'、'"!!!"' 为
+  空集），phase202 CJK 隐式 AND 展开不
+  变。选择存侧注册表 _duck_fts_tok（无
+  行 = unicode61），异分词器重注册报
+  different definition、无参 create 保
+  留既有分词器、drop 删分词器行；sidecar
+  仍 DUCKFTS4，指纹与 saved 分词器串区
+  分新分词器，异分词器/旧 magic sidecar
+  忽略重建。
+- sqlite 差分（测试侧 python3 sqlite3
+  3.45.1 FTS5 生成、fixture 钉入
+  test_duck_phase207，产品代码不 spawn
+  sqlite3）：tokenize='ascii' / 'trigram'
+  / 'trigram case_sensitive 1' /
+  'trigram remove_diacritics 1' 四形，
+  title/body/extra 三索引列 + id/note
+  未索引列 12 文档，查询覆盖子串/短词
+  项/前缀/短语/NEAR/列过滤/列集/^/OR/
+  NOT/隐式 AND/变音与大小写不折叠/CJK
+  连写/bm25 列权重，命中集、序、bm25
+  分数逐项对齐（容差 1e-6 相对）；
+  snippet/highlight 文本逐字对齐。
+  phase206 的 ascii 被拒断言随本段改
+  porter ascii 被拒（计数不变）。
+- 新增 test_duck_phase207 188/188 ok。
+  phase19–206 与 test_duck_db 基线 5758
+  逐个亲跑计数不变，含 phase207 合计
+  5946 ok 全过。lib+bin 构建 rc=0
+  （4.14.1 -j2，含 pty_daemon_main 与
+  duck_main）。TMPDIR 钉 .tmp-build207
+  并清理，_build-sq 未提交。
+- 未验证/诚实界：porter ascii / porter
+  trigram 未做并明拒；unicode61 的 rd
+  0/1、categories/tokenchars 选项仍未
+  做；换分词器须 drop 重建、无原地迁
+  移；真实 opencode.db 本体差分、FTS
+  真实语料同序未验；不声称 lion 合并
+  门槛满足。
