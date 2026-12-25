@@ -40453,4 +40453,472 @@ let () =
     && !(full209.current) = [ Config_load.Directory "/mut209" ]
     && full209.home = "/home/d209"
     && full209.directory = "/nonexistent-d209/proj");
+  (* D210: Config_observers deep boundary beyond D201. Layers
+     count a null-valued key as defining and keep an integration
+     entry ahead of a trailing directory; observe updates the
+     loaded slice before a raising reload but not before a
+     raising select; sources subscribe before the initial load
+     and clear pending before a raising flush reload; websearch
+     Random is insertion-first, a provider added inside a
+     transform is wiped by the reload restore, and apply_*
+     editors accumulate so stale selections replay. Watcher and
+     worktree apply integration entries too (no layers filter). *)
+  let module CO210 = Config_observers in
+  let cfg210 ?shell ?snapshots ?extra () : Config.t =
+    { Config.empty with shell; snapshots;
+      extra = Option.value extra ~default:[] }
+  in
+  let obj210 fields = Json.Object fields in
+  let num210 n = Json.Number (string_of_int n) in
+  let loaded210 entries : CO210.loaded = { CO210.entries } in
+  check "D210 layers null key defining directory tail case"
+    (let withk n = cfg210 ~extra:[ ("media", num210 n) ] () in
+     let plain = cfg210 () in
+     CO210.layers
+       [ CO210.Integration_document (withk 1);
+         CO210.Document (cfg210 ~extra:[ ("media", Json.Null) ] ()) ]
+       "media"
+     = [ CO210.Document (cfg210 ~extra:[ ("media", Json.Null) ] ()) ]
+     && CO210.layers
+          [ CO210.Integration_document (withk 1);
+            CO210.Directory "/tail210" ]
+          "media"
+        = [ CO210.Integration_document (withk 1);
+            CO210.Directory "/tail210" ]
+     && CO210.layers
+          [ CO210.Integration_document plain;
+            CO210.Integration_document (withk 3) ]
+          "media"
+        = [ CO210.Integration_document (withk 3) ]
+     && CO210.layers
+          [ CO210.Integration_document (withk 1);
+            CO210.Document (cfg210 ~extra:[ ("Media", num210 2) ] ()) ]
+          "media"
+        = [ CO210.Integration_document (withk 1);
+            CO210.Document (cfg210 ~extra:[ ("Media", num210 2) ] ()) ]
+     && CO210.layers
+          [ CO210.Integration_document (withk 1);
+            CO210.Document
+              (cfg210
+                 ~extra:[ ("media", Json.Null); ("media", num210 9) ]
+                 ()) ]
+          "media"
+        = [ CO210.Document
+              (cfg210
+                 ~extra:[ ("media", Json.Null); ("media", num210 9) ]
+                 ()) ]);
+  check "D210 latest pick skips directory extra first wins"
+    (let calls = ref 0 in
+     let pick (c : Config.t) =
+       incr calls;
+       c.Config.shell
+     in
+     CO210.latest pick
+       [ CO210.Directory "/d210";
+         CO210.Document (cfg210 ~shell:"/bin/a210" ());
+         CO210.Integration_document (cfg210 ());
+         CO210.Directory "/e210" ]
+     = Some "/bin/a210"
+     && !calls = 2
+     && CO210.extra "k"
+          (cfg210 ~extra:[ ("k", num210 1); ("k", num210 2) ] ())
+        = Some (num210 1));
+  check "D210 observe select equal updates slice silently"
+    (let source =
+       ref [ CO210.Document (cfg210 ~shell:"/bin/a210" ()) ]
+     in
+     let refresh = ref (fun () -> ()) in
+     let reloads = ref 0 in
+     let loaded =
+       CO210.observe ~entries:(fun () -> !source)
+         ~subscribe:(fun f -> refresh := f)
+         ~reload:(fun () -> incr reloads)
+         ~select:(fun entries ->
+           CO210.latest (fun x -> x.Config.shell) entries)
+         ()
+     in
+     source :=
+       [ CO210.Document (cfg210 ~shell:"/bin/a210" ());
+         CO210.Directory "/new210" ];
+     !refresh ();
+     !reloads = 0 && List.length loaded.CO210.entries = 2);
+  check "D210 observe raising select keeps slice raising reload updates"
+    (let source = ref [ CO210.Document (cfg210 ~shell:"/bin/a210" ()) ] in
+     let refresh = ref (fun () -> ()) in
+     let mode = ref `Select_raise in
+     let loaded =
+       CO210.observe ~entries:(fun () -> !source)
+         ~subscribe:(fun f -> refresh := f)
+         ~reload:(fun () ->
+           if !mode = `Reload_raise then failwith "reload210")
+         ~select:(fun entries ->
+           if !mode = `Select_raise && List.length entries > 1 then
+             failwith "select210";
+           CO210.latest (fun x -> x.Config.shell) entries)
+         ()
+     in
+     source :=
+       [ CO210.Document (cfg210 ~shell:"/bin/b210" ());
+         CO210.Directory "/x210" ];
+     (try
+        !refresh ();
+        false
+      with Failure _ -> true)
+     && List.length loaded.CO210.entries = 1
+     && (mode := `Reload_raise;
+         (try
+            !refresh ();
+            false
+          with Failure _ -> true)
+         && List.length loaded.entries = 2
+         && CO210.latest (fun x -> x.Config.shell) loaded.entries
+            = Some "/bin/b210"));
+  check "D210 observe order entries subscribe reread subscribe raises"
+    (let log = ref [] in
+     let n = ref 0 in
+     let loaded =
+       CO210.observe
+         ~entries:(fun () ->
+           incr n;
+           log := !log @ [ "entries" ^ string_of_int !n ];
+           [])
+         ~subscribe:(fun _ -> log := !log @ [ "subscribe" ])
+         ~reload:(fun () -> log := !log @ [ "reload" ])
+         ()
+     in
+     loaded.CO210.entries = []
+     && !log = [ "entries1"; "subscribe"; "entries2" ]
+     && (try
+           ignore
+             (CO210.observe ~entries:(fun () -> [])
+                ~subscribe:(fun _ -> failwith "sub210")
+                ~reload:(fun () -> ()) ());
+           false
+         with Failure _ -> true));
+  check "D210 is_directory_source empty slash trailing case"
+    (let entries = [ CO210.Directory "/cfg210/" ] in
+     CO210.is_directory_source entries "/cfg210/agent" [ "agent" ]
+     && CO210.is_directory_source entries "/cfg210/agent/" [ "agent" ]
+     && CO210.is_directory_source entries "/cfg210/agent/sub/x"
+          [ "agent/sub" ]
+     && not
+          (CO210.is_directory_source entries "/cfg210/Agent" [ "agent" ])
+     && CO210.is_directory_source [ CO210.Directory "/cfg210" ]
+          "/cfg210/" [ "" ]
+     && not
+          (CO210.is_directory_source [ CO210.Directory "/cfg210" ]
+             "/cfg210/anything" [ "" ])
+     && CO210.is_directory_source [ CO210.Directory "/cfg210" ]
+          "/cfg210//anything" [ "" ]
+     && not
+          (CO210.is_directory_source [ CO210.Directory "/cfg210" ]
+             "/cfg210x/anything" [ "" ]));
+  check "D210 observe_sources order dynamic entries per event"
+    (let log = ref [] in
+     let dirs = ref [ CO210.Directory "/one210" ] in
+     let on_change = ref (fun _ -> ()) in
+     let state =
+       CO210.observe_sources ~entries:(fun () -> !dirs)
+         ~directories:[ "agent" ]
+         ~load:(fun () ->
+           log := !log @ [ "load" ];
+           [ "d" ])
+         ~reload:(fun () -> log := !log @ [ "reload" ])
+         ~subscribe_updated:(fun _ -> log := !log @ [ "sub_updated" ])
+         ~subscribe_changes:(fun f ->
+           log := !log @ [ "sub_changes" ];
+           on_change := f)
+     in
+     !log = [ "sub_changes"; "sub_updated"; "load" ]
+     && (!on_change "/one210/agent/x";
+         state.CO210.pending)
+     && (CO210.flush_sources state;
+         not state.pending)
+     && (dirs := [ CO210.Directory "/two210" ];
+         !on_change "/one210/agent/x";
+         not state.pending)
+     && (!on_change "/two210/agent/x";
+         state.pending));
+  check "D210 flush raising reload clears pending docs updated repends"
+    (let docs = ref [ "a" ] in
+     let on_updated = ref (fun () -> ()) in
+     let fail = ref true in
+     let state =
+       CO210.observe_sources ~entries:(fun () -> [])
+         ~directories:[ "agent" ] ~load:(fun () -> !docs)
+         ~reload:(fun () ->
+           if !fail then failwith "flush210" else !on_updated ())
+         ~subscribe_updated:(fun f -> on_updated := f)
+         ~subscribe_changes:(fun _ -> ())
+     in
+     docs := [ "b" ];
+     !on_updated ();
+     (try
+        CO210.flush_sources state;
+        false
+      with Failure _ -> true)
+     && not state.CO210.pending
+     && !(state.loaded_documents) = [ "b" ]
+     && (fail := false;
+         !on_updated ();
+         CO210.flush_sources state;
+         (* reload notified again mid-flush: pending re-armed *)
+         state.pending));
+  check "D210 observe_sources load raises after subscriptions"
+    (let log = ref [] in
+     (try
+        ignore
+          (CO210.observe_sources ~entries:(fun () -> [])
+             ~directories:[]
+             ~load:(fun () ->
+               log := !log @ [ "load" ];
+               failwith "load210")
+             ~reload:(fun () -> ())
+             ~subscribe_updated:(fun _ ->
+               log := !log @ [ "sub_updated" ])
+             ~subscribe_changes:(fun _ ->
+               log := !log @ [ "sub_changes" ]));
+        false
+      with Failure _ -> true)
+     && !log = [ "sub_changes"; "sub_updated"; "load" ]);
+  check "D210 websearch random insertion first equal names stable"
+    (let ws = CO210.websearch_create () in
+     CO210.websearch_add ws "alpha" "Zulu";
+     CO210.websearch_add ws "zeta" "Alpha";
+     CO210.websearch_add ws "beta" "Same";
+     CO210.websearch_add ws "gamma" "Same";
+     ws.CO210.selection <- Some CO210.Random;
+     CO210.websearch_default ws = Ok (Some ("alpha", "Zulu"))
+     && CO210.websearch_providers ws
+        = [ ("zeta", "Alpha"); ("beta", "Same"); ("gamma", "Same");
+            ("alpha", "Zulu") ]);
+  check "D210 websearch stored missing disabled random"
+    (let missing =
+       CO210.websearch_create
+         ~stored:(fun () -> Some (CO210.Provider "ghost210"))
+         ()
+     in
+     CO210.websearch_add missing "p1" "One";
+     CO210.websearch_selection missing
+     = Some (CO210.Provider "ghost210")
+     && CO210.websearch_default missing = Ok None
+     && CO210.websearch_available missing
+     && (let disabled =
+           CO210.websearch_create
+             ~stored:(fun () -> Some CO210.Disabled) ()
+         in
+         CO210.websearch_add disabled "p1" "One";
+         not (CO210.websearch_available disabled)
+         && CO210.websearch_default disabled
+            = Error "WebSearch.Disabled")
+     && (let random =
+           CO210.websearch_create
+             ~stored:(fun () -> Some CO210.Random) ()
+         in
+         CO210.websearch_add random "first" "Zzz";
+         CO210.websearch_add random "second" "Aaa";
+         CO210.websearch_default random = Ok (Some ("first", "Zzz"))));
+  check "D210 websearch transform order add wiped raise residue"
+    (let ws = CO210.websearch_create () in
+     CO210.websearch_add ws "p1" "One";
+     CO210.websearch_add ws "p2" "Two";
+     CO210.websearch_transform ws (fun e ->
+         e.CO210.selection <- Some (CO210.Provider "p1"));
+     CO210.websearch_transform ws (fun e ->
+         e.selection <- Some (CO210.Provider "p2"));
+     ws.CO210.selection = Some (CO210.Provider "p2")
+     && (CO210.websearch_transform ws (fun e ->
+             CO210.websearch_add e "late" "Late");
+         (* reload restores the pre-transform provider snapshot *)
+         CO210.websearch_providers ws = [ ("p1", "One"); ("p2", "Two") ]
+         && ws.selection = Some (CO210.Provider "p2"))
+     && (let ws2 = CO210.websearch_create () in
+         CO210.websearch_add ws2 "p1" "One";
+         (try
+            CO210.websearch_transform ws2 (fun e ->
+                CO210.websearch_add e "added" "Added";
+                e.selection <- Some CO210.Disabled;
+                failwith "ws210");
+            false
+          with Failure _ -> true)
+         && ws2.selection = Some CO210.Disabled
+         && CO210.websearch_providers ws2
+            = [ ("added", "Added"); ("p1", "One") ]));
+  check "D210 apply_websearch editors accumulate stale replay"
+    (let ws = CO210.websearch_create () in
+     CO210.websearch_add ws "p1" "One";
+     let doc extra =
+       loaded210 [ CO210.Document (cfg210 ~extra ()) ]
+     in
+     CO210.apply_websearch ws
+       (doc [ ("websearch", Json.Bool false) ]);
+     ws.CO210.selection = Some CO210.Disabled
+     && (CO210.apply_websearch ws (doc []);
+         ws.selection = Some CO210.Disabled)
+     && (CO210.apply_websearch ws
+           (doc
+              [ ( "websearch",
+                  obj210 [ ("provider", Json.String "p1") ] ) ]);
+         ws.selection = Some (CO210.Provider "p1"))
+     && (CO210.apply_websearch ws (doc []);
+         ws.selection = Some (CO210.Provider "p1")));
+  check "D210 apply shell snapshot tool-output accumulation floats"
+    (let shell = Shell_select.create () in
+     let snap =
+       Snapshot.create ~directory:"/p210" ~project_directory:"/p210"
+         ~data:"/nonexistent-d210" ~project_id:"p210" ~vcs_git:true ()
+     in
+     let output = Tool_output.create ~data:"/nonexistent-d210" () in
+     CO210.apply_shell shell
+       (loaded210 [ CO210.Document (cfg210 ~shell:"/bin/a210" ()) ]);
+     CO210.apply_shell shell
+       (loaded210 [ CO210.Document (cfg210 ~shell:"/bin/b210" ()) ]);
+     shell.Shell_select.shell = Some "/bin/b210"
+     && (CO210.apply_shell shell (loaded210 []);
+         shell.shell = Some "/bin/b210")
+     && (CO210.apply_snapshot snap
+           (loaded210 [ CO210.Document (cfg210 ~snapshots:false ()) ]);
+         CO210.apply_snapshot snap
+           (loaded210 [ CO210.Document (cfg210 ~snapshots:true ()) ]);
+         snap.Snapshot.enabled = true)
+     && (CO210.apply_snapshot snap (loaded210 []);
+         snap.enabled = true)
+     && (CO210.apply_tool_output output
+           (loaded210
+              [ CO210.Document
+                  (cfg210
+                     ~extra:
+                       [ ( "tool_output",
+                           obj210
+                             [ ("max_lines", Json.Number "3.0");
+                               ("max_bytes", Json.Number "-5") ] ) ]
+                     ()) ]);
+         output.Tool_output.limits.max_lines = 3
+         && output.limits.max_bytes = -5)
+     && (CO210.apply_tool_output output
+           (loaded210
+              [ CO210.Document
+                  (cfg210
+                     ~extra:
+                       [ ( "tool_output",
+                           obj210
+                             [ ("max_lines", Json.Number "3.5") ] ) ]
+                     ()) ]);
+         (* the 3.5 editor configures nothing; the earlier
+            3/-5 editor replays over the reset defaults *)
+         output.limits.max_lines = 3 && output.limits.max_bytes = -5)
+     && (CO210.apply_tool_output output
+           (loaded210
+              [ CO210.Document
+                  (cfg210
+                     ~extra:[ ("tool_output", Json.String "x") ] ()) ]);
+         output.limits.max_lines = 3 && output.limits.max_bytes = -5));
+  check "D210 apply_image nonobject duplicate float integration merge"
+    (let limits : CO210.image_limits =
+       { auto_resize = Some true; max_width = Some 1;
+         max_height = Some 2; max_base64_bytes = Some 3 }
+     in
+     let media image =
+       cfg210 ~extra:[ ("media", obj210 [ ("image", image) ]) ] ()
+     in
+     CO210.apply_image limits
+       (loaded210
+          [ CO210.Document
+              (cfg210 ~extra:[ ("media", Json.String "x") ] ());
+            CO210.Document (media (Json.String "y")) ]);
+     limits.CO210.max_width = Some 1
+     && (CO210.apply_image limits
+           (loaded210
+              [ CO210.Document
+                  (media
+                     (obj210
+                        [ ("max_width", num210 10);
+                          ("max_width", num210 20);
+                          ("max_height", Json.Number "7.0");
+                          ("max_base64_bytes", Json.Number "7.5") ])) ]);
+         limits.max_width = Some 10 && limits.max_height = Some 7
+         && limits.max_base64_bytes = None)
+     && (CO210.apply_image limits
+           (loaded210
+              [ CO210.Document
+                  (media (obj210 [ ("max_width", num210 111) ]));
+                CO210.Integration_document
+                  (media (obj210 [ ("max_height", num210 222) ])) ]);
+         limits.max_width = Some 111 && limits.max_height = Some 222));
+  check "D210 apply_compaction keep tokens clear null float drop"
+    (let settings : CO210.compaction_settings =
+       { auto = None; background = None; buffer = None; keep = Some 9 }
+     in
+     let comp fields =
+       cfg210 ~extra:[ ("compaction", obj210 fields) ] ()
+     in
+     CO210.apply_compaction settings
+       (loaded210
+          [ CO210.Document
+              (comp [ ("keep", obj210 [ ("tokens", Json.String "x") ]) ]) ]);
+     settings.CO210.keep = None
+     && (settings.keep <- Some 9;
+         CO210.apply_compaction settings
+           (loaded210
+              [ CO210.Document (comp [ ("keep", Json.Null) ]) ]);
+         settings.keep = Some 9)
+     && (CO210.apply_compaction settings
+           (loaded210
+              [ CO210.Document
+                  (comp [ ("buffer", Json.Number "4.0") ]) ]);
+         settings.buffer = Some 4)
+     && (let s2 : CO210.compaction_settings =
+           { auto = None; background = None; buffer = None; keep = None }
+         in
+         CO210.apply_compaction s2
+           (loaded210
+              [ CO210.Integration_document
+                  (comp [ ("auto", Json.Bool true) ]);
+                CO210.Document (comp []) ]);
+         s2.auto = None));
+  check "D210 apply_location_watcher integration empty duplicates"
+    (let seen = ref [] in
+     let watcher items =
+       cfg210
+         ~extra:
+           [ ( "watcher",
+               obj210 [ ("ignore", Json.Array items) ] ) ]
+         ()
+     in
+     CO210.apply_location_watcher
+       (fun items -> seen := !seen @ [ items ])
+       (loaded210
+          [ CO210.Integration_document
+              (watcher [ Json.String "a"; Json.String "a" ]);
+            CO210.Document (watcher []);
+            CO210.Document
+              (cfg210 ~extra:[ ("watcher", Json.String "x") ] ());
+            CO210.Document
+              (watcher
+                 [ Json.Array [ Json.String "nested" ];
+                   Json.String "b" ]) ]);
+     !seen = [ [ "a"; "a" ]; []; [ "b" ] ]);
+  check "D210 apply_worktree integration tilde empty dot segments"
+    (let seen = ref [] in
+     let entry make directory =
+       make
+         (cfg210
+            ~extra:
+              [ ( "worktree",
+                  obj210 [ ("directory", Json.String directory) ] ) ]
+            ())
+     in
+     CO210.apply_worktree ~home:"/home/d210/"
+       ~project_canonical:"/proj210"
+       (fun path -> seen := !seen @ [ path ])
+       (loaded210
+          [ entry (fun c -> CO210.Integration_document c) "~/wt";
+            entry (fun c -> CO210.Document c) "~/";
+            entry (fun c -> CO210.Document c) "";
+            entry (fun c -> CO210.Document c) "./wt";
+            entry (fun c -> CO210.Document c) "../wt";
+            entry (fun c -> CO210.Document c) "~other/wt" ]);
+     !seen
+     = [ "/home/d210/wt"; "/home/d210/"; "/proj210/"; "/proj210/./wt";
+         "/proj210/../wt"; "/proj210/~other/wt" ]);
   print_endline "test_serve_slice_a ok"
