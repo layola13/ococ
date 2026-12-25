@@ -8803,3 +8803,30 @@ single process segfaults case ~1364 (arena
 offset crosses 2^31, 2100000000 same point),
 oracle 1-line discovery-probe clog ordering
 flake known; no default-basis PASS claim.
+
+AE12-S77 run --server generic-env residual 9
+deterministic subset (8 new cases,
+1654 total): XDG_SESSION_DESKTOP=gnome,
+XDG_SESSION_CLASS=user,
+XDG_SESSION_ID=1,
+KDE_SESSION_VERSION=6,
+DESKTOP_STARTUP_ID=test,
+QT_QPA_PLATFORM=xcb,
+GDK_BACKEND=x11,
+GTK_THEME=Adwaita
+all code0, no observable effect.
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.
