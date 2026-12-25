@@ -42271,4 +42271,120 @@ let () =
         && has p1 "- make test" && has p1 "\"verdict\":\"wait\"" && has p1 "\"verdict\":\"paused\""
         && has p1 "stop please" && has p1 "Ship &lt;217&gt; &amp; go"));
 
+
+  (* D218 (self-select, relay down): Handoff_signal deep boundary.
+     D89 pinned default/custom ttl expiry, zero/negative ttl,
+     re-arm, regression, clear idempotence, independence. Pins
+     the remainder: 0-sentinel negative-clock activation (fresh
+     and cleared), begin from negative now, ttl=1 boundary,
+     clock read counts, active non-mutating, re-begin after
+     expiry and under regressed clock, overflow wrap, huge ttl,
+     pre-clear, split ttl, real-clock default. *)
+  (let module HS = Handoff_signal in
+    check "D218 ttl and refused exact"
+      (HS.ttl_ms = 120_000 && String.length HS.refused = 99
+       && HS.refused = "The server is restarting, so this Code Mode script was not started. Run it again after the restart.");
+    (* sentinel: expires_at starts 0, so a negative clock reads active *)
+    (let now = ref (-1) in
+     let h = HS.make ~ttl_ms:1_000 ~now:(fun () -> !now) () in
+     check "D218 fresh instance active under negative clock (0 sentinel)" (HS.active h);
+     HS.clear h;
+     check "D218 clear does not deactivate under negative clock" (HS.active h);
+     now := 0;
+     check "D218 inactive at exactly 0 after clear" (not (HS.active h));
+     now := -1;
+     check "D218 negative again reactivates cleared signal" (HS.active h));
+    (* begin from negative now *)
+    (let now = ref (-500) in
+     let h = HS.make ~ttl_ms:1_000 ~now:(fun () -> !now) () in
+     HS.begin_ h;
+     now := 499;
+     check "D218 begin at -500 active at 499" (HS.active h);
+     now := 500;
+     check "D218 begin at -500 expires at 500" (not (HS.active h)));
+    (let now = ref (-1_000) in
+     let h = HS.make ~ttl_ms:1_000 ~now:(fun () -> !now) () in
+     HS.begin_ h;
+     now := 0;
+     check "D218 begin at exactly -ttl expires at 0 like clear" (not (HS.active h)));
+    (* ttl 1 boundary *)
+    (let now = ref 7_000 in
+     let h = HS.make ~ttl_ms:1 ~now:(fun () -> !now) () in
+     HS.begin_ h;
+     check "D218 ttl1 active same ms" (HS.active h);
+     now := 7_001;
+     check "D218 ttl1 inactive next ms" (not (HS.active h)));
+    (* clock read counts *)
+    (let calls = ref 0 in
+     let h = HS.make ~ttl_ms:10_000 ~now:(fun () -> incr calls; 1_000) () in
+     check "D218 make does not read clock" (!calls = 0);
+     HS.begin_ h;
+     check "D218 begin reads clock once" (!calls = 1);
+     ignore (HS.active h); ignore (HS.active h);
+     check "D218 active re-reads clock every call" (!calls = 3);
+     HS.clear h;
+     check "D218 clear does not read clock" (!calls = 3));
+    (* active non-mutating, clock back and forth *)
+    (let now = ref 0 in
+     let h = HS.make ~ttl_ms:100 ~now:(fun () -> !now) () in
+     HS.begin_ h;
+     now := 200;
+     check "D218 expired at 200" (not (HS.active h));
+     now := 50;
+     check "D218 clock back revives un-cleared signal" (HS.active h);
+     now := 200;
+     check "D218 and expires again, active mutated nothing" (not (HS.active h)));
+    (* re-begin after expiry; re-begin under regressed clock shortens *)
+    (let now = ref 0 in
+     let h = HS.make ~ttl_ms:100 ~now:(fun () -> !now) () in
+     HS.begin_ h;
+     now := 500;
+     check "D218 expired before re-begin" (not (HS.active h));
+     HS.begin_ h;
+     now := 599;
+     check "D218 re-begin after expiry revives" (HS.active h);
+     now := 550;
+     HS.begin_ h;
+     now := 650;
+     check "D218 re-begin under regressed clock moves expiry back" (not (HS.active h)));
+    (* begin idempotent at same clock *)
+    (let now = ref 1_000 in
+     let h = HS.make ~ttl_ms:100 ~now:(fun () -> !now) () in
+     HS.begin_ h; HS.begin_ h;
+     now := 1_100;
+     check "D218 double begin same clock same expiry" (not (HS.active h)));
+    (* overflow wraps inactive *)
+    (let now = ref (max_int - 10) in
+     let h = HS.make ~now:(fun () -> !now) () in
+     HS.begin_ h;
+     check "D218 begin near max_int wraps expiry, immediately inactive" (not (HS.active h)));
+    (let now = ref 0 in
+     let h = HS.make ~ttl_ms:max_int ~now:(fun () -> !now) () in
+     HS.begin_ h;
+     now := max_int - 1;
+     check "D218 huge ttl active at max_int-1" (HS.active h);
+     now := max_int;
+     check "D218 huge ttl expires at max_int" (not (HS.active h)));
+    (* clear before begin, then begin *)
+    (let now = ref 5_000 in
+     let h = HS.make ~ttl_ms:100 ~now:(fun () -> !now) () in
+     HS.clear h;
+     check "D218 clear before begin inactive" (not (HS.active h));
+     HS.begin_ h;
+     check "D218 begin after pre-clear active" (HS.active h));
+    (* different ttl same clock *)
+    (let now = ref 0 in
+     let a = HS.make ~ttl_ms:100 ~now:(fun () -> !now) () in
+     let b = HS.make ~ttl_ms:200 ~now:(fun () -> !now) () in
+     HS.begin_ a; HS.begin_ b;
+     now := 150;
+     check "D218 short ttl expired, long ttl still active" (not (HS.active a) && HS.active b));
+    (* real clock default *)
+    (let h = HS.make () in
+     check "D218 real clock fresh inactive" (not (HS.active h));
+     HS.begin_ h;
+     check "D218 real clock begun active" (HS.active h);
+     HS.clear h;
+     check "D218 real clock cleared inactive" (not (HS.active h))););
+
   print_endline "test_serve_slice_a ok"
