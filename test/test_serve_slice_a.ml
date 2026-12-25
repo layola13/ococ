@@ -18022,4 +18022,118 @@ let () =
   Thread.join fw2;
   check "D148 waiters FIFO order" (!order148 = [ "w1"; "w2" ]);
   check "D148 fifo entries reclaimed" (KM.size km148 = 0);
+  (* D149: Config_update edit/apply_patch/agent-model boundary
+     (self-select, relay down). Zero refs before this face.
+     Null deletes, absent untouched, legacy mode/agent edited
+     in place with model#variant split, native agents pruned
+     when emptied, title small_model keeps explicit empty
+     native entry, update patches last existing candidate. *)
+  let module CU = Config_update in
+  let patch149 s =
+    match Json.parse s with
+    | Ok v -> v
+    | Error e -> failwith (Json.error_to_string e)
+  in
+  let ap149 text patch = CU.apply_patch text (patch149 patch) in
+  check "D149 shell set keeps others"
+    (ap149 "{\"shell\":\"bash\",\"keep\":1}\n" "{\"shell\":\"zsh\"}"
+    = Ok "{\"shell\":\"zsh\",\"keep\":1}\n");
+  check "D149 shell null deletes"
+    (ap149 "{\"shell\":\"bash\",\"keep\":1}\n" "{\"shell\":null}"
+    = Ok "{\"keep\":1}\n");
+  check "D149 absent shell untouched"
+    (ap149 "{\"keep\":1}\n" "{}" = Ok "{\"keep\":1}\n");
+  check "D149 shell add preserves comment"
+    (ap149 "// hi149\n{\"keep\":1}\n" "{\"shell\":\"fish\"}"
+    = Ok "// hi149\n{\"keep\":1,\n  \"shell\": \"fish\"\n}\n");
+  check "D149 experimental set both"
+    (ap149 "{}\n"
+       "{\"experimental\":{\"mcp_apps\":true,\"env_secrets\":false}}"
+    = Ok
+        "{\n  \"experimental\": {\n    \"mcp_apps\": true\n  ,\n    \"env_secrets\": false\n  }\n}\n");
+  check "D149 experimental null deletes one"
+    (ap149 "{\"experimental\":{\"mcp_apps\":true,\"other\":2}}\n"
+       "{\"experimental\":{\"mcp_apps\":null}}"
+    = Ok "{\"experimental\":{\"other\":2}}\n");
+  check "D149 experimental non-object ignored"
+    (ap149 "{\"keep\":1}\n" "{\"experimental\":5}"
+    = Ok "{\"keep\":1}\n");
+  check "D149 agent native set"
+    (ap149 "{}\n" "{\"agents\":{\"build\":{\"model\":\"m149\"}}}"
+    = Ok
+        "{\n  \"agents\": {\n    \"build\": {\n      \"model\": \"m149\"\n    }\n  }\n}\n");
+  check "D149 agent native delete prunes empty"
+    (ap149 "{\"agents\":{\"build\":{\"model\":\"m149\"}}}\n"
+       "{\"agents\":{\"build\":{\"model\":null}}}" = Ok "{}\n");
+  check "D149 agent native delete keeps other fields"
+    (ap149 "{\"agents\":{\"build\":{\"model\":\"m149\",\"temp\":1}}}\n"
+       "{\"agents\":{\"build\":{\"model\":null}}}"
+    = Ok "{\"agents\":{\"build\":{\"temp\":1}}}\n");
+  check "D149 legacy mode model variant split"
+    (ap149 "{\"mode\":{\"build\":{\"model\":\"old\",\"variant\":\"v1\"}}}\n"
+       "{\"agents\":{\"build\":{\"model\":\"new#v2\"}}}"
+    = Ok "{\"mode\":{\"build\":{\"model\":\"new\",\"variant\":\"v2\"}}}\n");
+  check "D149 legacy agent no variant deletes variant"
+    (ap149 "{\"agent\":{\"build\":{\"model\":\"old\",\"variant\":\"v1\"}}}\n"
+       "{\"agents\":{\"build\":{\"model\":\"new\"}}}"
+    = Ok "{\"agent\":{\"build\":{\"model\":\"new\"}}}\n");
+  check "D149 legacy empty variant deletes variant"
+    (ap149 "{\"agent\":{\"build\":{\"model\":\"old\",\"variant\":\"v1\"}}}\n"
+       "{\"agents\":{\"build\":{\"model\":\"new#\"}}}"
+    = Ok "{\"agent\":{\"build\":{\"model\":\"new\"}}}\n");
+  check "D149 legacy delete prunes root"
+    (ap149
+       "{\"mode\":{\"build\":{\"model\":\"old\",\"variant\":\"v1\"}},\"keep\":1}\n"
+       "{\"agents\":{\"build\":{\"model\":null}}}" = Ok "{\"keep\":1}\n");
+  check "D149 title small_model delete keeps empty native"
+    (ap149 "{\"small_model\":\"sm\"}\n"
+       "{\"agents\":{\"title\":{\"model\":null}}}"
+    = Ok "{\"small_model\":\"sm\",\n  \"agents\": {\n    \"title\": {}\n  }\n}\n");
+  check "D149 non-string model ignored"
+    (ap149 "{\"keep\":1}\n" "{\"agents\":{\"build\":{\"model\":5}}}"
+    = Ok "{\"keep\":1}\n");
+  check "D149 agent without model field ignored"
+    (ap149 "{\"keep\":1}\n" "{\"agents\":{\"build\":{\"temp\":1}}}"
+    = Ok "{\"keep\":1}\n");
+  check "D149 non-object root set replaces"
+    (ap149 "5\n" "{\"shell\":\"zsh\"}"
+    = Ok "{\n  \"shell\": \"zsh\"\n}");
+  check "D149 non-object root delete leaves"
+    (ap149 "5\n" "{\"shell\":null}" = Ok "5\n");
+  check "D149 malformed is error"
+    (match ap149 "{bad\n" "{\"shell\":\"zsh\"}" with
+     | Error _ -> true
+     | Ok _ -> false);
+  check "D149 duplicate key last wins"
+    (ap149
+       "{\"agent\":{\"build\":{\"model\":\"a\"}},\"agent\":{\"build\":{\"model\":\"b\"}}}\n"
+       "{\"agents\":{\"build\":{\"model\":\"c\"}}}"
+    = Ok
+        "{\"agent\":{\"build\":{\"model\":\"a\"}},\"agent\":{\"build\":{\"model\":\"c\"}}}\n");
+  let dir149 =
+    Filename.concat (Filename.get_temp_dir_name ())
+      ("xhj-d149-" ^ string_of_int (Unix.getpid ()))
+  in
+  check "D149 update fresh creates jsonc"
+    (CU.update ~directory:dir149 (patch149 "{\"shell\":\"zsh\"}")
+    = Ok (Filename.concat dir149 "opencode.jsonc"));
+  let read149 path =
+    let ic = open_in_bin path in
+    Fun.protect
+      ~finally:(fun () -> close_in_noerr ic)
+      (fun () -> really_input_string ic (in_channel_length ic))
+  in
+  check "D149 update fresh content newline"
+    (read149 (Filename.concat dir149 "opencode.jsonc")
+    = "{\n  \"shell\": \"zsh\"\n}\n");
+  let oc149 = open_out_bin (Filename.concat dir149 "opencode.json") in
+  output_string oc149 "{\"shell\":\"jsonfile\"}\n";
+  close_out oc149;
+  check "D149 update patches last candidate"
+    (CU.update ~directory:dir149 (patch149 "{\"shell\":\"fish\"}")
+    = Ok (Filename.concat dir149 "opencode.jsonc")
+    && read149 (Filename.concat dir149 "opencode.jsonc")
+       = "{\n  \"shell\": \"fish\"\n}\n"
+    && read149 (Filename.concat dir149 "opencode.json")
+       = "{\"shell\":\"jsonfile\"}\n");
   print_endline "test_serve_slice_a ok"
