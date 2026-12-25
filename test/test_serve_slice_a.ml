@@ -41926,4 +41926,191 @@ let () =
     && at_home215.claude = [ Filename.concat home215 ".claude" ]
     && at_home215.agents = [ Filename.concat home215 ".agents" ]);
 
+  (* D216 (self-select, relay down): Global_paths deep boundary.
+     D75 pinned the basic layout/fallbacks. Pins the remainder:
+     join empty/absolute-name/double-slash verbatim, join_all
+     empty and dot parts, env_or whitespace kept, resolve_path
+     root/empty/tilde/backslash/ellipsis verbatim with dot
+     collapse and relative dot/dotdot bases against cwd,
+     database_path :memory: exact-match only, os_home
+     whitespace/relative verbatim, of_env double-slash XDG
+     kept, tilde config dir and relative TMPDIR verbatim,
+     relative HOME roots verbatim with db cwd-resolved, config
+     dir root, entries key order and get misses, mkdir_p under
+     a file / trailing slash / through symlink / symlink loop,
+     and ensure_dirs/ensure_directories empty, dot/root and
+     under-file fields surviving without creating home/db
+     (cache appears only as bin parent). *)
+  check "D216 join empty and absolute name verbatim"
+    (Global_paths.join "/" "" = "/"
+     && Global_paths.join "/a" "" = "/a/"
+     && Global_paths.join "" "" = ""
+     && Global_paths.join "a//" "b" = "a//b"
+     && Global_paths.join "/a" "/b" = "/a//b");
+  check "D216 join_all empty root and dot parts"
+    (Global_paths.join_all "/a" [ ""; "b"; "" ] = "/a/b/"
+     && Global_paths.join_all "/a" [ "/"; "b" ] = "/a//b"
+     && Global_paths.join_all "/a" [ ".."; "." ] = "/a/../."
+     && Global_paths.join_all "" [ ""; "" ] = "");
+  check "D216 env_or whitespace kept empty fallback"
+    (Global_paths.env_or
+       (fun n -> List.assoc_opt n [ ("A", " ") ])
+       "A" "fb"
+     = " "
+     && Global_paths.env_or (fun _ -> None) "A" "" = "");
+  check "D216 resolve_path root empty tilde verbatim"
+    (Global_paths.resolve_path "/" "" = "/"
+     && Global_paths.resolve_path "/a/" "b" = "/a/b"
+     && Global_paths.resolve_path "/a" "~/x" = "/a/~/x"
+     && Global_paths.resolve_path "/a" "/" = "/"
+     && Global_paths.resolve_path "/a" ".../.hidden" = "/a/.../.hidden"
+     && Global_paths.resolve_path "/a" "x\\y" = "/a/x\\y");
+  check "D216 resolve_path collapse and past root"
+    (Global_paths.resolve_path "/a" "x//y" = "/a/x/y"
+     && Global_paths.resolve_path "/a" "x/././y/" = "/a/x/y"
+     && Global_paths.resolve_path "/a/b" "../.." = "/"
+     && Global_paths.resolve_path "/a" "x/../../y" = "/y");
+  check "D216 resolve_path relative dot bases against cwd"
+    (Global_paths.resolve_path "./x" "f" = Sys.getcwd () ^ "/x/f"
+     && Global_paths.resolve_path ".." "f"
+        = Filename.dirname (Sys.getcwd ()) ^ "/f"
+     && Global_paths.resolve_path "" "" = Sys.getcwd ());
+  check "D216 database_path memory exact match only"
+    (Global_paths.database_path
+       (fun n -> List.assoc_opt n [ ("OPENCODE_DB", " :memory:") ])
+       "/d"
+     = "/d/ :memory:"
+     && Global_paths.database_path
+          (fun n -> List.assoc_opt n [ ("OPENCODE_DB", ":MEMORY:") ])
+          "/d"
+        = "/d/:MEMORY:"
+     && Global_paths.database_path
+          (fun n -> List.assoc_opt n [ ("OPENCODE_DB", "./:memory:") ])
+          "/d"
+        = "/d/:memory:"
+     && Global_paths.database_path
+          (fun n -> List.assoc_opt n [ ("OPENCODE_DB", "a/:memory:") ])
+          "/d"
+        = "/d/a/:memory:"
+     && Global_paths.database_path (fun _ -> None) ""
+        = Sys.getcwd () ^ "/opencode.db");
+  check "D216 os_home whitespace and relative verbatim"
+    (Global_paths.os_home (fun n -> List.assoc_opt n [ ("HOME", " ") ])
+     = " "
+     && Global_paths.os_home
+          (fun n -> List.assoc_opt n [ ("HOME", "rel/home") ])
+        = "rel/home");
+  (let env216 pairs name = List.assoc_opt name pairs in
+   let q216 =
+     Global_paths.of_env
+       (env216
+          [
+            ("HOME", "/h");
+            ("XDG_DATA_HOME", "/x//");
+            ("XDG_CACHE_HOME", "/c/");
+            ("XDG_CONFIG_HOME", "/cfg");
+            ("XDG_STATE_HOME", "/s");
+            ("TMPDIR", "rel-tmp");
+            ("OPENCODE_CONFIG_DIR", "~/cfg/");
+            ("OPENCODE_DB", ":memory:");
+          ])
+   in
+   check "D216 of_env double slash tilde relative verbatim"
+     (q216.data = "/x//opencode" && q216.cache = "/c/opencode"
+      && q216.config = "~/cfg/" && q216.state = "/s/opencode"
+      && q216.tmp = "rel-tmp/opencode"
+      && q216.bin = "/c/opencode/bin"
+      && q216.log = "/x//opencode/log"
+      && q216.repos = "/x//opencode/repos" && q216.db = ":memory:");
+   let r216 = Global_paths.of_env (env216 [ ("HOME", "relhome") ]) in
+   check "D216 of_env relative HOME verbatim db cwd resolved"
+     (r216.home = "relhome"
+      && r216.data = "relhome/.local/share/opencode"
+      && r216.cache = "relhome/.cache/opencode"
+      && r216.config = "relhome/.config/opencode"
+      && r216.state = "relhome/.local/state/opencode"
+      && r216.tmp = "/tmp/opencode"
+      && r216.db
+         = Sys.getcwd () ^ "/relhome/.local/share/opencode/opencode.db");
+   let c216 =
+     Global_paths.of_env
+       (env216 [ ("HOME", "/h"); ("OPENCODE_CONFIG_DIR", "/") ])
+   in
+   check "D216 config dir root and entries order get misses"
+     (c216.config = "/"
+      && List.map fst (Global_paths.entries q216)
+         = [
+             "home"; "data"; "cache"; "config"; "state"; "tmp"; "bin";
+             "log"; "repos"; "db";
+           ]
+      && Global_paths.get q216 "" = None
+      && Global_paths.get q216 " home" = None
+      && Global_paths.get q216 "db" = Some ":memory:"));
+  (let root216 = Filename.temp_file "d216-gp" "" in
+   Sys.remove root216;
+   Unix.mkdir root216 0o755;
+   let file216 = root216 ^ "/afile" in
+   close_out (open_out file216);
+   Global_paths.mkdir_p (file216 ^ "/sub/deep");
+   check "D216 mkdir_p under file silently absent"
+     (not (Sys.file_exists (file216 ^ "/sub")));
+   Global_paths.mkdir_p (root216 ^ "/x/y/");
+   Unix.symlink (root216 ^ "/x") (root216 ^ "/link");
+   Global_paths.mkdir_p (root216 ^ "/link/z");
+   check "D216 mkdir_p trailing slash and through symlink"
+     (Sys.is_directory (root216 ^ "/x/y")
+      && Sys.is_directory (root216 ^ "/x/z"));
+   Unix.symlink (root216 ^ "/loop") (root216 ^ "/loop");
+   Global_paths.mkdir_p (root216 ^ "/loop/sub");
+   check "D216 mkdir_p symlink loop survives"
+     (not (Sys.file_exists (root216 ^ "/loop/sub")));
+   let mk216 suffix : Global_paths.t =
+     {
+       home = root216 ^ suffix ^ "/home";
+       data = root216 ^ suffix ^ "/data";
+       cache = root216 ^ suffix ^ "/cache";
+       config = root216 ^ suffix ^ "/config";
+       state = root216 ^ suffix ^ "/state";
+       tmp = root216 ^ suffix ^ "/tmp";
+       bin = root216 ^ suffix ^ "/cache/bin";
+       log = root216 ^ suffix ^ "/data/log";
+       repos = root216 ^ suffix ^ "/data/repos";
+       db = root216 ^ suffix ^ "/data/x.db";
+     }
+   in
+   let a216 = mk216 "/a" in
+   Global_paths.ensure_dirs a216;
+   check "D216 ensure_dirs cache only as bin parent no home db"
+     (Sys.is_directory a216.cache && Sys.is_directory a216.bin
+      && not (Sys.file_exists a216.home)
+      && not (Sys.file_exists a216.db));
+   let empty216 : Global_paths.t =
+     {
+       home = "";
+       data = "";
+       cache = "";
+       config = "";
+       state = "";
+       tmp = "";
+       bin = "";
+       log = "";
+       repos = "";
+       db = "";
+     }
+   in
+   Global_paths.ensure_dirs empty216;
+   Global_paths.ensure_directories empty216;
+   let dot216 = { empty216 with data = "."; config = "/"; tmp = "." } in
+   Global_paths.ensure_dirs dot216;
+   Global_paths.ensure_directories dot216;
+   check "D216 ensure empty dot root fields survive" true;
+   let under216 =
+     { empty216 with data = file216 ^ "/data"; config = file216 ^ "/cfg" }
+   in
+   Global_paths.ensure_dirs under216;
+   Global_paths.ensure_directories under216;
+   check "D216 ensure under file survives absent"
+     (not (Sys.file_exists (file216 ^ "/data"))
+      && not (Sys.file_exists (file216 ^ "/cfg"))));
+
   print_endline "test_serve_slice_a ok"
