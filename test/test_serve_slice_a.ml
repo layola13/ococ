@@ -42113,4 +42113,162 @@ let () =
      (not (Sys.file_exists (file216 ^ "/data"))
       && not (Sys.file_exists (file216 ^ "/cfg"))));
 
+  (* D217 Goal render/json/verdict/utf16/command/idle/round deep boundary
+     (self-select, relay down; probe PROBE_OK 23) *)
+  (let g217 : Goal.state =
+     { id = "g217"; objective = "Ship <217> & go"; status = Goal.Active;
+       reason = None; rounds = 2; max_rounds = 50; stalls = None;
+       boot = "b217"; updated_at = 1000. }
+   in
+     (* render/escape *)
+     check "D217 render unknown literal, empty key, unterminated, nested"
+       (Goal.render "a${x}b${}c${x" [("x","X")] = "aXb${}c${x"
+        && Goal.render "${a}" [("a","${a}")] = "${a}"
+        && Goal.render "$${a}$" [("a","A")] = "$A$"
+        && Goal.render "${a-b}" [("a","A")] = "${a-b}");
+     check "D217 escape amp first, quotes untouched"
+       (Goal.escape "&<>\"'" = "&amp;&lt;&gt;\"'"
+        && Goal.escape "&amp;" = "&amp;amp;");
+     check "D217 kickoff escapes objective, placeholder in objective inert"
+       (let k = Goal.kickoff "<b>${objective}</b>" in
+        String.length k > 0
+        && (let needle = "&lt;b&gt;${objective}&lt;/b&gt;" in
+            let rec go i = i + String.length needle <= String.length k
+              && (String.sub k i (String.length needle) = needle || go (i+1)) in go 0));
+     (* state json *)
+     check "D217 state json omit none, updatedAt rounds float"
+       (Goal.state_to_json { g217 with updated_at = 1000.6 }
+        = Json.Object [("id",Json.String "g217");("objective",Json.String "Ship <217> & go");
+          ("status",Json.String "active");("rounds",Json.Number "2");("maxRounds",Json.Number "50");
+          ("boot",Json.String "b217");("updatedAt",Json.Number "1001")]);
+     check "D217 state of json rejects bad status/missing, ignores extra, reason nonstring dropped"
+       (Goal.state_of_json (Json.Object [("id",Json.String "x");("objective",Json.String "o");
+          ("status",Json.String "Active");("rounds",Json.Number "1");("maxRounds",Json.Number "5");
+          ("boot",Json.String "b");("updatedAt",Json.Number "7")]) = None
+        && (match Goal.state_of_json (Json.Object [("id",Json.String "x");("objective",Json.String "o");
+          ("status",Json.String "paused");("reason",Json.Number "3");("rounds",Json.Number "1");
+          ("maxRounds",Json.Number "5");("stalls",Json.String "z");("boot",Json.String "b");
+          ("updatedAt",Json.Number "7.5");("extra",Json.Bool true)]) with
+          | Some s -> s.reason = None && s.stalls = None && s.updated_at = 7.5 | None -> false));
+     (* verdict parse *)
+     check "D217 parse verdict fence/prose, last brace wins"
+       (match Goal.parse_verdict "```json\n{\"verdict\":\"done\",\"reason\":\"ok\"}\n```" with
+        | Some v -> v.kind = Goal.V_done && v.reason = "ok" && v.next_step = None | None -> false);
+     check "D217 parse verdict rejects unknown/missing reason/nonstring"
+       (Goal.parse_verdict "{\"verdict\":\"maybe\",\"reason\":\"r\"}" = None
+        && Goal.parse_verdict "{\"verdict\":\"done\"}" = None
+        && Goal.parse_verdict "{\"verdict\":\"done\",\"reason\":3}" = None
+        && Goal.parse_verdict "no json" = None
+        && (match Goal.parse_verdict "} {\"verdict\":\"done\",\"reason\":\"r\"}" with
+            | Some v -> v.kind = Goal.V_done | None -> false));
+     check "D217 usable verdict gating"
+       (let paused = Goal.parse_verdict "{\"verdict\":\"paused\",\"reason\":\"r\"}" in
+        let wait = Goal.parse_verdict "{\"verdict\":\"wait\",\"reason\":\"r\"}" in
+        Goal.usable_verdict ~shells:[] ~users:None paused = None
+        && Goal.usable_verdict ~shells:[] ~users:(Some []) paused = paused
+        && Goal.usable_verdict ~shells:[] ~users:None wait = None
+        && Goal.usable_verdict ~shells:["s"] ~users:None wait = wait
+        && Goal.usable_verdict ~shells:[] ~users:None None = None);
+     (* utf16/truncate/unquote *)
+     check "D217 utf16 astral counts 2, invalid byte 1"
+       (Goal.utf16_length "a\xf0\x9f\x98\x80b" = 4
+        && Goal.utf16_length "\xff\xfe" = 2
+        && Goal.utf16_length "\xc3\xa9" = 1);
+     check "D217 truncate collapses ws, ellipsis budget, astral not split"
+       (Goal.truncate "  a \t\n b  " 10 = "a b"
+        && Goal.truncate "abcdef" 4 = "abc\xe2\x80\xa6"
+        && Goal.truncate "ab\xf0\x9f\x98\x80cd" 4 = "ab\xe2\x80\xa6"
+        && Goal.truncate "abcd" 4 = "abcd");
+     check "D217 unquote pairs, mismatch kept, lone quote kept, inner trim"
+       (Goal.unquote "\" hi \"" = "hi"
+        && Goal.unquote "'hi\"" = "'hi\""
+        && Goal.unquote "\"" = "\""
+        && Goal.unquote "\"\"" = ""
+        && Goal.unquote "hi" = "hi");
+     check "D217 excerpts share budget, empty none"
+       (Goal.excerpts [] = None
+        && Goal.excerpts ["short"] = Some ["short"]
+        && (match Goal.excerpts [String.make 5000 'x'] with
+            | Some [s] -> Goal.utf16_length s = 4001 | _ -> false));
+     (* command edges *)
+     check "D217 command control case-insensitive but objective case kept, quoted pause is control"
+       (match Goal.command ~goal:(Some g217) ~text:"  PaUsE " ~id:"n" ~boot:"b2" ~now:5. with
+        | Goal.Write (Some s) -> s.status = Goal.Paused && s.reason = Some "Paused by the user" && s.updated_at = 5.
+        | _ -> false);
+     check "D217 command pause on paused refused, clear complete ok, resume resets"
+       ((match Goal.command ~goal:(Some {g217 with status=Paused}) ~text:"pause" ~id:"n" ~boot:"b2" ~now:5. with
+         | Goal.Command_error "No active goal to pause." -> true | _ -> false)
+        && (match Goal.command ~goal:(Some {g217 with status=Complete}) ~text:"clear" ~id:"n" ~boot:"b2" ~now:5. with
+         | Goal.Write None -> true | _ -> false)
+        && (match Goal.command ~goal:(Some {g217 with status=Paused; rounds=9; stalls=Some 2; reason=Some "r"})
+             ~text:"resume" ~id:"n" ~boot:"b2" ~now:5. with
+         | Goal.Resume s -> s.rounds = 1 && s.stalls = None && s.reason = None && s.boot = "b2" && s.id = "g217"
+         | _ -> false));
+     check "D217 command objective limit utf16 astral"
+       (let big = String.concat "" (List.init 2001 (fun _ -> "\xf0\x9f\x98\x80")) in
+        match Goal.command ~goal:None ~text:big ~id:"n" ~boot:"b" ~now:0. with
+        | Goal.Command_error e -> e = "A goal objective is limited to 4000 characters (got 4002)."
+        | _ -> false);
+     check "D217 command empty describes existing goal"
+       (match Goal.command ~goal:(Some {g217 with reason=Some "why"}) ~text:"  " ~id:"n" ~boot:"b" ~now:0. with
+        | Goal.Command_error e -> e = "Goal active: Ship <217> & go\nwhy\n" ^ Goal.usage | _ -> false);
+     (* idle gate/decide *)
+     check "D217 idle gate boot change beats rounds, own work waits, shell does not"
+       (Goal.idle_gate ~goal:(Some {g217 with boot="old"; rounds=99}) ~boot:"b217" ~session_id:"s"
+          ~background:[] = Some (Goal.Idle_settle (Goal.Paused, "The server restarted while the goal was active"))
+        && Goal.idle_gate ~goal:(Some g217) ~boot:"b217" ~session_id:"s"
+          ~background:[{Goal.kind=Goal.Subagent; session_id="s"; command=""}] = Some Goal.Idle_none
+        && Goal.idle_gate ~goal:(Some g217) ~boot:"b217" ~session_id:"s"
+          ~background:[{Goal.kind=Goal.Shell; session_id="s"; command="make"}] = None
+        && Goal.idle_gate ~goal:(Some {g217 with status=Paused}) ~boot:"b217" ~session_id:"s"
+          ~background:[] = Some Goal.Idle_none);
+     check "D217 idle decide stale latest none, overflow compact then settle"
+       (Goal.idle_decide ~goal:g217 ~latest:(Some {g217 with id="other"}) ~progress:true
+          ~compacted_key:None ~now:9. `Overflow = Goal.Idle_none
+        && Goal.idle_decide ~goal:g217 ~latest:(Some g217) ~progress:true
+          ~compacted_key:None ~now:9. `Overflow = Goal.Idle_compact
+        && Goal.idle_decide ~goal:g217 ~latest:(Some g217) ~progress:true
+          ~compacted_key:(Some "g217:2") ~now:9. `Overflow
+           = Goal.Idle_settle (Goal.Paused, "The goal reviewer's request is too large for the model"));
+     check "D217 idle decide stall counting same-reason normalized, progress resets"
+       (let v r = `Verdict (Some {Goal.kind=Goal.V_continue; reason=r; next_step=None}) in
+        (match Goal.idle_decide ~goal:g217 ~latest:(Some {g217 with reason=Some "  Same  Reason "})
+           ~progress:true ~compacted_key:None ~now:9. (v "same reason") with
+         | Goal.Idle_continue s -> s.rounds = 3 && s.stalls = Some 1 | _ -> false)
+        && (match Goal.idle_decide ~goal:g217 ~latest:(Some {g217 with stalls=Some 2})
+           ~progress:false ~compacted_key:None ~now:9. (v "new") with
+         | Goal.Idle_settle (Goal.Paused, "Not making progress: new") -> true | _ -> false)
+        && (match Goal.idle_decide ~goal:g217 ~latest:(Some {g217 with stalls=Some 2; reason=Some "old"})
+           ~progress:true ~compacted_key:None ~now:9. (v "fresh") with
+         | Goal.Idle_continue s -> s.stalls = Some 0 | _ -> false));
+     (* round page / reminder / events / sweep *)
+     check "D217 round page marker other goal skipped, user trim/empty, tool progress"
+       (Goal.round_page ~goal_id:"g217" ~progress:false ~texts:[]
+          [Goal.Round_marker "other"; Goal.Round_user "  hi "; Goal.Round_user "  ";
+           Goal.Round_assistant_tool; Goal.Round_marker "g217"]
+        = `Found (true, Some ["hi"])
+        && Goal.round_page ~goal_id:"g217" ~progress:false ~texts:["earlier"]
+          [Goal.Round_assistant] = `More (false, ["earlier"]));
+     check "D217 reminder index visible block, count clamp, paused none"
+       (Goal.reminder_index ~goal:(Some g217) ~user_texts:["x"] ~message_count:0 = Some 0
+        && Goal.reminder_index ~goal:(Some g217) ~user_texts:["x"] ~message_count:5 = Some 1
+        && Goal.reminder_index ~goal:(Some g217)
+             ~user_texts:["pre " ^ Goal.objective_block g217.objective ^ " post"] ~message_count:5 = None
+        && Goal.reminder_index ~goal:(Some {g217 with status=Paused}) ~user_texts:[] ~message_count:5 = None);
+     check "D217 event actions and sweep"
+       (Goal.event_action (`Execution_interrupted "shutdown") = Goal.Event_none
+        && Goal.event_action (`Execution_interrupted "user") = Goal.Event_pause "Stopped by the user"
+        && Goal.event_action (`Execution_failed "boom") = Goal.Event_pause "The session failed: boom"
+        && Goal.sweep ~session_exists:false ~goal:(Some g217) ~boot:"b217" = Goal.Sweep_drop
+        && Goal.sweep ~session_exists:true ~goal:(Some {g217 with status=Paused; boot="old"}) ~boot:"b217" = Goal.Sweep_keep
+        && Goal.sweep ~session_exists:true ~goal:(Some {g217 with boot="old"}) ~boot:"b217" = Goal.Sweep_pause);
+     check "D217 judge prompt wait/paused lines gated, shells listed"
+       (let has hay needle = let rec go i = i + String.length needle <= String.length hay
+           && (String.sub hay i (String.length needle) = needle || go (i+1)) in go 0 in
+        let p0 = Goal.judge_prompt g217 ~shells:[] ~users:None in
+        let p1 = Goal.judge_prompt g217 ~shells:["make test"] ~users:(Some ["stop please"]) in
+        has p0 "No background shells are running." && not (has p0 "\"wait\"")
+        && has p1 "- make test" && has p1 "\"verdict\":\"wait\"" && has p1 "\"verdict\":\"paused\""
+        && has p1 "stop please" && has p1 "Ship &lt;217&gt; &amp; go"));
+
   print_endline "test_serve_slice_a ok"
