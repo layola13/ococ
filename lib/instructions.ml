@@ -2039,11 +2039,20 @@ let parse_flow ?(js = false) text =
           | Some value -> Some value
           | None -> if quote = '"' then None else Some raw
   in
-  let plain stop_chars =
+  (* A colon inside a flow plain scalar value is part of the
+     scalar when what follows is not blank or a flow indicator
+     (js-yaml readPlainScalar, par734): 2020-01-01T10:00:00Z,
+     a sexagesimal 1:30 and http://host are single scalars in
+     flow, while a colon followed by a space still ends the
+     scalar (a mapping separator). Mapping keys keep stopping
+     at every colon, as before. *)
+  let plain ?(colon = false) stop_chars =
     let start = !pos in
     while
       !pos < length
-      && (not (String.contains stop_chars text.[!pos]))
+      && (not (String.contains stop_chars text.[!pos])
+          || colon && text.[!pos] = ':' && !pos + 1 < length
+             && not (String.contains " \t\n,]}" text.[!pos + 1]))
       && not
            (text.[!pos] = '#'
            && !pos > start
@@ -2118,7 +2127,7 @@ let parse_flow ?(js = false) text =
           if
             !pos < length
             && not (String.contains "[{\"'*&!]},#" text.[!pos])
-          then Some (plain ",]}:")
+          then Some (plain ~colon:true ",]}:")
           else None
         end
         else None
@@ -2166,7 +2175,7 @@ let parse_flow ?(js = false) text =
           | Some text_value -> Some (YString text_value)
           | None -> None)
       | _ ->
-          let raw = plain ",]}:" in
+          let raw = plain ~colon:(not js) ",]}:" in
           if js then
             if raw = "undefined" then Some YInvalid
             else if raw = "NaN" then Some (YNumber nan)
