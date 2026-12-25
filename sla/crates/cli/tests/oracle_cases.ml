@@ -1231,6 +1231,9 @@ let setups : (string * setup) list = [
 
   ("ab7-plugin-update-jsonc-named-comment", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.jsonc", "{\n  // plugins\n  \"plugin\": [\"somepkg\", \"other\"]\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-update-jsonc-named-trailing", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.jsonc", "{\n  \"plugin\": [\"somepkg\", \"other\"],\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-auth-list-envcfg-openai", { env = [("OPENCODE_CONFIG_CONTENT", "{\"provider\":{\"openai\":{\"models\":{\"gpt-x\":{}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-list-envcfg-anthropic", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"provider\":{\"anthropic\":{\"models\":{\"claude-x\":{}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5518,5 +5521,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-plugin-update-jsonc-named-trailing", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"; "somepkg"]))
+  );
+  ("ab7-auth-list-envcfg-openai", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("ab7-auth-list-envcfg-anthropic", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
   );
 ]
