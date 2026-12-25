@@ -50945,4 +50945,917 @@ let () =
       S.stop t;
       ok));
 
+  (* D240 (self-select): Video_generation/Blob_store deep boundary
+     (neither had a D-face pin in this file; standalone closure is
+     the 44 real modules under video_generation/blob_store/kv/
+     sqlite_store, no stubs). Pins blob id/hash shape (lowercase
+     hex only), error wording, mime kind prefixes (exact slash,
+     case sensitive), info_of_row kind-gated size/duration and
+     metadata handling (unparseable dropped, null/number kept),
+     base64url cursor codec (unpadded; padded/empty/mod-4=1
+     rejected, non-canonical trailing bits accepted), cursor
+     anchors (negative time accepted, float/string time and
+     case-variant direction rejected, non-string session/mime
+     dropped, duplicate keys last wins); video encode/decode
+     (extra fields ignored, non-string sessionID/name dropped,
+     float times truncated toward zero, mixed blobs rejected,
+     empty blobs accepted, duplicate status last wins), expiry
+     boundaries (running finished at 2h deadline, +24h), path
+     suffixing (posix/win32/UNC, dotfiles, negative index),
+     progress message/job shaping (queue rounding, refining
+     total 0 prints but yields no pair, empty phase phase-only
+     job, progress wins over window/step, %g formatting); and
+     sqlite flows: sniffed mime beats claimed, empty/duplicate
+     blobs sharing one read-only file, content ranges (EOF
+     clamp, negative offset Not_found, negative length raises),
+     list filters/limits (0 empty, -1 unlimited, empty mime
+     prefix all), anchor pagination (round trip, cursor filter
+     overrides caller), update/remove (in-use refused, vanished
+     file divergence), stage/release reclaim, public/finish
+     transitions, check outcomes and download retries
+     (retryable only, twice; empty video all-or-nothing; zero
+     videos completes unpublished), cancel variants, tick
+     expiry/unreadable removal and leader TTL. *)
+  (let module B = Blob_store in
+   let module V = Video_generation in
+   let jstr240 json = Json.to_string json in
+   let fst3_240 (a, _, _) = a in
+   let field240 name json = Json.find name json in
+   let id_of240 = function
+     | Ok info -> (
+         match field240 "id" info with
+         | Some (Json.String id) -> id
+         | _ -> "?")
+     | Error _ -> "?"
+   in
+   let strip_time240 = function
+     | Json.Object fields ->
+         Json.Object (List.filter (fun (name, _) -> name <> "time") fields)
+     | other -> other
+   in
+   let err240 = function
+     | Ok _ -> "Ok"
+     | Error error -> B.error_message error
+   in
+   check "D240 blob id hash error kind"
+     (B.is_hash (String.make 64 'a')
+      && B.is_hash (String.make 64 '9')
+      && not (B.is_hash (String.make 64 'A'))
+      && not (B.is_hash (String.make 63 'a'))
+      && not (B.is_hash (String.make 65 'a'))
+      && not (B.is_hash (String.make 64 'g'))
+      && not (B.is_hash "")
+      && B.is_id (B.create_id ())
+      && String.length (B.create_id ()) = 31
+      && B.is_id "blob_abcdef012345abcdefghijklmn"
+      && not (B.is_id "blob_ABCDEF012345abcdefghijklmn")
+      && not (B.is_id "blob_abcdef012345abc-defghijklm")
+      && not (B.is_id "blob_abcdef012345abcdefghijklm")
+      && not (B.is_id "blobxabcdef012345abcdefghijklmn")
+      && B.error_message (B.Not_found "x") = "Blob not found: x"
+      && B.error_message (B.In_use "x")
+         = "Blob x is still referenced by a session"
+      && B.error_message B.Invalid_cursor = "Invalid cursor"
+      && B.error_message (B.Unavailable "boom") = "boom"
+      && B.kind_of_mime "image/png" = "image"
+      && B.kind_of_mime "video/mp4" = "video"
+      && B.kind_of_mime "audio/ogg" = "audio"
+      && B.kind_of_mime "image" = "file"
+      && B.kind_of_mime "IMAGE/png" = "file"
+      && B.kind_of_mime "imagex/png" = "file"
+      && B.kind_of_mime "" = "file");
+   let row240 mime width height duration metadata : B.row =
+     { id = "blob_x"; session_id = Some "ses1"; hash = String.make 64 'a'; mime; bytes = "12"; name = Some "n"; width; height; duration_ms = duration; metadata; created = "100"; updated = "200"; }
+   in
+   check "D240 blob info kind gating"
+     (jstr240
+        (B.info_of_row
+           (row240 "image/png" (Some "3") (Some "4") (Some "9")
+              (Some "{\"k\":1}")))
+      = "{\"type\":\"image\",\"id\":\"blob_x\",\"sessionID\":\"ses1\",\
+         \"mime\":\"image/png\",\"bytes\":12,\"name\":\"n\",\
+         \"metadata\":{\"k\":1},\"time\":{\"created\":100,\
+         \"updated\":200},\"size\":{\"width\":3,\"height\":4}}"
+      && jstr240
+           (B.info_of_row
+              (row240 "image/png" (Some "3") None None None))
+         = "{\"type\":\"image\",\"id\":\"blob_x\",\"sessionID\":\"ses1\",\
+            \"mime\":\"image/png\",\"bytes\":12,\"name\":\"n\",\
+            \"time\":{\"created\":100,\"updated\":200}}"
+      && jstr240
+           (B.info_of_row
+              (row240 "video/mp4" (Some "3") (Some "4") (Some "9") None))
+         = "{\"type\":\"video\",\"id\":\"blob_x\",\"sessionID\":\"ses1\",\
+            \"mime\":\"video/mp4\",\"bytes\":12,\"name\":\"n\",\
+            \"time\":{\"created\":100,\"updated\":200},\
+            \"size\":{\"width\":3,\"height\":4},\"durationMs\":9}"
+      && jstr240
+           (B.info_of_row
+              (row240 "audio/ogg" (Some "3") (Some "4") (Some "9") None))
+         = "{\"type\":\"audio\",\"id\":\"blob_x\",\"sessionID\":\"ses1\",\
+            \"mime\":\"audio/ogg\",\"bytes\":12,\"name\":\"n\",\
+            \"time\":{\"created\":100,\"updated\":200},\"durationMs\":9}"
+      && jstr240
+           (B.info_of_row
+              (row240 "text/plain" (Some "3") (Some "4") (Some "9")
+                 (Some "not json")))
+         = "{\"type\":\"file\",\"id\":\"blob_x\",\"sessionID\":\"ses1\",\
+            \"mime\":\"text/plain\",\"bytes\":12,\"name\":\"n\",\
+            \"time\":{\"created\":100,\"updated\":200}}"
+      && field240 "metadata"
+           (B.info_of_row (row240 "text/plain" None None None (Some "null")))
+         = Some Json.Null
+      && field240 "metadata"
+           (B.info_of_row (row240 "text/plain" None None None (Some "42")))
+         = Some (Json.Number "42"));
+   check "D240 blob base64url codec"
+     (B.base64url_encode "" = ""
+      && B.base64url_encode "f" = "Zg"
+      && B.base64url_encode "fo" = "Zm8"
+      && B.base64url_encode "foo" = "Zm9v"
+      && B.base64url_encode "foob" = "Zm9vYg"
+      && B.base64url_encode "\255\255\255" = "____"
+      && B.base64url_encode "\251\255" = "-_8"
+      && B.base64url_decode "Zg" = Some "f"
+      && B.base64url_decode "Zm9vYg" = Some "foob"
+      && B.base64url_decode "Zh" = Some "f"
+      && B.base64url_decode "Zg-" = Some "f\015"
+      && B.base64url_decode "" = None
+      && B.base64url_decode "Zg==" = None
+      && B.base64url_decode "Z" = None
+      && B.base64url_decode "****" = None
+      && B.base64url_decode "Zm9v\n" = None);
+   let good_id240 = "blob_abcdef012345abcdefghijklmn" in
+   let anchor240 : B.anchor =
+     {
+       session_id = Some "s1";
+       mime = Some "image/";
+       time = "123";
+       id = good_id240;
+       previous = true;
+     }
+   in
+   let cursor240 json = B.anchor_of_cursor (B.base64url_encode json) in
+   check "D240 blob cursor anchors"
+     (B.cursor_of_anchor anchor240
+      = "eyJzZXNzaW9uSUQiOiJzMSIsIm1pbWUiOiJpbWFnZS8iLCJ0aW1lIjoxMjMsImlkIjoiYmxvYl9hYmNkZWYwMTIzNDVhYmNkZWZnaGlqa2xtbiIsImRpcmVjdGlvbiI6InByZXZpb3VzIn0"
+      && (match B.anchor_of_cursor (B.cursor_of_anchor anchor240) with
+          | Ok anchor ->
+              anchor.session_id = Some "s1" && anchor.mime = Some "image/"
+              && anchor.time = "123" && anchor.id = good_id240
+              && anchor.previous
+          | Error _ -> false)
+      && (match
+            cursor240 (Printf.sprintf "{\"time\":-5,\"id\":\"%s\",\"direction\":\"next\"}" good_id240)
+          with
+          | Ok anchor -> anchor.time = "-5" && not anchor.previous
+          | Error _ -> false)
+      && (match
+            cursor240 (Printf.sprintf "{\"sessionID\":7,\"mime\":true,\"time\":5,\"id\":\"%s\",\ \"direction\":\"previous\",\"extra\":1}" good_id240)
+          with
+          | Ok anchor ->
+              anchor.session_id = None && anchor.mime = None
+              && anchor.previous
+          | Error _ -> false)
+      && (match
+            cursor240 (Printf.sprintf "{\"time\":5,\"time\":9,\"id\":\"%s\",\ \"direction\":\"next\"}" good_id240)
+          with
+          | Ok anchor -> anchor.time = "9"
+          | Error _ -> false)
+      && err240
+           (cursor240 (Printf.sprintf "{\"time\":1.5,\"id\":\"%s\",\"direction\":\"next\"}" good_id240))
+         = "Invalid cursor"
+      && err240
+           (cursor240 (Printf.sprintf "{\"time\":\"5\",\"id\":\"%s\",\"direction\":\"next\"}" good_id240))
+         = "Invalid cursor"
+      && err240
+           (cursor240 (Printf.sprintf "{\"time\":5,\"id\":\"%s\",\"direction\":\"Next\"}" good_id240))
+         = "Invalid cursor"
+      && err240 (cursor240 "{\"time\":5,\"id\":\"x\",\"direction\":\"next\"}")
+         = "Invalid cursor"
+      && err240 (cursor240 "[1,2]") = "Invalid cursor"
+      && err240 (B.anchor_of_cursor "!!!") = "Invalid cursor");
+   check "D240 video constants retryable encode"
+     (V.prefix = "video:" && V.leader_key = "video-leader"
+      && V.leader_ttl_ms = 60_000 && V.poll_interval_s = 5.0
+      && V.deadline_ms = 7_200_000 && V.retention_ms = 86_400_000
+      && V.unsupported_message
+         = "Video generation is not supported in this runtime"
+      && V.retryable_reason "provider"
+      && V.retryable_reason "overloaded"
+      && V.retryable_reason "rate_limit"
+      && not (V.retryable_reason "Provider")
+      && not (V.retryable_reason "failed")
+      && not (V.retryable_reason "")
+      && jstr240
+           (V.encode
+              (V.Running { remote = "r1"; session_id = Some "s"; name = Some "cat.mp4"; model = Json.String "m"; location = Json.Object [ ("d", Json.String "/x") ]; created = 1000; }))
+         = "{\"status\":\"running\",\"remote\":\"r1\",\"sessionID\":\"s\",\
+            \"name\":\"cat.mp4\",\"model\":\"m\",\
+            \"location\":{\"d\":\"/x\"},\"created\":1000}"
+      && jstr240
+           (V.encode
+              (V.Running { remote = "r1"; session_id = None; name = None; model = Json.Null; location = Json.Null; created = 1000; }))
+         = "{\"status\":\"running\",\"remote\":\"r1\",\"model\":null,\
+            \"location\":null,\"created\":1000}"
+      && jstr240
+           (V.encode
+              (V.Completed { blobs = [ "b1"; "b2" ]; finished = 2000; model = Json.Null; location = Json.Null; created = 1000; }))
+         = "{\"status\":\"completed\",\"blobs\":[\"b1\",\"b2\"],\
+            \"finished\":2000,\"model\":null,\"location\":null,\
+            \"created\":1000}"
+      && jstr240
+           (V.encode
+              (V.Error_record { reason = "failed"; error = "e"; finished = 2000; model = Json.Null; location = Json.Null; created = 1000; }))
+         = "{\"status\":\"error\",\"reason\":\"failed\",\"error\":\"e\",\
+            \"finished\":2000,\"model\":null,\"location\":null,\
+            \"created\":1000}");
+   let decode240 text =
+     match Json.parse text with
+     | Ok json -> (
+         match V.decode json with
+         | Some record -> Some (jstr240 (V.encode record))
+         | None -> None)
+     | Error _ -> None
+   in
+   check "D240 video decode boundaries"
+     (decode240
+        "{\"status\":\"running\",\"remote\":\"r\",\"sessionID\":7,\
+         \"name\":null,\"model\":1,\"location\":2,\"created\":100.9,\
+         \"zzz\":3}"
+      = Some
+          "{\"status\":\"running\",\"remote\":\"r\",\"model\":1,\
+           \"location\":2,\"created\":100}"
+      && decode240
+           "{\"status\":\"running\",\"remote\":\"r\",\"model\":1,\
+            \"location\":2,\"created\":-1.9}"
+         = Some
+             "{\"status\":\"running\",\"remote\":\"r\",\"model\":1,\
+              \"location\":2,\"created\":-1}"
+      && decode240
+           "{\"status\":\"running\",\"model\":1,\"location\":2,\
+            \"created\":100}"
+         = None
+      && decode240
+           "{\"status\":\"running\",\"remote\":\"r\",\"model\":1,\
+            \"location\":2,\"created\":\"100\"}"
+         = None
+      && decode240
+           "{\"status\":\"completed\",\"blobs\":[\"a\",7],\"finished\":5,\
+            \"model\":1,\"location\":2,\"created\":1}"
+         = None
+      && decode240
+           "{\"status\":\"completed\",\"blobs\":[],\"finished\":5,\
+            \"model\":1,\"location\":2,\"created\":1}"
+         = Some
+             "{\"status\":\"completed\",\"blobs\":[],\"finished\":5,\
+              \"model\":1,\"location\":2,\"created\":1}"
+      && decode240
+           "{\"status\":\"completed\",\"blobs\":[],\"model\":1,\
+            \"location\":2,\"created\":1}"
+         = None
+      && decode240
+           "{\"status\":\"Running\",\"remote\":\"r\",\"model\":1,\
+            \"location\":2,\"created\":1}"
+         = None
+      && decode240
+           "{\"status\":\"error\",\"status\":\"running\",\"remote\":\"r\",\
+            \"model\":1,\"location\":2,\"created\":1}"
+         = Some
+             "{\"status\":\"running\",\"remote\":\"r\",\"model\":1,\
+              \"location\":2,\"created\":1}"
+      && decode240 "\"running\"" = None);
+   let day240 = 86_400_000 and deadline240 = 7_200_000 in
+   let running240 created =
+     V.Running
+       {
+         remote = "r";
+         session_id = None;
+         name = None;
+         model = Json.Null;
+         location = Json.Null;
+         created;
+       }
+   in
+   check "D240 video expiry and posix paths"
+     (V.expired (running240 1000) (1000 + deadline240 + day240)
+      && not (V.expired (running240 1000) (1000 + deadline240 + day240 - 1))
+      && V.expired
+           (V.Completed { blobs = []; finished = 2000; model = Json.Null; location = Json.Null; created = 1000; })
+           (2000 + day240)
+      && not
+           (V.expired
+              (V.Error_record { reason = "x"; error = "y"; finished = 2000; model = Json.Null; location = Json.Null; created = 1000; })
+              (2000 + day240 - 1))
+      && V.video_path "cat.mp4" 0 = "cat.mp4"
+      && V.video_path "cat.mp4" 1 = "cat-1.mp4"
+      && V.video_path "cat.mp4" 12 = "cat-12.mp4"
+      && V.video_path "cat" 2 = "cat-2"
+      && V.video_path ".mp4" 1 = ".mp4-1"
+      && V.video_path "a.b.c.mp4" 1 = "a.b.c-1.mp4"
+      && V.video_path "/x.y/cat" 1 = "/x.y/cat-1"
+      && V.video_path "/x/cat." 1 = "/x/cat-1."
+      && V.video_path "cat.mp4" (-1) = "cat--1.mp4"
+      && V.video_path "" 1 = "-1"
+      && V.video_path "." 1 = ".-1"
+      && V.video_path ".." 1 = "..-1");
+   check "D240 video windows paths"
+     (V.video_path "C:\\vids\\cat.mp4" 1 = "C:\\vids\\cat-1.mp4"
+      && V.video_path "C:/vids/cat.mp4" 2 = "C:/vids/cat-2.mp4"
+      && V.video_path "\\\\srv\\share\\cat.mp4" 1
+         = "\\\\srv\\share\\cat-1.mp4"
+      && V.video_path "//srv/share/cat.mp4" 1 = "//srv/share/cat-1.mp4"
+      && V.video_path "C:\\vids\\.mp4" 1 = "C:\\vids\\.mp4-1"
+      && V.video_path "C:\\vids\\cat" 1 = "C:\\vids\\cat-1"
+      && V.video_path "C:\\vids\\.." 1 = "C:\\vids\\..-1"
+      && V.video_path "C:\\vids\\." 1 = "C:\\vids\\.-1"
+      && V.video_path "C:cat.mp4" 1 = "C:cat-1.mp4"
+      && V.video_path "rel\\cat.mp4" 1 = "rel\\cat-1.mp4");
+   let prog240 fields =
+     (V.format_video_message fields, V.to_job_progress fields)
+   in
+   let job240 fields =
+     match V.to_job_progress fields with
+     | Some json -> Some (jstr240 json)
+     | None -> None
+   in
+   check "D240 video progress queue refining"
+     (prog240 V.empty_progress = (None, None)
+      && V.format_video_message
+           { V.empty_progress with queue_position = Some 3.4; queue_wait_seconds = Some 9.6; }
+         = Some "Queued (#3) \xc2\xb7 ~10s wait"
+      && V.format_video_message
+           { V.empty_progress with queue_position = Some 2.5 }
+         = Some "Queued (#3)"
+      && V.format_video_message
+           { V.empty_progress with queue_position = Some 2.; queue_wait_seconds = Some 0.; }
+         = Some "Queued (#2)"
+      && V.format_video_message
+           { V.empty_progress with queue_position = Some 0.; phase = Some "queued" }
+         = Some "Queued"
+      && V.format_video_message
+           { V.empty_progress with queue_position = Some (-2.) }
+         = None
+      && V.format_video_message
+           { V.empty_progress with phase = Some "REFINING"; refine_step = Some 2.; refine_total = Some 5.; }
+         = Some "Refining 2 of 5"
+      && V.format_video_message
+           { V.empty_progress with phase = Some "refining" }
+         = Some "Refining"
+      && V.format_video_message
+           { V.empty_progress with phase = Some "refining"; refine_step = Some 2.; refine_total = Some 0.; }
+         = Some "Refining 2 of 0"
+      && job240
+           { V.empty_progress with phase = Some "refining"; refine_step = Some 2.; refine_total = Some 0.; }
+         = Some
+             "{\"message\":\"Refining 2 of 0\",\"phase\":\"refining\"}");
+   check "D240 video progress rendered phase"
+     (V.format_video_message
+        { V.empty_progress with rendered_seconds = Some 12.5; window = Some 1.; total_windows = Some 4.; step = Some 3.; total_steps = Some 10.; }
+      = Some "13s rendered \xc2\xb7 Window 1/4 \xc2\xb7 Step 3/10"
+      && V.format_video_message
+           { V.empty_progress with step = Some 3.; total_steps = Some 0.; }
+         = None
+      && V.format_video_message
+           { V.empty_progress with phase = Some "denoising" }
+         = Some "Denoising"
+      && V.format_video_message { V.empty_progress with phase = Some "" }
+         = None
+      && job240 { V.empty_progress with phase = Some "" }
+         = Some "{\"phase\":\"\"}"
+      && V.format_video_message
+           { V.empty_progress with phase = Some "3d render" }
+         = Some "3d render"
+      && V.format_video_message
+           { V.empty_progress with queue_position = Some 2.; phase = Some "waiting"; }
+         = Some "Queued (#2)");
+   check "D240 video job progress shaping"
+     (job240
+        { V.empty_progress with progress = Some 0.25; window = Some 1.; total_windows = Some 4.; eta_seconds = Some 30.; preview_urls = [ "u1"; "u2" ]; }
+      = Some
+          "{\"progress\":0.25,\"message\":\"Window 1/4\",\
+           \"etaSeconds\":30,\"previews\":[\"u1\",\"u2\"]}"
+      && job240
+           { V.empty_progress with window = Some 1.; total_windows = Some 4.; }
+         = Some
+             "{\"progress\":1,\"total\":4,\"message\":\"Window 1/4\"}"
+      && job240
+           { V.empty_progress with phase = Some "REFINING"; refine_step = Some 2.; refine_total = Some 5.; }
+         = Some
+             "{\"progress\":2,\"total\":5,\"message\":\"Refining 2 of 5\",\
+              \"phase\":\"REFINING\"}"
+      && job240 { V.empty_progress with queue_position = Some 2. }
+         = Some "{\"message\":\"Queued (#2)\",\"phase\":\"queued\"}"
+      && job240
+           { V.empty_progress with queue_position = Some 2.; phase = Some "waiting"; }
+         = Some "{\"message\":\"Queued (#2)\",\"phase\":\"waiting\"}"
+      && job240 { V.empty_progress with eta_seconds = Some 5. }
+         = Some "{\"etaSeconds\":5}"
+      && job240 { V.empty_progress with preview_urls = [ "u" ] }
+         = Some "{\"previews\":[\"u\"]}"
+      && job240 { V.empty_progress with progress = Some 1234567. }
+         = Some "{\"progress\":1.23457e+06}"
+      && job240 { V.empty_progress with progress = Some 0.00001 }
+         = Some "{\"progress\":1e-05}");
+   (* sqlite-backed flows *)
+   let dir240 = Filename.temp_file "d240" "" in
+   Sys.remove dir240;
+   Unix.mkdir dir240 0o755;
+   let db240 =
+     match
+       Sqlite_store.open_store (Filename.concat dir240 "opencode.db")
+     with
+     | Ok db -> db
+     | Error error -> failwith (Sqlite_store.error_to_string error)
+   in
+   let blob_dir240 = Filename.concat dir240 "blobs" in
+   let svc240 = V.make_service ~db:db240 ~blob_dir:blob_dir240 in
+   let write240 = B.write db240 blob_dir240 in
+   let text_id240 =
+     id_of240 (write240 ~session_id:"ses1" ~name:"a.txt" ~mime:"text/plain" "hello")
+   in
+   let png_id240 =
+     id_of240
+       (write240 ~name:"x.txt" ~mime:"text/plain" "\137PNG\r\n\026\nrest")
+   in
+   let empty_id240 = id_of240 (write240 "") in
+   let dup_id240 = id_of240 (write240 ~session_id:"ses2" "hello") in
+   let mp4_id240 =
+     id_of240
+       (write240 ~mime:"video/mp4"
+          "\000\000\000\024ftypisom\000\000\000\000isomiso2")
+   in
+   let info240 id =
+     match B.get db240 id with
+     | Ok info -> jstr240 (strip_time240 info)
+     | Error error -> B.error_message error
+   in
+   let content240 id range =
+     try
+       match B.content db240 blob_dir240 id ?range () with
+       | Ok (_, bytes) -> "Ok " ^ bytes
+       | Error error -> B.error_message error
+     with Invalid_argument message -> "exn " ^ message
+   in
+   check "D240 blob write sniff content ranges"
+     (info240 text_id240
+      = Printf.sprintf
+          "{\"type\":\"file\",\"id\":\"%s\",\"sessionID\":\"ses1\",\
+           \"mime\":\"text/plain\",\"bytes\":5,\"name\":\"a.txt\"}"
+          text_id240
+      && info240 png_id240
+         = Printf.sprintf
+             "{\"type\":\"image\",\"id\":\"%s\",\"mime\":\"image/png\",\
+              \"bytes\":12,\"name\":\"x.txt\"}"
+             png_id240
+      && info240 empty_id240
+         = Printf.sprintf
+             "{\"type\":\"file\",\"id\":\"%s\",\
+              \"mime\":\"application/octet-stream\",\"bytes\":0}"
+             empty_id240
+      && info240 dup_id240
+         = Printf.sprintf
+             "{\"type\":\"file\",\"id\":\"%s\",\"sessionID\":\"ses2\",\
+              \"mime\":\"application/octet-stream\",\"bytes\":5}"
+             dup_id240
+      && info240 mp4_id240
+         = Printf.sprintf
+             "{\"type\":\"video\",\"id\":\"%s\",\"mime\":\"video/mp4\",\
+              \"bytes\":24}"
+             mp4_id240
+      && content240 text_id240 None = "Ok hello"
+      && content240 text_id240 (Some (1, 3)) = "Ok ell"
+      && content240 text_id240 (Some (0, 100)) = "Ok hello"
+      && content240 text_id240 (Some (5, 1)) = "Ok "
+      && content240 text_id240 (Some (2, 0)) = "Ok "
+      && content240 text_id240 (Some (-1, 2))
+         = "Blob not found: " ^ text_id240
+      && content240 text_id240 (Some (0, -1)) = "exn Bytes.create"
+      && content240 "blob_missing" None = "Blob not found: blob_missing"
+      && (match B.find_row db240 text_id240 with
+          | Some row ->
+              row.hash
+              = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+              && (Unix.stat (Filename.concat blob_dir240 row.hash)).Unix.st_perm
+                 = 0o400
+          | None -> false));
+   let list240 ?session_id ?mime ?limit ?cursor () =
+     match B.list db240 ?session_id ?mime ?limit ?cursor () with
+     | Ok (infos, previous, next) ->
+         ( List.map
+             (fun info ->
+               match field240 "id" info with
+               | Some (Json.String id) -> id
+               | _ -> "?")
+             infos,
+           previous,
+           next )
+     | Error _ -> ([ "error" ], None, None)
+   in
+   let all_ids240, _, _ = list240 ~limit:50 () in
+   check "D240 blob list filters limits"
+     (List.sort compare all_ids240
+      = List.sort compare
+          [ text_id240; png_id240; empty_id240; dup_id240; mp4_id240 ]
+      && fst3_240 (list240 ~limit:0 ()) = []
+      && List.length (fst3_240 (list240 ~limit:(-1) ())) = 5
+      && fst3_240 (list240 ~session_id:"ses1" ()) = [ text_id240 ]
+      && fst3_240 (list240 ~session_id:"nope" ()) = []
+      && fst3_240 (list240 ~mime:"image/" ()) = [ png_id240 ]
+      && fst3_240 (list240 ~mime:"image/pngx" ()) = []
+      && List.length (fst3_240 (list240 ~mime:"" ())) = 5
+      && List.length (fst3_240 (list240 ())) = 5);
+   let page1_240, _, next1_240 = list240 ~limit:2 () in
+   let page2_240, previous2_240, _ =
+     match next1_240 with
+     | Some cursor -> list240 ~limit:2 ~cursor ()
+     | None -> ([], None, None)
+   in
+   let back240 =
+     match previous2_240 with
+     | Some cursor -> fst3_240 (list240 ~limit:2 ~cursor ())
+     | None -> []
+   in
+   let override240 =
+     match next1_240 with
+     | Some cursor ->
+         fst3_240 (list240 ~session_id:"nope" ~mime:"audio/" ~limit:2 ~cursor ())
+     | None -> []
+   in
+   check "D240 blob list pagination cursors"
+     (List.length page1_240 = 2
+      && page1_240 @ page2_240
+         = List.filteri (fun index _ -> index < 4) all_ids240
+      && back240 = page1_240
+      && override240 = page2_240
+      && next1_240 <> None && previous2_240 <> None
+      && err240 (B.list db240 ~cursor:"!!!" ()) = "Invalid cursor"
+      && (let _, previous, next = list240 ~session_id:"nope" () in
+          previous = None && next = None));
+   let exec240 sql = ignore (Sqlite_store.exec db240 sql) in
+   exec240 "PRAGMA foreign_keys=OFF;";
+   exec240
+     (Printf.sprintf
+        "INSERT INTO blob_ref_v2 (session_id, message_id, blob_id, seq) \
+         VALUES ('ses1', 'msg1', %s, 0);"
+        (Sqlite_store.sql_text text_id240));
+   let inuse240 = err240 (B.remove db240 blob_dir240 text_id240) in
+   exec240
+     (Printf.sprintf "DELETE FROM blob_ref_v2 WHERE blob_id=%s;"
+        (Sqlite_store.sql_text text_id240));
+   exec240 "PRAGMA foreign_keys=ON;";
+   let updated240 =
+     match
+       B.update db240 text_id240 ~name:"renamed.txt"
+         ~metadata:(Json.Object [ ("k", Json.Number "1") ]) ()
+     with
+     | Ok info -> jstr240 (strip_time240 info)
+     | Error error -> B.error_message error
+   in
+   let noop240 =
+     match B.update db240 text_id240 () with
+     | Ok info -> jstr240 (strip_time240 info)
+     | Error error -> B.error_message error
+   in
+   check "D240 blob update remove inuse"
+     (inuse240
+      = "Blob " ^ text_id240 ^ " is still referenced by a session"
+      && updated240
+         = Printf.sprintf
+             "{\"type\":\"file\",\"id\":\"%s\",\"sessionID\":\"ses1\",\
+              \"mime\":\"text/plain\",\"bytes\":5,\
+              \"name\":\"renamed.txt\",\"metadata\":{\"k\":1}}"
+             text_id240
+      && noop240 = updated240
+      && err240 (B.update db240 "blob_missing" ~name:"x" ())
+         = "Blob not found: blob_missing"
+      && err240 (B.update db240 "blob_missing" ())
+         = "Blob not found: blob_missing"
+      && (match B.update db240 dup_id240 ~metadata:Json.Null ~name:"" () with
+          | Ok info ->
+              field240 "metadata" info = Some Json.Null
+              && field240 "name" info = Some (Json.String "")
+          | Error _ -> false));
+   let vanished240 =
+     match B.find_row db240 png_id240 with
+     | Some row ->
+         Sys.remove (Filename.concat blob_dir240 row.hash);
+         content240 png_id240 None = "Blob not found: " ^ png_id240
+         && (match B.get db240 png_id240 with Ok _ -> true | Error _ -> false)
+         && V.blob_info svc240 png_id240 = None
+         && V.blob_bytes svc240 png_id240 = None
+         && (match B.stage blob_dir240 "\137PNG\r\n\026\nrest" with
+             | Ok _ -> V.blob_bytes svc240 png_id240 = Some "\137PNG\r\n\026\nrest"
+             | Error _ -> false)
+     | None -> false
+   in
+   check "D240 blob vanished file divergence" vanished240;
+   let stage240 =
+     match B.stage blob_dir240 "staged bytes" with
+     | Ok hash ->
+         let path = Filename.concat blob_dir240 hash in
+         let before =
+           Sys.file_exists path
+           && (Unix.stat path).Unix.st_perm = 0o400
+         in
+         Unix.chmod path 0o644;
+         ignore (B.stage blob_dir240 "staged bytes");
+         let rechmod = (Unix.stat path).Unix.st_perm = 0o400 in
+         B.release db240 blob_dir240 [ hash; "not-a-hash" ];
+         B.flush_released db240 blob_dir240;
+         before && rechmod && not (Sys.file_exists path)
+     | Error _ -> false
+   in
+   let shared1_240 = id_of240 (write240 "shared!") in
+   let shared2_240 = id_of240 (write240 "shared!") in
+   let shared_hash240 =
+     match B.find_row db240 shared2_240 with
+     | Some row -> row.hash
+     | None -> "?"
+   in
+   ignore (B.remove db240 blob_dir240 shared1_240);
+   let shared_kept240 =
+     Sys.file_exists (Filename.concat blob_dir240 shared_hash240)
+   in
+   B.release db240 blob_dir240 [ shared_hash240 ];
+   B.flush_released db240 blob_dir240;
+   let shared_reclaim_kept240 =
+     Sys.file_exists (Filename.concat blob_dir240 shared_hash240)
+   in
+   ignore (B.remove db240 blob_dir240 shared2_240);
+   check "D240 blob stage release shared hash"
+     (stage240 && shared1_240 <> shared2_240 && shared_kept240
+      && shared_reclaim_kept240
+      && not (Sys.file_exists (Filename.concat blob_dir240 shared_hash240))
+      && err240 (B.remove db240 blob_dir240 shared2_240)
+         = "Blob not found: " ^ shared2_240
+      && (match
+            B.stage (Filename.concat dir240 "no/such/deep") "x"
+          with
+          | Ok hash -> B.is_hash hash
+          | Error _ -> false));
+   let now240 = 1_000_000 in
+   let public240 id now =
+     match V.public_job svc240 id now with
+     | Some json -> Some (jstr240 json)
+     | None -> None
+   in
+   V.store svc240 "job1"
+     (V.Running { remote = "rem1"; session_id = Some "ses1"; name = Some "cat.mp4"; model = Json.String "m"; location = Json.Null; created = now240; });
+   let job1_240 =
+     match V.load svc240 "job1" with
+     | Some job -> job
+     | None -> running240 now240
+   in
+   let public_running240 = public240 "job1" now240 in
+   let finish1_240 =
+     V.finish svc240 "job1" job1_240 (V.Completed_outcome []) now240
+   in
+   let finish2_240 =
+     V.finish svc240 "job1" job1_240 (V.Error_outcome ("x", "y")) now240
+   in
+   check "D240 video public finish transitions"
+     (public_running240 = Some "{\"id\":\"job1\",\"status\":\"running\"}"
+      && public240 "nope" now240 = None
+      && public240 "job1" (now240 + deadline240 + day240) = None
+      && finish1_240 && not finish2_240
+      && public240 "job1" now240 = None
+      && (match V.load svc240 "job1" with
+          | Some record ->
+              jstr240 (V.encode record)
+              = "{\"status\":\"completed\",\"blobs\":[],\"finished\":1000000,\
+                 \"model\":\"m\",\"location\":null,\"created\":1000000}"
+          | None -> false));
+   let progress_seen240 = ref [] in
+   let cbs240 : V.callbacks =
+     {
+       status =
+         (fun ~id:_ _ ->
+           Ok
+             (V.Status_running
+                { V.empty_progress with queue_position = Some 1. }));
+       download = (fun ~id:_ _ -> Error ("failed", "no"));
+       cancel = (fun ~id:_ _ -> ());
+       progress =
+         (fun ~id:_ json ->
+           progress_seen240 := jstr240 json :: !progress_seen240);
+     }
+   in
+   let store_running240 id =
+     V.store svc240 id
+       (V.Running { remote = "r"; session_id = None; name = None; model = Json.Null; location = Json.Null; created = now240; })
+   in
+   store_running240 "job2";
+   V.check svc240 cbs240 ~retry_delay_s:0. "job2" now240;
+   let check_running240 =
+     !progress_seen240
+     = [ "{\"message\":\"Queued (#1)\",\"phase\":\"queued\"}" ]
+     && public240 "job2" now240
+        = Some "{\"id\":\"job2\",\"status\":\"running\"}"
+   in
+   progress_seen240 := [];
+   V.check svc240
+     { cbs240 with status = (fun ~id:_ _ -> Error "boom") }
+     ~retry_delay_s:0. "job2" now240;
+   let check_status_error240 =
+     !progress_seen240 = []
+     && public240 "job2" now240
+        = Some "{\"id\":\"job2\",\"status\":\"running\"}"
+   in
+   V.check svc240
+     { cbs240 with status = (fun ~id:_ _ -> Ok (V.Status_failed "nope")) }
+     ~retry_delay_s:0. "job2" now240;
+   store_running240 "job3";
+   V.check svc240
+     { cbs240 with status = (fun ~id:_ _ -> Ok (V.Status_other "weird")) }
+     ~retry_delay_s:0. "job3" now240;
+   store_running240 "job4";
+   let deadline_status240 = ref false in
+   V.check svc240
+     { cbs240 with status = (fun ~id:_ _ -> deadline_status240 := true; Ok V.Status_completed); }
+     ~retry_delay_s:0. "job4" (now240 + deadline240);
+   check "D240 video check status outcomes"
+     (check_running240 && check_status_error240
+      && public240 "job2" now240
+         = Some
+             "{\"id\":\"job2\",\"status\":\"error\",\
+              \"reason\":\"failed\",\"error\":\"nope\"}"
+      && public240 "job3" now240
+         = Some
+             "{\"id\":\"job3\",\"status\":\"error\",\"reason\":\"weird\",\
+              \"error\":\"The provider reported the job as weird\"}"
+      && not !deadline_status240
+      && public240 "job4" (now240 + deadline240)
+         = Some
+             "{\"id\":\"job4\",\"status\":\"error\",\"reason\":\"unknown\",\
+              \"error\":\"The provider had no result 2h after submission\"}");
+   let attempts240 = ref 0 in
+   let download_cbs240 download : V.callbacks = { cbs240 with status = (fun ~id:_ _ -> Ok V.Status_completed); download; } in
+   V.store svc240 "job5"
+     (V.Running { remote = "r"; session_id = Some "ses9"; name = Some "dog.mp4"; model = Json.Null; location = Json.Null; created = now240; });
+   V.check svc240
+     (download_cbs240 (fun ~id:_ _ ->
+          incr attempts240;
+          if !attempts240 < 3 then Error ("overloaded", "busy")
+          else
+            Ok
+              [
+                { V.bytes = "vidbytes1"; mime = "video/mp4"; duration_ms = Some 10; };
+                { V.bytes = "vidbytes2"; mime = "video/mp4"; duration_ms = None; };
+              ]))
+     ~retry_delay_s:0. "job5" now240;
+   let job5_public240 =
+     match V.public_job svc240 "job5" now240 with
+     | Some (Json.Object fields) -> (
+         match List.assoc_opt "blobs" fields with
+         | Some (Json.Array infos) ->
+             List.map (fun info -> jstr240 (strip_time240 info)) infos
+         | _ -> [])
+     | _ -> []
+   in
+   let job5_ids240 =
+     match V.load svc240 "job5" with
+     | Some (V.Completed record) -> record.blobs
+     | _ -> []
+   in
+   store_running240 "job6";
+   attempts240 := 0;
+   V.check svc240
+     (download_cbs240 (fun ~id:_ _ ->
+          incr attempts240;
+          Error ("failed", "hard")))
+     ~retry_delay_s:0. "job6" now240;
+   let nonretry240 = !attempts240 in
+   store_running240 "job7";
+   attempts240 := 0;
+   V.check svc240
+     (download_cbs240 (fun ~id:_ _ ->
+          incr attempts240;
+          Error ("provider", "down")))
+     ~retry_delay_s:0. "job7" now240;
+   check "D240 video check download retries"
+     (nonretry240 = 1 && !attempts240 = 3
+      && List.length job5_ids240 = 2
+      && job5_public240
+         = List.map2
+             (fun id name ->
+               Printf.sprintf
+                 "{\"type\":\"video\",\"id\":\"%s\",\
+                  \"sessionID\":\"ses9\",\"mime\":\"video/mp4\",\
+                  \"bytes\":9,\"name\":\"%s\"}"
+                 id name)
+             job5_ids240 [ "dog.mp4"; "dog-1.mp4" ]
+      && public240 "job6" now240
+         = Some
+             "{\"id\":\"job6\",\"status\":\"error\",\
+              \"reason\":\"failed\",\"error\":\"hard\"}"
+      && public240 "job7" now240
+         = Some
+             "{\"id\":\"job7\",\"status\":\"error\",\
+              \"reason\":\"failed\",\"error\":\"down\"}");
+   V.store svc240 "job8"
+     (V.Running { remote = "r"; session_id = None; name = Some "e.mp4"; model = Json.Null; location = Json.Null; created = now240; });
+   let blobs_before240 = List.length (fst3_240 (list240 ~limit:50 ())) in
+   V.check svc240
+     (download_cbs240 (fun ~id:_ _ ->
+          Ok
+            [
+              { V.bytes = "goodbytes"; mime = "video/mp4"; duration_ms = None; };
+              { V.bytes = ""; mime = "video/mp4"; duration_ms = None };
+            ]))
+     ~retry_delay_s:0. "job8" now240;
+   store_running240 "job9";
+   V.check svc240
+     (download_cbs240 (fun ~id:_ _ -> Ok []))
+     ~retry_delay_s:0. "job9" now240;
+   check "D240 video check empty and zero videos"
+     (public240 "job8" now240
+      = Some
+          "{\"id\":\"job8\",\"status\":\"error\",\"reason\":\"failed\",\
+           \"error\":\"The provider returned an empty video\"}"
+      && List.length (fst3_240 (list240 ~limit:50 ())) = blobs_before240
+      && public240 "job9" now240 = None
+      && (match V.load svc240 "job9" with
+          | Some record ->
+              jstr240 (V.encode record)
+              = "{\"status\":\"completed\",\"blobs\":[],\
+                 \"finished\":1000000,\"model\":null,\"location\":null,\
+                 \"created\":1000000}"
+          | None -> false));
+   store_running240 "job10";
+   let cancelled240 = ref "" in
+   let cancel_running240 =
+     V.cancel svc240
+       { cbs240 with cancel = (fun ~id _ -> cancelled240 := id) }
+       "job10" now240
+   in
+   Thread.delay 0.2;
+   let orphan240 = id_of240 (write240 "orphanvid") in
+   store_running240 "jobc";
+   let jobc240 =
+     match V.load svc240 "jobc" with
+     | Some job -> job
+     | None -> running240 now240
+   in
+   ignore (V.cancel svc240 cbs240 "jobc" now240);
+   Thread.delay 0.1;
+   let finish_after_cancel240 =
+     V.finish svc240 "jobc" jobc240 (V.Completed_outcome [ orphan240 ])
+       now240
+   in
+   check "D240 video cancel variants"
+     (cancel_running240 && !cancelled240 = "job10"
+      && public240 "job10" now240
+         = Some
+             "{\"id\":\"job10\",\"status\":\"error\",\
+              \"reason\":\"cancelled\",\
+              \"error\":\"The video generation was cancelled\"}"
+      && V.cancel svc240 cbs240 "job10" now240
+      && V.cancel svc240 cbs240 "job5" now240
+      && not (V.cancel svc240 cbs240 "nope" now240)
+      && not finish_after_cancel240
+      && err240 (B.get db240 orphan240)
+         = "Blob not found: " ^ orphan240
+      && public240 "jobc" now240
+         = Some
+             "{\"id\":\"jobc\",\"status\":\"error\",\
+              \"reason\":\"cancelled\",\
+              \"error\":\"The video generation was cancelled\"}");
+   let big240 = now240 + 90_000_000 in
+   V.store svc240 "oldc"
+     (V.Completed { blobs = []; finished = now240; model = Json.Null; location = Json.Null; created = now240; });
+   V.store svc240 "olde"
+     (V.Error_record { reason = "x"; error = "y"; finished = now240; model = Json.Null; location = Json.Null; created = now240; });
+   exec240
+     "INSERT INTO kv (key, value, time_created, time_updated) VALUES \
+      ('video:bad', 'not json', 0, 0) ON CONFLICT(key) DO UPDATE SET \
+      value='not json';";
+   V.store svc240 "job11" (running240 big240);
+   let tick_seen240 = ref [] in
+   let tick_cbs240 : V.callbacks = { cbs240 with status = (fun ~id _ -> tick_seen240 := id :: !tick_seen240; Ok (V.Status_running V.empty_progress)); } in
+   V.tick svc240 tick_cbs240 ~retry_delay_s:0. big240;
+   Thread.delay 0.5;
+   let tick_first240 = List.sort compare !tick_seen240 in
+   let svc2_240 = V.make_service ~db:db240 ~blob_dir:blob_dir240 in
+   tick_seen240 := [];
+   V.tick svc2_240 tick_cbs240 ~retry_delay_s:0. big240;
+   Thread.delay 0.5;
+   let tick_blocked240 = !tick_seen240 in
+   tick_seen240 := [];
+   V.tick svc2_240 tick_cbs240 ~retry_delay_s:0. (big240 + 60_001);
+   Thread.delay 0.5;
+   check "D240 video tick expiry leader"
+     (tick_first240 = [ "job11" ]
+      && Kv.get db240 "video:oldc" = None
+      && Kv.get db240 "video:olde" = None
+      && Kv.get db240 "video:bad" = None
+      && (match Kv.get db240 "video-leader" with
+          | Some json ->
+              field240 "until" json
+              = Some (Json.Number (string_of_int (big240 + 60_001 + 60_000)))
+          | None -> false)
+      && tick_blocked240 = []
+      && List.sort compare !tick_seen240 = [ "job11" ]);
+   Sqlite_store.close db240);
+
   print_endline "test_serve_slice_a ok"
