@@ -421,20 +421,46 @@ type tree_row = {
 }
 
 let build_file_tree (files : diff_file list) : file_tree =
-  let nodes = ref [] in
+  (* Linear build: appending to nodes/roots/children lists per
+     node was O(n^2) -- a 13k-file diff (one directory holding
+     most rows) took seconds-to-minutes just to open the tree.
+     Children/roots accumulate reversed and are sorted below
+     (compare_nodes tie-breaks by id, so order is unchanged). *)
+  let capacity = ref 64 in
+  let nodes =
+    ref
+      (Array.make !capacity
+         {
+           id = -1;
+           name = "";
+           parent = None;
+           children = [];
+           depth = 0;
+           kind = `File;
+           file_index = None;
+         })
+  in
+  let count = ref 0 in
   let roots = ref [] in
   let directory_by_path = Hashtbl.create 16 in
   let add_node ~name ~parent ~depth ~kind ~file_index =
-    let id = List.length !nodes in
+    if !count >= !capacity then begin
+      let bigger = Array.make (!capacity * 2) (!nodes).(0) in
+      Array.blit !nodes 0 bigger 0 !count;
+      nodes := bigger;
+      capacity := !capacity * 2
+    end;
+    let id = !count in
+    incr count;
     let node =
       { id; name; parent; children = []; depth; kind; file_index }
     in
-    nodes := !nodes @ [ node ];
+    (!nodes).(id) <- node;
     (match parent with
-     | None -> roots := !roots @ [ id ]
+     | None -> roots := id :: !roots
      | Some parent_id ->
-         let parent_node = List.nth !nodes parent_id in
-         parent_node.children <- parent_node.children @ [ id ]);
+         let parent_node = (!nodes).(parent_id) in
+         parent_node.children <- id :: parent_node.children);
     id
   in
   List.iteri
@@ -467,10 +493,11 @@ let build_file_tree (files : diff_file list) : file_tree =
                ~name:(List.nth segments (List.length segments - 1))
                ~parent ~depth ~kind:`File ~file_index:(Some file_index)))
     files;
-  let nodes = Array.of_list !nodes in
+  let nodes = Array.sub !nodes 0 !count in
   (* compareFileTreeNodes name < is JS string order: UTF-16 code
      units, so an astral name (lead surrogate D800-DBFF) sorts
-     before a BMP name at E000+, unlike UTF-8 byte order *)
+     before a BMP name at E000+, unlike UTF-8 byte order.
+     Units decode once per node, not per comparison. *)
   let utf16_units name =
     Tui_util.codepoints name
     |> List.concat_map (fun (cp, _) ->
@@ -479,11 +506,12 @@ let build_file_tree (files : diff_file list) : file_tree =
              [ 0xD800 + (v lsr 10); 0xDC00 + (v land 0x3FF) ]
            else [ cp ])
   in
+  let units = Array.map (fun node -> utf16_units node.name) nodes in
   let compare_nodes left right =
     let a = nodes.(left) and b = nodes.(right) in
     if a.kind <> b.kind then if a.kind = `Directory then -1 else 1
     else
-      match compare (utf16_units a.name) (utf16_units b.name) with
+      match compare units.(left) units.(right) with
       | 0 -> compare left right
       | order -> order
   in
@@ -504,6 +532,16 @@ let rec collapsed_chain tree id =
    one "a/b/c" row; children show only when expanded (or when no
    expanded set is given). *)
 let flatten_file_tree ?expanded tree =
+  (* expanded as a set: List.mem per directory was O(dirs^2)
+     on a tree with thousands of directories, per frame *)
+  let expanded_set =
+    Option.map
+      (fun ids ->
+        let set = Hashtbl.create 64 in
+        List.iter (fun id -> Hashtbl.replace set id ()) ids;
+        set)
+      expanded
+  in
   let rows = ref [] in
   let rec visit id depth =
     let node = tree.nodes.(id) in
@@ -532,9 +570,9 @@ let flatten_file_tree ?expanded tree =
           }
           :: !rows;
         let is_expanded =
-          match expanded with
+          match expanded_set with
           | None -> true
-          | Some set -> List.mem node.id set
+          | Some set -> Hashtbl.mem set node.id
         in
         if is_expanded then
           List.iter (fun child -> visit child (depth + 1)) last.children

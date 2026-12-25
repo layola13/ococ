@@ -26,24 +26,52 @@
    the startup refresh with the first dialog opens; explicit
    diff-source switches bypass the cache. *)
 let git_cache_mutex = Mutex.create ()
+let git_cache_cond = Condition.create ()
 let git_cache : (string, float * Obj.t) Hashtbl.t = Hashtbl.create 8
+let git_cache_inflight : (string, unit) Hashtbl.t = Hashtbl.create 8
 
+(* In-flight coalescing: startup full build, the /diff lane and
+   a surface refresh all ask for the same diff scan at once;
+   computing it three times concurrently on a large repo
+   tripled the walk and blew the untracked deadline's wall
+   clock. Waiters share the first computation's result. *)
 let git_cached key compute =
-  let now = Unix.gettimeofday () in
-  Mutex.lock git_cache_mutex;
-  let hit =
+  let rec acquire () =
+    Mutex.lock git_cache_mutex;
+    let now = Unix.gettimeofday () in
     match Hashtbl.find_opt git_cache key with
-    | Some (at, value) when now -. at < 1.0 -> Some value
-    | _ -> None
+    | Some (at, value) when now -. at < 1.0 ->
+        Mutex.unlock git_cache_mutex;
+        `Hit value
+    | _ ->
+        if Hashtbl.mem git_cache_inflight key then begin
+          Condition.wait git_cache_cond git_cache_mutex;
+          Mutex.unlock git_cache_mutex;
+          acquire ()
+        end
+        else begin
+          Hashtbl.replace git_cache_inflight key ();
+          Mutex.unlock git_cache_mutex;
+          `Compute
+        end
   in
-  Mutex.unlock git_cache_mutex;
-  match hit with
-  | Some value -> Obj.obj value
-  | None ->
-      let value = compute () in
+  match acquire () with
+  | `Hit value -> Obj.obj value
+  | `Compute ->
+      let value =
+        try compute ()
+        with e ->
+          Mutex.lock git_cache_mutex;
+          Hashtbl.remove git_cache_inflight key;
+          Condition.broadcast git_cache_cond;
+          Mutex.unlock git_cache_mutex;
+          raise e
+      in
       Mutex.lock git_cache_mutex;
       if Hashtbl.length git_cache >= 64 then Hashtbl.clear git_cache;
       Hashtbl.replace git_cache key (Unix.gettimeofday (), Obj.repr value);
+      Hashtbl.remove git_cache_inflight key;
+      Condition.broadcast git_cache_cond;
       Mutex.unlock git_cache_mutex;
       value
 
@@ -1345,10 +1373,18 @@ let diff_lines_of ~directory =
     let _, porcelain, _ =
       git
         [
-          "status"; "--porcelain=v1"; "--untracked-files=all";
-          "--no-renames"; "-z"; "--"; ".";
+          "--no-optional-locks"; "status"; "--porcelain=v1";
+          "--untracked-files=all"; "--no-renames"; "-z"; "--"; ".";
         ]
     in
+    (* Hashtbl lookups: mem_assoc/assoc_opt per row was O(n^2)
+       on a 10k+ untracked list *)
+    let known = Hashtbl.create 64 in
+    List.iter (fun (file, _) -> Hashtbl.replace known file ()) items;
+    let stats_by_file = Hashtbl.create 64 in
+    List.iter
+      (fun (file, pair) -> Hashtbl.replace stats_by_file file pair)
+      stats;
     let untracked =
       nuls porcelain
       |> List.filter_map (fun item ->
@@ -1357,7 +1393,7 @@ let diff_lines_of ~directory =
                && String.sub item 0 2 = "??"
              then
                let file = String.sub item 3 (String.length item - 3) in
-               if List.mem_assoc file items then None
+               if Hashtbl.mem known file then None
                else Some (file, "A")
              else None)
     in
@@ -1368,7 +1404,7 @@ let diff_lines_of ~directory =
              if code = "" then "M" else String.sub code 0 1
            in
            let additions, deletions =
-             Option.value (List.assoc_opt file stats) ~default:(0, 0)
+             Option.value (Hashtbl.find_opt stats_by_file file) ~default:(0, 0)
            in
            Printf.sprintf "%s %s +%d -%d" status file additions
              deletions)
@@ -1791,33 +1827,167 @@ let untracked_patch_cap () =
   Gc_policy.by_tier ~full:(1024 * 1024) ~t128:(256 * 1024) ~t64:(128 * 1024)
     ~t32:(64 * 1024) ()
 
-let untracked_too_large ~directory file =
+(* Bounded untracked work. The original vcs.diff caps the total
+   patch payload at 10 MB and capped rows fall back to an empty
+   patch (vcs.ts + git.ts, mirrored in Server_gap.vcs_diff), and
+   it loads async behind a loading state. Our diff files are
+   built in-process, so an unbounded per-untracked
+   `git diff --no-index` spawn (plus streaming every >cap file
+   end to end for its line count) held build_data -- and every
+   panel queued behind it (/diff, /stats) and the startup
+   "Loading session" footer -- for minutes in a repo with
+   13k untracked files / 15 GB of build output. One budget per
+   diff load: past any limit a row keeps its header (the
+   original's capped-row shape) and additions are counted by
+   streaming only while the byte/deadline budget lasts; binary
+   files count 0 from an 8 KB sniff, like git numstat. Normal
+   repos (a few hundred changes) never reach a limit. *)
+type untracked_budget = {
+  deadline : float;
+  mutable spawns : int;
+  mutable patch_bytes : int;
+  mutable counted_bytes : int;
+}
+
+let untracked_budget () =
+  {
+    deadline = Unix.gettimeofday () +. 1.0;
+    spawns = 0;
+    patch_bytes = 0;
+    counted_bytes = 0;
+  }
+
+(* Exact additions for a regular file without a git spawn, while
+   budget lasts. None = budget exhausted (caller shows 0, the
+   capped-row fallback); binary (NUL in the first 8000 bytes,
+   git's rule) is Some 0 without reading the rest. *)
+let untracked_count_lines budget path size =
+  if
+    budget.counted_bytes + size > 16 * 1024 * 1024
+    || Unix.gettimeofday () > budget.deadline
+  then None
+  else
+    try
+      let fd = Unix.openfile path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
+      Fun.protect
+        ~finally:(fun () -> Unix.close fd)
+        (fun () ->
+          let chunk = Bytes.create 65536 in
+          let rec loop lines last first =
+            if Unix.gettimeofday () > budget.deadline then None
+            else
+              match Unix.read fd chunk 0 (Bytes.length chunk) with
+              | 0 ->
+                  Some
+                    (if last <> '\n' && last <> '\000' then lines + 1
+                     else lines)
+              | n ->
+                  budget.counted_bytes <- budget.counted_bytes + n;
+                  if
+                    first
+                    && (let rec has_nul i =
+                          i < min n 8000
+                          && (Bytes.unsafe_get chunk i = '\000'
+                              || has_nul (i + 1))
+                        in
+                        has_nul 0)
+                  then Some 0
+                  else begin
+                    let lines = ref lines in
+                    for i = 0 to n - 1 do
+                      if Bytes.unsafe_get chunk i = '\n' then incr lines
+                    done;
+                    loop !lines (Bytes.get chunk (n - 1)) false
+                  end
+          in
+          loop 0 '\000' true)
+    with _ -> None
+
+let untracked_row budget ~directory ~status file =
   let path =
     if Filename.is_relative file then Filename.concat directory file else file
   in
-  match Unix.LargeFile.stat path with
-  | { Unix.LargeFile.st_kind = Unix.S_REG; st_size; _ }
-    when Int64.compare st_size (Int64.of_int (untracked_patch_cap ())) > 0 -> (
-      try
-        let fd = Unix.openfile path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
-        Fun.protect
-          ~finally:(fun () -> Unix.close fd)
-          (fun () ->
-            let chunk = Bytes.create 65536 in
-            let rec loop lines last =
-              match Unix.read fd chunk 0 (Bytes.length chunk) with
-              | 0 -> if last <> '\n' && last <> '\000' then lines + 1 else lines
-              | n ->
-                  let lines = ref lines in
-                  for i = 0 to n - 1 do
-                    if Bytes.unsafe_get chunk i = '\n' then incr lines
-                  done;
-                  loop !lines (Bytes.get chunk (n - 1))
-            in
-            Some (loop 0 '\000'))
-      with _ -> None)
-  | _ -> None
-  | exception _ -> None
+  (* past the deadline the row is capped regardless; skip the
+     per-file lstat too (13k stats on a slow fs outlasted the
+     budget on their own) *)
+  if Unix.gettimeofday () > budget.deadline then
+    Some
+      {
+        Tui_feature.file;
+        patch = "";
+        additions = 0;
+        deletions = 0;
+        status;
+      }
+  else
+  let stat =
+    try Some (Unix.LargeFile.lstat path) with _ -> None
+  in
+  match stat with
+  | None ->
+      (* track_no_head deleted entry: no file to diff, row stays *)
+      if status = "deleted" then
+        Some
+          {
+            Tui_feature.file;
+            patch = "";
+            additions = 0;
+            deletions = 0;
+            status;
+          }
+      else None
+  | Some st ->
+      let size = Int64.to_int st.Unix.LargeFile.st_size in
+      let regular = st.Unix.LargeFile.st_kind = Unix.S_REG in
+      let header additions =
+        Some
+          {
+            Tui_feature.file;
+            patch = "";
+            additions;
+            deletions = 0;
+            status;
+          }
+      in
+      if regular && size = 0 then header 0
+      else if
+        (not regular || size <= untracked_patch_cap ())
+        && budget.spawns < 128
+        && budget.patch_bytes < 10_000_000
+        && Unix.gettimeofday () <= budget.deadline
+      then begin
+        (* vcs.diff untracked: git diff --no-index vs /dev/null,
+           so mode/binary/no-newline match the original *)
+        budget.spawns <- budget.spawns + 1;
+        let _, patch_text, _ =
+          Worktree.git_run ~cwd:directory
+            [
+              "-c"; "core.quotepath=false"; "diff"; "--no-index"; "--patch";
+              "--no-ext-diff"; "--no-renames"; "--unified=1000000"; "--";
+              "/dev/null"; file;
+            ]
+        in
+        budget.patch_bytes <- budget.patch_bytes + String.length patch_text;
+        if patch_text = "" then None
+        else
+          let additions =
+            match Tui_feature.parse_patch patch_text with
+            | [ parsed ] -> parsed.Tui_feature.additions
+            | _ -> 0
+          in
+          Some
+            {
+              Tui_feature.file;
+              patch = patch_text;
+              additions;
+              deletions = 0;
+              status;
+            }
+      end
+      else if regular then
+        header
+          (Option.value (untracked_count_lines budget path size) ~default:0)
+      else header 0
 
 let diff_files_of_source ~directory ~mode ?base () =
   (* diff resource error: outside a repository the vcs.diff /
@@ -1838,77 +2008,56 @@ let diff_files_of_source ~directory ~mode ?base () =
     in
     Tui_feature.parse_patch stdout
   in
-  let untracked_patch files =
+  let budget = untracked_budget () in
+  let rec untracked_patch files =
+    let started = Unix.gettimeofday () in
+    let result = untracked_patch_inner files in
+    Tui_util.timing_log "diff.untracked" started;
+    result
+  and untracked_patch_inner files =
     (* untracked files as added patches (vcs.diff untracked) *)
+    let status_started = Unix.gettimeofday () in
     let _, porcelain, _ =
       Worktree.git_run ~cwd:directory
         [
-          "status"; "--porcelain=v1"; "--untracked-files=all";
-          "--no-renames"; "-z"; "--"; ".";
+          "--no-optional-locks"; "status"; "--porcelain=v1";
+          "--untracked-files=all"; "--no-renames"; "-z"; "--"; ".";
         ]
     in
-    String.split_on_char '\000' porcelain
+    Tui_util.timing_log "diff.untracked.status" status_started;
+    let rows_started = Unix.gettimeofday () in
+    let known = Hashtbl.create 64 in
+    List.iter
+      (fun (f : Tui_feature.diff_file) -> Hashtbl.replace known f.file ())
+      files;
+    let rows =
+      String.split_on_char '\000' porcelain
     |> List.filter_map (fun item ->
            if String.length item >= 4 && String.sub item 0 2 = "??" then
              let file = String.sub item 3 (String.length item - 3) in
-             if
-               List.exists
-                 (fun (f : Tui_feature.diff_file) -> f.file = file)
-                 files
-             then None
-             else
-               match untracked_too_large ~directory file with
-               | Some additions ->
-                   (* past the cap: count lines from the file, keep
-                      only the header (see untracked_patch_cap) *)
-                   Some
-                     {
-                       Tui_feature.file;
-                       patch =
-                         Printf.sprintf
-                           "diff --git a/%s b/%s\nnew file mode 100644\n\
-                            --- /dev/null\n+++ b/%s\n"
-                           file file file;
-                       additions;
-                       deletions = 0;
-                       status = "added";
-                     }
-               | None ->
-               (* vcs.diff untracked: git diff --no-index vs /dev/null,
-                  so mode/binary/no-newline match the original *)
-               let _, patch_text, _ =
-                 Worktree.git_run ~cwd:directory
-                   [
-                     "-c"; "core.quotepath=false"; "diff"; "--no-index";
-                     "--patch"; "--no-ext-diff"; "--no-renames";
-                     "--unified=1000000"; "--"; "/dev/null"; file;
-                   ]
-               in
-               if patch_text = "" then None
-               else
-                 let additions =
-                  match Tui_feature.parse_patch patch_text with
-                  | [ parsed ] -> parsed.Tui_feature.additions
-                  | _ -> 0
-                in
-                 Some
-                   {
-                     Tui_feature.file;
-                     patch = patch_text;
-                     additions;
-                     deletions = 0;
-                     status = "added";
-                   }
+             if Hashtbl.mem known file then None
+             else untracked_row budget ~directory ~status:"added" file
            else None)
+    in
+    Tui_util.timing_log "diff.untracked.rows" rows_started;
+    rows
   in
   (* git.ts files(): rows sort by file (localeCompare, stable):
      ICU punctuation order puts "a_b" before "a-b", unlike byte
-     order on the lowercased names *)
+     order on the lowercased names. Keys decode once per row:
+     locale_compare per comparison re-decoded both paths, which
+     alone cost seconds on a 10k+ row list. *)
   let sort_files files =
-    List.stable_sort
-      (fun (a : Tui_feature.diff_file) (b : Tui_feature.diff_file) ->
-        Fuzzy.locale_compare a.file b.file)
+    let started = Unix.gettimeofday () in
+    let sorted =
       files
+      |> List.map
+           (fun (f : Tui_feature.diff_file) -> (Fuzzy.locale_key f.file, f))
+      |> List.stable_sort (fun (a, _) (b, _) -> Fuzzy.compare_locale_key a b)
+      |> List.map snd
+    in
+    Tui_util.timing_log "diff.sort" started;
+    sorted
   in
   (* git.ts track(undefined): no HEAD yet, every status entry
      diffs against /dev/null *)
@@ -1916,6 +2065,7 @@ let diff_files_of_source ~directory ~mode ?base () =
     let _, porcelain, _ =
       Worktree.git_run ~cwd:directory
         [
+          "--no-optional-locks";
           "status";
           "--porcelain=v1";
           "--untracked-files=all";
@@ -1946,50 +2096,7 @@ let diff_files_of_source ~directory ~mode ?base () =
                  then "deleted"
                  else "modified"
                in
-               match untracked_too_large ~directory file with
-               | Some additions ->
-                   Some
-                     {
-                       Tui_feature.file;
-                       patch =
-                         Printf.sprintf
-                           "diff --git a/%s b/%s\nnew file mode 100644\n\
-                            --- /dev/null\n+++ b/%s\n"
-                           file file file;
-                       additions;
-                       deletions = 0;
-                       status;
-                     }
-               | None ->
-                   let _, patch_text, _ =
-                     Worktree.git_run ~cwd:directory
-                       [
-                         "-c";
-                         "core.quotepath=false";
-                         "diff";
-                         "--no-index";
-                         "--patch";
-                         "--no-ext-diff";
-                         "--no-renames";
-                         "--unified=1000000";
-                         "--";
-                         "/dev/null";
-                         file;
-                       ]
-                   in
-                   let additions =
-                     match Tui_feature.parse_patch patch_text with
-                     | [ parsed ] -> parsed.Tui_feature.additions
-                     | _ -> 0
-                   in
-                   Some
-                     {
-                       Tui_feature.file;
-                       patch = patch_text;
-                       additions;
-                       deletions = 0;
-                       status;
-                     })
+               untracked_row budget ~directory ~status file)
     |> sort_files
   in
   (* viewer loadBase + vcs.diff: a selected base is used as-is, a
@@ -2131,8 +2238,14 @@ let leader_timeout_of_config config =
   | Some value, _ | _, Some value -> value
   | None, None -> 2000
 
+(* stats scans every session history twice (stats_lines +
+   stats_input) and only the /stats panel reads them, so they
+   are opt-in: the full build_data refresh no longer waits on
+   them, /stats computes them on its own lane (cli stats_data)
+   and refresh_data keeps the last landed values meanwhile. *)
 let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
-    ?(terminal_lines = []) ?(light = false) env =
+    ?(terminal_lines = []) ?(light = false) ?(stats = false)
+    ?(diff = false) env =
   let config = Tui_effects.load_config (tui_config_path env.paths) in
   let sessions =
     open_sessions_of_store ~directory:env.directory
@@ -2165,8 +2278,12 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
       ~has_session:(env.current_session_id <> None)
       ()
   in
+  (* diff files/lines/branches only feed the /diff panel, so
+     they are opt-in like stats: the full build no longer pays
+     the workspace git walk on every refresh, /diff computes
+     them on its lane and refresh_data keeps the landed rows *)
   let diff_files, diff_source_detail =
-    if light then ([], None)
+    if light || not diff then ([], None)
     else if diff_source = "turn" then
       timed "screens.diff_files" (fun () ->
           match env.current_session_id with
@@ -2192,21 +2309,22 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
                 ~mode:diff_source ()))
   in
   let diff_lines =
-    if light then []
+    if light || not diff then []
     else
       timed "screens.diff_lines" (fun () ->
           git_cached ("diff_lines:" ^ env.directory) (fun () ->
               diff_lines_of ~directory:env.directory))
   in
   let stats_lines =
-    if light then [] else timed "screens.stats_lines" (fun () -> stats_lines_of env.store)
+    if light || not stats then []
+    else timed "screens.stats_lines" (fun () -> stats_lines_of env.store)
   in
   let stats_input =
-    if light then None
+    if light || not stats then None
     else timed "screens.stats_input" (fun () -> Some (stats_input_of_store env.store))
   in
   let diff_branches =
-    if light then []
+    if light || not diff then []
     else
       timed "screens.diff_branches" (fun () ->
           git_cached ("diff_branches:" ^ env.directory) (fun () ->
@@ -2323,7 +2441,7 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
     diff_files;
     diff_source;
     diff_source_detail;
-    diff_loading = light;
+    diff_loading = light || not diff;
     plugin_entries =
       (let targets_of json =
          match Json.find "plugins" json with

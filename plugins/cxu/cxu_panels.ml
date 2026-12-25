@@ -456,7 +456,7 @@ let group_fields =
       "image.defaultProtocol";
     ]
 
-let group_readonly_fields = [ "usedQuotaUsd" ]
+let group_readonly_fields = [ "usedQuotaUsd"; "fetchedModels" ]
 
 let provider_fields =
   Cxu_common.provider_string_fields
@@ -1350,14 +1350,34 @@ let rec fetch_models_panel pid gid =
                       go 0)
                     fetched
               in
+              (* group models the upstream list does not
+                 contain (e.g. a -thinking suffix the relay
+                 does not serve) must be visible here, not
+                 silently kept: selecting one removes it *)
+              let missing =
+                List.filter
+                  (fun model -> not (List.mem model fetched))
+                  current
+              in
+              let rows = missing @ fetched in
               let rec loop () =
                 let options =
                   List.map
                     (fun model ->
                       let in_group = List.mem model current in
-                      opt ~category:(tr "settings.relay.fetchedModels" "Fetched models")
+                      let upstream = List.mem model fetched in
+                      opt
+                        ~category:
+                          (if upstream then
+                             tr "settings.relay.fetchedModels"
+                               "Fetched models"
+                           else
+                             "⚠ In group, not fetched upstream")
                         ~description:
-                          ((if in_group then
+                          ((if not upstream then
+                              "not in upstream list · chat will \
+                               fail · select to remove"
+                            else if in_group then
                               "in group · select to remove"
                             else "not in group · select to add")
                            ^ if List.mem model !selected then
@@ -1367,7 +1387,7 @@ let rec fetch_models_panel pid gid =
                             "✓ "
                           else "  ")
                          ^ model))
-                    fetched
+                    rows
                   @ [
                       opt ~category:(actions_category ()) (tr "settings.relay.selectAll" "Select all");
                       opt ~category:(actions_category ()) (tr "settings.relay.deselectAll" "Select none");
@@ -1385,9 +1405,9 @@ let rec fetch_models_panel pid gid =
                 filter := typed;
                 match choice with
                 | None -> Ok []
-                | Some i when i < List.length fetched ->
+                | Some i when i < List.length rows ->
                     current_row := Some i;
-                    let model = List.nth fetched i in
+                    let model = List.nth rows i in
                     selected :=
                       (if List.mem model !selected then
                          List.filter
@@ -1397,7 +1417,7 @@ let rec fetch_models_panel pid gid =
                     loop ()
                 | Some i -> (
                     current_row := Some i;
-                    match i - List.length fetched with
+                    match i - List.length rows with
                     | 0 ->
                         selected := filtered ();
                         loop ()
@@ -1413,7 +1433,7 @@ let rec fetch_models_panel pid gid =
                         else
                           let result =
                             Cxu_common.apply_fetched_models pid
-                              gid ~selected:!selected
+                              gid ~selected:!selected ~fetched
                               ~capabilities
                           in
                           let shown =
@@ -1426,6 +1446,39 @@ let rec fetch_models_panel pid gid =
                     | _ -> Ok [])
               in
               loop ()))
+
+(* Response protocol picker (web group form): the first
+   four are the web RelayResponseProtocol enum; mistral and
+   cohere are opencode-native protocols (labelled as such)
+   spoken through opencode's own provider implementation --
+   sync maps protocol -> @ai-sdk package, gateway forwards
+   same-protocol. Choosing one must be visible at group
+   level: a claude group silently inheriting the provider's
+   openai-response protocol cannot chat. *)
+let protocol_label = function
+  | "openai-response" -> "OpenAI Responses"
+  | "openai" -> "OpenAI Chat Completions"
+  | "anthropic" -> "Anthropic Messages"
+  | "gemini" -> "Gemini Native"
+  | "mistral" -> "Mistral Chat (opencode)"
+  | "cohere" -> "Cohere Chat (opencode)"
+  | other -> other
+
+let protocol_select ~title ~current () =
+  match
+    dialog_select ~title
+      (List.map
+         (fun protocol ->
+           opt
+             ~description:
+               (protocol
+               ^ (if protocol = current then " · current"
+                  else ""))
+             (protocol_label protocol))
+         Cxu_common.protocols)
+  with
+  | None -> None
+  | Some i -> Some (List.nth Cxu_common.protocols i)
 
 let replay_group_menu provider group =
   let pid = Cxu_common.provider_id provider in
@@ -1465,9 +1518,65 @@ let replay_group_menu provider group =
         [
           opt
             ~description:
-              (Printf.sprintf "%d models: %s" (List.length models)
-                 (String.concat ", " models))
+              (let fetched =
+                 Cxu_common.get_strings "fetchedModels" group
+               in
+               let missing =
+                 if fetched = [] then []
+                 else
+                   List.filter
+                     (fun model ->
+                       not (List.mem model fetched))
+                     models
+               in
+               (if missing = [] then ""
+                else
+                  "⚠ not fetched upstream: "
+                  ^ String.concat ", " missing ^ " · ")
+               ^ Printf.sprintf "%d models: %s"
+                   (List.length models)
+                   (String.concat ", " models))
             (tr "settings.relay.models" "Models");
+          opt
+            ~description:
+              (Cxu_common.group_protocol group
+              ^ " · syncs as "
+              ^ Cxu_common.npm_of_protocol
+                  (Cxu_common.group_protocol group))
+            (tr "settings.relay.responseProtocol"
+               "Response protocol");
+          opt
+            ~description:
+              (Cxu_common.get_string_default "status"
+                 "enabled" group
+              ^ group_disabled_note group)
+            "Status";
+          opt
+            ~description:
+              (if models = [] then
+                 "no models yet · fetch models first"
+               else
+                 Printf.sprintf "%d models" (List.length models))
+            "Use model";
+          opt
+            ~description:
+              (if
+                 Cxu_common.get_bool
+                   "claudeCodeHeadersEnabled" group
+                 = Some true
+               then "on · claude-cli headers"
+               else "off")
+            "Simulate Claude Code";
+          opt
+            ~description:
+              (match
+                 Cxu_common.get_string "endpointPathOverride"
+                   group
+               with
+               | Some path when String.trim path <> "" -> path
+               | _ ->
+                   "empty · group protocol default path")
+            "Endpoint path override";
           opt
             ~description:
               (Printf.sprintf "%d keys · mode %s%s"
@@ -1486,7 +1595,126 @@ let replay_group_menu provider group =
           opt (back_label ());
         ]
     with
-    | None | Some 9 -> Ok []
+    | None | Some 14 -> Ok []
+    | Some 1 -> (
+        (* protocol: set + sync (cxu-group-set syncs, host
+           hot-loads the new npm entry) + fetch to validate
+           against the group's effective baseUrl/key *)
+        match
+          protocol_select
+            ~title:"Response protocol"
+            ~current:(Cxu_common.group_protocol group) ()
+        with
+        | None -> loop ()
+        | Some protocol
+          when protocol = Cxu_common.group_protocol group ->
+            loop ()
+        | Some protocol -> (
+            match
+              dialog_loading ~title:"Response protocol"
+                (fun () ->
+                  Cxu_common.exec_args "cxu-group-set"
+                    [ pid; gid;
+                      "responseProtocol=" ^ protocol ])
+            with
+            | Some (Ok lines) ->
+                ignore
+                  (show_result "Response protocol" (Ok lines));
+                ignore (fetch_models_panel pid gid);
+                loop ()
+            | Some (Error _ as error) ->
+                ignore
+                  (show_result "Response protocol" error);
+                loop ()
+            | None -> loop ()))
+    | Some 2 -> (
+        match
+          dialog_select ~title:"Status"
+            [ opt ~description:"group serves requests" "enabled";
+              opt ~description:"group refuses requests" "disabled" ]
+        with
+        | None -> loop ()
+        | Some i ->
+            show_result_async "Status"
+              (fun () ->
+                Cxu_common.exec_args "cxu-group-set"
+                  [ pid; gid;
+                    "status="
+                    ^ (if i = 0 then "enabled" else "disabled") ])
+            |> ignore;
+            loop ())
+    | Some 3 -> (
+        if models = [] then begin
+          dialog_alert ~title:"Use model"
+            ~message:
+              "No models in this group yet. Fetch models first."
+            ();
+          loop ()
+        end
+        else
+          match
+            dialog_select ~title:"Use model"
+              (List.map
+                 (fun model ->
+                   opt
+                     ~description:
+                       (protocol_label
+                          (Cxu_common.group_protocol group))
+                     model)
+                 models)
+          with
+          | None -> loop ()
+          | Some i -> (
+              let model = List.nth models i in
+              match
+                dialog_loading ~title:"Active model" (fun () ->
+                    Cxu_common.exec_args "cxu-use"
+                      [ pid; gid; model ])
+              with
+              | Some result ->
+                  ignore (show_result "Active model" result);
+                  (match result with
+                   | Ok _ ->
+                       pending_model_request :=
+                         Some
+                           (Cxu_common.entry_id provider group
+                           ^ "/" ^ model)
+                   | Error _ -> ());
+                  loop ()
+              | None -> loop ()))
+    | Some 4 ->
+        let enabled =
+          Cxu_common.get_bool "claudeCodeHeadersEnabled" group
+          = Some true
+        in
+        show_result_async "Simulate Claude Code"
+          (fun () ->
+            Cxu_common.exec_args "cxu-group-set"
+              [ pid; gid;
+                "claudeCodeHeadersEnabled="
+                ^ (if enabled then "false" else "true") ])
+        |> ignore;
+        loop ()
+    | Some 5 -> (
+        match
+          dialog_prompt ~title:"Endpoint path override"
+            ~description:
+              "Used only by this group. Empty = fall back to                the group protocol default path."
+            ~value:
+              (Cxu_common.get_string_default
+                 "endpointPathOverride" "" group)
+            ~placeholder:"/v1/messages" ()
+          |> Option.map String.trim
+        with
+        | None -> loop ()
+        | Some path ->
+            show_result_async "Endpoint path override"
+              (fun () ->
+                Cxu_common.exec_args "cxu-group-set"
+                  [ pid; gid;
+                    "endpointPathOverride=" ^ path ])
+            |> ignore;
+            loop ())
     | Some 0 -> (
         match
           dialog_select ~title:(tr "settings.relay.models" "Models")
@@ -1518,7 +1746,7 @@ let replay_group_menu provider group =
                 |> ignore;
                 loop ())
         | Some _ -> loop ())
-    | Some 1 -> (
+    | Some 6 -> (
         (* key rotation pool: list (masked), add, remove,
            clear, rotate preview, test each, keyMode.
            Single key = no rotation (pick_key). *)
@@ -1640,10 +1868,10 @@ let replay_group_menu provider group =
                 loop ()
             | _ -> loop ())
         | None -> loop ())
-    | Some 2 ->
+    | Some 7 ->
         ignore (fetch_models_panel pid gid);
         loop ()
-    | Some 3 ->
+    | Some 8 ->
         ignore
           (edit_fields_panel ~provider:false
              ~title:(Printf.sprintf "Edit group %s / %s" pid gid)
@@ -1712,11 +1940,12 @@ let replay_group_menu provider group =
                (* baseUrl/key edits validate right away *)
                if
                  List.mem field
-                   [ "baseUrl"; "keys"; "credentialMode" ]
+                   [ "baseUrl"; "keys"; "credentialMode";
+                     "responseProtocol"; "endpointPathOverride" ]
                then ignore (fetch_models_panel pid gid))
              ());
         loop ()
-    | Some 4 -> (
+    | Some 9 -> (
         (* model mapping: from -> to rules, panel list/add/remove *)
         let rules =
           match Cxu_common.get "modelMapping" group with
@@ -1775,7 +2004,7 @@ let replay_group_menu provider group =
                     |> ignore;
                     loop ()))
         | _ -> loop ())
-    | Some 5 -> (
+    | Some 10 -> (
         match
           dialog_select ~title:(tr "settings.relay.commandBlacklist" "Dangerous command blacklist")
             [ opt "Rules"; opt "Check a command…"; opt (back_label ()) ]
@@ -1797,12 +2026,12 @@ let replay_group_menu provider group =
                 |> ignore;
                 loop ())
         | _ -> loop ())
-    | Some 6 ->
+    | Some 11 ->
         show_result_async "Test channel"
           (fun () -> (Cxu_common.exec_args "cxu-test" [ pid; gid ]))
         |> ignore;
         loop ()
-    | Some 7 -> (
+    | Some 12 -> (
         match
           prompt_required ~title:"Clone group as"
             ~placeholder:(gid ^ "-copy") ()
@@ -1814,7 +2043,7 @@ let replay_group_menu provider group =
                  [ pid; gid; new_name ]))
             |> ignore;
             loop ())
-    | Some 8 ->
+    | Some 13 ->
         if
           dialog_confirm ~title:"Remove group"
             ~message:(Printf.sprintf "Remove %s / %s?" pid gid)
@@ -2067,7 +2296,9 @@ let replay_provider_menu provider =
                       sibling groups apart *)
                    (match url_hint with
                     | Some url ->
-                        Printf.sprintf "%s · %d models · %s" url
+                        Printf.sprintf "%s · %s · %d models · %s"
+                          url
+                          (Cxu_common.group_protocol group)
                           (List.length
                              (Cxu_common.get_strings "models"
                                 group))
@@ -2134,6 +2365,23 @@ let replay_provider_menu provider =
                    when String.trim group_name = "" -> loop ()
                  | Some group_name -> (
                      let group_name = String.trim group_name in
+                     (* protocol is a group setting (web form):
+                        ask it here instead of silently
+                        inheriting the first group's protocol --
+                        a claude group created under an
+                        openai-response provider could not chat *)
+                     match
+                       protocol_select
+                         ~title:"Add group · Response protocol"
+                         ~current:
+                           (match groups with
+                            | first :: _ ->
+                                Cxu_common.group_protocol first
+                            | [] -> "openai-response")
+                         ()
+                     with
+                     | None -> loop ()
+                     | Some protocol -> (
                      let provider_key =
                        Cxu_common.get_string_default "apiKey" ""
                          provider
@@ -2178,7 +2426,8 @@ let replay_provider_menu provider =
                          | None -> loop ()
                          | Some base_override -> (
                              let assignments =
-                               (if key = "" then
+                               [ "responseProtocol=" ^ protocol ]
+                               @ (if key = "" then
                                   [ "credentialMode=provider" ]
                                 else
                                   [
@@ -2216,7 +2465,7 @@ let replay_provider_menu provider =
                              | None ->
                                  dialog_toast ~title:"Add group"
                                    "Cancelled";
-                                 loop ()))))
+                                 loop ())))))
              | 2 ->
                  ignore
                    (edit_fields_panel ~provider:true
@@ -2369,10 +2618,18 @@ let replay_provider_menu provider =
   loop ()
 
 let replay_panel () =
-  let rec loop () =
+  (* [first_store]: the store the gateway heal just loaded,
+     reused for the first listing when the heal did not sync
+     (re-parsing the whole store per panel open dominated
+     /cxu-replay latency with a large catalog). Later loop
+     returns reload, as before. *)
+  let rec loop_with first_store =
     match
       dialog_loading ~title:"cxu replay"
-        (fun () -> Cxu_common.load_store ())
+        (fun () ->
+          match first_store with
+          | Some store -> store
+          | None -> Cxu_common.load_store ())
     with
     | None -> Ok []
     | Some store ->
@@ -2443,20 +2700,20 @@ let replay_panel () =
     | None -> Ok []
     | Some index when providers = [] && index = 0 ->
         ignore (replay_add ());
-        loop ()
+        loop_with None
     | Some index when index < List.length providers ->
         ignore
           (replay_provider_menu (List.nth providers index));
-        loop ()
+        loop_with None
     | Some index -> (
         match index - provider_rows with
         | 0 ->
             ignore (replay_add ());
-            loop ()
+            loop_with None
         | 1 ->
             show_result_async "Sync" (fun () -> (Cxu_common.exec_args "cxu-sync" []))
             |> ignore;
-            loop ()
+            loop_with None
         | 2 -> (
             match
               dialog_select ~title:(tr "settings.nav.gateway" "Gateway Stats")
@@ -2472,8 +2729,8 @@ let replay_panel () =
                      [ [| "status"; "start"; "stop"; "on"; "off" |]
                          .(i) ]))
                 |> ignore;
-                loop ()
-            | _ -> loop ())
+                loop_with None
+            | _ -> loop_with None)
         | 3 -> (
             match
               dialog_select ~title:"Request stats"
@@ -2483,7 +2740,7 @@ let replay_panel () =
                 show_result_async "Stats"
                   (fun () -> (Cxu_common.exec_args "cxu-stats" []))
                 |> ignore;
-                loop ()
+                loop_with None
             | Some 1 ->
                 if
                   dialog_confirm ~title:"Reset stats"
@@ -2492,8 +2749,8 @@ let replay_panel () =
                   show_result_async "Stats"
                     (fun () -> (Cxu_common.exec_args "cxu-stats-reset" []))
                   |> ignore;
-                loop ()
-            | _ -> loop ())
+                loop_with None
+            | _ -> loop_with None)
         | 4 ->
             (* Esc in a trashed item menu returns to the trash
                list, Esc there returns to the relay panel *)
@@ -2555,7 +2812,7 @@ let replay_panel () =
                         |> ignore;
                       trash_loop ()
                   | _ -> trash_loop ())
-              | _ -> loop ()
+              | _ -> loop_with None
             in
             trash_loop ()
         | 5 -> (
@@ -2576,7 +2833,7 @@ let replay_panel () =
                   prompt_required ~title:"Export to"
                     ~placeholder:"cxu-profile.json" ()
                 with
-                | None -> loop ()
+                | None -> loop_with None
                 | Some path ->
                     if
                       kind = 0
@@ -2591,18 +2848,18 @@ let replay_panel () =
                             else "cxu-export-keys")
                            [ path ]))
                       |> ignore;
-                    loop ())
-            | _ -> loop ())
+                    loop_with None)
+            | _ -> loop_with None)
         | 6 -> (
             match
               prompt_required ~title:"Import profile from" ()
             with
-            | None -> loop ()
+            | None -> loop_with None
             | Some path ->
                 show_result_async "Import"
                   (fun () -> (Cxu_common.exec_args "cxu-import" [ path ]))
                 |> ignore;
-                loop ())
+                loop_with None)
         | 7 ->
             if
               dialog_confirm ~title:"Unsync"
@@ -2613,7 +2870,7 @@ let replay_panel () =
               show_result_async "Unsync"
                 (fun () -> (Cxu_common.exec_args "cxu-unsync" []))
               |> ignore;
-            loop ()
+            loop_with None
         | _ -> Ok [])
   in
   (* Panel open heals a dead gateway: if relays exist, the
@@ -2634,135 +2891,145 @@ let replay_panel () =
     dialog_loading ~title:"cxu replay"
       ~message:"Checking cxu gateway…\nEsc to cancel"
       (fun () ->
-        ignore (Cxu_common.load_store ());
-        Cxu_common.ensure_gateway_and_sync ())
+        let store = Cxu_common.load_store () in
+        let result, synced =
+          Cxu_common.ensure_gateway_and_sync_status ~store ()
+        in
+        ((if synced then None else Some store), result))
   with
   | None -> Ok []
-  | Some (Ok []) -> loop ()
-  | Some (Ok warnings) ->
+  | Some (store, Ok []) -> loop_with store
+  | Some (store, Ok warnings) ->
       dialog_alert ~title:"cxu replay"
         ~message:(String.concat "\n" warnings) ();
-      loop ()
-  | Some (Error message) ->
+      loop_with store
+  | Some (store, Error message) ->
       dialog_alert ~title:"cxu replay"
         ~message:("Gateway restart/sync failed: " ^ message)
         ();
-      loop ()
+      loop_with store
 
 (* ---------- /cxu-git: git panel ---------- *)
 
 let git_panel () =
+  (* The whole fill -- git status plus building every row
+     option -- runs behind the loading dialog, so the panel
+     is never invisible-but-busy: Esc cancels the wait at
+     any point and the select paints as soon as loading
+     clears. Building options after the clear used to leave
+     a frozen, panel-less TUI for ~28s in a 13.5k-entry repo
+     (per-row List.filter over all entries for the section
+     counts made option building O(n^2)); counts and section
+     labels are computed once here. A fill failure alerts
+     in-panel instead of the panel silently vanishing. *)
+  let fill () =
+    let status = Cxu_git_common.read_status (Cxu_git_common.cwd ()) in
+    match status.error with
+    | Some message -> `Failed message
+    | None ->
+        if not status.is_repository then `Not_repo
+        else
+          (* web GitReviewPanel: Staged and Changes are
+             separate sections; a file in both appears in
+             both, each row acting on its own section. *)
+          let staged_count = ref 0 in
+          let changes_count = ref 0 in
+          List.iter
+            (fun (e : Cxu_git_common.entry) ->
+              if e.staged then incr staged_count;
+              if e.unstaged || e.untracked then incr changes_count)
+            status.entries;
+          let staged_category =
+            trv "cxu.git.stagedCount"
+              [ ("count", string_of_int !staged_count) ]
+              (Printf.sprintf "Staged (%d)" !staged_count)
+          in
+          let changes_category =
+            trv "cxu.git.changesCount"
+              [ ("count", string_of_int !changes_count) ]
+              (Printf.sprintf "Changes (%d)" !changes_count)
+          in
+          let staged_label = tr "cxu.git.staged" "staged" in
+          let untracked_label = tr "cxu.git.untracked" "untracked" in
+          let modified_label = tr "cxu.git.modified" "modified" in
+          let rows =
+            List.filter_map
+              (fun (e : Cxu_git_common.entry) ->
+                if e.staged then Some (e, true) else None)
+              status.entries
+            @ List.filter_map
+                (fun (e : Cxu_git_common.entry) ->
+                  if e.unstaged || e.untracked then Some (e, false)
+                  else None)
+                status.entries
+          in
+          let entry_options =
+            List.rev_map
+              (fun ((e : Cxu_git_common.entry), staged_row) ->
+                opt
+                  ~category:
+                    (if staged_row then staged_category
+                     else changes_category)
+                  ~description:
+                    (Printf.sprintf "%c%c %s" e.index_status
+                       e.worktree_status
+                       (if staged_row then staged_label
+                        else if e.untracked then untracked_label
+                        else modified_label))
+                  (Cxu_git_common.entry_title e))
+              rows
+            |> List.rev
+          in
+          let actions =
+            [
+              opt ~category:(actions_category ()) (tr "cxu.git.commitStaged" "Commit staged…");
+              opt ~category:(actions_category ()) (tr "cxu.git.stageAll" "Stage all");
+              opt ~category:(actions_category ()) (tr "cxu.git.unstageAll" "Unstage all");
+              opt ~category:(actions_category ()) (tr "cxu.git.branches" "Branches…");
+              opt ~category:(actions_category ()) (tr "settings.codex.segment.history" "History");
+              opt ~category:(actions_category ()) (tr "cxu.git.stash" "Stash…");
+              opt ~category:(actions_category ()) (tr "cxu.git.fetch" "Fetch");
+              opt ~category:(actions_category ()) (tr "cxu.git.pull" "Pull (ff-only)");
+              opt ~category:(actions_category ()) (tr "cxu.git.push" "Push");
+              opt ~category:(actions_category ()) (tr "app.refresh" "Refresh");
+            ]
+          in
+          let entry_options =
+            (if rows = [] then
+               [ opt ~category:changes_category (tr "cxu.git.noChanges" "No working tree changes") ]
+             else [])
+            @ entry_options
+          in
+          `Ready (status, rows, entry_options @ actions)
+  in
   let rec loop () =
     match
-      dialog_loading ~title:"cxu git"
-        (fun () ->
-          Cxu_git_common.read_status (Cxu_git_common.cwd ()))
+      (try dialog_loading ~title:"cxu git" fill
+       with exn -> Some (`Failed (Printexc.to_string exn)))
     with
     | None -> Ok []
-    | Some status ->
-    if status.error <> None then
-      (* git missing / corrupt repo / dubious ownership: show
-         the real error, never "not a repository" or clean *)
-      show_result_async "cxu git"
-        (fun () ->
-          Error
-            (Option.value status.error
-               ~default:(tr "cxu.git.failed" "git failed")))
-    else if not status.is_repository then
-      show_result_async "cxu git"
-        (fun () ->
-          Error
+    | Some (`Failed message) ->
+        (* git missing / corrupt repo / dubious ownership /
+           fill defect: show the real error in-panel, never
+           "not a repository", clean, or a vanished panel *)
+        dialog_alert ~title:"cxu git" ~message ();
+        Ok []
+    | Some `Not_repo ->
+        dialog_alert ~title:"cxu git"
+          ~message:
             (tr "cxu.git.notRepo"
-               "The selected workspace is not a Git repository"))
-    else
-      (* web GitReviewPanel: Staged and Changes are separate
-         sections; a file in both appears in both, each row
-         acting on its own section. *)
-      let rows =
-        List.filter_map
-          (fun (e : Cxu_git_common.entry) ->
-            if e.staged then Some (e, true) else None)
-          status.entries
-        @ List.filter_map
-            (fun (e : Cxu_git_common.entry) ->
-              if e.unstaged || e.untracked then Some (e, false)
-              else None)
-            status.entries
-      in
+               "The selected workspace is not a Git repository")
+          ();
+        Ok []
+    | Some (`Ready (status, rows, options)) ->
       let entries = rows in
-      let entry_options =
-        List.map
-          (fun ((e : Cxu_git_common.entry), staged_row) ->
-            opt
-              ~category:
-                (if staged_row then
-                   trv "cxu.git.stagedCount"
-                     [ ( "count",
-                         string_of_int
-                           (List.length
-                              (List.filter
-                                 (fun (x : Cxu_git_common.entry) ->
-                                   x.staged)
-                                 status.entries)) ) ]
-                     (Printf.sprintf "Staged (%d)"
-                        (List.length
-                           (List.filter
-                              (fun (x : Cxu_git_common.entry) ->
-                                x.staged)
-                              status.entries)))
-                 else
-                   trv "cxu.git.changesCount"
-                     [ ( "count",
-                         string_of_int
-                           (List.length
-                              (List.filter
-                                 (fun (x : Cxu_git_common.entry) ->
-                                   x.unstaged || x.untracked)
-                                 status.entries)) ) ]
-                     (Printf.sprintf "Changes (%d)"
-                        (List.length
-                           (List.filter
-                              (fun (x : Cxu_git_common.entry) ->
-                                x.unstaged || x.untracked)
-                              status.entries))))
-              ~description:
-                (Printf.sprintf "%c%c %s" e.index_status
-                   e.worktree_status
-                   (if staged_row then
-                      tr "cxu.git.staged" "staged"
-                    else if e.untracked then
-                      tr "cxu.git.untracked" "untracked"
-                    else tr "cxu.git.modified" "modified"))
-              (Cxu_git_common.entry_title e))
-          rows
-      in
-      let actions =
-        [
-          opt ~category:(actions_category ()) (tr "cxu.git.commitStaged" "Commit staged…");
-          opt ~category:(actions_category ()) (tr "cxu.git.stageAll" "Stage all");
-          opt ~category:(actions_category ()) (tr "cxu.git.unstageAll" "Unstage all");
-          opt ~category:(actions_category ()) (tr "cxu.git.branches" "Branches…");
-          opt ~category:(actions_category ()) (tr "settings.codex.segment.history" "History");
-          opt ~category:(actions_category ()) (tr "cxu.git.stash" "Stash…");
-          opt ~category:(actions_category ()) (tr "cxu.git.fetch" "Fetch");
-          opt ~category:(actions_category ()) (tr "cxu.git.pull" "Pull (ff-only)");
-          opt ~category:(actions_category ()) (tr "cxu.git.push" "Push");
-          opt ~category:(actions_category ()) (tr "app.refresh" "Refresh");
-        ]
-      in
       let empty_offset = if rows = [] then 1 else 0 in
-      let entry_options =
-        (if rows = [] then
-           [ opt ~category:(trv "cxu.git.changesCount" [ ("count", "0") ] "Changes (0)") (tr "cxu.git.noChanges" "No working tree changes") ]
-         else [])
-        @ entry_options
-      in
       match
         dialog_select
           ~title:
             ("cxu git · " ^ Cxu_git_common.branch_label status)
           ~placeholder:(tr "cxu.git.searchChanges" "Search changes")
-          (entry_options @ actions)
+          options
       with
       | None -> Ok []
       | Some index when index < List.length entries -> (

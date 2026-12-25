@@ -3881,9 +3881,16 @@ let select_image ?base ?(new_designs = true) ?(frame = 0)
                  ~height:1 row_bg;
              ]))
   in
+  (* Render only the visible window: building a Notty image
+     for every option made each frame (and each Down/filter/
+     Esc key) O(n) in row images -- a 13.5k-entry git panel
+     took seconds per keypress. Entry heights are the units
+     layout computed scroll_offset/list_height in. *)
+  let all_entries = Tui_dialog.entries state in
   let entry_images =
-    Tui_dialog.entries state
-    |> List.concat_map (function
+    let window_start = lay.scroll_offset in
+    let window_end = window_start + lay.list_height in
+    let render_entry = function
          | Tui_dialog.Category (title, first) ->
              (if first then [] else [ fill ~width:bw ~height:1 bg ])
              @ List.map
@@ -3915,7 +3922,37 @@ let select_image ?base ?(new_designs = true) ?(frame = 0)
                       text ~fg:theme.text_muted ~bg ~width:inner
                         (Tui_dialog.truncate_middle_chars (Tui_dialog.details_width ~width state) detail);
                     ]);
-             ])
+             ]
+    in
+    let rec drop count images =
+      if count <= 0 then images
+      else
+        match images with
+        | [] -> []
+        | _ :: rest -> drop (count - 1) rest
+    in
+    let rec take count images =
+      if count <= 0 then []
+      else
+        match images with
+        | [] -> []
+        | image :: rest -> image :: take (count - 1) rest
+    in
+    let rec go offset acc = function
+      | [] -> List.rev acc
+      | entry :: rest ->
+          let height = Tui_dialog.entry_height state entry in
+          if offset + height <= window_start || offset >= window_end
+          then go (offset + height) acc rest
+          else
+            let images =
+              render_entry entry
+              |> drop (max 0 (window_start - offset))
+              |> take (window_end - max offset window_start)
+            in
+            go (offset + height) (List.rev_append images acc) rest
+    in
+    go 0 [] all_entries
   in
   let list =
     if state.hide_list then
@@ -3928,7 +3965,7 @@ let select_image ?base ?(new_designs = true) ?(frame = 0)
                   (fun line ->
                     text ~fg:theme.text_muted ~bg ~width:inner line)
                   lines))
-    else if entry_images = [] then
+    else if all_entries = [] then
       let message =
         (* dialogs/model.rs empty view spinner, as the line
            renderer draws it *)
@@ -3946,13 +3983,7 @@ let select_image ?base ?(new_designs = true) ?(frame = 0)
               else theme.text_muted)
            ~bg ~width:inner message)
     else
-      let window =
-        entry_images
-        |> List.filteri (fun i _ ->
-               i >= lay.scroll_offset
-               && i < lay.scroll_offset + lay.list_height)
-      in
-      exact ~bg ~width:bw ~height:lay.list_height (I.vcat window)
+      exact ~bg ~width:bw ~height:lay.list_height (I.vcat entry_images)
   in
   let detail =
     if lay.detail_height = 0 then []
