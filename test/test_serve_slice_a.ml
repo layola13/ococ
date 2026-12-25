@@ -18453,4 +18453,171 @@ let () =
   check "D150 run install exit codes"
     (DP.run_install [] = 1 && DP.run_install [ ok150 ] = 0
     && DP.run_install [ "/nonexistent150/x" ] = 1);
+  (* D151: Provider_packages table/alias/package-name/loadable/
+     keyless/oauth-key boundary (zero refs in slice_a before this
+     face). Pure table module, no IO. *)
+  let module PP = Provider_packages in
+  let pp151 name = "@opencode/ai/providers/" ^ name in
+  check "D151 auth of string matrix"
+    (PP.auth_of_string "auth-token" = PP.Auth_token
+    && PP.auth_of_string "access-token" = PP.Access_token
+    && PP.auth_of_string "sigv4" = PP.Sigv4
+    && PP.auth_of_string "api-key" = PP.Api_key
+    && PP.auth_of_string "" = PP.Api_key
+    && PP.auth_of_string "AUTH-TOKEN" = PP.Api_key
+    && PP.auth_of_string " sigv4" = PP.Api_key);
+  check "D151 table size unique sorted ends"
+    (List.length PP.table = 130
+    && List.length (List.sort_uniq String.compare (List.map fst PP.table))
+       = 130
+    && List.map fst PP.table
+       = List.sort String.compare (List.map fst PP.table)
+    && fst (List.hd PP.table) = pp151 "alibaba"
+    && fst (List.hd (List.rev PP.table)) = pp151 "zai/images");
+  check "D151 aliases and all"
+    (PP.aliases
+     = [ (pp151 "openai-compatible-responses",
+          pp151 "openai-compatible/responses") ]
+    && List.length PP.all = 131
+    && List.hd PP.all = pp151 "alibaba"
+    && List.hd (List.rev PP.all) = pp151 "openai-compatible-responses"
+    && List.length (List.sort_uniq String.compare PP.all) = 131);
+  check "D151 mem all"
+    (PP.mem_all (pp151 "openai")
+    && PP.mem_all (pp151 "openai-compatible-responses")
+    && not (PP.mem_all (pp151 "nope"))
+    && not (PP.mem_all "")
+    && not (PP.mem_all "@opencode-ai/ai/providers/openai")
+    && not (PP.mem_all "openai"));
+  check "D151 get per auth kind"
+    (PP.get (pp151 "openai")
+     = Some { PP.provider = "openai"; api = "responses"; auth = PP.Api_key }
+    && PP.get (pp151 "anthropic")
+       = Some
+           { PP.provider = "anthropic"; api = "messages"; auth = PP.Auth_token }
+    && PP.get (pp151 "google-vertex")
+       = Some
+           {
+             PP.provider = "google-vertex";
+             api = "generate-content";
+             auth = PP.Access_token;
+           }
+    && PP.get (pp151 "amazon-bedrock")
+       = Some
+           { PP.provider = "amazon-bedrock"; api = "converse"; auth = PP.Sigv4 });
+  check "D151 get alias resolves unknown none"
+    (PP.get (pp151 "openai-compatible-responses")
+     = PP.get (pp151 "openai-compatible/responses")
+    && PP.get (pp151 "openai-compatible-responses")
+       = Some
+           {
+             PP.provider = "openai-compatible";
+             api = "responses";
+             auth = PP.Api_key;
+           }
+    && PP.get (pp151 "nope") = None
+    && PP.get "" = None
+    && PP.get "@opencode-ai/ai/providers/openai" = None);
+  let count151 f = List.length (List.filter f PP.table) in
+  check "D151 distinct providers apis auth counts"
+    (List.length
+       (List.sort_uniq String.compare
+          (List.map (fun (_, s) -> s.PP.provider) PP.table))
+     = 35
+    && List.length
+         (List.sort_uniq String.compare
+            (List.map (fun (_, s) -> s.PP.api) PP.table))
+       = 36
+    && count151 (fun (_, s) -> s.PP.auth = PP.Api_key) = 110
+    && count151 (fun (_, s) -> s.PP.auth = PP.Access_token) = 13
+    && count151 (fun (_, s) -> s.PP.auth = PP.Sigv4) = 5
+    && count151 (fun (_, s) -> s.PP.auth = PP.Auth_token) = 2);
+  check "D151 provider name mismatches pinned"
+    ((match PP.get (pp151 "moonshot") with
+      | Some s -> s.PP.provider = "moonshotai"
+      | None -> false)
+    && (match PP.get (pp151 "google-vertex-messages") with
+        | Some s ->
+            s.PP.provider = "google-vertex" && s.PP.api = "messages"
+            && s.PP.auth = PP.Access_token
+        | None -> false)
+    && List.for_all
+         (fun (name, s) ->
+           s.PP.provider <> "" && s.PP.api <> ""
+           && String.starts_with ~prefix:"@opencode/ai/providers/" name)
+         PP.table);
+  check "D151 package name scope mapping"
+    (PP.package_name "@opencode-ai/ai/providers/openai"
+     = Some (pp151 "openai")
+    && PP.package_name (pp151 "openai") = Some (pp151 "openai")
+    && PP.package_name "@opencode-ai/ai/" = Some "@opencode/ai/"
+    && PP.package_name "@opencode/ai/" = Some "@opencode/ai/"
+    && PP.package_name "openai" = None
+    && PP.package_name "" = None
+    && PP.package_name "@opencode-ai/other/openai" = None
+    && PP.package_name "@opencode/ai" = None);
+  check "D151 loadable"
+    (PP.loadable (pp151 "openai")
+    && PP.loadable "@opencode-ai/ai/providers/openai"
+    && PP.loadable (pp151 "openai-compatible-responses")
+    && PP.loadable "@opencode-ai/ai/providers/openai-compatible-responses"
+    && not (PP.loadable (pp151 "nope"))
+    && not (PP.loadable "@opencode-ai/ai/providers/nope")
+    && not (PP.loadable "openai")
+    && not (PP.loadable ""));
+  check "D151 every table and all loadable get mem"
+    (List.for_all
+       (fun (name, spec) ->
+         PP.get name = Some spec && PP.mem_all name && PP.loadable name)
+       PP.table
+    && List.for_all PP.loadable PP.all
+    && List.for_all PP.mem_all PP.all);
+  check "D151 keyless allowlist shape"
+    (List.length PP.keyless_allowlist = 20
+    && List.hd PP.keyless_allowlist = pp151 "anthropic"
+    && List.hd (List.rev PP.keyless_allowlist) = pp151 "xai"
+    && List.for_all PP.mem_all PP.keyless_allowlist
+    && List.length (List.sort_uniq String.compare PP.keyless_allowlist) = 20);
+  check "D151 uses api key auth none unknown"
+    (not (PP.uses_api_key_auth None)
+    && not (PP.uses_api_key_auth (Some (pp151 "nope")))
+    && not (PP.uses_api_key_auth (Some "openai"))
+    && not (PP.uses_api_key_auth (Some "")));
+  check "D151 uses api key auth openai azure subpaths"
+    (List.for_all
+       (fun (name, s) ->
+         (s.PP.provider <> "openai" && s.PP.provider <> "azure")
+         || PP.uses_api_key_auth (Some name))
+       PP.table
+    && count151 (fun (_, s) -> s.PP.provider = "openai") = 8
+    && count151 (fun (_, s) -> s.PP.provider = "azure") = 6
+    && PP.uses_api_key_auth (Some "@opencode-ai/ai/providers/azure/chat"));
+  check "D151 uses api key auth allowlist exact only"
+    (List.for_all
+       (fun name -> PP.uses_api_key_auth (Some name))
+       PP.keyless_allowlist
+    && not (PP.uses_api_key_auth (Some (pp151 "google/embeddings")))
+    && not (PP.uses_api_key_auth (Some (pp151 "xai/images")))
+    && not (PP.uses_api_key_auth (Some (pp151 "openai-compatible/embeddings")))
+    && PP.uses_api_key_auth (Some (pp151 "anthropic-compatible")));
+  check "D151 uses api key auth sigv4 access excluded count"
+    (not (PP.uses_api_key_auth (Some (pp151 "amazon-bedrock")))
+    && not (PP.uses_api_key_auth (Some (pp151 "google-vertex")))
+    && not (PP.uses_api_key_auth (Some (pp151 "google-vertex-messages")))
+    && not (PP.uses_api_key_auth (Some (pp151 "zai")))
+    && List.length
+         (List.filter
+            (fun name -> PP.uses_api_key_auth (Some name))
+            PP.all)
+       = 34);
+  check "D151 oauth token key matrix"
+    (PP.oauth_token_key (pp151 "google-vertex-messages") = "apiKey"
+    && PP.oauth_token_key (pp151 "anthropic") = "authToken"
+    && PP.oauth_token_key (pp151 "anthropic-compatible") = "authToken"
+    && PP.oauth_token_key (pp151 "google-vertex") = "accessToken"
+    && PP.oauth_token_key (pp151 "openai") = "apiKey"
+    && PP.oauth_token_key (pp151 "amazon-bedrock") = "apiKey"
+    && PP.oauth_token_key (pp151 "openai-compatible-responses") = "apiKey"
+    && PP.oauth_token_key (pp151 "nope") = "apiKey"
+    && PP.oauth_token_key "" = "apiKey");
   print_endline "test_serve_slice_a ok"
