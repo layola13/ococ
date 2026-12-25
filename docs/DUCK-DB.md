@@ -16844,3 +16844,46 @@ user_version 非零时 header 帧多一个可选 u32，未设过
   接线；候选尾巴余格式级段共享（DUCKDB8 级）、
   索引帧整帧重写、持久索引 payload 整帧解析
   与合并门槛项。
+
+## 第一百七十二阶段（2026-12-25，删 sqlite 回退第二刀：probe spawn 点）
+
+盘点四类 spawn 实况：(1) 主后端子进程
+Sqlite_store execvp，仅显式 --db sqlite；
+(2) pre-open probe，Store_wiring.probe 在显式
+sqlite 开库前 spawn sqlite3 -readonly 查表与
+migration journal（duck 路径早已跳过）；
+(3) v1/next 外部源，经 open_store 打开源文件，
+即第 1 类子进程；(4) Zed 轮询，仓内无 sqlite
+spawn（acp 只有 zed: 链接处理）。本阶段删
+第 2 类：probe 改走原生只读读者 Sqlite_file
+（with_tables 单次装载、WAL 重放），表过滤
+（排除 sqlite_% 与下划线前缀）与 migration
+completed id 语义同旧 SQL；migration 无 id
+列、损坏文件统一报 cannot read database:
+<path> (<原因>)，不再有 cannot execute。
+显式 sqlite 开库的预检从此不依赖 sqlite3
+二进制（主子进程仍在，待后续刀）。修前复现：
+新测试对旧 probe ~sqlite3 签名编译红，且
+foreign 库 + 不存在的 sqlite3 路径旧路径报
+cannot execute、新路径达 Database_not_empty。
+- 新增 test_duck_phase172 10/10 ok（migration+
+  session+foreign+_hidden 过滤与 completed、
+  无 migration、缺失/空/:memory:、损坏文件
+  cannot-read 且无 cannot-execute、migration
+  无 id 列拒绝、foreign 库 bogus sqlite3 路径
+  达 Database_not_empty）；sqlite fixture 由
+  phase54 原生写者生成，全程无 sqlite3 CLI。
+- phase19–171 基线 4080 逐个亲跑全过，含
+  phase172 合计 4090 ok/0 fail。显式 sqlite
+  子集 10/10。触及的 test_store_wiring /
+  test_migrations 按 test/dune 钉
+  OPENCODE_KV_BACKEND=sqlite 跑 rc=0。
+  lib+bin 构建 rc=0（4.14.1 -j2，含
+  pty_daemon）。TMPDIR 钉工作区并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、WAL 未 checkpoint
+  的真实库 probe（原生读者重放为既有面、
+  本阶段合成 fixture 未造 WAL）；主后端子
+  进程与 v1/next 源 spawn、Windows/Android
+  捆绑 sqlite3 仍在，待后续逐刀；不声称
+  lion 合并门槛满足。

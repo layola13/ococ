@@ -111,68 +111,90 @@ let ensure_open store =
 (* --- pre-open probe -------------------------------------------------------
    Sqlite_store.open_store creates the full schema, which would mask
    the original "not empty and has no session table" check, so an
-   existing file is inspected read-only first. *)
+   existing file is inspected read-only first.
 
-let probe ~sqlite3 path =
+   Phase 172 (delete sqlite fallback, second cut): the probe used
+   to spawn [sqlite3 -readonly] here -- spawn category 2 of four
+   (main backend child / probe / v1-next foreign sources / Zed
+   polling; the last has no sqlite spawn in tree).  It now reads
+   through the native read-only reader ([Sqlite_file], WAL replay
+   included), so even the explicit-sqlite open needs no sqlite3
+   binary for its pre-check.  Table filter and migration-id
+   semantics match the old SQL: tables excluding [sqlite_%] and
+   underscore-prefixed names, completed ids from the [migration]
+   journal when present. *)
+
+let probe path =
   if path = ":memory:" || not (Sys.file_exists path) then Ok ([], None)
   else
     let size = (Unix.stat path).Unix.st_size in
     if size = 0 then Ok ([], None)
     else
-      let run sql =
-        let argv =
-          [|
-            sqlite3;
-            "-readonly";
-            "-batch";
-            "-noheader";
-            "-list";
-            Sqlite_store.cli_path path;
-            sql;
-          |]
-        in
-        try
-          let ic = Unix.open_process_args_in sqlite3 argv in
-          let lines = ref [] in
-          (try
-             while true do
-               lines := input_line ic :: !lines
-             done
-           with End_of_file -> ());
-          match Unix.close_process_in ic with
-          | Unix.WEXITED 0 -> Ok (List.rev !lines)
-          | Unix.WEXITED code ->
-              Error
-                (Store
-                   (Sqlite_store.Sqlite_error
-                      (Printf.sprintf
-                         "cannot read database: %s (sqlite3 exited with \
-                          code %d)"
-                         path code)))
-          | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
-              Error
-                (Store
-                   (Sqlite_store.Sqlite_error
-                      (Printf.sprintf
-                         "cannot read database: %s (sqlite3 killed by \
-                          signal %d)"
-                         path signal)))
-        with Unix.Unix_error (error, _, _) ->
-          Error
-            (Store
-               (Sqlite_store.Sqlite_error
-                  (Printf.sprintf "cannot execute %s: %s" sqlite3
-                     (Unix.error_message error))))
+      let cannot_read msg =
+        Error
+          (Store
+             (Sqlite_store.Sqlite_error
+                (Printf.sprintf "cannot read database: %s (%s)" path
+                   msg)))
       in
-      let* tables =
-        run
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name \
-           NOT LIKE 'sqlite_%' AND substr(name, 1, 1) <> '_';"
-      in
-      if List.mem "migration" tables then
-        let* completed = run "SELECT id FROM migration;" in
-        Ok (tables, Some completed)
-      else Ok (tables, None)
+      match
+        Sqlite_file.with_tables path (fun tables scan ->
+            let visible =
+              List.filter
+                (fun ti ->
+                  let name = ti.Sqlite_file.ti_name in
+                  not
+                    (String.length name >= 7
+                     && String.sub name 0 7 = "sqlite_")
+                  && (name = "" || name.[0] <> '_'))
+                tables
+            in
+            let names =
+              List.map (fun ti -> ti.Sqlite_file.ti_name) visible
+            in
+            match
+              List.find_opt
+                (fun ti -> ti.Sqlite_file.ti_name = "migration")
+                visible
+            with
+            | None -> Ok (names, None)
+            | Some migration -> (
+                let id_index =
+                  let rec go i = function
+                    | [] -> None
+                    | column :: rest ->
+                        if String.lowercase_ascii column = "id"
+                        then Some i
+                        else go (i + 1) rest
+                  in
+                  go 0 migration.Sqlite_file.ti_columns
+                in
+                match id_index with
+                | None ->
+                    Error "migration table has no id column"
+                | Some index -> (
+                    match scan migration with
+                    | Error msg -> Error msg
+                    | Ok rows ->
+                        let render = function
+                          | Sqlite_file.Text s | Sqlite_file.Blob s ->
+                              s
+                          | Sqlite_file.Int i -> Int64.to_string i
+                          | Sqlite_file.Float f ->
+                              Printf.sprintf "%g" f
+                          | Sqlite_file.Null -> ""
+                        in
+                        Ok
+                          ( names,
+                            Some
+                              (List.map
+                                 (fun (_rowid, values) ->
+                                   render (List.nth values index))
+                                 rows) ))))
+      with
+      | Ok (Ok result) -> Ok result
+      | Ok (Error msg) -> cannot_read msg
+      | Error msg -> cannot_read msg
 
 let subset_only tables =
   List.for_all (fun table -> List.mem table subset_tables) tables
@@ -420,7 +442,7 @@ let open_store ?(sqlite3 = "sqlite3") ?location ?data_dir path =
             Sqlite_store.close db;
             Error error)
   else
-  let* pre_tables, pre_completed = probe ~sqlite3 path in
+  let* pre_tables, pre_completed = probe path in
   if
     pre_tables <> []
     && not (List.mem "session" pre_tables)
