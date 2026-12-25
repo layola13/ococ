@@ -1548,6 +1548,14 @@ let setups : (string * setup) list = [
   ("run-remote-pos-server-after", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-remote-pos-help-after", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-remote-pos-space-trim", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-env-print-logs-1", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_PRINT_LOGS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-env-print-logs-0", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_PRINT_LOGS", "0")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-env-print-logs-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_PRINT_LOGS", "")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-env-loglevel-debug", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_LOG_LEVEL", "DEBUG")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-env-loglevel-invalid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_LOG_LEVEL", "BOGUS")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-env-loglevel-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_LOG_LEVEL", "")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-env-disable-free", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_DISABLE_FREE_MODELS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-env-config-content-bad", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_CONFIG_CONTENT", "{bad")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -7065,5 +7073,29 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("run-remote-pos-space-trim", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "  hello world  "]))
+  );
+  ("run-remote-env-print-logs-1", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-env-print-logs-0", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-env-print-logs-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-env-loglevel-debug", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-env-loglevel-invalid", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-env-loglevel-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-env-disable-free", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-env-config-content-bad", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
   );
 ]
