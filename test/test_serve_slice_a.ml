@@ -14991,4 +14991,276 @@ let () =
     && !(wire135.worktree_directory) = Some "/abs/wt"
     && wire135.shell.Shell_select.shell = None
     && wire135.snapshot.Snapshot.enabled = true);
+  (* D136: Media_limit_wire route/of_history/removed_notes/
+     append_notes/bound/measure/record boundary. Attachments
+     without a string mime drop out of the media view, uri-only
+     attachments count but carry no bytes, non-media history
+     kinds map to empty user messages, and removed notes are
+     recognized only by the exact "[This " prefix. Learned
+     count caps are route-shared (clear_session does not clear
+     them); payload caps stay session-scoped. *)
+  let module MW = Media_limit_wire in
+  let module ML = Media_limit in
+  check "D136 recoveries recoverable route empty base"
+    (MW.max_media_recoveries = 4 && MW.recoverable "media-limit"
+    && MW.recoverable "payload-too-large"
+    && not (MW.recoverable "Media-Limit")
+    && not (MW.recoverable "")
+    && MW.route ~provider_id:"prov" ~model_id:"model" ~base_url:""
+       = "prov/model/"
+    && MW.route ~provider_id:"prov" ~model_id:"model"
+         ~base_url:"https://x.example"
+       = "prov/model/https://x.example");
+  let att136 fields = Message.Object fields in
+  let img136 name =
+    att136
+      [ ("mime", Message.String "image/png");
+        ("data", Message.String "AAAA"); ("name", Message.String name) ]
+  in
+  let user136 =
+    Message.user ~files:
+      [ img136 "a.png";
+        att136 [ ("mime", Message.String "image/jpeg") ];
+        att136 [ ("data", Message.String "AAAA") ];
+        att136 [ ("mime", Message.Int 3); ("data", Message.String "AAAA") ];
+        Message.String "not-an-object" ]
+      "hello"
+  in
+  check "D136 of_history user attachments mime data remote drops"
+    (MW.of_history [ user136 ]
+     = [ { ML.role = "user";
+           content =
+             [ ML.Text "hello";
+               ML.Media
+                 { mime = "image/png"; name = Some "a.png";
+                   source = ML.Base64 "AAAA" };
+               ML.Media
+                 { mime = "image/jpeg"; name = None; source = ML.Remote } ]
+         } ]
+    && MW.of_history [ Message.user "" ]
+       = [ { ML.role = "user"; content = [] } ]);
+  let model136 : Message.model_ref =
+    { id = "m136"; providerID = "p136"; variant = None }
+  in
+  let tool136 state : Message.assistant_content =
+    Message.Tool
+      { id = "call136"; name = "read"; executed = None; native = None;
+        state; time_created = 0L; time_ran = None; time_completed = None }
+  in
+  let assistant136 =
+    Message.assistant ~agent:"a136" ~model:model136
+      [ Message.Text { text = "hi"; native = None };
+        Message.Reasoning
+          { text = "secret"; native = None; time_created = None;
+            time_completed = None };
+        tool136
+          (Message.Completed
+             { input = [];
+               content =
+                 [ Message.ToolText { text = "out" };
+                   Message.ToolFile
+                     { uri = "data:image/png;base64,AAAA";
+                       mime = "image/png"; name = Some "t.png" } ];
+               metadata = None });
+        tool136
+          (Message.Error
+             { input = [];
+               error = Message.error_of_message "boom";
+               content = Some [ Message.ToolText { text = "err-out" } ];
+               metadata = None });
+        tool136
+          (Message.Error
+             { input = []; error = Message.error_of_message "boom2";
+               content = None; metadata = None });
+        tool136 (Message.Running { input = []; metadata = []; data = None });
+        tool136 (Message.Streaming { input = "{" }) ]
+  in
+  check "D136 of_history assistant text completed error tools only"
+    (MW.of_history [ assistant136 ]
+     = [ { ML.role = "assistant";
+           content =
+             [ ML.Text "hi";
+               ML.Tool_result
+                 [ ML.Tool_text "out";
+                   ML.Tool_file
+                     { uri = "data:image/png;base64,AAAA";
+                       mime = "image/png"; name = Some "t.png" } ];
+               ML.Tool_result [ ML.Tool_text "err-out" ] ] } ]);
+  check "D136 of_history synthetic system skill shell location empty kinds"
+    (MW.of_history
+       [ Message.synthetic "syn"; Message.system "sys";
+         Message.skill ~skill:"s136" ~name:"n136" "skill-text";
+         Message.shell ~shellID:"sh136" ~command:"ls" ~status:"exited"
+           ~output:
+             { Message.output = "file"; cursor = 4; size = 4;
+               truncated = false }
+           ();
+         Message.shell ~shellID:"sh137" ~command:"pwd" ~status:"running"
+           ();
+         Message.location_switched
+           { Message.directory = "/work/d136"; workspaceID = None };
+         Message.AgentSelected
+           { base = Message.base (); agent = "a136"; previous = None };
+         Message.model_selected model136; Message.idle "done";
+         Message.Compaction
+           { base = Message.base (); reason = "auto";
+             status = Message.Compaction_running { summary = "" } } ]
+     = [ { ML.role = "user"; content = [ ML.Text "syn" ] };
+         { ML.role = "system"; content = [ ML.Text "sys" ] };
+         { ML.role = "user"; content = [ ML.Text "skill-text" ] };
+         { ML.role = "user"; content = [ ML.Text "ls\nfile" ] };
+         { ML.role = "user"; content = [ ML.Text "pwd" ] };
+         { ML.role = "user";
+           content =
+             [ ML.Text "The working directory has been changed to /work/d136." ]
+         };
+         { ML.role = "user"; content = [] };
+         { ML.role = "user"; content = [] };
+         { ML.role = "user"; content = [] };
+         { ML.role = "user"; content = [] } ]);
+  check "D136 is_removed_note exact prefix"
+    (MW.is_removed_note "[This image was removed"
+    && MW.is_removed_note "[This "
+    && not (MW.is_removed_note "[This")
+    && not (MW.is_removed_note " [This image")
+    && not (MW.is_removed_note ""));
+  check "D136 removed_notes text and tool-text only per message"
+    (MW.removed_notes
+       [ { ML.role = "user";
+           content =
+             [ ML.Text "[This image was removed"; ML.Text "ordinary";
+               ML.Media
+                 { mime = "image/png"; name = None; source = ML.Remote } ]
+         };
+         { ML.role = "assistant";
+           content =
+             [ ML.Tool_result
+                 [ ML.Tool_text "[This PDF was removed";
+                   ML.Tool_text "plain";
+                   ML.Tool_file
+                     { uri = "x"; mime = "image/png"; name = None } ] ] };
+         { ML.role = "user"; content = [] } ]
+     = [ [ "[This image was removed" ]; [ "[This PDF was removed" ]; [] ]);
+  let appended136 =
+    MW.append_notes
+      [ Message.user ~files:[ img136 "a.png" ] "hello";
+        Message.user ~files:[ img136 "b.png" ] "";
+        Message.synthetic ""; Message.assistant_text ~agent:"a136"
+          ~model:model136 "hi";
+        Message.system "sys"; Message.user "untouched" ]
+      [ [ "note-a"; "note-b" ]; [ "note-c" ]; [ "note-d" ]; [ "note-e" ];
+        [ "note-f" ]; [] ]
+  in
+  check "D136 append_notes user synthetic assistant system untouched"
+    (match appended136 with
+     | [ Message.User u1; Message.User u2; Message.Synthetic s1;
+         Message.Assistant a1; Message.System sys1; Message.User u3 ] ->
+         u1.text = "hello\n\nnote-a\n\nnote-b" && u1.files = None
+         && u2.text = "note-c" && u2.files = None
+         && s1.text = "\n\nnote-d"
+         && a1.content
+            = [ Message.Text { text = "hi"; native = None };
+                Message.Text { text = "note-e"; native = None } ]
+         && sys1.text = "sys" && u3.text = "untouched"
+     | _ -> false);
+  let measured136 =
+    MW.measure_history
+      [ Message.user ~files:
+          [ img136 "a.png";
+            att136 [ ("mime", Message.String "image/jpeg") ];
+            att136
+              [ ("mime", Message.String "application/pdf");
+                ("data", Message.String "AAAAAA") ];
+            att136
+              [ ("mime", Message.String "audio/mpeg");
+                ("data", Message.String "AAA") ];
+            att136
+              [ ("mime", Message.String "video/mp4");
+                ("data", Message.String "AAAAA") ];
+            att136
+              [ ("mime", Message.String "text/plain");
+                ("data", Message.String (String.make 100 'x')) ] ]
+          "";
+        assistant136 ]
+  in
+  check "D136 measure_history counts bytes remote unknown tool-data"
+    (measured136
+     = ( { ML.image = 3; pdf = 1; video = 1; audio = 1 }, 44 ));
+  let six136 =
+    List.init 6 (fun i ->
+        Message.user ~files:[ img136 (Printf.sprintf "i%d.png" i) ] "")
+  in
+  let route136 =
+    MW.route ~provider_id:"p136" ~model_id:"m136" ~base_url:""
+  in
+  let bound136, sent136 =
+    MW.bound_history ~session_id:"ses_d136" ~route:route136 six136
+  in
+  check "D136 bound_history uncapped keeps history measured"
+    (bound136 = six136
+    && sent136 = ({ ML.image = 6; pdf = 0; video = 0; audio = 0 }, 24));
+  check "D136 record_failure unknown and zero payload refused"
+    (not
+       (MW.record_failure ~session_id:"ses_d136" ~route:route136
+          ~problem:"other" ~message:"x" ~sent:sent136)
+    && not
+         (MW.record_failure ~session_id:"ses_d136" ~route:route136
+            ~problem:"payload-too-large" ~message:"x"
+            ~sent:(ML.zero_counts, 0))
+    && not
+         (MW.record_failure ~session_id:"ses_d136" ~route:route136
+            ~problem:"media-limit" ~message:"unrelated"
+            ~sent:(ML.zero_counts, 0)));
+  check "D136 record_failure media-limit explicit cap recorded"
+    (MW.record_failure ~session_id:"ses_d136" ~route:route136
+       ~problem:"media-limit"
+       ~message:"Too many images: maximum of 4 images per request"
+       ~sent:sent136);
+  let capped136, capped_sent136 =
+    MW.bound_history ~session_id:"ses_d136" ~route:route136 six136
+  in
+  check "D136 bound_history learned count cap drops oldest notes"
+    (capped_sent136
+     = ({ ML.image = 4; pdf = 0; video = 0; audio = 0 }, 16)
+    && (match capped136 with
+        | [ Message.User u1; Message.User u2; Message.User u3; _; _; _ ] ->
+            MW.is_removed_note u1.text && MW.is_removed_note u2.text
+            && u1.files = None && u2.files = None && u3.text = ""
+            && u3.files <> None
+        | _ -> false));
+  MW.clear_session "ses_d136";
+  let after_clear136, after_clear_sent136 =
+    MW.bound_history ~session_id:"ses_d136" ~route:route136 six136
+  in
+  check "D136 clear_session keeps route-shared count cap"
+    (after_clear_sent136 = capped_sent136
+    && List.length after_clear136 = 6);
+  let route136b =
+    MW.route ~provider_id:"p136b" ~model_id:"m136" ~base_url:""
+  in
+  check "D136 record_failure payload cap recorded session scoped"
+    (MW.record_failure ~session_id:"ses_d136b" ~route:route136b
+       ~problem:"payload-too-large" ~message:"request entity too large"
+       ~sent:(ML.zero_counts, 10));
+  let payload136, payload_sent136 =
+    MW.bound_history ~session_id:"ses_d136b" ~route:route136b six136
+  in
+  check "D136 bound_history payload cap drops to byte window"
+    (payload_sent136
+     = ({ ML.image = 2; pdf = 0; video = 0; audio = 0 }, 8)
+    && (match payload136 with
+        | [ Message.User u1; Message.User u2; Message.User u3;
+            Message.User u4; Message.User u5; _ ] ->
+            List.for_all MW.is_removed_note
+              [ u1.text; u2.text; u3.text; u4.text ]
+            && u5.text = "" && u5.files <> None
+        | _ -> false));
+  MW.clear_session "ses_d136b";
+  let payload_cleared136, payload_cleared_sent136 =
+    MW.bound_history ~session_id:"ses_d136b" ~route:route136b six136
+  in
+  check "D136 clear_session drops session payload cap"
+    (payload_cleared136 = six136
+    && payload_cleared_sent136
+       = ({ ML.image = 6; pdf = 0; video = 0; audio = 0 }, 24));
   print_endline "test_serve_slice_a ok"
