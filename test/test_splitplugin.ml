@@ -398,6 +398,46 @@ let () =
   in
   check "wrapped tail visible in frame"
     (contains (frame_of state) "ENDMARKER");
+  (* other pane renders like the live pane (user 2026-12-25):
+     markdown table/code/long Chinese line at pane width,
+     composer+footer present, no raw markdown, no overflow *)
+  let session_md = Session.create_new ~title:"Markdown" () in
+  ignore
+    (Session.add_message session_md
+       (Message.assistant_text ~agent:"build"
+          ~model:
+            {
+              Message.id = "test-model";
+              providerID = "test";
+              variant = None;
+            }
+          ("| 项目 | 路径 |\n|---|---|\n| 主程序 | ~/.local/bin/opencode |\n\n"
+           ^ String.concat ""
+               (List.init 30 (fun _ -> "中文长行不应溢出右窗格"))
+           ^ " TAILMARK\n\n```ocaml\nlet x = 1\n```")));
+  let tui =
+    Tui.create ~model:"test-model" ~provider:"test"
+      ~directory:"/tmp/proj" ~color_enabled:false session_md
+  in
+  let state = Tui_app.create ~width:160 ~height:45 tui in
+  let state, _ =
+    Tui_app.apply_layout_request state
+      (layout_request "right")
+  in
+  let lines =
+    Tui_app.render_lines ~color:false ~width:160 ~height:45 state
+  in
+  let frame = String.concat "\n" lines in
+  check "other pane table rendered"
+    (contains frame "主程序" && contains frame "\u{2502}");
+  check "other pane no raw markdown table"
+    (not (contains frame "|---|---|"));
+  check "other pane chinese tail visible" (contains frame "TAILMARK");
+  check "other pane composer present" (contains frame "Build");
+  check "split frame lines fit width"
+    (List.for_all
+       (fun line -> Tui.text_width line <= 160)
+       lines);
   (* tail stays bounded on a long history *)
   let session_long = Session.create_new ~title:"Long" () in
   for i = 1 to 300 do

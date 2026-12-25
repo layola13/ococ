@@ -973,7 +973,7 @@ let memory_indicator_label ~terminal_width =
   if terminal_width >= 60 then "🧠 memory" else "🧠"
 
 let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
-    ?(memory = false)
+    ?(memory = false) ?(indicators = [])
     ?(show_cost = false) ?(sidebar_open = false) ?(home = false)
     ?(show_details = true) ?(interactive = true)
     ?(agents_key = Some "shift+tab") ?(commands_key = Some "ctrl+p")
@@ -1006,10 +1006,23 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
     if memory then memory_indicator_label ~terminal_width else ""
   in
   let memory_width = text_width memory_visible in
+  (* plugin indicator icons (prompt.footer.indicator slot,
+     e.g. cxu-savmtool 🛠 while on): icon-only claims beside
+     the memory indicator, budgeted like it so they never
+     truncate the agents/commands hints *)
+  let indicators =
+    List.filter (fun text -> String.trim text <> "") indicators
+  in
+  let indicators_width =
+    List.fold_left
+      (fun acc text -> acc + text_width text + 2)
+      0 indicators
+  in
   let budget =
     Tui_util.prompt_footer_room terminal_width
     - (if live_width > 0 then live_width + 2 else 0)
     - (if memory_width > 0 then memory_width + 2 else 0)
+    - indicators_width
   in
   let hint_fits = commands <> None && hint_width <= budget in
   let usage_room = if hint_fits then budget - hint_width - 2 else budget in
@@ -1056,6 +1069,7 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
   let show_commands = show_details && shortcuts && commands <> None in
   let right_parts =
     (if memory_visible = "" then [] else [ memory_visible ])
+    @ indicators
     @ (if busy then
        List.filter (fun text -> text <> "") [ prefix_visible; usage_visible ]
      else if show_agents then
@@ -1097,6 +1111,7 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
                styled ?color state
                  ~fg:theme.text_feedback_success.base memory_visible;
              ])
+          @ indicators
           @ (if busy then
              List.filter
                (fun text -> text <> "")

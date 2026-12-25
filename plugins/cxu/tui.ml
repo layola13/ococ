@@ -2,7 +2,7 @@
    in-TUI panel flow. No per-action commands. *)
 open Plugin_sdk
 
-let command ~slash ~title ~description ?run_theme ?run_layout ?run_model run =
+let command ~slash ~title ~description ?run_theme ?run_layout ?run_model ?run_permission run =
   {
     (default_tui_command ~key:slash) with
     id = Some slash;
@@ -25,6 +25,8 @@ let command ~slash ~title ~description ?run_theme ?run_layout ?run_model run =
       Option.value run_layout ~default:(fun _ -> None);
     run_model =
       Option.value run_model ~default:(fun _ -> None);
+    run_permission =
+      Option.value run_permission ~default:(fun _ -> None);
   }
 
 let tr key fallback =
@@ -121,6 +123,13 @@ let panel_commands () =
               Cxu_panels.pending_layout_request := None;
               request)
       Cxu_panels.splitview_panel;
+    command ~slash:"cxu-access" ~title:"cxu access"
+      ~description:"Permission preset panel"
+      ~run_permission:(fun _ ->
+        let request = !Cxu_panels.pending_permission_request in
+        Cxu_panels.pending_permission_request := None;
+        request)
+      Cxu_panels.access_panel;
   ]
   @ split_context_menu ()
 
@@ -131,6 +140,9 @@ let () =
   set_slot_texts_provider (fun () ->
       [
         ("append", "sidebar.content", Cxu_lang_common.slot_text ());
+        ( "append",
+          "prompt.footer.indicator",
+          Cxu_panels.access_indicator () );
       ]);
   set_commands_provider panel_commands;
   serve_tui
@@ -138,12 +150,15 @@ let () =
       id = "cxu";
       commands = panel_commands ();
       toasts = [];
-      slots = [ "append:sidebar.content" ];
+      slots = [ "append:sidebar.content"; "append:prompt.footer.indicator" ];
       slot_texts =
         [
           ( "append",
             "sidebar.content",
             Cxu_lang_common.slot_text () );
+          ( "append",
+            "prompt.footer.indicator",
+            Cxu_panels.access_indicator () );
         ];
       on_cleanup = (fun () -> ());
     }
