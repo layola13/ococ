@@ -14981,3 +14981,110 @@ big/mid/small 带 id 索引，文件 4,581,968B）。
   式变化。候选尾巴余：格式级段共享（双目
   录槽，DUCKDB8 级变更）、索引帧整帧重写
   与合并门槛项。
+
+## 第一百五十二阶段（2026-12-25，增量压实第十七子步：journal batch 回放流式）
+
+选题理由：phase151 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）、索引帧整帧重写（改放置写回旧索引
+槽做差分 patch 会动 dead/rebuilt 账目与快照
+布局，风险高）与合并门槛项（真实 opencode.db
+本机为空壳不可做、FTS 无真实语料、断电不可
+真断、全量 runtest 9 个上游错误归 main）。
+phase150 流式化了 journal 追加发射、phase151
+流式化了压实旧帧校验，但 load 回放 journal
+batch（'A'）帧仍整帧物化三遍：read_frame_at
+的 raw 帧串、切出的 payload 拷贝、apply_op
+逐 sub-op 的 String.sub 拷贝，payload 上限是
+16MiB journal cap，每次带未压实 journal 的
+重启都走。本阶段无格式变更（DUCKDB7），只
+合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture：t 表 10 行首存快照后，单 save 批量
+insert 2000 行×1000B（一个 'A' batch 帧，
+payload 2,056,005B），冷 load 回放。修前 load
+分配 9,045,408B（raw 帧 + payload 拷贝 +
+sub-op 拷贝 + 行本身），stats 无回放流式口径
+（恒 0 桩）。新测试修前 8/16，红处全是未流
+式/计数为 0，正确性不变量（行完整、journal
+账目、keyed batch、torn tail、损坏 batch 报
+错且文件不动、empty）全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- replay_batch_frame_streamed：batch 帧先经
+  stream_verify_frame 以 16KiB 有界缓冲流式校
+  验（损坏 batch 仍一条 sub-op 都不应用、报
+  同一 journal offset 消息），再逐 sub-op 从文
+  件直读应用；batch 结构检查与消息逐字镜像
+  apply_op 的 'A' 臂（op 数、nested/empty、
+  trailing、truncated、length overflow），结
+  构/应用错误不带 offset 包装、与修前相同，
+  校验错误带同一包装。路由只看首字节 'A'
+  （lane64 格式、len>=5），首字节损坏时两条
+  路都在校验处以同一消息失败。单 op 帧（含
+  keyed 'B'/'E'）与 MD5 trailer 格式（format
+  3）保留整帧读。最终状态逐字相同，形状/消
+  息/sqlite 路径不变。新增
+  load_journal_streamed_bytes（本次 load 流式
+  回放的 batch payload 总长；无 batch 为 0；
+  单 op 帧不计）。
+
+### 读数（合成 fixture）
+
+- batch payload 2,056,005B 精确流式，load 分
+  配 9,045,408 → 5,186,336B，省 3,859,072B
+  （raw 帧与 payload 两份拷贝消失；sub-op 串
+  与行本身仍在）。journal_stats 账目不变
+  （2000 ops、payload+12 字节）。
+- 第二个 batch 帧累计计数；单 op 帧不计；
+  delete+insert 与 create/index/insert batch
+  精确累计且重载完整；sync_rows keyed 'B' 帧
+  不计、数据完整；torn tail 在流式回放后照
+  旧丢弃、下一 save 截断续写；batch 内改坏
+  一字节 load 以 "frame checksum mismatch at
+  journal offset …" 失败、文件大小不变；
+  snapshot-only 与 empty 库为 0。
+
+### 诚实界
+
+- 省的是 batch 帧整串物化两遍拷贝，不是回放
+  本身：校验与逐 op 读取是两遍文件读（页缓
+  存），每个 sub-op 串仍分配一份（它就是正
+  在应用的 op），行仍整份驻留。单 op 帧、
+  'B'/'E' keyed batch（entries 表本来就整份
+  建）与 format 3 仍整帧读；batch 内的 'B'
+  sub-op 同样整份。未在 bear 真实图验证；真
+  实 opencode.db 未碰，只合成数据；不声称
+  lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase152 16/16 ok（snapshot
+  为 0、batch 精确流式与分配有界、行完整、
+  journal 账目、双 batch 累计、单 op 不计、
+  delete+insert 与 create/index/insert batch、
+  keyed 'B' 不计、torn tail 丢弃与续写、损坏
+  batch 报错且文件不动、empty 为 0）。修前同
+  fixture 8/16（见复现）。
+- phase19–151 基线 3508 逐个亲跑全过，含
+  phase152 合计 3524 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、format 3 旧文件真回
+  放（整帧读路径未动）；不声称 lion 合并门
+  槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第十七子步（journal batch 回放流
+  式），无格式变化。候选尾巴余：格式级段共
+  享（双目录槽，DUCKDB8 级变更）、索引帧整
+  帧重写与合并门槛项。

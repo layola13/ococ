@@ -773,6 +773,28 @@
    own bounded buffer.  No format change.  See
    docs/DUCK-DB.md phase 151.
 
+   Phase 152: incremental compaction, seventeenth
+   substep.  Loading a file whose journal tail holds
+   batch ('A') frames still read each batch whole
+   three times over -- the raw frame string, the
+   payload copy cut out of it, and one [String.sub]
+   copy per sub-op -- for a payload bounded only by
+   the 16 MiB journal cap, on every restart that
+   replays an un-compacted journal.  A batch frame is
+   now checksum-verified streamed through a bounded
+   16 KiB buffer first (a corrupt batch still applies
+   nothing and fails with the same journal-offset
+   message), then replayed one sub-op at a time read
+   straight from the file.  [load_journal_streamed_bytes]
+   reports the batch payload bytes the load replayed
+   streamed.  Honest bound: single-op frames
+   (including a keyed 'B'/'E' batch, whose entries
+   list is built whole either way) and the
+   MD5-trailer format keep the whole-frame read, and
+   each sub-op string is still allocated as it
+   applies.  No format change.  See docs/DUCK-DB.md
+   phase 152.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -1215,6 +1237,13 @@ type db = {
      materializing whole (0 before any append; an
      idle save that appends nothing leaves it) *)
   mutable last_append_streamed_bytes : int;
+  (* phase 152: journal batch ('A') frame payload
+     bytes this db's load replayed streamed -- verified
+     through a bounded buffer, then applied one sub-op
+     at a time -- instead of materializing each batch
+     frame whole (0 when the load replayed no batch
+     frame; single-op frames are not counted) *)
+  mutable load_journal_streamed_bytes : int;
   (* phase 47: per-table live-mutation counters, bumped
      in [journal] for every journaled op; a caller that
      captured [mutation_stamp] for the tables it read
@@ -1466,6 +1495,7 @@ let open_db () =
     journal_overflow = false; journal_base_frames = 0;
     journal_base_real_frames = 0;
     last_append_streamed_bytes = 0;
+    load_journal_streamed_bytes = 0;
     table_mutations = Hashtbl.create 16;
     compact_max_frames = default_compact_max_frames;
     compact_max_bytes = default_compact_max_bytes;
@@ -11859,6 +11889,56 @@ let materialize_impl t =
 
 let () = materialize_hook := materialize_impl
 
+(* Phase 152: replay one journal batch ('A') frame
+   streamed.  The frame is checksum-verified through
+   the bounded buffer first -- a corrupt batch applies
+   nothing, exactly as the whole-frame [read_frame_at]
+   it replaces -- then each sub-op is read straight
+   from the file and applied, so neither the raw frame
+   string nor the payload copy nor a [String.sub] copy
+   of every sub-op is allocated; the one sub-op string
+   in hand is the op being applied anyway.  Batch
+   structure checks and messages mirror [apply_op]'s
+   'A' arm; [verify_error] wraps a verification
+   failure the way the caller wraps [read_frame_at]'s,
+   while structure and apply failures stay unwrapped,
+   as before.  Returns the sub-op count. *)
+let replay_batch_frame_streamed db fd offset payload_len
+    verify_error =
+  let head =
+    try stream_verify_frame fd offset payload_len
+    with Corrupt msg -> raise (Corrupt (verify_error msg))
+  in
+  (* [head] holds the first bytes of the payload; the
+     caller routed here on a leading 'A' with at least
+     the op count present, and the checksum just
+     proved those bytes are the frame's own *)
+  let n = u32_of_string head 1 in
+  if n < 0 then raise (Corrupt "length overflow");
+  if n < 2 || n > payload_len then
+    raise (Corrupt "batch frame op count out of range");
+  let pos = ref 5 in
+  let applied = ref 0 in
+  for _ = 1 to n do
+    if !pos + 4 > payload_len then raise (Corrupt "truncated");
+    let len =
+      u32_of_string (read_exact_at fd (offset + 4 + !pos) 4) 0
+    in
+    if len < 0 then raise (Corrupt "length overflow");
+    pos := !pos + 4;
+    if !pos + len > payload_len then raise (Corrupt "truncated");
+    let sub = read_exact_at fd (offset + 4 + !pos) len in
+    pos := !pos + len;
+    if sub = "" || sub.[0] = 'A' then
+      raise (Corrupt "nested or empty batch sub-record");
+    applied := !applied + apply_op db sub
+  done;
+  if !pos <> payload_len then
+    raise (Corrupt "trailing bytes in batch frame");
+  db.load_journal_streamed_bytes <-
+    db.load_journal_streamed_bytes + payload_len;
+  !applied
+
 (* Load a DUCKDB3/4 file lazily: header + directory +
    journal tail only.  Segment and index payloads are
    validated on first touch (see materialize_impl / index
@@ -12032,19 +12112,38 @@ let deserialize_v34 format fd path file_size =
                 !pos file_size));
       if file_size - !pos < 4 + len + trailer then torn := true
       else begin
-        let payload =
-          try read_frame_at format fd !pos len
-          with Corrupt msg ->
-            raise
-              (Corrupt
-                 (Printf.sprintf
-                    "%s at journal offset %d (file size %d); \
-                     tail garbage is not auto-dropped, file \
-                     left untouched"
-                    msg !pos file_size))
+        let verify_error msg =
+          Printf.sprintf
+            "%s at journal offset %d (file size %d); \
+             tail garbage is not auto-dropped, file \
+             left untouched"
+            msg !pos file_size
+        in
+        (* phase 152: a batch frame on a lane64 format
+           replays streamed; the leading byte only
+           routes -- the streamed checksum still proves
+           the frame before any sub-op applies, so a
+           corrupt leading byte fails either way with
+           the same message.  Single-op frames and the
+           MD5-trailer format keep the whole-frame read *)
+        let applied =
+          if
+            format >= 4 && len >= 5
+            && (read_exact_at fd (!pos + 4) 1).[0] = 'A'
+          then
+            replay_batch_frame_streamed db fd !pos len
+              verify_error
+          else begin
+            let payload =
+              try read_frame_at format fd !pos len
+              with Corrupt msg ->
+                raise (Corrupt (verify_error msg))
+            in
+            apply_op db payload
+          end
         in
         db.journal_base_frames <-
-          db.journal_base_frames + apply_op db payload;
+          db.journal_base_frames + applied;
         db.journal_base_real_frames <-
           db.journal_base_real_frames + 1;
         pos := !pos + 4 + len + trailer
@@ -20246,6 +20345,9 @@ let journal_totals db =
 let last_append_streamed_bytes db =
   db.last_append_streamed_bytes
 
+let load_journal_streamed_bytes db =
+  db.load_journal_streamed_bytes
+
 let compaction_due db =
   let total_frames, total_bytes = journal_totals db in
   total_frames >= db.compact_max_frames
@@ -22549,6 +22651,9 @@ let journal_totals db =
 
 let last_append_streamed_bytes db =
   with_db_lock db (fun () -> last_append_streamed_bytes db)
+
+let load_journal_streamed_bytes db =
+  with_db_lock db (fun () -> load_journal_streamed_bytes db)
 
 let compaction_due db =
   with_db_lock db (fun () -> compaction_due db)
