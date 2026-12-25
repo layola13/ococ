@@ -65378,4 +65378,420 @@ let () =
             M264.request ~timeout_ms:2000 host264 "ping" (pj264 {|{}|}) in
           M264.shutdown host264;
           reply264 = Error "Plugin process exited: ") );
+  (* D265 Store_wiring deep boundary (self-select): SQLite store
+     wiring over the lazy Session_store cache and Credential cache --
+     error rendering, default location, migration journal status on
+     bootstrap/reopen/upgrade, write-through session CRUD with
+     children/list filters, message append/order/limit/type,
+     instruction entries, credential lifecycle with cache refresh,
+     sync cache drop, foreign/underscore/empty database probe
+     outcomes, and closed-store failure shapes. Residuals pinned
+     for muse ruling: Migration_pending is rendered but never
+     produced by open (pending migrations upgrade in place instead);
+     ensure_project and refresh_credentials carry no ensure_open
+     guard, unlike every other adapter entry; get_session on a
+     closed store is an Error, while the raw Session_store cache
+     behind sessions still answers from memory; credential rows
+     list inactive-first (active ASC) while credential_active
+     picks active-then-newest, so a legacy NULL-active selection
+     can win; removing the active credential promotes the newest
+     remaining row; instruction entries for an unknown session
+     read as empty and puts do not require the session to exist;
+     messages/append on an unknown session are Not_found while
+     children of an unknown session is an empty list; a cached
+     session wins over the database row on create-with-existing-id,
+     including unsaved title mutations. *)
+  (let module M265 = Store_wiring in
+   let ok265 = function
+     | Ok v265 -> v265
+     | Error e265 -> failwith (M265.error_to_string e265) in
+   let err265 = function
+     | Ok _ -> None
+     | Error e265 -> Some (M265.error_to_string e265) in
+   let ids265 sessions265 =
+     List.map (fun s265 -> s265.Session.id) sessions265 in
+   let contains265 hay265 needle265 =
+     let rec go265 i265 =
+       i265 + String.length needle265 <= String.length hay265
+       && (String.sub hay265 i265 (String.length needle265) = needle265
+           || go265 (i265 + 1)) in
+     go265 0 in
+   let tmp265 name265 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "d265-%d-%s" (Unix.getpid ()) name265) in
+   let rm265 path265 =
+     List.iter
+       (fun f265 -> try Sys.remove f265 with Sys_error _ -> ())
+       [ path265; path265 ^ "-wal"; path265 ^ "-shm" ] in
+   let data265 = tmp265 "data" in
+   (try Unix.mkdir data265 0o755 with Unix.Unix_error _ -> ());
+   check "D265 error_to_string all variants"
+     (M265.error_to_string M265.Database_not_empty
+      = "Database is not empty and has no session table"
+      && M265.error_to_string (M265.Migration_pending [])
+         = "database migrations pending: "
+      && M265.error_to_string (M265.Migration_pending [ "a"; "b" ])
+         = "database migrations pending: a, b"
+      && M265.error_to_string
+           (M265.Store (Sqlite_store.Sqlite_error "boom")) = "boom"
+      && M265.error_to_string
+           (M265.Store (Sqlite_store.Not_found "ses_x"))
+         = "not found: ses_x"
+      && M265.error_to_string
+           (M265.Store (Sqlite_store.Decode_error "bad row")) = "bad row"
+      && M265.error_to_string
+           (M265.Store (Sqlite_store.Invalid "nope")) = "nope");
+   check "D265 default_location shape and version"
+     (let loc265 = M265.default_location "/tmp/d265dir" in
+      loc265.Sqlite_store.project_id = "global:/tmp/d265dir"
+      && loc265.Sqlite_store.directory = "/tmp/d265dir"
+      && loc265.Sqlite_store.slug = "d265dir"
+      && loc265.Sqlite_store.version = "2.5.1"
+      && loc265.Sqlite_store.workspace_id = None
+      && loc265.Sqlite_store.path = None
+      && (M265.default_location ~version:"9.9" "/a/b/c")
+           .Sqlite_store.version = "9.9"
+      && (M265.default_location "/a/b/c").Sqlite_store.slug = "c");
+   check "D265 known migrations and subset tables"
+     (M265.known_migrations = Migrations.ids
+      && List.length M265.known_migrations = 78
+      && List.hd M265.subset_tables = "migration"
+      && List.mem "session_v2" M265.subset_tables
+      && List.mem "credential" M265.subset_tables
+      && List.mem "instruction_entry" M265.subset_tables
+      && not (List.mem "foo" M265.subset_tables)
+      && List.length M265.subset_tables
+         = 1 + List.length Sqlite_store.full_tables);
+   let loc265 = M265.default_location "/tmp/d265dir" in
+   let store265 =
+     ok265 (M265.open_store ~location:loc265 ~data_dir:data265 ":memory:") in
+   check "D265 memory open accessors and bootstrap status"
+     (M265.is_memory store265 && M265.path store265 = ":memory:"
+      && M265.location store265 == loc265
+      && (let st265 = M265.migration_status store265 in
+          st265.M265.bootstrapped && st265.M265.known = 78
+          && List.length st265.M265.completed = 78
+          && st265.M265.completed = M265.known_migrations
+          && st265.M265.pending = [] && st265.M265.unknown = [])
+      && Session_store.cached_count (M265.sessions store265) = 0
+      && ok265 (M265.list_sessions store265 ()) = []
+      && ok265 (M265.credential_all store265) = []);
+   let parent265 =
+     ok265 (M265.create_session store265 ~id:"ses_d265_parent"
+              ~title:"Parent title" ~agent:"plan" ()) in
+   let child265 =
+     ok265 (M265.create_session store265 ~id:"ses_d265_child"
+              ~parentID:"ses_d265_parent" ~title:"Child title" ()) in
+   check "D265 create get identity and fields"
+     (parent265.Session.id = "ses_d265_parent"
+      && parent265.Session.title = Some "Parent title"
+      && parent265.Session.agent = Some "plan"
+      && parent265.Session.parentID = None
+      && child265.Session.parentID = Some "ses_d265_parent"
+      && (match ok265 (M265.get_session store265 "ses_d265_parent") with
+          | Some s265 -> s265 == parent265 | None -> false)
+      && ok265 (M265.get_session store265 "ses_d265_missing") = None
+      && Session_store.is_cached (M265.sessions store265) "ses_d265_child");
+   check "D265 create existing id cached copy wins"
+     (parent265.Session.title <- Some "Unsaved mutation";
+      let again265 =
+        ok265 (M265.create_session store265 ~id:"ses_d265_parent"
+                 ~title:"Other" ()) in
+      again265 == parent265
+      && again265.Session.title = Some "Unsaved mutation"
+      && (parent265.Session.title <- Some "Parent title"; true));
+   check "D265 create missing parent not found"
+     (err265 (M265.create_session store265 ~parentID:"ses_d265_nope" ())
+      = Some "not found: ses_d265_nope");
+   check "D265 children and list filters"
+     (ids265 (ok265 (M265.children store265 "ses_d265_parent"))
+      = [ "ses_d265_child" ]
+      && ok265 (M265.children store265 "ses_d265_child") = []
+      && ok265 (M265.children store265 "ses_d265_missing") = []
+      && List.length (ok265 (M265.list_sessions store265 ())) = 2
+      && ids265 (ok265 (M265.list_sessions store265
+                          ~parent:Session_store.Root ()))
+         = [ "ses_d265_parent" ]
+      && ids265 (ok265 (M265.list_sessions store265
+                          ~parent:(Session_store.Parent "ses_d265_parent")
+                          ()))
+         = [ "ses_d265_child" ]
+      && ids265 (ok265 (M265.list_sessions store265 ~search:"Child" ()))
+         = [ "ses_d265_child" ]
+      && ok265 (M265.list_sessions store265 ~search:"zzz-no-match" ()) = []
+      && List.length (ok265 (M265.list_sessions store265 ~limit:1 ())) = 1
+      && List.length
+           (ok265 (M265.list_sessions store265
+                     ~directory:"/tmp/d265dir" ())) = 2
+      && ok265 (M265.list_sessions store265 ~directory:"/elsewhere" ()) = []
+      && List.length
+           (ok265 (M265.list_sessions store265
+                     ~project_id:"global:/tmp/d265dir" ())) = 2
+      && List.length
+           (ok265 (M265.list_sessions store265 ~archived:false ())) = 2
+      && ok265 (M265.list_sessions store265 ~archived:true ()) = []);
+   let msg1_265 = Message.user "first d265" in
+   let msg2_265 = Message.user "second d265" in
+   check "D265 append seq and cached history step"
+     (ok265 (M265.append_message store265 "ses_d265_parent" msg1_265) = 0
+      && ok265 (M265.append_message store265 "ses_d265_parent" msg2_265) = 1
+      && List.map Message.id (Session.history parent265)
+         = [ Message.id msg1_265; Message.id msg2_265 ]);
+   check "D265 messages order limit type and missing"
+     (List.map Message.id
+        (ok265 (M265.messages store265 "ses_d265_parent"
+                  ~order:Session_store.Asc ()))
+      = [ Message.id msg1_265; Message.id msg2_265 ]
+      && List.map Message.id
+           (ok265 (M265.messages store265 "ses_d265_parent" ()))
+         = [ Message.id msg2_265; Message.id msg1_265 ]
+      && List.map Message.id
+           (ok265 (M265.messages store265 "ses_d265_parent"
+                     ~order:Session_store.Asc ~limit:1 ()))
+         = [ Message.id msg1_265 ]
+      && List.length
+           (ok265 (M265.messages store265 "ses_d265_parent"
+                     ~type_:"user" ())) = 2
+      && ok265 (M265.messages store265 "ses_d265_parent"
+                  ~type_:"assistant" ()) = []
+      && err265 (M265.messages store265 "ses_d265_missing" ())
+         = Some "not found: ses_d265_missing"
+      && err265 (M265.append_message store265 "ses_d265_missing" msg1_265)
+         = Some "not found: ses_d265_missing");
+   check "D265 instruction entries put overwrite remove unknown"
+     (ok265 (M265.instruction_entries store265 "ses_d265_parent") = []
+      && (ok265 (M265.instruction_entry_put store265 "ses_d265_parent"
+                   "core" (Some (Json.String "v1")));
+          ok265 (M265.instruction_entries store265 "ses_d265_parent")
+          = [ ("core", Json.String "v1") ])
+      && (ok265 (M265.instruction_entry_put store265 "ses_d265_parent"
+                   "core" (Some (Json.Number "2")));
+          ok265 (M265.instruction_entries store265 "ses_d265_parent")
+          = [ ("core", Json.Number "2") ])
+      && (ok265 (M265.instruction_entry_put store265 "ses_d265_parent"
+                   "core" None);
+          ok265 (M265.instruction_entries store265 "ses_d265_parent") = [])
+      && ok265 (M265.instruction_entries store265 "ses_d265_missing") = []
+      && (ok265 (M265.instruction_entry_put store265 "ses_d265_missing"
+                   "k" (Some Json.Null));
+          ok265 (M265.instruction_entries store265 "ses_d265_missing")
+          = [ ("k", Json.Null) ]));
+   check "D265 ensure_project idempotent and put_session"
+     (ok265 (M265.ensure_project store265) = ()
+      && ok265 (M265.ensure_project store265) = ()
+      && (child265.Session.title <- Some "Child renamed";
+          let put265 = ok265 (M265.put_session store265 child265) in
+          put265.Session.title = Some "Child renamed"
+          && ids265 (ok265 (M265.list_sessions store265
+                              ~search:"renamed" ()))
+             = [ "ses_d265_child" ]));
+   let cred1_265 =
+     ok265 (M265.credential_create store265 ~id:"cred_d265_1"
+              ~integration_id:"anthropic"
+              (Credential.Key { key = "k1"; metadata = None })) in
+   let cred2_265 =
+     ok265 (M265.credential_create store265 ~id:"cred_d265_2"
+              ~label:"second" ~activate:false
+              ~integration_id:"anthropic"
+              (Credential.Key { key = "k2"; metadata = None })) in
+   check "D265 credential create defaults and inactive second"
+     (cred1_265.Credential.active && cred1_265.Credential.label = "default"
+      && not cred2_265.Credential.active
+      && cred2_265.Credential.label = "second"
+      && (match ok265 (M265.credential_active store265 "anthropic") with
+          | Some e265 -> e265.Credential.id = "cred_d265_1" | None -> false)
+      && (match Credential.active_entry (M265.credentials store265)
+                  "anthropic" with
+          | Some e265 -> e265.Credential.id = "cred_d265_1" | None -> false)
+      && List.map (fun e265 -> e265.Credential.id)
+           (ok265 (M265.credential_list store265 "anthropic"))
+         = [ "cred_d265_2"; "cred_d265_1" ]
+      && List.length (ok265 (M265.credential_all store265)) = 2
+      && ok265 (M265.credential_list store265 "openai") = []
+      && ok265 (M265.credential_active store265 "openai") = None
+      && ok265 (M265.credential_get store265 "cred_d265_nope") = None);
+   check "D265 credential duplicate id invalid"
+     (err265 (M265.credential_create store265 ~id:"cred_d265_1"
+                ~integration_id:"anthropic"
+                (Credential.Key { key = "dup"; metadata = None }))
+      = Some "credential already exists: cred_d265_1");
+   check "D265 credential activate update cache refresh"
+     (ok265 (M265.credential_activate store265 "cred_d265_2")
+      && (match ok265 (M265.credential_active store265 "anthropic") with
+          | Some e265 -> e265.Credential.id = "cred_d265_2" | None -> false)
+      && (match Credential.active_entry (M265.credentials store265)
+                  "anthropic" with
+          | Some e265 -> e265.Credential.id = "cred_d265_2" | None -> false)
+      && ok265 (M265.credential_activate store265 "cred_d265_2")
+      && not (ok265 (M265.credential_activate store265 "cred_d265_nope"))
+      && ok265 (M265.credential_update store265 "cred_d265_2"
+                  ~label:"renamed" ())
+      && (match ok265 (M265.credential_get store265 "cred_d265_2") with
+          | Some e265 -> e265.Credential.label = "renamed" | None -> false)
+      && ok265 (M265.credential_update store265 "cred_d265_2"
+                  ~value:(Credential.Key { key = "k2b"; metadata = None })
+                  ())
+      && (match ok265 (M265.credential_get store265 "cred_d265_2") with
+          | Some { Credential.value = Credential.Key { key; _ }; _ } ->
+              key = "k2b"
+          | _ -> false)
+      && ok265 (M265.credential_update store265 "cred_d265_2" ())
+      && not (ok265 (M265.credential_update store265 "cred_d265_nope"
+                       ~label:"x" ())));
+   check "D265 credential remove active promotes newest remaining"
+     (ok265 (M265.credential_remove store265 "cred_d265_2")
+      && (match ok265 (M265.credential_active store265 "anthropic") with
+          | Some e265 -> e265.Credential.id = "cred_d265_1"
+             && e265.Credential.active
+          | None -> false)
+      && not (ok265 (M265.credential_remove store265 "cred_d265_2"))
+      && ok265 (M265.credential_remove store265 "cred_d265_1")
+      && ok265 (M265.credential_all store265) = []
+      && Credential.active_entry (M265.credentials store265) "anthropic"
+         = None);
+   check "D265 sync drops persisted cache keeps credentials reload"
+     (Session_store.is_cached (M265.sessions store265) "ses_d265_parent"
+      && (ok265 (M265.sync store265) = ()
+          && not (Session_store.is_cached (M265.sessions store265)
+                    "ses_d265_parent")
+          && (match ok265 (M265.get_session store265 "ses_d265_parent") with
+              | Some s265 ->
+                  List.length (Session.history s265) = 2
+                  && s265.Session.title = Some "Parent title"
+              | None -> false)));
+   check "D265 set_media_blob toggle is unit"
+     (M265.set_media_blob store265 ~enabled:true ~blob_dir:"/tmp/d265blobs"
+      = ()
+      && M265.set_media_blob store265 ~enabled:false
+           ~blob_dir:"/tmp/d265blobs" = ());
+   check "D265 remove session tree and again not found"
+     (ok265 (M265.remove_session store265 "ses_d265_parent") = ()
+      && ok265 (M265.get_session store265 "ses_d265_parent") = None
+      && ok265 (M265.get_session store265 "ses_d265_child") = None
+      && ok265 (M265.list_sessions store265 ()) = []
+      && err265 (M265.remove_session store265 "ses_d265_parent")
+         = Some "not found: ses_d265_parent"
+      && err265 (M265.remove_session store265 "ses_d265_never")
+         = Some "not found: ses_d265_never");
+   ignore (ok265 (M265.create_session store265 ~id:"ses_d265_keep"
+                    ~title:"Keep" ()));
+   M265.close store265;
+   check "D265 closed store adapters fail accessors live"
+     (err265 (M265.list_sessions store265 ()) = Some "store is closed"
+      && err265 (M265.create_session store265 ~id:"ses_d265_x" ())
+         = Some "store is closed"
+      && err265 (M265.get_session store265 "ses_d265_keep")
+         = Some "store is closed"
+      && err265 (M265.children store265 "ses_d265_keep")
+         = Some "store is closed"
+      && err265 (M265.remove_session store265 "ses_d265_keep")
+         = Some "store is closed"
+      && err265 (M265.append_message store265 "ses_d265_keep" msg1_265)
+         = Some "store is closed"
+      && err265 (M265.messages store265 "ses_d265_keep" ())
+         = Some "store is closed"
+      && err265 (M265.instruction_entries store265 "ses_d265_keep")
+         = Some "store is closed"
+      && err265 (M265.credential_all store265) = Some "store is closed"
+      && err265 (M265.credential_create store265
+                   ~integration_id:"anthropic"
+                   (Credential.Key { key = "k"; metadata = None }))
+         = Some "store is closed"
+      && err265 (M265.credential_activate store265 "cred_d265_1")
+         = Some "store is closed"
+      && err265 (M265.sync store265) = Some "store is closed"
+      && M265.is_memory store265 && M265.path store265 = ":memory:"
+      && (M265.migration_status store265).M265.known = 78
+      && Session_store.is_cached (M265.sessions store265) "ses_d265_keep"
+      && (M265.close store265; true));
+   check "D265 memory reopen fresh empty"
+     (let fresh265 =
+        ok265 (M265.open_store ~data_dir:data265 ":memory:") in
+      let empty265 = ok265 (M265.list_sessions fresh265 ()) = []
+        && (M265.migration_status fresh265).M265.bootstrapped in
+      M265.close fresh265; empty265);
+   let file265 = tmp265 "persist.db" in
+   rm265 file265;
+   let fstore265 =
+     ok265 (M265.open_store ~location:loc265 ~data_dir:data265 file265) in
+   ignore (ok265 (M265.create_session fstore265 ~id:"ses_d265_file"
+                    ~title:"File keep" ()));
+   ignore (ok265 (M265.append_message fstore265 "ses_d265_file"
+                    (Message.user "persisted d265")));
+   ignore (ok265 (M265.credential_create fstore265 ~id:"cred_d265_file"
+                    ~integration_id:"openai"
+                    (Credential.Key { key = "kf"; metadata = None })));
+   M265.close fstore265;
+   let fstore265 =
+     ok265 (M265.open_store ~location:loc265 ~data_dir:data265 file265) in
+   check "D265 file reopen persists lazy journal complete"
+     (not (M265.is_memory fstore265) && M265.path fstore265 = file265
+      && (let st265 = M265.migration_status fstore265 in
+          not st265.M265.bootstrapped && st265.M265.pending = []
+          && st265.M265.unknown = []
+          && List.length st265.M265.completed = 78)
+      && Session_store.cached_count (M265.sessions fstore265) = 0
+      && (match ok265 (M265.get_session fstore265 "ses_d265_file") with
+          | Some s265 -> s265.Session.title = Some "File keep"
+             && List.length (Session.history s265) = 1
+          | None -> false)
+      && (match ok265 (M265.credential_get fstore265 "cred_d265_file") with
+          | Some e265 -> e265.Credential.integration_id = "openai"
+          | None -> false)
+      && Credential.get (M265.credentials fstore265) "cred_d265_file"
+         <> None);
+   M265.close fstore265;
+   check "D265 unknown migration id reported not fatal"
+     (let raw265 =
+        match Sqlite_store.open_store file265 with
+        | Ok db265 -> db265
+        | Error e265 -> failwith (Sqlite_store.error_to_string e265) in
+      ignore (Sqlite_store.exec raw265
+                "INSERT OR IGNORE INTO migration (id, time_completed) \
+                 VALUES ('20990101000000_d265_future', 1);");
+      Sqlite_store.close raw265;
+      let ustore265 =
+        ok265 (M265.open_store ~data_dir:data265 file265) in
+      let unknown265 =
+        (M265.migration_status ustore265).M265.unknown
+        = [ "20990101000000_d265_future" ]
+        && (M265.migration_status ustore265).M265.pending = [] in
+      M265.close ustore265; unknown265);
+   rm265 file265;
+   let foreign265 = tmp265 "foreign.db" in
+   rm265 foreign265;
+   check "D265 foreign database refused underscore ignored"
+     (Sys.command
+        (Printf.sprintf "sqlite3 %s 'CREATE TABLE foo (id TEXT);'"
+           (Filename.quote foreign265)) = 0
+      && (match M265.open_store ~data_dir:data265 foreign265 with
+          | Error M265.Database_not_empty -> true | _ -> false)
+      && (rm265 foreign265;
+          Sys.command
+            (Printf.sprintf
+               "sqlite3 %s 'CREATE TABLE _embedder (id TEXT);'"
+               (Filename.quote foreign265)) = 0)
+      && (let ustore265 =
+            ok265 (M265.open_store ~data_dir:data265 foreign265) in
+          let boot265 =
+            (M265.migration_status ustore265).M265.bootstrapped in
+          M265.close ustore265; boot265));
+   check "D265 missing sqlite3 probe error on existing file"
+     (match M265.open_store ~sqlite3:"/nonexistent/d265-sqlite3"
+              ~data_dir:data265 foreign265 with
+      | Error e265 ->
+          contains265 (M265.error_to_string e265) "cannot execute"
+      | Ok _ -> false);
+   rm265 foreign265;
+   let empty265 = tmp265 "empty.db" in
+   rm265 empty265;
+   check "D265 zero byte file bootstraps"
+     (let oc265 = open_out empty265 in
+      close_out oc265;
+      let estore265 =
+        ok265 (M265.open_store ~data_dir:data265 empty265) in
+      let boot265 = (M265.migration_status estore265).M265.bootstrapped
+        && ok265 (M265.list_sessions estore265 ()) = [] in
+      M265.close estore265; boot265);
+   rm265 empty265);
   print_endline "test_serve_slice_a ok"
