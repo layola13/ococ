@@ -992,3 +992,23 @@ network, service spawn unmodeled (POSTPARSE).
 Heap SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364 segfault
 disclosed, no default-basis PASS claim.
+
+AE12-S65 run --server env residual 3
+deterministic subset (8 cases):
+CHANNEL=beta, CODEMODE=1, DEBUG_FPS=1,
+DISABLE_CLAUDE_CODE_SKILLS=1,
+DISABLE_GZIP=1,
+DISABLE_CLAUDE_CODE_PROMPT=1,
+SYNC_OUTPUT=1, TOOL_GUIDANCE=1 all code0,
+no observable effect. DEBUG_TIMING=1
+excluded (timing file ms values,
+double-run differs). Blk special
+(mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock real
+read, worktree real git, local attachment
+success turn, signal, poll timing, http
+real-socket/auth headers, unscripted real
+network, service spawn unmodeled (POSTPARSE).
+Heap SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364 segfault
+disclosed, no default-basis PASS claim.
