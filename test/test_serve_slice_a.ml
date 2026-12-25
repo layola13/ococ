@@ -24736,4 +24736,730 @@ let () =
      in
      result164.G.count = 1 && result164.G.truncated
      && List.length result164.G.entries = 1);
+  (* D165: Ai_async_tools boundary (enable gate, fold/normalize
+     history rewriting, Responses/Anthropic lowering, catalog and
+     settings declaration channels; zero refs in this file
+     before). *)
+  let module A = Ai_async_tools in
+  let call165 id name : A.tool_call =
+    {
+      id;
+      name;
+      input = Json.Object [ ("q", Json.String id) ];
+      native_item_id = None;
+      native_async = false;
+    }
+  in
+  let result165 id running text : A.tool_result =
+    {
+      id;
+      name = "t165";
+      result = Json.String text;
+      result_type = "text";
+      running;
+    }
+  in
+  let msg165 role content : A.message = { role; content } in
+  let tool165 name async_ : A.tool_entry =
+    A.Tool
+      {
+        name;
+        description = "d165";
+        input_schema = Json.Object [];
+        async_;
+      }
+  in
+  check "D165 async_tools_enabled truth table"
+    (A.async_tools_enabled ~protocol_async_tools:true ~model_async:true
+    && not
+         (A.async_tools_enabled ~protocol_async_tools:true
+            ~model_async:false)
+    && not
+         (A.async_tools_enabled ~protocol_async_tools:false
+            ~model_async:true)
+    && not
+         (A.async_tools_enabled ~protocol_async_tools:false
+            ~model_async:false));
+  check "D165 has_async"
+    (not (A.has_async [])
+    && not (A.has_async [ tool165 "a" None ])
+    && A.has_async [ tool165 "a" (Some true) ]
+    && A.has_async [ tool165 "a" (Some false) ]
+    && A.has_async
+         [
+           A.Namespace
+             { name = "ns"; tools = [ tool165 "b" (Some true) ] };
+         ]
+    && not
+         (A.has_async
+            [
+              A.Namespace
+                { name = "ns"; tools = [ tool165 "b" None ] };
+            ]));
+  check "D165 ordinary strips async recursively"
+    (A.ordinary
+       [
+         tool165 "a" (Some true);
+         tool165 "b" None;
+         A.Namespace
+           {
+             name = "ns";
+             tools =
+               [ tool165 "c" (Some false); tool165 "d" None ];
+           };
+       ]
+     = [
+         tool165 "a" None;
+         tool165 "b" None;
+         A.Namespace
+           {
+             name = "ns";
+             tools = [ tool165 "c" None; tool165 "d" None ];
+           };
+       ]
+    && A.ordinary [] = []);
+  check "D165 fold no running is identity"
+    (let messages165 =
+       [
+         msg165 "assistant" [ A.Tool_call (call165 "c1" "t165") ];
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" false "done") ];
+       ]
+     in
+     A.fold_results messages165 == messages165
+     && A.fold_results [] = []);
+  check "D165 fold final takes running place, later dropped"
+    (A.fold_results
+       [
+         msg165 "assistant" [ A.Tool_call (call165 "c1" "t165") ];
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" true "running") ];
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" false "final") ];
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" false "later") ];
+         msg165 "assistant" [ A.Text "next" ];
+       ]
+     = [
+         msg165 "assistant" [ A.Tool_call (call165 "c1" "t165") ];
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" false "final") ];
+         msg165 "assistant" [ A.Text "next" ];
+       ]);
+  check "D165 fold still running becomes ordinary once"
+    (A.fold_results
+       [
+         msg165 "tool"
+           [
+             A.Tool_result (result165 "c1" true "running");
+             A.Tool_result (result165 "c1" true "again");
+           ];
+       ]
+     = [
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" false "running") ];
+       ]);
+  check "D165 fold emptied tool joins assistant neighbours"
+    (A.fold_results
+       [
+         msg165 "assistant" [ A.Text "one" ];
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" true "running") ];
+         msg165 "assistant" [ A.Text "two" ];
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" false "final") ];
+         msg165 "assistant" [ A.Text "three" ];
+       ]
+     = [
+         msg165 "assistant" [ A.Text "one" ];
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" false "final") ];
+         msg165 "assistant" [ A.Text "two"; A.Text "three" ];
+       ]);
+  check "D165 fold keeps unrelated parts"
+    (A.fold_results
+       [
+         msg165 "tool"
+           [
+             A.Text "note";
+             A.Tool_result (result165 "c9" false "other");
+             A.Tool_result (result165 "c1" true "running");
+           ];
+         msg165 "user" [ A.Text "hi" ];
+       ]
+     = [
+         msg165 "tool"
+           [
+             A.Text "note";
+             A.Tool_result (result165 "c9" false "other");
+             A.Tool_result (result165 "c1" false "running");
+           ];
+         msg165 "user" [ A.Text "hi" ];
+       ]);
+  check "D165 apply enabled is identity"
+    (let tools165 = [ tool165 "a" (Some true) ] in
+     let messages165 =
+       [
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" true "running") ];
+       ]
+     in
+     let tools', messages' =
+       A.apply_async_tools ~enabled:true ~tools:tools165
+         ~declared:tools165 ~messages:messages165
+     in
+     tools' == tools165 && messages' == messages165);
+  check "D165 apply disabled nothing to do is identity"
+    (let tools165 = [ tool165 "a" None ] in
+     let messages165 = [ msg165 "user" [ A.Text "hi" ] ] in
+     let tools', messages' =
+       A.apply_async_tools ~enabled:false ~tools:tools165
+         ~declared:tools165 ~messages:messages165
+     in
+     tools' == tools165 && messages' == messages165);
+  check "D165 apply disabled folds and ordinaries"
+    (let tools165 = [ tool165 "a" (Some true) ] in
+     let messages165 =
+       [
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" true "running") ];
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" false "final") ];
+       ]
+     in
+     A.apply_async_tools ~enabled:false ~tools:tools165
+       ~declared:tools165 ~messages:messages165
+     = ( [ tool165 "a" None ],
+         [
+           msg165 "tool"
+             [ A.Tool_result (result165 "c1" false "final") ];
+         ] ));
+  check "D165 apply disabled declared async alone ordinaries"
+    (let tools165 = [ tool165 "a" (Some true) ] in
+     let messages165 = [ msg165 "user" [ A.Text "hi" ] ] in
+     A.apply_async_tools ~enabled:false ~tools:tools165
+       ~declared:tools165 ~messages:messages165
+     = ([ tool165 "a" None ], messages165));
+  check "D165 normalize unchanged is physical identity"
+    (let messages165 =
+       [
+         msg165 "assistant" [ A.Tool_call (call165 "c1" "t165") ];
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" true "running") ];
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" false "final") ];
+         msg165 "assistant" [ A.Text "done" ];
+       ]
+     in
+     A.normalize_tool_history messages165 == messages165
+     && A.normalize_tool_history [] = []);
+  check "D165 normalize appends missing at end"
+    (A.normalize_tool_history
+       [ msg165 "assistant" [ A.Tool_call (call165 "c1" "t165") ] ]
+     = [
+         msg165 "assistant" [ A.Tool_call (call165 "c1" "t165") ];
+         msg165 "tool"
+           [
+             A.Tool_result
+               {
+                 id = "c1";
+                 name = "t165";
+                 result = Json.String "Tool result missing";
+                 result_type = "error";
+                 running = false;
+               };
+           ];
+       ]);
+  check "D165 normalize inserts missing before next user"
+    (match
+       A.normalize_tool_history
+         [
+           msg165 "assistant"
+             [
+               A.Tool_call (call165 "c1" "t165");
+               A.Tool_call (call165 "c2" "u165");
+             ];
+           msg165 "tool"
+             [ A.Tool_result (result165 "c1" false "done") ];
+           msg165 "user" [ A.Text "again" ];
+         ]
+     with
+     | [ _; _; missing; user ] ->
+         missing.role = "tool" && user.role = "user"
+         &&
+         (match missing.content with
+          | [ A.Tool_result r ] ->
+              r.id = "c2" && r.name = "u165"
+              && r.result = Json.String "Tool result missing"
+          | _ -> false)
+     | _ -> false);
+  check "D165 normalize duplicate call id keeps latest name"
+    (match
+       A.normalize_tool_history
+         [
+           msg165 "assistant"
+             [
+               A.Tool_call (call165 "c1" "first165");
+               A.Tool_call (call165 "c1" "second165");
+             ];
+         ]
+     with
+     | [ _; missing ] -> (
+         match missing.content with
+         | [ A.Tool_result r ] -> r.id = "c1" && r.name = "second165"
+         | _ -> false)
+     | _ -> false);
+  check "D165 result_output by type"
+    (A.result_output (result165 "c1" false "plain") = "plain"
+    && A.result_output
+         {
+           (result165 "c1" false "x") with
+           result_type = "error";
+           result = Json.Number "7";
+         }
+       = "7"
+    && A.result_output
+         {
+           (result165 "c1" false "x") with
+           result_type = "json";
+           result = Json.Object [ ("a", Json.Bool true) ];
+         }
+       = "{\"a\":true}"
+    && A.result_output
+         {
+           (result165 "c1" false "x") with
+           result_type = "content";
+           result = Json.Array [ Json.String "s" ];
+         }
+       = "[\"s\"]");
+  check "D165 responses_tools marking and namespace drop"
+    (A.responses_tools ~enabled:true
+       [
+         tool165 "a" (Some true);
+         tool165 "b" (Some false);
+         tool165 "c" None;
+         A.Namespace { name = "ns"; tools = [ tool165 "d" (Some true) ] };
+       ]
+     = [
+         Json.Object
+           [
+             ("type", Json.String "function");
+             ("name", Json.String "a");
+             ("description", Json.String "d165");
+             ("parameters", Json.Object []);
+             ("async", Json.Bool true);
+           ];
+         Json.Object
+           [
+             ("type", Json.String "function");
+             ("name", Json.String "b");
+             ("description", Json.String "d165");
+             ("parameters", Json.Object []);
+           ];
+         Json.Object
+           [
+             ("type", Json.String "function");
+             ("name", Json.String "c");
+             ("description", Json.String "d165");
+             ("parameters", Json.Object []);
+           ];
+       ]
+    && A.responses_tools ~enabled:false [ tool165 "a" (Some true) ]
+       = [
+           Json.Object
+             [
+               ("type", Json.String "function");
+               ("name", Json.String "a");
+               ("description", Json.String "d165");
+               ("parameters", Json.Object []);
+             ];
+         ]);
+  check "D165 responses_input running dropped only when enabled"
+    (let messages165 =
+       [
+         msg165 "tool"
+           [
+             A.Tool_result (result165 "c1" true "running");
+             A.Tool_result (result165 "c2" false "final");
+             A.Text "ignored";
+           ];
+       ]
+     in
+     A.responses_input ~enabled:true messages165
+     = [
+         Json.Object
+           [
+             ("type", Json.String "function_call_output");
+             ("call_id", Json.String "c2");
+             ("output", Json.String "final");
+           ];
+       ]
+     && List.length (A.responses_input ~enabled:false messages165)
+        = 2);
+  check "D165 responses_input assistant call lowering"
+    (let native165 =
+       {
+         (call165 "c1" "t165") with
+         native_item_id = Some "item165";
+         native_async = true;
+       }
+     in
+     A.responses_input ~enabled:true
+       [
+         msg165 "assistant"
+           [
+             A.Text "look";
+             A.Tool_call native165;
+             A.Tool_result (result165 "c9" false "stray");
+           ];
+       ]
+     = [
+         Json.Object
+           [
+             ("role", Json.String "assistant");
+             ("content", Json.String "look");
+           ];
+         Json.Object
+           [
+             ("type", Json.String "function_call");
+             ("id", Json.String "item165");
+             ("call_id", Json.String "c1");
+             ("name", Json.String "t165");
+             ("arguments", Json.String "{\"q\":\"c1\"}");
+             ("status", Json.String "completed");
+             ("async", Json.Bool true);
+           ];
+       ]
+     && A.responses_input ~enabled:false
+          [ msg165 "assistant" [ A.Tool_call native165 ] ]
+        = [
+            Json.Object
+              [
+                ("type", Json.String "function_call");
+                ("id", Json.String "item165");
+                ("call_id", Json.String "c1");
+                ("name", Json.String "t165");
+                ("arguments", Json.String "{\"q\":\"c1\"}");
+                ("status", Json.String "completed");
+              ];
+          ]);
+  check "D165 responses_input async from running history"
+    (match
+       A.responses_input ~enabled:true
+         [
+           msg165 "assistant" [ A.Tool_call (call165 "c1" "t165") ];
+           msg165 "assistant" [ A.Tool_call (call165 "c2" "t165") ];
+           msg165 "tool"
+             [ A.Tool_result (result165 "c1" true "running") ];
+         ]
+     with
+     | [ Json.Object first; Json.Object second ] ->
+         List.assoc_opt "async" first = Some (Json.Bool true)
+         && List.assoc_opt "async" second = None
+         && List.assoc_opt "id" first = None
+     | _ -> false);
+  check "D165 responses_input other roles text only"
+    (A.responses_input ~enabled:true
+       [
+         msg165 "user"
+           [ A.Text "hi"; A.Tool_call (call165 "c1" "t165") ];
+         msg165 "system" [ A.Text "sys" ];
+       ]
+     = [
+         Json.Object
+           [
+             ("role", Json.String "user");
+             ("content", Json.String "hi");
+           ];
+         Json.Object
+           [
+             ("role", Json.String "system");
+             ("content", Json.String "sys");
+           ];
+       ]);
+  check "D165 anthropic_messages lowering and cache tail"
+    (A.anthropic_messages
+       [
+         msg165 "assistant"
+           [ A.Text "look"; A.Tool_call (call165 "c1" "t165") ];
+         msg165 "tool"
+           [ A.Tool_result (result165 "c1" false "final") ];
+       ]
+     = [
+         Json.Object
+           [
+             ("role", Json.String "assistant");
+             ( "content",
+               Json.Array
+                 [
+                   Json.Object
+                     [
+                       ("type", Json.String "text");
+                       ("text", Json.String "look");
+                     ];
+                   Json.Object
+                     [
+                       ("type", Json.String "tool_use");
+                       ("id", Json.String "c1");
+                       ("name", Json.String "t165");
+                       ( "input",
+                         Json.Object [ ("q", Json.String "c1") ] );
+                     ];
+                 ] );
+           ];
+         Json.Object
+           [
+             ("role", Json.String "user");
+             ( "content",
+               Json.Array
+                 [
+                   Json.Object
+                     [
+                       ("type", Json.String "tool_result");
+                       ("tool_use_id", Json.String "c1");
+                       ("content", Json.String "final");
+                       ( "cache_control",
+                         Json.Object
+                           [ ("type", Json.String "ephemeral") ] );
+                     ];
+                 ] );
+           ];
+       ]
+    && A.anthropic_messages [] = []
+    && A.anthropic_messages [ msg165 "user" [] ]
+       = [
+           Json.Object
+             [
+               ("role", Json.String "user");
+               ("content", Json.Array []);
+             ];
+         ]);
+  check "D165 native_of_responses_item"
+    (A.native_of_responses_item
+       (Json.Object
+          [
+            ("id", Json.String "item165");
+            ("async", Json.Bool true);
+          ])
+     = (Some "item165", true)
+    && A.native_of_responses_item
+         (Json.Object [ ("async", Json.Bool false) ])
+       = (None, false)
+    && A.native_of_responses_item
+         (Json.Object [ ("id", Json.Number "3") ])
+       = (None, false)
+    && A.native_of_responses_item (Json.String "x") = (None, false)
+    && A.native_of_responses_item Json.Null = (None, false));
+  check "D165 catalog_model_async prefix"
+    (A.catalog_model_async ~provider:"openai" ~model_id:"gpt-6"
+     = Some true
+    && A.catalog_model_async ~provider:"openai"
+         ~model_id:"gpt-6-codex"
+       = Some true
+    && A.catalog_model_async ~provider:"openai" ~model_id:"gpt-60"
+       = Some true
+    && A.catalog_model_async ~provider:"openai" ~model_id:"gpt-5"
+       = None
+    && A.catalog_model_async ~provider:"anthropic"
+         ~model_id:"gpt-6"
+       = None
+    && A.catalog_model_async ~provider:"openai" ~model_id:"gpt-"
+       = None);
+  check "D165 async_enabled_for catalog and protocol gate"
+    (A.async_enabled_for ~protocol_async_tools:true
+       ~provider:"openai" ~model_id:"gpt-6" ~settings:None
+    && not
+         (A.async_enabled_for ~protocol_async_tools:false
+            ~provider:"openai" ~model_id:"gpt-6" ~settings:None)
+    && not
+         (A.async_enabled_for ~protocol_async_tools:true
+            ~provider:"openai" ~model_id:"gpt-5" ~settings:None));
+  check "D165 async_enabled_for settings override both ways"
+    (let settings165 value =
+       Some
+         (Json.Object
+            [
+              ( "compatibility",
+                Json.Object
+                  [ ("supportsAsyncTools", Json.Bool value) ] );
+            ])
+     in
+     A.async_enabled_for ~protocol_async_tools:true
+       ~provider:"openai" ~model_id:"gpt-5"
+       ~settings:(settings165 true)
+     && not
+          (A.async_enabled_for ~protocol_async_tools:true
+             ~provider:"openai" ~model_id:"gpt-6"
+             ~settings:(settings165 false))
+     && A.async_enabled_for ~protocol_async_tools:true
+          ~provider:"openai" ~model_id:"gpt-6"
+          ~settings:
+            (Some
+               (Json.Object
+                  [
+                    ( "compatibility",
+                      Json.Object
+                        [
+                          ( "supportsAsyncTools",
+                            Json.String "yes" );
+                        ] );
+                  ]))
+     && not
+          (A.async_enabled_for ~protocol_async_tools:true
+             ~provider:"openai" ~model_id:"gpt-5"
+             ~settings:(Some (Json.String "junk"))));
+  check "D165 async_enabled_for_catalog explicit capability"
+    (A.async_enabled_for_catalog ~catalog_async:(Some true)
+       ~protocol_async_tools:true ~provider:"other"
+       ~model_id:"m" ~settings:None
+    && not
+         (A.async_enabled_for_catalog ~catalog_async:(Some false)
+            ~protocol_async_tools:true ~provider:"openai"
+            ~model_id:"gpt-6" ~settings:None));
+  check "D165 async_tool_names_of_settings shapes"
+    (A.async_tool_names_of_settings
+       (Some
+          (Json.Object
+             [
+               ( "asyncTools",
+                 Json.Array
+                   [
+                     Json.String "a";
+                     Json.Number "1";
+                     Json.String "b";
+                   ] );
+             ]))
+     = [ "a"; "b" ]
+    && A.async_tool_names_of_settings
+         (Some
+            (Json.Object
+               [
+                 ( "asyncTools",
+                   Json.Object
+                     [
+                       ("a", Json.Bool true);
+                       ("b", Json.Bool false);
+                       ("c", Json.String "true");
+                     ] );
+               ]))
+       = [ "a" ]
+    && A.async_tool_names_of_settings
+         (Some
+            (Json.Object
+               [ ("asyncTools", Json.String "a") ]))
+       = []
+    && A.async_tool_names_of_settings (Some (Json.Object [])) = []
+    && A.async_tool_names_of_settings None = []);
+  check "D165 mark_responses_body tools and input"
+    (A.mark_responses_body ~async_names:[ "a" ]
+       ~running_ids:[ "c2" ]
+       (Json.Object
+          [
+            ( "tools",
+              Json.Array
+                [
+                  Json.Object [ ("name", Json.String "a") ];
+                  Json.Object [ ("name", Json.String "b") ];
+                  Json.String "junk";
+                ] );
+            ( "input",
+              Json.Array
+                [
+                  Json.Object
+                    [
+                      ("type", Json.String "function_call");
+                      ("name", Json.String "b");
+                      ("call_id", Json.String "c2");
+                    ];
+                  Json.Object
+                    [
+                      ("type", Json.String "function_call");
+                      ("name", Json.String "a");
+                      ("call_id", Json.String "c3");
+                    ];
+                  Json.Object
+                    [
+                      ("type", Json.String "message");
+                      ("name", Json.String "a");
+                    ];
+                ] );
+            ("model", Json.String "gpt-6");
+          ])
+     = Json.Object
+         [
+           ( "tools",
+             Json.Array
+               [
+                 Json.Object
+                   [
+                     ("name", Json.String "a");
+                     ("async", Json.Bool true);
+                   ];
+                 Json.Object [ ("name", Json.String "b") ];
+                 Json.String "junk";
+               ] );
+           ( "input",
+             Json.Array
+               [
+                 Json.Object
+                   [
+                     ("type", Json.String "function_call");
+                     ("name", Json.String "b");
+                     ("call_id", Json.String "c2");
+                     ("async", Json.Bool true);
+                   ];
+                 Json.Object
+                   [
+                     ("type", Json.String "function_call");
+                     ("name", Json.String "a");
+                     ("call_id", Json.String "c3");
+                     ("async", Json.Bool true);
+                   ];
+                 Json.Object
+                   [
+                     ("type", Json.String "message");
+                     ("name", Json.String "a");
+                   ];
+               ] );
+           ("model", Json.String "gpt-6");
+         ]);
+  check "D165 mark_responses_body existing async kept as-is"
+    (A.mark_responses_body ~async_names:[ "a" ] ~running_ids:[]
+       (Json.Object
+          [
+            ( "tools",
+              Json.Array
+                [
+                  Json.Object
+                    [
+                      ("name", Json.String "a");
+                      ("async", Json.Bool false);
+                    ];
+                ] );
+          ])
+     = Json.Object
+         [
+           ( "tools",
+             Json.Array
+               [
+                 Json.Object
+                   [
+                     ("name", Json.String "a");
+                     ("async", Json.Bool false);
+                   ];
+               ] );
+         ]
+    && A.mark_responses_body ~async_names:[ "a" ]
+         ~running_ids:[] (Json.String "body")
+       = Json.String "body");
+  check "D165 record shapes"
+    (let call = call165 "c1" "t165" in
+     let result = result165 "c1" true "running" in
+     call.A.id = "c1" && call.A.native_item_id = None
+     && not call.A.native_async && result.A.running
+     && result.A.result_type = "text"
+     &&
+     match tool165 "a" (Some true) with
+     | A.Tool t -> t.name = "a" && t.async_ = Some true
+     | A.Namespace _ -> false);
   print_endline "test_serve_slice_a ok"
