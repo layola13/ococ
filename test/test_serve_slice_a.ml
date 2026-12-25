@@ -31701,4 +31701,284 @@ let () =
         && P.trim_diff "+x\n y\n" = "+x\n y\n"
         && P.dedup [ "b"; "a"; "b"; "c"; "a" ] = [ "b"; "a"; "c" ]
         && P.hunk_path (P.Delete { path = "a.txt" }) = "a.txt"));
+    (* D184 Tool_read pure-helper boundary (self-select, relay
+       down): meta/constants, path normalize/resolve/contains/
+       resource/dirname/basename, utf8_lossy, media_mime,
+       excerpt/strip_cr/split_lines/count_lines_text, codepoints/
+       canonical/extname/stem/edit_distance/contains_sub/similar/
+       did_you_mean, text_output paging, directory_page, skill
+       URI helpers, size_text/too_large/denied, media_kind/
+       to_model_content. Execute/streaming/disk paths stay with
+       test_tool_read. Residuals pinned as-is for muse ruling:
+       normalize eats a leading .. with a later .. (../a/../../b
+       is b) and contains ~root:"/" is false for /a so
+       resource_of cwd "/" stays absolute; utf8_lossy emits one
+       U+FFFD per byte of overlong/surrogate/truncated input;
+       media_mime drops bmp/avif the sniffer detects; a NUL in
+       lines skipped by offset still makes the page binary while
+       one after the page does not; directory_page limit 0
+       returns next = offset (no progress); decode_uri_component
+       keeps + literal; is_safe_relative_path accepts 1:2 (digit
+       scheme is no scheme); size_text 1MB-1 is 1024 KB;
+       media_kind maps any unknown mime to Image. *)
+    (let module R = Tool_read in
+     let inp184 offset limit : R.input = { path = "f"; offset; limit } in
+     let text184 offset next content line_count oversized : R.output =
+       R.Text { offset; next; content; line_count; oversized }
+     in
+     check "D184 meta and constants"
+       (R.name = "read" && R.id = "opencode.tool.read"
+        && String.length R.description = 436
+        && String.length R.codemode_description = 290
+        && R.max_read_lines = 2_000 && R.max_read_bytes = 50 * 1024
+        && R.max_media_ingest_bytes = 20 * 1024 * 1024
+        && R.excerpt_chars = 2_000 && R.tail_lines = 100
+        && R.media_mimes
+           = [ "image/png"; "image/jpeg"; "image/gif"; "image/webp";
+               "application/pdf" ]);
+     check "D184 path normalize and resolve"
+       (R.is_absolute "/a" && not (R.is_absolute "a")
+        && not (R.is_absolute "")
+        && R.expand_home "~user/x" = "~user/x"
+        && R.expand_home "a/~/x" = "a/~/x"
+        && R.normalize "" = "." && R.normalize "/" = "/"
+        && R.normalize "a//b/./c/../d" = "a/b/d"
+        && R.normalize "../a/../../b" = "b"
+        && R.normalize "/../a" = "/a" && R.normalize "a/.." = "."
+        && R.normalize "../a" = "../a"
+        && R.resolve ~cwd:"/a/b" "../c" = "/a/c"
+        && R.resolve ~cwd:"/a/b" "/x//y" = "/x/y"
+        && R.resolve ~cwd:"/a/b" "c" = "/a/b/c");
+     check "D184 contains resource dirname basename"
+       (R.contains ~root:"/a/b" "/a/b"
+        && R.contains ~root:"/a/b" "/a/b/c"
+        && not (R.contains ~root:"/a/b" "/a/bc")
+        && not (R.contains ~root:"/" "/a")
+        && R.resource_of ~cwd:"/a/b" "/a/b" = "."
+        && R.resource_of ~cwd:"/a/b" "/a/b/c.txt" = "c.txt"
+        && R.resource_of ~cwd:"/a/b" "/x/y" = "/x/y"
+        && R.resource_of ~cwd:"/" "/a" = "/a"
+        && R.dirname "a" = "." && R.dirname "/a" = "/"
+        && R.dirname "a/b/" = "a/b" && R.dirname "" = "."
+        && R.basename "/a/b.txt" = "b.txt" && R.basename "/a/" = ""
+        && R.basename "a" = "a" && R.basename "/" = "");
+     check "D184 utf8_lossy"
+       (R.utf8_lossy "abc" = "abc"
+        && R.utf8_lossy "\xef\xbb\xbfabc" = "abc"
+        && R.utf8_lossy "a\xef\xbb\xbfb" = "a\xef\xbb\xbfb"
+        && R.utf8_lossy "a\xffb" = "a\xef\xbf\xbdb"
+        && R.utf8_lossy "\xc0\x80" = "\xef\xbf\xbd\xef\xbf\xbd"
+        && R.utf8_lossy "\xed\xa0\x80"
+           = "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+        && R.utf8_lossy "\xe2\x82" = "\xef\xbf\xbd\xef\xbf\xbd"
+        && R.utf8_lossy "\xc3\xa9" = "\xc3\xa9");
+     check "D184 media_mime"
+       (R.media_mime "\x89PNG\r\n\x1a\nrest" = Some "image/png"
+        && R.media_mime "\xff\xd8\xff\xe0rest" = Some "image/jpeg"
+        && R.media_mime "GIF89a...." = Some "image/gif"
+        && R.media_mime "RIFF\000\000\000\000WEBP" = Some "image/webp"
+        && R.media_mime "%PDF-1.7" = Some "application/pdf"
+        && R.media_mime "RIFF\x24\000\000\000WAVEfmt " = Some "audio/wav"
+        && R.media_mime
+             ("BM" ^ String.make 8 '\000'
+              ^ "\x36\000\000\000\x28\000\000\000xx")
+           = None
+        && R.media_mime "\000\000\000\x18ftypavif\000\000\000\000" = None
+        && R.media_mime "hello" = None && R.media_mime "" = None);
+     check "D184 excerpt and line helpers"
+       (R.excerpt "abc" = "abc"
+        && String.length (R.excerpt (String.make 2001 'a')) = 2000
+        && String.length
+             (R.excerpt
+                (String.concat ""
+                   (List.init 2001 (fun _ -> "\xc3\xa9"))))
+           = 4000
+        && R.strip_cr "a\r" = "a" && R.strip_cr "a" = "a"
+        && R.strip_cr "\r" = "" && R.strip_cr "a\r\r" = "a\r"
+        && R.split_lines "" = [] && R.split_lines "\n" = [ "" ]
+        && R.split_lines "a\n\n" = [ "a"; "" ]
+        && R.split_lines "a\nb" = [ "a"; "b" ]
+        && R.count_lines_text "" = 0 && R.count_lines_text "a" = 1
+        && R.count_lines_text "a\n" = 1
+        && R.count_lines_text "a\n\n" = 2);
+     check "D184 codepoints canonical extname stem"
+       (R.codepoints "ab" = [ 97; 98 ]
+        && R.codepoints "\xc3\xa9" = [ 233 ]
+        && R.codepoints "\xff" = [ 255 ]
+        && R.codepoints "\xc3" = [ 195 ]
+        && R.codepoints "\xc3\x28" = [ 232 ]
+        && R.canonical "a\xc2\xa0b" = [ 97; 32; 98 ]
+        && R.canonical "\xe2\x80\x99" = [ 39 ]
+        && R.canonical "\xc3\xa9" = [ 101; 769 ]
+        && R.extname ".gitignore" = "" && R.extname "..foo" = ""
+        && R.extname "..." = "" && R.extname "a." = "."
+        && R.extname "a.tar.gz" = ".gz" && R.extname "a" = ""
+        && R.stem ".gitignore" = ".gitignore" && R.stem "a." = "a"
+        && R.stem "a.tar.gz" = "a.tar" && R.stem "a" = "a");
+     check "D184 edit_distance and contains_sub"
+       (R.edit_distance "kitten" "sitting" = 3
+        && R.edit_distance "" "abc" = 3
+        && R.edit_distance "abc" "" = 3
+        && R.edit_distance "abc" "abc" = 0
+        && R.edit_distance "abc" "abd" = 1
+        && R.contains_sub "abc" "" && R.contains_sub "abc" "bc"
+        && not (R.contains_sub "ab" "abc")
+        && not (R.contains_sub "" "a") && R.contains_sub "" "");
+     check "D184 similar and did_you_mean"
+       (R.similar [ "README.md"; "readme.txt"; "read.md"; "other" ]
+          "Readme.md"
+        = [ "README.md"; "readme.txt"; "read.md" ]
+        && R.similar
+             [ "config.yaml"; "configuration.yml"; "confog.yml";
+               "config.yml" ]
+             "config.yml"
+           = [ "config.yaml"; "configuration.yml"; "confog.yml" ]
+        && R.similar [ "a\xc2\xa0b.txt"; "a b.md" ] "a b.txt"
+           = [ "a b.md" ]
+        && R.similar [ "test_a.ml"; "test_b.ml"; "test_c.ml"; "test_d.ml" ]
+             "test.ml"
+           = [ "test_a.ml"; "test_b.ml"; "test_c.ml" ]
+        && R.similar [ "ab.txt"; "ac.txt" ] "aa.txt" = []
+        && R.did_you_mean [] = []
+        && R.did_you_mean [ "a"; "b"; "c"; "d" ]
+           = [ "Did you mean one of these?\na\nb\nc" ]);
+     check "D184 text_output whole and page"
+       (R.text_output ~resource:"f" "a\r\nb\n" (inp184 None None)
+        = Ok (text184 1 None "a\r\nb\n" 2 None)
+        && R.text_output ~resource:"f" "a\nb\nc\n" (inp184 (Some 2) (Some 1))
+           = Ok (text184 2 (Some 3) "b" 1 None)
+        && R.text_output ~resource:"f" "a\nb\n" (inp184 (Some 0) (Some 1))
+           = Ok (text184 1 (Some 2) "a" 1 None)
+        && R.text_output ~resource:"f" "" (inp184 None None)
+           = Ok (text184 1 None "" 0 None)
+        && R.text_output ~resource:"f" "" (inp184 (Some 5) None)
+           = Ok (text184 5 None "" 0 None));
+     check "D184 text_output negative and past end"
+       (R.text_output ~resource:"f" "a\nb\nc" (inp184 (Some (-2)) None)
+        = Ok (text184 2 None "b\nc" 2 None)
+        && R.text_output ~resource:"f" "a\nb\nc\n"
+             (inp184 (Some (-99)) (Some 2))
+           = Ok (text184 1 (Some 3) "a\nb" 2 None)
+        && R.text_output ~resource:"f" "a\nb\nc\n" (inp184 (Some 99) (Some 2))
+           = Ok (text184 2 None "b\nc" 2 None));
+     check "D184 text_output binary and oversized"
+       (let big = String.make (R.max_read_bytes + 1) 'x' in
+        R.text_output ~resource:"f" "a\000b" (inp184 None None)
+        = Error "Cannot read binary file: f"
+        && R.text_output ~resource:"f" "a\n\000b\n" (inp184 (Some 1) (Some 1))
+           = Ok (text184 1 (Some 2) "a" 1 None)
+        && R.text_output ~resource:"f" "\000a\nb\n" (inp184 (Some 2) (Some 1))
+           = Error "Cannot read binary file: f"
+        && (match
+              R.text_output ~resource:"f" (big ^ "\nb\n") (inp184 (Some 1) None)
+            with
+            | Ok
+                (R.Text
+                   { offset = 1; next = Some 2; content = ""; line_count = 0;
+                     oversized =
+                       Some { R.line = 1; bytes; excerpt } }) ->
+                bytes = R.max_read_bytes + 1
+                && String.length excerpt = 2000
+            | _ -> false)
+        && R.text_output ~resource:"f" ("a\n" ^ big ^ "\nb\n")
+             (inp184 (Some 1) None)
+           = Ok (text184 1 (Some 2) "a" 1 None));
+     check "D184 directory_page"
+       (R.directory_page
+          [ ("b.txt", false); ("A/", true); ("a.txt", false); ("B/", true) ]
+          (inp184 None None) "."
+        = Ok (R.Directory { next = None; entries = [ "A/"; "B/"; "a.txt"; "b.txt" ] })
+        && R.directory_page [ ("a", false); ("b", false); ("c", false) ]
+             (inp184 (Some 2) (Some 1)) "."
+           = Ok (R.Directory { next = Some 3; entries = [ "b" ] })
+        && R.directory_page [] (inp184 (Some (-1)) None) "mydir"
+           = Error
+               "A negative offset only works for files, and mydir is a \
+                directory"
+        && R.directory_page [ ("a", false) ] (inp184 None (Some 0)) "."
+           = Ok (R.Directory { next = Some 1; entries = [] })
+        && R.directory_page [ ("a", false) ] (inp184 (Some 9) None) "."
+           = Ok (R.Directory { next = None; entries = [] })
+        && R.directory_page [ ("a.txt", false); ("A.txt", false) ]
+             (inp184 None None) "."
+           = Ok
+               (R.Directory { next = None; entries = [ "A.txt"; "a.txt" ] }));
+     check "D184 skill uri helpers"
+       (R.is_skill_uri "skill://a" && not (R.is_skill_uri "SKILL://a")
+        && not (R.is_skill_uri "skill:/a")
+        && R.is_safe_segment "a" && not (R.is_safe_segment "")
+        && not (R.is_safe_segment ".") && not (R.is_safe_segment "..")
+        && not (R.is_safe_segment "a/b")
+        && not (R.is_safe_segment "a\\b")
+        && R.decode_uri_component "%2f" = Some "/"
+        && R.decode_uri_component "a+b" = Some "a+b"
+        && R.decode_uri_component "%zz" = None
+        && R.decode_uri_component "%2" = None
+        && R.decode_uri_component "%41%42" = Some "AB"
+        && R.is_safe_relative_path "a/b.txt"
+        && not (R.is_safe_relative_path "a//b")
+        && not (R.is_safe_relative_path "a/%2e%2e/b")
+        && not (R.is_safe_relative_path "http:x")
+        && R.is_safe_relative_path "1:2"
+        && not (R.is_safe_relative_path "/a")
+        && R.is_safe_relative_path "a b"
+        && not (R.is_safe_relative_path "a?b")
+        && (match R.parse_skill_address "skill://myskill" with
+            | Some a ->
+                a.R.address_id = "myskill" && a.R.file = None
+                && a.R.uri = "skill://myskill"
+            | None -> false)
+        && (match R.parse_skill_address "skill://myskill/docs/a.md/" with
+            | Some a ->
+                a.R.address_id = "myskill" && a.R.file = Some "docs/a.md"
+                && a.R.uri = "skill://myskill/docs/a.md"
+            | None -> false)
+        && R.parse_skill_address "skill://" = None
+        && R.parse_skill_address "skill://a//b" = None
+        && R.parse_skill_address "SKILL://a" = None
+        && R.parse_skill_address "other" = None);
+     check "D184 size too_large denied model"
+       (R.size_text 0 = "0 KB" && R.size_text 1 = "1 KB"
+        && R.size_text 1025 = "2 KB"
+        && R.size_text (1024 * 1024 - 1) = "1024 KB"
+        && R.size_text (1024 * 1024) = "1.0 MB"
+        && R.size_text (3 * 1024 * 512) = "1.5 MB"
+        && R.too_large { R.line = 3; bytes = 60000; excerpt = "" } (Some 4)
+           = "Line 3 is 59 KB, more than the 50 KB one read returns, so \
+              it isn't shown. Continue reading with offset: 4."
+        && R.too_large { R.line = 3; bytes = 60000; excerpt = "" } None
+           = "Line 3 is 59 KB, more than the 50 KB one read returns, so \
+              it isn't shown."
+        && R.denied { R.action = "read"; resources = [ "a"; "b" ]; save = [] }
+           = Error "Permission denied: read a, b"
+        && R.media_kind "application/pdf" = "PDF"
+        && R.media_kind "audio/wav" = "Audio"
+        && R.media_kind "video/mp4" = "Video"
+        && R.media_kind "image/png" = "Image"
+        && R.media_kind "text/plain" = "Image"
+        && R.to_model_content ~path:"d" ~offset:None
+             (R.Directory { next = Some 3; entries = [ "a/"; "b" ] })
+           = "Read directory d, entries 1-2\na/\nb\n[Output truncated. \
+              Continue reading with offset: 3]"
+        && R.to_model_content ~path:"d" ~offset:(Some (-5))
+             (R.Directory { next = None; entries = [] })
+           = "Read directory d, 0 entries"
+        && R.to_model_content ~path:"f" ~offset:(Some 2)
+             (text184 2 (Some 4) "b\nc" 2 None)
+           = "Read file f, lines 2-3\n2: b\n3: c\n[Output truncated. \
+              Continue reading with offset: 4]"
+        && R.to_model_content ~path:"f" ~offset:(Some 99)
+             (text184 3 None "c" 1 None)
+           = "Read file f, lines 3-3 (offset 99 is past the end; the file \
+              has 3 lines)\n3: c"
+        && R.to_model_content ~path:"f" ~offset:None
+             (text184 3 (Some 4) "" 0
+                (Some { R.line = 3; bytes = 60000; excerpt = "xyz" }))
+           = "Read file f, line 3\n3: [line 3 is 59 KB; only its first \
+              2,000 characters are shown below]\nxyz\n[Output truncated. \
+              Continue reading with offset: 4]"
+        && R.to_model_content ~path:"f" ~offset:None
+             (R.Media
+                { mime = "audio/wav"; name = "f"; uri = "u"; bytes = "" })
+           = "Audio read successfully"));
   print_endline "test_serve_slice_a ok"
