@@ -263,6 +263,26 @@ let call_host method_name params =
   in
   await ()
 
+(* Publish a tui.* bus event (schema/tui-event.ts) to the
+   host: tui.prompt.append {text}, tui.command.execute
+   {command}, tui.toast.show {title?, message, variant,
+   duration?}, tui.session.select {sessionID}. [directory] is
+   the location the event targets; the TUI drops events for
+   another location. *)
+let publish_tui_event ?directory ~type_ data =
+  let fields =
+    [ ("type", Json.String type_); ("data", data) ]
+    @
+    match directory with
+    | Some directory ->
+        [
+          ( "location",
+            Json.Object [ ("directory", Json.String directory) ] );
+        ]
+    | None -> []
+  in
+  call_host "event.publish" (Json.Object fields)
+
 (* Canonical transform snapshot for a seeded registry state
    (the [state] load param): agent {agents:[...], default},
    command [{name, description}], provider [{provider,

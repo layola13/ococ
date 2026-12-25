@@ -192,7 +192,31 @@ let artifact_reload_pending : (string, Json.t) Hashtbl.t = Hashtbl.create 8
 
 let on_artifact_reload listener = artifact_reload_listener := Some listener
 
+(* tui.* bus publish (schema/tui-event.ts): a server plugin
+   publishes {type, data, location:{directory}}; the host
+   delivers it to the in-process TUI mailbox and, through the
+   registered publisher, to serve SSE subscribers -- the two
+   consumers the original bus feeds. Cli registers the serve
+   half; without it (run/TUI local) the mailbox is the channel. *)
+let tui_event_publisher : (Json.t -> unit) option ref = ref None
+
+let set_tui_event_publisher publisher =
+  tui_event_publisher := Some publisher
+
 let on_reverse method_name params =
+    if method_name = "event.publish" then
+      match Tui_app.decode_tui_event params with
+      | Some (directory, event) ->
+          Tui_app.notify_tui_event ?directory event;
+          Option.iter (fun publish -> publish params)
+            !tui_event_publisher;
+          Ok Json.Null
+      | None ->
+          Error
+            "event.publish expects a tui.* event \
+             (tui.prompt.append, tui.command.execute, \
+             tui.toast.show, tui.session.select)"
+    else
     if method_name = "vcs.reload" || method_name = "worktree.reload" then begin
       let kind =
         if method_name = "vcs.reload" then "vcs" else "worktree"
