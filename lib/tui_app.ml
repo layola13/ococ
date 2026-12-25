@@ -21020,6 +21020,15 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
         in
         [
           Tui.footer_line ?color ~memory:!memory_indicator_enabled
+            ~indicators:
+              (state.screens.plugin_slot_texts
+              |> List.filter_map (fun (placement, path, text) ->
+                     if
+                       path = "prompt.footer.indicator"
+                       && (placement = "append" || placement = "prepend")
+                       && String.trim text <> ""
+                     then Some text
+                     else None))
             ~prefix:footer_prefix
             ~live_width:footer_live_width
             ~hints:(setting_bool [ "prompt"; "hints" ] true)

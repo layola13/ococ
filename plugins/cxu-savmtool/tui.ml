@@ -175,7 +175,20 @@ let command_panel ~slash ~title ~description run =
           Ok []);
   }
 
+(* Info-bar indicator (user 2026-12-25, like /memory):
+   icon only, no text. While savmtool is on, the composer
+   info bar carries 🛠 via the prompt.footer.indicator slot;
+   off shows nothing (presence = on). Computed fresh from
+   the stat-cached config on every slot poll, so on/off,
+   the config panel master toggle and a restart all agree
+   with /cxu-savmtool status without extra wiring. *)
+let indicator_slot_texts () =
+  if (Savm_config.load_config_cached ()).enabled then
+    [ ("append", "prompt.footer.indicator", "🛠") ]
+  else []
+
 let () =
+  set_slot_texts_provider indicator_slot_texts;
   serve_tui
     {
       id = "cxu-savmtool";
@@ -190,7 +203,7 @@ let () =
             savmtool_config_panel;
         ];
       toasts = [];
-      slots = [];
-      slot_texts = [];
+      slots = [ "append:prompt.footer.indicator" ];
+      slot_texts = indicator_slot_texts ();
       on_cleanup = (fun () -> ());
     }

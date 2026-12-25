@@ -202,7 +202,15 @@ let compose_inline resolved path children =
    session.panel / sidebar.* in a session (sidebar only while it
    is rendered). *)
 let mounted_paths ~home ~sidebar =
-  [ "app"; "prompt.footer"; "prompt.footer.status"; "prompt.footer.file" ]
+  [
+    "app";
+    "prompt.footer";
+    "prompt.footer.status";
+    "prompt.footer.file";
+    (* host addition: plugin icon-only state indicators in
+       the composer info bar (e.g. cxu-savmtool 🛠) *)
+    "prompt.footer.indicator";
+  ]
   @ (if home then [ "home.footer"; "home.footer.status" ] else [])
   @ (if home then [] else [ "session.composer.top"; "session.panel" ])
   @ if (not home) && sidebar then [ "sidebar.content"; "sidebar.footer" ]
