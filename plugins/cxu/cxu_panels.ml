@@ -1641,6 +1641,191 @@ let replay_group_menu provider group =
   in
   loop ()
 
+(* Unified edit form for an existing relay: the fields a
+   user expects to modify after creation (name / Base URL /
+   API key / protocol / enabled) in one place, instead of
+   hunting raw provider vs group field lists. Protocol and
+   status apply to every group; name/URL/key are provider
+   fields (key propagates to mirrored single-key pools in
+   cxu-set). URL/key edits fetch models right away with a
+   loading toast, like quick create's fetch-on-key. Saving
+   syncs to opencode config, hot-loaded by the host. *)
+let edit_relay_panel pid =
+  let fetch_models () =
+    show_result_async "Fetch models" (fun () ->
+        Cxu_common.exec_args "cxu-fetch" [ pid ])
+    |> ignore
+  in
+  let rec loop () =
+    let store = Cxu_common.load_store () in
+    match Cxu_common.find_provider store pid with
+    | None -> Ok []
+    | Some provider ->
+        let groups = Cxu_common.groups_of provider in
+        let protocol =
+          match groups with
+          | first :: _ ->
+              Cxu_common.get_string_default "responseProtocol"
+                "openai-response" first
+          | [] -> "openai-response"
+        in
+        let enabled =
+          List.exists
+            (fun group ->
+              Cxu_common.get_string_default "status" "enabled"
+                group
+              = "enabled")
+            groups
+        in
+        let model_count =
+          List.fold_left
+            (fun acc group ->
+              acc
+              + List.length
+                  (Cxu_common.get_strings "models" group))
+            0 groups
+        in
+        let api_key =
+          Cxu_common.get_string_default "apiKey" "" provider
+        in
+        (match
+           dialog_select
+             ~title:
+               ("Edit relay "
+               ^ Cxu_common.get_string_default "name" pid
+                   provider)
+             [
+               opt
+                 ~description:
+                   (Cxu_common.get_string_default "name" ""
+                      provider)
+                 "Name";
+               opt
+                 ~description:
+                   (Cxu_common.get_string_default "baseUrl" ""
+                      provider)
+                 "Base URL";
+               opt
+                 ~description:
+                   (if api_key = "" then "(empty)"
+                    else Cxu_common.mask_key api_key)
+                 "API key";
+               opt ~description:protocol "Protocol";
+               opt
+                 ~description:
+                   (if enabled then "enabled" else "disabled")
+                 "Status";
+               opt
+                 ~description:
+                   (Printf.sprintf "%d models" model_count)
+                 "Fetch models";
+               opt "Done";
+             ]
+         with
+         | None | Some 6 -> Ok []
+         | Some 0 -> (
+             match
+               prompt_required ~title:"Name"
+                 ~value:
+                   (Cxu_common.get_string_default "name" ""
+                      provider)
+                 ()
+             with
+             | None -> loop ()
+             | Some name ->
+                 show_result "Edit relay"
+                   (Cxu_common.exec_args "cxu-set"
+                      [ pid; "name=" ^ name ])
+                 |> ignore;
+                 loop ())
+         | Some 1 -> (
+             match
+               prompt_required ~title:"Base URL"
+                 ~value:
+                   (Cxu_common.get_string_default "baseUrl" ""
+                      provider)
+                 ()
+             with
+             | None -> loop ()
+             | Some url ->
+                 (match
+                    Cxu_common.exec_args "cxu-set"
+                      [ pid; "baseUrl=" ^ url ]
+                  with
+                  | Ok _ -> fetch_models ()
+                  | Error message ->
+                      dialog_alert ~title:"Edit failed"
+                        ~message ());
+                 loop ())
+         | Some 2 -> (
+             match
+               prompt_required ~secret:true ~title:"API key"
+                 ~description:
+                   ("current: "
+                   ^ (if api_key = "" then "(empty)"
+                      else Cxu_common.mask_key api_key)
+                   ^ " (masked; empty = keep)")
+                 ~placeholder:"sk-..." ()
+             with
+             | None -> loop ()
+             | Some key ->
+                 (match
+                    Cxu_common.exec_args "cxu-set"
+                      [ pid; "apiKey=" ^ key ]
+                  with
+                  | Ok _ -> fetch_models ()
+                  | Error message ->
+                      dialog_alert ~title:"Edit failed"
+                        ~message ());
+                 loop ())
+         | Some 3 -> (
+             match
+               dialog_select ~title:"Protocol"
+                 (List.map opt Cxu_common.protocols)
+             with
+             | None -> loop ()
+             | Some i ->
+                 let chosen = List.nth Cxu_common.protocols i in
+                 List.iter
+                   (fun group ->
+                     show_result "Edit relay"
+                       (Cxu_common.exec_args "cxu-group-set"
+                          [
+                            pid;
+                            Cxu_common.group_id group;
+                            "responseProtocol=" ^ chosen;
+                          ])
+                     |> ignore)
+                   groups;
+                 loop ())
+         | Some 4 -> (
+             match
+               dialog_select ~title:"Status"
+                 [ opt "enabled"; opt "disabled" ]
+             with
+             | None -> loop ()
+             | Some i ->
+                 let chosen =
+                   if i = 0 then "enabled" else "disabled"
+                 in
+                 List.iter
+                   (fun group ->
+                     show_result "Edit relay"
+                       (Cxu_common.exec_args "cxu-group-set"
+                          [
+                            pid;
+                            Cxu_common.group_id group;
+                            "status=" ^ chosen;
+                          ])
+                     |> ignore)
+                   groups;
+                 loop ())
+         | Some _ ->
+             fetch_models ();
+             loop ())
+  in
+  loop ()
+
 let replay_provider_menu provider =
   let pid = Cxu_common.provider_id provider in
   let rec loop () =
@@ -1666,6 +1851,9 @@ let replay_provider_menu provider =
         in
         let actions =
           [
+            opt ~category:(tr "settings.relay.provider" "Provider")
+              ~description:"name / Base URL / API key / protocol / status"
+              "Edit relay…";
             opt ~category:(tr "settings.relay.provider" "Provider") (tr "settings.relay.addGroup" "Add Group");
             opt ~category:(tr "settings.relay.provider" "Provider") (trv "settings.relay.editProvider" [ ("name", pid) ] "Edit provider fields");
             opt ~category:(tr "settings.relay.provider" "Provider") "Sync to opencode config";
@@ -1692,7 +1880,10 @@ let replay_provider_menu provider =
              loop ()
          | Some index -> (
              match index - List.length groups with
-             | 0 -> (
+             | 0 ->
+                 ignore (edit_relay_panel pid);
+                 loop ()
+             | 1 -> (
                  let default_name =
                    Cxu_common.unique_group_name provider
                      ("group_"
@@ -1731,7 +1922,7 @@ let replay_provider_menu provider =
                               else [ "keys=" ^ key ])))
                          |> ignore;
                          loop ()))
-             | 1 ->
+             | 2 ->
                  ignore
                    (edit_fields_panel ~provider:true
                       ~title:("Edit provider " ^ pid)
@@ -1745,12 +1936,12 @@ let replay_provider_menu provider =
                         Cxu_common.exec_args "cxu-set"
                           [ pid; field ^ "=" ^ value ]));
                  loop ()
-             | 2 ->
+             | 3 ->
                  show_result_async "Sync"
                    (fun () -> (Cxu_common.exec_args "cxu-sync" []))
                  |> ignore;
                  loop ()
-             | 3 -> (
+             | 4 -> (
                  let choices =
                    List.concat_map
                      (fun group ->
@@ -1776,7 +1967,7 @@ let replay_provider_menu provider =
                           [ pid; gid; model ]))
                      |> ignore;
                      loop ())
-             | 4 -> (
+             | 5 -> (
                  let run_catalog url_args =
                    match
                      Cxu_common.exec_args "cxu-catalog"
@@ -1841,12 +2032,12 @@ let replay_provider_menu provider =
                      | None -> loop ()
                      | Some url -> run_catalog [ url ])
                  | _ -> loop ())
-             | 5 ->
+             | 6 ->
                  show_result_async "Test channel"
                    (fun () -> (Cxu_common.exec_args "cxu-test" [ pid ]))
                  |> ignore;
                  loop ()
-             | 6 ->
+             | 7 ->
                  if
                    dialog_confirm ~title:"Remove provider"
                      ~message:("Remove relay " ^ pid ^ "?")
