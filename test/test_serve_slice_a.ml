@@ -25898,4 +25898,300 @@ let () =
      && Sys.file_exists
           (Filename.concat (Filename.concat root166 "cap")
              (List.hd ids ^ ".out")));
+  (* D167: Tui_keybind boundary (definitions table, binding-value
+     resolution from config shapes, leader expansion, key
+     normalization/aliases, direct vs leader-layer matching;
+     zero refs in this file before). Pure, no IO. *)
+  let module K = Tui_keybind in
+  let cfg167 fields = Json.Object [ ("keybinds", Json.Object fields) ] in
+  let def167 = K.resolve (Json.Object []) in
+  check "D167 leader default and definitions shape"
+    (K.leader_default = "ctrl+x"
+    && List.length K.definitions = 253
+    && (List.hd K.definitions).K.name = "leader"
+    && (List.hd K.definitions).K.default = "ctrl+x"
+    && (List.nth K.definitions 252).K.name = "media.pip.close"
+    && List.length
+         (List.filter (fun d -> d.K.default = "none") K.definitions)
+       = 58
+    && List.length
+         (List.filter
+            (fun d -> contains d.K.default "<leader>")
+            K.definitions)
+       = 46);
+  check "D167 definitions unique names, nonempty fields"
+    (let names = List.map (fun d -> d.K.name) K.definitions in
+     List.length (List.sort_uniq String.compare names) = 253
+     && List.for_all
+          (fun d ->
+            d.K.name <> "" && d.K.default <> "" && d.K.description <> "")
+          K.definitions);
+  check "D167 find known, unknown, case sensitive"
+    ((match K.find "prompt.paste" with
+      | Some d ->
+          d.K.default = "ctrl+v"
+          && d.K.description = "Paste from clipboard"
+      | None -> false)
+    && K.find "no.such.command" = None
+    && K.find "Leader" = None
+    && K.find "" = None);
+  check "D167 split_keys none, trim, filter empty and none items"
+    (K.split_keys "none" = []
+    && K.split_keys "ctrl+p, ctrl+o" = [ "ctrl+p"; "ctrl+o" ]
+    && K.split_keys "a,,none, ,b" = [ "a"; "b" ]
+    && K.split_keys " none " = []
+    && K.split_keys "" = []
+    && K.split_keys "NONE" = [ "NONE" ]);
+  check "D167 keystroke_key modifier order and flag shapes"
+    (K.keystroke_key
+       (Json.Object
+          [
+            ("name", Json.String "p");
+            ("shift", Json.Bool true);
+            ("hyper", Json.Bool true);
+            ("super", Json.Bool true);
+            ("meta", Json.Bool true);
+            ("ctrl", Json.Bool true);
+          ])
+     = Some "ctrl+alt+super+hyper+shift+p"
+    && K.keystroke_key
+         (Json.Object
+            [
+              ("name", Json.String "p");
+              ("ctrl", Json.Bool false);
+              ("meta", Json.String "yes");
+            ])
+       = Some "p"
+    && K.keystroke_key (Json.Object [ ("ctrl", Json.Bool true) ]) = None
+    && K.keystroke_key
+         (Json.Object [ ("name", Json.Number "3") ])
+       = None
+    && K.keystroke_key (Json.String "p") = None);
+  check "D167 keys_of_item string and object shapes"
+    (K.keys_of_item (Json.String "a,b") = [ "a"; "b" ]
+    && K.keys_of_item
+         (Json.Object [ ("key", Json.String "ctrl+v,none") ])
+       = [ "ctrl+v" ]
+    && K.keys_of_item
+         (Json.Object
+            [
+              ( "key",
+                Json.Object
+                  [
+                    ("name", Json.String "v");
+                    ("ctrl", Json.Bool true);
+                    ("preventDefault", Json.Bool false);
+                  ] );
+            ])
+       = [ "ctrl+v" ]
+    && K.keys_of_item
+         (Json.Object
+            [ ("name", Json.String "x"); ("meta", Json.Bool true) ])
+       = [ "alt+x" ]);
+  check "D167 keys_of_item bad shapes fall through"
+    (K.keys_of_item
+       (Json.Object
+          [ ("key", Json.Number "1"); ("name", Json.String "x") ])
+     = [ "x" ]
+    && K.keys_of_item (Json.Object [ ("key", Json.Bool true) ]) = []
+    && K.keys_of_item (Json.Number "1") = []
+    && K.keys_of_item Json.Null = []
+    && K.keys_of_item (Json.Array [ Json.String "a" ]) = []);
+  check "D167 keys_of_value accepted and rejected shapes"
+    (K.keys_of_value (Json.Bool false) = Some []
+    && K.keys_of_value (Json.String "none") = Some []
+    && K.keys_of_value (Json.String "a,b") = Some [ "a"; "b" ]
+    && K.keys_of_value
+         (Json.Array
+            [
+              Json.String "a,b";
+              Json.Object [ ("name", Json.String "c") ];
+              Json.Number "1";
+            ])
+       = Some [ "a"; "b"; "c" ]
+    && K.keys_of_value (Json.Bool true) = None
+    && K.keys_of_value (Json.Number "1") = None
+    && K.keys_of_value Json.Null = None);
+  check "D167 split_default none and untrimmed commas"
+    (K.split_default "none" = []
+    && K.split_default "ctrl+c,ctrl+d,<leader>q"
+       = [ "ctrl+c"; "ctrl+d"; "<leader>q" ]
+    && K.split_default "a, b" = [ "a"; " b" ]
+    && K.split_default "NONE" = [ "NONE" ]);
+  check "D167 resolve defaults from empty config"
+    (List.length def167 = 253
+    && K.keys_for def167 "leader" = [ "ctrl+x" ]
+    && K.keys_for def167 "app.exit"
+       = [ "ctrl+c"; "ctrl+d"; "<leader>q" ]
+    && K.keys_for def167 "app.debug" = []
+    && K.keys_for def167 "diff.help" = [ "?"; "shift+?"; "shift+/" ]
+    && K.keys_for def167 "no.such.command" = []);
+  check "D167 resolve overrides string false none array object"
+    (let b =
+       K.resolve
+         (cfg167
+            [
+              ("app.clear", Json.String "ctrl+y, ctrl+z");
+              ("app.exit", Json.Bool false);
+              ("command.palette.show", Json.String "none");
+              ( "session.new",
+                Json.Array
+                  [
+                    Json.String "<leader>N";
+                    Json.Object
+                      [
+                        ("name", Json.String "n");
+                        ("ctrl", Json.Bool true);
+                      ];
+                  ] );
+              ( "prompt.paste",
+                Json.Object
+                  [
+                    ( "key",
+                      Json.Object
+                        [
+                          ("name", Json.String "v");
+                          ("super", Json.Bool true);
+                        ] );
+                  ] );
+            ])
+     in
+     K.keys_for b "app.clear" = [ "ctrl+y"; "ctrl+z" ]
+     && K.keys_for b "app.exit" = []
+     && K.keys_for b "command.palette.show" = []
+     && K.keys_for b "session.new" = [ "<leader>N"; "ctrl+n" ]
+     && K.keys_for b "prompt.paste" = [ "super+v" ]
+     && K.keys_for b "leader" = [ "ctrl+x" ]);
+  check "D167 resolve invalid override falls back to default"
+    (let b =
+       K.resolve
+         (cfg167
+            [
+              ("app.clear", Json.Bool true);
+              ("command.palette.show", Json.Number "1");
+              ("prompt.paste", Json.Null);
+              ("unknown.command", Json.String "ctrl+q");
+            ])
+     in
+     K.keys_for b "app.clear" = [ "ctrl+l" ]
+     && K.keys_for b "command.palette.show" = [ "ctrl+p" ]
+     && K.keys_for b "prompt.paste" = [ "ctrl+v" ]
+     && List.length b = 253
+     && K.keys_for b "unknown.command" = []);
+  check "D167 resolve ignores malformed keybinds containers"
+    (K.resolve (Json.Object [ ("keybinds", Json.String "x") ]) = def167
+    && K.resolve (Json.Object [ ("keybinds", Json.Array []) ]) = def167
+    && K.resolve (Json.String "x") = def167
+    && K.resolve Json.Null = def167);
+  check "D167 leader_of default custom disabled invalid"
+    (K.leader_of (Json.Object []) = "ctrl+x"
+    && K.leader_of
+         (cfg167 [ ("leader", Json.String "ctrl+a,ctrl+b") ])
+       = "ctrl+a"
+    && K.leader_of (cfg167 [ ("leader", Json.Bool false) ]) = ""
+    && K.leader_of (cfg167 [ ("leader", Json.String "none") ]) = ""
+    && K.leader_of (cfg167 [ ("leader", Json.Bool true) ]) = "ctrl+x");
+  check "D167 expand_leader positions repeats empty partial"
+    (K.expand_leader ~leader:"ctrl+x" "<leader>q" = "ctrl+xq"
+    && K.expand_leader ~leader:"ctrl+x" "a<leader>b<leader>c"
+       = "actrl+xbctrl+xc"
+    && K.expand_leader ~leader:"" "<leader>q" = "q"
+    && K.expand_leader ~leader:"ctrl+x" "ctrl+p" = "ctrl+p"
+    && K.expand_leader ~leader:"ctrl+x" "<leader" = "<leader"
+    && K.expand_leader ~leader:"ctrl+x" "" = "");
+  check "D167 leader_key first empty missing"
+    (K.leader_key def167 = "ctrl+x"
+    && K.leader_key [ ("leader", [ "a"; "b" ]) ] = "a"
+    && K.leader_key [ ("leader", []) ] = ""
+    && K.leader_key [] = "");
+  check "D167 normalize aliases bare and after modifiers"
+    (K.normalize_key "enter" = "return"
+    && K.normalize_key "esc" = "escape"
+    && K.normalize_key "pgup" = "pageup"
+    && K.normalize_key "pgdown" = "pagedown"
+    && K.normalize_key "ctrl+enter" = "ctrl+return"
+    && K.normalize_key "alt+shift+esc" = "alt+shift+escape"
+    && K.normalize_key "Enter" = "return"
+    && K.normalize_key "CTRL+ENTER" = "CTRL+return"
+    && K.normalize_key "xenter" = "xenter"
+    && K.normalize_key "return" = "return");
+  check "D167 normalize shift-carrying characters"
+    (K.normalize_key "G" = "shift+g"
+    && K.normalize_key "Z" = "shift+z"
+    && K.normalize_key "g" = "g"
+    && K.normalize_key "shift+g" = "shift+g"
+    && K.normalize_key "shift+?" = "?"
+    && K.normalize_key "shift+/" = "?"
+    && K.normalize_key "?" = "?"
+    && K.normalize_key "1" = "1"
+    && K.normalize_key "" = "");
+  check "D167 key_equal across spellings"
+    (K.key_equal "G" "shift+g"
+    && K.key_equal "?" "shift+/"
+    && K.key_equal "enter" "return"
+    && K.key_equal "ctrl+pgdn" "ctrl+pgdn"
+    && K.key_equal "ctrl+pgdown" "ctrl+pagedown"
+    && not (K.key_equal "g" "shift+g")
+    && not (K.key_equal "ctrl+p" "ctrl+o"));
+  check "D167 matches direct bindings only"
+    (K.matches def167 "app.exit" "ctrl+c"
+    && K.matches def167 "app.exit" "ctrl+d"
+    && not (K.matches def167 "app.exit" "q")
+    && not (K.matches def167 "app.exit" "<leader>q")
+    && K.matches def167 "command.palette.show" "ctrl+p"
+    && not (K.matches def167 "app.debug" "ctrl+p")
+    && not (K.matches def167 "no.such.command" "ctrl+p"));
+  check "D167 matches normalized spellings"
+    (K.matches def167 "diff.last" "G"
+    && K.matches def167 "diff.last" "shift+g"
+    && K.matches def167 "diff.help" "?"
+    && K.matches def167 "diff.help" "shift+/"
+    && K.matches def167 "input.submit" "enter"
+    && K.matches def167 "session.interrupt" "esc"
+    && K.matches def167 "dialog.select.page_up" "pgup");
+  check "D167 leader_commands order and collisions"
+    (K.leader_commands def167 "q"
+     = [ "app.exit"; "session.queued_prompts" ]
+    && K.leader_commands def167 "1"
+       = [ "session.quick_switch.1"; "session.tab.select.1" ]
+    && K.leader_commands def167 "i"
+       = [ "session.media.view"; "prompt.images.view" ]
+    && K.leader_commands def167 "b" = [ "session.sidebar.toggle" ]
+    && K.leader_commands def167 "return" = [ "prompt.queue" ]);
+  check "D167 leader_command first wins, misses are None"
+    (K.leader_command def167 "q" = Some "app.exit"
+    && K.leader_command def167 "n" = Some "session.new"
+    && K.leader_command def167 "Q" = None
+    && K.leader_command def167 "" = None
+    && K.leader_command def167 "ctrl+p" = None
+    && K.leader_commands [] "q" = []);
+  check "D167 is_leader_key default and disabled as-is"
+    (K.is_leader_key def167 "ctrl+x"
+    && not (K.is_leader_key def167 "ctrl+c")
+    && K.is_leader_key [ ("leader", [ "enter" ]) ] "return"
+    && K.is_leader_key [ ("leader", []) ] "");
+  check "D167 custom leader binding flows through layers"
+    (let b =
+       K.resolve
+         (cfg167
+            [
+              ("leader", Json.String "ctrl+a");
+              ("session.new", Json.String "<leader>N,ctrl+n");
+              ("app.exit", Json.Bool false);
+            ])
+     in
+     K.leader_key b = "ctrl+a"
+     && K.is_leader_key b "ctrl+a"
+     && not (K.is_leader_key b "ctrl+x")
+     && K.leader_commands b "N" = [ "session.new" ]
+     && K.leader_commands b "q" = [ "session.queued_prompts" ]
+     && K.matches b "session.new" "ctrl+n"
+     && not (K.matches b "session.new" "N"));
+  check "D167 overridden none removes leader command"
+    (let b =
+       K.resolve (cfg167 [ ("session.sidebar.toggle", Json.String "none") ])
+     in
+     K.keys_for b "session.sidebar.toggle" = []
+     && K.leader_commands b "b" = []
+     && K.leader_command b "b" = None);
   print_endline "test_serve_slice_a ok"
