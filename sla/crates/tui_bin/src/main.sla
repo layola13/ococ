@@ -1117,6 +1117,52 @@ fn main() -> i64 {
     // scroll_reveal, plugins clamp
     // and the other dialogs stay
     // unwired, disclosed.
+    // Dialogstatewire (TUI115):
+    // hw.dialogstate = 1 below --
+    // disabled dialog rows are
+    // removed before every visible
+    // computation (lib tui_dialog.ml
+    // visible_options :203-204
+    // enabled only, empty-filter
+    // Suggested/group_order and the
+    // scored filter alike) and open
+    // sel is the lib create index
+    // (create :127-146, current in
+    // group_order(enabled), no
+    // Suggested / setting-removal
+    // offset; no current or a
+    // disabled first current means
+    // sel 0); filter typing/
+    // backspace/ctrl+c clear reset
+    // sel 0 (step :1139-1148,
+    // :1154-1172). Script entries
+    // encode trailing !disabled /
+    // !current markers combinable
+    // with !suggested in any order,
+    // bare / id@Category /
+    // id@Category^Title^SearchText
+    // compatible. The bin cmds/
+    // recents tables stay empty
+    // until their faces wire, so
+    // neither dialog opens here and
+    // disabled/current are
+    // unreachable in the bin: closed
+    // typing/backspace/ctrl+c keep
+    // prior routes, ctrl+p/ctrl+o
+    // stay the empty no-ops, no
+    // literal, no ac complete, no
+    // refresh. Shift/ctrl/alt Char
+    // keeps its route, leader
+    // pending is leader-consume,
+    // paste bytes stay plain
+    // literal, line mode never
+    // paints. Real disabled/current
+    // fields and sources, current-
+    // marker paint, fuzzysort float
+    // full scoring/threshold,
+    // scroll_reveal, plugins clamp
+    // and the other dialogs stay
+    // unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -1161,6 +1207,7 @@ fn main() -> i64 {
     hw.dialogaccent = 1;
     hw.dialoggroup = 1;
     hw.dialogfield = 1;
+    hw.dialogstate = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
