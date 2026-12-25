@@ -10278,4 +10278,39 @@ let () =
       && String.length (G.fingerprint (Some "secret")) = 16
       && G.fingerprint (Some "secret") <> G.fingerprint (Some "secret2")));
 
+  (* D100 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D99 awaiting muse rerun): Session_environment boundary --
+     zero references in this slice before this. Missing ids are
+     None; set replaces the whole snapshot preserving order and
+     duplicate keys; empty snapshot is Some []; instances are
+     isolated; clear drops only its id and clearing a missing id
+     is a no-op; the global instance is separate and clearable.
+     Extracted probe verified locally against the lib source. *)
+  (let module E = Session_environment in
+   let a = E.create () and b = E.create () in
+   check "D100 missing id is None"
+     (E.get a "s1" = None && E.get a "" = None);
+   E.set a "s1" [ ("A", "1"); ("B", "2"); ("A", "3") ];
+   check "D100 set preserves order and duplicates"
+     (E.get a "s1" = Some [ ("A", "1"); ("B", "2"); ("A", "3") ]
+      && E.get b "s1" = None);
+   E.set a "s1" [];
+   check "D100 empty snapshot replaces, is Some []"
+     (E.get a "s1" = Some []);
+   E.set a "" [ ("X", "") ];
+   check "D100 empty id and empty value round-trip"
+     (E.get a "" = Some [ ("X", "") ] && E.get a "s1" = Some []);
+   E.clear a "s1";
+   E.clear a "s1";
+   E.clear a "never-set";
+   check "D100 clear drops only its id, missing clear is no-op"
+     (E.get a "s1" = None && E.get a "" = Some [ ("X", "") ]);
+   E.set E.global "d100-serve-slice-xhj1241" [ ("G", "1") ];
+   check "D100 global instance is separate"
+     (E.get E.global "d100-serve-slice-xhj1241" = Some [ ("G", "1") ]
+      && E.get a "d100-serve-slice-xhj1241" = None);
+   E.clear E.global "d100-serve-slice-xhj1241";
+   check "D100 global clear"
+     (E.get E.global "d100-serve-slice-xhj1241" = None));
+
   print_endline "test_serve_slice_a ok"
