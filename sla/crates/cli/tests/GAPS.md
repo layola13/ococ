@@ -1886,3 +1886,24 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S107 run --server generic-env residual 39
+deterministic subset (8 new cases,
+1894 total): CUDA_CACHE_MAXSIZE=1,
+CUDA_FORCE_64BIT_PTR=1,
+CUDA_MANAGED_FORCE_DEVICE_ALLOC=1,
+HIP_LAUNCH_BLOCKING=1,
+HSA_ENABLE_DEBUG=1, SYCL_CACHE_DIR=1,
+ZE_DEBUG=1, NVCC_APPEND_FLAGS=1
+all code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
