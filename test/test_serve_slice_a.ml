@@ -10228,4 +10228,54 @@ let () =
       && contains (C.invalid_message "") ": \"\"."
       && C.invalid_message "tcsh" <> C.missing_message));
 
+  (* D99 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D98 awaiting muse rerun): Provider_gateway boundary --
+     zero direct test references before this. Non-string Json and
+     missing input are None; string input delegates to
+     Provider_plugins.gateway_url (http(s) only, trim, query/hash
+     and trailing slashes dropped, suffix removed, bare origin
+     rejected); fingerprint of missing/empty secret is "", a
+     present secret (blank included) is its sha256 hex prefix.
+     Extracted probe verified locally against the lib sources. *)
+  (let module G = Provider_gateway in
+   let gw s suffix = G.gateway_url (Some (Json.String s)) suffix in
+   check "D99 gateway_url non-string input is None"
+     (G.gateway_url None "" = None
+      && G.gateway_url (Some Json.Null) "" = None
+      && G.gateway_url (Some (Json.Bool true)) "" = None
+      && G.gateway_url (Some (Json.Number "42")) "" = None
+      && G.gateway_url (Some (Json.Array [])) "" = None
+      && G.gateway_url (Some (Json.Object [])) "" = None);
+   check "D99 gateway_url shaping"
+     (gw "https://gw.example.com/v1" "" = Some "https://gw.example.com/v1"
+      && gw "  https://gw.example.com/v1/  " ""
+         = Some "https://gw.example.com/v1"
+      && gw "https://gw.example.com/v1?x=1#frag" ""
+         = Some "https://gw.example.com/v1"
+      && gw "https://gw.example.com/v1#frag?x=1" ""
+         = Some "https://gw.example.com/v1"
+      && gw "http://localhost:8080" "" = Some "http://localhost:8080");
+   check "D99 gateway_url rejects"
+     (List.for_all
+        (fun s -> gw s "" = None)
+        [ "ftp://gw.example.com"; "HTTPS://gw.example.com"; "https://";
+          "https:///"; "https://?x=1"; ""; "gw.example.com/v1" ]);
+   check "D99 gateway_url suffix removal"
+     (gw "https://gw.example.com/v1/chat" "/chat"
+      = Some "https://gw.example.com/v1"
+      && gw "https://gw.example.com/v1/chat/" "/chat"
+         = Some "https://gw.example.com/v1"
+      && gw "https://gw.example.com/v1/chat" "/v1/chat"
+         = Some "https://gw.example.com"
+      && gw "https://gw.example.com/v1" "/nope"
+         = Some "https://gw.example.com/v1"
+      && gw "https://gw.example.com" "gw.example.com" = Some "https://");
+   check "D99 fingerprint boundary"
+     (G.fingerprint None = ""
+      && G.fingerprint (Some "") = ""
+      && G.fingerprint (Some "secret") = "2bb80d537b1da3e3"
+      && G.fingerprint (Some " ") = "36a9e7f1c95b82ff"
+      && String.length (G.fingerprint (Some "secret")) = 16
+      && G.fingerprint (Some "secret") <> G.fingerprint (Some "secret2")));
+
   print_endline "test_serve_slice_a ok"
