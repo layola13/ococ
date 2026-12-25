@@ -36991,6 +36991,510 @@ let () =
        (U.add
           { U.tokens = tok 1. 2. 3. 4. 5.; cost = 1.5 }
           { U.tokens = tok 10. 20. 30. 40. 50.; cost = 2.5 }
-        = { U.tokens = tok 11. 22. 33. 44. 55.; cost = 4. }))
+        = { U.tokens = tok 11. 22. 33. 44. 55.; cost = 4. }));
+    (* D198 Schema_contracts boundary (self-select, relay down):
+       automation target/trigger/code-result strictness, token
+       total, workspace id, vcs/worktree inputs, session error
+       envelope, finish/step, model compatibility/realtime/
+       compaction, policy integration rewrite, config worktree/
+       websearch, flag registry, event definitions/latest/
+       durable map, mcp catalog/content, go console action/
+       workspace/iso/refusal/plan/page.
+       Residuals pinned as-is for muse ruling: at/every/cron
+       triggers accept any object; code-result state is
+       unchecked; empty vcs name/ref and empty worktree
+       projectID pass; session error empty type/message pass;
+       model compatibility values unchecked; policy empty
+       resource passes and mcp: rewrites to empty resource;
+       parse_iso_ms does no calendar range validation and
+       ignores trailing junk after seconds. *)
+    (let module S = Schema_contracts in
+     let obj fields = Json.Object fields in
+     let str s = Json.String s in
+     let is_err = function Error _ -> true | Ok _ -> false in
+     check "D198 automation target decode encode"
+       (S.automation_target_decode (obj [ ("session", str "s1") ])
+        = Ok (S.Session_target "s1")
+        && S.automation_target_decode
+             (obj [ ("subagent", str "a"); ("model", str "p/m#v") ])
+           = Ok
+               (S.Subagent_target
+                  { subagent = "a"; model = Some "p/m#v" })
+        && is_err
+             (S.automation_target_decode
+                (obj [ ("session", str "s"); ("extra", str "x") ]))
+        && is_err
+             (S.automation_target_decode (obj [ ("session", str "") ]))
+        && is_err
+             (S.automation_target_decode
+                (obj [ ("session", str "s"); ("subagent", str "a") ]))
+        && is_err
+             (S.automation_target_decode
+                (obj [ ("subagent", str "a"); ("model", str "nomodel") ]))
+        && S.automation_target_encode
+             (S.Subagent_target { subagent = "a"; model = None })
+           = obj [ ("subagent", str "a") ]
+        && S.automation_model_valid "p/m"
+        && not (S.automation_model_valid "p/")
+        && not (S.automation_model_valid "/m"));
+     check "D198 automation trigger encode decode"
+       (S.automation_trigger_encode
+          (obj [ ("type", str "event"); ("args", Json.Null) ])
+        = obj [ ("type", str "event") ]
+        && S.automation_trigger_encode (str "x") = str "x"
+        && (match
+              S.automation_trigger_decode
+                (obj
+                   [
+                     ("type", str "event");
+                     ("server", str "srv");
+                     ("event", str "ev");
+                     ("args", obj []);
+                   ])
+            with
+            | Ok _ -> true
+            | Error _ -> false)
+        && is_err
+             (S.automation_trigger_decode
+                (obj
+                   [
+                     ("type", str "event");
+                     ("server", str "srv");
+                     ("event", str "ev");
+                     ("args", str "no");
+                   ]))
+        && is_err
+             (S.automation_trigger_decode
+                (obj [ ("type", str "event"); ("server", str "") ]))
+        && (match S.automation_trigger_decode (obj [ ("type", str "cron") ]) with
+            | Ok _ -> true
+            | Error _ -> false)
+        && is_err
+             (S.automation_trigger_decode (obj [ ("type", str "weekly") ])));
+     check "D198 automation code result"
+       (S.automation_code_result_decode Json.Null = Ok Json.Null
+        && (match
+              S.automation_code_result_decode
+                (obj
+                   [
+                     ("state", Json.Number "42");
+                     ("done", Json.Bool true);
+                     ( "send",
+                       obj
+                         [
+                           ("prompt", str " hi ");
+                           ( "to",
+                             obj
+                               [
+                                 ("subagent", str "a");
+                                 ("model", str "p/m");
+                               ] );
+                         ] );
+                   ])
+            with
+            | Ok _ -> true
+            | Error _ -> false)
+        && is_err
+             (S.automation_code_result_decode (obj [ ("extra", str "x") ]))
+        && is_err
+             (S.automation_code_result_decode
+                (obj [ ("send", obj [ ("prompt", str "   ") ]) ]))
+        && is_err
+             (S.automation_code_result_decode
+                (obj [ ("done", str "yes") ]))
+        && is_err (S.automation_code_result_decode (str "x")));
+     check "D198 token total workspace id agent color"
+       (S.token_usage_total
+          {
+            S.input = 1.;
+            output = 2.;
+            reasoning = 3.;
+            cache_read = 4.;
+            cache_write = 5.;
+          }
+        = 15.
+        && S.is_workspace_id "wrk_abc-1_X"
+        && not (S.is_workspace_id "wrk_")
+        && not (S.is_workspace_id "wrk_a.b")
+        && not (S.is_workspace_id "org_abc")
+        && String.length (S.workspace_id_create ()) > 4
+        && S.agent_color_encode "not-a-color" = "not-a-color"
+        && S.has_non_space " \t x"
+        && not (S.has_non_space " \n\r\t"));
+     check "D198 vcs decode"
+       ((match
+           S.vcs_base_decode
+             (obj
+                [
+                  ("name", str "");
+                  ("ref", str "");
+                  ("source", str "reflog");
+                  ("extra", str "kept");
+                ])
+         with
+         | Ok _ -> true
+         | Error _ -> false)
+        && is_err
+             (S.vcs_base_decode
+                (obj
+                   [
+                     ("name", str "n");
+                     ("ref", str "r");
+                     ("source", str "remote");
+                   ]))
+        && S.vcs_mode_decode (str "branch") = Ok "branch"
+        && is_err (S.vcs_mode_decode (str "staged"))
+        && S.vcs_modes = [ "working"; "branch"; "committed" ]);
+     check "D198 worktree inputs and operation error"
+       ((match S.worktree_create_input_decode (obj [ ("projectID", str "") ]) with
+         | Ok _ -> true
+         | Error _ -> false)
+        && is_err (S.worktree_create_input_decode (obj []))
+        && is_err
+             (S.worktree_create_input_decode
+                (obj [ ("projectID", str "p"); ("strategy", str "s") ]))
+        && is_err
+             (S.worktree_create_input_decode
+                (obj [ ("projectID", str "p"); ("location", str "l") ]))
+        && (match
+              S.worktree_remove_input_decode
+                (obj [ ("projectID", str "p"); ("directory", str "d") ])
+            with
+            | Ok _ -> true
+            | Error _ -> false)
+        && is_err
+             (S.worktree_remove_input_decode (obj [ ("projectID", str "p") ]))
+        && (match
+              S.worktree_directory_decode
+                (obj [ ("directory", str "d"); ("strategy", str "s") ])
+            with
+            | Ok _ -> true
+            | Error _ -> false)
+        && S.worktree_operation_error_encode ~message:"m" ()
+           = obj [ ("message", str "m") ]
+        && S.worktree_operation_error_encode ~message:"m"
+             ~force_required:false ()
+           = obj [ ("message", str "m"); ("forceRequired", Json.Bool false) ]);
+     check "D198 session error envelope drops future fields"
+       (S.session_error_identifier = "Session.StructuredError"
+        && S.session_error_decode
+             (obj
+                [
+                  ("type", str "");
+                  ("message", str "");
+                  ("status", Json.Number "429.0");
+                  ("response", obj [ ("body", str "b"); ("x", str "drop") ]);
+                  ("retryAfterMs", Json.Number "0");
+                  ("future", str "drop");
+                ])
+           = Ok
+               (obj
+                  [
+                    ("type", str "");
+                    ("message", str "");
+                    ("status", Json.Number "429");
+                    ("response", obj [ ("body", str "b") ]);
+                    ("retryAfterMs", Json.Number "0");
+                  ])
+        && is_err
+             (S.session_error_decode
+                (obj
+                   [
+                     ("type", str "t");
+                     ("message", str "m");
+                     ("status", Json.Number "99");
+                   ]))
+        && is_err
+             (S.session_error_decode
+                (obj
+                   [
+                     ("type", str "t");
+                     ("message", str "m");
+                     ("retryAfterMs", Json.Number "-1");
+                   ]))
+        && is_err (S.session_error_decode (obj [ ("type", str "t") ])));
+     check "D198 finish step reasoning"
+       (S.finish_reason_decode (str "tool-calls") = Ok "tool-calls"
+        && is_err (S.finish_reason_decode (str "abort"))
+        && (match S.step_failed_decode (obj []) with
+            | Ok _ -> true
+            | Error _ -> false)
+        && (match
+              S.step_failed_decode (obj [ ("finish", str "content-filter") ])
+            with
+            | Ok _ -> true
+            | Error _ -> false)
+        && is_err (S.step_failed_decode (obj [ ("finish", str "stop") ]))
+        && S.reasoning_field_decode (str "reasoning") = Ok "reasoning"
+        && is_err (S.reasoning_field_decode (str "")));
+     check "D198 model compatibility compaction realtime"
+       ((match
+           S.model_compatibility_decode
+             (obj [ ("requireReasoning", str "not-a-bool") ])
+         with
+         | Ok _ -> true
+         | Error _ -> false)
+        && is_err
+             (S.model_compatibility_decode (obj [ ("unknown", Json.Bool true) ]))
+        && is_err (S.model_compatibility_decode (Json.Array []))
+        && (match S.provider_compaction_decode (obj [ ("type", str "native") ]) with
+            | Ok _ -> true
+            | Error _ -> false)
+        && is_err
+             (S.provider_compaction_decode (obj [ ("type", str "auto") ]))
+        && (match S.model_realtime_decode (obj [ ("protocol", str "ws") ]) with
+            | Ok _ -> true
+            | Error _ -> false)
+        && (match
+              S.model_realtime_decode
+                (obj [ ("protocol", str "ws"); ("auth", str "none") ])
+            with
+            | Ok _ -> true
+            | Error _ -> false)
+        && is_err
+             (S.model_realtime_decode
+                (obj [ ("protocol", str "ws"); ("auth", str "oauth") ]))
+        && is_err (S.model_realtime_decode (obj [])));
+     check "D198 policy decode and integration rewrite"
+       (S.policy_decode
+          (obj
+             [
+               ("action", str "integration.use");
+               ("resource", str "mcp:server1");
+               ("effect", str "allow");
+               ("extra", str "drop");
+             ])
+        = Ok
+            (obj
+               [
+                 ("action", str "mcp.use");
+                 ("resource", str "server1");
+                 ("effect", str "allow");
+               ])
+        && S.policy_decode
+             (obj
+                [
+                  ("action", str "integration.use");
+                  ("resource", str "other:x");
+                  ("effect", str "deny");
+                ])
+           = Ok
+               (obj
+                  [
+                    ("action", str "integration.use");
+                    ("resource", str "other:x");
+                    ("effect", str "deny");
+                  ])
+        && S.policy_decode
+             (obj
+                [
+                  ("action", str "tool.use");
+                  ("resource", str "");
+                  ("effect", str "allow");
+                ])
+           = Ok
+               (obj
+                  [
+                    ("action", str "tool.use");
+                    ("resource", str "");
+                    ("effect", str "allow");
+                  ])
+        && is_err
+             (S.policy_decode
+                (obj
+                   [
+                     ("action", str "tool.use");
+                     ("resource", str "r");
+                     ("effect", str "ask");
+                   ]))
+        && (match S.policies_decode (Json.Array []) with
+            | Ok (Json.Array []) -> true
+            | _ -> false)
+        && is_err (S.policies_decode (obj [])));
+     check "D198 config worktree websearch flag"
+       ((match S.config_worktree_decode (obj [ ("directory", str " /tmp ") ]) with
+         | Ok _ -> true
+         | Error _ -> false)
+        && is_err (S.config_worktree_decode (obj [ ("directory", str "  ") ]))
+        && S.config_websearch_decode (Json.Bool false)
+           = Ok (Json.Bool false)
+        && is_err (S.config_websearch_decode (Json.Bool true))
+        && (match
+              S.config_websearch_decode (obj [ ("provider", str "random") ])
+            with
+            | Ok _ -> true
+            | Error _ -> false)
+        && is_err (S.config_websearch_decode (obj [ ("provider", str "") ]))
+        && S.flag_wildcard = "all"
+        && not (S.flag_registry_contains "all")
+        && not (S.flag_registry_contains "all_flags")
+        && S.flag_registry_contains "beta");
+     check "D198 event definitions latest durable"
+       (S.event_inventory () = []
+        && (S.ephemeral_definition "a").durable = None
+        && (S.durable_definition "a" ~aggregate:"agg" ~version:2).durable
+           = Some ("agg", 2)
+        && (let defs =
+              [
+                S.durable_definition "a" ~aggregate:"agg" ~version:1;
+                S.ephemeral_definition "b";
+                S.durable_definition "a" ~aggregate:"agg" ~version:3;
+                S.durable_definition "a" ~aggregate:"agg" ~version:3;
+                S.durable_definition "c" ~aggregate:"agg" ~version:1;
+              ]
+            in
+            (match List.assoc_opt "a" (S.event_latest defs) with
+             | Some d -> d.durable = Some ("agg", 3)
+             | None -> false)
+            && List.assoc_opt "b" (S.event_latest defs) = None
+            && List.map fst (S.event_durable_map defs)
+               = [ "a.1"; "a.3"; "a.3"; "c.1" ])
+        && S.event_log_synced_encode ~aggregate_id:"agg" ~seq:7 ()
+           = obj
+               [
+                 ("type", str "log.synced");
+                 ("aggregateID", str "agg");
+                 ("seq", Json.Number "7");
+               ]
+        && List.mem "session.created" S.legacy_session_event_types
+        && List.mem "permission.asked" S.legacy_transient_event_types);
+     check "D198 mcp catalog content"
+       ((match
+           S.mcp_resource_catalog_decode
+             (obj
+                [
+                  ( "resources",
+                    Json.Array
+                      [
+                        obj
+                          [
+                            ("server", str "s");
+                            ("name", str "n");
+                            ("uri", str "u");
+                          ];
+                      ] );
+                  ("templates", Json.Array []);
+                ])
+         with
+         | Ok _ -> true
+         | Error _ -> false)
+        && is_err
+             (S.mcp_resource_catalog_decode
+                (obj [ ("resources", Json.Array []); ("templates", str "x") ]))
+        && (match
+              S.mcp_resource_content_decode
+                (obj
+                   [
+                     ("server", str "s");
+                     ("uri", str "u");
+                     ( "contents",
+                       Json.Array
+                         [
+                           obj [ ("type", str "text"); ("text", str "hi") ];
+                           obj [ ("type", str "blob"); ("blob", str "AA==") ];
+                         ] );
+                   ])
+            with
+            | Ok _ -> true
+            | Error _ -> false)
+        && is_err
+             (S.mcp_resource_content_decode
+                (obj
+                   [
+                     ("server", str "s");
+                     ("uri", str "u");
+                     ( "contents",
+                       Json.Array [ obj [ ("type", str "text") ] ] );
+                   ])));
+     check "D198 go console action host gate"
+       (S.go_console_action
+          (obj
+             [
+               ("kind", str "renew");
+               ("url", str "https://opencode.ai/console");
+             ])
+        = Some { S.kind = "renew"; url = "https://opencode.ai/console" }
+        && (match
+              S.go_console_action
+                (obj
+                   [
+                     ("kind", str "pay");
+                     ("url", str "https://app.opencode.ai/x");
+                   ])
+            with
+            | Some _ -> true
+            | None -> false)
+        && S.go_console_action
+             (obj
+                [
+                  ("kind", str "pay");
+                  ("url", str "https://evilopencode.ai/x");
+                ])
+           = None
+        && S.go_console_action
+             (obj
+                [
+                  ("kind", str "pay");
+                  ("url", str "https://opencode.ai@evil.example/x");
+                ])
+           = None
+        && S.go_console_action
+             (obj
+                [
+                  ("kind", str "pay");
+                  ("url", str "http://opencode.ai/x");
+                ])
+           = None
+        && S.go_console_action
+             (obj
+                [
+                  ("kind", str "unknown");
+                  ("url", str "https://opencode.ai/x");
+                ])
+           = None);
+     check "D198 go workspace iso plan page"
+       (S.go_workspace_valid "org_abc-1"
+        && S.go_workspace_valid "wrk_abc"
+        && not (S.go_workspace_valid "org_")
+        && not (S.go_workspace_valid "org_a.b")
+        && S.parse_iso_ms "1970-01-01T00:00:00.000Z" = Some 0.
+        && S.parse_iso_ms "2024-01-01T00:00:00Z" = Some 1704067200000.
+        && S.parse_iso_ms "2024-01-01T00:00:00.5Z" = Some 1704067200500.
+        && S.parse_iso_ms "2024-01-01T00:00:00.1234Z"
+           = Some 1704067200123.
+        && S.parse_iso_ms "2024-13-40T99:99:99junk" <> None
+        && S.parse_iso_ms "2024/01/01T00:00:00Z" = None
+        && S.parse_iso_ms "short" = None
+        && S.go_plan_name (Some "go-teams") = "Go Teams"
+        && S.go_plan_name (Some "other") = "Go"
+        && S.go_page (Some "org_1") = "https://opencode.ai/console/org_1/go"
+        && S.go_page None = "https://opencode.ai/console/go");
+     check "D198 go refusal decode lenient fields"
+       (S.go_refusal_decode None = None
+        && S.go_refusal_decode (Some "not json") = None
+        && S.go_refusal_decode (Some "{}") = None
+        && (match
+              S.go_refusal_decode
+                (Some
+                   "{\"metadata\":{\"workspace\":\"org_1\",\"reason\":\"lapsed\",\"resumesAt\":\"2024-01-01T00:00:00Z\",\"limitName\":\"weekly\",\"product\":\"go-plus\",\"source\":\"balance\",\"action\":{\"kind\":\"renew\",\"url\":\"https://opencode.ai/x\"},\"secondary\":{\"kind\":\"pay\",\"url\":\"https://evil.example/x\"}}}")
+            with
+            | Some r ->
+                r.workspace = Some "org_1" && r.reason = Some "lapsed"
+                && r.resumes_at_ms = Some 1704067200000.
+                && r.limit_name = Some "weekly"
+                && r.product = Some "go-plus" && r.source = Some "balance"
+                && (match r.action with
+                    | Some a -> a.kind = "renew"
+                    | None -> false)
+                && r.secondary = None
+            | None -> false)
+        && (match
+              S.go_refusal_decode
+                (Some
+                   "{\"metadata\":{\"workspace\":\"bad\",\"reason\":\"weird\",\"source\":\"card\"}}")
+            with
+            | Some r ->
+                r.workspace = None && r.reason = None && r.source = None
+            | None -> false)))
 ;
   print_endline "test_serve_slice_a ok"
