@@ -10139,4 +10139,49 @@ let () =
       && List.mem "video/3gpp" M.audio_video
       && not (List.mem "image/png" M.audio_video)));
 
+
+  (* D97 (self-select 2026-12-25, relay channel down since 02:02,
+     D96 awaiting muse rerun): Project_id pure remainder --
+     normalize_remote authority/port/userinfo, scp-like forms,
+     slash/.git stripping edges, empty/no-colon/file rejects,
+     host lowercased but path case and .GIT preserved,
+     sha1_hex padding boundaries (56/64-byte, fox vector).
+     Existing pins: audit_headers (sha1 empty/abc, https/scp
+     happy, file reject), par86/ut_core24 (resolve). Extracted
+     probe verified locally, sha1 vs python hashlib GT. *)
+  (let module P = Project_id in
+   check "D97 normalize ssh port and host case"
+     (P.normalize_remote "ssh://git@GitHub.COM:22/layola13/ococ.git"
+      = Some "github.com/layola13/ococ");
+   check "D97 normalize https userinfo trailing slash"
+     (P.normalize_remote "https://user:tok@github.com/a/b/"
+      = Some "github.com/a/b");
+   check "D97 normalize scp without user and slash edges"
+     (P.normalize_remote "github.com:a/b.git" = Some "github.com/a/b"
+      && P.normalize_remote "git@github.com:/a/b.git/"
+         = Some "github.com/a/b");
+   check "D97 normalize rejects empty host path colon file"
+     (P.normalize_remote "https://github.com/.git" = None
+      && P.normalize_remote "https://github.com" = None
+      && P.normalize_remote "https://github.com/" = None
+      && P.normalize_remote "  " = None
+      && P.normalize_remote "github.com/a/b" = None
+      && P.normalize_remote "file:///tmp/repo" = None
+      && P.normalize_remote "git@:a/b" = None
+      && P.normalize_remote "git@github.com:" = None);
+   check "D97 normalize trim path case dotGIT preserved"
+     (P.normalize_remote "  git@github.com:a/b  "
+      = Some "github.com/a/b"
+      && P.normalize_remote "git@GITHUB.com:Owner/Repo.GIT"
+         = Some "github.com/Owner/Repo.GIT"
+      && P.normalize_remote "https://github.com/a/b.git/c"
+         = Some "github.com/a/b.git/c");
+   check "D97 sha1 padding boundaries and fox"
+     (P.sha1_hex (String.make 56 'a')
+      = "c2db330f6083854c99d4b5bfb6e8f29f201be699"
+      && P.sha1_hex (String.make 64 'a')
+         = "0098ba824b5c16427bd7a1122a5a442a25ec644d"
+      && P.sha1_hex "The quick brown fox jumps over the lazy dog"
+         = "2fd4e1c67a2d28fced849ee1bb76e7391b93eb12"));
+
   print_endline "test_serve_slice_a ok"
