@@ -25623,6 +25623,292 @@ let release db name =
   Result.map_error classified_error_to_string
     (release_classified db name)
 
+(* ---- Phase 167: ANALYZE / EXPLAIN QUERY PLAN ----
+
+   [analyze db ?table ()] collects per-declared-index
+   statistics (rows, distinct non-NULL values, NULLs,
+   average rows per value) into the [sqlite_stat1]
+   table, exactly where sqlite's ANALYZE puts them
+   (columns tbl/idx/stat; our stat string is
+   "rows distinct nulls avg", sqlite's is
+   "nRow avgEq..." -- the shape is ours, the home is
+   sqlite's), so statistics persist through the
+   ordinary journal/snapshot machinery, appear in
+   dumps, and roll back with savepoints like any
+   other table write.  Analyzing materializes the
+   tables it scans, as sqlite's ANALYZE scans too.
+   [drop_stats] is sqlite's ANALYZE sqlite_schema:
+   the statistics go away, the table stays.
+
+   [explain_query_plan db table ?column ?key ()]
+   answers the plan [lookup_by] would take, in
+   sqlite's EXPLAIN QUERY PLAN vocabulary: SCAN for
+   a full table scan (no column, or a column with
+   no declared index), SEARCH ... USING INDEX for
+   an indexed equality probe.  The row estimate
+   comes from statistics only while they are fresh
+   (the analyzed row count still equals the table's
+   row count); missing or stale statistics estimate
+   the whole table and the detail says to run
+   ANALYZE, rather than inventing a selectivity.
+   Honest bound: freshness is row-count based, so a
+   same-count update after ANALYZE is not detected
+   (sqlite has the same class of staleness -- its
+   planner trusts sqlite_stat1 until re-ANALYZE). *)
+
+type index_stat = {
+  stat_table : string;
+  stat_column : string;
+  stat_rows : int;
+  stat_distinct : int;
+  stat_nulls : int;
+  stat_avg_rows : float;
+}
+
+type plan_access = Full_scan | Index_lookup
+
+type query_plan = {
+  plan_table : string;
+  plan_column : string option;
+  plan_access : plan_access;
+  plan_table_rows : int;
+  plan_estimated_rows : int;
+  plan_stats_fresh : bool;
+  plan_detail : string list;
+}
+
+let stat_table_name = "sqlite_stat1"
+
+let index_name table column = "idx_" ^ table ^ "_" ^ column
+
+let ensure_stat_table_classified db =
+  match find_table db stat_table_name with
+  | Some t ->
+      if t.columns = [ "tbl"; "idx"; "stat" ] then Ok ()
+      else
+        Error
+          (classified Other_error
+             "sqlite_stat1 exists with unexpected columns")
+  | None ->
+      create_table_classified db stat_table_name
+        [ "tbl"; "idx"; "stat" ]
+
+let parse_index_stat row =
+  match row with
+  | [ Text tbl; Text idx; Text stat ] -> (
+      let prefix = "idx_" ^ tbl ^ "_" in
+      let plen = String.length prefix in
+      if
+        String.length idx <= plen
+        || String.sub idx 0 plen <> prefix
+      then None
+      else
+        match
+          List.map int_of_string_opt
+            (String.split_on_char ' ' stat)
+        with
+        | [ Some rows; Some distinct; Some nulls ] ->
+            Some
+              { stat_table = tbl;
+                stat_column =
+                  String.sub idx plen (String.length idx - plen);
+                stat_rows = rows; stat_distinct = distinct;
+                stat_nulls = nulls;
+                stat_avg_rows =
+                  (if distinct = 0 then 0.0
+                   else
+                     float_of_int (rows - nulls)
+                     /. float_of_int distinct) }
+        | _ -> None)
+  | _ -> None
+
+let index_stats db =
+  match find_table db stat_table_name with
+  | None -> []
+  | Some _ -> (
+      match select_all_classified db stat_table_name with
+      | Error _ -> []
+      | Ok rows -> List.filter_map parse_index_stat rows)
+
+let analyze_one_classified db t =
+  Result.bind (select_all_classified db t.name) (fun rows ->
+      let stats =
+        List.filter_map
+          (fun ki ->
+            if ki.ki_table <> t.name then None
+            else
+              match column_index t.columns ki.ki_column with
+              | None -> None
+              | Some col ->
+                  let seen = Hashtbl.create 64 in
+                  let nulls = ref 0 in
+                  List.iter
+                    (fun row ->
+                      match List.nth_opt row col with
+                      | Some Null | None -> incr nulls
+                      | Some cell -> Hashtbl.replace seen cell ())
+                    rows;
+                  let distinct = Hashtbl.length seen in
+                  let n = List.length rows in
+                  Some
+                    { stat_table = t.name;
+                      stat_column = ki.ki_column; stat_rows = n;
+                      stat_distinct = distinct;
+                      stat_nulls = !nulls;
+                      stat_avg_rows =
+                        (if distinct = 0 then 0.0
+                         else
+                           float_of_int (n - !nulls)
+                           /. float_of_int distinct) })
+          db.indexes
+      in
+      Ok stats)
+
+let analyze_classified db ?table () =
+  let targets =
+    match table with
+    | Some name -> (
+        match find_table db name with
+        | None ->
+            Error (classified Other_error ("no such table: " ^ name))
+        | Some t -> Ok [ t ])
+    | None ->
+        Ok
+          (List.filter
+             (fun t -> t.name <> stat_table_name)
+             db.tables)
+  in
+  Result.bind targets (fun targets ->
+      Result.bind (ensure_stat_table_classified db) (fun () ->
+          let rec collect acc = function
+            | [] -> Ok (List.rev acc)
+            | t :: rest ->
+                Result.bind (analyze_one_classified db t)
+                  (fun stats -> collect (stats @ acc) rest)
+          in
+          Result.bind (collect [] targets) (fun stats ->
+              let names = List.map (fun t -> t.name) targets in
+              Result.bind
+                (delete_where_classified db stat_table_name
+                   (function
+                     | Text tbl :: _ -> List.mem tbl names
+                     | _ -> false))
+                (fun _ ->
+                  let rec write = function
+                    | [] -> Ok stats
+                    | s :: rest ->
+                        Result.bind
+                          (insert_classified db stat_table_name
+                             [ Text s.stat_table;
+                               Text
+                                 (index_name s.stat_table
+                                    s.stat_column);
+                               Text
+                                 (Printf.sprintf "%d %d %d"
+                                    s.stat_rows s.stat_distinct
+                                    s.stat_nulls) ])
+                          (fun () -> write rest)
+                  in
+                  write stats))))
+
+let analyze db ?table () =
+  Result.map_error classified_error_to_string
+    (analyze_classified db ?table ())
+
+let drop_stats_classified db =
+  match find_table db stat_table_name with
+  | None -> Ok ()
+  | Some _ ->
+      Result.map ignore
+        (delete_where_classified db stat_table_name
+           (fun _ -> true))
+
+let drop_stats db =
+  Result.map_error classified_error_to_string
+    (drop_stats_classified db)
+
+let explain_query_plan_classified db table ?column ?key:_ () =
+  match find_table db table with
+  | None ->
+      Error (classified Other_error ("no such table: " ^ table))
+  | Some t -> (
+      match column with
+      | Some col when column_index t.columns col = None ->
+          Error
+            (classified Other_error
+               ("no such column: " ^ table ^ "." ^ col))
+      | _ ->
+          let rows = t.row_count in
+          let base detail access estimated fresh =
+            Ok
+              { plan_table = table; plan_column = column;
+                plan_access = access; plan_table_rows = rows;
+                plan_estimated_rows = estimated;
+                plan_stats_fresh = fresh; plan_detail = detail }
+          in
+          match column with
+          | None ->
+              base
+                [ "SCAN " ^ table;
+                  Printf.sprintf "estimated rows: %d" rows ]
+                Full_scan rows false
+          | Some col -> (
+              match find_index db table col with
+              | None ->
+                  base
+                    [ "SCAN " ^ table;
+                      "no index on " ^ table ^ "." ^ col
+                      ^ "; filter applied after scan";
+                      Printf.sprintf "estimated rows: %d" rows ]
+                    Full_scan rows false
+              | Some _ ->
+                  let stat =
+                    List.find_opt
+                      (fun s ->
+                        s.stat_table = table
+                        && s.stat_column = col)
+                      (index_stats db)
+                  in
+                  let search =
+                    "SEARCH " ^ table ^ " USING INDEX "
+                    ^ index_name table col ^ " (" ^ col ^ "=?)"
+                  in
+                  (match stat with
+                   | Some s when s.stat_rows = rows ->
+                       let estimated =
+                         if rows = 0 then 0
+                         else
+                           max 1
+                             (int_of_float
+                                (ceil s.stat_avg_rows))
+                       in
+                       base
+                         [ search;
+                           Printf.sprintf
+                             "estimated rows: %d (ANALYZE \
+                              statistics: %d rows, %d distinct)"
+                             estimated s.stat_rows
+                             s.stat_distinct ]
+                         Index_lookup estimated true
+                   | Some _ ->
+                       base
+                         [ search;
+                           "statistics stale; run ANALYZE";
+                           Printf.sprintf "estimated rows: %d"
+                             rows ]
+                         Index_lookup rows false
+                   | None ->
+                       base
+                         [ search;
+                           "no statistics; run ANALYZE";
+                           Printf.sprintf "estimated rows: %d"
+                             rows ]
+                         Index_lookup rows false)))
+
+let explain_query_plan db table ?column ?key () =
+  Result.map_error classified_error_to_string
+    (explain_query_plan_classified db table ?column ?key ())
+
 (* ---- Phase 84: thread serialization of entry points ----
 
    Every db-first function defined above is rebound here
@@ -27664,6 +27950,30 @@ let release_classified db a1 =
 
 let release db a1 =
   with_db_lock db (fun () -> release db a1)
+
+(* Phase 167: analyze / explain entries *)
+let index_stats db =
+  with_db_lock db (fun () -> index_stats db)
+
+let analyze_classified db ?table () =
+  with_db_lock db (fun () -> analyze_classified db ?table ())
+
+let analyze db ?table () =
+  with_db_lock db (fun () -> analyze db ?table ())
+
+let drop_stats_classified db =
+  with_db_lock db (fun () -> drop_stats_classified db)
+
+let drop_stats db =
+  with_db_lock db (fun () -> drop_stats db)
+
+let explain_query_plan_classified db table ?column ?key () =
+  with_db_lock db (fun () ->
+      explain_query_plan_classified db table ?column ?key ())
+
+let explain_query_plan db table ?column ?key () =
+  with_db_lock db (fun () ->
+      explain_query_plan db table ?column ?key ())
 
 let reconcile_schema db =
   with_db_lock db (fun () -> reconcile_schema db)

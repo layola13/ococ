@@ -16579,3 +16579,76 @@ user_version 非零时 header 帧多一个可选 u32，未设过
   已齐，余独立 CLI 接线；候选尾巴余格式级段
   共享（DUCKDB8 级）、索引帧整帧重写、持久索引
   payload 整帧解析与合并门槛项。
+
+## 第一百六十七阶段（2026-12-25，ANALYZE/EXPLAIN QUERY PLAN API：索引统计与查询计划）
+
+### 缺口（盘点结论）
+
+- 此前无统计/计划面：duck_db.ml grep
+  explain/analyze/stat 无入口，lookup_by 有声明
+  索引走索引、无则全表扫，调用方无从得知走哪条
+  路、预计多少行，也无分布统计收集。新测试修前
+  编译红（Unbound record field D.plan_detail）。
+
+### 机制（sqlite 语义对齐，口径写明）
+
+- analyze db ?table ()：逐声明索引收集行数、
+  非 NULL distinct 值数、NULL 数、每值平均行数，
+  写入 sqlite_stat1 表（tbl/idx/stat 三列，同
+  sqlite 的 ANALYZE 落点；stat 串为本实现
+  「rows distinct nulls」，sqlite 为 nRow avgEq…
+  形状不同、落点相同），随普通 journal/快照
+  持久化、进 dump、随 savepoint 回滚。分析会
+  物化被扫表（sqlite ANALYZE 同样全扫）。
+  drop_stats 对应 sqlite 的 ANALYZE sqlite_schema
+  （清统计、留表）。
+- explain_query_plan db table ?column ?key ()：
+  按 lookup_by 实际路径答 sqlite EXPLAIN QUERY
+  PLAN 词汇：无列或列无声明索引为 SCAN（无索引
+  时 detail 明说 filter 在扫后），有索引为
+  SEARCH … USING INDEX idx_<表>_<列>（列=?）。
+  行数估计只在统计新鲜（分析时行数仍等于当前
+  行数）时用每值平均行数向上取整；无统计或
+  统计过期（分析后增删行）估计全表且 detail
+  明说 run ANALYZE，不编造选择率。未知表/列
+  拒绝形同 sqlite（no such table/column）。
+- 诚实界：新鲜度按行数判定，分析后同行数
+  update 不检出（sqlite 同类过期：planner 信
+  sqlite_stat1 至下次 ANALYZE）；统计只覆盖
+  声明索引列，无 stat4 式直方图、无多列索引
+  统计、无自动 ANALYZE（sqlite_stat1 存在时
+  sqlite 亦不自动刷新）；计划只描述单表
+  lookup_by 路径，不含 JOIN/排序计划（本层
+  无 SQL 查询面）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase167 32/32 ok（分析前无
+  统计与诚实计划、无列 SCAN、无索引 SCAN 明说、
+  有索引无统计 SEARCH 估计全表、未知表/列/分析
+  目标 sqlite 形拒绝、grp/id 统计值、sqlite_stat1
+  落表、新鲜统计驱动估计、唯一索引估 1 行、
+  save/load 持久化与载后新鲜、插入/删除使统计
+  过期、单表重分析刷新、空表零行、无索引表
+  无统计、NULL 计数与 distinct 排除 NULL、
+  drop_stats、字符串双子、savepoint 回滚
+  analyze、with_lock 重入）。
+- phase19–166 基线 3949 逐个亲跑全过，含
+  phase167 合计 3981 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、同行数 update 过期
+  检出、stat4 直方图与多列统计；不声称 lion
+  合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；恢复族六入口、
+  pragma 面、ATTACH/DETACH、SAVEPOINT 事务与
+  ANALYZE/EXPLAIN 已齐，余独立 CLI 接线；候选
+  尾巴余格式级段共享（DUCKDB8 级）、索引帧
+  整帧重写、持久索引 payload 整帧解析与合并
+  门槛项。
