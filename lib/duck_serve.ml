@@ -1,4 +1,7 @@
-(* Phase 178: daemon serve wiring -- [ococ duck serve
+(* Phase 178: daemon serve wiring; phase 179:
+   multi-client concurrency (thread per connection,
+   read/write lock over the shared db, simultaneous-
+   connection cap with queueing -- see serve). -- [ococ duck serve
    <db> <socket>] exposes one Duck_db file over a unix
    socket speaking the standalone-daemon frame protocol
    (duck-standalone PROTOCOL.md): 4-byte big-endian
@@ -144,10 +147,81 @@ let cells_of_fields fields =
 
 (* ---- server state ---- *)
 
+(* Phase 179 lock discipline.  [srv.db] is mutable
+   shared state and [reload] replaces the reference,
+   [dirty] is shared: every op that touches the db
+   runs under this read/write lock.  Read ops
+   (kv_get / row_list / stats) hold the shared lock
+   and may enter concurrently; write ops and every
+   [batch] frame (even a read-only one, so a batch
+   reader never observes a torn pair) hold the
+   exclusive lock for apply + save/reload, so batch
+   atomicity and save-before-ack are never broken by
+   a concurrent op, and [dirty] is always false when
+   the exclusive lock is released.  The reply frame
+   is written after the lock is released, so a slow
+   reader never holds the lock.  Writer preference:
+   new readers queue behind a waiting writer, so a
+   read stream cannot starve writes.  OCaml 4.14
+   systhreads share the runtime lock, so CPU-bound
+   sections still interleave rather than run truly
+   in parallel; the win is connection IO and lock
+   waits overlapping, not multicore speedup. *)
+type rwlock = {
+  m : Mutex.t;
+  c : Condition.t;
+  mutable readers : int;
+  mutable writer : bool;
+  mutable writers_waiting : int;
+}
+
+let rw_create () =
+  { m = Mutex.create (); c = Condition.create (); readers = 0;
+    writer = false; writers_waiting = 0 }
+
+let rw_lock_read rw =
+  Mutex.lock rw.m;
+  while rw.writer || rw.writers_waiting > 0 do
+    Condition.wait rw.c rw.m
+  done;
+  rw.readers <- rw.readers + 1;
+  Mutex.unlock rw.m
+
+let rw_unlock_read rw =
+  Mutex.lock rw.m;
+  rw.readers <- rw.readers - 1;
+  if rw.readers = 0 then Condition.broadcast rw.c;
+  Mutex.unlock rw.m
+
+let rw_lock_write rw =
+  Mutex.lock rw.m;
+  rw.writers_waiting <- rw.writers_waiting + 1;
+  while rw.writer || rw.readers > 0 do
+    Condition.wait rw.c rw.m
+  done;
+  rw.writers_waiting <- rw.writers_waiting - 1;
+  rw.writer <- true;
+  Mutex.unlock rw.m
+
+let rw_unlock_write rw =
+  Mutex.lock rw.m;
+  rw.writer <- false;
+  Condition.broadcast rw.c;
+  Mutex.unlock rw.m
+
+let with_read rw f =
+  rw_lock_read rw;
+  Fun.protect ~finally:(fun () -> rw_unlock_read rw) f
+
+let with_write rw f =
+  rw_lock_write rw;
+  Fun.protect ~finally:(fun () -> rw_unlock_write rw) f
+
 type server = {
   db_path : string;
   mutable db : D.db;
   mutable dirty : bool;
+  rw : rwlock;
 }
 
 let now_ms () = Int64.of_float (Unix.gettimeofday () *. 1000.0)
@@ -333,6 +407,42 @@ let apply_batch srv args =
                      if srv.dirty then write_op srv (Ok body)
                      else Ok body)))
 
+let is_write_op = function
+  | "kv_set" | "kv_delete" | "create_table" | "row_put"
+  | "row_delete" ->
+      true
+  | _ -> false
+
+let is_read_op = function
+  | "kv_get" | "row_list" | "stats" -> true
+  | _ -> false
+
+(* Run one frame's op under the lock discipline above
+   and return the reply payload; the caller writes the
+   frame after this returns (lock released).  An
+   unexpected exception mid-write resyncs memory to
+   the last acked state before propagating to the
+   connection handler, which then drops only that
+   connection. *)
+let dispatch srv op args =
+  if op = "batch" then
+    with_write srv.rw (fun () ->
+        try apply_batch srv args
+        with exn ->
+          ignore (reload srv);
+          raise exn)
+  else if is_write_op op then
+    with_write srv.rw (fun () ->
+        try
+          let result = apply_op srv op args in
+          if srv.dirty then write_op srv result else result
+        with exn ->
+          ignore (reload srv);
+          raise exn)
+  else if is_read_op op then
+    with_read srv.rw (fun () -> apply_op srv op args)
+  else apply_op srv op args (* ping: touches no db state *)
+
 (* ---- single-instance lock (busy semantics) ---- *)
 
 (* In-process registry plus an advisory lockf on
@@ -424,13 +534,8 @@ let handle_client srv fd =
               else if op = "hello" then
                 (other "already greeted", true)
               else if op = "close" && args = [] then (Ok [], false)
-              else if op = "batch" then (apply_batch srv args, true)
-              else if batchable op then
-                let result = apply_op srv op args in
-                let result =
-                  if srv.dirty then write_op srv result else result
-                in
-                (result, true)
+              else if op = "batch" || batchable op then
+                (dispatch srv op args, true)
               else (other ("unknown op: " ^ op), true)
             in
             (match reply with
@@ -445,16 +550,43 @@ let handle_client srv fd =
               [ "0"; "err"; "other"; "malformed request frame" ];
             loop ())
   in
-  loop ()
+  (* A client that vanishes mid-frame or before its
+     ack (EPIPE / ECONNRESET) drops only its own
+     connection; the thread exits and serve reclaims
+     the slot. *)
+  try loop ()
+  with Unix.Unix_error _ | End_of_file -> ()
 
-let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients () =
+(* [max_clients] keeps its phase 178 meaning: the
+   total number of connections served before [serve]
+   returns (the CLI passes [max_int], i.e. serve
+   forever).  [max_concurrent] (phase 179, default
+   128, clamped to >= 1) caps simultaneous
+   connections: one thread per admitted connection,
+   and excess connections queue in the listen backlog
+   -- they are not accepted, hence get no hello reply,
+   until a slot frees; they are never refused with an
+   error frame.  [serve] returns only after
+   [max_clients] connections have been admitted and
+   every handler thread has finished, so the socket
+   and the single-instance lock are never torn down
+   under a live handler.  A slow client (connected,
+   partial frame, never reads) occupies only its own
+   thread and slot; it blocks neither accept nor
+   other clients' ops. *)
+let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
+    ?(max_concurrent = 128) () =
+  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   match acquire ~db_path ~busy_timeout_ms with
   | Error _ as e -> e
   | Ok lock_fd ->
       Fun.protect
         ~finally:(fun () -> release db_path lock_fd)
         (fun () ->
-          let srv = { db_path; db = D.open_db (); dirty = false } in
+          let srv =
+            { db_path; db = D.open_db (); dirty = false;
+              rw = rw_create () }
+          in
           match reload srv with
           | Error _ as e -> e
           | Ok () -> (
@@ -470,17 +602,67 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients () =
                     Unix.unlink socket_path)
                 (fun () ->
                   Unix.bind listen_fd (Unix.ADDR_UNIX socket_path);
-                  Unix.listen listen_fd 4;
-                  let rec accept_loop remaining =
-                    if remaining = 0 then Ok ()
-                    else
-                      let client_fd, _ = Unix.accept listen_fd in
-                      Fun.protect
-                        ~finally:(fun () -> Unix.close client_fd)
-                        (fun () -> handle_client srv client_fd);
-                      accept_loop (remaining - 1)
+                  Unix.listen listen_fd 128;
+                  let cap = max 1 max_concurrent in
+                  let m = Mutex.create () in
+                  let c = Condition.create () in
+                  let active = ref 0 in
+                  let accepted = ref 0 in
+                  let slot_freed () =
+                    Mutex.lock m;
+                    decr active;
+                    Condition.broadcast c;
+                    Mutex.unlock m
                   in
-                  accept_loop max_clients)))
+                  let rec accept_loop () =
+                    Mutex.lock m;
+                    while
+                      !accepted < max_clients && !active >= cap
+                    do
+                      Condition.wait c m
+                    done;
+                    let admit = !accepted < max_clients in
+                    Mutex.unlock m;
+                    if admit then begin
+                      match Unix.accept listen_fd with
+                      | exception
+                          Unix.Unix_error (Unix.EINTR, _, _) ->
+                          accept_loop ()
+                      | client_fd, _ ->
+                          Mutex.lock m;
+                          incr accepted;
+                          incr active;
+                          Mutex.unlock m;
+                          (match
+                             Thread.create
+                               (fun () ->
+                                 Fun.protect
+                                   ~finally:(fun () ->
+                                     (try Unix.close client_fd
+                                      with Unix.Unix_error _ ->
+                                        ());
+                                     slot_freed ())
+                                   (fun () ->
+                                     handle_client srv client_fd))
+                               ()
+                           with
+                           | _thread -> ()
+                           | exception _ ->
+                               (try Unix.close client_fd
+                                with Unix.Unix_error _ -> ());
+                               slot_freed ());
+                          accept_loop ()
+                    end
+                    else begin
+                      Mutex.lock m;
+                      while !active > 0 do
+                        Condition.wait c m
+                      done;
+                      Mutex.unlock m;
+                      Ok ()
+                    end
+                  in
+                  accept_loop ())))
 
 (* ---- thin client (ococ side seed) ---- *)
 

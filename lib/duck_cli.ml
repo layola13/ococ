@@ -234,7 +234,8 @@ let reindex path name =
 let serve db socket busy =
   match
     Duck_serve.serve ~db_path:db ~socket_path:socket
-      ~busy_timeout_ms:busy ~max_clients:max_int ()
+      ~busy_timeout_ms:busy ~max_clients:max_int
+      ~max_concurrent:128 ()
   with
   | Ok () -> 0
   | Error e -> classified_exit e

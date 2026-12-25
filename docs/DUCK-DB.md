@@ -17199,3 +17199,55 @@ duck-standalone PROTOCOL.md，不造新存储语义：
   lockf（同机口径，NFS 未验）；bear 真实图、断电
   耐久、真实 opencode.db 本体差分、Windows 真机
   未验；不声称 lion 合并门槛满足。
+
+## 第一百七十九阶段（2026-12-25，daemon 多客户端并发）
+
+phase178 的顺序 accept 循环改为每连接一线程，
+协议帧格式与 op 语义不变：
+
+- 锁纪律：`srv.db` 是可变共享状态、reload 会替换
+  引用、dirty 共享，故触库 op 全在读写锁下执行。
+  读 op（kv_get/row_list/stats）持共享锁可并发
+  进入；写 op 与每个 batch 帧（只读 batch 亦然，
+  免 batch 读者见撕裂对）持独占锁覆盖
+  apply+save/reload，batch 原子与 save-before-ack
+  不被并发破坏，独占锁释放时 dirty 恒为 false。
+  回复帧在放锁后写，慢读者不占锁。写者优先：
+  新读者排在等待写者之后，读流不饿死写。
+  诚实口径：OCaml 4.14 systhreads 共用 runtime
+  lock，CPU 段仍交错而非真并行；收益是连接 IO
+  与等锁重叠，不声称多核加速。
+- 上限语义：`max_clients` 保持 phase178 总连接数
+  语义（CLI 传 max_int 即常驻）；新增可选参数
+  `max_concurrent`（默认 128、钳制 ≥1，CLI 显式
+  传 128）为同时连接上限。超限连接排队在 listen
+  backlog（128）中、不被 accept 故无 hello 回复，
+  槽位释放后才准入，不回拒绝帧。serve 在
+  max_clients 个连接准入且全部 handler 线程结束
+  后才返回，socket 与单实例锁不在活 handler 下
+  拆除。
+- 慢/坏客户端：连上不发帧、发半帧、ack 前消失
+  只占自己线程与槽位，不堵 accept 与他人 op；
+  EPIPE/ECONNRESET 只断该连接（serve 忽略
+  SIGPIPE），线程退出、fd 关闭、计数回收，后续
+  连接可进。写中途意外异常先 reload 回最后 ack
+  态再断该连接。
+- 新增 test_duck_phase179 28/28 ok（修前红
+  8/17：半帧持有者堵死第二连接 hello/ping/写、
+  并发 witness 失败、ack 前断开的 EPIPE 打死
+  server 进程；合成数据：半帧不堵、8 写者×25
+  acked 写全在、batch 对不撕裂、失败 batch 不
+  泄漏、异常断开回收、cap=2 排队准入）。
+- phase19–178 基线 4240 逐个亲跑全过、计数
+  不变，含 phase179 合计 4268/4268 ok/0 fail。
+  lib+bin 构建 rc=0（4.14.1 -j2，含
+  pty_daemon）。TMPDIR 钉 .tmp-build179 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：真多核并行（runtime lock，见
+  上）；超 backlog 的连接由内核拒绝、未测；
+  max_concurrent 无 CLI flag（固定 128）；
+  lease/claim/FTS 原子域 op、事务
+  begin/commit、幂等键崩溃重放仍未入 daemon；
+  bear 真实图、断电耐久、真实 opencode.db
+  本体差分、Windows 真机未验；不声称 lion
+  合并门槛满足。
