@@ -35211,6 +35211,190 @@ fn h_case_1557() {
     let code: i64 = cl_run(&st, &argv);
     h_run_case(cl_s("run-remote-env3-tool-guidance"), code, &st, &detail);
 }
+fn h_case_1558() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_REMOTE"), cl_s("runremote-create"));
+    cl_env_set(&st, cl_s("OPENCODE_FILEWATCHER_DISABLE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("run"));
+    argv.push(cl_s("--server"));
+    argv.push(cl_s("https://remote.test:4096"));
+    argv.push(cl_s("hello"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("run-remote-env4-filewatcher-disable"), code, &st, &detail);
+}
+fn h_case_1559() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_REMOTE"), cl_s("runremote-create"));
+    cl_env_set(&st, cl_s("OPENCODE_FLAGS"), cl_s("machines"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("run"));
+    argv.push(cl_s("--server"));
+    argv.push(cl_s("https://remote.test:4096"));
+    argv.push(cl_s("hello"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("run-remote-env4-flags-machines"), code, &st, &detail);
+}
+fn h_case_1560() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_REMOTE"), cl_s("runremote-create"));
+    cl_env_set(&st, cl_s("OPENCODE_FLAGS"), cl_s("bogus,other"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("run"));
+    argv.push(cl_s("--server"));
+    argv.push(cl_s("https://remote.test:4096"));
+    argv.push(cl_s("hello"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("run-remote-env4-flags-bogus"), code, &st, &detail);
+}
+fn h_case_1561() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_REMOTE"), cl_s("runremote-create"));
+    cl_env_set(&st, cl_s("OPENCODE_SERVER_PASSWORD"), cl_s("secret"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("run"));
+    argv.push(cl_s("--server"));
+    argv.push(cl_s("https://remote.test:4096"));
+    argv.push(cl_s("hello"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("run-remote-env4-server-password"), code, &st, &detail);
+}
+fn h_case_1562() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_REMOTE"), cl_s("runremote-create"));
+    cl_env_set(&st, cl_s("OPENCODE_SESSION_ID"), cl_s("ses_test"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("run"));
+    argv.push(cl_s("--server"));
+    argv.push(cl_s("https://remote.test:4096"));
+    argv.push(cl_s("hello"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("run-remote-env4-session-id"), code, &st, &detail);
+}
+fn h_case_1563() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_REMOTE"), cl_s("runremote-create"));
+    cl_env_set(&st, cl_s("OPENCODE_TERMINAL"), cl_s("xterm"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("run"));
+    argv.push(cl_s("--server"));
+    argv.push(cl_s("https://remote.test:4096"));
+    argv.push(cl_s("hello"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("run-remote-env4-terminal"), code, &st, &detail);
+}
+fn h_case_1564() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_REMOTE"), cl_s("runremote-create"));
+    cl_env_set(&st, cl_s("OPENCODE_PLUGIN_RUNTIME"), cl_s("node"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("run"));
+    argv.push(cl_s("--server"));
+    argv.push(cl_s("https://remote.test:4096"));
+    argv.push(cl_s("hello"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("run-remote-env4-plugin-runtime"), code, &st, &detail);
+}
+fn h_case_1565() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_REMOTE"), cl_s("runremote-create"));
+    cl_env_set(&st, cl_s("OPENCODE_CODEMODE_SNAPSHOT"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("run"));
+    argv.push(cl_s("--server"));
+    argv.push(cl_s("https://remote.test:4096"));
+    argv.push(cl_s("hello"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("run-remote-env4-codemode-snapshot"), code, &st, &detail);
+}
 fn main() -> i64 {
     h_case_0();
     h_case_1();
@@ -36770,5 +36954,13 @@ fn main() -> i64 {
     h_case_1555();
     h_case_1556();
     h_case_1557();
+    h_case_1558();
+    h_case_1559();
+    h_case_1560();
+    h_case_1561();
+    h_case_1562();
+    h_case_1563();
+    h_case_1564();
+    h_case_1565();
     return 0;
 }
