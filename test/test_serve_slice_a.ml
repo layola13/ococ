@@ -13361,4 +13361,109 @@ let () =
          fish | powershell | sh | pwsh");
    check "D123 missing no quotes"
      (not (d123_contains C.missing_message "\"")));
+  (* D124 Jsonc_edit modify/remove boundary (self-select, relay
+     down; basic plugins modify in test_cli10, zero slice_a refs):
+     empty path / non-object / unclosed / missing colon are None,
+     duplicate keys last-wins, comments and formatting outside the
+     edited span survive, nested creation and non-object
+     intermediate replacement, remove line/comma pruning and
+     absent-is-unchanged. Exact strings probed against
+     lib/jsonc_edit.ml verbatim with a Json stub matching
+     lib/json.ml to_string. *)
+  (let module E = Jsonc_edit in
+   check "D124 modify empty path"
+     (E.modify "{}" [] (Json.Number "1") = None);
+   check "D124 modify array doc"
+     (E.modify "[]" [ "a" ] (Json.Number "1") = None);
+   check "D124 modify empty doc"
+     (E.modify "" [ "a" ] (Json.Number "1") = None);
+   check "D124 modify unclosed"
+     (E.modify "{\"a\": 1" [ "a" ] (Json.Number "2") = None);
+   check "D124 modify no colon"
+     (E.modify "{\"a\" 1}" [ "a" ] (Json.Number "2") = None);
+   check "D124 add empty object"
+     (E.modify "{}" [ "a" ] (Json.Number "1")
+      = Some "{\n  \"a\": 1\n}");
+   check "D124 add comment-only object"
+     (E.modify "{ /* c */ }" [ "a" ] (Json.Number "1")
+      = Some "{ /* c */ \n  \"a\": 1\n}");
+   check "D124 add compact"
+     (E.modify "{\"a\":1}" [ "b" ] (Json.Bool true)
+      = Some "{\"a\":1,\n  \"b\": true\n}");
+   check "D124 add trailing comma"
+     (E.modify "{\n  \"a\": 1,\n}\n" [ "b" ] (Json.Bool true)
+      = Some "{\n  \"a\": 1,\n\n  \"b\": true,}\n");
+   check "D124 replace keeps comment"
+     (E.modify "{\n  // keep\n  \"a\": 1\n}\n" [ "a" ] (Json.String "x")
+      = Some "{\n  // keep\n  \"a\": \"x\"\n}\n");
+   check "D124 duplicate modify last wins"
+     (E.modify "{\"a\":1,\"a\":2}" [ "a" ] (Json.Number "9")
+      = Some "{\"a\":1,\"a\":9}");
+   check "D124 nested create"
+     (E.modify "{}" [ "a"; "b" ] (Json.Number "2")
+      = Some "{\n  \"a\": {\n    \"b\": 2\n  }\n}");
+   check "D124 nested insert"
+     (E.modify "{\n  \"a\": {\n    \"x\": 1\n  }\n}\n" [ "a"; "b" ]
+        (Json.Number "2")
+      = Some "{\n  \"a\": {\n    \"x\": 1\n  ,\n    \"b\": 2\n  }\n}\n");
+   check "D124 non-object intermediate replaced"
+     (E.modify "{\"a\": 5}" [ "a"; "b" ] (Json.Number "2")
+      = Some "{\"a\": {\n    \"b\": 2\n  }}");
+   check "D124 empty array value"
+     (E.modify "{}" [ "a" ] (Json.Array [])
+      = Some "{\n  \"a\": []\n}");
+   check "D124 empty object value"
+     (E.modify "{}" [ "a" ] (Json.Object [])
+      = Some "{\n  \"a\": {}\n}");
+   check "D124 nested array format"
+     (E.modify "{}" [ "a" ]
+        (Json.Array
+           [ Json.Array [ Json.Number "1" ];
+             Json.Object [ ("k", Json.Null) ] ])
+      = Some
+          "{\n  \"a\": [\n    [\n      1\n    ],\n    {\n      \"k\": \
+           null\n    }\n  ]\n}");
+   check "D124 key escape on insert"
+     (E.modify "{}" [ "a\"b" ] (Json.Number "1")
+      = Some "{\n  \"a\\\"b\": 1\n}");
+   check "D124 escaped key matches"
+     (E.modify "{\"a\\\"b\": 1}" [ "a\"b" ] (Json.Number "2")
+      = Some "{\"a\\\"b\": 2}");
+   check "D124 braces inside strings scanned"
+     (E.modify "{\"a\": [\"}\", \"{\"], \"b\": 1}" [ "a" ]
+        (Json.Number "0")
+      = Some "{\"a\": 0, \"b\": 1}");
+   check "D124 block comment skipped"
+     (E.modify "{ /* \"a\": 9 */ \"a\": 1 }" [ "a" ] (Json.Number "2")
+      = Some "{ /* \"a\": 9 */ \"a\": 2 }");
+   check "D124 scalar null"
+     (E.modify "{\"a\":1}" [ "a" ] Json.Null
+      = Some "{\"a\":null}");
+   check "D124 remove empty path" (E.remove "{}" [] = None);
+   check "D124 remove array doc" (E.remove "[]" [ "a" ] = None);
+   check "D124 remove unclosed"
+     (E.remove "{\"a\": 1" [ "a" ] = None);
+   check "D124 remove middle line"
+     (E.remove "{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3\n}\n" [ "b" ]
+      = Some "{\n  \"a\": 1,\n  \"c\": 3\n}\n");
+   check "D124 remove last takes comma"
+     (E.remove "{\n  \"a\": 1,\n  \"b\": 2\n}\n" [ "b" ]
+      = Some "{\n  \"a\": 1\n}\n");
+   check "D124 remove only property"
+     (E.remove "{\n  \"a\": 1\n}\n" [ "a" ] = Some "{\n}\n");
+   check "D124 remove absent unchanged"
+     (E.remove "{\"a\":1}" [ "z" ] = Some "{\"a\":1}");
+   check "D124 remove non-object intermediate unchanged"
+     (E.remove "{\"a\":5}" [ "a"; "b" ] = Some "{\"a\":5}");
+   check "D124 remove duplicate last only"
+     (E.remove "{\"a\":1,\"a\":2}" [ "a" ] = Some "{\"a\":1}");
+   check "D124 remove inline first"
+     (E.remove "{\"a\":1,\"b\":2}" [ "a" ] = Some "{\"b\":2}");
+   check "D124 remove nested"
+     (E.remove "{\n  \"a\": {\n    \"b\": 2,\n    \"c\": 3\n  }\n}\n"
+        [ "a"; "b" ]
+      = Some "{\n  \"a\": {\n    \"c\": 3\n  }\n}\n");
+   check "D124 remove keeps comment"
+     (E.remove "{\n  // keep\n  \"a\": 1,\n  \"b\": 2\n}\n" [ "a" ]
+      = Some "{\n  // keep\n  \"b\": 2\n}\n"));
   print_endline "test_serve_slice_a ok"
