@@ -4583,3 +4583,178 @@ let splitview_panel () =
         (* host toasts [label] only if the layout changed *)
         Ok []
       end
+
+(* ---------- cxu-access (user 2026-12-25) ----------
+   Permission presets copied from cxu web (shared
+   permissionPresets): readonlyAsk / workspaceAsk (default)
+   / fullAsk / dangerBypass (confirm word BYPASS).
+   Mapping onto opencode's own permission system, no new
+   engine: preset rules go into opencode.json "permission"
+   (config hot-reload picks them up same session), the
+   prompt/autoaccept mode goes to cli.json
+   session.permissions and live via the host run_permission
+   hook; the chosen preset id persists in cli.json
+   cxu.access for the panel marker + footer indicator.
+   Only the managed action keys below are touched; other
+   user permission rules are preserved. Explicit deny rules
+   still win in dangerBypass (safeguards remain active). *)
+let pending_permission_request : string option ref = ref None
+
+let access_presets =
+  [
+    ( "readonlyAsk", "🔒 Read-only + ask",
+      "Analyze and inspect files. Writes and risky actions \
+       require changing permissions.",
+      "prompt",
+      [
+        ("*", "ask"); ("read", "allow"); ("grep", "allow");
+        ("glob", "allow"); ("edit", "deny"); ("shell", "deny");
+        ("external_directory", "deny");
+      ] );
+    ( "workspaceAsk", "📁 Workspace write + ask",
+      "Default. Allows workspace edits while commands, \
+       network, and extra paths request approval.",
+      "prompt",
+      [
+        ("edit", "allow"); ("shell", "ask");
+        ("external_directory", "ask"); ("webfetch", "ask");
+      ] );
+    ( "fullAsk", "🔓 Full access + ask",
+      "Allows broad filesystem access, while still asking \
+       before sensitive actions.",
+      "prompt",
+      [
+        ("edit", "ask"); ("shell", "ask");
+        ("external_directory", "allow"); ("webfetch", "ask");
+      ] );
+    ( "dangerBypass", "⚠ Safe bypass with full access",
+      "Full local access without per-action approval \
+       prompts; configured command safeguards remain active.",
+      "autoaccept", [] );
+  ]
+
+let access_managed_keys =
+  [ "*"; "read"; "grep"; "glob"; "edit"; "shell";
+    "external_directory"; "webfetch" ]
+
+let access_cli_path () =
+  Filename.concat (Cxu_common.config_dir ()) "cli.json"
+
+let access_current () =
+  match Cxu_common.read_json_file (access_cli_path ()) with
+  | Some json -> (
+      match Json.find "cxu" json with
+      | Some cxu -> (
+          match Json.find "access" cxu with
+          | Some (Json.String id)
+            when List.exists
+                   (fun (preset, _, _, _, _) -> preset = id)
+                   access_presets ->
+              id
+          | _ -> "workspaceAsk")
+      | None -> "workspaceAsk")
+  | None -> "workspaceAsk"
+
+let access_indicator () =
+  match access_current () with
+  | "readonlyAsk" -> "🔒"
+  | "fullAsk" -> "🔓"
+  | "dangerBypass" -> "⚠"
+  | _ -> "📁"
+
+let access_write_json path json =
+  Cxu_common.mkdir_p (Filename.dirname path);
+  let oc = open_out_bin path in
+  output_string oc (Json.to_string_pretty json ^ "\n");
+  close_out oc
+
+let access_apply (id, _label, _desc, mode, rules) =
+  (* opencode.json permission rules (hot-reloaded) *)
+  let config_path = Cxu_common.opencode_config_path () in
+  let config =
+    Option.value (Cxu_common.read_json_file config_path)
+      ~default:(Json.Object [])
+  in
+  let existing =
+    match Json.find "permission" config with
+    | Some (Json.Object fields) ->
+        List.filter
+          (fun (key, _) -> not (List.mem key access_managed_keys))
+          fields
+    | _ -> []
+  in
+  let permission =
+    Json.Object
+      (existing
+      @ List.map (fun (k, v) -> (k, Json.String v)) rules)
+  in
+  access_write_json config_path
+    (Cxu_common.set_field "permission" permission config);
+  (* cli.json: session.permissions mode + cxu.access preset *)
+  let cli_path = access_cli_path () in
+  let cli =
+    Option.value (Cxu_common.read_json_file cli_path)
+      ~default:(Json.Object [])
+  in
+  let session =
+    match Json.find "session" cli with
+    | Some (Json.Object _ as s) -> s
+    | _ -> Json.Object []
+  in
+  let cxu =
+    match Json.find "cxu" cli with
+    | Some (Json.Object _ as c) -> c
+    | _ -> Json.Object []
+  in
+  let cli =
+    Cxu_common.set_field "session"
+      (Cxu_common.set_field "permissions" (Json.String mode)
+         session)
+      cli
+  in
+  let cli =
+    Cxu_common.set_field "cxu"
+      (Cxu_common.set_field "access" (Json.String id) cxu)
+      cli
+  in
+  access_write_json cli_path cli;
+  pending_permission_request := Some mode
+
+let access_panel () =
+  let current = access_current () in
+  let options =
+    List.map
+      (fun (id, label, desc, _mode, _rules) ->
+        opt
+          ~description:
+            (desc
+            ^ if id = current then " · ✓ current" else "")
+          label)
+      access_presets
+  in
+  match
+    dialog_select ~title:"cxu access · permission preset"
+      options
+  with
+  | None -> Ok []
+  | Some index -> (
+      let preset = List.nth access_presets index in
+      let id, label, _desc, _mode, _rules = preset in
+      if id = "dangerBypass" && id <> current then
+        match
+          dialog_prompt ~title:"Safe bypass with full access"
+            ~description:
+              "Type BYPASS to confirm: full local access \
+               without per-action approval prompts. \
+               Configured command safeguards (explicit deny \
+               rules) remain active."
+            ~placeholder:"BYPASS" ()
+        with
+        | Some text when String.trim text = "BYPASS" ->
+            access_apply preset;
+            Ok [ "cxu access: " ^ label ]
+        | _ -> Ok [ "cxu access: cancelled" ]
+      else begin
+        access_apply preset;
+        Ok [ "cxu access: " ^ label ]
+      end)
