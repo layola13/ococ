@@ -4554,6 +4554,9 @@ fn cl_models_config_models(lines: &Vec<Str>, st: &ClState) {
     };
     let ei: i64 = 0;
     while ei < list.len() as i64 {
+        let path: Option<JsonT> =
+            json_find(cl_s("path"), &list[ei]);
+        let has_path: bool = match path { Some(pv) => { true }, None => { false } };
         let info: Option<JsonT> =
             json_find(cl_s("info"), &list[ei]);
         match info {
@@ -4566,14 +4569,16 @@ fn cl_models_config_models(lines: &Vec<Str>, st: &ClState) {
                     },
                     None => {}
                 }
-                let plural: Option<JsonT> =
-                    json_find(cl_s("providers"), &iv);
-                match plural {
-                    Some(pv) => {
-                        cl_models_providers_map(lines, &pv);
-                    },
-                    None => {}
-                }
+                if has_path {
+                    let plural: Option<JsonT> =
+                        json_find(cl_s("providers"), &iv);
+                    match plural {
+                        Some(pv) => {
+                            cl_models_providers_map(lines, &pv);
+                        },
+                        None => {}
+                    }
+                };
             },
             None => {}
         }
