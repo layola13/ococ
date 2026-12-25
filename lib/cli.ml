@@ -2344,6 +2344,14 @@ type context = {
      took ~0.5s before any paint. The startup thread runs this;
      a turn submitted before it lands waits in ensure_catalog. *)
   deferred_catalog_load : (unit -> unit) option ref;
+  (* Plugin transform re-apply over the landed catalog, running
+     in the background after the catalog itself published (the
+     /models picker shows cached/free rows at once instead of
+     waiting out a full plugin host respawn -- tens of seconds
+     with cxu-class plugins). [Some wait] while it runs; a turn
+     waits it out in ensure_catalog_full so plugin providers
+     route, the picker does not. *)
+  catalog_plugins_wait : (unit -> unit) option ref;
   (* Config hot reload (watcher / location.reload): the reload
      rebuilds the catalog over the new config and hands the
      pre-finalize base here so the load_context closures
@@ -2448,6 +2456,12 @@ let integrations_activated = ref false
    (generate/media ops env) re-configure when the deferred catalog
    lands; filled below once configure_generate_ops exists. *)
 let catalog_loaded_hook : (context -> unit) option ref = ref None
+
+(* Background catalog/plugin landing notification for the TUI:
+   root_tui installs a data re-feed so an open /models picker
+   updates in place when plugin models land (the original's
+   reactive model store). None outside the TUI. *)
+let catalog_refreshed_hook : (unit -> unit) option ref = ref None
 
 (* mini-host.ts startup.showTiming: OPENCODE_SHOW_TTFD 1/true. *)
 let show_ttfd () = truthy_env "OPENCODE_SHOW_TTFD"
@@ -2795,7 +2809,14 @@ let load_catalog ?on_refresh (paths : Platform.Paths.t) =
    | Some apply -> singleton.callbacks := apply :: !(singleton.callbacks)
    | None -> ());
   match Catalog_fetch.get fetch with
-  | Error _ -> []
+  | Error error ->
+      (* no cache/bundled and the fetch failed: the catalog is
+         empty (configured providers still apply) and the picker
+         keeps whatever rows it already had; say why in the log
+         instead of swallowing it *)
+      Logging.error
+        ("Failed to load models.dev catalog: " ^ error.Catalog_fetch.message);
+      []
   | Ok base ->
       if
         options.file = None && options.fetch_enabled && base <> []
@@ -5022,6 +5043,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
       plugin_wiring = None;
       deferred_plugin_load = ref None;
       deferred_catalog_load = ref None;
+      catalog_plugins_wait = ref None;
       finalize_reloaded_catalog = ref None;
       catalog_mutex = Mutex.create ();
       deep;
@@ -5217,19 +5239,56 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
           let base = compute_catalog () in
           catalog_base := base;
           ctx.config_entries <- insert_console_entry ctx.config_entries;
-          (* lazy catalog: server plugins already loaded over the
-             empty pre-catalog base at startup; re-run their
-             transforms over the real base so plugin provider/model
-             merges are not lost (generation reuse in load_plugins
-             keeps unchanged hosts running) *)
-          if !plugins_applied then apply_server_plugins ()
-          else begin
-            merged_base := base;
-            ctx.catalog <- finalize_catalog base
-          end;
+          (* Publish the catalog (bundled/cache free models
+             included) before the plugin transform re-apply:
+             server plugins loaded over the empty pre-catalog
+             base at startup, and re-running their transforms
+             over the real base respawns every plugin host
+             (the seed fingerprint changed), which held the
+             first /models fill for tens of seconds behind a
+             "No items available" empty state. The picker reads
+             the published catalog now; plugin provider/model
+             merges land in the background and re-feed the TUI
+             (catalog_refreshed_hook), like the original's
+             reactive model store. A turn waits the re-apply
+             out (ensure_catalog_full). *)
+          merged_base := base;
+          ctx.catalog <- finalize_catalog base;
           (match !catalog_loaded_hook with
            | Some hook -> (try hook ctx with _ -> ())
-           | None -> ()));
+           | None -> ());
+          if !plugins_applied then begin
+            let landed = ref false in
+            let landed_mutex = Mutex.create () in
+            let landed_cond = Condition.create () in
+            ctx.catalog_plugins_wait :=
+              Some
+                (fun () ->
+                  Mutex.lock landed_mutex;
+                  while not !landed do
+                    Condition.wait landed_cond landed_mutex
+                  done;
+                  Mutex.unlock landed_mutex);
+            ignore
+              (Thread.create
+                 (fun () ->
+                   let started = Unix.gettimeofday () in
+                   (try apply_server_plugins () with _ -> ());
+                   Tui_wiring.timing_log "catalog.plugins_reapply"
+                     started;
+                   (match !catalog_loaded_hook with
+                    | Some hook -> (try hook ctx with _ -> ())
+                    | None -> ());
+                   Mutex.lock landed_mutex;
+                   landed := true;
+                   Condition.broadcast landed_cond;
+                   Mutex.unlock landed_mutex;
+                   ctx.catalog_plugins_wait := None;
+                   match !catalog_refreshed_hook with
+                   | Some hook -> (try hook () with _ -> ())
+                   | None -> ())
+                 ())
+          end);
   if defer_plugins then
     (* Server plugins (npm install + JS host setup) load off the
        first frame; the startup thread runs this and the startup
@@ -5260,6 +5319,54 @@ let ensure_catalog ctx =
           ctx.deferred_catalog_load := None;
           (try load () with _ -> ())
       | None -> ())
+
+(* Catalog published but plugin transforms still re-applying,
+   or the deferred load has not run yet: the picker marks an
+   empty list Loading instead of No items. *)
+let catalog_models_pending ctx =
+  !(ctx.deferred_catalog_load) <> None
+  || !(ctx.catalog_plugins_wait) <> None
+
+(* A turn routes over plugin providers too, so it waits the
+   background plugin re-apply out; only the picker (and other
+   catalog readers) take the published catalog as-is. *)
+let ensure_catalog_full ctx =
+  ensure_catalog ctx;
+  match !(ctx.catalog_plugins_wait) with
+  | Some wait -> wait ()
+  | None -> ()
+
+(* Bounded ensure for the /models + /connect refresh: the
+   catalog fetch/decode itself (no bundled/cache fallthrough
+   fetch, well-known resolve) must not hold the picker fill
+   past [seconds]; on timeout the refresh serves the models
+   already in state (cached/free rows stay, never clobbered
+   by an empty list) and the load finishing in the background
+   re-feeds the TUI through catalog_refreshed_hook. *)
+let ensure_catalog_deadline ctx seconds =
+  if !(ctx.deferred_catalog_load) = None then true
+  else begin
+    let done_ = ref false in
+    let started = Unix.gettimeofday () in
+    ignore
+      (Thread.create
+         (fun () ->
+           ensure_catalog ctx;
+           done_ := true;
+           (* only a load that outlived the deadline needs the
+              re-feed; an in-time load is served by the refresh
+              that waited for it *)
+           if Unix.gettimeofday () -. started > seconds then
+             match !catalog_refreshed_hook with
+             | Some hook -> (try hook () with _ -> ())
+             | None -> ())
+         ());
+    let deadline = Unix.gettimeofday () +. seconds in
+    while (not !done_) && Unix.gettimeofday () < deadline do
+      Thread.delay 0.01
+    done;
+    !done_
+  end
 
 let close_context ctx =
   (match ctx.plugin_wiring with
@@ -19989,7 +20096,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
               | Some (code, _) -> Error (Printf.sprintf "HTTP %d" code)
               | None -> Error "Could not reach server"))
     | None ->
-    ensure_catalog ctx;
+    ensure_catalog_full ctx;
     match
       stream_turn ~ask ctx ~session ~agent_id ~model ~emit
     with
@@ -20261,6 +20368,154 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
      dialog session. Separate mutex: dispatch locks only
      this, slot poll try-locks it. *)
   let plugin_pipe_mutex = Mutex.create () in
+  (* Picker seed cache: the last landed available-model rows,
+     persisted small in the cache dir. Opening /model right at
+     startup (before the lazy catalog + discovery + plugin
+     re-apply land) shows these cached/free rows immediately
+     and selectable; the background landing then updates the
+     open picker in place. Without it the first frame had no
+     rows at all and the fill waited out catalog decode +
+     discovery + plugin respawn (seconds on a real HOME). *)
+  let picker_cache_path =
+    Filename.concat paths.cache "model-picker-cache.json"
+  in
+  let picker_entry_json (e : Tui_dialog.model_entry) =
+    Json.Object
+      [
+        ("provider_id", Json.String e.provider_id);
+        ("provider_name", Json.String e.provider_name);
+        ("model_id", Json.String e.model_id);
+        ("name", Json.String e.name);
+        ("favorite", Json.Bool e.favorite);
+        ( "favorite_rank",
+          match e.favorite_rank with
+          | Some rank -> Json.Number (string_of_int rank)
+          | None -> Json.Null );
+        ( "detail_text",
+          match e.detail_text with
+          | Some text -> Json.String text
+          | None -> Json.Null );
+        ( "recent_rank",
+          match e.recent_rank with
+          | Some rank -> Json.Number (string_of_int rank)
+          | None -> Json.Null );
+        ("free", Json.Bool e.free);
+        ( "family",
+          match e.family with
+          | Some family -> Json.String family
+          | None -> Json.Null );
+        ( "variants",
+          Json.Array (List.map (fun v -> Json.String v) e.variants) );
+        ("facts_text", Json.String e.facts_text);
+        ("deprecated", Json.Bool e.deprecated);
+      ]
+  in
+  let picker_entry_of_json value : Tui_dialog.model_entry option =
+    let str key = Option.bind (Json.find key value) Json.as_string in
+    let int_opt key =
+      match Json.find key value with
+      | Some (Json.Number text) -> int_of_string_opt text
+      | _ -> None
+    in
+    match (str "provider_id", str "model_id", str "name") with
+    | Some provider_id, Some model_id, Some name ->
+        Some
+          {
+            Tui_dialog.provider_id;
+            provider_name =
+              Option.value (str "provider_name") ~default:provider_id;
+            model_id;
+            name;
+            favorite =
+              Option.value
+                (Option.bind (Json.find "favorite" value) Json.as_bool)
+                ~default:false;
+            favorite_rank = int_opt "favorite_rank";
+            detail_text = str "detail_text";
+            recent_rank = int_opt "recent_rank";
+            free =
+              Option.value
+                (Option.bind (Json.find "free" value) Json.as_bool)
+                ~default:false;
+            family = str "family";
+            variants =
+              (match
+                 Option.bind (Json.find "variants" value) Json.as_array
+               with
+               | Some items -> List.filter_map Json.as_string items
+               | None -> []);
+            facts_text = Option.value (str "facts_text") ~default:"";
+            deprecated =
+              Option.value
+                (Option.bind (Json.find "deprecated" value) Json.as_bool)
+                ~default:false;
+          }
+    | _ -> None
+  in
+  let picker_seed : Tui_dialog.model_entry list option ref = ref None in
+  let load_picker_seed () =
+    match !picker_seed with
+    | Some seed -> seed
+    | None ->
+        let seed =
+          try
+            let channel = open_in_bin picker_cache_path in
+            Fun.protect
+              ~finally:(fun () -> close_in_noerr channel)
+              (fun () ->
+                let text =
+                  really_input_string channel
+                    (in_channel_length channel)
+                in
+                match Json.parse text with
+                | Ok (Json.Array items) ->
+                    List.filter_map picker_entry_of_json items
+                | _ -> [])
+          with _ -> []
+        in
+        picker_seed := Some seed;
+        seed
+  in
+  (* Cached rows merge under whatever already landed (plugin
+     startup rows can be present yet hold no selectable picker
+     row, which flashed No items for a frame) *)
+  let merge_picker_seed models =
+    let present =
+      List.map
+        (fun (e : Tui_dialog.model_entry) -> (e.provider_id, e.model_id))
+        models
+    in
+    models
+    @ List.filter
+        (fun (e : Tui_dialog.model_entry) ->
+          not (List.mem (e.provider_id, e.model_id) present))
+        (load_picker_seed ())
+  in
+  let picker_cache_digest = ref "" in
+  let persist_picker_cache models =
+    if models <> [] then begin
+      let text =
+        Json.to_string
+          (Json.Array (List.map picker_entry_json models))
+      in
+      let digest = Digest.to_hex (Digest.string text) in
+      if digest <> !picker_cache_digest then begin
+        picker_cache_digest := digest;
+        picker_seed := Some models;
+        ignore
+          (Thread.create
+             (fun () ->
+               try
+                 let tmp = picker_cache_path ^ ".tmp" in
+                 let channel = open_out_bin tmp in
+                 output_string channel text;
+                 close_out channel;
+                 Sys.rename tmp picker_cache_path
+               with _ -> ())
+             ())
+      end
+    end
+  in
   let last_plugin_slot_texts = ref [] in
   let build_data_inner ?(light = false) () =
     ctx.refresh_connected ();
@@ -20445,6 +20700,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
          | Some panel -> panel ()
          | None -> None)
       ?workspace_name:(workspace_name ())
+      ~models_loading:(catalog_models_pending ctx)
       ~catalog:available_catalog
       ~agents:ctx.agents ~store:ctx.store
       ~screens:
@@ -20518,7 +20774,17 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
     in
     Tui_wiring.timing_log
       (if light then "build_data.light" else "build_data.full") started;
-    result
+    if catalog_models_pending ctx then
+      {
+        result with
+        Tui_wiring.models = merge_picker_seed result.Tui_wiring.models;
+        models_loading = true;
+      }
+    else begin
+      if not result.Tui_wiring.models_loading then
+        persist_picker_cache result.Tui_wiring.models;
+      result
+    end
   in
   let last_data : Tui_wiring.data option ref = ref None in
   let build_data ?light () =
@@ -20558,6 +20824,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
         Tui_wiring.models =
           Tui_wiring.models_of_catalog
             ?workspace_name:(workspace_name ()) available_catalog;
+        models_loading = catalog_models_pending ctx;
         model_pref_lists = Tui_wiring.model_pref_lists ();
         provider_integrations =
           Tui_wiring.provider_integrations_of available_catalog;
@@ -20610,6 +20877,21 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
         built_at = Unix.gettimeofday ();
       }
     in
+    let data =
+      if catalog_models_pending ctx then
+        {
+          data with
+          Tui_wiring.models =
+            merge_picker_seed
+              (match data.Tui_wiring.models with
+               | [] -> base.Tui_wiring.models
+               | rows -> rows);
+          models_loading = true;
+        }
+      else data
+    in
+    if not data.Tui_wiring.models_loading then
+      persist_picker_cache data.Tui_wiring.models;
     last_data := Some data;
     data
   in
@@ -20631,6 +20913,10 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
      original's model.updated reactivity. build_data is
      mutex-serialized; this runs on the watcher thread. *)
   config_reloaded_hook := Some (fun () -> push_startup_data ());
+  (* plugin models / a deadline-outlived catalog landing in the
+     background re-feed the TUI; an open /models picker rebuilds
+     in place (refresh_data), a closed one just gains the rows *)
+  catalog_refreshed_hook := Some (fun () -> push_startup_data ());
   (* plugin/context.tsx reconcile starts on mount, gated on
      neither catalog nor server-plugin wiring: local TUI
      plugins (config + discovered, plugins_of_ctx needs no
@@ -20646,18 +20932,19 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
           | None -> ());
          push_startup_data ~light:true ())
        ());
-  (* Lazy catalog (memory, all tiers): the catalog decode no
-     longer runs on the startup thread. Idle TUI RSS stays at the
-     pre-catalog level until first use -- first prompt send
-     (transport ensure_catalog), opening the model/connect dialog
-     (on_catalog_needed -> refresh ensure), or a --prompt startup
-     (a send is already intended). Model selection before that
-     rides the config/recent/preferred-free fallback above. *)
+  (* Catalog lands in the background right after startup (the
+     original's server loads it at boot; dialog-model reads the
+     reactive store): opening /model immediately must not wait
+     out catalog decode + free discovery + plugin re-apply.
+     The picker seed cache covers the first frame; this landing
+     re-feeds the rows in place. Tight-memory tiers keep the
+     lazy catalog (idle RSS red line) and load on first use. *)
   let catalog_wanted = ref false in
   ignore
     (Thread.create
        (fun () ->
-         if prompt <> None then ensure_catalog ctx;
+         if prompt <> None || not (Gc_policy.tight ()) then
+           ensure_catalog ctx;
          run_deferred_plugins ctx;
          (match !tui_plugin_startup_hook with
           | Some start -> (try start ctx with _ -> ())
@@ -20851,7 +21138,13 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
           on_catalog_needed = (fun () -> catalog_wanted := true);
           on_refresh_data =
             (fun kind ->
-              if !catalog_wanted then ensure_catalog ctx;
+              (* bounded: a slow catalog fetch/decode serves the
+                 models already in state within 3s and re-feeds
+                 when it lands, instead of holding the picker on
+                 its empty state (keys already stay live: this
+                 runs on the refresh lane) *)
+              if !catalog_wanted then
+                ignore (ensure_catalog_deadline ctx 3.0);
               Some
                 (match kind with
                  | `Models -> models_data ()
@@ -24345,7 +24638,7 @@ let acp_command args =
              Models stay on the live ctx catalog (provider config
              overlay is not re-derived per location). *)
           let acp_catalog ~cwd =
-            ensure_catalog ctx;
+            ensure_catalog_full ctx;
             let paths = Platform.Paths.current () in
             let config, config_entries, agents =
               if

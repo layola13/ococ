@@ -56,6 +56,10 @@ let update_apply_hook :
 
 type data = {
   models : Tui_dialog.model_entry list;
+  models_loading : bool;
+      (* catalog/plugin models still landing in the background;
+         the picker shows cached/free rows now and updates in
+         place, an empty list reads Loading models… *)
   model_pref_lists : (string * string) list * (string * string) list;
   provider_integrations : (string * string) list;
   agents : (string * string option) list;
@@ -99,6 +103,7 @@ type data = {
 let empty_data =
   {
     models = [];
+    models_loading = false;
     model_pref_lists = ([], []);
     provider_integrations = [];
     agents = [];
@@ -1313,7 +1318,7 @@ let data_of ?commands ?(plugin_commands = []) ?(server_commands = [])
     ?(mcp_servers = []) ?plugin_failed ?(skills = Tui_dialogs.Loaded [])
     ?(references = [])
     ?(debug_entries = []) ?(light = false) ?project_id ?project_info
-    ?built_at
+    ?(models_loading = false) ?built_at
     ~directory ~catalog
     ~agents ~store () =
   (* context/theme.tsx: active theme is config.theme.name or
@@ -1390,6 +1395,7 @@ let data_of ?commands ?(plugin_commands = []) ?(server_commands = [])
   in
   {
     models;
+    models_loading;
     model_pref_lists = model_pref_lists ();
     provider_integrations = provider_integrations_of catalog;
     agents = agent_list;
@@ -1908,7 +1914,14 @@ let refresh_data state data =
   in
   let state =
     state
-    |> fun s -> Tui_app.set_models s data.models
+    |> fun s ->
+    (* a stale/empty snapshot landing while the catalog is
+       still loading never clobbers rows already shown
+       (cached/free seed); the landed catalog replaces them *)
+    Tui_app.set_models s
+      (if data.models = [] && data.models_loading then s.Tui_app.models
+       else data.models)
+    |> fun s -> Tui_app.set_models_loading s data.models_loading
     |> fun s ->
     Tui_app.set_model_pref_lists s (fst data.model_pref_lists)
       (snd data.model_pref_lists)

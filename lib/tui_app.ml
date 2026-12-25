@@ -349,6 +349,11 @@ type state = {
          whose ids need not equal the integration id, and a
          serving provider may list no models yet *)
   model_discover_until : float option; (* dialog-model.tsx 10s discovering *)
+  models_loading : bool;
+      (* lazy catalog / plugin transform re-apply still landing
+         in the background: an empty model list reads Loading
+         models… (the discovering empty view), never No items,
+         while cached/free rows already listed stay listed *)
   session_search_due : float option; (* dialog-session-list.tsx 150ms debounce *)
   (* command-palette.tsx matched resource: remote session.get
      for an id the local snapshot misses *)
@@ -3828,6 +3833,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       model_integration = None;
       provider_integrations = [];
       model_discover_until = None;
+      models_loading = false;
       session_search_due = None;
       palette_lookup = None;
       palette_lookup_pending = false;
@@ -4078,6 +4084,9 @@ let candidates_for state =
   }
 let set_commands state commands = { state with commands }
 let set_models state models = { state with models }
+
+let set_models_loading state models_loading =
+  { state with models_loading }
 
 let set_model_pref_lists state favorites recents =
   { state with model_pref_lists = Some (favorites, recents) }
@@ -8127,11 +8136,12 @@ let open_dialog ?model_favorites_at_open ?model_recent_at_open state kind =
            has no rows either (Catalog drops them), not only a
            wholly empty list *)
         let discovering =
-          integration <> None
-          && List.for_all
-               (fun (model : Tui_dialog.model_entry) -> model.deprecated)
-               models
-          && state.model_discover_until <> None
+          List.for_all
+            (fun (model : Tui_dialog.model_entry) -> model.deprecated)
+            models
+          && ((integration <> None
+               && state.model_discover_until <> None)
+              || state.models_loading)
         in
         let integration_name =
           match integration with

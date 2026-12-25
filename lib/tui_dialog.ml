@@ -1766,6 +1766,9 @@ let model_dialog ?theme ?color_enabled ?current ?current_identity
       ~model_recent_at_open:recent_at_open
       ~title:(I18n.tr "Free models") ~title_placeholder:(I18n.tr "Search") ~flat:true
       ~description:"Connect a provider for access to more models"
+      ?empty_view:
+        (if discovering then Some "Loading models\u{2026}" else None)
+      ~empty_spinner:discovering
       ~footer_actions:(footer_actions "connect provider" options)
       ~footer_secondary
       options
