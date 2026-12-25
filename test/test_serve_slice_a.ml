@@ -47093,4 +47093,320 @@ let () =
          = ""
       && UL.metadata_of (cred233 None) = []));
 
+  (* D234 (self-select, relay down): Codemode_fetch/Codemode_path deep
+     boundary (neither had a D-face pin). Pins fetch idempotency
+     (non-object init / case-variant method key silently idempotent,
+     duplicate method first-wins, untrimmed method rejected), display
+     JS-string coercion, initial-URL validation (leading-space file:
+     bypass, query @ false-positive credentials), redirect validation
+     (relative rejected, empty authority accepted), origin_of leaking
+     query/fragment, header normalization/suppression, posix/win32
+     normalize/join/resolve/relative (drive-relative, UNC, forward-
+     slash UNC breakage), basename/extname/parse/format degenerates,
+     glob **/brace/class edges (nested braces fail), call dispatch. *)
+  (let module CF = Codemode_fetch in
+   let module CP = Codemode_path in
+   let j234 s = Json.String s in
+   let init234 m = [ j234 "u234"; Json.Object [ ("method", m) ] ] in
+   check "D234 fetch constants and record"
+     (CF.timeout_ms = 30000 && CF.max_redirects = 20
+      && CF.redirect_statuses = [ 301; 302; 303; 307; 308 ]
+      && CF.is_record (Json.Object []) && not (CF.is_record (Json.Array []))
+      && CF.is_redirect_status 301 && CF.is_redirect_status 308
+      && not (CF.is_redirect_status 304)
+      && not (CF.is_redirect_status (-301)));
+   check "D234 idempotent degenerate init"
+     (CF.idempotent [] && CF.idempotent [ j234 "u234" ]
+      && CF.idempotent [ j234 "u234"; j234 "POST" ]
+      && CF.idempotent [ j234 "u234"; Json.Null ]
+      && CF.idempotent [ j234 "u234"; Json.Array [] ]
+      && CF.idempotent [ j234 "u234"; Json.Object [] ]);
+   check "D234 idempotent method forms"
+     (CF.idempotent (init234 (j234 "get"))
+      && CF.idempotent (init234 (j234 "Get"))
+      && CF.idempotent (init234 (j234 "head"))
+      && not (CF.idempotent (init234 (j234 " get")))
+      && not (CF.idempotent (init234 (j234 "get ")))
+      && not (CF.idempotent (init234 (j234 "")))
+      && not (CF.idempotent (init234 (j234 "options")))
+      && not (CF.idempotent (init234 (Json.Number "1")))
+      && not (CF.idempotent (init234 Json.Null))
+      && not (CF.idempotent (init234 (Json.Array [ j234 "GET" ]))));
+   check "D234 idempotent duplicate and case key"
+     (CF.idempotent
+        [ j234 "u234";
+          Json.Object [ ("method", j234 "GET"); ("method", j234 "POST") ] ]
+      && not
+           (CF.idempotent
+              [ j234 "u234";
+                Json.Object
+                  [ ("method", j234 "POST"); ("method", j234 "GET") ] ])
+      && CF.idempotent
+           [ j234 "u234"; Json.Object [ ("Method", j234 "POST") ] ]
+      && not
+           (CF.idempotent
+              [ j234 "u234";
+                Json.Object [ ("method", j234 "POST") ]; j234 "extra" ]));
+   check "D234 display coercion"
+     (CF.display [] = ("GET", "null")
+      && CF.display [ Json.Number "1e3" ] = ("GET", "1e3")
+      && CF.display
+           [ Json.Array
+               [ j234 "a"; Json.Null; Json.Number "2"; Json.Bool true;
+                 Json.Array []; Json.Object [] ] ]
+         = ("GET", "a,,2,true,[object Object],[object Object]")
+      && CF.display [ j234 "u234"; j234 "POST" ] = ("GET", "u234"));
+   check "D234 display method coercion"
+     (CF.display
+        [ j234 "u234";
+          Json.Object
+            [ ("method", Json.Array [ j234 "get"; Json.Null ]) ] ]
+      = ("GET,", "u234")
+      && CF.display
+           [ j234 "u234";
+             Json.Object [ ("method", Json.Number "123") ] ]
+         = ("123", "u234")
+      && CF.display
+           [ j234 "u234"; Json.Object [ ("method", Json.Bool true) ] ]
+         = ("TRUE", "u234")
+      && CF.display
+           [ j234 "u234"; Json.Object [ ("method", Json.Object []) ] ]
+         = ("[OBJECT OBJECT]", "u234"));
+   check "D234 validate initial refusals"
+     (CF.validate_initial "file:///etc/passwd"
+      = Error "fetch cannot be used for filesystem access."
+      && CF.validate_initial "FILE:///x"
+         = Error "fetch cannot be used for filesystem access."
+      && CF.validate_initial "https://user:pass@h/p#f"
+         = Error "fetch cannot be used with credentials in the URL."
+      && CF.validate_initial "https://@h/"
+         = Error "fetch cannot be used with credentials in the URL."
+      && CF.validate_initial "https://h?x=@"
+         = Error "fetch cannot be used with credentials in the URL.");
+   check "D234 validate initial silent accepts"
+     (CF.validate_initial " file:///x" = Ok " file:///x"
+      && CF.validate_initial "filex:///x" = Ok "filex:///x"
+      && CF.validate_initial "" = Ok ""
+      && CF.validate_initial "://h" = Ok "://h"
+      && CF.validate_initial "data:text/plain,hi"
+         = Ok "data:text/plain,hi"
+      && CF.validate_initial "https://h/p@x" = Ok "https://h/p@x"
+      && CF.validate_initial "https://h/p#frag#2" = Ok "https://h/p"
+      && CF.validate_initial "mailto:a@b" = Ok "mailto:a@b");
+   check "D234 validate redirect"
+     (CF.validate_redirect ~from:"https://a/" "https://b/p#f"
+      = Ok "https://b/p"
+      && CF.validate_redirect ~from:"https://a/" "HTTP://b/"
+         = Ok "HTTP://b/"
+      && CF.validate_redirect ~from:"https://a/" "https:///p"
+         = Ok "https:///p"
+      && CF.validate_redirect ~from:"https://a/" "/relative"
+         = Error "fetch cannot follow a redirect to  URLs."
+      && CF.validate_redirect ~from:"https://a/" "//b/p"
+         = Error "fetch cannot follow a redirect to  URLs."
+      && CF.validate_redirect ~from:"https://a/" ""
+         = Error "fetch cannot follow a redirect to  URLs."
+      && CF.validate_redirect ~from:"https://a/" "file:///x"
+         = Error "fetch cannot follow a redirect to file: URLs."
+      && CF.validate_redirect ~from:"https://a/" "https://u:p@b/"
+         = Error
+             "fetch cannot follow a redirect with credentials in the URL.");
+   check "D234 redirected method table"
+     (CF.redirected_method ~status:303 ~method_:"POST" = ("GET", true)
+      && CF.redirected_method ~status:303 ~method_:"head"
+         = ("HEAD", false)
+      && CF.redirected_method ~status:303 ~method_:"" = ("GET", true)
+      && CF.redirected_method ~status:303 ~method_:" GET"
+         = ("GET", true)
+      && CF.redirected_method ~status:301 ~method_:"post" = ("GET", true)
+      && CF.redirected_method ~status:302 ~method_:"PUT" = ("PUT", false)
+      && CF.redirected_method ~status:307 ~method_:"POST"
+         = ("POST", false)
+      && CF.redirected_method ~status:308 ~method_:"POST"
+         = ("POST", false)
+      && CF.redirected_method ~status:300 ~method_:"POST"
+         = ("POST", false));
+   check "D234 origin and credentials edges"
+     (CF.origin_of "https://User:Pass@H:8080/p" = "https://H:8080"
+      && CF.origin_of "https://a@b@c/" = "https://c"
+      && CF.origin_of "HTTPS://H/" = "https://H"
+      && CF.origin_of "https://h?x=/y" = "https://h?x="
+      && CF.origin_of "https://h#f/g" = "https://h#f"
+      && CF.origin_of "mailto:a@b" = "mailto:a@b"
+      && CF.origin_of "https:/h/p" = "https:/h/p"
+      && CF.scheme_of "://h" = None && CF.scheme_of "a//b/c" = None
+      && CF.strip_fragment "#x" = "" && CF.strip_fragment "a#b#c" = "a"
+      && CF.contains_sub "abc" "" && not (CF.contains_sub "abc" "abcd"));
+   check "D234 encode uri component"
+     (CF.encode_uri_component "a b/c?d=e&f" = "a%20b%2Fc%3Fd%3De%26f"
+      && CF.encode_uri_component "AZaz09-_.!~*'()" = "AZaz09-_.!~*'()"
+      && CF.encode_uri_component "\xc3\xa9\x01\x7f" = "%C3%A9%01%7F"
+      && CF.encode_uri_component "" = "");
+   check "D234 opencode headers normalize"
+     (CF.opencode_headers ~directory:"/a b" ~path:"/x" []
+      = [ ("x-opencode-directory", "%2Fa%20b") ]
+      && CF.opencode_headers ~directory:"/d" ~path:"/x"
+           [ ("X-Foo", "1"); ("x-foo", "2"); ("Accept", "a") ]
+         = [ ("x-foo", "2"); ("accept", "a");
+             ("x-opencode-directory", "%2Fd") ]
+      && CF.opencode_headers ~directory:"/d" ~path:"/x"
+           [ ("A", "1"); ("B", "2"); ("a", "3") ]
+         = [ ("b", "2"); ("a", "3"); ("x-opencode-directory", "%2Fd") ]
+      && CF.opencode_headers ~directory:"" ~path:""
+           [ ("", "v"); ("A", "1"); ("a", "2") ]
+         = [ ("", "v"); ("a", "2"); ("x-opencode-directory", "") ]);
+   check "D234 opencode headers suppression"
+     (CF.opencode_headers ~directory:"/d" ~path:"/x"
+        [ ("X-OpenCode-Directory", "keep") ]
+      = [ ("x-opencode-directory", "keep") ]
+      && CF.opencode_headers ~directory:"/d"
+           ~path:"/x?location[directory]=/y" []
+         = []
+      && CF.opencode_headers ~directory:"/d"
+           ~path:"/x?y=location[directory]=z" []
+         = []
+      && CF.opencode_headers ~directory:"/d"
+           ~path:"/x?location[directory]" []
+         = [ ("x-opencode-directory", "%2Fd") ]);
+   check "D234 posix normalize edges"
+     (CP.normalize CP.Posix "" = "." && CP.normalize CP.Posix "./" = "./"
+      && CP.normalize CP.Posix "//" = "/"
+      && CP.normalize CP.Posix "a/./b/../c" = "a/c"
+      && CP.normalize CP.Posix "a/../../b" = "../b"
+      && CP.normalize CP.Posix "/../a" = "/a"
+      && CP.normalize CP.Posix "a/b/" = "a/b/"
+      && CP.normalize CP.Posix "a/.." = "."
+      && CP.normalize CP.Posix "a/../" = "."
+      && CP.normalize CP.Posix "a//" = "a/"
+      && CP.sep CP.Posix = "/" && CP.delimiter CP.Posix = ":"
+      && CP.sep CP.Win32 = "\\" && CP.delimiter CP.Win32 = ";");
+   check "D234 win32 normalize and roots"
+     (CP.normalize CP.Win32 "c:/a/b" = "c:\\a\\b"
+      && CP.normalize CP.Win32 "C:a\\b" = "C:a\\b"
+      && CP.normalize CP.Win32 "\\\\srv\\share\\a"
+         = "\\\\srv\\share\\a"
+      && CP.normalize CP.Win32 "\\\\srv" = "\\\\srv\\"
+      && CP.normalize CP.Win32 "\\\\srv\\" = "\\\\srv\\\\"
+      && CP.normalize CP.Win32 "//srv/share/a" = "\\\\srv\\share/a\\"
+      && CP.normalize CP.Win32 "1:\\a" = "1:\\a"
+      && CP.split_root CP.Win32 "C:a" = ("C:", "a")
+      && CP.split_root CP.Posix "//a" = ("/", "/a")
+      && not (CP.is_absolute CP.Win32 "C:a")
+      && CP.is_absolute CP.Win32 "\\a"
+      && not (CP.is_absolute CP.Win32 "1:\\a"));
+   check "D234 join resolve relative"
+     (CP.join CP.Posix [] = "." && CP.join CP.Posix [ ""; "" ] = "."
+      && CP.join CP.Posix [ "a"; "/b" ] = "a/b"
+      && CP.join CP.Win32 [ "a"; "C:\\b" ] = "a\\C:\\b"
+      && CP.resolve CP.Posix ~base:"/base" [ "a"; "/x"; "y" ] = "/x/y"
+      && CP.resolve CP.Posix ~base:"rel" [ "a" ] = "rel/a"
+      && CP.resolve CP.Posix ~base:"/base/" [ "" ] = "/base"
+      && CP.resolve CP.Win32 ~base:"C:\\base" [ "\\a" ] = "C:\\a"
+      && CP.resolve CP.Win32 ~base:"C:\\base" [ "D:a" ] = "D:\\a"
+      && CP.resolve CP.Win32 ~base:"C:\\base" [ "c:a" ]
+         = "C:\\base\\a"
+      && CP.relative CP.Posix ~base:"/b" "/A/b" "/a/c" = "../../a/c"
+      && CP.relative CP.Win32 ~base:"C:\\b" "C:\\A\\b" "c:\\a\\c"
+         = "..\\c"
+      && CP.relative CP.Win32 ~base:"C:\\b" "C:\\a" "D:\\a" = "D:\\a"
+      && CP.relative CP.Win32 ~base:"C:\\b" "\\\\s1\\sh\\a"
+           "\\\\s2\\sh\\a"
+         = "\\\\s2\\sh\\a");
+   check "D234 basename dirname extname"
+     (CP.basename CP.Posix ~suffix:".txt" "a/b.txt" = "b"
+      && CP.basename CP.Posix ~suffix:"b.txt" "a/b.txt" = "b.txt"
+      && CP.basename CP.Posix ~suffix:".TXT" "a/b.txt" = "b.txt"
+      && CP.basename CP.Posix "" = "" && CP.basename CP.Posix "/" = ""
+      && CP.dirname CP.Posix "a/./b/../c" = "a/./b/.."
+      && CP.dirname CP.Posix "a" = "." && CP.dirname CP.Posix "/a" = "/"
+      && CP.extname CP.Posix ".hidden" = ""
+      && CP.extname CP.Posix "a/b.tar.gz" = ".gz"
+      && CP.extname CP.Posix "a/b." = "."
+      && CP.extname CP.Posix ".." = "."
+      && CP.extname CP.Posix "." = "");
+   check "D234 parse format namespaced"
+     (CP.parse CP.Posix "a/b.txt"
+      = Message.Object
+          [ ("root", Message.String ""); ("dir", Message.String "a");
+            ("base", Message.String "b.txt");
+            ("ext", Message.String ".txt");
+            ("name", Message.String "b") ]
+      && CP.parse CP.Posix ".."
+         = Message.Object
+             [ ("root", Message.String ""); ("dir", Message.String "");
+               ("base", Message.String "..");
+               ("ext", Message.String ".");
+               ("name", Message.String ".") ]
+      && CP.format CP.Posix
+           [ ("dir", Message.String "/a");
+             ("name", Message.String "b");
+             ("ext", Message.String "txt") ]
+         = "/a/btxt"
+      && CP.format CP.Posix
+           [ ("dir", Message.Int 1); ("base", Message.Bool true) ]
+         = ""
+      && CP.to_namespaced CP.Win32 "C:\\a" = "\\\\?\\C:\\a"
+      && CP.to_namespaced CP.Win32 "\\\\srv\\share\\a"
+         = "\\\\?\\UNC\\srv\\share\\a"
+      && CP.to_namespaced CP.Win32 "a" = "\\a"
+      && CP.to_namespaced CP.Posix "/a" = "/a");
+   check "D234 glob star and question"
+     (CP.matches_glob CP.Posix "a/b" "a/*"
+      && not (CP.matches_glob CP.Posix "a/b/c" "a/*")
+      && CP.matches_glob CP.Posix "a/b/c" "a/**"
+      && CP.matches_glob CP.Posix "a" "**/a"
+      && CP.matches_glob CP.Posix "a/c" "a/**/c"
+      && CP.matches_glob CP.Posix "axbyc" "a**c"
+      && not (CP.matches_glob CP.Posix "a/b" "a?b")
+      && CP.matches_glob CP.Posix "" "*"
+      && not (CP.matches_glob CP.Posix "" "?")
+      && CP.matches_glob CP.Posix ".hidden" "*"
+      && CP.matches_glob CP.Posix "a*b" "a\\*b"
+      && not (CP.matches_glob CP.Posix "axb" "a\\*b"));
+   check "D234 glob brace and class"
+     (CP.matches_glob CP.Posix "a.txt" "*.{txt,md}"
+      && not (CP.matches_glob CP.Posix "a.png" "*.{txt,md}")
+      && CP.matches_glob CP.Posix "a/b" "{a/b,c}"
+      && CP.matches_glob CP.Posix "" "{,x}"
+      && not (CP.matches_glob CP.Posix "ab" "{a,{b,c}}b")
+      && not (CP.matches_glob CP.Posix "cb" "{a,{b,c}}b")
+      && CP.matches_glob CP.Posix "{a" "{a"
+      && CP.matches_glob CP.Posix "b" "[a-c]"
+      && CP.matches_glob CP.Posix "d" "[!a-c]"
+      && CP.matches_glob CP.Posix "b" "[^a]"
+      && CP.matches_glob CP.Posix "]" "[]]"
+      && CP.matches_glob CP.Posix "-" "[a-]"
+      && not (CP.matches_glob CP.Posix "b" "[c-a]")
+      && not (CP.matches_glob CP.Posix "A" "[a-z]")
+      && not (CP.matches_glob CP.Posix "a" "[a-"));
+   check "D234 call dispatch"
+     (CP.call CP.Posix ~base:"/base" "sep" (Message.Int 1)
+      = Ok (Message.String "/")
+      && CP.call CP.Posix ~base:"/base" "join" (Message.String "a")
+         = Ok (Message.String "a")
+      && CP.call CP.Posix ~base:"/base" "join"
+           (Message.Array [ Message.String "a"; Message.Int 3 ])
+         = Error
+             "The \"paths[1]\" argument must be of type string, got number"
+      && CP.call CP.Posix ~base:"/base" "join" (Message.Int 3)
+         = Error
+             "The \"paths\" argument must be of type array of strings, got number"
+      && CP.call CP.Posix ~base:"/base" "basename"
+           (Message.Array
+              [ Message.String "a/b.txt"; Message.String ".txt";
+                Message.String "extra" ])
+         = Error "The \"path\" argument must be of type string, got array"
+      && CP.call CP.Posix ~base:"/base" "relative"
+           (Message.Array [ Message.String "a" ])
+         = Error
+             "The \"relative\" argument must be of type tuple (from, to), got array"
+      && CP.call CP.Posix ~base:"/base" "nope" Message.Null
+         = Error "unbound value Path.nope"
+      && CP.call CP.Posix ~base:"/base" "format"
+           (Message.Object
+              [ ("dir", Message.String "/a");
+                ("base", Message.String "b");
+                ("root", Message.String "/") ])
+         = Ok (Message.String "/a/b")));
+
   print_endline "test_serve_slice_a ok"
