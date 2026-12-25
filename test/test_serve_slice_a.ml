@@ -31102,4 +31102,383 @@ let () =
           = "MCP server \"gh\" is not connected or does not expose resources"
        && TN.mcp_events_not_connected "gh"
           = "MCP server \"gh\" is not connected or sends no events"));
+    (* D182 Tool_namespace_wire pure-helper boundary (self-select,
+       relay down): field extraction, Message/Json conversion,
+       iso/snippet/utf8, artifact record codec, automation
+       time/view, machine path split, call summary. Handler/env
+       paths stay with test_ns_wire/test_machine3/test_mcp_wire2.
+       Residuals pinned as-is for muse ruling: iso_of_ms of a
+       negative fractional ms renders ".-01Z"/".-500Z" with the
+       second not decremented; json_of_message renders Float
+       infinity/nan as bare inf/nan and 2.0 as 2; message_of_json
+       parses Number "0x10"/"1_000"/"+5" as Int, " 5"/"nan"/"inf"
+       as Float, "" as String; automation_time Asia/Shanghai
+       renders wall time at +8 but offset +07:59; split_machine_path
+       strips a bare "local:" prefix even for relative rests. *)
+    (let module W = Tool_namespace_wire in
+     let obj182 fields = Message.Object fields in
+     let contains182 h n =
+       let lh = String.length h and ln = String.length n in
+       let rec go i = i + ln <= lh && (String.sub h i ln = n || go (i + 1)) in
+       ln = 0 || go 0
+     in
+     check "D182 field extraction"
+       (let input =
+          obj182
+            [ ("s", Message.String "v"); ("b", Message.Bool true);
+              ("i", Message.Int 7); ("f", Message.Float 2.9);
+              ("fn", Message.Float (-2.9)); ("s", Message.String "second") ]
+        in
+        W.string_field input "s" = Some "v"
+        && W.string_field input "i" = None
+        && W.string_field input "missing" = None
+        && W.string_field (Message.String "x") "s" = None
+        && W.bool_field input "b" = Some true
+        && W.bool_field input "s" = None
+        && W.int_field input "i" = Some 7
+        && W.int_field input "f" = Some 2
+        && W.int_field input "fn" = Some (-2)
+        && W.int_field input "s" = None
+        && W.fields input = (match input with Message.Object f -> f | _ -> [])
+        && W.fields (Message.Array []) = []);
+     check "D182 ok fail output_only"
+       (W.ok "hi" = Ok ("hi", None, None)
+       && W.ok ~output:(Message.Int 3) "hi" = Ok ("hi", Some (Message.Int 3), None)
+       && W.fail "no" = Error "no"
+       && W.output_only (Json.Object [ ("a", Json.Number "1") ])
+          = Ok ("{\"a\":1}", Some (obj182 [ ("a", Message.Int 1) ]), None));
+     check "D182 json_of_message"
+       (Json.to_string
+          (W.json_of_message
+             (obj182
+                [ ("a", Message.Array [ Message.Int 1; Message.Null;
+                                        Message.Bool false ]);
+                  ("f", Message.Float 1.5) ]))
+        = "{\"a\":[1,null,false],\"f\":1.5}"
+       && W.json_of_message (Message.Float 2.0) = Json.Number "2"
+       && W.json_of_message (Message.Float 0.00001) = Json.Number "1e-05"
+       && W.json_of_message (Message.Float 1e20) = Json.Number "1e+20"
+       && W.json_of_message (Message.Float Float.infinity) = Json.Number "inf"
+       && W.json_of_message (Message.Float Float.nan) = Json.Number "nan"
+       && W.json_of_message (Message.Float (-0.0)) = Json.Number "-0"
+       && W.json_of_message (Message.String "x") = Json.String "x");
+     check "D182 message_of_json numbers"
+       (W.message_of_json (Json.Number "42") = Message.Int 42
+       && W.message_of_json (Json.Number "-7") = Message.Int (-7)
+       && W.message_of_json (Json.Number "2.5") = Message.Float 2.5
+       && W.message_of_json (Json.Number "1e3") = Message.Float 1000.
+       && W.message_of_json (Json.Number "0x10") = Message.Int 16
+       && W.message_of_json (Json.Number "1_000") = Message.Int 1000
+       && W.message_of_json (Json.Number "+5") = Message.Int 5
+       && W.message_of_json (Json.Number "01") = Message.Int 1
+       && W.message_of_json (Json.Number " 5") = Message.Float 5.
+       && W.message_of_json (Json.Number "9999999999999999999")
+          = Message.Float 1e19
+       && W.message_of_json (Json.Number "") = Message.String ""
+       && (match W.message_of_json (Json.Number "nan") with
+           | Message.Float f -> Float.is_nan f
+           | _ -> false)
+       && W.message_of_json (Json.Number "inf") = Message.Float Float.infinity
+       && W.message_of_json
+            (Json.Object [ ("a", Json.Array [ Json.Bool true; Json.Null ]) ])
+          = obj182 [ ("a", Message.Array [ Message.Bool true; Message.Null ]) ]);
+     check "D182 iso_of_ms and gates"
+       (W.iso_of_ms 0L = "1970-01-01T00:00:00.000Z"
+       && W.iso_of_ms 1L = "1970-01-01T00:00:00.001Z"
+       && W.iso_of_ms 999L = "1970-01-01T00:00:00.999Z"
+       && W.iso_of_ms 1700000000123L = "2023-11-14T22:13:20.123Z"
+       && W.iso_of_ms (-1000L) = "1969-12-31T23:59:59.000Z"
+       && W.iso_of_ms (-1L) = "1970-01-01T00:00:00.-01Z"
+       && W.iso_of_ms (-1500L) = "1969-12-31T23:59:59.-500Z"
+       && W.session_not_found "s1" = "Session not found: s1"
+       && (let g =
+             W.gates_of ~machines:true ~automations:false ~artifacts:true
+               ~session_search:false
+           in
+           g.Tool_namespace.machines && not g.automations && g.artifacts
+           && not g.session_search));
+     check "D182 contains_ci"
+       (W.contains_ci "Hello" "ell" && W.contains_ci "Hello" "ELL"
+       && W.contains_ci "Hello" "" && not (W.contains_ci "" "x")
+       && W.contains_ci "" "" && not (W.contains_ci "ab" "abc")
+       && W.contains_ci "aBc" "AbC" && not (W.contains_ci "Hello" "z"));
+     check "D182 snippet"
+       (let long = String.make 300 'a' ^ "NEEDLE" ^ String.make 300 'b' in
+        let hit = W.snippet long [ "needle" ] in
+        String.length hit = 240 && contains182 hit "NEEDLE"
+        && W.snippet "hello world" [ "zzz" ] = "hello world"
+        && W.snippet "hello" [] = "hello"
+        && String.length (W.snippet (String.make 500 'x') [ "zzz" ]) = 240
+        && (let text =
+              String.make 200 'a' ^ "BB" ^ String.make 200 'c' ^ "AA"
+              ^ String.make 200 'd'
+            in
+            let snip = W.snippet text [ "aa"; "bb" ] in
+            contains182 snip "BB" && not (contains182 snip "AA")));
+     check "D182 is_utf8"
+       (W.is_utf8 "" && W.is_utf8 "abc" && W.is_utf8 "\xc3\xa9"
+       && W.is_utf8 "\xe2\x82\xac" && W.is_utf8 "\xf0\x9f\x98\x80"
+       && W.is_utf8 "\xdf\xbf" && W.is_utf8 "\xe0\xa0\x80"
+       && W.is_utf8 "\xed\x9f\xbf" && W.is_utf8 "\xee\x80\x80"
+       && W.is_utf8 "\xef\xbf\xbf" && W.is_utf8 "\xf0\x90\x80\x80"
+       && W.is_utf8 "\xf4\x8f\xbf\xbf"
+       && not (W.is_utf8 "\xc0\x80") && not (W.is_utf8 "\xc1\xbf")
+       && not (W.is_utf8 "\xc2") && not (W.is_utf8 "\x80")
+       && not (W.is_utf8 "\xe0\x80\x80") && not (W.is_utf8 "\xed\xa0\x80")
+       && not (W.is_utf8 "\xf0\x80\x80\x80")
+       && not (W.is_utf8 "\xf4\x90\x80\x80")
+       && not (W.is_utf8 "\xf5\x80\x80\x80") && not (W.is_utf8 "\xe2\x82")
+       && not (W.is_utf8 "a\xffb"));
+     check "D182 artifact record codec"
+       (let record : W.artifact_record =
+          { provider = "local"; title = "T"; url = "u"; entry = "index.html";
+            visibility = "private"; destination = "d"; session_id = Some "s1";
+            time_created = 10L; time_updated = 20L;
+            files = [ ("a.html", "<p>") ];
+            manifest = Json.Object [ ("spa", Json.Bool true) ];
+            receipt = Some (Json.String "r") }
+        in
+        W.artifact_record_key "a1" = "artifact-record:a1"
+        && Json.to_string (W.artifact_record_json record)
+           = "{\"provider\":\"local\",\"title\":\"T\",\"url\":\"u\",\
+              \"entry\":\"index.html\",\"visibility\":\"private\",\
+              \"destination\":\"d\",\"timeCreated\":10,\"timeUpdated\":20,\
+              \"files\":{\"a.html\":\"<p>\"},\"manifest\":{\"spa\":true},\
+              \"sessionID\":\"s1\",\"receipt\":\"r\"}"
+        && Json.to_string
+             (W.artifact_record_json
+                { record with session_id = None; receipt = None })
+           = "{\"provider\":\"local\",\"title\":\"T\",\"url\":\"u\",\
+              \"entry\":\"index.html\",\"visibility\":\"private\",\
+              \"destination\":\"d\",\"timeCreated\":10,\"timeUpdated\":20,\
+              \"files\":{\"a.html\":\"<p>\"},\"manifest\":{\"spa\":true}}"
+        && (match W.artifact_record_of_json (W.artifact_record_json record) with
+            | Some r ->
+                r.provider = "local" && r.title = "T" && r.time_created = 10L
+                && r.files = [ ("a.html", "<p>") ] && r.session_id = Some "s1"
+                && r.receipt = Some (Json.String "r")
+            | None -> false)
+        && W.artifact_record_of_json
+             (Json.Object [ ("title", Json.String "x") ])
+           = None
+        && (match
+              W.artifact_record_of_json
+                (Json.Object [ ("provider", Json.String "p") ])
+            with
+            | Some r ->
+                r.title = "" && r.time_created = 0L && r.files = []
+                && Json.to_string r.manifest
+                   = "{\"spa\":false,\"bindings\":[],\"crons\":[]}"
+                && r.receipt = None && r.session_id = None
+            | None -> false)
+        && (match
+              W.artifact_record_of_json
+                (Json.Object
+                   [ ("provider", Json.String "p");
+                     ("timeCreated", Json.Number "abc");
+                     ("timeUpdated", Json.String "5");
+                     ( "files",
+                       Json.Object
+                         [ ("a", Json.String "x"); ("b", Json.Number "1") ] );
+                     ("sessionID", Json.Number "3") ])
+            with
+            | Some r ->
+                r.time_created = 0L && r.time_updated = 0L
+                && r.files = [ ("a", "x") ] && r.session_id = None
+            | None -> false));
+     check "D182 artifact info json"
+       (let record : W.artifact_record =
+          { provider = "local"; title = "T"; url = "u"; entry = "index.html";
+            visibility = "private"; destination = "d"; session_id = Some "s1";
+            time_created = 10L; time_updated = 20L; files = [];
+            manifest = Json.Null; receipt = None }
+        in
+        Json.to_string (W.artifact_info_json ~id:"a1" record)
+        = "{\"id\":\"a1\",\"provider\":\"local\",\"sessionID\":\"s1\",\
+           \"title\":\"T\",\"entry\":\"index.html\",\"url\":\"u\",\
+           \"visibility\":\"private\",\"time\":{\"created\":10,\"updated\":20}}"
+        && Json.to_string
+             (W.artifact_info_json ~id:"a1" { record with session_id = None })
+           = "{\"id\":\"a1\",\"provider\":\"local\",\"title\":\"T\",\
+              \"entry\":\"index.html\",\"url\":\"u\",\
+              \"visibility\":\"private\",\
+              \"time\":{\"created\":10,\"updated\":20}}");
+     check "D182 bundle error message"
+       (let resp body : Http_server.response =
+          { status = 500; headers = []; body }
+        in
+        W.bundle_error_message (resp "{\"message\":\"boom\"}") = "boom"
+        && W.bundle_error_message (resp "{\"code\":1}") = "{\"code\":1}"
+        && W.bundle_error_message (resp "{\"message\":3}") = "{\"message\":3}"
+        && W.bundle_error_message (resp "not json") = "not json");
+     check "D182 automation_time"
+       (W.automation_time "UTC" (Some (Json.Number "1700000000123"))
+        = Some (Json.String "2023-11-14T22:13:20.123+00:00")
+       && W.automation_time "Asia/Shanghai" (Some (Json.Number "1700000000123"))
+          = Some (Json.String "2023-11-15T06:13:20.123+07:59")
+       && W.automation_time "America/New_York"
+            (Some (Json.Number "1700000000123"))
+          = Some (Json.String "2023-11-14T17:13:20.123-05:00")
+       && W.automation_time "No/Such_Zone" (Some (Json.Number "1700000000123"))
+          = Some (Json.String "2023-11-14T22:13:20.123Z")
+       && W.automation_time "../etc" (Some (Json.Number "1700000000123"))
+          = Some (Json.String "2023-11-14T22:13:20.123Z")
+       && W.automation_time "" (Some (Json.Number "1700000000123"))
+          = Some (Json.String "2023-11-14T22:13:20.123Z")
+       && W.automation_time "UTC"
+            (Some (Json.String "2023-11-14T22:13:20.123Z"))
+          = Some (Json.String "2023-11-14T22:13:20.123+00:00")
+       && W.automation_time "UTC" (Some (Json.String "garbage")) = None
+       && W.automation_time "UTC" None = None
+       && W.automation_time "UTC" (Some (Json.Bool true)) = None);
+     check "D182 automation_view"
+       (Json.to_string
+          (W.automation_view
+             (Json.Object
+                [ ("id", Json.String "a1"); ("name", Json.String "Daily");
+                  ( "trigger",
+                    Json.Object [ ("type", Json.String "cron") ] );
+                  ("tz", Json.String "UTC");
+                  ( "action",
+                    Json.Object
+                      [ ("type", Json.String "prompt");
+                        ("prompt", Json.String "hi") ] );
+                  ("sessionID", Json.String "s9");
+                  ("status", Json.String "active");
+                  ("nextDueAt", Json.Number "1700000000123");
+                  ("expiresAt", Json.Number "1700003600000");
+                  ("timeout", Json.String "30s");
+                  ("runCount", Json.Number "2");
+                  ("lastRunAt", Json.Number "1699990000000");
+                  ("lastOutcome", Json.String "ok");
+                  ("lastOutput", Json.String "done"); ("state", Json.Null);
+                  ("extra", Json.String "drop") ]))
+        = "{\"id\":\"a1\",\"name\":\"Daily\",\"trigger\":{\"type\":\"cron\"},\
+           \"tz\":\"UTC\",\"action\":{\"type\":\"prompt\",\"prompt\":\"hi\",\
+           \"to\":{\"session\":\"s9\"}},\"status\":\"active\",\
+           \"nextDueAt\":\"2023-11-14T22:13:20.123+00:00\",\
+           \"expires\":\"2023-11-14T23:13:20.000+00:00\",\
+           \"timeout\":\"30s\",\"runCount\":2,\
+           \"lastRunAt\":\"2023-11-14T19:26:40.000+00:00\",\
+           \"lastOutcome\":\"ok\",\"lastOutput\":\"done\"}"
+       && Json.to_string (W.automation_view (Json.Object [])) = "{}"
+       && Json.to_string
+            (W.automation_view
+               (Json.Object
+                  [ ("tz", Json.String "UTC");
+                    ("expires", Json.Number "1700000000000");
+                    ("expiresAt", Json.Number "1700003600000") ]))
+          = "{\"tz\":\"UTC\",\"expires\":\"2023-11-14T22:13:20.000+00:00\"}"
+       && Json.to_string
+            (W.automation_view
+               (Json.Object [ ("timeout", Json.Number "30") ]))
+          = "{}"
+       && Json.to_string
+            (W.automation_view
+               (Json.Object [ ("state", Json.String "x") ]))
+          = "{\"state\":\"x\"}"
+       && Json.to_string
+            (W.automation_view
+               (Json.Object
+                  [ ("sessionID", Json.String "s9");
+                    ( "action",
+                      Json.Object
+                        [ ("type", Json.String "prompt");
+                          ( "to",
+                            Json.Object
+                              [ ("subagent", Json.String "build") ] ) ] ) ]))
+          = "{\"action\":{\"type\":\"prompt\",\"to\":{\"subagent\":\"build\"}}}"
+       && Json.to_string
+            (W.automation_view
+               (Json.Object
+                  [ ( "action",
+                      Json.Object [ ("type", Json.String "prompt") ] ) ]))
+          = "{\"action\":{\"type\":\"prompt\"}}"
+       && Json.to_string
+            (W.automation_view
+               (Json.Object
+                  [ ("sessionID", Json.String "s9");
+                    ( "action",
+                      Json.Object
+                        [ ("type", Json.String "shell");
+                          ("command", Json.String "ls") ] ) ]))
+          = "{\"action\":{\"type\":\"shell\",\"command\":\"ls\"}}");
+     check "D182 split_machine_path"
+       (W.split_machine_path "box1:/home/x" = (Some "box1", "/home/x")
+       && W.split_machine_path "local:/home/x" = (None, "/home/x")
+       && W.split_machine_path "/home/x" = (None, "/home/x")
+       && W.split_machine_path "relative/path" = (None, "relative/path")
+       && W.split_machine_path "box1:~/x" = (Some "box1", "~/x")
+       && W.split_machine_path "box1:relative" = (None, "box1:relative")
+       && W.split_machine_path "a:/x" = (None, "a:/x")
+       && W.split_machine_path "box1:" = (None, "box1:")
+       && W.split_machine_path "local:relative" = (None, "relative")
+       && W.split_machine_path "C:/x" = (None, "C:/x")
+       && W.split_machine_path "box1:C:/x" = (Some "box1", "C:/x"));
+     check "D182 call_summary"
+       (let tool state : Message.assistant_content =
+          Message.Tool
+            { id = "t1"; name = "read"; executed = None; native = None; state;
+              time_created = 0L; time_ran = None; time_completed = None }
+        in
+        W.call_summary ~full:false
+          (tool (Message.Streaming { input = "{\"a\":1}" }))
+        = Some (Json.String "read \"{\\\"a\\\":1}\"")
+        && W.call_summary ~full:false
+             (tool
+                (Message.Running
+                   { input = [ ("a", Message.Int 1) ]; metadata = [];
+                     data = None }))
+           = Some (Json.String "read {\"a\":1}")
+        && (match
+              W.call_summary ~full:false
+                (tool (Message.Streaming { input = String.make 200 'x' }))
+            with
+            | Some (Json.String s) -> String.length s = 125
+            | _ -> false)
+        && (match
+              W.call_summary ~full:true
+                (tool
+                   (Message.Completed
+                      { input = [ ("a", Message.Int 1) ];
+                        content =
+                          [ Message.ToolText { text = "out1" };
+                            Message.ToolFile
+                              { uri = "u"; mime = "m"; name = None };
+                            Message.ToolText { text = "out2" } ];
+                        metadata = None }))
+            with
+            | Some j ->
+                Json.to_string j
+                = "{\"name\":\"read\",\"status\":\"completed\",\
+                   \"input\":\"{\\\"a\\\":1}\",\"output\":\"out1\\nout2\"}"
+            | None -> false)
+        && (match
+              W.call_summary ~full:true
+                (tool
+                   (Message.Error
+                      { input = [];
+                        error =
+                          { Message.type_ = "E"; message = "bad";
+                            status = None; retryAfterMs = None };
+                        content = None; metadata = None }))
+            with
+            | Some j ->
+                Json.to_string j
+                = "{\"name\":\"read\",\"status\":\"error\",\"input\":\"{}\",\
+                   \"error\":\"bad\"}"
+            | None -> false)
+        && (match
+              W.call_summary ~full:true
+                (tool
+                   (Message.Running { input = []; metadata = []; data = None }))
+            with
+            | Some j ->
+                Json.to_string j
+                = "{\"name\":\"read\",\"status\":\"running\",\"input\":\"{}\"}"
+            | None -> false)
+        && W.call_summary ~full:false (Message.Text { text = "hi"; native = None })
+           = None
+        && W.call_summary ~full:true (Message.Text { text = "hi"; native = None })
+           = None));
   print_endline "test_serve_slice_a ok"
