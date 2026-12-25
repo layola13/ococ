@@ -61,7 +61,7 @@ let savmtool_command args =
 let savmtool_config_panel () =
   (* functional switches only; security/policy fields keep
      their config shape but are not edited/enforced yet *)
-  let rec loop () =
+  let rec loop ?current () =
     let cfg = Savm_config.load_config () in
     let on_off b = if b then "on" else "off" in
     let rows =
@@ -83,7 +83,7 @@ let savmtool_config_panel () =
       ]
     in
     match
-      dialog_select
+      dialog_select ?current
         ~title:("cxu SA-VM tool config")
         (List.map (fun (title, desc) -> opt ~description:desc title) rows)
     with
@@ -98,7 +98,7 @@ let savmtool_config_panel () =
            | Error message ->
                dialog_alert ~title:"cxu-savmtool-config"
                  ~message ());
-          loop ()
+          loop ~current:index ()
         in
         match index with
         | 0 ->
@@ -112,7 +112,7 @@ let savmtool_config_panel () =
              | Error message ->
                  dialog_alert ~title:"cxu-savmtool-config"
                    ~message ());
-            loop ()
+            loop ~current:index ()
         | 1 -> save { cfg with replace_read = not cfg.replace_read }
         | 2 -> save { cfg with replace_write = not cfg.replace_write }
         | 3 ->
@@ -124,7 +124,7 @@ let savmtool_config_panel () =
               dialog_prompt ~title:"timeoutMs"
                 ~value:(string_of_int cfg.timeout_ms) ()
             with
-            | None -> loop ()
+            | None -> loop ~current:index ()
             | Some text -> (
                 match int_of_string_opt (String.trim text) with
                 | Some ms when ms > 0 && ms <= 3600000 ->
@@ -132,13 +132,13 @@ let savmtool_config_panel () =
                 | _ ->
                     dialog_alert ~title:"cxu-savmtool-config"
                       ~message:"timeoutMs must be an integer in 1..3600000" ();
-                    loop ()))
+                    loop ~current:index ()))
         | 6 ->
             dialog_alert ~title:"cxu-savmtool status"
               ~message:
                 (String.concat "\n" (Savm_config.status_lines cfg))
               ();
-            loop ()
+            loop ~current:index ()
         | _ -> Ok [])
   in
   loop ()
