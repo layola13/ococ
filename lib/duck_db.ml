@@ -12533,14 +12533,17 @@ let replay_single_frame_streamed db fd offset payload_len
    formats parse streamed below.  Sets [db.tables],
    [db.packed_segments] and [db.indexes]; returns
    the snapshot end. *)
-let parse_directory_whole db format path file_size directory
-    dir_end =
+let parse_directory_whole ?(tolerate_truncation = false) db
+    format path file_size directory dir_end =
   let trailer = frame_trailer_len format in
   if directory = "" || directory.[0] <> 'G' then
     raise (Corrupt "missing directory record");
   let cur = { data = directory; pos = 1 } in
   let snapshot_end = get_u64 cur in
-  if snapshot_end < dir_end || snapshot_end > file_size then
+  if
+    snapshot_end < dir_end
+    || (snapshot_end > file_size && not tolerate_truncation)
+  then
     raise (Corrupt "snapshot end out of range");
   let n_tables = get_u32 cur in
   if n_tables > max_tables then raise (Corrupt "too many tables");
@@ -12659,8 +12662,8 @@ let parse_directory_whole db format path file_size directory
    the directory has always kept.  Sets [db.tables],
    [db.packed_segments] and [db.indexes]; returns
    the snapshot end. *)
-let parse_directory_streamed db format fd path file_size
-    dir_offset =
+let parse_directory_streamed ?(tolerate_truncation = false)
+    db format fd path file_size dir_offset =
   let trailer = frame_trailer_len format in
   if dir_offset + 4 > file_size then raise (Corrupt "truncated");
   let payload_len =
@@ -12741,7 +12744,10 @@ let parse_directory_streamed db format fd path file_size
   in
   ignore (byte ());
   let snapshot_end = get_u64 () in
-  if snapshot_end < dir_end || snapshot_end > file_size then
+  if
+    snapshot_end < dir_end
+    || (snapshot_end > file_size && not tolerate_truncation)
+  then
     raise (Corrupt "snapshot end out of range");
   let n_tables = get_u32 () in
   if n_tables > max_tables then raise (Corrupt "too many tables");
@@ -21971,6 +21977,51 @@ let open_file path =
   Result.map_error classified_error_to_string
     (open_file_classified path)
 
+(* Phase 160: header + directory parse shared by the
+   integrity walk and recover (the load path keeps its
+   own copy in [deserialize_v34]).  Fills [db] with the
+   snapshot tables / indexes and the schema version and
+   returns the snapshot end offset; raises [Corrupt] /
+   [Unsupported] exactly as the phase-159 inline copy
+   did, so integrity messages are unchanged.  Without
+   the directory no segment can be located. *)
+let parse_header_directory ?(tolerate_truncation = false) db
+    format fd path file_size =
+  let trailer = frame_trailer_len format in
+  let read_frame_seq offset =
+    if offset + 4 > file_size then raise (Corrupt "truncated");
+    let len = u32_of_string (read_exact_at fd offset 4) 0 in
+    if len < 1 || len > max_record_bytes then
+      raise (Corrupt "log record length out of range");
+    if offset + 4 + len + trailer > file_size then
+      raise (Corrupt "truncated");
+    ( read_frame_at format fd offset len,
+      offset + 4 + len + trailer )
+  in
+  let header, pos = read_frame_seq (String.length magic_v3) in
+  if header = "" || header.[0] <> 'H' then
+    raise (Corrupt "missing header record");
+  let cur = { data = header; pos = 1 } in
+  let version = get_u32 cur in
+  if cur.pos <> String.length header then
+    raise (Corrupt "trailing bytes in header");
+  if version > current_schema_version then
+    raise
+      (Unsupported
+         ("duck schema version " ^ string_of_int version
+          ^ " is newer than this build supports (up to "
+          ^ string_of_int current_schema_version
+          ^ "); file left untouched"));
+  db.schema_version <- version;
+  if format >= 4 then
+    parse_directory_streamed ~tolerate_truncation db format fd
+      path file_size pos
+  else begin
+    let directory, dir_end = read_frame_seq pos in
+    parse_directory_whole ~tolerate_truncation db format path
+      file_size directory dir_end
+  end
+
 (* ---- Phase 159: integrity check (PRAGMA
    integrity_check analogue) ----
 
@@ -22153,50 +22204,9 @@ let integrity_check_file path =
              whole report *)
           let snapshot_end =
             try
-              let read_frame_seq offset =
-                if offset + 4 > file_size then
-                  raise (Corrupt "truncated");
-                let len =
-                  u32_of_string (read_exact_at fd offset 4) 0
-                in
-                if len < 1 || len > max_record_bytes then
-                  raise
-                    (Corrupt "log record length out of range");
-                if offset + 4 + len + trailer > file_size then
-                  raise (Corrupt "truncated");
-                ( read_frame_at format fd offset len,
-                  offset + 4 + len + trailer )
-              in
-              let header, pos =
-                read_frame_seq (String.length magic_v3)
-              in
-              if header = "" || header.[0] <> 'H' then
-                raise (Corrupt "missing header record");
-              let cur = { data = header; pos = 1 } in
-              let version = get_u32 cur in
-              if cur.pos <> String.length header then
-                raise (Corrupt "trailing bytes in header");
-              if version > current_schema_version then
-                raise
-                  (Unsupported
-                     ("duck schema version "
-                     ^ string_of_int version
-                     ^ " is newer than this build supports \
-                        (up to "
-                     ^ string_of_int current_schema_version
-                     ^ "); file left untouched"));
-              db.schema_version <- version;
-              let snapshot_end =
-                if format >= 4 then
-                  parse_directory_streamed db format fd path
-                    file_size pos
-                else begin
-                  let directory, dir_end = read_frame_seq pos in
-                  parse_directory_whole db format path
-                    file_size directory dir_end
-                end
-              in
-              Some snapshot_end
+              Some
+                (parse_header_directory db format fd path
+                   file_size)
             with
             | Corrupt msg ->
                 add
@@ -22474,6 +22484,693 @@ let integrity_check_file path =
   | Sys_error msg -> Error (classified Io_error ("load: " ^ msg))
   | Unix.Unix_error (e, _, _) ->
       Error (classified Io_error ("load: " ^ Unix.error_message e))
+
+
+(* ---- Phase 160: recover / salvage (sqlite3 .recover
+   analogue) ----
+
+   [recover_file src dst] salvages what it can from a
+   .duck file into a NEW file at [dst], reporting what
+   was dropped instead of failing the whole load.
+   The source is only ever read (never migrated, never
+   truncated, byte-identical afterwards) and [dst]
+   must not exist -- recover never clobbers, so
+   [src = dst] is refused by the same check.  Damage
+   location reuses phase 159: [integrity_check_file]
+   walks the file first, then the salvage walk parses
+   the directory again and re-reads only the segments
+   integrity proved good (a double walk is the honest
+   cost of reusing the locator; the file is assumed
+   quiescent for the duration, as with integrity).
+
+   Semantics, sqlite .recover shaped (best effort,
+   report the loss):
+   - Healthy file (a torn journal tail included, phase
+     42): [dst] is a streamed byte copy of the clean
+     prefix, so recovery is an equivalent copy with
+     nothing materialized, whatever the format.
+   - Bad segment: that segment's rows drop (counted
+     from the directory), every other segment of the
+     table and every other table salvages.
+   - Bad index frame: dropped and rebuilt from the
+     salvaged rows by the snapshot rewrite; no rows
+     are lost to index damage.
+   - Bad journal frame: dropped whole and the walk
+     continues at the next frame when the length field
+     still locates it.  A frame applies atomically --
+     state is checkpointed before each frame and
+     restored on failure, so a batch whose delete
+     targets a dropped segment row does not half-apply
+     its other ops; later frames that depended on a
+     dropped frame fail the same way and drop in turn.
+     An implausible length cannot resync: the rest of
+     the tail drops as one reported range.  A torn
+     tail is not corruption (phase 42): reported in
+     [rr_torn_tail_bytes], not in [rr_dropped].
+   - A snapshot truncated past its directory salvages
+     the segments still inside the file; segments and
+     indexes beyond EOF drop as truncated and the
+     journal is simply gone.
+   - Bad magic, future format, corrupt legacy file, or
+     a header/directory that does not parse: nothing
+     can be located, so this is a classified [Error]
+     and [dst] is not created.  Missing source is [Io_error];
+     existing or unwritable destination is an [Error]
+     and nothing is clobbered or half-written (the
+     product lands by hard link from a unique temp in
+     the destination directory, so a destination that
+     appears mid-recover is refused, not overwritten).
+
+   The salvaged product is a fresh DUCKDB7 snapshot at
+   the source schema version (load migrates it later
+   if needed; recover itself never migrates).  Foreign
+   keys are not revalidated: dropping a parent segment
+   can leave orphan child rows, exactly as sqlite
+   .recover can -- structural integrity of the product
+   is what [integrity_check_file] on [dst] proves.
+   Salvaged rows are materialized in memory for the
+   rewrite (the healthy copy path is not); segment
+   payloads are still parsed streamed one at a time. *)
+
+type recover_dropped = {
+  rd_kind : error_kind;
+  rd_offset : int; (* frame offset; 0 when unlocated *)
+  rd_table : string option;
+  rd_segment : int option; (* segment index in table *)
+  rd_rows_dropped : int; (* known rows; 0 = unknown *)
+  rd_message : string;
+}
+
+type recover_report = {
+  rr_format : int;
+  rr_source_bytes : int;
+  rr_tables : int;
+  rr_rows_recovered : int;
+  rr_rows_dropped : int; (* segment rows only, known *)
+  rr_segments_recovered : int;
+  rr_segments_dropped : int;
+  rr_indexes_dropped : int;
+  rr_journal_frames_recovered : int;
+  rr_journal_frames_dropped : int;
+  rr_torn_tail_bytes : int;
+  rr_dropped : recover_dropped list;
+}
+
+(* ["ok"] when nothing was lost, else one line per
+   dropped range plus a torn-tail line when present *)
+let recover_report_to_lines report =
+  if report.rr_dropped = [] && report.rr_torn_tail_bytes = 0
+  then [ "ok" ]
+  else
+    List.map
+      (fun d ->
+        Printf.sprintf "dropped %s at offset %d%s%s%s: %s"
+          (error_kind_to_string d.rd_kind) d.rd_offset
+          (match d.rd_table with
+           | Some table -> " table " ^ table
+           | None -> "")
+          (match d.rd_segment with
+           | Some seg -> " segment " ^ string_of_int seg
+           | None -> "")
+          (if d.rd_rows_dropped > 0 then
+             " rows " ^ string_of_int d.rd_rows_dropped
+           else "")
+          d.rd_message)
+      report.rr_dropped
+    @
+    (if report.rr_torn_tail_bytes > 0 then
+       [ Printf.sprintf "torn tail: %d bytes dropped"
+           report.rr_torn_tail_bytes ]
+     else [])
+
+let recover_file src dst =
+  let exists_error () =
+    classified Other_error
+      ("recover: destination exists: " ^ dst
+       ^ "; recover never clobbers")
+  in
+  (* destination must not exist (lstat: a dangling
+     symlink counts, the link below would refuse it) *)
+  let dst_state =
+    try
+      ignore (Unix.lstat dst);
+      `Exists
+    with
+    | Unix.Unix_error (Unix.ENOENT, _, _) -> `Absent
+    | Unix.Unix_error (e, _, _) ->
+        `Error
+          (classified Io_error
+             ("recover: " ^ Unix.error_message e))
+  in
+  match dst_state with
+  | `Exists -> Error (exists_error ())
+  | `Error e -> Error e
+  | `Absent -> (
+      match integrity_check_file src with
+      | Error e -> Error e
+      | Ok report ->
+          (* nothing locatable: legacy/bad-magic/future
+             damage, or header/directory failure (the
+             issue sits at the magic length, before any
+             segment or journal frame could be) *)
+          let unlocatable =
+            if report.ir_issues = [] || report.ir_format >= 3
+            then None
+            else Some (List.hd report.ir_issues)
+          in
+          (match unlocatable with
+           | Some issue ->
+               Error (classified issue.ii_kind issue.ii_message)
+           | None ->
+               (* land [tmp] at [dst] without clobbering:
+                  hard link refuses an existing [dst] *)
+               let land_tmp tmp =
+                 try
+                   Unix.link tmp dst;
+                   (try Unix.unlink tmp
+                    with Unix.Unix_error _ -> ());
+                   fsync_dir dst;
+                   (try Unix.chmod dst 0o600
+                    with Unix.Unix_error _ -> ());
+                   Ok ()
+                 with
+                 | Unix.Unix_error (Unix.EEXIST, _, _) ->
+                     (try Unix.unlink tmp
+                      with Unix.Unix_error _ -> ());
+                     Error (exists_error ())
+                 | Unix.Unix_error (e, _, _) ->
+                     (try Unix.unlink tmp
+                      with Unix.Unix_error _ -> ());
+                     Error
+                       (classified Io_error
+                          ("recover: " ^ Unix.error_message e))
+               in
+               if report.ir_issues = [] then begin
+                 (* healthy (torn tail included): streamed
+                    byte copy of the clean prefix *)
+                 let clean_len =
+                   report.ir_file_bytes
+                   - report.ir_torn_tail_bytes
+                 in
+                 let copied =
+                   let tmp = ref None in
+                   let unlink_tmp () =
+                     match !tmp with
+                     | Some t ->
+                         (try Unix.unlink t
+                          with Unix.Unix_error _ -> ())
+                     | None -> ()
+                   in
+                   try
+                     let tmp_name, out_fd = open_unique_tmp dst in
+                     tmp := Some tmp_name;
+                     Fun.protect
+                       ~finally:(fun () -> Unix.close out_fd)
+                       (fun () ->
+                         let in_fd =
+                           Unix.openfile src [ Unix.O_RDONLY ] 0
+                         in
+                         Fun.protect
+                           ~finally:(fun () -> Unix.close in_fd)
+                           (fun () ->
+                             let buf = Bytes.create 65536 in
+                             let left = ref clean_len in
+                             while !left > 0 do
+                               let n =
+                                 Unix.read in_fd buf 0
+                                   (min (Bytes.length buf) !left)
+                               in
+                               if n = 0 then
+                                 raise (Corrupt "truncated");
+                               write_all_bytes out_fd buf 0 n;
+                               left := !left - n
+                             done;
+                             Unix.fsync out_fd));
+                     land_tmp tmp_name
+                   with
+                   | Unix.Unix_error (e, _, _) ->
+                       unlink_tmp ();
+                       Error
+                         (classified Io_error
+                            ("recover: "
+                            ^ Unix.error_message e))
+                   | Short_write ->
+                       unlink_tmp ();
+                       Error
+                         (classified Io_error
+                            "recover: short write")
+                   | Corrupt msg ->
+                       unlink_tmp ();
+                       Error
+                         (classified Corrupt_file
+                            ("corrupt db file: " ^ msg))
+                 in
+                 Result.map
+                   (fun () ->
+                     { rr_format = report.ir_format;
+                       rr_source_bytes = report.ir_file_bytes;
+                       rr_tables = report.ir_tables;
+                       rr_rows_recovered = report.ir_rows;
+                       rr_rows_dropped = 0;
+                       rr_segments_recovered =
+                         report.ir_segments_checked;
+                       rr_segments_dropped = 0;
+                       rr_indexes_dropped = 0;
+                       rr_journal_frames_recovered =
+                         report.ir_journal_frames;
+                       rr_journal_frames_dropped = 0;
+                       rr_torn_tail_bytes =
+                         report.ir_torn_tail_bytes;
+                       rr_dropped = [] })
+                   copied
+               end
+               else begin
+                 (* damaged DUCKDB3+: salvage walk *)
+                 let format = report.ir_format in
+                 let file_size = report.ir_file_bytes in
+                 let trailer = frame_trailer_len format in
+                 let bad_segments =
+                   List.filter_map
+                     (fun i ->
+                       match (i.ii_table, i.ii_segment) with
+                       | Some table, Some seg ->
+                           Some ((table, seg), i)
+                       | _ -> None)
+                     report.ir_issues
+                 in
+                 let bad_index_offsets =
+                   List.filter_map
+                     (fun i ->
+                       match (i.ii_table, i.ii_segment) with
+                       | Some _, None -> Some i.ii_offset
+                       | _ -> None)
+                     report.ir_issues
+                 in
+                 let dropped = ref [] in
+                 let drop d = dropped := d :: !dropped in
+                 let segments_recovered = ref 0 in
+                 let segments_dropped = ref 0 in
+                 let rows_dropped = ref 0 in
+                 let indexes_dropped = ref 0 in
+                 let journal_recovered = ref 0 in
+                 let journal_dropped = ref 0 in
+                 let torn_bytes = ref 0 in
+                 let salvage () =
+                   let fd = Unix.openfile src [ Unix.O_RDONLY ] 0 in
+                   Fun.protect
+                     ~finally:(fun () -> Unix.close fd)
+                     (fun () ->
+                       let db = open_db () in
+                       db.schema_version <- 0;
+                       (* tolerate a snapshot truncated
+                          past the directory: segments /
+                          indexes beyond EOF drop below,
+                          the journal is simply gone *)
+                       let snapshot_end =
+                         parse_header_directory
+                           ~tolerate_truncation:true db format
+                           fd src file_size
+                       in
+                       db.base_path <- Some src;
+                       db.base_format <- format;
+                       (* segments: keep the good, drop the
+                          located-bad (or newly failing) *)
+                       List.iter
+                         (fun t ->
+                           match t.snap with
+                           | None -> ()
+                           | Some st ->
+                               let salvaged = ref [] in
+                               Array.iteri
+                                 (fun idx seg ->
+                                   let located_bad =
+                                     List.assoc_opt (t.name, idx)
+                                       bad_segments
+                                   in
+                                   let drop_segment kind message =
+                                     incr segments_dropped;
+                                     rows_dropped :=
+                                       !rows_dropped + seg.seg_rows;
+                                     drop
+                                       { rd_kind = kind;
+                                         rd_offset = seg.seg_offset;
+                                         rd_table = Some t.name;
+                                         rd_segment = Some idx;
+                                         rd_rows_dropped =
+                                           seg.seg_rows;
+                                         rd_message = message }
+                                   in
+                                   match located_bad with
+                                   | Some issue ->
+                                       drop_segment issue.ii_kind
+                                         issue.ii_message
+                                   | None -> (
+                                       try
+                                         let rows, _spans =
+                                           if format >= 4 then
+                                             parse_segment_streamed
+                                               fd seg.seg_offset
+                                               seg.seg_len
+                                               (List.length
+                                                  t.columns)
+                                               seg.seg_rows
+                                           else
+                                             parse_segment
+                                               (read_frame_at format
+                                                  fd seg.seg_offset
+                                                  seg.seg_len)
+                                               (List.length
+                                                  t.columns)
+                                               seg.seg_rows
+                                         in
+                                         incr segments_recovered;
+                                         salvaged :=
+                                           rows :: !salvaged
+                                       with
+                                       | Corrupt msg ->
+                                           drop_segment Corrupt_file
+                                             ("corrupt db file: "
+                                              ^ msg)
+                                       | Classified_error e ->
+                                           drop_segment e.kind
+                                             e.message
+                                       | Unix.Unix_error (e, _, _) ->
+                                           drop_segment Io_error
+                                             ("load: "
+                                              ^ Unix.error_message
+                                                  e)))
+                                 st.st_segments;
+                               let rows =
+                                 List.concat (List.rev !salvaged)
+                               in
+                               t.rows <- List.rev rows;
+                               t.row_count <- List.length rows;
+                               t.snap <- None;
+                               Hashtbl.clear t.ov_replaced;
+                               t.ov_inserted <- [];
+                               t.base_layout <- None;
+                               t.snap_stale <- true)
+                         db.tables;
+                       (* indexes: declarations survive, the
+                          persisted frames do not -- the
+                          snapshot rewrite rebuilds them *)
+                       List.iter
+                         (fun ki ->
+                           (match ki.ki_snap with
+                            | Some (offset, len)
+                              when offset + 4 + len + trailer
+                                   > file_size
+                                   && not
+                                        (List.mem offset
+                                           bad_index_offsets) ->
+                                incr indexes_dropped;
+                                drop
+                                  { rd_kind = Corrupt_file;
+                                    rd_offset = offset;
+                                    rd_table = Some ki.ki_table;
+                                    rd_segment = None;
+                                    rd_rows_dropped = 0;
+                                    rd_message =
+                                      "corrupt db file:                                        truncated; index rebuilt                                        from salvaged rows" }
+                            | Some (offset, _len)
+                              when List.mem offset
+                                     bad_index_offsets ->
+                                incr indexes_dropped;
+                                let issue =
+                                  List.find
+                                    (fun i ->
+                                      i.ii_offset = offset
+                                      && i.ii_table <> None
+                                      && i.ii_segment = None)
+                                    report.ir_issues
+                                in
+                                drop
+                                  { rd_kind = issue.ii_kind;
+                                    rd_offset = offset;
+                                    rd_table = Some ki.ki_table;
+                                    rd_segment = None;
+                                    rd_rows_dropped = 0;
+                                    rd_message =
+                                      issue.ii_message
+                                      ^ "; index rebuilt from \
+                                         salvaged rows" }
+                            | _ -> ());
+                           ki.ki_snap <- None;
+                           ki.ki_cache <- None;
+                           ki.ki_sorted <- None)
+                         db.indexes;
+                       (* journal: frame by frame, each frame
+                          atomic via checkpoint/restore *)
+                       let checkpoint () =
+                         ( db.tables,
+                           List.map
+                             (fun t ->
+                               ( t, t.columns, t.n_columns,
+                                 t.rows, t.row_count, t.snap,
+                                 t.ov_inserted,
+                                 Hashtbl.copy t.ov_replaced,
+                                 t.snap_stale, t.base_layout ))
+                             db.tables,
+                           db.indexes )
+                       in
+                       let restore (tables, saved, indexes) =
+                         db.tables <- tables;
+                         List.iter
+                           (fun ( t, columns, n_columns, rows,
+                                  row_count, snap, ov_inserted,
+                                  ov_replaced, snap_stale,
+                                  base_layout ) ->
+                             t.columns <- columns;
+                             t.n_columns <- n_columns;
+                             t.rows <- rows;
+                             t.row_count <- row_count;
+                             t.snap <- snap;
+                             t.ov_inserted <- ov_inserted;
+                             Hashtbl.clear t.ov_replaced;
+                             Hashtbl.iter
+                               (Hashtbl.replace t.ov_replaced)
+                               ov_replaced;
+                             t.snap_stale <- snap_stale;
+                             t.base_layout <- base_layout)
+                           saved;
+                         db.indexes <- indexes;
+                         (* index caches are rebuildable and
+                            may have been mutated in place *)
+                         List.iter
+                           (fun ki ->
+                             ki.ki_snap <- None;
+                             ki.ki_cache <- None;
+                             ki.ki_sorted <- None)
+                           db.indexes
+                       in
+                       let pos = ref snapshot_end in
+                       let stop = ref false in
+                       while (not !stop) && !pos < file_size do
+                         if file_size - !pos < 4 then begin
+                           torn_bytes := file_size - !pos;
+                           pos := file_size
+                         end
+                         else begin
+                           let len =
+                             u32_of_string
+                               (read_exact_at fd !pos 4) 0
+                           in
+                           if len < 1 || len > max_record_bytes
+                           then begin
+                             (* cannot resync: the whole
+                                remaining tail drops *)
+                             incr journal_dropped;
+                             drop
+                               { rd_kind = Corrupt_file;
+                                 rd_offset = !pos;
+                                 rd_table = None;
+                                 rd_segment = None;
+                                 rd_rows_dropped = 0;
+                                 rd_message =
+                                   Printf.sprintf
+                                     "corrupt db file: log \
+                                      record length out of \
+                                      range at journal offset \
+                                      %d (file size %d); \
+                                      remaining %d tail bytes \
+                                      dropped, cannot resync"
+                                     !pos file_size
+                                     (file_size - !pos) };
+                             stop := true
+                           end
+                           else if
+                             file_size - !pos < 4 + len + trailer
+                           then begin
+                             torn_bytes := file_size - !pos;
+                             pos := file_size
+                           end
+                           else begin
+                             let frame_offset = !pos in
+                             let verify_error msg =
+                               Printf.sprintf
+                                 "%s at journal offset %d \
+                                  (file size %d)"
+                                 msg frame_offset file_size
+                             in
+                             let saved = checkpoint () in
+                             (try
+                                let leading =
+                                  if format >= 4 then
+                                    (read_exact_at fd
+                                       (frame_offset + 4) 1).[0]
+                                  else '\000'
+                                in
+                                ignore
+                                  (if
+                                     format >= 4 && len >= 5
+                                     && leading = 'A'
+                                   then
+                                     replay_batch_frame_streamed
+                                       db fd frame_offset len
+                                       verify_error
+                                   else if
+                                     format >= 4 && leading <> 'A'
+                                   then
+                                     replay_single_frame_streamed
+                                       db fd frame_offset len
+                                       verify_error
+                                   else begin
+                                     let payload =
+                                       try
+                                         read_frame_at format fd
+                                           frame_offset len
+                                       with Corrupt msg ->
+                                         raise
+                                           (Corrupt
+                                              (verify_error msg))
+                                     in
+                                     apply_op db payload
+                                   end);
+                                incr journal_recovered
+                              with
+                              | Corrupt msg ->
+                                  restore saved;
+                                  incr journal_dropped;
+                                  drop
+                                    { rd_kind = Corrupt_file;
+                                      rd_offset = frame_offset;
+                                      rd_table = None;
+                                      rd_segment = None;
+                                      rd_rows_dropped = 0;
+                                      rd_message =
+                                        "corrupt db file: " ^ msg }
+                              | Classified_error e ->
+                                  restore saved;
+                                  incr journal_dropped;
+                                  drop
+                                    { rd_kind = e.kind;
+                                      rd_offset = frame_offset;
+                                      rd_table = None;
+                                      rd_segment = None;
+                                      rd_rows_dropped = 0;
+                                      rd_message = e.message }
+                              | Unix.Unix_error (e, _, _) ->
+                                  restore saved;
+                                  incr journal_dropped;
+                                  drop
+                                    { rd_kind = Io_error;
+                                      rd_offset = frame_offset;
+                                      rd_table = None;
+                                      rd_segment = None;
+                                      rd_rows_dropped = 0;
+                                      rd_message =
+                                        "load: "
+                                        ^ Unix.error_message e });
+                             pos := frame_offset + 4 + len + trailer
+                           end
+                         end
+                       done;
+                       db)
+                 in
+                 let written =
+                   try
+                     let db = salvage () in
+                     (* detach from the source before the
+                        rewrite: no frame reuse, no append,
+                        indexes rebuilt from live rows *)
+                     clear_journal db;
+                     db.journal_base_frames <- 0;
+                     db.journal_base_real_frames <- 0;
+                     db.base_path <- None;
+                     db.base_len <- 0;
+                     db.base_ino <- None;
+                     db.snapshot_len <- 0;
+                     db.base_torn <- false;
+                     db.base_torn_bytes <- 0;
+                     db.base_format <- 0;
+                     db.sm_index <- None;
+                     db.packed_segments <- [||];
+                     db.verified_base <- None;
+                     drop_snap_fd db;
+                     Hashtbl.clear db.chunk_cache;
+                     Hashtbl.clear db.seg_cache;
+                     db.seg_cache_bytes <- 0;
+                     List.iter
+                       (fun ki ->
+                         ki.ki_snap <- None;
+                         ki.ki_cache <- None;
+                         ki.ki_sorted <- None)
+                       db.indexes;
+                     let rows_recovered =
+                       List.fold_left
+                         (fun acc t -> acc + t.row_count) 0
+                         db.tables
+                     in
+                     let tables = List.length db.tables in
+                     (* snapshot to a unique temp, then land
+                        it without clobbering *)
+                     let tmp_name, tmp_fd = open_unique_tmp dst in
+                     Unix.close tmp_fd;
+                     Unix.unlink tmp_name;
+                     (match save_snapshot db tmp_name with
+                      | Error e ->
+                          (try Unix.unlink tmp_name
+                           with Unix.Unix_error _ -> ());
+                          Error e
+                      | Ok () ->
+                          Result.map
+                            (fun () -> (tables, rows_recovered))
+                            (land_tmp tmp_name))
+                   with
+                   | Corrupt msg ->
+                       Error
+                         (classified Corrupt_file
+                            ("corrupt db file: " ^ msg))
+                   | Unsupported msg ->
+                       Error (classified Unsupported_file msg)
+                   | Classified_error e -> Error e
+                   | Unix.Unix_error (e, _, _) ->
+                       Error
+                         (classified Io_error
+                            ("recover: " ^ Unix.error_message e))
+                   | Sys_error msg ->
+                       Error
+                         (classified Io_error ("recover: " ^ msg))
+                 in
+                 Result.map
+                   (fun (tables, rows_recovered) ->
+                     { rr_format = format;
+                       rr_source_bytes = file_size;
+                       rr_tables = tables;
+                       rr_rows_recovered = rows_recovered;
+                       rr_rows_dropped = !rows_dropped;
+                       rr_segments_recovered =
+                         !segments_recovered;
+                       rr_segments_dropped = !segments_dropped;
+                       rr_indexes_dropped = !indexes_dropped;
+                       rr_journal_frames_recovered =
+                         !journal_recovered;
+                       rr_journal_frames_dropped =
+                         !journal_dropped;
+                       rr_torn_tail_bytes = !torn_bytes;
+                       rr_dropped = List.rev !dropped })
+                   written
+               end))
 
 (* ---- Phase 84: thread serialization of entry points ----
 

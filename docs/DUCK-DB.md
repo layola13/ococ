@@ -15820,3 +15820,141 @@ offset 84791/84853），快照段是否完好无从得知。
   与独立 CLI 接线；候选尾巴余格式级段共享
   （DUCKDB8 级）、索引帧整帧重写、持久索引
   payload 整帧解析与合并门槛项。
+
+## 第一百六十阶段（2026-12-25，recover API：跳坏段/坏帧抢救行）
+
+选题理由：恢复族第二件。phase159 integrity_check
+只能定位损坏，段损坏整表不可读、journal 坏帧整库
+load 失败仍无抢救入口；本阶段在同一报告形状上
+续 salvage/recover，对齐 sqlite3 .recover 语义
+（尽力抢救、报告丢失），供独立 CLI/daemon 接线。
+无格式变更（DUCKDB7），只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 同 phase159：alpha 2500 行（3 段，段上限
+1024 行）+ beta 10 行带索引 + journal 追加 2 行。
+翻转 alpha 段 0 内一字节：load 懒成功、触 alpha
+才 Error、beta 可读，无入口抢救其余 1477 行；
+翻转 journal 帧一字节：整库 load Error，快照行
+无从取出。phase159 亲跑 25/25 确认上述行为；
+新测试修前因 recover_file 不存在编译红。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- 新增 recover_file src dst 与 recover_report /
+  recover_dropped、recover_report_to_lines。源只读
+  （不迁移、不截断、逐字不动），目标必须不存在
+  （lstat 判定，src=dst 同拒），产物经唯一临时
+  文件硬链接落地，目标中途出现也拒覆盖不造假。
+  损坏定位复用 phase159 integrity_check_file 先
+  走一遍，salvage 再解析目录、只重读已证明完好
+  的段（双走是复用定位的诚实成本；文件在恢复
+  期间假定静止，同 integrity 口径）。header+目录
+  解析抽为 parse_header_directory 共用，integrity
+  消息逐字不变（phase159 25/25 守）。
+- 健康库（含撕裂 journal 尾，phase42）：流式字节
+  复制干净前缀，等价复制且不物化任何行，任意
+  格式（含 legacy）同路。坏段：该段行按目录行数
+  计 dropped（表/段序号/帧 offset/行数定位），
+  其余段与其余表照抢；坏索引帧 dropped 后由快照
+  重写从抢救行重建，不丢行。
+- 坏 journal 帧：整帧 dropped、长度字段仍可定位
+  时续走下一帧（integrity 在首坏帧停，recover
+  不停）。每帧先 checkpoint（表行/计数/overlay/
+  索引声明）再回放，失败整帧回滚——delete 指向
+  已丢段行的 batch 帧不半应用其余 op；依赖已丢
+  帧的后续帧同法逐帧 dropped。长度不可信无法
+  重同步：剩余尾部作一个 dropped 区间报告。
+  撕裂尾非损坏：rr_torn_tail_bytes 报告。
+- 快照截断到目录之后：目录解析新增
+  tolerate_truncation（默认关，load/integrity
+  逐字不变，仅 recover 开），文件内段照抢、EOF
+  外段/索引作 truncated dropped、journal 视为
+  已失。坏 magic/未来格式/legacy 损坏/header 或
+  目录解析失败：无从定位，classified Error
+  （kind 沿 phase71）且不建目标；源缺失 Io_error，
+  目标已存在 Other_error，目标目录缺失/不可写
+  Io_error，均不留半成品。
+- 产物为源 schema 版本的 DUCKDB7 新快照（后续
+  load 自行迁移，recover 本身不迁移）；外键不
+  重验，丢父段可留孤儿行，同 sqlite .recover，
+  产物结构完整性由 integrity_check_file 证明。
+  抢救行物化内存重写（健康复制路不物化），段
+  载荷仍逐段流式解析。旧形状/消息/sqlite 路径
+  逐字不变。
+
+### 读数（合成 fixture）
+
+- 健康：dropped 空、2512 行/4 段/journal 帧全
+  计数、产物与源逐字节等价、integrity ok、全行
+  可读、源不动；目标已存在与 src=dst 均拒且
+  不覆盖。
+- alpha 段 0 翻字节：dropped 1 段 1024 行定位，
+  抢救 1488 行（alpha 1477 含 journal 行、beta
+  11），产物 integrity ok、首行 id 1024；keyed
+  batch 帧改 salvaged 段行、journal 内建表 gamma
+  均照抢。
+- 三 journal 帧中间帧翻字节：load 整库失败，
+  recover 抢快照 + 第 1/3 帧共 12 行、dropped
+  1 帧定位；delete 指向丢段行的 batch 整帧
+  dropped、同帧 beta 插入回滚不半应用。
+- 撕裂尾 7B：复制干净前缀、torn 报告、dropped
+  空；垃圾尾长度不可信：dropped 1 区间、2512
+  行全抢。索引帧翻字节：indexes_dropped 1、100
+  行全抢重建；快照截半：段+索引 truncated
+  dropped、空表产物 integrity ok。
+- 坏 magic/未来格式/空文件/header 损坏：分类
+  Error 且目标不建；缺失源 Io_error；目标目录
+  缺失 Io_error、源不动。
+
+### 诚实界
+
+- 双走文件（integrity 定位 + salvage 重读好段），
+  非 sqlite 单遍扫描；抢救行全物化内存，大库
+  损坏恢复的内存界同 materialize，未做流式写出。
+- 目录本身损坏（校验和/结构）无从定位段，一律
+  Error 不扫描猜测；legacy v1/v2 损坏同理（健康
+  legacy 只等价复制，未做真文件验证）。段内
+  行级抢救不做：坏段整段丢弃（帧校验和失败后
+  行字节不可信），同 sqlite 页级丢失口径。
+- journal 坏帧后靠长度字段续走：长度本身被改
+  且仍 plausible 时下一帧定位错位，后续帧逐帧
+  校验失败 dropped，不会误收（帧校验和兜底），
+  但可能多丢。FK 不重验（见机制）。并发写者
+  下恢复不取锁，调用方须保证源静止。
+- 未在 bear 真实图验证；真实 opencode.db 未碰，
+  只合成数据；不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase160 35/35 ok（健康等价
+  复制、目标已存在/src=dst、单段抢救、journal
+  中间坏帧续抢、batch 原子回滚、keyed 帧与
+  journal 建表、撕裂尾、垃圾尾、索引重建、截断
+  快照、坏 magic/未来/空/header/缺失/不可写、
+  源不动、产物 integrity 回 ok 且可 load）。
+  修前编译红 + phase159 读数见复现节。
+- phase19–159 基线 3637 逐个亲跑全过，含
+  phase160 合计 3672 ok/0 fail（phase77 计时项
+  首跑 worst_save 0.096s 抖动红、重跑 18/18，
+  与本阶段改动无关）。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、legacy v1/v2 真文件
+  recover（无真 fixture）；不声称 lion 合并
+  门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收恢复族
+  第二件 salvage/recover API，无格式变化。恢复
+  族余 export/dump、周期备份与独立 CLI 接线；
+  候选尾巴余格式级段共享（DUCKDB8 级）、索引
+  帧整帧重写、持久索引 payload 整帧解析与合并
+  门槛项。
