@@ -10654,4 +10654,86 @@ let () =
       && List.length (R.received sub_all) = all_before + 1
       && List.length (R.received sub_b) = b_before + 1); );
 
+
+  (* D105 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D104 awaiting muse rerun): Model_preference boundary --
+     zero references in this slice before this. Decode filters
+     empty/missing ids and non-string variants, non-object is
+     empty; encode round-trips; stored "default" resolves to
+     None overriding agent variant; recent dedups head-first
+     capped at 10; favorite enable prepends deduped, disable
+     removes; save/load and save_variant/toggle/add_recent file
+     round-trips, missing file is empty. Extracted probe verified
+     locally against lib/json.ml + lib/global_paths.ml +
+     lib/model_preference.ml (18 checks). *)
+  (let module M = Model_preference in
+   let m p i : M.model = { provider_id = p; model_id = i } in
+   check "D105 key" (M.key (m "anthropic" "opus") = "anthropic/opus");
+   check "D105 normalize default"
+     (M.normalize_variant (Some "default") = None
+      && M.normalize_variant (Some "high") = Some "high"
+      && M.normalize_variant None = None);
+   let json =
+     Json.Object
+       [ ("recent",
+          Json.Array
+            [ Json.Object
+                [ ("providerID", Json.String "a");
+                  ("modelID", Json.String "1") ];
+              Json.Object
+                [ ("providerID", Json.String ""); ("modelID", Json.String "x") ];
+              Json.Object [ ("providerID", Json.String "b") ];
+              Json.String "junk" ]);
+         ("favorite", Json.String "notarray");
+         ("variant",
+          Json.Object
+            [ ("a/1", Json.String "high"); ("", Json.String "x");
+              ("b/2", Json.String ""); ("c/3", Json.Number "4") ]) ]
+   in
+   let pref = M.decode json in
+   check "D105 decode filters invalid"
+     (pref.M.recent = [ m "a" "1" ] && pref.M.favorite = []
+      && pref.M.variant = [ ("a/1", "high") ]);
+   check "D105 decode non-object empty"
+     (M.decode (Json.Array []) = M.empty && M.decode Json.Null = M.empty);
+   let pref2 =
+     { M.recent = [ m "a" "1" ]; favorite = [ m "b" "2" ];
+       variant = [ ("a/1", "default") ] }
+   in
+   check "D105 encode roundtrip" (M.decode (M.encode pref2) = pref2);
+   check "D105 resolve stored default to None"
+     (M.resolve_variant pref2 (m "a" "1") = None
+      && M.resolve_variant pref2 (m "z" "9") = None
+      && M.resolve_variant pref (m "a" "1") = Some "high");
+   let many = List.init 12 (fun i -> m "p" (string_of_int i)) in
+   let recents = M.recent_models (m "p" "5") many in
+   check "D105 recent dedup cap10"
+     (List.length recents = 10 && List.hd recents = m "p" "5"
+      && List.length (List.filter (fun x -> x = m "p" "5") recents) = 1);
+   check "D105 favorite enable/disable"
+     (M.favorite_models (m "a" "1") [ m "b" "2"; m "a" "1" ] true
+      = [ m "a" "1"; m "b" "2" ]
+      && M.favorite_models (m "a" "1") [ m "b" "2"; m "a" "1" ] false
+         = [ m "b" "2" ]);
+   let path = Filename.temp_file "d105-model" ".json" in
+   M.save ~path pref2;
+   check "D105 save/load roundtrip" (M.load ~path () = pref2);
+   M.save_variant ~path (m "a" "1") None;
+   check "D105 save_variant None stores default"
+     ((M.load ~path ()).M.variant = [ ("a/1", "default") ]);
+   M.save_variant ~path (m "a" "1") (Some "low");
+   check "D105 save_variant replaces"
+     (M.resolve_variant (M.load ~path ()) (m "a" "1") = Some "low"
+      && List.length (M.load ~path ()).M.variant = 1);
+   check "D105 toggle favorite on then off"
+     (M.toggle_favorite ~path (m "new" "m") = true
+      && M.toggle_favorite ~path (m "new" "m") = false);
+   M.add_recent ~path (m "r" "1");
+   check "D105 add_recent head"
+     (List.hd (M.load ~path ()).M.recent = m "r" "1");
+   check "D105 load missing empty"
+     (M.load ~path:(path ^ ".missing") () = M.empty);
+   (try Sys.remove path with _ -> ()));
+
+
   print_endline "test_serve_slice_a ok"
