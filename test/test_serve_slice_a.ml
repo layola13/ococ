@@ -80813,4 +80813,672 @@ None, None ));
          List.map (fun e -> e.A291.form_id) (A291.form_list st ())
          = [ "frm_cs291b" ])
      && String.sub (A291.form_id_create ()) 0 4 = "frm_");
+  (* D292 Tui_live deep boundary (self-select): live turn
+     lifecycle (begin/fold/live/settle/finish/fail/interrupt),
+     permission footer presentation/options/step state machine,
+     esc interrupt window + spinner tick, synchronous drive
+     with mock transport, and provider-transport adaptation.
+     test_serve_slice_a had zero Tui_live mentions; smallest
+     non-codemode unmentioned face (lib/tui_live.ml, 1724
+     lines; the three smaller unmentioned faces are codemode).
+     Residuals pinned for muse ruling: permission_presentation
+     maps apply_patch to "patch" but has no "patch" arm, so it
+     falls through to the unknown-tool presentation ("Call
+     tool apply_patch"); edit/read/list/glob titles keep a
+     trailing space or empty quotes when no path/pattern is
+     known, and only read/list/glob/grep/webfetch/websearch/
+     lsp suppress their detail line when the value is empty;
+     external_directory strips from the first '*' and clamps
+     the strip at a lone "/" root; permission_options_of
+     offers Always only for a non-empty save list (Some []
+     behaves like None); permission_option_at ignores its
+     width argument and uses fixed label geometry from x=3
+     with one-column gaps that hit nothing; Always replies
+     immediately from the options stage (Confirm/Cancel is
+     mini-only), Reject opens the feedback stage only for
+     child sessions, and esc/ctrl+c on an expanded footer
+     only minimizes; in the reject stage ctrl+c clears a
+     non-empty message (whitespace-only counts as non-empty)
+     and only a second ctrl+c on an empty message steps back,
+     while return trims the message and a blank one replies
+     with None; paste newlines become spaces and paste
+     outside the reject stage is dropped; the esc interrupt
+     window is inclusive at 5s for the second esc but tick
+     expiry is strict (>5s), a late second esc re-arms
+     instead of interrupting, and submit while Running is
+     swallowed as Continue; finish_turn with no finish event
+     settles an error assistant ("The stream ended without a
+     finish event.") rather than failing, and on_turn_event
+     on an idle state is a silent no-op; structured errors
+     are per-thread and consumed by the first take even on a
+     message mismatch (the parked error is dropped, not kept
+     for a later match); transport_of_provider keeps
+     retry_after_ms only for quota/rate-limit/internal
+     problems and normalize_error prefixes the type with
+     "provider."; drive counts on_render after begin, each
+     event, footer up/down and settle, and both the local
+     Interrupted exception and Provider_transport
+     Interrupted_stream settle as "interrupted". *)
+  let module A292 = Tui_live in
+  let sess292 ?parent id =
+    Session.create ?parentID:parent
+      ~location:{ Session.directory = "/tmp"; workspaceID = None } id
+  in
+  let state292 ?parent id =
+    let session = sess292 ?parent id in
+    let tui =
+      Tui.create ~agent:"build" ~model:"m1" ~provider:"prov" ~variant:"v1"
+        ~directory:"/tmp" ~color_enabled:false session
+    in
+    (session, A292.create ~width:80 ~height:24 tui)
+  in
+  let req292 ?(action = "bash") ?(resources = []) ?save ?(metadata = [])
+      ?metadata_json ?tool_input ?files () : Permission.request =
+    { id = "per_292"; session_id = "ses_292"; action; resources; save;
+      source = None; message = None; required = true; metadata;
+      metadata_json; tool_name = None; tool_input; scope = None; files }
+  in
+  let finish292 reason detail =
+    Turn.Finish
+      { finish = { Turn.reason; detail; raw = None }; usage = None;
+        native = None }
+  in
+  let contains292 haystack needle =
+    let rec go i =
+      i + String.length needle <= String.length haystack
+      && (String.sub haystack i (String.length needle) = needle
+          || go (i + 1))
+    in
+    go 0
+  in
+  check "D292 create model request begin live duration"
+    (let session, st = state292 "ses_c292" in
+     let mr = A292.model_ref st in
+     let rq = A292.request_of_prompt st "hello" in
+     let st1 = A292.begin_turn ~now:1000. st "hi" in
+     let st1 =
+       A292.on_turn_event st1
+         (Turn.Text_delta { id = "t1"; text = "Hel"; native = None })
+     in
+     (not (A292.is_running st)) && (not (A292.awaiting_permission st))
+     && st.A292.frame = 0 && st.A292.phase = A292.Idle
+     && mr.Message.id = "m1" && mr.Message.providerID = "prov"
+     && mr.Message.variant = Some "v1" && st.A292.turn_agent = "build"
+     && rq.A292.session_id = "ses_c292" && rq.A292.prompt = "hello"
+     && rq.A292.agent = "build" && rq.A292.session == session
+     && A292.is_running st1 && A292.started_ms st1 = Some 1000000L
+     && A292.duration_ms ~now:1002.5 st1 = Some 2500
+     && A292.started_ms st = None && A292.duration_ms st = None
+     && A292.live_message st = None
+     && (match A292.live_message st1 with
+         | Some m ->
+             Message.type_name m = "assistant" && Message.text_of m = "Hel"
+         | None -> false)
+     && A292.live_message
+          (A292.on_turn_event st
+             (Turn.Text_delta { id = "x"; text = "y"; native = None }))
+        = None);
+  check "D292 finish stop error incomplete idle"
+    (let session, st = state292 "ses_f292" in
+     let st = A292.begin_turn ~now:10. st "x" in
+     let st =
+       A292.on_turn_event st
+         (Turn.Text_delta { id = "t"; text = "Hel"; native = None })
+     in
+     let st = A292.on_turn_event st (finish292 Turn.Stop None) in
+     let st, err = A292.finish_turn st in
+     err = None && (not (A292.is_running st)) && st.A292.last_error = None
+     && (match Session.history session with
+         | [ Message.Assistant a ] ->
+             a.finish = Some "stop" && a.agent = "build"
+             && a.model.Message.id = "m1" && a.error = None
+         | _ -> false)
+     && (let session2, st2 = state292 "ses_f292b" in
+         let st2 = A292.begin_turn ~now:10. st2 "x" in
+         let st2 =
+           A292.on_turn_event st2 (finish292 Turn.Error (Some "boom"))
+         in
+         let st2, err2 = A292.finish_turn st2 in
+         err2 = Some "boom" && st2.A292.last_error = Some "boom"
+         && (match Session.history session2 with
+             | [ Message.Assistant a ] ->
+                 a.finish = Some "error"
+                 && (match a.error with
+                     | Some e -> e.Message.message = "boom"
+                     | None -> false)
+             | _ -> false))
+     && (let session3, st3 = state292 "ses_f292c" in
+         let st3 = A292.begin_turn ~now:10. st3 "x" in
+         let _st3, err3 = A292.finish_turn st3 in
+         err3 = Some "The stream ended without a finish event."
+         && List.length (Session.history session3) = 1)
+     && (let _session4, st4 = state292 "ses_f292d" in
+         let st4, err4 = A292.finish_turn st4 in
+         err4 = None && st4.A292.phase = A292.Idle));
+  check "D292 fail structured interrupt"
+    (let session, st = state292 "ses_x292" in
+     let st = A292.begin_turn ~now:10. st "x" in
+     let st, err = A292.fail_turn st "net down" in
+     err = Some "net down" && (not (A292.is_running st))
+     && List.length (Session.history session) = 1
+     && (let _s, st_idle = state292 "ses_x292b" in
+         let st_idle, err_idle = A292.fail_turn st_idle "early" in
+         err_idle = Some "early" && st_idle.A292.last_error = Some "early")
+     && (A292.set_structured_error
+           (Some
+              { Message.type_ = "quota"; message = "slow down292";
+                status = Some 429; retryAfterMs = Some 5000 });
+         let session2, st2 = state292 "ses_x292c" in
+         let st2 = A292.begin_turn ~now:10. st2 "x" in
+         let _st2, _ = A292.fail_turn st2 "slow down292" in
+         (match Session.history session2 with
+          | [ Message.Assistant a ] -> (
+              match a.error with
+              | Some e ->
+                  e.Message.type_ = "quota" && e.Message.status = Some 429
+                  && e.Message.retryAfterMs = Some 5000
+              | None -> false)
+          | _ -> false)
+         && A292.take_structured_error "slow down292" = None)
+     && (A292.set_structured_error
+           (Some
+              { Message.type_ = "x"; message = "other292"; status = None;
+                retryAfterMs = None });
+         A292.take_structured_error "nope292" = None
+         && A292.take_structured_error "other292" = None)
+     && (let session3, st3 = state292 "ses_x292d" in
+         let st3 = A292.begin_turn ~now:10. st3 "x" in
+         let st3 =
+           A292.on_turn_event st3
+             (Turn.Text_delta { id = "t"; text = "part"; native = None })
+         in
+         let st3 = A292.interrupt_turn st3 in
+         (not (A292.is_running st3))
+         && (match Session.history session3 with
+             | [ Message.Assistant a ] ->
+                 (match a.error with
+                  | Some e ->
+                      e.Message.type_ = "aborted"
+                      && e.Message.message = "Step interrupted"
+                  | None -> false)
+                 && Message.text_of (List.hd (Session.history session3))
+                    = "part"
+             | _ -> false))
+     && (let _s, st_idle = state292 "ses_x292e" in
+         (A292.interrupt_turn st_idle).A292.phase = A292.Idle));
+  check "D292 presentation shell edit read glob"
+    (A292.permission_presentation
+       (req292 ~action:"bash"
+          ~tool_input:
+            (Message.Object [ ("command", Message.String "ls -la") ]) ())
+     = ("#", "Shell command", [ "$ ls -la" ])
+     && A292.permission_presentation
+          (req292 ~action:"bash" ~resources:[ "ls *"; "pwd" ] ())
+        = ("#", "Shell command", [ "- ls *"; "- pwd" ])
+     && A292.permission_presentation
+          (req292 ~action:"edit" ~resources:[ "/tmp/a.txt" ] ())
+        = ("\u{2192}", "Edit /tmp/a.txt", [])
+     && A292.permission_presentation
+          (req292 ~action:"edit"
+             ~tool_input:
+               (Message.Object
+                  [ ("filePath", Message.String "/x/y.ml") ]) ())
+        = ("\u{2192}", "Edit /x/y.ml", [])
+     && A292.permission_presentation
+          (req292 ~action:"read" ~resources:[ "/etc/hosts" ] ())
+        = ("\u{2192}", "Read /etc/hosts", [ "Path: /etc/hosts" ])
+     && A292.permission_presentation (req292 ~action:"list" ())
+        = ("\u{2192}", "List ", [])
+     && A292.permission_presentation
+          (req292 ~action:"glob"
+             ~tool_input:
+               (Message.Object [ ("pattern", Message.String "*.ml") ]) ())
+        = ("\u{2731}", "Glob \"*.ml\"", [ "Pattern: *.ml" ])
+     && A292.permission_presentation (req292 ~action:"grep" ())
+        = ("\u{2731}", "Grep \"\"", []));
+  check "D292 presentation task web lsp extdir misc"
+    (A292.permission_presentation
+       (req292 ~action:"task"
+          ~tool_input:
+            (Message.Object
+               [ ("subagent_type", Message.String "explore");
+                 ("description", Message.String "look around") ]) ())
+     = ("#", "Explore Subagent", [ "\u{25c9} look around" ])
+     && A292.permission_presentation (req292 ~action:"task" ())
+        = ("#", "General Subagent", [])
+     && A292.permission_presentation
+          (req292 ~action:"webfetch"
+             ~metadata:[ ("url", "https://x") ] ())
+        = ("%", "WebFetch https://x", [ "URL: https://x" ])
+     && A292.permission_presentation
+          (req292 ~action:"websearch"
+             ~metadata:[ ("query", "ocaml"); ("provider", "exa") ] ())
+        = ("\u{25c8}", "Web Search via exa \"ocaml\"",
+           [ "Query: ocaml" ])
+     && A292.permission_presentation (req292 ~action:"websearch" ())
+        = ("\u{25c8}", "Web Search", [])
+     && A292.permission_presentation
+          (req292 ~action:"lsp"
+             ~tool_input:
+               (Message.Object
+                  [ ("operation", Message.String "hover");
+                    ("path", Message.String "/a.ml") ]) ())
+        = ("\u{2192}", "LSP hover /a.ml",
+           [ "Operation: hover"; "Path: /a.ml" ])
+     && A292.permission_presentation (req292 ~action:"lsp" ())
+        = ("\u{2192}", "LSP request", [])
+     && A292.permission_presentation
+          (req292 ~action:"external_directory"
+             ~metadata:[ ("parentDir", "/home/u/proj/*") ]
+             ~resources:[ "/home/u/proj/*" ] ())
+        = ("\u{2190}", "Access external directory /home/u/proj",
+           [ "- /home/u/proj/*" ])
+     && A292.permission_presentation
+          (req292 ~action:"external_directory"
+             ~metadata:[ ("parentDir", "/*") ] ())
+        = ("\u{2190}", "Access external directory /", [])
+     && A292.permission_presentation
+          (req292 ~action:"artifact_publish"
+             ~metadata:
+               [ ("title", "T"); ("destination", "web");
+                 ("visibility", "public") ] ())
+        = ("\u{2191}", "Publish \"T\" to web (public)", [])
+     && A292.permission_presentation (req292 ~action:"doom_loop" ())
+        = ("\u{27f3}", "Continue after repeated failures",
+           [ "This keeps the session running despite repeated failures." ])
+     && A292.permission_presentation (req292 ~action:"frobnicate" ())
+        = ("\u{2699}", "Call tool frobnicate", [ "Tool: frobnicate" ])
+     && A292.permission_presentation (req292 ~action:"apply_patch" ())
+        = ("\u{2699}", "Call tool apply_patch", [ "Tool: apply_patch" ]));
+  check "D292 options options_for edit_diff"
+    (let labels = List.map Mini_service.permission_label in
+     labels (A292.permission_options_of (req292 ~save:[ "ls *" ] ()))
+     = [ "Allow once"; "Always allow"; "Reject" ]
+     && labels (A292.permission_options_of (req292 ()))
+        = [ "Allow once"; "Reject" ]
+     && labels (A292.permission_options_of (req292 ~save:[] ()))
+        = [ "Allow once"; "Reject" ]
+     && (let footer stage =
+           { (Mini_service.permission_create (req292 ())) with
+             Mini_service.stage = stage }
+         in
+         labels
+           (A292.permission_options_for (footer Mini_service.Always)
+              (req292 ()))
+         = [ "Confirm"; "Cancel" ]
+         && A292.permission_options_for
+              (footer Mini_service.Reject_stage) (req292 ())
+            = []
+         && labels
+              (A292.permission_options_for (footer Mini_service.Permission)
+                 (req292 ()))
+            = [ "Allow once"; "Reject" ])
+     && A292.permission_edit_diff
+          (req292 ~action:"edit"
+             ~files:
+               (Message.Array
+                  [ Message.Object
+                      [ ("patch", Message.String "P1");
+                        ("diff", Message.String "D1") ] ]) ())
+        = Some "P1"
+     && A292.permission_edit_diff
+          (req292 ~action:"edit"
+             ~files:
+               (Message.Array
+                  [ Message.Object
+                      [ ("patch", Message.String "");
+                        ("diff", Message.String "D2") ] ]) ())
+        = Some "D2"
+     && A292.permission_edit_diff
+          (req292 ~action:"edit"
+             ~tool_input:
+               (Message.Object [ ("patchText", Message.String "PT") ]) ())
+        = Some "PT"
+     && A292.permission_edit_diff (req292 ~action:"edit" ()) = None
+     && A292.permission_edit_diff
+          (req292 ~action:"edit" ~files:(Message.Array []) ())
+        = None);
+  check "D292 request_permission option_at select lines"
+    (let _session, st = state292 "ses_p292" in
+     A292.permission_lines ~width:80 st = []
+     && A292.permission_option_at ~width:80 st 5 = None
+     && not (A292.awaiting_permission (A292.permission_paste st "x"))
+     && not
+          (A292.awaiting_permission
+             (A292.permission_select st Mini_service.Once))
+     && A292.cursor_of_state st <> None
+     && (let st = A292.request_permission st (req292 ~save:[ "ls *" ] ()) in
+         let at x =
+           match A292.permission_option_at ~width:80 st x with
+           | Some o -> Mini_service.permission_label o
+           | None -> "None"
+         in
+         A292.awaiting_permission st && A292.cursor_of_state st = None
+         && at 2 = "None" && at 3 = "Allow once" && at 14 = "Allow once"
+         && at 15 = "None" && at 16 = "Always allow"
+         && at 29 = "Always allow" && at 30 = "None" && at 31 = "Reject"
+         && at 38 = "Reject" && at 39 = "None" && at 100 = "None"
+         && (match
+               (A292.permission_select st Mini_service.Reject_option)
+                 .A292.permission
+             with
+             | Some p ->
+                 p.A292.footer.Mini_service.selected
+                 = Mini_service.Reject_option
+             | None -> false)
+         && (match (A292.permission_paste st "zz").A292.permission with
+             | Some p -> p.A292.footer.Mini_service.message = ""
+             | None -> false)
+         && (let lines = A292.permission_lines ~color:false ~width:60 st in
+             List.length lines >= 5
+             && List.exists
+                  (fun l -> contains292 l "Permission required") lines
+             && List.exists (fun l -> contains292 l "Allow once") lines)));
+  check "D292 step_permission cycle reply always-stage"
+    (let _session, st = state292 "ses_s292" in
+     let st = A292.request_permission st (req292 ~save:[ "ls *" ] ()) in
+     let selected st =
+       match st.A292.permission with
+       | Some p -> Some p.A292.footer.Mini_service.selected
+       | None -> None
+     in
+     let reply_of = function
+       | A292.Permission_reply r -> Some r.Mini_service.decision
+       | _ -> None
+     in
+     let key c = `Key (`ASCII c, []) in
+     let ctrl c = `Key (`ASCII c, [ `Ctrl ]) in
+     selected (fst (A292.step_permission st (`Key (`Arrow `Right, []))))
+     = Some Mini_service.Always_option
+     && selected (fst (A292.step_permission st (`Key (`Arrow `Left, []))))
+        = Some Mini_service.Reject_option
+     && selected (fst (A292.step_permission st (key 'l')))
+        = Some Mini_service.Always_option
+     && selected (fst (A292.step_permission st (key 'h')))
+        = Some Mini_service.Reject_option
+     && selected (fst (A292.step_permission st (`Key (`Tab, []))))
+        = Some Mini_service.Always_option
+     && selected
+          (fst (A292.step_permission st (`Key (`Tab, [ `Shift ]))))
+        = Some Mini_service.Reject_option
+     && reply_of (snd (A292.step_permission st (ctrl 'm')))
+        = Some Permission.Once
+     && reply_of
+          (snd
+             (A292.step_permission
+                (A292.permission_select st Mini_service.Always_option)
+                (ctrl 'm')))
+        = Some Permission.Always
+     && reply_of
+          (snd
+             (A292.step_permission
+                (A292.permission_select st Mini_service.Reject_option)
+                (ctrl 'm')))
+        = Some Permission.Reject
+     && reply_of (snd (A292.step_permission st (`Key (`Escape, []))))
+        = Some Permission.Reject
+     && reply_of (snd (A292.step_permission st (ctrl 'c')))
+        = Some Permission.Reject
+     && (let st_exp, _ = A292.step_permission st (ctrl 'f') in
+         (match st_exp.A292.permission with
+          | Some p -> p.A292.expanded
+          | None -> false)
+         && (let st_min, act =
+               A292.step_permission st_exp (`Key (`Escape, []))
+             in
+             act = A292.Continue && A292.awaiting_permission st_min
+             && (match st_min.A292.permission with
+                 | Some p -> not p.A292.expanded
+                 | None -> false)))
+     && (let with_stage stage sel =
+           match st.A292.permission with
+           | Some p ->
+               { st with
+                 A292.permission =
+                   Some
+                     { p with
+                       A292.footer =
+                         { p.A292.footer with
+                           Mini_service.stage = stage; selected = sel } } }
+           | None -> st
+         in
+         reply_of
+           (snd
+              (A292.step_permission
+                 (with_stage Mini_service.Always Mini_service.Confirm)
+                 (ctrl 'm')))
+         = Some Permission.Always
+         && (let st_back, act =
+               A292.step_permission
+                 (with_stage Mini_service.Always Mini_service.Cancel)
+                 (ctrl 'm')
+             in
+             act = A292.Continue
+             && selected st_back = Some Mini_service.Always_option
+             && (match st_back.A292.permission with
+                 | Some p ->
+                     p.A292.footer.Mini_service.stage
+                     = Mini_service.Permission
+                 | None -> false))
+         && (let st_back, act =
+               A292.step_permission
+                 (with_stage Mini_service.Always Mini_service.Confirm)
+                 (`Key (`Escape, []))
+             in
+             act = A292.Continue
+             && selected st_back = Some Mini_service.Always_option))
+     && (let _s, st_none = state292 "ses_s292b" in
+         snd (A292.step_permission st_none (key 'x')) = A292.Continue));
+  check "D292 child reject stage typing paste return"
+    (let _session, st = state292 ~parent:"ses_parent292" "ses_child292" in
+     let st = A292.request_permission st (req292 ()) in
+     let ctrl c = `Key (`ASCII c, [ `Ctrl ]) in
+     let stage st =
+       match st.A292.permission with
+       | Some p -> Some p.A292.footer.Mini_service.stage
+       | None -> None
+     in
+     let message st =
+       match st.A292.permission with
+       | Some p -> Some p.A292.footer.Mini_service.message
+       | None -> None
+     in
+     let st_rs, act =
+       A292.step_permission
+         (A292.permission_select st Mini_service.Reject_option) (ctrl 'm')
+     in
+     act = A292.Continue && stage st_rs = Some Mini_service.Reject_stage
+     && A292.permission_option_at ~width:80 st_rs 5 = None
+     && (let st_paste = A292.permission_paste st_rs "do\nit\rnow" in
+         message st_paste = Some "do it now"
+         && (let st_typed, _ =
+               A292.step_permission st_paste (`Key (`ASCII 'x', []))
+             in
+             message st_typed = Some "do it nowx"
+             && message
+                  (fst
+                     (A292.step_permission st_typed
+                        (`Key (`Backspace, []))))
+                = Some "do it now"
+             && (let st_cleared, act_c =
+                   A292.step_permission st_typed (ctrl 'c')
+                 in
+                 act_c = A292.Continue && message st_cleared = Some ""
+                 && stage st_cleared = Some Mini_service.Reject_stage)
+             && (match snd (A292.step_permission st_typed (ctrl 'm')) with
+                 | A292.Permission_reply r ->
+                     r.Mini_service.decision = Permission.Reject
+                     && r.Mini_service.message = Some "do it nowx"
+                 | _ -> false))
+         && stage (fst (A292.step_permission st_paste (`Key (`Escape, []))))
+            = Some Mini_service.Permission
+         && (let lines =
+               A292.permission_lines ~color:false ~width:60 st_paste
+             in
+             List.exists
+               (fun l -> contains292 l "Reject permission") lines
+             && List.exists (fun l -> contains292 l "do it now") lines))
+     && (let with_message text =
+           match st_rs.A292.permission with
+           | Some p ->
+               { st_rs with
+                 A292.permission =
+                   Some
+                     { p with
+                       A292.footer =
+                         { p.A292.footer with
+                           Mini_service.message = text } } }
+           | None -> st_rs
+         in
+         (match
+            snd (A292.step_permission (with_message "   ") (ctrl 'm'))
+          with
+          | A292.Permission_reply r ->
+              r.Mini_service.decision = Permission.Reject
+              && r.Mini_service.message = None
+          | _ -> false)
+         && message (fst (A292.step_permission (with_message "   ") (ctrl 'c')))
+            = Some ""
+         && stage (fst (A292.step_permission (with_message "") (ctrl 'c')))
+            = Some Mini_service.Permission));
+  check "D292 step_term_event submit esc-window tick"
+    (let _session, st = state292 "ses_t292" in
+     let key c = `Key (`ASCII c, []) in
+     let ctrl c = `Key (`ASCII c, [ `Ctrl ]) in
+     let st1, act1 = A292.step_term_event ~now:100. st (key 'h') in
+     let st2, _ = A292.step_term_event ~now:100. st1 (key 'i') in
+     let st3, act3 = A292.step_term_event ~now:100. st2 (ctrl 'm') in
+     act1 = A292.Continue && st1.A292.app.tui.Tui.input = "h"
+     && act3 = A292.Submit "hi" && A292.is_running st3
+     && st3.A292.app.tui.Tui.input = ""
+     && (let st4, act4 =
+           A292.step_term_event ~now:101. st3 (`Key (`Escape, []))
+         in
+         act4 = A292.Continue && st4.A292.interrupt_armed_at = Some 101.
+         && snd (A292.step_term_event ~now:106. st4 (`Key (`Escape, [])))
+            = A292.Interrupt
+         && (let st5, act5 =
+               A292.step_term_event ~now:107. st4 (`Key (`Escape, []))
+             in
+             act5 = A292.Continue
+             && st5.A292.interrupt_armed_at = Some 107.)
+         && (A292.tick ~now:106. st4).A292.interrupt_armed_at = Some 101.
+         && (A292.tick ~now:106.1 st4).A292.interrupt_armed_at = None
+         && (A292.tick ~now:103. st4).A292.frame = st4.A292.frame + 1)
+     && (let _s, st_idle = state292 "ses_t292b" in
+         (A292.tick ~now:1. st_idle).A292.frame = 0)
+     && (let st_input =
+           { st3 with
+             A292.app =
+               { st3.A292.app with
+                 tui = { st3.A292.app.tui with Tui.input = "again" } } }
+         in
+         snd (A292.step_term_event ~now:102. st_input (ctrl 'm'))
+         = A292.Continue)
+     && (let st_perm = A292.request_permission st (req292 ()) in
+         let st_resize, act_r =
+           A292.step_term_event ~now:1. st_perm (`Resize (100, 40))
+         in
+         act_r = A292.Continue && st_resize.A292.app.width = 100
+         && st_resize.A292.app.height = 40
+         && A292.awaiting_permission st_resize
+         && snd (A292.step_term_event ~now:1. st_perm (`Hover (1, 2)))
+            = A292.Continue));
+  check "D292 verbosity grouping markdown drive"
+    (let _session, st = state292 "ses_d292" in
+     let tui = st.A292.app.tui in
+     A292.verbosity_of_tui tui = Tui_message.Low
+     && A292.grouping_of_tui tui = Tui_message.Grouping_auto
+     && A292.markdown_of_tui tui = Tui_message.Rendered
+     && (let tui2 =
+           { tui with
+             Tui.session_verbosity = "high";
+             session_grouping_auto = false; session_markdown_source = true }
+         in
+         A292.verbosity_of_tui tui2 = Tui_message.High
+         && A292.grouping_of_tui tui2 = Tui_message.Grouping_none
+         && A292.markdown_of_tui tui2 = Tui_message.Source
+         && A292.verbosity_of_tui
+              { tui2 with Tui.session_verbosity = "junk" }
+            = Tui_message.Low)
+     && (let drive_case label transport ?ask ?poll () =
+           let session, st = state292 ("ses_" ^ label) in
+           let renders = ref 0 in
+           let settles = ref 0 in
+           let st', result =
+             A292.drive ~on_render:(fun _ -> incr renders) ?ask
+               ?poll_interrupt:poll
+               ~on_settle:(fun _ -> incr settles) ~transport st "prompt"
+           in
+           (result, !renders, !settles,
+            List.length (Session.history session), A292.is_running st')
+         in
+         drive_case "ok292"
+           (fun _req emit _ask ->
+             emit
+               (Turn.Text_delta
+                  { id = "t"; text = "answer"; native = None });
+             emit (finish292 Turn.Stop None);
+             Ok ())
+           ()
+         = (Ok (), 4, 1, 1, false)
+         && drive_case "err292" (fun _ _ _ -> Error "provider down") ()
+            = (Error "provider down", 2, 1, 1, false)
+         && drive_case "poll292"
+              (fun _ emit _ ->
+                emit
+                  (Turn.Text_delta { id = "t"; text = "x"; native = None });
+                Ok ())
+              ~poll:(fun _ -> true) ()
+            = (Error "interrupted", 3, 1, 1, false)
+         && drive_case "raise292" (fun _ _ _ -> raise A292.Interrupted) ()
+            = (Error "interrupted", 2, 1, 1, false)
+         && drive_case "stream292"
+              (fun _ _ _ -> raise Provider_transport.Interrupted_stream) ()
+            = (Error "interrupted", 2, 1, 1, false)
+         && (let ask_seen = ref "" in
+             let result =
+               drive_case "ask292"
+                 (fun _ emit ask ->
+                   let reply, msg = ask (req292 ~action:"bash" ()) in
+                   ask_seen :=
+                     Permission.reply_to_string reply ^ "/"
+                     ^ Option.value msg ~default:"-";
+                   emit (finish292 Turn.Stop None);
+                   Ok ())
+                 ~ask:(fun _ -> (Permission.Once, Some "go")) ()
+             in
+             result = (Ok (), 5, 1, 1, false) && !ask_seen = "once/go")));
+  check "D292 transport_of_provider structured retry"
+    (let _session, st = state292 "ses_tp292" in
+     let rq = A292.request_of_prompt st "hi" in
+     let err_rec problem =
+       { Provider_transport.message = "m292-" ^ problem; problem;
+         status = Some 429; code = None; retry_after_ms = Some 7000;
+         retryable = true; scope = None; timeout_ms = None; headers = [];
+         body = None; http = None; cause = None; delivery = None;
+         operation = None }
+     in
+     let adapt problem =
+       A292.transport_of_provider ~build:(fun r -> r.A292.prompt)
+         ~stream:(fun _ ~on_event:_ -> Error (err_rec problem)) rq
+         (fun _ -> ()) (fun _ -> (Permission.Reject, None))
+     in
+     adapt "quota" = Error "m292-quota"
+     && (match A292.take_structured_error "m292-quota" with
+         | Some e ->
+             e.Message.type_ = "provider.quota"
+             && e.Message.retryAfterMs = Some 7000
+             && e.Message.status = Some 429
+         | None -> false)
+     && adapt "auth" = Error "m292-auth"
+     && (match A292.take_structured_error "m292-auth" with
+         | Some e ->
+             e.Message.type_ = "provider.auth"
+             && e.Message.retryAfterMs = None
+         | None -> false)
+     && A292.transport_of_provider ~build:(fun r -> r.A292.prompt)
+          ~stream:(fun _ ~on_event:_ -> Ok "done") rq (fun _ -> ())
+          (fun _ -> (Permission.Reject, None))
+        = Ok ());
   print_endline "test_serve_slice_a ok"
