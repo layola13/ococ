@@ -13945,4 +13945,172 @@ let () =
      (L.trim_due ~last:100. ~now:3700.
       && not (L.trim_due ~last:100. ~now:3699.999)
       && not (L.trim_due ~last:100. ~now:50.)));
+  (* D130 Shared_cache boundary (self-select, relay down; zero
+     direct slice_a refs): interval 600000ms / unread 86400000ms,
+     transient only Transport/Timeout/Status 408,429,500,502,503,
+     504, fingerprint first 16 hex of sha256, virtual clock,
+     fresh hit inside interval, reload at exactly interval, force
+     reload, per-key independence, custom interval boundary,
+     kept failure delivers and re-stores last good, unkept failure
+     delivered and cached fresh, Die/Interrupt never stored (old
+     good survives a forced Die), transient retry succeeds on
+     third attempt, retry exhausts after 1+3 attempts, no retry
+     when predicate false, async handle join/poll. Exact values
+     probed against lib/shared_cache.ml verbatim (Provider_bedrock
+     sha256 stubbed to the known digest). *)
+  (let module C = Shared_cache in
+   check "D130 cache constants"
+     (C.interval_ms = 600000 && C.unread_ms = 86400000);
+   check "D130 cache transient shapes"
+     (C.transient C.Transport && C.transient C.Timeout
+      && List.for_all
+           (fun code -> C.transient (C.Status code))
+           [ 408; 429; 500; 502; 503; 504 ]
+      && List.for_all
+           (fun code -> not (C.transient (C.Status code)))
+           [ 200; 404; 501 ]
+      && (not (C.transient C.Invalid_url))
+      && (not (C.transient (C.Message "boom")))
+      && not (C.transient (C.Number 503)));
+   check "D130 cache fingerprint"
+     (C.fingerprint "d130-secret" = "808caf786cb9b2c6"
+      && String.length (C.fingerprint "other") = 16);
+   let fresh () =
+     let vc = C.Virtual_clock.make () in
+     (vc, C.make (C.Virtual_clock.clock vc))
+   in
+   let pump vc handle =
+     let rec go n =
+       match C.poll handle with
+       | Some result -> result
+       | None ->
+           if n <= 0 then failwith "d130 pump exhausted"
+           else begin
+             C.Virtual_clock.advance vc 1000;
+             Thread.delay 0.001;
+             go (n - 1)
+           end
+     in
+     go 200
+   in
+   let vc, cache = fresh () in
+   check "D130 virtual clock"
+     (C.Virtual_clock.now_ms vc = 0
+      && (C.Virtual_clock.advance vc 1500;
+          C.Virtual_clock.now_ms vc = 1500));
+   let vc, cache = fresh () in
+   let count = ref 0 in
+   let load () =
+     incr count;
+     C.Success !count
+   in
+   check "D130 cache first load"
+     (C.get cache ~key:"a" ~load () = C.Success 1 && !count = 1);
+   C.Virtual_clock.advance vc 599999;
+   check "D130 cache fresh hit"
+     (C.get cache ~key:"a" ~load () = C.Success 1 && !count = 1);
+   C.Virtual_clock.advance vc 1;
+   check "D130 cache expiry at interval"
+     (C.get cache ~key:"a" ~load () = C.Success 2 && !count = 2);
+   check "D130 cache force reload"
+     (C.get cache ~key:"a" ~force:true ~load () = C.Success 3
+      && !count = 3);
+   check "D130 cache per-key"
+     (C.get cache ~key:"b" ~load () = C.Success 4 && !count = 4);
+   let vc, cache = fresh () in
+   let count = ref 0 in
+   let load () =
+     incr count;
+     C.Success !count
+   in
+   ignore (C.get cache ~key:"k" ~interval_ms:1000 ~load ());
+   C.Virtual_clock.advance vc 999;
+   check "D130 cache custom interval fresh"
+     (C.get cache ~key:"k" ~interval_ms:1000 ~load () = C.Success 1
+      && !count = 1);
+   C.Virtual_clock.advance vc 1;
+   check "D130 cache custom interval expiry"
+     (C.get cache ~key:"k" ~interval_ms:1000 ~load () = C.Success 2
+      && !count = 2);
+   let _vc, cache = fresh () in
+   let count = ref 0 in
+   let mode = ref (C.Success "good") in
+   let load () =
+     incr count;
+     !mode
+   in
+   check "D130 cache seed good"
+     (C.get cache ~key:"k" ~load () = C.Success "good" && !count = 1);
+   mode := C.Failure "boom";
+   check "D130 cache kept failure delivers good"
+     (C.get cache ~key:"k" ~force:true ~keep:(fun e -> e = "boom")
+        ~load ()
+      = C.Success "good"
+      && !count = 2);
+   check "D130 cache kept failure restores fresh"
+     (C.get cache ~key:"k" ~load () = C.Success "good" && !count = 2);
+   mode := C.Failure "drop";
+   check "D130 cache unkept failure delivered"
+     (C.get cache ~key:"k" ~force:true ~keep:(fun _ -> false) ~load ()
+      = C.Failure "drop"
+      && !count = 3);
+   check "D130 cache failure cached fresh"
+     (C.get cache ~key:"k" ~load () = C.Failure "drop" && !count = 3);
+   mode := C.Die "defect";
+   check "D130 cache die delivered"
+     (C.get cache ~key:"k" ~force:true ~load () = C.Die "defect"
+      && !count = 4);
+   check "D130 cache die not stored"
+     (C.get cache ~key:"k" ~load () = C.Failure "drop" && !count = 4);
+   let _vc, cache = fresh () in
+   let count = ref 0 in
+   let mode = ref C.Interrupt in
+   let load () =
+     incr count;
+     !mode
+   in
+   check "D130 cache interrupt delivered"
+     (C.get cache ~key:"k" ~load () = C.Interrupt && !count = 1);
+   mode := C.Success "ok";
+   check "D130 cache interrupt not stored"
+     (C.get cache ~key:"k" ~load () = C.Success "ok" && !count = 2);
+   let vc, cache = fresh () in
+   let attempts = ref 0 in
+   let load () =
+     incr attempts;
+     if !attempts < 3 then C.Failure "net" else C.Success "after-retry"
+   in
+   let handle =
+     C.get_async cache ~key:"k" ~transient:(fun _ -> true) ~load ()
+   in
+   check "D130 cache retry then success"
+     (pump vc handle = C.Success "after-retry" && !attempts = 3);
+   let vc, cache = fresh () in
+   let attempts = ref 0 in
+   let load () =
+     incr attempts;
+     C.Failure "net"
+   in
+   let handle =
+     C.get_async cache ~key:"k" ~transient:(fun _ -> true) ~load ()
+   in
+   check "D130 cache retry exhausts"
+     (pump vc handle = C.Failure "net" && !attempts = 4);
+   let _vc, cache = fresh () in
+   let attempts = ref 0 in
+   let load () =
+     incr attempts;
+     C.Failure "net"
+   in
+   check "D130 cache no retry predicate false"
+     (C.get cache ~key:"k" ~transient:(fun _ -> false) ~load ()
+      = C.Failure "net"
+      && !attempts = 1);
+   let _vc, cache = fresh () in
+   let handle =
+     C.get_async cache ~key:"k" ~load:(fun () -> C.Success 7) ()
+   in
+   check "D130 cache async join poll"
+     (C.join cache handle = C.Success 7
+      && C.poll handle = Some (C.Success 7)));
   print_endline "test_serve_slice_a ok"
