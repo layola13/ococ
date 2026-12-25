@@ -868,6 +868,42 @@ let daemon_session_exists call id =
 let daemon_apply call ops =
   Result.map (fun _ -> ()) (Duck_client.apply_ops call ops)
 
+(* Phase 185: session child-table family row reads over
+   the daemon (session_message / session_part /
+   session_asset plus the blob_v2 / blob_ref_v2 second
+   phase the message composites maintain). *)
+let daemon_message_rows call =
+  Duck_client.rows call "session_message"
+    Duck_db.session_message_columns
+    Duck_db.session_message_row_of_cells
+
+let daemon_part_rows call =
+  Duck_client.rows call "session_part" Duck_db.session_part_columns
+    Duck_db.session_part_row_of_cells
+
+let daemon_asset_rows call =
+  Duck_client.rows call "session_asset"
+    Duck_db.session_asset_columns Duck_db.session_asset_row_of_cells
+
+let daemon_blob_v2_rows call =
+  Duck_client.rows call "blob_v2" Duck_db.blob_v2_columns
+    Duck_db.blob_v2_row_of_cells
+
+let daemon_blob_ref_v2_rows call =
+  Duck_client.rows call "blob_ref_v2" Duck_db.blob_ref_v2_columns
+    Duck_db.blob_ref_v2_row_of_cells
+
+let daemon_asset_list_session rows session_id =
+  rows
+  |> List.filter (fun r -> r.Duck_db.sa_session_id = session_id)
+  |> List.sort (fun a b ->
+         match Int64.compare a.Duck_db.sa_seq b.sa_seq with
+         | 0 -> (
+             match Int64.compare a.sa_position b.sa_position with
+             | 0 -> String.compare a.sa_id b.sa_id
+             | n -> n)
+         | n -> n)
+
 let exists store table id =
   if (table = "project" || table = "workspace")
   then
@@ -1488,7 +1524,7 @@ let release_refs_sql where =
    transaction rechecking no row names it, so a write committing
    a row with those bytes can't race the unlink. Only released
    hashes are touched, never the whole folder. *)
-let release_blob_files store hashes =
+let release_blob_files_embedded store hashes =
   (* phase 19: the reference check reads duck blob_v2 rows;
      check + unlink under the duck lock so a concurrent duck
      write cannot resurrect the row between them *)
@@ -1517,6 +1553,41 @@ let release_blob_files store hashes =
                     "blob_v2 duck backend: release check                        failed, file kept: %s\n%!"
                     e.Duck_db.message)
           hashes)
+
+(* Phase 185: daemon release check -- unlink only when
+   the daemon catalog no longer names the hash; an
+   unreachable/wrong-db daemon keeps every file. *)
+let release_blob_files store hashes =
+  match Duck_client.socket () with
+  | None -> release_blob_files_embedded store hashes
+  | Some sock ->
+      if hashes <> [] then begin
+        let call = Duck_client.call store.path sock in
+        match daemon_blob_v2_rows call with
+        | Error e ->
+            Printf.eprintf
+              "blob_v2 duck daemon: release check failed, file \
+               kept: %s\n%!"
+              e.Duck_db.message
+        | Ok rows ->
+            List.iter
+              (fun hash ->
+                if
+                  Session_blob.is_hash hash
+                  && not
+                       (List.exists
+                          (fun (b : Duck_db.blob_v2_row) ->
+                            b.bv2_hash = hash)
+                          rows)
+                then begin
+                  let path =
+                    Filename.concat (blob_dir_of store) hash
+                  in
+                  (try Unix.chmod path 0o600 with _ -> ());
+                  (try Sys.remove path with _ -> ())
+                end)
+              hashes
+      end
 
 let referenced_hashes store where =
   match
@@ -2643,7 +2714,7 @@ let asset_row_of_duck (r : Duck_db.session_asset_row) =
    line, never a silent Ok [] / empty diff.  The plain
    wrapper keeps the historical list shape (broken
    backend included) for shape-bound callers. *)
-let duck_session_assets_classified (store : t) session_id =
+let duck_session_assets_classified_embedded (store : t) session_id =
   Duck_backend.with_duck "session_asset" store.path
     store.duck_token (fun state ->
       if state.broken <> None then Ok []
@@ -2660,12 +2731,32 @@ let duck_session_assets_classified (store : t) session_id =
               e.Duck_db.message;
             Error (Sqlite_error e.Duck_db.message))
 
+(* Phase 185: daemon asset read face; unreachable/wrong-db
+   is the classified Error shape with a stderr line, no
+   embedded fallback (all_session_assets keeps []). *)
+let duck_session_assets_classified (store : t) session_id =
+  match Duck_client.socket () with
+  | None -> duck_session_assets_classified_embedded store session_id
+  | Some sock ->
+      let call = Duck_client.call store.path sock in
+      (match daemon_asset_rows call with
+       | Ok rows ->
+           Ok
+             (List.map asset_row_of_duck
+                (daemon_asset_list_session rows session_id))
+       | Error e ->
+           Printf.eprintf
+             "session_asset duck daemon: \
+              list_session_assets failed: %s\n%!"
+             e.Duck_db.message;
+           Error (Sqlite_error e.Duck_db.message))
+
 let duck_session_assets (store : t) session_id =
   match duck_session_assets_classified store session_id with
   | Ok rows -> rows
   | Error _ -> []
 
-let list_session_assets (store : t) session_id =
+let list_session_assets_embedded (store : t) session_id =
   (* phase 19: revert-seq hiding on duck rows too (the sqlite
      join below): a staged revert hides its message and
      everything after it *)
@@ -2734,6 +2825,81 @@ let list_session_assets (store : t) session_id =
                          | Some seq ->
                              r.sa_seq < Int64.of_int seq)
                   |> List.map asset_row_of_duck)))
+
+(* Phase 185: daemon list_session_assets, revert-seq
+   hiding computed from daemon session_v2/session_message
+   rows; same Error/stderr shapes as embedded. *)
+let list_session_assets (store : t) session_id =
+  match Duck_client.socket () with
+  | None -> list_session_assets_embedded store session_id
+  | Some sock ->
+      let call = Duck_client.call store.path sock in
+      let revert_seq =
+        match daemon_session_rows call with
+        | Error e ->
+            Printf.eprintf
+              "session_v2 duck daemon: get failed: %s\n%!"
+              e.Duck_db.message;
+            Ok None
+        | Ok rows -> (
+            match
+              List.find_opt
+                (fun r -> daemon_cell_text r 0 = Some session_id)
+                rows
+            with
+            | Some cells -> (
+                match daemon_cell_text cells 23 with
+                | Some revert -> (
+                    match Json.parse revert with
+                    | Ok (Json.Object fields) -> (
+                        match List.assoc_opt "messageID" fields with
+                        | Some (Json.String message_id) -> (
+                            match daemon_message_rows call with
+                            | Error e ->
+                                Printf.eprintf
+                                  "session_message duck daemon: \
+                                   list_session_assets failed: \
+                                   %s\n%!"
+                                  e.Duck_db.message;
+                                Error
+                                  (Sqlite_error e.Duck_db.message)
+                            | Ok messages -> (
+                                match
+                                  List.find_opt
+                                    (fun r ->
+                                      r.Duck_db.sm_id = message_id)
+                                    messages
+                                with
+                                | Some r
+                                  when r.sm_session_id = session_id
+                                  ->
+                                    Ok (Some r.sm_seq)
+                                | _ -> Ok None))
+                        | _ -> Ok None)
+                    | _ -> Ok None)
+                | None -> Ok None)
+            | None -> Ok None)
+      in
+      (match revert_seq with
+       | Error _ as error -> error
+       | Ok revert_seq -> (
+           match daemon_asset_rows call with
+           | Error e ->
+               Printf.eprintf
+                 "session_asset duck daemon: \
+                  list_session_assets failed: %s\n%!"
+                 e.Duck_db.message;
+               Error (Sqlite_error e.Duck_db.message)
+           | Ok rows ->
+               Ok
+                 (daemon_asset_list_session rows session_id
+                 |> List.filter
+                      (fun (r : Duck_db.session_asset_row) ->
+                        match revert_seq with
+                        | None -> true
+                        | Some seq ->
+                            r.sa_seq < Int64.of_int seq)
+                 |> List.map asset_row_of_duck)))
 
 let append_message_sqlite store session_id message =
   let* present = exists store "session_v2" session_id in
@@ -2835,6 +3001,180 @@ let session_message_write_error family label
     Printf.eprintf "%s duck backend: %s failed: %s\n%!" family
       label e.Duck_db.message;
   Error (Invalid e.Duck_db.message)
+
+(* Phase 185: daemon message composites.  The whole
+   composite (preflight reads, client-side computation,
+   one batch of writes) runs inside one daemon
+   transaction -- stronger than the embedded two-phase
+   persist, same final rows.  [f] returns [Ok (Ok v)] /
+   [Ok (Error (family, e))] for refusals computed before
+   any write op is applied (the commit then persists
+   only possible create_table of missing tables, as the
+   embedded init does), so the stderr family wording
+   matches the embedded classified twins; a batch
+   failure is atomic daemon-side and tagged [family]. *)
+let daemon_message_txn (store : t) sock label family f =
+  match Duck_client.with_txn store.path sock f with
+  | Ok (Ok v) -> Ok v
+  | Ok (Error (family, e)) ->
+      session_message_write_error family label e
+  | Error e -> session_message_write_error family label e
+
+let daemon_family_error family e = Ok (Error (family, e))
+
+(* second-phase tables, family-tagged like
+   duck_second_phase_preflight *)
+let daemon_second_phase call =
+  match daemon_blob_v2_rows call with
+  | Error e -> Error ("blob_v2", e)
+  | Ok blobs -> (
+      match daemon_blob_ref_v2_rows call with
+      | Error e -> Error ("blob_ref_v2", e)
+      | Ok refs -> (
+          match daemon_asset_rows call with
+          | Error e -> Error ("session_asset", e)
+          | Ok assets -> Ok (blobs, refs, assets)))
+
+(* duck_blob_refs mirror over listed rows: returns the
+   write ops plus the blob catalog as it will stand
+   after them (asset row computation reads it). *)
+let daemon_blob_ref_ops (store : t) session_id seq stored blobs
+    blob_rows ref_rows =
+  let now = now_ms () in
+  Session_blob.refs_of stored
+  |> List.fold_left
+       (fun acc (hash, mime, name) ->
+         Result.bind acc (fun (ops, blob_rows) ->
+             let size =
+               match
+                 List.find_opt
+                   (fun (b : Session_blob.blob) -> b.hash = hash)
+                   blobs
+               with
+               | Some blob -> String.length blob.bytes
+               | None ->
+                   let path =
+                     Filename.concat (blob_dir_of store) hash
+                   in
+                   (try (Unix.stat path).Unix.st_size with _ -> 0)
+             in
+             let existing =
+               blob_rows
+               |> List.filter (fun (b : Duck_db.blob_v2_row) ->
+                      b.bv2_session_id = Some session_id
+                      && b.bv2_hash = hash)
+               |> List.sort (fun (a : Duck_db.blob_v2_row) b ->
+                      match
+                        Int64.compare a.bv2_created b.bv2_created
+                      with
+                      | 0 -> String.compare a.bv2_id b.bv2_id
+                      | n -> n)
+             in
+             let referenced =
+               List.filter
+                 (fun (b : Duck_db.blob_v2_row) ->
+                   List.exists
+                     (fun (r : Duck_db.blob_ref_v2_row) ->
+                       r.br2_blob_id = b.bv2_id)
+                     ref_rows)
+                 existing
+             in
+             let blob_id, ops, blob_rows =
+               match referenced with
+               | b :: _ -> (b.Duck_db.bv2_id, ops, blob_rows)
+               | [] -> (
+                   match existing with
+                   | b :: _ -> (b.Duck_db.bv2_id, ops, blob_rows)
+                   | [] ->
+                       let id =
+                         "blob_" ^ Message.Identifier.descending ()
+                       in
+                       let row =
+                         { Duck_db.bv2_id = id;
+                           bv2_session_id = Some session_id;
+                           bv2_hash = hash; bv2_mime = mime;
+                           bv2_bytes = Int64.of_int size;
+                           bv2_name = name; bv2_width = None;
+                           bv2_height = None; bv2_duration_ms = None;
+                           bv2_metadata = None; bv2_created = now;
+                           bv2_updated = now }
+                       in
+                       ( id,
+                         ops
+                         @ [ Duck_client.put_op "blob_v2"
+                               (Duck_db.blob_v2_cells row) ],
+                         blob_rows @ [ row ] ))
+             in
+             Ok
+               ( ops
+                 @ [ Duck_client.replace_op "blob_ref_v2"
+                       [ "session_id"; "message_id"; "blob_id" ]
+                       (Duck_db.blob_ref_v2_cells
+                          { Duck_db.br2_session_id = session_id;
+                            br2_message_id = Message.id stored;
+                            br2_blob_id = blob_id;
+                            br2_seq = Int64.of_int seq }) ],
+                 blob_rows )))
+       (Ok ([], blob_rows))
+
+(* duck_release_refs mirror over listed rows: ops plus
+   the catalog/refs as they will stand after them.
+   Asset rows for the scope must already be deleted by
+   an earlier op in the same batch (script order); the
+   [assets] list is the post-delete view. *)
+let daemon_release_ref_ops blob_rows ref_rows assets pred =
+  let released =
+    ref_rows |> List.filter pred
+    |> List.map (fun (r : Duck_db.blob_ref_v2_row) -> r.br2_blob_id)
+  in
+  let ref_ops =
+    ref_rows |> List.filter pred
+    |> List.map (fun (r : Duck_db.blob_ref_v2_row) ->
+           Duck_client.delete_keys_op "blob_ref_v2"
+             [ ("session_id", Duck_db.Text r.br2_session_id);
+               ("message_id", Duck_db.Text r.br2_message_id);
+               ("blob_id", Duck_db.Text r.br2_blob_id) ])
+  in
+  let refs_left = List.filter (fun r -> not (pred r)) ref_rows in
+  let catalog_gone =
+    released
+    |> List.filter (fun blob_id ->
+           (not
+              (List.exists
+                 (fun (r : Duck_db.blob_ref_v2_row) ->
+                   r.br2_blob_id = blob_id)
+                 refs_left))
+           && not
+                (List.exists
+                   (fun (a : Duck_db.session_asset_row) ->
+                     a.sa_blob_id = Some blob_id)
+                   assets))
+  in
+  let catalog_ops =
+    List.map
+      (fun blob_id ->
+        Duck_client.delete_keys_op "blob_v2"
+          [ ("id", Duck_db.Text blob_id) ])
+      catalog_gone
+  in
+  ( ref_ops @ catalog_ops,
+    List.filter
+      (fun (b : Duck_db.blob_v2_row) ->
+        not (List.mem b.bv2_id catalog_gone))
+      blob_rows,
+    refs_left )
+
+let daemon_referenced_hashes blob_rows ref_rows pred =
+  ref_rows |> List.filter pred
+  |> List.filter_map (fun (r : Duck_db.blob_ref_v2_row) ->
+         match
+           List.find_opt
+             (fun (b : Duck_db.blob_v2_row) ->
+               b.bv2_id = r.br2_blob_id)
+             blob_rows
+         with
+         | Some b -> Some b.bv2_hash
+         | None -> None)
 
 (* phase 127: asset/blob_ref second-phase preflight.
    append/update/delete persist their message+part phase
@@ -3242,6 +3582,27 @@ let duck_asset_prepare_batch (store : t) session_id messages =
        every append with a write used to pay *)
     if Hashtbl.length wanted = 0 then Hashtbl.create 1
     else
+    match Duck_client.socket () with
+    | Some sock ->
+        (* phase 185: preserved rows from the daemon *)
+        let tbl = Hashtbl.create 64 in
+        let call = Duck_client.call store.path sock in
+        (match daemon_asset_rows call with
+         | Error e ->
+             Printf.eprintf
+               "session_asset duck daemon: preserved rows \
+                failed: %s\n%!"
+               e.Duck_db.message
+         | Ok rows ->
+             List.iter
+               (fun (r : Duck_db.session_asset_row) ->
+                 if
+                   r.sa_path <> None && Hashtbl.mem wanted r.sa_id
+                   && not (Hashtbl.mem tbl r.sa_id)
+                 then Hashtbl.add tbl r.sa_id r)
+               rows);
+        tbl
+    | None ->
     duck_with store (fun state ->
         let tbl = Hashtbl.create 64 in
         if state.broken = None then
@@ -3465,7 +3826,7 @@ let duck_message_indexes (store : t) session_id seq stored blobs
                     Ok ()
                 | Error _ as e -> e)))
 
-let append_message store session_id message =
+let append_message_embedded store session_id message =
   let* present = exists store "session_v2" session_id in
   if not present then Error (Not_found session_id)
   else
@@ -3586,6 +3947,217 @@ let append_message store session_id message =
          Hashtbl.replace cache (Message.id message) (message, seq)
      | None -> ());
     Ok seq
+
+(* Phase 185: daemon append_message.  One daemon
+   transaction: second-phase preflight (only when blob
+   refs / asset drafts will touch those tables, as
+   embedded), part existence/count checks, seq
+   allocation, then message + parts + session touch +
+   blob_ref/asset indexes as one batch. *)
+let append_message_daemon (store : t) sock session_id message =
+  let* present = exists store "session_v2" session_id in
+  if not present then Error (Not_found session_id)
+  else
+    let* stored, blobs = externalize_for_store store message in
+    let prepared = duck_asset_prepare store session_id stored in
+    let need_second =
+      Session_blob.refs_of stored <> [] || prepared.dap_items <> []
+    in
+    let data, parts = message_data_sql stored in
+    let created = Message.time_created stored in
+    let part_rows =
+      duck_part_rows session_id stored parts ~created
+        ~updated:created
+    in
+    if not (duck_parts_valid part_rows) then
+      Error (Invalid "session_part data over duck cell bound")
+    else
+      let* seq =
+        daemon_message_txn store sock "append_message"
+          "session_message" (fun call ->
+            let second =
+              if not need_second then Ok ([], [], [])
+              else daemon_second_phase call
+            in
+            match second with
+            | Error (family, e) -> daemon_family_error family e
+            | Ok (blob_rows, ref_rows, _assets) -> (
+                match daemon_part_rows call with
+                | Error e -> daemon_family_error "session_part" e
+                | Ok existing_parts ->
+                    if
+                      List.exists
+                        (fun r ->
+                          r.Duck_db.sp_message_id
+                          = Message.id stored)
+                        existing_parts
+                    then
+                      daemon_family_error "session_part"
+                        (Duck_db.classified Duck_db.Other_error
+                           ("session_part rows exist: "
+                           ^ Message.id stored))
+                    else if
+                      List.length existing_parts
+                      + List.length part_rows > Duck_db.max_rows
+                    then
+                      daemon_family_error "session_part"
+                        (Duck_db.classified Duck_db.Other_error
+                           "session_part over duck row bound")
+                    else (
+                      match daemon_message_rows call with
+                      | Error e ->
+                          daemon_family_error "session_message" e
+                      | Ok messages ->
+                          if
+                            List.exists
+                              (fun r ->
+                                r.Duck_db.sm_id = Message.id stored)
+                              messages
+                          then
+                            daemon_family_error "session_message"
+                              (Duck_db.classified
+                                 Duck_db.Other_error
+                                 ("session_message id exists: "
+                                 ^ Message.id stored))
+                          else
+                            let seq =
+                              List.fold_left
+                                (fun acc r ->
+                                  if
+                                    r.Duck_db.sm_session_id
+                                    = session_id
+                                  then max acc r.sm_seq
+                                  else acc)
+                                (-1) messages
+                              + 1
+                            in
+                            match
+                              Duck_db.check_cells_classified
+                                [ Duck_db.Text (Message.id stored);
+                                  Duck_db.Text session_id;
+                                  Duck_db.Text
+                                    (Message.type_name stored);
+                                  Duck_db.Text data ]
+                            with
+                            | Error e ->
+                                daemon_family_error
+                                  "session_message" e
+                            | Ok () -> (
+                                match
+                                  daemon_blob_ref_ops store
+                                    session_id seq stored blobs
+                                    blob_rows ref_rows
+                                with
+                                | Error e ->
+                                    daemon_family_error "blob_v2" e
+                                | Ok (ref_ops, blob_rows) -> (
+                                    match
+                                      duck_asset_rows_gen
+                                        (fun () -> Ok blob_rows)
+                                        session_id seq stored
+                                        prepared
+                                    with
+                                    | Error e ->
+                                        daemon_family_error
+                                          "blob_v2" e
+                                    | Ok asset_rows -> (
+                                        match
+                                          daemon_session_rows call
+                                        with
+                                        | Error e ->
+                                            daemon_family_error
+                                              "session_v2" e
+                                        | Ok session_rows ->
+                                            let touch_ops =
+                                              match
+                                                List.find_opt
+                                                  (fun r ->
+                                                    daemon_cell_text
+                                                      r 0
+                                                    = Some
+                                                        session_id)
+                                                  session_rows
+                                              with
+                                              | None -> []
+                                              | Some row ->
+                                                  [ Duck_client
+                                                    .replace_op
+                                                      "session_v2"
+                                                      [ "id" ]
+                                                      (List.mapi
+                                                         (fun i c ->
+                                                           if i = 28
+                                                           then
+                                                             Duck_db
+                                                             .Int
+                                                               (now_ms
+                                                                  ())
+                                                           else c)
+                                                         row) ]
+                                            in
+                                            let ops =
+                                              Duck_client.put_op
+                                                "session_message"
+                                                (Duck_db
+                                                 .session_message_cells
+                                                   { Duck_db.sm_id =
+                                                       Message.id
+                                                         stored;
+                                                     sm_session_id =
+                                                       session_id;
+                                                     sm_type =
+                                                       Message
+                                                       .type_name
+                                                         stored;
+                                                     sm_seq = seq;
+                                                     sm_created =
+                                                       created;
+                                                     sm_updated =
+                                                       created;
+                                                     sm_data = data })
+                                              :: List.map
+                                                   (fun row ->
+                                                     Duck_client
+                                                     .put_op
+                                                       "session_part"
+                                                       (Duck_db
+                                                        .session_part_cells
+                                                          row))
+                                                   part_rows
+                                              @ touch_ops @ ref_ops
+                                              @ List.map
+                                                  (fun row ->
+                                                    Duck_client
+                                                    .replace_op
+                                                      "session_asset"
+                                                      [ "id" ]
+                                                      (Duck_db
+                                                       .session_asset_cells
+                                                         row))
+                                                  asset_rows
+                                            in
+                                            match
+                                              Duck_client.apply
+                                                call ops
+                                            with
+                                            | Ok () ->
+                                                Ok (Ok seq)
+                                            | Error e ->
+                                                daemon_family_error
+                                                  "session_message"
+                                                  e))))))
+      in
+      (match Hashtbl.find_opt store.saved_messages session_id with
+       | Some cache ->
+           Hashtbl.replace cache (Message.id message)
+             (message, seq)
+       | None -> ());
+      Ok seq
+
+let append_message store session_id message =
+  match Duck_client.socket () with
+  | None -> append_message_embedded store session_id message
+  | Some sock -> append_message_daemon store sock session_id message
 
 (* [parts_data] is the message's session_part data in ordinal
    order, from whichever backend holds the rows; part rows
@@ -3918,7 +4490,7 @@ let catch_up_session_assets_sqlite store session_id =
    stderr line instead of reading as zero messages
    (silent empty catch_up diff / unchecked list).
    Broken backend keeps the historical empty shape. *)
-let duck_decoded_messages_classified (store : t) session_id =
+let duck_decoded_messages_classified_embedded (store : t) session_id =
   let rows =
     duck_with store (fun state ->
         if state.broken <> None then Ok []
@@ -3972,6 +4544,70 @@ let duck_decoded_messages_classified (store : t) session_id =
     (List.map (fun (row, parts_data) ->
          (row, decode_message_cells parts_data (duck_row_cells row))))
     rows
+
+(* Phase 185: daemon decoded history (catch_up /
+   unchecked ride it); same Invalid/stderr shapes. *)
+let duck_decoded_messages_classified (store : t) session_id =
+  match Duck_client.socket () with
+  | None ->
+      duck_decoded_messages_classified_embedded store session_id
+  | Some sock ->
+      let call = Duck_client.call store.path sock in
+      let rows =
+        match daemon_message_rows call with
+        | Error e ->
+            Printf.eprintf
+              "session_message duck daemon: \
+               catch_up_session_assets failed: %s\n%!"
+              e.Duck_db.message;
+            Error (Invalid e.Duck_db.message)
+        | Ok messages -> (
+            match daemon_part_rows call with
+            | Error e ->
+                Printf.eprintf
+                  "session_part duck daemon: \
+                   catch_up_session_assets failed: %s\n%!"
+                  e.Duck_db.message;
+                Error (Invalid e.Duck_db.message)
+            | Ok parts ->
+                let parts_by_message = Hashtbl.create 64 in
+                List.iter
+                  (fun part ->
+                    let cur =
+                      Option.value
+                        (Hashtbl.find_opt parts_by_message
+                           part.Duck_db.sp_message_id)
+                        ~default:[]
+                    in
+                    Hashtbl.replace parts_by_message
+                      part.sp_message_id (part.sp_data :: cur))
+                  (List.sort
+                     (fun a b ->
+                       match
+                         String.compare a.Duck_db.sp_message_id
+                           b.sp_message_id
+                       with
+                       | 0 -> compare a.sp_ordinal b.sp_ordinal
+                       | n -> n)
+                     parts);
+                Ok
+                  (messages
+                  |> List.filter (fun r ->
+                         r.Duck_db.sm_session_id = session_id)
+                  |> List.stable_sort (fun a b ->
+                         compare a.Duck_db.sm_seq b.sm_seq)
+                  |> List.map (fun row ->
+                         ( row,
+                           List.rev
+                             (Option.value
+                                (Hashtbl.find_opt parts_by_message
+                                   row.Duck_db.sm_id)
+                                ~default:[]) ))))
+      in
+      Result.map
+        (List.map (fun (row, parts_data) ->
+             (row, decode_message_cells parts_data (duck_row_cells row))))
+        rows
 
 let duck_decoded_messages (store : t) session_id =
   match duck_decoded_messages_classified store session_id with
@@ -4081,6 +4717,86 @@ let catch_up_session_assets store session_id =
         selected
     in
     let written =
+      match Duck_client.socket () with
+      | Some sock ->
+          (* phase 185: daemon reindex, one transaction *)
+          daemon_message_txn store sock "catch_up_session_assets"
+            "session_asset" (fun call ->
+              match daemon_asset_rows call with
+              | Error e -> daemon_family_error "session_asset" e
+              | Ok asset_rows -> (
+                  let touches_blob =
+                    List.exists
+                      (fun (_, _, prepared) ->
+                        List.exists
+                          (fun (draft, _, _) ->
+                            draft.Session_asset.hash <> None)
+                          prepared.dap_items)
+                      prepared
+                  in
+                  let blob_rows =
+                    if not touches_blob then Ok []
+                    else daemon_blob_v2_rows call
+                  in
+                  match blob_rows with
+                  | Error e -> daemon_family_error "blob_v2" e
+                  | Ok blob_rows ->
+                      let delete_ops =
+                        match follow_from with
+                        | Some max_seq ->
+                            asset_rows
+                            |> List.filter (fun r ->
+                                   r.Duck_db.sa_session_id
+                                   = session_id
+                                   && r.sa_seq
+                                      > Int64.of_int max_seq)
+                            |> List.map (fun r ->
+                                   Duck_client.delete_keys_op
+                                     "session_asset"
+                                     [ ("id",
+                                        Duck_db.Text r.Duck_db.sa_id)
+                                     ])
+                        | None ->
+                            [ Duck_client.delete_keys_op
+                                "session_asset"
+                                [ ("session_id",
+                                   Duck_db.Text session_id) ] ]
+                      in
+                      let put_ops =
+                        List.fold_left
+                          (fun acc (seq, message, prepared) ->
+                            Result.bind acc (fun ops ->
+                                match
+                                  duck_asset_rows_gen
+                                    (fun () -> Ok blob_rows)
+                                    session_id seq message prepared
+                                with
+                                | Error e -> Error e
+                                | Ok rows ->
+                                    Ok
+                                      (ops
+                                      @ List.map
+                                          (fun row ->
+                                            Duck_client.replace_op
+                                              "session_asset"
+                                              [ "id" ]
+                                              (Duck_db
+                                               .session_asset_cells
+                                                 row))
+                                          rows)))
+                          (Ok []) prepared
+                      in
+                      (match put_ops with
+                       | Error e -> daemon_family_error "blob_v2" e
+                       | Ok put_ops -> (
+                           match
+                             Duck_client.apply call
+                               (delete_ops @ put_ops)
+                           with
+                           | Ok () -> Ok (Ok ())
+                           | Error e ->
+                               daemon_family_error "session_asset" e))))
+      | None ->
       duck_with store (fun state ->
           if state.broken <> None then
             Error (Invalid "duck backend broken")
@@ -4352,7 +5068,7 @@ let delete_message_sqlite store message_id =
     Ok true
 
 
-let messages store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
+let messages_embedded store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
   let* present = exists store "session_v2" session_id in
   if not present then Error (Not_found session_id)
   else
@@ -4411,7 +5127,7 @@ let messages store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
         Ok (message :: rest))
       rows (Ok [])
 
-let get_message store message_id =
+let get_message_embedded store message_id =
   duck_with store (fun state ->
       if state.broken <> None then Ok None
       else
@@ -4429,7 +5145,7 @@ let get_message store message_id =
             | Ok message ->
                 Ok (Some (row.sm_session_id, message))))
 
-let update_message store session_id message =
+let update_message_embedded store session_id message =
   let existing =
     duck_with store (fun state ->
         if state.broken <> None then Ok None
@@ -4575,7 +5291,7 @@ let update_message store session_id message =
       release_blob_files store old_hashes;
       Ok true
 
-let delete_message store message_id =
+let delete_message_embedded store message_id =
   let existing =
     duck_with store (fun state ->
         if state.broken <> None then Ok None
@@ -4670,6 +5386,386 @@ let delete_message store message_id =
           end);
       release_blob_files store hashes;
       Ok true
+
+(* Phase 185: daemon message read/write faces. *)
+let daemon_message_read_error family label
+    (e : Duck_db.classified_error) =
+  Printf.eprintf "%s duck daemon: %s failed: %s\n%!" family label
+    e.Duck_db.message;
+  Error (Sqlite_error e.Duck_db.message)
+
+let daemon_parts_by_message parts =
+  let tbl = Hashtbl.create 64 in
+  List.iter
+    (fun p ->
+      let cur =
+        Option.value
+          (Hashtbl.find_opt tbl p.Duck_db.sp_message_id)
+          ~default:[]
+      in
+      Hashtbl.replace tbl p.sp_message_id (p.sp_data :: cur))
+    (List.sort
+       (fun a b ->
+         match
+           String.compare a.Duck_db.sp_message_id b.sp_message_id
+         with
+         | 0 -> compare a.sp_ordinal b.sp_ordinal
+         | n -> n)
+       parts);
+  tbl
+
+let messages_daemon (store : t) sock session_id ?(order = Session_store.Desc)
+    ?limit ?type_ () =
+  let* present = exists store "session_v2" session_id in
+  if not present then Error (Not_found session_id)
+  else
+    let call = Duck_client.call store.path sock in
+    let* rows =
+      match daemon_part_rows call with
+      | Error e ->
+          daemon_message_read_error "session_part" "messages" e
+      | Ok parts -> (
+          match daemon_message_rows call with
+          | Error e ->
+              daemon_message_read_error "session_message" "messages"
+                e
+          | Ok messages ->
+              let parts_by_message = daemon_parts_by_message parts in
+              let rows =
+                messages
+                |> List.filter (fun r ->
+                       r.Duck_db.sm_session_id = session_id
+                       && (match type_ with
+                           | None -> true
+                           | Some t -> r.sm_type = t))
+                |> List.stable_sort (fun a b ->
+                       compare a.Duck_db.sm_seq b.sm_seq)
+              in
+              let rows =
+                if order = Session_store.Desc then List.rev rows
+                else rows
+              in
+              let rows =
+                match limit with
+                | None -> rows
+                | Some n ->
+                    let rec take n = function
+                      | [] -> []
+                      | _ :: _ when n <= 0 -> []
+                      | x :: rest -> x :: take (n - 1) rest
+                    in
+                    take n rows
+              in
+              Ok
+                (List.map
+                   (fun row ->
+                     ( row,
+                       List.rev
+                         (Option.value
+                            (Hashtbl.find_opt parts_by_message
+                               row.Duck_db.sm_id)
+                            ~default:[]) ))
+                   rows))
+    in
+    List.fold_right
+      (fun (row, parts_data) acc ->
+        let* rest = acc in
+        let* message =
+          decode_message_cells parts_data (duck_row_cells row)
+        in
+        Ok (message :: rest))
+      rows (Ok [])
+
+let messages store session_id ?order ?limit ?type_ () =
+  match Duck_client.socket () with
+  | None -> messages_embedded store session_id ?order ?limit ?type_ ()
+  | Some sock ->
+      messages_daemon store sock session_id ?order ?limit ?type_ ()
+
+let get_message store message_id =
+  match Duck_client.socket () with
+  | None -> get_message_embedded store message_id
+  | Some sock ->
+      let call = Duck_client.call store.path sock in
+      (match daemon_message_rows call with
+       | Error e ->
+           daemon_message_read_error "session_message" "get_message"
+             e
+       | Ok messages -> (
+           match
+             List.find_opt
+               (fun r -> r.Duck_db.sm_id = message_id)
+               messages
+           with
+           | None -> Ok None
+           | Some row -> (
+               match daemon_part_rows call with
+               | Error e ->
+                   daemon_message_read_error "session_part"
+                     "get_message" e
+               | Ok parts ->
+                   let parts_data =
+                     parts
+                     |> List.filter (fun p ->
+                            p.Duck_db.sp_message_id = message_id)
+                     |> List.sort (fun a b ->
+                            compare a.Duck_db.sp_ordinal
+                              b.sp_ordinal)
+                     |> List.map (fun p -> p.Duck_db.sp_data)
+                   in
+                   (match
+                      decode_message_cells parts_data
+                        (duck_row_cells row)
+                    with
+                    | Error _ as e -> e
+                    | Ok message ->
+                        Ok (Some (row.sm_session_id, message))))))
+
+(* One daemon transaction for the whole update: existing
+   row + second-phase preflight, part bound, message/part
+   rewrite, asset delete, ref release, blob_ref/asset
+   rebuild as one batch; blob files release after commit
+   against the daemon catalog. *)
+let update_message_daemon (store : t) sock session_id message =
+  (* existing-row probe first, as embedded: a missing
+     message is Ok false before any externalize staging *)
+  let call = Duck_client.call store.path sock in
+  match daemon_message_rows call with
+  | Error e ->
+      session_message_write_error "session_message"
+        "update_message" e
+  | Ok messages
+    when not
+           (List.exists
+              (fun r -> r.Duck_db.sm_id = Message.id message)
+              messages) ->
+      Ok false
+  | Ok _ ->
+  let* stored, blobs = externalize_for_store store message in
+  let prepared = duck_asset_prepare store session_id stored in
+  let now = now_ms () in
+  let data, parts = message_data_sql stored in
+  let part_rows =
+    duck_part_rows session_id stored parts
+      ~created:(Message.time_created message) ~updated:now
+  in
+  if not (duck_parts_valid part_rows) then
+    Error (Invalid "session_part data over duck cell bound")
+  else
+    let* outcome =
+      daemon_message_txn store sock "update_message"
+        "session_message" (fun call ->
+          match daemon_message_rows call with
+          | Error e -> daemon_family_error "session_message" e
+          | Ok messages -> (
+              match
+                List.find_opt
+                  (fun r -> r.Duck_db.sm_id = Message.id message)
+                  messages
+              with
+              | None -> Ok (Ok None)
+              | Some row -> (
+                  match daemon_second_phase call with
+                  | Error (family, e) -> daemon_family_error family e
+                  | Ok (blob_rows, ref_rows, asset_rows) -> (
+                      match daemon_part_rows call with
+                      | Error e ->
+                          daemon_family_error "session_part" e
+                      | Ok existing_parts ->
+                          let old_parts =
+                            List.length
+                              (List.filter
+                                 (fun p ->
+                                   p.Duck_db.sp_message_id
+                                   = Message.id stored)
+                                 existing_parts)
+                          in
+                          if
+                            List.length existing_parts - old_parts
+                            + List.length part_rows
+                            > Duck_db.max_rows
+                          then
+                            daemon_family_error "session_part"
+                              (Duck_db.classified
+                                 Duck_db.Other_error
+                                 "session_part over duck row bound")
+                          else
+                            let pred (r : Duck_db.blob_ref_v2_row) =
+                              r.br2_message_id = Message.id message
+                            in
+                            let old_hashes =
+                              daemon_referenced_hashes blob_rows
+                                ref_rows pred
+                            in
+                            let assets_left =
+                              List.filter
+                                (fun a ->
+                                  a.Duck_db.sa_message_id
+                                  <> Message.id message)
+                                asset_rows
+                            in
+                            let release_ops, blob_rows, ref_rows =
+                              daemon_release_ref_ops blob_rows
+                                ref_rows assets_left pred
+                            in
+                            (match
+                               daemon_blob_ref_ops store session_id
+                                 row.sm_seq stored blobs blob_rows
+                                 ref_rows
+                             with
+                             | Error e ->
+                                 daemon_family_error "blob_v2" e
+                             | Ok (ref_ops, blob_rows) -> (
+                                 match
+                                   duck_asset_rows_gen
+                                     (fun () -> Ok blob_rows)
+                                     session_id row.sm_seq stored
+                                     prepared
+                                 with
+                                 | Error e ->
+                                     daemon_family_error "blob_v2" e
+                                 | Ok asset_new ->
+                                     let message_ops =
+                                       if
+                                         row.sm_session_id
+                                         = session_id
+                                       then
+                                         [ Duck_client.replace_op
+                                             "session_message"
+                                             [ "id" ]
+                                             (Duck_db
+                                              .session_message_cells
+                                                { row with
+                                                  sm_type =
+                                                    Message
+                                                    .type_name
+                                                      stored;
+                                                  sm_updated = now;
+                                                  sm_data = data }) ]
+                                       else []
+                                     in
+                                     let ops =
+                                       message_ops
+                                       @ [ Duck_client
+                                           .delete_keys_op
+                                             "session_part"
+                                             [ ("message_id",
+                                                Duck_db.Text
+                                                  (Message.id
+                                                     stored)) ] ]
+                                       @ List.map
+                                           (fun r ->
+                                             Duck_client.put_op
+                                               "session_part"
+                                               (Duck_db
+                                                .session_part_cells
+                                                  r))
+                                           part_rows
+                                       @ [ Duck_client
+                                           .delete_keys_op
+                                             "session_asset"
+                                             [ ("message_id",
+                                                Duck_db.Text
+                                                  (Message.id
+                                                     message)) ] ]
+                                       @ release_ops @ ref_ops
+                                       @ List.map
+                                           (fun r ->
+                                             Duck_client.replace_op
+                                               "session_asset"
+                                               [ "id" ]
+                                               (Duck_db
+                                                .session_asset_cells
+                                                  r))
+                                           asset_new
+                                     in
+                                     (match
+                                        Duck_client.apply call ops
+                                      with
+                                      | Ok () ->
+                                          Ok (Ok (Some old_hashes))
+                                      | Error e ->
+                                          daemon_family_error
+                                            "session_message" e)))))))
+    in
+    (match outcome with
+     | None -> Ok false
+     | Some old_hashes ->
+         release_blob_files store old_hashes;
+         Ok true)
+
+let update_message store session_id message =
+  match Duck_client.socket () with
+  | None -> update_message_embedded store session_id message
+  | Some sock -> update_message_daemon store sock session_id message
+
+let delete_message_daemon (store : t) sock message_id =
+  let* outcome =
+    daemon_message_txn store sock "delete_message"
+      "session_message" (fun call ->
+        match daemon_message_rows call with
+        | Error e -> daemon_family_error "session_message" e
+        | Ok messages -> (
+            match
+              List.find_opt
+                (fun r -> r.Duck_db.sm_id = message_id)
+                messages
+            with
+            | None -> Ok (Ok None)
+            | Some _row -> (
+                match daemon_second_phase call with
+                | Error (family, e) -> daemon_family_error family e
+                | Ok (blob_rows, ref_rows, asset_rows) -> (
+                    match daemon_part_rows call with
+                    | Error e ->
+                        daemon_family_error "session_part" e
+                    | Ok _parts ->
+                        let pred (r : Duck_db.blob_ref_v2_row) =
+                          r.br2_message_id = message_id
+                        in
+                        let hashes =
+                          daemon_referenced_hashes blob_rows ref_rows
+                            pred
+                        in
+                        let assets_left =
+                          List.filter
+                            (fun a ->
+                              a.Duck_db.sa_message_id <> message_id)
+                            asset_rows
+                        in
+                        let release_ops, _, _ =
+                          daemon_release_ref_ops blob_rows ref_rows
+                            assets_left pred
+                        in
+                        let ops =
+                          Duck_client.delete_keys_op "session_asset"
+                            [ ("message_id", Duck_db.Text message_id) ]
+                          :: release_ops
+                          @ [ Duck_client.delete_keys_op
+                                "session_part"
+                                [ ("message_id",
+                                   Duck_db.Text message_id) ];
+                              Duck_client.delete_keys_op
+                                "session_message"
+                                [ ("id", Duck_db.Text message_id) ]
+                            ]
+                        in
+                        (match Duck_client.apply call ops with
+                         | Ok () -> Ok (Ok (Some hashes))
+                         | Error e ->
+                             daemon_family_error "session_message"
+                               e)))))
+  in
+  match outcome with
+  | None -> Ok false
+  | Some hashes ->
+      release_blob_files store hashes;
+      Ok true
+
+let delete_message store message_id =
+  match Duck_client.socket () with
+  | None -> delete_message_embedded store message_id
+  | Some sock -> delete_message_daemon store sock message_id
 
 (* Row plus full history replacement, in one transaction. *)
 (* Incremental save: only new/changed messages are deleted and
@@ -6359,9 +7455,15 @@ let get_session store session_id =
      relevant write racing the load invalidates the
      prepend fast path instead of being trusted *)
   let stamp_before =
-    duck_with store (fun state ->
-        if state.broken <> None then None
-        else Some (duck_stamp_of_state state))
+    (* phase 185: daemon history reads take no embedded
+       stamp (save_session stays embedded; a missing stamp
+       only disables its prepend fast path) *)
+    match Duck_client.socket () with
+    | Some _ -> None
+    | None ->
+        duck_with store (fun state ->
+            if state.broken <> None then None
+            else Some (duck_stamp_of_state state))
   in
   match duck_session_row store session_id with
   | Error _ as e -> e
@@ -9045,7 +10147,7 @@ let message_seq_sqlite store session_id message_id =
   | Ok (Some [ Some raw ]) -> int_of_string_opt raw
   | _ -> None
 
-let message_seq store session_id message_id =
+let message_seq_embedded store session_id message_id =
   duck_with store (fun state ->
       if state.broken <> None then None
       else
@@ -9066,6 +10168,28 @@ let message_seq store session_id message_id =
         | Ok (Some row) when row.sm_session_id = session_id ->
             Some row.sm_seq
         | Ok _ -> None)
+
+let message_seq store session_id message_id =
+  match Duck_client.socket () with
+  | None -> message_seq_embedded store session_id message_id
+  | Some sock ->
+      let call = Duck_client.call store.path sock in
+      (match daemon_message_rows call with
+       | Error e ->
+           Printf.eprintf
+             "session_message duck daemon: message_seq failed: \
+              %s\n%!"
+             e.Duck_db.message;
+           None
+       | Ok rows -> (
+           match
+             List.find_opt
+               (fun r -> r.Duck_db.sm_id = message_id)
+               rows
+           with
+           | Some row when row.sm_session_id = session_id ->
+               Some row.sm_seq
+           | _ -> None))
 
 let instruction_epoch_start store session_id =
   Option.map

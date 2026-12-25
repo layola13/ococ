@@ -1,6 +1,7 @@
 (* Thin-client routing over the duck daemon (phase 182
    kv, phase 183 blob + credential/env_secret, phase 184
-   instruction + session_v2).
+   instruction + session_v2, phase 185 session
+   child-table + job families).
 
    [OPENCODE_DUCK_DAEMON=<socket>] routes the wired
    families through the phase-178 frame protocol to a
@@ -294,3 +295,39 @@ let apply_ops (call : call) ops =
 let count_of_payload = function
   | [ n ] -> int_of_string_opt n
   | _ -> None
+
+(* Phase 185 shared family helpers: parsed whole-table
+   rows, the FK parent pre-check (embedded message, a
+   corrupt parent surfaces its classified error from the
+   list), and one-batch application. *)
+let rows (call : call) table columns parse =
+  Result.map (List.filter_map parse) (list_rows call table columns)
+
+let fk (call : call) ~table ~column ~parent ~parent_columns id =
+  match list_rows call parent parent_columns with
+  | Error _ as e -> e
+  | Ok rows ->
+      if
+        List.exists
+          (function Duck_db.Text x :: _ -> x = id | _ -> false)
+          rows
+      then Ok ()
+      else Duck_db.fk_error_classified table column parent
+
+let apply (call : call) ops =
+  Result.map (fun _ -> ()) (apply_ops call ops)
+
+let apply_count (call : call) ops =
+  match apply_ops call ops with
+  | Error _ as e -> e
+  | Ok [ payload ] -> (
+      match count_of_payload payload with
+      | Some n -> Ok n
+      | None ->
+          Error
+            (Duck_db.classified Duck_db.Other_error
+               "malformed delete reply"))
+  | Ok _ ->
+      Error
+        (Duck_db.classified Duck_db.Other_error
+           "malformed delete reply")

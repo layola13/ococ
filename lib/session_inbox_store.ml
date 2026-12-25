@@ -43,7 +43,7 @@ let fk_session_classified duck id =
         "session_v2"
   | Error _ as e -> e
 
-let list_all (db : Sqlite_store.t) =
+let list_all_embedded (db : Sqlite_store.t) =
   with_duck db (fun state ->
       if state.broken <> None then []
       else
@@ -55,20 +55,134 @@ let list_all (db : Sqlite_store.t) =
               e.Duck_db.message;
             [])
 
-let insert_ignore (db : Sqlite_store.t) row =
+let insert_ignore_embedded (db : Sqlite_store.t) row =
   write db "insert" (fun duck ->
       Result.bind
         (fk_session_classified duck row.Duck_db.si_session_id)
         (fun () ->
           Duck_db.session_inbox_insert_ignore_classified duck row))
 
-let delete (db : Sqlite_store.t) id =
+let delete_embedded (db : Sqlite_store.t) id =
   write db "delete" (fun duck -> Duck_db.session_inbox_delete_classified duck id)
 
-let set_delivery (db : Sqlite_store.t) id delivery =
+let set_delivery_embedded (db : Sqlite_store.t) id delivery =
   write db "delivery" (fun duck ->
       Duck_db.session_inbox_set_delivery_classified duck id delivery)
 
-let set_wake (db : Sqlite_store.t) ~session_id ~id =
+let set_wake_embedded (db : Sqlite_store.t) ~session_id ~id =
   write db "wake" (fun duck ->
       Duck_db.session_inbox_set_wake_classified duck ~session_id ~id)
+
+(* ---- Phase 185: thin-client dispatch (see
+   session_part_store for the shared shape; unit writes
+   keep the dropped-message wording) ---- *)
+
+let ( let* ) = Result.bind
+
+let columns = Duck_db.session_inbox_columns
+
+let daemon_rows call =
+  Duck_client.rows call "session_inbox" columns
+    Duck_db.session_inbox_row_of_cells
+
+let daemon_unit (db : Sqlite_store.t) sock label f =
+  match Duck_client.with_txn db.Sqlite_store.path sock f with
+  | Ok () -> ()
+  | Error e ->
+      Printf.eprintf
+        "session_inbox duck daemon: %s dropped: %s\n%!" label
+        e.Duck_db.message
+
+let list_all db =
+  match Duck_client.socket () with
+  | None -> list_all_embedded db
+  | Some sock ->
+      let call = Duck_client.call db.Sqlite_store.path sock in
+      (match daemon_rows call with
+       | Ok rows ->
+           List.stable_sort
+             (fun a b ->
+               compare a.Duck_db.si_enqueued_seq
+                 b.si_enqueued_seq)
+             rows
+       | Error e ->
+           Printf.eprintf
+             "session_inbox duck daemon: list failed: %s\n%!"
+             e.Duck_db.message;
+           [])
+
+let insert_ignore db row =
+  match Duck_client.socket () with
+  | None -> insert_ignore_embedded db row
+  | Some sock ->
+      daemon_unit db sock "insert" (fun call ->
+          let* () =
+            Duck_client.fk call ~table:"session_inbox"
+              ~column:"session_id" ~parent:"session_v2"
+              ~parent_columns:Duck_db.session_v2_columns
+              row.Duck_db.si_session_id
+          in
+          let* () =
+            Duck_db.check_cells_classified
+              (Duck_db.session_inbox_cells row)
+          in
+          let* rows = daemon_rows call in
+          if
+            List.exists
+              (fun r ->
+                r.Duck_db.si_id = row.si_id
+                || (r.si_session_id = row.si_session_id
+                   && r.si_enqueued_seq = row.si_enqueued_seq))
+              rows
+          then Ok ()
+          else
+            Duck_client.apply call
+              [ Duck_client.put_op "session_inbox"
+                  (Duck_db.session_inbox_cells row) ])
+
+let delete db id =
+  match Duck_client.socket () with
+  | None -> delete_embedded db id
+  | Some sock ->
+      daemon_unit db sock "delete" (fun call ->
+          let* _ = daemon_rows call in
+          Duck_client.apply call
+            [ Duck_client.delete_keys_op "session_inbox"
+                [ ("id", Duck_db.Text id) ] ])
+
+let set_delivery db id delivery =
+  match Duck_client.socket () with
+  | None -> set_delivery_embedded db id delivery
+  | Some sock ->
+      daemon_unit db sock "delivery" (fun call ->
+          let* rows = daemon_rows call in
+          match
+            List.find_opt (fun r -> r.Duck_db.si_id = id) rows
+          with
+          | None -> Ok ()
+          | Some r ->
+              Duck_client.apply call
+                [ Duck_client.replace_op "session_inbox" [ "id" ]
+                    (Duck_db.session_inbox_cells
+                       { r with si_delivery = delivery }) ])
+
+let set_wake db ~session_id ~id =
+  match Duck_client.socket () with
+  | None -> set_wake_embedded db ~session_id ~id
+  | Some sock ->
+      daemon_unit db sock "wake" (fun call ->
+          let* rows = daemon_rows call in
+          match
+            List.find_opt
+              (fun r ->
+                r.Duck_db.si_id = id
+                && r.si_session_id = session_id
+                && r.si_type = "synthetic")
+              rows
+          with
+          | None -> Ok ()
+          | Some r ->
+              Duck_client.apply call
+                [ Duck_client.replace_op "session_inbox" [ "id" ]
+                    (Duck_db.session_inbox_cells
+                       { r with si_wake = true }) ])

@@ -117,7 +117,7 @@ let insert_sql verb row =
   ^ values_sql row ^ ");"
 
 (* plain INSERT, as part_insert_sql: duplicate PK errors *)
-let insert (db : Sqlite_store.t) row =
+let insert_embedded (db : Sqlite_store.t) row =
   duck_write db (fun duck ->
       Result.bind
         (fk_message_classified duck row.Duck_db.sp_message_id)
@@ -128,7 +128,7 @@ let insert (db : Sqlite_store.t) row =
               Duck_db.session_part_insert_classified duck row)))
 
 (* INSERT OR REPLACE by (message_id, ordinal) *)
-let put (db : Sqlite_store.t) row =
+let put_embedded (db : Sqlite_store.t) row =
   duck_write db (fun duck ->
       Result.bind
         (fk_message_classified duck row.Duck_db.sp_message_id)
@@ -138,42 +138,42 @@ let put (db : Sqlite_store.t) row =
             (fun () ->
               Duck_db.session_part_put_classified duck row)))
 
-let get (db : Sqlite_store.t) message_id ordinal =
+let get_embedded (db : Sqlite_store.t) message_id ordinal =
   duck_read db "get"
     (fun duck ->
       Duck_db.session_part_get_classified duck message_id ordinal)
     None
 
-let list_message (db : Sqlite_store.t) message_id =
+let list_message_embedded (db : Sqlite_store.t) message_id =
   duck_read db "list"
     (fun duck ->
       Duck_db.session_part_list_message_classified duck message_id)
     []
 
-let list_session (db : Sqlite_store.t) session_id =
+let list_session_embedded (db : Sqlite_store.t) session_id =
   duck_read db "list"
     (fun duck ->
       Duck_db.session_part_list_session_classified duck session_id)
     []
 
-let list (db : Sqlite_store.t) =
+let list_embedded (db : Sqlite_store.t) =
   duck_read db "list"
     (fun duck -> Duck_db.session_part_list_classified duck)
     []
 
-let delete (db : Sqlite_store.t) message_id ordinal =
+let delete_embedded (db : Sqlite_store.t) message_id ordinal =
   duck_write db (fun duck ->
       Duck_db.session_part_delete_classified duck message_id
         ordinal)
 
 (* FK CASCADE compensation: message delete, returns row count *)
-let delete_message (db : Sqlite_store.t) message_id =
+let delete_message_embedded (db : Sqlite_store.t) message_id =
   duck_write db (fun duck ->
       Duck_db.session_part_delete_message_classified duck
         message_id)
 
 (* FK CASCADE compensation: session delete, returns row count *)
-let delete_session (db : Sqlite_store.t) session_id =
+let delete_session_embedded (db : Sqlite_store.t) session_id =
   duck_write db (fun duck ->
       Duck_db.session_part_delete_session_classified duck
         session_id)
@@ -181,7 +181,245 @@ let delete_session (db : Sqlite_store.t) session_id =
 (* update_message shape: replace every part row of one message
    in one backend operation; a rejected (over-bound) replace
    keeps the old rows whole on duck. *)
-let replace_message (db : Sqlite_store.t) ~message_id rows =
+let replace_message_embedded (db : Sqlite_store.t) ~message_id rows =
   duck_write db (fun duck ->
       Duck_db.session_part_replace_message_classified duck
         ~message_id rows)
+
+(* ---- Phase 185: thin-client dispatch ----
+
+   OPENCODE_DUCK_DAEMON=<socket> routes every entry above
+   through the daemon (whole-table row_list reads,
+   composite writes computed inside a daemon transaction
+   and applied as one batch); unset/empty keeps the
+   embedded bodies.  Unreachable/wrong-db keeps the
+   embedded shapes (miss/[] reads, Error writes) with a
+   stderr line and no embedded fallback. *)
+
+let ( let* ) = Result.bind
+
+let daemon_write (db : Sqlite_store.t) sock f =
+  match Duck_client.with_txn db.Sqlite_store.path sock f with
+  | Ok v -> Ok v
+  | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message)
+
+let daemon_read (db : Sqlite_store.t) sock label f default =
+  let call = Duck_client.call db.Sqlite_store.path sock in
+  match f call with
+  | Ok v -> v
+  | Error e ->
+      Printf.eprintf "session_part duck daemon: %s failed: %s\n%!"
+        label e.Duck_db.message;
+      default
+
+let daemon_rows call =
+  Duck_client.rows call "session_part" columns
+    Duck_db.session_part_row_of_cells
+
+let daemon_fk_message call message_id =
+  Duck_client.fk call ~table:"session_part" ~column:"message_id"
+    ~parent:"session_message"
+    ~parent_columns:Duck_db.session_message_columns message_id
+
+let daemon_fk_session call session_id =
+  Duck_client.fk call ~table:"session_part" ~column:"session_id"
+    ~parent:"session_v2" ~parent_columns:Duck_db.session_v2_columns
+    session_id
+
+let insert db row =
+  match Duck_client.socket () with
+  | None -> insert_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* () = daemon_fk_message call row.Duck_db.sp_message_id in
+          let* () = daemon_fk_session call row.sp_session_id in
+          let* () =
+            Duck_db.check_cells_classified
+              (Duck_db.session_part_cells row)
+          in
+          let* rows = daemon_rows call in
+          if
+            List.exists
+              (fun r ->
+                r.Duck_db.sp_message_id = row.sp_message_id
+                && r.sp_ordinal = row.sp_ordinal)
+              rows
+          then
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 "UNIQUE constraint failed: \
+                  session_part.message_id, session_part.ordinal")
+          else
+            Duck_client.apply call
+              [ Duck_client.put_op "session_part"
+                  (Duck_db.session_part_cells row) ])
+
+let put db row =
+  match Duck_client.socket () with
+  | None -> put_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* () = daemon_fk_message call row.Duck_db.sp_message_id in
+          let* () = daemon_fk_session call row.sp_session_id in
+          let* _ = daemon_rows call in
+          Duck_client.apply call
+            [ Duck_client.replace_op "session_part"
+                [ "message_id"; "ordinal" ]
+                (Duck_db.session_part_cells row) ])
+
+let get db message_id ordinal =
+  match Duck_client.socket () with
+  | None -> get_embedded db message_id ordinal
+  | Some sock ->
+      daemon_read db sock "get"
+        (fun call ->
+          Result.map
+            (List.find_opt (fun r ->
+                 r.Duck_db.sp_message_id = message_id
+                 && r.sp_ordinal = ordinal))
+            (daemon_rows call))
+        None
+
+let list_message db message_id =
+  match Duck_client.socket () with
+  | None -> list_message_embedded db message_id
+  | Some sock ->
+      daemon_read db sock "list"
+        (fun call ->
+          Result.map
+            (fun rows ->
+              rows
+              |> List.filter (fun r ->
+                     r.Duck_db.sp_message_id = message_id)
+              |> List.sort (fun a b ->
+                     compare a.Duck_db.sp_ordinal b.sp_ordinal))
+            (daemon_rows call))
+        []
+
+let list_session db session_id =
+  match Duck_client.socket () with
+  | None -> list_session_embedded db session_id
+  | Some sock ->
+      daemon_read db sock "list"
+        (fun call ->
+          Result.map
+            (fun rows ->
+              rows
+              |> List.filter (fun r ->
+                     r.Duck_db.sp_session_id = session_id)
+              |> List.sort (fun a b ->
+                     match
+                       String.compare a.Duck_db.sp_message_id
+                         b.sp_message_id
+                     with
+                     | 0 -> compare a.sp_ordinal b.sp_ordinal
+                     | n -> n))
+            (daemon_rows call))
+        []
+
+let list db =
+  match Duck_client.socket () with
+  | None -> list_embedded db
+  | Some sock ->
+      daemon_read db sock "list"
+        (fun call ->
+          Result.map
+            (List.sort (fun a b ->
+                 match
+                   String.compare a.Duck_db.sp_session_id
+                     b.sp_session_id
+                 with
+                 | 0 -> (
+                     match
+                       String.compare a.sp_message_id
+                         b.sp_message_id
+                     with
+                     | 0 -> compare a.sp_ordinal b.sp_ordinal
+                     | n -> n)
+                 | n -> n))
+            (daemon_rows call))
+        []
+
+let daemon_delete_count db sock pairs =
+  daemon_write db sock (fun call ->
+      let* _ = daemon_rows call in
+      Result.map (fun n -> n)
+        (Duck_client.apply_count call
+           [ Duck_client.delete_keys_op "session_part" pairs ]))
+
+let delete db message_id ordinal =
+  match Duck_client.socket () with
+  | None -> delete_embedded db message_id ordinal
+  | Some sock ->
+      Result.map (fun n -> n > 0)
+        (daemon_delete_count db sock
+           [ ("message_id", Duck_db.Text message_id);
+             ("ordinal", Duck_db.Int (Int64.of_int ordinal)) ])
+
+let delete_message db message_id =
+  match Duck_client.socket () with
+  | None -> delete_message_embedded db message_id
+  | Some sock ->
+      daemon_delete_count db sock
+        [ ("message_id", Duck_db.Text message_id) ]
+
+let delete_session db session_id =
+  match Duck_client.socket () with
+  | None -> delete_session_embedded db session_id
+  | Some sock ->
+      daemon_delete_count db sock
+        [ ("session_id", Duck_db.Text session_id) ]
+
+let replace_message db ~message_id rows =
+  match Duck_client.socket () with
+  | None -> replace_message_embedded db ~message_id rows
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let rec validate seen = function
+            | [] -> Ok ()
+            | row :: rest ->
+                if row.Duck_db.sp_message_id <> message_id then
+                  Error
+                    (Duck_db.classified Duck_db.Other_error
+                       "session_part row message_id mismatch")
+                else if List.mem row.sp_ordinal seen then
+                  Error
+                    (Duck_db.classified Duck_db.Other_error
+                       "UNIQUE constraint failed: \
+                        session_part.message_id, \
+                        session_part.ordinal")
+                else
+                  let* () =
+                    Duck_db.check_cells_classified
+                      (Duck_db.session_part_cells row)
+                  in
+                  let* () =
+                    daemon_fk_message call row.sp_message_id
+                  in
+                  let* () = daemon_fk_session call row.sp_session_id in
+                  validate (row.sp_ordinal :: seen) rest
+          in
+          let* () = validate [] rows in
+          let* existing = daemon_rows call in
+          let old =
+            List.length
+              (List.filter
+                 (fun r -> r.Duck_db.sp_message_id = message_id)
+                 existing)
+          in
+          if
+            List.length existing - old + List.length rows
+            > Duck_db.max_rows
+          then
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 ("over " ^ string_of_int Duck_db.max_rows ^ " rows"))
+          else
+            Duck_client.apply call
+              (Duck_client.delete_keys_op "session_part"
+                 [ ("message_id", Duck_db.Text message_id) ]
+              :: List.map
+                   (fun row ->
+                     Duck_client.put_op "session_part"
+                       (Duck_db.session_part_cells row))
+                   rows))

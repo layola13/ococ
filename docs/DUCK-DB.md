@@ -17528,3 +17528,77 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   只报错不重试等待；bear 真实图、断电耐久、真实
   opencode.db 本体差分、Windows 真机未验；不声称
   lion 合并门槛满足。
+
+## 第一百八十五阶段（2026-12-25，ococ 薄客户端 session 子表族与 job 族改线）
+
+- 环境开关 OPENCODE_DUCK_DAEMON=<socket> 扩至五族，
+  公开入口盘点：session_message 本体（append_message
+  含 parts 拆分/session touch/blob_ref+asset 二阶段、
+  messages 顺序/limit/type 过滤、get_message、
+  update_message、delete_message 级联、message_seq，
+  及骑在其上的 get_session 历史读、
+  catch_up_session_assets/session_unchecked_message_ids
+  同步面）；session_part 行级（insert/put/get/
+  list_message/list_session/list/delete/
+  delete_message/delete_session/replace_message）；
+  session_asset 行级（put/get/list_by_session/delete/
+  delete_session/delete_message）与 Sqlite_store 读面
+  （list_session_assets revert 隐藏、
+  all_session_assets、duck_session_assets_classified、
+  duck_asset_prepare preserved 行）；
+  session_inbox（list_all/insert_ignore/delete/
+  set_delivery/set_wake）；job（insert/upsert/get/
+  list_by_session/update/delete）。未设或为空仍内嵌
+  直调、行为不变；env 逐调用现读。无新通用 op，复用
+  row_list/row_put/row_replace/row_delete_keys/batch
+  与 phase181 事务；Duck_client 增 rows/fk/apply/
+  apply_count 共享辅助。
+- 复合语义在 daemon 单事务内读全表、客户端计算、单
+  batch 应用（强于内嵌两阶段 persist、终行相同）：
+  append 的二阶段预检（仅 blob refs/asset drafts
+  触表时）、part 存在/行界检查、seq 分配、message+
+  parts+touch+blob_ref/asset 索引同批；update 的
+  既有行探针/预检/part 行界/message+parts 重写/
+  asset 删/ref 释放/索引重建同批；delete 的 asset
+  删/ref 释放/parts/message 删同批；catch_up 重索引
+  删+put 同批。FK 预检沿用内嵌消息（part 的
+  message/session 父行、asset 的 session/blob 父行、
+  inbox 的 session 父行），row_put/row_replace 的
+  daemon 侧 FK 检查同样生效；blob 文件仅当 daemon
+  目录不再命名该 hash 才释放，不可达保文件。缺表按
+  族已知列 create_table 对齐内嵌 init，损坏段
+  classified 原样透传，stderr family 措辞与内嵌
+  classified twins 一致。
+- daemon 不可达/错库：明确 stderr 报错、保持内嵌
+  形状（part/asset/job 读 miss/[]、result 写 Error、
+  inbox unit 写丢弃、messages/get_message/
+  list_session_assets/catch_up Error、append/update/
+  delete Error、message_seq None），绝不静默回退
+  内嵌文件（已测文件字节不变）。
+- 新增 test_duck_phase185 56/56 ok（修前红 35/56；
+  合成数据：默认内嵌、daemon 五族读写/删除/列表/
+  FK/级联/媒体 blob 二阶段/8 线程并发 append+job
+  不丢写 seq 唯一、不可达不回退且内嵌文件未触碰、
+  错库拒绝、重启重连）。
+- phase19–184 基线 4501 逐个亲跑全过计数不变
+  （phase77 计时项首轮 rc=1、重跑 18/18 过），含
+  phase185 合计 4557/4557 ok/0 fail。lib+bin 构建
+  rc=0（4.14.1 -j2，含 pty_daemon）；相关既有测试
+  test_session_cmd/test_message/test_compaction
+  rc=0（test_ut_session 构建错与 test_session_model
+  sqlite-backend-removed 均为上游既有、与本阶段
+  无关）。TMPDIR 钉 .tmp-build185 并清理，_build-sq
+  未提交。
+- 未验证/诚实界：仅 kv+blob+credential/env_secret+
+  instruction+session_v2 本体+session 子表/job 改线；
+  codemode/project/save_session（其 journal 批仍
+  内嵌、get_session daemon 历史读不取内嵌 stamp 故
+  save 快路径失效）、stats 扫描、project_store/
+  session_search/v1_migration/server_gap/session_deep
+  对子表/session_v2 的直触均未改线，daemon 服务
+  同一文件时勿与内嵌写者混跑；读为全表 row_list
+  传输（无 keyed 读 op，损坏可见性按全表口径），
+  复合写事务持 daemon 写锁期间阻塞其他客户端；
+  daemon 启动竞态只报错不重试等待；bear 真实图、
+  断电耐久、真实 opencode.db 本体差分、Windows
+  真机未验；不声称 lion 合并门槛满足。
