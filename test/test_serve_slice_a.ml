@@ -15263,4 +15263,406 @@ let () =
     (payload_cleared136 = six136
     && payload_cleared_sent136
        = ({ ML.image = 6; pdf = 0; video = 0; audio = 0 }, 24));
+  (* D137 Goal_wire storage/command/context/watchdog/sweep boundary
+     (self-select, relay down): injected ops only, no production
+     change. Pins create/pause/resume/clear effects, replace
+     staleness, round scan paging, reminder insertion, watchdog
+     events, sweep and server-command current-instance gating. *)
+  (let module GW = Goal_wire in
+   let store137 = Hashtbl.create 8 in
+   let emitted137 = ref [] in
+   let synthetics137 = ref [] in
+   let prompts137 = ref [] in
+   let titles137 = ref [] in
+   let timers137 = Hashtbl.create 4 in
+   let armed137 = ref [] in
+   let warnings137 = ref [] in
+   let generate137 = ref (Error "boom137") in
+   let generate_calls137 = ref 0 in
+   let history137 = ref [] in
+   let sessions137 =
+     [
+       ("ses137", Session.create "ses137");
+       ("ses137t", Session.create ~title:"Mine" "ses137t");
+       ("parent137", Session.create "parent137");
+       ( "child137",
+         Session.create ~parentID:"parent137" "child137" );
+     ]
+   in
+   let ops137 : GW.ops =
+     {
+       storage =
+         {
+           get = (fun k -> Hashtbl.find_opt store137 k);
+           set = (fun k v -> Hashtbl.replace store137 k v);
+           remove = (fun k -> Hashtbl.remove store137 k);
+           scan =
+             (fun prefix ->
+               Hashtbl.fold
+                 (fun k v acc ->
+                   if
+                     String.length k >= String.length prefix
+                     && String.sub k 0 (String.length prefix) = prefix
+                   then (k, v) :: acc
+                   else acc)
+                 store137 []);
+         };
+       emit_changed =
+         (fun ~session_id goal ->
+           emitted137 := (session_id, goal) :: !emitted137);
+       synthetic =
+         (fun ~session_id ~text ~description ~metadata ~delivery ->
+           synthetics137 :=
+             (session_id, text, description, metadata, delivery)
+             :: !synthetics137);
+       prompt =
+         (fun ~session_id ~input:_ ~text ~metadata ->
+           prompts137 := (session_id, text, metadata) :: !prompts137);
+       generate =
+         (fun ~session_id:_ ~prompt:_ ->
+           incr generate_calls137;
+           !generate137);
+       compact = (fun ~session_id:_ -> ());
+       get_session = (fun id -> List.assoc_opt id sessions137);
+       update_title =
+         (fun ~session_id ~title ->
+           titles137 := (session_id, title) :: !titles137);
+       history = (fun ~session_id:_ -> !history137);
+       now_ms = (fun () -> 1000.);
+       new_id = (fun () -> "goal137");
+       boot = "boot137";
+       arm_timer =
+         (fun ~session_id ~delay_ms fire ->
+           armed137 := (session_id, delay_ms) :: !armed137;
+           Hashtbl.replace timers137 session_id fire);
+       disarm_timer = (fun ~session_id -> Hashtbl.remove timers137 session_id);
+       has_timer = (fun ~session_id -> Hashtbl.mem timers137 session_id);
+       log_warning = (fun m -> warnings137 := m :: !warnings137);
+     }
+   in
+   let t137 = GW.create ops137 in
+   let input137 ?(delivery = Session_runner.Steer) text : GW.prompt_input =
+     { text; files = []; agents = []; skills = []; delivery }
+   in
+   check "D137 metadata exact"
+     (GW.metadata "g1"
+      = [ ("source", Message.String "goal"); ("goalID", Message.String "g1") ]);
+   check "D137 command_registration"
+     (GW.command_registration.Tui_slash.server_name = "goal"
+     && GW.command_registration.Tui_slash.server_description
+        = Some Goal.command_description);
+   let payload137 =
+     GW.prompt_input_of_payload ~text:"hi"
+       (Json.Object
+          [
+            ("files", Json.Array [ Json.String "f" ]);
+            ("agents", Json.String "not-array");
+            ("delivery", Json.String "queue");
+          ])
+   in
+   check "D137 prompt_input_of_payload queue and non-array dropped"
+     (payload137.delivery = Session_runner.Queue
+     && payload137.files = [ Json.String "f" ]
+     && payload137.agents = [] && payload137.skills = []);
+   check "D137 prompt_input_of_payload garbage delivery steers"
+     ((GW.prompt_input_of_payload ~text:"hi"
+         (Json.Object [ ("delivery", Json.String "later") ]))
+        .delivery
+      = Session_runner.Steer);
+   check "D137 empty command no goal is usage"
+     (GW.execute_outcome t137 ~session_id:"ses137" (input137 "")
+      = Error Goal.usage);
+   check "D137 pause/resume/clear without goal refused"
+     (GW.execute_outcome t137 ~session_id:"ses137" (input137 "pause")
+      = Error "No active goal to pause."
+     && GW.execute_outcome t137 ~session_id:"ses137" (input137 "resume")
+        = Error "No paused goal to resume."
+     && GW.execute_outcome t137 ~session_id:"ses137" (input137 "clear")
+        = Error "No goal is set.");
+   check "D137 create queued kickoff admitted"
+     (GW.execute_outcome t137 ~session_id:"ses137"
+        (input137 ~delivery:Session_runner.Queue "Ship 137")
+      = Ok true);
+   let goal137 = Option.get (GW.rpc_get t137 "ses137") in
+   check "D137 create stored active rounds0 boot"
+     (goal137.id = "goal137" && goal137.objective = "Ship 137"
+     && goal137.status = Goal.Active && goal137.rounds = 0
+     && goal137.boot = "boot137"
+     && Hashtbl.mem store137 "session:ses137"
+     && List.length !emitted137 = 1);
+   check "D137 create synthetic keeps queue delivery and description"
+     (match !synthetics137 with
+      | [ (sid, _text, Some description, metadata, delivery) ] ->
+          sid = "ses137" && description = "Goal: Ship 137"
+          && delivery = Session_runner.Queue
+          && List.assoc_opt "goalID" metadata
+             = Some (Message.String "goal137")
+      | _ -> false);
+   check "D137 create root-fallback title updated"
+     (!titles137 = [ ("ses137", "Ship 137") ]);
+   check "D137 context reminder after first message"
+     (match
+        GW.context t137 ~session_id:"ses137"
+          [ Message.user "hi"; Message.user "there" ]
+      with
+      | [ Message.User _; Message.User reminder; Message.User _ ] ->
+          reminder.text = Goal.reminder "Ship 137"
+      | _ -> false);
+   check "D137 context objective visible no reminder"
+     (let visible137 = [ Message.user (Goal.kickoff "Ship 137") ] in
+      GW.context t137 ~session_id:"ses137" visible137 = visible137);
+   check "D137 context empty history reminder alone"
+     (match GW.context t137 ~session_id:"ses137" [] with
+      | [ Message.User reminder ] ->
+          reminder.text = Goal.reminder "Ship 137"
+      | _ -> false);
+   check "D137 replace stale expected refused no emit"
+     (not
+        (GW.replace t137 "ses137"
+           { goal137 with updated_at = goal137.updated_at +. 1. }
+           { goal137 with rounds = 9 })
+     && List.length !emitted137 = 1
+     && (Option.get (GW.read t137 "ses137")).rounds = 0);
+   check "D137 replace exact expected applies"
+     (GW.replace t137 "ses137" goal137 { goal137 with rounds = 2 }
+     && (Option.get (GW.read t137 "ses137")).rounds = 2);
+   check "D137 pause writes only no turn"
+     (GW.execute_outcome t137 ~session_id:"ses137" (input137 "pause")
+      = Ok false
+     && (let g = Option.get (GW.read t137 "ses137") in
+         g.status = Goal.Paused && g.reason = Some "Paused by the user")
+     && List.length !synthetics137 = 1);
+   check "D137 resume synthetic steers even when queued"
+     (GW.execute_outcome t137 ~session_id:"ses137"
+        (input137 ~delivery:Session_runner.Queue "resume")
+      = Ok true
+     && (let g = Option.get (GW.read t137 "ses137") in
+         g.status = Goal.Active && g.rounds = 1 && g.reason = None)
+     && (match !synthetics137 with
+         | (_, _, None, _, delivery) :: _ ->
+             delivery = Session_runner.Steer
+         | _ -> false));
+   let model137 : Message.model_ref =
+     { id = "m137"; providerID = "p137"; variant = None }
+   in
+   let tool137 =
+     Message.assistant ~agent:"a137" ~model:model137
+       [
+         Message.Tool
+           {
+             id = "call137";
+             name = "read";
+             executed = None;
+             native = None;
+             state = Message.Streaming { input = "" };
+             time_created = 0L;
+             time_ran = None;
+             time_completed = None;
+           };
+       ]
+   in
+   check "D137 round_message marker only for own goal"
+     (GW.round_message ~goal_id:"goal137"
+        (Message.synthetic
+           ~metadata:(GW.metadata "goal137")
+           "kickoff")
+      = Goal.Round_marker "goal137"
+     && GW.round_message ~goal_id:"goal137"
+          (Message.user ~metadata:(GW.metadata "other") "hello")
+        = Goal.Round_user "hello"
+     && GW.round_message ~goal_id:"goal137" tool137
+        = Goal.Round_assistant_tool
+     && GW.round_message ~goal_id:"goal137"
+          (Message.assistant_text ~agent:"a137" ~model:model137 "done")
+        = Goal.Round_assistant
+     && GW.round_message ~goal_id:"goal137" (Message.system "sys")
+        = Goal.Round_other);
+   history137 :=
+     [
+       Message.user " newest ";
+       tool137;
+       Message.synthetic ~metadata:(GW.metadata "goal137") "kickoff";
+       Message.user "older";
+     ];
+   check "D137 round stops at own marker"
+     (GW.round t137 "ses137" "goal137" = (true, Some [ "newest" ]));
+   history137 := [];
+   check "D137 round empty history progress default"
+     (GW.round t137 "ses137" "goal137" = (true, None));
+   history137 :=
+     List.init 25 (fun i -> Message.user (Printf.sprintf "u%d" i));
+   check "D137 round paged past 20 without marker"
+     (GW.round t137 "ses137" "goal137" = (true, None));
+   GW.watch t137 "ses137";
+   check "D137 watch arms wait limit for active goal"
+     (Hashtbl.mem timers137 "ses137"
+     && List.hd !armed137 = ("ses137", Goal.wait_limit_ms));
+   (Hashtbl.find timers137 "ses137") ();
+   check "D137 watch fire pauses with wait reason"
+     (let g = Option.get (GW.read t137 "ses137") in
+      g.status = Goal.Paused && g.reason = Some Goal.wait_pause_reason);
+   let active137 =
+     { (Option.get (GW.read t137 "ses137")) with
+       status = Goal.Active;
+       reason = None;
+       updated_at = 2000.
+     }
+   in
+   GW.write t137 "ses137" (Some active137);
+   GW.watch t137 "ses137";
+   GW.write t137 "ses137" (Some { active137 with updated_at = 3000. });
+   (Hashtbl.find timers137 "ses137") ();
+   check "D137 watch fire stale goal does not settle"
+     ((Option.get (GW.read t137 "ses137")).status = Goal.Active);
+   GW.on_event t137 ~session_id:"ses137" `Execution_started;
+   check "D137 execution started disarms"
+     (not (Hashtbl.mem timers137 "ses137"));
+   GW.on_event t137 ~session_id:"ses137" `Execution_succeeded;
+   check "D137 execution succeeded re-arms active"
+     (Hashtbl.mem timers137 "ses137");
+   GW.on_event t137 ~session_id:"ses137" (`Execution_interrupted "shutdown");
+   check "D137 interrupted non-user keeps active"
+     ((Option.get (GW.read t137 "ses137")).status = Goal.Active);
+   GW.on_event t137 ~session_id:"ses137" (`Execution_interrupted "user");
+   check "D137 interrupted user pauses"
+     (let g = Option.get (GW.read t137 "ses137") in
+      g.status = Goal.Paused && g.reason = Some "Stopped by the user");
+   GW.on_event t137 ~session_id:"ses137" (`Execution_failed "boom");
+   check "D137 failed on paused goal is no-op"
+     ((Option.get (GW.read t137 "ses137")).reason
+      = Some "Stopped by the user");
+   GW.write t137 "ses137"
+     (Some
+        { (Option.get (GW.read t137 "ses137")) with
+          status = Goal.Active;
+          reason = None;
+          updated_at = 4000.
+        });
+   GW.on_event t137 ~session_id:"ses137" (`Execution_failed "boom");
+   check "D137 failed pauses active with message"
+     (let g = Option.get (GW.read t137 "ses137") in
+      g.status = Goal.Paused
+      && g.reason = Some "The session failed: boom");
+   GW.write t137 "parent137"
+     (Some { active137 with id = "goal137p"; updated_at = 5000. });
+   Hashtbl.replace timers137 "parent137" (fun () -> ());
+   let armed_before137 = List.length !armed137 in
+   GW.on_event t137 ~session_id:"child137" `Step_started;
+   check "D137 step in child re-arms waiting parent"
+     (List.length !armed137 = armed_before137 + 1
+     && List.hd !armed137 = ("parent137", Goal.wait_limit_ms));
+   Hashtbl.remove timers137 "parent137";
+   GW.on_event t137 ~session_id:"child137" `Step_ended;
+   check "D137 step with untimed parent climbs and stops"
+     (List.length !armed137 = armed_before137 + 1);
+   check "D137 idle without goal does not judge"
+     (GW.idle t137 ~session_id:"ses137t" ~background:[];
+      !generate_calls137 = 0 && !warnings137 = []);
+   GW.write t137 "ses137"
+     (Some
+        { (Option.get (GW.read t137 "ses137")) with
+          status = Goal.Active;
+          reason = None;
+          rounds = 1;
+          updated_at = 6000.
+        });
+   GW.idle t137 ~session_id:"ses137" ~background:[];
+   check "D137 idle judge error warns and pauses"
+     (!generate_calls137 = 1
+     && !warnings137 = [ "goal continuation failed: boom137" ]
+     && (let g = Option.get (GW.read t137 "ses137") in
+         g.status = Goal.Paused
+         && g.reason = Some Goal.error_pause_reason));
+   check "D137 server command wrong name falls through"
+     (GW.execute_server_command ~session_id:"ses137" ~name:"other"
+        ~text:"clear" ~payload:(Json.Object [])
+      = None);
+   check "D137 server command clear writes only"
+     (GW.execute_server_command ~session_id:"ses137" ~name:"goal"
+        ~text:"clear"
+        ~payload:
+          (Json.Object [ ("delivery", Json.String "queue") ])
+      = Some (Ok false)
+     && GW.read t137 "ses137" = None
+     && not (Hashtbl.mem store137 "session:ses137"));
+   let other137 = GW.create ops137 in
+   GW.clear_current t137;
+   check "D137 clear_current non-owner keeps current"
+     (GW.execute_server_command ~session_id:"ses137" ~name:"goal"
+        ~text:"clear" ~payload:(Json.Object [])
+      = Some (Error "No goal is set."));
+   GW.clear_current other137;
+   check "D137 clear_current owner disables server command"
+     (GW.execute_server_command ~session_id:"ses137" ~name:"goal"
+        ~text:"clear" ~payload:(Json.Object [])
+      = None);
+   GW.notify_deleted "parent137";
+   check "D137 notify_deleted without current is no-op"
+     (Hashtbl.mem store137 "session:parent137");
+   GW.set_current t137;
+   GW.notify_deleted "parent137";
+   check "D137 notify_deleted drops goal and timer"
+     (not (Hashtbl.mem store137 "session:parent137")
+     && not (Hashtbl.mem timers137 "parent137"));
+   let synthetics_before137 = List.length !synthetics137 in
+   check "D137 attached create prompts instead of synthetic"
+     (GW.execute_outcome t137 ~session_id:"ses137t"
+        { (input137 "Attached 137") with
+          files = [ Json.String "f137" ]
+        }
+      = Ok true
+     && List.length !prompts137 = 1
+     && List.length !synthetics137 = synthetics_before137
+     && !titles137 = [ ("ses137", "Ship 137") ]);
+   GW.write t137 "ses137t" None;
+   check "D137 write none removes and emits none"
+     (GW.read t137 "ses137t" = None
+     && (match !emitted137 with
+         | ("ses137t", None) :: _ -> true
+         | _ -> false));
+   Hashtbl.replace store137 "session:ses137t" (Json.String "junk");
+   check "D137 read unparseable stored goal is none"
+     (GW.read t137 "ses137t" = None);
+   (* sweep on a fresh store: drop missing, pause stale-boot active,
+      keep same-boot active and stale-boot paused *)
+   let store137s = Hashtbl.create 8 in
+   let seed137 sid goal =
+     Hashtbl.replace store137s (Goal.storage_key sid)
+       (Goal.state_to_json goal)
+   in
+   seed137 "ses137" { active137 with boot = "old-boot" };
+   seed137 "ses137t"
+     { active137 with status = Goal.Paused; boot = "old-boot" };
+   seed137 "parent137" active137;
+   seed137 "ghost137" active137;
+   let ops137s =
+     { ops137 with
+       storage =
+         {
+           get = (fun k -> Hashtbl.find_opt store137s k);
+           set = (fun k v -> Hashtbl.replace store137s k v);
+           remove = (fun k -> Hashtbl.remove store137s k);
+           scan =
+             (fun prefix ->
+               Hashtbl.fold
+                 (fun k v acc ->
+                   if
+                     String.length k >= String.length prefix
+                     && String.sub k 0 (String.length prefix) = prefix
+                   then (k, v) :: acc
+                   else acc)
+                 store137s []);
+         }
+     }
+   in
+   let t137s = GW.create ops137s in
+   GW.sweep t137s;
+   check "D137 sweep drop pause keep"
+     (not (Hashtbl.mem store137s "session:ghost137")
+     && (let g = Option.get (GW.read t137s "ses137") in
+         g.status = Goal.Paused
+         && g.reason = Some Goal.restart_pause_reason)
+     && (Option.get (GW.read t137s "ses137t")).status = Goal.Paused
+     && (Option.get (GW.read t137s "parent137")).status = Goal.Active);
+   GW.set_current t137);
   print_endline "test_serve_slice_a ok"
