@@ -2550,6 +2550,27 @@ let hooks_of_env (env : Tui_data.env) =
               if error = None then None
               else Some (Tui_effects.stored_lookup !config) )
         | None -> (None, None));
+    (* context/theme.tsx set(): a confirmed /theme pick persists
+       theme.name in cli.json (config.update), so the last theme
+       chosen anywhere wins at startup -- including over a plugin
+       theme (cxu writes the same entry). Preview moves and esc
+       restore never reach this hook. save_setting re-reads the
+       file, so external writes (cxu) are not clobbered. *)
+    on_theme_selected =
+      (fun name ->
+        match
+          List.find_opt
+            (fun (setting : Tui_dialogs.setting) ->
+              setting.path = [ "theme"; "name" ])
+            Tui_dialogs.settings
+        with
+        | Some setting ->
+            let next, _error =
+              Tui_effects.save_setting_result ~path:config_path !config
+                setting (Tui_dialogs.SString name)
+            in
+            config := next
+        | None -> ());
     on_experiment_changed =
       (fun id next ->
         config := Tui_data.save_experiment ~path:config_path !config id next);

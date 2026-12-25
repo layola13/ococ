@@ -20411,18 +20411,32 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                         | _ -> None )
                 | _ -> None))
       ~plugin_slot_texts:
+        (* Never slot_render into a plugin pipe a dispatch is
+           using: the plugin is blocked awaiting dialog_result
+           and discards the slot_render line, so this build
+           would wait out the 120s pipe deadline holding
+           build_data_mutex while the panel's Esc answer
+           queues behind it (config panel toggle -> Esc ->
+           composer dead, toast frozen). Serve last texts
+           while a dispatch holds the pipe, like the idle
+           slot poll. *)
         (match !tui_plugin_slots_hook with
          | Some slots ->
-             let texts =
-               fst
-                 (slots
-                    {
-                      Tui_plugin_js.default_slot_input with
-                      session_id = !current_session.Session.id;
-                    })
-             in
-             last_plugin_slot_texts := texts;
-             texts
+             if Mutex.try_lock plugin_pipe_mutex then
+               Fun.protect
+                 ~finally:(fun () -> Mutex.unlock plugin_pipe_mutex)
+                 (fun () ->
+                   let texts =
+                     fst
+                       (slots
+                          {
+                            Tui_plugin_js.default_slot_input with
+                            session_id = !current_session.Session.id;
+                          })
+                   in
+                   last_plugin_slot_texts := texts;
+                   texts)
+             else !last_plugin_slot_texts
          | None -> [])
       ?plugin_panel:
         (match !tui_plugin_panel_hook with
