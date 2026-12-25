@@ -80141,4 +80141,676 @@ None, None ));
      && joined290 err
         = "\x1b[91m\x1b[1mError: \x1b[0m\n  Unrecognized flag: --zzzz \
            in command opencode run\n");
+  (* D291 Session_deep deep boundary (self-select): fork /
+     move / compact + inbox admission and promotion, revert
+     stage/clear/commit, and form validation/settlement state.
+     test_serve_slice_a had zero Session_deep mentions; smallest
+     non-codemode unmentioned face (lib/session_deep.ml, 1707
+     lines; the two smaller unmentioned faces are codemode).
+     Residuals pinned for muse ruling: fork_title only
+     increments a trailing " (fork #N)" found at its first
+     occurrence, so a bare "(fork #2)" title, a mid-title
+     marker, or two markers all just gain " (fork #1)", leading
+     zeros collapse ("#09" -> "#10"), and an overflowing digit
+     run raises Failure int_of_string instead of appending;
+     inbox admit is idempotent by id and silently keeps the
+     first item's delivery/payload, promote removes text-less
+     user/synthetic items without counting or landing them and
+     removes already-in-history duplicates uncounted, while
+     compaction/move items are never promoted; change_delivery
+     same-mode, wrong-session and missing all collapse to the
+     same unit Error, and cancel/wake mismatches are silent
+     no-ops (wake only for own synthetic items);
+     message_json_of_json maps a non-numeric Number raw to a
+     String and an overflowing integer raw to a Float; fork
+     before the first message succeeds with an empty history
+     (only a through-fork of an empty session is Fork_empty),
+     unsettled assistant messages are dropped from the copy,
+     and in-memory copied ids suffix the post-filter index;
+     normalize_path clamps ".." at the root, resolve_destination
+     reports the normalized absolute path in its errors, and
+     move_payload omits workspace_id entirely; revert without
+     a snapshot service stages snapshot None and files []
+     even when files are requested, commit keeps inbox items
+     admitted_after equal to the boundary index and drops
+     later ones, and clear/commit with nothing staged are
+     Ok no-ops even for a missing session; compaction
+     admission returns the already-pending item for a second
+     request under a fresh id, but conflicts when the given id
+     belongs to a durable message or another inbox item;
+     validate_fields skips when-checks on external fields and
+     does not register them as earlier fields, so a later
+     condition referencing an external field is rejected;
+     form reply/cancel on a settled form both report
+     Form_already_settled and settled forms leave form_list;
+     validate_field accepts unknown field types with any
+     value, is_uri accepts a digit-led scheme, is_date_time
+     only checks length/date-prefix/separator so a garbage
+     time passes, and pattern_test leaks grep's stderr on an
+     invalid pattern; matches_when with a missing answer key
+     is false even for op ne. *)
+  let module A291 = Session_deep in
+  let js291 = Json.to_string in
+  let model291 =
+    { Message.id = "m291"; providerID = "p291"; variant = None }
+  in
+  check "D291 fork title settled copy"
+    (A291.fork_title None = None
+     && A291.fork_title (Some "") = Some " (fork #1)"
+     && A291.fork_title (Some "chat") = Some "chat (fork #1)"
+     && A291.fork_title (Some "chat (fork #1)") = Some "chat (fork #2)"
+     && A291.fork_title (Some "chat (fork #09)") = Some "chat (fork #10)"
+     && A291.fork_title (Some "chat (fork #)")
+        = Some "chat (fork #) (fork #1)"
+     && A291.fork_title (Some "chat (fork #x)")
+        = Some "chat (fork #x) (fork #1)"
+     && A291.fork_title (Some "chat (fork #1) extra")
+        = Some "chat (fork #1) extra (fork #1)"
+     && A291.fork_title (Some "(fork #2)") = Some "(fork #2) (fork #1)"
+     && A291.fork_title (Some "a (fork #1) (fork #2)")
+        = Some "a (fork #1) (fork #2) (fork #1)"
+     && A291.fork_title (Some "chat (fork #2147483647)")
+        = Some "chat (fork #2147483648)"
+     && (try
+           ignore
+             (A291.fork_title (Some "chat (fork #999999999999999999999)"));
+           false
+         with Failure _ -> true)
+     && A291.is_settled (Message.user "x291")
+     && not (A291.is_settled (Message.assistant ~agent:"a" ~model:model291 []))
+     && A291.is_settled
+          (Message.assistant ~agent:"a" ~model:model291 ~time_completed:1L [])
+     && Message.id (A291.copy_message "msg_new291" (Message.user ~id:"msg_old291" "hi"))
+        = "msg_new291");
+  check "D291 active location revert inbox json message json"
+    (let st = A291.make_state () in
+     let loc291 =
+       { A291.directory = "/tmp/x291"; workspace_id = Some "ws1";
+         project_id = "p1"; subpath = Some "sub" }
+     in
+     not (A291.is_active st "ses_a291")
+     && A291.active_sessions st = []
+     && A291.db_of st = None && A291.snapshot_of st = None
+     && (A291.mark_active st "ses_b291" true;
+         A291.mark_active st "ses_a291" true;
+         A291.mark_active st "ses_b291" true;
+         A291.active_sessions st = [ "ses_a291"; "ses_b291" ])
+     && (A291.mark_active st "ses_a291" false;
+         A291.mark_active st "ses_zz291" false;
+         A291.active_sessions st = [ "ses_b291" ])
+     && A291.location_of st "ses_a291" = None
+     && (A291.set_location st "ses_a291" loc291;
+         A291.location_of st "ses_a291" = Some loc291)
+     && A291.fork_of st "ses_a291" = None
+     && A291.revert_of st "ses_a291" = None
+     && js291 (A291.revert_json { A291.message_id = "m1"; snapshot = None; files = [] })
+        = "{\"messageID\":\"m1\",\"files\":[]}"
+     && js291
+          (A291.revert_json
+             { A291.message_id = "m1"; snapshot = Some "snap";
+               files = [ Json.String "f" ] })
+        = "{\"messageID\":\"m1\",\"files\":[\"f\"],\"snapshot\":\"snap\"}"
+     && (let item =
+           A291.admit_at st ~time_created:1000L ~session_id:"ses_a291"
+             ~id:"msg_j291" ~kind:"user"
+             ~payload:(Json.Object [ ("text", Json.String "queued") ])
+             ~delivery:"queue" ~admitted_after:0
+         in
+         js291 (A291.inbox_item_json item)
+         = "{\"id\":\"msg_j291\",\"sessionID\":\"ses_a291\",\"time\":{\"created\":1000},\"type\":\"user\",\"payload\":{\"text\":\"queued\"},\"delivery\":\"queue\"}")
+     && A291.message_json_of_json Json.Null = Message.Null
+     && A291.message_json_of_json (Json.Bool true) = Message.Bool true
+     && A291.message_json_of_json (Json.Number "42") = Message.Int 42
+     && A291.message_json_of_json (Json.Number "-7") = Message.Int (-7)
+     && A291.message_json_of_json (Json.Number "1.5") = Message.Float 1.5
+     && A291.message_json_of_json (Json.Number "1e3") = Message.Float 1000.
+     && A291.message_json_of_json (Json.Number "abc") = Message.String "abc"
+     && (match A291.message_json_of_json (Json.Number "99999999999999999999999") with
+         | Message.Float _ -> true
+         | _ -> false)
+     && A291.message_json_of_json (Json.Array [ Json.Number "1" ])
+        = Message.Array [ Message.Int 1 ]);
+  check "D291 inbox admit promote steer input"
+    (let st = A291.make_state () in
+     let sess = Session.create ~title:"T291" "ses_d291a" in
+     let admit291 id kind delivery payload =
+       A291.admit_at st ~time_created:1000L ~session_id:"ses_d291a" ~id ~kind
+         ~payload ~delivery ~admitted_after:0
+     in
+     let text291 t = Json.Object [ ("text", Json.String t) ] in
+     let i1 = admit291 "msg_q291" "user" "queue" (text291 "queued") in
+     let i1b = admit291 "msg_q291" "user" "steer" (text291 "dup") in
+     i1.A291.enqueued_seq = 0 && i1b == i1 && i1b.A291.delivery = "queue"
+     && List.length (A291.inbox_list st "ses_d291a") = 1
+     && (ignore
+           (admit291 "msg_s291" "synthetic" "steer"
+              (Json.Object
+                 [ ("text", Json.String "syn");
+                   ("description", Json.String "d291") ]));
+         ignore (admit291 "msg_c291" "compaction" "steer" (Json.Object []));
+         ignore (admit291 "msg_notext291" "user" "steer" (Json.Object []));
+         A291.promote_inbox st sess = 1)
+     && List.map Message.id (Session.history sess) = [ "msg_s291" ]
+     && List.map (fun i -> i.A291.id) (A291.inbox_list st "ses_d291a")
+        = [ "msg_q291"; "msg_c291" ]
+     && A291.promote_inbox st sess = 0
+     && A291.promote_inbox ~reach:`Input st sess = 1
+     && List.map Message.id (Session.history sess) = [ "msg_s291"; "msg_q291" ]
+     && List.map (fun i -> i.A291.id) (A291.inbox_list st "ses_d291a")
+        = [ "msg_c291" ]
+     && (ignore (admit291 "msg_s291" "user" "steer" (text291 "again"));
+         A291.promote_inbox st sess = 0)
+     && List.map (fun i -> i.A291.id) (A291.inbox_list st "ses_d291a")
+        = [ "msg_c291" ]
+     && Session.count sess = 2);
+  check "D291 inbox delivery cancel wake"
+    (let st = A291.make_state () in
+     let admit291 id kind =
+       A291.admit_at st ~time_created:1L ~session_id:"ses_d291b" ~id ~kind
+         ~payload:(Json.Object []) ~delivery:"queue" ~admitted_after:0
+     in
+     let syn = admit291 "msg_w291" "synthetic" in
+     let usr = admit291 "msg_u291" "user" in
+     A291.change_delivery st ~session_id:"ses_d291b" ~inbox_id:"msg_w291"
+       ~delivery:"queue"
+     = Error ()
+     && A291.change_delivery st ~session_id:"ses_d291b" ~inbox_id:"msg_w291"
+          ~delivery:"steer"
+        = Ok ()
+     && syn.A291.delivery = "steer"
+     && A291.change_delivery st ~session_id:"ses_other291" ~inbox_id:"msg_w291"
+          ~delivery:"queue"
+        = Error ()
+     && A291.change_delivery st ~session_id:"ses_d291b" ~inbox_id:"msg_nope291"
+          ~delivery:"queue"
+        = Error ()
+     && (A291.set_wake_on_restart st ~session_id:"ses_d291b" ~id:"msg_w291";
+         syn.A291.wake_on_restart)
+     && (A291.set_wake_on_restart st ~session_id:"ses_d291b" ~id:"msg_u291";
+         not usr.A291.wake_on_restart)
+     && (A291.cancel_inbox st ~session_id:"ses_other291" ~inbox_id:"msg_u291";
+         List.length (A291.inbox_list st "ses_d291b") = 2)
+     && (A291.cancel_inbox st ~session_id:"ses_d291b" ~inbox_id:"msg_u291";
+         A291.cancel_inbox st ~session_id:"ses_d291b" ~inbox_id:"msg_nope291";
+         List.map (fun i -> i.A291.id) (A291.inbox_list st "ses_d291b")
+         = [ "msg_w291" ])
+     && A291.find_inbox st "msg_w291" = Some syn
+     && A291.find_inbox st "msg_u291" = None);
+  check "D291 fork errors before through inheritance"
+    (let store = Session_store.create_store () in
+     let st = A291.make_state () in
+     let loc291 =
+       { A291.directory = "/tmp/default291"; workspace_id = None;
+         project_id = "pd"; subpath = None }
+     in
+     let parent =
+       Session.create ~title:"chat (fork #2)" ~agent:"build"
+         ~location:{ Session.directory = "/tmp/parent291"; workspaceID = Some "wsP" }
+         ~subpath:"sub" ~projectID:"projP" "ses_parent291"
+     in
+     ignore (Session_store.put store parent);
+     ignore (Session.add_message parent (Message.user ~id:"msg_fu1" "one"));
+     ignore
+       (Session.add_message parent
+          (Message.assistant ~id:"msg_fa1" ~agent:"build" ~model:model291 []));
+     ignore
+       (Session.add_message parent
+          (Message.assistant ~id:"msg_fa2" ~agent:"build" ~model:model291
+             ~time_completed:5L []));
+     ignore (Session.add_message parent (Message.user ~id:"msg_fu2" "two"));
+     let empty = Session.create "ses_empty291" in
+     ignore (Session_store.put store empty);
+     A291.fork st store ~session_id:"ses_missing291" ~before:None
+       ~default_location:loc291
+     = Error `Session_not_found
+     && A291.fork st store ~session_id:"ses_parent291"
+          ~before:(Some "msg_nope291") ~default_location:loc291
+        = Error (`Fork (A291.Fork_message_not_found "msg_nope291"))
+     && A291.fork st store ~session_id:"ses_empty291" ~before:None
+          ~default_location:loc291
+        = Error (`Fork A291.Fork_empty)
+     && (match
+           A291.fork st store ~session_id:"ses_parent291"
+             ~before:(Some "msg_fu2") ~default_location:loc291
+         with
+         | Ok f ->
+             f.Session.title = Some "chat (fork #3)"
+             && Session.count f = 2
+             && List.map
+                  (fun m ->
+                    let id = Message.id m in
+                    String.sub id (String.length id - 2) 2)
+                  (Session.history f)
+                = [ "_0"; "_1" ]
+             && f.Session.fork
+                = Some
+                    { Session.sessionID = "ses_parent291";
+                      boundary_type = "before"; boundary_messageID = "msg_fu2" }
+             && f.Session.location.Session.directory = "/tmp/parent291"
+             && f.Session.projectID = "projP" && f.Session.subpath = Some "sub"
+             && Session_store.get store (Session.id f) <> None
+             && A291.fork_of st (Session.id f)
+                = Some ("ses_parent291", "before", "msg_fu2")
+             && (match A291.location_of st (Session.id f) with
+                 | Some l ->
+                     l.A291.directory = "/tmp/parent291"
+                     && l.A291.project_id = "projP" && l.A291.subpath = Some "sub"
+                 | None -> false)
+         | Error _ -> false)
+     && (match
+           A291.fork st store ~session_id:"ses_parent291" ~before:None
+             ~default_location:loc291
+         with
+         | Ok f ->
+             Session.count f = 3
+             && (match f.Session.fork with
+                 | Some fk ->
+                     fk.Session.boundary_type = "through"
+                     && fk.Session.boundary_messageID = "msg_fu2"
+                 | None -> false)
+         | Error _ -> false)
+     && (match
+           A291.fork st store ~session_id:"ses_parent291"
+             ~before:(Some "msg_fu1") ~default_location:loc291
+         with
+         | Ok f -> Session.count f = 0 && f.Session.title = Some "chat (fork #3)"
+         | Error _ -> false));
+  check "D291 move helpers resolve payload apply"
+    (let tmp291 = Filename.temp_file "d291" "" in
+     let dir291 = Filename.dirname tmp291 in
+     let loc291 =
+       { A291.directory = "/tmp/x291"; workspace_id = Some "ws1";
+         project_id = "p1"; subpath = Some "sub" }
+     in
+     let result =
+       A291.expand_home "/home/u" "~" = "/home/u"
+       && A291.expand_home "/home/u" "~/a/b" = "/home/u/a/b"
+       && A291.expand_home "/home/u" "~other" = "~other"
+       && A291.normalize_path "/a/b/../c" = "/a/c"
+       && A291.normalize_path "/a/./b//c/" = "/a/b/c"
+       && A291.normalize_path "/../x" = "/x"
+       && A291.normalize_path "/" = "/"
+       && A291.subpath_of_directory "/" = ""
+       && (match
+             A291.resolve_destination ~session_directory:dir291 ~home:dir291 "."
+           with
+           | Ok l ->
+               l.A291.directory = A291.normalize_path dir291
+               && l.A291.workspace_id = None
+               && String.length l.A291.project_id = 40
+           | Error _ -> false)
+       && (match
+             A291.resolve_destination ~session_directory:dir291 ~home:dir291
+               "no_such_dir_291_xyz"
+           with
+           | Error (A291.Destination_not_found d) ->
+               d = A291.normalize_path (Filename.concat dir291 "no_such_dir_291_xyz")
+           | _ -> false)
+       && (match
+             A291.resolve_destination ~session_directory:dir291 ~home:dir291
+               tmp291
+           with
+           | Error (A291.Destination_not_directory d) -> d = tmp291
+           | _ -> false)
+       && js291 (A291.move_payload loc291)
+          = "{\"location\":{\"directory\":\"/tmp/x291\"},\"projectID\":\"p1\",\"subpath\":\"sub\"}"
+       && js291 (A291.move_payload { loc291 with A291.subpath = None })
+          = "{\"location\":{\"directory\":\"/tmp/x291\"},\"projectID\":\"p1\"}"
+       && (let st = A291.make_state () in
+           let admit291 sid id kind =
+             ignore
+               (A291.admit_at st ~time_created:1L ~session_id:sid ~id ~kind
+                  ~payload:(Json.Object []) ~delivery:"queue" ~admitted_after:0)
+           in
+           admit291 "ses_mv291" "msg_mv1" "move";
+           admit291 "ses_mv291" "msg_mv2" "user";
+           admit291 "ses_other291" "msg_mv3" "move";
+           A291.apply_move st ~session_id:"ses_mv291" loc291;
+           List.map (fun i -> i.A291.id) !(st.A291.inbox)
+           = [ "msg_mv2"; "msg_mv3" ]
+           && A291.location_of st "ses_mv291" = Some loc291)
+     in
+     Sys.remove tmp291;
+     result);
+  check "D291 revert stage busy commit clear"
+    (let store = Session_store.create_store () in
+     let st = A291.make_state () in
+     let sess = Session.create "ses_rev291" in
+     ignore (Session_store.put store sess);
+     ignore (Session.add_message sess (Message.user ~id:"msg_r1" "a"));
+     ignore (Session.add_message sess (Message.user ~id:"msg_r2" "b"));
+     ignore (Session.add_message sess (Message.user ~id:"msg_r3" "c"));
+     let admit291 id after =
+       ignore
+         (A291.admit_at st ~time_created:1L ~session_id:"ses_rev291" ~id
+            ~kind:"user" ~payload:(Json.Object []) ~delivery:"queue"
+            ~admitted_after:after)
+     in
+     admit291 "msg_in1" 1;
+     admit291 "msg_in2" 3;
+     A291.stage_revert st store ~session_id:"ses_nope291" ~message_id:"msg_r2" ()
+     = Error (A291.Revert_message_not_found "msg_r2")
+     && A291.stage_revert st store ~session_id:"ses_rev291"
+          ~message_id:"msg_nope291" ()
+        = Error (A291.Revert_message_not_found "msg_nope291")
+     && (match
+           A291.stage_revert st store ~session_id:"ses_rev291"
+             ~message_id:"msg_r2" ()
+         with
+         | Ok r ->
+             r.A291.message_id = "msg_r2" && r.A291.snapshot = None
+             && r.A291.files = [] && sess.Session.revert <> None
+             && A291.revert_of st "ses_rev291" <> None
+         | Error _ -> false)
+     && (A291.mark_active st "ses_rev291" true;
+         A291.stage_revert st store ~session_id:"ses_rev291"
+           ~message_id:"msg_r1" ()
+         = Error A291.Revert_busy
+         && A291.clear_revert st store ~session_id:"ses_rev291"
+            = Error A291.Revert_busy
+         && A291.commit_revert st store ~session_id:"ses_rev291"
+            = Error A291.Revert_busy)
+     && (A291.mark_active st "ses_rev291" false;
+         A291.commit_revert st store ~session_id:"ses_rev291" = Ok ())
+     && List.map Message.id (Session.history sess) = [ "msg_r1" ]
+     && List.map (fun i -> i.A291.id) (A291.inbox_list st "ses_rev291")
+        = [ "msg_in1" ]
+     && A291.revert_of st "ses_rev291" = None && sess.Session.revert = None
+     && A291.commit_revert st store ~session_id:"ses_rev291" = Ok ()
+     && A291.clear_revert st store ~session_id:"ses_nope291" = Ok ());
+  check "D291 compaction admission conflicts"
+    (let store = Session_store.create_store () in
+     let st = A291.make_state () in
+     let sess = Session.create "ses_comp291" in
+     ignore (Session_store.put store sess);
+     ignore (Session.add_message sess (Message.user ~id:"msg_r1" "a"));
+     (match A291.admit_compaction st store ~session_id:"ses_nope291" () with
+      | A291.Compaction_session_not_found -> true
+      | _ -> false)
+     && (match
+           A291.admit_compaction st store ~session_id:"ses_comp291"
+             ~id:"msg_comp1" ()
+         with
+         | A291.Compaction_admitted i ->
+             i.A291.id = "msg_comp1" && i.A291.kind = "compaction"
+             && i.A291.delivery = "steer" && i.A291.admitted_after = 1
+         | _ -> false)
+     && (match
+           A291.admit_compaction st store ~session_id:"ses_comp291"
+             ~id:"msg_comp2" ()
+         with
+         | A291.Compaction_admitted i -> i.A291.id = "msg_comp1"
+         | _ -> false)
+     && (match
+           A291.admit_compaction st store ~session_id:"ses_comp291"
+             ~id:"msg_r1" ()
+         with
+         | A291.Compaction_conflict id -> id = "msg_r1"
+         | _ -> false)
+     && (ignore
+           (A291.admit_at st ~time_created:1L ~session_id:"ses_other291"
+              ~id:"msg_taken291" ~kind:"user" ~payload:(Json.Object [])
+              ~delivery:"queue" ~admitted_after:0);
+         match
+           A291.admit_compaction st store ~session_id:"ses_comp291"
+             ~id:"msg_taken291" ()
+         with
+         | A291.Compaction_conflict id -> id = "msg_taken291"
+         | _ -> false));
+  check "D291 form validate fields"
+    (let field291 k t extra =
+       Json.Object (("key", Json.String k) :: ("type", Json.String t) :: extra)
+     in
+     let when291 k v =
+       ("when",
+        Json.Array
+          [ Json.Object [ ("key", Json.String k); ("value", v) ] ])
+     in
+     A291.validate_fields [] = Some "Form must have at least one field"
+     && A291.validate_fields [ Json.Object [ ("type", Json.String "string") ] ]
+        = Some "Form field key is required"
+     && A291.validate_fields [ field291 "a" "string" []; field291 "a" "number" [] ]
+        = Some "Duplicate form field key: a"
+     && A291.validate_fields
+          [ field291 "a" "string" [ when291 "b" (Json.String "x") ];
+            field291 "b" "string" [] ]
+        = Some "Form field condition must reference an earlier field: a -> b"
+     && A291.validate_fields
+          [ field291 "a" "string" [ when291 "a" (Json.String "x") ] ]
+        = Some "Form field condition must reference an earlier field: a -> a"
+     && A291.validate_fields
+          [ field291 "a" "boolean" [];
+            field291 "b" "string" [ when291 "a" (Json.String "x") ] ]
+        = Some "Form field condition value must be a boolean: b -> a"
+     && A291.validate_fields
+          [ field291 "a" "number" [];
+            field291 "b" "string" [ when291 "a" (Json.String "x") ] ]
+        = Some "Form field condition value must be a number: b -> a"
+     && A291.validate_fields
+          [ field291 "a" "string"
+              [ ("options",
+                 Json.Array [ Json.Object [ ("value", Json.String "x") ] ]) ];
+            field291 "b" "string" [ when291 "a" (Json.String "y") ] ]
+        = Some
+            "Form field condition value must be one of the field's options: b -> a"
+     && A291.validate_fields
+          [ field291 "a" "external" [ when291 "zz" (Json.String "x") ] ]
+        = None
+     && A291.validate_fields
+          [ field291 "a" "external" [];
+            field291 "b" "string" [ when291 "a" (Json.String "x") ] ]
+        = Some "Form field condition must reference an earlier field: b -> a"
+     && A291.validate_fields [ field291 "a" "string" [] ] = None);
+  check "D291 form create reply cancel settle"
+    (let st = A291.make_state () in
+     let field291 k t extra =
+       Json.Object (("key", Json.String k) :: ("type", Json.String t) :: extra)
+     in
+     let fields291 =
+       [ field291 "name" "string"
+           [ ("required", Json.Bool true); ("minLength", Json.Number "2") ];
+         field291 "age" "integer"
+           [ ("minimum", Json.Number "0"); ("maximum", Json.Number "150") ];
+         field291 "ok" "boolean" [];
+         field291 "tags" "multiselect"
+           [ ("options",
+              Json.Array
+                [ Json.Object [ ("value", Json.String "x") ];
+                  Json.Object [ ("value", Json.String "y") ] ]) ] ]
+     in
+     let events291 = ref [] in
+     A291.set_form_event_hook
+       (fun e ->
+         events291 :=
+           (match e with
+            | A291.Form_created _ -> "created"
+            | A291.Form_replied _ -> "replied"
+            | A291.Form_cancelled _ -> "cancelled")
+           :: !events291);
+     let result =
+       (match
+          A291.form_create st ~id:(Some "frm_291a") ~session_id:"ses_form291"
+            ~title:"T291"
+            ~metadata:(Some (Json.Object [ ("k", Json.Number "1") ]))
+            ~fields:fields291
+        with
+        | Ok e ->
+            e.A291.form_id = "frm_291a"
+            && contains (js291 (A291.form_info_json e)) "\"metadata\":{\"k\":1}"
+            && Json.find "state" (A291.form_detail_json e)
+               = Some (Json.Object [ ("status", Json.String "pending") ])
+        | Error _ -> false)
+       && (match
+             A291.form_create st ~id:(Some "frm_291a")
+               ~session_id:"ses_form291" ~title:"T291" ~metadata:None
+               ~fields:fields291
+           with
+           | Error (A291.Form_already_exists id) -> id = "frm_291a"
+           | _ -> false)
+       && (match
+             A291.form_create st ~id:(Some "frm_291b")
+               ~session_id:"ses_form291" ~title:"T291" ~metadata:None
+               ~fields:[]
+           with
+           | Error (A291.Form_invalid m) ->
+               m = "Form must have at least one field"
+           | _ -> false)
+       && List.length (A291.form_list st ()) = 1
+       && List.length (A291.form_list st ~session_id:"ses_form291" ()) = 1
+       && List.length (A291.form_list st ~session_id:"ses_other291" ()) = 0
+       && A291.form_get st "frm_291a" <> None
+       && (let reply291 ans = A291.form_reply st ~id:"frm_291a" ~answer:ans in
+           reply291 [ ("zz", Json.String "x") ]
+           = Error (A291.Form_invalid_answer "Unknown form field: zz")
+           && reply291 []
+              = Error
+                  (A291.Form_invalid_answer "Missing required form field: name")
+           && reply291 [ ("name", Json.String "a") ]
+              = Error (A291.Form_invalid_answer "Form field is too short: name")
+           && reply291 [ ("name", Json.String "ab"); ("age", Json.Number "1.5") ]
+              = Error (A291.Form_invalid_answer "Expected integer for form field: age")
+           && reply291 [ ("name", Json.String "ab"); ("age", Json.Number "151") ]
+              = Error (A291.Form_invalid_answer "Form field is too large: age")
+           && reply291 [ ("name", Json.String "ab"); ("ok", Json.String "yes") ]
+              = Error (A291.Form_invalid_answer "Expected boolean for form field: ok")
+           && reply291
+                [ ("name", Json.String "ab");
+                  ("tags", Json.Array [ Json.String "z" ]) ]
+              = Error (A291.Form_invalid_answer "Invalid option for form field: tags")
+           && reply291
+                [ ("name", Json.String "ab");
+                  ("tags", Json.Array [ Json.Number "1" ]) ]
+              = Error
+                  (A291.Form_invalid_answer
+                     "Expected string array for form field: tags")
+           && reply291
+                [ ("name", Json.String "ab"); ("age", Json.Number "3");
+                  ("ok", Json.Bool true);
+                  ("tags", Json.Array [ Json.String "x" ]) ]
+              = Ok ())
+       && (match A291.form_get st "frm_291a" with
+           | Some e ->
+               Json.find "status" e.A291.state = Some (Json.String "answered")
+           | None -> false)
+       && List.length (A291.form_list st ()) = 0
+       && A291.form_reply st ~id:"frm_291a" ~answer:[]
+          = Error A291.Form_already_settled
+       && A291.form_cancel st ~id:"frm_291a" ~message:None
+          = Error A291.Form_already_settled
+       && A291.form_reply st ~id:"frm_nope291" ~answer:[]
+          = Error A291.Form_not_found
+       && A291.form_cancel st ~id:"frm_nope291" ~message:None
+          = Error A291.Form_not_found
+       && (ignore
+             (A291.form_create st ~id:(Some "frm_291c")
+                ~session_id:"ses_form291" ~title:"T2" ~metadata:None
+                ~fields:[ field291 "a" "string" [] ]);
+           A291.form_cancel st ~id:"frm_291c" ~message:(Some "bye") = Ok ())
+       && (match A291.form_get st "frm_291c" with
+           | Some e ->
+               js291 e.A291.state
+               = "{\"status\":\"cancelled\",\"message\":\"bye\"}"
+           | None -> false)
+       && List.rev !events291 = [ "created"; "replied"; "created"; "cancelled" ]
+     in
+     A291.set_form_event_hook (fun _ -> ());
+     result);
+  check "D291 form validate field formats pattern"
+    (let field291 k t extra =
+       Json.Object (("key", Json.String k) :: ("type", Json.String t) :: extra)
+     in
+     let fmt291 f = field291 "f" "string" [ ("format", Json.String f) ] in
+     A291.validate_field (fmt291 "email") (Json.String "a@b.co") = None
+     && A291.validate_field (fmt291 "email") (Json.String "a@b")
+        = Some "Expected email for form field: f"
+     && A291.validate_field (fmt291 "email") (Json.String "a b@c.d")
+        = Some "Expected email for form field: f"
+     && A291.validate_field (fmt291 "uri") (Json.String "https://x") = None
+     && A291.validate_field (fmt291 "uri") (Json.String "x")
+        = Some "Expected URI for form field: f"
+     && A291.validate_field (fmt291 "uri") (Json.String "a:")
+        = Some "Expected URI for form field: f"
+     && A291.validate_field (fmt291 "date") (Json.String "2024-02-29") = None
+     && A291.validate_field (fmt291 "date") (Json.String "2023-02-29")
+        = Some "Expected date for form field: f"
+     && A291.validate_field (fmt291 "date") (Json.String "1900-02-29")
+        = Some "Expected date for form field: f"
+     && A291.validate_field (fmt291 "date") (Json.String "2024-13-01")
+        = Some "Expected date for form field: f"
+     && A291.validate_field (fmt291 "date-time")
+          (Json.String "2024-01-01T00:00:00")
+        = None
+     && A291.validate_field (fmt291 "date-time")
+          (Json.String "2024-01-01 00:00:00")
+        = None
+     && A291.validate_field (fmt291 "date-time")
+          (Json.String "2024-01-01T99:99:99x")
+        = None
+     && A291.validate_field
+          (field291 "p" "string" [ ("pattern", Json.String "^a+$") ])
+          (Json.String "aaa")
+        = None
+     && A291.validate_field
+          (field291 "p" "string" [ ("pattern", Json.String "^a+$") ])
+          (Json.String "aab")
+        = Some "Form field does not match pattern: p"
+     && A291.validate_field
+          (field291 "p" "string" [ ("pattern", Json.String "[") ])
+          (Json.String "a")
+        = Some "Form field has invalid pattern: p"
+     && A291.validate_field (field291 "x" "weird" []) (Json.Number "1") = None
+     && A291.validate_field (field291 "n" "number" []) (Json.String "3")
+        = Some "Expected number for form field: n"
+     && A291.is_email "a@b.c" && not (A291.is_email "a@@b.c")
+     && not (A291.is_email "@b.c")
+     && A291.is_uri "a+b-c.d:x" && A291.is_uri "1:x"
+     && A291.is_date "2000-02-29" && not (A291.is_date "2024-04-31"));
+  check "D291 form when answer external cancel session"
+    (let field291 k t extra =
+       Json.Object (("key", Json.String k) :: ("type", Json.String t) :: extra)
+     in
+     let when_eq291 =
+       Json.Object [ ("key", Json.String "a"); ("value", Json.String "x") ]
+     in
+     let when_ne291 =
+       Json.Object
+         [ ("key", Json.String "a"); ("op", Json.String "ne");
+           ("value", Json.String "x") ]
+     in
+     let cond291 =
+       [ field291 "a" "string" [];
+         field291 "b" "string"
+           [ ("required", Json.Bool true);
+             ("when", Json.Array [ when_eq291 ]) ] ]
+     in
+     A291.matches_when when_eq291 [ ("a", Json.String "x") ]
+     && not (A291.matches_when when_ne291 [ ("a", Json.String "x") ])
+     && not (A291.matches_when when_eq291 [])
+     && not (A291.matches_when when_ne291 [])
+     && A291.matches_when when_eq291
+          [ ("a", Json.Array [ Json.String "y"; Json.String "x" ]) ]
+     && A291.validate_answer cond291
+          [ ("a", Json.String "y"); ("b", Json.String "v") ]
+        = Some "Form field is not active: b"
+     && A291.validate_answer cond291 [ ("a", Json.String "y") ] = None
+     && A291.validate_answer cond291 [ ("a", Json.String "x") ]
+        = Some "Missing required form field: b"
+     && A291.validate_answer [ field291 "e" "external" [] ] []
+        = Some "External form field must be acknowledged: e"
+     && A291.validate_answer [ field291 "e" "external" [] ]
+          [ ("e", Json.Bool true) ]
+        = None
+     && (let st = A291.make_state () in
+         ignore
+           (A291.form_create st ~id:(Some "frm_cs291a")
+              ~session_id:"ses_cs291" ~title:"T" ~metadata:None
+              ~fields:[ field291 "a" "string" [] ]);
+         ignore
+           (A291.form_create st ~id:(Some "frm_cs291b")
+              ~session_id:"ses_other291" ~title:"T" ~metadata:None
+              ~fields:[ field291 "a" "string" [] ]);
+         A291.cancel_session_forms "ses_cs291";
+         List.map (fun e -> e.A291.form_id) (A291.form_list st ())
+         = [ "frm_cs291b" ])
+     && String.sub (A291.form_id_create ()) 0 4 = "frm_");
   print_endline "test_serve_slice_a ok"
