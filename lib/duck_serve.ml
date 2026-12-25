@@ -562,6 +562,14 @@ let apply_op srv op args =
   let db = srv.db in
   match (op, args) with
   | "ping", [] -> Ok [ "pong" ]
+  | "identify", [] -> Ok [ srv.db_path ]
+  | "kv_scan", [ prefix ] -> (
+      match D.kv_scan_prefix_classified db prefix with
+      | Error _ as e -> e
+      | Ok rows ->
+          Ok
+            (string_of_int (List.length rows)
+             :: List.concat_map (fun (k, v) -> [ k; v ]) rows))
   | "kv_get", [ key ] -> (
       match D.kv_get_classified db key with
       | Ok (Some v) -> Ok [ "1"; v ]
@@ -743,7 +751,8 @@ let apply_op srv op args =
   | _ -> other ("unknown op or wrong arguments: " ^ op)
 
 let batchable = function
-  | "kv_get" | "kv_set" | "kv_delete" | "create_table" | "row_put"
+  | "kv_get" | "kv_set" | "kv_delete" | "kv_scan" | "identify"
+  | "create_table" | "row_put"
   | "row_list" | "row_delete" | "stats" | "ping" | "lease_acquire"
   | "lease_renew" | "lease_release" | "lease_get" | "claim"
   | "claim_release" | "claim_append" | "claim_get" | "fts_create"
@@ -856,7 +865,8 @@ let is_write_op = function
   | _ -> false
 
 let is_read_op = function
-  | "kv_get" | "row_list" | "stats" | "lease_get" | "claim_get"
+  | "kv_get" | "kv_scan" | "identify" | "row_list" | "stats"
+  | "lease_get" | "claim_get"
   | "fts_list" | "fts_search" ->
       true
   | _ -> false

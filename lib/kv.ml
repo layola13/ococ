@@ -85,7 +85,173 @@ let with_duck (db : Sqlite_store.t) f =
     db.Sqlite_store.duck_token f
 let duck_persist state = Duck_backend.persist "kv" state
 
+(* ---- Phase 182: thin-client routing over the daemon ----
+
+   [OPENCODE_DUCK_DAEMON=<socket>] routes this whole
+   module (get/set/set_many/remove/remove_many/scan/
+   Leader_lease) through the phase-178 frame protocol
+   to a [ococ duck serve] daemon; unset or empty keeps
+   the embedded path above, byte for byte.  The env is
+   read per call (phase-37 precedent), so a process can
+   be reconfigured without restart.  One connection is
+   cached per (socket, expected duck file) and
+   serialised behind a mutex -- concurrent Kv callers
+   share it safely; an IO failure drops the cache so
+   the next call reconnects (daemon restart recovery).
+   On connect the daemon must [identify] as serving
+   this store's duck file: a socket serving a different
+   database is refused, never written to.  A set but
+   unreachable/refusing daemon is an explicit stderr
+   error with the embedded shapes kept (get miss,
+   write dropped, lease refused) and NO silent
+   fallback to the embedded file -- falling back would
+   split kv across two writers while the daemon holds
+   its in-memory state.  Classified errors from the
+   daemon pass through with kind and message intact.
+   Other families (session, credential, ...) still call
+   Duck_db embedded in this phase; do not run them
+   against the same file while a daemon serves it. *)
+
+let daemon_socket () =
+  match Sys.getenv_opt "OPENCODE_DUCK_DAEMON" with
+  | Some sock when sock <> "" -> Some sock
+  | _ -> None
+
+let daemon_mutex = Mutex.create ()
+
+let daemon_conn :
+    (string * string option * Duck_serve.client) option ref =
+  ref None
+
+let daemon_drop_locked () =
+  match !daemon_conn with
+  | None -> ()
+  | Some (_, _, client) ->
+      daemon_conn := None;
+      (try Duck_serve.close_client client
+       with Unix.Unix_error _ -> ())
+
+let daemon_disconnect () =
+  Mutex.lock daemon_mutex;
+  daemon_drop_locked ();
+  Mutex.unlock daemon_mutex
+
+let daemon_canon path =
+  let dir = Filename.dirname path in
+  let base = Filename.basename path in
+  match Unix.realpath dir with
+  | real -> Filename.concat real base
+  | exception Unix.Unix_error _ -> path
+
+let daemon_connect sock expected =
+  let io_error msg =
+    Error (Duck_db.classified Duck_db.Io_error msg)
+  in
+  try
+    let client = Duck_serve.connect sock in
+    match Duck_serve.call client "hello" [ "1" ] with
+    | Error _ as e ->
+        (try Duck_serve.close_client client
+         with Unix.Unix_error _ -> ());
+        e
+    | Ok _ -> (
+        match (expected, Duck_serve.call client "identify" []) with
+        | None, _ -> Ok client
+        | Some want, Ok [ served ] ->
+            if daemon_canon served = daemon_canon want then
+              Ok client
+            else begin
+              (try Duck_serve.close_client client
+               with Unix.Unix_error _ -> ());
+              Error
+                (Duck_db.classified Duck_db.Other_error
+                   (Printf.sprintf
+                      "daemon at %s serves %s, expected %s; \
+                       refusing (no embedded fallback)"
+                      sock served want))
+            end
+        | Some _, Ok _ ->
+            (try Duck_serve.close_client client
+             with Unix.Unix_error _ -> ());
+            io_error
+              ("daemon at " ^ sock
+             ^ " gave malformed identify reply")
+        | Some _, (Error _ as e) ->
+            (try Duck_serve.close_client client
+             with Unix.Unix_error _ -> ());
+            e)
+  with
+  | Unix.Unix_error (e, _, _) ->
+      io_error
+        (Printf.sprintf
+           "daemon at %s unreachable: %s (no embedded fallback)"
+           sock (Unix.error_message e))
+
+let daemon_call (db : Sqlite_store.t) sock op args =
+  let expected = Duck_backend.file_of db.Sqlite_store.path in
+  Mutex.lock daemon_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock daemon_mutex)
+    (fun () ->
+      let client =
+        match !daemon_conn with
+        | Some (s, e, client) when s = sock && e = expected ->
+            Ok client
+        | _ ->
+            daemon_drop_locked ();
+            (match daemon_connect sock expected with
+             | Ok client ->
+                 daemon_conn := Some (sock, expected, client);
+                 Ok client
+             | Error _ as e -> e)
+      in
+      match client with
+      | Error _ as e -> e
+      | Ok client -> (
+          match
+            try Duck_serve.call client op args
+            with Unix.Unix_error (e, _, _) ->
+              Error
+                (Duck_db.classified Duck_db.Io_error
+                   (Printf.sprintf
+                      "daemon at %s connection lost: %s (no \
+                       embedded fallback)"
+                      sock (Unix.error_message e)))
+          with
+          | Error e when e.Duck_db.kind = Duck_db.Io_error ->
+              daemon_drop_locked ();
+              Error e
+          | result -> result))
+
+let daemon_batch db sock ops =
+  let fields =
+    string_of_int (List.length ops)
+    :: List.concat_map
+         (fun (op, args) ->
+           op :: string_of_int (List.length args) :: args)
+         ops
+  in
+  daemon_call db sock "batch" fields
+
 let get (db : Sqlite_store.t) ?on_invalid key =
+  match daemon_socket () with
+  | Some sock -> (
+      match daemon_call db sock "kv_get" [ key ] with
+      | Ok [ "1"; raw ] -> (
+          match Json.parse raw with
+          | Ok value -> Some value
+          | Error _ -> on_invalid)
+      | Ok [ "0" ] -> None
+      | Ok _ ->
+          Printf.eprintf
+            "kv duck daemon: get %S failed: malformed reply\n%!"
+            key;
+          None
+      | Error e ->
+          Printf.eprintf "kv duck daemon: get %S failed: %s\n%!"
+            key e.Duck_db.message;
+          None)
+  | None ->
   with_duck db (fun state ->
       if state.broken <> None then None
       else
@@ -101,6 +267,18 @@ let get (db : Sqlite_store.t) ?on_invalid key =
             None)
 
 let set (db : Sqlite_store.t) key value =
+  match daemon_socket () with
+  | Some sock -> (
+      match
+        daemon_call db sock "kv_set"
+          [ key; Json.to_string value;
+            Int64.to_string (Sqlite_store.now_ms ()) ]
+      with
+      | Ok _ -> ()
+      | Error e ->
+          Printf.eprintf "kv duck daemon: set %S dropped: %s\n%!"
+            key e.Duck_db.message)
+  | None ->
   with_duck db (fun state ->
       if state.broken = None then
         match
@@ -128,7 +306,23 @@ let set (db : Sqlite_store.t) key value =
 let set_many (db : Sqlite_store.t) pairs =
   match pairs with
   | [] -> ()
-  | _ ->
+  | _ -> (
+      match daemon_socket () with
+      | Some sock -> (
+          let now = Int64.to_string (Sqlite_store.now_ms ()) in
+          match
+            daemon_batch db sock
+              (List.map
+                 (fun (key, value) ->
+                   ("kv_set", [ key; Json.to_string value; now ]))
+                 pairs)
+          with
+          | Ok _ -> ()
+          | Error e ->
+              Printf.eprintf
+                "kv duck daemon: set_many of %d dropped: %s\n%!"
+                (List.length pairs) e.Duck_db.message)
+      | None ->
       with_duck db (fun state ->
           if state.broken = None then
             match
@@ -142,9 +336,18 @@ let set_many (db : Sqlite_store.t) pairs =
             | Error e ->
                 Printf.eprintf
                   "kv duck backend: set_many of %d dropped: %s\n%!"
-                  (List.length pairs) e.Duck_db.message)
+                  (List.length pairs) e.Duck_db.message))
 
 let remove (db : Sqlite_store.t) key =
+  match daemon_socket () with
+  | Some sock -> (
+      match daemon_call db sock "kv_delete" [ key ] with
+      | Ok _ -> ()
+      | Error e ->
+          Printf.eprintf
+            "kv duck daemon: remove %S dropped: %s\n%!" key
+            e.Duck_db.message)
+  | None ->
   with_duck db (fun state ->
       if state.broken = None then
         match Duck_db.kv_delete_classified state.duck key with
@@ -165,7 +368,19 @@ let remove (db : Sqlite_store.t) key =
 let remove_many (db : Sqlite_store.t) keys =
   match keys with
   | [] -> ()
-  | _ ->
+  | _ -> (
+      match daemon_socket () with
+      | Some sock -> (
+          match
+            daemon_batch db sock
+              (List.map (fun key -> ("kv_delete", [ key ])) keys)
+          with
+          | Ok _ -> ()
+          | Error e ->
+              Printf.eprintf
+                "kv duck daemon: remove_many of %d dropped: %s\n%!"
+                (List.length keys) e.Duck_db.message)
+      | None ->
       with_duck db (fun state ->
           if state.broken = None then
             match Duck_db.kv_delete_many_classified state.duck keys with
@@ -173,7 +388,7 @@ let remove_many (db : Sqlite_store.t) keys =
             | Error e ->
                 Printf.eprintf
                   "kv duck backend: remove_many of %d dropped: %s\n%!"
-                  (List.length keys) e.Duck_db.message)
+                  (List.length keys) e.Duck_db.message))
 
 let scan (db : Sqlite_store.t) ~prefix ?after ?limit () =
   let limit =
@@ -184,18 +399,50 @@ let scan (db : Sqlite_store.t) ~prefix ?after ?limit () =
   in
   (* rows: (key, raw value) in key order, at most limit + 1 of them;
      both backends feed the same paging below *)
+  let raw_rows =
+    match daemon_socket () with
+    | Some sock -> (
+        match daemon_call db sock "kv_scan" [ prefix ] with
+        | Ok (n :: rest) -> (
+            match int_of_string_opt n with
+            | Some n when List.length rest = 2 * n ->
+                let rec pairs acc = function
+                  | k :: v :: tl -> pairs ((k, v) :: acc) tl
+                  | _ -> List.rev acc
+                in
+                pairs [] rest
+            | _ ->
+                Printf.eprintf
+                  "kv duck daemon: scan %S failed: malformed \
+                   reply\n%!"
+                  prefix;
+                [])
+        | Ok [] ->
+            Printf.eprintf
+              "kv duck daemon: scan %S failed: malformed reply\n%!"
+              prefix;
+            []
+        | Error e ->
+            Printf.eprintf "kv duck daemon: scan %S failed: %s\n%!"
+              prefix e.Duck_db.message;
+            [])
+    | None ->
+        with_duck db (fun state ->
+            if state.broken <> None then []
+            else
+              match
+                Duck_db.kv_scan_prefix_classified state.duck ""
+              with
+              | Ok rows -> rows
+              | Error e ->
+                  Printf.eprintf
+                    "kv duck backend: scan %S failed: %s\n%!"
+                    prefix e.Duck_db.message;
+                  [])
+  in
   let rows =
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else
-          let end_ = prefix_end prefix in
-          (match Duck_db.kv_scan_prefix_classified state.duck "" with
-           | Ok rows -> rows
-           | Error e ->
-               Printf.eprintf
-                 "kv duck backend: scan %S failed: %s\n%!" prefix
-                 e.Duck_db.message;
-               [])
+    let end_ = prefix_end prefix in
+    raw_rows
           |> List.filter (fun (key, _) ->
                  (prefix = "" || key >= prefix)
                  && (match end_ with
@@ -204,7 +451,7 @@ let scan (db : Sqlite_store.t) ~prefix ?after ?limit () =
                  && match after with
                     | Some after -> key > after
                     | None -> true)
-          |> List.filteri (fun i _ -> i < limit + 1))
+          |> List.filteri (fun i _ -> i < limit + 1)
   in
   let page = List.filteri (fun i _ -> i < limit) rows in
   let entries =
@@ -246,6 +493,28 @@ module Leader_lease = struct
     | _ -> None
 
   let claim lease now =
+    match daemon_socket () with
+    | Some sock -> (
+        (* ttl/now pass through in the caller's units, so
+           until = now + ttl exactly as embedded *)
+        match
+          daemon_call lease.db sock "lease_acquire"
+            [ lease.key; lease.owner; string_of_int lease.ttl;
+              string_of_int now ]
+        with
+        | Ok [ "1" ] -> true
+        | Ok [ "0" ] -> false
+        | Ok _ ->
+            Printf.eprintf
+              "kv duck daemon: lease claim refused: malformed \
+               reply\n%!";
+            false
+        | Error e ->
+            Printf.eprintf
+              "kv duck daemon: lease claim refused: %s\n%!"
+              e.Duck_db.message;
+            false)
+    | None ->
     let value =
       Json.to_string
         (Json.Object
@@ -300,6 +569,18 @@ module Leader_lease = struct
                 false)
 
   let release lease =
+    match daemon_socket () with
+    | Some sock -> (
+        match
+          daemon_call lease.db sock "lease_release"
+            [ lease.key; lease.owner ]
+        with
+        | Ok _ -> ()
+        | Error e ->
+            Printf.eprintf
+              "kv duck daemon: lease release refused: %s\n%!"
+              e.Duck_db.message)
+    | None ->
     with_duck lease.db (fun state ->
         if state.broken = None then
           match Duck_db.kv_get_classified state.duck lease.key with

@@ -17356,3 +17356,41 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   直调未改走薄客户端；bear 真实图、断电耐久、
   真实 opencode.db 本体差分、Windows 真机未验；
   不声称 lion 合并门槛满足。
+
+## 第一百八十二阶段（2026-12-25，ococ 薄客户端 kv 族改线）
+
+- 环境开关 OPENCODE_DUCK_DAEMON=<socket>：设置时 Kv
+  全族（get/set/set_many/remove/remove_many/scan/
+  Leader_lease claim/release）走 daemon 帧协议
+  （kv_get/kv_set/kv_delete/batch/kv_scan/
+  lease_acquire/lease_release），未设或为空仍内嵌
+  直调、行为不变。env 逐调用现读，可不重启改配。
+- daemon 新增 kv_scan（前缀行集）与 identify
+  （回所服务 duck 文件路径）两读 op，均 batchable。
+- 薄客户端：按 (socket, 期望 duck 文件) 缓存一条
+  连接、互斥串行化并发调用；连接时 hello 后
+  identify 核对所服务文件与本 store 的 duck 文件
+  一致（父目录 realpath 规范化），服务错库的
+  socket 明确拒绝、绝不写入。IO 失败丢弃缓存，
+  下一调用自动重连（daemon 重启恢复）。
+- daemon 不可达/拒绝：明确 stderr 报错、保持内嵌
+  形状（get miss、写丢弃、lease 拒绝），绝不静默
+  回退内嵌文件——回退会与 daemon 内存态形成双写
+  分叉。daemon 的 classified 错误 kind/message
+  透传（超 16MiB 格 set/set_many 整批丢弃已测，
+  batch 原子性不变）。
+- 新增 test_duck_phase182 30/30 ok（修前红：
+  Kv.daemon_socket 不存在；合成数据：默认内嵌、
+  daemon 读写/batch 原子/scan/lease/8 线程并发、
+  不可达不回退、重启重连、错库拒绝）。
+- phase19–181 基线 4361 逐个亲跑全过计数不变，
+  含 phase182 合计 4391/4391 ok/0 fail。lib+bin
+  构建 rc=0（4.14.1 -j2，含 pty_daemon）。
+  TMPDIR 钉 .tmp-build182 并清理，_build-sq
+  未提交。
+- 未验证/诚实界：仅 kv 族改线，其余族
+  （session/credential 等）仍内嵌直调，daemon
+  服务同一文件时勿与内嵌写者混跑；daemon 启动
+  竞态（socket 未就绪）只报错不重试等待；bear
+  真实图、断电耐久、真实 opencode.db 本体差分、
+  Windows 真机未验；不声称 lion 合并门槛满足。
