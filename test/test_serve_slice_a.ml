@@ -26194,4 +26194,464 @@ let () =
      K.keys_for b "session.sidebar.toggle" = []
      && K.leader_commands b "b" = []
      && K.leader_command b "b" = None);
+  (* D168: Machine_iroh boundary (constants, builder plan order,
+     relay mode, endpoint id, path describe selection, carrier
+     2-byte framing over scripted streams and a pipe, handshake
+     admission/deadline refusal, listen without a binding;
+     zero refs in this file before). Scripted IO only. *)
+  let module I = Machine_iroh in
+  let id168 : Machine_link.identity =
+    { seed = String.make 32 's'; public_key = "abc" }
+  in
+  let reg168 () = Machine_link.make_registry id168 in
+  check "D168 constants match the websocket route budgets"
+    (I.alpn = "opencode-link/1"
+    && I.chunk = 65536
+    && I.max_handshakes = 32
+    && I.deadline_s = 10.0
+    && I.stall_s = 60.0
+    && I.closing_s = 5.0
+    && I.close_code = 1008
+    && I.keep_alive_s = 5.0
+    && I.idle_timeout_s = 30.0);
+  check "D168 no binding on this build, listen refuses as such"
+    (I.load_binding () = None
+    && I.no_binding_error = "no Iroh build for this platform"
+    && I.listen (reg168 ()) ~admit:(fun () -> true) ()
+       = Error "no Iroh build for this platform"
+    && I.listen (reg168 ()) ~admit:(fun () -> false) ~offline:true
+         ~relays:(Some [ "https://relay.example" ]) ()
+       = Error I.no_binding_error);
+  check "D168 configure_builder offline and relay shapes"
+    (I.configure_builder ~offline:true None
+     = [ I.Apply_minimal; I.Bind_addr "127.0.0.1:0" ]
+    && I.configure_builder ~offline:true (Some [ "https://r" ])
+       = [ I.Apply_minimal; I.Bind_addr "127.0.0.1:0" ]
+    && I.configure_builder ~offline:false (Some [])
+       = [ I.Apply_n0_disable_relay ]
+    && I.configure_builder ~offline:false None = [ I.Apply_n0 ]
+    && I.configure_builder ~offline:false (Some [ "https://a"; "http://b" ])
+       = [ I.Apply_n0; I.Relay_mode_custom [ "https://a"; "http://b" ] ]);
+  check "D168 builder_plan appends secret key then alpns last"
+    (I.builder_plan ~offline:false (Some [ "https://a" ])
+     = [
+         I.Apply_n0;
+         I.Relay_mode_custom [ "https://a" ];
+         I.Secret_key;
+         I.Alpns [ "opencode-link/1" ];
+       ]
+    && I.builder_plan ~offline:true None
+       = [
+           I.Apply_minimal;
+           I.Bind_addr "127.0.0.1:0";
+           I.Secret_key;
+           I.Alpns [ "opencode-link/1" ];
+         ]
+    && I.builder_plan ~offline:false (Some [])
+       = [ I.Apply_n0_disable_relay; I.Secret_key; I.Alpns [ I.alpn ] ]);
+  check "D168 relay_mode_of custom only online with urls"
+    (I.relay_mode_of ~offline:false (Some [ "https://a" ])
+     = Machine_link.Custom_relays
+    && I.relay_mode_of ~offline:true (Some [ "https://a" ])
+       = Machine_link.Public_relays
+    && I.relay_mode_of ~offline:false (Some [])
+       = Machine_link.Public_relays
+    && I.relay_mode_of ~offline:false None = Machine_link.Public_relays);
+  check "D168 endpoint_id is base64url of the public key"
+    (I.endpoint_id id168 = "YWJj"
+    && I.endpoint_id { id168 with public_key = "\255\255" } = "__8"
+    && I.endpoint_id { id168 with public_key = "" } = ""
+    && I.endpoint_id { id168 with public_key = String.make 32 '\000' }
+       = Machine_link.base64url_encode (String.make 32 '\000'));
+  let path168 is_relay rtt_ms is_selected : I.path =
+    { is_relay; rtt_ms; is_selected }
+  in
+  check "D168 describe empty paths is bare iroh type"
+    (I.describe [] = Json.Object [ ("type", Json.String "iroh") ]);
+  check "D168 describe selected path wins over faster direct"
+    (I.describe
+       [ path168 false 1.0 false; path168 true 50.0 true ]
+     = Json.Object
+         [
+           ("type", Json.String "iroh");
+           ( "route",
+             Json.Object
+               [
+                 ("path", Json.String "relayed");
+                 ("rtt", Json.Number "50.");
+               ] );
+         ]);
+  check "D168 describe fallback direct before relay then rtt"
+    (I.describe
+       [
+         path168 true 1.0 false;
+         path168 false 30.0 false;
+         path168 false 12.5 false;
+       ]
+     = Json.Object
+         [
+           ("type", Json.String "iroh");
+           ( "route",
+             Json.Object
+               [
+                 ("path", Json.String "direct");
+                 ("rtt", Json.Number "12.5");
+               ] );
+         ]
+    && I.describe [ path168 true 9.0 false; path168 true 4.0 false ]
+       = Json.Object
+           [
+             ("type", Json.String "iroh");
+             ( "route",
+               Json.Object
+                 [
+                   ("path", Json.String "relayed");
+                   ("rtt", Json.Number "4.");
+                 ] );
+           ]);
+  let script168 pieces =
+    let rest = ref pieces in
+    fun _count ->
+      match !rest with
+      | [] -> ""
+      | piece :: tail ->
+          rest := tail;
+          piece
+  in
+  check "D168 carrier send frames 2-byte big-endian length"
+    (let written = ref [] in
+     let dropped = ref 0 in
+     let c =
+       I.carrier ~read:(fun _ -> "")
+         ~write:(fun bytes -> written := bytes :: !written)
+         ~drop:(fun () -> incr dropped) ()
+     in
+     c.Machine_link.send "hi";
+     c.Machine_link.send "";
+     c.Machine_link.send (String.make 300 'x');
+     !dropped = 0
+     && List.rev !written
+        = [
+            "\000\002hi";
+            "\000\000";
+            "\001\044" ^ String.make 300 'x';
+          ]);
+  check "D168 carrier send failure drops the connection"
+    (let dropped = ref 0 in
+     let c =
+       I.carrier ~read:(fun _ -> "")
+         ~write:(fun _ -> failwith "write boom")
+         ~drop:(fun () -> incr dropped) ()
+     in
+     c.Machine_link.send "hi";
+     !dropped = 1);
+  check "D168 carrier receive reassembles split pieces"
+    (let c =
+       I.carrier
+         ~read:(script168 [ "\000"; "\003a"; "b"; "c" ])
+         ~write:(fun _ -> ()) ~drop:(fun () -> ()) ()
+     in
+     c.Machine_link.receive () = Some "abc"
+     && c.Machine_link.receive () = None);
+  check "D168 carrier receive coalesced messages keep leftover"
+    (let c =
+       I.carrier
+         ~read:(script168 [ "\000\002hi\000\003bye\000\001!" ])
+         ~write:(fun _ -> ()) ~drop:(fun () -> ()) ()
+     in
+     c.Machine_link.receive () = Some "hi"
+     && c.Machine_link.receive () = Some "bye"
+     && c.Machine_link.receive () = Some "!"
+     && c.Machine_link.receive () = None);
+  check "D168 carrier receive truncated header or body is None"
+    (let c1 =
+       I.carrier ~read:(script168 [ "\000" ]) ~write:(fun _ -> ())
+         ~drop:(fun () -> ()) ()
+     in
+     let c2 =
+       I.carrier ~read:(script168 [ "\000\005ab" ]) ~write:(fun _ -> ())
+         ~drop:(fun () -> ()) ()
+     in
+     let c3 =
+       I.carrier ~read:(fun _ -> failwith "read boom")
+         ~write:(fun _ -> ()) ~drop:(fun () -> ()) ()
+     in
+     c1.Machine_link.receive () = None
+     && c2.Machine_link.receive () = None
+     && c3.Machine_link.receive () = None);
+  check "D168 carrier receive empty message is Some empty"
+    (let c =
+       I.carrier ~read:(script168 [ "\000\000\000\001x" ])
+         ~write:(fun _ -> ()) ~drop:(fun () -> ()) ()
+     in
+     c.Machine_link.receive () = Some ""
+     && c.Machine_link.receive () = Some "x");
+  check "D168 carrier describe defaults bare, paths thunk live"
+    (let c1 =
+       I.carrier ~read:(fun _ -> "") ~write:(fun _ -> ())
+         ~drop:(fun () -> ()) ()
+     in
+     let paths = ref [ path168 false 2.0 false ] in
+     let c2 =
+       I.carrier ~read:(fun _ -> "") ~write:(fun _ -> ())
+         ~drop:(fun () -> ()) ~paths:(fun () -> !paths) ()
+     in
+     (match c1.Machine_link.describe with
+      | Some describe -> describe () = I.describe []
+      | None -> false)
+     &&
+     match c2.Machine_link.describe with
+     | Some describe ->
+         let first = describe () in
+         paths := [];
+         first = I.describe [ path168 false 2.0 false ]
+         && describe () = I.describe []
+     | None -> false);
+  check "D168 carrier_of_fd pipe roundtrip and eof"
+    (let read_fd, write_fd = Unix.pipe () in
+     let sender =
+       I.carrier_of_fd write_fd ()
+     in
+     let receiver = I.carrier_of_fd read_fd () in
+     sender.Machine_link.send "ping";
+     let got = receiver.Machine_link.receive () in
+     (* drop is reached through a failing send on a closed peer
+        only in production; here close both ends directly. *)
+     Unix.close write_fd;
+     let eof = receiver.Machine_link.receive () in
+     Unix.close read_fd;
+     got = Some "ping" && eof = None);
+  check "D168 with_timeout ok, error and expiry"
+    (I.with_timeout 1.0 (fun () -> 42) = Some (Ok 42)
+    && (match I.with_timeout 1.0 (fun () -> failwith "boom") with
+        | Some (Error _) -> true
+        | _ -> false)
+    && I.with_timeout 0.05 (fun () -> Thread.delay 0.3; 1) = None);
+  check "D168 flush_stream finishes then waits, errors ignored"
+    (let order = ref [] in
+     let stream : I.stream =
+       {
+         read = (fun _ -> "");
+         write_all = (fun _ -> ());
+         finish = (fun () -> order := "finish" :: !order);
+         stopped = (fun () -> order := "stopped" :: !order);
+       }
+     in
+     I.flush_stream stream;
+     let ok_order = List.rev !order = [ "finish"; "stopped" ] in
+     let bad : I.stream =
+       {
+         stream with
+         finish = (fun () -> failwith "finish boom");
+         stopped = (fun () -> order := "bad-stopped" :: !order);
+       }
+     in
+     I.flush_stream bad;
+     ok_order && not (List.mem "bad-stopped" !order));
+  check "D168 serve_stream refused admission never serves"
+    (let flushed = ref 0 in
+     let c =
+       I.carrier ~read:(fun _ -> "") ~write:(fun _ -> ())
+         ~drop:(fun () -> ()) ()
+     in
+     I.serve_stream (reg168 ()) ~admit:(fun () -> false) ~carrier:c
+       ~flush:(fun () -> incr flushed)
+     = None
+     && !flushed = 0
+     && !I.handshakes_in_progress = 0);
+  check "D168 serve_stream dead carrier is None, no flush, count restored"
+    (let flushed = ref 0 in
+     let c =
+       I.carrier ~read:(fun _ -> "") ~write:(fun _ -> ())
+         ~drop:(fun () -> ()) ()
+     in
+     I.serve_stream (reg168 ()) ~admit:(fun () -> true) ~carrier:c
+       ~flush:(fun () -> incr flushed)
+     = None
+     && !flushed = 0
+     && !I.handshakes_in_progress = 0);
+  let incoming168 ~refuse ~accept : I.incoming = { refuse; accept } in
+  check "D168 serve_incoming refused admission refuses incoming"
+    (let refused = ref 0 in
+     let connected = ref 0 in
+     let incoming =
+       incoming168
+         ~refuse:(fun () -> incr refused)
+         ~accept:(fun () -> failwith "must not accept")
+     in
+     I.serve_incoming (reg168 ()) ~admit:(fun () -> false)
+       ~connect:(fun _ -> incr connected) incoming
+     = None
+     && !refused = 1
+     && !connected = 0
+     && !I.handshakes_in_progress = 0);
+  check "D168 serve_incoming refuse raising is swallowed"
+    (let incoming =
+       incoming168
+         ~refuse:(fun () -> failwith "refuse boom")
+         ~accept:(fun () -> failwith "must not accept")
+     in
+     I.serve_incoming (reg168 ()) ~admit:(fun () -> false)
+       ~connect:(fun _ -> ()) incoming
+     = None);
+  check "D168 serve_incoming accept failure is None, count restored"
+    (let incoming =
+       incoming168 ~refuse:(fun () -> ())
+         ~accept:(fun () () -> failwith "handshake boom")
+     in
+     I.serve_incoming (reg168 ()) ~admit:(fun () -> true)
+       ~connect:(fun _ -> ()) incoming
+     = None
+     && !I.handshakes_in_progress = 0);
+  check "D168 serve_incoming handshake deadline expiry is None"
+    (let incoming =
+       incoming168 ~refuse:(fun () -> ())
+         ~accept:(fun () () -> Thread.delay 0.3; failwith "late")
+     in
+     I.serve_incoming ~deadline:0.05 (reg168 ())
+       ~admit:(fun () -> true) ~connect:(fun _ -> ()) incoming
+     = None
+     && !I.handshakes_in_progress = 0);
+  check "D168 serve_incoming stream open failure closes 1008"
+    (let closed = ref [] in
+     let connection : I.connection =
+       {
+         accept_bi = (fun () -> failwith "stream boom");
+         paths = (fun () -> []);
+         close = (fun code -> closed := code :: !closed);
+       }
+     in
+     let incoming =
+       incoming168 ~refuse:(fun () -> ()) ~accept:(fun () () -> connection)
+     in
+     I.serve_incoming (reg168 ()) ~admit:(fun () -> true)
+       ~connect:(fun _ -> ()) incoming
+     = None
+     && !closed = [ 1008 ]
+     && !I.handshakes_in_progress = 0);
+  check "D168 serve_incoming dead stream closes 1008, no connect"
+    (let closed = ref [] in
+     let connected = ref 0 in
+     let stream : I.stream =
+       {
+         read = (fun _ -> "");
+         write_all = (fun _ -> ());
+         finish = (fun () -> ());
+         stopped = (fun () -> ());
+       }
+     in
+     let connection : I.connection =
+       {
+         accept_bi = (fun () -> stream);
+         paths = (fun () -> []);
+         close = (fun code -> closed := code :: !closed);
+       }
+     in
+     let incoming =
+       incoming168 ~refuse:(fun () -> ()) ~accept:(fun () () -> connection)
+     in
+     I.serve_incoming (reg168 ()) ~admit:(fun () -> true)
+       ~connect:(fun _ -> incr connected) incoming
+     = None
+     && !closed = [ 1008 ]
+     && !connected = 0
+     && !I.handshakes_in_progress = 0);
+  check "D168 listen_with bind error passes through untouched"
+    (let builder : I.endpoint_builder =
+       { bind = (fun _plan _seed -> Error "bind boom") }
+     in
+     let registry = reg168 () in
+     I.listen_with builder registry ~admit:(fun () -> true)
+       ~connect:(fun _ -> ()) ~seed:"seed168" ()
+     = Error "bind boom"
+     && registry.Machine_link.relay_mode = Machine_link.Public_relays);
+  check "D168 listen_with binds plan and seed, records custom relays"
+    (let bound = ref None in
+     let endpoint : I.endpoint =
+       {
+         accept_next = (fun () -> None);
+         close_endpoint = (fun () -> ());
+         endpoint_id = "ep168";
+       }
+     in
+     let builder : I.endpoint_builder =
+       {
+         bind =
+           (fun plan seed ->
+             bound := Some (plan, seed);
+             Ok endpoint);
+       }
+     in
+     let registry = reg168 () in
+     (match
+        I.listen_with builder registry ~admit:(fun () -> true)
+          ~connect:(fun _ -> ()) ~relays:(Some [ "https://a" ])
+          ~seed:"seed168" ()
+      with
+      | Ok ep -> ep.I.endpoint_id = "ep168"
+      | Error _ -> false)
+     && !bound
+        = Some (I.builder_plan ~offline:false (Some [ "https://a" ]), "seed168")
+     && registry.Machine_link.relay_mode = Machine_link.Custom_relays);
+  check "D168 listen_with offline records public relays"
+    (let endpoint : I.endpoint =
+       {
+         accept_next = (fun () -> None);
+         close_endpoint = (fun () -> ());
+         endpoint_id = "ep168";
+       }
+     in
+     let builder : I.endpoint_builder =
+       { bind = (fun _plan _seed -> Ok endpoint) }
+     in
+     let registry = reg168 () in
+     Machine_link.configure_relays registry Machine_link.Custom_relays;
+     (match
+        I.listen_with builder registry ~admit:(fun () -> true)
+          ~connect:(fun _ -> ()) ~offline:true
+          ~relays:(Some [ "https://a" ]) ~seed:"seed168" ()
+      with
+      | Ok _ -> true
+      | Error _ -> false)
+     && registry.Machine_link.relay_mode = Machine_link.Public_relays);
+  check "D168 listen_with accept loop serves then ends on None"
+    (let refused = ref 0 in
+     let queue =
+       ref
+         [
+           Some
+             (incoming168
+                ~refuse:(fun () -> incr refused)
+                ~accept:(fun () -> failwith "must not accept"));
+           None;
+         ]
+     in
+     let endpoint : I.endpoint =
+       {
+         accept_next =
+           (fun () ->
+             match !queue with
+             | [] -> None
+             | head :: tail ->
+                 queue := tail;
+                 head);
+         close_endpoint = (fun () -> ());
+         endpoint_id = "ep168";
+       }
+     in
+     let builder : I.endpoint_builder =
+       { bind = (fun _plan _seed -> Ok endpoint) }
+     in
+     let registry = reg168 () in
+     (match
+        I.listen_with builder registry ~admit:(fun () -> false)
+          ~connect:(fun _ -> ()) ~seed:"seed168" ()
+      with
+      | Ok _ -> true
+      | Error _ -> false)
+     &&
+     let rec wait tries =
+       !refused = 1 || (tries > 0 && (Thread.delay 0.01; wait (tries - 1)))
+     in
+     wait 100);
   print_endline "test_serve_slice_a ok"
