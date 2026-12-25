@@ -52881,4 +52881,898 @@ let () =
         (S.Session_viewed { session_id = "ses1"; created = 47000 });
       posted && recorded && List.length !posts241 = 2 && not (Hashtbl.mem kv241 "push:sent:ses1")));
 
+
+  (* D242 X25519/Machine_link crypto deep boundary (self-select).
+     Pricing: X25519 (227 lines) had zero refs in this file and
+     Machine_link Join/Noise/aes_gcm/gf_mul/ghash/constant_time/
+     hex_bytes/x25519 wrappers had zero refs (base64/sha1/registry
+     basics pinned earlier); both sit inside the 53-module real
+     closure proven standalone in D241 (no stubs, no C externals),
+     so the face pins the full X25519 surface plus the Machine_link
+     crypto subface (base64url, SHA-1, AES-256-GCM, Join strings,
+     Noise XX cipher/handshake/transport, frames). Ed25519 identity
+     goes through the openssl CLI, so only its length guards (which
+     never spawn openssl) are pinned. Native rerun deferred
+     (memory), muse rerun queue. *)
+  (let module M = Machine_link in
+   let module N = M.Noise in
+   let hex242 s =
+     let buf = Buffer.create (String.length s * 2) in
+     String.iter (fun c -> Printf.bprintf buf "%02x" (Char.code c)) s;
+     Buffer.contents buf
+   in
+   let unhex242 = M.hex_bytes in
+   let err242 f =
+     try
+       ignore (f ());
+       "no-raise"
+     with
+     | Invalid_argument message -> "IA:" ^ message
+     | Failure message -> "Failure:" ^ message
+     | exn -> Printexc.to_string exn
+   in
+   let alice_priv242 =
+     unhex242
+       "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"
+   in
+   let alice_pub242 =
+     "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
+   in
+   check "D242 x25519 rfc7748 vectors"
+     (hex242 X25519.base_point
+      = "0900000000000000000000000000000000000000000000000000000000000000"
+      && hex242 (X25519.derive_public_key alice_priv242) = alice_pub242
+      && hex242
+           (X25519.scalar_mult
+              (unhex242
+                 "a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4")
+              (unhex242
+                 "e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c"))
+         = "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552"
+      && hex242 (X25519.scalar_mult X25519.base_point X25519.base_point)
+         = "422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079"
+      && hex242
+           (X25519.scalar_mult alice_priv242 X25519.base_point)
+         = alice_pub242);
+   check "D242 x25519 clamp and scalar edges"
+     (let clamp_ff = X25519.clamp (String.make 32 '\255') in
+      clamp_ff.(0) = 248 && clamp_ff.(1) = 255 && clamp_ff.(30) = 255
+      && clamp_ff.(31) = 127
+      && (let clamp_00 = X25519.clamp (String.make 32 '\000') in
+          clamp_00.(0) = 0 && clamp_00.(31) = 64)
+      && (let clamp_mix =
+            X25519.clamp ("\007" ^ String.make 30 '\000' ^ "\255")
+          in
+          clamp_mix.(0) = 0 && clamp_mix.(31) = 127)
+      && hex242
+           (X25519.scalar_mult (String.make 32 '\000') X25519.base_point)
+         = "2fe57da347cd62431528daac5fbb290730fff684afc4cfc2ed90995f58cb3b74"
+      && hex242
+           (X25519.scalar_mult (String.make 32 '\255') X25519.base_point)
+         = "847c0d2c375234f365e660955187a3735a0f7613d1609d3a6a4d8c53aeaa5a22");
+   check "D242 x25519 low order u coordinates"
+     (let zero32 = String.make 32 '\000' in
+      hex242 (X25519.scalar_mult alice_priv242 zero32) = hex242 zero32
+      && hex242
+           (X25519.scalar_mult alice_priv242 ("\001" ^ String.make 31 '\000'))
+         = hex242 zero32
+      && hex242
+           (X25519.scalar_mult alice_priv242
+              (unhex242
+                 "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"))
+         = hex242 zero32
+      && hex242
+           (X25519.scalar_mult alice_priv242
+              (unhex242
+                 "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"))
+         = hex242 zero32
+      && (let top = Bytes.of_string X25519.base_point in
+          Bytes.set top 31 '\128';
+          hex242 (X25519.scalar_mult alice_priv242 (Bytes.to_string top))
+          = alice_pub242));
+   check "D242 x25519 field arithmetic"
+     (let fe_of s = X25519.decode_u (unhex242 s) in
+      let enc a = hex242 (X25519.encode a) in
+      let pm1 =
+        fe_of
+          "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+      in
+      let two =
+        fe_of
+          "0200000000000000000000000000000000000000000000000000000000000000"
+      in
+      enc (fe_of "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+      = String.make 64 '0'
+      && enc (fe_of "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+         = "01" ^ String.make 62 '0'
+      && enc (fe_of "09ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
+         = "09ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+      && enc (X25519.addmod pm1 (X25519.one ())) = String.make 64 '0'
+      && enc (X25519.addmod pm1 two) = "01" ^ String.make 62 '0'
+      && enc (X25519.submod (X25519.zero ()) (X25519.one ()))
+         = "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+      && enc (X25519.mulmod pm1 pm1) = "01" ^ String.make 62 '0'
+      && enc (X25519.sqr pm1) = "01" ^ String.make 62 '0'
+      && enc (X25519.invmod (X25519.one ())) = "01" ^ String.make 62 '0'
+      && enc (X25519.invmod two)
+         = "f7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff3f"
+      && enc (X25519.invmod (X25519.zero ())) = String.make 64 '0'
+      && X25519.compare_fe (X25519.zero ()) (X25519.one ()) = -1
+      && X25519.compare_fe (X25519.one ()) (X25519.zero ()) = 1
+      && X25519.compare_fe (X25519.one ()) (X25519.one ()) = 0
+      && (let a = X25519.one () in
+          let b = X25519.copy a in
+          b.(0) <- 9;
+          a.(0) = 1 && b.(0) = 9));
+   check "D242 x25519 length errors"
+     (err242 (fun () ->
+          X25519.scalar_mult (String.make 31 'a') X25519.base_point)
+      = "IA:scalar must be 32 bytes"
+      && err242 (fun () ->
+             X25519.scalar_mult (String.make 33 'a') X25519.base_point)
+         = "IA:scalar must be 32 bytes"
+      && err242 (fun () ->
+             X25519.scalar_mult alice_priv242 (String.make 31 'a'))
+         = "IA:u-coordinate must be 32 bytes"
+      && err242 (fun () -> X25519.scalar_mult alice_priv242 "")
+         = "IA:u-coordinate must be 32 bytes"
+      && err242 (fun () -> X25519.derive_public_key "")
+         = "IA:private key must be 32 bytes"
+      && err242 (fun () -> X25519.derive_public_key (String.make 33 'a'))
+         = "IA:private key must be 32 bytes"
+      && err242 (fun () -> X25519.scalar_mult "x" "y")
+         = "IA:scalar must be 32 bytes");
+   check "D242 machine x25519 wrappers"
+     ((match M.x25519_key_pair alice_priv242 with
+       | Some pair ->
+           hex242 pair.M.public_key = alice_pub242
+           && pair.M.private_key = alice_priv242
+       | None -> false)
+      && M.x25519_key_pair (String.make 31 'a') = None
+      && M.x25519_key_pair (String.make 33 'a') = None
+      && M.x25519_shared ~private_key:alice_priv242
+           ~public_key:(String.make 32 '\000')
+         = None
+      && M.x25519_shared ~private_key:alice_priv242
+           ~public_key:("\001" ^ String.make 31 '\000')
+         = None
+      && M.x25519_shared ~private_key:"x" ~public_key:X25519.base_point
+         = None
+      && M.x25519_shared ~private_key:alice_priv242 ~public_key:"y" = None
+      && (match
+            M.x25519_shared ~private_key:alice_priv242
+              ~public_key:X25519.base_point
+          with
+          | Some shared -> hex242 shared = alice_pub242
+          | None -> false));
+   check "D242 machine constants and guards"
+     (M.protocol_min = 3 && M.protocol_max = 4
+      && M.worker_version = "0.2.0"
+      && M.link_path = "/api/experimental/machine/link"
+      && M.invite_ttl_ms = 300000 && M.handshake_deadline_s = 10.0
+      && M.max_handshakes = 32 && M.close_code = 1008
+      && M.min_frame = 16 && M.max_frame = 65535
+      && M.piece_length = 65518 && M.max_message = 167772160
+      && M.rekey_interval = 1048576
+      && M.prologue = "opencode-link-v1"
+      && M.home_label = "opencode-link-v1/home:"
+      && M.machine_label = "opencode-link-v1/machine:"
+      && String.length M.ed25519_pkcs8 = 16
+      && hex242 M.ed25519_pkcs8 = "302e020100300506032b657004220420"
+      && String.length M.ed25519_spki = 12
+      && hex242 M.ed25519_spki = "302a300506032b6570032100"
+      && M.identity_of_seed (String.make 31 'a') = None
+      && M.identity_of_seed "" = None
+      && not
+           (M.identity_verify ~public_key:"x" "m" (String.make 64 's'))
+      && not
+           (M.identity_verify ~public_key:(String.make 32 'k') "m" "short")
+      && String.length (M.random_bytes 0) = 0
+      && String.length (M.random_bytes 17) = 17
+      && err242 (fun () -> M.random_bytes (-1)) = "IA:Bytes.create");
+   check "D242 base64url encode decode"
+     (M.base64url_encode "" = "" && M.base64url_encode "f" = "Zg"
+      && M.base64url_encode "fo" = "Zm8"
+      && M.base64url_encode "foo" = "Zm9v"
+      && M.base64url_encode "foob" = "Zm9vYg"
+      && M.base64url_encode "fooba" = "Zm9vYmE"
+      && M.base64url_encode "foobar" = "Zm9vYmFy"
+      && M.base64url_encode "\251\255" = "-_8"
+      && M.base64url_encode "\000\001\002" = "AAEC"
+      && M.base64url_decode "" = Some ""
+      && M.base64url_decode "Zg" = Some "f"
+      && M.base64url_decode "Zm8" = Some "fo"
+      && M.base64url_decode "Zm9v" = Some "foo"
+      && M.base64url_decode "Zm9vYg" = Some "foob"
+      && M.base64url_decode "-_" = Some "\251"
+      && M.base64url_decode "Zg==" = None
+      && M.base64url_decode "Zm9vYg==" = None
+      && M.base64url_decode "+/" = None
+      && M.base64url_decode "Zm 9v" = None
+      && M.base64url_decode "Zm9v\n" = None
+      && M.base64url_decode "Z" = Some ""
+      && M.base64url_decode "Zh" = Some "f"
+      && (let all = String.init 256 Char.chr in
+          String.length (M.base64url_encode all) = 342
+          && M.base64url_decode (M.base64url_encode all) = Some all));
+   check "D242 base64 standard residuals"
+     (M.base64_encode "" = "" && M.base64_encode "f" = "Zg=="
+      && M.base64_encode "fo" = "Zm8="
+      && M.base64_encode "foobar" = "Zm9vYmFy"
+      && M.base64_decode "Zg==" = Some "f"
+      && M.base64_decode "Zg" = Some "f"
+      && M.base64_decode "Zm8=" = Some "fo"
+      && M.base64_decode "Zm9vYg==" = Some "foob"
+      && M.base64_decode "####" = None
+      && M.base64_decode "" = Some ""
+      && M.base64_decode "Z===" = Some ""
+      && M.base64_decode "====" = Some ""
+      && (let all = String.init 256 Char.chr in
+          M.base64_decode (M.base64_encode all) = Some all));
+   check "D242 sha1 sha256 hmac digest"
+     (hex242 (M.sha1 "") = "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+      && hex242 (M.sha1 "abc") = "a9993e364706816aba3e25717850c26c9cd0d89d"
+      && hex242
+           (M.sha1
+              "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+         = "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+      && hex242 (M.sha1 (String.make 55 'a'))
+         = "c1c8bbdc22796e28c0e15163d20899b65621d65a"
+      && hex242 (M.sha1 (String.make 56 'a'))
+         = "c2db330f6083854c99d4b5bfb6e8f29f201be699"
+      && hex242 (M.sha1 (String.make 64 'a'))
+         = "0098ba824b5c16427bd7a1122a5a442a25ec644d"
+      && M.base64_encode
+           (M.sha1
+              ("dGhlIHNhbXBsZSBub25jZQ=="
+               ^ "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+         = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+      && hex242 (M.sha256 "abc")
+         = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      && hex242
+           (M.hmac_sha256 ~key:"key"
+              "The quick brown fox jumps over the lazy dog")
+         = "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+      && M.secret_digest "hunter2" = "9S-9MrKzuG_4jvbEkGKChfSCrxXdyylUH5S89Saj9sc");
+   check "D242 hex bytes constant time xor"
+     (hex242 (unhex242 "00ff10AB") = "00ff10ab"
+      && hex242 (unhex242 "abc") = "ab"
+      && unhex242 "" = ""
+      && err242 (fun () -> unhex242 "zz") = "Failure:int_of_string"
+      && err242 (fun () -> unhex242 "0x12") = "Failure:int_of_string"
+      && M.constant_time_equal "" ""
+      && M.constant_time_equal "abc" "abc"
+      && not (M.constant_time_equal "abc" "abd")
+      && not (M.constant_time_equal "abc" "ab")
+      && not (M.constant_time_equal "ab" "abc")
+      && hex242 (M.xor_bytes "ab" "wxyz") = "161a"
+      && M.xor_bytes "" "abc" = ""
+      && err242 (fun () -> M.xor_bytes "abcd" "xy")
+         = "IA:index out of bounds");
+   check "D242 aes256 block and sbox"
+     (M.gf_mul 0x57 0x83 = 0xc1 && M.gf_mul 0x57 0x13 = 0xfe
+      && M.gf_mul 0 0xff = 0 && M.gf_mul 1 0xff = 0xff
+      && M.gf_mul 0xff 1 = 0xff
+      && (let sbox = Lazy.force M.aes_sbox in
+          sbox.(0) = 0x63 && sbox.(1) = 0x7c && sbox.(0x53) = 0xed
+          && sbox.(0x80) = 0xcd && sbox.(0xff) = 0x16)
+      && (let rk =
+            M.aes256_round_keys
+              (unhex242
+                 "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+          in
+          Array.length rk = 60 && rk.(0) = 0x00010203
+          && rk.(8) = 0xa573c29f && rk.(59) = 0x6d68de36
+          && hex242
+               (M.aes256_encrypt_block rk
+                  (unhex242 "00112233445566778899aabbccddeeff"))
+             = "8ea2b7ca516745bfeafc49904b496089")
+      && hex242
+           (M.aes256_encrypt_block
+              (M.aes256_round_keys (String.make 32 '\000'))
+              (String.make 16 '\000'))
+         = "dc95c078a2408989ad48a21492842087"
+      && err242 (fun () -> M.aes256_round_keys (String.make 31 '\000'))
+         = "IA:index out of bounds"
+      && (M.aes256_round_keys (String.make 33 '\000')).(0) = 0
+      && err242 (fun () ->
+             M.aes256_encrypt_block
+               (M.aes256_round_keys (String.make 32 '\000'))
+               (String.make 15 '\000'))
+         = "IA:index out of bounds");
+   check "D242 aes gcm vectors and tamper"
+     (let key = String.make 32 '\000' and nonce = String.make 12 '\000' in
+      hex242 (M.aes_gcm_encrypt ~key ~nonce ~ad:"" (String.make 16 '\000'))
+      = "cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919"
+      && hex242 (M.aes_gcm_encrypt ~key ~nonce ~ad:"" "")
+         = "530f8afbc74536b9a963b4f1c4cb738b"
+      && (let sealed =
+            M.aes_gcm_encrypt ~key ~nonce ~ad:"hello" "world!"
+          in
+          hex242 sealed = "b9c8325129415b49e350649b876404e95d59a076bd3f"
+          && M.aes_gcm_decrypt ~key ~nonce ~ad:"hello" sealed
+             = Some "world!"
+          && M.aes_gcm_decrypt ~key ~nonce ~ad:"hellx" sealed = None
+          && M.aes_gcm_decrypt ~key ~nonce ~ad:"hello"
+               (String.sub sealed 0 (String.length sealed - 1))
+             = None)
+      && M.aes_gcm_decrypt ~key ~nonce ~ad:"" (String.make 15 '\000')
+         = None
+      && M.aes_gcm_decrypt ~key ~nonce ~ad:"" (String.make 16 '\000')
+         = None
+      && hex242 (M.ghash (String.make 16 '\000') "abc")
+         = String.make 32 '0'
+      && hex242
+           (M.ghash (unhex242 "66e94bd4ef8a2c3b884cfa59ca342b2e") "")
+         = String.make 32 '0'
+      && err242 (fun () ->
+             M.aes_gcm_encrypt ~key ~nonce:(String.make 11 '\000') ~ad:""
+               "x")
+         = "IA:index out of bounds"
+      && hex242
+           (M.aes_gcm_encrypt ~key ~nonce:(String.make 13 '\000') ~ad:""
+              "x")
+         = "a4419e8f0d8fa72cf3527a7c16cde54019"
+      && err242 (fun () ->
+             M.aes_gcm_encrypt ~key:(String.make 31 '\000') ~nonce ~ad:""
+               "x")
+         = "IA:index out of bounds"
+      && hex242
+           (M.aes_gcm_encrypt ~key:(String.make 33 '\000') ~nonce ~ad:""
+              "x")
+         = "b6f89b83a48e7d2c0023ab3b90614216a5");
+   check "D242 join encode decode roundtrip"
+     (let value : M.Join.value =
+        {
+          M.Join.home = String.make 32 'h';
+          secret = String.make 32 's';
+          expires = 12345;
+          reach =
+            [
+              Json.Object
+                [
+                  ("type", Json.String "url");
+                  ("url", Json.String "https://x");
+                ];
+              Json.Object
+                [ ("type", Json.String "iroh"); ("id", Json.String "abc") ];
+              Json.Object [ ("type", Json.String "bogus") ];
+              Json.String "junk";
+            ];
+        }
+      in
+      let encoded = M.Join.encode value in
+      encoded
+      = "ocjoin_eyJ2IjoxLCJob21lIjoiYUdob2FHaG9hR2hvYUdob2FHaG9hR2hvYUdob2FHaG9hR2hvYUdob2FHZyIsInNlY3JldCI6ImMzTnpjM056YzNOemMzTnpjM056YzNOemMzTnpjM056YzNOemMzTnpjM00iLCJleHBpcmVzIjoxMjM0NSwicmVhY2giOlt7InR5cGUiOiJ1cmwiLCJ1cmwiOiJodHRwczovL3gifSx7InR5cGUiOiJpcm9oIiwiaWQiOiJhYmMifSx7InR5cGUiOiJib2d1cyJ9LCJqdW5rIl19"
+      && M.Join.prefix = "ocjoin_" && M.Join.max_length = 4096
+      && M.Join.encoded_length ~reach:[] ~expires:0 = 191
+      && (match M.Join.decode encoded with
+          | Some decoded ->
+              decoded.M.Join.home = String.make 32 'h'
+              && decoded.M.Join.secret = String.make 32 's'
+              && decoded.M.Join.expires = 12345
+              && List.length decoded.M.Join.reach = 2
+          | None -> false));
+   check "D242 join decode rejection matrix"
+     (let wire fields =
+        "ocjoin_"
+        ^ M.base64url_encode (Json.to_string (Json.Object fields))
+      in
+      let home32 = Json.String (M.base64url_encode (String.make 32 'h')) in
+      let sec32 = Json.String (M.base64url_encode (String.make 32 's')) in
+      let fields ?(v = Json.Number "1") ?(home = home32)
+          ?(expires = Json.Number "100") ?(reach = Json.Array []) () =
+        [
+          ("v", v); ("home", home); ("secret", sec32);
+          ("expires", expires); ("reach", reach);
+        ]
+      in
+      let decodes fields =
+        match M.Join.decode (wire fields) with
+        | Some value ->
+            Some (value.M.Join.expires, List.length value.M.Join.reach)
+        | None -> None
+      in
+      decodes (fields ()) = Some (100, 0)
+      && decodes (fields ~expires:(Json.Number "0") ()) = Some (0, 0)
+      && decodes (fields ~v:(Json.Number "2") ()) = None
+      && decodes (fields ~v:(Json.String "1") ()) = None
+      && decodes (fields ~v:(Json.Number "1.0") ()) = None
+      && decodes (fields ~expires:(Json.Number "-1") ()) = None
+      && decodes (fields ~expires:(Json.Number "1.5") ()) = None
+      && decodes (fields ~expires:(Json.String "100") ()) = None
+      && decodes
+           (fields
+              ~home:
+                (Json.String (M.base64url_encode (String.make 31 'h')))
+              ())
+         = None
+      && decodes
+           (fields ~home:(Json.String (String.make 32 'h')) ())
+         = None
+      && decodes (fields ~reach:(Json.Object []) ()) = None
+      && decodes (fields () @ [ ("extra", Json.Bool true) ])
+         = Some (100, 0)
+      && decodes (("v", Json.Number "2") :: fields ()) = Some (100, 0)
+      && decodes
+           (fields
+              ~reach:
+                (Json.Array
+                   [
+                     Json.Object [ ("type", Json.String "url") ];
+                     Json.Object
+                       [
+                         ("type", Json.String "url");
+                         ("url", Json.Number "5");
+                       ];
+                     Json.Object
+                       [
+                         ("type", Json.String "URL");
+                         ("url", Json.String "https://x");
+                       ];
+                     Json.Object [ ("type", Json.String "iroh") ];
+                     Json.Object [ ("url", Json.String "https://x") ];
+                     Json.Null;
+                   ])
+              ())
+         = Some (100, 1)
+      && M.Join.decode "" = None
+      && M.Join.decode "ocjoin_" = None
+      && M.Join.decode "ocjoin_!!!" = None
+      && M.Join.decode "ocjoin_Zh" = None
+      && M.Join.decode ("ocjoin_" ^ String.make (4096 - 7) 'A') = None
+      && M.Join.decode ("ocjoin_" ^ String.make (4097 - 7) 'A') = None);
+   check "D242 machine name welcome slug"
+     (M.valid_machine_name "ab" && M.valid_machine_name "a-b"
+      && M.valid_machine_name (String.make 63 'a')
+      && not (M.valid_machine_name "a")
+      && not (M.valid_machine_name (String.make 64 'a'))
+      && not (M.valid_machine_name "local")
+      && not (M.valid_machine_name "Local")
+      && not (M.valid_machine_name "-ab")
+      && not (M.valid_machine_name "a_b")
+      && not (M.valid_machine_name "1ab")
+      && not (M.valid_machine_name "aB")
+      && List.map M.welcome_name
+           [
+             "good-name"; "Local"; "local"; "My Machine!"; "9lives"; "";
+             "a"; String.make 100 'x'; "---"; "a_b.c"; "UPPER";
+           ]
+         = [
+             "good-name"; "workspace"; "workspace"; "my-machine-";
+             "w-9lives"; "w-"; "workspace"; String.make 63 'x'; "w----";
+             "a-b-c"; "upper";
+           ]
+      && M.welcome_name ("w-" ^ String.make 61 'y')
+         = "w-" ^ String.make 61 'y'
+      && M.welcome_name ("w-" ^ String.make 62 'y')
+         = "w-" ^ String.make 61 'y');
+   check "D242 noise cipher state lifecycle"
+     (N.max_message = 65535 && N.tag_length = 16
+      && N.protocol_name = "Noise_XX_25519_AESGCM_SHA256"
+      && hex242 (N.nonce_bytes 0L) = String.make 24 '0'
+      && hex242 (N.nonce_bytes 1L) = "000000000000000000000001"
+      && hex242 (N.nonce_bytes (-1L)) = "00000000ffffffffffffffff"
+      && hex242 (N.nonce_bytes 0x0102030405060708L)
+         = "000000000102030405060708"
+      && (let plain = N.cipher_state None in
+          N.cipher_encrypt plain "ad" "plain" = Ok "plain"
+          && N.cipher_decrypt plain "ad" "cipher" = Ok "cipher"
+          && plain.N.nonce = 0L && not plain.N.failed)
+      && (let sender = N.cipher_state (Some (String.make 32 '\000')) in
+          let receiver = N.cipher_state (Some (String.make 32 '\000')) in
+          match N.cipher_encrypt sender "" "hello" with
+          | Ok sealed ->
+              hex242 sealed = "a6c22c51228b908f7f62ffcea6a92fabef39bf4d93"
+              && sender.N.nonce = 1L
+              && N.cipher_decrypt receiver "" sealed = Ok "hello"
+              && receiver.N.nonce = 1L
+          | Error _ -> false)
+      && (let state = N.cipher_state (Some (String.make 32 '\000')) in
+          N.cipher_rekey state;
+          (match state.N.key with
+           | Some key ->
+               hex242 key
+               = "f1573ed7ea59562387a25c24fabe25a3155fecd880e181089fe581c148cc6ba9"
+           | None -> false)
+          && state.N.nonce = 0L)
+      && (let state = N.cipher_state None in
+          N.cipher_rekey state;
+          state.N.key = None));
+   check "D242 noise cipher failure states"
+     ((let state = N.cipher_state (Some (String.make 32 '\000')) in
+       N.cipher_encrypt state "" (String.make (65535 - 16 + 1) 'x')
+       = Error N.Too_long
+       && state.N.failed && state.N.nonce = 1L
+       && N.cipher_encrypt state "" "x" = Error N.Wrong_step
+       && N.cipher_decrypt state "" "x" = Error N.Wrong_step)
+      && (let state = N.cipher_state (Some (String.make 32 '\000')) in
+          match N.cipher_encrypt state "" (String.make (65535 - 16) 'x') with
+          | Ok sealed -> String.length sealed = 65535
+          | Error _ -> false)
+      && (let state = N.cipher_state (Some (String.make 32 '\000')) in
+          N.cipher_decrypt state "" (String.make 20 '\001')
+          = Error N.Bad_message
+          && state.N.failed && state.N.nonce = 1L)
+      && (let state = N.cipher_state (Some (String.make 32 '\000')) in
+          N.cipher_decrypt state "" (String.make 65536 'x')
+          = Error N.Too_long
+          && state.N.failed && state.N.nonce = 1L)
+      && (let state = N.cipher_state (Some (String.make 32 '\000')) in
+          N.cipher_decrypt state "" (String.make 65535 'x')
+          = Error N.Bad_message)
+      && (let state = N.cipher_state (Some (String.make 32 '\000')) in
+          state.N.nonce <- Int64.min_int;
+          N.cipher_encrypt state "" "x" = Error N.Wrong_step
+          && N.cipher_decrypt state "" "x" = Error N.Wrong_step
+          && not state.N.failed));
+   check "D242 noise hkdf snapshot restore"
+     ((let output1, output2 = N.hkdf (String.make 32 '\000') "input" in
+       hex242 output1
+       = "fd1ed1f3fa937f5b14299d98eaf87ece76e06682e169231aefc265d83dd7413f"
+       && hex242 output2
+          = "d5f5b4b6b5d1d09da758d40925aaa39b2a06485b5e3054ccc0df31dfc90b48c8")
+      && (let transport : N.transport =
+            {
+              N.send_state = N.cipher_state (Some (String.make 32 'a'));
+              receive_state = N.cipher_state (Some (String.make 32 'b'));
+            }
+          in
+          match N.transport_snapshot transport with
+          | Ok snapshot ->
+              snapshot.N.send_key = String.make 32 'a'
+              && snapshot.N.receive_key = String.make 32 'b'
+              && snapshot.N.send_nonce = 0L
+              && snapshot.N.receive_nonce = 0L
+              && (match N.restore_transport snapshot with
+                  | Ok restored ->
+                      restored.N.send_state.N.key
+                      = Some (String.make 32 'a')
+                      && restored.N.receive_state.N.nonce = 0L
+                  | Error _ -> false)
+          | Error _ -> false)
+      && (let transport : N.transport =
+            {
+              N.send_state = N.cipher_state None;
+              receive_state = N.cipher_state (Some (String.make 32 'b'));
+            }
+          in
+          N.transport_snapshot transport = Error N.Wrong_step)
+      && (let transport : N.transport =
+            {
+              N.send_state = N.cipher_state (Some (String.make 32 'a'));
+              receive_state = N.cipher_state (Some (String.make 32 'b'));
+            }
+          in
+          transport.N.send_state.N.failed <- true;
+          N.transport_snapshot transport = Error N.Wrong_step)
+      && (let transport : N.transport =
+            {
+              N.send_state = N.cipher_state (Some (String.make 32 'a'));
+              receive_state = N.cipher_state (Some (String.make 32 'b'));
+            }
+          in
+          transport.N.receive_state.N.nonce <- -5L;
+          N.transport_snapshot transport = Error N.Wrong_step)
+      && (match
+            N.restore_transport
+              {
+                N.send_key = "x";
+                send_nonce = 0L;
+                receive_key = String.make 32 'b';
+                receive_nonce = 0L;
+              }
+          with
+          | Error N.Bad_key -> true
+          | _ -> false)
+      && (match
+            N.restore_transport
+              {
+                N.send_key = String.make 32 'a';
+                send_nonce = -1L;
+                receive_key = String.make 32 'b';
+                receive_nonce = 0L;
+              }
+          with
+          | Error N.Bad_nonce -> true
+          | _ -> false));
+   let pair242 seed =
+     match M.x25519_key_pair (String.make 32 seed) with
+     | Some pair -> pair
+     | None -> failwith "pair242"
+   in
+   let handshake242 initiator prologue static ephemeral =
+     match
+       N.handshake_create ~initiator ~prologue ~static ~ephemeral ()
+     with
+     | Ok handshake -> handshake
+     | Error _ -> failwith "handshake242"
+   in
+   check "D242 noise xx handshake deterministic"
+     (let ini = pair242 'i' and res = pair242 'r' in
+      let ini_eph = pair242 'e' and res_eph = pair242 'f' in
+      hex242 ini.M.public_key
+      = "1b1b8caa8136a07b19cdc42dbff58c341de0087d8feaecf29eec0ed4fd0c3355"
+      && hex242 res.M.public_key
+         = "cd48d0681ea73f09a00f83859bd10880df56822019cda3c883e0d1514e35b106"
+      && (match
+            N.handshake_create ~initiator:true ~prologue:"p"
+              ~static:
+                { M.public_key = "x"; private_key = String.make 32 'a' }
+              ()
+          with
+          | Error N.Bad_key -> true
+          | _ -> false)
+      && (let hs_i = handshake242 true "prologue" ini ini_eph in
+          let hs_r = handshake242 false "prologue" res res_eph in
+          match N.write hs_i "hello1" with
+          | Error _ -> false
+          | Ok m1 ->
+              String.length m1 = 38
+              && hex242 m1
+                 = "fb41b1fcf75c1227fa08876056a5ed07ac44fe0c116ec2de80b8e523959d782468656c6c6f31"
+              && N.read hs_r m1 = Ok "hello1"
+              && (match N.write hs_r "hello2" with
+                  | Error _ -> false
+                  | Ok m2 ->
+                      String.length m2 = 102
+                      && N.read hs_i m2 = Ok "hello2"
+                      && N.remote_static hs_i = Some res.M.public_key
+                      && (match N.write hs_i "hello3" with
+                          | Error _ -> false
+                          | Ok m3 ->
+                              String.length m3 = 70
+                              && N.read hs_r m3 = Ok "hello3"
+                              && N.remote_static hs_r
+                                 = Some ini.M.public_key
+                              && N.hash hs_i = N.hash hs_r
+                              && (match N.hash hs_i with
+                                  | Some hash ->
+                                      hex242 hash
+                                      = "20753aaf65efbee27971989eb77b34f362e672f56d5b9f8544b6a1af69cffab2"
+                                  | None -> false)
+                              && (match
+                                    (N.split hs_i, N.split hs_r)
+                                  with
+                                  | Ok t_i, Ok t_r ->
+                                      N.split hs_i
+                                      = Error N.Wrong_step
+                                      && (match
+                                            N.transport_encrypt t_i
+                                              "ping"
+                                          with
+                                          | Ok sealed ->
+                                              N.transport_decrypt t_r
+                                                sealed
+                                              = Ok "ping"
+                                          | Error _ -> false)
+                                      && (match
+                                            N.transport_encrypt t_r
+                                              "pong"
+                                          with
+                                          | Ok sealed ->
+                                              N.transport_decrypt t_i
+                                                sealed
+                                              = Ok "pong"
+                                          | Error _ -> false)
+                                  | _ -> false)))));
+   check "D242 noise handshake failure modes"
+     (let ini = pair242 'i' and res = pair242 'r' in
+      let ini_eph = pair242 'e' and res_eph = pair242 'f' in
+      (let hs = handshake242 true "p" ini ini_eph in
+       N.read hs "x" = Error N.Wrong_step
+       && N.write hs "x" = Error N.Wrong_step
+       && N.hash hs = None && N.remote_static hs = None)
+      && (let hs = handshake242 true "p" ini ini_eph in
+          match N.write hs "a" with
+          | Ok _ -> N.write hs "b" = Error N.Wrong_step
+          | Error _ -> false)
+      && (let hs = handshake242 true "p" ini ini_eph in
+          N.split hs = Error N.Wrong_step)
+      && (let hs = handshake242 false "p" res res_eph in
+          N.read hs (String.make 65536 'x') = Error N.Too_long)
+      && (let hs = handshake242 false "p" res res_eph in
+          N.read hs "short" = Error N.Bad_message)
+      && (let hs = handshake242 true "p" ini ini_eph in
+          match N.write hs (String.make (65535 - 32) 'x') with
+          | Ok message -> String.length message = 65535
+          | Error _ -> false)
+      && (let hs = handshake242 true "p" ini ini_eph in
+          N.write hs (String.make (65535 - 32 + 1) 'x')
+          = Error N.Too_long)
+      && (let hs_i = handshake242 true "prologue" ini ini_eph in
+          let hs_r = handshake242 false "other-prologue" res res_eph in
+          match N.write hs_i "p1" with
+          | Error _ -> false
+          | Ok m1 ->
+              N.read hs_r m1 = Ok "p1"
+              && (match N.write hs_r "p2" with
+                  | Error _ -> false
+                  | Ok m2 ->
+                      N.read hs_i m2 = Error N.Bad_message
+                      && N.hash hs_i = None
+                      && N.remote_static hs_i = None))
+      && (let hs_i = handshake242 true "prologue" ini ini_eph in
+          let hs_r = handshake242 false "prologue" res res_eph in
+          match N.write hs_i "" with
+          | Error _ -> false
+          | Ok m1 ->
+              String.length m1 = 32
+              && (let tampered = Bytes.of_string m1 in
+                  Bytes.set tampered 0
+                    (Char.chr
+                       (Char.code (Bytes.get tampered 0) lxor 1));
+                  N.read hs_r (Bytes.to_string tampered) = Ok ""))
+      && (let hs_r = handshake242 false "p" res res_eph in
+          N.read hs_r (String.make 32 '\000' ^ "payload")
+          = Ok "payload"
+          && (match N.write hs_r "p2" with
+              | Error _ -> true
+              | Ok _ -> false)));
+   check "D242 frames roundtrip piece boundaries"
+     (M.frame_continues "" = false
+      && M.frame_continues "\001x" = true
+      && M.frame_continues "\000x" = false
+      && (let run242 message =
+            let transport_a : N.transport =
+              {
+                N.send_state = N.cipher_state (Some (String.make 32 'a'));
+                receive_state =
+                  N.cipher_state (Some (String.make 32 'b'));
+              }
+            in
+            let transport_b : N.transport =
+              {
+                N.send_state = N.cipher_state (Some (String.make 32 'b'));
+                receive_state =
+                  N.cipher_state (Some (String.make 32 'a'));
+              }
+            in
+            let queue = Queue.create () in
+            let carrier_a : M.carrier =
+              {
+                M.send = (fun frame -> Queue.add frame queue);
+                receive = (fun () -> None);
+                describe = None;
+              }
+            in
+            let carrier_b : M.carrier =
+              {
+                M.send = (fun _ -> ());
+                receive =
+                  (fun () ->
+                    if Queue.is_empty queue then None
+                    else Some (Queue.take queue));
+                describe = None;
+              }
+            in
+            let ciphers_a = M.make_ciphers transport_a in
+            let ciphers_b = M.make_ciphers transport_b in
+            M.write_frames carrier_a ciphers_a message;
+            let frames = Queue.length queue in
+            let got = M.read_frames carrier_b ciphers_b in
+            (frames, got = message, ciphers_a.M.sent, ciphers_b.M.received)
+          in
+          run242 "" = (1, true, 1, 1)
+          && run242 "hello" = (1, true, 1, 1)
+          && run242 (String.make M.piece_length 'x') = (1, true, 1, 1)
+          && run242 (String.make (M.piece_length + 1) 'x')
+             = (2, true, 2, 2)
+          && run242 (String.make (2 * M.piece_length) 'y')
+             = (2, true, 2, 2)));
+   check "D242 frames read rejection and rekey"
+     ((let read_crafted242 frames =
+         let transport_a : N.transport =
+           {
+             N.send_state = N.cipher_state (Some (String.make 32 'a'));
+             receive_state = N.cipher_state (Some (String.make 32 'b'));
+           }
+         in
+         let transport_b : N.transport =
+           {
+             N.send_state = N.cipher_state (Some (String.make 32 'b'));
+             receive_state = N.cipher_state (Some (String.make 32 'a'));
+           }
+         in
+         let queue = Queue.create () in
+         List.iter
+           (fun frame ->
+             match N.transport_encrypt transport_a frame with
+             | Ok sealed -> Queue.add sealed queue
+             | Error _ -> ())
+           frames;
+         let carrier : M.carrier =
+           {
+             M.send = (fun _ -> ());
+             receive =
+               (fun () ->
+                 if Queue.is_empty queue then None
+                 else Some (Queue.take queue));
+             describe = None;
+           }
+         in
+         let ciphers = M.make_ciphers transport_b in
+         try "ok:" ^ M.read_frames carrier ciphers
+         with
+         | M.Refused -> "refused"
+         | M.Closed -> "closed"
+       in
+       read_crafted242 [ "" ] = "refused"
+       && read_crafted242 [ "\002abc" ] = "refused"
+       && read_crafted242 [ "\001abc"; "\000end" ] = "refused"
+       && read_crafted242 [] = "closed"
+       && read_crafted242
+            [ "\001" ^ String.make M.piece_length 'x' ]
+          = "closed"
+       && read_crafted242 [ "\000" ] = "ok:")
+      && (let transport_a : N.transport =
+            {
+              N.send_state = N.cipher_state (Some (String.make 32 'a'));
+              receive_state = N.cipher_state (Some (String.make 32 'b'));
+            }
+          in
+          let transport_b : N.transport =
+            {
+              N.send_state = N.cipher_state (Some (String.make 32 'b'));
+              receive_state = N.cipher_state (Some (String.make 32 'a'));
+            }
+          in
+          let queue = Queue.create () in
+          let carrier_a : M.carrier =
+            {
+              M.send = (fun frame -> Queue.add frame queue);
+              receive = (fun () -> None);
+              describe = None;
+            }
+          in
+          let carrier_b : M.carrier =
+            {
+              M.send = (fun _ -> ());
+              receive =
+                (fun () ->
+                  if Queue.is_empty queue then None
+                  else Some (Queue.take queue));
+              describe = None;
+            }
+          in
+          let ciphers_a = M.make_ciphers ~interval:2 transport_a in
+          let ciphers_b = M.make_ciphers ~interval:2 transport_b in
+          M.write_frames carrier_a ciphers_a "one";
+          M.write_frames carrier_a ciphers_a "two";
+          M.write_frames carrier_a ciphers_a "three";
+          let first = M.read_frames carrier_b ciphers_b in
+          let second = M.read_frames carrier_b ciphers_b in
+          let third = M.read_frames carrier_b ciphers_b in
+          first = "one" && second = "two" && third = "three"
+          && ciphers_a.M.sent = 3 && ciphers_b.M.received = 3)
+      && (let transport : N.transport =
+            {
+              N.send_state = N.cipher_state (Some (String.make 32 'a'));
+              receive_state = N.cipher_state (Some (String.make 32 'b'));
+            }
+          in
+          let ciphers = M.make_ciphers transport in
+          M.cipher_encrypt ciphers (String.make 65520 'x')
+          = Error N.Too_long
+          && ciphers.M.sent = 0)
+      && (let transport : N.transport =
+            {
+              N.send_state = N.cipher_state (Some (String.make 32 'a'));
+              receive_state = N.cipher_state (Some (String.make 32 'b'));
+            }
+          in
+          let ciphers = M.make_ciphers transport in
+          let hooked = ref [] in
+          ciphers.M.on_encrypt <-
+            Some (fun plaintext -> hooked := plaintext :: !hooked);
+          let first = M.cipher_encrypt ciphers "abc" in
+          ciphers.M.on_encrypt <-
+            Some (fun _ -> failwith "hook boom242");
+          let second = M.cipher_encrypt ciphers "def" in
+          (match (first, second) with
+           | Ok _, Ok _ -> true
+           | _ -> false)
+          && !hooked = [ "abc" ] && ciphers.M.sent = 2));
+  )
+  ;
   print_endline "test_serve_slice_a ok"
