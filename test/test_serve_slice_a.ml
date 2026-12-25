@@ -39941,4 +39941,192 @@ let () =
      (g_in207 "/g/" && g_in207 "/g/./opencode.json"
       && g_in207 "/g/opencode.jsonc"
       && not (g_in207 "/g/sub/opencode.json")));
+  (* D208: Config_update deep boundary (self-select, relay
+     down), beyond D149: direct edit paths, mode+agent and
+     native+legacy coexistence, hash splits, duplicate patch
+     keys, update file selection. Residuals pinned for muse
+     ruling: trailing garbage after the root object survives
+     an edit, a BOM document is replaced wholesale losing
+     existing keys, agent-model delete on malformed text is
+     silently Ok, an existing empty candidate file errors
+     instead of being treated as fresh. *)
+  let module CU208 = Config_update in
+  let patch208 s =
+    match Json.parse s with
+    | Ok v -> v
+    | Error e -> failwith (Json.error_to_string e)
+  in
+  let ap208 text patch = CU208.apply_patch text (patch208 patch) in
+  let is_err208 = function Error _ -> true | Ok _ -> false in
+  check "D208 edit nested new and empty path"
+    (CU208.edit "{}\n" [ "a"; "b"; "c" ] (Some (Json.Number "1"))
+     = Ok "{\n  \"a\": {\n    \"b\": {\n      \"c\": 1\n    }\n  }\n}\n"
+    && CU208.edit "{\"a\":1}\n" [] (Some (Json.String "x")) = Ok "\"x\""
+    && CU208.edit "{\"a\":1}\n" [] None = Ok "{\"a\":1}\n"
+    && CU208.edit "{\"a\":{}}\n" [ "a"; "b" ] None = Ok "{\"a\":{}}\n");
+  check "D208 edit through scalar and array replaces"
+    (CU208.edit "{\"a\":5}\n" [ "a"; "b" ] (Some (Json.Number "1"))
+     = Ok "{\"a\":{\n    \"b\": 1\n  }}\n"
+    && CU208.edit "{\"a\":[1]}\n" [ "a"; "b" ] (Some (Json.Number "1"))
+       = Ok "{\"a\":{\n    \"b\": 1\n  }}\n");
+  check "D208 edit nonobject root set replaces delete leaves"
+    (CU208.edit "[1,2]\n" [ "a" ] (Some (Json.Number "1"))
+     = Ok "{\n  \"a\": 1\n}"
+    && CU208.edit "[1,2]\n" [ "a" ] None = Ok "[1,2]\n"
+    && CU208.edit "\"hi\"\n" [ "a"; "b" ] (Some Json.Null)
+       = Ok "{\n  \"a\": {\n    \"b\": null\n  }\n}");
+  check "D208 edit empty whitespace malformed error"
+    (is_err208 (CU208.edit "" [ "a" ] (Some (Json.Number "1")))
+    && is_err208 (CU208.edit "" [ "a" ] None)
+    && is_err208 (CU208.edit "  \n" [ "a" ] (Some (Json.Number "1")))
+    && is_err208 (CU208.edit "{bad\n" [ "a" ] None));
+  check "D208 edit trailing garbage and bom residuals"
+    (CU208.edit "{\"a\":1} x\n" [ "b" ] (Some (Json.Number "2"))
+     = Ok "{\"a\":1,\n  \"b\": 2\n} x\n"
+    && CU208.edit "\xef\xbb\xbf{\"a\":1}\n" [ "b" ] (Some (Json.Number "2"))
+       = Ok "{\n  \"b\": 2\n}");
+  check "D208 agent mode and agent set edits mode only"
+    (CU208.apply_agent_model_patch
+       "{\"mode\":{\"build\":{\"model\":\"m1\"}},\"agent\":{\"build\":{\"model\":\"m2\",\"variant\":\"v\"}}}\n"
+       "build" (Some "new#nv")
+     = Ok
+         "{\"mode\":{\"build\":{\"model\":\"new\",\n      \"variant\": \"nv\"\n    }},\"agent\":{\"build\":{\"model\":\"m2\",\"variant\":\"v\"}}}\n");
+  check "D208 agent mode and agent delete clears both"
+    (CU208.apply_agent_model_patch
+       "{\"mode\":{\"build\":{\"model\":\"m1\",\"keep\":1}},\"agent\":{\"build\":{\"model\":\"m2\",\"variant\":\"v\"}},\"keep\":9}\n"
+       "build" None
+     = Ok "{\"mode\":{\"build\":{\"keep\":1}},\"keep\":9}\n");
+  check "D208 agent native and legacy coexistence"
+    (CU208.apply_agent_model_patch
+       "{\"agents\":{\"build\":{\"model\":\"n\"}},\"agent\":{\"build\":{\"model\":\"l\"}}}\n"
+       "build" (Some "new#nv")
+     = Ok
+         "{\"agents\":{\"build\":{\"model\":\"new#nv\"}},\"agent\":{\"build\":{\"model\":\"l\"}}}\n"
+    && CU208.apply_agent_model_patch
+         "{\"agents\":{\"build\":{\"model\":\"n\"}},\"agent\":{\"build\":{\"model\":\"l\"}}}\n"
+         "build" None
+       = Ok "{\"agents\":{\"build\":{}},\"agent\":{\"build\":{\"model\":\"l\"}}}\n"
+    && CU208.apply_agent_model_patch
+         "{\"agents\":{\"build\":{}},\"agent\":{\"build\":{\"model\":\"l\"}}}\n"
+         "build" None
+       = Ok "{\"agents\":{\"build\":{}},\"agent\":{\"build\":{\"model\":\"l\"}}}\n");
+  check "D208 agent legacy entry without model"
+    (CU208.apply_agent_model_patch "{\"agent\":{\"build\":{\"temp\":1}}}\n"
+       "build" (Some "new#nv")
+     = Ok
+         "{\"agent\":{\"build\":{\"temp\":1,\n      \"model\": \"new\"\n    ,\n      \"variant\": \"nv\"\n    }}}\n"
+    && CU208.apply_agent_model_patch
+         "{\"agent\":{\"build\":{\"temp\":1}},\"keep\":1}\n" "build" None
+       = Ok "{\"agent\":{\"build\":{\"temp\":1}},\"keep\":1}\n");
+  check "D208 agent hash split edges"
+    (CU208.apply_agent_model_patch "{\"agent\":{\"build\":{\"model\":\"o\"}}}\n"
+       "build" (Some "a#b#c")
+     = Ok
+         "{\"agent\":{\"build\":{\"model\":\"a\",\n      \"variant\": \"b#c\"\n    }}}\n"
+    && CU208.apply_agent_model_patch
+         "{\"agent\":{\"build\":{\"model\":\"o\",\"variant\":\"v\"}}}\n" "build"
+         (Some "#v2")
+       = Ok "{\"agent\":{\"build\":{\"model\":\"\",\"variant\":\"v2\"}}}\n"
+    && CU208.apply_agent_model_patch "{}\n" "build" (Some "a#b#c")
+       = Ok
+           "{\n  \"agents\": {\n    \"build\": {\n      \"model\": \"a#b#c\"\n    }\n  }\n}\n");
+  check "D208 agent title small_model edges"
+    (CU208.apply_agent_model_patch "{\"small_model\":5}\n" "title" None
+     = Ok "{\"small_model\":5}\n"
+    && CU208.apply_agent_model_patch "{\"small_model\":\"sm\"}\n" "title"
+         (Some "new")
+       = Ok
+           "{\"small_model\":\"sm\",\n  \"agents\": {\n    \"title\": {\n      \"model\": \"new\"\n    }\n  }\n}\n");
+  check "D208 agent nonobject and malformed delete residual"
+    (CU208.apply_agent_model_patch "[]\n" "build" (Some "m")
+     = Ok "{\n  \"agents\": {\n    \"build\": {\n      \"model\": \"m\"\n    }\n  }\n}"
+    && CU208.apply_agent_model_patch "[]\n" "build" None = Ok "[]\n"
+    && is_err208
+         (CU208.apply_agent_model_patch "{bad\n" "build" (Some "m"))
+    && CU208.apply_agent_model_patch "{bad\n" "build" None = Ok "{bad\n");
+  check "D208 patch shell nonstring and duplicate last wins"
+    (ap208 "{}\n" "{\"shell\":5}" = Ok "{\n  \"shell\": 5\n}\n"
+    && ap208 "{}\n" "{\"shell\":{\"x\":1}}"
+       = Ok "{\n  \"shell\": {\n    \"x\": 1\n  }\n}\n"
+    && ap208 "{}\n" "{\"shell\":\"a\",\"shell\":\"b\"}"
+       = Ok "{\n  \"shell\": \"b\"\n}\n");
+  check "D208 patch agents duplicate order nonobject"
+    (ap208 "{}\n"
+       "{\"agents\":{\"build\":{\"model\":\"a\"}},\"agents\":{\"plan\":{\"model\":\"b\"}}}"
+     = Ok "{\n  \"agents\": {\n    \"plan\": {\n      \"model\": \"b\"\n    }\n  }\n}\n"
+    && ap208 "{\"keep\":1}\n" "{\"agents\":{\"build\":5}}"
+       = Ok "{\"keep\":1}\n"
+    && ap208 "{\"keep\":1}\n" "{\"agents\":[]}" = Ok "{\"keep\":1}\n");
+  check "D208 patch experimental empty nonbool duplicate"
+    (ap208 "{\"experimental\":{\"mcp_apps\":true}}\n"
+       "{\"experimental\":{\"mcp_apps\":null}}"
+     = Ok "{\"experimental\":{}}\n"
+    && ap208 "{}\n" "{\"experimental\":{\"mcp_apps\":\"yes\"}}"
+       = Ok "{\n  \"experimental\": {\n    \"mcp_apps\": \"yes\"\n  }\n}\n"
+    && ap208 "{}\n"
+         "{\"experimental\":{\"mcp_apps\":true},\"experimental\":{\"env_secrets\":true}}"
+       = Ok "{\n  \"experimental\": {\n    \"env_secrets\": true\n  }\n}\n");
+  check "D208 patch unknown and nonobject patch ignored"
+    (ap208 "{\"keep\":1}\n" "{\"unknown\":5,\"shell\":\"zsh\"}"
+     = Ok "{\"keep\":1,\n  \"shell\": \"zsh\"\n}\n"
+    && CU208.apply_patch "{\"keep\":1}\n" (patch208 "[]")
+       = Ok "{\"keep\":1}\n"
+    && CU208.apply_patch "{\"keep\":1}\n" Json.Null = Ok "{\"keep\":1}\n");
+  let dir208 =
+    Filename.concat (Filename.get_temp_dir_name ())
+      ("xhj-d208-" ^ string_of_int (Unix.getpid ()))
+  in
+  let read208 path =
+    let ic = open_in_bin path in
+    Fun.protect
+      ~finally:(fun () -> close_in_noerr ic)
+      (fun () -> really_input_string ic (in_channel_length ic))
+  in
+  let write208 path text =
+    let oc = open_out_bin path in
+    output_string oc text;
+    close_out oc
+  in
+  let nested208 = Filename.concat dir208 "a/b/c" in
+  check "D208 update creates nested directory"
+    (CU208.update ~directory:nested208 (patch208 "{\"shell\":\"zsh\"}")
+     = Ok (Filename.concat nested208 "opencode.jsonc")
+    && read208 (Filename.concat nested208 "opencode.jsonc")
+       = "{\n  \"shell\": \"zsh\"\n}\n");
+  let only208 = Filename.concat dir208 "onlyjson" in
+  Global_paths.mkdir_p only208;
+  write208 (Filename.concat only208 "opencode.json") "{\"shell\":\"old\"}";
+  check "D208 update only json candidate adds newline"
+    (CU208.update ~directory:only208 (patch208 "{\"shell\":\"new\"}")
+     = Ok (Filename.concat only208 "opencode.json")
+    && read208 (Filename.concat only208 "opencode.json")
+       = "{\"shell\":\"new\"}\n");
+  let empty208 = Filename.concat dir208 "emptyfile" in
+  Global_paths.mkdir_p empty208;
+  write208 (Filename.concat empty208 "opencode.jsonc") "";
+  let bad208 = Filename.concat dir208 "malformed" in
+  Global_paths.mkdir_p bad208;
+  write208 (Filename.concat bad208 "opencode.jsonc") "{bad\n";
+  check "D208 update empty and malformed error untouched"
+    (is_err208
+       (CU208.update ~directory:empty208 (patch208 "{\"shell\":\"new\"}"))
+    && read208 (Filename.concat empty208 "opencode.jsonc") = ""
+    && is_err208
+         (CU208.update ~directory:bad208 (patch208 "{\"shell\":\"new\"}"))
+    && read208 (Filename.concat bad208 "opencode.jsonc") = "{bad\n");
+  let dirc208 = Filename.concat dir208 "dircand" in
+  Global_paths.mkdir_p (Filename.concat dirc208 "opencode.jsonc");
+  write208 (Filename.concat dirc208 "opencode.json") "{\"shell\":\"old\"}\n";
+  let noop208 = Filename.concat dir208 "nonewline" in
+  Global_paths.mkdir_p noop208;
+  write208 (Filename.concat noop208 "opencode.json") "{\"keep\":1}";
+  check "D208 update directory candidate skipped noop newline"
+    (CU208.update ~directory:dirc208 (patch208 "{\"shell\":\"new\"}")
+     = Ok (Filename.concat dirc208 "opencode.json")
+    && read208 (Filename.concat dirc208 "opencode.json")
+       = "{\"shell\":\"new\"}\n"
+    && CU208.update ~directory:noop208 (patch208 "{}")
+       = Ok (Filename.concat noop208 "opencode.json")
+    && read208 (Filename.concat noop208 "opencode.json")
+       = "{\"keep\":1}\n");
   print_endline "test_serve_slice_a ok"
