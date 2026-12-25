@@ -67927,4 +67927,1126 @@ let () =
                  = {|{"type":"error","value":{"message":"bad"}}|}
           | _ -> false)))
 ;
+  (* D269 Provider_cohere deep boundary (self-select): dialect identity, unsupported-content wording, thinking-budget
+     fitting, system-update escaping, media lowering (direct, tool-file and canonical asset), message/tool-result
+     lowering, thinking decoding, chat body and native passthrough, compatibility body, error classification and HTTP
+     envelope, finish/usage mapping, the stream parser lifecycle, and the native embed body/decoder. Existing
+     test_provider_cohere/ test_cohere_embed/test_provider10 assertions are not repeated; this pins the deeper edges.
+     Residuals pinned for muse ruling: unsupported_content with an empty allowed list yields a double space and the
+     role is interpolated verbatim; fit_thinking_ budget passes negatives through, floors at 1 for zero/negative
+     limits, and fits to max/2 integer division on odd limits; escape_system_update_text escapes only & < > (quotes
+     kept, a literal &amp; double-escapes); media_kind is case-sensitive (IMAGE/png rejected, bare image and image/
+     accepted, empty and /png rejected with the type verbatim in the message); lower_media lets a remote URL win even
+     when empty, and a missing source reports the inline-media wording; media_of_tool_file treats only lowercase
+     data: as data (DATA: becomes raw base64 payload), any :// anywhere (even bare ://) as a remote URL, and an empty
+     uri/mime verbatim into the data URL; media_of_asset keeps the asset media_type over the source one, a Ref lowers
+     to no source, and invalid base64 asset data is wrapped verbatim; an empty user/assistant message lowers to a
+     bare role object, assistant content keeps text/thinking order while tool_calls and the concatenated tool_plan
+     move after content, an empty tool_plan is still emitted, tool-call input is JSON-stringified even for scalars,
+     and the first part failure wins; a tool result drops its name, scalar/null JSON results stringify, empty text-
+     only content concatenates to the empty string, and any file item switches the whole result to array content;
+     lower_tool_contents/lower_messages keep a caller accumulator in front; thinking type matching is case-sensitive,
+     a bad type errors before a bad budget, disabled still carries a token_budget, and a budget fits against
+     max_tokens including zero/negative limits flooring to 1; body ignores provider, an empty model/messages/system
+     entry pass verbatim, a single system entry is a bare string while two or more become text parts, required
+     without tools still emits REQUIRED, auto emits nothing, duplicate tool names are kept and a function choice
+     keeps every duplicate, a native tool only errors when selected, and a missing function choice errors before the
+     native-tool and thinking checks; negative max_tokens/top_k/ seed, NaN/inf temperature/p/penalties and an empty
+     stop_sequences all pass through; native passthrough keeps duplicate keys, drops only keys already present in the
+     built body (so native tools/tool_choice/max_tokens appear when the typed fields are absent) and always drops
+     thinking; the compatibility body renames max_completion_tokens, drops
+     store/parallel_tool_calls/prompt_cache_key, and keeps an empty reasoning_effort; classify splits too-many-tokens
+     case-insensitively as a substring, except the max-tokens- must-be-less-than wording (either spelling) and status
+     429; retryable is exactly rate-limit/internal/incomplete- stream/ unknown, case-sensitive; error_of_http falls
+     back from an empty or non-string message to error.message, from a non-string error_type to error.error_type,
+     keeps the first duplicate key, and uses the raw body verbatim (even empty or a JSON array) when no message is
+     found; map_finish_reason is case-sensitive with unknown/empty/padded reasons mapping to Unknown; map_usage
+     returns a usage record even for a non-object or empty usage (all fields None), cached_tokens is read only at the
+     top level (not inside tokens), billed units are ignored, nonCached floors at 0, total is present when either
+     side is, and negatives pass through; SSE: empty and [DONE]-only streams error incomplete-stream, malformed JSON
+     / missing or non-string type error invalid-output, unknown and citation events are ignored, content-start is
+     validated then ignored, a delta with both text and thinking emits reasoning only, an empty content object opens
+     a text block with an empty delta, null/non-string text or thinking errors, a float index truncates and a
+     negative index is kept as its string id; content-end closes reasoning before text, unopened/double ends are no-
+     ops, a reopened index starts a fresh block, and message-end closes reasoning blocks (in open order) before text
+     blocks; tool-plan deltas open the tool-plan reasoning block with cohere toolPlan native even when empty,
+     missing/non-string tool_plan errors; a tool call keeps its first id/name (later delta id/name ignored), non-
+     string arguments are dropped, empty arguments decode as an empty object, scalar arguments decode as scalars, bad
+     JSON yields Tool_input_error with the raw text, an unopened tool-call-end is a no-op, and message-end flushes
+     open tools in start order; an unknown finish_reason finishes as Unknown with raw kept and usage null still
+     recorded as cohere native null; parse_sse truncates after the terminal message-end frame (later frames dropped)
+     while direct step calls after message-end keep producing events and a second message-end finishes again;
+     include_raw surfaces unknown frames as Raw but malformed JSON still errors; embed input_type maps only exact
+     query/document (empty/case/padded values pass verbatim), truncate is case-sensitive, empty or duplicate
+     embedding_types and zero/negative output_dimension pass through, native embed keys clash-drop only against
+     present fields with duplicates kept, and the empty-input check precedes the truncate check; decode_embed accepts
+     an empty float list, a bare v1 array (non-number items and non-array rows silently dropped to empty), keeps the
+     first duplicate embeddings key, and errors invalid-output when embeddings is missing, scalar, or float is non-
+     array. *)
+  (let module C269 = Provider_cohere in
+   let js269 = Provider_openai.json_to_string in
+   let obj269 fields269 = Message.Object fields269 in
+   let str269 s269 = Message.String s269 in
+   let ok269 = function
+     | Ok v269 -> v269
+     | Error e269 -> failwith e269.Provider_openai.message in
+   let err269 = function
+     | Ok _ -> None
+     | Error (e269 : Provider_openai.error) ->
+         Some (e269.problem, e269.message, e269.status, e269.code) in
+   let req269 ?system269 ?tools269 ?choice269 ?max269 ?temp269 ?topp269
+       ?topk269 ?freq269 ?pres269 ?seed269 ?stop269 ?thinking269 ?native269
+       msgs269 =
+     let r269 = C269.default_request ~provider:"cohere" ~model:"m" msgs269 in
+     C269.body
+       { r269 with
+         system = Option.value system269 ~default:[];
+         tools = Option.value tools269 ~default:[];
+         tool_choice = choice269; max_tokens = max269;
+         temperature = temp269; top_p = topp269; top_k = topk269;
+         frequency_penalty = freq269; presence_penalty = pres269;
+         seed = seed269; stop = stop269; thinking = thinking269;
+         native = Option.value native269 ~default:[] } in
+   let bodyjs269 result269 = js269 (ok269 result269) in
+   let user269 = [ C269.User [ C269.Text "hi" ] ] in
+   let media269 (m269 : C269.media) =
+     (m269.media_type, m269.url, m269.data_url) in
+   let sse269 payloads269 =
+     String.concat ""
+       (List.map (fun p269 -> "data: " ^ p269 ^ "\n\n") payloads269) in
+   let ev269 = function
+     | Turn.Text_start t269 -> "Text_start " ^ t269.id
+     | Turn.Text_delta t269 -> "Text_delta " ^ t269.id ^ " " ^ t269.text
+     | Turn.Text_end t269 -> "Text_end " ^ t269.id
+     | Turn.Reasoning_start t269 ->
+         "Reasoning_start " ^ t269.id ^ " native="
+         ^ (match t269.native with
+            | None -> "None"
+            | Some l269 ->
+                String.concat ","
+                  (List.map (fun (k269, v269) -> k269 ^ "=" ^ js269 v269)
+                     l269))
+     | Turn.Reasoning_delta t269 ->
+         "Reasoning_delta " ^ t269.id ^ " " ^ t269.text
+     | Turn.Reasoning_end t269 -> "Reasoning_end " ^ t269.id
+     | Turn.Tool_input_start t269 ->
+         "Tool_input_start " ^ t269.id ^ " " ^ t269.name
+     | Turn.Tool_input_delta t269 ->
+         "Tool_input_delta " ^ t269.id ^ " " ^ t269.text
+     | Turn.Tool_input_end t269 ->
+         "Tool_input_end " ^ t269.id ^ " " ^ t269.name
+     | Turn.Tool_call t269 ->
+         "Tool_call " ^ t269.id ^ " " ^ t269.name ^ " " ^ js269 t269.input
+     | Turn.Tool_input_error t269 ->
+         "Tool_input_error " ^ t269.id ^ " raw=" ^ t269.raw
+     | Turn.Finish t269 ->
+         "Finish " ^ Turn.finish_reason_to_string t269.finish.reason
+         ^ " raw=" ^ Option.value t269.finish.raw ~default:"-"
+         ^ " usage="
+         ^ (match t269.usage with None -> "None" | Some _ -> "Some")
+         ^ " native="
+         ^ (match t269.native with
+            | None -> "None"
+            | Some l269 ->
+                String.concat ","
+                  (List.map (fun (k269, v269) -> k269 ^ "=" ^ js269 v269)
+                     l269))
+     | Turn.Raw r269 -> "Raw " ^ js269 r269
+     | _ -> "Other" in
+   let evs269 = function
+     | Error e269 -> "Error " ^ e269.Provider_openai.problem ^ " " ^ e269.message
+     | Ok es269 ->
+         Printf.sprintf "Ok[%d] %s" (List.length es269)
+           (String.concat " | " (List.map ev269 es269)) in
+   check "D269 identity paths tool ctor"
+     (C269.adapter = "cohere-chat" && C269.api_name = "cohere-chat"
+      && C269.provider_id = "cohere"
+      && C269.default_base_url = "https://api.cohere.com/v2"
+      && C269.compatibility_base_url = "https://api.cohere.ai/compatibility/v1"
+      && C269.path = "/chat" && C269.compatibility_path = "/chat/completions"
+      && C269.auth_env = "COHERE_API_KEY"
+      && C269.compatibility_max_tokens_field = "max_tokens"
+      && C269.compatibility_reasoning_field = "reasoning_content"
+      && C269.native_keys = [ "thinking" ]
+      && C269.embed_path = "/embed" && C269.embed_adapter = "cohere-embed"
+      && (let t269 = C269.tool ~name:"n" ~description:"d" (obj269 []) in
+          t269.name = "n" && t269.description = "d"
+          && js269 t269.input_schema = "{}" && t269.native = None)
+      && (let t269 =
+            C269.tool ~native:(str269 "x") ~name:"" ~description:""
+              Message.Null in
+          t269.native = Some (str269 "x")));
+   check "D269 unsupported wording helpers"
+     (err269 (Error (C269.unsupported_content "user" []))
+      = Some ("invalid-request", "Cohere Chat user messages only support  content for now", None, None)
+      && (C269.unsupported_content "user" [ "text" ]).message
+         = "Cohere Chat user messages only support text content for now"
+      && (C269.unsupported_content "user" [ "text"; "media" ]).message
+         = "Cohere Chat user messages only support text and media content \
+            for now"
+      && (C269.unsupported_content "user" [ "a"; "b"; "c" ]).message
+         = "Cohere Chat user messages only support a, b, and c content for now"
+      && (C269.unsupported_content "user" [ "a"; "b"; "c"; "d" ]).message
+         = "Cohere Chat user messages only support a, b, c, and d content \
+            for now"
+      && (C269.unsupported_content "" [ "x" ]).message
+         = "Cohere Chat  messages only support x content for now"
+      && (C269.invalid_request "m").problem = "invalid-request"
+      && (C269.invalid_output "m").problem = "invalid-output"
+      && js269
+           (obj269
+              (C269.opt_field "a" None [ ("x", Message.Int 1) ]
+              @ C269.opt_field "b" (Some (Message.Int 2)) []))
+         = {|{"x":1,"b":2}|});
+   check "D269 fit escape wrap kind edges"
+     (C269.fit_thinking_budget 100 None = 100
+      && C269.fit_thinking_budget (-5) None = -5
+      && C269.fit_thinking_budget 0 None = 0
+      && C269.fit_thinking_budget 50 (Some 100) = 50
+      && C269.fit_thinking_budget 51 (Some 100) = 50
+      && C269.fit_thinking_budget 51 (Some 101) = 50
+      && C269.fit_thinking_budget 100 (Some 1) = 1
+      && C269.fit_thinking_budget 100 (Some 0) = 1
+      && C269.fit_thinking_budget 100 (Some (-10)) = 1
+      && C269.fit_thinking_budget (-5) (Some 100) = -5
+      && C269.fit_thinking_budget 2 (Some 3) = 1
+      && C269.escape_system_update_text "" = ""
+      && C269.escape_system_update_text "a&b<c>d" = "a&amp;b&lt;c&gt;d"
+      && C269.escape_system_update_text "&amp;" = "&amp;amp;"
+      && C269.escape_system_update_text "\"q\" 'a'" = "\"q\" 'a'"
+      && C269.wrap_system_update "" = "<system-update>\n\n</system-update>"
+      && C269.wrap_system_update "<x>&"
+         = "<system-update>\n&lt;x&gt;&amp;\n</system-update>"
+      && C269.starts_with "" "" && C269.starts_with "" "a"
+      && not (C269.starts_with "a" "")
+      && C269.starts_with "ab" "abc" && not (C269.starts_with "abc" "ab")
+      && C269.media_kind "image/png" = "image"
+      && C269.media_kind "image" = "image"
+      && C269.media_kind "image/" = "image"
+      && C269.media_kind "/png" = "" && C269.media_kind "" = ""
+      && C269.media_kind "IMAGE/PNG" = "IMAGE"
+      && C269.media_kind "image/png/extra" = "image"
+      && C269.media_kind " image/png" = " image");
+   check "D269 lower media tool file edges"
+     (let lm269 mt269 url269 data269 =
+        C269.lower_media
+          { C269.media_type = mt269; url = url269; data_url = data269 } in
+      bodyjs269 (lm269 "image/png" (Some "U") (Some "D"))
+      = {|{"type":"image_url","image_url":{"url":"U"}}|}
+      && bodyjs269 (lm269 "image/png" None (Some "D"))
+         = {|{"type":"image_url","image_url":{"url":"D"}}|}
+      && bodyjs269 (lm269 "image/png" (Some "") (Some "D"))
+         = {|{"type":"image_url","image_url":{"url":""}}|}
+      && err269 (lm269 "image/png" None None)
+         = Some
+             ( "invalid-request",
+               "Cohere Chat requires inline media (bytes or base64); ref \
+                sources must be materialized first",
+None, None )
+      && bodyjs269 (lm269 "image" (Some "U") None)
+         = {|{"type":"image_url","image_url":{"url":"U"}}|}
+      && err269 (lm269 "IMAGE/png" (Some "U") None)
+         = Some
+             ( "invalid-request",
+               "Cohere Chat does not support media type IMAGE/png",
+None, None )
+      && err269 (lm269 "" (Some "U") None)
+         = Some
+             ( "invalid-request",
+               "Cohere Chat does not support media type ",
+None, None )
+      && err269 (lm269 "/png" (Some "U") None)
+         = Some
+             ( "invalid-request",
+               "Cohere Chat does not support media type /png",
+None, None )
+      && media269
+           (C269.media_of_tool_file ~mime:"image/png"
+              ~uri:"data:image/png;base64,AA")
+         = ("image/png", None, Some "data:image/png;base64,AA")
+      && media269 (C269.media_of_tool_file ~mime:"image/png" ~uri:"DATA:x")
+         = ("image/png", None, Some "data:image/png;base64,DATA:x")
+      && media269 (C269.media_of_tool_file ~mime:"image/png" ~uri:"a://b")
+         = ("image/png", Some "a://b", None)
+      && media269 (C269.media_of_tool_file ~mime:"image/png" ~uri:"://")
+         = ("image/png", Some "://", None)
+      && media269 (C269.media_of_tool_file ~mime:"" ~uri:"AA")
+         = ("", None, Some "data:;base64,AA")
+      && media269 (C269.media_of_tool_file ~mime:"image/png" ~uri:"")
+         = ("image/png", None, Some "data:image/png;base64,")
+      && media269 (C269.media_of_tool_file ~mime:"image/png" ~uri:"data:")
+         = ("image/png", None, Some "data:"));
+   check "D269 canonical asset parts"
+     (let asset269 src269 =
+        { Ai_core.Media.source = src269; media_type = "image/png" } in
+      media269
+        (C269.media_of_asset
+           (asset269
+              (Ai_core.Media.Url
+                 { url = "U"; media_type = Some "image/jpeg";
+                   expires_at = None })))
+      = ("image/png", Some "U", None)
+      && media269
+           (C269.media_of_asset
+              (asset269
+                 (Ai_core.Media.Ref
+                    { provider = "p"; id = "i"; media_type = None })))
+         = ("image/png", None, None)
+      && media269
+           (C269.media_of_asset
+              (asset269
+                 (Ai_core.Media.Bytes
+                    { data = "\x01\x02\x03"; media_type = "image/png" })))
+         = ("image/png", None, Some "data:image/png;base64,AQID")
+      && media269
+           (C269.media_of_asset
+              (asset269
+                 (Ai_core.Media.Base64
+                    { data = "AQID"; media_type = "image/png" })))
+         = ("image/png", None, Some "data:image/png;base64,AQID")
+      && media269
+           (C269.media_of_asset
+              (asset269
+                 (Ai_core.Media.Base64
+                    { data = "!!!"; media_type = "image/png" })))
+         = ("image/png", None, Some "data:image/png;base64,!!!")
+      && C269.part_of_canonical (Ai_core.Content_part.Text "t") = C269.Text "t"
+      && C269.user_of_canonical [] = C269.User []
+      && C269.assistant_of_canonical [ Ai_core.Content_part.Text "t" ]
+         = C269.Assistant [ C269.Text "t" ]);
+   check "D269 lower message role order errors"
+     (bodyjs269 (C269.lower_message (C269.System_update "a<b>&"))
+      = {|{"role":"user","content":"<system-update>\na&lt;b&gt;&amp;\n</system-update>"}|}
+      && bodyjs269 (C269.lower_message (C269.System_update ""))
+         = {|{"role":"user","content":"<system-update>\n\n</system-update>"}|}
+      && bodyjs269 (C269.lower_message (C269.User [])) = {|{"role":"user"}|}
+      && bodyjs269 (C269.lower_message (C269.Assistant []))
+         = {|{"role":"assistant"}|}
+      && err269 (C269.lower_message (C269.User [ C269.Thinking "t" ]))
+         = Some
+             ( "invalid-request",
+               "Cohere Chat user messages only support text and media \
+                content for now",
+None, None )
+      && err269 (C269.lower_message (C269.User [ C269.Tool_plan "p" ]))
+         = err269 (C269.lower_message (C269.User [ C269.Thinking "t" ]))
+      && err269
+           (C269.lower_message
+              (C269.User
+                 [ C269.Tool_call
+                     { id = "i"; name = "n"; input = obj269 [] } ]))
+         = err269 (C269.lower_message (C269.User [ C269.Thinking "t" ]))
+      && err269
+           (C269.lower_message
+              (C269.Assistant
+                 [ C269.Media
+                     { C269.media_type = "image/png"; url = Some "U";
+                       data_url = None } ]))
+         = Some
+             ( "invalid-request",
+               "Cohere Chat assistant messages only support text, \
+                reasoning, and tool-call content for now",
+None, None )
+      && bodyjs269
+           (C269.lower_message
+              (C269.Assistant
+                 [ C269.Tool_plan "p1"; C269.Text "t1"; C269.Thinking "th";
+                   C269.Tool_call
+                     { id = "i"; name = "n"; input = Message.Int 3 };
+                   C269.Tool_plan "p2"; C269.Text "t2" ]))
+         = {|{"role":"assistant","content":[{"type":"text","text":"t1"},{"type":"thinking","thinking":"th"},{"type":"text","text":"t2"}],"tool_calls":[{"id":"i","type":"function","function":{"name":"n","arguments":"3"}}],"tool_plan":"p1p2"}|}
+      && bodyjs269 (C269.lower_message (C269.Assistant [ C269.Tool_plan "" ]))
+         = {|{"role":"assistant","tool_plan":""}|}
+      && bodyjs269
+           (C269.lower_message
+              (C269.Assistant
+                 [ C269.Tool_call
+                     { id = ""; name = ""; input = str269 "s" } ]))
+         = {|{"role":"assistant","tool_calls":[{"id":"","type":"function","function":{"name":"","arguments":"\"s\""}}]}|}
+      && bodyjs269
+           (C269.lower_message
+              (C269.User
+                 [ C269.Text "";
+                   C269.Media
+                     { C269.media_type = "image"; url = None;
+                       data_url = Some "D" } ]))
+         = {|{"role":"user","content":[{"type":"text","text":""},{"type":"image_url","image_url":{"url":"D"}}]}|}
+      && err269
+           (C269.lower_message
+              (C269.User
+                 [ C269.Thinking "t";
+                   C269.Media
+                     { C269.media_type = "audio/wav"; url = Some "U";
+                       data_url = None } ]))
+         = err269 (C269.lower_message (C269.User [ C269.Thinking "t" ]))
+      && err269
+           (C269.lower_message
+              (C269.User
+                 [ C269.Text "ok";
+                   C269.Media
+                     { C269.media_type = "audio/wav"; url = Some "U";
+                       data_url = None } ]))
+         = Some
+             ( "invalid-request",
+               "Cohere Chat does not support media type audio/wav",
+None, None ));
+   check "D269 tool result lowering acc"
+     (let tr269 result269 =
+        C269.Tool_result { id = "tid"; name = "nm"; result = result269 } in
+      bodyjs269 (C269.lower_message (tr269 (C269.Text_result "hello")))
+      = {|{"role":"tool","content":"hello","tool_call_id":"tid"}|}
+      && bodyjs269 (C269.lower_message (tr269 (C269.Json_result (Message.Int 3))))
+         = {|{"role":"tool","content":"3","tool_call_id":"tid"}|}
+      && bodyjs269 (C269.lower_message (tr269 (C269.Json_result Message.Null)))
+         = {|{"role":"tool","content":"null","tool_call_id":"tid"}|}
+      && bodyjs269 (C269.lower_message (tr269 (C269.Content_result [])))
+         = {|{"role":"tool","content":"","tool_call_id":"tid"}|}
+      && bodyjs269
+           (C269.lower_message
+              (tr269
+                 (C269.Content_result
+                    [ C269.Tool_text "a"; C269.Tool_text "";
+                      C269.Tool_text "b" ])))
+         = {|{"role":"tool","content":"ab","tool_call_id":"tid"}|}
+      && bodyjs269
+           (C269.lower_message
+              (tr269
+                 (C269.Content_result
+                    [ C269.Tool_file { mime = "image/png"; uri = "AA==" } ])))
+         = {|{"role":"tool","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}],"tool_call_id":"tid"}|}
+      && err269
+           (C269.lower_message
+              (tr269
+                 (C269.Content_result
+                    [ C269.Tool_text "a";
+                      C269.Tool_file
+                        { mime = "audio/wav"; uri = "https://x" } ])))
+         = Some
+             ( "invalid-request",
+               "Cohere Chat does not support media type audio/wav",
+None, None )
+      && C269.lower_tool_contents [] [] = Ok []
+      && (match C269.lower_tool_contents [ str269 "seed" ] [ C269.Tool_text "a" ] with
+          | Ok l269 -> js269 (Message.Array l269)
+                       = {|["seed",{"type":"text","text":"a"}]|}
+          | Error _ -> false)
+      && C269.tool_result_text (C269.Json_result (obj269 [ ("a", Message.Int 1) ]))
+         = {|{"a":1}|}
+      && C269.lower_messages [] [] = Ok []
+      && (match C269.lower_messages [ str269 "seed" ] user269 with
+          | Ok l269 -> js269 (Message.Array l269)
+                       = {|["seed",{"role":"user","content":[{"type":"text","text":"hi"}]}]|}
+          | Error _ -> false)
+      && err269
+           (C269.lower_messages []
+              [ C269.User [ C269.Text "ok" ]; C269.User [ C269.Thinking "t" ] ])
+         = err269 (C269.lower_message (C269.User [ C269.Thinking "t" ])));
+   check "D269 thinking decode fit errors"
+     (let th269 ty269 budget269 =
+        { C269.thinking_type = ty269; token_budget = budget269 } in
+      bodyjs269 (req269 ~thinking269:(th269 None None) user269)
+      = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"thinking":{"type":"enabled"}}|}
+      && bodyjs269 (req269 ~thinking269:(th269 (Some "disabled") (Some 10)) user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"thinking":{"type":"disabled","token_budget":10}}|}
+      && err269 (req269 ~thinking269:(th269 (Some "") None) user269)
+         = Some
+             ( "invalid-request",
+               "Cohere Chat thinking type must be enabled or disabled, got ",
+None, None )
+      && err269 (req269 ~thinking269:(th269 (Some "Enabled") None) user269)
+         = Some
+             ( "invalid-request",
+               "Cohere Chat thinking type must be enabled or disabled, got \
+                Enabled",
+None, None )
+      && err269 (req269 ~thinking269:(th269 None (Some (-1))) user269)
+         = Some
+             ( "invalid-request",
+               "Cohere Chat thinking tokenBudget must be a positive integer",
+None, None )
+      && err269 (req269 ~thinking269:(th269 (Some "x") (Some (-1))) user269)
+         = Some
+             ( "invalid-request",
+               "Cohere Chat thinking type must be enabled or disabled, got x",
+None, None )
+      && bodyjs269
+           (req269 ~thinking269:(th269 None (Some 100)) ~max269:101 user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"thinking":{"type":"enabled","token_budget":50},"max_tokens":101}|}
+      && bodyjs269
+           (req269 ~thinking269:(th269 None (Some 100)) ~max269:1 user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"thinking":{"type":"enabled","token_budget":1},"max_tokens":1}|}
+      && bodyjs269
+           (req269 ~thinking269:(th269 None (Some 100)) ~max269:0 user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"thinking":{"type":"enabled","token_budget":1},"max_tokens":0}|}
+      && bodyjs269
+           (req269 ~thinking269:(th269 None (Some 100)) ~max269:(-4) user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"thinking":{"type":"enabled","token_budget":1},"max_tokens":-4}|}
+      && err269
+           (req269
+              ~thinking269:{ C269.thinking_type = Some "x"; token_budget = None }
+              [ C269.User [ C269.Thinking "t" ] ])
+         = Some
+             ( "invalid-request",
+               "Cohere Chat thinking type must be enabled or disabled, got x",
+None, None ));
+   check "D269 body system scalars verbatim"
+     (bodyjs269 (req269 []) = {|{"model":"m","messages":[],"stream":true}|}
+      && bodyjs269 (req269 ~system269:[ "" ] user269)
+         = {|{"model":"m","messages":[{"role":"system","content":""},{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true}|}
+      && bodyjs269 (req269 ~system269:[ "a"; "" ] user269)
+         = {|{"model":"m","messages":[{"role":"system","content":[{"type":"text","text":"a"},{"type":"text","text":""}]},{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true}|}
+      && bodyjs269 (req269 ~system269:[ "a"; "b"; "c" ] user269)
+         = {|{"model":"m","messages":[{"role":"system","content":[{"type":"text","text":"a"},{"type":"text","text":"b"},{"type":"text","text":"c"}]},{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true}|}
+      && bodyjs269
+           (C269.body
+              { (C269.default_request ~provider:"other" ~model:"" user269)
+                with provider = "zzz" })
+         = {|{"model":"","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true}|}
+      && bodyjs269
+           (req269 ~max269:(-1) ~temp269:nan ~topp269:infinity ~topk269:(-2)
+              ~freq269:neg_infinity ~pres269:0. ~seed269:(-3) ~stop269:[]
+              user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"max_tokens":-1,"temperature":nan,"p":inf,"k":-2,"seed":-3,"stop_sequences":[],"frequency_penalty":-inf,"presence_penalty":0.0}|}
+      && bodyjs269 (req269 ~stop269:[ "a"; "" ] user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"stop_sequences":["a",""]}|});
+   check "D269 tool choice tools native selection"
+     (let tool_a269 =
+        C269.tool ~name:"a" ~description:"da"
+          (obj269 [ ("type", str269 "object") ]) in
+      let tool_b269 = C269.tool ~name:"b" ~description:"db" Message.Null in
+      bodyjs269 (req269 ~choice269:C269.Auto user269)
+      = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true}|}
+      && bodyjs269 (req269 ~choice269:C269.None_choice user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"tool_choice":"NONE"}|}
+      && bodyjs269 (req269 ~choice269:C269.Required user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"tool_choice":"REQUIRED"}|}
+      && err269 (req269 ~choice269:(C269.Function "nope") user269)
+         = Some
+             ( "invalid-request",
+               "Cohere Chat tool choice must name an available tool",
+None, None )
+      && err269 (req269 ~choice269:(C269.Function "") user269)
+         = err269 (req269 ~choice269:(C269.Function "nope") user269)
+      && bodyjs269 (req269 ~tools269:[ tool_a269; tool_a269 ] user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"tools":[{"type":"function","function":{"name":"a","description":"da","parameters":{"type":"object"}}},{"type":"function","function":{"name":"a","description":"da","parameters":{"type":"object"}}}]}|}
+      && bodyjs269
+           (req269 ~tools269:[ tool_a269; tool_b269; tool_a269 ]
+              ~choice269:(C269.Function "a") user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"tools":[{"type":"function","function":{"name":"a","description":"da","parameters":{"type":"object"}}},{"type":"function","function":{"name":"a","description":"da","parameters":{"type":"object"}}}],"tool_choice":"REQUIRED"}|}
+      && bodyjs269
+           (req269
+              ~tools269:
+                [ tool_a269;
+                  C269.tool ~native:(obj269 []) ~name:"b" ~description:"d"
+                    (obj269 []) ]
+              ~choice269:(C269.Function "a") user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"tools":[{"type":"function","function":{"name":"a","description":"da","parameters":{"type":"object"}}}],"tool_choice":"REQUIRED"}|}
+      && err269
+           (req269
+              ~tools269:
+                [ C269.tool ~native:Message.Null ~name:"a" ~description:"d"
+                    (obj269 []) ]
+              user269)
+         = Some
+             ( "invalid-request",
+               "Cohere Chat does not support provider-defined tools",
+None, None )
+      && err269
+           (req269
+              ~tools269:
+                [ C269.tool ~native:(obj269 []) ~name:"a" ~description:"d"
+                    (obj269 []) ]
+              ~choice269:(C269.Function "zzz") user269)
+         = err269 (req269 ~choice269:(C269.Function "nope") user269)
+      && err269
+           (req269 ~choice269:(C269.Function "zzz")
+              ~thinking269:{ C269.thinking_type = Some "x"; token_budget = None }
+              user269)
+         = err269 (req269 ~choice269:(C269.Function "nope") user269));
+   check "D269 native passthrough clash dup"
+     (bodyjs269
+        (req269
+           ~native269:
+             [ ("custom", Message.Int 1); ("custom", Message.Int 2);
+               ("model", str269 "evil"); ("thinking", obj269 []);
+               ("stream", Message.Bool false);
+               ("messages", Message.Array []);
+               ("tools", Message.Array []); ("tool_choice", str269 "X");
+               ("max_tokens", Message.Int 9) ]
+           user269)
+      = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"custom":1,"custom":2,"tools":[],"tool_choice":"X","max_tokens":9}|}
+      && bodyjs269
+           (req269
+              ~native269:
+                [ ("max_tokens", Message.Int 9); ("tools", Message.Array []);
+                  ("thinking", str269 "t") ]
+              user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"max_tokens":9,"tools":[]}|}
+      && bodyjs269
+           (req269 ~max269:5
+              ~native269:[ ("zzz", Message.Int 1); ("aaa", Message.Int 2) ]
+              user269)
+         = {|{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"stream":true,"max_tokens":5,"zzz":1,"aaa":2}|});
+   check "D269 compatibility body rename drop"
+     (let compat269 ?max269 ?store269 ?parallel269 ?cache269 ?temp269
+          ?effort269 () =
+        let r269 =
+          Provider_openai.default_request ~provider:"cohere" ~model:"m"
+            [ Provider_openai.User "hi" ] in
+        js269
+          (C269.compatibility_body
+             { r269 with
+               max_tokens = max269; store = store269;
+               parallel_tool_calls = parallel269;
+               prompt_cache_key = cache269; temperature = temp269;
+               reasoning_effort = effort269 }) in
+      compat269 ()
+      = {|{"model":"m","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true}}|}
+      && compat269 ~max269:64 ~store269:true ~parallel269:false
+           ~cache269:"k" ()
+         = {|{"model":"m","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true},"max_tokens":64}|}
+      && compat269 ~temp269:0.5 ~effort269:"" ()
+         = {|{"model":"m","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true},"temperature":0.5,"reasoning_effort":""}|});
+   check "D269 classify too many tokens split"
+     (let cl269 message269 ?status269 ?code269 () =
+        let e269 = C269.classify ~message:message269 ?status:status269
+                     ?code:code269 () in
+        (e269.problem, e269.message, e269.status, e269.code) in
+      cl269 "Too Many Tokens here" ()
+      = ("context-overflow", "Too Many Tokens here", None, None)
+      && cl269 "too many tokens" ~status269:429 ()
+         = ("rate-limit", "too many tokens", Some 429, None)
+      && cl269 "too many tokens" ~status269:400 ~code269:"TOO_MANY_TOKENS" ()
+         = ("context-overflow", "too many tokens", Some 400,
+            Some "TOO_MANY_TOKENS")
+      && cl269 "too many tokens: max_tokens must be less than 5" ()
+         = ( "unknown",
+             "too many tokens: max_tokens must be less than 5", None, None )
+      && cl269 "TOO MANY TOKENS MAX TOKENS MUST BE LESS THAN" ()
+         = ( "unknown", "TOO MANY TOKENS MAX TOKENS MUST BE LESS THAN",
+             None, None )
+      && cl269 "xtoo many tokensx" ()
+         = ("context-overflow", "xtoo many tokensx", None, None)
+      && cl269 "boom" ~status269:500 ~code269:"X" ()
+         = ("internal", "boom", Some 500, Some "X"));
+   check "D269 retryable http envelope fallback"
+     (List.map C269.retryable
+        [ "rate-limit"; "internal"; "incomplete-stream"; "unknown"; "auth";
+          "invalid-request"; "context-overflow"; "quota"; ""; "RATE-LIMIT" ]
+      = [ true; true; true; true; false; false; false; false; false; false ]
+      && (let h269 status269 body269 =
+            let e269 = C269.error_of_http ~status:status269 body269 in
+            (e269.problem, e269.message, e269.status, e269.code) in
+          h269 400 {|{"id":"1","error_type":"BAD","message":"m1"}|}
+          = ("invalid-request", "m1", Some 400, Some "BAD")
+          && h269 400
+               {|{"message":"","error":{"message":"inner","error_type":"IN"}}|}
+             = ("invalid-request", "inner", Some 400, Some "IN")
+          && h269 401 {|{"error":{"message":"inner2"}}|}
+             = ("auth", "inner2", Some 401, None)
+          && h269 401 {|{"error":"oops"}|}
+             = ("auth", {|{"error":"oops"}|}, Some 401, None)
+          && h269 400 {|{"message":3,"error":{"message":"inner3"}}|}
+             = ("invalid-request", "inner3", Some 400, None)
+          && h269 400
+               {|{"message":"m","error_type":3,"error":{"error_type":"IN2"}}|}
+             = ("invalid-request", "m", Some 400, Some "IN2")
+          && h269 500 "plain failure"
+             = ("internal", "plain failure", Some 500, None)
+          && h269 500 "" = ("internal", "", Some 500, None)
+          && h269 500 "[1,2]" = ("internal", "[1,2]", Some 500, None)
+          && h269 400
+               {|{"error_type":"TOO_MANY_TOKENS","message":"too many tokens now"}|}
+             = ("context-overflow", "too many tokens now", Some 400,
+                Some "TOO_MANY_TOKENS")
+          && h269 400 {|{"message":"first","message":"second"}|}
+             = ("invalid-request", "first", Some 400, None)));
+   check "D269 finish reason subtract usage"
+     (List.map
+        (fun s269 -> Turn.finish_reason_to_string (C269.map_finish_reason s269))
+        [ "COMPLETE"; "STOP_SEQUENCE"; "MAX_TOKENS"; "TOOL_CALL"; "ERROR";
+          "TIMEOUT"; "complete"; ""; "CONTENT_FILTER"; " COMPLETE" ]
+      = [ "stop"; "stop"; "length"; "tool-calls"; "error"; "error";
+          "unknown"; "unknown"; "unknown"; "unknown" ]
+      && C269.subtract_tokens None None = None
+      && C269.subtract_tokens None (Some 1.) = None
+      && C269.subtract_tokens (Some 5.) None = Some 5.
+      && C269.subtract_tokens (Some 5.) (Some 7.) = Some 0.
+      && C269.subtract_tokens (Some 5.) (Some (-2.)) = Some 7.
+      && C269.subtract_tokens (Some (-1.)) (Some 1.) = Some 0.
+      && (let u269 usage269 =
+            match C269.map_usage usage269 with
+            | None -> None
+            | Some u269 ->
+                Some
+                  ( u269.inputTokens, u269.outputTokens,
+                    u269.nonCachedInputTokens, u269.cacheReadInputTokens,
+                    u269.reasoningTokens, u269.totalTokens ) in
+          u269 None = None && u269 (Some Message.Null) = None
+          && u269 (Some (obj269 []))
+             = Some (None, None, None, None, None, None)
+          && u269 (Some (str269 "x"))
+             = Some (None, None, None, None, None, None)
+          && u269 (Some (obj269 [ ("tokens", str269 "x") ]))
+             = Some (None, None, None, None, None, None)
+          && u269
+               (Some
+                  (obj269
+                     [ ( "tokens",
+                         obj269 [ ("input_tokens", Message.Int 10) ] ) ]))
+             = Some (Some 10., None, Some 10., None, None, Some 10.)
+          && u269
+               (Some
+                  (obj269
+                     [ ( "tokens",
+                         obj269 [ ("output_tokens", Message.Float 2.5) ] ) ]))
+             = Some (None, Some 2.5, None, None, None, Some 2.5)
+          && u269
+               (Some
+                  (obj269
+                     [ ( "tokens",
+                         obj269
+                           [ ("input_tokens", Message.Int 10);
+                             ("output_tokens", Message.Int 1) ] );
+                       ("cached_tokens", Message.Int 99) ]))
+             = Some (Some 10., Some 1., Some 0., Some 99., None, Some 11.)
+          && u269
+               (Some
+                  (obj269
+                     [ ( "tokens",
+                         obj269
+                           [ ("input_tokens", Message.Int 10);
+                             ("cached_tokens", Message.Int 3) ] ) ]))
+             = Some (Some 10., None, Some 10., None, None, Some 10.)
+          && u269
+               (Some
+                  (obj269
+                     [ ( "tokens",
+                         obj269 [ ("reasoning_tokens", Message.Int 4) ] ) ]))
+             = Some (None, None, None, None, Some 4., None)
+          && u269
+               (Some
+                  (obj269
+                     [ ( "billed_units",
+                         obj269 [ ("input_tokens", Message.Int 7) ] ) ]))
+             = Some (None, None, None, None, None, None)
+          && u269
+               (Some
+                  (obj269
+                     [ ( "tokens",
+                         obj269
+                           [ ("input_tokens", Message.Int (-5));
+                             ("output_tokens", Message.Int 2) ] ) ]))
+             = Some (Some (-5.), Some 2., Some (-5.), None, None, Some (-3.))));
+   check "D269 sse framing unknown citation start"
+     (evs269 (C269.parse_sse "")
+      = "Error incomplete-stream The provider response ended unexpectedly."
+      && evs269 (C269.parse_sse "data: [DONE]\n\n")
+         = "Error incomplete-stream The provider response ended unexpectedly."
+      && evs269 (C269.parse_sse "data: not-json\n\n")
+         = "Error invalid-output Invalid cohere-chat stream event"
+      && evs269 (C269.parse_sse (sse269 [ {|{"delta":{}}|} ]))
+         = "Error invalid-output Invalid cohere-chat stream event"
+      && evs269 (C269.parse_sse (sse269 [ {|{"type":3}|} ]))
+         = "Error invalid-output Invalid cohere-chat stream event"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"future-thing","x":1}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+         = "Ok[1] Finish stop raw=COMPLETE usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"citation-start"}|}; {|{"type":"citation-end"}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"STOP_SEQUENCE"}}|} ]))
+         = "Ok[1] Finish stop raw=STOP_SEQUENCE usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"content-start","index":0}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+         = "Error invalid-output Invalid cohere-chat stream event"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"content-start","index":0,"delta":{"message":{"content":{"text":"x"}}}}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+         = "Ok[1] Finish stop raw=COMPLETE usage=None native=None");
+   check "D269 sse content delta shapes"
+     (evs269
+        (C269.parse_sse
+           (sse269
+              [ {|{"type":"content-delta","index":2,"delta":{"message":{"content":{"text":"T","thinking":"H"}}}}|};
+                {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+      = "Ok[4] Reasoning_start 2 native=None | Reasoning_delta 2 H | \
+         Reasoning_end 2 | Finish stop raw=COMPLETE usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"content-delta","index":0,"delta":{"message":{"content":{}}}}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+         = "Ok[4] Text_start 0 | Text_delta 0  | Text_end 0 | Finish stop \
+            raw=COMPLETE usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":null}}}}|} ]))
+         = "Error invalid-output Invalid cohere-chat stream event"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"T","thinking":3}}}}|} ]))
+         = "Error invalid-output Invalid cohere-chat stream event"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"content-delta","index":1.0,"delta":{"message":{"content":{"text":"T"}}}}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+         = "Ok[4] Text_start 1 | Text_delta 1 T | Text_end 1 | Finish stop \
+            raw=COMPLETE usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"content-delta","index":-1,"delta":{"message":{"content":{"text":"T"}}}}|};
+                   {|{"type":"content-end","index":-1}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+         = "Ok[4] Text_start -1 | Text_delta -1 T | Text_end -1 | Finish \
+            stop raw=COMPLETE usage=None native=None");
+   check "D269 sse block lifecycle close order"
+     (evs269
+        (C269.parse_sse
+           (sse269
+              [ {|{"type":"content-delta","index":1,"delta":{"message":{"content":{"text":"a"}}}}|};
+                {|{"type":"content-delta","index":0,"delta":{"message":{"content":{"thinking":"h"}}}}|};
+                {|{"type":"content-delta","index":1,"delta":{"message":{"content":{"thinking":"h1"}}}}|};
+                {|{"type":"message-end","delta":{"finish_reason":"MAX_TOKENS"}}|} ]))
+      = "Ok[10] Text_start 1 | Text_delta 1 a | Reasoning_start 0 \
+         native=None | Reasoning_delta 0 h | Reasoning_start 1 native=None \
+         | Reasoning_delta 1 h1 | Reasoning_end 0 | Reasoning_end 1 | \
+         Text_end 1 | Finish length raw=MAX_TOKENS usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"content-end","index":9}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+         = "Ok[1] Finish stop raw=COMPLETE usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"a"}}}}|};
+                   {|{"type":"content-end","index":0}|};
+                   {|{"type":"content-end","index":0}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+         = "Ok[4] Text_start 0 | Text_delta 0 a | Text_end 0 | Finish stop \
+            raw=COMPLETE usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"a"}}}}|};
+                   {|{"type":"content-end","index":0}|};
+                   {|{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"b"}}}}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+         = "Ok[7] Text_start 0 | Text_delta 0 a | Text_end 0 | Text_start 0 \
+            | Text_delta 0 b | Text_end 0 | Finish stop raw=COMPLETE \
+            usage=None native=None");
+   check "D269 sse tool plan call flush stickiness"
+     (evs269
+        (C269.parse_sse
+           (sse269
+              [ {|{"type":"tool-plan-delta","delta":{"message":{"tool_plan":""}}}|};
+                {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+      = "Ok[4] Reasoning_start tool-plan native=cohere={\"toolPlan\":true} \
+         | Reasoning_delta tool-plan  | Reasoning_end tool-plan | Finish \
+         stop raw=COMPLETE usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269 [ {|{"type":"tool-plan-delta","delta":{"message":{}}}|} ]))
+         = "Error invalid-output Invalid cohere-chat stream event"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"tool-plan-delta","delta":{"message":{"tool_plan":3}}}|} ]))
+         = "Error invalid-output Invalid cohere-chat stream event"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"tool-call-start","index":0,"delta":{"message":{"tool_calls":{"id":"i1","function":{"name":"f","arguments":"{\"a\":"}}}}}|};
+                   {|{"type":"tool-call-delta","index":0,"delta":{"message":{"tool_calls":{"id":"OTHER","function":{"name":"g","arguments":"1}"}}}}}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"TOOL_CALL"}}|} ]))
+         = "Ok[6] Tool_input_start i1 f | Tool_input_delta i1 {\"a\": | \
+            Tool_input_delta i1 1} | Tool_input_end i1 f | Tool_call i1 f \
+            {\"a\":1} | Finish tool-calls raw=TOOL_CALL usage=None \
+            native=None");
+   check "D269 sse tool call arg shapes order"
+     (evs269
+        (C269.parse_sse
+           (sse269
+              [ {|{"type":"tool-call-start","index":0,"delta":{"message":{"tool_calls":{"id":"i1","function":{"name":"f"}}}}}|};
+                {|{"type":"tool-call-end","index":0}|};
+                {|{"type":"message-end","delta":{"finish_reason":"TOOL_CALL"}}|} ]))
+      = "Ok[4] Tool_input_start i1 f | Tool_input_end i1 f | Tool_call i1 \
+         f {} | Finish tool-calls raw=TOOL_CALL usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"tool-call-start","index":0,"delta":{"message":{"tool_calls":{"id":"i1","function":{"name":"f","arguments":"{bad"}}}}}|};
+                   {|{"type":"tool-call-end","index":0}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"TOOL_CALL"}}|} ]))
+         = "Ok[5] Tool_input_start i1 f | Tool_input_delta i1 {bad | \
+            Tool_input_end i1 f | Tool_input_error i1 raw={bad | Finish \
+            tool-calls raw=TOOL_CALL usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"tool-call-start","index":0,"delta":{"message":{"tool_calls":{"id":"i1","function":{"name":"f","arguments":"42"}}}}}|};
+                   {|{"type":"tool-call-end","index":0}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"TOOL_CALL"}}|} ]))
+         = "Ok[5] Tool_input_start i1 f | Tool_input_delta i1 42 | \
+            Tool_input_end i1 f | Tool_call i1 f 42 | Finish tool-calls \
+            raw=TOOL_CALL usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"tool-call-start","index":0,"delta":{"message":{"tool_calls":{"function":{"name":"f"}}}}}|} ]))
+         = "Error invalid-output Cohere tool call is missing id or name"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"tool-call-start","index":0,"delta":{"message":{"tool_calls":{"id":"i"}}}}|} ]))
+         = "Error invalid-output Cohere tool call is missing id or name"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"tool-call-start","index":0,"delta":{"message":{"tool_calls":{"id":"i","function":{"name":"f","arguments":3}}}}}|};
+                   {|{"type":"tool-call-end","index":0}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"TOOL_CALL"}}|} ]))
+         = "Ok[4] Tool_input_start i f | Tool_input_end i f | Tool_call i f \
+            {} | Finish tool-calls raw=TOOL_CALL usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"tool-call-end","index":3}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+         = "Ok[1] Finish stop raw=COMPLETE usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"tool-call-start","index":5,"delta":{"message":{"tool_calls":{"id":"b","function":{"name":"fb","arguments":"{}"}}}}}|};
+                   {|{"type":"tool-call-start","index":2,"delta":{"message":{"tool_calls":{"id":"a","function":{"name":"fa","arguments":"{}"}}}}}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"TOOL_CALL"}}|} ]))
+         = "Ok[9] Tool_input_start b fb | Tool_input_delta b {} | \
+            Tool_input_start a fa | Tool_input_delta a {} | Tool_input_end \
+            b fb | Tool_call b fb {} | Tool_input_end a fa | Tool_call a \
+            fa {} | Finish tool-calls raw=TOOL_CALL usage=None native=None");
+   check "D269 sse message end terminal raw framing"
+     (evs269
+        (C269.parse_sse
+           (sse269
+              [ {|{"type":"message-end","delta":{"finish_reason":"WEIRD","usage":null}}|} ]))
+      = "Ok[1] Finish unknown raw=WEIRD usage=None native=cohere=null"
+      && evs269 (C269.parse_sse (sse269 [ {|{"type":"message-end"}|} ]))
+         = "Error invalid-output Invalid cohere-chat stream event"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"message-end","delta":{"finish_reason":3}}|} ]))
+         = "Error invalid-output Invalid cohere-chat stream event"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|};
+                   {|{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"late"}}}}|} ]))
+         = "Ok[1] Finish stop raw=COMPLETE usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              (sse269
+                 [ {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"MAX_TOKENS"}}|} ]))
+         = "Ok[1] Finish stop raw=COMPLETE usage=None native=None"
+      && evs269
+           (C269.parse_sse ~include_raw:true
+              (sse269
+                 [ {|{"type":"future"}|};
+                   {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|} ]))
+         = "Ok[3] Raw {\"type\":\"future\"} | Raw \
+            {\"type\":\"message-end\",\"delta\":{\"finish_reason\":\"COMPLETE\"}} \
+            | Finish stop raw=COMPLETE usage=None native=None"
+      && evs269 (C269.parse_sse ~include_raw:true "data: not-json\n\n")
+         = "Error invalid-output Invalid cohere-chat stream event"
+      && evs269
+           (C269.parse_sse
+              ": comment\r\ndata: \
+               {\"type\":\"message-end\",\"delta\":{\"finish_reason\":\"COMPLETE\"}}\r\n\r\n")
+         = "Ok[1] Finish stop raw=COMPLETE usage=None native=None"
+      && evs269
+           (C269.parse_sse
+              "event: whatever\ndata: \
+               {\"type\":\"message-end\",\"delta\":{\"finish_reason\":\"COMPLETE\"}}\n\n")
+         = "Ok[1] Finish stop raw=COMPLETE usage=None native=None");
+   check "D269 parser direct lifecycle raw"
+     (let p269 = C269.create_parser () in
+      evs269 (C269.finish_events p269)
+      = "Error incomplete-stream The provider response ended unexpectedly."
+      && evs269 (C269.step p269 {|{"type":"message-start"}|}) = "Ok[0] "
+      && evs269 (C269.finish_events p269)
+         = "Error incomplete-stream The provider response ended unexpectedly."
+      && evs269
+           (C269.step p269
+              {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|})
+         = "Ok[1] Finish stop raw=COMPLETE usage=None native=None"
+      && evs269 (C269.finish_events p269) = "Ok[0] "
+      && evs269 (C269.step p269 {|{"type":"future"}|}) = "Ok[0] "
+      && (let p269 = C269.create_parser ~include_raw:true () in
+          evs269 (C269.step p269 {|{"type":"message-start"}|})
+          = "Ok[1] Raw {\"type\":\"message-start\"}")
+      && (let p269 = C269.create_parser () in
+          evs269
+            (C269.step p269
+               {|{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}|})
+          = "Ok[1] Finish stop raw=COMPLETE usage=None native=None"
+          && evs269
+               (C269.step p269
+                  {|{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"late"}}}}|})
+             = "Ok[2] Text_start 0 | Text_delta 0 late"
+          && evs269
+               (C269.step p269
+                  {|{"type":"message-end","delta":{"finish_reason":"MAX_TOKENS"}}|})
+             = "Ok[2] Text_end 0 | Finish length raw=MAX_TOKENS usage=None \
+                native=None"
+          && evs269 (C269.finish_events p269) = "Ok[0] ")
+      && C269.tool_plan_native
+         = Some [ ("cohere", obj269 [ ("toolPlan", Message.Bool true) ]) ]);
+   check "D269 embed body input truncate native"
+     (let emb269 ?texts269 ?images269 ?input269 ?types269 ?truncate269
+          ?dim269 ?native269 () =
+        C269.embed_body
+          (C269.embed_request ~model:"em" ?texts:texts269 ?images:images269
+             ?input_type:input269 ?embedding_types:types269
+             ?truncate:truncate269 ?output_dimension:dim269
+             ?native:native269 ()) in
+      bodyjs269 (emb269 ~texts269:[ "a"; "" ] ())
+      = {|{"model":"em","texts":["a",""],"embedding_types":["float"]}|}
+      && bodyjs269 (emb269 ~images269:[ "data:x" ] ())
+         = {|{"model":"em","images":["data:x"],"embedding_types":["float"]}|}
+      && bodyjs269 (emb269 ~texts269:[ "a" ] ~images269:[ "i" ] ())
+         = {|{"model":"em","texts":["a"],"images":["i"],"embedding_types":["float"]}|}
+      && List.map
+           (fun t269 ->
+             bodyjs269 (emb269 ~texts269:[ "a" ] ~input269:t269 ()))
+           [ "query"; "document"; "search_query"; "classification";
+             "clustering"; "image"; ""; "Query"; " query" ]
+         = [ {|{"model":"em","texts":["a"],"input_type":"search_query","embedding_types":["float"]}|};
+             {|{"model":"em","texts":["a"],"input_type":"search_document","embedding_types":["float"]}|};
+             {|{"model":"em","texts":["a"],"input_type":"search_query","embedding_types":["float"]}|};
+             {|{"model":"em","texts":["a"],"input_type":"classification","embedding_types":["float"]}|};
+             {|{"model":"em","texts":["a"],"input_type":"clustering","embedding_types":["float"]}|};
+             {|{"model":"em","texts":["a"],"input_type":"image","embedding_types":["float"]}|};
+             {|{"model":"em","texts":["a"],"input_type":"","embedding_types":["float"]}|};
+             {|{"model":"em","texts":["a"],"input_type":"Query","embedding_types":["float"]}|};
+             {|{"model":"em","texts":["a"],"input_type":" query","embedding_types":["float"]}|} ]
+      && C269.embed_input_type None = None
+      && List.map
+           (fun t269 ->
+             match emb269 ~texts269:[ "a" ] ~truncate269:t269 () with
+             | Ok j269 -> js269 j269
+             | Error e269 -> "Error " ^ e269.message)
+           [ "NONE"; "START"; "END"; "none"; ""; "MIDDLE" ]
+         = [ {|{"model":"em","texts":["a"],"embedding_types":["float"],"truncate":"NONE"}|};
+             {|{"model":"em","texts":["a"],"embedding_types":["float"],"truncate":"START"}|};
+             {|{"model":"em","texts":["a"],"embedding_types":["float"],"truncate":"END"}|};
+             "Error Cohere Embed truncate must be NONE, START or END";
+             "Error Cohere Embed truncate must be NONE, START or END";
+             "Error Cohere Embed truncate must be NONE, START or END" ]
+      && bodyjs269 (emb269 ~texts269:[ "a" ] ~types269:[] ())
+         = {|{"model":"em","texts":["a"],"embedding_types":[]}|}
+      && bodyjs269
+           (emb269 ~texts269:[ "a" ]
+              ~types269:[ "float"; "float"; "int8" ] ())
+         = {|{"model":"em","texts":["a"],"embedding_types":["float","float","int8"]}|}
+      && bodyjs269 (emb269 ~texts269:[ "a" ] ~dim269:(-1) ())
+         = {|{"model":"em","texts":["a"],"embedding_types":["float"],"output_dimension":-1}|}
+      && bodyjs269 (emb269 ~texts269:[ "a" ] ~dim269:0 ())
+         = {|{"model":"em","texts":["a"],"embedding_types":["float"],"output_dimension":0}|}
+      && bodyjs269
+           (emb269 ~texts269:[ "a" ]
+              ~native269:
+                [ ("model", str269 "evil"); ("custom", Message.Int 1);
+                  ("custom", Message.Int 2); ("texts", Message.Array []);
+                  ("embedding_types", Message.Array []);
+                  ("input_type", str269 "x") ]
+              ())
+         = {|{"model":"em","texts":["a"],"embedding_types":["float"],"custom":1,"custom":2,"input_type":"x"}|}
+      && bodyjs269
+           (emb269 ~texts269:[ "a" ]
+              ~native269:
+                [ ("input_type", str269 "x"); ("truncate", str269 "END") ]
+              ())
+         = {|{"model":"em","texts":["a"],"embedding_types":["float"],"input_type":"x","truncate":"END"}|}
+      && err269 (emb269 ~truncate269:"BAD" ())
+         = Some
+             ( "invalid-request", "Cohere Embed requires texts or images",
+None, None ));
+   check "D269 decode embed edges"
+     (let dec269 j269 =
+        match C269.decode_embed j269 with
+        | Error e269 -> "Error " ^ e269.problem ^ " " ^ e269.message
+        | Ok r269 ->
+            Printf.sprintf "id=%s vecs=%s tokens=%s"
+              (Option.value r269.id ~default:"-")
+              (String.concat ";"
+                 (List.map
+                    (fun v269 ->
+                      "[" ^ String.concat ","
+                              (List.map string_of_float v269) ^ "]")
+                    r269.embeddings))
+              (match r269.input_tokens with
+               | None -> "-"
+               | Some f269 -> string_of_float f269) in
+      dec269 (obj269 [])
+      = "Error invalid-output Cohere Embed returned no embeddings"
+      && dec269 Message.Null
+         = "Error invalid-output Cohere Embed returned no embeddings"
+      && dec269
+           (obj269
+              [ ( "embeddings",
+                  obj269 [ ("float", Message.Array []) ] ) ])
+         = "id=- vecs= tokens=-"
+      && dec269
+           (obj269
+              [ ( "embeddings",
+                  Message.Array
+                    [ Message.Array
+                        [ Message.Int 1; str269 "x"; Message.Bool true;
+                          Message.Float 2.5 ];
+                      str269 "notarray"; Message.Array [] ] ) ])
+         = "id=- vecs=[1.,2.5];[];[] tokens=-"
+      && dec269
+           (obj269 [ ("embeddings", obj269 [ ("float", str269 "x") ]) ])
+         = "Error invalid-output Cohere Embed returned no embeddings"
+      && dec269 (obj269 [ ("embeddings", Message.Int 3) ])
+         = "Error invalid-output Cohere Embed returned no embeddings"
+      && dec269
+           (obj269
+              [ ("id", Message.Int 3);
+                ( "embeddings",
+                  Message.Array [ Message.Array [ Message.Int 1 ] ] );
+                ("meta", obj269 [ ("billed_units", str269 "x") ]) ])
+         = "id=- vecs=[1.] tokens=-"
+      && dec269
+           (obj269
+              [ ("embeddings", Message.Array []);
+                ( "meta",
+                  obj269
+                    [ ( "billed_units",
+                        obj269 [ ("input_tokens", Message.Float 1.5) ] ) ] ) ])
+         = "id=- vecs= tokens=1.5"
+      && dec269
+           (obj269
+              [ ( "embeddings",
+                  Message.Array [ Message.Array [ Message.Int 1 ] ] );
+                ( "embeddings",
+                  Message.Array [ Message.Array [ Message.Int 2 ] ] ) ])
+         = "id=- vecs=[1.] tokens=-"))
+;
   print_endline "test_serve_slice_a ok"
