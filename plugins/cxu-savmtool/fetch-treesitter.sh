@@ -42,16 +42,25 @@ c_sharp tree-sitter/tree-sitter-c-sharp v0.23.1 c0b008dca3c6820604bf0853b9668ba0
 echo "$SPECS" | while read -r name repo tag sha; do
   [ -n "$name" ] || continue
   tarball="$CACHE/dl/$name-$tag.tar.gz"
-  if [ ! -f "$tarball" ]; then
+  fetch() {
     echo "fetch-treesitter: downloading $repo $tag" >&2
     curl -sfL --max-time 300 -o "$tarball.tmp" \
       "https://codeload.github.com/$repo/tar.gz/refs/tags/$tag"
     mv "$tarball.tmp" "$tarball"
-  fi
+  }
+  [ -f "$tarball" ] || fetch
   actual="$(sha256sum "$tarball" | cut -d' ' -f1)"
   if [ "$actual" != "$sha" ]; then
-    echo "fetch-treesitter: sha256 mismatch for $name $tag: $actual != $sha" >&2
-    exit 1
+    # corrupt/partial cache entry: drop and retry once
+    echo "fetch-treesitter: sha256 mismatch for $name $tag, refetching" >&2
+    rm -f "$tarball"
+    fetch
+    actual="$(sha256sum "$tarball" | cut -d' ' -f1)"
+    if [ "$actual" != "$sha" ]; then
+      echo "fetch-treesitter: sha256 mismatch for $name $tag: $actual != $sha" >&2
+      exit 1
+    fi
+    rm -f "$CACHE/src/.extracted-$name-$tag"
   fi
   marker="$CACHE/src/.extracted-$name-$tag"
   if [ ! -f "$marker" ]; then
@@ -99,3 +108,4 @@ $S/tree-sitter-c-sharp-0.23.1/src/parser.c
 $S/tree-sitter-c-sharp-0.23.1/src/scanner.c
 EOF
 echo "fetch-treesitter: cache $CACHE" >&2
+# (sources printed above; build.sh verifies each exists)

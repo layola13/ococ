@@ -14,16 +14,24 @@ switches. No Bun, no TS, no Node, no wasm.
   stay open), timeoutMs, status.
 
 Enabling a category blocks the native tools of that category
-(read/glob/grep, write/edit, patch, shell) via the
-`tool execute.before` hook and directs the model to
-`sa_vm_run`.
+via the `tool execute.before` hook and directs the model to
+`sa_vm_run`: read/glob/grep/skill/webfetch/websearch and
+artifact/session/mcp read surfaces (replaceRead),
+write/edit plus artifact/machine/generate write surfaces
+(replaceWrite), patch (replaceApplyPatch), shell
+(replaceExec). Codemode `execute` is blocked while any
+category is replaced, because its file/http extensions do
+not pass through the hook. If the `cxu-savm` engine binary
+is missing, nothing is blocked (the model is never stranded
+without tools) and status warns.
 
 **OFF = zero impact.** While disabled, `sa_vm_run` is not
 registered at all (tool surface / prompt shape identical to
 no plugin — free-model gateway safe), and no engine or
 grammar is loaded. Turning ON applies after plugin
 reload/restart (tool registration happens at plugin load;
-the toast says so). Turning OFF applies immediately.
+the toast says so). Turning OFF stops blocking/executing immediately; the
+registered tool leaves the tool surface on reload.
 
 ## Architecture
 
@@ -47,7 +55,13 @@ File: `read_file`, `read_lines`, `read_file_tail`,
 `read_many`, `list_dir`, `find_files`, `grep_search`,
 `file_info`, `count_lines`, `exists`, `write_file`,
 `edit_file` (unique unless `replace_all`), `apply_patch`
-(unified diff multi-file + `*** Begin Patch` envelope),
+(unified diff multi-file + `*** Begin Patch` envelope;
+git rename/copy/mode sections understood, corrupt hunks
+and binary diffs are explicit whole-patch errors, sections
+for one file chain, write failures roll back; write-class
+actions take a cross-process file lock so concurrent edits
+cannot silently lose each other, and read-only files are
+refused instead of rename-overwritten),
 `copy_file`, `move_file`, `delete_file`/`safe_delete`,
 `ensure_dir`/`mkdir`, `parallel` batch, no-action alias
 sniffing (`{path,old_text,new_text}` → edit, etc.).
@@ -59,7 +73,8 @@ same transport as cxu fetch), `git_status`, `git_diff`
 
 AST (native tree-sitter): `file_outline` (OutlineSymbol
 name/kind/startLine/endLine/signature/children + formatted
-tree), `find_definition`, `find_references`
+tree + `parseErrors` count when the source has syntax
+errors), `find_definition`, `find_references`
 (definition/use, comments/strings skipped by construction),
 `workspace_outline`/`repo_map`, `find_implementations`
 (basic: rust impl blocks, TS/JS implements/extends).
@@ -69,6 +84,25 @@ ocaml_interface. Results carry `engine: "tree-sitter"`;
 languages without a grammar (or a build that could not
 fetch grammar sources) fall back to a declaration-line
 lexer labeled `engine: "lexer-fallback"` — never fake AST.
+
+Result envelope (every action, success or failure):
+`ok/kind/exitCode/action/stdout/stderr/saVmEvents/
+saVmViolation/output/truncated` plus action detail fields;
+failures add `error`. `file_info` detail kind is
+`file_kind` (envelope owns `kind`); `run_host` stdout/stderr
+are the raw streams while `output` combines them.
+`parallel`/`read_many` partial failure reports
+`ok=false, failed=N` with a stderr summary. Truncation
+always sets `truncated=true` and appends a
+`[... truncated ...]` marker to `output`
+(`file_outline` caps at 500 top-level symbols by default,
+`max_symbols` to raise). Input: action names normalize
+case/hyphen/camelCase (`READ_FILE`/`read-file`/`readFile`);
+wrong-typed known fields are explicit errors, numeric and
+`"true"/"false"` strings coerce, null means absent,
+unknown fields are ignored. Alias priority is fixed:
+`path`>`file`, `symbol`>`name`, `dir`>`path` (search/AST),
+`from`>`path`, `max_results`>`limit`.
 
 Grammar sources are fetched at build time by
 `fetch-treesitter.sh` (pinned versions + sha256 from
@@ -81,17 +115,22 @@ warns loudly.
 
 - **Security/policy enforcement deferred** (functional
   features first): fs allowlists, symlink escape checks,
-  write backups, trash delete, http/exec/env allowlists,
-  accountability. Config fields keep their shape and
-  round-trip but are not enforced and not panel-edited.
-  Writes write directly; delete deletes directly.
+  write backups, http/exec/env allowlists, accountability.
+  Config fields keep their shape and round-trip but are not
+  enforced and not panel-edited; status says so. Delete
+  semantics do follow config: `fs.delete=move` (default)
+  moves to the trash dir, `deny` refuses, `delete` deletes
+  directly; `safe_delete` always moves to trash.
+- jev_* actions are intentionally not copied: opencode
+  core already provides the TypeSafe Jev decision model via
+  the `classify` tool. run_bun/run_js are not introduced
+  (no Bun/TS/JS); they return an explicit error.
 - Remaining reference actions (~60): SLA `source`
-  execution, `run_js`/`run_py`/`run_bun`/`run_project_check`,
-  jev_* helpers, `clear_tool_history`, `rename_symbol`,
+  execution, `run_py`, `clear_tool_history`, `rename_symbol`,
   `move_file_with_imports`, `extract_to_file`, `add_import`,
   `get_diagnostics`, `organize_imports`, `analyze_scope`,
-  `code_graph`, connector_* actions, grep_search_async.
-  Unknown actions return an explicit unimplemented error.
+  `code_graph`, connector_* actions. Unknown actions return
+  an explicit unimplemented error.
 - contextSavings optimizations not implemented.
 - Cross-platform: Linux built/tested. Windows/mac C
   compilation of grammars into the plugin is not yet wired

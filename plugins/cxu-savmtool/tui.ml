@@ -17,25 +17,43 @@ let opt ?description ?category ?(disabled = false) title =
    immediately via the execute.before hook config check. *)
 
 let savmtool_reload_note =
-  "sa_vm_run registers on plugin reload: toggle cxu in \
-   /plugins or restart opencode for ON to take effect. \
-   OFF applies immediately."
+  "sa_vm_run registers on plugin reload: toggle \
+   cxu-savmtool in /plugins or restart opencode for ON to \
+   take effect. OFF stops blocking/executing immediately; \
+   the registered tool leaves the tool surface on reload."
 
 let savmtool_command args =
   let cfg = Savm_config.load_config () in
   match String.trim (String.lowercase_ascii args) with
   | "" | "status" -> Ok (Savm_config.status_lines cfg)
-  | "on" ->
-      Savm_config.save_config { cfg with enabled = true };
+  | "on" -> (
+      match Savm_config.save_config { cfg with enabled = true } with
+      | Error message -> Error message
+      | Ok () ->
+      let on_off b = if b then "on" else "off" in
       Ok
         [
           "cxu-savmtool: on (saved to "
           ^ Savm_config.config_path () ^ ")";
+          Printf.sprintf
+            "replace switches: read=%s write=%s patch=%s exec=%s%s"
+            (on_off cfg.replace_read) (on_off cfg.replace_write)
+            (on_off cfg.replace_apply_patch) (on_off cfg.replace_exec)
+            (if
+               cfg.replace_read || cfg.replace_write
+               || cfg.replace_apply_patch || cfg.replace_exec
+             then ""
+             else
+               " (all off: sa_vm_run is added, native tools stay \
+                open; set categories in /cxu-savmtool-config)");
           savmtool_reload_note;
-        ]
-  | "off" ->
-      Savm_config.save_config { cfg with enabled = false };
-      Ok [ "cxu-savmtool: off (native tools open, applies immediately)" ]
+        ])
+  | "off" -> (
+      match Savm_config.save_config { cfg with enabled = false } with
+      | Error message -> Error message
+      | Ok () ->
+          Ok
+            [ "cxu-savmtool: off (native tools open, applies immediately)" ])
   | other ->
       Error
         ("usage: /cxu-savmtool on|off|status (got '" ^ other ^ "')")
@@ -72,17 +90,28 @@ let savmtool_config_panel () =
     | None -> Ok []
     | Some index -> (
         let save cfg =
-          Savm_config.save_config cfg;
+          (match Savm_config.save_config cfg with
+           | Ok () ->
+               dialog_toast
+                 "saved; category switches apply to a running server \
+                  immediately, sa_vm_run registration needs reload"
+           | Error message ->
+               dialog_alert ~title:"cxu-savmtool-config"
+                 ~message ());
           loop ()
         in
         match index with
         | 0 ->
             let cfg = { cfg with enabled = not cfg.enabled } in
-            Savm_config.save_config cfg;
-            dialog_toast
-              (if cfg.enabled then
-                 "cxu-savmtool on. " ^ savmtool_reload_note
-               else "cxu-savmtool off (applies immediately)");
+            (match Savm_config.save_config cfg with
+             | Ok () ->
+                 dialog_toast
+                   (if cfg.enabled then
+                      "cxu-savmtool on. " ^ savmtool_reload_note
+                    else "cxu-savmtool off (applies immediately)")
+             | Error message ->
+                 dialog_alert ~title:"cxu-savmtool-config"
+                   ~message ());
             loop ()
         | 1 -> save { cfg with replace_read = not cfg.replace_read }
         | 2 -> save { cfg with replace_write = not cfg.replace_write }
@@ -98,10 +127,11 @@ let savmtool_config_panel () =
             | None -> loop ()
             | Some text -> (
                 match int_of_string_opt (String.trim text) with
-                | Some ms when ms > 0 -> save { cfg with timeout_ms = ms }
+                | Some ms when ms > 0 && ms <= 3600000 ->
+                      save { cfg with timeout_ms = ms }
                 | _ ->
                     dialog_alert ~title:"cxu-savmtool-config"
-                      ~message:"timeoutMs must be a positive integer" ();
+                      ~message:"timeoutMs must be an integer in 1..3600000" ();
                     loop ()))
         | 6 ->
             dialog_alert ~title:"cxu-savmtool status"

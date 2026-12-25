@@ -2,8 +2,8 @@
    cxu web SA-VM broker semantics (codex-react-ui
    SaVmPolicyConfig / SaVmToolsConfig / sa_vm_run single
    tool). No Bun, no TS, no Node: the execution engine is
-   this module, compiled into the cxu server/tui plugin
-   executables like every other cxu common.
+   this module, compiled into the separate cxu-savm engine executable
+   of the independent cxu-savmtool plugin (cxu untouched).
 
    Batch 1 actions: read_file, read_lines, read_file_tail,
    read_many, list_dir, find_files, grep_search, file_info,
@@ -100,6 +100,7 @@ let glob_match pattern path =
     | '*' :: rest, c :: tail ->
         go rest s || (c <> '/' && go p tail)
     | '*' :: rest, [] -> go rest []
+    | '?' :: rest, d :: tail -> d <> '/' && go rest tail
     | c :: rest, d :: tail -> c = d && go rest tail
     | _ -> false
   in
@@ -124,19 +125,155 @@ let check_read _cfg ~workspace:_ _path = Ok ()
 
 let check_write _cfg ~workspace:_ _path = Ok ()
 
-(* safety backup before overwrite/delete: copy into
-   backupDir/<timestamp>-<basename>, return backup path *)
+(* write backups deferred (functional first); delete
+   move-to-trash below is delete semantics, not backup *)
 let backup_file _cfg ~workspace:_ _path = Ok None
+
+let trash_file cfg ~workspace abs =
+  let dir =
+    match cfg.backup_dir with
+    | Some dir -> absolutize ~workspace dir
+    | None -> Filename.concat workspace ".codex-ultra/vm-trash"
+  in
+  mkdir_p dir;
+  let stamp =
+    let tm = Unix.localtime (Unix.gettimeofday ()) in
+    Printf.sprintf "%04d%02d%02d-%02d%02d%02d-%d" (tm.Unix.tm_year + 1900)
+      (tm.Unix.tm_mon + 1) tm.Unix.tm_mday tm.Unix.tm_hour tm.Unix.tm_min
+      tm.Unix.tm_sec (Unix.getpid ())
+  in
+  let dest =
+    Filename.concat dir (stamp ^ "-" ^ Filename.basename abs)
+  in
+  let dest =
+    if Sys.file_exists dest then dest ^ "-1" else dest
+  in
+  (try Unix.rename abs dest
+   with Unix.Unix_error _ ->
+     write_preserving_perm dest (read_whole abs);
+     Sys.remove abs);
+  dest
+
+(* Cross-process write lock for existing regular files:
+   concurrent edit_file calls on the same file used to all
+   report success while silently losing each other's edits
+   (read-modify-write race). POSIX fcntl locks via lockf;
+   the locked fd is handed to the caller so reads go
+   through it -- opening/closing the same file by path
+   inside the critical section would drop the lock. New
+   files have nothing to lose yet and are not locked. *)
+let read_all_fd fd =
+  ignore (Unix.lseek fd 0 Unix.SEEK_SET);
+  let buf = Buffer.create 4096 in
+  let chunk = Bytes.create 8192 in
+  let rec go () =
+    let got = Unix.read fd chunk 0 8192 in
+    if got > 0 then begin
+      Buffer.add_subbytes buf chunk 0 got;
+      go ()
+    end
+  in
+  go ();
+  Buffer.contents buf
+
+let with_write_locks abs_paths f =
+  let paths =
+    abs_paths
+    |> List.filter (fun abs ->
+           try (Unix.stat abs).Unix.st_kind = Unix.S_REG with _ -> false)
+    |> List.sort_uniq String.compare
+  in
+  let fds = ref [] in
+  let close_all () =
+    List.iter (fun (_, fd) -> try Unix.close fd with _ -> ()) !fds
+  in
+  try
+    List.iter
+      (fun abs ->
+        (* Writers replace the file by rename, so while we
+           wait on the lock the path may come to point at a
+           NEW inode: the lock we then acquire is on the
+           stale unlinked inode and reading through it loses
+           the other writer's edit. Verify inode identity
+           after locking and retry on mismatch. *)
+        let rec acquire attempts =
+          if attempts <= 0 then
+            raise
+              (Sys_error (abs ^ ": cannot lock (file keeps changing)"));
+          let fd =
+            try Unix.openfile abs [ Unix.O_RDWR ] 0
+            with Unix.Unix_error (err, _, _) ->
+              raise
+                (Sys_error
+                   (abs ^ ": cannot open for writing ("
+                   ^ Unix.error_message err ^ ")"))
+          in
+          Unix.lockf fd Unix.F_LOCK 0;
+          match try Some (Unix.stat abs) with _ -> None with
+          | None ->
+              (* deleted/renamed away while waiting: no lock,
+                 the caller's read/write reports it *)
+              Unix.close fd;
+              None
+          | Some path_stat ->
+              let fd_stat = Unix.fstat fd in
+              if
+                path_stat.Unix.st_ino = fd_stat.Unix.st_ino
+                && path_stat.Unix.st_dev = fd_stat.Unix.st_dev
+              then Some fd
+              else begin
+                Unix.close fd;
+                acquire (attempts - 1)
+              end
+        in
+        match acquire 100 with
+        | Some fd -> fds := (abs, fd) :: !fds
+        | None -> ())
+      paths;
+    Fun.protect ~finally:close_all (fun () -> f !fds)
+  with exn ->
+    close_all ();
+    raise exn
 
 (* ---------- action input alias sniffing ---------- *)
 
 (* Reference expandSaVmActionInput: no-action write/edit/patch
    intents must not degrade to read_file; parallel may arrive
    as a JSON string. *)
+(* read-file / readFile / READ_FILE all mean read_file *)
+let normalize_action action =
+  let action = String.trim action in
+  let buf = Buffer.create (String.length action + 4) in
+  String.iteri
+    (fun i c ->
+      if c = '-' || c = ' ' then Buffer.add_char buf '_'
+      else if c >= 'A' && c <= 'Z' then begin
+        (* camelCase boundary, but READ_FILE stays read_file:
+           underscore only after lowercase/digit, or before
+           the last capital of an acronym (HTTPFetch) *)
+        let prev_lower_or_digit =
+          i > 0
+          && ((action.[i - 1] >= 'a' && action.[i - 1] <= 'z')
+              || (action.[i - 1] >= '0' && action.[i - 1] <= '9'))
+        in
+        let acronym_tail =
+          i > 0
+          && action.[i - 1] >= 'A' && action.[i - 1] <= 'Z'
+          && i + 1 < String.length action
+          && action.[i + 1] >= 'a' && action.[i + 1] <= 'z'
+        in
+        if prev_lower_or_digit || acronym_tail then
+          Buffer.add_char buf '_';
+        Buffer.add_char buf (Char.lowercase_ascii c)
+      end
+      else Buffer.add_char buf c)
+    action;
+  Buffer.contents buf
+
 let sniff_action input =
   match get_string "action" input with
   | Some action when String.trim action <> "" ->
-      String.lowercase_ascii (String.trim action)
+      normalize_action action
   | _ -> (
       let has key = get key input <> None in
       let has_string keys =
@@ -164,99 +301,536 @@ let sniff_action input =
 let first_string keys input =
   List.find_map (fun key -> get_string key input) keys
 
+(* reference extractRawFilePath aliases + file:// decode *)
+let pick_path input =
+  match
+    List.find_map
+      (fun key ->
+        match get_string key input with
+        | Some path when path <> "" -> Some path
+        | _ -> None)
+      [
+        "path";
+        "file";
+        "target";
+        "filePath";
+        "file_path";
+        "targetFile";
+        "target_file";
+        "filename";
+        "fileName";
+        "AbsolutePath";
+        "absolute_path";
+        "uri";
+      ]
+  with
+  | Some path when starts_with "file://" path ->
+      Some (String.sub path 7 (String.length path - 7))
+  | other -> other
+
+let clamp_limit value ~default ~max =
+  match value with
+  | Some n when n > 0 -> min n max
+  | Some _ -> default
+  | None -> default
+
+let get_int_any keys input =
+  List.find_map (fun key -> get_int key input) keys
+
+(* SaVmRunResult-compatible envelope: ok/kind/exitCode/
+   stdout/stderr alongside action/output detail fields.
+   Detail fields must never duplicate envelope keys (JSON
+   parsers disagree on first-vs-last, e.g. file_info kind
+   vs envelope kind): stdout/stderr detail values replace
+   the envelope ones (run_host raw streams), other envelope
+   keys in detail fields are dropped. Every result carries
+   output + truncated so consumers see one shape. *)
+let envelope_keys =
+  [ "ok"; "kind"; "exitCode"; "action"; "stdout"; "stderr";
+    "saVmEvents"; "saVmViolation" ]
+
 let result_json ~action fields =
+  let detail_string key =
+    match List.assoc_opt key fields with
+    | Some (Json.String text) -> Some text
+    | _ -> None
+  in
+  let output = Option.value (detail_string "output") ~default:"" in
+  let stdout = Option.value (detail_string "stdout") ~default:output in
+  let stderr = Option.value (detail_string "stderr") ~default:"" in
+  let fields =
+    List.filter (fun (key, _) -> not (List.mem key envelope_keys)) fields
+  in
+  let fields =
+    if List.mem_assoc "output" fields then fields
+    else fields @ [ ("output", Json.String output) ]
+  in
+  let fields =
+    if List.mem_assoc "truncated" fields then fields
+    else fields @ [ ("truncated", Json.Bool false) ]
+  in
+
   Json.Object
-    ([ ("ok", Json.Bool true); ("action", Json.String action) ] @ fields)
+    ([
+       ("ok", Json.Bool true);
+       ("kind", Json.String "success");
+       ("exitCode", Json.Number "0");
+       ("action", Json.String action);
+       ("stdout", Json.String stdout);
+       ("stderr", Json.String stderr);
+       ("saVmEvents", Json.Array []);
+       ("saVmViolation", Json.Null);
+     ]
+    @ fields)
+
+(* full error envelope, same shape as success plus error;
+   used for parallel/read_many inner failures. Top-level
+   failures must NOT carry "error" through the server part
+   unless they are real tool errors (server converts). *)
+let error_result_json ~action message =
+  Json.Object
+    [
+      ("ok", Json.Bool false);
+      ("kind", Json.String "sa_error");
+      ("exitCode", Json.Number "1");
+      ("action", Json.String action);
+      ("stdout", Json.String "");
+      ("stderr", Json.String message);
+      ("saVmEvents", Json.Array []);
+      ("saVmViolation", Json.Null);
+      ("output", Json.String "");
+      ("truncated", Json.Bool false);
+      ("error", Json.String message);
+    ]
+
+(* flip a result_json envelope to failure with a stderr
+   summary (parallel/read_many partial failure, run_host
+   crash/timeout, http >= 400): ok/kind/exitCode change,
+   stderr is set only when the result has none of its own *)
+let mark_failed ?stderr json kind exit_code =
+  match json with
+  | Json.Object fields ->
+      Json.Object
+        (List.map
+           (fun (key, value) ->
+             if key = "ok" then (key, Json.Bool false)
+             else if key = "kind" then (key, Json.String kind)
+             else if key = "exitCode" then
+               (key, Json.Number (string_of_int exit_code))
+             else if key = "stderr" then
+               match (value, stderr) with
+               | Json.String "", Some summary -> (key, Json.String summary)
+               | _ -> (key, value)
+             else (key, value))
+           fields)
+  | other -> other
+
+(* uniform truncation marker in model-visible output text *)
+let json_type_name = function
+  | Json.Null -> "null"
+  | Json.Bool _ -> "boolean"
+  | Json.Number _ -> "number"
+  | Json.String _ -> "string"
+  | Json.Array _ -> "array"
+  | Json.Object _ -> "object"
+
+let truncation_marker shown total =
+  Printf.sprintf "\n[... truncated: showing %d of %d ...]" shown total
+
+let with_marker output truncated shown total =
+  if truncated then output ^ truncation_marker shown total else output
+
+(* dir argument shared by search/AST actions: empty means
+   workspace root; a nonexistent dir is an explicit error,
+   never a silent empty result *)
+let pick_dir input =
+  match
+    List.find_map
+      (fun key ->
+        match get_string key input with
+        | Some dir when String.trim dir <> "" -> Some dir
+        | _ -> None)
+      [ "dir"; "path" ]
+  with
+  | Some dir -> dir
+  | None -> "."
+
+let check_dir_exists ~workspace dir =
+  let abs = absolutize ~workspace dir in
+  if
+    try
+      ignore (Unix.lstat abs);
+      true
+    with _ -> false
+  then Ok ()
+  else Error ("sa_vm_run: directory does not exist: " ^ dir)
 
 (* ---------- filesystem actions ---------- *)
 
 let max_read_bytes = 1024 * 1024
 
+(* strip a UTF-8 BOM and per-line CR, matching the native
+   read tool's TextDecoder semantics *)
+let strip_bom text =
+  if starts_with "\xef\xbb\xbf" text then
+    String.sub text 3 (String.length text - 3)
+  else text
+
+let strip_cr line =
+  let n = String.length line in
+  if n > 0 && line.[n - 1] = '\r' then String.sub line 0 (n - 1)
+  else line
+
+(* when byte-truncating, back off to a UTF-8 boundary so
+   the output never ends mid-character *)
+let utf8_trim_end text =
+  let n = String.length text in
+  let rec go i =
+    if i <= 0 then text
+    else
+      let byte = Char.code text.[i - 1] in
+      if byte < 0x80 then String.sub text 0 i
+      else if byte >= 0xc0 then String.sub text 0 (i - 1)
+      else go (i - 1)
+  in
+  if n = 0 then text else go n
+
+let kind_name = function
+  | Unix.S_REG -> "file"
+  | Unix.S_DIR -> "directory"
+  | Unix.S_LNK -> "symlink"
+  | Unix.S_FIFO -> "FIFO"
+  | Unix.S_SOCK -> "socket"
+  | Unix.S_BLK -> "block device"
+  | Unix.S_CHR -> "character device"
+
+(* chunked scan: total line count, plus the text from
+   [start_line] onward capped at [max_collect] bytes.
+   Used for read_file_tail (true line numbers, tail end
+   preserved) and deep read_lines starts, where a head
+   window would return the wrong slice. *)
+let scan_lines abs ~start_line ~max_collect =
+  let ic = open_in_bin abs in
+  Fun.protect
+    ~finally:(fun () -> close_in_noerr ic)
+    (fun () ->
+      let chunk = Bytes.create 65536 in
+      let collected = Buffer.create 8192 in
+      let collect_truncated = ref false in
+      let newlines = ref 0 in
+      let last = ref '\n' in
+      let seen_any = ref false in
+      let first_chunk = ref "" in
+      let rec go () =
+        match Stdlib.input ic chunk 0 65536 with
+        | 0 -> ()
+        | got ->
+            if not !seen_any then begin
+              seen_any := true;
+              first_chunk :=
+                Bytes.sub_string chunk 0 (min 8192 got)
+            end;
+            last := Bytes.get chunk (got - 1);
+            (* fast path: whole chunk before start_line *)
+            let chunk_newlines =
+              let count = ref 0 in
+              for j = 0 to got - 1 do
+                if Bytes.get chunk j = '\n' then incr count
+              done;
+              !count
+            in
+            if !newlines + chunk_newlines < start_line - 1 then begin
+              newlines := !newlines + chunk_newlines;
+              go ()
+            end
+            else
+            (* collect the part of this chunk at/after
+               start_line: line of byte i is newlines-before
+               + 1 *)
+            let rec collect i =
+              if i < got then
+                if !newlines + 1 >= start_line then begin
+                  let room = max_collect - Buffer.length collected in
+                  if room <= 0 then collect_truncated := true
+                  else begin
+                    let take = min room (got - i) in
+                    Buffer.add_subbytes collected chunk i take;
+                    if take < got - i then
+                      collect_truncated := true
+                  end;
+                  (* still need the newline count for the
+                     rest of the chunk *)
+                  for j = i to got - 1 do
+                    if Bytes.get chunk j = '\n' then incr newlines
+                  done
+                end
+                else begin
+                  if Bytes.get chunk i = '\n' then incr newlines;
+                  collect (i + 1)
+                end
+            in
+            collect 0;
+            go ()
+      in
+      go ();
+      let total =
+        if not !seen_any then 0
+        else if !last = '\n' then !newlines
+        else !newlines + 1
+      in
+      (total, Buffer.contents collected, !collect_truncated,
+       !first_chunk))
+
 let read_action cfg ~workspace input action =
-  match first_string [ "path"; "file" ] input with
+  match pick_path input with
   | None -> Error "sa_vm_run read_file: missing path"
   | Some path -> (
       match check_read cfg ~workspace path with
       | Error e -> Error e
       | Ok () -> (
           let abs = absolutize ~workspace path in
-          try
-            let stat = Unix.stat abs in
-            if stat.Unix.st_kind = Unix.S_DIR then
-              Error ("sa_vm_run: " ^ path ^ " is a directory (use list_dir)")
-            else
-              let limit =
-                Option.value (get_int "max_bytes" input)
-                  ~default:max_read_bytes
-              in
-              let text = read_whole abs in
-              let truncated = String.length text > limit in
-              let text =
-                if truncated then String.sub text 0 limit else text
-              in
-              let lines = split_lines text in
-              let total = List.length lines in
-              let slice =
-                match action with
-                | "read_lines" ->
-                    let start =
-                      max 1 (Option.value (get_int "start_line" input) ~default:1)
-                    in
-                    let stop =
-                      Option.value (get_int "end_line" input)
-                        ~default:(start + 100)
-                    in
-                    lines
-                    |> List.mapi (fun i line -> (i + 1, line))
-                    |> List.filter (fun (n, _) -> n >= start && n <= stop)
-                | "read_file_tail" ->
-                    let count =
-                      Option.value
-                        (match get_int "lines" input with
-                         | Some n -> Some n
-                         | None -> get_int "tail_lines" input)
-                        ~default:100
-                    in
-                    let start = max 1 (total - count + 1) in
-                    lines
-                    |> List.mapi (fun i line -> (i + 1, line))
-                    |> List.filter (fun (n, _) -> n >= start)
-                | _ -> List.mapi (fun i line -> (i + 1, line)) lines
-              in
-              let output =
-                String.concat "\n"
-                  (List.map
-                     (fun (n, line) -> Printf.sprintf "%d: %s" n line)
-                     slice)
-              in
+
+          (* distinguish missing from permission-denied etc:
+             Sys.file_exists would report both as missing *)
+          match
+            try Ok (Unix.stat abs)
+            with Unix.Unix_error (err, _, _) -> Error err
+          with
+          | Error (Unix.ENOENT | Unix.ENOTDIR) ->
+              (* reference: missing file is exists:false success *)
               Ok
                 (result_json ~action
                    [
                      ("path", Json.String path);
-                     ("output", Json.String output);
-                     ("lines", Json.Number (string_of_int total));
-                     ("bytes", Json.Number (string_of_int stat.Unix.st_size));
-                     ("truncated", Json.Bool truncated);
+                     ("exists", Json.Bool false);
+                     ( "output",
+                       Json.String ("[File not found: " ^ path ^ "]") );
                    ])
-          with
-          | Unix.Unix_error (err, _, _) ->
+          | Error err ->
               Error
                 ("sa_vm_run: cannot read " ^ path ^ ": "
                 ^ Unix.error_message err)
-          | Sys_error message -> Error ("sa_vm_run: " ^ message)))
+          | Ok stat -> (
+              try
+                if stat.Unix.st_kind = Unix.S_DIR then
+                  Error
+                    ("sa_vm_run: " ^ path
+                   ^ " is a directory (use list_dir)")
+                else if
+                  (* opening a FIFO blocks forever; sockets and
+                     block devices are not text either *)
+                  List.mem stat.Unix.st_kind
+                    [ Unix.S_FIFO; Unix.S_SOCK; Unix.S_BLK ]
+                then
+                  Error
+                    ("sa_vm_run: " ^ path ^ " is a "
+                    ^ kind_name stat.Unix.st_kind
+                    ^ ", not a regular file; refusing to read")
+                else
+                  let limit =
+                    clamp_limit
+                      (get_int_any [ "max_bytes"; "maxBytes" ] input)
+                      ~default:max_read_bytes ~max:(16 * 1024 * 1024)
+                  in
+                  let start_param =
+                    max 1
+                      (match
+                         get_int_any [ "start_line"; "startLine" ] input
+                       with
+                       | Some n -> n
+                       | None -> (
+                           match get_int "offset" input with
+                           | Some offset -> offset + 1
+                           | None -> 1))
+                  in
+                  (* (text, first_line_number, total_lines,
+                     byte_truncated, first_chunk_for_binary) *)
+                  let text, first_line, total, truncated, first_chunk =
+                    if action = "read_file_tail" then begin
+                      let count =
+                        clamp_limit
+                          (get_int_any
+                             [ "lines"; "tail_lines"; "count"; "limit" ]
+                             input)
+                          ~default:100 ~max:100000
+                      in
+                      let total, _, _, first_chunk =
+                        scan_lines abs ~start_line:max_int
+                          ~max_collect:0
+                      in
+                      let start = max 1 (total - count + 1) in
+                      let _, text, trunc, _ =
+                        scan_lines abs ~start_line:start
+                          ~max_collect:limit
+                      in
+                      (text, start, total, trunc, first_chunk)
+                    end
+                    else if start_param > 1 then begin
+                      let total, text, trunc, first_chunk =
+                        scan_lines abs ~start_line:start_param
+                          ~max_collect:limit
+                      in
+                      (text, start_param, total, trunc, first_chunk)
+                    end
+                    else begin
+                      let ic = open_in_bin abs in
+                      let text =
+                        Fun.protect
+                          ~finally:(fun () -> close_in_noerr ic)
+                          (fun () ->
+                            let buf = Buffer.create 8192 in
+                            let chunk = Bytes.create 8192 in
+                            let rec go () =
+                              if Buffer.length buf <= limit then begin
+                                let want =
+                                  min 8192
+                                    (limit + 1 - Buffer.length buf)
+                                in
+                                let got =
+                                  Stdlib.input ic chunk 0 want
+                                in
+                                if got > 0 then begin
+                                  Buffer.add_subbytes buf chunk 0 got;
+                                  go ()
+                                end
+                              end
+                            in
+                            go ();
+                            Buffer.contents buf)
+                      in
+                      let truncated = String.length text > limit in
+                      let text =
+                        if truncated then
+                          utf8_trim_end (String.sub text 0 limit)
+                        else text
+                      in
+                      ( text,
+                        1,
+                        List.length (split_lines (strip_bom text)),
+                        truncated,
+                        String.sub text 0
+                          (min 8192 (String.length text)) )
+                    end
+                  in
+                  if contains first_chunk "\000" then
+                    Ok
+                      (result_json ~action
+                         [
+                           ("path", Json.String path);
+                           ("binary", Json.Bool true);
+                           ( "output",
+                             Json.String
+                               (Printf.sprintf
+                                  "[Binary file detected: %s (%d \
+                                   bytes). Text viewing is disabled.]"
+                                  path stat.Unix.st_size) );
+                           ( "bytes",
+                             Json.Number
+                               (string_of_int stat.Unix.st_size) );
+                           ("truncated", Json.Bool false);
+                         ])
+                  else
+                    let text =
+                      if truncated then utf8_trim_end text else text
+                    in
+                    let text =
+                      if first_line = 1 then strip_bom text else text
+                    in
+                    let lines =
+                      List.map strip_cr (split_lines text)
+                    in
+                    let numbered =
+                      List.mapi
+                        (fun i line -> (first_line + i, line))
+                        lines
+                    in
+                    let slice, capped =
+                      match action with
+                      | "read_file_tail" -> (numbered, false)
+                      | _ ->
+                          let max_lines =
+                            clamp_limit
+                              (get_int_any
+                                 [ "max_lines"; "limit"; "lines" ]
+                                 input)
+                              ~default:250 ~max:100000
+                          in
+                          let stop =
+                            match
+                              get_int_any [ "end_line"; "endLine" ]
+                                input
+                            with
+                            | Some n when n >= start_param -> n
+                            | _ -> start_param + max_lines - 1
+                          in
+                          let slice =
+                            List.filter
+                              (fun (n, _) ->
+                                n >= start_param && n <= stop)
+                              numbered
+                          in
+                          (slice, total > stop)
+                    in
+                    let output =
+                      String.concat "\n"
+                        (List.map
+                           (fun (n, line) ->
+                             Printf.sprintf "%d: %s" n line)
+                           slice)
+                      ^
+                      if capped then
+                        Printf.sprintf
+                          "\n[... truncated at %d lines; continue \
+                           with start_line=%d]"
+                          (List.length slice)
+                          (match List.rev slice with
+                           | (n, _) :: _ -> n + 1
+                           | [] -> 1)
+                      else ""
+                    in
+                    Ok
+                      (result_json ~action
+                         [
+                           ("path", Json.String path);
+                           ("exists", Json.Bool true);
+                           ("output", Json.String output);
+                           ("lines", Json.Number (string_of_int total));
+                           ( "lines_shown",
+                             Json.Number
+                               (string_of_int (List.length slice)) );
+                           ( "bytes",
+                             Json.Number
+                               (string_of_int stat.Unix.st_size) );
+                           ( "truncated",
+                             Json.Bool (truncated || capped) );
+                         ])
+              with
+              | Unix.Unix_error (err, _, _) ->
+                  Error
+                    ("sa_vm_run: cannot read " ^ path ^ ": "
+                    ^ Unix.error_message err)
+              | Sys_error message -> Error ("sa_vm_run: " ^ message))))
 
 let list_dir_action cfg ~workspace input =
-  let dir =
-    Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-  in
+  let dir = pick_dir input in
+  match check_dir_exists ~workspace dir with
+  | Error e -> Error e
+  | Ok () -> (
   match check_read cfg ~workspace dir with
   | Error e -> Error e
   | Ok () -> (
       let abs = absolutize ~workspace dir in
       try
-        let entries =
+        let all_entries =
           Sys.readdir abs |> Array.to_list |> List.sort String.compare
         in
+        let limit =
+          clamp_limit
+            (get_int_any [ "max_entries"; "maxEntries"; "max_results"; "limit" ]
+               input)
+            ~default:200 ~max:100000
+        in
+        let entries = List.filteri (fun i _ -> i < limit) all_entries in
         let described =
           List.map
             (fun name ->
@@ -287,33 +861,46 @@ let list_dir_action cfg ~workspace input =
                ("path", Json.String dir);
                ( "output",
                  Json.String
-                   (String.concat "\n"
-                      (List.map
-                         (fun name ->
-                           let full = Filename.concat abs name in
-                           if
-                             try (Unix.lstat full).Unix.st_kind = Unix.S_DIR
-                             with _ -> false
-                           then name ^ "/"
-                           else name)
-                         entries)) );
+                   (with_marker
+                      (String.concat "\n"
+                         (List.map
+                            (fun name ->
+                              let full = Filename.concat abs name in
+                              if
+                                try (Unix.lstat full).Unix.st_kind = Unix.S_DIR
+                                with _ -> false
+                              then name ^ "/"
+                              else name)
+                            entries))
+                      (List.length all_entries > List.length entries)
+                      (List.length entries) (List.length all_entries)) );
                ("entries", Json.Array described);
+               ("count", Json.Number (string_of_int (List.length all_entries)));
+               ( "truncated",
+                 Json.Bool (List.length all_entries > List.length entries) );
              ])
-      with Sys_error message -> Error ("sa_vm_run: " ^ message))
+      with Sys_error message -> Error ("sa_vm_run: " ^ message)))
 
 (* recursive walk, skipping VCS/build noise like the
    reference find/grep defaults *)
 let skip_dir name =
   List.mem name
-    [ ".git"; "node_modules"; "_build"; ".hg"; ".svn"; "__pycache__" ]
+    [ ".git"; "node_modules"; "_build"; ".hg"; ".svn"; "__pycache__"; ".codex-ultra" ]
 
-let walk ~workspace root =
+let walk ?(max_files = 50000) ~workspace root =
   let acc = ref [] in
+  let count = ref 0 in
   let rec go abs rel depth =
-    if depth <= 32 then
+    (* symlinked dirs are not followed (lstat), so no loop
+       risk; deep trees must not silently fall out of
+       grep/find *)
+    if depth <= 256 then
       match Sys.readdir abs with
       | exception Sys_error _ -> ()
       | entries ->
+          (* deterministic order: readdir order is FS-defined,
+             search/AST results must not shuffle between runs *)
+          Array.sort String.compare entries;
           Array.iter
             (fun name ->
               let full = Filename.concat abs name in
@@ -322,7 +909,10 @@ let walk ~workspace root =
               | Some stat when stat.Unix.st_kind = Unix.S_DIR ->
                   if not (skip_dir name) then go full rel (depth + 1)
               | Some stat when stat.Unix.st_kind = Unix.S_REG ->
-                  acc := (rel, full) :: !acc
+                  if !count < max_files then begin
+                    incr count;
+                    acc := (rel, full) :: !acc
+                  end
               | _ -> ())
             entries
   in
@@ -333,55 +923,168 @@ let walk ~workspace root =
    | _ -> go abs "" 0);
   List.rev !acc
 
+(* a missing search root is an explicit error, not an
+   empty success the model reads as "no matches" *)
+let check_walk_root ~workspace dir =
+  let abs = absolutize ~workspace dir in
+  match try Ok (Unix.stat abs) with Unix.Unix_error (err, _, _) -> Error err with
+  | Ok _ -> Ok ()
+  | Error err ->
+      Error
+        ("sa_vm_run: cannot search " ^ dir ^ ": "
+        ^ Unix.error_message err)
+
 let find_files_action cfg ~workspace input =
-  let dir =
-    Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-  in
+  let dir = pick_dir input in
   let pattern =
     Option.value (first_string [ "pattern"; "query"; "glob" ] input)
       ~default:"*"
   in
+  match check_dir_exists ~workspace dir with
+  | Error e -> Error e
+  | Ok () -> (
   match check_read cfg ~workspace dir with
   | Error e -> Error e
-  | Ok () ->
+  | Ok () -> (
+      match check_walk_root ~workspace dir with
+      | Error e -> Error e
+      | Ok () ->
       let limit =
-        Option.value (get_int "max_results" input) ~default:200
+        clamp_limit
+          (get_int_any
+             [ "max_entries"; "max_results"; "max_matches"; "limit" ]
+             input)
+          ~default:100 ~max:100000
       in
+      let max_depth =
+        clamp_limit (get_int "max_depth" input) ~default:5 ~max:256
+      in
+      let depth_of rel =
+        String.split_on_char '/' rel |> List.length
+      in
+      let lower = String.lowercase_ascii in
       let matches =
         walk ~workspace dir
         |> List.filter (fun (rel, _) ->
-               glob_match pattern rel
-               || glob_match pattern (Filename.basename rel)
-               || contains rel pattern)
+               depth_of rel <= max_depth
+               && (glob_match (lower pattern) (lower rel)
+                   || glob_match (lower pattern)
+                        (lower (Filename.basename rel))
+                   || contains (lower rel) (lower pattern)))
       in
       let shown = List.filteri (fun i _ -> i < limit) matches in
+      let truncated = List.length matches > List.length shown in
       Ok
         (result_json ~action:"find_files"
            [
              ("pattern", Json.String pattern);
              ( "output",
                Json.String
-                 (String.concat "\n" (List.map fst shown)) );
+                 (with_marker
+                    (String.concat "\n" (List.map fst shown))
+                    truncated (List.length shown)
+                    (List.length matches)) );
              ("count", Json.Number (string_of_int (List.length matches)));
-             ( "truncated",
-               Json.Bool (List.length matches > List.length shown) );
-           ])
+
+             ("truncated", Json.Bool truncated);
+           ])))
 
 let grep_action cfg ~workspace input =
-  let dir =
-    Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-  in
-  match first_string [ "query"; "pattern"; "text" ] input with
+  let dir = pick_dir input in
+  match first_string [ "query"; "text" ] input with
   | None -> Error "sa_vm_run grep_search: missing query"
+  | Some query when String.trim query = "" ->
+      Error "sa_vm_run grep_search: query must not be empty"
   | Some query -> (
+      match check_dir_exists ~workspace dir with
+      | Error e -> Error e
+      | Ok () -> (
       match check_read cfg ~workspace dir with
       | Error e -> Error e
-      | Ok () ->
+      | Ok () -> (
+          match check_walk_root ~workspace dir with
+          | Error e -> Error e
+          | Ok () ->
           let limit =
-            Option.value (get_int "max_results" input) ~default:200
+            clamp_limit
+              (get_int_any [ "max_results"; "max_matches"; "limit" ] input)
+              ~default:200 ~max:100000
+          in
+          (* translate common JS regex syntax to OCaml Str:
+             \d \w \s classes, | alternation, + ? {n,m}
+             quantifiers, ( ) grouping *)
+          let js_to_str pattern =
+            let buf = Buffer.create (String.length pattern + 16) in
+            let rec go i in_class =
+              if i < String.length pattern then
+                match pattern.[i] with
+                | '\\' when i + 1 < String.length pattern -> (
+                    match pattern.[i + 1] with
+                    | 'd' -> Buffer.add_string buf "[0-9]"; go (i + 2) in_class
+                    | 'w' ->
+                        Buffer.add_string buf "[A-Za-z0-9_]";
+                        go (i + 2) in_class
+                    | 's' -> Buffer.add_string buf "[ \t]"; go (i + 2) in_class
+                    | 'b' -> Buffer.add_string buf "\\b"; go (i + 2) in_class
+                    | c ->
+                        Buffer.add_char buf '\\';
+                        Buffer.add_char buf c;
+                        go (i + 2) in_class)
+                | '[' -> Buffer.add_char buf '['; go (i + 1) true
+                | ']' -> Buffer.add_char buf ']'; go (i + 1) false
+                | '|' when not in_class ->
+                    Buffer.add_string buf "\\|"; go (i + 1) in_class
+                | '+' when not in_class ->
+                    Buffer.add_string buf "\\+"; go (i + 1) in_class
+                | '?' when not in_class ->
+                    Buffer.add_string buf "\\?"; go (i + 1) in_class
+                | '(' when not in_class ->
+                    (* (?:...) non-capturing -> plain group *)
+                    if
+                      i + 2 < String.length pattern
+                      && pattern.[i + 1] = '?'
+                      && pattern.[i + 2] = ':'
+                    then begin
+                      Buffer.add_string buf "\\(";
+                      go (i + 3) in_class
+                    end
+                    else begin
+                      Buffer.add_string buf "\\(";
+                      go (i + 1) in_class
+                    end
+                | ')' when not in_class ->
+                    Buffer.add_string buf "\\)"; go (i + 1) in_class
+                | '{' when not in_class ->
+                    Buffer.add_string buf "\\{"; go (i + 1) in_class
+                | '}' when not in_class ->
+                    Buffer.add_string buf "\\}"; go (i + 1) in_class
+                | c -> Buffer.add_char buf c; go (i + 1) in_class
+            in
+            go 0 false;
+            Buffer.contents buf
+          in
+          let regex_tokens =
+            List.exists (contains query)
+              [ "|"; "\\d"; "\\w"; "\\s"; ".*"; ".+"; "^"; "$"; "["; "(" ]
+          in
+          let use_regex =
+            get_bool "is_regex" input = Some true
+            || get_bool "regex" input = Some true
+            || (get_bool "is_regex" input <> Some false
+                && get_bool "regex" input <> Some false
+                && regex_tokens)
+          in
+          let case_sensitive =
+            get_bool "case_sensitive" input = Some true
           in
           let regex =
-            try Some (Str.regexp query) with _ -> None
+            if use_regex then
+              try
+                Some
+                  (if case_sensitive then Str.regexp (js_to_str query)
+                   else Str.regexp_case_fold (js_to_str query))
+              with _ -> None
+            else None
           in
           let line_matches line =
             match regex with
@@ -389,14 +1092,24 @@ let grep_action cfg ~workspace input =
                 try
                   ignore (Str.search_forward re line 0);
                   true
-                with Not_found -> contains line query)
-            | None -> contains line query
+                with Not_found -> false)
+            | None ->
+                if get_bool "case_sensitive" input = Some false then
+                  contains
+                    (String.lowercase_ascii line)
+                    (String.lowercase_ascii query)
+                else contains line query
           in
-          let include_glob = get_string "include" input in
+          let include_glob =
+            match get_string "include" input with
+            | Some _ as glob -> glob
+            | None -> get_string "pattern" input
+          in
           let hits = ref [] in
+          let total_hits = ref 0 in
           List.iter
             (fun (rel, full) ->
-              if List.length !hits < limit then
+              if true then
                 match include_glob with
                 | Some glob
                   when not
@@ -405,32 +1118,56 @@ let grep_action cfg ~workspace input =
                     ()
                 | _ -> (
                     try
-                      let text = read_whole full in
-                      if not (contains text "\000") then
+                      let size =
+                        try (Unix.stat full).Unix.st_size with _ -> 0
+                      in
+                      let text =
+                        if size > 4 * 1024 * 1024 then "" else read_whole full
+                      in
+                      if
+                        size <= 4 * 1024 * 1024
+                        && not
+                             (contains
+                                (String.sub text 0
+                                   (min 8192 (String.length text)))
+                                "\000")
+                      then
                         List.iteri
                           (fun i line ->
-                            if
-                              List.length !hits < limit
-                              && line_matches line
-                            then
-                              hits :=
-                                Printf.sprintf "%s:%d: %s" rel (i + 1)
-                                  (String.trim line)
-                                :: !hits)
+                            if line_matches line then begin
+                              incr total_hits;
+                              if List.length !hits < limit then
+                                let preview = String.trim line in
+                                let preview =
+                                  if String.length preview > 500 then
+                                    String.sub preview 0 500 ^ "..."
+                                  else preview
+                                in
+                                hits :=
+                                  Printf.sprintf "%s:%d: %s" rel
+                                    (i + 1) preview
+                                  :: !hits
+                            end)
                           (split_lines text)
                     with Sys_error _ -> ()))
             (walk ~workspace dir);
           let hits = List.rev !hits in
+          let truncated = !total_hits > List.length hits in
           Ok
             (result_json ~action:"grep_search"
                [
                  ("query", Json.String query);
-                 ("output", Json.String (String.concat "\n" hits));
-                 ("count", Json.Number (string_of_int (List.length hits)));
-               ]))
+                 ( "output",
+                   Json.String
+                     (with_marker (String.concat "\n" hits) truncated
+                        (List.length hits) !total_hits) );
+                 ("count", Json.Number (string_of_int !total_hits));
+
+                 ("truncated", Json.Bool truncated);
+               ]))))
 
 let file_info_action cfg ~workspace input =
-  match first_string [ "path"; "file" ] input with
+  match pick_path input with
   | None -> Error "sa_vm_run file_info: missing path"
   | Some path -> (
       match check_read cfg ~workspace path with
@@ -455,7 +1192,8 @@ let file_info_action cfg ~workspace input =
                 | _ -> "other"
               in
               let lines =
-                if kind = "file" then
+                if kind = "file" && stat.Unix.st_size <= 4 * 1024 * 1024
+                then
                   try
                     Some
                       (List.length (split_lines (read_whole abs)))
@@ -467,7 +1205,9 @@ let file_info_action cfg ~workspace input =
                    ([
                       ("path", Json.String path);
                       ("exists", Json.Bool true);
-                      ("kind", Json.String kind);
+
+                      (* not "kind": that is the envelope field *)
+                      ("file_kind", Json.String kind);
                       ( "size",
                         Json.Number (string_of_int stat.Unix.st_size) );
                       ( "mtime",
@@ -484,7 +1224,7 @@ let file_info_action cfg ~workspace input =
                    | None -> []))))
 
 let write_action cfg ~workspace input =
-  match first_string [ "path"; "file" ] input with
+  match pick_path input with
   | None -> Error "sa_vm_run write_file: missing path"
   | Some path -> (
       let content =
@@ -502,7 +1242,8 @@ let write_action cfg ~workspace input =
               | Error e -> Error e
               | Ok backup -> (
                   try
-                    write_atomic ~perm:0o644 abs content;
+                    with_write_locks [ abs ] (fun _ ->
+                        write_preserving_perm abs content);
                     Ok
                       (result_json ~action:"write_file"
                          ([
@@ -554,7 +1295,7 @@ let replace_all haystack needle replacement =
     Buffer.contents buf
 
 let edit_action cfg ~workspace input =
-  match first_string [ "path"; "file" ] input with
+  match pick_path input with
   | None -> Error "sa_vm_run edit_file: missing path"
   | Some path -> (
       let old_text =
@@ -569,15 +1310,68 @@ let edit_action cfg ~workspace input =
       in
       match (old_text, new_text) with
       | None, _ -> Error "sa_vm_run edit_file: missing old_text"
-      | _, None -> Error "sa_vm_run edit_file: missing new_text"
-      | Some old_text, Some new_text -> (
+      | Some "", _ ->
+          Error
+            "sa_vm_run edit_file: old_text is empty; give the \
+             exact text to replace (use write_file to create \
+             or overwrite a whole file)"
+      | Some old_text, new_text ->
+          (* reference: missing new_text deletes the fragment *)
+          let new_text = Option.value new_text ~default:"" in
+          (
           match check_write cfg ~workspace path with
           | Error e -> Error e
           | Ok () -> (
               let abs = absolutize ~workspace path in
               try
-                let text = read_whole abs in
-                let occurrences = count_occurrences text old_text in
+                with_write_locks [ abs ] (fun fds ->
+                let raw_text =
+                  match fds with
+                  | [ (_, fd) ] -> read_all_fd fd
+                  | _ -> read_whole abs
+                in
+                (* CRLF tolerance: match on LF-normalized text,
+                   restore the file's line ending on write *)
+                let crlf = contains raw_text "\r\n" in
+                let normalize t =
+                  let buf = Buffer.create (String.length t) in
+                  String.iteri
+                    (fun i c ->
+                      if
+                        c = '\r'
+                        && i + 1 < String.length t
+                        && t.[i + 1] = '\n'
+                      then ()
+                      else Buffer.add_char buf c)
+                    t;
+                  Buffer.contents buf
+                in
+                let text = normalize raw_text in
+                let old_text = normalize old_text in
+                let new_text = normalize new_text in
+                let occurrences =
+                  (* first/last check catches overlapping matches
+                     ("aa" in "aaa") as ambiguous *)
+                  let first =
+                    try Some (Str.search_forward (Str.regexp_string old_text) text 0)
+                    with Not_found -> None
+                  in
+                  match first with
+                  | None -> 0
+                  | Some first ->
+                      let rec last_from pos acc =
+                        try
+                          let i =
+                            Str.search_forward
+                              (Str.regexp_string old_text) text pos
+                          in
+                          last_from (i + 1) i
+                        with Not_found -> acc
+                      in
+                      if last_from (first + 1) first <> first then
+                        max 2 (count_occurrences text old_text)
+                      else 1
+                in
                 let replace_everywhere =
                   Option.value
                     (match get_bool "replace_all" input with
@@ -599,8 +1393,19 @@ let edit_action cfg ~workspace input =
                   match backup_file cfg ~workspace abs with
                   | Error e -> Error e
                   | Ok backup ->
-                      write_atomic ~perm:0o644 abs
-                        (replace_all text old_text new_text);
+                      let updated = replace_all text old_text new_text in
+                      let updated =
+                        if crlf then
+                          let buf = Buffer.create (String.length updated) in
+                          String.iter
+                            (fun c ->
+                              if c = '\n' then Buffer.add_string buf "\r\n"
+                              else Buffer.add_char buf c)
+                            updated;
+                          Buffer.contents buf
+                        else updated
+                      in
+                      write_preserving_perm abs updated;
                       Ok
                         (result_json ~action:"edit_file"
                            ([
@@ -616,7 +1421,7 @@ let edit_action cfg ~workspace input =
                            @
                            match backup with
                            | Some dest -> [ ("backup", Json.String dest) ]
-                           | None -> []))
+                           | None -> [])))
               with
               | Sys_error message -> Error ("sa_vm_run: " ^ message)
               | exn -> Error ("sa_vm_run edit_file: " ^ Printexc.to_string exn))))
@@ -626,6 +1431,7 @@ let edit_action cfg ~workspace input =
    translating its file sections into the same hunk model. *)
 type hunk = {
   old_start : int;
+  old_count : int; (* -1 when unknown (Begin Patch) *)
   lines : (char * string) list; (* ' ', '+', '-' *)
 }
 
@@ -635,7 +1441,20 @@ type file_patch = {
   hunks : hunk list;
   add_content : string list option;
   delete : bool;
+  copy : bool; (* copy from/to: keep the source *)
+  new_mode : int option; (* git mode change / new file mode *)
 }
+
+let empty_file_patch =
+  {
+    old_path = None;
+    new_path = None;
+    hunks = [];
+    add_content = None;
+    delete = false;
+    copy = false;
+    new_mode = None;
+  }
 
 let strip_diff_prefix path =
   let path = String.trim path in
@@ -648,12 +1467,27 @@ let strip_diff_prefix path =
     String.sub path 2 (String.length path - 2)
   else path
 
+(* Strict unified-diff parse. Returns (files, error): a
+   corrupt hunk (bad header, truncated counts, stray lines
+   after a completed hunk, invalid line prefix) or a binary
+   diff is an explicit error for the WHOLE patch, never a
+   silently partial apply. Git rename/copy/mode sections
+   are understood, including pure renames with no hunks. *)
 let parse_unified patch =
   let lines = split_lines patch in
   let files = ref [] in
   let current = ref None in
   let hunk_lines = ref [] in
   let hunk_start = ref 0 in
+  let hunk_old_count = ref (-1) in
+  let remaining_old = ref 0 in
+  let remaining_new = ref 0 in
+  let saw_hunk_header = ref false in
+  let pending_diff = ref None in
+  let parse_error = ref None in
+  let set_error message =
+    if !parse_error = None then parse_error := Some message
+  in
   let flush_hunk () =
     match !current with
     | Some file when !hunk_lines <> [] ->
@@ -663,7 +1497,13 @@ let parse_unified patch =
               file with
               hunks =
                 file.hunks
-                @ [ { old_start = !hunk_start; lines = List.rev !hunk_lines } ];
+                @ [
+                    {
+                      old_start = !hunk_start;
+                      old_count = !hunk_old_count;
+                      lines = List.rev !hunk_lines;
+                    };
+                  ];
             };
         hunk_lines := []
     | _ -> hunk_lines := []
@@ -676,23 +1516,189 @@ let parse_unified patch =
         current := None
     | None -> ()
   in
+  let ensure_current () =
+    match !current with
+    | Some file -> file
+    | None ->
+        let file =
+          match !pending_diff with
+          | Some (old_path, new_path) ->
+              {
+                empty_file_patch with
+                old_path = Some old_path;
+                new_path = Some new_path;
+              }
+          | None -> empty_file_patch
+        in
+        current := Some file;
+        file
+  in
+  let parse_mode text =
+    try Some (int_of_string ("0o" ^ String.trim text)) with _ -> None
+  in
   List.iter
     (fun line ->
-      if starts_with "--- " line then begin
+      if !remaining_old > 0 || !remaining_new > 0 then begin
+        (* inside a hunk: ---/+++ lines are removed/added
+           content, not file headers *)
+        let kind, text =
+          if line = "" then (' ', "")
+          else (line.[0], String.sub line 1 (String.length line - 1))
+        in
+        (match kind with
+         | ' ' -> decr remaining_old; decr remaining_new
+         | '-' -> decr remaining_old
+         | '+' -> decr remaining_new
+         | '\\' -> () (* \ No newline at end of file *)
+         | _ ->
+             set_error
+               ("sa_vm_run apply_patch: corrupt hunk line \
+                 (expected ' ', '+' or '-'): " ^ line));
+        if kind = ' ' || kind = '+' || kind = '-' then
+          hunk_lines := (kind, text) :: !hunk_lines
+      end
+      else if starts_with "diff --git " line then begin
         flush_file ();
-        let path = strip_diff_prefix (String.sub line 4 (String.length line - 4)) in
+        saw_hunk_header := false;
+        let rest = String.sub line 11 (String.length line - 11) in
+        pending_diff :=
+          (match
+             let rec find_b i =
+               if i + 3 <= String.length rest
+                  && String.sub rest i 3 = " b/"
+               then Some i
+               else if i < String.length rest then find_b (i + 1)
+               else None
+             in
+             find_b 0
+           with
+           | Some i ->
+               Some
+                 ( strip_diff_prefix (String.sub rest 0 i),
+                   strip_diff_prefix
+                     (String.sub rest (i + 1)
+                        (String.length rest - i - 1)) )
+           | None -> None)
+      end
+      else if
+        starts_with "Binary files " line
+        || starts_with "GIT binary patch" line
+      then
+        set_error
+          "sa_vm_run apply_patch: binary diffs are not \
+           supported (no file was changed); use write_file \
+           for binary content"
+      else if starts_with "rename from " line then begin
+        let file = ensure_current () in
         current :=
           Some
             {
-              old_path = (if path = "/dev/null" then None else Some path);
-              new_path = None;
-              hunks = [];
-              add_content = None;
-              delete = false;
+              file with
+              old_path =
+                Some
+                  (String.trim
+                     (String.sub line 12 (String.length line - 12)));
             }
       end
+      else if starts_with "rename to " line then begin
+        let file = ensure_current () in
+        current :=
+          Some
+            {
+              file with
+              new_path =
+                Some
+                  (String.trim
+                     (String.sub line 10 (String.length line - 10)));
+            }
+      end
+      else if starts_with "copy from " line then begin
+        let file = ensure_current () in
+        current :=
+          Some
+            {
+              file with
+              copy = true;
+              old_path =
+                Some
+                  (String.trim
+                     (String.sub line 10 (String.length line - 10)));
+            }
+      end
+      else if starts_with "copy to " line then begin
+        let file = ensure_current () in
+        current :=
+          Some
+            {
+              file with
+              copy = true;
+              new_path =
+                Some
+                  (String.trim
+                     (String.sub line 8 (String.length line - 8)));
+            }
+      end
+      else if starts_with "old mode " line then begin
+        ignore (ensure_current ())
+      end
+      else if starts_with "new mode " line then begin
+        let file = ensure_current () in
+        current :=
+          Some
+            {
+              file with
+              new_mode =
+                parse_mode (String.sub line 9 (String.length line - 9));
+            }
+      end
+      else if starts_with "new file mode " line then begin
+        let file = ensure_current () in
+        current :=
+          Some
+            {
+              file with
+              new_mode =
+                parse_mode (String.sub line 14 (String.length line - 14));
+            }
+      end
+      else if starts_with "--- " line then begin
+        let path =
+          strip_diff_prefix (String.sub line 4 (String.length line - 4))
+        in
+        (match !current with
+         | Some file
+           when file.hunks = [] && !hunk_lines = []
+                && (file.old_path = Some path
+                    || file.old_path = None
+                    (* new file mode section: pending paths
+                       came from diff --git, --- is /dev/null *)
+                    || path = "/dev/null") ->
+             (* rename/copy/mode section header for the same
+                file: merge instead of splitting *)
+             current :=
+               Some
+                 {
+                   file with
+                   old_path =
+                     (if path = "/dev/null" then None else Some path);
+                 }
+         | _ ->
+             flush_file ();
+             saw_hunk_header := false;
+             hunk_start := 0;
+             hunk_old_count := -1;
+             current :=
+               Some
+                 {
+                   empty_file_patch with
+                   old_path =
+                     (if path = "/dev/null" then None else Some path);
+                 })
+      end
       else if starts_with "+++ " line then begin
-        let path = strip_diff_prefix (String.sub line 4 (String.length line - 4)) in
+        let path =
+          strip_diff_prefix (String.sub line 4 (String.length line - 4))
+        in
         match !current with
         | Some file ->
             current :=
@@ -703,46 +1709,69 @@ let parse_unified patch =
                     (if path = "/dev/null" then None else Some path);
                   delete = path = "/dev/null";
                 }
-        | None -> ()
+        | None ->
+            set_error
+              ("sa_vm_run apply_patch: '+++ ' header without a \
+                preceding '--- ' header: " ^ line)
       end
-      else if starts_with "@@ " line || starts_with "@@-" line then begin
+      else if starts_with "@@" line then begin
         flush_hunk ();
-        (* @@ -a,b +c,d @@ *)
-        let start =
+        (* @@ -a[,b] +c[,d] @@ -- anything else is corrupt *)
+        let header =
           try
-            let dash = String.index line '-' in
-            let rest =
-              String.sub line (dash + 1) (String.length line - dash - 1)
+            let re =
+              Str.regexp
+                "^@@ -\\([0-9]+\\)\\(,\\([0-9]+\\)\\)? \
+                 \\+\\([0-9]+\\)\\(,\\([0-9]+\\)\\)? @@"
             in
-            let digits =
-              let buf = Buffer.create 8 in
-              let rec take i =
-                if i < String.length rest
-                   && rest.[i] >= '0' && rest.[i] <= '9'
-                then begin
-                  Buffer.add_char buf rest.[i];
-                  take (i + 1)
-                end
+            if Str.string_match re line 0 then
+              let group i default =
+                try int_of_string (Str.matched_group i line)
+                with _ -> default
               in
-              take 0;
-              Buffer.contents buf
-            in
-            int_of_string digits
-          with _ -> 1
+              Some (group 1 1, group 3 1, group 6 1)
+            else None
+          with _ -> None
         in
-        hunk_start := start
+        match header with
+        | None ->
+            set_error
+              ("sa_vm_run apply_patch: corrupt hunk header: " ^ line)
+        | Some (start, old_count, new_count) ->
+            saw_hunk_header := true;
+            hunk_start := start;
+            hunk_old_count := old_count;
+            remaining_old := old_count;
+            remaining_new := new_count
       end
+      else if line = "" then
+        (* blank separator between sections; a blank context
+           line inside a counted hunk is handled above *)
+        ()
       else if !current <> None && String.length line > 0 then
         match line.[0] with
         | ' ' | '+' | '-' ->
-            hunk_lines :=
-              (line.[0], String.sub line 1 (String.length line - 1))
-              :: !hunk_lines
+            if !saw_hunk_header then
+              set_error
+                ("sa_vm_run apply_patch: patch line outside a \
+                  hunk (hunk counts already satisfied): " ^ line)
+            else
+              (* headerless section: ---/+++ then +/- lines *)
+              hunk_lines :=
+                (line.[0], String.sub line 1 (String.length line - 1))
+                :: !hunk_lines
         | '\\' -> () (* \ No newline at end of file *)
         | _ -> ())
     lines;
+  if !remaining_old > 0 || !remaining_new > 0 then
+    set_error
+      (Printf.sprintf
+         "sa_vm_run apply_patch: truncated hunk (header \
+          counts not satisfied: %d old / %d new line(s) \
+          missing)"
+         !remaining_old !remaining_new);
   flush_file ();
-  List.rev !files
+  (List.rev !files, !parse_error)
 
 let parse_begin_patch patch =
   let lines = split_lines patch in
@@ -758,7 +1787,7 @@ let parse_begin_patch patch =
               file with
               hunks =
                 file.hunks
-                @ [ { old_start = 0; lines = List.rev !hunk_lines } ];
+                @ [ { old_start = 0; old_count = -1; lines = List.rev !hunk_lines } ];
             };
         hunk_lines := []
     | _ -> hunk_lines := []
@@ -781,6 +1810,7 @@ let parse_begin_patch patch =
         current :=
           Some
             {
+              empty_file_patch with
               old_path = None;
               new_path = Some path;
               hunks = [];
@@ -796,6 +1826,7 @@ let parse_begin_patch patch =
         current :=
           Some
             {
+              empty_file_patch with
               old_path = Some path;
               new_path = Some path;
               hunks = [];
@@ -811,6 +1842,7 @@ let parse_begin_patch patch =
         current :=
           Some
             {
+              empty_file_patch with
               old_path = Some path;
               new_path = None;
               hunks = [];
@@ -831,6 +1863,10 @@ let parse_begin_patch patch =
       else
         match !current with
         | Some ({ add_content = Some content; _ } as file)
+          when line = "" ->
+            current :=
+              Some { file with add_content = Some (content @ [ "" ]) }
+        | Some ({ add_content = Some content; _ } as file)
           when String.length line > 0 && line.[0] = '+' ->
             current :=
               Some
@@ -841,6 +1877,8 @@ let parse_begin_patch patch =
                       (content
                       @ [ String.sub line 1 (String.length line - 1) ]);
                 }
+        | Some _ when line = "" ->
+            hunk_lines := (' ', "") :: !hunk_lines
         | Some _ when String.length line > 0 -> (
             match line.[0] with
             | ' ' | '+' | '-' ->
@@ -855,91 +1893,92 @@ let parse_begin_patch patch =
 
 let apply_hunks path original hunks =
   let lines = Array.of_list (split_lines original) in
+  let total = Array.length lines in
+  (* try to match one hunk at [start]; returns new cursor
+     and produced lines, or None *)
+  let try_at hunk start =
+    let cursor = ref start in
+    let out = ref [] in
+    let ok = ref true in
+    List.iter
+      (fun (kind, text) ->
+        if !ok then
+          match kind with
+          | '+' -> out := text :: !out
+          | ' ' | '-' ->
+              if !cursor < total && lines.(!cursor) = text then begin
+                if kind = ' ' then out := text :: !out;
+                incr cursor
+              end
+              else ok := false
+          | _ -> ())
+      hunk.lines;
+    if !ok then Some (!cursor, List.rev !out) else None
+  in
   let out = ref [] in
   let cursor = ref 0 in
-  (* 0-based index into lines *)
   let error = ref None in
   List.iter
     (fun hunk ->
       if !error = None then begin
-        let expected_start =
-          if hunk.old_start > 0 then hunk.old_start - 1 else !cursor
+        let has_old =
+          List.exists (fun (kind, _) -> kind = ' ' || kind = '-') hunk.lines
         in
-        (* copy untouched lines up to the hunk; if the stated
-           start does not match context, search forward for
-           the first context/removal line *)
-        let first_old =
-          List.find_map
-            (fun (kind, text) ->
-              if kind = ' ' || kind = '-' then Some text else None)
-            hunk.lines
-        in
-        let start =
-          match first_old with
-          | None -> expected_start
-          | Some text ->
-              if
-                expected_start < Array.length lines
-                && lines.(expected_start) = text
-              then expected_start
-              else
-                let rec search i =
-                  if i >= Array.length lines then -1
-                  else if lines.(i) = text then i
-                  else search (i + 1)
-                in
-                search !cursor
-        in
-        if start < !cursor then
-          error :=
-            Some
-              ("sa_vm_run apply_patch: hunk context not found in " ^ path)
-        else begin
-          for i = !cursor to start - 1 do
+        if not has_old then begin
+          (* pure insertion: @@ -N,0 +M @@ inserts AFTER line
+             N (N=0 inserts at the top) *)
+          let at =
+            if hunk.old_count = 0 then min total hunk.old_start
+            else if hunk.old_start > 0 then min total (hunk.old_start - 1)
+            else !cursor
+          in
+          let at = max at !cursor in
+          for i = !cursor to at - 1 do
             out := lines.(i) :: !out
           done;
-          cursor := start;
+          cursor := at;
           List.iter
             (fun (kind, text) ->
-              if !error = None then
-                match kind with
-                | '+' -> out := text :: !out
-                | ' ' ->
-                    if
-                      !cursor < Array.length lines
-                      && lines.(!cursor) = text
-                    then begin
-                      out := text :: !out;
-                      incr cursor
-                    end
-                    else
-                      error :=
-                        Some
-                          (Printf.sprintf
-                             "sa_vm_run apply_patch: context mismatch \
-                              in %s at line %d (expected %S)"
-                             path (!cursor + 1) text)
-                | '-' ->
-                    if
-                      !cursor < Array.length lines
-                      && lines.(!cursor) = text
-                    then incr cursor
-                    else
-                      error :=
-                        Some
-                          (Printf.sprintf
-                             "sa_vm_run apply_patch: removal mismatch \
-                              in %s at line %d (expected %S)"
-                             path (!cursor + 1) text)
-                | _ -> ())
+              if kind = '+' then out := text :: !out)
             hunk.lines
+        end
+        else begin
+          let preferred =
+            if hunk.old_start > 0 then hunk.old_start - 1 else !cursor
+          in
+          let candidates =
+            let rec range i acc =
+              if i > total then List.rev acc else range (i + 1) (i :: acc)
+            in
+            let all = range !cursor [] in
+            if List.mem preferred all then
+              preferred :: List.filter (fun i -> i <> preferred) all
+            else all
+          in
+          match
+            List.find_map
+              (fun start ->
+                Option.map (fun result -> (start, result)) (try_at hunk start))
+              candidates
+          with
+          | None ->
+              error :=
+                Some
+                  ("sa_vm_run apply_patch: hunk context not found in "
+                  ^ path)
+          | Some (start, (new_cursor, produced)) ->
+              for i = !cursor to start - 1 do
+                out := lines.(i) :: !out
+              done;
+              List.iter (fun line -> out := line :: !out) produced;
+              cursor := new_cursor
         end
       end)
     hunks;
   match !error with
   | Some e -> Error e
   | None ->
-      for i = !cursor to Array.length lines - 1 do
+      for i = !cursor to total - 1 do
         out := lines.(i) :: !out
       done;
       let body = String.concat "\n" (List.rev !out) in
@@ -949,10 +1988,80 @@ let patch_action cfg ~workspace input =
   match first_string [ "patch"; "diff"; "content" ] input with
   | None -> Error "sa_vm_run apply_patch: missing patch"
   | Some patch -> (
-      let files =
-        if contains patch "*** Begin Patch" then parse_begin_patch patch
+      let patch =
+        (* normalize CRLF patch text *)
+        let buf = Buffer.create (String.length patch) in
+        String.iteri
+          (fun i c ->
+            if
+              c = '\r'
+              && i + 1 < String.length patch
+              && patch.[i + 1] = '\n'
+            then ()
+            else Buffer.add_char buf c)
+          patch;
+        Buffer.contents buf
+      in
+      let begin_patch_error =
+        if contains patch "*** Begin Patch" then
+          let lines =
+            split_lines patch
+            |> List.filter (fun line -> String.trim line <> "")
+          in
+          match (lines, List.rev lines) with
+          | first :: _, last :: _
+            when String.trim first = "*** Begin Patch"
+                 && String.trim last = "*** End Patch" ->
+              let unknown =
+                List.find_opt
+                  (fun line ->
+                    starts_with "*** " line
+                    && not
+                         (starts_with "*** Begin Patch" line
+                          || starts_with "*** End Patch" line
+                          || starts_with "*** Add File: " line
+                          || starts_with "*** Update File: " line
+                          || starts_with "*** Delete File: " line
+                          || starts_with "*** Move to: " line))
+                  lines
+              in
+              (match unknown with
+               | Some line ->
+                   Some ("sa_vm_run apply_patch: unknown directive: " ^ line)
+               | None -> None)
+          | _ ->
+              Some
+                "sa_vm_run apply_patch: Begin Patch envelope must                  start with *** Begin Patch and end with *** End Patch"
+        else None
+      in
+      match begin_patch_error with
+      | Some e -> Error e
+      | None ->
+      let files, parse_error =
+        if contains patch "*** Begin Patch" then
+          (parse_begin_patch patch, None)
         else parse_unified patch
       in
+      match parse_error with
+      | Some e -> Error e
+      | None ->
+      let empty_section =
+        List.find_opt
+          (fun file ->
+            (match file.add_content with
+             | Some [] -> true
+             | _ -> false)
+            || (file.add_content = None && not file.delete
+                && file.hunks = [] && file.new_mode = None
+                && file.old_path = file.new_path))
+          files
+      in
+      match empty_section with
+      | Some _ ->
+          Error
+            "sa_vm_run apply_patch: empty Add/Update section (no \
+             content lines)"
+      | None ->
       if files = [] then
         Error "sa_vm_run apply_patch: no file patches found in input"
       else
@@ -977,92 +2086,278 @@ let patch_action cfg ~workspace input =
         with
         | Error e -> Error e
         | Ok () -> (
-            let applied = ref [] in
-            let backups = ref [] in
-            let failure = ref None in
-            List.iter
-              (fun file ->
-                if !failure = None then
-                  try
-                    match (file.add_content, file.delete, file.new_path) with
-                    | Some content, _, Some path ->
-                        let abs = absolutize ~workspace path in
-                        (match backup_file cfg ~workspace abs with
-                         | Ok (Some dest) -> backups := dest :: !backups
-                         | Ok None -> ()
-                         | Error e -> failure := Some e);
-                        if !failure = None then begin
-                          write_atomic ~perm:0o644 abs
-                            (String.concat "\n" content ^ "\n");
-                          applied := path :: !applied
-                        end
-                    | _, true, _ -> (
-                        match file.old_path with
-                        | None -> failure := Some "apply_patch: delete without path"
-                        | Some path ->
-                            let abs = absolutize ~workspace path in
-                            (match backup_file cfg ~workspace abs with
-                             | Ok (Some dest) -> backups := dest :: !backups
-                             | Ok None -> ()
-                             | Error e -> failure := Some e);
-                            if !failure = None then begin
-                              if Sys.file_exists abs then Sys.remove abs;
-                              applied := path :: !applied
-                            end)
-                    | _, _, Some new_path -> (
-                        let old_path =
-                          Option.value file.old_path ~default:new_path
-                        in
-                        let abs_old = absolutize ~workspace old_path in
-                        let abs_new = absolutize ~workspace new_path in
-                        let original =
-                          if Sys.file_exists abs_old then
-                            read_whole abs_old
-                          else ""
-                        in
-                        match apply_hunks old_path original file.hunks with
-                        | Error e -> failure := Some e
-                        | Ok updated -> (
-                            match backup_file cfg ~workspace abs_old with
-                            | Error e -> failure := Some e
-                            | Ok backup ->
-                                Option.iter
-                                  (fun dest -> backups := dest :: !backups)
-                                  backup;
-                                write_atomic ~perm:0o644 abs_new updated;
-                                if abs_old <> abs_new
-                                   && Sys.file_exists abs_old
-                                then Sys.remove abs_old;
-                                applied := new_path :: !applied))
-                    | _ ->
-                        failure :=
-                          Some "sa_vm_run apply_patch: file patch without target"
-                  with exn ->
-                    failure :=
-                      Some
-                        ("sa_vm_run apply_patch: " ^ Printexc.to_string exn))
-              files;
-            match !failure with
-            | Some e -> Error e
-            | None ->
-                Ok
-                  (result_json ~action:"apply_patch"
-                     [
-                       ( "output",
-                         Json.String
-                           ("patched: "
-                           ^ String.concat ", " (List.rev !applied)) );
-                       ( "files",
-                         Json.Array
-                           (List.map
-                              (fun path -> Json.String path)
-                              (List.rev !applied)) );
-                       ( "backups",
-                         Json.Array
-                           (List.map
-                              (fun path -> Json.String path)
-                              (List.rev !backups)) );
-                     ])))
+            (* Lock every existing target, then plan every file
+               in memory (sections for the same file chain on
+               the planned content, not the stale disk copy);
+               only write once all files validate. A write
+               failure mid-apply rolls every touched file back
+               to its snapshot. *)
+            let lock_paths =
+              List.concat_map
+                (fun file ->
+                  List.filter_map
+                    (fun path ->
+                      Option.map (absolutize ~workspace) path)
+                    [ file.old_path; file.new_path ])
+                files
+            in
+            try
+              with_write_locks lock_paths (fun fds ->
+                  let read_disk abs =
+                    match List.assoc_opt abs fds with
+                    | Some fd -> read_all_fd fd
+                    | None -> read_whole abs
+                  in
+                  (* planned state per abs path: Some content =
+                     will exist with it, None = will be gone *)
+                  let planned = ref [] in
+                  let planned_state abs =
+                    List.assoc_opt abs !planned
+                  in
+                  let exists_planned abs =
+                    match planned_state abs with
+                    | Some (Some _) -> true
+                    | Some None -> false
+                    | None -> Sys.file_exists abs
+                  in
+                  let content_planned abs =
+                    match planned_state abs with
+                    | Some (Some text) -> Some text
+                    | Some None -> None
+                    | None ->
+                        if Sys.file_exists abs then
+                          Some (read_disk abs)
+                        else None
+                  in
+                  (* (path, abs, content, remove_old, mode);
+                     content None = delete abs *)
+                  let plans = ref [] in
+                  let failure = ref None in
+                  let add_plan path abs content remove_old mode =
+                    plans :=
+                      (path, abs, content, remove_old, mode) :: !plans;
+                    planned := (abs, content) :: !planned;
+                    Option.iter
+                      (fun old -> planned := (old, None) :: !planned)
+                      remove_old
+                  in
+                  List.iter
+                    (fun file ->
+                      if !failure = None then
+                        try
+                          match
+                            (file.add_content, file.delete, file.new_path)
+                          with
+                          | Some content, _, Some path ->
+                              let abs = absolutize ~workspace path in
+                              if exists_planned abs then
+                                failure :=
+                                  Some
+                                    ("sa_vm_run apply_patch: Add File \
+                                      target already exists: " ^ path)
+                              else
+                                add_plan path abs
+                                  (Some
+                                     (String.concat "\n" content ^ "\n"))
+                                  None file.new_mode
+                          | _, true, _ -> (
+                              match file.old_path with
+                              | None ->
+                                  failure :=
+                                    Some "apply_patch: delete without path"
+                              | Some path ->
+                                  let abs = absolutize ~workspace path in
+                                  if not (exists_planned abs) then
+                                    failure :=
+                                      Some
+                                        ("sa_vm_run apply_patch: Delete \
+                                          File target does not exist: "
+                                        ^ path)
+                                  else if
+                                    file.hunks <> []
+                                    &&
+                                    match content_planned abs with
+                                    | Some text -> (
+                                        match
+                                          apply_hunks path text file.hunks
+                                        with
+                                        | Ok ("" | "\n") -> false
+                                        | _ -> true)
+                                    | None -> true
+                                  then
+                                    failure :=
+                                      Some
+                                        ("sa_vm_run apply_patch: Delete \
+                                          File hunks do not match the \
+                                          current content of " ^ path
+                                        ^ "; not deleting")
+                                  else
+                                    add_plan path abs None None None)
+                          | _, _, Some new_path -> (
+                              let old_path =
+                                Option.value file.old_path
+                                  ~default:new_path
+                              in
+                              let abs_old =
+                                absolutize ~workspace old_path
+                              in
+                              let abs_new =
+                                absolutize ~workspace new_path
+                              in
+                              let renaming =
+                                abs_old <> abs_new && not file.copy
+                              in
+                              if
+                                (abs_old <> abs_new
+                                 || file.old_path = None)
+                                && exists_planned abs_new
+                              then
+                                failure :=
+                                  Some
+                                    ("sa_vm_run apply_patch: rename/copy \
+                                      or new-file target already exists: "
+                                    ^ new_path)
+                              else
+                                let original =
+                                  match content_planned abs_old with
+                                  | Some text -> text
+                                  | None ->
+                                      if file.old_path = None then ""
+                                      else
+                                        raise
+                                          (Sys_error
+                                             ("apply_patch: " ^ old_path
+                                            ^ " does not exist"))
+                                in
+                                match
+                                  (if file.hunks = [] then Ok original
+                                   else apply_hunks old_path original file.hunks)
+                                with
+                                | Error e -> failure := Some e
+                                | Ok updated ->
+                                    add_plan new_path abs_new
+                                      (Some updated)
+                                      (if renaming then Some abs_old
+                                       else None)
+                                      file.new_mode)
+                          | _ ->
+                              failure :=
+                                Some
+                                  "sa_vm_run apply_patch: file patch \
+                                   without target"
+                        with exn ->
+                          failure :=
+                            Some
+                              ("sa_vm_run apply_patch: "
+                              ^ Printexc.to_string exn))
+                    files;
+                  match !failure with
+                  | Some e -> Error e
+                  | None ->
+                      let ordered = List.rev !plans in
+                      (* snapshot every touched path for rollback;
+                         locked files are read through their fd *)
+                      let touched =
+                        List.concat_map
+                          (fun (_, abs, _, remove_old, _) ->
+                            abs :: Option.to_list remove_old)
+                          ordered
+                        |> List.sort_uniq String.compare
+                      in
+                      let snapshots =
+                        List.map
+                          (fun abs ->
+                            let perm =
+                              try
+                                (Unix.stat abs).Unix.st_perm land 0o777
+                              with _ -> 0o644
+                            in
+                            let content =
+                              if Sys.file_exists abs then
+                                try Some (read_disk abs) with _ -> None
+                              else None
+                            in
+                            (abs, content, perm))
+                          touched
+                      in
+                      let applied = ref [] in
+                      (try
+                         List.iter
+                           (fun (path, abs, content, remove_old, mode) ->
+                             (match content with
+                              | Some text ->
+                                  write_preserving_perm abs text;
+                                  Option.iter
+                                    (fun mode ->
+                                      Unix.chmod abs (mode land 0o777))
+                                    mode
+                              | None ->
+                                  if Sys.file_exists abs then
+                                    Sys.remove abs);
+                             Option.iter
+                               (fun old ->
+                                 if Sys.file_exists old then
+                                   Sys.remove old)
+                               remove_old;
+                             applied := path :: !applied)
+                           ordered;
+                         Ok
+                           (result_json ~action:"apply_patch"
+                              [
+                                ( "output",
+                                  Json.String
+                                    ("patched: "
+                                    ^ String.concat ", "
+                                        (List.rev !applied)) );
+                                ( "files",
+                                  Json.Array
+                                    (List.map
+                                       (fun path -> Json.String path)
+                                       (List.rev !applied)) );
+                                ("backups", Json.Array []);
+                              ])
+                       with exn ->
+                         (* roll back to snapshots, best effort,
+                            and say exactly what happened *)
+                         let rollback_errors = ref [] in
+                         List.iter
+                           (fun (abs, content, perm) ->
+                             try
+                               match content with
+                               | Some text ->
+                                   let current =
+                                     if Sys.file_exists abs then
+                                       try Some (read_whole abs)
+                                       with _ -> None
+                                     else None
+                                   in
+                                   if current <> Some text then begin
+                                     (try Unix.chmod abs 0o600
+                                      with _ -> ());
+                                     write_atomic ~perm abs text
+                                   end
+                               | None ->
+                                   if Sys.file_exists abs then
+                                     Sys.remove abs
+                             with rex ->
+                               rollback_errors :=
+                                 (abs ^ ": " ^ Printexc.to_string rex)
+                                 :: !rollback_errors)
+                           snapshots;
+                         Error
+                           (Printf.sprintf
+                              "sa_vm_run apply_patch: write failed \
+                               after %d file(s) applied (%s): %s; %s"
+                              (List.length !applied)
+                              (String.concat ", " (List.rev !applied))
+                              (Printexc.to_string exn)
+                              (if !rollback_errors = [] then
+                                 "all files rolled back"
+                               else
+                                 "rollback incomplete: "
+                                 ^ String.concat "; "
+                                     (List.rev !rollback_errors)))))
+            with Sys_error message -> Error ("sa_vm_run: " ^ message)))
 
 let copy_move_action cfg ~workspace input action =
   let from = first_string [ "from"; "source"; "path" ] input in
@@ -1080,16 +2375,47 @@ let copy_move_action cfg ~workspace input action =
               let abs_from = absolutize ~workspace from in
               let abs_to = absolutize ~workspace to_ in
               try
-                if (Unix.stat abs_from).Unix.st_kind = Unix.S_DIR then
-                  Error
-                    ("sa_vm_run " ^ action
-                   ^ ": directories are not supported in batch 1")
+                if abs_from = abs_to then
+                  Ok
+                    (result_json ~action
+                       [
+                         ("from", Json.String from);
+                         ("to", Json.String to_);
+                         ( "output",
+                           Json.String (from ^ " is already " ^ to_) );
+                       ])
+                else if (Unix.stat abs_from).Unix.st_kind = Unix.S_DIR then
+                  if action = "move_file" then begin
+                    mkdir_p (Filename.dirname abs_to);
+                    Unix.rename abs_from abs_to;
+                    Ok
+                      (result_json ~action
+                         [
+                           ("from", Json.String from);
+                           ("to", Json.String to_);
+                           ( "output",
+                             Json.String ("moved " ^ from ^ " to " ^ to_) );
+                         ])
+                  end
+                  else
+                    Error
+                      ("sa_vm_run " ^ action
+                     ^ ": directory copy is not implemented yet")
                 else
                   match backup_file cfg ~workspace abs_to with
                   | Error e -> Error e
                   | Ok backup ->
-                      write_atomic ~perm:0o644 abs_to (read_whole abs_from);
-                      if action = "move_file" then Sys.remove abs_from;
+                      if action = "move_file" then begin
+                        mkdir_p (Filename.dirname abs_to);
+                        try Unix.rename abs_from abs_to
+                        with Unix.Unix_error _ ->
+                          write_preserving_perm abs_to
+                            (read_whole abs_from);
+                          Sys.remove abs_from
+                      end
+                      else
+                        write_preserving_perm abs_to
+                          (read_whole abs_from);
                       Ok
                         (result_json ~action
                            ([
@@ -1112,32 +2438,93 @@ let copy_move_action cfg ~workspace input action =
                     ("sa_vm_run " ^ action ^ ": " ^ Unix.error_message err)
               | Sys_error message -> Error ("sa_vm_run: " ^ message))))
 
-let delete_action cfg ~workspace input =
-  match first_string [ "path"; "file" ] input with
+let delete_action cfg ~workspace input action =
+  match pick_path input with
   | None -> Error "sa_vm_run delete_file: missing path"
   | Some path -> (
       match check_write cfg ~workspace path with
       | Error e -> Error e
       | Ok () -> (
           let abs = absolutize ~workspace path in
-          if not (Sys.file_exists abs) then
-            Error ("sa_vm_run delete_file: " ^ path ^ " does not exist")
+          if
+            not
+              (try
+                 ignore (Unix.lstat abs);
+                 true
+               with _ -> false)
+          then Error ("sa_vm_run delete_file: " ^ path ^ " does not exist")
           else if
-            (try (Unix.lstat abs).Unix.st_kind = Unix.S_DIR
-             with _ -> false)
+            (try (Unix.lstat abs).Unix.st_kind = Unix.S_DIR with _ -> false)
           then
             Error
-              "sa_vm_run delete_file: directories are not supported \
-               in batch 1"
-          else begin
-            Sys.remove abs;
-            Ok
-              (result_json ~action:"delete_file"
-                 [
-                   ("path", Json.String path);
-                   ("output", Json.String ("deleted " ^ path));
-                 ])
-          end))
+              "sa_vm_run delete_file: recursive directory delete is \
+               not implemented yet"
+          else
+            (* fs.delete semantics: safe_delete always moves to
+               trash; delete_file follows config (move/rename =
+               trash, deny = refuse, delete = direct) *)
+            let mode =
+              if action = "safe_delete" then "move" else cfg.fs_delete
+            in
+            let reference_block =
+              if
+                action = "safe_delete"
+                && get_bool "force" input <> Some true
+                && get_bool "check_references" input <> Some false
+              then
+                let base = Filename.basename path in
+                let refs = ref [] in
+                List.iter
+                  (fun (rel, full) ->
+                    if rel <> path && List.length !refs < 10 then
+                      try
+                        if
+                          (Unix.stat full).Unix.st_size
+                          <= 1024 * 1024
+                          && contains (read_whole full) base
+                        then refs := rel :: !refs
+                      with _ -> ())
+                  (walk ~workspace ".");
+                if !refs = [] then None
+                else
+                  Some
+                    ("sa_vm_run safe_delete: " ^ path
+                    ^ " is referenced by: "
+                    ^ String.concat ", " (List.rev !refs)
+                    ^ " (pass force=true to delete anyway)")
+              else None
+            in
+            match reference_block with
+            | Some e -> Error e
+            | None ->
+            match mode with
+            | "deny" ->
+                Error
+                  ("sa_vm_run delete_file: fs.delete=deny refuses to \
+                    delete " ^ path)
+            | "move" | "rename" -> (
+                try
+                  let dest = trash_file cfg ~workspace abs in
+                  Ok
+                    (result_json ~action
+                       [
+                         ("path", Json.String path);
+                         ("trash", Json.String dest);
+                         ( "output",
+                           Json.String
+                             ("moved " ^ path ^ " to trash " ^ dest) );
+                       ])
+                with exn ->
+                  Error
+                    ("sa_vm_run delete_file: " ^ Printexc.to_string exn))
+            | _ ->
+                Sys.remove abs;
+                Ok
+                  (result_json ~action
+                     [
+                       ("path", Json.String path);
+                       ("output", Json.String ("deleted " ^ path));
+                     ])))
 
 let ensure_dir_action cfg ~workspace input =
   match first_string [ "path"; "dir" ] input with
@@ -1147,19 +2534,73 @@ let ensure_dir_action cfg ~workspace input =
       | Error e -> Error e
       | Ok () ->
           let abs = absolutize ~workspace path in
-          mkdir_p abs;
-          Ok
+          if
+            Sys.file_exists abs
+            && (try (Unix.stat abs).Unix.st_kind <> Unix.S_DIR
+                with _ -> false)
+          then
+            Error
+              ("sa_vm_run ensure_dir: " ^ path
+             ^ " exists and is not a directory")
+          else begin
+            mkdir_p abs;
+            Ok
             (result_json ~action:"ensure_dir"
                [
                  ("path", Json.String path);
                  ("output", Json.String ("directory ready: " ^ path));
-               ]))
+               ])
+          end)
 
 
 (* ---------- process / http / git actions (functional) ---------- *)
 
-(* argv spawn with timeout + captured output; no shell *)
-let run_argv ~cwd ~timeout_ms argv =
+(* all descendants of [pid] via /proc (Linux); collected
+   BEFORE killing so reparenting cannot hide grandchildren *)
+let descendants_of pid =
+  let ppid_of name =
+    try
+      let text = read_whole ("/proc/" ^ name ^ "/stat") in
+      (* pid (comm) state ppid ...; comm may contain
+         spaces/parens, so parse after the last ')' *)
+      let close = String.rindex text ')' in
+      let rest =
+        String.sub text (close + 2) (String.length text - close - 2)
+      in
+      match String.split_on_char ' ' rest with
+      | _state :: ppid :: _ -> Some (int_of_string name, int_of_string ppid)
+      | _ -> None
+    with _ -> None
+  in
+  let pairs =
+    try
+      Sys.readdir "/proc" |> Array.to_list
+      |> List.filter_map (fun name ->
+             if
+               String.length name > 0
+               && name.[0] >= '0' && name.[0] <= '9'
+             then ppid_of name
+             else None)
+    with _ -> []
+  in
+  let rec collect frontier acc =
+    let children =
+      List.filter_map
+        (fun (child, parent) ->
+          if List.mem parent frontier && not (List.mem child acc) then
+            Some child
+          else None)
+        pairs
+    in
+    if children = [] then acc else collect children (children @ acc)
+  in
+  collect [ pid ] []
+
+(* argv spawn with timeout + captured output; no shell.
+   Returns (exit_code, stdout, stderr, timed_out, signal,
+   stdout_capped, stderr_capped): the 1MiB capture cap is
+   reported, never silent. *)
+let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
   match argv with
   | [] -> Error "sa_vm_run: empty argv"
   | prog :: _ -> (
@@ -1170,21 +2611,90 @@ let run_argv ~cwd ~timeout_ms argv =
         try Sys.remove err_file with _ -> ()
       in
       try
+        if
+          not
+            (try (Unix.stat cwd).Unix.st_kind = Unix.S_DIR with _ -> false)
+        then raise (Sys_error ("cwd does not exist: " ^ cwd));
+        let timeout_ms = max 1 (min timeout_ms 3600000) in
         let out_fd =
           Unix.openfile out_file [ Unix.O_WRONLY; Unix.O_TRUNC ] 0o600
         in
         let err_fd =
           Unix.openfile err_file [ Unix.O_WRONLY; Unix.O_TRUNC ] 0o600
         in
-        let in_fd = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
+        let in_fd =
+          match stdin_text with
+          | None -> Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0
+          | Some text ->
+              let stdin_file = Filename.temp_file "savm-in" ".txt" in
+              let oc = open_out_bin stdin_file in
+              output_string oc text;
+              close_out oc;
+              let fd = Unix.openfile stdin_file [ Unix.O_RDONLY ] 0 in
+              (try Sys.remove stdin_file with _ -> ());
+              fd
+        in
         let old_cwd = Sys.getcwd () in
         let pid =
           Fun.protect
             ~finally:(fun () -> try Sys.chdir old_cwd with _ -> ())
             (fun () ->
-              (try Sys.chdir cwd with _ -> ());
-              Unix.create_process prog (Array.of_list argv) in_fd out_fd
-                err_fd)
+              Sys.chdir cwd;
+              match env with
+              | None ->
+                  Unix.create_process prog (Array.of_list argv) in_fd
+                    out_fd err_fd
+              | Some pairs ->
+                  (* an env PATH override must govern the exe
+                     lookup too: create_process_env searches
+                     the PARENT PATH, so resolve manually and
+                     fail explicitly when not found there *)
+                  let prog =
+                    match List.assoc_opt "PATH" pairs with
+                    | Some path when not (contains prog "/") -> (
+                        let found =
+                          String.split_on_char ':' path
+                          |> List.find_map (fun dir ->
+                                 let dir = if dir = "" then "." else dir in
+                                 let candidate =
+                                   Filename.concat dir prog
+                                 in
+                                 try
+                                   Unix.access candidate [ Unix.X_OK ];
+                                   if
+                                     (Unix.stat candidate).Unix.st_kind
+                                     = Unix.S_REG
+                                   then Some candidate
+                                   else None
+                                 with _ -> None)
+                        in
+                        match found with
+                        | Some candidate -> candidate
+                        | None ->
+                            raise
+                              (Sys_error
+                                 ("cannot spawn " ^ prog
+                                ^ ": not found in env PATH=" ^ path)))
+                    | _ -> prog
+                  in
+                  let base =
+                    Unix.environment () |> Array.to_list
+                    |> List.filter (fun entry ->
+                           match String.index_opt entry '=' with
+                           | Some i ->
+                               not
+                                 (List.mem_assoc
+                                    (String.sub entry 0 i)
+                                    pairs)
+                           | None -> true)
+                  in
+                  let env_array =
+                    Array.of_list
+                      (base
+                      @ List.map (fun (k, v) -> k ^ "=" ^ v) pairs)
+                  in
+                  Unix.create_process_env prog (Array.of_list argv)
+                    env_array in_fd out_fd err_fd)
         in
         Unix.close in_fd;
         Unix.close out_fd;
@@ -1196,6 +2706,13 @@ let run_argv ~cwd ~timeout_ms argv =
           match Unix.waitpid [ Unix.WNOHANG ] pid with
           | 0, _ ->
               if Unix.gettimeofday () > deadline then begin
+                (* kill the whole tree: killing only the
+                   direct child orphans grandchildren *)
+                let tree = descendants_of pid in
+                List.iter
+                  (fun child ->
+                    try Unix.kill child Sys.sigkill with _ -> ())
+                  tree;
                 (try Unix.kill pid Sys.sigkill with _ -> ());
                 let _, status = Unix.waitpid [] pid in
                 (status, true)
@@ -1207,16 +2724,77 @@ let run_argv ~cwd ~timeout_ms argv =
           | _, status -> (status, timed_out)
         in
         let status, timed_out = wait false in
-        let exit_code =
-          match status with
-          | Unix.WEXITED code -> code
-          | Unix.WSIGNALED signal -> 128 + signal
-          | Unix.WSTOPPED signal -> 128 + signal
+        (* WSIGNALED carries OCaml's negative pseudo signal
+           numbers; map to OS numbers so exit_code follows
+           the shell 128+signal convention (SEGV = 139) *)
+        let os_signal signal =
+          let table =
+            [
+              (Sys.sigabrt, 6); (Sys.sigalrm, 14); (Sys.sigfpe, 8);
+              (Sys.sighup, 1); (Sys.sigill, 4); (Sys.sigint, 2);
+              (Sys.sigkill, 9); (Sys.sigpipe, 13); (Sys.sigquit, 3);
+              (Sys.sigsegv, 11); (Sys.sigterm, 15); (Sys.sigusr1, 10);
+              (Sys.sigusr2, 12); (Sys.sigchld, 17); (Sys.sigcont, 18);
+              (Sys.sigstop, 19); (Sys.sigtstp, 20); (Sys.sigttin, 21);
+              (Sys.sigttou, 22); (Sys.sigvtalrm, 26); (Sys.sigprof, 27);
+              (Sys.sigbus, 7); (Sys.sigpoll, 29); (Sys.sigsys, 31);
+              (Sys.sigtrap, 5); (Sys.sigurg, 23); (Sys.sigxcpu, 24);
+              (Sys.sigxfsz, 25);
+            ]
+          in
+          Option.value (List.assoc_opt signal table) ~default:(abs signal)
         in
-        let stdout = try read_whole out_file with _ -> "" in
-        let stderr = try read_whole err_file with _ -> "" in
+        let exit_code, signal =
+          match status with
+          | Unix.WEXITED code -> (code, None)
+          | Unix.WSIGNALED signal ->
+              let signal = os_signal signal in
+              (128 + signal, Some signal)
+          | Unix.WSTOPPED signal ->
+              let signal = os_signal signal in
+              (128 + signal, Some signal)
+        in
+        let read_capped path =
+          try
+            let ic = open_in_bin path in
+            Fun.protect
+              ~finally:(fun () -> close_in_noerr ic)
+              (fun () ->
+                let cap = 1024 * 1024 in
+                let buf = Buffer.create 8192 in
+                let chunk = Bytes.create 8192 in
+                let rec go () =
+                  (* read one byte past the cap so truncation
+                     is detected and reported *)
+                  if Buffer.length buf <= cap then begin
+                    let got =
+                      input ic chunk 0
+                        (min 8192 (cap + 1 - Buffer.length buf))
+                    in
+                    if got > 0 then begin
+                      Buffer.add_subbytes buf chunk 0 got;
+                      go ()
+                    end
+                  end
+                in
+                go ();
+                let text = Buffer.contents buf in
+                if String.length text > cap then
+                  (String.sub text 0 cap, true)
+                else (text, false))
+          with _ -> ("", false)
+        in
+        let stdout, stdout_capped = read_capped out_file in
+        let stderr, stderr_capped = read_capped err_file in
         cleanup ();
-        Ok (exit_code, stdout, stderr, timed_out)
+        Ok
+          ( exit_code,
+            stdout,
+            stderr,
+            timed_out,
+            signal,
+            stdout_capped,
+            stderr_capped )
       with
       | Unix.Unix_error (err, _, _) ->
           cleanup ();
@@ -1229,82 +2807,205 @@ let run_argv ~cwd ~timeout_ms argv =
 
 let truncate_output input text =
   let max_bytes =
-    Option.value (get_int "max_bytes" input) ~default:65536
+    clamp_limit (get_int_any [ "max_bytes"; "maxBytes" ] input)
+      ~default:65536 ~max:(4 * 1024 * 1024)
   in
-  let lines = split_lines text in
+  let all_lines = split_lines text in
+  let all_lines =
+    match get_string "filter" input with
+    | Some needle when needle <> "" ->
+        List.filter (fun line -> contains line needle) all_lines
+    | _ -> all_lines
+  in
   let lines =
-    match get_int "head_lines" input with
-    | Some n -> List.filteri (fun i _ -> i < n) lines
-    | None -> lines
+    match (get_int "head_lines" input, get_int "tail_lines" input) with
+    | Some head, Some tail when head > 0 && tail > 0 ->
+        let total = List.length all_lines in
+        if total <= head + tail then all_lines
+        else
+          List.filteri (fun i _ -> i < head) all_lines
+          @ [ Printf.sprintf "[... %d lines omitted ...]"
+                (total - head - tail) ]
+          @ List.filteri (fun i _ -> i >= total - tail) all_lines
+    | Some head, _ when head > 0 ->
+        List.filteri (fun i _ -> i < head) all_lines
+    | _, Some tail when tail > 0 ->
+        let total = List.length all_lines in
+        List.filteri (fun i _ -> i >= total - tail) all_lines
+    | _ -> all_lines
   in
-  let lines =
-    match get_int "tail_lines" input with
-    | Some n ->
-        let total = List.length lines in
-        List.filteri (fun i _ -> i >= total - n) lines
-    | None -> lines
-  in
+  let cut_lines = List.length lines < List.length all_lines in
   let text = String.concat "\n" lines in
   if String.length text > max_bytes then
     (String.sub text 0 max_bytes, true)
-  else (text, false)
+  else (text, cut_lines)
 
 let run_host_action cfg ~workspace input =
-  let argv =
+  if
+    get "yield_time_ms" input <> None
+    || get "yield_ms" input <> None
+    || get "yieldTimeMs" input <> None
+  then
+    Error
+      "sa_vm_run run_host: yield/session mode is not implemented; \
+       run synchronously with timeout_ms"
+  else
+  let split_words text =
+    (* plain word split; quoted shell syntax needs argv
+       form (no shell is spawned) *)
+    String.split_on_char ' ' text
+    |> List.map String.trim
+    |> List.filter (fun word -> word <> "")
+  in
+  let argv_of name =
+    match get name input with
+    | Some (Json.Array items) ->
+        let rec go acc = function
+          | [] -> Ok (List.rev acc)
+          | Json.String value :: rest -> go (value :: acc) rest
+          | Json.Number value :: rest -> go (value :: acc) rest
+          | Json.Bool value :: rest ->
+              go (string_of_bool value :: acc) rest
+          | other :: _ ->
+              Error
+                (Printf.sprintf
+                   "sa_vm_run run_host: '%s' items must be strings \
+                    (got %s)"
+                   name (json_type_name other))
+        in
+        go [] items
+    | Some (Json.String text) -> Ok (split_words text)
+    | _ -> Ok []
+  in
+  let argv_result =
     match get "argv" input with
-    | Some (Json.Array _) -> get_strings "argv" input
+    | Some (Json.Array _) | Some (Json.String _) -> argv_of "argv"
     | _ -> (
         match get_string "exe" input with
-        | Some exe -> exe :: get_strings "args" input
-        | None -> get_strings "command" input)
+        | Some exe -> (
+            match argv_of "args" with
+            | Ok args -> Ok (exe :: args)
+            | Error e -> Error e)
+        | None -> (
+            match get "command" input with
+            | Some (Json.Array _) | Some (Json.String _) ->
+                argv_of "command"
+            | _ -> Ok []))
   in
-  if argv = [] then
-    Error "sa_vm_run run_host: missing exe/argv"
-  else
+  match argv_result with
+  | Error e -> Error e
+  | Ok [] -> Error "sa_vm_run run_host: missing exe/argv"
+  | Ok argv ->
     let cwd =
       match get_string "cwd" input with
       | Some dir -> absolutize ~workspace dir
       | None -> workspace
     in
     let timeout_ms =
-      Option.value
-        (match get_int "timeout_ms" input with
-         | Some n -> Some n
-         | None -> get_int "timeout" input)
-        ~default:cfg.timeout_ms
+      (* reference: timeout <= 300 is seconds *)
+      let raw =
+        match get_int "timeout_ms" input with
+        | Some n -> n
+        | None -> (
+            match get_int "timeout" input with
+            | Some n when n <= 300 -> n * 1000
+            | Some n -> n
+            | None -> cfg.timeout_ms)
+      in
+      max 50 (min 3600000 raw)
     in
-    match run_argv ~cwd ~timeout_ms argv with
+    let env_result =
+      match get "env" input with
+      | Some (Json.Object fields) ->
+          let rec go acc = function
+            | [] -> Ok (Some (List.rev acc))
+            | (k, Json.String value) :: rest -> go ((k, value) :: acc) rest
+            | (k, Json.Number value) :: rest -> go ((k, value) :: acc) rest
+            | (k, Json.Bool value) :: rest ->
+                go ((k, string_of_bool value) :: acc) rest
+            | (k, other) :: _ ->
+                Error
+                  (Printf.sprintf
+                     "sa_vm_run run_host: env '%s' must be a string \
+                      (got %s)"
+                     k (json_type_name other))
+          in
+          go [] fields
+      | _ -> Ok None
+    in
+    let stdin_text = first_string [ "stdin"; "input" ] input in
+    match env_result with
     | Error e -> Error e
-    | Ok (exit_code, stdout, stderr, timed_out) ->
-        let stdout, truncated = truncate_output input stdout in
-        let stderr, _ = truncate_output input stderr in
+    | Ok env -> (
+    match run_argv ?env ?stdin_text ~cwd ~timeout_ms argv with
+    | Error e -> Error e
+    | Ok
+        ( exit_code,
+          stdout,
+          stderr,
+          timed_out,
+          signal,
+          stdout_capped,
+          stderr_capped ) ->
+        let stdout, truncated_out = truncate_output input stdout in
+        let stderr, truncated_err = truncate_output input stderr in
+        let truncated =
+          truncated_out || truncated_err || stdout_capped || stderr_capped
+        in
+        let stderr =
+          match (signal, stderr) with
+          | Some signal, "" ->
+              Printf.sprintf "terminated by signal %d" signal
+          | _ -> stderr
+        in
+        let result =
+          result_json ~action:"run_host"
+
+             ([
+                ("argv", strings_json argv);
+                ("exit_code", Json.Number (string_of_int exit_code));
+                ("timed_out", Json.Bool timed_out);
+                ("truncated", Json.Bool truncated);
+                ("stdout", Json.String stdout);
+                ("stderr", Json.String stderr);
+                ( "output",
+                  Json.String
+                    (stdout
+                    ^ (if stderr = "" then ""
+                       else "\n[stderr]\n" ^ stderr)
+                    ^ if truncated then "\n[... truncated ...]"
+                      else "") );
+              ]
+             @
+             match signal with
+             | Some signal ->
+                 [ ("signal", Json.Number (string_of_int signal)) ]
+             | None -> [])
+        in
         Ok
-          (result_json ~action:"run_host"
-             [
-               ("argv", strings_json argv);
-               ("exit_code", Json.Number (string_of_int exit_code));
-               ("timed_out", Json.Bool timed_out);
-               ("truncated", Json.Bool truncated);
-               ("stdout", Json.String stdout);
-               ("stderr", Json.String stderr);
-               ( "output",
-                 Json.String
-                   (stdout
-                   ^ if stderr = "" then ""
-                     else "\n[stderr]\n" ^ stderr) );
-             ])
+          (if timed_out then
+             mark_failed
+               ~stderr:
+                 (Printf.sprintf "timed out after %dms" timeout_ms)
+               result "timeout" exit_code
+           else if exit_code <> 0 then
+             mark_failed result "crashed" exit_code
+           else result))
 
 let http_fetch_action cfg ~workspace input =
-  match first_string [ "url" ] input with
+  match first_string [ "url"; "path" ] input with
   | None -> Error "sa_vm_run http_fetch: missing url"
   | Some url ->
       let method_ =
         Option.value (get_string "method" input) ~default:"GET"
         |> String.uppercase_ascii
       in
-      let timeout_s =
-        max 1 (cfg.timeout_ms / 1000)
+      let timeout_ms =
+        clamp_limit
+          (get_int_any [ "timeout_ms"; "timeout" ] input)
+          ~default:cfg.timeout_ms ~max:3600000
       in
+      let timeout_s = max 1 ((timeout_ms + 999) / 1000) in
       (* curl argv, same transport the cxu gateway fetch uses;
          no shell, no Bun/TS *)
       let argv =
@@ -1312,11 +3013,14 @@ let http_fetch_action cfg ~workspace input =
           "curl";
           "-sS";
           "-i";
+          "-L";
+          "--max-redirs";
+          "10";
           "--max-time";
           string_of_int timeout_s;
-          "-X";
-          method_;
         ]
+        @ (if method_ = "HEAD" then [ "--head" ]
+           else [ "-X"; method_ ])
         @ (match get "headers" input with
            | Some (Json.Object fields) ->
                List.concat_map
@@ -1325,15 +3029,32 @@ let http_fetch_action cfg ~workspace input =
                    | Json.String value -> [ "-H"; k ^ ": " ^ value ]
                    | _ -> [])
                  fields
+           | Some (Json.Array items) ->
+               List.concat_map
+                 (function
+                   | Json.String header -> [ "-H"; header ]
+                   | Json.Object _ as item -> (
+                       match
+                         ( get_string "name" item,
+                           get_string "value" item )
+                       with
+                       | Some name, Some value -> [ "-H"; name ^ ": " ^ value ]
+                       | _ -> [])
+                   | _ -> [])
+                 items
            | _ -> [])
         @ (match first_string [ "body"; "content"; "data" ] input with
-           | Some body -> [ "--data-binary"; body ]
+           | Some _ -> [ "--data-binary"; "@-" ]
            | None -> [])
-        @ [ url ]
+        @ [ "--"; url ]
       in
-      (match run_argv ~cwd:workspace ~timeout_ms:(cfg.timeout_ms + 5000) argv with
+      (match
+         run_argv
+           ?stdin_text:(first_string [ "body"; "content"; "data" ] input)
+           ~cwd:workspace ~timeout_ms:(timeout_ms + 5000) argv
+       with
        | Error e -> Error e
-       | Ok (exit_code, stdout, stderr, timed_out) ->
+       | Ok (exit_code, stdout, stderr, timed_out, _, stdout_capped, _) ->
            if exit_code <> 0 then
              Error
                (Printf.sprintf
@@ -1342,44 +3063,84 @@ let http_fetch_action cfg ~workspace input =
                   (String.trim stderr))
            else
              let status, body =
-               (* split status line / headers from body *)
-               match String.index_opt stdout '\n' with
-               | Some i ->
-                   let first = String.sub stdout 0 i in
+               (* curl -i -L emits one header block per hop;
+                  status/body come from the LAST block. A
+                  file:// fetch has no header block at all. *)
+               if not (starts_with "HTTP/" stdout) then (0, stdout)
+               else
+                 let rec last_block start status =
+                   let line_end =
+                     match String.index_from_opt stdout start '\n' with
+                     | Some i -> i
+                     | None -> String.length stdout
+                   in
+                   let first =
+                     String.sub stdout start (line_end - start)
+                   in
                    let status =
                      try
                        Scanf.sscanf first "HTTP/%s %d" (fun _ code -> code)
-                     with _ -> 0
+                     with _ -> status
                    in
-                   let body =
-                     let rec find_sep j =
-                       if j + 3 < String.length stdout
-                          && String.sub stdout j 4 = "\r\n\r\n"
-                       then String.sub stdout (j + 4)
-                              (String.length stdout - j - 4)
-                       else if j + 1 < String.length stdout
-                               && String.sub stdout j 2 = "\n\n"
-                       then String.sub stdout (j + 2)
-                              (String.length stdout - j - 2)
-                       else if j < String.length stdout then find_sep (j + 1)
-                       else ""
-                     in
-                     find_sep 0
+                   let rec find_sep j =
+                     if
+                       j + 3 < String.length stdout
+                       && String.sub stdout j 4 = "\r\n\r\n"
+                     then Some (j + 4)
+                     else if
+                       j + 1 < String.length stdout
+                       && String.sub stdout j 2 = "\n\n"
+                     then Some (j + 2)
+                     else if j < String.length stdout then find_sep (j + 1)
+                     else None
                    in
-                   (status, body)
-               | None -> (0, stdout)
+                   match find_sep start with
+                   | None -> (status, "")
+                   | Some body_start ->
+                       if
+                         body_start + 5 <= String.length stdout
+                         && String.sub stdout body_start 5 = "HTTP/"
+                       then last_block body_start status
+                       else
+                         ( status,
+                           String.sub stdout body_start
+                             (String.length stdout - body_start) )
+                 in
+                 last_block 0 0
              in
              let body, truncated = truncate_output input body in
-             Ok
-               (result_json ~action:"http_fetch"
-                  [
+             let truncated = truncated || stdout_capped in
+             let result =
+               result_json ~action:"http_fetch"
+                 ([
                     ("url", Json.String url);
                     ("status", Json.Number (string_of_int status));
                     ("truncated", Json.Bool truncated);
-                    ("output", Json.String body);
-                  ]))
+                    ( "output",
+                      Json.String
+                        (body
+                        ^ if truncated then "\n[... truncated ...]"
+                          else "") );
+                  ]
+                 @
+                 if status >= 400 then
+                   [
+                     ( "stderr",
+                       Json.String
+                         (Printf.sprintf "HTTP %d" status) );
+                   ]
+                 else [])
+             in
+             Ok
+               (if status >= 400 then mark_failed result "sa_error" 1
+                else result))
 
 let git_action cfg ~workspace input action =
+  let workspace =
+    match first_string [ "repo"; "dir"; "target" ] input with
+    | Some dir -> absolutize ~workspace dir
+    | None -> workspace
+  in
   let args =
     match action with
     | "git_status" -> [ "status"; "--porcelain=v1"; "--branch"; "-uall" ]
@@ -1387,19 +3148,35 @@ let git_action cfg ~workspace input action =
         [ "diff" ]
         @ (if get_bool "staged" input = Some true then [ "--cached" ]
            else [])
-        @ Option.to_list (get_string "path" input)
+        @ (match get_int "diff_context" input with
+           | Some n when n >= 0 -> [ "-U" ^ string_of_int (min n 100) ]
+           | _ -> [])
+        @ (if get_bool "stat_only" input = Some true then [ "--stat" ]
+           else [])
+        @ Option.to_list
+            (first_string [ "revision"; "range" ] input)
+        @ (match get_string "path" input with
+           | Some path -> [ "--"; path ]
+           | None -> [])
     | "git_log" ->
         let count =
-          Option.value (get_int "count" input) ~default:20
+          clamp_limit
+            (get_int_any [ "count"; "max_count"; "maxCount"; "limit" ]
+               input)
+            ~default:20 ~max:1000
         in
         [ "log"; "--oneline"; "-n"; string_of_int count ]
+        @ Option.to_list (first_string [ "revision"; "range" ] input)
+        @ (match get_string "path" input with
+           | Some path -> [ "--"; path ]
+           | None -> [])
     | _ -> []
   in
   match
     run_argv ~cwd:workspace ~timeout_ms:cfg.timeout_ms ("git" :: args)
   with
   | Error e -> Error e
-  | Ok (exit_code, stdout, stderr, timed_out) ->
+  | Ok (exit_code, stdout, stderr, timed_out, _, stdout_capped, _) ->
       if exit_code <> 0 then
         Error
           (Printf.sprintf "sa_vm_run %s: git exit %d%s: %s" action
@@ -1407,14 +3184,75 @@ let git_action cfg ~workspace input action =
              (if timed_out then " (timed out)" else "")
              (String.trim stderr))
       else
+        let raw = stdout in
         let stdout, truncated = truncate_output input stdout in
+        let truncated = truncated || stdout_capped in
+        let structured =
+          match action with
+          | "git_status" ->
+              let lines = split_lines raw in
+              let branch =
+                match lines with
+                | first :: _ when starts_with "## " first ->
+                    String.sub first 3 (String.length first - 3)
+                | _ -> ""
+              in
+              let entries =
+                List.filter_map
+                  (fun line ->
+                    if String.length line >= 4 && not (starts_with "##" line)
+                    then
+                      Some
+                        (Json.Object
+                           [
+                             ( "status",
+                               Json.String (String.sub line 0 2) );
+                             ( "path",
+                               Json.String
+                                 (String.sub line 3
+                                    (String.length line - 3)) );
+                           ])
+                    else None)
+                  lines
+              in
+              [
+                ("branch", Json.String branch);
+                ("entries", Json.Array entries);
+                ("count", Json.Number (string_of_int (List.length entries)));
+              ]
+          | "git_log" ->
+              let commits =
+                List.filter_map
+                  (fun line ->
+                    match String.index_opt line ' ' with
+                    | Some i when i > 0 ->
+                        Some
+                          (Json.Object
+                             [
+                               ("hash", Json.String (String.sub line 0 i));
+                               ( "subject",
+                                 Json.String
+                                   (String.sub line (i + 1)
+                                      (String.length line - i - 1)) );
+                             ])
+                    | _ -> None)
+                  (split_lines raw)
+              in
+              [ ("commits", Json.Array commits) ]
+          | _ -> []
+        in
         Ok
           (result_json ~action
-             [
-               ("exit_code", Json.Number (string_of_int exit_code));
-               ("truncated", Json.Bool truncated);
-               ("output", Json.String stdout);
-             ])
+             ([
+                ("exit_code", Json.Number (string_of_int exit_code));
+                ("truncated", Json.Bool truncated);
+                ( "output",
+                  Json.String
+                    (stdout
+                    ^ if truncated then "\n[... truncated ...]"
+                      else "") );
+              ]
+             @ structured))
 
 (* ---------- AST lookup (tree-sitter + lexer fallback) ---------- *)
 
@@ -1430,9 +3268,10 @@ let language_of_path path =
   | "ml" -> Some "ocaml"
   | "mli" -> Some "ocaml_interface"
   | "ts" | "mts" | "cts" -> Some "typescript"
-  | "tsx" | "jsx" -> Some "tsx"
+  | "tsx" -> Some "tsx"
+  | "jsx" -> Some "javascript"
   | "js" | "mjs" | "cjs" -> Some "javascript"
-  | "py" | "pyi" -> Some "python"
+  | "py" | "pyi" | "pyw" -> Some "python"
   | "rs" -> Some "rust"
   | "go" -> Some "go"
   | "sh" | "bash" | "zsh" -> Some "bash"
@@ -1441,7 +3280,7 @@ let language_of_path path =
   | "yaml" | "yml" -> Some "yaml"
   | "zig" -> Some "zig"
   | "c" | "h" -> Some "c"
-  | "cpp" | "cc" | "cxx" | "hpp" | "hh" -> Some "cpp"
+  | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" -> Some "cpp"
   | "java" -> Some "java"
   | "cs" -> Some "c_sharp"
   | _ -> None
@@ -1463,18 +3302,35 @@ let truncate_signature text =
     text |> String.split_on_char '\n' |> List.hd |> String.trim
   in
   if String.length single <= 60 then single
-  else String.sub single 0 57 ^ "..."
+  else
+    let cut = ref 57 in
+    while
+      !cut > 0
+      && Char.code single.[!cut] >= 0x80
+      && Char.code single.[!cut] < 0xC0
+    do
+      decr cut
+    done;
+    String.sub single 0 !cut ^ "..."
 
 (* AST node type -> OutlineSymbol kind (reference shape) *)
 let decl_kind = function
   | "function_declaration" | "function_definition" | "function_item"
-  | "generator_function_declaration" | "arrow_function" ->
+  | "generator_function_declaration" ->
       Some "function"
+  | "function_signature_item" | "method_elem" -> Some "method"
+  | "macro_definition" -> Some "macro"
+  | "enum_variant" -> Some "variant"
+  | "struct_declaration" | "union_declaration" | "opaque_declaration" ->
+      Some "struct"
+  | "error_set_declaration" -> Some "enum"
+  | "test_declaration" -> Some "function"
   | "method_definition" | "method_declaration" | "method_signature"
   | "constructor_declaration" ->
       Some "method"
   | "class_declaration" | "class_definition" | "abstract_class_declaration"
-  | "class_specifier" | "class" ->
+  | "class_specifier" | "class" | "record_declaration"
+  | "class_type_definition" ->
       Some "class"
   | "struct_item" | "struct_specifier" -> Some "struct"
   | "interface_declaration" -> Some "interface"
@@ -1487,30 +3343,39 @@ let decl_kind = function
   | "mod_item" | "module_definition" | "module" | "internal_module"
   | "namespace_definition" | "namespace_declaration" ->
       Some "module"
-  | "const_item" | "static_item" | "lexical_declaration"
-  | "variable_declaration" ->
-      Some "constant"
+  | "const_item" | "static_item" | "const_declaration" -> Some "constant"
+  | "lexical_declaration" | "variable_declaration" | "var_declaration" ->
+      Some "variable"
   | "value_definition" | "value_specification" -> Some "function"
+  | "module_type_definition" -> Some "type"
+  | "decorated_definition" -> None
   | "exception_definition" -> Some "variant"
-  | "pair" -> Some "variable"
+  | "pair" | "block_mapping_pair" | "flow_pair" -> Some "variable"
   | "table" | "table_array_element" -> Some "module"
-  | "FnProto" | "Decl" -> Some "function"
   | _ -> None
 
+(* in priority order: a method's name node beats a string
+   literal in its body, a plain identifier beats a type *)
 let name_node_types =
   [
     "identifier";
-    "type_identifier";
+    "value_name";
+    "method_name";
+    "constructor_name";
+    "module_name";
+    "module_type_name";
+    "class_name";
+    "type_constructor";
     "field_identifier";
     "property_identifier";
-    "value_name";
-    "type_constructor";
-    "module_name";
-    "class_name";
+    "type_identifier";
     "constant";
-    "string";
+    "plain_scalar";
+    "single_quote_scalar";
+    "double_quote_scalar";
     "bare_key";
     "dotted_key";
+    "string";
   ]
 
 let rec find_name_node (node : Savm_treesitter.node) =
@@ -1521,42 +3386,166 @@ let rec find_name_node (node : Savm_treesitter.node) =
   with
   | Some child -> Some child
   | None -> (
+      (* declarator/binding wrappers first: a C++ template
+         function's return type (type_identifier T) is a
+         direct child and must not win over the declarator
+         carrying the real name *)
       match
-        List.find_opt
+        List.find_map
           (fun (child : Savm_treesitter.node) ->
-            List.mem child.kind name_node_types)
+            if
+              List.mem child.kind
+                [
+                  "let_binding";
+                  "type_binding";
+                  "module_binding";
+                  "class_binding";
+                  "type_spec";
+                  "const_spec";
+                  "var_spec";
+                  "variable_declarator";
+                  "pattern";
+                  "value_pattern";
+                  "exception_constructor";
+                  "constructor_declaration";
+                  "function_declarator";
+                  "pointer_declarator";
+                  "parenthesized_declarator";
+                  "array_declarator";
+                  "init_declarator";
+                  "declaration";
+                  "field_declaration";
+                  "constructor_or_destructor_definition";
+                  "qualified_identifier";
+                  "template_declaration";
+                  "linkage_specification";
+                  "export_statement";
+                  "decorated_definition";
+                  "generic_type";
+                  "scoped_type_identifier";
+                  "flow_node";
+                  "block_node";
+                ]
+            then find_name_node child
+            else None)
           node.children
       with
       | Some child -> Some child
       | None ->
-          (* OCaml let_binding / type_binding wrappers, Go
-             type_spec, TS variable_declarator, etc. *)
           List.find_map
-            (fun (child : Savm_treesitter.node) ->
-              if
-                List.mem child.kind
-                  [
-                    "let_binding";
-                    "type_binding";
-                    "module_binding";
-                    "type_spec";
-                    "variable_declarator";
-                    "pattern";
-                    "value_pattern";
-                    "exception_constructor";
-                  ]
-              then find_name_node child
-              else None)
-            node.children)
+            (fun kind ->
+              List.find_opt
+                (fun (child : Savm_treesitter.node) -> child.kind = kind)
+                node.children)
+            name_node_types)
 
-let rec symbols_of_ast source (node : Savm_treesitter.node) =
-  let child_symbols =
-    List.concat_map (symbols_of_ast source) node.children
+let rec symbols_of_ast ?(language = "") ?(parent_kind = "") source
+    (node : Savm_treesitter.node) =
+  (* a decorator wrapper is transparent for parentage: a
+     decorated method is still a method, and its range
+     starts at the decorator *)
+  let child_parent =
+    if node.kind = "decorated_definition" then parent_kind else node.kind
   in
-  match decl_kind node.kind with
+  let child_symbols =
+    List.concat_map
+      (symbols_of_ast ~language ~parent_kind:child_parent source)
+      node.children
+  in
+  let child_symbols =
+    if node.kind = "decorated_definition" then
+      List.map
+        (fun sym -> { sym with s_start = min sym.s_start node.start_line })
+        child_symbols
+    else child_symbols
+  in
+  let kind =
+    if
+      (node.kind = "pair" || node.kind = "block_mapping_pair"
+       || node.kind = "flow_pair")
+      && not (List.mem language [ "json"; "toml"; "yaml" ])
+    then None
+    else if
+      (* locals inside a function body are not outline
+         symbols (go var z, js const x, ...) *)
+      List.mem node.kind
+        [
+          "lexical_declaration";
+          "variable_declaration";
+          "var_declaration";
+          "const_declaration";
+          "const_item";
+          "static_item";
+        ]
+      && List.mem parent_kind
+           [
+             "block";
+             "statement_block";
+             "statement_list";
+             "function_body";
+             "compound_statement";
+           ]
+    then None
+    else if
+      node.kind = "constructor_declaration"
+      && List.mem language [ "ocaml"; "ocaml_interface" ]
+    then Some "variant"
+    else if
+      (node.kind = "function_definition" || node.kind = "function_item"
+       || node.kind = "function_declaration")
+      && (parent_kind = "class_definition"
+          || parent_kind = "block"
+          || parent_kind = "declaration_list"
+          || parent_kind = "impl_item" || parent_kind = "trait_item"
+          || parent_kind = "struct_declaration"
+          || parent_kind = "container_field"
+          || (parent_kind = "declaration" && language = "zig"))
+      && List.mem language [ "python"; "rust"; "zig" ]
+    then Some "method"
+    else
+      match decl_kind node.kind with
+      | Some "variable" when node.kind = "lexical_declaration" ->
+          let text = String.trim (Savm_treesitter.text_of source node) in
+          if contains text "=>" || contains text "function" then
+            Some "function"
+          else if starts_with "const " text then Some "constant"
+          else Some "variable"
+      | Some "variable" when node.kind = "variable_declaration" ->
+          (* zig: const Greeter = struct {...} is a struct,
+             not a variable *)
+          let text = String.trim (Savm_treesitter.text_of source node) in
+          if contains text "= struct" || contains text "= packed struct"
+          then Some "struct"
+          else if contains text "= enum" then Some "enum"
+          else if contains text "= union" then Some "struct"
+          else if contains text "= error" then Some "enum"
+          else if starts_with "const " text then Some "constant"
+          else Some "variable"
+      | Some "type" when node.kind = "type_declaration" ->
+          let text = Savm_treesitter.text_of source node in
+          if contains text "struct" then Some "struct"
+          else if contains text "interface" then Some "interface"
+          else Some "type"
+      | other -> other
+  in
+  match kind with
   | None -> child_symbols
   | Some kind -> (
-      match find_name_node node with
+      let name_node =
+        if node.kind = "impl_item" then
+          (* impl<T> Trait<T> for Type<T>: the symbol is the
+             implementing type (field "type"), not the trait *)
+          match
+            List.find_opt
+              (fun (child : Savm_treesitter.node) ->
+                child.field = Some "type")
+              node.children
+          with
+          | Some child -> find_name_node child |> Option.fold ~none:(Some child) ~some:Option.some
+          | None -> find_name_node node
+        else find_name_node node
+      in
+      match name_node with
       | None -> child_symbols
       | Some name_node ->
           let name =
@@ -1564,15 +3553,32 @@ let rec symbols_of_ast source (node : Savm_treesitter.node) =
             |> String.trim
             |> fun text ->
             (* strip quotes for json/yaml keys *)
-            if
-              String.length text >= 2
-              && text.[0] = '"'
-              && text.[String.length text - 1] = '"'
-            then String.sub text 1 (String.length text - 2)
-            else text
+            let text =
+              if
+                String.length text >= 2
+                && text.[0] = '"'
+                && text.[String.length text - 1] = '"'
+              then String.sub text 1 (String.length text - 2)
+              else text
+            in
+            (* strip generic arguments: SqlRepo<T> -> SqlRepo *)
+            match String.index_opt text '<' with
+            | Some i when node.kind = "impl_item" ->
+                String.sub text 0 i
+            | _ -> text
           in
           if name = "" || contains name "\n" then child_symbols
           else
+            (* typedef struct Point {...} Point; must not
+               nest a duplicate struct Point under type Point *)
+            let child_symbols =
+              if
+                node.kind = "type_definition"
+                || node.kind = "exception_definition"
+              then
+                List.filter (fun sym -> sym.s_name <> name) child_symbols
+              else child_symbols
+            in
             [
               {
                 s_name = name;
@@ -1583,8 +3589,7 @@ let rec symbols_of_ast source (node : Savm_treesitter.node) =
                 s_name_start_byte = name_node.start_byte;
                 s_name_end_byte = name_node.end_byte;
                 s_signature =
-                  truncate_signature
-                    (Savm_treesitter.text_of source node);
+                  truncate_signature (Savm_treesitter.text_of source node);
                 s_children = child_symbols;
               };
             ])
@@ -1607,6 +3612,8 @@ let rec symbol_json sym =
       ])
 
 let format_outline_tree path total_lines symbols =
+  (* reversed accumulator: appending per symbol is O(n^2)
+     and made a 20k-symbol outline take seconds *)
   let lines =
     ref
       [
@@ -1615,28 +3622,26 @@ let format_outline_tree path total_lines symbols =
       ]
   in
   if symbols = [] then
-    lines :=
-      !lines @ [ "  (no top-level structural declarations found)" ]
+    lines := "  (no top-level structural declarations found)" :: !lines
   else begin
     let rec print prefix list =
+      let total = List.length list in
       List.iteri
         (fun i sym ->
-          let is_last = i = List.length list - 1 in
+          let is_last = i = total - 1 in
           let branch = if is_last then "└── " else "├── " in
           let next_prefix = prefix ^ if is_last then "    " else "│   " in
           lines :=
-            !lines
-            @ [
-                Printf.sprintf "%s%s%s %s [L%d-%d] (%s)" prefix branch
-                  sym.s_kind sym.s_name sym.s_start sym.s_end
-                  sym.s_signature;
-              ];
+            Printf.sprintf "%s%s%s %s [L%d-%d] (%s)" prefix branch
+              sym.s_kind sym.s_name sym.s_start sym.s_end sym.s_signature
+            :: !lines;
           print next_prefix sym.s_children)
         list
     in
     print "" symbols
   end;
-  String.concat "\n" !lines
+  String.concat "\n" (List.rev !lines)
+
 
 (* lexer fallback for languages without a grammar (or when
    the build degraded): declaration-line recognition only,
@@ -1662,7 +3667,27 @@ let lexer_symbols source =
     ]
   in
   split_lines source
-  |> List.mapi (fun i line -> (i + 1, String.trim line))
+  |> List.mapi (fun i line ->
+         let line = String.trim line in
+         (* strip export/pub/async prefixes, skip comments *)
+         let rec strip line =
+           List.fold_left
+             (fun acc prefix ->
+               if starts_with prefix acc then
+                 String.trim
+                   (String.sub acc (String.length prefix)
+                      (String.length acc - String.length prefix))
+               else acc)
+             line
+             [ "export default "; "export "; "pub "; "async "; "public " ]
+           |> fun stripped ->
+           if stripped = line then line else strip stripped
+         in
+         (i + 1, strip line))
+  |> List.filter (fun (_, line) ->
+         not
+           (starts_with "//" line || starts_with "#" line
+            || starts_with "/*" line || starts_with "*" line))
   |> List.filter_map (fun (lineno, line) ->
          List.find_map
            (fun (kind, prefix) ->
@@ -1671,6 +3696,17 @@ let lexer_symbols source =
                  String.sub line (String.length prefix)
                    (String.length line - String.length prefix)
                  |> String.trim
+               in
+               let rest =
+                 (* let rec f / let mut x: skip modifiers *)
+                 List.fold_left
+                   (fun acc modifier ->
+                     if starts_with modifier acc then
+                       String.trim
+                         (String.sub acc (String.length modifier)
+                            (String.length acc - String.length modifier))
+                     else acc)
+                   rest [ "rec "; "mut " ]
                in
                let name =
                  let buf = Buffer.create 16 in
@@ -1710,19 +3746,63 @@ let outline_of_source path source =
     when List.mem language (Savm_treesitter.available ()) -> (
       match Savm_treesitter.parse language source with
       | Some root ->
-          ("tree-sitter", Some language, symbols_of_ast source root, Some root)
+          ("tree-sitter", Some language, symbols_of_ast ~language source root, Some root)
       | None -> ("lexer-fallback", Some language, lexer_symbols source, None))
   | language -> ("lexer-fallback", language, lexer_symbols source, None)
 
+let pick_symbol input =
+  List.find_map
+    (fun key ->
+      match get_string key input with
+      | Some symbol when String.trim symbol <> "" ->
+          Some (String.trim symbol)
+      | _ -> None)
+    [ "symbol"; "name"; "query"; "target"; "old_name"; "content" ]
+
 let file_outline_action _cfg ~workspace input =
-  match first_string [ "path"; "file" ] input with
+  match pick_path input with
   | None -> Error "sa_vm_run file_outline: missing path"
   | Some path -> (
       let abs = absolutize ~workspace path in
       try
         let source = read_whole abs in
-        let engine, language, symbols, _ = outline_of_source path source in
+        let engine, language, symbols, ast =
+          outline_of_source path source
+        in
+        (* syntax errors must be visible: tree-sitter ERROR
+           nodes mean the outline may be partial/invented *)
+        let parse_errors =
+          match ast with
+          | None -> 0
+          | Some root ->
+              let rec count (node : Savm_treesitter.node) =
+                (if node.kind = "ERROR" || node.kind = "MISSING" then 1
+                 else 0)
+                + List.fold_left
+                    (fun acc child -> acc + count child)
+                    0 node.children
+              in
+              count root
+        in
         let total = List.length (split_lines source) in
+
+        let max_symbols =
+          clamp_limit
+            (get_int_any [ "max_symbols"; "max_results"; "limit" ] input)
+            ~default:500 ~max:100000
+        in
+        let shown = List.filteri (fun i _ -> i < max_symbols) symbols in
+        let truncated = List.length symbols > List.length shown in
+        let output = format_outline_tree path total shown in
+        let output =
+          if parse_errors > 0 then
+            output
+            ^ Printf.sprintf
+                "\n  [parse errors: %d ERROR node(s); outline may \
+                 be partial]"
+                parse_errors
+          else output
+        in
         Ok
           (result_json ~action:"file_outline"
              [
@@ -1733,9 +3813,16 @@ let file_outline_action _cfg ~workspace input =
                  | None -> Json.Null );
                ("engine", Json.String engine);
                ("totalLines", Json.Number (string_of_int total));
-               ("symbols", Json.Array (List.map symbol_json symbols));
+
+               ( "parseErrors",
+                 Json.Number (string_of_int parse_errors) );
+               ("count", Json.Number (string_of_int (List.length symbols)));
+               ("truncated", Json.Bool truncated);
+               ("symbols", Json.Array (List.map symbol_json shown));
                ( "output",
-                 Json.String (format_outline_tree path total symbols) );
+                 Json.String
+                   (with_marker output truncated (List.length shown)
+                      (List.length symbols)) );
              ])
       with Sys_error message -> Error ("sa_vm_run: " ^ message))
 
@@ -1749,26 +3836,31 @@ let rec flatten_symbols symbols =
     symbols
 
 let find_definition_action _cfg ~workspace input =
-  match first_string [ "symbol"; "name"; "query" ] input with
+  match pick_symbol input with
   | None -> Error "sa_vm_run find_definition: missing symbol"
-  | Some symbol ->
-      let dir =
-        Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-      in
+  | Some symbol -> (
+      let dir = pick_dir input in
+      match check_dir_exists ~workspace dir with
+      | Error e -> Error e
+      | Ok () ->
       let limit =
-        Option.value (get_int "max_results" input) ~default:50
+        clamp_limit
+          (get_int_any [ "max_results"; "limit" ] input)
+          ~default:50 ~max:100000
       in
       let hits = ref [] in
+      let total_hits = ref 0 in
       List.iter
         (fun (rel, full) ->
-          if List.length !hits < limit then
+          if true then
             try
               let source = read_whole full in
               let engine, _, symbols, _ = outline_of_source rel source in
               List.iter
                 (fun sym ->
-                  if sym.s_name = symbol && List.length !hits < limit
-                  then
+                  if sym.s_name = symbol then begin
+                    incr total_hits;
+                    if List.length !hits < limit then
                     hits :=
                       Json.Object
                         [
@@ -1779,7 +3871,8 @@ let find_definition_action _cfg ~workspace input =
                           ("engine", Json.String engine);
                           ("signature", Json.String sym.s_signature);
                         ]
-                      :: !hits)
+                      :: !hits
+                  end)
                 (flatten_symbols symbols)
             with Sys_error _ -> ())
         (ast_files ~workspace dir);
@@ -1789,24 +3882,28 @@ let find_definition_action _cfg ~workspace input =
            [
              ("symbol", Json.String symbol);
              ("definitions", Json.Array hits);
-             ("count", Json.Number (string_of_int (List.length hits)));
+             ("count", Json.Number (string_of_int !total_hits));
+             ("truncated", Json.Bool (!total_hits > List.length hits));
              ( "output",
                Json.String
-                 (String.concat "\n"
-                    (List.map
-                       (fun hit ->
-                         Printf.sprintf "%s:%s %s %s"
-                           (Option.value (get_string "file" hit)
-                              ~default:"")
-                           (match get "line" hit with
-                            | Some (Json.Number n) -> n
-                            | _ -> "?")
-                           (Option.value (get_string "kind" hit)
-                              ~default:"")
-                           (Option.value (get_string "signature" hit)
-                              ~default:""))
-                       hits)) );
-           ])
+                 (with_marker
+                    (String.concat "\n"
+                       (List.map
+                          (fun hit ->
+                            Printf.sprintf "%s:%s %s %s"
+                              (Option.value (get_string "file" hit)
+                                 ~default:"")
+                              (match get "line" hit with
+                               | Some (Json.Number n) -> n
+                               | _ -> "?")
+                              (Option.value (get_string "kind" hit)
+                                 ~default:"")
+                              (Option.value (get_string "signature" hit)
+                                 ~default:""))
+                          hits))
+                    (!total_hits > List.length hits)
+                    (List.length hits) !total_hits) );
+           ]))
 
 let identifier_node_types =
   [
@@ -1820,22 +3917,42 @@ let identifier_node_types =
     "class_name";
     "shorthand_property_identifier";
     "shorthand_property_identifier_pattern";
+    "variable_name";
+    "command_name";
+    "constructor_name";
+    "constant";
+    "namespace_identifier";
+    "nested_identifier";
+    "field_name";
+    "method_name";
+    "module_type_name";
+    "private_property_identifier";
+    "shorthand_field_identifier";
+    "bare_key";
+    (* OCaml let f dup = ... : the parameter node itself is
+       the binding leaf (other grammars' parameter text
+       carries types, so exact-symbol match stays safe) *)
+    "parameter";
   ]
 
 let find_references_action _cfg ~workspace input =
-  match first_string [ "symbol"; "name"; "query" ] input with
+  match pick_symbol input with
   | None -> Error "sa_vm_run find_references: missing symbol"
-  | Some symbol ->
-      let dir =
-        Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-      in
+  | Some symbol -> (
+      let dir = pick_dir input in
+      match check_dir_exists ~workspace dir with
+      | Error e -> Error e
+      | Ok () ->
       let limit =
-        Option.value (get_int "max_results" input) ~default:200
+        clamp_limit
+          (get_int_any [ "max_results"; "limit" ] input)
+          ~default:50 ~max:100000
       in
       let hits = ref [] in
+      let total_hits = ref 0 in
       List.iter
         (fun (rel, full) ->
-          if List.length !hits < limit then
+          if true then
             try
               let source = read_whole full in
               let engine, language, symbols, ast =
@@ -1851,23 +3968,43 @@ let find_references_action _cfg ~workspace input =
               let lines = split_lines source in
               let preview line =
                 match List.nth_opt lines (line - 1) with
-                | Some text -> String.trim text
+                | Some text ->
+                    let text = String.trim text in
+                    if String.length text > 500 then
+                      String.sub text 0 500 ^ "..."
+                    else text
                 | None -> ""
               in
               (match ast with
                | Some root ->
-                   let rec visit (node : Savm_treesitter.node) =
-                     if List.length !hits < limit then begin
+                   let rec visit parent_kind (node : Savm_treesitter.node) =
+                     if true then begin
                        if
                          List.mem node.kind identifier_node_types
                          && Savm_treesitter.text_of source node = symbol
                        then begin
+                         incr total_hits;
+                         if List.length !hits < limit then begin
                          let is_def =
                            List.exists
                              (fun (a, b) ->
                                node.start_byte >= a && node.end_byte <= b
                                && a <> b)
                              def_ranges
+                           (* parameter bindings shadow outer
+                              definitions: they define the local *)
+                           || List.mem parent_kind
+                                [
+                                  "required_parameter";
+                                  "optional_parameter";
+                                  "parameters";
+                                  "parameter";
+                                  "formal_parameter";
+                                  "typed_parameter";
+                                  "default_parameter";
+                                  "value_pattern";
+                                ]
+                           || node.kind = "parameter"
                          in
                          hits :=
                            Json.Object
@@ -1881,25 +4018,37 @@ let find_references_action _cfg ~workspace input =
                                    (string_of_int node.start_col) );
                                ( "kind",
                                  Json.String
-                                   (if is_def then "definition" else "use") );
+                                   (if is_def then "definition"
+                                    else
+                                      let line_text =
+                                        String.lowercase_ascii
+                                          (preview node.start_line)
+                                      in
+                                      if
+                                        contains line_text "import"
+                                        || contains line_text "require("
+                                        || contains line_text "use "
+                                        || contains line_text "from "
+                                      then "import"
+                                      else "use") );
                                ("engine", Json.String engine);
                                ( "preview",
                                  Json.String (preview node.start_line) );
                              ]
                            :: !hits
+                         end
                        end;
-                       List.iter visit node.children
+                       List.iter (visit node.kind) node.children
                      end
                    in
-                   visit root
+                   visit "" root
                | None ->
                    (* lexer fallback: word-boundary text scan *)
                    List.iteri
                      (fun i line ->
-                       if
-                         List.length !hits < limit
-                         && contains line symbol
-                       then
+                       if contains line symbol then begin
+                         incr total_hits;
+                         if List.length !hits < limit then
                          hits :=
                            Json.Object
                              [
@@ -1910,7 +4059,8 @@ let find_references_action _cfg ~workspace input =
                                ("engine", Json.String engine);
                                ("preview", Json.String (String.trim line));
                              ]
-                           :: !hits)
+                           :: !hits
+                       end)
                      lines)
             with Sys_error _ -> ())
         (ast_files ~workspace dir);
@@ -1920,31 +4070,38 @@ let find_references_action _cfg ~workspace input =
            [
              ("symbol", Json.String symbol);
              ("references", Json.Array hits);
-             ("count", Json.Number (string_of_int (List.length hits)));
+             ("count", Json.Number (string_of_int !total_hits));
+             ("truncated", Json.Bool (!total_hits > List.length hits));
              ( "output",
                Json.String
-                 (String.concat "\n"
-                    (List.map
-                       (fun hit ->
-                         Printf.sprintf "%s:%s [%s] %s"
-                           (Option.value (get_string "file" hit)
-                              ~default:"")
-                           (match get "line" hit with
-                            | Some (Json.Number n) -> n
-                            | _ -> "?")
-                           (Option.value (get_string "kind" hit)
-                              ~default:"")
-                           (Option.value (get_string "preview" hit)
-                              ~default:""))
-                       hits)) );
-           ])
+                 (with_marker
+                    (String.concat "\n"
+                       (List.map
+                          (fun hit ->
+                            Printf.sprintf "%s:%s [%s] %s"
+                              (Option.value (get_string "file" hit)
+                                 ~default:"")
+                              (match get "line" hit with
+                               | Some (Json.Number n) -> n
+                               | _ -> "?")
+                              (Option.value (get_string "kind" hit)
+                                 ~default:"")
+                              (Option.value (get_string "preview" hit)
+                                 ~default:""))
+                          hits))
+                    (!total_hits > List.length hits)
+                    (List.length hits) !total_hits) );
+           ]))
 
-let workspace_outline_action _cfg ~workspace input =
-  let dir =
-    Option.value (first_string [ "dir"; "path" ] input) ~default:"."
-  in
+let workspace_outline_action ?(repo_map = false) _cfg ~workspace input =
+  let dir = pick_dir input in
+  match check_dir_exists ~workspace dir with
+  | Error e -> Error e
+  | Ok () ->
   let max_files =
-    Option.value (get_int "max_files" input) ~default:100
+    clamp_limit
+      (get_int_any [ "max_files"; "limit" ] input)
+      ~default:(if repo_map then 200 else 20) ~max:100000
   in
   let files = ast_files ~workspace dir in
   let shown = List.filteri (fun i _ -> i < max_files) files in
@@ -1974,43 +4131,56 @@ let workspace_outline_action _cfg ~workspace input =
       shown
   in
   Ok
-    (result_json ~action:"workspace_outline"
+    (result_json
+       ~action:(if repo_map then "repo_map" else "workspace_outline")
        [
          ("files", Json.Array outlines);
+         ("entries", Json.Array outlines);
          ("count", Json.Number (string_of_int (List.length outlines)));
+         ("total_files", Json.Number (string_of_int (List.length files)));
          ( "truncated",
            Json.Bool (List.length files > List.length shown) );
          ( "output",
            Json.String
-             (String.concat "\n"
-                (List.map
-                   (fun outline ->
-                     let path =
-                       Option.value (get_string "filePath" outline)
-                         ~default:""
-                     in
-                     let names =
-                       match get "symbols" outline with
-                       | Some (Json.Array syms) ->
-                           List.filter_map
-                             (fun sym -> get_string "name" sym)
-                             syms
-                       | _ -> []
-                     in
-                     path ^ ": " ^ String.concat ", " names)
-                   outlines)) );
+             (with_marker
+                (String.concat "\n"
+                   (List.map
+                      (fun outline ->
+                        let path =
+                          Option.value (get_string "filePath" outline)
+                            ~default:""
+                        in
+                        let names =
+                          match get "symbols" outline with
+                          | Some (Json.Array syms) ->
+                              List.filter_map
+                                (fun sym -> get_string "name" sym)
+                                syms
+                          | _ -> []
+                        in
+                        path ^ ": " ^ String.concat ", " names)
+                      outlines))
+                (List.length files > List.length shown)
+                (List.length shown) (List.length files)) );
        ])
 
 (* basic implementations: rust impl blocks, TS/JS class
    implements/extends, OCaml module type ascription targets *)
 let find_implementations_action _cfg ~workspace input =
-  match first_string [ "symbol"; "name"; "query" ] input with
+  match pick_symbol input with
   | None -> Error "sa_vm_run find_implementations: missing symbol"
-  | Some symbol ->
-      let dir =
-        Option.value (first_string [ "dir"; "path" ] input) ~default:"."
+  | Some symbol -> (
+      let dir = pick_dir input in
+      match check_dir_exists ~workspace dir with
+      | Error e -> Error e
+      | Ok () ->
+      let limit =
+        clamp_limit
+          (get_int_any [ "max_results"; "limit" ] input)
+          ~default:50 ~max:100000
       in
       let hits = ref [] in
+      let total_hits = ref 0 in
       List.iter
         (fun (rel, full) ->
           try
@@ -2019,21 +4189,51 @@ let find_implementations_action _cfg ~workspace input =
             match ast with
             | None -> ()
             | Some root ->
-                let rec visit (node : Savm_treesitter.node) =
-                  let header =
-                    truncate_signature
-                      (Savm_treesitter.text_of source node)
+                let word_present text word =
+                  let is_word_char c =
+                    (c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')
+                    || c = '_'
                   in
+                  let rec go i =
+                    if i + String.length word > String.length text then
+                      false
+                    else if
+                      String.sub text i (String.length word) = word
+                      && (i = 0 || not (is_word_char text.[i - 1]))
+                      && (i + String.length word = String.length text
+                          || not
+                               (is_word_char
+                                  text.[i + String.length word]))
+                    then true
+                    else go (i + 1)
+                  in
+                  word <> "" && go 0
+                in
+                let rec visit (node : Savm_treesitter.node) =
+                  let full_text = Savm_treesitter.text_of source node in
+                  let header_text =
+                    String.sub full_text 0
+                      (min 500 (String.length full_text))
+                  in
+                  let header = truncate_signature full_text in
                   let is_impl =
                     (node.kind = "impl_item"
                      || node.kind = "class_declaration"
-                     || node.kind = "abstract_class_declaration")
-                    && contains header symbol
-                    && (contains header "impl"
-                        || contains header "implements"
-                        || contains header "extends")
+                     || node.kind = "abstract_class_declaration"
+                     || node.kind = "record_declaration"
+                     || node.kind = "struct_specifier")
+                    && word_present header_text symbol
+                    && (contains header_text "impl"
+                        || contains header_text "implements"
+                        || contains header_text "extends"
+                        || contains header_text (": " ^ symbol)
+                        || contains header_text ("<" ^ symbol))
                   in
-                  if is_impl then
+                  if is_impl then begin
+                    incr total_hits;
+                    if List.length !hits < limit then
                     hits :=
                       Json.Object
                         [
@@ -2044,7 +4244,8 @@ let find_implementations_action _cfg ~workspace input =
                           ("engine", Json.String engine);
                           ("signature", Json.String header);
                         ]
-                      :: !hits;
+                      :: !hits
+                  end;
                   List.iter visit node.children
                 in
                 visit root
@@ -2056,65 +4257,281 @@ let find_implementations_action _cfg ~workspace input =
            [
              ("symbol", Json.String symbol);
              ("implementations", Json.Array hits);
-             ("count", Json.Number (string_of_int (List.length hits)));
+             ("count", Json.Number (string_of_int !total_hits));
+             ("truncated", Json.Bool (!total_hits > List.length hits));
              ( "output",
                Json.String
-                 (String.concat "\n"
-                    (List.map
-                       (fun hit ->
-                         Printf.sprintf "%s:%s %s"
-                           (Option.value (get_string "file" hit)
-                              ~default:"")
-                           (match get "line" hit with
-                            | Some (Json.Number n) -> n
-                            | _ -> "?")
-                           (Option.value (get_string "signature" hit)
-                              ~default:""))
-                       hits)) );
-           ])
+                 (with_marker
+                    (String.concat "\n"
+                       (List.map
+                          (fun hit ->
+                            Printf.sprintf "%s:%s %s"
+                              (Option.value (get_string "file" hit)
+                                 ~default:"")
+                              (match get "line" hit with
+                               | Some (Json.Number n) -> n
+                               | _ -> "?")
+                              (Option.value (get_string "signature" hit)
+                                 ~default:""))
+                          hits))
+                    (!total_hits > List.length hits)
+                    (List.length hits) !total_hits) );
+           ]))
 
 
-let rec execute cfg ~workspace input =
-  (* parallel batch: array, or JSON string of an array *)
+(* reference SaVmActionType aliases for implemented actions *)
+let canonical_action = function
+  | "read" | "vm_read" -> "read_file"
+  | "tail" | "tail_file" -> "read_file_tail"
+  | "read_files" -> "read_many"
+  | "find" | "list_files" -> "find_files"
+  | "write" -> "write_file"
+  | "edit" -> "edit_file"
+  | "patch" -> "apply_patch"
+  | "delete" | "remove_file" -> "delete_file"
+  | "move" | "rename" | "rename_file" -> "move_file"
+  | "copy" -> "copy_file"
+  | "stat" -> "file_info"
+  | "test_path" | "file_exists" -> "exists"
+  | "line_count" -> "count_lines"
+  | "grep" | "grep_async" | "grep_search_async" | "async_grep" ->
+      "grep_search"
+  | "fetch" -> "http_fetch"
+  | "outline" -> "file_outline"
+  | "def" | "goto_definition" -> "find_definition"
+  | "find_all_references" -> "find_references"
+  | "find_impl" | "implementations" -> "find_implementations"
+  | "outline_many" | "project_outline" -> "workspace_outline"
+  | "exec_host" | "host" -> "run_host"
+  | other -> other
+
+
+(* ---------- input type validation (round 18) ----------
+   Wrong-typed known fields must fail explicitly instead of
+   being silently ignored (pattern=42 used to fall back to
+   "*", start_line="2" used to read from line 1, action=123
+   used to sniff a read). Numeric strings and "true"/"false"
+   strings coerce via get_int/get_bool. Null means absent.
+   Unknown extra fields stay ignored (additionalProperties). *)
+let validate_input input =
+  match input with
+  | Json.Object _ -> (
+      let string_fields =
+        [
+          "action"; "path"; "file"; "target"; "filePath"; "file_path";
+          "targetFile"; "target_file"; "filename"; "fileName";
+          "AbsolutePath"; "absolute_path"; "uri"; "dir"; "query";
+          "text"; "pattern"; "glob"; "include"; "symbol"; "name";
+          "old_name"; "content"; "contents"; "body"; "data"; "patch";
+          "diff"; "old_text"; "oldText"; "old_string"; "oldString";
+          "old"; "new_text"; "newText"; "new_string"; "newString";
+          "new"; "from"; "source"; "to"; "dest"; "destination";
+          "exe"; "cwd"; "stdin"; "filter"; "url"; "method"; "repo";
+          "revision"; "range";
+        ]
+      in
+      let int_fields =
+        [
+          "start_line"; "startLine"; "end_line"; "endLine"; "offset";
+          "lines"; "tail_lines"; "head_lines"; "count"; "limit";
+          "max_lines"; "max_bytes"; "maxBytes"; "max_entries";
+          "maxEntries"; "max_results"; "max_matches"; "max_files";
+          "max_symbols"; "max_depth"; "max_count"; "maxCount";
+          "timeout_ms"; "timeout"; "diff_context"; "yield_time_ms";
+          "yield_ms"; "yieldTimeMs";
+        ]
+      in
+      let bool_fields =
+        [
+          "replace_all"; "replaceAll"; "staged"; "stat_only";
+          "force"; "check_references"; "is_regex"; "regex";
+          "case_sensitive";
+        ]
+      in
+      let array_or_string_fields =
+        [ "paths"; "files"; "filenames"; "file_list"; "fileList";
+          "argv"; "args"; "command" ]
+      in
+      let check fields ok expected =
+        List.find_map
+          (fun name ->
+            match get name input with
+            | None | Some Json.Null -> None
+            | Some value when ok value -> None
+            | Some value ->
+                Some
+                  (Printf.sprintf
+                     "sa_vm_run: field '%s' must be %s (got %s)" name
+                     expected (json_type_name value)))
+          fields
+      in
+      let is_number_or_numeric_string = function
+        | Json.Number _ -> true
+        | Json.String s ->
+            let s = String.trim s in
+            int_of_string_opt s <> None
+            || float_of_string_opt s <> None
+        | _ -> false
+      in
+      let is_bool_or_bool_string = function
+        | Json.Bool _ -> true
+        | Json.String s ->
+            List.mem
+              (String.lowercase_ascii (String.trim s))
+              [ "true"; "false" ]
+        | _ -> false
+      in
+      match
+        check string_fields
+          (function Json.String _ -> true | _ -> false)
+          "a string"
+      with
+      | Some e -> Error e
+      | None -> (
+          match
+            check int_fields is_number_or_numeric_string "an integer"
+          with
+          | Some e -> Error e
+          | None -> (
+              match
+                check bool_fields is_bool_or_bool_string "a boolean"
+              with
+              | Some e -> Error e
+              | None -> (
+                  match
+                    check array_or_string_fields
+                      (function
+                        | Json.Array _ | Json.String _ -> true
+                        | _ -> false)
+                      "an array or string"
+                  with
+                  | Some e -> Error e
+                  | None -> (
+                      match
+                        check [ "env" ]
+                          (function Json.Object _ -> true | _ -> false)
+                          "an object"
+                      with
+                      | Some e -> Error e
+                      | None -> (
+                          match
+                            check [ "headers" ]
+                              (function
+                                | Json.Object _ | Json.Array _ -> true
+                                | _ -> false)
+                              "an object or array"
+                          with
+                          | Some e -> Error e
+                          | None -> Ok ()))))))
+  | _ -> Error "sa_vm_run: input must be an object"
+
+let rec execute_at depth cfg ~workspace input =
+  match validate_input input with
+  | Error e -> Error e
+  | Ok () -> (
+  (* parallel batch: array, or JSON string of an array;
+     null parallel means absent, like other null fields *)
   let parallel =
     match get "parallel" input with
-    | Some (Json.Array items) -> Some items
+    | None | Some Json.Null -> None
+    | Some (Json.Array items) -> Some (Ok items)
+    | Some (Json.Object _ as item) -> Some (Ok [ item ])
     | Some (Json.String text) -> (
         match Json.parse text with
-        | Ok (Json.Array items) -> Some items
-        | _ -> None)
-    | _ -> None
+        | Ok (Json.Array items) -> Some (Ok items)
+        | Ok (Json.Object _ as item) -> Some (Ok [ item ])
+        | _ ->
+            Some
+              (Error
+                 "sa_vm_run: parallel must be a JSON array of tasks"))
+    | Some _ ->
+        Some (Error "sa_vm_run: parallel must be an array of tasks")
   in
   match parallel with
-  | Some items when sniff_action input = "" ->
-      if List.length items > 32 then
+  | Some (Error e) -> Error e
+  | Some (Ok items) ->
+      let named_action =
+        match get_string "action" input with
+        | Some action when String.trim action <> "" ->
+            normalize_action action
+        | _ -> ""
+      in
+      if named_action <> "" && named_action <> "parallel" then
+        Error
+          (Printf.sprintf
+             "sa_vm_run: both action '%s' and parallel given; \
+              send one or the other"
+             named_action)
+      else if depth > 0 then
+        Error "sa_vm_run: nested parallel is not supported"
+      else if items = [] then
+        Error "sa_vm_run: parallel requires 1-32 tasks"
+      else if List.length items > 32 then
         Error "sa_vm_run: parallel batch exceeds 32 tasks"
       else
         let results =
           List.map
             (fun item ->
-              match execute cfg ~workspace item with
-              | Ok json -> json
-              | Error message ->
-                  Json.Object
-                    [
-                      ("ok", Json.Bool false);
-                      ("action", Json.String (sniff_action item));
-                      ("error", Json.String message);
-                    ])
+              match item with
+              | Json.Object _ -> (
+                  match execute_at (depth + 1) cfg ~workspace item with
+                  | Ok json -> json
+                  | Error message ->
+                      error_result_json
+                        ~action:
+                          (canonical_action (sniff_action item))
+                        message)
+              | _ ->
+                  error_result_json ~action:""
+                    "sa_vm_run: parallel task must be an object")
             items
         in
+        let failed =
+          List.length
+            (List.filter
+               (fun json -> get_bool "ok" json = Some false)
+               results)
+        in
+        let segments =
+          List.mapi
+            (fun i json ->
+              Printf.sprintf "[parallel:%d] %s" i
+                (match get_string "error" json with
+                 | Some message -> "ERROR: " ^ message
+                 | None ->
+                     Option.value (get_string "output" json)
+                       ~default:""))
+            results
+        in
+        let any_truncated =
+          List.exists
+            (fun json -> get_bool "truncated" json = Some true)
+            results
+        in
+        let base =
+          result_json ~action:"parallel"
+            [
+              ("results", Json.Array results);
+              ("count", Json.Number (string_of_int (List.length items)));
+              ("failed", Json.Number (string_of_int failed));
+              ("truncated", Json.Bool any_truncated);
+              ("output", Json.String (String.concat "\n" segments));
+            ]
+        in
         Ok
-          (result_json ~action:"parallel"
-             [
-               ("results", Json.Array results);
-               ( "output",
-                 Json.String
-                   (Printf.sprintf "%d parallel task(s) executed"
-                      (List.length items)) );
-             ])
+          (if failed = 0 then base
+           else
+             let first_error =
+               List.find_map (fun json -> get_string "error" json) results
+               |> Option.value ~default:"failed"
+             in
+             mark_failed
+               ~stderr:
+                 (Printf.sprintf "%d of %d parallel tasks failed: %s"
+                    failed (List.length items) first_error)
+               base "sa_error" 1)
   | _ -> (
-      let action = sniff_action input in
+      let action = canonical_action (sniff_action input) in
       match action with
       | "" ->
           Error
@@ -2124,17 +4541,50 @@ let rec execute cfg ~workspace input =
       | "read_file" | "read_lines" | "read_file_tail" ->
           read_action cfg ~workspace input action
       | "read_many" | "read_files" ->
-          let paths =
-            match get "paths" input with
-            | Some (Json.Array _) -> get_strings "paths" input
-            | _ -> (
-                match get "files" input with
-                | Some (Json.Array _) -> get_strings "files" input
+          let parse_paths value =
+            let of_items items =
+              let rec go acc = function
+                | [] -> Ok (List.rev acc)
+                | Json.String path :: rest -> go (path :: acc) rest
+                | other :: _ ->
+                    Error
+                      (Printf.sprintf
+                         "sa_vm_run read_many: paths items must be \
+                          strings (got %s)"
+                         (json_type_name other))
+              in
+              go [] items
+            in
+            match value with
+            | Some (Json.Array items) -> of_items items
+            | Some (Json.String text) -> (
+                let text = String.trim text in
+                match Json.parse text with
+                | Ok (Json.Array items) -> of_items items
                 | _ ->
-                    Option.to_list (get_string "path" input))
+                    Ok
+                      (String.split_on_char ',' text
+                      |> List.map String.trim
+                      |> List.filter (fun path -> path <> "")))
+            | _ -> Ok []
           in
-          if paths = [] then Error "sa_vm_run read_many: missing paths"
-          else
+          let paths_result =
+            let rec go = function
+              | [] -> Ok (Option.to_list (pick_path input))
+              | name :: rest -> (
+                  match parse_paths (get name input) with
+                  | Error e -> Error e
+                  | Ok [] -> go rest
+                  | Ok paths -> Ok paths)
+            in
+            go [ "paths"; "files"; "filenames"; "file_list"; "fileList" ]
+          in
+          (match paths_result with
+           | Error e -> Error e
+           | Ok [] -> Error "sa_vm_run read_many: missing paths"
+           | Ok all_paths ->
+            let paths = List.filteri (fun i _ -> i < 10) all_paths in
+            let truncated = List.length all_paths > List.length paths in
             let results =
               List.map
                 (fun path ->
@@ -2145,42 +4595,118 @@ let rec execute cfg ~workspace input =
                   in
                   match read_action cfg ~workspace single "read_file" with
                   | Ok json -> json
-                  | Error message ->
-                      Json.Object
-                        [
-                          ("ok", Json.Bool false);
-                          ("path", Json.String path);
-                          ("error", Json.String message);
-                        ])
+                  | Error message -> (
+                      match
+                        error_result_json ~action:"read_file" message
+                      with
+                      | Json.Object fields ->
+                          Json.Object
+                            (fields @ [ ("path", Json.String path) ])
+                      | other -> other))
                 paths
             in
+            let failed =
+              List.length
+                (List.filter
+                   (fun json -> get_bool "ok" json = Some false)
+                   results)
+            in
+            let output =
+              String.concat "\n"
+                (List.map
+                   (fun json ->
+                     let path =
+                       Option.value (get_string "path" json)
+                         ~default:"?"
+                     in
+                     "=== " ^ path ^ " ===\n"
+                     ^
+                     match get_string "error" json with
+                     | Some message -> "ERROR: " ^ message
+                     | None ->
+                         Option.value (get_string "output" json)
+                           ~default:"")
+                   results)
+            in
+            let base =
+              result_json ~action:"read_many"
+                [
+                  ("results", Json.Array results);
+                  ("count", Json.Number (string_of_int (List.length all_paths)));
+                  ("failed", Json.Number (string_of_int failed));
+                  ("truncated", Json.Bool truncated);
+                  ( "output",
+                    Json.String
+                      (with_marker output truncated
+                         (List.length paths)
+                         (List.length all_paths)) );
+                ]
+            in
+            (* partial failure is failure, like parallel:
+               never report ok=true with failed>0 *)
             Ok
-              (result_json ~action:"read_many"
-                 [
-                   ("results", Json.Array results);
-                   ( "output",
-                     Json.String
-                       (String.concat "\n"
-                          (List.filter_map
-                             (fun json -> get_string "output" json)
-                             results)) );
-                 ])
+              (if failed = 0 then base
+               else
+                 let first_error =
+                   List.find_map
+                     (fun json -> get_string "error" json)
+                     results
+                   |> Option.value ~default:"failed"
+                 in
+                 mark_failed
+                   ~stderr:
+                     (Printf.sprintf
+                        "%d of %d read_many files failed: %s" failed
+                        (List.length paths) first_error)
+                   base "sa_error" 1))
       | "list_dir" -> list_dir_action cfg ~workspace input
       | "find_files" -> find_files_action cfg ~workspace input
       | "grep_search" -> grep_action cfg ~workspace input
       | "file_info" -> file_info_action cfg ~workspace input
       | "count_lines" -> (
-          match first_string [ "path"; "file" ] input with
+          match pick_path input with
           | None -> Error "sa_vm_run count_lines: missing path"
           | Some path -> (
               match check_read cfg ~workspace path with
               | Error e -> Error e
               | Ok () -> (
                   try
+                    let abs = absolutize ~workspace path in
+                    let stat = Unix.stat abs in
+                    if stat.Unix.st_kind = Unix.S_DIR then
+                      raise (Sys_error (path ^ " is a directory"));
+                    if
+                      List.mem stat.Unix.st_kind
+                        [ Unix.S_FIFO; Unix.S_SOCK; Unix.S_BLK ]
+                    then
+                      raise
+                        (Sys_error
+                           (path ^ " is a "
+                           ^ kind_name stat.Unix.st_kind
+                           ^ ", not a regular file"));
+                    let ic = open_in_bin abs in
                     let n =
-                      List.length
-                        (split_lines
-                           (read_whole (absolutize ~workspace path)))
+                      Fun.protect
+                        ~finally:(fun () -> close_in_noerr ic)
+                        (fun () ->
+                          let chunk = Bytes.create 65536 in
+                          let newlines = ref 0 in
+                          let last = ref '\n' in
+                          let rec go () =
+                            match Stdlib.input ic chunk 0 65536 with
+                            | 0 -> ()
+                            | got ->
+                                for i = 0 to got - 1 do
+                                  if Bytes.get chunk i = '\n' then
+                                    incr newlines
+                                done;
+                                last := Bytes.get chunk (got - 1);
+                                go ()
+                          in
+                          go ();
+                          if !newlines = 0 && !last = '\n' then 0
+                          else if !last = '\n' then !newlines
+                          else !newlines + 1)
                     in
                     Ok
                       (result_json ~action:"count_lines"
@@ -2191,14 +4717,23 @@ let rec execute cfg ~workspace input =
                              Json.String
                                (Printf.sprintf "%s: %d lines" path n) );
                          ])
-                  with Sys_error message ->
-                    Error ("sa_vm_run: " ^ message))))
+                  with
+                  | Sys_error message ->
+                      Error ("sa_vm_run: " ^ message)
+                  | Unix.Unix_error (err, _, _) ->
+                      Error
+
+                        ("sa_vm_run count_lines: " ^ path ^ ": "
+                        ^ Unix.error_message err))))
       | "exists" -> (
-          match first_string [ "path"; "file" ] input with
+          match pick_path input with
           | None -> Error "sa_vm_run exists: missing path"
           | Some path ->
               let exists =
-                Sys.file_exists (absolutize ~workspace path)
+                try
+                  ignore (Unix.lstat (absolutize ~workspace path));
+                  true
+                with _ -> false
               in
               Ok
                 (result_json ~action:"exists"
@@ -2215,7 +4750,8 @@ let rec execute cfg ~workspace input =
       | "apply_patch" -> patch_action cfg ~workspace input
       | "copy_file" -> copy_move_action cfg ~workspace input "copy_file"
       | "move_file" -> copy_move_action cfg ~workspace input "move_file"
-      | "delete_file" | "safe_delete" -> delete_action cfg ~workspace input
+      | ("delete_file" | "safe_delete") as action ->
+          delete_action cfg ~workspace input action
       | "ensure_dir" | "mkdir" -> ensure_dir_action cfg ~workspace input
       | "run_host" -> run_host_action cfg ~workspace input
       | "http_fetch" -> http_fetch_action cfg ~workspace input
@@ -2224,16 +4760,36 @@ let rec execute cfg ~workspace input =
       | "file_outline" -> file_outline_action cfg ~workspace input
       | "find_definition" -> find_definition_action cfg ~workspace input
       | "find_references" -> find_references_action cfg ~workspace input
-      | "workspace_outline" | "repo_map" ->
-          workspace_outline_action cfg ~workspace input
+      | "workspace_outline" -> workspace_outline_action cfg ~workspace input
+      | "repo_map" ->
+          workspace_outline_action ~repo_map:true cfg ~workspace input
       | "find_implementations" ->
           find_implementations_action cfg ~workspace input
+      | other when starts_with "jev_" other ->
+          Error
+            ("sa_vm_run: jev_* actions are not copied into \
+              cxu-savmtool; opencode core already provides the \
+              TypeSafe Jev decision model through the classify \
+              tool, which the model calls automatically")
+      | ("run_bun" | "run_bun_profile" | "run_project_check"
+        | "project_check" | "run_js" | "exec_js") as other ->
+          Error
+            (Printf.sprintf
+               "sa_vm_run: action '%s' is not implemented: \
+                cxu-savmtool does not introduce Bun/TS/JS. Use \
+                run_host with an explicit argv instead."
+               other)
       | other ->
           Error
             (Printf.sprintf
                "sa_vm_run: action '%s' is not implemented in the OCaml \
-                cxu-savmtool batch 1 (implemented: %s). No fake \
+                cxu-savmtool yet (implemented: %s). No fake \
                 success: use a native tool if its category is not \
                 replaced, or wait for a later batch."
-               other (String.concat ", " batch1_actions)))
+               other (String.concat ", " batch1_actions))))
+
+let execute cfg ~workspace input =
+  try execute_at 0 cfg ~workspace input
+  with exn ->
+    Error ("sa_vm_run: internal error: " ^ Printexc.to_string exn)
 
