@@ -1198,6 +1198,9 @@ let setups : (string * setup) list = [
 
   ("ab7-plugin-update-jsonc-comment", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.jsonc", "{\n  // plugins\n  \"plugin\": [\"somepkg\", \"other\"]\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-update-jsonc-trailing", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.jsonc", "{\n  \"plugin\": [\"somepkg\", \"other\"],\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-debug-config-jsonc-comment", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  // theme\n  \"theme\": \"dark\"\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-config-jsonc-trailing", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  \"theme\": \"dark\",\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5419,5 +5422,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-plugin-update-jsonc-trailing", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"]))
+  );
+  ("ab7-debug-config-jsonc-comment", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
+  );
+  ("ab7-debug-config-jsonc-trailing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
   );
 ]
