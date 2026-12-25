@@ -19234,3 +19234,105 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   发生数笛卡尔积暴力枚举；无 stemming；
   真实 opencode.db 本体差分、FTS 真实语料
   同序未验；不声称 lion 合并门槛满足。
+
+## 第二百零五阶段（2026-12-26，FTS 首 token 形 ^term / ^"phrase" 与 snippet/highlight 辅助函数）
+
+- 现状缺口（修前红亲证）：phase204 明记未做
+  ^ 首 token 形，^alpha 按普通词项 alpha
+  处理（caret 是分隔符），命中集/序/bm25 与
+  sqlite FTS5 不一致；snippet/highlight
+  辅助函数完全不存在。新增
+  test_duck_phase205 修前编译红
+  （Duck_fts.snippet_embedded 未绑定）。
+  本段在 Duck_fts 查询语法上补 ^ 形并加
+  snippet/highlight，daemon 新 op
+  fts_snippet/fts_highlight 与内嵌双子共用
+  同一实现，薄客户端 Duck_client.fts_snippet/
+  fts_highlight 接线；session_search 内存
+  索引与 sqlite_file 的 MATCH/导出未动。
+- ^ 语义（先以 sqlite 3.45.1 FTS5 探针钉清
+  再实施）：^term、^term*、^"phrase"、
+  ^"phrase"* 只认列内位置 0 起始的发生
+  ——命中集、加权 tf、叶的 df/idf 三者同
+  限（alpha 只在列中部出现的文档不计 df，
+  列内后续重复 alpha 不抬 tf，探针以
+  a: ^alpha 分数反算 tf=1 亲证）。caret 后
+  可有空白（^ alpha）；与列过滤组合
+  title: ^alpha、{title body}: ^alpha、
+  note: ^alpha（未索引列空集），参与隐式
+  AND、AND/OR/NOT、括号组与 bm25 列权重。
+  多 token 裸词在 caret 下按短语（^foo_bar
+  同 FTS5，CJK ^搜索 同理为 bigram 短语
+  首形）。caret 在算子/括号/列过滤/另一
+  caret 前、行尾 caret、NEAR 内 caret 均
+  报错，同 FTS5。postings 自 phase203 起
+  带逐列位置，sidecar 格式不变（仍
+  DUCKFTS3）。
+- snippet/highlight 语义（同以探针钉清）：
+  标记集为命中子表达式下各叶的发生
+  （NOT 右侧永不标记、未命中的 OR 分支
+  即使叶在文档中也不标记、NEAR 叶只标记
+  参与匹配组合的发生、短语整段一记、
+  重叠标记合并、相邻不合并、^ 叶只标记
+  位置 0 发生、列过滤叶只标记过滤列内
+  发生）。列号为索引列序号（bm25 权重
+  序）；highlight 列号越界（含 -1）返回
+  空串，同 FTS5；snippet 列号越过末索引
+  列报 column index out of range，负列号
+  选最佳窗口覆盖相异叶最多的列（次序：
+  截断的列首窗口且首记不在首 token 者
+  优先、标记实例多者、列序靠前者）。
+  snippet 窗口至多 tokens 个 token（钳
+  1..64），候选窗口为列首、标记发生处、
+  以标记为中心三形，取覆盖相异叶最多
+  者（同上优先序、再最早起始）；截断处
+  加省略号，窗口触列首/列尾时保留原
+  标点，无标记列从首 token 截取，无
+  token 列原样返回。分词带字节 span
+  （词 span 为首末 token 字符、CJK
+  unigram 单字/bigram 双字），标记按原
+  文字节插入。命中按 bm25 序带
+  sqlite 符号分数返回，同 fts_bm25 形。
+- sqlite 差分（测试侧 python3 sqlite3
+  3.45.1 FTS5 tokenize='unicode61
+  remove_diacritics 2' 生成、fixture 钉入
+  test_duck_phase205，产品代码不 spawn
+  sqlite3）：title/body/extra 三索引列 +
+  note 未索引列 10 文档，^ 形 31 查询×
+  权重形（词项/前缀/短语/前缀短语/列
+  过滤/列集/隐式 AND/OR/NOT/括号/权重
+  [10,1,1]/[1,10,1]/[1,1,10]）命中集、
+  序、bm25 分数逐项对齐（容差 1e-6
+  相对）；snippet 21 形（列 -1/0/1/2、
+  tokens 1/2/3/5/100、无标记列、^/短语/
+  NEAR/OR/NOT/前缀/列过滤查询）与
+  highlight 16 形（列 0/1/2/-1/5、短语/
+  NEAR/结构标记）文本逐字对齐。14 形
+  语法错误与 FTS5 同拒。CJK ^搜索/
+  title: ^搜索/body: ^搜索 空集/^数据库
+  与 highlight/snippet 为 duck 期望
+  （bigram 分词无 sqlite 对应，不造假
+  对齐）。
+- 新增 test_duck_phase205 101/101 ok。
+  phase19–204 与 test_duck_db 基线 5434
+  逐个亲跑计数不变（OPENCODE_DUCK_DAEMON=off
+  基线环境），含 phase205 合计 5535 ok
+  全过。lib+bin 构建 rc=0（4.14.1 -j2，
+  含 pty_daemon_main 与 duck_main）。
+  TMPDIR 钉 .tmp-build205 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：snippet tokens<1 本段
+  钳为 1，sqlite 3.45.1 该形窗口长随
+  标记分布变化（探针见 0 token 形给出
+  0–4 token 窗口），未对齐、未钉
+  fixture；snippet 窗口/列选择为探针
+  归纳的候选+优先序算法，已钉 fixture
+  全对齐，但未证明与 FTS5 内部评分在
+  所有并列/聚集形下等价；列号只认索引
+  列序（FTS5 列号含 UNINDEXED 列，本段
+  注册表无此对应）；空短语 "" 报错
+  （sqlite 返回空集，沿 phase203）；
+  NEAR 组合仍为发生数笛卡尔积暴力
+  枚举；无 stemming；真实 opencode.db
+  本体差分、FTS 真实语料同序未验；
+  不声称 lion 合并门槛满足。

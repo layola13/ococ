@@ -1119,6 +1119,76 @@ let fts_bm25_weights (call : call) name query limit weights =
   | Error _ as e -> e
   | Ok payload -> fts_hits_of_payload payload
 
+(* Phase 205: snippet/highlight helpers over the
+   daemon ops; hits are (sqlite-signed score, row,
+   text) in bm25 order, column indexes are
+   indexed-column indexes (negative snippet column
+   picks the best column, out-of-range highlight
+   column yields empty text). *)
+let fts_text_hits_of_payload = function
+  | n :: ncols :: rest -> (
+      match (int_of_string_opt n, int_of_string_opt ncols) with
+      | Some n, Some ncols
+        when n >= 0 && ncols >= 0
+             && List.length rest = n * (ncols + 2) ->
+          let rec go acc = function
+            | [] -> Ok (List.rev acc)
+            | score :: fields -> (
+                let rec take k acc rest =
+                  if k = 0 then (List.rev acc, rest)
+                  else
+                    match rest with
+                    | [] -> (List.rev acc, [])
+                    | f :: fs -> take (k - 1) (f :: acc) fs
+                in
+                let row_fields, rest = take ncols [] fields in
+                match rest with
+                | text :: rest -> (
+                    match
+                      ( float_of_string_opt score,
+                        Duck_serve.cells_of_fields row_fields )
+                    with
+                    | Some score, Ok cells ->
+                        go ((score, cells, text) :: acc) rest
+                    | _ ->
+                        Error
+                          (Duck_db.classified Duck_db.Other_error
+                             "malformed fts reply"))
+                | [] ->
+                    Error
+                      (Duck_db.classified Duck_db.Other_error
+                         "malformed fts reply"))
+          in
+          go [] rest
+      | _ ->
+          Error
+            (Duck_db.classified Duck_db.Other_error
+               "malformed fts reply"))
+  | _ ->
+      Error
+        (Duck_db.classified Duck_db.Other_error
+           "malformed fts reply")
+
+let fts_snippet (call : call) name query limit col open_mark
+    close_mark ellipsis tokens =
+  match
+    call "fts_snippet"
+      [ name; query; string_of_int limit; string_of_int col;
+        open_mark; close_mark; ellipsis; string_of_int tokens ]
+  with
+  | Error _ as e -> e
+  | Ok payload -> fts_text_hits_of_payload payload
+
+let fts_highlight (call : call) name query limit col open_mark
+    close_mark =
+  match
+    call "fts_highlight"
+      [ name; query; string_of_int limit; string_of_int col;
+        open_mark; close_mark ]
+  with
+  | Error _ as e -> e
+  | Ok payload -> fts_text_hits_of_payload payload
+
 let fts_drop (call : call) name =
   match call "fts_drop" [ name ] with
   | Ok [ n ] -> (

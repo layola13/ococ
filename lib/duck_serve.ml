@@ -477,6 +477,23 @@ let fts_payload srv name query limit signed weights =
                 :: List.map cell_to_field row)
               hits)
 
+(* Phase 205: snippet/highlight payloads share the
+   fts_bm25 shape plus a trailing text field per
+   hit: [count; ncols; (score; cells...; text)...],
+   sqlite-signed scores in bm25 order. *)
+let fts_text_payload result =
+  match result with
+  | Error _ as e -> e
+  | Ok (ncols, hits) ->
+      Ok
+        (string_of_int (List.length hits)
+         :: string_of_int ncols
+         :: List.concat_map
+              (fun (score, row, text) ->
+                Printf.sprintf "%.10g" score
+                :: (List.map cell_to_field row @ [ text ]))
+              hits)
+
 let fts_stats_payload srv name =
   match Duck_fts.stats srv.fts srv.db name with
   | Error _ as e -> e
@@ -1126,6 +1143,26 @@ let apply_op srv op args =
           fts_payload srv name query limit true weights
       | None, _ -> other ("bad fts limit: " ^ limit)
       | _, (Error _ as e) -> e)
+  | "fts_snippet",
+    [ name; query; limit; col; open_mark; close_mark; ellipsis;
+      tokens ] -> (
+      match
+        ( int_of_string_opt limit, int_of_string_opt col,
+          int_of_string_opt tokens )
+      with
+      | Some limit, Some col, Some tokens ->
+          fts_text_payload
+            (Duck_fts.snippet srv.fts srv.db name query limit col
+               open_mark close_mark ellipsis tokens)
+      | _ -> other "bad fts snippet arguments")
+  | "fts_highlight", [ name; query; limit; col; open_mark; close_mark ]
+    -> (
+      match (int_of_string_opt limit, int_of_string_opt col) with
+      | Some limit, Some col ->
+          fts_text_payload
+            (Duck_fts.highlight srv.fts srv.db name query limit col
+               open_mark close_mark)
+      | _ -> other "bad fts highlight arguments")
   | "fts_stats", [ name ] -> fts_stats_payload srv name
   | "stats", [] ->
       let tables = D.table_names db in
@@ -1147,7 +1184,7 @@ let batchable = function
   | "lease_renew" | "lease_release" | "lease_get" | "claim"
   | "claim_release" | "claim_append" | "claim_get" | "fts_create"
   | "fts_drop" | "fts_list" | "fts_search" | "fts_bm25"
-  | "fts_stats" ->
+  | "fts_snippet" | "fts_highlight" | "fts_stats" ->
       true
   | _ -> false
 
@@ -1261,7 +1298,8 @@ let is_read_op = function
   | "row_get_many" | "row_exists_many" | "lookup_many"
   | "list_key_hashes" | "stats"
   | "lease_get" | "claim_get"
-  | "fts_list" | "fts_search" | "fts_bm25" | "fts_stats" ->
+  | "fts_list" | "fts_search" | "fts_bm25" | "fts_snippet"
+  | "fts_highlight" | "fts_stats" ->
       true
   | _ -> false
 

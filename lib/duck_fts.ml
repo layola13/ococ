@@ -104,6 +104,28 @@
    filters need, so the sidecar format is
    unchanged.
 
+   Phase 205 adds the FTS5 initial-token shape
+   [^term] / [^"phrase"] (only occurrences
+   starting at position 0 of a column count --
+   hit set, weighted tf and df alike; composes
+   with column filters, [title: ^alpha]) and the
+   [snippet] / [highlight] auxiliary functions:
+   marks are the occurrences of leaves under
+   matching subexpressions (NOT's right side
+   never marks, a non-matching OR branch does
+   not mark, NEAR marks only participating
+   occurrences, a phrase marks its whole span),
+   [highlight] of an out-of-range column is the
+   empty string, [snippet] windows at most
+   [tokens] tokens (clamped 1..64) with ellipsis
+   on truncation, a negative column picks the
+   column whose best window covers the most
+   distinct leaves, and a column past the last
+   indexed column is a [column index out of
+   range] error.  Column indexes are indexed-
+   column indexes (the bm25 weight order).  The
+   sidecar format is unchanged.
+
    Sidecar persistence is best-effort: if the
    sidecar cannot be written (read-only directory)
    search still answers correctly from memory and
@@ -174,17 +196,27 @@ let is_cjk cp =
   || (cp >= 0x2f800 && cp <= 0x2fa1f)
 (* han compat supplement *)
 
-let tokenize text =
+(* Phase 205: tokens carry byte spans in the
+   original text, for snippet/highlight rendering.
+   A word token spans its first to last token
+   character (dropped combining marks inside or
+   trailing the word are inside the span); a CJK
+   unigram spans its character, a bigram spans
+   both characters. *)
+let tokenize_spans text =
   let tokens = ref [] in
-  let emit token = tokens := token :: !tokens in
+  let emit token lo hi = tokens := (token, lo, hi) :: !tokens in
   let word = Buffer.create 16 in
+  let word_lo = ref 0 in
+  let word_hi = ref 0 in
   let flush_word () =
     if Buffer.length word > 0 then begin
-      emit (Buffer.contents word);
+      emit (Buffer.contents word) !word_lo !word_hi;
       Buffer.clear word
     end
   in
-  (* current CJK run, folded codepoints reversed *)
+  (* current CJK run, (folded codepoint, lo, hi)
+     reversed *)
   let run = ref [] in
   let flush_run () =
     match !run with
@@ -193,18 +225,18 @@ let tokenize text =
         run := [];
         let chars =
           List.map
-            (fun cp ->
+            (fun (cp, lo, hi) ->
               let buf = Buffer.create 4 in
               Sqlite_file.fts_utf8_encode buf cp;
-              Buffer.contents buf)
+              (Buffer.contents buf, lo, hi))
             (List.rev reversed)
         in
         let rec go = function
           | [] -> ()
-          | [ last ] -> emit last
-          | a :: (b :: _ as rest) ->
-              emit a;
-              emit (a ^ b);
+          | [ (last, lo, hi) ] -> emit last lo hi
+          | (a, alo, ahi) :: ((b, _, bhi) :: _ as rest) ->
+              emit a alo ahi;
+              emit (a ^ b) alo bhi;
               go rest
         in
         go chars
@@ -216,6 +248,7 @@ let tokenize text =
   let n = String.length text in
   let i = ref 0 in
   while !i < n do
+    let lo = !i in
     let cp, len = Sqlite_file.fts_utf8_decode text !i in
     i := !i + len;
     if cp < 0 then flush_all ()
@@ -225,15 +258,18 @@ let tokenize text =
          progress, a separator standing alone (the
          unicode61 default-categories rule) *)
       if Buffer.length word = 0 && !run = [] then flush_all ()
+      else if Buffer.length word > 0 then word_hi := !i
     end
     else if Sqlite_file.fts_is_token_cp cp then begin
       let folded = Sqlite_file.fts_fold_cp 2 cp in
       if is_cjk folded then begin
         flush_word ();
-        run := folded :: !run
+        run := (folded, lo, !i) :: !run
       end
       else begin
         flush_run ();
+        if Buffer.length word = 0 then word_lo := lo;
+        word_hi := !i;
         Sqlite_file.fts_utf8_encode word folded
       end
     end
@@ -241,6 +277,9 @@ let tokenize text =
   done;
   flush_all ();
   List.rev !tokens
+
+let tokenize text =
+  List.map (fun (token, _, _) -> token) (tokenize_spans text)
 
 (* Phase 203 query grammar (FTS5 shape).  A [leaf]
    is a term, a prefix, or a phrase (optionally a
@@ -254,7 +293,7 @@ type leaf =
   | Phrase of string list * bool
 
 type query =
-  | Leaf of leaf
+  | Leaf of leaf * bool (* initial-token [^] *)
   | And of query list
   | Or of query list
   | Not of query * query
@@ -346,7 +385,7 @@ let lex query =
               && query.[k] <> ')' && query.[k] <> ','
               && query.[k] <> '(' && query.[k] <> '"'
               && query.[k] <> ':' && query.[k] <> '{'
-              && query.[k] <> '}'
+              && query.[k] <> '}' && query.[k] <> '^'
             then scan (k + 1)
             else k
           in
@@ -413,7 +452,7 @@ let lex query =
               && query.[k] <> '}' && query.[k] <> '{'
               && query.[k] <> ':' && query.[k] <> '"'
               && query.[k] <> '(' && query.[k] <> ')'
-              && query.[k] <> ','
+              && query.[k] <> ',' && query.[k] <> '^'
             then scan (k + 1)
             else k
           in
@@ -442,6 +481,79 @@ let lex query =
       | Ok (names, j) -> go true j (TFilter names :: acc)
     else if query.[i] = '}' || query.[i] = ':' then
       Error "unexpected column filter punctuation"
+    else if query.[i] = '^' then begin
+      (* phase 205 initial-token shape: [^term],
+         [^term*], [^"phrase"], [^"phrase"*], with
+         optional whitespace after the caret.  A
+         caret before an operator, a parenthesis, a
+         column filter or another caret is a syntax
+         error, as in FTS5.  A word tokenizing to
+         several tokens is a phrase under the caret
+         (FTS5 [^foo_bar] shape; a CJK word likewise),
+         where the plain shape is implicit AND. *)
+      let j = skip_ws (i + 1) in
+      if j >= n then Error "unexpected end after ^"
+      else if query.[j] = '"' then
+        match lex_phrase j with
+        | Error _ as e -> e
+        | Ok (leaf, _, _, k) ->
+            let m = skip_ws k in
+            if m < n && query.[m] = ':' then
+              Error "unexpected : after ^phrase"
+            else go false k (TPrimary (Leaf (leaf, true)) :: acc)
+      else if
+        query.[j] = '(' || query.[j] = ')' || query.[j] = '{'
+        || query.[j] = '}' || query.[j] = ':' || query.[j] = '^'
+      then Error "unexpected punctuation after ^"
+      else
+        let k =
+          let rec scan k =
+            if
+              k < n
+              && (not (is_space query.[k]))
+              && query.[k] <> '(' && query.[k] <> ')'
+              && query.[k] <> '"' && query.[k] <> ':'
+              && query.[k] <> '{' && query.[k] <> '}'
+              && query.[k] <> '^'
+            then scan (k + 1)
+            else k
+          in
+          scan j
+        in
+        let word = String.sub query j (k - j) in
+        let m = skip_ws k in
+        if word = "AND" || word = "OR" || word = "NOT" then
+          Error ("unexpected " ^ word ^ " after ^")
+        else if m < n && query.[m] = ':' then
+          Error "unexpected : after ^term"
+        else if
+          word = "NEAR" && m < n && query.[m] = '('
+        then Error "unexpected ( after ^NEAR"
+        else
+          let prefix =
+            String.length word > 1
+            && word.[String.length word - 1] = '*'
+          in
+          let bare =
+            if prefix then
+              String.sub word 0 (String.length word - 1)
+            else word
+          in
+          match tokenize bare with
+          | [] -> Error "empty ^term"
+          | [ token ] ->
+              go false k
+                (TPrimary
+                   (Leaf
+                      ( (if prefix then Prefix token
+                         else Term token),
+                        true ))
+                 :: acc)
+          | tokens ->
+              go false k
+                (TPrimary (Leaf (Phrase (tokens, prefix), true))
+                 :: acc)
+    end
     else if query.[i] = '"' then
       match lex_phrase i with
       | Error _ as e -> e
@@ -451,7 +563,7 @@ let lex query =
             if after_filter then
               Error "column filter target cannot be filtered"
             else go true (k + 1) (TFilter [ inner ] :: acc)
-          else go false j (TPrimary (Leaf leaf) :: acc)
+          else go false j (TPrimary (Leaf (leaf, false)) :: acc)
     else
       let j =
         let rec scan k =
@@ -461,6 +573,7 @@ let lex query =
             && query.[k] <> '(' && query.[k] <> ')'
             && query.[k] <> '"' && query.[k] <> ':'
             && query.[k] <> '{' && query.[k] <> '}'
+            && query.[k] <> '^'
           then scan (k + 1)
           else k
         in
@@ -487,15 +600,15 @@ let lex query =
               match lex_near (k + 1) with
               | Error _ as e -> e
               | Ok (near, j) -> go false j (TPrimary near :: acc)
-            else go false j (TPrimary (Leaf (Term "near")) :: acc)
+            else go false j (TPrimary (Leaf (Term "near", false)) :: acc)
         | _ -> (
             match leaves_of_word word with
             | [] -> go false j acc
-            | [ leaf ] -> go false j (TPrimary (Leaf leaf) :: acc)
+            | [ leaf ] -> go false j (TPrimary (Leaf (leaf, false)) :: acc)
             | leaves ->
                 go false j
                   (TPrimary
-                     (And (List.map (fun l -> Leaf l) leaves))
+                     (And (List.map (fun l -> Leaf (l, false)) leaves))
                    :: acc))
   in
   go false 0 []
@@ -1237,23 +1350,30 @@ type leaf_info = {
 (* [filter] is [None] (all indexed columns) or the
    column indexes a column filter allows; occurrences
    outside it count for neither tf nor df *)
-let leaf_info idx n_docs weights (leaf, filter) =
+let leaf_info idx n_docs weights (leaf, filter, initial) =
   let occ = leaf_occurrences idx leaf in
+  (* column filter and initial-token [^] both
+     restrict the occurrence set itself, so hit
+     set, weighted tf and df/idf all follow *)
   let occ =
-    match filter with
-    | None -> occ
-    | Some cols ->
-        let filtered = Hashtbl.create 16 in
-        Hashtbl.iter
-          (fun key occs ->
-            let kept =
-              List.filter
-                (fun (col, _, _) -> List.mem col cols)
-                occs
-            in
-            if kept <> [] then Hashtbl.replace filtered key kept)
-          occ;
-        filtered
+    if filter = None && not initial then occ
+    else begin
+      let filtered = Hashtbl.create 16 in
+      Hashtbl.iter
+        (fun key occs ->
+          let kept =
+            List.filter
+              (fun (col, pos, _) ->
+                (match filter with
+                 | None -> true
+                 | Some cols -> List.mem col cols)
+                && ((not initial) || pos = 0))
+              occs
+          in
+          if kept <> [] then Hashtbl.replace filtered key kept)
+        occ;
+      filtered
+    end
   in
   let weight_of col =
     match List.nth_opt weights col with
@@ -1339,20 +1459,28 @@ let near_participating_tf occ_lists weights key distance =
     if not !matched then None
     else
       Some
-        (Array.to_list
-           (Array.map
-              (fun set ->
-                Hashtbl.fold
-                  (fun (col, _, _) () acc -> acc +. weight_of col)
-                  set 0.0)
-              participating))
+        ( Array.to_list
+            (Array.map
+               (fun set ->
+                 Hashtbl.fold
+                   (fun (col, _, _) () acc -> acc +. weight_of col)
+                   set 0.0)
+               participating),
+          Array.to_list
+            (Array.map
+               (fun set ->
+                 Hashtbl.fold (fun occ () acc -> occ :: acc) set [])
+               participating) )
   end
 
-(* bm25 hits: (sqlite-signed score, row) ascending
-   score, ties in source row order.  Structural
-   scoring: a leaf contributes only when the
-   subexpression holding it matches. *)
-let search_index idx table_columns query limit weights =
+(* bm25 hits: (sqlite-signed score, row, marks)
+   ascending score, ties in source row order.
+   Structural scoring: a leaf contributes only
+   when the subexpression holding it matches.
+   Marks (phase 205) are the (leaf id, occurrence)
+   pairs of leaves under matching subexpressions
+   -- the snippet/highlight mark set. *)
+let evaluate_index idx table_columns query limit weights =
   if
     List.exists
       (fun w -> classify_float w = FP_nan || classify_float w = FP_infinite)
@@ -1425,9 +1553,9 @@ let search_index idx table_columns query limit weights =
             |> List.sort_uniq compare
           in
           let rec annotate under_not filter = function
-            | Leaf leaf ->
+            | Leaf (leaf, initial) ->
                 let id = List.length !leaves in
-                leaves := (leaf, filter) :: !leaves;
+                leaves := (leaf, filter, initial) :: !leaves;
                 if not under_not then positive := id :: !positive;
                 `Leaf id
             | And parts ->
@@ -1443,7 +1571,7 @@ let search_index idx table_columns query limit weights =
                   List.map
                     (fun leaf ->
                       let id = List.length !leaves in
-                      leaves := (leaf, filter) :: !leaves;
+                      leaves := (leaf, filter, false) :: !leaves;
                       if not under_not then
                         positive := id :: !positive;
                       id)
@@ -1490,47 +1618,71 @@ let search_index idx table_columns query limit weights =
                               +. 0.75 *. float_of_int doc_len
                                  /. avg_len)))
           in
-          (* (matches, positive score contribution);
-             the contribution is meaningful only when
-             the subexpression matches *)
+          (* (matches, positive score contribution,
+             marks); contribution and marks are
+             meaningful only when the subexpression
+             matches *)
           let rec eval key doc_len = function
             | `Leaf id -> (
                 match leaf_contrib id key doc_len with
-                | Some contrib -> (true, contrib)
-                | None -> (false, 0.0))
+                | Some contrib ->
+                    let occ =
+                      match
+                        Hashtbl.find_opt infos.(id).occ key
+                      with
+                      | Some occ -> occ
+                      | None -> []
+                    in
+                    ( true, contrib,
+                      List.map (fun o -> (id, o)) occ )
+                | None -> (false, 0.0, []))
             | `And parts ->
                 let results = List.map (eval key doc_len) parts in
-                if List.for_all fst results then
+                if
+                  List.for_all
+                    (fun (matches, _, _) -> matches)
+                    results
+                then
                   ( true,
                     List.fold_left
-                      (fun acc (_, contrib) -> acc +. contrib)
-                      0.0 results )
-                else (false, 0.0)
+                      (fun acc (_, contrib, _) -> acc +. contrib)
+                      0.0 results,
+                    List.concat_map
+                      (fun (_, _, marks) -> marks)
+                      results )
+                else (false, 0.0, [])
             | `Or parts ->
                 let results = List.map (eval key doc_len) parts in
                 let matching =
-                  List.filter fst results
+                  List.filter
+                    (fun (matches, _, _) -> matches)
+                    results
                 in
-                if matching = [] then (false, 0.0)
+                if matching = [] then (false, 0.0, [])
                 else
                   ( true,
                     List.fold_left
-                      (fun acc (_, contrib) -> acc +. contrib)
-                      0.0 matching )
+                      (fun acc (_, contrib, _) -> acc +. contrib)
+                      0.0 matching,
+                    List.concat_map
+                      (fun (_, _, marks) -> marks)
+                      matching )
             | `Not (lhs, rhs) ->
-                let lhs_matches, lhs_score = eval key doc_len lhs in
-                let rhs_matches, _ = eval key doc_len rhs in
+                let lhs_matches, lhs_score, lhs_marks =
+                  eval key doc_len lhs
+                in
+                let rhs_matches, _, _ = eval key doc_len rhs in
                 if lhs_matches && not rhs_matches then
-                  (true, lhs_score)
-                else (false, 0.0)
+                  (true, lhs_score, lhs_marks)
+                else (false, 0.0, [])
             | `Near (ids, distance) -> (
                 match
                   near_participating_tf
                     (List.map (fun id -> infos.(id).occ) ids)
                     weights key distance
                 with
-                | None -> (false, 0.0)
-                | Some tfs ->
+                | None -> (false, 0.0, [])
+                | Some (tfs, participating) ->
                     ( true,
                       List.fold_left2
                         (fun acc id f ->
@@ -1542,7 +1694,12 @@ let search_index idx table_columns query limit weights =
                                         +. 0.75
                                            *. float_of_int doc_len
                                            /. avg_len)))
-                        0.0 ids tfs ))
+                        0.0 ids tfs,
+                      List.concat
+                        (List.map2
+                           (fun id occ ->
+                             List.map (fun o -> (id, o)) occ)
+                           ids participating) ))
           in
           let hits =
             Hashtbl.fold
@@ -1551,14 +1708,15 @@ let search_index idx table_columns query limit weights =
                 | None -> acc
                 | Some doc -> (
                     match eval key doc.len annotated with
-                    | true, contrib ->
-                        (-.contrib, doc.ord, doc.row) :: acc
-                    | false, _ -> acc))
+                    | true, contrib, marks ->
+                        (-.contrib, doc.ord, doc.row, marks)
+                        :: acc
+                    | false, _, _ -> acc))
               candidates []
           in
           let hits =
             List.sort
-              (fun (a, ord_a, _) (b, ord_b, _) ->
+              (fun (a, ord_a, _, _) (b, ord_b, _, _) ->
                 match compare a b with
                 | 0 -> compare ord_a ord_b
                 | order -> order)
@@ -1571,9 +1729,14 @@ let search_index idx table_columns query limit weights =
           in
           Ok
             (List.map
-               (fun (score, _, row) -> (score, row))
+               (fun (score, _, row, marks) -> (score, row, marks))
                (take (max 0 limit) [] hits))
         end)
+
+let search_index idx table_columns query limit weights =
+  Result.map
+    (List.map (fun (score, row, _) -> (score, row)))
+    (evaluate_index idx table_columns query limit weights)
 
 let with_manager mgr f =
   Mutex.lock mgr.mutex;
@@ -1590,6 +1753,263 @@ let search_weighted mgr db name query limit weights =
 
 let search mgr db name query limit =
   search_weighted mgr db name query limit []
+
+(* ---- snippet / highlight (phase 205) ---- *)
+
+(* Merge overlapping token intervals [pos, pos+len);
+   merely adjacent intervals stay separate marks
+   ([alpha] [beta], not [alpha beta]). *)
+let merge_intervals intervals =
+  let sorted =
+    List.sort
+      (fun (a, _) (b, _) -> compare a b)
+      intervals
+  in
+  let rec go acc = function
+    | [] -> List.rev acc
+    | (lo, hi) :: rest -> (
+        match acc with
+        | (alo, ahi) :: tail when lo < ahi ->
+            go ((alo, max ahi hi) :: tail) rest
+        | _ -> go ((lo, hi) :: acc) rest)
+  in
+  go [] sorted
+
+(* Render [text] byte range [lo, hi) with marks on
+   the given token intervals (already clipped to
+   the rendered window).  [spans] is the column's
+   tokenize_spans array. *)
+let render_marked text spans lo hi intervals open_mark close_mark =
+  let buf = Buffer.create (hi - lo + 16) in
+  let cursor = ref lo in
+  List.iter
+    (fun (tlo, thi) ->
+      let _, byte_lo, _ = spans.(tlo) in
+      let byte_hi =
+        let rec max_hi i acc =
+          if i >= thi then acc
+          else
+            let _, _, h = spans.(i) in
+            max_hi (i + 1) (max acc h)
+        in
+        max_hi tlo 0
+      in
+      if byte_lo > !cursor then
+        Buffer.add_substring buf text !cursor (byte_lo - !cursor);
+      Buffer.add_string buf open_mark;
+      Buffer.add_substring buf text byte_lo (byte_hi - byte_lo);
+      Buffer.add_string buf close_mark;
+      cursor := byte_hi)
+    intervals;
+  if hi > !cursor then
+    Buffer.add_substring buf text !cursor (hi - !cursor);
+  Buffer.contents buf
+
+let marks_in_column marks col =
+  List.filter_map
+    (fun (id, (c, pos, len)) ->
+      if c = col then Some (id, pos, len) else None)
+    marks
+
+let highlight_column text marks col open_mark close_mark =
+  let spans = Array.of_list (tokenize_spans text) in
+  let intervals =
+    merge_intervals
+      (List.map
+         (fun (_, pos, len) -> (pos, pos + len))
+         (marks_in_column marks col))
+  in
+  render_marked text spans 0 (String.length text) intervals
+    open_mark close_mark
+
+(* Best snippet window in one column: candidate
+   starts are the column start, a marked
+   occurrence's start, and a start centering a
+   marked occurrence, clamped so the window fits;
+   the winner covers the most distinct leaves,
+   preferring a column-start window whose first
+   mark is not its first token, then the earliest
+   start.  Returns (distinct, bonus, start). *)
+let snippet_window ntok marks col tokens =
+  let col_marks = marks_in_column marks col in
+  let max_start = max 0 (ntok - tokens) in
+  let clamp s = max 0 (min max_start s) in
+  let candidates =
+    List.sort_uniq compare
+      (0
+       :: List.concat_map
+            (fun (_, pos, len) ->
+              [ clamp pos; clamp (pos - ((tokens - len) / 2)) ])
+            col_marks)
+  in
+  let score start =
+    let overlapping =
+      List.filter
+        (fun (_, pos, len) ->
+          pos < start + tokens && pos + len > start)
+        col_marks
+    in
+    let distinct =
+      List.length
+        (List.sort_uniq compare
+           (List.map (fun (id, _, _) -> id) overlapping))
+    in
+    let bonus =
+      if
+        start = 0 && ntok > tokens
+        && List.exists (fun (_, pos, _) -> pos > 0) overlapping
+        && not (List.exists (fun (_, pos, _) -> pos = 0) overlapping)
+      then 1
+      else 0
+    in
+    (distinct, bonus, start)
+  in
+  List.fold_left
+    (fun best start ->
+      let candidate = score start in
+      if
+        (fun (d, b, _) -> (d, b)) candidate
+        > (fun (d, b, _) -> (d, b)) best
+      then candidate
+      else best)
+    (score 0) candidates
+
+let snippet_column text marks col open_mark close_mark ellipsis
+    tokens =
+  let spans = Array.of_list (tokenize_spans text) in
+  let ntok = Array.length spans in
+  if ntok = 0 then text
+  else begin
+    let _, _, start = snippet_window ntok marks col tokens in
+    let stop = min ntok (start + tokens) in
+    let lo =
+      if start = 0 then 0
+      else (fun (_, l, _) -> l) spans.(start)
+    in
+    let hi =
+      if stop = ntok then String.length text
+      else (fun (_, _, h) -> h) spans.(stop - 1)
+    in
+    let intervals =
+      merge_intervals
+        (List.filter_map
+           (fun (_, pos, len) ->
+             let ilo = max pos start in
+             let ihi = min (pos + len) stop in
+             if ilo < ihi then Some (ilo, ihi) else None)
+           (marks_in_column marks col))
+    in
+    (if start > 0 then ellipsis else "")
+    ^ render_marked text spans lo hi intervals open_mark
+        close_mark
+    ^ if stop < ntok then ellipsis else ""
+  end
+
+(* Indexed-column texts of one hit row, in index
+   order. *)
+let column_texts idx table_columns row =
+  List.map
+    (fun column ->
+      match column_index table_columns column with
+      | Some col_idx -> cell_text row col_idx
+      | None -> "")
+    idx.columns
+
+let snippet mgr db name query limit col open_mark close_mark
+    ellipsis tokens =
+  with_manager mgr (fun () ->
+      match ensure_index mgr db name with
+      | Error _ as e -> e
+      | Ok (idx, table_columns) ->
+          let ncols = List.length idx.columns in
+          if col >= ncols then
+            other "column index out of range"
+          else
+            let tokens = max 1 (min 64 tokens) in
+            Result.map
+              (fun hits ->
+                ( List.length table_columns,
+                  List.map
+                    (fun (score, row, marks) ->
+                      let texts =
+                        column_texts idx table_columns row
+                      in
+                      let text =
+                        if col >= 0 then
+                          snippet_column
+                            (List.nth texts col)
+                            marks col open_mark close_mark
+                            ellipsis tokens
+                        else begin
+                          (* pick the column whose best
+                             window covers the most
+                             distinct leaves (bonus as in
+                             snippet_window, then earliest
+                             column) *)
+                          let best =
+                            List.fold_left
+                              (fun best c ->
+                                let ntok =
+                                  List.length
+                                    (tokenize_spans
+                                       (List.nth texts c))
+                                in
+                                let distinct, bonus, _ =
+                                  snippet_window ntok marks c
+                                    tokens
+                                in
+                                let instances =
+                                  List.length
+                                    (marks_in_column marks c)
+                                in
+                                match best with
+                                | None ->
+                                    Some
+                                      (distinct, bonus, instances, c)
+                                | Some (bd, bb, bi, _)
+                                  when (distinct, bonus, instances)
+                                       > (bd, bb, bi) ->
+                                    Some
+                                      (distinct, bonus, instances, c)
+                                | some -> some)
+                              None
+                              (List.init ncols (fun c -> c))
+                          in
+                          match best with
+                          | None -> ""
+                          | Some (_, _, _, c) ->
+                              snippet_column (List.nth texts c)
+                                marks c open_mark close_mark
+                                ellipsis tokens
+                        end
+                      in
+                      (score, row, text))
+                    hits ))
+              (evaluate_index idx table_columns query limit []))
+
+let highlight mgr db name query limit col open_mark close_mark =
+  with_manager mgr (fun () ->
+      match ensure_index mgr db name with
+      | Error _ as e -> e
+      | Ok (idx, table_columns) ->
+          let ncols = List.length idx.columns in
+          Result.map
+            (fun hits ->
+              ( List.length table_columns,
+                List.map
+                  (fun (score, row, marks) ->
+                    let text =
+                      if col < 0 || col >= ncols then ""
+                      else
+                        highlight_column
+                          (List.nth
+                             (column_texts idx table_columns row)
+                             col)
+                          marks col open_mark close_mark
+                    in
+                    (score, row, text))
+                  hits ))
+            (evaluate_index idx table_columns query limit []))
 
 type stats = {
   docs : int;
@@ -1690,3 +2110,13 @@ let search_embedded_weighted ~db_path db name query limit weights =
 
 let stats_embedded ~db_path db name =
   stats (create_manager db_path) db name
+
+let snippet_embedded ~db_path db name query limit col open_mark
+    close_mark ellipsis tokens =
+  snippet (create_manager db_path) db name query limit col
+    open_mark close_mark ellipsis tokens
+
+let highlight_embedded ~db_path db name query limit col open_mark
+    close_mark =
+  highlight (create_manager db_path) db name query limit col
+    open_mark close_mark
