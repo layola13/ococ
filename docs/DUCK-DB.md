@@ -19154,3 +19154,83 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   stemming；真实 opencode.db 本体差分、FTS
   真实语料同序未验；不声称 lion 合并门槛
   满足。
+
+## 第二百零四阶段（2026-12-26，FTS 列过滤语法 title: alpha 与列集 {title body}: alpha）
+
+- 现状缺口（修前红亲证）：phase203 明记未做
+  列过滤语法，title: alpha 仍按旧形 token 化
+  为 title 与 alpha 的隐式 AND（本段语料无
+  文档含 title 一词，全 0 命中），命中集/序/
+  bm25 与 sqlite FTS5 全不一致；新增
+  test_duck_phase204 修前 18/97。本段在
+  Duck_fts 查询语法上补 FTS5 列过滤，daemon
+  fts_search/fts_bm25 与内嵌双子共用同一
+  实现，查询串原样透传、薄客户端无需接线；
+  session_search 内存索引与 sqlite_file 的
+  MATCH/导出未动。
+- 语义（先以 sqlite 3.45.1 FTS5 探针钉清再
+  实施）：单列 title: alpha（title:alpha、
+  title : alpha 同形）与列集 {title body}:
+  alpha 把其下每个叶限制在命名列内的发生
+  ——命中集、加权 tf、叶的 df/idf 三者同
+  限（过滤叶的 idf 只数在过滤列内命中的
+  文档，与 FTS5 bm25 一致）。目标可为词项/
+  前缀/短语/前缀短语/NEAR 组/括号组；括号
+  内嵌套过滤按交集（title: (body: alpha)
+  空集、title: (alpha OR body: beta) 的
+  beta 分支为空），过滤不得直接套过滤
+  （title: body: alpha、title: {body}: alpha
+  报错）。过滤叶/短语/NEAR 如普通形参与
+  隐式 AND（title: alpha beta、gamma
+  title: alpha），过滤括号组如普通括号组
+  只经显式算子连接（title: (alpha OR beta)
+  gamma、gamma title: (alpha OR beta) 报错，
+  同 FTS5）。列名大小写不敏感、可引用
+  （"title": alpha、{"title" body}: alpha），
+  列集内重复名允许；bm25 列权重在过滤内
+  逐列照常作用（title: alpha 配 [1,10] 不
+  变、配 [10,1] 缩放）。未知列名报错
+  no such column: <名>（含列集内未知、
+  alpha:beta、12:30 形）；表内存在但未索引
+  的列按 FTS5 UNINDEXED 形空集不报错
+  （{title note}: alpha 只算 title），单列
+  索引过滤非索引列同理。postings 自
+  phase203 起带逐列位置，sidecar 格式不变
+  （仍 DUCKFTS3，无需升 magic）。
+- sqlite 差分（测试侧 python3 sqlite3 3.45.1
+  FTS5 tokenize='unicode61
+  remove_diacritics 2' 生成、fixture 钉入
+  test_duck_phase204，产品代码不 spawn
+  sqlite3）：title/body/extra 三索引列 +
+  note 未索引列 10 文档，54 查询×权重形
+  （单列/列集/引用名/大小写/嵌套交集/
+  NEAR/短语/前缀/OR/NOT/AND/隐式 AND/
+  未索引列空集、权重 [10,1,1]/[1,10,1]/
+  [10,1,100]/缺位）命中集、序、bm25 分数
+  逐项对齐（容差 1e-6 相对）。24 形语法
+  错误与 FTS5 同拒（未知列、空列集、逗号
+  列集、NEAR 内过滤、过滤套过滤、过滤括
+  号组隐式连接、AND: 形等）。CJK 列过滤
+  （title: 搜索、body: 搜索 空集、列集、
+  括号组、短语）为 duck 期望（bigram 分词
+  无 sqlite 对应，不造假对齐）。
+- 新增 test_duck_phase204 97/97 ok。
+  phase19–203 与 test_duck_db 基线 5337
+  逐个亲跑计数不变（OPENCODE_DUCK_DAEMON=off
+  基线环境），含 phase204 合计 5434 ok
+  全过。既有 FTS 测试 phase70/74/180/195/
+  202/203 不回归。lib+bin 构建 rc=0（4.14.1
+  -j2，含 pty_daemon 与 duck_main）。
+  TMPDIR 钉 .tmp-build204 并清理，_build-sq
+  未提交。
+- 未验证/诚实界：无 ^ 首 token 形
+  （title: ^alpha 仍按普通词项，与 FTS5
+  不同，phase203 亦未做）；列名含连字符等
+  标点的裸形与 FTS5 切分不同（foo-bar:
+  alpha 两边同拒、理由不同，引用名
+  "foo-bar": alpha 本段可命中而 FTS5 亦可，
+  未钉 fixture）；空短语 "" 报错（sqlite
+  返回空集，沿 phase203）；NEAR 组合仍为
+  发生数笛卡尔积暴力枚举；无 stemming；
+  真实 opencode.db 本体差分、FTS 真实语料
+  同序未验；不声称 lion 合并门槛满足。

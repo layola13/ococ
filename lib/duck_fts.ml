@@ -87,6 +87,23 @@
    Sidecar magic DUCKFTS3 (per-column postings); an
    older sidecar is rebuilt, never trusted.
 
+   Phase 204 adds FTS5 column-filter syntax:
+   [title: alpha] and [{title body}: alpha]
+   restrict every leaf under the filter to
+   occurrences in the named columns -- hit set,
+   weighted tf and leaf df/idf alike, as FTS5
+   bm25 does.  The target may be a term, prefix,
+   phrase, NEAR group or parenthesized group;
+   filters nest through parentheses by
+   intersection, never directly.  Column names
+   are case-insensitive and may be quoted; a
+   table column that is not indexed matches
+   nothing (FTS5 UNINDEXED shape), a name that is
+   not a table column is a [no such column]
+   error.  Per-column postings already carry what
+   filters need, so the sidecar format is
+   unchanged.
+
    Sidecar persistence is best-effort: if the
    sidecar cannot be written (read-only directory)
    search still answers correctly from memory and
@@ -242,6 +259,7 @@ type query =
   | Or of query list
   | Not of query * query
   | Near of leaf list * int
+  | Filtered of string list * query
 
 let syntax_error message = other ("fts syntax error: " ^ message)
 
@@ -269,6 +287,7 @@ let leaves_of_word word =
 
 type token =
   | TPrimary of query (* phrase-ish: implicit-ANDable *)
+  | TFilter of string list (* column filter prefix *)
   | TAnd
   | TOr
   | TNot
@@ -290,17 +309,20 @@ let lex query =
     go i
   in
   (* phrase starting at the quote at [i]; returns the
-     leaf and the index just past it *)
+     leaf, the raw inner text (a quoted column name
+     when a colon follows, phase 204), whether a
+     prefix [*] followed, and the index just past it *)
   let lex_phrase i =
     match String.index_from_opt query (i + 1) '"' with
     | None -> Error "unterminated fts phrase"
     | Some j -> (
-        match tokenize (String.sub query (i + 1) (j - i - 1)) with
+        let inner = String.sub query (i + 1) (j - i - 1) in
+        match tokenize inner with
         | [] -> Error "empty fts phrase"
         | tokens ->
             if j + 1 < n && query.[j + 1] = '*' then
-              Ok (Phrase (tokens, true), j + 2)
-            else Ok (Phrase (tokens, false), j + 1))
+              Ok (Phrase (tokens, true), inner, true, j + 2)
+            else Ok (Phrase (tokens, false), inner, false, j + 1))
   in
   (* NEAR group: [i] is just past the opening paren *)
   let lex_near i =
@@ -314,7 +336,7 @@ let lex query =
       else if query.[i] = '"' then
         match lex_phrase i with
         | Error _ as e -> e
-        | Ok (leaf, j) -> leaves j (leaf :: acc)
+        | Ok (leaf, _, _, j) -> leaves j (leaf :: acc)
       else
         let j =
           let rec scan k =
@@ -323,6 +345,8 @@ let lex query =
               && (not (is_space query.[k]))
               && query.[k] <> ')' && query.[k] <> ','
               && query.[k] <> '(' && query.[k] <> '"'
+              && query.[k] <> ':' && query.[k] <> '{'
+              && query.[k] <> '}'
             then scan (k + 1)
             else k
           in
@@ -359,15 +383,75 @@ let lex query =
     in
     leaves i []
   in
-  let rec go i acc =
+  (* column set [{title body}:] starting at the [{]
+     at [i]; returns the names and the index just
+     past the colon *)
+  let lex_column_set i =
+    let rec names i acc =
+      let i = skip_ws i in
+      if i >= n then Error "unterminated column set"
+      else if query.[i] = '}' then
+        if acc = [] then Error "empty column set"
+        else
+          let j = skip_ws (i + 1) in
+          if j < n && query.[j] = ':' then
+            Ok (List.rev acc, j + 1)
+          else Error "expected : after column set"
+      else if query.[i] = '"' then
+        match String.index_from_opt query (i + 1) '"' with
+        | None -> Error "unterminated quoted column name"
+        | Some j ->
+            let name = String.sub query (i + 1) (j - i - 1) in
+            if name = "" then Error "empty column name"
+            else names (j + 1) (name :: acc)
+      else
+        let j =
+          let rec scan k =
+            if
+              k < n
+              && (not (is_space query.[k]))
+              && query.[k] <> '}' && query.[k] <> '{'
+              && query.[k] <> ':' && query.[k] <> '"'
+              && query.[k] <> '(' && query.[k] <> ')'
+              && query.[k] <> ','
+            then scan (k + 1)
+            else k
+          in
+          scan i
+        in
+        if j = i then Error "bad column set"
+        else names j (String.sub query i (j - i) :: acc)
+    in
+    names (i + 1) []
+  in
+  (* [after_filter]: the previous token was a column
+     filter, so this primary is its target; a colon
+     after the target word/phrase ([title: alpha:
+     beta]) is a syntax error, as in FTS5, not a
+     second filter *)
+  let rec go after_filter i acc =
     let i = skip_ws i in
     if i >= n then Ok (List.rev acc)
-    else if query.[i] = '(' then go (i + 1) (TLParen :: acc)
-    else if query.[i] = ')' then go (i + 1) (TRParen :: acc)
+    else if query.[i] = '(' then
+      go false (i + 1) (TLParen :: acc)
+    else if query.[i] = ')' then
+      go false (i + 1) (TRParen :: acc)
+    else if query.[i] = '{' then
+      match lex_column_set i with
+      | Error _ as e -> e
+      | Ok (names, j) -> go true j (TFilter names :: acc)
+    else if query.[i] = '}' || query.[i] = ':' then
+      Error "unexpected column filter punctuation"
     else if query.[i] = '"' then
       match lex_phrase i with
       | Error _ as e -> e
-      | Ok (leaf, j) -> go j (TPrimary (Leaf leaf) :: acc)
+      | Ok (leaf, inner, star, j) ->
+          let k = skip_ws j in
+          if (not star) && k < n && query.[k] = ':' then
+            if after_filter then
+              Error "column filter target cannot be filtered"
+            else go true (k + 1) (TFilter [ inner ] :: acc)
+          else go false j (TPrimary (Leaf leaf) :: acc)
     else
       let j =
         let rec scan k =
@@ -375,34 +459,46 @@ let lex query =
             k < n
             && (not (is_space query.[k]))
             && query.[k] <> '(' && query.[k] <> ')'
-            && query.[k] <> '"'
+            && query.[k] <> '"' && query.[k] <> ':'
+            && query.[k] <> '{' && query.[k] <> '}'
           then scan (k + 1)
           else k
         in
         scan i
       in
       let word = String.sub query i (j - i) in
-      match word with
-      | "AND" -> go j (TAnd :: acc)
-      | "OR" -> go j (TOr :: acc)
-      | "NOT" -> go j (TNot :: acc)
-      | "NEAR" ->
-          let k = skip_ws j in
-          if k < n && query.[k] = '(' then
-            match lex_near (k + 1) with
-            | Error _ as e -> e
-            | Ok (near, j) -> go j (TPrimary near :: acc)
-          else go j (TPrimary (Leaf (Term "near")) :: acc)
-      | _ -> (
-          match leaves_of_word word with
-          | [] -> go j acc
-          | [ leaf ] -> go j (TPrimary (Leaf leaf) :: acc)
-          | leaves ->
-              go j
-                (TPrimary (And (List.map (fun l -> Leaf l) leaves))
-                 :: acc))
+      let k = skip_ws j in
+      if k < n && query.[k] = ':' then
+        (* [name:] column filter; operators cannot be
+           column names unquoted, as in FTS5 *)
+        if word = "AND" || word = "OR" || word = "NOT" then
+          Error ("unexpected " ^ word)
+        else if after_filter then
+          Error "column filter target cannot be filtered"
+        else go true (k + 1) (TFilter [ word ] :: acc)
+      else
+        match word with
+        | "AND" -> go false j (TAnd :: acc)
+        | "OR" -> go false j (TOr :: acc)
+        | "NOT" -> go false j (TNot :: acc)
+        | "NEAR" ->
+            let k = skip_ws j in
+            if k < n && query.[k] = '(' then
+              match lex_near (k + 1) with
+              | Error _ as e -> e
+              | Ok (near, j) -> go false j (TPrimary near :: acc)
+            else go false j (TPrimary (Leaf (Term "near")) :: acc)
+        | _ -> (
+            match leaves_of_word word with
+            | [] -> go false j acc
+            | [ leaf ] -> go false j (TPrimary (Leaf leaf) :: acc)
+            | leaves ->
+                go false j
+                  (TPrimary
+                     (And (List.map (fun l -> Leaf l) leaves))
+                   :: acc))
   in
-  go 0 []
+  go false 0 []
 
 (* Recursive descent with FTS5 precedence:
    OR < AND < NOT (left-associative), implicit AND
@@ -477,9 +573,15 @@ let parse_query query =
             else
               let rec collect acc =
                 match peek () with
-                | Some (TPrimary _) -> (
+                | Some (TPrimary _) | Some (TFilter _) -> (
                     match parse_primary () with
                     | Error _ as e -> e
+                    (* a filtered parenthesized group, like
+                       a plain group, joins only via an
+                       explicit operator *)
+                    | Ok (_, false) ->
+                        syntax_error
+                          "parenthesized group needs an operator"
                     | Ok (next, _) -> collect (next :: acc))
                 | _ -> Ok (List.rev acc)
               in
@@ -492,6 +594,17 @@ let parse_query query =
         | Some (TPrimary q) ->
             bump ();
             Ok (q, true)
+        | Some (TFilter names) -> (
+            bump ();
+            match peek () with
+            | Some (TFilter _) ->
+                syntax_error
+                  "column filter target cannot be filtered"
+            | _ -> (
+                match parse_primary () with
+                | Error _ as e -> e
+                | Ok (q, phraseish) ->
+                    Ok (Filtered (names, q), phraseish)))
         | Some TLParen -> (
             bump ();
             match parse_or () with
@@ -934,7 +1047,6 @@ let ensure_index mgr db name =
                     match D.select_all_classified db table with
                     | Error _ as e -> e
                     | Ok rows ->
-                        let ncols = List.length table_columns in
                         (match Hashtbl.find_opt mgr.indexes name with
                          | Some idx
                            when idx.table = table
@@ -945,7 +1057,7 @@ let ensure_index mgr db name =
                              end
                              else if idx.source = "sync" then
                                idx.source <- "cache";
-                             Ok (idx, ncols)
+                             Ok (idx, table_columns)
                          | _ ->
                              load_sidecar mgr;
                              let keyed = keyed_rows rows in
@@ -980,7 +1092,7 @@ let ensure_index mgr db name =
                              if idx.source = "build" then
                                persist mgr
                              else mgr.persisted <- true;
-                             Ok (idx, ncols))))))
+                             Ok (idx, table_columns))))))
 
 (* ---- leaf evaluation ---- *)
 
@@ -1122,8 +1234,27 @@ type leaf_info = {
   occ : (string, (int * int * int) list) Hashtbl.t;
 }
 
-let leaf_info idx n_docs weights leaf =
+(* [filter] is [None] (all indexed columns) or the
+   column indexes a column filter allows; occurrences
+   outside it count for neither tf nor df *)
+let leaf_info idx n_docs weights (leaf, filter) =
   let occ = leaf_occurrences idx leaf in
+  let occ =
+    match filter with
+    | None -> occ
+    | Some cols ->
+        let filtered = Hashtbl.create 16 in
+        Hashtbl.iter
+          (fun key occs ->
+            let kept =
+              List.filter
+                (fun (col, _, _) -> List.mem col cols)
+                occs
+            in
+            if kept <> [] then Hashtbl.replace filtered key kept)
+          occ;
+        filtered
+  in
   let weight_of col =
     match List.nth_opt weights col with
     | Some w -> w
@@ -1221,7 +1352,7 @@ let near_participating_tf occ_lists weights key distance =
    score, ties in source row order.  Structural
    scoring: a leaf contributes only when the
    subexpression holding it matches. *)
-let search_index idx query limit weights =
+let search_index idx table_columns query limit weights =
   if
     List.exists
       (fun w -> classify_float w = FP_nan || classify_float w = FP_infinite)
@@ -1230,7 +1361,42 @@ let search_index idx query limit weights =
   else
     match parse_query query with
     | Error _ as e -> e
-    | Ok parsed ->
+    | Ok parsed -> (
+        (* column filter names: case-insensitive; a
+           table column that is not indexed matches
+           nothing (FTS5 UNINDEXED shape), a name that
+           is not a table column is an error *)
+        let lower = String.lowercase_ascii in
+        let rec validate = function
+          | Leaf _ | Near _ -> Ok ()
+          | And parts | Or parts ->
+              List.fold_left
+                (fun acc part ->
+                  match acc with
+                  | Error _ -> acc
+                  | Ok () -> validate part)
+                (Ok ()) parts
+          | Not (lhs, rhs) -> (
+              match validate lhs with
+              | Error _ as e -> e
+              | Ok () -> validate rhs)
+          | Filtered (names, sub) -> (
+              match
+                List.find_opt
+                  (fun name ->
+                    not
+                      (List.exists
+                         (fun column ->
+                           lower column = lower name)
+                         table_columns))
+                  names
+              with
+              | Some name -> other ("no such column: " ^ name)
+              | None -> validate sub)
+        in
+        match validate parsed with
+        | Error _ as e -> e
+        | Ok () ->
         let n_docs = Hashtbl.length idx.docs in
         if n_docs = 0 then Ok []
         else begin
@@ -1245,30 +1411,59 @@ let search_index idx query limit weights =
              candidate union *)
           let leaves = ref [] in
           let positive = ref [] in
-          let rec annotate under_not = function
+          let cols_of names =
+            List.filter_map
+              (fun name ->
+                let rec find i = function
+                  | [] -> None
+                  | column :: rest ->
+                      if lower column = lower name then Some i
+                      else find (i + 1) rest
+                in
+                find 0 idx.columns)
+              names
+            |> List.sort_uniq compare
+          in
+          let rec annotate under_not filter = function
             | Leaf leaf ->
                 let id = List.length !leaves in
-                leaves := leaf :: !leaves;
+                leaves := (leaf, filter) :: !leaves;
                 if not under_not then positive := id :: !positive;
                 `Leaf id
-            | And parts -> `And (List.map (annotate under_not) parts)
-            | Or parts -> `Or (List.map (annotate under_not) parts)
+            | And parts ->
+                `And (List.map (annotate under_not filter) parts)
+            | Or parts ->
+                `Or (List.map (annotate under_not filter) parts)
             | Not (lhs, rhs) ->
-                `Not (annotate under_not lhs, annotate true rhs)
+                `Not
+                  ( annotate under_not filter lhs,
+                    annotate true filter rhs )
             | Near (near_leaves, distance) ->
                 let ids =
                   List.map
                     (fun leaf ->
                       let id = List.length !leaves in
-                      leaves := leaf :: !leaves;
+                      leaves := (leaf, filter) :: !leaves;
                       if not under_not then
                         positive := id :: !positive;
                       id)
                     near_leaves
                 in
                 `Near (ids, distance)
+            | Filtered (names, sub) ->
+                let cols = cols_of names in
+                let filter =
+                  match filter with
+                  | None -> Some cols
+                  | Some current ->
+                      Some
+                        (List.filter
+                           (fun col -> List.mem col cols)
+                           current)
+                in
+                annotate under_not filter sub
           in
-          let annotated = annotate false parsed in
+          let annotated = annotate false None parsed in
           let infos =
             Array.of_list
               (List.rev_map
@@ -1378,7 +1573,7 @@ let search_index idx query limit weights =
             (List.map
                (fun (score, _, row) -> (score, row))
                (take (max 0 limit) [] hits))
-        end
+        end)
 
 let with_manager mgr f =
   Mutex.lock mgr.mutex;
@@ -1388,10 +1583,10 @@ let search_weighted mgr db name query limit weights =
   with_manager mgr (fun () ->
       match ensure_index mgr db name with
       | Error _ as e -> e
-      | Ok (idx, ncols) ->
+      | Ok (idx, table_columns) ->
           Result.map
-            (fun hits -> (ncols, hits))
-            (search_index idx query limit weights))
+            (fun hits -> (List.length table_columns, hits))
+            (search_index idx table_columns query limit weights))
 
 let search mgr db name query limit =
   search_weighted mgr db name query limit []
