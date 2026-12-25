@@ -36263,4 +36263,462 @@ let () =
             E.abort_stream spawned;
             Sys.remove fake;
             result = Error E.Timeout));
+    (* D196 Server_sse boundary (self-select, relay down):
+       constants/error strings, make_event envelope order
+       (server.connected has no created), event accessors and
+       public-type gate (protocol types plus rpc. prefix),
+       frame/heartbeat/uuid shape, bus subscribe/publish/poll
+       with types filter and lazy single encode, overflow
+       removal with drain-before-error, encoding failure
+       failing every subscriber (but never triggered when all
+       subscribers filter the type out), extension open/send
+       bypassing types and dropping encode failures, close
+       semantics, location scope routing (explicit location,
+       broadcast, session.created ownership), types query and
+       invalid-types 400, connected/chunk framing, response
+       head, serve_connection and dispatch over a socketpair.
+       Residuals pinned as-is for muse ruling: close does not
+       clear the queue, so already-queued frames stay pollable
+       after close; publish to a closed/failed subscriber is
+       silently dropped by offer; types_of_request keeps
+       duplicate types values verbatim; invalid_types treats
+       server.connected as invalid even though it is always
+       sent first. *)
+    (let module S = Server_sse in
+     let contains haystack needle =
+       let rec go i =
+         i + String.length needle <= String.length haystack
+         && (String.sub haystack i (String.length needle) = needle
+            || go (i + 1))
+       in
+       go 0
+     in
+     let keys = function
+       | Json.Object fields -> List.map fst fields
+       | _ -> []
+     in
+     let req ?(query = []) ?(headers = []) method_ path :
+         Http_server.request =
+       { Http_server.method_; path; query; headers; body = "" }
+     in
+     let read_available fd =
+       Unix.set_nonblock fd;
+       let buf = Buffer.create 4096 in
+       let chunk = Bytes.create 4096 in
+       (try
+          while true do
+            match Unix.read fd chunk 0 4096 with
+            | 0 -> raise Exit
+            | n -> Buffer.add_subbytes buf chunk 0 n
+          done
+        with Exit | Unix.Unix_error (Unix.EAGAIN, _, _) -> ());
+       Buffer.contents buf
+     in
+     let ev id type_ data =
+       S.make_event ~id ~type_ ~data ()
+     in
+     check "D196 constants and error strings"
+       (S.subscriber_capacity = 4096 && S.heartbeat_interval = 15.0
+        && S.heartbeat_frame = ": heartbeat\n\n"
+        && S.error_to_string (S.Subscriber_overflow { capacity = 4096 })
+           = "EventFeed.SubscriberOverflow (capacity 4096)"
+        && S.error_to_string
+             (S.Encoding_error
+                { event_id = "evt_9"; event_type = "session.created" })
+           = "EventFeed.EncodingError (eventID evt_9, eventType \
+              session.created)");
+     check "D196 make_event connected has no created"
+       (let event =
+          S.make_event ~id:"evt_c" ~type_:"server.connected"
+            ~data:(Json.Object [ ("stream", Json.String "s1") ])
+            ()
+        in
+        keys event = [ "id"; "type"; "data" ]
+        && Json.to_string event
+           = "{\"id\":\"evt_c\",\"type\":\"server.connected\",\
+              \"data\":{\"stream\":\"s1\"}}");
+     check "D196 make_event envelope order and created"
+       (let event =
+          S.make_event ~id:"evt_1"
+            ~metadata:(Json.Object [ ("m", Json.Number "1") ])
+            ~location:
+              (Json.Object [ ("directory", Json.String "/a") ])
+            ~durable:(Json.Object [ ("seq", Json.Number "2") ])
+            ~type_:"session.created" ~data:Json.Null ()
+        in
+        keys event
+        = [ "id"; "created"; "metadata"; "type"; "location"; "data";
+            "durable" ]
+        && (match Json.find "created" event with
+            | Some (Json.Number raw) ->
+                String.length raw >= 12
+                && String.for_all
+                     (fun c -> c >= '0' && c <= '9')
+                     raw
+            | _ -> false)
+        && (let generated =
+              S.make_event ~type_:"session.created" ~data:Json.Null ()
+            in
+            let id = S.event_id generated in
+            String.length id > 4 && String.sub id 0 4 = "evt_"
+            && String.sub (S.create_event_id ()) 0 4 = "evt_"));
+     check "D196 event accessors and public gate"
+       (S.event_type (ev "evt_1" "session.created" Json.Null)
+        = Some "session.created"
+        && S.event_type (Json.Object []) = None
+        && S.event_type
+             (Json.Object [ ("type", Json.Number "3") ])
+           = None
+        && S.event_id (ev "evt_1" "session.created" Json.Null)
+           = "evt_1"
+        && S.event_id (Json.Object []) = ""
+        && S.is_public_event (ev "e" "session.created" Json.Null)
+        && S.is_public_event (ev "e" "rpc.custom.thing" Json.Null)
+        && not (S.is_public_event (ev "e" "rpc." Json.Null))
+        && not (S.is_public_event (ev "e" "internal.secret" Json.Null))
+        && not (S.is_public_event (Json.Object [])));
+     check "D196 frame and uuid shape"
+       ((let event = ev "evt_1" "session.created" (Json.Object []) in
+         S.frame event
+         = "data: {\"id\":\"evt_1\",\"created\":"
+           ^ (match Json.find "created" event with
+              | Some (Json.Number raw) -> raw
+              | _ -> "?")
+           ^ ",\"type\":\"session.created\",\"data\":{}}\n\n")
+        && (let uuid = S.random_uuid () in
+            String.length uuid = 36 && uuid.[8] = '-' && uuid.[13] = '-'
+            && uuid.[14] = '4' && uuid.[18] = '-' && uuid.[23] = '-'
+            && List.mem uuid.[19] [ '8'; '9'; 'a'; 'b' ]
+            && S.random_uuid () <> uuid));
+     check "D196 subscribe publish poll types filter"
+       (let bus = S.create_bus () in
+        let all = S.subscribe bus () in
+        let only_created =
+          S.subscribe bus ~types:[ "session.created" ] ()
+        in
+        let empty_types = S.subscribe bus ~types:[] () in
+        let count_ok = S.subscriber_count bus = 3 in
+        S.publish bus (ev "evt_1" "session.created" Json.Null);
+        S.publish bus (ev "evt_2" "session.deleted" Json.Null);
+        let pending_ok =
+          S.pending all = 2 && S.pending only_created = 1
+          && S.pending empty_types = 2
+        in
+        let first_ok =
+          match S.poll all with
+          | Some (Ok text) -> contains text "\"id\":\"evt_1\""
+          | _ -> false
+        in
+        let filtered_ok =
+          match S.poll only_created with
+          | Some (Ok text) ->
+              contains text "session.created"
+              && S.poll only_created = None
+          | _ -> false
+        in
+        count_ok && pending_ok && first_ok && filtered_ok
+        && S.failure all = None
+        && String.length (S.subscription_id all) = 36);
+     check "D196 non-public dropped rpc delivered lazy encode"
+       (let encodes = ref 0 in
+        let bus =
+          S.create_bus
+            ~encode:(fun event ->
+              incr encodes;
+              S.frame event)
+            ()
+        in
+        let a = S.subscribe bus ~types:[ "session.created" ] () in
+        let b = S.subscribe bus ~types:[ "session.created" ] () in
+        S.publish bus (ev "evt_x" "internal.secret" Json.Null);
+        let dropped = S.pending a = 0 && !encodes = 0 in
+        S.publish bus (ev "evt_y" "session.deleted" Json.Null);
+        let filtered_no_encode = S.pending a = 0 && !encodes = 0 in
+        S.publish bus (ev "evt_1" "session.created" Json.Null);
+        let single_encode =
+          !encodes = 1 && S.pending a = 1 && S.pending b = 1
+        in
+        let rpc_bus = S.create_bus () in
+        let rpc_sub = S.subscribe rpc_bus () in
+        S.publish rpc_bus (ev "evt_r" "rpc.custom" Json.Null);
+        dropped && filtered_no_encode && single_encode
+        && S.pending rpc_sub = 1);
+     check "D196 overflow removes and drains before error"
+       (let bus = S.create_bus ~capacity:2 () in
+        let slow = S.subscribe bus ~types:[ "session.created" ] () in
+        let other = S.subscribe bus ~types:[ "session.deleted" ] () in
+        S.publish bus (ev "evt_1" "session.created" Json.Null);
+        S.publish bus (ev "evt_2" "session.created" Json.Null);
+        S.publish bus (ev "evt_3" "session.created" Json.Null);
+        let removed =
+          S.subscriber_count bus = 1
+          && S.failure slow
+             = Some (S.Subscriber_overflow { capacity = 2 })
+        in
+        S.publish bus (ev "evt_4" "session.deleted" Json.Null);
+        let drain_ok =
+          (match S.poll slow with
+           | Some (Ok text) -> contains text "evt_1"
+           | _ -> false)
+          && (match S.poll slow with
+              | Some (Ok text) -> contains text "evt_2"
+              | _ -> false)
+          && S.poll slow
+             = Some (Error (S.Subscriber_overflow { capacity = 2 }))
+        in
+        removed && drain_ok && S.pending other = 1
+        && S.failure other = None);
+     check "D196 encoding failure fails all subscribers"
+       (let bus =
+          S.create_bus
+            ~encode:(fun event ->
+              if S.event_id event = "evt_bad" then failwith "boom"
+              else S.frame event)
+            ()
+        in
+        let a = S.subscribe bus () in
+        let b = S.subscribe bus ~types:[ "session.deleted" ] () in
+        S.publish bus (ev "evt_1" "session.created" Json.Null);
+        (* b filters session.created out, so no encode for b; a
+           already queued evt_1 before the failure. *)
+        S.publish bus (ev "evt_bad" "session.created" Json.Null);
+        let failed =
+          S.subscriber_count bus = 0
+          && S.failure a
+             = Some
+                 (S.Encoding_error
+                    { event_id = "evt_bad";
+                      event_type = "session.created" })
+          && S.failure b = S.failure a
+        in
+        let drain_ok =
+          (match S.poll a with
+           | Some (Ok text) -> contains text "evt_1"
+           | _ -> false)
+          && (match S.poll a with
+              | Some (Error (S.Encoding_error _)) -> true
+              | _ -> false)
+        in
+        failed && drain_ok);
+     check "D196 encoding failure avoided when all filter out"
+       (let bus =
+          S.create_bus ~encode:(fun _ -> failwith "boom") ()
+        in
+        let sub = S.subscribe bus ~types:[ "session.deleted" ] () in
+        S.publish bus (ev "evt_bad" "session.created" Json.Null);
+        S.subscriber_count bus = 1 && S.failure sub = None
+        && S.pending sub = 0 && S.poll sub = None);
+     check "D196 extension bypass and failure isolation"
+       (let opened = ref [] in
+        let senders = ref [] in
+        let extension : S.extension =
+          { S.open_ =
+              (fun id send ->
+                opened := id :: !opened;
+                senders := send :: !senders)
+          }
+        in
+        let broken : S.extension =
+          { S.open_ = (fun _ _ -> failwith "open boom") }
+        in
+        let bus =
+          S.create_bus
+            ~encode:(fun event ->
+              if S.event_id event = "evt_bad" then failwith "boom"
+              else S.frame event)
+            ~extensions:[ broken; extension ]
+            ()
+        in
+        let sub = S.subscribe bus ~types:[ "session.deleted" ] () in
+        let opened_ok = !opened = [ S.subscription_id sub ] in
+        (match !senders with
+         | [ send ] ->
+             send (ev "evt_ext" "session.created" Json.Null);
+             send (ev "evt_bad" "session.created" Json.Null)
+         | _ -> ());
+        let bypass_ok =
+          S.pending sub = 1 && S.failure sub = None
+          && (match S.poll sub with
+              | Some (Ok text) -> contains text "evt_ext"
+              | _ -> false)
+        in
+        S.close bus sub;
+        (match !senders with
+         | [ send ] -> send (ev "evt_late" "session.created" Json.Null)
+         | _ -> ());
+        opened_ok && bypass_ok && S.pending sub = 0
+        && S.subscriber_count bus = 0);
+     check "D196 close keeps queued frames pollable"
+       (let bus = S.create_bus () in
+        let sub = S.subscribe bus () in
+        S.publish bus (ev "evt_1" "session.created" Json.Null);
+        S.close bus sub;
+        S.publish bus (ev "evt_2" "session.created" Json.Null);
+        S.subscriber_count bus = 0 && S.pending sub = 1
+        && (match S.poll sub with
+            | Some (Ok text) -> contains text "evt_1"
+            | _ -> false)
+        && S.poll sub = None && S.failure sub = None);
+     check "D196 scope routing explicit broadcast ownership"
+       (let bus = S.create_bus () in
+        let scope_a : Bus.Routing.location =
+          { Bus.Routing.directory = "/a"; workspace_id = None }
+        in
+        let scoped = S.subscribe bus ~scope:scope_a () in
+        let global = S.subscribe bus () in
+        S.publish bus
+          (S.make_event ~id:"evt_b"
+             ~location:
+               (Json.Object [ ("directory", Json.String "/b") ])
+             ~type_:"session.created"
+             ~data:
+               (Json.Object
+                  [ ("sessionID", Json.String "ses_1");
+                    ( "location",
+                      Json.Object
+                        [ ("directory", Json.String "/b") ] ) ])
+             ());
+        let explicit_ok = S.pending scoped = 0 && S.pending global = 1 in
+        S.publish bus (ev "evt_bc" "provider.updated" Json.Null);
+        let broadcast_ok = S.pending scoped = 1 in
+        S.publish bus
+          (ev "evt_s" "session.step.started"
+             (Json.Object [ ("sessionID", Json.String "ses_1") ]));
+        let owner_ok = S.pending scoped = 1 && S.pending global = 3 in
+        S.seed_session bus "ses_2" scope_a;
+        S.publish bus
+          (ev "evt_s2" "session.step.started"
+             (Json.Object [ ("sessionID", Json.String "ses_2") ]));
+        explicit_ok && broadcast_ok && owner_ok
+        && S.pending scoped = 2);
+     check "D196 types_of_request and invalid_types"
+       (S.types_of_request (req "GET" "/api/event") = None
+        && S.types_of_request
+             (req
+                ~query:
+                  [ ("types", "session.created"); ("x", "1");
+                    ("types", "session.created");
+                    ("types", "rpc.custom") ]
+                "GET" "/api/event")
+           = Some [ "session.created"; "session.created"; "rpc.custom" ]
+        && S.invalid_types
+             [ "session.created"; "server.connected"; "nope";
+               "rpc.custom"; "rpc." ]
+           = [ "server.connected"; "nope"; "rpc." ]
+        && S.invalid_types [] = []);
+     check "D196 invalid_types_response shape"
+       (let response =
+          S.invalid_types_response
+            (req
+               ~headers:[ ("origin", "http://localhost:4096") ]
+               "GET" "/api/event")
+        in
+        response.Http_server.status = 400
+        && contains response.Http_server.body
+             "\"_tag\":\"InvalidRequestError\""
+        && contains response.Http_server.body "\"kind\":\"Query\""
+        && contains response.Http_server.body "Expected"
+        && List.mem ("vary", "Origin, Accept-Encoding")
+             response.Http_server.headers
+        && List.mem
+             ("access-control-allow-origin", "http://localhost:4096")
+             response.Http_server.headers);
+     check "D196 connected_frame and chunk_frame"
+       (let bus = S.create_bus () in
+        let sub = S.subscribe bus () in
+        let frame = S.connected_frame sub in
+        contains frame "\"type\":\"server.connected\""
+        && contains frame
+             ("\"stream\":\"" ^ S.subscription_id sub ^ "\"")
+        && not (contains frame "\"created\"")
+        && String.sub frame 0 6 = "data: "
+        && S.chunk_frame "" = "0\r\n\r\n"
+        && S.chunk_frame "abc" = "3\r\nabc\r\n"
+        && S.chunk_frame (String.make 16 'x')
+           = "10\r\n" ^ String.make 16 'x' ^ "\r\n");
+     check "D196 response head headers and cors"
+       (contains S.response_head "HTTP/1.1 200 OK\r\n"
+        && contains S.response_head
+             "content-type: text/event-stream\r\n"
+        && contains S.response_head
+             "cache-control: no-cache, no-transform\r\n"
+        && contains S.response_head "x-accel-buffering: no\r\n"
+        && contains S.response_head
+             "x-content-type-options: nosniff\r\n"
+        && contains S.response_head "vary: Origin\r\n"
+        && contains S.response_head "connection: keep-alive\r\n"
+        && contains S.response_head "transfer-encoding: chunked\r\n"
+        && not (contains S.response_head "access-control")
+        && contains
+             (S.response_head_for
+                (req
+                   ~headers:[ ("origin", "https://app.opencode.ai") ]
+                   "GET" "/api/event"))
+             "access-control-allow-origin: https://app.opencode.ai\r\n");
+     check "D196 serve_connection invalid types writes 400"
+       (let bus = S.create_bus () in
+        let client, server = Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+        S.serve_connection bus server
+          (req ~query:[ ("types", "nope") ] "GET" "/api/event");
+        let raw = read_available client in
+        Unix.close client;
+        Unix.close server;
+        contains raw "HTTP/1.1 400"
+        && contains raw "InvalidRequestError"
+        && S.subscriber_count bus = 0);
+     check "D196 serve_connection stream head connected heartbeat"
+       (let bus = S.create_bus () in
+        let client, server = Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+        S.serve_connection ~heartbeat:60.0
+          ~should_stop:(fun () -> true)
+          bus server (req "GET" "/api/event");
+        let raw = read_available client in
+        Unix.close client;
+        Unix.close server;
+        contains raw "HTTP/1.1 200 OK\r\n"
+        && contains raw "server.connected"
+        && contains raw ": heartbeat\n\n"
+        && S.subscriber_count bus = 0);
+     check "D196 dispatch event unauthorized and non-event"
+       (let bus = S.create_bus () in
+        let store = Session_store.create_store () in
+        let ctx =
+          Server_handlers.make_context ~directory:"/tmp" store
+        in
+        let run ?password request =
+          let client, server =
+            Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0
+          in
+          let handled =
+            S.dispatch ?password ~heartbeat:60.0
+              ~should_stop:(fun () -> true)
+              ~bus ~ctx server request
+          in
+          let raw = read_available client in
+          Unix.close client;
+          Unix.close server;
+          (handled, raw)
+        in
+        let handled, raw = run (req "GET" "/api/event") in
+        let event_ok =
+          handled && contains raw "server.connected"
+          && S.subscriber_count bus = 0
+        in
+        let handled2, raw2 =
+          run ~password:"secret" (req "GET" "/api/event")
+        in
+        let unauthorized_ok =
+          (not handled2) && contains raw2 "HTTP/1.1 401"
+        in
+        let handled3, raw3 =
+          run
+            (req ~query:[ ("types", "nope") ] "GET" "/api/event")
+        in
+        let invalid_ok =
+          handled3 && contains raw3 "HTTP/1.1 400"
+        in
+        let handled4, raw4 = run (req "GET" "/api/no-such-route") in
+        event_ok && unauthorized_ok && invalid_ok && not handled4
+        && contains raw4 "HTTP/1.1 404"))
+;
   print_endline "test_serve_slice_a ok"
