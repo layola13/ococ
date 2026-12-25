@@ -65794,4 +65794,520 @@ let () =
         && ok265 (M265.list_sessions estore265 ()) = [] in
       M265.close estore265; boot265);
    rm265 empty265);
+  (* D266 Prompt_attach deep boundary (self-select): local attachment
+     mime/read bounds, file-url encoding, pasted-path normalization
+     and shell-ish splitting, multi-path budget resolution, oversized
+     video detection, attachment labels, clipboard byte sniffing and
+     bounded capture, prompt-media kept files and pruning, history
+     entry JSON roundtrip/cap/dedup/self-heal, kept-uri readback and
+     submit payload shapes. Residuals pinned for muse ruling:
+     normalize_filepath strips any leading localhost prefix, so
+     file://localhostx/a becomes the relative x/a, and a non-localhost
+     host is kept as a relative path segment; encoded separators
+     reject decoding but return the quote-stripped raw text; single
+     quoted backslashes survive splitting only to be unescaped by
+     normalization; empty quoted tokens vanish; data_media_uri
+     accepts an empty subtype (image/) yet rejects mime parameters;
+     entry_of_json requires pasted, drops malformed items, loses
+     Reference kind to File, and raises Failure on non-integer
+     number strings instead of dropping the item; kept_extension
+     for image/jpeg is .jpeg and for an empty mime is a bare dot;
+     kept_uri falls back to video/<ext> for pdf and extensionless
+     files; which() tests existence, not executability; prune
+     matches kept names as substrings anywhere in history/stash and
+     deletes nothing when a history file exists but cannot be read;
+     append_history dedups only against the last entry. *)
+  (let module P266 = Prompt_attach in
+   let tmp266 name266 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "d266-%d-%s" (Unix.getpid ()) name266) in
+   let write266 path266 data266 =
+     let oc266 = open_out_bin path266 in
+     output_string oc266 data266;
+     close_out oc266 in
+   let read266 path266 =
+     let ic266 = open_in_bin path266 in
+     let data266 = really_input_string ic266 (in_channel_length ic266) in
+     close_in ic266;
+     data266 in
+   let chip266 ?(name266 = None) ?(path266 = None) ?(label266 = "")
+       uri266 : Tui_input.file_chip =
+     { Tui_input.uri = uri266; name = name266; path = path266;
+       label = label266; start = 0; stop = 0 } in
+   let entry266 text266 : Tui_input.history_entry =
+     { Tui_input.text = text266; mode = Tui_input.Normal; pasted = [];
+       mentions = []; files = [] } in
+   check "D266 constants"
+     (P266.max_local_attachment_bytes = 20 * 1024 * 1024
+      && P266.max_pasted_filepaths = 32
+      && P266.history_path "/state" = "/state/prompt-history.jsonl"
+      && P266.prompt_media_directory "/state" = "/state/prompt-media");
+   check "D266 mime_of_path table and edges"
+     (P266.mime_of_path "a.avif" = Some "image/avif"
+      && P266.mime_of_path "a.GIF" = Some "image/gif"
+      && P266.mime_of_path "a.jpeg" = Some "image/jpeg"
+      && P266.mime_of_path "a.JPG" = Some "image/jpeg"
+      && P266.mime_of_path "a.m4v" = Some "video/x-m4v"
+      && P266.mime_of_path "a.mov" = Some "video/quicktime"
+      && P266.mime_of_path "a.mp4" = Some "video/mp4"
+      && P266.mime_of_path "a.pdf" = Some "application/pdf"
+      && P266.mime_of_path ".png" = Some "image/png"
+      && P266.mime_of_path "a.tar.svg" = Some "image/svg+xml"
+      && P266.mime_of_path "a.webp" = Some "image/webp"
+      && P266.mime_of_path "a.png.bak" = None
+      && P266.mime_of_path "png" = None
+      && P266.mime_of_path "a." = None
+      && P266.mime_of_path "" = None);
+   check "D266 file_url_of_path encoding"
+     (P266.file_url_of_path "/a b/#?%~-_.png"
+      = "file:///a%20b/%23%3F%25~-_.png"
+      && P266.file_url_of_path "/\195\169.png"
+         = "file:///%C3%A9.png"
+      && P266.file_url_of_path "rel.png"
+         = "file://" ^ Sys.getcwd () ^ "/rel.png"
+      && P266.absolute_path "/x" = "/x"
+      && P266.absolute_path "x" = Filename.concat (Sys.getcwd ()) "x");
+   let dir266 = tmp266 "dir" in
+   (try Unix.mkdir dir266 0o755 with Unix.Unix_error _ -> ());
+   let png266 = Filename.concat dir266 "pic one.png" in
+   write266 png266 "hello";
+   let svg266 = Filename.concat dir266 "draw.svg" in
+   write266 svg266 "<svg/>";
+   let pdf266 = Filename.concat dir266 "doc.pdf" in
+   write266 pdf266 "%PDF";
+   let txt266 = Filename.concat dir266 "note.txt" in
+   write266 txt266 "text";
+   let mp4266 = Filename.concat dir266 "clip.mp4" in
+   write266 mp4266 "video-bytes";
+   check "D266 read_bounded bounds and kinds"
+     (P266.read_bounded png266 5 = Some "hello"
+      && P266.read_bounded png266 4 = None
+      && P266.read_bounded dir266 100 = None
+      && P266.read_bounded (Filename.concat dir266 "missing.png") 100
+         = None
+      && (let empty266 = Filename.concat dir266 "empty.png" in
+          write266 empty266 "";
+          P266.read_bounded empty266 0 = Some ""));
+   check "D266 read_local image svg pdf and rejects"
+     ((match P266.read_local png266 100 with
+       | Some (P266.File_data f266) ->
+           f266.uri = "data:image/png;base64,aGVsbG8="
+           && f266.filename = "pic one.png" && f266.path = png266
+       | _ -> false)
+      && (match P266.read_local svg266 100 with
+          | Some (P266.Svg_text s266) ->
+              s266.content = "<svg/>" && s266.filename = "draw.svg"
+          | _ -> false)
+      && (match P266.read_local pdf266 100 with
+          | Some (P266.File_data f266) ->
+              f266.uri = "data:application/pdf;base64,JVBERg=="
+          | _ -> false)
+      && P266.read_local txt266 100 = None
+      && P266.read_local png266 4 = None
+      && P266.read_local (Filename.concat dir266 "gone.png") 100 = None);
+   check "D266 read_local video gate"
+     (P266.read_local mp4266 100 = None
+      && (match P266.read_local ~video:true mp4266 100 with
+          | Some (P266.File_data f266) ->
+              f266.uri = P266.file_url_of_path mp4266
+              && f266.filename = "clip.mp4" && f266.path = mp4266
+          | _ -> false)
+      && P266.read_local ~video:true mp4266 4 = None
+      && P266.read_local ~video:true txt266 100 = None);
+   check "D266 normalize_filepath file urls"
+     (P266.normalize_filepath "file:///a%20b.png" = "/a b.png"
+      && P266.normalize_filepath "file://localhost/a%20b" = "/a b"
+      && P266.normalize_filepath "file://localhostx/a%20b" = "x/a b"
+      && P266.normalize_filepath "file://host/a" = "host/a"
+      && P266.normalize_filepath "'file:///a%2Fb'" = "file:///a%2Fb"
+      && P266.normalize_filepath "file:///a%5cb" = "file:///a%5cb"
+      && P266.normalize_filepath "file:///a%zz%2" = "/a%zz%2"
+      && P266.normalize_filepath "file:///a%41b" = "/aAb");
+   check "D266 normalize_filepath quotes wsl unescape"
+     (P266.normalize_filepath "''\"/a\"''" = "/a"
+      && P266.normalize_filepath "C:\\Users\\a b" = "/mnt/c/Users/a b"
+      && P266.normalize_filepath "c:/Users/a" = "/mnt/c/Users/a"
+      && P266.normalize_filepath "1:\\a" = "1:a"
+      && P266.normalize_filepath "/a\\ b\\" = "/a b\\"
+      && P266.normalize_filepath "/plain/path.png" = "/plain/path.png"
+      && P266.normalize_filepath "" = "");
+   check "D266 parse_filepaths splitting"
+     (P266.parse_filepaths "/a /b\t/c\n/d" = [ "/a"; "/b"; "/c"; "/d" ]
+      && P266.parse_filepaths "\"\" /a 'b c' \"d\\\"e\" 'f\\g'"
+         = [ "/a"; "b c"; "d\"e"; "fg" ]
+      && P266.parse_filepaths "/a\\ b" = [ "/a b" ]
+      && P266.parse_filepaths "'/unterminated" = []
+      && P266.parse_filepaths "" = []
+      && P266.parse_filepaths "   " = []
+      && List.length
+           (P266.parse_filepaths
+              (String.concat " "
+                 (List.init 32 (fun i266 -> "/f" ^ string_of_int i266))))
+         = 32
+      && P266.parse_filepaths
+           (String.concat " "
+              (List.init 33 (fun i266 -> "/f" ^ string_of_int i266)))
+         = []);
+   check "D266 resolve_pasted single multi and failures"
+     ((match P266.resolve_pasted ("  " ^ png266 ^ "  ") with
+       | Some [ P266.File_data f266 ] -> f266.filename = "pic one.png"
+       | _ -> false)
+      && (match
+            P266.resolve_pasted
+              (Printf.sprintf "'%s' '%s'" png266 svg266)
+          with
+          | Some [ P266.File_data _; P266.Svg_text _ ] -> true
+          | _ -> false)
+      && P266.resolve_pasted
+           (Printf.sprintf "'%s' '%s'" png266
+              (Filename.concat dir266 "gone.png"))
+         = None
+      && P266.resolve_pasted "just some text" = None
+      && P266.resolve_pasted "https://example.com/a.png" = None
+      && P266.resolve_pasted "http://example.com/a.png" = None
+      && P266.resolve_pasted mp4266 = None
+      && (match P266.resolve_pasted ~video:true mp4266 with
+          | Some [ P266.File_data f266 ] -> f266.filename = "clip.mp4"
+          | _ -> false));
+   let big266 = Filename.concat dir266 "big.mp4" in
+   let fd266 = Unix.openfile big266 [ Unix.O_CREAT; Unix.O_WRONLY ] 0o644 in
+   Unix.ftruncate fd266 (P266.max_local_attachment_bytes + 1);
+   Unix.close fd266;
+   check "D266 oversized_video"
+     (P266.oversized_video big266 = Some big266
+      && P266.oversized_video mp4266 = None
+      && P266.oversized_video png266 = None
+      && P266.oversized_video (Filename.concat dir266 "gone.mp4") = None
+      && P266.oversized_video txt266 = None
+      && P266.oversized_video
+           (Printf.sprintf "'%s' '%s'" png266 big266)
+         = Some big266
+      && P266.oversized_video
+           (Printf.sprintf "'%s' '%s'" big266
+              (Filename.concat dir266 "gone.png"))
+         = None);
+   check "D266 label_for kinds and numbering"
+     (P266.label_for [] "data:image/png;base64,x" = Some "[Image 1]"
+      && P266.label_for
+           [ chip266 ~label266:"[Image 2]" "";
+             chip266 ~label266:"[Image 10]" "";
+             chip266 ~label266:"[Image x]" "";
+             chip266 ~label266:"[PDF 9]" "" ]
+           "data:image/png;base64,x"
+         = Some "[Image 11]"
+      && P266.label_for [ chip266 ~label266:"[Image 007]" "" ]
+           "data:image/png;base64,x"
+         = Some "[Image 8]"
+      && P266.label_for [ chip266 ~label266:"[Image -3]" "" ]
+           "data:image/png;base64,x"
+         = Some "[Image 1]"
+      && P266.label_for [] "data:application/pdf;base64,x"
+         = Some "[PDF 1]"
+      && P266.label_for [] "data:video/mp4;base64,x" = Some "[Video 1]"
+      && P266.label_for [] "file:///a/CLIP.MP4" = Some "[Video 1]"
+      && P266.label_for [] "file:///a/clip.mp4?x=1" = None
+      && P266.label_for [] "file:///a/pic.png" = None
+      && P266.label_for [] "data:text/plain;base64,x" = None);
+   check "D266 image_mime_of_bytes sniffing"
+     (P266.image_mime_of_bytes "\137PNG\r\n\026\nrest"
+      = Some "image/png"
+      && P266.image_mime_of_bytes "\255\216\255\224" = Some "image/jpeg"
+      && P266.image_mime_of_bytes "GIF89a" = Some "image/gif"
+      && P266.image_mime_of_bytes "GIF8xx" = Some "image/gif"
+      && P266.image_mime_of_bytes "RIFF\000\000\000\000WEBP"
+         = Some "image/webp"
+      && P266.image_mime_of_bytes "RIFF\000\000\000\000WAVE" = None
+      && P266.image_mime_of_bytes "\137PNG" = None
+      && P266.image_mime_of_bytes "" = None);
+   check "D266 kept_extension and data_media_uri"
+     (P266.kept_extension "image/png" = ".png"
+      && P266.kept_extension "image/jpeg" = ".jpeg"
+      && P266.kept_extension "IMAGE/PNG" = ".png"
+      && P266.kept_extension "image/svg+xml" = ".svg"
+      && P266.kept_extension "image/x-icon;foo" = ".x-iconfoo"
+      && P266.kept_extension "application/octet-stream"
+         = ".octet-stream"
+      && P266.kept_extension "" = "."
+      && P266.data_media_uri "data:image/png;base64,aGk="
+         = Some ("image/png", "aGk=")
+      && P266.data_media_uri "data:video/mp4;base64,"
+         = Some ("video/mp4", "")
+      && P266.data_media_uri "data:image/;base64,x"
+         = Some ("image/", "x")
+      && P266.data_media_uri "data:application/pdf;base64,x" = None
+      && P266.data_media_uri "data:image/png;charset=utf-8;base64,x"
+         = None
+      && P266.data_media_uri "DATA:image/png;base64,x" = None
+      && P266.data_media_uri "file:///a.png" = None);
+   check "D266 run_capture and which"
+     (P266.run_capture [| "/bin/echo"; "hi" |] = Some "hi\n"
+      && P266.run_capture [| "/bin/false" |] = None
+      && P266.run_capture [| "/nonexistent/d266-prog" |] = None
+      && (let t0266 = Unix.gettimeofday () in
+          P266.run_capture ~timeout:0.2 [| "/bin/sleep"; "5" |] = None
+          && Unix.gettimeofday () -. t0266 < 2.0)
+      && (let old266 = try Sys.getenv "PATH" with Not_found -> "" in
+          let probe266 = Filename.concat dir266 "d266tool" in
+          write266 probe266 "not executable";
+          Unix.putenv "PATH" (":" ^ dir266);
+          let found266 = P266.which "d266tool" in
+          let missing266 = P266.which "d266-no-such-tool" in
+          Unix.putenv "PATH" old266;
+          found266 && not missing266));
+   let state266 = tmp266 "state" in
+   (try Unix.mkdir state266 0o755 with Unix.Unix_error _ -> ());
+   check "D266 write_kept_media content naming and reuse"
+     (let media266 = P266.prompt_media_directory state266 in
+      match P266.write_kept_media media266 "image/png" "aGVsbG8=" with
+      | None -> false
+      | Some file266 ->
+          Filename.dirname file266 = media266
+          && Filename.check_suffix file266 ".png"
+          && read266 file266 = "hello"
+          && P266.write_kept_media media266 "image/png" "aGVsbG8="
+             = Some file266
+          && (match
+                P266.write_kept_media media266 "image/png" "aGVsbG8"
+              with
+              | Some trunc266 -> read266 trunc266 = "hel"
+              | None -> false));
+   check "D266 persistable_entry kept local and passthrough"
+     (let data266 = "data:image/png;base64,aGVsbG8=" in
+      let kept266 =
+        P266.persistable_entry state266
+          { (entry266 "t") with
+            Tui_input.files = [ chip266 data266 ] } in
+      let local266 =
+        P266.persistable_entry state266
+          { (entry266 "t") with
+            Tui_input.files =
+              [ chip266 ~path266:(Some png266) data266 ] } in
+      let plain266 =
+        P266.persistable_entry state266
+          { (entry266 "t") with
+            Tui_input.files =
+              [ chip266 "data:application/pdf;base64,JVBERg==" ] } in
+      (match kept266.Tui_input.files with
+       | [ f266 ] -> (
+           match f266.Tui_input.path with
+           | Some path266 ->
+               Filename.dirname path266
+               = P266.prompt_media_directory state266
+               && f266.Tui_input.uri = P266.file_url_of_path path266
+               && read266 path266 = "hello"
+           | None -> false)
+       | _ -> false)
+      && (match local266.Tui_input.files with
+          | [ f266 ] ->
+              f266.Tui_input.path = Some png266
+              && f266.Tui_input.uri = P266.file_url_of_path png266
+          | _ -> false)
+      && (match plain266.Tui_input.files with
+          | [ f266 ] ->
+              f266.Tui_input.uri = "data:application/pdf;base64,JVBERg=="
+              && f266.Tui_input.path = None
+          | _ -> false));
+   check "D266 prune_prompt_media grace reference and unreadable"
+     (let media266 = P266.prompt_media_directory state266 in
+      let old266 = Filename.concat media266 "d266-old.png" in
+      let fresh266 = Filename.concat media266 "d266-fresh.png" in
+      let refd266 = Filename.concat media266 "d266-refd.png" in
+      List.iter (fun f266 -> write266 f266 "x")
+        [ old266; fresh266; refd266 ];
+      let past266 = Unix.gettimeofday () -. (25. *. 60. *. 60.) in
+      Unix.utimes old266 past266 past266;
+      Unix.utimes refd266 past266 past266;
+      write266 (P266.history_path state266)
+        ("{\"text\":\"see d266-refd.png here\"}\n");
+      P266.prune_prompt_media state266;
+      let first266 =
+        not (Sys.file_exists old266) && Sys.file_exists fresh266
+        && Sys.file_exists refd266 in
+      let blocked266 = Filename.concat media266 "d266-blocked.png" in
+      write266 blocked266 "x";
+      Unix.utimes blocked266 past266 past266;
+      Sys.remove (P266.history_path state266);
+      Unix.mkdir (P266.history_path state266) 0o755;
+      P266.prune_prompt_media state266;
+      let second266 = Sys.file_exists blocked266 in
+      Unix.rmdir (P266.history_path state266);
+      first266 && second266);
+   let full266 : Tui_input.history_entry =
+     { Tui_input.text = "hello";
+       mode = Tui_input.Shell;
+       pasted =
+         [ { Tui_input.text = "p"; label = "[Pasted 1]"; start = 1;
+             stop = 4 } ];
+       mentions =
+         [ { Tui_input.kind = Tui_input.Agent; name = "plan"; start = 0;
+             stop = 5; text = "@plan" };
+           { Tui_input.kind = Tui_input.Skill; name = "review"; start = 6;
+             stop = 13; text = "@review" };
+           { Tui_input.kind = Tui_input.Reference; name = "/a/b.ml";
+             start = 14; stop = 20; text = "@/a/b.ml" } ];
+       files =
+         [ { Tui_input.uri = "data:image/png;base64,x";
+             name = Some "pic.png"; path = Some "/a/pic.png";
+             label = "[Image 1]"; start = 21; stop = 30 } ] } in
+   check "D266 entry json roundtrip and kind loss"
+     (let json266 = P266.entry_to_json full266 in
+      Json.find "mode" json266 = Some (Json.String "shell")
+      && (match P266.entry_of_json json266 with
+          | Some back266 ->
+              back266.Tui_input.text = "hello"
+              && back266.Tui_input.mode = Tui_input.Shell
+              && back266.Tui_input.pasted = full266.Tui_input.pasted
+              && List.map
+                   (fun (m266 : Tui_input.mention) ->
+                     (m266.Tui_input.kind, m266.Tui_input.name))
+                   back266.Tui_input.mentions
+                 = [ (Tui_input.File, "/a/b.ml");
+                     (Tui_input.Agent, "plan");
+                     (Tui_input.Skill, "review") ]
+              && back266.Tui_input.files = full266.Tui_input.files
+          | None -> false)
+      && Json.find "mode" (P266.entry_to_json (entry266 "x")) = None
+      && Json.find "files" (P266.entry_to_json (entry266 "x")) = None
+      && Json.find "agents" (P266.entry_to_json (entry266 "x")) = None);
+   check "D266 entry_of_json rejects defaults and raises"
+     (P266.entry_of_json (Json.Object [ ("text", Json.String "t") ])
+      = None
+      && P266.entry_of_json
+           (Json.Object
+              [ ("text", Json.Number "1"); ("pasted", Json.Array []) ])
+         = None
+      && (match
+            P266.entry_of_json
+              (Json.Object
+                 [ ("text", Json.String "t");
+                   ("pasted",
+                    Json.Array
+                      [ Json.Object [ ("text", Json.String "p") ] ]);
+                   ("files",
+                    Json.Array
+                      [ Json.Object
+                          [ ("uri", Json.String "file:///a.png") ];
+                        Json.Object [ ("name", Json.String "no-uri") ] ]);
+                   ("mode", Json.String "weird") ])
+          with
+          | Some e266 ->
+              e266.Tui_input.pasted = []
+              && e266.Tui_input.mode = Tui_input.Normal
+              && (match e266.Tui_input.files with
+                  | [ f266 ] ->
+                      f266.Tui_input.start = 0 && f266.Tui_input.stop = 0
+                      && f266.Tui_input.label = ""
+                  | _ -> false)
+          | None -> false)
+      && (match
+            P266.entry_of_json
+              (Json.Object
+                 [ ("text", Json.String "t");
+                   ("pasted",
+                    Json.Array
+                      [ Json.Object
+                          [ ("text", Json.String "p");
+                            ("source",
+                             Json.Object
+                               [ ("start", Json.Number "1.5");
+                                 ("end", Json.Number "2");
+                                 ("text", Json.String "l") ]) ] ]) ])
+          with
+          | _ -> false
+          | exception Failure _ -> true));
+   check "D266 parse_history drops bad lines and caps"
+     (let line266 i266 =
+        Json.to_string (P266.entry_to_json (entry266 ("e" ^ string_of_int i266)))
+      in
+      let text266 =
+        "\nnot json\n" ^ line266 0 ^ "\n{\"text\":1}\n"
+        ^ String.concat "\n" (List.init 50 (fun i266 -> line266 (i266 + 1)))
+        ^ "\n" in
+      let entries266 = P266.parse_history text266 in
+      List.length entries266 = 50
+      && (List.hd entries266).Tui_input.text = "e1"
+      && (List.hd (List.rev entries266)).Tui_input.text = "e50"
+      && P266.parse_history "" = []);
+   check "D266 append load history dedup and self-heal"
+     (let entries266 = P266.append_history state266 [] (entry266 "one") in
+      let dup266 = P266.append_history state266 entries266 (entry266 "one") in
+      let two266 = P266.append_history state266 dup266 (entry266 "two") in
+      let loaded266 = P266.load_history state266 in
+      List.length entries266 = 1 && dup266 = entries266
+      && List.length two266 = 2
+      && List.map (fun (e266 : Tui_input.history_entry) -> e266.Tui_input.text)
+           loaded266
+         = [ "one"; "two" ]
+      && (write266 (P266.history_path state266)
+            (read266 (P266.history_path state266) ^ "garbage\n");
+          List.length (P266.load_history state266) = 2
+          && not
+               (let data266 = read266 (P266.history_path state266) in
+                String.length data266 >= 7
+                && String.sub data266 (String.length data266 - 7) 7
+                   = "garbage")));
+   check "D266 kept_uri readback and fallback mime"
+     (P266.kept_uri (chip266 "data:image/png;base64,x")
+      = Some "data:image/png;base64,x"
+      && P266.kept_uri (chip266 "file:///a/pic.png")
+         = Some "file:///a/pic.png"
+      && P266.kept_uri (chip266 ~path266:(Some png266) "file:///x")
+         = Some "data:image/png;base64,aGVsbG8="
+      && P266.kept_uri (chip266 ~path266:(Some pdf266) "file:///x")
+         = Some "data:video/pdf;base64,JVBERg=="
+      && (let bin266 = Filename.concat dir266 "blob" in
+          write266 bin266 "hi";
+          P266.kept_uri (chip266 ~path266:(Some bin266) "file:///x")
+          = Some "data:video/;base64,aGk=")
+      && P266.kept_uri
+           (chip266
+              ~path266:(Some (Filename.concat dir266 "gone.png"))
+              "file:///x")
+         = None);
+   check "D266 submit payload shapes"
+     (P266.files_json [] = None
+      && (match
+            P266.files_json
+              [ { (chip266 ~name266:(Some "pic.png")
+                     "data:image/png;base64,x") with
+                  Tui_input.label = "[Image 1]"; start = 2; stop = 9 };
+                chip266
+                  ~path266:(Some (Filename.concat dir266 "gone.png"))
+                  "file:///gone.png" ]
+          with
+          | Some
+              [ Message.Object fields266 ] ->
+              List.assoc_opt "uri" fields266
+              = Some (Message.String "data:image/png;base64,x")
+              && List.assoc_opt "name" fields266
+                 = Some (Message.String "pic.png")
+              && List.assoc_opt "mention" fields266
+                 = Some
+                     (Message.Object
+                        [ ("start", Message.Int 2);
+                          ("end", Message.Int 9);
+                          ("text", Message.String "[Image 1]") ])
+          | _ -> false)
+      && P266.agents_json full266.Tui_input.mentions
+         = [ Message.Object
+               [ ("name", Message.String "plan");
+                 ("mention",
+                  Message.Object
+                    [ ("start", Message.Int 0); ("end", Message.Int 5);
+                      ("text", Message.String "@plan") ]) ] ]
+      && P266.skills_json full266.Tui_input.mentions
+         = [ Message.Object
+               [ ("id", Message.String "review");
+                 ("mention",
+                  Message.Object
+                    [ ("start", Message.Int 6); ("end", Message.Int 13);
+                      ("text", Message.String "@review") ]) ] ]
+      && (match P266.mention_files_json full266.Tui_input.mentions with
+          | [ Message.Object fields266 ] ->
+              List.assoc_opt "uri" fields266
+              = Some (Message.String "file:///a/b.ml")
+              && List.assoc_opt "name" fields266
+                 = Some (Message.String "/a/b.ml")
+          | _ -> false)))
+;
   print_endline "test_serve_slice_a ok"
