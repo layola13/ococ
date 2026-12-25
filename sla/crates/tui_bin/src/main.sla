@@ -1030,6 +1030,49 @@ fn main() -> i64 {
     // scroll_reveal paint, plugins
     // clamp and the other dialogs
     // stay unwired, disclosed.
+    // Dialoggroupwire (TUI113):
+    // hw.dialoggroup = 1 below --
+    // palette empty filter shows
+    // Suggested duplicated rows in
+    // stable rank order (session.list/
+    // session.new/model.list/
+    // provider.connect/
+    // opencode.settings/other,
+    // suggested: prefix, lib
+    // tui_dialog.ml visible_options
+    // :203-262) then group_order
+    // (categories first-seen, items
+    // keep order within a category,
+    // :111-125) of the table minus
+    // setting: rows and Session
+    // session: rows, return on a
+    // suggested row strips the
+    // prefix; a non-empty filter
+    // keeps the TUI111/112 scored
+    // order over bare ids; open menu
+    // empty filter is group_order
+    // only. Script entries encode
+    // id@Category plus a trailing
+    // !suggested marker, bare ids
+    // compatible. The bin cmds/
+    // recents tables stay empty until
+    // their faces wire, so neither
+    // dialog opens here and grouped
+    // order is unreachable in the
+    // bin: closed typing/backspace/
+    // ctrl+c keep prior routes,
+    // ctrl+p/ctrl+o stay the empty
+    // no-ops, no literal, no ac
+    // complete, no refresh. Shift/
+    // ctrl/alt Char keeps its route,
+    // leader pending is
+    // leader-consume, paste bytes
+    // stay plain literal, line mode
+    // never paints. Real category/
+    // suggested fields and sources,
+    // paint, scroll_reveal, plugins
+    // clamp and the other dialogs
+    // stay unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -1072,6 +1115,7 @@ fn main() -> i64 {
     hw.dialoggrapheme = 1;
     hw.dialogfuzzy = 1;
     hw.dialogaccent = 1;
+    hw.dialoggroup = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
