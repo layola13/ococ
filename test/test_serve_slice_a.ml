@@ -18136,4 +18136,321 @@ let () =
        = "{\n  \"shell\": \"fish\"\n}\n"
     && read149 (Filename.concat dir149 "opencode.json")
        = "{\"shell\":\"jsonfile\"}\n");
+  (* D150: Deps find/env-override/manager/hint/argv/check/
+     first-run/gate boundary (zero refs in slice_a before this
+     face). Fake executables in a temp tree; path/bin/getenv and
+     gate IO injected, no real package manager runs. *)
+  let module DP = Deps in
+  let dir150 =
+    Filename.concat (Filename.get_temp_dir_name ())
+      ("xhj-d150-" ^ string_of_int (Unix.getpid ()))
+  in
+  let mkdir150 d =
+    try Unix.mkdir d 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+  in
+  mkdir150 dir150;
+  let sub150 name =
+    let d = Filename.concat dir150 name in
+    mkdir150 d;
+    d
+  in
+  let tool150 dir name =
+    let p = Filename.concat dir name in
+    let oc = open_out_bin p in
+    output_string oc "#!/bin/sh\nexit 0\n";
+    close_out oc;
+    Unix.chmod p 0o755;
+    p
+  in
+  let env150 pairs = Some (fun var -> List.assoc_opt var pairs) in
+  let names150 deps = List.map (fun d -> d.DP.name) deps in
+  check "D150 required deps"
+    (names150 DP.required_deps = [ "sqlite3" ]
+    && List.for_all (fun d -> d.DP.required) DP.required_deps);
+  check "D150 optional deps order"
+    (names150 DP.optional_deps
+     = [ "curl"; "zstd"; "gzip"; "ffmpeg"; "git"; "openssl"; "rg" ]
+    && List.for_all (fun d -> not d.DP.required) DP.optional_deps);
+  check "D150 no bun or node dep"
+    (not
+       (List.mem "bun" (names150 (DP.required_deps @ DP.optional_deps))
+       || List.mem "node" (names150 (DP.required_deps @ DP.optional_deps))));
+  check "D150 env override names"
+    (DP.env_override "rg" = Some "OPENCODE_RIPGREP_PATH"
+    && DP.env_override "ffmpeg" = Some "OPENCODE_FFMPEG_PATH"
+    && DP.env_override "curl" = None);
+  check "D150 package names"
+    (DP.package_name DP.Apt "rg" = "ripgrep"
+    && DP.package_name DP.Brew "rg" = "ripgrep"
+    && DP.package_name DP.Apt "sqlite3" = "sqlite3"
+    && DP.package_name DP.Brew "sqlite3" = "sqlite"
+    && DP.package_name DP.Pacman "sqlite3" = "sqlite"
+    && DP.package_name DP.Dnf "sqlite3" = "sqlite"
+    && DP.package_name DP.Apt "curl" = "curl");
+  check "D150 yes answers"
+    (DP.yes_answer (Some "y") && DP.yes_answer (Some " Y ")
+    && DP.yes_answer (Some "yes") && DP.yes_answer (Some "YES")
+    && not (DP.yes_answer (Some "n"))
+    && not (DP.yes_answer (Some "ye"))
+    && not (DP.yes_answer (Some ""))
+    && not (DP.yes_answer None));
+  check "D150 marker path"
+    (DP.marker_path "/state150" = "/state150/deps-checked");
+  check "D150 missing list message"
+    (DP.missing_list_message
+       [
+         DP.{ name = "sqlite3"; purpose = "db"; required = true };
+         DP.{ name = "rg"; purpose = "grep"; required = false };
+       ]
+     = "Some system dependencies are missing:\n\
+       \  sqlite3 (required) - db\n\
+       \  rg (optional) - grep");
+  let empty150 = sub150 "empty" in
+  let path150 = sub150 "path" in
+  let sqlite150 = tool150 path150 "sqlite3" in
+  check "D150 find in path"
+    (DP.find_tool ~path:(Some path150) "sqlite3" = Some sqlite150
+    && DP.present ~path:(Some path150) "sqlite3"
+    && not (DP.present ~path:(Some empty150) "sqlite3"));
+  let bin150 = sub150 "bin" in
+  let binrg150 = tool150 bin150 "rg" in
+  check "D150 find appends bin dir"
+    (DP.find_tool ~path:(Some empty150) ~bin:(Some bin150) "rg"
+     = Some binrg150);
+  mkdir150 (Filename.concat path150 "curl");
+  let zstd150 = Filename.concat path150 "zstd" in
+  let oc150 = open_out_bin zstd150 in
+  output_string oc150 "not exec";
+  close_out oc150;
+  Unix.chmod zstd150 0o644;
+  check "D150 dir and non-exec are not tools"
+    (DP.find_tool ~path:(Some path150) "curl" = None
+    && DP.find_tool ~path:(Some path150) "zstd" = None);
+  let ff150 = tool150 (sub150 "ff") "ffmpeg" in
+  ignore (tool150 path150 "ffmpeg");
+  check "D150 ffmpeg override authoritative hit"
+    (DP.find_tool ~path:(Some empty150)
+       ~getenv:(env150 [ ("OPENCODE_FFMPEG_PATH", ff150) ])
+       "ffmpeg"
+     = Some ff150);
+  check "D150 ffmpeg stale override blocks path"
+    (DP.find_tool ~path:(Some path150)
+       ~getenv:(env150 [ ("OPENCODE_FFMPEG_PATH", "/nonexistent150/ff") ])
+       "ffmpeg"
+     = None);
+  check "D150 ffmpeg empty override falls through"
+    (DP.find_tool ~path:(Some path150)
+       ~getenv:(env150 [ ("OPENCODE_FFMPEG_PATH", "") ])
+       "ffmpeg"
+     = Some (Filename.concat path150 "ffmpeg"));
+  let rgov150 = tool150 (sub150 "rgov") "rg" in
+  check "D150 rg override hit on path miss"
+    (DP.find_tool ~path:(Some empty150)
+       ~getenv:(env150 [ ("OPENCODE_RIPGREP_PATH", rgov150) ])
+       "rg"
+     = Some rgov150);
+  let dl150 = sub150 "dlbin" in
+  let dlver150 = Filename.concat (Filename.concat dl150 "ripgrep") "16.0.0" in
+  mkdir150 (Filename.concat dl150 "ripgrep");
+  mkdir150 dlver150;
+  let dlrg150 = tool150 dlver150 "rg" in
+  check "D150 rg stale override falls to downloaded"
+    (DP.find_tool ~path:(Some empty150) ~bin:(Some dl150)
+       ~getenv:(env150 [ ("OPENCODE_RIPGREP_PATH", "/nonexistent150/rg") ])
+       "rg"
+     = Some dlrg150);
+  let dl2_150 = sub150 "dlbin2" in
+  mkdir150 (Filename.concat dl2_150 "ripgrep");
+  let old150 =
+    Filename.concat (Filename.concat dl2_150 "ripgrep") "14.0.0"
+  in
+  mkdir150 old150;
+  let oldrg150 = Filename.concat old150 "rg" in
+  let oc150 = open_out_bin oldrg150 in
+  output_string oc150 "old";
+  close_out oc150;
+  Unix.chmod oldrg150 0o644;
+  let new150 =
+    Filename.concat (Filename.concat dl2_150 "ripgrep") "15.9.9"
+  in
+  mkdir150 new150;
+  let newrg150 = tool150 new150 "rg" in
+  check "D150 rg downloaded version scan skips non-exec"
+    (DP.find_tool ~path:(Some empty150) ~bin:(Some dl2_150) "rg"
+     = Some newrg150);
+  check "D150 rg nowhere is none"
+    (DP.find_tool ~path:(Some empty150) "rg" = None
+    && names150
+         (DP.missing ~path:(Some empty150)
+            (DP.required_deps @ DP.optional_deps))
+       = "sqlite3" :: names150 DP.optional_deps);
+  let brew150 = sub150 "brew" in
+  ignore (tool150 brew150 "brew");
+  ignore (tool150 brew150 "pacman");
+  let apt150 = sub150 "apt" in
+  ignore (tool150 apt150 "apt-get");
+  ignore (tool150 apt150 "brew");
+  let dnf150 = sub150 "dnf" in
+  ignore (tool150 dnf150 "dnf");
+  check "D150 detect manager order"
+    (DP.detect_manager ~path:(Some apt150) () = Some DP.Apt
+    && DP.detect_manager ~path:(Some brew150) () = Some DP.Brew
+    && DP.detect_manager ~path:(Some dnf150) () = Some DP.Dnf
+    && DP.detect_manager ~path:(Some empty150) () = None);
+  let pac150 = sub150 "pac" in
+  ignore (tool150 pac150 "pacman");
+  check "D150 install hints"
+    (DP.install_hint ~path:(Some apt150) [ "sqlite3"; "rg" ]
+     = "sudo apt install sqlite3 ripgrep"
+    && DP.install_hint ~path:(Some brew150) [ "sqlite3"; "rg" ]
+       = "brew install sqlite ripgrep"
+    && DP.install_hint ~path:(Some pac150) [ "sqlite3"; "rg" ]
+       = "sudo pacman -S sqlite ripgrep"
+    && DP.install_hint ~path:(Some dnf150) [ "sqlite3"; "rg" ]
+       = "sudo dnf install sqlite ripgrep"
+    && DP.install_hint ~path:(Some empty150) [ "sqlite3"; "rg" ]
+       = "install with your system package manager: sqlite3 rg");
+  let sudo150 = sub150 "sudo" in
+  ignore (tool150 sudo150 "sudo");
+  check "D150 install argv sudo rules"
+    (DP.install_argv ~path:(Some empty150) ~euid:0 DP.Apt
+       [ "sqlite3"; "rg" ]
+     = Some [ "apt-get"; "install"; "-y"; "sqlite3"; "ripgrep" ]
+    && DP.install_argv ~path:(Some empty150) ~euid:1000 DP.Brew [ "rg" ]
+       = Some [ "brew"; "install"; "ripgrep" ]
+    && DP.install_argv ~path:(Some sudo150) ~euid:1000 DP.Pacman [ "rg" ]
+       = Some [ "sudo"; "pacman"; "-S"; "--noconfirm"; "ripgrep" ]
+    && DP.install_argv ~path:(Some empty150) ~euid:1000 DP.Dnf [ "rg" ]
+       = None);
+  let all150 = sub150 "all" in
+  List.iter
+    (fun n -> ignore (tool150 all150 n))
+    ("sqlite3" :: names150 DP.optional_deps);
+  check "D150 check all present"
+    (DP.check ~path:(Some all150) () = (None, ""));
+  let req150 = sub150 "reqonly" in
+  ignore (tool150 req150 "sqlite3");
+  check "D150 check optional missing warns"
+    (DP.check ~path:(Some req150) ()
+     = ( None,
+         "opencode: optional tools not found (some features disabled): \
+          curl, zstd, gzip, ffmpeg, git, openssl, rg" ));
+  check "D150 check required missing blocks"
+    (DP.check ~path:(Some empty150) ()
+     = ( Some 1,
+         "opencode: missing required system dependencies:\n\
+         \  sqlite3 - session and credential database\n\
+          Install them, then run opencode again:\n\
+         \  install with your system package manager: sqlite3" ));
+  let frm150 = DP.first_run_message ~path:(Some all150) () in
+  check "D150 first run message all installed"
+    (contains frm150 "[installed] sqlite3 (required)"
+    && contains frm150 "All dependencies are installed.");
+  let frm2_150 =
+    DP.first_run_message ~path:(Some empty150) ~hint:false ()
+  in
+  check "D150 first run message hint suppressed"
+    (contains frm2_150 "[missing] rg (optional) - fast grep tool"
+    && not (contains frm2_150 "Install the missing ones"));
+  let state150 = Filename.concat (sub150 "stateparent") "nested/state" in
+  let first150 = DP.first_run ~path:(Some all150) ~state_dir:state150 () in
+  check "D150 first run writes marker once"
+    ((match first150 with
+      | Some msg -> contains msg "first run - system dependencies"
+      | None -> false)
+    && Sys.file_exists (DP.marker_path state150)
+    && DP.first_run ~path:(Some all150) ~state_dir:state150 () = None);
+  let gate150 ~path ~state_dir ~interactive ~answer ~code =
+    let written = Buffer.create 256 in
+    let ran = ref [] in
+    let result =
+      DP.gate ~path:(Some path) ~state_dir ~interactive
+        ~read_line:(fun () -> answer)
+        ~write:(Buffer.add_string written)
+        ~run_command:(fun argv ->
+          ran := argv :: !ran;
+          code)
+        ~euid:1000 ()
+    in
+    (result, Buffer.contents written, List.rev !ran)
+  in
+  let gstate150 = sub150 "gstate1" in
+  let g1_150, gw1_150, gran1_150 =
+    gate150 ~path:req150 ~state_dir:gstate150 ~interactive:false
+      ~answer:None ~code:0
+  in
+  check "D150 gate non-interactive first run"
+    (g1_150.DP.exit_code = None && gran1_150 = []
+    && contains gw1_150 "first run - system dependencies"
+    && contains gw1_150 "Install the missing ones with:"
+    && Sys.file_exists (DP.marker_path gstate150));
+  let aptfull150 = sub150 "aptfull" in
+  ignore (tool150 aptfull150 "apt-get");
+  ignore (tool150 aptfull150 "sudo");
+  ignore (tool150 aptfull150 "sqlite3");
+  let g2_150, gw2_150, gran2_150 =
+    gate150 ~path:aptfull150 ~state_dir:(sub150 "gstate2")
+      ~interactive:true ~answer:(Some "y") ~code:0
+  in
+  check "D150 gate interactive yes installs"
+    (g2_150.DP.exit_code = None
+    && gran2_150
+       = [
+           [
+             "sudo";
+             "apt-get";
+             "install";
+             "-y";
+             "curl";
+             "zstd";
+             "gzip";
+             "ffmpeg";
+             "git";
+             "openssl";
+             "ripgrep";
+           ];
+         ]
+    && contains gw2_150 "Install them now? (y/n) "
+    && contains gw2_150
+         "Running: sudo apt-get install -y curl zstd gzip ffmpeg git \
+          openssl ripgrep");
+  let _g3_150, gw3_150, _gran3_150 =
+    gate150 ~path:aptfull150 ~state_dir:(sub150 "gstate3")
+      ~interactive:true ~answer:(Some "yes") ~code:3
+  in
+  check "D150 gate install failure reported"
+    (contains gw3_150 "dependency install failed (exit 3).");
+  let _g4_150, _gw4_150, gran4_150 =
+    gate150 ~path:aptfull150 ~state_dir:(sub150 "gstate4")
+      ~interactive:true ~answer:(Some "n") ~code:0
+  in
+  check "D150 gate answer no runs nothing" (gran4_150 = []);
+  let later150 = sub150 "gstate5" in
+  let oc150 = open_out_bin (DP.marker_path later150) in
+  output_string oc150 "1\n";
+  close_out oc150;
+  let g5_150, gw5_150, gran5_150 =
+    gate150 ~path:aptfull150 ~state_dir:later150 ~interactive:true
+      ~answer:(Some "y") ~code:0
+  in
+  check "D150 gate later optional-only no prompt"
+    (g5_150.DP.exit_code = None && gw5_150 = "" && gran5_150 = []);
+  let later2_150 = sub150 "gstate6" in
+  let oc150 = open_out_bin (DP.marker_path later2_150) in
+  output_string oc150 "1\n";
+  close_out oc150;
+  let aptonly150 = sub150 "aptonly" in
+  ignore (tool150 aptonly150 "apt-get");
+  ignore (tool150 aptonly150 "sudo");
+  let g6_150, gw6_150, gran6_150 =
+    gate150 ~path:aptonly150 ~state_dir:later2_150 ~interactive:true
+      ~answer:(Some "n") ~code:0
+  in
+  check "D150 gate later required missing prompts and blocks"
+    (g6_150.DP.exit_code = Some 1 && gran6_150 = []
+    && contains gw6_150 "Install them now? (y/n) ");
+  let ok150 = tool150 (sub150 "runok") "ok150" in
+  check "D150 run install exit codes"
+    (DP.run_install [] = 1 && DP.run_install [ ok150 ] = 0
+    && DP.run_install [ "/nonexistent150/x" ] = 1);
   print_endline "test_serve_slice_a ok"
