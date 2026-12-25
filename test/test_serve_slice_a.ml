@@ -10736,4 +10736,91 @@ let () =
    (try Sys.remove path with _ -> ()));
 
 
+  (* D106 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D105 awaiting muse rerun): File_mutation boundary --
+     zero references in this slice before this. key_of normalizes
+     dot/dotdot/slashes lexically and absolutizes relative paths;
+     with_path returns the value, re-enters on spelling variants
+     of the same file, propagates exceptions and releases;
+     with_lock dedups spelling variants and accepts empty;
+     another thread blocks on the same normalized path but
+     enters a different path, then enters after release;
+     reversed multi-path order does not deadlock (sorted
+     locking). Extracted probe verified locally against
+     lib/file_mutation.ml (15 checks). *)
+  (let module F = File_mutation in
+   check "D106 key dotdot" (F.key_of "/a/b/../c/./d" = "/a/c/d");
+   check "D106 key root dotdot" (F.key_of "/../x" = "/x");
+   check "D106 key slashes" (F.key_of "//a///b/" = "/a/b");
+   check "D106 key root" (F.key_of "/" = "/");
+   check "D106 key relative"
+     (F.key_of "x/./y" = Sys.getcwd () ^ "/x/y");
+   check "D106 with_path value"
+     (F.with_path "/tmp/d106-a" (fun () -> 42) = 42);
+   check "D106 reentry spelling variant"
+     (F.with_path "/tmp/d106-b" (fun () ->
+          F.with_path "/tmp/./d106-b" (fun () -> true)));
+   let raised =
+     try
+       F.with_path "/tmp/d106-c" (fun () -> failwith "boom") |> ignore;
+       false
+     with Failure _ -> true
+   in
+   check "D106 exception propagates" raised;
+   check "D106 exception releases"
+     (F.with_path "/tmp/d106-c" (fun () -> true));
+   check "D106 with_lock dup spellings"
+     (F.with_lock [ "/tmp/d106-d"; "/tmp/./d106-d"; "/tmp/x/../d106-d" ]
+        (fun () -> true));
+   check "D106 with_lock empty" (F.with_lock [] (fun () -> true));
+   let entered_same = ref false in
+   let entered_diff = ref false in
+   F.with_path "/tmp/d106-e" (fun () ->
+       let _t1 =
+         Thread.create
+           (fun () ->
+             F.with_path "/tmp/./d106-e" (fun () -> entered_same := true))
+           ()
+       in
+       let t2 =
+         Thread.create
+           (fun () ->
+             F.with_path "/tmp/d106-f" (fun () -> entered_diff := true))
+           ()
+       in
+       Thread.delay 0.3;
+       check "D106 same path blocks other thread" (not !entered_same);
+       check "D106 diff path enters while held" !entered_diff;
+       Thread.join t2);
+   let rec wait n =
+     if !entered_same then true
+     else if n = 0 then false
+     else (
+       Thread.delay 0.05;
+       wait (n - 1))
+   in
+   check "D106 blocked thread enters after release" (wait 40);
+   let done1 = ref false in
+   let done2 = ref false in
+   let t1 =
+     Thread.create
+       (fun () ->
+         F.with_lock [ "/tmp/d106-g"; "/tmp/d106-h" ] (fun () ->
+             Thread.delay 0.05);
+         done1 := true)
+       ()
+   in
+   let t2 =
+     Thread.create
+       (fun () ->
+         F.with_lock [ "/tmp/d106-h"; "/tmp/d106-g" ] (fun () ->
+             Thread.delay 0.05);
+         done2 := true)
+       ()
+   in
+   Thread.join t1;
+   Thread.join t2;
+   check "D106 reversed multi-path no deadlock" (!done1 && !done2));
+
+
   print_endline "test_serve_slice_a ok"
