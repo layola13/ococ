@@ -1481,3 +1481,26 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S88 run --server generic-env residual 20
+deterministic subset (8 new cases,
+1742 total): GST_PLUGIN_SYSTEM_PATH=/tmp/gst-system-plugins,
+GST_PLUGIN_SCANNER=/tmp/gst-plugin-scanner,
+ALSA_TOPOLOGY_DIR=/tmp/alsa-topology,
+PIPEWIRE_DEBUG=3,
+WIREPLUMBER_DEBUG=3,
+SPA_PLUGIN_DIR=/tmp/spa-plugins,
+LIBCAMERA_LOG_LEVELS=*:INFO,
+GST_PTP_HELPER=/tmp/gst-ptp-helper
+all code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
