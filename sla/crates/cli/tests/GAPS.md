@@ -1458,3 +1458,26 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S87 run --server generic-env residual 19
+deterministic subset (8 new cases,
+1734 total): XKB_DEFAULT_OPTIONS=ctrl:nocaps,
+LIBVA_MESSAGING_LEVEL=2,
+VDPAU_TRACE=1,
+GST_PLUGIN_PATH=/tmp/gst-plugins,
+GST_DEBUG=3,
+ALSA_CONFIG_PATH=/tmp/alsa.conf,
+GST_REGISTRY=/tmp/gst-registry.bin,
+ALSA_PLUGIN_DIR=/tmp/alsa-plugins
+all code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
