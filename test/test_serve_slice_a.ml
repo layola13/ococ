@@ -39804,4 +39804,141 @@ let () =
     (match src206.system with
      | Some (dir, isdir) -> dir = "/etc/opencode" && isdir = CD206.is_dir dir
      | None -> false);
+  (* D207 (self-select, relay down): Config_watch deep boundary --
+     D113 pinned basics; this pins plan system/global/project
+     ordering with global itself getting no parent entry, explicit
+     covered vs uncovered, claude/agents coverage, nested directory
+     watches both kept with the nested parent entry covered away,
+     root-level and relative direct parents, trailing-slash raw
+     directory path with normalized coverage, cross-category file
+     dedup, missing project inside a watched global, contains
+     empty/dot edges, inputs system root+names, direct/claude/
+     agents/explicit/reference membership, direct sibling not
+     added, trailing-slash/dot query normalization. *)
+  (let module W207 = Config_watch in
+   let empty207 : Config_discovery.sources =
+     {
+       system = None;
+       global = None;
+       explicit = None;
+       direct = [];
+       project = [];
+       claude = [];
+       agents = [];
+     }
+   in
+   let dir207 p = W207.Directory { path = p; ignore = W207.ignore_globs } in
+   let ent207 p names = W207.Entries { path = p; names } in
+   check "D207 plan system global project order no global parent"
+     (W207.plan
+        {
+          empty207 with
+          system = Some ("/etc/opencode", true);
+          global = Some "/g";
+          project = [ ("/w/.opencode", true) ];
+        }
+      = [
+          dir207 "/etc/opencode";
+          dir207 "/g";
+          dir207 "/w/.opencode";
+          ent207 "/etc" [ "opencode" ];
+          ent207 "/w" [ ".opencode" ];
+        ]);
+   check "D207 plan explicit covered by global"
+     (W207.plan
+        { empty207 with global = Some "/g"; explicit = Some "/g/x.json" }
+      = [ dir207 "/g" ]);
+   check "D207 plan explicit uncovered"
+     (W207.plan
+        {
+          empty207 with
+          global = Some "/g";
+          explicit = Some "/else/x.json";
+        }
+      = [ dir207 "/g"; ent207 "/else" [ "x.json" ] ]);
+   check "D207 plan claude agents covered vs outside"
+     (W207.plan
+        {
+          empty207 with
+          project = [ ("/w/.opencode", true) ];
+          claude = [ "/w/.opencode/.claude"; "/home/u/.claude" ];
+          agents = [ "/home/u/.agents" ];
+        }
+      = [
+          dir207 "/w/.opencode";
+          ent207 "/w" [ ".opencode" ];
+          ent207 "/home/u" [ ".agents"; ".claude" ];
+        ]);
+   check "D207 plan nested dirs both kept parent covered"
+     (W207.plan
+        {
+          empty207 with
+          global = Some "/g";
+          project = [ ("/g/sub/.opencode", true) ];
+        }
+      = [ dir207 "/g"; dir207 "/g/sub/.opencode" ]);
+   check "D207 plan root level file"
+     (W207.plan { empty207 with direct = [ "/opencode.json" ] }
+      = [ ent207 "/" [ "opencode.json" ] ]);
+   check "D207 plan trailing slash global raw child covered"
+     (W207.plan
+        { empty207 with global = Some "/g/"; direct = [ "/g/opencode.json" ] }
+      = [ dir207 "/g/" ]);
+   check "D207 plan trailing slash self ref covered"
+     (W207.plan { empty207 with global = Some "/g"; direct = [ "/g/" ] }
+      = [ dir207 "/g" ]);
+   check "D207 plan relative direct parents"
+     (W207.plan { empty207 with direct = [ "rel/x.json"; "y.json" ] }
+      = [ ent207 "rel" [ "x.json" ]; ent207 "." [ "y.json" ] ]);
+   check "D207 plan dup file across categories"
+     (W207.plan
+        {
+          empty207 with
+          direct = [ "/p/a.json" ];
+          claude = [ "/p/a.json" ];
+          explicit = Some "/p/a.json";
+        }
+      = [ ent207 "/p" [ "a.json" ] ]);
+   check "D207 plan missing project inside watched global"
+     (W207.plan
+        {
+          empty207 with
+          global = Some "/g";
+          project = [ ("/g/.opencode", false) ];
+        }
+      = [ dir207 "/g" ]);
+   check "D207 contains empty dot slash edges"
+     (W207.contains "" "" && W207.contains "." "x"
+      && W207.contains "/a" "/a/" && W207.contains "/a/" "/a"
+      && not (W207.contains "/a" "/ab"));
+   let sys_in207 =
+     W207.inputs { empty207 with system = Some ("/etc/opencode", false) } []
+   in
+   check "D207 inputs system root and names"
+     (sys_in207 "/etc/opencode"
+      && sys_in207 "/etc/opencode/opencode.json"
+      && sys_in207 "/ETC/OPENCODE/OPENCODE.JSONC"
+      && not (sys_in207 "/etc/opencode/other.json"));
+   let mix_in207 =
+     W207.inputs
+       {
+         empty207 with
+         direct = [ "/p/opencode.json" ];
+         claude = [ "/home/u/.claude" ];
+         agents = [ "/home/u/.agents" ];
+         explicit = Some "/else/x.json";
+       }
+       [ "/Refs/A.json" ]
+   in
+   check "D207 inputs direct claude agents explicit reference"
+     (mix_in207 "/P/OPENCODE.JSON" && mix_in207 "/home/u/.CLAUDE"
+      && mix_in207 "/home/u/.agents" && mix_in207 "/else/x.json"
+      && mix_in207 "/refs/a.json");
+   check "D207 inputs direct sibling not added"
+     (not (mix_in207 "/p/opencode.jsonc") && not (mix_in207 "/p"));
+   let g_in207 = W207.inputs { empty207 with global = Some "/g" } [] in
+   check "D207 inputs trailing slash and dot query"
+     (g_in207 "/g/" && g_in207 "/g/./opencode.json"
+      && g_in207 "/g/opencode.jsonc"
+      && not (g_in207 "/g/sub/opencode.json")));
   print_endline "test_serve_slice_a ok"
