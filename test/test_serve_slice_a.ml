@@ -31481,4 +31481,224 @@ let () =
            = None
         && W.call_summary ~full:true (Message.Text { text = "hi"; native = None })
            = None));
+    (* D183 Tool_patch pure-helper boundary (self-select, relay
+       down): meta/trim/heredoc, parse add/delete/update/move/
+       environment/boundary errors, seek tiers, derive, lossy
+       decode, cause message, trim_diff, dedup. Execute/lock/
+       formatter paths stay with test_tool_patch. Residuals
+       pinned as-is for muse ruling: strip_heredoc accepts a
+       digit-led marker word (<<1EOF) but not cat<<EOF without
+       whitespace; an envelope with no hunks parses Ok [] and
+       an Add with no + lines contents ""; a *** End of File
+       before any @@ is silently swallowed (chunk eof stays
+       false); decode_lossy emits one U+FFFD per byte of a
+       truncated sequence; cause_message maps unlisted errors
+       to EIO while keeping the real message; derive restores
+       a trailing newline the original lacked. *)
+    (let module P = Tool_patch in
+     let chunk183 old new_ ctx eof : P.chunk =
+       { old_lines = old; new_lines = new_; change_context = ctx;
+         end_of_file = eof }
+     in
+     check "D183 meta and trim"
+       (P.name = "patch" && P.id = "opencode.tool.patch"
+        && P.permission_action = "edit" && not P.codemode
+        && String.length P.description = 1092
+        && String.length P.grammar = 578
+        && P.trim "  a b \t" = "a b"
+        && P.trim "\xc2\xa0x\xe3\x80\x80" = "x" && P.trim "   " = ""
+        && P.trim_end "a  \n" = "a"
+        && P.boundary_error "first"
+           = "The first line of the patch must be '*** Begin Patch'"
+        && P.boundary_error "last"
+           = "The last line of the patch must be '*** End Patch'"
+        && P.is_boundary "*** End Patch"
+        && P.is_boundary "*** Add File: x"
+        && not (P.is_boundary "*** Add File:x")
+        && not (P.is_boundary "*** Move to: x"));
+     check "D183 strip_heredoc"
+       (P.strip_heredoc "<<EOF\nbody\nEOF" = "body"
+        && P.strip_heredoc "cat <<'EOF'\nbody\nEOF\n" = "body"
+        && P.strip_heredoc "cat<<EOF\nbody\nEOF" = "cat<<EOF\nbody\nEOF"
+        && P.strip_heredoc "<<EOF\nbody\nNOPE" = "<<EOF\nbody\nNOPE"
+        && P.strip_heredoc "<<EOF body\nEOF" = "<<EOF body\nEOF"
+        && P.strip_heredoc "<<1EOF\nbody\n1EOF" = "body");
+     check "D183 parse add"
+       (P.parse
+          "*** Begin Patch\n*** Add File: a.txt\n+hello\n+\n+world\n\
+           *** End Patch"
+        = Ok [ P.Add { path = "a.txt"; contents = "hello\n\nworld\n" } ]
+        && P.parse "*** Begin Patch\n*** Add File: a.txt\n*** End Patch"
+           = Ok [ P.Add { path = "a.txt"; contents = "" } ]
+        && P.parse
+             "*** Begin Patch\r\n*** Add File:  a b.txt  \r\n+x\r\n\
+              *** End Patch\r\n"
+           = Ok [ P.Add { path = "a b.txt"; contents = "x\n" } ]
+        && P.parse
+             "*** Begin Patch\n*** Add File: a.txt\nhello\n*** End Patch"
+           = Error
+               "Invalid hunk at line 3: Invalid Add File line for \
+                'a.txt': expected a line starting with '+', got 'hello'");
+     check "D183 parse delete"
+       (P.parse "*** Begin Patch\n*** Delete File: a.txt\n*** End Patch"
+        = Ok [ P.Delete { path = "a.txt" } ]
+        && P.parse
+             "*** Begin Patch\n*** Delete File: a.txt\nbody\n*** End Patch"
+           = Error
+               "Invalid hunk at line 3: Unexpected line after Delete \
+                File 'a.txt': 'body'. Delete hunks do not contain body \
+                lines"
+        && P.parse
+             "*** Begin Patch\n*** Delete File: a.txt\n*** Bogus\n\
+              *** End Patch"
+           = Error
+               "Invalid hunk at line 3: '*** Bogus' is not a valid hunk \
+                header. Valid hunk headers: '*** Add File: {path}', \
+                '*** Delete File: {path}', '*** Update File: {path}'");
+     check "D183 parse update"
+       (P.parse
+          "*** Begin Patch\n*** Update File: a.txt\n@@ ctx\n old\n-del\n\
+           +new\n*** End Patch"
+        = Ok
+            [ P.Update
+                { path = "a.txt"; move_path = None;
+                  chunks =
+                    [ chunk183 [ "old"; "del" ] [ "old"; "new" ]
+                        (Some "ctx") false ] } ]
+        && P.parse
+             "*** Begin Patch\n*** Update File: a.txt\n\n x\n*** End Patch"
+           = Ok
+               [ P.Update
+                   { path = "a.txt"; move_path = None;
+                     chunks = [ chunk183 [ ""; "x" ] [ ""; "x" ] None false ]
+                   } ]);
+     check "D183 parse move and eof"
+       (P.parse
+          "*** Begin Patch\n*** Update File: a.txt\n*** Move to: b.txt\n\
+           @@\n-a\n+b\n*** End Patch"
+        = Ok
+            [ P.Update
+                { path = "a.txt"; move_path = Some "b.txt";
+                  chunks = [ chunk183 [ "a" ] [ "b" ] None false ] } ]
+        && P.parse
+             "*** Begin Patch\n*** Update File: a.txt\n*** Move to:\n@@\n\
+              -a\n+b\n*** End Patch"
+           = Error
+               "Invalid hunk at line 3: Move destination for 'a.txt' \
+                must not be empty"
+        && P.parse
+             "*** Begin Patch\n*** Update File: a.txt\n@@\n-a\n+b\n\
+              *** End of File\n*** End Patch"
+           = Ok
+               [ P.Update
+                   { path = "a.txt"; move_path = None;
+                     chunks = [ chunk183 [ "a" ] [ "b" ] None true ] } ]
+        && P.parse
+             "*** Begin Patch\n*** Update File: a.txt\n*** End of File\n\
+              @@\n-a\n+b\n*** End Patch"
+           = Ok
+               [ P.Update
+                   { path = "a.txt"; move_path = None;
+                     chunks = [ chunk183 [ "a" ] [ "b" ] None false ] } ]);
+     check "D183 parse envelope errors"
+       (P.parse "*** Add File: a.txt\n+x\n*** End Patch"
+        = Error "The first line of the patch must be '*** Begin Patch'"
+        && P.parse "*** Begin Patch\n*** Add File: a.txt\n+x"
+           = Error "The last line of the patch must be '*** End Patch'"
+        && P.parse "*** Begin Patch\n*** End Patch" = Ok []
+        && P.parse "*** Begin Patch\n*** Update File: a.txt\n*** End Patch"
+           = Error
+               "Invalid hunk at line 2: Update file hunk for path \
+                'a.txt' is empty"
+        && P.parse
+             "<<EOF\n*** Begin Patch\n*** Delete File: a.txt\n\
+              *** End Patch\nEOF"
+           = Ok [ P.Delete { path = "a.txt" } ]);
+     check "D183 parse environment id"
+       (P.parse
+          "*** Begin Patch\n*** Environment ID: abc\n\
+           *** Delete File: a.txt\n*** End Patch"
+        = Ok [ P.Delete { path = "a.txt" } ]
+        && (match
+              P.parse
+                "*** Begin Patch\n*** Environment ID:\n\
+                 *** Delete File: a.txt\n*** End Patch"
+            with Error _ -> true | Ok _ -> false)
+        && (match
+              P.parse
+                "*** Begin Patch\n*** Delete File: a.txt\n\
+                 *** Environment ID: abc\n*** End Patch"
+            with Error _ -> true | Ok _ -> false));
+     check "D183 parse update bad lines"
+       (P.parse "*** Begin Patch\n*** Update File: a.txt\nbogus\n*** End Patch"
+        = Error
+            "Invalid hunk at line 3: Unexpected line found in update \
+             hunk: 'bogus'. Every line should start with ' ' (context \
+             line), '+' (added line), or '-' (removed line)"
+        && P.parse
+             "*** Begin Patch\n*** Update File: a.txt\n@@\n x\nbogus\n\
+              *** End Patch"
+           = Error
+               "Invalid hunk at line 5: Expected update hunk to start \
+                with a @@ context marker, got: 'bogus'"
+        && (match
+              P.parse
+                "*** Begin Patch\n*** Update File: a.txt\n@@\n@@ ctx\n x\n\
+                 *** End Patch"
+            with Error _ -> true | Ok _ -> false));
+     check "D183 seek tiers"
+       (P.seek [ "a"; "b" ] [ "b" ] 0 false = 1
+        && P.seek [ "a  "; "b" ] [ "a" ] 0 false = 0
+        && P.seek [ "  a"; "b" ] [ "a" ] 0 false = 0
+        && P.seek [ "\xe2\x80\x9cx\xe2\x80\x9d" ] [ "\"x\"" ] 0 false = 0
+        && P.seek [ "a "; "a" ] [ "a" ] 0 false = 1
+        && P.seek [ "b"; "b" ] [ "b" ] 1 false = 1
+        && P.seek [ "a" ] [] 0 false = -1);
+     check "D183 seek eof"
+       (P.seek [ "a"; "b" ] [ "b" ] 0 true = 1
+        && P.seek [ "a"; "b" ] [ "a" ] 0 true = -1
+        && P.seek [ "a"; "b" ] [ "b" ] 2 true = -1);
+     check "D183 derive basic"
+       (P.derive "f" [ chunk183 [ "b" ] [ "B" ] None false ] "a\nb\nc\n"
+        = Ok ("a\nB\nc\n", false)
+        && P.derive "f" [ chunk183 [] [ "z" ] None false ] "a\n"
+           = Ok ("a\nz\n", false)
+        && P.derive "f" [ chunk183 [ "b" ] [ "B" ] (Some "a") false ]
+             "a\nb\na\nb\n"
+           = Ok ("a\nB\na\nb\n", false)
+        && P.derive "f" [ chunk183 [ "b"; "" ] [ "B"; "" ] None false ]
+             "a\nb\n"
+           = Ok ("a\nB\n", false));
+     check "D183 derive errors and bom"
+       (P.derive "f" [ chunk183 [ "b" ] [ "B" ] (Some "zz") false ] "a\nb\n"
+        = Error "Failed to find context 'zz' in f"
+        && P.derive "f" [ chunk183 [ "zz" ] [ "B" ] None false ] "a\nb\n"
+           = Error "Failed to find expected lines in f:\nzz"
+        && P.derive "f" [ chunk183 [ ""; "" ] [ "B" ] None false ] "a\nb\n"
+           = Error "Failed to find 2 consecutive blank lines in f"
+        && P.derive "f" [ chunk183 [ "a" ] [ "A" ] None false ]
+             "\xef\xbb\xbfa\n"
+           = Ok ("A\n", true)
+        && P.derive "f" [ chunk183 [ "a" ] [ "A" ] None false ] "a"
+           = Ok ("A\n", false)
+        && P.derive "f" [ chunk183 [ "a" ] [ "A" ] None false ] "a\n\n"
+           = Ok ("A\n\n", false));
+     check "D183 decode_lossy and cause"
+       (P.decode_lossy "abc" = "abc"
+        && P.decode_lossy "a\xffb" = "a\xef\xbf\xbdb"
+        && P.decode_lossy "\xc3\x28" = "\xef\xbf\xbd("
+        && P.decode_lossy "\xe2\x82" = "\xef\xbf\xbd\xef\xbf\xbd"
+        && P.cause_message Unix.EACCES "open" "/x"
+           = "EACCES: permission denied, open '/x'"
+        && P.cause_message Unix.ENOENT "stat" "/y"
+           = "ENOENT: no such file or directory, stat '/y'"
+        && P.cause_message Unix.EINVAL "open" "/z"
+           = "EIO: invalid argument, open '/z'");
+     check "D183 trim_diff and dedup"
+       (P.trim_diff "--- a\n+++ b\n@@\n     ctx\n-    old\n+    new\n"
+        = "--- a\n+++ b\n@@\n ctx\n-old\n+new\n"
+        && P.trim_diff "no content\n" = "no content\n"
+        && P.trim_diff "+x\n y\n" = "+x\n y\n"
+        && P.dedup [ "b"; "a"; "b"; "c"; "a" ] = [ "b"; "a"; "c" ]
+        && P.hunk_path (P.Delete { path = "a.txt" }) = "a.txt"));
   print_endline "test_serve_slice_a ok"
