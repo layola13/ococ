@@ -359,3 +359,4 @@
   S232 mini bool replay triple-tab-padded value dispatch segment coverage (zero production increment).
   S233 mini bool trailing triple-tab value dispatch segment coverage (zero production increment).
   S234 mini bool replay trailing triple-tab value dispatch segment coverage (zero production increment).
+  S235 mini bool triple-space double-sided padded value dispatch segment coverage (zero production increment).
