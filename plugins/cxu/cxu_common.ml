@@ -1959,6 +1959,19 @@ let descriptor_capabilities entry =
 let fetch_models_full provider group =
   let base = group_base_url provider group in
   if base = "" then Error "Base URL is required"
+  else if
+    effective_keys provider group = []
+    && get_string_default "authType" "inherit" group <> "none"
+    && not (is_free_group provider group)
+  then
+    (* web semantics: a group-mode group needs its own key;
+       only credentialMode=provider inherits the provider
+       key. Fetching keyless just surfaces a bare upstream
+       401, so name the missing step instead. *)
+    Error
+      "no API key for this group: add one first (Key \
+       rotation pool -> Add key), or set credentialMode=provider \
+       to inherit the provider key"
   else
     let protocol = group_protocol group in
     let url = prepare_models_endpoint protocol base in
