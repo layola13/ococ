@@ -1129,11 +1129,51 @@ let yaml_apply_tag tag value =
       | Some iso -> YDate iso
       | None -> YInvalid)
   | Some "!!timestamp", _ -> YInvalid
+  (* Collection tags (js-yaml type/seq,map,set,omap,pairs in the
+     default schema gray-matter loads with): resolve runs on the
+     constructed data, whatever node kind carried the tag, and a
+     failed resolve is a parse error. An empty (null) node
+     constructs the empty collection; seq keeps only arrays, map
+     keeps any object (an array or Date included), set keeps an
+     object whose values are all null, and omap/pairs keep an
+     array of single-key mappings (omap also rejects a repeated
+     key, pairs allows it). par728: set/omap/pairs used to drop
+     to YOther (JSON null) and an empty seq/map node errored. *)
+  | Some "!!seq", YNull -> YList []
   | Some "!!seq", YList _ -> value
   | Some "!!seq", _ -> YInvalid
-  | Some "!!map", YMap _ -> value
+  | Some "!!map", YNull -> YMap []
+  | Some "!!map", (YMap _ | YList _ | YDate _) -> value
   | Some "!!map", _ -> YInvalid
-  | Some ("!!set" | "!!omap" | "!!pairs"), _ -> YOther
+  | Some "!!set", YNull -> YMap []
+  | Some "!!set", YMap entries ->
+      if List.for_all (fun (_, entry) -> entry = YNull) entries then value
+      else YInvalid
+  | Some "!!set", YList items ->
+      (* An array is an object whose keys are its indices. *)
+      if List.for_all (fun entry -> entry = YNull) items then value
+      else YInvalid
+  | Some "!!set", YDate _ ->
+      (* A Date has no own keys, so the all-null check passes. *)
+      value
+  | Some "!!set", _ -> YInvalid
+  | Some ("!!omap" | "!!pairs" as tag), YNull ->
+      ignore tag;
+      YList []
+  | Some ("!!omap" | "!!pairs" as tag), YList items ->
+      let keys =
+        List.map
+          (function YMap [ (key, _) ] -> Some key | _ -> None)
+          items
+      in
+      if List.mem None keys then YInvalid
+      else if
+        tag = "!!omap"
+        && List.length (List.sort_uniq String.compare (List.filter_map Fun.id keys))
+           <> List.length keys
+      then YInvalid
+      else value
+  | Some ("!!omap" | "!!pairs"), _ -> YInvalid
   | Some ("!" | "!!int" | "!!float" | "!!bool" | "!!str"
          | "!<tag:yaml.org,2002:str>"), _ ->
       value
@@ -1918,7 +1958,10 @@ let parse_flow ?(js = false) text =
             Hashtbl.replace yaml_anchors
               (String.sub token 1 (String.length token - 1))
               parsed;
-          Some parsed
+          (* A nested tag that cannot resolve its node fails the
+             whole flow collection, as js-yaml errors (par728);
+             the js engine keeps YInvalid for undefined. *)
+          if (not js) && parsed = YInvalid then None else Some parsed
     end
     else
       match text.[!pos] with
@@ -2811,7 +2854,10 @@ let parse_markdown content =
               (match anchor with
                | Some name -> Hashtbl.replace yaml_anchors name value
                | None -> ());
-              Some value
+              (* A tag that cannot resolve its block node is a
+                 js-yaml parse error for the whole frontmatter,
+                 like the scalar/flow paths (par728). *)
+              if value = YInvalid then None else Some value
             in
             if bare = "" then
               (* Empty, or a bare anchor/tag whose node follows. *)
