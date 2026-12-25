@@ -16401,4 +16401,187 @@ let () =
           && List.map (fun (skill : Mcp.skill) -> skill.uri) decoded.skills
              = [ "skill://s140" ]
       | None -> false));
+  (* D141 Runner_multistep surface/exit/stop-reason/ask/compaction-skip
+     boundary (self-select, relay down). Declared test/model seam, not
+     production-wired (module status note); pins are the seam contract:
+     outcome mapping, permission-ask settlement per mode, compaction
+     skip paths and unknown-session entry points. No provider turn is
+     driven here. *)
+  (let module RM = Runner_multistep in
+   check "D141 surface names"
+     (RM.surface_to_string RM.Run = "run"
+     && RM.surface_to_string RM.Tui = "tui"
+     && RM.surface_to_string RM.Acp = "acp");
+   let err141 : Message.error =
+     {
+       Message.type_ = "provider.error";
+       message = "boom141";
+       status = None;
+       retryAfterMs = None;
+     }
+   in
+   check "D141 exit codes succeeded and no-work are zero"
+     (RM.exit_code_of_outcome Session_runner.Succeeded = 0
+     && RM.exit_code_of_outcome Session_runner.No_work = 0);
+   check "D141 exit codes failure shapes are one"
+     (RM.exit_code_of_outcome (Session_runner.Failed err141) = 1
+     && RM.exit_code_of_outcome Session_runner.Interrupted = 1
+     && RM.exit_code_of_outcome Session_runner.Declined = 1
+     && RM.exit_code_of_outcome Session_runner.Busy = 1);
+   check "D141 acp stop reason end turn default"
+     (RM.acp_stop_reason Session_runner.Succeeded () = "end_turn"
+     && RM.acp_stop_reason Session_runner.No_work () = "end_turn"
+     && RM.acp_stop_reason (Session_runner.Failed err141) () = "end_turn"
+     && RM.acp_stop_reason Session_runner.Busy () = "end_turn");
+   check "D141 acp stop reason length and refusal refine"
+     (RM.acp_stop_reason Session_runner.Succeeded ~finish:"length" ()
+      = "max_tokens"
+     && RM.acp_stop_reason (Session_runner.Failed err141) ~finish:"length" ()
+        = "max_tokens"
+     && RM.acp_stop_reason Session_runner.Succeeded
+          ~finish:"content-filter" ()
+        = "refusal"
+     && RM.acp_stop_reason Session_runner.Succeeded
+          ~error:"provider.content-filter" ()
+        = "refusal");
+   check "D141 acp stop reason cancelled wins over length"
+     (RM.acp_stop_reason Session_runner.Interrupted ~finish:"length" ()
+      = "cancelled"
+     && RM.acp_stop_reason Session_runner.Declined () = "cancelled"
+     && RM.acp_stop_reason Session_runner.Succeeded ~error:"aborted" ()
+        = "cancelled"
+     && RM.acp_stop_reason (Session_runner.Failed err141) ~finish:"length"
+          ~error:"aborted" ()
+        = "cancelled");
+   let request141 required : Permission.request =
+     {
+       Permission.id = "per_d141";
+       session_id = "ses_d141";
+       action = "edit";
+       resources = [ "a.txt" ];
+       save = None;
+       source = None;
+       message = None;
+       required;
+       metadata = [];
+       metadata_json = None;
+       tool_name = None;
+       tool_input = None;
+       scope = None;
+       files = None;
+     }
+   in
+   let asked141 = ref 0 in
+   let on_event141 = function
+     | RM.Permission_asked _ -> incr asked141
+     | _ -> ()
+   in
+   let noninteractive141 auto =
+     RM.ask_of_mode on_event141 (RM.Noninteractive { auto })
+   in
+   check "D141 noninteractive auto approves optional once"
+     (noninteractive141 true (request141 false) = (Permission.Once, None)
+     && !asked141 = 1);
+   check "D141 noninteractive auto still rejects required with feedback"
+     (noninteractive141 true (request141 true)
+      = (Permission.Reject, Some Permission.permission_rejected_feedback)
+     && !asked141 = 2);
+   check "D141 noninteractive without auto rejects optional"
+     (noninteractive141 false (request141 false)
+      = (Permission.Reject, Some Permission.permission_rejected_feedback)
+     && !asked141 = 3);
+   let delegated141 = ref 0 in
+   let delegate141 _request =
+     incr delegated141;
+     (Permission.Always, Some "delegated141")
+   in
+   let autoaccept141 =
+     RM.ask_of_mode on_event141 (RM.Autoaccept { ask = delegate141 })
+   in
+   check "D141 autoaccept settles optional silently"
+     (autoaccept141 (request141 false) = (Permission.Once, None)
+     && !asked141 = 3 && !delegated141 = 0);
+   check "D141 autoaccept delegates required with event"
+     (autoaccept141 (request141 true)
+      = (Permission.Always, Some "delegated141")
+     && !asked141 = 4 && !delegated141 = 1);
+   let interactive141 =
+     RM.ask_of_mode on_event141 (RM.Interactive delegate141)
+   in
+   check "D141 interactive always delegates with event"
+     (interactive141 (request141 false)
+      = (Permission.Always, Some "delegated141")
+     && !asked141 = 5 && !delegated141 = 2);
+   let store141 = Session_store.create_store () in
+   let agents141 =
+     Agent.registry_of [ Agent.default_info "build" ]
+   in
+   let events141 = ref [] in
+   let make141 ?compaction () =
+     RM.create ~surface:RM.Run ~store:store141 ~agents:agents141
+       ~cwd:(make_dir ())
+       ~provider:(fun _request -> [])
+       ~sleep_ms:(fun _ -> ())
+       ~on_event:(fun event -> events141 := event :: !events141)
+       ?compaction
+       ~permission_mode:(RM.Noninteractive { auto = false })
+       ()
+   in
+   let runner141 = make141 () in
+   let stats141 = RM.stats runner141 in
+   check "D141 fresh stats zero and no compaction recorded"
+     (stats141.RM.steps = 0 && stats141.RM.retries = 0
+     && stats141.RM.titles = 0 && stats141.RM.compactions = 0
+     && stats141.RM.permission_asks = 0
+     && RM.last_compaction runner141 = None);
+   check "D141 unknown session idle surface"
+     (not (RM.is_active runner141 "ses_missing141")
+     && RM.pending runner141 "ses_missing141" = []
+     && not (RM.interrupt runner141 "ses_missing141"));
+   check "D141 maybe compact without config skips silently"
+     (RM.maybe_compact runner141 ~session_id:"ses_missing141"
+        ~reason:Compaction.Auto_trigger
+      = `Skipped
+     && !events141 = []);
+   let config141 : RM.compaction_config =
+     {
+       RM.settings = Compaction.default_settings;
+       limit = { Compaction.context = 200_000; input = 0; output = 0 };
+       summarize = (fun ~prompt:_ -> Some "summary141");
+     }
+   in
+   let runner141c = make141 ~compaction:config141 () in
+   check "D141 maybe compact missing session skips silently"
+     (RM.maybe_compact runner141c ~session_id:"ses_missing141"
+        ~reason:Compaction.Auto_trigger
+      = `Skipped
+     && !events141 = []);
+   let session141 = new_session store141 in
+   let sid141 = Session.id session141 in
+   check "D141 entries of empty session"
+     (RM.entries_of session141 = []);
+   check "D141 auto compact not due skips with event"
+     (RM.maybe_compact runner141c ~session_id:sid141
+        ~reason:Compaction.Auto_trigger
+      = `Skipped
+     && !events141 = [ RM.Compaction_skipped { session_id = sid141 } ]);
+   check "D141 manual compact empty history skips with event"
+     (RM.compact_now runner141c ~session_id:sid141 = `Skipped
+     && List.length !events141 = 2
+     && RM.last_compaction runner141c = None
+     && (RM.stats runner141c).RM.compactions = 0);
+   check "D141 run prompt unknown session exit one"
+     (RM.run_prompt runner141 ~session_id:"ses_missing141" "hi141"
+      = (1, Error "Session not found: ses_missing141"));
+   check "D141 acp prompt unknown session errors"
+     (RM.acp_prompt runner141 ~session_id:"ses_missing141" "hi141"
+      = Error "Session not found: ses_missing141");
+   check "D141 tui submit and queue unknown session error"
+     (RM.tui_submit runner141 ~session_id:"ses_missing141" "hi141"
+      = Error "Session not found: ses_missing141"
+     && RM.tui_queue runner141 ~session_id:"ses_missing141" "hi141"
+        = Error "Session not found: ses_missing141");
+   check "D141 drain unknown session errors"
+     (RM.drain runner141 ~session_id:"ses_missing141" ()
+      = Error "Session not found: ses_missing141"));
   print_endline "test_serve_slice_a ok"
